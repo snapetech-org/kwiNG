@@ -15,11 +15,13 @@ Kirigami.PromptDialog {
     id: dialog
 
     required property WindowManager windowManager
+    required property DesktopIntegration desktopIntegration
     property var downloads: []
-    property int currentDownloadIndex: -1
+    property int currentDownloadId: -1
     property string errorString: ""
 
     signal removeRequested(int index)
+    signal saveCompleted(int id, string savedUrl)
 
     objectName: "terminalDownloadsDialog"
     parent: Controls.Overlay.overlay
@@ -43,10 +45,14 @@ Kirigami.PromptDialog {
     function saveDownload(index: int): void {
         if (index < 0 || index >= downloads.length)
             return;
-        currentDownloadIndex = index;
+        currentDownloadId = downloads[index].id;
         errorString = "";
         destination.currentFile = windowManager.terminalFileTransferDefaultUrl(downloads[index].fileName);
         destination.open();
+    }
+
+    function downloadIndex(id: int): int {
+        return downloads.findIndex(item => item.id === id);
     }
 
     function removeDownload(index: int): void {
@@ -114,9 +120,34 @@ Kirigami.PromptDialog {
 
                             Controls.Button {
                                 objectName: "terminalDownloadSaveButton-" + index
+                                visible: !modelData.savedUrl
                                 text: KI18n.i18nc("@action:button", "Save…")
                                 icon.name: "document-save-as"
                                 onClicked: dialog.saveDownload(index)
+                            }
+
+                            Controls.Button {
+                                objectName: "terminalDownloadOpenButton-" + index
+                                visible: Boolean(modelData.savedUrl)
+                                enabled: visible && dialog.desktopIntegration.canOpenLocalFile(modelData.savedUrl)
+                                text: KI18n.i18nc("@action:button", "Open")
+                                icon.name: "document-open"
+                                onClicked: {
+                                    if (!dialog.desktopIntegration.openLocalFile(modelData.savedUrl))
+                                        dialog.errorString = KI18n.i18nc("@info", "The saved file is no longer available.");
+                                }
+                            }
+
+                            Controls.Button {
+                                objectName: "terminalDownloadLocateButton-" + index
+                                visible: Boolean(modelData.savedUrl)
+                                enabled: visible && dialog.desktopIntegration.canOpenLocalFile(modelData.savedUrl)
+                                text: KI18n.i18nc("@action:button", "Locate")
+                                icon.name: "folder-open"
+                                onClicked: {
+                                    if (!dialog.desktopIntegration.locateLocalFile(modelData.savedUrl))
+                                        dialog.errorString = KI18n.i18nc("@info", "The saved file is no longer available.");
+                                }
                             }
 
                             Controls.Button {
@@ -145,18 +176,19 @@ Kirigami.PromptDialog {
         fileMode: Dialogs.FileDialog.SaveFile
 
         onAccepted: {
-            if (dialog.currentDownloadIndex < 0 || dialog.currentDownloadIndex >= dialog.downloads.length)
+            const index = dialog.downloadIndex(dialog.currentDownloadId);
+            if (index < 0)
                 return;
-            const item = dialog.downloads[dialog.currentDownloadIndex];
+            const item = dialog.downloads[index];
             if (dialog.windowManager.saveTerminalFileTransfer(selectedFile, item.contents)) {
-                dialog.removeDownload(dialog.currentDownloadIndex);
-                dialog.currentDownloadIndex = -1;
+                dialog.saveCompleted(item.id, selectedFile.toString());
+                dialog.currentDownloadId = -1;
                 dialog.errorString = "";
             } else {
                 dialog.errorString = KI18n.i18nc("@info", "The file could not be saved to that location.");
             }
         }
 
-        onRejected: dialog.currentDownloadIndex = -1
+        onRejected: dialog.currentDownloadId = -1
     }
 }

@@ -1113,19 +1113,40 @@ void WindowManagerTest::terminalFileTransferQueue()
     auto *action = window->findChild<QObject *>(QStringLiteral("terminalDownloadsAction"));
     QVERIFY(action);
     QTRY_VERIFY(action->property("enabled").toBool());
-    const auto queued = window->property("pendingTerminalDownloads").toList();
+    const auto queued = window->property("terminalDownloads").toList();
     QCOMPARE(queued.size(), 1);
     QCOMPARE(queued.first().toMap().value(QStringLiteral("fileName")).toString(), QStringLiteral("report.txt"));
     QCOMPARE(queued.first().toMap().value(QStringLiteral("contents")).toByteArray(), contents);
     QCOMPARE(queued.first().toMap().value(QStringLiteral("byteCount")).toInt(), contents.size());
+    const auto downloadId = queued.first().toMap().value(QStringLiteral("id")).toInt();
+    QVERIFY(downloadId > 0);
     QVERIFY(QMetaObject::invokeMethod(action, "trigger"));
 
     auto *dialog = window->findChild<QObject *>(QStringLiteral("terminalDownloadsDialog"));
     QVERIFY(dialog);
     QTRY_VERIFY(dialog->property("visible").toBool());
     QCOMPARE(dialog->property("downloads").toList().size(), 1);
+    const auto openButton = [&] { return findVisualItem(window->contentItem(), QStringLiteral("terminalDownloadOpenButton-0")); };
+    const auto locateButton = [&] { return findVisualItem(window->contentItem(), QStringLiteral("terminalDownloadLocateButton-0")); };
+    QTRY_VERIFY(openButton());
+    QTRY_VERIFY(locateButton());
+    QVERIFY(!openButton()->property("visible").toBool());
+    QVERIFY(!locateButton()->property("visible").toBool());
+
+    QTemporaryDir savedDestination;
+    QVERIFY(savedDestination.isValid());
+    const auto savedPath = QDir(savedDestination.path()).filePath(QStringLiteral("report.txt"));
+    const auto savedUrl = QUrl::fromLocalFile(savedPath).toString();
+    QVERIFY(fixture.manager.saveTerminalFileTransfer(QUrl(savedUrl), contents));
+    QVERIFY(QMetaObject::invokeMethod(dialog, "saveCompleted", Q_ARG(int, downloadId), Q_ARG(QString, savedUrl)));
+    QTRY_VERIFY(openButton() && openButton()->property("visible").toBool());
+    QTRY_VERIFY(locateButton() && locateButton()->property("visible").toBool());
+    QTRY_VERIFY(openButton() && openButton()->property("enabled").toBool());
+    QTRY_VERIFY(locateButton() && locateButton()->property("enabled").toBool());
+    QCOMPARE(window->property("terminalDownloads").toList().first().toMap().value(QStringLiteral("contents")).toByteArray(), QByteArray{});
+
     QVERIFY(QMetaObject::invokeMethod(dialog, "removeDownload", Q_ARG(int, 0)));
-    QTRY_VERIFY(window->property("pendingTerminalDownloads").toList().isEmpty());
+    QTRY_VERIFY(window->property("terminalDownloads").toList().isEmpty());
     QTRY_VERIFY(!action->property("enabled").toBool());
 
     for (int index = 0; index < 9; ++index) {
@@ -1136,10 +1157,10 @@ void WindowManagerTest::terminalFileTransferQueue()
         queuedPacket += '\x07';
         session->feed(queuedPacket);
     }
-    QTRY_COMPARE(window->property("pendingTerminalDownloads").toList().size(), 8);
+    QTRY_COMPARE(window->property("terminalDownloads").toList().size(), 8);
     for (int index = 0; index < 8; ++index)
         QVERIFY(QMetaObject::invokeMethod(dialog, "removeDownload", Q_ARG(int, 0)));
-    QTRY_VERIFY(window->property("pendingTerminalDownloads").toList().isEmpty());
+    QTRY_VERIFY(window->property("terminalDownloads").toList().isEmpty());
 
     QTemporaryDir destination;
     QVERIFY(destination.isValid());

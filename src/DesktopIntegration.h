@@ -54,6 +54,9 @@ public:
     Q_INVOKABLE void toggleFullScreen();
     [[nodiscard]] static bool canOpenUrl(const QUrl &url);
     Q_INVOKABLE void openUrl(const QUrl &url);
+    [[nodiscard]] Q_INVOKABLE bool canOpenLocalFile(const QString &url) const;
+    Q_INVOKABLE bool openLocalFile(const QString &url);
+    Q_INVOKABLE bool locateLocalFile(const QString &url);
     Q_INVOKABLE void saveOutput(const QUrl &url, Kwi::TerminalSession *session);
     Q_INVOKABLE void printSelectedText(Kwi::TerminalSession *session, const QString &revision);
     Q_INVOKABLE QString selectionExportRevision(Kwi::TerminalSession *session);

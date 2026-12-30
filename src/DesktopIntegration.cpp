@@ -8,6 +8,7 @@
 #include "settings/TerminalSettings.h"
 
 #include <KIO/CommandLauncherJob>
+#include <KIO/OpenFileManagerWindowJob>
 #include <KIO/OpenUrlJob>
 #include <KLocalizedString>
 #include <KNotification>
@@ -45,6 +46,21 @@
 
 namespace Kwi
 {
+namespace {
+QString reviewedLocalFilePath(const QString &value)
+{
+    const QUrl url{value, QUrl::StrictMode};
+    if (!url.isValid() || !url.isLocalFile() || !url.host().isEmpty()) return {};
+    const QFileInfo file{url.toLocalFile()};
+    if (!file.isAbsolute() || file.isSymLink() || !file.isFile()) return {};
+    const auto canonical = file.canonicalFilePath();
+    if (canonical.isEmpty()) return {};
+    const auto data = QFileInfo(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)).canonicalFilePath();
+    if (!data.isEmpty() && (canonical == data || canonical.startsWith(data + QLatin1Char('/')))) return {};
+    return canonical;
+}
+}
+
 void DesktopIntegration::initializeApplicationIcon()
 {
     const QString resourcePath{QStringLiteral(":/icons")};
@@ -706,6 +722,33 @@ void DesktopIntegration::openUrl(const QUrl &url)
     });
 
     job->start();
+}
+
+bool DesktopIntegration::canOpenLocalFile(const QString &url) const
+{
+    return !reviewedLocalFilePath(url).isEmpty();
+}
+
+bool DesktopIntegration::openLocalFile(const QString &url)
+{
+    const auto path = reviewedLocalFilePath(url);
+    if (path.isEmpty()) return false;
+    openUrl(QUrl::fromLocalFile(path));
+    return true;
+}
+
+bool DesktopIntegration::locateLocalFile(const QString &url)
+{
+    const auto path = reviewedLocalFilePath(url);
+    if (path.isEmpty()) return false;
+    auto *job = new KIO::OpenFileManagerWindowJob{this};
+    job->setHighlightUrls({QUrl::fromLocalFile(path)});
+    job->setUiDelegate(nullptr);
+    connect(job, &KJob::result, this, [this](KJob *finished) {
+        if (finished->error()) setError(i18n("Could not locate the file: %1", finished->errorString()));
+    });
+    job->start();
+    return true;
 }
 
 void DesktopIntegration::notifyBell(TerminalSession *session)
