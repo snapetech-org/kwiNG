@@ -4,6 +4,347 @@
 // 10.5 pt at 96 logical pixels per inch preserves the original 14 px display.
 pub const INITIAL_POINTS: f32 = 10.5;
 pub const DEFAULT_THEME: &str = "Dark";
+const LOCALES: &[(&str, &str)] = &[
+    ("ar", "العربية"),
+    ("az", "Azərbaycan dili"),
+    ("bg", "Български"),
+    ("bn", "বাংলা"),
+    ("ca", "Català"),
+    ("ca@valencia", "Català (valencià)"),
+    ("cs", "Čeština"),
+    ("da", "Dansk"),
+    ("de", "Deutsch"),
+    ("en", "English"),
+    ("es", "Español"),
+    ("fa", "فارسی"),
+    ("fi", "Suomi"),
+    ("fr", "Français"),
+    ("he", "עברית"),
+    ("hi", "हिन्दी"),
+    ("hu", "Magyar"),
+    ("id", "Bahasa Indonesia"),
+    ("it", "Italiano"),
+    ("ja", "日本語"),
+    ("ka", "ქართული"),
+    ("kk", "Қазақ тілі"),
+    ("ko", "한국어"),
+    ("lt", "Lietuvių"),
+    ("lv", "Latviešu"),
+    ("ms", "Bahasa Melayu"),
+    ("nb", "Norsk bokmål"),
+    ("nl", "Nederlands"),
+    ("nn", "Norsk nynorsk"),
+    ("pl", "Polski"),
+    ("pt", "Português"),
+    ("pt_BR", "Português do Brasil"),
+    ("ru", "Русский"),
+    ("sk", "Slovenčina"),
+    ("sl", "Slovenščina"),
+    ("sr", "Српски"),
+    ("sr@ijekavian", "Српски (ијекавски)"),
+    ("sr@ijekavianlatin", "Srpski (ijekavski)"),
+    ("sr@latin", "Srpski (latinica)"),
+    ("sv", "Svenska"),
+    ("th", "ไทย"),
+    ("tr", "Türkçe"),
+    ("ug", "ئۇيغۇرچە"),
+    ("uk", "Українська"),
+    ("uz", "Oʻzbekcha"),
+    ("vi", "Tiếng Việt"),
+    ("zh_CN", "简体中文"),
+    ("zh_TW", "繁體中文"),
+];
+const SETTINGS_PROFILE_VERSION: u8 = 2;
+const SETTINGS_PROFILE_LIMIT: usize = 4096;
+const NAMED_SETTINGS_PROFILE_STORE_KEY: &str = "settings-profiles-v1";
+const NAMED_SETTINGS_PROFILE_VERSION: u8 = 1;
+const MAX_NAMED_SETTINGS_PROFILES: usize = 8;
+const MAX_SETTINGS_PROFILE_NAME_CHARS: usize = 48;
+#[cfg(not(target_arch = "wasm32"))]
+const WORKSPACE_RECOVERY_STORE_KEY: &str = "workspace-recovery-enabled";
+
+#[derive(Clone, Debug, PartialEq, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct SettingsProfile {
+    pub version: u8,
+    pub theme: String,
+    pub font_size_pt: f32,
+    pub app_shortcuts: bool,
+    pub locale: String,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SettingsProfileDocument {
+    version: u8,
+    theme: String,
+    font_size_pt: f32,
+    app_shortcuts: bool,
+    #[serde(default)]
+    locale: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+struct NamedSettingsProfile {
+    name: String,
+    profile: SettingsProfile,
+}
+
+#[derive(serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+struct NamedSettingsProfileDocument {
+    version: u8,
+    profiles: Vec<NamedSettingsProfile>,
+}
+
+impl SettingsProfile {
+    fn defaults() -> Self {
+        Self {
+            version: SETTINGS_PROFILE_VERSION,
+            theme: DEFAULT_THEME.to_owned(),
+            font_size_pt: INITIAL_POINTS,
+            app_shortcuts: false,
+            locale: "auto".to_owned(),
+        }
+    }
+
+    fn current() -> Self {
+        if let Some(saved) = store::read("preferences-v2")
+            && let Ok(saved) = parse_settings_profile(&saved)
+        {
+            return saved;
+        }
+        if let Some(saved) = store::read("preferences-v1")
+            && let Ok(saved) = parse_settings_profile(&saved)
+        {
+            return saved;
+        }
+        let mut profile = Self::defaults();
+        profile.theme = store::read("theme")
+            .as_deref()
+            .and_then(parse_theme)
+            .unwrap_or(DEFAULT_THEME)
+            .to_owned();
+        profile.font_size_pt = store::read("font-size-pt")
+            .as_deref()
+            .and_then(parse_size)
+            .unwrap_or(INITIAL_POINTS);
+        profile.app_shortcuts = store::read("keyboard-shortcuts")
+            .as_deref()
+            .and_then(parse_shortcut_mode)
+            .unwrap_or(false);
+        profile.locale = store::read("language")
+            .as_deref()
+            .and_then(parse_locale)
+            .unwrap_or("auto")
+            .to_owned();
+        profile
+    }
+}
+
+pub fn parse_settings_profile(json: &str) -> Result<SettingsProfile, &'static str> {
+    if json.len() > SETTINGS_PROFILE_LIMIT {
+        return Err("Settings profile exceeds the 4 KiB limit.");
+    }
+    let document: SettingsProfileDocument =
+        serde_json::from_str(json).map_err(|_| "Settings profile JSON is invalid.")?;
+    let locale = match (document.version, document.locale) {
+        (1, None) => "auto",
+        (SETTINGS_PROFILE_VERSION, Some(locale)) => {
+            parse_locale(&locale).ok_or("Settings profile has an unsupported language.")?
+        }
+        _ => return Err("Settings profile version is not supported."),
+    };
+    let mut profile = SettingsProfile {
+        version: SETTINGS_PROFILE_VERSION,
+        theme: document.theme,
+        font_size_pt: document.font_size_pt,
+        app_shortcuts: document.app_shortcuts,
+        locale: locale.to_owned(),
+    };
+    let Some(theme) = parse_theme(&profile.theme) else {
+        return Err("Settings profile has an unsupported theme.");
+    };
+    if !valid_size(profile.font_size_pt) {
+        return Err("Settings profile font size must be between 6 and 72 points.");
+    }
+    profile.theme = theme.to_owned();
+    Ok(profile)
+}
+
+fn parse_named_settings_profiles(json: &str) -> Result<Vec<NamedSettingsProfile>, &'static str> {
+    if json.len() > SETTINGS_PROFILE_LIMIT {
+        return Err("Saved settings profiles exceed the 4 KiB limit.");
+    }
+    let document: NamedSettingsProfileDocument =
+        serde_json::from_str(json).map_err(|_| "Saved settings profile data is invalid.")?;
+    if document.version != NAMED_SETTINGS_PROFILE_VERSION {
+        return Err("Saved settings profile data version is not supported.");
+    }
+    if document.profiles.len() > MAX_NAMED_SETTINGS_PROFILES {
+        return Err("Too many saved settings profiles.");
+    }
+
+    let mut profiles = Vec::with_capacity(document.profiles.len());
+    for mut named in document.profiles {
+        named.name = validate_settings_profile_name(&named.name)?;
+        let profile_json = serde_json::to_string(&named.profile)
+            .map_err(|_| "Saved settings profile data is invalid.")?;
+        named.profile = parse_settings_profile(&profile_json)?;
+        if profiles.iter().any(|profile: &NamedSettingsProfile| {
+            same_settings_profile_name(&profile.name, &named.name)
+        }) {
+            return Err("Saved settings profile names must be unique.");
+        }
+        profiles.push(named);
+    }
+    Ok(profiles)
+}
+
+fn same_settings_profile_name(left: &str, right: &str) -> bool {
+    left.to_lowercase() == right.to_lowercase()
+}
+
+fn validate_settings_profile_name(name: &str) -> Result<String, &'static str> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err("Enter a name for the settings profile.");
+    }
+    if name.chars().count() > MAX_SETTINGS_PROFILE_NAME_CHARS || name.chars().any(char::is_control)
+    {
+        return Err(
+            "Settings profile names must be 48 characters or fewer and contain no control characters.",
+        );
+    }
+    Ok(name.to_owned())
+}
+
+fn upsert_named_settings_profile(
+    profiles: &mut Vec<NamedSettingsProfile>,
+    name: &str,
+    profile: SettingsProfile,
+    replace: bool,
+) -> Result<String, &'static str> {
+    let name = validate_settings_profile_name(name)?;
+    if let Some(existing) = profiles
+        .iter_mut()
+        .find(|existing| same_settings_profile_name(&existing.name, &name))
+    {
+        if !replace {
+            return Err(
+                "A settings profile with that name already exists. Select Replace matching settings profile first.",
+            );
+        }
+        existing.name = name.clone();
+        existing.profile = profile;
+    } else {
+        if profiles.len() >= MAX_NAMED_SETTINGS_PROFILES {
+            return Err("You can save up to eight named settings profiles.");
+        }
+        profiles.push(NamedSettingsProfile {
+            name: name.clone(),
+            profile,
+        });
+    }
+    Ok(name)
+}
+
+fn write_named_settings_profiles(profiles: &[NamedSettingsProfile]) -> Result<(), &'static str> {
+    let document = NamedSettingsProfileDocument {
+        version: NAMED_SETTINGS_PROFILE_VERSION,
+        profiles: profiles.to_vec(),
+    };
+    let json = serde_json::to_string(&document)
+        .map_err(|_| "Could not encode the saved settings profiles.")?;
+    if json.len() > SETTINGS_PROFILE_LIMIT {
+        return Err("Saved settings profiles exceed the 4 KiB limit.");
+    }
+    if !store::write(NAMED_SETTINGS_PROFILE_STORE_KEY, &json) {
+        return Err("Could not save named settings profiles on this device.");
+    }
+    Ok(())
+}
+
+fn read_named_settings_profiles() -> Result<Vec<NamedSettingsProfile>, &'static str> {
+    store::read(NAMED_SETTINGS_PROFILE_STORE_KEY)
+        .map(|json| parse_named_settings_profiles(&json))
+        .unwrap_or_else(|| Ok(Vec::new()))
+}
+
+pub fn saved_settings_profile_names() -> Vec<String> {
+    let mut names = read_named_settings_profiles()
+        .unwrap_or_default()
+        .into_iter()
+        .map(|profile| profile.name)
+        .collect::<Vec<_>>();
+    names.sort_by_key(|name| name.to_lowercase());
+    names
+}
+
+pub fn save_named_settings_profile(name: &str, replace: bool) -> Result<String, &'static str> {
+    let mut profiles = read_named_settings_profiles()?;
+    let name =
+        upsert_named_settings_profile(&mut profiles, name, SettingsProfile::current(), replace)?;
+    write_named_settings_profiles(&profiles)?;
+    Ok(name)
+}
+
+pub fn named_settings_profile_json(name: &str) -> Option<String> {
+    let name = validate_settings_profile_name(name).ok()?;
+    let profile = read_named_settings_profiles()
+        .ok()?
+        .into_iter()
+        .find(|profile| same_settings_profile_name(&profile.name, &name))?;
+    serde_json::to_string_pretty(&profile.profile).ok()
+}
+
+pub fn remove_named_settings_profile(name: &str) -> Result<String, &'static str> {
+    let name = validate_settings_profile_name(name)?;
+    let mut profiles = read_named_settings_profiles()?;
+    let Some(index) = profiles
+        .iter()
+        .position(|profile| same_settings_profile_name(&profile.name, &name))
+    else {
+        return Err("Saved settings profile was not found.");
+    };
+    let removed = profiles.remove(index).name;
+    write_named_settings_profiles(&profiles)?;
+    Ok(removed)
+}
+
+pub fn export_settings_profile() -> String {
+    serde_json::to_string_pretty(&SettingsProfile::current())
+        .expect("settings profile serialization is infallible")
+}
+
+pub fn save_settings_profile(profile: &SettingsProfile) -> bool {
+    let Ok(json) = serde_json::to_string(profile) else {
+        return false;
+    };
+    parse_settings_profile(&json).is_ok() && store::write("preferences-v2", &json)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub fn workspace_recovery_enabled() -> bool {
+    parse_workspace_recovery_enabled(store::read(WORKSPACE_RECOVERY_STORE_KEY).as_deref())
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn parse_workspace_recovery_enabled(value: Option<&str>) -> bool {
+    match value {
+        None | Some("enabled") => true,
+        Some(_) => false,
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub fn save_workspace_recovery_enabled(enabled: bool) -> bool {
+    store::write(
+        WORKSPACE_RECOVERY_STORE_KEY,
+        if enabled { "enabled" } else { "disabled" },
+    )
+}
 
 fn valid_size(points: f32) -> bool {
     (6.0..=72.0).contains(&points)
@@ -14,14 +355,16 @@ fn parse_size(text: &str) -> Option<f32> {
 }
 
 pub fn load() -> f32 {
-    store::read("font-size-pt")
-        .as_deref()
-        .and_then(parse_size)
-        .unwrap_or(INITIAL_POINTS)
+    SettingsProfile::current().font_size_pt
 }
 
 pub fn save(points: f32) -> bool {
-    valid_size(points) && store::write("font-size-pt", &points.to_string())
+    if !valid_size(points) {
+        return false;
+    }
+    let mut profile = SettingsProfile::current();
+    profile.font_size_pt = points;
+    save_settings_profile(&profile)
 }
 
 fn parse_shortcut_mode(value: &str) -> Option<bool> {
@@ -33,17 +376,13 @@ fn parse_shortcut_mode(value: &str) -> Option<bool> {
 }
 
 pub fn load_app_shortcuts() -> bool {
-    store::read("keyboard-shortcuts")
-        .as_deref()
-        .and_then(parse_shortcut_mode)
-        .unwrap_or(false)
+    SettingsProfile::current().app_shortcuts
 }
 
 pub fn save_app_shortcuts(enabled: bool) -> bool {
-    store::write(
-        "keyboard-shortcuts",
-        if enabled { "app" } else { "terminal" },
-    )
+    let mut profile = SettingsProfile::current();
+    profile.app_shortcuts = enabled;
+    save_settings_profile(&profile)
 }
 
 pub fn parse_theme(value: &str) -> Option<&'static str> {
@@ -56,17 +395,137 @@ pub fn parse_theme(value: &str) -> Option<&'static str> {
 }
 
 pub fn load_theme() -> &'static str {
-    store::read("theme")
-        .as_deref()
-        .and_then(parse_theme)
-        .unwrap_or(DEFAULT_THEME)
+    let profile = SettingsProfile::current();
+    parse_theme(&profile.theme).unwrap_or(DEFAULT_THEME)
 }
 
 pub fn save_theme(value: &str) -> bool {
     let Some(theme) = parse_theme(value) else {
         return false;
     };
-    store::write("theme", theme)
+    let mut profile = SettingsProfile::current();
+    profile.theme = theme.to_owned();
+    save_settings_profile(&profile)
+}
+
+pub fn locale_names() -> Vec<slint::SharedString> {
+    std::iter::once("Automatic".into())
+        .chain(LOCALES.iter().map(|(_, name)| (*name).into()))
+        .collect()
+}
+
+pub fn locale_index() -> usize {
+    locale_index_for(&SettingsProfile::current().locale)
+}
+
+pub fn select_initial_locale() {
+    let profile = SettingsProfile::current();
+    let _ = select_locale(&profile.locale);
+}
+
+pub fn save_locale(index: usize) -> bool {
+    let Some(saved_locale) = index
+        .checked_sub(1)
+        .and_then(|index| LOCALES.get(index).map(|(code, _)| *code))
+        .or_else(|| (index == 0).then_some("auto"))
+    else {
+        return false;
+    };
+    if !select_locale(saved_locale) {
+        return false;
+    }
+    let mut profile = SettingsProfile::current();
+    profile.locale = saved_locale.to_owned();
+    save_settings_profile(&profile)
+}
+
+pub fn locale_index_for(locale: &str) -> usize {
+    if locale == "auto" {
+        return 0;
+    }
+    LOCALES
+        .iter()
+        .position(|(code, _)| *code == locale)
+        .map_or(0, |index| index + 1)
+}
+
+pub fn locale_label(locale: &str) -> &'static str {
+    if locale == "auto" {
+        return "Automatic";
+    }
+    LOCALES
+        .iter()
+        .find(|(code, _)| *code == locale)
+        .map_or("English", |(_, name)| name)
+}
+
+pub fn translate(message: &str) -> String {
+    let arguments: &[String] = &[];
+    i_slint_core::translations::translate(message, "", "kwing-slint-client", arguments, 1, "")
+        .to_string()
+}
+
+fn parse_locale(locale: &str) -> Option<&'static str> {
+    (locale == "auto").then_some("auto").or_else(|| {
+        LOCALES
+            .iter()
+            .find(|(code, _)| *code == locale)
+            .map(|(code, _)| *code)
+    })
+}
+
+pub fn select_locale(locale: &str) -> bool {
+    let Some(locale) = parse_locale(locale) else {
+        return false;
+    };
+    let active_locale = if locale == "auto" {
+        detected_locale()
+    } else {
+        locale
+    };
+    slint::select_bundled_translation(active_locale).is_ok()
+}
+
+fn detected_locale() -> &'static str {
+    let Some(locale) = sys_locale::get_locale() else {
+        return "";
+    };
+    let locale = locale.to_ascii_lowercase().replace('_', "-");
+    if locale.contains("valencia") {
+        return "ca@valencia";
+    }
+    let parts = locale.split('-').collect::<Vec<_>>();
+    let language = parts.first().copied().unwrap_or_default();
+    if language == "pt" && parts.iter().any(|part| *part == "br") {
+        return "pt_BR";
+    }
+    if language == "zh" {
+        return if parts
+            .iter()
+            .any(|part| matches!(*part, "tw" | "hk" | "mo" | "hant"))
+        {
+            "zh_TW"
+        } else {
+            "zh_CN"
+        };
+    }
+    if language == "sr" {
+        return if parts.iter().any(|part| *part == "ijekavian") {
+            if parts.iter().any(|part| *part == "latn") {
+                "sr@ijekavianlatin"
+            } else {
+                "sr@ijekavian"
+            }
+        } else if parts.iter().any(|part| *part == "latn") {
+            "sr@latin"
+        } else {
+            "sr"
+        };
+    }
+    LOCALES
+        .iter()
+        .find(|(code, _)| *code == language)
+        .map_or("", |(code, _)| code)
 }
 
 pub fn terminal_colors(theme: &str) -> (ghostty_vt::style::RgbColor, ghostty_vt::style::RgbColor) {
@@ -114,7 +573,7 @@ mod store {
 
     pub fn read(name: &str) -> Option<String> {
         let path = file(name)?;
-        if fs::metadata(&path).ok()?.len() > 32 {
+        if fs::metadata(&path).ok()?.len() > super::SETTINGS_PROFILE_LIMIT as u64 {
             return None;
         }
         fs::read_to_string(path).ok()
@@ -152,8 +611,13 @@ mod store {
         }
     "#)]
     extern "C" {
-        pub fn read(name: &str) -> Option<String>;
+        #[wasm_bindgen(js_name = read)]
+        fn read_raw(name: &str) -> Option<String>;
         pub fn write(name: &str, value: &str) -> bool;
+    }
+
+    pub fn read(name: &str) -> Option<String> {
+        read_raw(name).filter(|value| value.len() <= super::SETTINGS_PROFILE_LIMIT)
     }
 }
 
@@ -180,12 +644,174 @@ mod tests {
     }
 
     #[test]
+    #[cfg(not(target_arch = "wasm32"))]
+    fn workspace_recovery_defaults_on_but_bad_values_fail_closed() {
+        assert!(parse_workspace_recovery_enabled(None));
+        assert!(parse_workspace_recovery_enabled(Some("enabled")));
+        assert!(!parse_workspace_recovery_enabled(Some("disabled")));
+        assert!(!parse_workspace_recovery_enabled(Some("unexpected")));
+    }
+
+    #[test]
     fn parses_persisted_shortcut_mode_strictly() {
         assert_eq!(parse_shortcut_mode("app"), Some(true));
         assert_eq!(parse_shortcut_mode("terminal"), Some(false));
         for value in ["", "true", "false", "APP", "app ", "cli"] {
             assert_eq!(parse_shortcut_mode(value), None);
         }
+    }
+
+    #[test]
+    fn settings_profiles_are_versioned_bounded_and_strict() {
+        let profile = SettingsProfile {
+            version: 2,
+            theme: "High contrast".to_owned(),
+            font_size_pt: 16.5,
+            app_shortcuts: true,
+            locale: "fr".to_owned(),
+        };
+        let json = serde_json::to_string(&profile).expect("serialize settings profile");
+        assert_eq!(parse_settings_profile(&json), Ok(profile.clone()));
+        let migrated = parse_settings_profile(
+            r#"{"version":1,"theme":"Dark","font_size_pt":10.5,"app_shortcuts":false}"#,
+        )
+        .expect("migrate a version 1 settings profile");
+        assert_eq!(migrated.version, SETTINGS_PROFILE_VERSION);
+        assert_eq!(migrated.locale, "auto");
+
+        for json in [
+            r#"{"version":2,"theme":"Dark","font_size_pt":10.5,"app_shortcuts":false}"#,
+            r#"{"version":3,"theme":"Dark","font_size_pt":10.5,"app_shortcuts":false,"locale":"auto"}"#,
+            r#"{"version":1,"theme":"Blue","font_size_pt":10.5,"app_shortcuts":false}"#,
+            r#"{"version":1,"theme":"Dark","font_size_pt":5.9,"app_shortcuts":false}"#,
+            r#"{"version":1,"theme":"Dark","font_size_pt":72.1,"app_shortcuts":false}"#,
+            r#"{"version":1,"theme":"Dark","font_size_pt":10.5,"app_shortcuts":false,"gateway_token":"secret"}"#,
+            r#"{"version":1,"theme":"Dark","font_size_pt":10.5,"font_size_pt":11,"app_shortcuts":false}"#,
+        ] {
+            assert!(parse_settings_profile(json).is_err(), "accepted {json}");
+        }
+        assert!(parse_settings_profile(&" ".repeat(SETTINGS_PROFILE_LIMIT + 1)).is_err());
+    }
+
+    #[test]
+    fn named_settings_profile_names_are_trimmed_bounded_and_case_insensitive() {
+        assert_eq!(
+            validate_settings_profile_name("  Work  "),
+            Ok("Work".to_owned())
+        );
+        assert!(validate_settings_profile_name("  ").is_err());
+        assert!(validate_settings_profile_name("bad\nname").is_err());
+        assert!(
+            validate_settings_profile_name(&"x".repeat(MAX_SETTINGS_PROFILE_NAME_CHARS + 1))
+                .is_err()
+        );
+        assert!(same_settings_profile_name("Cafe", "CAFE"));
+        assert!(same_settings_profile_name("École", "éCOLE"));
+    }
+
+    #[test]
+    fn named_settings_profiles_parse_strictly_and_enforce_unique_names() {
+        let profile = SettingsProfile::defaults();
+        let document = NamedSettingsProfileDocument {
+            version: NAMED_SETTINGS_PROFILE_VERSION,
+            profiles: vec![NamedSettingsProfile {
+                name: "Work".to_owned(),
+                profile: profile.clone(),
+            }],
+        };
+        let json = serde_json::to_string(&document).expect("serialize named settings profiles");
+        assert_eq!(
+            parse_named_settings_profiles(&json).unwrap()[0].profile,
+            profile
+        );
+
+        let duplicate_names = NamedSettingsProfileDocument {
+            version: NAMED_SETTINGS_PROFILE_VERSION,
+            profiles: vec![
+                NamedSettingsProfile {
+                    name: "Café".to_owned(),
+                    profile: SettingsProfile::defaults(),
+                },
+                NamedSettingsProfile {
+                    name: "CAFÉ".to_owned(),
+                    profile: SettingsProfile::defaults(),
+                },
+            ],
+        };
+        let json = serde_json::to_string(&duplicate_names).expect("serialize duplicate names");
+        assert!(parse_named_settings_profiles(&json).is_err());
+
+        let too_many = NamedSettingsProfileDocument {
+            version: NAMED_SETTINGS_PROFILE_VERSION,
+            profiles: (0..=MAX_NAMED_SETTINGS_PROFILES)
+                .map(|index| NamedSettingsProfile {
+                    name: format!("Profile {index}"),
+                    profile: SettingsProfile::defaults(),
+                })
+                .collect(),
+        };
+        let json = serde_json::to_string(&too_many).expect("serialize too many profiles");
+        assert!(parse_named_settings_profiles(&json).is_err());
+        assert!(parse_named_settings_profiles(&" ".repeat(SETTINGS_PROFILE_LIMIT + 1)).is_err());
+        assert!(parse_named_settings_profiles(r#"{"version":2,"profiles":[]}"#).is_err());
+        assert!(
+            parse_named_settings_profiles(r#"{"version":1,"profiles":[],"extra":true}"#).is_err()
+        );
+    }
+
+    #[test]
+    fn named_settings_profile_replacement_requires_explicit_choice_and_respects_limit() {
+        let mut profiles = vec![NamedSettingsProfile {
+            name: "Work".to_owned(),
+            profile: SettingsProfile::defaults(),
+        }];
+        assert!(
+            upsert_named_settings_profile(
+                &mut profiles,
+                "work",
+                SettingsProfile::defaults(),
+                false,
+            )
+            .is_err()
+        );
+        let mut replacement = SettingsProfile::defaults();
+        replacement.theme = "Light".to_owned();
+        assert_eq!(
+            upsert_named_settings_profile(&mut profiles, "work", replacement, true),
+            Ok("work".to_owned())
+        );
+        assert_eq!(profiles.len(), 1);
+        assert_eq!(profiles[0].profile.theme, "Light");
+
+        for index in 1..MAX_NAMED_SETTINGS_PROFILES {
+            upsert_named_settings_profile(
+                &mut profiles,
+                &format!("Profile {index}"),
+                SettingsProfile::defaults(),
+                false,
+            )
+            .expect("add a profile within the limit");
+        }
+        assert_eq!(profiles.len(), MAX_NAMED_SETTINGS_PROFILES);
+        assert!(
+            upsert_named_settings_profile(
+                &mut profiles,
+                "One too many",
+                SettingsProfile::defaults(),
+                false,
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn settings_profile_export_is_portable_and_excludes_connection_secrets() {
+        let profile = SettingsProfile::defaults();
+        let json = serde_json::to_string_pretty(&profile).expect("serialize profile");
+        assert_eq!(parse_settings_profile(&json), Ok(profile));
+        assert!(!json.contains("password"));
+        assert!(!json.contains("token"));
+        assert!(!json.contains("private_key"));
     }
 
     #[test]

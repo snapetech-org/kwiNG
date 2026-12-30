@@ -55,11 +55,12 @@ jobs:
           run: |
             set -eu
             export ZIG=/tmp/zig-x86_64-freebsd-0.17.1/zig
+            export AWS_LC_SYS_USE_SYSTEM=0
             export CARGO_TARGET_DIR=/tmp/kwing-slint-target
             rustc --version
             cargo --version
             cargo build --locked --release --manifest-path clients/slint/Cargo.toml
-            cargo test --locked --release --lib --manifest-path clients/slint/Cargo.toml
+            SLINT_EMIT_DEBUG_INFO=1 cargo test --locked --release --lib --manifest-path clients/slint/Cargo.toml
             mkdir -p clients/slint/target/release
             cp "$CARGO_TARGET_DIR/release/kwing-slint" clients/slint/target/release/kwing-slint
       - name: Package FreeBSD desktop bundle
@@ -90,8 +91,8 @@ jobs:
         with:
           release: '11.1'
           arch: x86_64
+          # Keep Rust build outputs on the hosted runner instead of the guest's small temporary filesystem.
           sync: nfs
-          copyback: true
           prepare: |
             set -eu
             ftp -o /tmp/xbase.tar.xz https://cdn.NetBSD.org/pub/NetBSD/NetBSD-11.1/amd64/binary/sets/xbase.tar.xz
@@ -106,16 +107,12 @@ jobs:
           run: |
             set -eu
             export ZIG=/tmp/zig-x86_64-netbsd-0.17.1/zig
-            export CARGO_TARGET_DIR="$(pwd)/.cargo-target-netbsd"
-            mkdir -p "$CARGO_TARGET_DIR"
-            df -h "$CARGO_TARGET_DIR" /tmp
+            export AWS_LC_SYS_USE_SYSTEM=0
+            export CARGO_TARGET_DIR="$GITHUB_WORKSPACE/clients/slint/target"
             rustc --version
             cargo --version
             cargo build --locked --release --manifest-path clients/slint/Cargo.toml
-            cargo test --locked --release --lib --manifest-path clients/slint/Cargo.toml
-            mkdir -p clients/slint/target/release
-            cp "$CARGO_TARGET_DIR/release/kwing-slint" clients/slint/target/release/kwing-slint
-            rm -rf "$CARGO_TARGET_DIR"
+            SLINT_EMIT_DEBUG_INFO=1 cargo test --locked --release --lib --manifest-path clients/slint/Cargo.toml
       - name: Package NetBSD desktop bundle
         run: >-
           python3 clients/slint/packaging/package_desktop.py
@@ -161,13 +158,14 @@ jobs:
             set -eu
             export PKG_CONFIG=/usr/local/bin/pkg-config
             export ZIG=/tmp/zig-x86_64-openbsd-0.17.1/zig
+            export AWS_LC_SYS_USE_SYSTEM=0
             export CARGO_TARGET_DIR="$(pwd)/.cargo-target-openbsd"
             mkdir -p "$CARGO_TARGET_DIR"
             df -h "$CARGO_TARGET_DIR" /tmp
             rustc --version
             cargo --version
             cargo build --locked --release --manifest-path clients/slint/Cargo.toml
-            cargo test --locked --release --lib --manifest-path clients/slint/Cargo.toml
+            SLINT_EMIT_DEBUG_INFO=1 cargo test --locked --release --lib --manifest-path clients/slint/Cargo.toml
             mkdir -p clients/slint/target/release
             cp "$CARGO_TARGET_DIR/release/kwing-slint" clients/slint/target/release/kwing-slint
             rm -rf "$CARGO_TARGET_DIR"

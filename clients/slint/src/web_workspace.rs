@@ -2,8 +2,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use crate::{
-    MainWindow, WorkspaceTab, host_keys, terminal_core::TerminalCore, terminal_grid,
-    update_history, update_review, update_terminal_view, web_accessibility, workspace_order,
+    MainWindow, WorkspaceDivider, WorkspacePane, WorkspaceTab, host_keys, pane_layout::Direction,
+    pane_layout::Orientation, pane_layout::PaneTemplate, terminal_core::TerminalCore,
+    terminal_grid, update_history, update_review, update_terminal_view, web_accessibility,
+    workspace_layouts, workspace_order,
 };
 use js_sys::ArrayBuffer;
 use slint::ComponentHandle;
@@ -18,9 +20,10 @@ use web_sys::{
     AbortController, BinaryType, CloseEvent, Event, Headers, MessageEvent, Request, RequestInit,
     Response, Url, WebSocket,
 };
-use zeroize::Zeroize;
+use zeroize::{Zeroize, Zeroizing};
 
 const MAX_QUEUED_OUTPUT: usize = 1024 * 1024;
+const MAX_RECENTLY_CLOSED_TABS: usize = 4;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum BrowserState {
@@ -88,6 +91,13 @@ impl BrowserTab {
         self.handlers.take();
     }
 
+    fn apply_queued_output(&mut self) {
+        while let Some(chunk) = self.output.pop_front() {
+            self.queued_bytes = self.queued_bytes.saturating_sub(chunk.len());
+            self.terminal.process(&chunk);
+        }
+    }
+
     fn reset(&mut self, title: String, state: BrowserState, size: (u16, u16), theme: &str) {
         self.shutdown();
         self.title = title;
@@ -103,6 +113,8 @@ impl BrowserTab {
 
 struct BrowserWorkspace {
     tabs: Vec<Rc<RefCell<BrowserTab>>>,
+    recently_closed: VecDeque<Rc<RefCell<BrowserTab>>>,
+    pane_layout: crate::pane_layout::PaneLayout,
     active: usize,
     next_id: i32,
     theme: String,
@@ -117,6 +129,8 @@ impl BrowserWorkspace {
                 size,
                 &theme,
             )))],
+            recently_closed: VecDeque::new(),
+            pane_layout: crate::pane_layout::PaneLayout::new(1),
             active: 0,
             next_id: 2,
             theme,
@@ -144,6 +158,11 @@ impl BrowserWorkspace {
             return false;
         };
         self.active = index;
+        if self.pane_layout.contains(id) {
+            self.pane_layout.focus(id);
+        } else {
+            self.pane_layout.show_single(id);
+        }
         true
     }
 
@@ -156,12 +175,20 @@ impl BrowserWorkspace {
         for tab in &self.tabs {
             tab.borrow_mut().terminal.set_theme(theme)?;
         }
+        for tab in &self.recently_closed {
+            tab.borrow_mut().terminal.set_theme(theme)?;
+        }
         Ok(())
     }
 
-    fn create_tab(&mut self, size: (u16, u16)) {
+    fn allocate_tab_id(&mut self) -> i32 {
         let id = self.next_id;
         self.next_id = self.next_id.saturating_add(1).max(1);
+        id
+    }
+
+    fn create_tab(&mut self, size: (u16, u16)) {
+        let id = self.allocate_tab_id();
         self.tabs.push(Rc::new(RefCell::new(BrowserTab::new(
             id,
             "New session".to_owned(),
@@ -169,27 +196,169 @@ impl BrowserWorkspace {
             &self.theme,
         ))));
         self.active = self.tabs.len() - 1;
+        self.pane_layout.show_single(id);
+    }
+
+    fn pane_ids(&self) -> Vec<i32> {
+        self.pane_layout.pane_ids()
+    }
+
+    fn can_split_pane(&self) -> bool {
+        self.pane_ids().len() < 4
+    }
+
+    fn pane_placements(&self) -> Vec<(i32, crate::pane_layout::Rect)> {
+        self.pane_layout.placements()
+    }
+
+    fn pane_dividers(&self) -> Vec<crate::pane_layout::Divider> {
+        self.pane_layout.dividers()
+    }
+
+    fn adjust_divider(&mut self, id: usize, amount: f32) -> bool {
+        self.pane_layout.adjust_divider(id, amount)
+    }
+
+    fn layout_template(&self) -> (PaneTemplate, usize) {
+        (self.pane_layout.template(), self.pane_layout.active_index())
+    }
+
+    fn restore_layout(
+        &mut self,
+        template: &PaneTemplate,
+        active_pane: usize,
+        size: (u16, u16),
+    ) -> bool {
+        let count = template.pane_count();
+        if !(1..=4).contains(&count) {
+            return false;
+        }
+        let ids = (0..count)
+            .map(|_| self.allocate_tab_id())
+            .collect::<Vec<_>>();
+        let Some(layout) =
+            crate::pane_layout::PaneLayout::from_template(template, &ids, active_pane)
+        else {
+            return false;
+        };
+        let mut restored = Vec::with_capacity(count);
+        for id in &ids {
+            restored.push(Rc::new(RefCell::new(BrowserTab::new(
+                *id,
+                "New session".to_owned(),
+                size,
+                &self.theme,
+            ))));
+        }
+        self.tabs.extend(restored);
+        self.pane_layout = layout;
+        self.active = self
+            .tabs
+            .iter()
+            .position(|tab| tab.borrow().id == self.pane_layout.active_id())
+            .unwrap_or(self.active);
+        true
+    }
+
+    fn split_active(&mut self, size: (u16, u16), orientation: Orientation) -> Option<i32> {
+        if self.pane_layout.pane_ids().len() >= 4 {
+            return None;
+        }
+        let id = self.allocate_tab_id();
+        if !self.pane_layout.split_active(id, orientation) {
+            return None;
+        }
+        self.tabs.push(Rc::new(RefCell::new(BrowserTab::new(
+            id,
+            "New session".to_owned(),
+            size,
+            &self.theme,
+        ))));
+        self.active = self.tabs.len() - 1;
+        Some(id)
+    }
+
+    fn focus_pane(&mut self, id: i32) -> bool {
+        if !self.pane_layout.focus(id) {
+            return false;
+        }
+        self.select(id)
+    }
+
+    fn focus_pane_direction(&mut self, direction: Direction) -> bool {
+        if !self.pane_layout.focus_direction(direction) {
+            return false;
+        }
+        self.focus_pane(self.pane_layout.active_id())
+    }
+
+    fn adjust_active_pane(&mut self, direction: Direction, amount: f32) -> bool {
+        self.pane_layout.adjust_active_split(direction, amount)
+    }
+
+    fn can_restore_closed_tab(&self) -> bool {
+        !self.recently_closed.is_empty()
+    }
+
+    fn restore_closed_tab(&mut self) -> bool {
+        let Some(tab) = self.recently_closed.pop_front() else {
+            return false;
+        };
+        self.pane_layout.show_single(tab.borrow().id);
+        tab.borrow_mut().reported_size = None;
+        self.tabs.push(tab);
+        self.active = self.tabs.len() - 1;
+        true
     }
 
     fn close_tab(&mut self, id: i32, size: (u16, u16)) -> bool {
         let Some(index) = self.tabs.iter().position(|tab| tab.borrow().id == id) else {
             return false;
         };
-        if self.tabs.len() == 1 {
-            self.tabs[0].borrow_mut().reset(
+        let tab = self.tabs.remove(index);
+        {
+            let mut tab_state = tab.borrow_mut();
+            tab_state.apply_queued_output();
+            if matches!(
+                tab_state.state,
+                BrowserState::Connecting | BrowserState::Running
+            ) {
+                tab_state.state = BrowserState::Closed;
+                tab_state.previous_state = BrowserState::Closed;
+            }
+            tab_state.shutdown();
+            tab_state.output.clear();
+            tab_state.queued_bytes = 0;
+        }
+        self.recently_closed.push_front(tab);
+        self.recently_closed.truncate(MAX_RECENTLY_CLOSED_TABS);
+        if self.tabs.is_empty() {
+            let id = self.allocate_tab_id();
+            self.tabs.push(Rc::new(RefCell::new(BrowserTab::new(
+                id,
                 "New session".to_owned(),
-                BrowserState::Idle,
                 size,
                 &self.theme,
-            );
+            ))));
             self.active = 0;
+            self.pane_layout.show_single(id);
             return true;
         }
-        self.tabs.remove(index).borrow_mut().shutdown();
+        if self.pane_layout.contains(id) {
+            self.pane_layout.close(id);
+        }
         if self.active > index {
             self.active -= 1;
         } else if self.active == index {
             self.active = index.min(self.tabs.len() - 1);
+        }
+        if let Some(index) = self
+            .tabs
+            .iter()
+            .position(|tab| tab.borrow().id == self.pane_layout.active_id())
+            && self.pane_layout.contains(self.tabs[index].borrow().id)
+        {
+            self.active = index;
         }
         true
     }
@@ -223,6 +392,72 @@ fn refresh_tabs(window: &MainWindow, workspace: &BrowserWorkspace) {
     window.set_active_workspace_tab_index(workspace.active_index() as i32);
     window.set_workspace_can_move_left(workspace.active_index() > 0);
     window.set_workspace_can_move_right(workspace.active_index() + 1 < workspace.tabs.len());
+    window.set_workspace_can_restore(workspace.can_restore_closed_tab());
+    window.set_workspace_can_split(workspace.can_split_pane());
+    refresh_workspace_panes(window, workspace);
+}
+
+fn refresh_workspace_panes(window: &MainWindow, workspace: &BrowserWorkspace) {
+    let placements = workspace.pane_placements();
+    let dividers = workspace
+        .pane_dividers()
+        .into_iter()
+        .map(|divider| WorkspaceDivider {
+            id: divider.id as i32,
+            vertical: matches!(divider.orientation, Orientation::Horizontal),
+            x: divider.rect.x,
+            y: divider.rect.y,
+            width: divider.rect.width,
+            height: divider.rect.height,
+            extent: divider.extent,
+        })
+        .collect::<Vec<_>>();
+    window.set_workspace_dividers(Rc::new(slint::VecModel::from(dividers)).into());
+    if placements.len() < 2 {
+        window.set_workspace_panes(
+            Rc::new(slint::VecModel::from(Vec::<WorkspacePane>::new())).into(),
+        );
+        return;
+    }
+    let active_id = workspace.active_id();
+    let mut panes = Vec::with_capacity(placements.len());
+    for (id, rect) in placements {
+        let Some(tab) = workspace.find(id) else {
+            continue;
+        };
+        let mut tab = tab.borrow_mut();
+        let size = crate::pane_terminal_grid(window, rect);
+        if tab.terminal.size() != size {
+            if let Err(error) = tab.terminal.resize(size.0, size.1, 0, 0) {
+                window.set_status(format!("Terminal pane resize failed: {error}").into());
+                continue;
+            }
+            tab.reported_size = None;
+        }
+        if let Err(error) = tab.terminal.set_cell_pixel_size(
+            window.get_cell_width().ceil().max(1.0) as u32,
+            window.get_cell_height().ceil().max(1.0) as u32,
+        ) {
+            window.set_status(format!("Terminal pane render failed: {error}").into());
+            continue;
+        }
+        let Ok((_, rows, images)) = tab.terminal.render() else {
+            window.set_status("Terminal pane render failed.".into());
+            continue;
+        };
+        panes.push(WorkspacePane {
+            id,
+            title: tab.title.clone().into(),
+            active: id == active_id,
+            x: rect.x,
+            y: rect.y,
+            width: rect.width,
+            height: rect.height,
+            rows: Rc::new(slint::VecModel::from(rows)).into(),
+            images: Rc::new(slint::VecModel::from(images)).into(),
+        });
+    }
+    window.set_workspace_panes(Rc::new(slint::VecModel::from(panes)).into());
 }
 
 fn show_active_tab(window: &MainWindow, tab: &mut BrowserTab) {
@@ -267,6 +502,78 @@ pub fn run(window: &MainWindow) -> slint::Timer {
     let pending_close_tab = Rc::new(RefCell::new(None::<i32>));
     window.set_workspace_tabs_supported(true);
     window.set_session_title("No session".into());
+
+    let save_layout_workspace = Rc::clone(&workspace);
+    let save_layout_window = window.as_weak();
+    window.on_save_workspace_layout(move |name| {
+        let Some(window) = save_layout_window.upgrade() else {
+            return;
+        };
+        let (root, active_pane) = save_layout_workspace.borrow().layout_template();
+        match workspace_layouts::save(workspace_layouts::Layout {
+            name: name.to_string(),
+            root,
+            active_pane,
+        }) {
+            Ok(()) => {
+                crate::refresh_saved_workspace_layouts(&window);
+                window.set_selected_workspace_layout(name.clone());
+                window.set_workspace_layout_name(name.clone());
+                window.set_workspace_layout_status("Saved the current pane arrangement.".into());
+            }
+            Err(error) => window.set_workspace_layout_status(error.into()),
+        }
+    });
+
+    let restore_layout_workspace = Rc::clone(&workspace);
+    let restore_layout_window = window.as_weak();
+    window.on_restore_workspace_layout(move |name| {
+        let Some(window) = restore_layout_window.upgrade() else {
+            return;
+        };
+        if window.get_connecting() {
+            window.set_workspace_layout_status("Wait for the connection attempt to finish.".into());
+            return;
+        }
+        let Some(layout) = workspace_layouts::find(name.as_str()) else {
+            window.set_workspace_layout_status("Saved workspace layout was not found.".into());
+            crate::refresh_saved_workspace_layouts(&window);
+            return;
+        };
+        if !restore_layout_workspace.borrow_mut().restore_layout(
+            &layout.root,
+            layout.active_pane,
+            terminal_grid(&window),
+        ) {
+            window.set_workspace_layout_status("The saved workspace layout is invalid.".into());
+            return;
+        }
+        let workspace = restore_layout_workspace.borrow();
+        let active = workspace.active();
+        show_active_tab(&window, &mut active.borrow_mut());
+        refresh_tabs(&window, &workspace);
+        window.set_settings_visible(false);
+        window.set_workspace_layout_status(
+            "Opened fresh sessions from the saved layout. No remote connection was resumed.".into(),
+        );
+    });
+
+    let remove_layout_window = window.as_weak();
+    window.on_remove_workspace_layout(move |name| {
+        let Some(window) = remove_layout_window.upgrade() else {
+            return;
+        };
+        match workspace_layouts::remove(name.as_str()) {
+            Ok(true) => {
+                crate::refresh_saved_workspace_layouts(&window);
+                window.set_selected_workspace_layout("".into());
+                window.set_workspace_layout_status("Removed the saved layout.".into());
+            }
+            Ok(false) => window.set_workspace_layout_status("Saved layout was not found.".into()),
+            Err(error) => window.set_workspace_layout_status(error.into()),
+        }
+    });
+
     window.set_status("Connect through a user-managed secure gateway".into());
     refresh_tabs(window, &workspace.borrow());
 
@@ -320,6 +627,105 @@ pub fn run(window: &MainWindow) -> slint::Timer {
             return;
         }
         refresh_tabs(&window, &move_workspace.borrow());
+    });
+
+    let split_workspace = Rc::clone(&workspace);
+    let split_window = window.as_weak();
+    window.on_split_workspace_pane(move |orientation| {
+        let Some(window) = split_window.upgrade() else {
+            return;
+        };
+        if window.get_connecting() {
+            return;
+        }
+        let orientation = match orientation {
+            0 => Orientation::Horizontal,
+            1 => Orientation::Vertical,
+            _ => return,
+        };
+        let mut workspace = split_workspace.borrow_mut();
+        if workspace
+            .split_active(terminal_grid(&window), orientation)
+            .is_none()
+        {
+            return;
+        }
+        let active = workspace.active();
+        show_active_tab(&window, &mut active.borrow_mut());
+        window.set_status("Split pane · connect through a secure gateway".into());
+        refresh_tabs(&window, &workspace);
+    });
+
+    let focus_workspace = Rc::clone(&workspace);
+    let focus_window = window.as_weak();
+    window.on_focus_workspace_pane(move |direction| {
+        let Some(window) = focus_window.upgrade() else {
+            return;
+        };
+        let direction = match direction {
+            0 => Direction::Left,
+            1 => Direction::Right,
+            2 => Direction::Up,
+            3 => Direction::Down,
+            _ => return,
+        };
+        let mut workspace = focus_workspace.borrow_mut();
+        if !workspace.focus_pane_direction(direction) {
+            return;
+        }
+        let active = workspace.active();
+        show_active_tab(&window, &mut active.borrow_mut());
+        refresh_tabs(&window, &workspace);
+    });
+
+    let resize_workspace = Rc::clone(&workspace);
+    let resize_window = window.as_weak();
+    window.on_resize_workspace_pane(move |direction, amount| {
+        let Some(window) = resize_window.upgrade() else {
+            return;
+        };
+        let direction = match direction {
+            0 => Direction::Right,
+            1 => Direction::Down,
+            _ => return,
+        };
+        let mut workspace = resize_workspace.borrow_mut();
+        if !workspace.adjust_active_pane(direction, amount) {
+            return;
+        }
+        refresh_tabs(&window, &workspace);
+    });
+
+    let drag_workspace = Rc::clone(&workspace);
+    let drag_window = window.as_weak();
+    window.on_drag_workspace_divider(move |id, amount| {
+        let Some(window) = drag_window.upgrade() else {
+            return;
+        };
+        if id < 0 {
+            return;
+        }
+        let mut workspace = drag_workspace.borrow_mut();
+        if workspace.adjust_divider(id as usize, amount) {
+            refresh_tabs(&window, &workspace);
+        }
+    });
+
+    let restore_workspace = Rc::clone(&workspace);
+    let restore_window = window.as_weak();
+    window.on_restore_closed_workspace_tab(move || {
+        let Some(window) = restore_window.upgrade() else {
+            return;
+        };
+        if window.get_connecting() || !restore_workspace.borrow_mut().restore_closed_tab() {
+            return;
+        }
+        let workspace = restore_workspace.borrow();
+        let active = workspace.active();
+        show_active_tab(&window, &mut active.borrow_mut());
+        window.set_input_error("".into());
+        window.set_status("Restored tab · session remains disconnected".into());
+        refresh_tabs(&window, &workspace);
     });
 
     let request_workspace = Rc::clone(&workspace);
@@ -404,6 +810,58 @@ pub fn run(window: &MainWindow) -> slint::Timer {
     });
     let literal = Rc::clone(&send);
     window.on_send_text(move |text| literal(text.as_str().as_bytes()));
+    let pending_paste = Rc::new(RefCell::new(None::<Zeroizing<String>>));
+    let request_paste_pending = Rc::clone(&pending_paste);
+    let request_paste_send = Rc::clone(&send);
+    let request_paste_window = window.as_weak();
+    window.on_request_terminal_paste(move |text| {
+        let Some(window) = request_paste_window.upgrade() else {
+            return;
+        };
+        if !window.get_input_ready() {
+            return;
+        }
+        let pasted = Zeroizing::new(text.to_string());
+        match crate::paste::assess(&pasted) {
+            crate::paste::PasteAssessment::Empty => {}
+            crate::paste::PasteAssessment::Send => request_paste_send(pasted.as_bytes()),
+            crate::paste::PasteAssessment::Review => {
+                let mut pending = request_paste_pending.borrow_mut();
+                if pending.is_some() {
+                    return;
+                }
+                window.set_terminal_paste_text(crate::paste::review_preview(&pasted).into());
+                *pending = Some(pasted);
+                window.set_terminal_paste_review_visible(true);
+            }
+            crate::paste::PasteAssessment::TooLarge => {
+                window.set_status("Clipboard text exceeds the 64 KiB paste limit.".into());
+            }
+        }
+    });
+    let confirm_paste_pending = Rc::clone(&pending_paste);
+    let confirm_paste_send = Rc::clone(&send);
+    let confirm_paste_window = window.as_weak();
+    window.on_confirm_terminal_paste(move || {
+        let Some(window) = confirm_paste_window.upgrade() else {
+            confirm_paste_pending.borrow_mut().take();
+            return;
+        };
+        let Some(text) = confirm_paste_pending.borrow_mut().take() else {
+            return;
+        };
+        window.set_terminal_paste_text("".into());
+        if window.get_input_ready() {
+            confirm_paste_send(text.as_bytes());
+        } else {
+            window.set_status("Paste canceled because the terminal session is not ready.".into());
+        }
+        window.invoke_dismiss_terminal_paste_review();
+    });
+    let cancel_paste_pending = Rc::clone(&pending_paste);
+    window.on_cancel_terminal_paste(move || {
+        cancel_paste_pending.borrow_mut().take();
+    });
     let pressed_workspace = Rc::clone(&key_workspace);
     let pressed_send = Rc::clone(&send);
     window.on_send_key(move |text, name, control, alt, shift| {
@@ -763,30 +1221,47 @@ pub fn run(window: &MainWindow) -> slint::Timer {
             let active_changed = active_id != previous_active_id;
             previous_active_id = active_id;
             let tab_snapshot = timer_workspace.borrow().tabs.clone();
+            let placements = timer_workspace.borrow().pane_placements();
             let mut changed = active_changed;
             let mut tabs_changed = active_changed;
+            let mut pane_views_changed = false;
             let mut active_state = BrowserState::Idle;
 
             for tab_ref in tab_snapshot {
                 let mut tab = tab_ref.borrow_mut();
                 let is_active = tab.id == active_id;
-                if is_active {
-                    if tab.terminal.size() != (rows, columns) {
-                        if let Err(error) = tab.terminal.resize(rows, columns, 0, 0) {
+                let pane_size = if placements.len() > 1 {
+                    placements
+                        .iter()
+                        .find(|(id, _)| *id == tab.id)
+                        .map(|(_, rect)| crate::pane_terminal_grid(&window, *rect))
+                } else if is_active {
+                    Some((rows, columns))
+                } else {
+                    None
+                };
+                if let Some(size) = pane_size {
+                    if tab.terminal.size() != size {
+                        if let Err(error) = tab.terminal.resize(size.0, size.1, 0, 0) {
                             window.set_status(format!("Terminal resize failed: {error}").into());
+                        } else {
+                            tab.reported_size = None;
                         }
-                        changed = true;
+                        if is_active {
+                            changed = true;
+                        }
+                        pane_views_changed = true;
                     }
                     if tab.state == BrowserState::Running
-                        && tab.reported_size != Some((rows, columns))
+                        && tab.reported_size != Some(size)
                         && let Some(socket) = tab.socket.as_ref()
                         && socket.ready_state() == WebSocket::OPEN
                         && let Ok(message) = serde_json::to_string(&serde_json::json!({
-                            "type": "resize", "rows": rows, "columns": columns
+                            "type": "resize", "rows": size.0, "columns": size.1
                         }))
                         && socket.send_with_str(&message).is_ok()
                     {
-                        tab.reported_size = Some((rows, columns));
+                        tab.reported_size = Some(size);
                     }
                 }
 
@@ -825,12 +1300,20 @@ pub fn run(window: &MainWindow) -> slint::Timer {
                             _ => {}
                         }
                     }
+                    if placements.len() > 1 && placements.iter().any(|(id, _)| *id == tab.id) {
+                        pane_views_changed = true;
+                    }
                     if is_active {
                         changed = true;
                     }
                 }
-                if tab.terminal.advance_animations() && is_active {
-                    changed = true;
+                if tab.terminal.advance_animations() {
+                    if is_active {
+                        changed = true;
+                    } else if placements.len() > 1 && placements.iter().any(|(id, _)| *id == tab.id)
+                    {
+                        pane_views_changed = true;
+                    }
                 }
                 if tab.state != tab.previous_state {
                     tab.previous_state = tab.state.clone();
@@ -932,9 +1415,14 @@ pub fn run(window: &MainWindow) -> slint::Timer {
                     window.set_status(status.into());
                 }
             }
+            if changed && placements.len() > 1 {
+                pane_views_changed = true;
+            }
             drop(active);
             if tabs_changed {
                 refresh_tabs(&window, &timer_workspace.borrow());
+            } else if pane_views_changed {
+                refresh_workspace_panes(&window, &timer_workspace.borrow());
             }
             web_accessibility::sync_connection_controls(&window);
         },

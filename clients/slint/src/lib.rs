@@ -3,6 +3,13 @@
 slint::include_modules!();
 use slint::Model;
 
+#[cfg(target_os = "android")]
+thread_local! {
+    static ANDROID_MAIN_WINDOW: std::cell::RefCell<Option<slint::Weak<MainWindow>>> = const {
+        std::cell::RefCell::new(None)
+    };
+}
+
 mod action_catalog;
 mod appearance;
 #[cfg(not(target_arch = "wasm32"))]
@@ -10,22 +17,89 @@ mod credentials;
 mod host_keys;
 #[cfg(not(target_arch = "wasm32"))]
 mod native_workspace;
+mod pane_layout;
+mod paste;
 #[cfg(not(target_arch = "wasm32"))]
 mod private_key_import;
 mod profiles;
+mod sixel;
 mod terminal_core;
 mod terminal_search;
 #[cfg(target_arch = "wasm32")]
 mod web_accessibility;
 #[cfg(target_arch = "wasm32")]
 mod web_workspace;
+mod workspace_layouts;
 mod workspace_order;
+#[cfg(not(target_arch = "wasm32"))]
+mod workspace_sets;
 
 #[cfg(not(target_arch = "wasm32"))]
 pub mod session;
 
 pub fn run() {
     let window = MainWindow::new().expect("failed to create kwiNG window");
+    initialize_window(&window);
+
+    #[cfg(target_os = "android")]
+    ANDROID_MAIN_WINDOW.with_borrow_mut(|main_window| *main_window = Some(window.as_weak()));
+
+    #[cfg(not(target_arch = "wasm32"))]
+    let _native_session_timer = match run_native_terminal(&window) {
+        Ok(timer) => Some(timer),
+        Err(error) => {
+            window.set_status(format!("Could not start terminal: {error}").into());
+            None
+        }
+    };
+
+    #[cfg(target_arch = "wasm32")]
+    let _web_session_timer = run_web_terminal(&window);
+
+    let run_result = window.run();
+
+    #[cfg(target_os = "android")]
+    ANDROID_MAIN_WINDOW.with_borrow_mut(|main_window| main_window.take());
+
+    if let Err(error) = run_result {
+        eprintln!("kwiNG Slint client stopped: {error}");
+    }
+}
+
+#[cfg(target_os = "android")]
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_io_github_snapetech_1org_kwing_MainActivity_nativeBackPressed(
+    _env: *mut jni::sys::JNIEnv,
+    _class: jni::sys::jclass,
+) {
+    let _ = slint::invoke_from_event_loop(|| {
+        ANDROID_MAIN_WINDOW.with_borrow(|main_window| {
+            let Some(window) = main_window.as_ref().and_then(slint::Weak::upgrade) else {
+                return;
+            };
+            window
+                .window()
+                .dispatch_event(slint::platform::WindowEvent::KeyPressed {
+                    text: slint::platform::Key::Escape.into(),
+                });
+            window
+                .window()
+                .dispatch_event(slint::platform::WindowEvent::KeyReleased {
+                    text: slint::platform::Key::Escape.into(),
+                });
+        });
+    });
+}
+
+pub(crate) fn initialize_window(window: &MainWindow) {
+    appearance::select_initial_locale();
+    refresh_saved_settings_profiles(window);
+    window.set_locale_names(
+        std::rc::Rc::new(slint::VecModel::from(appearance::locale_names())).into(),
+    );
+    window.set_locale_index(appearance::locale_index() as i32);
+    window.on_load_locale(|| appearance::locale_index() as i32);
+    window.on_save_locale(|index| appearance::save_locale(index.max(0) as usize));
     window.on_open_terminal_link(|value| {
         let Some(uri) = terminal_core::TerminalCore::normalize_hyperlink_uri(value.as_str()) else {
             return false;
@@ -39,6 +113,229 @@ pub fn run() {
     window.on_save_font(appearance::save);
     window.set_app_shortcuts(appearance::load_app_shortcuts());
     window.on_save_app_shortcuts(appearance::save_app_shortcuts);
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        window.set_workspace_recovery_supported(true);
+        window.set_workspace_recovery_enabled(appearance::workspace_recovery_enabled());
+        let recovery_window = window.as_weak();
+        window.on_save_workspace_recovery_enabled(move |enabled| {
+            let Some(window) = recovery_window.upgrade() else {
+                return false;
+            };
+            native_workspace::set_workspace_recovery_enabled(&window, enabled)
+        });
+    }
+    let save_named_profile_window = window.as_weak();
+    window.on_save_named_settings_profile(move |name, replace| {
+        let Some(window) = save_named_profile_window.upgrade() else {
+            return false;
+        };
+        match appearance::save_named_settings_profile(name.as_str(), replace) {
+            Ok(saved_name) => {
+                refresh_saved_settings_profiles(&window);
+                window.set_selected_settings_profile(saved_name.clone().into());
+                window.set_settings_profile_name(saved_name.into());
+                window.set_settings_profile_status(
+                    "Saved named settings profile on this device.".into(),
+                );
+                true
+            }
+            Err(error) => {
+                window.set_settings_profile_status(error.into());
+                false
+            }
+        }
+    });
+    window.on_load_named_settings_profile(|name| {
+        appearance::named_settings_profile_json(name.as_str())
+            .unwrap_or_default()
+            .into()
+    });
+    let remove_named_profile_window = window.as_weak();
+    window.on_remove_named_settings_profile(move |name| {
+        let Some(window) = remove_named_profile_window.upgrade() else {
+            return false;
+        };
+        match appearance::remove_named_settings_profile(name.as_str()) {
+            Ok(removed_name) => {
+                refresh_saved_settings_profiles(&window);
+                if window.get_selected_settings_profile().as_str() == removed_name {
+                    window.set_selected_settings_profile("".into());
+                    window.set_settings_profile_name("".into());
+                }
+                window.set_settings_profile_status("Removed saved settings profile.".into());
+                true
+            }
+            Err(error) => {
+                window.set_settings_profile_status(error.into());
+                false
+            }
+        }
+    });
+    let pending_settings_profile =
+        std::rc::Rc::new(std::cell::RefCell::new(None::<appearance::SettingsProfile>));
+    let export_settings_window = window.as_weak();
+    window.on_export_settings_profile(move || {
+        let Some(window) = export_settings_window.upgrade() else {
+            return "".into();
+        };
+        let json = appearance::export_settings_profile();
+        window.set_settings_profile_json(json.clone().into());
+        window.set_settings_profile_status(
+            "Exported the current preferences. Copy the JSON to move them to another device."
+                .into(),
+        );
+        json.into()
+    });
+    let preview_settings_window = window.as_weak();
+    let preview_settings_profile = std::rc::Rc::clone(&pending_settings_profile);
+    window.on_preview_settings_profile(move |json| {
+        let Some(window) = preview_settings_window.upgrade() else {
+            return;
+        };
+        match appearance::parse_settings_profile(json.as_str()) {
+            Ok(profile) => {
+                let shortcuts = if profile.app_shortcuts {
+                    "app shortcuts"
+                } else {
+                    "terminal shortcuts"
+                };
+                let language = appearance::locale_label(&profile.locale);
+                window.set_settings_profile_status(
+                    format!(
+                        "Ready to apply: {} theme, {:.1} pt default font, {shortcuts}, {language} language.",
+                        profile.theme, profile.font_size_pt,
+                    )
+                    .into(),
+                );
+                *preview_settings_profile.borrow_mut() = Some(profile);
+                window.set_settings_profile_ready(true);
+            }
+            Err(error) => {
+                preview_settings_profile.borrow_mut().take();
+                window.set_settings_profile_status(error.into());
+                window.set_settings_profile_ready(false);
+            }
+        }
+    });
+    let apply_settings_window = window.as_weak();
+    let apply_settings_profile = std::rc::Rc::clone(&pending_settings_profile);
+    window.on_apply_settings_profile(move || {
+        let Some(window) = apply_settings_window.upgrade() else {
+            return;
+        };
+        let Some(profile) = apply_settings_profile.borrow_mut().take() else {
+            window.set_settings_profile_status(
+                "Review a valid settings profile before applying it.".into(),
+            );
+            window.set_settings_profile_ready(false);
+            return;
+        };
+        if !appearance::save_settings_profile(&profile) {
+            window.set_settings_profile_status(
+                "Could not save the settings profile on this device.".into(),
+            );
+            window.set_settings_profile_ready(false);
+            return;
+        }
+        if !appearance::select_locale(&profile.locale) {
+            window.set_settings_profile_status(
+                "Could not activate the language in this settings profile.".into(),
+            );
+            window.set_settings_profile_ready(false);
+            return;
+        }
+        window.invoke_apply_imported_settings(
+            profile.theme.clone().into(),
+            profile.font_size_pt,
+            profile.app_shortcuts,
+            appearance::locale_index_for(&profile.locale) as i32,
+        );
+        window.set_settings_profile_json(appearance::export_settings_profile().into());
+        window.set_settings_profile_status("Preferences applied and saved on this device.".into());
+        window.set_settings_profile_ready(false);
+        window.invoke_apply_terminal_theme(profile.theme.into());
+    });
+    let pending_layout_import = std::rc::Rc::new(std::cell::RefCell::new(None::<String>));
+    let export_layout_window = window.as_weak();
+    window.on_export_workspace_layouts(move || {
+        let Some(window) = export_layout_window.upgrade() else {
+            return "".into();
+        };
+        match workspace_layouts::export_json() {
+            Ok(json) => {
+                window.set_workspace_layout_profile_json(json.clone().into());
+                window.set_workspace_layout_profile_status(
+                    "Exported versioned pane layouts. The file contains no session data or credentials."
+                        .into(),
+                );
+                json.into()
+            }
+            Err(error) => {
+                window.set_workspace_layout_profile_status(error.into());
+                window.get_workspace_layout_profile_json()
+            }
+        }
+    });
+    let preview_layout_window = window.as_weak();
+    let preview_layout_pending = std::rc::Rc::clone(&pending_layout_import);
+    window.on_preview_workspace_layout_import(move |json| {
+        let Some(window) = preview_layout_window.upgrade() else {
+            return;
+        };
+        match workspace_layouts::parse_json(json.as_str()) {
+            Ok(layouts) if !layouts.is_empty() => {
+                window.set_workspace_layout_profile_status(
+                    format!("Ready to import {} saved pane layouts. Review matching names before applying.", layouts.len())
+                        .into(),
+                );
+                *preview_layout_pending.borrow_mut() = Some(json.to_string());
+                window.set_workspace_layout_profile_ready(true);
+            }
+            Ok(_) => {
+                preview_layout_pending.borrow_mut().take();
+                window.set_workspace_layout_profile_status("The import contains no saved layouts.".into());
+                window.set_workspace_layout_profile_ready(false);
+            }
+            Err(error) => {
+                preview_layout_pending.borrow_mut().take();
+                window.set_workspace_layout_profile_status(error.into());
+                window.set_workspace_layout_profile_ready(false);
+            }
+        }
+    });
+    let apply_layout_window = window.as_weak();
+    let apply_layout_pending = std::rc::Rc::clone(&pending_layout_import);
+    window.on_apply_workspace_layout_import(move || {
+        let Some(window) = apply_layout_window.upgrade() else {
+            return;
+        };
+        let Some(json) = apply_layout_pending.borrow_mut().take() else {
+            window.set_workspace_layout_profile_status(
+                "Review a valid layout profile before applying it.".into(),
+            );
+            window.set_workspace_layout_profile_ready(false);
+            return;
+        };
+        match workspace_layouts::import_json(&json, window.get_workspace_layout_replace_matching())
+        {
+            Ok(count) => {
+                refresh_saved_workspace_layouts(&window);
+                window.set_workspace_layout_profile_json(
+                    workspace_layouts::export_json().unwrap_or_default().into(),
+                );
+                window.set_workspace_layout_profile_status(
+                    format!("Imported {count} saved pane layouts.").into(),
+                );
+                window.set_workspace_layout_profile_ready(false);
+            }
+            Err(error) => {
+                *apply_layout_pending.borrow_mut() = Some(json);
+                window.set_workspace_layout_profile_status(error.into());
+                window.set_workspace_layout_profile_ready(true);
+            }
+        }
+    });
     window.on_lookup_host_key(|host, port| {
         let Ok(port) = port.as_str().trim().parse::<u16>() else {
             return "".into();
@@ -95,22 +392,6 @@ pub fn run() {
         window.set_ssh_supported(true);
         window.set_gateway_supported(true);
     }
-
-    #[cfg(not(target_arch = "wasm32"))]
-    let _native_session_timer = match run_native_terminal(&window) {
-        Ok(timer) => Some(timer),
-        Err(error) => {
-            window.set_status(format!("Could not start terminal: {error}").into());
-            None
-        }
-    };
-
-    #[cfg(target_arch = "wasm32")]
-    let _web_session_timer = run_web_terminal(&window);
-
-    if let Err(error) = window.run() {
-        eprintln!("kwiNG Slint client stopped: {error}");
-    }
 }
 
 fn refresh_saved_profiles(window: &MainWindow) {
@@ -122,6 +403,22 @@ fn refresh_saved_profiles(window: &MainWindow) {
     let profile_json = serde_json::to_string(&profiles).unwrap_or_else(|_| "[]".to_owned());
     window.set_saved_profile_json(profile_json.into());
     window.set_saved_profiles(std::rc::Rc::new(slint::VecModel::from(names)).into());
+}
+
+fn refresh_saved_settings_profiles(window: &MainWindow) {
+    let names = appearance::saved_settings_profile_names()
+        .into_iter()
+        .map(Into::into)
+        .collect::<Vec<slint::SharedString>>();
+    window.set_saved_settings_profiles(std::rc::Rc::new(slint::VecModel::from(names)).into());
+}
+
+pub(crate) fn refresh_saved_workspace_layouts(window: &MainWindow) {
+    let names = workspace_layouts::list()
+        .into_iter()
+        .map(|layout| layout.name.into())
+        .collect::<Vec<slint::SharedString>>();
+    window.set_saved_workspace_layouts(std::rc::Rc::new(slint::VecModel::from(names)).into());
 }
 
 fn install_profile_callbacks(window: &MainWindow) {
@@ -165,6 +462,7 @@ fn install_profile_callbacks(window: &MainWindow) {
             match profiles::save(profile.clone()) {
                 Ok(()) => {
                     refresh_saved_profiles(&window);
+                    refresh_saved_workspace_layouts(&window);
                     window.set_selected_profile(profile.name.clone().into());
                     window.set_profile_name(profile.name.into());
                     window.set_status(
@@ -263,13 +561,28 @@ fn install_action_callbacks(window: &MainWindow) {
             window.set_status(action.unavailable_reason);
             return;
         }
+        if let Some(index) = action_id
+            .strip_prefix("workspace.tab.select-")
+            .and_then(|number| number.parse::<usize>().ok())
+            .filter(|number| (1..=9).contains(number))
+        {
+            select_workspace_tab_index(&window, index - 1);
+            return;
+        }
         match action_id.as_str() {
             "appearance.settings" => window.set_settings_visible(true),
             "appearance.font.set-default" => window.invoke_save_font_as_default(),
             "profiles.export-json" => window.invoke_open_profile_export(),
             "profiles.import-json" => window.invoke_open_profile_import(),
             "terminal.find" => window.invoke_open_search(),
+            "terminal.search.previous" => {
+                window.invoke_search_terminal(window.get_search_query(), true)
+            }
+            "terminal.search.next" => {
+                window.invoke_search_terminal(window.get_search_query(), false)
+            }
             "terminal.review" => window.invoke_open_review(0, 0, 0, 0),
+            "terminal.paste" => window.invoke_paste_from_clipboard(),
             "terminal.scroll.older" => window.invoke_page_history(1),
             "terminal.scroll.newer" => window.invoke_page_history(-1),
             "terminal.scroll.latest" => window.set_history_offset(0),
@@ -299,6 +612,20 @@ fn install_action_callbacks(window: &MainWindow) {
                     window.invoke_request_close_workspace_tab(active_id);
                 }
             }
+            "workspace.tab.restore-closed" => window.invoke_restore_closed_workspace_tab(),
+            "workspace.pane.split-right" => window.invoke_split_workspace_pane(0),
+            "workspace.pane.split-down" => window.invoke_split_workspace_pane(1),
+            "workspace.pane.focus-left" => window.invoke_focus_workspace_pane(0),
+            "workspace.pane.focus-right" => window.invoke_focus_workspace_pane(1),
+            "workspace.pane.focus-up" => window.invoke_focus_workspace_pane(2),
+            "workspace.pane.focus-down" => window.invoke_focus_workspace_pane(3),
+            "workspace.pane.resize-horizontal" => window.invoke_resize_workspace_pane(0, 0.05),
+            "workspace.pane.resize-vertical" => window.invoke_resize_workspace_pane(1, 0.05),
+            "workspace.pane.shrink-horizontal" => window.invoke_resize_workspace_pane(0, -0.05),
+            "workspace.pane.shrink-vertical" => window.invoke_resize_workspace_pane(1, -0.05),
+            "workspace.layout.manage" => window.set_settings_visible(true),
+            "workspace.window.new" => window.invoke_new_workspace_window(),
+            "workspace.window-set.manage" => window.set_settings_visible(true),
             "workspace.tab.move-left" => window.invoke_move_workspace_tab(-1),
             "workspace.tab.move-right" => window.invoke_move_workspace_tab(1),
             _ => {}
@@ -311,8 +638,12 @@ fn select_adjacent_workspace_tab(window: &MainWindow, direction: i32) {
     if next_index < 0 {
         return;
     }
+    select_workspace_tab_index(window, next_index as usize);
+}
+
+fn select_workspace_tab_index(window: &MainWindow, index: usize) {
     let tabs = window.get_workspace_tabs();
-    if let Some(tab) = tabs.row_data(next_index as usize) {
+    if let Some(tab) = tabs.row_data(index) {
         window.invoke_select_workspace_tab(tab.id);
     }
 }
@@ -342,6 +673,20 @@ fn terminal_grid(window: &MainWindow) -> (u16, u16) {
     if width <= 0.0 || height <= 0.0 {
         // The native surface may not have received its first layout yet.
         return (28, 96);
+    }
+    appearance::grid(
+        width,
+        height,
+        window.get_cell_width(),
+        window.get_cell_height(),
+    )
+}
+
+pub(crate) fn pane_terminal_grid(window: &MainWindow, rect: pane_layout::Rect) -> (u16, u16) {
+    let width = (window.get_viewport_width() * rect.width - 4.0).max(0.0);
+    let height = (window.get_viewport_height() * rect.height - 30.0).max(0.0);
+    if width <= 0.0 || height <= 0.0 {
+        return (2, 2);
     }
     appearance::grid(
         width,
@@ -412,6 +757,20 @@ mod accessibility_tests {
     use super::*;
     use i_slint_backend_testing::{AccessibleRole, ElementHandle};
 
+    fn accessible_id_at_any_settings_scroll(window: &MainWindow, label: &str) -> Option<String> {
+        for offset in [
+            0.0, -40.0, -80.0, -120.0, -160.0, -200.0, -240.0, -280.0, -320.0, -360.0, -400.0,
+        ] {
+            window.set_settings_scroll_y(offset);
+            if let Some(control) = ElementHandle::find_by_accessible_label(window, label).next() {
+                return control
+                    .accessible_id()
+                    .map(|accessible_id| accessible_id.to_string());
+            }
+        }
+        None
+    }
+
     #[test]
     fn terminal_rows_expose_accessible_values_and_ids() {
         i_slint_backend_testing::init_no_event_loop();
@@ -460,6 +819,7 @@ mod accessibility_tests {
 
         let window = MainWindow::new().expect("create Slint settings test window");
         window.set_settings_visible(true);
+        window.set_settings_profile_status("Review a settings profile.".into());
 
         let theme = ElementHandle::find_by_accessible_label(
             &window,
@@ -468,7 +828,275 @@ mod accessibility_tests {
         .next()
         .expect("theme selector in Slint accessibility tree");
         assert_eq!(theme.accessible_role(), Some(AccessibleRole::Combobox));
+        assert_eq!(theme.accessible_id().unwrap().as_str(), "settings-theme");
         assert_eq!(theme.accessible_value().unwrap().as_str(), "Dark");
+
+        for (label, accessible_id) in [
+            (
+                "Appearance and keyboard settings profile JSON",
+                "settings-profile-json",
+            ),
+            ("Export", "settings-profile-export"),
+            ("Copy JSON", "settings-profile-copy"),
+            ("Review import", "settings-profile-review"),
+            ("Apply reviewed settings", "settings-profile-apply"),
+            ("Settings profile review status", "settings-profile-status"),
+        ] {
+            assert_eq!(
+                accessible_id_at_any_settings_scroll(&window, label).as_deref(),
+                Some(accessible_id),
+                "{label} control in Slint accessibility tree"
+            );
+        }
+    }
+
+    #[test]
+    fn named_settings_profiles_expose_accessible_controls() {
+        i_slint_backend_testing::init_no_event_loop();
+
+        let window = MainWindow::new().expect("create named settings profile test window");
+        window.set_saved_settings_profiles(
+            std::rc::Rc::new(slint::VecModel::from(vec!["Work".into()])).into(),
+        );
+        window.set_selected_settings_profile("Work".into());
+        window.set_settings_visible(true);
+        for (label, accessible_id) in [
+            (
+                "Named appearance and keyboard profile name",
+                "settings-profile-name",
+            ),
+            (
+                "Saved appearance and keyboard settings profiles",
+                "settings-profile-select",
+            ),
+            (
+                "Replace matching settings profile",
+                "settings-profile-replace",
+            ),
+            ("Save current settings", "settings-profile-save"),
+            ("Review saved settings", "settings-profile-load"),
+            ("Remove saved settings", "settings-profile-remove"),
+        ] {
+            assert_eq!(
+                accessible_id_at_any_settings_scroll(&window, label).as_deref(),
+                Some(accessible_id),
+                "{label} control in Slint accessibility tree"
+            );
+        }
+    }
+
+    #[test]
+    fn workspace_recovery_setting_is_searchable_and_accessible_on_native_clients() {
+        i_slint_backend_testing::init_no_event_loop();
+
+        let window = MainWindow::new().expect("create workspace recovery settings test window");
+        window.set_workspace_recovery_supported(true);
+        window.set_settings_visible(true);
+        window.set_settings_search_query("recovery privacy".into());
+
+        assert_eq!(
+            accessible_id_at_any_settings_scroll(
+                &window,
+                "Offer workspace recovery on next launch"
+            )
+            .as_deref(),
+            Some("settings-workspace-recovery")
+        );
+        let recovery = ElementHandle::find_by_accessible_label(
+            &window,
+            "Offer workspace recovery on next launch",
+        )
+        .next()
+        .expect("workspace recovery checkbox in the Slint accessibility tree");
+        assert_eq!(recovery.accessible_role(), Some(AccessibleRole::Checkbox));
+        assert_eq!(recovery.accessible_checked(), Some(true));
+        assert!(
+            ElementHandle::find_by_accessible_label(
+                &window,
+                "Application and terminal color theme"
+            )
+            .next()
+            .is_none(),
+            "recovery search should filter unrelated appearance settings"
+        );
+    }
+
+    #[test]
+    fn settings_search_filters_sections_case_insensitively() {
+        i_slint_backend_testing::init_no_event_loop();
+
+        let window = MainWindow::new().expect("create Slint settings search test window");
+        window.set_settings_visible(true);
+
+        let search =
+            ElementHandle::find_by_accessible_label(&window, "Search settings by name or task")
+                .next()
+                .expect("accessible settings search field");
+        assert_eq!(search.accessible_role(), Some(AccessibleRole::TextInput));
+        assert_eq!(search.accessible_id().unwrap().as_str(), "settings-search");
+
+        window.set_settings_search_query("  LaYoUt  ".into());
+        let search_value =
+            ElementHandle::find_by_accessible_label(&window, "Search settings by name or task")
+                .next()
+                .expect("settings search field remains visible");
+        assert_eq!(
+            search_value.accessible_value().unwrap().as_str(),
+            "  LaYoUt  "
+        );
+        let empty_results_visible =
+            ElementHandle::find_by_accessible_label(&window, "No settings match your search")
+                .next()
+                .is_some();
+        assert!(
+            ElementHandle::find_by_accessible_label(&window, "Saved pane layout name")
+                .next()
+                .is_some(),
+            "layout result should be visible (empty state visible: {empty_results_visible})"
+        );
+        assert!(
+            ElementHandle::find_by_accessible_label(
+                &window,
+                "Application and terminal color theme"
+            )
+            .next()
+            .is_none()
+        );
+
+        window.set_settings_search_query("named profile".into());
+        assert!(
+            ElementHandle::find_by_accessible_label(
+                &window,
+                "Named appearance and keyboard profile name"
+            )
+            .next()
+            .is_some()
+        );
+        assert!(
+            ElementHandle::find_by_accessible_label(
+                &window,
+                "Application and terminal color theme"
+            )
+            .next()
+            .is_none()
+        );
+
+        window.set_settings_search_query("not-in-settings".into());
+        assert!(
+            ElementHandle::find_by_accessible_label(&window, "No settings match your search")
+                .next()
+                .is_some()
+        );
+        assert!(
+            ElementHandle::find_by_accessible_label(&window, "Saved pane layout name")
+                .next()
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn terminal_toolbar_controls_expose_stable_accessible_ids() {
+        i_slint_backend_testing::init_no_event_loop();
+
+        let window = MainWindow::new().expect("create Slint toolbar accessibility test window");
+        for (label, accessible_id) in [
+            ("Open appearance settings", "settings-open"),
+            ("Find text in terminal scrollback", "terminal-find-open"),
+            (
+                "Paste text from the system clipboard into the terminal",
+                "terminal-paste",
+            ),
+            (
+                "Open terminal text input for input methods",
+                "terminal-text-input-open",
+            ),
+            ("Open searchable terminal actions", "terminal-actions-open"),
+            (
+                "Select, search and copy terminal output",
+                "terminal-review-open",
+            ),
+        ] {
+            let control = ElementHandle::find_by_accessible_label(&window, label)
+                .next()
+                .unwrap_or_else(|| panic!("toolbar control {label}"));
+            assert_eq!(control.accessible_id().unwrap().as_str(), accessible_id);
+        }
+        window.set_session_active(true);
+        window.invoke_open_terminal_text_input();
+        let text_input = ElementHandle::find_by_accessible_label(
+            &window,
+            "Terminal text input for keyboard and IME entry. Characters are sent immediately.",
+        )
+        .next()
+        .expect("desktop IME text input");
+        assert_eq!(
+            text_input.accessible_role(),
+            Some(AccessibleRole::TextInput)
+        );
+        assert_eq!(
+            text_input.accessible_id().unwrap().as_str(),
+            "terminal-text-input"
+        );
+        window.invoke_close_terminal_text_input();
+
+        window.set_mobile_input_supported(true);
+        let paste =
+            ElementHandle::find_by_accessible_label(&window, "Paste from clipboard into terminal")
+                .next()
+                .expect("mobile paste button");
+        assert_eq!(
+            paste.accessible_id().unwrap().as_str(),
+            "terminal-mobile-paste"
+        );
+    }
+
+    #[test]
+    fn terminal_search_match_controls_expose_stable_accessible_ids() {
+        i_slint_backend_testing::init_no_event_loop();
+
+        let window = MainWindow::new().expect("create Slint search accessibility test window");
+        window.set_search_visible(true);
+        for (label, accessible_id) in [
+            ("Previous search match", "terminal-search-previous"),
+            ("Next search match", "terminal-search-next"),
+        ] {
+            let control = ElementHandle::find_by_accessible_label(&window, label)
+                .next()
+                .unwrap_or_else(|| panic!("search control {label}"));
+            assert_eq!(control.accessible_id().unwrap().as_str(), accessible_id);
+        }
+    }
+
+    #[test]
+    fn ssh_connection_fields_expose_stable_accessible_ids() {
+        i_slint_backend_testing::init_no_event_loop();
+
+        let window = MainWindow::new().expect("create Slint SSH accessibility test window");
+        window.set_ssh_supported(true);
+        window.set_connection_panel_visible(true);
+
+        let profiles =
+            ElementHandle::find_by_accessible_label(&window, "Saved SSH connection profiles")
+                .next()
+                .expect("saved SSH profiles selector");
+        assert_eq!(profiles.accessible_role(), Some(AccessibleRole::Combobox));
+        assert_eq!(
+            profiles.accessible_id().unwrap().as_str(),
+            "ssh-profile-select"
+        );
+
+        let profile_name =
+            ElementHandle::find_by_accessible_label(&window, "Connection profile name")
+                .next()
+                .expect("SSH profile-name field");
+        assert_eq!(
+            profile_name.accessible_role(),
+            Some(AccessibleRole::TextInput)
+        );
+        assert_eq!(
+            profile_name.accessible_id().unwrap().as_str(),
+            "ssh-profile-name"
+        );
     }
 
     #[test]
@@ -502,6 +1130,10 @@ mod accessibility_tests {
         .next()
         .expect("action search field");
         assert_eq!(query.accessible_role(), Some(AccessibleRole::TextInput));
+        assert_eq!(
+            query.accessible_id().unwrap().as_str(),
+            "action-search-input"
+        );
 
         let action = ElementHandle::find_by_accessible_label(&window, "Find in scrollback")
             .next()
@@ -527,6 +1159,8 @@ mod accessibility_tests {
         );
         window.set_workspace_can_move_left(true);
         window.set_workspace_can_move_right(true);
+        window.set_workspace_can_restore(true);
+        window.set_workspace_can_split(true);
 
         for (label, accessible_id) in [
             ("Move current tab left", "workspace-tab-move-left"),
@@ -534,10 +1168,54 @@ mod accessibility_tests {
             ("Current tab, Production", "workspace-tab-7"),
             ("Close tab, Production", "workspace-tab-close-7"),
             ("Open a new terminal tab", "workspace-tab-new"),
+            ("Restore recently closed tab", "workspace-tab-restore"),
+            ("Split pane right", "workspace-pane-split-right"),
+            ("Split pane down", "workspace-pane-split-down"),
         ] {
             let control = ElementHandle::find_by_accessible_label(&window, label)
                 .next()
                 .unwrap_or_else(|| panic!("workspace control {label}"));
+            assert_eq!(control.accessible_id().unwrap().as_str(), accessible_id);
+        }
+    }
+
+    #[test]
+    fn window_close_review_exposes_named_choices_and_accessible_ids() {
+        i_slint_backend_testing::init_no_event_loop();
+
+        let window = MainWindow::new().expect("create Slint window-close review window");
+        window.set_window_close_review_visible(true);
+
+        for (label, accessible_id) in [
+            ("Keep sessions open", "window-close-cancel"),
+            ("Close kwiNG", "window-close-confirm"),
+        ] {
+            let control = ElementHandle::find_by_accessible_label(&window, label)
+                .next()
+                .unwrap_or_else(|| panic!("window-close control {label}"));
+            assert_eq!(control.accessible_id().unwrap().as_str(), accessible_id);
+        }
+    }
+
+    #[test]
+    fn terminal_paste_review_exposes_preview_and_named_choices() {
+        i_slint_backend_testing::init_no_event_loop();
+
+        let window = MainWindow::new().expect("create Slint paste-review window");
+        window.set_terminal_paste_text("command\\n\\u{1b}".into());
+        window.set_terminal_paste_review_visible(true);
+
+        for (label, accessible_id) in [
+            (
+                "Text waiting to be pasted into the terminal",
+                "terminal-paste-review-text",
+            ),
+            ("Cancel paste", "terminal-paste-review-cancel"),
+            ("Send paste", "terminal-paste-review-confirm"),
+        ] {
+            let control = ElementHandle::find_by_accessible_label(&window, label)
+                .next()
+                .unwrap_or_else(|| panic!("terminal-paste control {label}"));
             assert_eq!(control.accessible_id().unwrap().as_str(), accessible_id);
         }
     }

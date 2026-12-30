@@ -1,6 +1,9 @@
 // SPDX-FileCopyrightText: 2026 SnapeTech contributors
 // SPDX-License-Identifier: GPL-3.0-only
 
+use crate::sixel::{
+    Decoder as SixelDecoder, InputAdapter as SixelInputAdapter, InputSegment, SixelControl,
+};
 use crate::{TerminalImage, TerminalRow, TerminalSegment, terminal_search::SearchMatch};
 use anyhow::{Context, Result};
 use ghostty_vt::{
@@ -14,7 +17,7 @@ use ghostty_vt::{
         Event as MouseEvent, Position as MousePosition,
     },
     render::{CellIterator, ImageIterator, ImageLayer, RenderState, RowIterator},
-    screen::{CellSemanticContent, CellWide, RowSemanticPrompt},
+    screen::{CellSemanticContent, CellWide, RowSemanticPrompt, Screen, TrackedGridRef},
     search::{Search, Status as SearchStatus},
     selection::Selection,
     style::RgbColor,
@@ -33,9 +36,30 @@ const MAX_HYPERLINK_URI_BYTES: usize = 4096;
 const MAX_RENDERED_IMAGE_PIXELS: usize = 4_000_000;
 const MAX_RENDERED_IMAGE_CACHE_BYTES: usize = 32 * 1024 * 1024;
 const MAX_RENDERED_IMAGE_FRAME_BYTES: usize = 32 * 1024 * 1024;
+const MAX_SIXEL_IMAGE_COUNT: usize = 64;
+const MAX_SIXEL_IMAGE_BYTES: usize = 32 * 1024 * 1024;
+
+struct SixelPlacement {
+    origin: TrackedGridRef,
+    screen: Screen,
+    source: slint::Image,
+    width: f32,
+    height: f32,
+    pixel_bytes: usize,
+    frame_bytes: usize,
+}
+
 /// Per-session terminal state shared by the native and WebAssembly clients.
 /// All libghostty handles stay on the Slint event-loop thread.
 pub struct TerminalCore {
+    // Tracked references must be dropped before the terminal that owns them.
+    sixel_placements: Vec<SixelPlacement>,
+    sixel_decoder: SixelDecoder,
+    sixel_input: SixelInputAdapter,
+    sixel_display_mode: bool,
+    sixel_private_palette: bool,
+    sixel_cursor_right: bool,
+    sixel_register_count: u16,
     terminal: Terminal,
     key_encoder: KeyEncoder,
     mouse_encoder: MouseEncoder,
@@ -81,18 +105,36 @@ impl TerminalCore {
         terminal
             .set_default_bg_color(Some(background))
             .expect("libghostty-vt rejected the default background");
+        let mut device_attributes = ghostty_vt::terminal::DeviceAttributes::default();
+        device_attributes.primary = ghostty_vt::terminal::PrimaryDeviceAttributes::new(
+            ghostty_vt::terminal::ConformanceLevel::LEVEL_2,
+            &[
+                ghostty_vt::terminal::DeviceAttributeFeature::SIXEL,
+                ghostty_vt::terminal::DeviceAttributeFeature::ANSI_COLOR,
+            ],
+        );
+        terminal.set_device_attributes(Some(device_attributes));
         terminal.set_clipboard_write_policy(ghostty_vt::terminal::ClipboardWritePolicy::Deny);
         terminal
             .set_clipboard_write_max_bytes(Some(1024 * 1024))
             .expect("libghostty-vt rejected the clipboard limit");
-        terminal
-            .set_kitty_image_storage_limit(10_000_000)
-            .expect("libghostty-vt rejected the Kitty image storage limit");
+        if ghostty_vt::build_info::supports_kitty_graphics().unwrap_or(false) {
+            terminal
+                .set_kitty_image_storage_limit(10_000_000)
+                .expect("libghostty-vt rejected the Kitty image storage limit");
+        }
         let search = Search::new(&terminal).expect("libghostty-vt search allocation failed");
         let key_encoder = KeyEncoder::new().expect("libghostty-vt key encoder allocation failed");
         let mouse_encoder =
             MouseEncoder::new().expect("libghostty-vt mouse encoder allocation failed");
         Self {
+            sixel_placements: Vec::new(),
+            sixel_decoder: SixelDecoder::new().expect("Sixel palette initialization failed"),
+            sixel_input: SixelInputAdapter::default(),
+            sixel_display_mode: false,
+            sixel_private_palette: true,
+            sixel_cursor_right: false,
+            sixel_register_count: 256,
             terminal,
             key_encoder,
             mouse_encoder,
@@ -128,14 +170,251 @@ impl TerminalCore {
     }
 
     pub fn process(&mut self, bytes: &[u8]) -> Vec<Event> {
-        self.terminal.vt_write(bytes);
+        let mut events = Vec::new();
+        for segment in self.sixel_input.feed(bytes) {
+            match segment {
+                InputSegment::Terminal(bytes) => {
+                    self.terminal.vt_write(&bytes);
+                    events.extend(self.terminal.events());
+                }
+                InputSegment::Sixel(dcs) => {
+                    let _ = self.process_sixel(&dcs);
+                    events.extend(self.terminal.events());
+                }
+                InputSegment::Control(control) => {
+                    if let Some(reply) = self.apply_sixel_control(control) {
+                        events.push(Event::PtyWrite(reply));
+                    }
+                }
+            }
+        }
         if !bytes.is_empty() {
             self.animation_needs_scan = true;
         }
         if !self.search_query.is_empty() {
             let _ = self.search.feed(&self.terminal);
         }
-        self.terminal.events().collect()
+        events.extend(self.terminal.events());
+        events
+    }
+
+    fn apply_sixel_control(&mut self, control: SixelControl) -> Option<Vec<u8>> {
+        match control {
+            SixelControl::Reset => {
+                self.sixel_placements.clear();
+                let _ = self.sixel_decoder.reset();
+                self.sixel_display_mode = false;
+                self.sixel_private_palette = true;
+                self.sixel_cursor_right = false;
+                self.sixel_register_count = 256;
+            }
+            SixelControl::SoftReset => {
+                self.sixel_display_mode = false;
+                self.sixel_private_palette = true;
+                self.sixel_cursor_right = false;
+            }
+            SixelControl::DisplayMode(enabled) => self.sixel_display_mode = enabled,
+            SixelControl::PrivatePalette(enabled) => self.sixel_private_palette = enabled,
+            SixelControl::CursorRight(enabled) => self.sixel_cursor_right = enabled,
+            SixelControl::ModeQuery(mode) => {
+                let enabled = match mode {
+                    80 => self.sixel_display_mode,
+                    1070 => self.sixel_private_palette,
+                    8452 => self.sixel_cursor_right,
+                    _ => return None,
+                };
+                return Some(
+                    format!("\x1b[?{mode};{}$y", if enabled { 1 } else { 2 }).into_bytes(),
+                );
+            }
+            SixelControl::GraphicsQuery {
+                item,
+                action,
+                value,
+                extra: _,
+            } => {
+                let (status, response) = match (item, action) {
+                    (1, 1) => (0, Some(self.sixel_register_count.to_string())),
+                    (1, 2) => {
+                        self.sixel_register_count = 256;
+                        let _ = self.sixel_decoder.reset();
+                        (0, Some("256".to_owned()))
+                    }
+                    (1, 3) => match value.filter(|count| (1..=256).contains(count)) {
+                        Some(count) => {
+                            self.sixel_register_count = count;
+                            (0, Some(count.to_string()))
+                        }
+                        None => (3, None),
+                    },
+                    (1, 4) => (0, Some("256".to_owned())),
+                    (2, 1) => {
+                        let (rows, columns) = self.size();
+                        let width = usize::from(columns)
+                            .saturating_mul(self.cell_pixel_size.0 as usize)
+                            .clamp(1, 2048);
+                        let max_height = (2 * 1024 * 1024) / width;
+                        let height = usize::from(rows)
+                            .saturating_mul(self.cell_pixel_size.1 as usize)
+                            .clamp(1, 2048.min(max_height));
+                        if self.cell_pixel_size.0 == 0 || self.cell_pixel_size.1 == 0 {
+                            (3, None)
+                        } else {
+                            (0, Some(format!("{width};{height}")))
+                        }
+                    }
+                    (2, 4) => (0, Some("2048;1024".to_owned())),
+                    (2, 2 | 3) => (3, None),
+                    (1 | 2, _) => (2, None),
+                    _ => (1, None),
+                };
+                let mut reply = format!("\x1b[?{item};{status}");
+                if let Some(response) = response {
+                    reply.push(';');
+                    reply.push_str(&response);
+                }
+                reply.push('S');
+                return Some(reply.into_bytes());
+            }
+        }
+        None
+    }
+
+    fn process_sixel(&mut self, dcs: &[u8]) -> Result<()> {
+        let (mut image, transparent_background, corrected_width, corrected_height) = self
+            .sixel_decoder
+            .decode(dcs, self.sixel_private_palette, self.sixel_register_count)?;
+        let (rows, columns) = self.size();
+        let cell_width = if self.cell_pixel_size.0 == 0 {
+            8
+        } else {
+            self.cell_pixel_size.0
+        };
+        let cell_height = if self.cell_pixel_size.1 == 0 {
+            16
+        } else {
+            self.cell_pixel_size.1
+        };
+        let image_columns = corrected_width
+            .div_ceil(cell_width as usize)
+            .clamp(1, usize::from(columns.max(1)));
+        let image_rows = corrected_height.div_ceil(cell_height as usize).max(1);
+        let (display_width, display_height) = if self.sixel_display_mode {
+            let max_width = (usize::from(columns.max(1))).saturating_mul(cell_width as usize);
+            let max_height = (usize::from(rows.max(1))).saturating_mul(cell_height as usize);
+            let scale = (max_width as f32 / corrected_width as f32)
+                .min(max_height as f32 / corrected_height as f32)
+                .min(1.0);
+            let fitted_columns = ((corrected_width as f32 * scale).ceil() as usize)
+                .div_ceil(cell_width as usize)
+                .clamp(1, usize::from(columns.max(1)));
+            let fitted_rows = ((corrected_height as f32 * scale).ceil() as usize)
+                .div_ceil(cell_height as usize)
+                .clamp(1, usize::from(rows.max(1)));
+            (
+                fitted_columns.saturating_mul(cell_width as usize),
+                fitted_rows.saturating_mul(cell_height as usize),
+            )
+        } else {
+            (
+                image_columns.saturating_mul(cell_width as usize),
+                image_rows.saturating_mul(cell_height as usize),
+            )
+        };
+
+        if !transparent_background {
+            let background = self
+                .terminal
+                .bg_color()
+                .ok()
+                .flatten()
+                .or_else(|| self.terminal.default_bg_color().ok().flatten())
+                .unwrap_or(RgbColor { r: 0, g: 0, b: 0 });
+            for pixel in image.pixels.chunks_exact_mut(4) {
+                if pixel[3] == 0 {
+                    pixel.copy_from_slice(&[background.r, background.g, background.b, 255]);
+                }
+            }
+        }
+
+        let width = u32::try_from(image.width).context("convert Sixel image width")?;
+        let height = u32::try_from(image.height).context("convert Sixel image height")?;
+        let pixel_bytes = image.pixels.len();
+        let pixels = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(
+            &image.pixels,
+            width,
+            height,
+        );
+        let source = slint::Image::from_rgba8(pixels);
+        let origin = self
+            .terminal
+            .track_grid_ref(Point::Active(PointCoordinate {
+                x: if self.sixel_display_mode {
+                    0
+                } else {
+                    self.terminal
+                        .cursor_x()
+                        .context("read Sixel cursor column")?
+                },
+                y: if self.sixel_display_mode {
+                    0
+                } else {
+                    u32::from(self.terminal.cursor_y().context("read Sixel cursor row")?)
+                },
+            }))
+            .ok();
+        if let Some(origin) = origin {
+            while self.sixel_placements.len() >= MAX_SIXEL_IMAGE_COUNT
+                || self
+                    .sixel_placements
+                    .iter()
+                    .map(|placement| placement.pixel_bytes)
+                    .sum::<usize>()
+                    .saturating_add(pixel_bytes)
+                    > MAX_SIXEL_IMAGE_BYTES
+            {
+                if self.sixel_placements.is_empty() {
+                    break;
+                }
+                self.sixel_placements.remove(0);
+            }
+            if pixel_bytes <= MAX_SIXEL_IMAGE_BYTES {
+                self.sixel_placements.push(SixelPlacement {
+                    origin,
+                    screen: self.terminal.active_screen().unwrap_or(Screen::Primary),
+                    source,
+                    width: display_width as f32,
+                    height: display_height as f32,
+                    pixel_bytes,
+                    frame_bytes: display_width
+                        .saturating_mul(display_height)
+                        .saturating_mul(4),
+                });
+            }
+        }
+
+        if !self.sixel_display_mode && rows > 0 && columns > 0 {
+            let advance_rows = image_rows.saturating_sub(usize::from(self.sixel_cursor_right));
+            let mut movement = Vec::with_capacity(advance_rows.saturating_mul(2));
+            for _ in 0..advance_rows {
+                movement.extend_from_slice(b"\x1bD");
+            }
+            if !movement.is_empty() {
+                self.terminal.vt_write(&movement);
+            }
+            if self.sixel_cursor_right {
+                let start_x = self.terminal.cursor_x().ok();
+                self.terminal
+                    .vt_write(format!("\x1b[{image_columns}C").as_bytes());
+                let end_x = self.terminal.cursor_x().ok();
+                if start_x.zip(end_x).is_none_or(|(start, end)| {
+                    usize::try_from(end.saturating_sub(start)).ok() != Some(image_columns)
+                }) {
+                    self.terminal.vt_write(b"\x1bD\r");
+                }
+            }
+        }
+        Ok(())
     }
 
     pub fn resize(
@@ -737,13 +1016,26 @@ impl TerminalCore {
                 accessible_rows.push(accessible_line);
             }
         }
-        let images = render_kitty_images(
+        let mut images = render_kitty_images(
             &self.terminal,
             &mut self.image_iterator,
             &mut self.image_cache,
             self.cell_pixel_size,
             &snapshot,
         )?;
+        let kitty_frame_bytes = images.iter().fold(0_usize, |total, image| {
+            let width = image.width.max(0.0).ceil() as usize;
+            let height = image.height.max(0.0).ceil() as usize;
+            total.saturating_add(width.saturating_mul(height).saturating_mul(4))
+        });
+        images.extend(render_sixel_images(
+            &self.sixel_placements,
+            self.terminal.active_screen().unwrap_or(Screen::Primary),
+            viewport_top,
+            row_count,
+            self.cell_pixel_size,
+            MAX_RENDERED_IMAGE_FRAME_BYTES.saturating_sub(kitty_frame_bytes),
+        ));
         snapshot
             .clean()
             .context("clear terminal render dirtiness")?;
@@ -794,6 +1086,48 @@ impl DecodePng for BoundedPngDecoder {
             data: pixels,
         })
     }
+}
+
+fn render_sixel_images(
+    placements: &[SixelPlacement],
+    active_screen: Screen,
+    viewport_top: usize,
+    row_count: u16,
+    cell_pixel_size: (u32, u32),
+    mut frame_budget: usize,
+) -> Vec<TerminalImage> {
+    if cell_pixel_size.0 == 0 || cell_pixel_size.1 == 0 {
+        return Vec::new();
+    }
+    let cell_width = cell_pixel_size.0 as f32;
+    let cell_height = cell_pixel_size.1 as f32;
+    let viewport_height = f32::from(row_count) * cell_height;
+    let mut images = Vec::new();
+    for placement in placements {
+        if placement.screen != active_screen || !placement.origin.has_value() {
+            continue;
+        }
+        let Ok(Some(point)) = placement.origin.point(PointSpace::Screen) else {
+            continue;
+        };
+        if placement.frame_bytes > frame_budget {
+            continue;
+        }
+        let y = (i64::from(point.y) - viewport_top as i64) as f32 * cell_height;
+        if y >= viewport_height || y + placement.height <= 0.0 {
+            continue;
+        }
+        frame_budget = frame_budget.saturating_sub(placement.frame_bytes);
+        images.push(TerminalImage {
+            source: placement.source.clone(),
+            x: point.x as f32 * cell_width,
+            y,
+            width: placement.width,
+            height: placement.height,
+            layer: 2,
+        });
+    }
+    images
 }
 
 fn render_kitty_images(
@@ -1381,6 +1715,138 @@ mod tests {
         assert!(images[0].width > 0.0);
         assert!(images[0].height > 0.0);
         assert!(!terminal.advance_animations());
+    }
+
+    #[test]
+    fn renders_sixel_with_terminal_background_and_tracks_its_grid_anchor() {
+        let mut terminal = TerminalCore::new(4, 8);
+        terminal.set_cell_pixel_size(2, 3).unwrap();
+        terminal.process(b"\x1b[2;3H");
+        terminal.process(b"\x1bP7;0;0q\"1;1;2;2#1;2;100;0;0@\x1b\\");
+
+        let (_, _, images) = terminal.render().unwrap();
+        assert_eq!(images.len(), 1);
+        assert_eq!((images[0].x, images[0].y), (4.0, 3.0));
+        assert_eq!((images[0].width, images[0].height), (2.0, 3.0));
+        let pixels = images[0].source.to_rgba8().unwrap();
+        assert_eq!(&pixels.as_bytes()[..4], &[255, 0, 0, 255]);
+        let background = terminal.terminal.default_bg_color().unwrap().unwrap();
+        assert_eq!(
+            &pixels.as_bytes()[4..8],
+            &[background.r, background.g, background.b, 255]
+        );
+        assert_eq!(terminal.terminal.cursor_y().unwrap(), 2);
+    }
+
+    #[test]
+    fn sixel_fixed_screen_mode_anchors_at_home_and_preserves_cursor() {
+        let mut terminal = TerminalCore::new(4, 8);
+        terminal.set_cell_pixel_size(2, 3).unwrap();
+        terminal.process(b"\x1b[?80h\x1b[3;4H");
+        terminal.process(b"\x1bP7;0;0q\"1;1;2;2#1;2;100;0;0@\x1b\\");
+
+        let (_, _, images) = terminal.render().unwrap();
+        assert_eq!(images.len(), 1);
+        assert_eq!((images[0].x, images[0].y), (0.0, 0.0));
+        assert_eq!((images[0].width, images[0].height), (2.0, 3.0));
+        assert_eq!(terminal.terminal.cursor_x().unwrap(), 3);
+        assert_eq!(terminal.terminal.cursor_y().unwrap(), 2);
+
+        terminal.process(b"\x1bc");
+        assert!(terminal.render().unwrap().2.is_empty());
+    }
+
+    #[test]
+    fn sixel_fixed_screen_mode_fits_oversized_images_to_the_grid() {
+        let mut terminal = TerminalCore::new(4, 8);
+        terminal.set_cell_pixel_size(2, 3).unwrap();
+        terminal.process(b"\x1b[?80h");
+        terminal.process(b"\x1bP7;0;0q\"1;1;30;20#1;2;100;0;0@\x1b\\");
+
+        let (_, _, images) = terminal.render().unwrap();
+        assert_eq!(images.len(), 1);
+        assert_eq!((images[0].width, images[0].height), (16.0, 12.0));
+    }
+
+    #[test]
+    fn soft_reset_restores_sixel_modes_without_erasing_existing_images() {
+        let mut terminal = TerminalCore::new(4, 8);
+        terminal.set_cell_pixel_size(2, 3).unwrap();
+        terminal.process(b"\x1b[?80h");
+        terminal.process(b"\x1bP7;0;0q\"1;1;1;1#1;2;100;0;0@\x1b\\");
+        terminal.process(b"\x1b[!p");
+        assert_eq!(terminal.render().unwrap().2.len(), 1);
+
+        let events = terminal.process(b"\x1b[?80$p");
+        assert!(events.contains(&super::Event::PtyWrite(b"\x1b[?80;2$y".to_vec())));
+    }
+
+    #[test]
+    fn sixel_right_scroll_wraps_at_the_terminal_margin() {
+        let mut terminal = TerminalCore::new(4, 8);
+        terminal.set_cell_pixel_size(1, 1).unwrap();
+        terminal.process(b"\x1b[?8452h\x1b[2;8H");
+        terminal.process(b"\x1bP7;0;0q\"1;1;2;1#1;2;100;0;0@\x1b\\");
+
+        assert_eq!(terminal.terminal.cursor_x().unwrap(), 0);
+        assert_eq!(terminal.terminal.cursor_y().unwrap(), 2);
+        let (_, _, images) = terminal.render().unwrap();
+        assert_eq!(images.len(), 1);
+        assert_eq!((images[0].x, images[0].y), (7.0, 1.0));
+    }
+
+    #[test]
+    fn sixel_anchor_follows_content_into_and_out_of_scrollback() {
+        let mut terminal = TerminalCore::new(2, 8);
+        terminal.set_cell_pixel_size(1, 1).unwrap();
+        terminal.process(b"\x1b[?80h");
+        terminal.process(b"\x1bP7;1;0q\"1;1;1;1#1;2;100;0;0@\x1b\\");
+        terminal.process(b"\n\n\n");
+
+        let (_, _, bottom_images) = terminal.render().unwrap();
+        assert!(bottom_images.is_empty());
+        let (_, history) = terminal.history_state();
+        assert!(history > 0);
+        terminal.set_history_offset(history);
+        let (_, _, history_images) = terminal.render().unwrap();
+        assert_eq!(history_images.len(), 1);
+        assert_eq!((history_images[0].x, history_images[0].y), (0.0, 0.0));
+    }
+
+    #[test]
+    fn answers_sixel_mode_and_capability_queries_and_applies_register_limits() {
+        let mut terminal = TerminalCore::new(4, 8);
+        terminal.set_cell_pixel_size(2, 3).unwrap();
+        let events = terminal.process(b"\x1b[?80$p\x1b[?1;4;0S\x1b[?1;3;12S");
+        let replies = events
+            .into_iter()
+            .filter_map(|event| match event {
+                super::Event::PtyWrite(bytes) => Some(bytes),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(
+            replies,
+            [
+                b"\x1b[?80;2$y".to_vec(),
+                b"\x1b[?1;0;256S".to_vec(),
+                b"\x1b[?1;0;12S".to_vec(),
+            ]
+        );
+
+        terminal.process(b"\x1b[?1;3;1S");
+        terminal.process(b"\x1bP7;0;0q#1;2;100;0;0@\x1b\\");
+        assert!(terminal.render().unwrap().2.is_empty());
+        let events = terminal.process(b"\x1b[?1;2S\x1b[?1;1;0S");
+        assert!(events.contains(&super::Event::PtyWrite(b"\x1b[?1;0;256S".to_vec())));
+        assert!(events.contains(&super::Event::PtyWrite(b"\x1b[?1;0;256S".to_vec())));
+    }
+
+    #[test]
+    fn advertises_sixel_support_in_primary_device_attributes() {
+        let mut terminal = TerminalCore::new(4, 8);
+        let events = terminal.process(b"\x1b[c");
+        assert!(events.contains(&super::Event::PtyWrite(b"\x1b[?62;4;22c".to_vec())));
     }
 
     #[test]

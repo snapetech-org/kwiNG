@@ -40,6 +40,9 @@ pub trait SessionTransport: Send {
     fn resize(&mut self, rows: u16, columns: u16) -> Result<()>;
     fn drain_output(&mut self, max_bytes: usize) -> Vec<Vec<u8>>;
     fn state(&self) -> TransportState;
+    fn is_local_shell(&self) -> bool {
+        false
+    }
     fn respond_to_authentication(&mut self, _response: String) -> Result<()> {
         Err(anyhow::anyhow!(
             "session is not waiting for authentication input"
@@ -156,6 +159,10 @@ mod local_pty {
     }
 
     impl SessionTransport for LocalPtyTransport {
+        fn is_local_shell(&self) -> bool {
+            true
+        }
+
         fn write_input(&mut self, bytes: &[u8]) -> Result<()> {
             let writer = self
                 .writer
@@ -221,6 +228,79 @@ mod local_pty {
     impl Drop for LocalPtyTransport {
         fn drop(&mut self) {
             self.close();
+        }
+    }
+
+    #[cfg(all(test, unix))]
+    mod tests {
+        use super::LocalPtyTransport;
+        use crate::session::SessionTransport;
+        use std::thread;
+        use std::time::{Duration, Instant};
+
+        #[test]
+        fn local_pty_runs_a_shell_round_trip_and_resizes() {
+            let mut session = LocalPtyTransport::spawn(24, 80).expect("local PTY should start");
+            session
+                .resize(32, 96)
+                .expect("local PTY should accept a terminal resize");
+            let size = session
+                .pty
+                .lock()
+                .expect("local PTY lock should remain available")
+                .get_size()
+                .expect("local PTY should report its resized dimensions");
+            assert_eq!((size.rows, size.cols), (32, 96));
+
+            session
+                .write_input(
+                    b"stty -echo; printf '\\113\\127\\111\\116\\107\\137\\120\\124\\131\\137\\122\\105\\101\\104\\131\\n'\n",
+                )
+                .expect("local PTY should accept shell input");
+            let ready = collect_until(&mut session, b"KWING_PTY_READY", Duration::from_secs(5));
+            assert!(
+                ready
+                    .windows(b"KWING_PTY_READY".len())
+                    .any(|window| window == b"KWING_PTY_READY"),
+                "shell did not report readiness; output was {:?}",
+                String::from_utf8_lossy(&ready)
+            );
+
+            session
+                .write_input(
+                    b"printf '\\113\\127\\111\\116\\107\\137\\120\\124\\131\\137\\117\\125\\124\\120\\125\\124\\n'; exit\n",
+                )
+                .expect("local PTY should accept the final shell command");
+            let output = collect_until(&mut session, b"KWING_PTY_OUTPUT", Duration::from_secs(5));
+            assert!(
+                output
+                    .windows(b"KWING_PTY_OUTPUT".len())
+                    .any(|window| window == b"KWING_PTY_OUTPUT"),
+                "shell output did not arrive; output was {:?}",
+                String::from_utf8_lossy(&output)
+            );
+        }
+
+        fn collect_until(
+            session: &mut LocalPtyTransport,
+            expected: &[u8],
+            timeout: Duration,
+        ) -> Vec<u8> {
+            let deadline = Instant::now() + timeout;
+            let mut output = Vec::new();
+            while Instant::now() < deadline {
+                for chunk in session.drain_output(64 * 1024) {
+                    output.extend_from_slice(&chunk);
+                }
+                if output
+                    .windows(expected.len())
+                    .any(|window| window == expected)
+                {
+                    break;
+                }
+                thread::sleep(Duration::from_millis(10));
+            }
+            output
         }
     }
 }

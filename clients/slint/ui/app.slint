@@ -9,7 +9,9 @@ component PasswordInput inherits Rectangle {
     in property <color> theme-text: #e6edf3;
     in property <string> input-label: "SSH password";
     in property <string> input-placeholder: "Password is not saved";
+    in property <string> input-id: "";
     accessible-role: text-input;
+    accessible-id: root.input-id;
     accessible-label: root.input-label;
     accessible-value: "";
     accessible-placeholder-text: root.input-placeholder;
@@ -57,8 +59,9 @@ component TerminalSearchBar inherits HorizontalLayout {
         min-width: 120px;
         height: 38px;
         text <=> root.query;
-        placeholder-text: "Search terminal scrollback";
-        accessible-label: "Search terminal scrollback";
+        placeholder-text: @tr("Search terminal scrollback");
+        accessible-id: "terminal-search-input";
+        accessible-label: @tr("Search terminal scrollback");
         edited(text) => {
             root.result-status = "";
             root.search(text, false);
@@ -71,12 +74,14 @@ component TerminalSearchBar inherits HorizontalLayout {
     }
     Button {
         text: "↑";
-        accessible-label: "Previous search match";
+        accessible-id: "terminal-search-previous";
+        accessible-label: @tr("Previous search match");
         clicked => { root.search(root.query, true); query-input.focus(); }
     }
     Button {
         text: "↓";
-        accessible-label: "Next search match";
+        accessible-id: "terminal-search-next";
+        accessible-label: @tr("Next search match");
         clicked => { root.search(root.query, false); query-input.focus(); }
     }
     Text {
@@ -89,7 +94,8 @@ component TerminalSearchBar inherits HorizontalLayout {
     }
     Button {
         text: "×";
-        accessible-label: "Close terminal search";
+        accessible-id: "terminal-search-close";
+        accessible-label: @tr("Close terminal search");
         clicked => { root.close(); }
     }
 }
@@ -133,6 +139,28 @@ export struct WorkspaceTab {
     connected: bool,
 }
 
+export struct WorkspacePane {
+    id: int,
+    title: string,
+    active: bool,
+    x: float,
+    y: float,
+    width: float,
+    height: float,
+    rows: [TerminalRow],
+    images: [TerminalImage],
+}
+
+export struct WorkspaceDivider {
+    id: int,
+    vertical: bool,
+    x: float,
+    y: float,
+    width: float,
+    height: float,
+    extent: float,
+}
+
 export struct WorkspaceAction {
     id: string,
     label: string,
@@ -142,6 +170,259 @@ export struct WorkspaceAction {
     unavailable-reason: string,
 }
 
+component WorkspaceTerminalPane inherits Rectangle {
+    in property <int> pane-id: 0;
+    in property <string> pane-title: "Terminal";
+    in property <bool> active: false;
+    in property <[TerminalRow]> rows: [];
+    in property <[TerminalImage]> images: [];
+    in property <length> cell-width: 8px;
+    in property <length> cell-height: 16px;
+    in property <length> terminal-font: 12px;
+    in property <color> background-color: #0d1117;
+    in property <color> pane-border-color: #394453;
+    in property <color> pane-active-border-color: #65c8ff;
+    in property <color> foreground-color: #e6edf3;
+    callback focus-pane(int);
+    callback open-link(string);
+    callback scroll-history(int);
+    callback report-mouse(float, float, int, int, bool, bool, bool) -> bool;
+    callback open-review(int, int, int, int);
+    clip: true;
+    background: root.background-color;
+    border-color: root.active ? root.pane-active-border-color : root.pane-border-color;
+    border-width: root.active ? 2px : 1px;
+    accessible-role: region;
+    accessible-label: @tr("{} terminal pane", root.pane-title);
+    accessible-id: "workspace-pane-" + root.pane-id;
+
+    VerticalLayout {
+        spacing: 0px;
+        Rectangle {
+            height: 26px;
+            background: root.active ? #253849 : #171c24;
+            TouchArea {
+                accessible-role: button;
+                accessible-label: @tr("Focus terminal pane: {}", root.pane-title);
+                accessible-id: "workspace-pane-focus-" + root.pane-id;
+                accessible-action-default => { root.focus-pane(root.pane-id); }
+                clicked => { root.focus-pane(root.pane-id); }
+            }
+            Text {
+                x: 8px;
+                width: parent.width - 16px;
+                height: parent.height;
+                accessible-role: none;
+                text: root.pane-title;
+                color: root.foreground-color;
+                font-size: 11px;
+                overflow: elide;
+                vertical-alignment: center;
+            }
+        }
+        ScrollView {
+            vertical-stretch: 1;
+            horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+            VerticalLayout {
+                spacing: 0px;
+                for row[row-index] in root.rows: Rectangle {
+                    accessible-role: text;
+                    accessible-id: "terminal-pane-" + root.pane-id + "-row-" + row-index;
+                    accessible-label: row.accessible-label;
+                    accessible-value: row.accessible-value;
+                    width: root.width;
+                    height: root.cell-height;
+                    clip: true;
+                    background: transparent;
+                    TouchArea {
+                        enabled: true;
+                        private property <bool> mouse-captured: false;
+                        private property <int> captured-button: 0;
+                        private property <length> remainder: 0px;
+                        pointer-event(event) => {
+                            if (event.kind == PointerEventKind.down) {
+                                root.focus-pane(root.pane-id);
+                                let button = event.button == PointerEventButton.left ? 1
+                                    : event.button == PointerEventButton.right ? 2
+                                    : event.button == PointerEventButton.middle ? 3 : 0;
+                                if (button != 0 && root.report-mouse(
+                                    self.mouse-x / 1px,
+                                    row-index * root.cell-height / 1px + self.mouse-y / 1px,
+                                    0, button, event.modifiers.control,
+                                    event.modifiers.alt, event.modifiers.shift)) {
+                                    self.mouse-captured = true;
+                                    self.captured-button = button;
+                                }
+                            } else if (event.kind == PointerEventKind.move) {
+                                let button = self.mouse-captured ? self.captured-button : 0;
+                                root.report-mouse(
+                                    self.mouse-x / 1px,
+                                    row-index * root.cell-height / 1px + self.mouse-y / 1px,
+                                    2, button, event.modifiers.control,
+                                    event.modifiers.alt, event.modifiers.shift);
+                            } else if (event.kind == PointerEventKind.up) {
+                                if (self.mouse-captured) {
+                                    root.report-mouse(
+                                        self.mouse-x / 1px,
+                                        row-index * root.cell-height / 1px + self.mouse-y / 1px,
+                                        1, self.captured-button, event.modifiers.control,
+                                        event.modifiers.alt, event.modifiers.shift);
+                                    self.mouse-captured = false;
+                                    self.captured-button = 0;
+                                } else if (event.button == PointerEventButton.left
+                                    && (abs(self.mouse-x - self.pressed-x) >= 4px
+                                        || abs(self.mouse-y - self.pressed-y) >= 4px)) {
+                                    root.open-review(
+                                        row-index,
+                                        round(self.pressed-x / root.cell-width),
+                                        row-index,
+                                        round(self.mouse-x / root.cell-width));
+                                }
+                            }
+                        }
+                        scroll-event(event) => {
+                            if (event.delta-y == 0px || event.modifiers.control) { return reject; }
+                            if ((self.remainder < 0px) != (event.delta-y < 0px)) { self.remainder = 0px; }
+                            self.remainder += event.delta-y;
+                            let steps = round(self.remainder / max(1px, root.cell-height));
+                            self.remainder -= steps * max(1px, root.cell-height);
+                            if (steps != 0) {
+                                root.focus-pane(root.pane-id);
+                                root.scroll-history(steps);
+                                return accept;
+                            }
+                            reject
+                        }
+                    }
+                    for image in root.images: Image {
+                        visible: image.layer == 0
+                            && image.y < ((row-index + 1) * root.cell-height / 1px)
+                            && image.y + image.height > (row-index * root.cell-height / 1px);
+                        x: image.x * 1px;
+                        y: (image.y - row-index * root.cell-height / 1px) * 1px;
+                        width: image.width * 1px;
+                        height: image.height * 1px;
+                        source: image.source;
+                        accessible-label: @tr("Terminal graphic");
+                    }
+                    for segment in row.segments: Rectangle {
+                        x: segment.column * root.cell-width;
+                        width: segment.columns * root.cell-width;
+                        height: root.cell-height;
+                        background: segment.background;
+                    }
+                    for image in root.images: Image {
+                        visible: image.layer == 1
+                            && image.y < ((row-index + 1) * root.cell-height / 1px)
+                            && image.y + image.height > (row-index * root.cell-height / 1px);
+                        x: image.x * 1px;
+                        y: (image.y - row-index * root.cell-height / 1px) * 1px;
+                        width: image.width * 1px;
+                        height: image.height * 1px;
+                        source: image.source;
+                        accessible-label: @tr("Terminal graphic");
+                    }
+                    for segment in row.segments: Rectangle {
+                        x: segment.column * root.cell-width;
+                        width: segment.columns * root.cell-width;
+                        height: root.cell-height;
+                        background: transparent;
+                        Text {
+                            accessible-role: none;
+                            width: parent.width;
+                            height: parent.height;
+                            text: segment.text;
+                            color: segment.foreground;
+                            font-family: "monospace";
+                            font-size: root.terminal-font;
+                            font-weight: segment.bold ? 700 : 400;
+                            font-italic: segment.italic;
+                            opacity: segment.dim ? 0.7 : 1;
+                            vertical-alignment: center;
+                            wrap: no-wrap;
+                        }
+                        if segment.underline || !segment.hyperlink.is-empty: Rectangle {
+                            y: parent.height - 2px;
+                            width: parent.width;
+                            height: 1px;
+                                background: segment.hyperlink.is-empty ? segment.foreground : root.pane-active-border-color;
+                        }
+                        if !segment.hyperlink.is-empty: TouchArea {
+                            accessible-role: button;
+                            accessible-label: @tr("Open terminal link: {}", segment.text);
+                            accessible-action-default => {
+                                root.focus-pane(root.pane-id);
+                                root.open-link(segment.hyperlink);
+                            }
+                            clicked => {
+                                root.focus-pane(root.pane-id);
+                                root.open-link(segment.hyperlink);
+                            }
+                        }
+                    }
+                    for image in root.images: Image {
+                        visible: image.layer == 2
+                            && image.y < ((row-index + 1) * root.cell-height / 1px)
+                            && image.y + image.height > (row-index * root.cell-height / 1px);
+                        x: image.x * 1px;
+                        y: (image.y - row-index * root.cell-height / 1px) * 1px;
+                        width: image.width * 1px;
+                        height: image.height * 1px;
+                        source: image.source;
+                        accessible-label: @tr("Terminal graphic");
+                    }
+                    if row.cursor-visible: Rectangle {
+                        x: row.cursor-column * root.cell-width;
+                        y: 1px;
+                        width: 2px;
+                        height: parent.height - 2px;
+                        background: root.foreground-color;
+                    }
+                }
+            }
+        }
+    }
+}
+
+component WorkspacePaneDivider inherits Rectangle {
+    in property <int> divider-id: 0;
+    in property <bool> vertical: true;
+    in property <length> split-extent: 1px;
+    in property <color> divider-color: #394453;
+    in property <color> active-divider-color: #65c8ff;
+    callback resize-divider(int, float);
+    private property <bool> dragging: false;
+    private property <float> last-pointer: 0;
+    background: root.dragging ? root.active-divider-color : root.divider-color;
+    accessible-role: region;
+    accessible-label: @tr("Pane divider. Drag to resize, or use pane resize actions.");
+    accessible-id: "workspace-pane-divider-" + root.divider-id;
+    TouchArea {
+        pointer-event(event) => {
+            let pointer = root.vertical
+                ? (root.x + self.mouse-x) / 1px
+                : (root.y + self.mouse-y) / 1px;
+            if (event.kind == PointerEventKind.down) {
+                root.dragging = true;
+                root.last-pointer = pointer;
+                return EventResult.accept;
+            }
+            if (event.kind == PointerEventKind.move && root.dragging) {
+                let extent = root.split-extent / 1px;
+                let amount = (pointer - root.last-pointer) / max(1.0, extent);
+                root.last-pointer = pointer;
+                root.resize-divider(root.divider-id, amount);
+                return EventResult.accept;
+            }
+            if (event.kind == PointerEventKind.up && root.dragging) {
+                root.dragging = false;
+                return EventResult.accept;
+            }
+            EventResult.reject
+        }
+    }
+}
+
 export component MainWindow inherits Window {
     title: "kwiNG";
     preferred-width: 1120px;
@@ -149,6 +430,9 @@ export component MainWindow inherits Window {
     background: root.app-background;
 
     in-out property <string> theme-name: "Dark";
+    in-out property <[string]> locale-names: [];
+    in-out property <int> locale-index: 0;
+    in-out property <bool> locale-save-failed: false;
     in-out property <bool> action-palette-visible: false;
     in-out property <string> action-query: "";
     in-out property <[WorkspaceAction]> workspace-actions: [];
@@ -156,11 +440,56 @@ export component MainWindow inherits Window {
     callback refresh-action-items(string);
     callback run-workspace-action(string);
     in-out property <bool> settings-visible: false;
+    in-out property <string> settings-search-query: "";
+    in-out property <length> settings-scroll-y: 0px;
     in-out property <bool> theme-save-failed: false;
+    in-out property <string> settings-profile-json: "";
+    in-out property <string> settings-profile-name: "";
+    in-out property <[string]> saved-settings-profiles: [];
+    in-out property <string> selected-settings-profile: "";
+    in-out property <bool> settings-profile-replace-existing: false;
+    in-out property <string> settings-profile-status: "";
+    in-out property <bool> settings-profile-ready: false;
+    in-out property <[string]> saved-workspace-layouts: [];
+    in-out property <string> workspace-layout-name: "";
+    in-out property <string> selected-workspace-layout: "";
+    in-out property <string> workspace-layout-status: "";
+    in-out property <string> workspace-layout-profile-json: "";
+    in-out property <string> workspace-layout-profile-status: "";
+    in-out property <bool> workspace-layout-profile-ready: false;
+    in-out property <bool> workspace-layout-replace-matching: false;
+    in-out property <[string]> saved-workspace-sets: [];
+    in-out property <string> workspace-set-name: "";
+    in-out property <string> selected-workspace-set: "";
+    in-out property <string> workspace-set-status: "";
+    in-out property <string> workspace-set-profile-json: "";
+    in-out property <string> workspace-set-profile-status: "";
+    in-out property <bool> workspace-set-profile-ready: false;
+    in-out property <bool> workspace-set-replace-matching: false;
+    in-out property <bool> workspace-recovery-visible: false;
+    in-out property <string> workspace-recovery-message: "";
+    in-out property <bool> workspace-recovery-supported: false;
+    in-out property <bool> workspace-recovery-enabled: true;
+    in-out property <bool> workspace-recovery-save-failed: false;
     callback save-theme(string) -> bool;
+    callback save-workspace-recovery-enabled(bool) -> bool;
+    callback load-locale() -> int;
+    callback save-locale(int) -> bool;
     callback apply-terminal-theme(string);
+    callback export-settings-profile() -> string;
+    callback preview-settings-profile(string);
+    callback apply-settings-profile();
+    callback save-named-settings-profile(string, bool) -> bool;
+    callback load-named-settings-profile(string) -> string;
+    callback remove-named-settings-profile(string) -> bool;
     private property <bool> light-theme: root.theme-name == "Light";
     private property <bool> high-contrast-theme: root.theme-name == "High contrast";
+    private property <bool> settings-appearance-matches: root.settings-query-matches(root.settings-search-query, @tr("Appearance") + " " + @tr("Application and terminal color theme") + " " + @tr("Application language") + " " + @tr("High contrast") + " appearance theme color dark light language locale contrast");
+    private property <bool> settings-recovery-matches: root.settings-query-matches(root.settings-search-query, @tr("Workspace recovery") + " " + @tr("Offer workspace recovery on next launch") + " workspace startup restore recovery privacy automatic snapshot");
+    private property <bool> settings-profile-matches: root.settings-query-matches(root.settings-search-query, @tr("Appearance and keyboard settings profile JSON") + " " + @tr("Export") + " " + @tr("Copy JSON") + " " + @tr("Review import") + " " + @tr("Apply reviewed settings") + " settings appearance theme language profile preferences keyboard shortcut font size json transfer export copy review import apply named profile saved local replace");
+    private property <bool> settings-layout-matches: root.settings-query-matches(root.settings-search-query, @tr("Saved pane layouts") + " " + @tr("Saved pane layout name") + " " + @tr("Transfer saved layouts") + " " + @tr("Name this layout") + " pane layout split workspace geometry tabs saved name select save open fresh remove export copy review import replace apply");
+    private property <bool> settings-window-set-matches: root.settings-query-matches(root.settings-search-query, @tr("Saved window sets") + " " + @tr("Saved window set name") + " " + @tr("Transfer saved window sets") + " " + @tr("Name this window set") + " window set multi-window workspace layout name save open new remove export copy review import replace apply");
+    private property <bool> settings-search-has-results: root.settings-appearance-matches || (root.workspace-recovery-supported && root.settings-recovery-matches) || root.settings-profile-matches || root.settings-layout-matches || (root.workspace-windows-supported && root.settings-window-set-matches);
     private property <color> app-background: root.high-contrast-theme ? #000000 : root.light-theme ? #f3f6f9 : #11151b;
     private property <color> terminal-background: root.high-contrast-theme ? #000000 : root.light-theme ? #f8fafc : #0d1117;
     private property <color> panel-background: root.high-contrast-theme ? #000000 : root.light-theme ? #ffffff : #171c24;
@@ -172,6 +501,12 @@ export component MainWindow inherits Window {
     private property <color> subtle-text: root.high-contrast-theme ? #ffffff : root.light-theme ? #52606d : #738091;
     private property <color> accent-color: root.high-contrast-theme ? #00ffff : root.light-theme ? #005a9c : #65c8ff;
     private property <color> warning-color: root.high-contrast-theme ? #ffff00 : root.light-theme ? #805400 : #e7bf79;
+
+    pure function settings-query-matches(query: string, keywords: string) -> bool {
+        let normalized-query = query.to-lowercase().replace-all(" ", "");
+        let haystack = keywords.to-lowercase().replace-all(" ", "");
+        return normalized-query.is-empty || haystack != haystack.replace-all(normalized-query, "");
+    }
     private property <color> success-color: root.high-contrast-theme ? #00ff66 : root.light-theme ? #007a3d : #75d39b;
     private property <color> idle-color: root.high-contrast-theme ? #ffffff : root.light-theme ? #52606d : #92a0b1;
     private property <color> modal-scrim: root.high-contrast-theme ? #000000dd : #00000088;
@@ -186,27 +521,78 @@ export component MainWindow inherits Window {
     in-out property <string> session-title: "Local shell";
     in property <bool> workspace-tabs-supported: false;
     in-out property <[WorkspaceTab]> workspace-tabs: [];
+    in-out property <[WorkspacePane]> workspace-panes: [];
+    in-out property <[WorkspaceDivider]> workspace-dividers: [];
     in-out property <int> active-workspace-tab-id: 0;
     in-out property <int> active-workspace-tab-index: 0;
     in-out property <bool> workspace-can-move-left: false;
     in-out property <bool> workspace-can-move-right: false;
+    in-out property <bool> workspace-can-restore: false;
+    in-out property <bool> workspace-can-split: false;
+    in-out property <bool> workspace-windows-supported: false;
     private property <string> handled-workspace-tab-shortcut: "";
+    pure function workspace-tab-index(value: string) -> int {
+        if (value == "1") { return 0; }
+        if (value == "2") { return 1; }
+        if (value == "3") { return 2; }
+        if (value == "4") { return 3; }
+        if (value == "5") { return 4; }
+        if (value == "6") { return 5; }
+        if (value == "7") { return 6; }
+        if (value == "8") { return 7; }
+        if (value == "9") { return 8; }
+        return -1;
+    }
     callback new-workspace-tab();
     callback select-workspace-tab(int);
     callback move-workspace-tab(int);
     callback request-close-workspace-tab(int);
     callback confirm-close-workspace-tab();
+    callback restore-closed-workspace-tab();
+    callback new-workspace-window();
+    callback split-workspace-pane(int);
+    callback focus-workspace-pane(int);
+    callback resize-workspace-pane(int, float);
+    callback drag-workspace-divider(int, float);
+    callback save-workspace-layout(string);
+    callback restore-workspace-layout(string);
+    callback remove-workspace-layout(string);
+    callback export-workspace-layouts() -> string;
+    callback preview-workspace-layout-import(string);
+    callback apply-workspace-layout-import();
+    callback save-workspace-set(string);
+    callback restore-workspace-set(string);
+    callback remove-workspace-set(string);
+    callback export-workspace-sets() -> string;
+    callback preview-workspace-set-import(string);
+    callback apply-workspace-set-import();
+    callback restore-workspace-recovery();
+    callback discard-workspace-recovery();
     in-out property <bool> close-tab-review-visible: false;
     in-out property <string> close-tab-title: "";
+    in-out property <bool> window-close-review-visible: false;
+    callback confirm-window-close();
+    in-out property <string> terminal-paste-text: "";
+    in-out property <bool> terminal-paste-review-visible: false;
+    callback request-terminal-paste(string);
+    callback confirm-terminal-paste();
+    callback cancel-terminal-paste();
     in-out property <bool> ssh-supported: false;
     in-out property <bool> gateway-supported: false;
     in property <bool> macos: false;
     in-out property <bool> mobile-input-supported: false;
+    in-out property <bool> terminal-text-input-visible: false;
     in-out property <bool> connection-panel-visible: false;
     changed settings-visible => {
-        if (self.settings-visible) { theme-choice.focus(); }
+        if (self.settings-visible) {
+            root.locale-index = root.load-locale();
+            root.settings-search-query = "";
+            root.settings-scroll-y = 0px;
+            settings-search.focus();
+        }
         else { terminal-area.focus(); }
     }
+    changed settings-search-query => { root.settings-scroll-y = 0px; }
     in-out property <string> ssh-host: "";
     in-out property <string> ssh-port: "22";
     in-out property <bool> port-error: false;
@@ -281,8 +667,8 @@ export component MainWindow inherits Window {
     private property <bool> save-failed: false;
     in-out property <bool> app-shortcuts: false;
     private property <bool> shortcut-save-failed: false;
-    out property <length> viewport-width: terminal-view.visible-width;
-    out property <length> viewport-height: terminal-view.visible-height;
+    out property <length> viewport-width: root.workspace-panes.length > 1 ? terminal-area.width : terminal-view.visible-width;
+    out property <length> viewport-height: root.workspace-panes.length > 1 ? terminal-area.height : terminal-view.visible-height;
     out property <length> cell-width: glyph-probe.preferred-width / 10;
     out property <length> cell-height: max(glyph-probe.preferred-height, root.terminal-font * 18 / 14);
     callback save-font(float) -> bool;
@@ -339,6 +725,13 @@ export component MainWindow inherits Window {
         terminal-area.focus();
     }
 
+    public function dismiss-terminal-paste-review() {
+        root.terminal-paste-review-visible = false;
+        root.terminal-paste-text = "";
+        root.cancel-terminal-paste();
+        terminal-area.focus();
+    }
+
 
     glyph-probe := Text {
         visible: false;
@@ -383,6 +776,18 @@ export component MainWindow inherits Window {
         terminal-area.focus();
     }
 
+    public function apply-imported-settings(theme: string, points: float, use-app-shortcuts: bool, selected-locale-index: int) {
+        root.theme-name = theme;
+        root.default-font-pt = points;
+        root.font-pt = points;
+        root.app-shortcuts = use-app-shortcuts;
+        root.locale-index = selected-locale-index;
+        root.locale-save-failed = false;
+        root.theme-save-failed = false;
+        root.save-failed = false;
+        root.shortcut-save-failed = false;
+    }
+
     in-out property <int> history-offset: 0;
     in-out property <int> history-lines: 0;
     in-out property <bool> alternate-screen: false;
@@ -424,6 +829,21 @@ export component MainWindow inherits Window {
     in-out property <bool> local-supported: false;
     callback open-local();
     callback send-text(string);
+    public function paste-from-clipboard() {
+        if (root.input-ready && !root.modal-active && !root.gateway-supported) {
+            clipboard-paste-source.paste();
+        }
+    }
+    public function open-terminal-text-input() {
+        if (root.input-ready && !root.modal-active && !root.gateway-supported) {
+            root.terminal-text-input-visible = true;
+            mobile-input.focus();
+        }
+    }
+    public function close-terminal-text-input() {
+        root.terminal-text-input-visible = false;
+        terminal-area.focus();
+    }
     // Keep text commits separate from key names. Pasting "home" must type it.
     callback send-key(string, string, bool, bool, bool);
     callback send-key-repeat(string, string, bool, bool, bool);
@@ -479,12 +899,22 @@ export component MainWindow inherits Window {
     }
 
     pure function app-shortcut-key(value: string, control: bool, alt: bool, shift: bool) -> bool {
+        if (!root.gateway-supported && root.input-ready && control && !alt
+            && ((root.macos && !shift) || (!root.macos && shift))
+            && (value == "v" || value == "V")) { return true; }
         if (root.app-shortcuts && control && !alt) {
             if (value == Key.PageUp) {
                 return !shift && root.workspace-tabs-supported && root.workspace-can-move-left && !root.connecting;
             }
             if (value == Key.PageDown) {
                 return !shift && root.workspace-tabs-supported && root.workspace-can-move-right && !root.connecting;
+            }
+            let tab-index = root.workspace-tab-index(value);
+            if (!shift && tab-index >= 0 && root.workspace-tabs-supported
+                && tab-index < root.workspace-tabs.length && !root.connecting) { return true; }
+            if (((root.macos && !shift) || (!root.macos && shift))
+                && (value == "t" || value == "T" || value == "w" || value == "W")) {
+                return root.workspace-tabs-supported && !root.connecting;
             }
             if (shift && (value == "c" || value == "C" || value == "p" || value == "P")) { return true; }
             if (value == "f" || value == "+" || value == "=" || value == "-" || value == "0") { return true; }
@@ -506,6 +936,10 @@ export component MainWindow inherits Window {
             if (control && !alt && !repeated) {
                 if (shift && (value == "c" || value == "C")) { root.open-review(0, 0, 0, 0); }
                 else if (shift && (value == "p" || value == "P")) { root.open-action-palette(); }
+                else if ((root.macos && !shift && (value == "v" || value == "V"))
+                    || (!root.macos && shift && (value == "v" || value == "V"))) {
+                    root.paste-from-clipboard();
+                }
                 else if (value == Key.PageUp) {
                     root.handled-workspace-tab-shortcut = value;
                     root.run-workspace-action("workspace.tab.select-previous");
@@ -513,6 +947,20 @@ export component MainWindow inherits Window {
                 else if (value == Key.PageDown) {
                     root.handled-workspace-tab-shortcut = value;
                     root.run-workspace-action("workspace.tab.select-next");
+                }
+                else if (!shift && root.workspace-tab-index(value) >= 0) {
+                    root.handled-workspace-tab-shortcut = value;
+                    root.select-workspace-tab(root.workspace-tabs[root.workspace-tab-index(value)].id);
+                }
+                else if (((root.macos && !shift) || (!root.macos && shift))
+                    && (value == "t" || value == "T")) {
+                    root.handled-workspace-tab-shortcut = value;
+                    root.run-workspace-action("workspace.tab.new");
+                }
+                else if (((root.macos && !shift) || (!root.macos && shift))
+                    && (value == "w" || value == "W")) {
+                    root.handled-workspace-tab-shortcut = value;
+                    root.run-workspace-action("workspace.tab.close");
                 }
                 else if (value == "f") { root.open-search(); }
                 else if (value == "+" || value == "=") { root.zoom(1); }
@@ -576,7 +1024,7 @@ export component MainWindow inherits Window {
     callback cancel-ssh-authentication();
     callback disconnect-session();
     out property <bool> disconnect-review: false;
-    private property <bool> modal-active: root.settings-visible || root.action-palette-visible || root.connection-panel-visible || root.disconnect-review || root.close-tab-review-visible || root.review-visible || root.link-review-visible || root.authentication-prompt-visible;
+    private property <bool> modal-active: root.settings-visible || root.action-palette-visible || root.connection-panel-visible || root.disconnect-review || root.close-tab-review-visible || root.window-close-review-visible || root.terminal-paste-review-visible || root.workspace-recovery-visible || root.review-visible || root.link-review-visible || root.authentication-prompt-visible;
 
     public function open-action-palette() {
         if (!root.modal-active) { root.action-palette-visible = true; }
@@ -611,6 +1059,9 @@ export component MainWindow inherits Window {
     changed active-workspace-tab-id => { root.refresh-action-results(); }
     changed workspace-can-move-left => { root.refresh-action-results(); }
     changed workspace-can-move-right => { root.refresh-action-results(); }
+    changed workspace-can-restore => { root.refresh-action-results(); }
+    changed workspace-can-split => { root.refresh-action-results(); }
+    changed workspace-panes => { root.refresh-action-results(); }
 
     public function keep-session() {
         root.disconnect-review = false;
@@ -677,20 +1128,21 @@ export component MainWindow inherits Window {
                     vertical-alignment: center;
                 }
                 Button {
-                    text: "Settings";
-                    accessible-label: "Open appearance settings";
+                    text: @tr("Settings");
+                    accessible-id: "settings-open";
+                    accessible-label: @tr("Open appearance settings");
                     enabled: !root.modal-active;
                     clicked => { root.settings-visible = true; }
                 }
                 if root.width >= 720px: Text {
-                    text: "Cross-platform client · Slint";
+                    text: @tr("Cross-platform client · Slint");
                     color: root.secondary-text;
                     font-size: 13px;
                     vertical-alignment: center;
                 }
                 Rectangle { horizontal-stretch: 1; }
                 if root.width >= 720px: Text {
-                    text: root.connecting ? "CONNECTING" : root.session-active ? "CONNECTED" : "DISCONNECTED";
+                    text: root.connecting ? @tr("CONNECTING") : root.session-active ? @tr("CONNECTED") : @tr("DISCONNECTED");
                     color: root.connecting ? root.warning-color : root.session-active ? root.success-color : root.idle-color;
                     font-size: 11px;
                     font-weight: 700;
@@ -698,17 +1150,20 @@ export component MainWindow inherits Window {
                 }
                 if root.local-supported && !root.session-active && !root.connecting: Button {
                     enabled: !root.modal-active;
-                    text: "Local shell";
+                    text: @tr("Local shell");
+                    accessible-id: "session-local-shell";
                     clicked => { root.open-local(); terminal-area.focus(); }
                 }
                 if root.ssh-supported: Button {
                     enabled: !root.modal-active && !root.connecting && !(root.gateway-supported && root.session-active);
-                    text: "Connect SSH";
+                    text: @tr("Connect SSH");
+                    accessible-id: "session-connect-ssh";
                     clicked => { root.open-panel(); }
                 }
                 if root.ssh-supported: Button {
                     enabled: !root.modal-active && (root.connecting || root.session-active);
-                    text: root.connecting ? "Cancel" : "Disconnect";
+                    text: root.connecting ? @tr("Cancel") : @tr("Disconnect");
+                    accessible-id: "session-disconnect";
                     clicked => {
                         if (root.connecting) {
                             root.disconnect-session();
@@ -735,7 +1190,7 @@ export component MainWindow inherits Window {
                     padding: 16px;
                     spacing: 10px;
                     Text {
-                        text: "SESSIONS";
+                        text: @tr("SESSIONS");
                         color: root.secondary-text;
                         font-size: 11px;
                         font-weight: 700;
@@ -760,19 +1215,20 @@ export component MainWindow inherits Window {
                     }
                     Rectangle { vertical-stretch: 1; }
                     Text {
-                        text: "Remote access";
+                        text: @tr("Remote access");
                         color: root.secondary-text;
                         font-size: 12px;
                     }
                     Text {
-                        text: "SSH sessions verify a pinned server fingerprint before authentication.";
+                        text: @tr("SSH sessions verify a pinned server fingerprint before authentication.");
                         color: root.subtle-text;
                         font-size: 11px;
                         wrap: word-wrap;
                     }
                     Button {
                         enabled: !root.modal-active && !root.connecting && !(root.gateway-supported && root.session-active);
-                        text: "Connect to SSH host";
+                        text: @tr("Connect to SSH host");
+                        accessible-id: "session-connect-ssh-sidebar";
                         visible: root.ssh-supported;
                         clicked => { root.open-panel(); }
                     }
@@ -800,7 +1256,7 @@ export component MainWindow inherits Window {
                                 width: 34px;
                                 text: "←";
                                 accessible-id: "workspace-tab-move-left";
-                                accessible-label: "Move current tab left";
+                                accessible-label: @tr("Move current tab left");
                                 enabled: root.workspace-can-move-left && !root.modal-active && !root.connecting;
                                 clicked => { root.move-workspace-tab(-1); terminal-area.focus(); }
                             }
@@ -808,7 +1264,7 @@ export component MainWindow inherits Window {
                                 width: 34px;
                                 text: "→";
                                 accessible-id: "workspace-tab-move-right";
-                                accessible-label: "Move current tab right";
+                                accessible-label: @tr("Move current tab right");
                                 enabled: root.workspace-can-move-right && !root.modal-active && !root.connecting;
                                 clicked => { root.move-workspace-tab(1); terminal-area.focus(); }
                             }
@@ -818,14 +1274,14 @@ export component MainWindow inherits Window {
                                     enabled: !tab.active && !root.modal-active && !root.connecting;
                                     text: (tab.active ? "◆ " : tab.connected ? "● " : "○ ") + tab.title;
                                     accessible-id: "workspace-tab-" + tab.id;
-                                    accessible-label: (tab.active ? "Current tab, " : "Switch to tab, ") + tab.title;
+                                    accessible-label: tab.active ? @tr("Current tab, {}", tab.title) : @tr("Switch to tab, {}", tab.title);
                                     clicked => { root.select-workspace-tab(tab.id); terminal-area.focus(); }
                                 }
                                 Button {
                                     width: 32px;
                                     text: "×";
                                     accessible-id: "workspace-tab-close-" + tab.id;
-                                    accessible-label: "Close tab, " + tab.title;
+                                    accessible-label: @tr("Close tab, {}", tab.title);
                                     enabled: !root.modal-active && !root.connecting;
                                     clicked => { root.request-close-workspace-tab(tab.id); }
                                 }
@@ -834,9 +1290,42 @@ export component MainWindow inherits Window {
                                 width: 42px;
                                 text: "+";
                                 accessible-id: "workspace-tab-new";
-                                accessible-label: "Open a new terminal tab";
+                                accessible-label: @tr("Open a new terminal tab");
                                 enabled: !root.modal-active && !root.connecting;
                                 clicked => { root.new-workspace-tab(); terminal-area.focus(); }
+                            }
+                            Button {
+                                width: 38px;
+                                text: "↶";
+                                accessible-id: "workspace-tab-restore";
+                                accessible-label: @tr("Restore recently closed tab");
+                                enabled: root.workspace-can-restore && !root.modal-active && !root.connecting;
+                                clicked => { root.restore-closed-workspace-tab(); terminal-area.focus(); }
+                            }
+                            Button {
+                                width: 34px;
+                                text: "▣→";
+                                accessible-id: "workspace-pane-split-right";
+                                accessible-label: @tr("Split pane right");
+                                enabled: root.workspace-can-split && !root.modal-active && !root.connecting;
+                                clicked => { root.split-workspace-pane(0); terminal-area.focus(); }
+                            }
+                            Button {
+                                width: 34px;
+                                text: "▣↓";
+                                accessible-id: "workspace-pane-split-down";
+                                accessible-label: @tr("Split pane down");
+                                enabled: root.workspace-can-split && !root.modal-active && !root.connecting;
+                                clicked => { root.split-workspace-pane(1); terminal-area.focus(); }
+                            }
+                            Button {
+                                visible: root.workspace-windows-supported;
+                                width: 34px;
+                                text: "↗";
+                                accessible-id: "workspace-window-new";
+                                accessible-label: @tr("Open a new workspace window");
+                                enabled: !root.connecting;
+                                clicked => { root.new-workspace-window(); }
                             }
                         }
                     }
@@ -850,7 +1339,8 @@ export component MainWindow inherits Window {
                             Button {
                                 text: "−";
                                 width: 34px;
-                                accessible-label: "Decrease terminal font size";
+                                accessible-id: "terminal-zoom-out";
+                                accessible-label: @tr("Decrease terminal font size");
                                 enabled: !root.modal-active && root.font-pt > 6;
                                 clicked => { root.zoom(-0.5); }
                             }
@@ -858,52 +1348,74 @@ export component MainWindow inherits Window {
                                 enabled: !root.modal-active;
                                 text: root.font-pt + " pt";
                                 width: 68px;
-                                accessible-label: "Reset zoom to " + root.default-font-pt + " points";
+                                accessible-id: "terminal-zoom-reset";
+                                accessible-label: @tr("Reset zoom to {} points", root.default-font-pt);
                                 clicked => { root.zoom(root.default-font-pt - root.font-pt); }
                             }
                             Button {
                                 text: "+";
                                 width: 34px;
-                                accessible-label: "Increase terminal font size";
+                                accessible-id: "terminal-zoom-in";
+                                accessible-label: @tr("Increase terminal font size");
                                 enabled: !root.modal-active && root.font-pt < 72;
                                 clicked => { root.zoom(0.5); }
                             }
                             Button {
-                                text: root.save-failed ? "Retry Save" : root.font-pt == root.default-font-pt ? "Default" : "Set Default";
+                                text: root.save-failed ? @tr("Retry Save") : root.font-pt == root.default-font-pt ? @tr("Default") : @tr("Set Default");
                                 enabled: !root.modal-active && root.font-pt != root.default-font-pt;
-                                accessible-label: "Use " + root.font-pt + " points as the default font size";
+                                accessible-id: "terminal-font-set-default";
+                                accessible-label: @tr("Use {} points as the default font size", root.font-pt);
                                 clicked => { root.save-font-as-default(); }
                             }
                             Button {
                                 enabled: !root.modal-active;
-                                text: root.shortcut-save-failed ? "Retry save" : root.app-shortcuts ? "App" : "CLI";
+                                text: root.shortcut-save-failed ? @tr("Retry save") : root.app-shortcuts ? @tr("App") : "CLI";
+                                accessible-id: "terminal-shortcut-mode";
                                 accessible-label: root.shortcut-save-failed
-                                    ? "Shortcut mode was not saved. Retry saving the current mode"
+                                    ? @tr("Shortcut mode was not saved. Retry saving the current mode")
                                     : root.app-shortcuts
-                                        ? "App shortcuts active. Switch to terminal input"
-                                        : "Terminal input active. Enable zoom and scrollback shortcuts";
+                                        ? @tr("App shortcuts active. Switch to terminal input")
+                                        : @tr("Terminal input active. Enable zoom and scrollback shortcuts");
                                 clicked => {
                                     root.toggle-app-shortcuts();
                                 }
                             }
                             Button {
                                 enabled: !root.modal-active;
-                                text: "Find";
-                                accessible-label: "Find text in terminal scrollback";
+                                text: @tr("Find");
+                                accessible-id: "terminal-find-open";
+                                accessible-label: @tr("Find text in terminal scrollback");
                                 clicked => { root.open-search(); }
                             }
                             Button {
+                                visible: !root.gateway-supported && !root.mobile-input-supported;
+                                enabled: root.input-ready && !root.modal-active;
+                                text: @tr("Paste");
+                                accessible-id: "terminal-paste";
+                                accessible-label: @tr("Paste text from the system clipboard into the terminal");
+                                clicked => { root.paste-from-clipboard(); }
+                            }
+                            Button {
+                                visible: !root.gateway-supported && !root.mobile-input-supported;
+                                enabled: root.input-ready && !root.modal-active;
+                                text: @tr("Type");
+                                accessible-id: "terminal-text-input-open";
+                                accessible-label: @tr("Open terminal text input for input methods");
+                                clicked => { root.open-terminal-text-input(); }
+                            }
+                            Button {
                                 enabled: !root.modal-active;
-                                text: root.width < 720px ? "⋯" : "Actions";
+                                text: root.width < 720px ? "⋯" : @tr("Actions");
                                 width: root.width < 720px ? 34px : 68px;
-                                accessible-label: "Open searchable terminal actions";
+                                accessible-id: "terminal-actions-open";
+                                accessible-label: @tr("Open searchable terminal actions");
                                 clicked => { root.open-action-palette(); }
                             }
                             Rectangle { horizontal-stretch: 1; }
                             if root.width >= 880px: Text {
                                 text: root.app-shortcuts
-                                    ? "Shift+PageUp/PageDown scrolls history"
-                                    : "Keyboard input goes to the terminal";
+                                    ? @tr("Shift+PageUp/PageDown scrolls history")
+                                    : @tr("Keyboard input goes to the terminal");
                                 color: root.idle-color;
                                 font-size: 11px;
                                 vertical-alignment: center;
@@ -918,49 +1430,88 @@ export component MainWindow inherits Window {
                         search(query, backwards) => { root.search-terminal(query, backwards); }
                         close => { root.close-search(); }
                     }
-                    mobile-input := LineEdit {
+                    clipboard-paste-source := TextInput {
+                        visible: false;
                         enabled: root.input-ready;
-                        min-width: 0px;
-                        visible: root.mobile-input-supported;
-                        height: root.mobile-input-supported ? 40px : 0px;
-                        input-type: password;
-                        input-method-hints: { capitalization: none, auto-correct: false, auto-complete: false };
-                        placeholder-text: root.connecting ? "Input paused while connecting"
-                            : root.session-active ? "Tap to type · characters go directly to the terminal" : "Connect to enable terminal input";
-                        accessible-label: root.input-ready ? "Terminal keyboard input. Characters are sent immediately." : self.placeholder-text;
-                        accessible-value: "";
-                        edited(text) => {
-                            if (!root.input-ready) { self.text = ""; return; }
-                            if (!text.is-empty) {
-                                root.send-text(text);
+                        accessible-role: none;
+                        input-type: text;
+                        edited => {
+                            let pasted = self.text;
+                            self.text = "";
+                            if (!pasted.is-empty && root.input-ready) {
+                                root.request-terminal-paste(pasted);
+                            }
+                        }
+                    }
+                    HorizontalLayout {
+                        visible: root.mobile-input-supported || root.terminal-text-input-visible;
+                        height: self.visible ? 40px : 0px;
+                        spacing: 6px;
+                        mobile-input := LineEdit {
+                            enabled: root.input-ready;
+                            min-width: 0px;
+                            horizontal-stretch: 1;
+                            height: 40px;
+                            input-type: root.mobile-input-supported ? password : text;
+                            input-method-hints: { capitalization: none, auto-correct: false, auto-complete: false };
+                            placeholder-text: root.connecting ? @tr("Input paused while connecting")
+                                : !root.session-active ? @tr("Connect to enable terminal input")
+                                : root.mobile-input-supported ? @tr("Tap to type · characters go directly to the terminal")
+                                : @tr("Type with your keyboard or input method · text sends immediately");
+                            accessible-id: "terminal-text-input";
+                            accessible-label: root.input-ready
+                                ? (root.mobile-input-supported ? @tr("Terminal keyboard input. Characters are sent immediately.") : @tr("Terminal text input for keyboard and IME entry. Characters are sent immediately."))
+                                : self.placeholder-text;
+                            accessible-value: "";
+                            edited(text) => {
+                                if (!root.input-ready) { self.text = ""; return; }
+                                if (!text.is-empty) {
+                                    root.request-terminal-paste(text);
+                                    self.text = "";
+                                }
+                            }
+                            accepted(text) => {
+                                if (!root.input-ready) { self.text = ""; return; }
+                                if (!text.is-empty) {
+                                    root.request-terminal-paste(text);
+                                    self.text = "";
+                                    return;
+                                }
+                                root.tap-terminal-key("", "enter", false, false, false);
                                 self.text = "";
                             }
-                        }
-                        accepted(text) => {
-                            if (!root.input-ready) { self.text = ""; return; }
-                            if (!text.is-empty) {
-                                root.send-text(text);
+                            key-pressed(event) => {
+                                if (!root.input-ready) { return accept; }
+                                let control = root.terminal-control(event.modifiers);
+                                if (root.app-shortcut-key(event.text, control, event.modifiers.alt, event.modifiers.shift)) {
+                                    root.route-key(event.text, control, event.modifiers.alt, event.modifiers.shift, event.repeat);
+                                    return accept;
+                                }
+                                // Let AltGr and Option-produced text reach the platform text editor.
+                                if (event.modifiers.alt && root.key-name(event.text).is-empty) { return reject; }
+                                if (root.macos && event.modifiers.control) { return reject; }
+                                if (control || event.modifiers.alt
+                                    || (event.text != Key.Return && !root.key-name(event.text).is-empty)
+                                    || (event.text == Key.Return && event.modifiers.shift)) {
+                                    root.route-key(event.text, control, event.modifiers.alt, event.modifiers.shift, event.repeat);
+                                    accept
+                                } else {
+                                    reject
+                                }
                             }
-                            root.tap-terminal-key("", "enter", false, false, false);
-                            self.text = "";
-                        }
-                        key-pressed(event) => {
-                            if (!root.input-ready) { return accept; }
-                            // Leave ordinary typing and IME commits to the text field.
-                            if (root.macos && event.modifiers.control) { return reject; }
-                            if (root.terminal-control(event.modifiers) || event.modifiers.alt
-                                || (event.text != Key.Return && !root.key-name(event.text).is-empty)
-                                || (event.text == Key.Return && event.modifiers.shift)) {
-                                root.route-key(event.text, root.terminal-control(event.modifiers), event.modifiers.alt, event.modifiers.shift, event.repeat);
+                            key-released(event) => {
+                                if (event.modifiers.alt && root.key-name(event.text).is-empty) { return reject; }
+                                if (root.macos && event.modifiers.control) { return reject; }
+                                root.route-key-release(event.text, root.terminal-control(event.modifiers), event.modifiers.alt, event.modifiers.shift, true);
                                 accept
-                            } else {
-                                reject
                             }
                         }
-                        key-released(event) => {
-                            if (root.macos && event.modifiers.control) { return reject; }
-                            root.route-key-release(event.text, root.terminal-control(event.modifiers), event.modifiers.alt, event.modifiers.shift, true);
-                            accept
+                        Button {
+                            visible: !root.mobile-input-supported && root.terminal-text-input-visible;
+                            text: @tr("Done");
+                            accessible-id: "terminal-text-input-close";
+                            accessible-label: @tr("Close terminal text input");
+                            clicked => { root.close-terminal-text-input(); }
                         }
                     }
                     ScrollView {
@@ -976,6 +1527,7 @@ export component MainWindow inherits Window {
                                 text: "Esc";
                                 width: 36px;
                                 height: 40px;
+                                accessible-id: "mobile-key-escape";
                                 clicked => { root.tap-terminal-key("", "escape", false, false, false); }
                             }
                             Button {
@@ -983,6 +1535,7 @@ export component MainWindow inherits Window {
                                 text: "Tab";
                                 width: 36px;
                                 height: 40px;
+                                accessible-id: "mobile-key-tab";
                                 clicked => { root.tap-terminal-key("", "tab", false, false, false); }
                             }
                             Button {
@@ -990,6 +1543,7 @@ export component MainWindow inherits Window {
                                 text: "Ctrl+C";
                                 width: 48px;
                                 height: 40px;
+                                accessible-id: "mobile-key-control-c";
                                 clicked => { root.tap-terminal-key("c", "", true, false, false); }
                             }
                             Button {
@@ -997,14 +1551,26 @@ export component MainWindow inherits Window {
                                 text: "Ctrl+D";
                                 width: 48px;
                                 height: 40px;
+                                accessible-id: "mobile-key-control-d";
                                 clicked => { root.tap-terminal-key("d", "", true, false, false); }
+                            }
+                            Button {
+                                visible: !root.gateway-supported;
+                                enabled: root.input-ready;
+                                text: @tr("Paste");
+                                width: 48px;
+                                height: 40px;
+                                accessible-id: "terminal-mobile-paste";
+                                accessible-label: @tr("Paste from clipboard into terminal");
+                                clicked => { root.paste-from-clipboard(); }
                             }
                             Button {
                                 enabled: root.input-ready;
                                 text: "↑";
                                 width: 30px;
                                 height: 40px;
-                                accessible-label: "Up arrow";
+                                accessible-id: "mobile-key-up";
+                                accessible-label: @tr("Up arrow");
                                 clicked => { root.tap-terminal-key("", "up", false, false, false); }
                             }
                             Button {
@@ -1012,7 +1578,8 @@ export component MainWindow inherits Window {
                                 text: "↓";
                                 width: 30px;
                                 height: 40px;
-                                accessible-label: "Down arrow";
+                                accessible-id: "mobile-key-down";
+                                accessible-label: @tr("Down arrow");
                                 clicked => { root.tap-terminal-key("", "down", false, false, false); }
                             }
                             Button {
@@ -1020,7 +1587,8 @@ export component MainWindow inherits Window {
                                 text: "←";
                                 width: 30px;
                                 height: 40px;
-                                accessible-label: "Left arrow";
+                                accessible-id: "mobile-key-left";
+                                accessible-label: @tr("Left arrow");
                                 clicked => { root.tap-terminal-key("", "left", false, false, false); }
                             }
                             Button {
@@ -1028,7 +1596,8 @@ export component MainWindow inherits Window {
                                 text: "→";
                                 width: 30px;
                                 height: 40px;
-                                accessible-label: "Right arrow";
+                                accessible-id: "mobile-key-right";
+                                accessible-label: @tr("Right arrow");
                                 clicked => { root.tap-terminal-key("", "right", false, false, false); }
                             }
                         }
@@ -1039,7 +1608,7 @@ export component MainWindow inherits Window {
                         min-height: 0px;
                         focus-on-click: true;
                         accessible-role: region;
-                        accessible-label: root.session-title + " terminal output";
+                        accessible-label: @tr("{} terminal output", root.session-title);
                         key-pressed(event) => {
                             if (root.macos && event.modifiers.control) { return reject; }
                             root.route-key(event.text, root.terminal-control(event.modifiers), event.modifiers.alt, event.modifiers.shift, event.repeat);
@@ -1051,6 +1620,7 @@ export component MainWindow inherits Window {
                             accept
                         }
                         terminal-view := ScrollView {
+                            visible: root.workspace-panes.length <= 1;
                             horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
                             vertical-scrollbar-policy: ScrollBarPolicy.always-off;
                             VerticalLayout {
@@ -1075,7 +1645,7 @@ export component MainWindow inherits Window {
                                         width: image.width * 1px;
                                         height: image.height * 1px;
                                         source: image.source;
-                                        accessible-label: "Terminal graphic";
+                                        accessible-label: @tr("Terminal graphic");
                                     }
                                     for segment in row.segments: Rectangle {
                                         x: segment.column * root.cell-width;
@@ -1092,7 +1662,7 @@ export component MainWindow inherits Window {
                                         width: image.width * 1px;
                                         height: image.height * 1px;
                                         source: image.source;
-                                        accessible-label: "Terminal graphic";
+                                        accessible-label: @tr("Terminal graphic");
                                     }
                                     for segment in row.segments: Rectangle {
                                         x: segment.column * root.cell-width;
@@ -1124,7 +1694,7 @@ export component MainWindow inherits Window {
                                         }
                                         if !segment.hyperlink.is-empty: TouchArea {
                                             accessible-role: button;
-                                            accessible-label: "Open terminal link: " + segment.text;
+                                            accessible-label: @tr("Open terminal link: {}", segment.text);
                                             accessible-action-default => { root.review-terminal-link(segment.hyperlink); }
                                             private property <bool> mouse-captured: false;
                                             private property <int> captured-button: 0;
@@ -1165,7 +1735,7 @@ export component MainWindow inherits Window {
                                         width: image.width * 1px;
                                         height: image.height * 1px;
                                         source: image.source;
-                                        accessible-label: "Terminal graphic";
+                                        accessible-label: @tr("Terminal graphic");
                                     }
                                     if row.cursor-visible: Rectangle {
                                         x: row.cursor-column * root.cell-width;
@@ -1176,6 +1746,63 @@ export component MainWindow inherits Window {
                                     }
                                 }
                             }
+                        }
+                        Rectangle {
+                            visible: root.workspace-panes.length > 1;
+                            width: terminal-area.width;
+                            height: terminal-area.height;
+                            background: transparent;
+                            clip: true;
+                            for pane in root.workspace-panes: WorkspaceTerminalPane {
+                            x: pane.x * terminal-area.width;
+                            y: pane.y * terminal-area.height;
+                            width: pane.width * terminal-area.width;
+                            height: pane.height * terminal-area.height;
+                            pane-id: pane.id;
+                            pane-title: pane.title;
+                            active: pane.active;
+                            rows: pane.rows;
+                            images: pane.images;
+                            cell-width: root.cell-width;
+                            cell-height: root.cell-height;
+                            terminal-font: root.terminal-font;
+                            background-color: root.terminal-background;
+                            pane-border-color: root.border-color;
+                            pane-active-border-color: root.accent-color;
+                            foreground-color: root.primary-text;
+                            focus-pane(id) => {
+                                root.select-workspace-tab(id);
+                                terminal-area.focus();
+                            }
+                            open-link(url) => { root.review-terminal-link(url); }
+                            scroll-history(lines) => { root.scroll-history(lines); }
+                            report-mouse(x, y, action, button, control, alt, shift) => {
+                                return root.input-ready && root.send-mouse(
+                                    x, y,
+                                    pane.width * terminal-area.width / 1px,
+                                    pane.height * terminal-area.height / 1px,
+                                    root.cell-width / 1px,
+                                    root.cell-height / 1px,
+                                    action, button, control, alt, shift);
+                            }
+                            }
+                        }
+                        for divider in root.workspace-dividers: WorkspacePaneDivider {
+                            visible: root.workspace-panes.length > 1;
+                            x: divider.vertical
+                                ? divider.x * terminal-area.width - 4px
+                                : divider.x * terminal-area.width;
+                            y: divider.vertical
+                                ? divider.y * terminal-area.height
+                                : divider.y * terminal-area.height - 4px;
+                            width: divider.vertical ? 8px : divider.width * terminal-area.width;
+                            height: divider.vertical ? divider.height * terminal-area.height : 8px;
+                            divider-id: divider.id;
+                            vertical: divider.vertical;
+                            split-extent: divider.extent * (divider.vertical ? terminal-area.width : terminal-area.height);
+                            divider-color: root.border-color;
+                            active-divider-color: root.accent-color;
+                            resize-divider(id, amount) => { root.drag-workspace-divider(id, amount); }
                         }
                         TouchArea {
                             mouse-cursor: text;
@@ -1206,8 +1833,11 @@ export component MainWindow inherits Window {
                                 }
                             }
                             private property <length> remainder: 0px;
-                            enabled: !root.modal-active;
-                            clicked => { terminal-area.focus(); }
+                            enabled: !root.modal-active && root.workspace-panes.length <= 1;
+                    clicked => {
+                        root.terminal-text-input-visible = false;
+                        terminal-area.focus();
+                    }
                             scroll-event(event) => {
                                 if (event.delta-y == 0px || event.modifiers.control) { return reject; }
                                 if ((self.remainder < 0px) != (event.delta-y < 0px)) { self.remainder = 0px; }
@@ -1246,8 +1876,8 @@ export component MainWindow inherits Window {
                         width: max(1px, status-view.visible-width - 12px);
                         height: status-view.content-height;
                         accessible-role: text;
-                        text: root.connecting ? "Connecting · input is paused" : !root.input-error.is-empty
-                            ? root.input-error : root.save-failed ? "Could not save the font size" : root.status;
+                        text: root.connecting ? @tr("Connecting · input is paused") : !root.input-error.is-empty
+                            ? root.input-error : root.save-failed ? @tr("Could not save the font size") : root.status;
                         changed text => { status-view.content-y = 0px; }
                         wrap: word-wrap;
                         color: !root.input-error.is-empty || root.save-failed ? root.warning-color : root.secondary-text;
@@ -1257,32 +1887,36 @@ export component MainWindow inherits Window {
                 }
                 Button {
                     enabled: !root.modal-active && !root.connecting;
-                    text: "Select";
-                    accessible-label: "Select, search and copy terminal output";
+                    text: @tr("Select");
+                    accessible-id: "terminal-review-open";
+                    accessible-label: @tr("Select, search and copy terminal output");
                     clicked => { root.open-review(0, 0, 0, 0); }
                 }
                 if root.history-lines > 0 && !root.alternate-screen: Button {
                     width: 38px;
                     enabled: !root.modal-active && root.history-offset < root.history-lines;
                     text: "↑";
-                    accessible-label: "Previous page of terminal history";
+                    accessible-id: "terminal-history-older";
+                    accessible-label: @tr("Previous page of terminal history");
                     clicked => { root.scroll-history(root.page-lines); terminal-area.focus(); }
                 }
                 if root.history-offset > 0 && !root.alternate-screen: Button {
                     width: 38px;
                     enabled: !root.modal-active;
                     text: "↓";
-                    accessible-label: "Next page of terminal history";
+                    accessible-id: "terminal-history-newer";
+                    accessible-label: @tr("Next page of terminal history");
                     clicked => { root.scroll-history(-root.page-lines); terminal-area.focus(); }
                 }
                 if root.history-offset > 0 && !root.alternate-screen: Button {
                     enabled: !root.modal-active;
-                    text: "Latest";
-                    accessible-label: "Return to the latest terminal output";
+                    text: @tr("Latest");
+                    accessible-id: "terminal-history-latest";
+                    accessible-label: @tr("Return to the latest terminal output");
                     clicked => { root.history-offset = 0; terminal-area.focus(); }
                 }
                 if root.width >= 600px: Text {
-                    text: "Default: " + root.default-font-pt + " pt";
+                    text: @tr("Default: {} pt", root.default-font-pt);
                     color: root.subtle-text;
                     font-size: 11px;
                     vertical-alignment: center;
@@ -1303,7 +1937,7 @@ export component MainWindow inherits Window {
             padding: 8px;
             spacing: 6px;
             Text {
-                text: root.review-pending ? "Reading terminal history…" : "Select and copy · output paused for review";
+                text: root.review-pending ? @tr("Reading terminal history…") : @tr("Select and copy · output paused for review");
                 color: root.primary-text;
                 wrap: word-wrap;
                 accessible-role: text;
@@ -1313,20 +1947,23 @@ export component MainWindow inherits Window {
                 review-query := LineEdit {
                     min-width: 0px;
                     horizontal-stretch: 1;
-                    placeholder-text: "Find exact text";
-                    accessible-label: "Find exact text in the snapshot";
+                    placeholder-text: @tr("Find exact text");
+                    accessible-id: "terminal-review-search-input";
+                    accessible-label: @tr("Find exact text in the snapshot");
                     edited => { root.review-index = -1; root.review-count = ""; }
                     accepted => { root.review-search(self.text, false); }
                 }
                 Button {
                     text: "↑"; width: 36px;
-                    accessible-label: "Previous occurrence";
+                    accessible-id: "terminal-review-search-previous";
+                    accessible-label: @tr("Previous occurrence");
                     enabled: !review-query.text.is-empty;
                     clicked => { root.review-search(review-query.text, true); }
                 }
                 Button {
                     text: "↓"; width: 36px;
-                    accessible-label: "Next occurrence";
+                    accessible-id: "terminal-review-search-next";
+                    accessible-label: @tr("Next occurrence");
                     enabled: !review-query.text.is-empty;
                     clicked => { root.review-search(review-query.text, false); }
                 }
@@ -1341,18 +1978,19 @@ export component MainWindow inherits Window {
                 text: root.review-text;
                 read-only: true;
                 wrap: word-wrap;
+                accessible-id: "terminal-review-selection";
                 font-family: "monospace";
                 font-size: root.terminal-font;
                 min-width: 0px;
                 min-height: 0px;
                 vertical-stretch: 1;
-                accessible-label: "Terminal history snapshot";
+                accessible-label: @tr("Terminal history snapshot");
             }
             HorizontalLayout {
                 spacing: 4px;
-                Button { text: "Select all"; clicked => { selection.focus(); selection.select-all(); } }
-                Button { text: "Copy"; accessible-label: "Copy selected text"; clicked => { selection.copy(); selection.focus(); } }
-                Button { text: "Done"; clicked => { root.dismiss-review(); } }
+                Button { text: @tr("Select all"); accessible-id: "terminal-review-select-all"; clicked => { selection.focus(); selection.select-all(); } }
+                Button { text: @tr("Copy"); accessible-id: "terminal-review-copy"; accessible-label: @tr("Copy selected text"); clicked => { selection.copy(); selection.focus(); } }
+                Button { text: @tr("Done"); accessible-id: "terminal-review-done"; clicked => { root.dismiss-review(); } }
             }
         }
     }
@@ -1373,25 +2011,27 @@ export component MainWindow inherits Window {
             background: root.raised-background;
             border-radius: 9px;
             accessible-role: region;
-            accessible-label: "Disconnect this session?";
+            accessible-label: @tr("Disconnect this session?");
             VerticalLayout {
                 padding: 16px;
                 spacing: 8px;
-                Text { text: "Disconnect this session?"; color: root.primary-text; font-weight: 700; }
+                Text { text: @tr("Disconnect this session?"); color: root.primary-text; font-weight: 700; }
                 Text { text: root.session-title; color: root.warning-color; overflow: elide; min-width: 0px; }
                 Text {
-                    text: "This clears the terminal history and may stop running commands.";
+                    text: @tr("This clears the terminal history and may stop running commands.");
                     color: root.secondary-text;
                     wrap: word-wrap;
                 }
                 HorizontalLayout {
                     spacing: 8px;
                     keep := Button {
-                        text: "Keep session";
+                        text: @tr("Keep session");
+                        accessible-id: "session-disconnect-cancel";
                         clicked => { root.keep-session(); }
                     }
                     Button {
-                        text: "Disconnect";
+                        text: @tr("Disconnect");
+                        accessible-id: "session-disconnect-confirm";
                         clicked => {
                             root.keep-session();
                             if (root.session-active && !root.connecting) { root.disconnect-session(); }
@@ -1423,11 +2063,11 @@ export component MainWindow inherits Window {
             border-width: 1px;
             border-radius: 9px;
             accessible-role: region;
-            accessible-label: "Review terminal hyperlink";
+            accessible-label: @tr("Review terminal hyperlink");
             VerticalLayout {
                 padding: 16px;
                 spacing: 9px;
-                Text { text: "Open terminal link?"; color: root.primary-text; font-weight: 700; }
+                Text { text: @tr("Open terminal link?"); color: root.primary-text; font-weight: 700; }
                 Text {
                     text: root.terminal-link-url;
                     color: root.accent-color;
@@ -1435,10 +2075,10 @@ export component MainWindow inherits Window {
                     overflow: elide;
                     max-height: 96px;
                     accessible-role: text;
-                    accessible-label: "Link destination";
+                    accessible-label: @tr("Link destination");
                 }
                 Text {
-                    text: "Terminal output supplied this destination. Open it only if you trust the source.";
+                    text: @tr("Terminal output supplied this destination. Open it only if you trust the source.");
                     color: root.secondary-text;
                     wrap: word-wrap;
                     font-size: 12px;
@@ -1446,12 +2086,13 @@ export component MainWindow inherits Window {
                 HorizontalLayout {
                     spacing: 8px;
                     Rectangle { horizontal-stretch: 1; }
-                    Button { text: "Cancel"; clicked => { root.dismiss-link-review(); } }
+                    Button { text: @tr("Cancel"); accessible-id: "terminal-link-cancel"; clicked => { root.dismiss-link-review(); } }
                     open-link-button := Button {
-                        text: "Open link";
+                        text: @tr("Open link");
+                        accessible-id: "terminal-link-open";
                         clicked => {
                             let opened = root.open-terminal-link(root.terminal-link-url);
-                            root.status = opened ? "Opened terminal link." : "Could not open terminal link.";
+                            root.status = opened ? @tr("Opened terminal link.") : @tr("Could not open terminal link.");
                             root.dismiss-link-review();
                         }
                     }
@@ -1478,23 +2119,182 @@ export component MainWindow inherits Window {
             border-width: 1px;
             border-radius: 9px;
             accessible-role: region;
-            accessible-label: "Close terminal tab?";
+            accessible-label: @tr("Close terminal tab?");
             VerticalLayout {
                 padding: 16px;
                 spacing: 9px;
-                Text { text: "Close terminal tab?"; color: root.primary-text; font-weight: 700; }
+                Text { text: @tr("Close terminal tab?"); color: root.primary-text; font-weight: 700; }
                 Text { text: root.close-tab-title; color: root.warning-color; overflow: elide; min-width: 0px; }
                 Text {
-                    text: "The shell or remote connection will close and its scrollback will be discarded.";
+                    text: @tr("The shell or remote connection will stop. You can restore this tab's terminal history later, but its session will stay disconnected.");
                     color: root.secondary-text;
                     wrap: word-wrap;
                 }
                 HorizontalLayout {
                     spacing: 8px;
-                    Button { text: "Keep tab"; clicked => { root.close-tab-review-visible = false; terminal-area.focus(); } }
+                    Button { text: @tr("Keep tab"); accessible-id: "workspace-tab-close-cancel"; clicked => { root.close-tab-review-visible = false; terminal-area.focus(); } }
                     Button {
-                        text: "Close tab";
+                        text: @tr("Close tab");
+                        accessible-id: "workspace-tab-close-confirm";
                         clicked => { root.close-tab-review-visible = false; root.confirm-close-workspace-tab(); }
+                    }
+                }
+            }
+        }
+    }
+
+    FocusScope {
+        visible: root.window-close-review-visible;
+        enabled: root.window-close-review-visible;
+        changed visible => { if (self.visible) { window-close-cancel-button.focus(); } }
+        key-pressed(event) => {
+            if (event.text == Key.Escape) { root.window-close-review-visible = false; accept }
+            else { reject }
+        }
+        Rectangle { background: root.modal-scrim; TouchArea {} }
+        Rectangle {
+            width: min(440px, root.width - 24px);
+            height: min(210px, root.height - 24px);
+            x: (root.width - self.width) / 2;
+            y: (root.height - self.height) / 2;
+            background: root.raised-background;
+            border-color: root.border-color;
+            border-width: 1px;
+            border-radius: 9px;
+            accessible-role: region;
+            accessible-label: @tr("Close kwiNG?");
+            VerticalLayout {
+                padding: 16px;
+                spacing: 9px;
+                Text { text: @tr("Close kwiNG?"); color: root.primary-text; font-weight: 700; }
+                Text {
+                    text: @tr("One or more session tabs have a connection, terminal history, or recently closed tab history. Closing the app stops connections and discards that history.");
+                    color: root.secondary-text;
+                    wrap: word-wrap;
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    window-close-cancel-button := Button {
+                        text: @tr("Keep sessions open");
+                        accessible-id: "window-close-cancel";
+                        clicked => { root.window-close-review-visible = false; terminal-area.focus(); }
+                    }
+                    Button {
+                        text: @tr("Close kwiNG");
+                        accessible-id: "window-close-confirm";
+                        clicked => { root.window-close-review-visible = false; root.confirm-window-close(); }
+                    }
+                }
+            }
+        }
+    }
+
+    FocusScope {
+        visible: root.terminal-paste-review-visible;
+        enabled: root.terminal-paste-review-visible;
+        changed visible => { if (self.visible) { terminal-paste-cancel-button.focus(); } }
+        key-pressed(event) => {
+            if (event.text == Key.Escape) { root.dismiss-terminal-paste-review(); accept }
+            else { reject }
+        }
+        Rectangle { background: root.modal-scrim; TouchArea {} }
+        Rectangle {
+            width: min(480px, root.width - 24px);
+            height: min(380px, root.height - 24px);
+            x: (root.width - self.width) / 2;
+            y: (root.height - self.height) / 2;
+            background: root.raised-background;
+            border-color: root.border-color;
+            border-width: 1px;
+            border-radius: 9px;
+            accessible-role: region;
+            accessible-label: @tr("Review terminal paste");
+            VerticalLayout {
+                padding: 16px;
+                spacing: 9px;
+                Text { text: @tr("Review terminal paste"); color: root.primary-text; font-weight: 700; }
+                Text {
+                    text: @tr("This paste contains control characters, multiple lines, or a large amount of text. Review it before sending it to the active terminal.");
+                    color: root.warning-color;
+                    wrap: word-wrap;
+                }
+                TextEdit {
+                    text: root.terminal-paste-text;
+                    read-only: true;
+                    accessible-id: "terminal-paste-review-text";
+                    accessible-label: @tr("Text waiting to be pasted into the terminal");
+                    height: 210px;
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    terminal-paste-cancel-button := Button {
+                        text: @tr("Cancel paste");
+                        accessible-id: "terminal-paste-review-cancel";
+                        clicked => { root.dismiss-terminal-paste-review(); }
+                    }
+                    Button {
+                        text: @tr("Send paste");
+                        accessible-id: "terminal-paste-review-confirm";
+                        clicked => {
+                            root.terminal-paste-review-visible = false;
+                            root.terminal-paste-text = "";
+                            root.confirm-terminal-paste();
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    FocusScope {
+        visible: root.workspace-recovery-visible;
+        enabled: root.workspace-recovery-visible;
+        changed visible => {
+            if (self.visible) { workspace-recovery-restore-button.focus(); }
+        }
+        key-pressed(event) => {
+            if (event.text == Key.Escape) { root.discard-workspace-recovery(); accept }
+            else { reject }
+        }
+        Rectangle { background: root.modal-scrim; TouchArea {} }
+        Rectangle {
+            width: min(440px, root.width - 24px);
+            height: min(230px, root.height - 24px);
+            x: (root.width - self.width) / 2;
+            y: (root.height - self.height) / 2;
+            background: root.raised-background;
+            border-color: root.border-color;
+            border-width: 1px;
+            border-radius: 9px;
+            accessible-role: region;
+            accessible-label: @tr("Recover workspace layout");
+            VerticalLayout {
+                padding: 16px;
+                spacing: 10px;
+                Text {
+                    text: @tr("Recover workspace layout");
+                    color: root.primary-text;
+                    font-size: 18px;
+                    font-weight: 700;
+                }
+                Text {
+                    text: root.workspace-recovery-message;
+                    color: root.secondary-text;
+                    wrap: word-wrap;
+                    vertical-stretch: 1;
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    Rectangle { horizontal-stretch: 1; }
+                    Button {
+                        text: @tr("Start fresh");
+                        accessible-id: "workspace-recovery-dismiss";
+                        clicked => { root.discard-workspace-recovery(); }
+                    }
+                    workspace-recovery-restore-button := Button {
+                        text: root.workspace-windows-supported ? @tr("Restore windows") : @tr("Restore layout");
+                        accessible-id: "workspace-recovery-restore";
+                        clicked => { root.restore-workspace-recovery(); }
                     }
                 }
             }
@@ -1527,12 +2327,12 @@ export component MainWindow inherits Window {
             border-width: 1px;
             border-radius: 9px;
             accessible-role: region;
-            accessible-label: "SSH authentication challenge";
+            accessible-label: @tr("SSH authentication challenge");
             VerticalLayout {
                 padding: 18px;
                 spacing: 10px;
                 Text {
-                    text: root.authentication-name.is-empty ? "Additional SSH authentication" : root.authentication-name;
+                    text: root.authentication-name.is-empty ? @tr("Additional SSH authentication") : root.authentication-name;
                     color: root.primary-text;
                     font-size: 18px;
                     font-weight: 700;
@@ -1555,6 +2355,7 @@ export component MainWindow inherits Window {
                     visible: root.authentication-echo;
                     text <=> root.authentication-response;
                     placeholder-text: root.authentication-prompt;
+                    accessible-id: "ssh-auth-visible-response";
                     accessible-label: root.authentication-prompt;
                     height: 42px;
                 }
@@ -1562,6 +2363,7 @@ export component MainWindow inherits Window {
                     theme-background: root.terminal-background;
                     theme-border: root.border-color;
                     theme-text: root.primary-text;
+                    input-id: "ssh-auth-secret-response";
                     visible: !root.authentication-echo;
                     text <=> root.authentication-response;
                     input-label: root.authentication-prompt;
@@ -1572,11 +2374,13 @@ export component MainWindow inherits Window {
                     spacing: 8px;
                     Rectangle { horizontal-stretch: 1; }
                     Button {
-                        text: "Cancel connection";
+                        text: @tr("Cancel connection");
+                        accessible-id: "ssh-auth-cancel";
                         clicked => { root.cancel-ssh-authentication(); }
                     }
                     Button {
-                        text: "Continue";
+                        text: @tr("Continue");
+                        accessible-id: "ssh-auth-continue";
                         clicked => {
                             root.submit-ssh-authentication(root.authentication-response);
                             root.authentication-response = "";
@@ -1607,7 +2411,7 @@ export component MainWindow inherits Window {
             border-width: 1px;
             border-radius: 9px;
             accessible-role: region;
-            accessible-label: "Connect to an SSH host";
+            accessible-label: @tr("Connect to an SSH host");
 
             ScrollView {
                 x: 0px;
@@ -1618,13 +2422,13 @@ export component MainWindow inherits Window {
                     padding: 18px;
                     spacing: 8px;
                     Text {
-                        text: "Connect to SSH";
+                        text: @tr("Connect to SSH");
                         color: root.primary-text;
                         font-size: 18px;
                         font-weight: 700;
                     }
                     Text {
-                        text: "Use a SHA256 fingerprint from a trusted channel or load a saved host key. SSH authentication starts only after the host key matches; responses are not saved.";
+                        text: @tr("Use a SHA256 fingerprint from a trusted channel or load a saved host key. SSH authentication starts only after the host key matches; responses are not saved.");
                         color: root.secondary-text;
                         font-size: 12px;
                         wrap: word-wrap;
@@ -1634,7 +2438,8 @@ export component MainWindow inherits Window {
                         model: root.saved-profiles;
                         current-value: root.selected-profile;
                         enabled: root.saved-profiles.length > 0;
-                        accessible-label: "Saved SSH connection profiles";
+                        accessible-id: "ssh-profile-select";
+                        accessible-label: @tr("Saved SSH connection profiles");
                         selected(value) => {
                             root.selected-profile = value;
                             root.load-profile(value);
@@ -1642,27 +2447,30 @@ export component MainWindow inherits Window {
                     }
                     LineEdit {
                         text <=> root.profile-name;
-                        placeholder-text: "Profile name";
-                        accessible-label: "Connection profile name";
+                        placeholder-text: @tr("Profile name");
+                        accessible-id: "ssh-profile-name";
+                        accessible-label: @tr("Connection profile name");
                         height: 42px;
                     }
                     HorizontalLayout {
                         spacing: 8px;
                         Button {
-                            text: "Save profile";
+                            text: @tr("Save profile");
+                        accessible-id: "ssh-profile-save";
                             enabled: !root.ssh-host.is-empty && !root.ssh-user.is-empty && !root.ssh-fingerprint.is-empty;
                             clicked => {
                                 root.save-profile(root.profile-name, root.ssh-host, root.ssh-port, root.ssh-user, root.ssh-fingerprint, root.gateway-url);
                             }
                         }
                         Button {
-                            text: "Remove profile";
+                            text: @tr("Remove profile");
+                        accessible-id: "ssh-profile-remove";
                             enabled: !root.selected-profile.is-empty;
                             clicked => { root.remove-profile(root.selected-profile); }
                         }
                     }
                     Text {
-                        text: "Profiles and exported JSON never contain passwords or tokens. Remembered SSH passwords use the device credential store.";
+                        text: @tr("Profiles and exported JSON never contain passwords or tokens. Remembered SSH passwords use the device credential store.");
                         color: root.secondary-text;
                         font-size: 12px;
                         wrap: word-wrap;
@@ -1670,21 +2478,25 @@ export component MainWindow inherits Window {
                     }
                     profile-transfer-editor := TextEdit {
                         text <=> root.profile-transfer-json;
-                        accessible-label: "Connection profile JSON import and export";
+                        accessible-id: "ssh-profile-json";
+                        accessible-label: @tr("Connection profile JSON import and export");
                         height: 120px;
                     }
                     CheckBox {
-                        text: "Replace matching profiles during import";
+                        text: @tr("Replace matching profiles during import");
+                        accessible-id: "ssh-profile-replace-matching";
                         checked <=> root.replace-profiles-on-import;
                     }
                     HorizontalLayout {
                         spacing: 8px;
                         Button {
-                            text: "Export profile JSON";
+                            text: @tr("Export profile JSON");
+                            accessible-id: "ssh-profile-export";
                             clicked => { root.profile-transfer-json = root.export-profiles(); }
                         }
                         Button {
-                            text: "Copy profile JSON";
+                            text: @tr("Copy profile JSON");
+                            accessible-id: "ssh-profile-copy";
                             enabled: !root.profile-transfer-json.is-empty;
                             clicked => {
                                 profile-transfer-editor.focus();
@@ -1693,14 +2505,15 @@ export component MainWindow inherits Window {
                             }
                         }
                         Button {
-                            text: "Import profile JSON";
+                            text: @tr("Import profile JSON");
+                            accessible-id: "ssh-profile-import";
                             enabled: !root.profile-transfer-json.is-empty;
                             clicked => { root.import-profiles(root.profile-transfer-json, root.replace-profiles-on-import); }
                         }
                     }
                     Text {
                         visible: root.gateway-supported;
-                        text: "Browser access needs a trusted HTTPS gateway. The gateway receives the SSH password to open this connection.";
+                        text: @tr("Browser access needs a trusted HTTPS gateway. The gateway receives the SSH password to open this connection.");
                         color: root.warning-color;
                         font-size: 12px;
                         wrap: word-wrap;
@@ -1709,8 +2522,9 @@ export component MainWindow inherits Window {
                     LineEdit {
                         visible: root.gateway-supported;
                         text <=> root.gateway-url;
-                        placeholder-text: "HTTPS gateway URL";
-                        accessible-label: "HTTPS gateway URL";
+                        placeholder-text: @tr("HTTPS gateway URL");
+                        accessible-id: "ssh-gateway-url";
+                        accessible-label: @tr("HTTPS gateway URL");
                         height: 42px;
                     }
                     PasswordInput {
@@ -1719,34 +2533,38 @@ export component MainWindow inherits Window {
                         theme-text: root.primary-text;
                         visible: root.gateway-supported;
                         text <=> root.gateway-token;
+                        input-id: "ssh-gateway-token";
                         input-label: "Gateway access token";
                         input-placeholder: "Gateway token is not saved";
                     }
                     host-input := LineEdit {
                         text <=> root.ssh-host;
-                        placeholder-text: "Host name or IP address";
-                        accessible-label: "SSH host name or IP address";
+                        placeholder-text: @tr("Host name or IP address");
+                        accessible-id: "ssh-host";
+                        accessible-label: @tr("SSH host name or IP address");
                         height: 42px;
                     }
                     HorizontalLayout {
                         spacing: 8px;
                         port-input := LineEdit {
                             text <=> root.ssh-port;
-                            placeholder-text: "Port";
-                            accessible-label: "SSH port";
+                            placeholder-text: @tr("Port");
+                            accessible-id: "ssh-port";
+                            accessible-label: @tr("SSH port");
                             width: 100px;
                             height: 42px;
                         }
                         LineEdit {
                             text <=> root.ssh-user;
-                            placeholder-text: "User name";
-                            accessible-label: "SSH user name";
+                            placeholder-text: @tr("User name");
+                            accessible-id: "ssh-user";
+                            accessible-label: @tr("SSH user name");
                             horizontal-stretch: 1;
                             height: 42px;
                         }
                     }
                     if root.port-error: Text {
-                        text: "Enter an SSH port from 1 to 65535.";
+                        text: @tr("Enter an SSH port from 1 to 65535.");
                         accessible-role: text;
                         color: root.warning-color;
                         wrap: word-wrap;
@@ -1754,55 +2572,62 @@ export component MainWindow inherits Window {
                     }
                     LineEdit {
                         text <=> root.ssh-fingerprint;
-                        placeholder-text: "SHA256 host-key fingerprint";
-                        accessible-label: "Expected SSH host-key SHA256 fingerprint";
+                        placeholder-text: @tr("SHA256 host-key fingerprint");
+                        accessible-id: "ssh-host-key-fingerprint";
+                        accessible-label: @tr("Expected SSH host-key SHA256 fingerprint");
                         height: 42px;
                     }
                     Button {
-                        text: "Use saved host key";
+                        text: @tr("Use saved host key");
+                        accessible-id: "ssh-host-key-load";
                         enabled: !root.ssh-host.is-empty;
                         clicked => {
                             let saved = root.lookup-host-key(root.ssh-host, root.ssh-port);
                             if saved.is-empty {
-                                root.status = "No saved host key for this host and port.";
+                                root.status = @tr("No saved host key for this host and port.");
                             } else {
                                 root.ssh-fingerprint = saved;
-                                root.status = "Loaded saved host key.";
+                                root.status = @tr("Loaded saved host key.");
                             }
                         }
                     }
                     CheckBox {
                         visible: root.ssh-agent-supported;
-                        text: "Use desktop SSH agent";
+                        text: @tr("Use desktop SSH agent");
+                        accessible-id: "ssh-auth-use-agent";
                         checked <=> root.use-ssh-agent;
                     }
                     CheckBox {
                         visible: root.ssh-keyboard-interactive-supported;
-                        text: "Use keyboard-interactive / MFA";
+                        text: @tr("Use keyboard-interactive / MFA");
+                        accessible-id: "ssh-auth-use-keyboard-interactive";
                         checked <=> root.use-ssh-keyboard-interactive;
                     }
                     CheckBox {
                         visible: root.ssh-private-key-supported;
                         enabled: root.ssh-private-key-selected;
-                        text: "Use imported SSH private key";
+                        text: @tr("Use imported SSH private key");
+                        accessible-id: "ssh-auth-use-private-key";
                         checked <=> root.use-ssh-private-key;
                     }
                     HorizontalLayout {
                         visible: root.ssh-private-key-supported;
                         spacing: 8px;
                         Button {
-                            text: "Choose private-key file";
+                            text: @tr("Choose private-key file");
+                            accessible-id: "ssh-private-key-import";
                             clicked => { root.import-ssh-private-key(); }
                         }
                         Text {
-                            text: root.ssh-private-key-selected ? "SSH private key loaded for this attempt" : "Key file is not saved";
+                            text: root.ssh-private-key-selected ? @tr("SSH private key loaded for this attempt") : @tr("Key file is not saved");
                             color: root.secondary-text;
                             wrap: word-wrap;
                             vertical-alignment: center;
                         }
                         Button {
                             visible: root.ssh-private-key-selected;
-                            text: "Clear key";
+                            text: @tr("Clear key");
+                            accessible-id: "ssh-private-key-clear";
                             clicked => {
                                 root.clear-ssh-private-key();
                                 root.ssh-private-key-selected = false;
@@ -1816,6 +2641,7 @@ export component MainWindow inherits Window {
                         theme-text: root.primary-text;
                         visible: root.use-ssh-private-key;
                         text <=> root.ssh-private-key-passphrase;
+                        input-id: "ssh-private-key-passphrase";
                         input-label: "SSH private-key passphrase";
                         input-placeholder: "Passphrase is not saved";
                     }
@@ -1825,35 +2651,40 @@ export component MainWindow inherits Window {
                         theme-text: root.primary-text;
                         visible: !root.use-ssh-agent && !root.use-ssh-keyboard-interactive && !root.use-ssh-private-key;
                         text <=> root.ssh-password;
+                        input-id: "ssh-password";
                         input-label: "SSH password";
                     }
                     CheckBox {
                         visible: root.ssh-supported && !root.gateway-supported
                             && !root.use-ssh-agent && !root.use-ssh-keyboard-interactive && !root.use-ssh-private-key;
-                        text: "Remember after a successful connection";
+                        text: @tr("Remember after a successful connection");
+                        accessible-id: "ssh-password-remember";
                         checked <=> root.remember-ssh-password;
-                        accessible-label: "Remember SSH password in the device credential store after a successful connection";
+                        accessible-label: @tr("Remember SSH password in the device credential store after a successful connection");
                     }
                     HorizontalLayout {
                         visible: root.ssh-supported && !root.gateway-supported
                             && !root.use-ssh-agent && !root.use-ssh-keyboard-interactive && !root.use-ssh-private-key;
                         spacing: 8px;
                         Button {
-                            text: "Load saved password";
+                            text: @tr("Load saved password");
                             enabled: !root.ssh-host.is-empty && !root.ssh-user.is-empty;
-                            accessible-label: "Load the saved SSH password for this host and user";
+                            accessible-id: "ssh-password-load";
+                            accessible-label: @tr("Load the saved SSH password for this host and user");
                             clicked => { root.load-ssh-password(root.ssh-host, root.ssh-port, root.ssh-user); }
                         }
                         Button {
-                            text: "Forget saved password";
+                            text: @tr("Forget saved password");
                             enabled: !root.ssh-host.is-empty && !root.ssh-user.is-empty;
-                            accessible-label: "Forget the saved SSH password for this host and user";
+                            accessible-id: "ssh-password-forget";
+                            accessible-label: @tr("Forget the saved SSH password for this host and user");
                             clicked => { root.forget-ssh-password(root.ssh-host, root.ssh-port, root.ssh-user); }
                         }
                     }
                     replace-session := CheckBox {
                         visible: root.session-active;
-                        text: "Replace the current session";
+                        text: @tr("Replace the current session");
+                        accessible-id: "ssh-session-replace";
                     }
                     Text {
                         text: root.port-error ? "" : root.status;
@@ -1865,11 +2696,13 @@ export component MainWindow inherits Window {
                         spacing: 8px;
                         Rectangle { horizontal-stretch: 1; }
                         Button {
-                            text: "Cancel";
+                            text: @tr("Cancel");
+                            accessible-id: "ssh-connect-cancel";
                             clicked => { root.cancel-panel(); }
                         }
                         Button {
-                            text: "Connect";
+                            text: @tr("Connect");
+                            accessible-id: "ssh-connect-submit";
                             enabled: !root.connecting && (!root.session-active || replace-session.checked) && (!root.use-ssh-private-key || root.ssh-private-key-selected);
                             clicked => {
                                 root.connect-ssh(root.gateway-url, root.gateway-token, root.ssh-host, root.ssh-port, root.ssh-user, root.ssh-fingerprint, root.ssh-password, root.use-ssh-agent, root.use-ssh-keyboard-interactive, root.use-ssh-private-key, root.ssh-private-key-passphrase, root.remember-ssh-password);
@@ -1896,7 +2729,7 @@ export component MainWindow inherits Window {
             x: (root.width - self.width) / 2;
             y: (root.height - self.height) / 2;
             width: root.width < 460px ? root.width - 24px : 420px;
-            height: 242px;
+            height: root.height < 510px ? root.height - 24px : 480px;
             border-radius: 8px;
             background: root.raised-background;
             border-color: root.border-color;
@@ -1905,37 +2738,525 @@ export component MainWindow inherits Window {
                 padding: 20px;
                 spacing: 12px;
                 Text {
-                    text: "Appearance";
+                    text: @tr("Appearance");
                     color: root.primary-text;
                     font-size: 18px;
                     font-weight: 700;
                 }
-                Text {
-                    text: "Choose a color theme for the app and terminal. The high-contrast theme uses a black surface and bright text.";
-                    color: root.secondary-text;
-                    wrap: word-wrap;
+                settings-search := LineEdit {
+                    text <=> root.settings-search-query;
+                    accessible-id: "settings-search";
+                    accessible-label: @tr("Search settings by name or task");
+                    placeholder-text: @tr("Search settings");
                 }
-                theme-choice := ComboBox {
-                    model: ["Dark", "Light", "High contrast"];
-                    current-value: root.theme-name;
-                    accessible-label: "Application and terminal color theme";
-                    selected(value) => {
-                        root.theme-name = value;
-                        root.theme-save-failed = !root.save-theme(value);
-                        root.apply-terminal-theme(value);
+                settings-scroll := ScrollView {
+                    vertical-stretch: 1;
+                    vertical-scrollbar-policy: ScrollBarPolicy.as-needed;
+                    content-y <=> root.settings-scroll-y;
+                    VerticalLayout {
+                        spacing: 12px;
+                        if root.settings-appearance-matches: VerticalLayout {
+                            spacing: 8px;
+                            Text {
+                                visible: root.settings-appearance-matches;
+                                text: @tr("Choose a color theme for the app and terminal. The high-contrast theme uses a black surface and bright text.");
+                                color: root.secondary-text;
+                                wrap: word-wrap;
+                            }
+                            theme-choice := ComboBox {
+                                visible: root.settings-appearance-matches;
+                                model: [@tr("Dark"), @tr("Light"), @tr("High contrast")];
+                                current-index: root.theme-name == "Light" ? 1 : root.theme-name == "High contrast" ? 2 : 0;
+                                accessible-id: "settings-theme";
+                                accessible-label: @tr("Application and terminal color theme");
+                                selected(value) => {
+                                    if (theme-choice.current-index == 0) { root.theme-name = "Dark"; }
+                                    else if (theme-choice.current-index == 1) { root.theme-name = "Light"; }
+                                    else { root.theme-name = "High contrast"; }
+                                    root.theme-save-failed = !root.save-theme(root.theme-name);
+                                    root.apply-terminal-theme(root.theme-name);
+                                }
+                            }
+                            Text {
+                                visible: root.settings-appearance-matches;
+                                text: @tr("Language");
+                                color: root.secondary-text;
+                            }
+                            locale-choice := ComboBox {
+                                visible: root.settings-appearance-matches;
+                                model: root.locale-names;
+                                current-index: root.locale-index;
+                                accessible-id: "settings-language";
+                                accessible-label: @tr("Application language");
+                                selected(value) => {
+                                    root.locale-index = locale-choice.current-index;
+                                    root.locale-save-failed = !root.save-locale(root.locale-index);
+                                }
+                            }
+                            Text {
+                                visible: root.settings-appearance-matches && root.locale-save-failed;
+                                text: @tr("Language is active but could not be saved on this device.");
+                                color: root.warning-color;
+                                wrap: word-wrap;
+                            }
+                            Text {
+                                visible: root.settings-appearance-matches && root.theme-save-failed;
+                                text: @tr("Theme is active but could not be saved on this device.");
+                                color: root.warning-color;
+                                wrap: word-wrap;
+                            }
+                        }
+                        if root.workspace-recovery-supported && root.settings-recovery-matches: VerticalLayout {
+                            spacing: 8px;
+                            Rectangle { height: 1px; background: root.border-color; }
+                            Text {
+                                text: @tr("Workspace recovery");
+                                color: root.primary-text;
+                                font-size: 14px;
+                                font-weight: 700;
+                            }
+                            Text {
+                                text: @tr("The app can save a small local snapshot of visible session layouts for the next launch. Disabling this clears the snapshot and stops future saves.");
+                                color: root.secondary-text;
+                                font-size: 12px;
+                                wrap: word-wrap;
+                            }
+                            CheckBox {
+                                text: @tr("Offer workspace recovery on next launch");
+                                accessible-id: "settings-workspace-recovery";
+                                accessible-label: @tr("Offer workspace recovery on next launch");
+                                checked <=> root.workspace-recovery-enabled;
+                                toggled => {
+                                    if (root.save-workspace-recovery-enabled(root.workspace-recovery-enabled)) {
+                                        root.workspace-recovery-save-failed = false;
+                                    } else {
+                                        root.workspace-recovery-enabled = !root.workspace-recovery-enabled;
+                                        root.workspace-recovery-save-failed = true;
+                                    }
+                                }
+                            }
+                            Text {
+                                visible: root.workspace-recovery-save-failed;
+                                accessible-id: "settings-workspace-recovery-error";
+                                text: @tr("Workspace recovery preference could not be saved on this device.");
+                                color: root.warning-color;
+                                wrap: word-wrap;
+                            }
+                        }
+                        if root.settings-profile-matches: VerticalLayout {
+                            spacing: 8px;
+                            Text {
+                                text: @tr("Save these preferences under a local profile name. Profiles contain no connections or credentials.");
+                                color: root.secondary-text;
+                                font-size: 12px;
+                                wrap: word-wrap;
+                            }
+                            LineEdit {
+                                text <=> root.settings-profile-name;
+                                accessible-id: "settings-profile-name";
+                                accessible-label: @tr("Named appearance and keyboard profile name");
+                                placeholder-text: @tr("Name this profile");
+                            }
+                            ComboBox {
+                                model: root.saved-settings-profiles;
+                                current-value: root.selected-settings-profile;
+                                accessible-id: "settings-profile-select";
+                                accessible-label: @tr("Saved appearance and keyboard settings profiles");
+                                selected(value) => {
+                                    root.selected-settings-profile = value;
+                                    root.settings-profile-name = value;
+                                }
+                            }
+                            HorizontalLayout {
+                                spacing: 6px;
+                                CheckBox {
+                                    text: @tr("Replace matching settings profile");
+                                    accessible-id: "settings-profile-replace";
+                                    checked <=> root.settings-profile-replace-existing;
+                                }
+                                Button {
+                                    text: @tr("Save current settings");
+                                    accessible-id: "settings-profile-save";
+                                    enabled: !root.settings-profile-name.is-empty;
+                                    clicked => { root.save-named-settings-profile(root.settings-profile-name, root.settings-profile-replace-existing); }
+                                }
+                            }
+                            HorizontalLayout {
+                                spacing: 6px;
+                                Button {
+                                    text: @tr("Review saved settings");
+                                    accessible-id: "settings-profile-load";
+                                    enabled: !root.selected-settings-profile.is-empty;
+                                    clicked => {
+                                        let json = root.load-named-settings-profile(root.selected-settings-profile);
+                                        if (json.is-empty) {
+                                            root.settings-profile-status = @tr("Saved settings profile was not found.");
+                                            root.settings-profile-ready = false;
+                                        } else {
+                                            root.settings-profile-name = root.selected-settings-profile;
+                                            root.settings-profile-json = json;
+                                            root.settings-profile-ready = false;
+                                            root.preview-settings-profile(json);
+                                        }
+                                    }
+                                }
+                                Button {
+                                    text: @tr("Remove saved settings");
+                                    accessible-id: "settings-profile-remove";
+                                    enabled: !root.selected-settings-profile.is-empty;
+                                    clicked => { root.remove-named-settings-profile(root.selected-settings-profile); }
+                                }
+                            }
+                            Text {
+                                visible: root.settings-profile-matches;
+                                text: @tr("Move the theme, language, default terminal font size, and shortcut mode between devices. Connection details and credentials are not included.");
+                                color: root.secondary-text;
+                                font-size: 12px;
+                                wrap: word-wrap;
+                            }
+                            settings-profile-editor := TextEdit {
+                                visible: root.settings-profile-matches;
+                                text <=> root.settings-profile-json;
+                                accessible-id: "settings-profile-json";
+                                accessible-label: @tr("Appearance and keyboard settings profile JSON");
+                                height: 96px;
+                                edited => {
+                                    root.settings-profile-ready = false;
+                                    root.settings-profile-status = @tr("Review the edited profile before applying it.");
+                                }
+                            }
+                            HorizontalLayout {
+                                visible: root.settings-profile-matches;
+                                spacing: 6px;
+                                Button {
+                                    text: @tr("Export");
+                                    accessible-id: "settings-profile-export";
+                                    clicked => {
+                                        root.settings-profile-json = root.export-settings-profile();
+                                        root.settings-profile-ready = false;
+                                        root.settings-profile-status = @tr("Exported the current preferences. Copy the JSON to move them to another device.");
+                                    }
+                                }
+                                Button {
+                                    text: @tr("Copy JSON");
+                                    accessible-id: "settings-profile-copy";
+                                    enabled: !root.settings-profile-json.is-empty;
+                                    clicked => {
+                                        settings-profile-editor.focus();
+                                        settings-profile-editor.select-all();
+                                        settings-profile-editor.copy();
+                                    }
+                                }
+                                Button {
+                                    text: @tr("Review import");
+                                    accessible-id: "settings-profile-review";
+                                    enabled: !root.settings-profile-json.is-empty;
+                                    clicked => {
+                                        root.settings-profile-ready = false;
+                                        root.preview-settings-profile(root.settings-profile-json);
+                                    }
+                                }
+                            }
+                            HorizontalLayout {
+                                visible: root.settings-profile-matches;
+                                spacing: 6px;
+                                Button {
+                                    text: @tr("Apply reviewed settings");
+                                    accessible-id: "settings-profile-apply";
+                                    enabled: root.settings-profile-ready;
+                                    clicked => { root.apply-settings-profile(); }
+                                }
+                                Text {
+                                    accessible-id: "settings-profile-status";
+                                    accessible-label: @tr("Settings profile review status");
+                                    vertical-stretch: 1;
+                                    text: root.settings-profile-status;
+                                    color: root.settings-profile-ready ? root.success-color : root.secondary-text;
+                                    font-size: 11px;
+                                    wrap: word-wrap;
+                                }
+                            }
+                        }
+                        if root.settings-layout-matches: VerticalLayout {
+                            spacing: 8px;
+                            Rectangle {
+                                visible: root.settings-layout-matches;
+                                height: 1px;
+                                background: root.border-color;
+                            }
+                            Text {
+                                visible: root.settings-layout-matches;
+                                text: @tr("Saved pane layouts");
+                                color: root.primary-text;
+                                font-size: 14px;
+                                font-weight: 700;
+                            }
+                            Text {
+                                visible: root.settings-layout-matches;
+                                text: @tr("Layouts keep only pane positions and proportions. Opening one creates fresh sessions and never reconnects to a host.");
+                                color: root.secondary-text;
+                                font-size: 12px;
+                                wrap: word-wrap;
+                            }
+                            LineEdit {
+                                visible: root.settings-layout-matches;
+                                text <=> root.workspace-layout-name;
+                                accessible-id: "workspace-layout-name";
+                                accessible-label: @tr("Saved pane layout name");
+                                placeholder-text: @tr("Name this layout");
+                            }
+                            ComboBox {
+                                visible: root.settings-layout-matches;
+                                model: root.saved-workspace-layouts;
+                                current-value: root.selected-workspace-layout;
+                                accessible-id: "workspace-layout-select";
+                                accessible-label: @tr("Saved pane layouts");
+                                selected(value) => { root.selected-workspace-layout = value; }
+                            }
+                            HorizontalLayout {
+                                visible: root.settings-layout-matches;
+                                spacing: 6px;
+                                Button {
+                                    text: @tr("Save");
+                                    accessible-id: "workspace-layout-save";
+                                    enabled: !root.workspace-layout-name.is-empty;
+                                    clicked => { root.save-workspace-layout(root.workspace-layout-name); }
+                                }
+                                Button {
+                                    text: @tr("Open fresh");
+                                    accessible-id: "workspace-layout-restore";
+                                    enabled: !root.selected-workspace-layout.is-empty && !root.connecting;
+                                    clicked => { root.restore-workspace-layout(root.selected-workspace-layout); }
+                                }
+                                Button {
+                                    text: @tr("Remove");
+                                    accessible-id: "workspace-layout-remove";
+                                    enabled: !root.selected-workspace-layout.is-empty;
+                                    clicked => { root.remove-workspace-layout(root.selected-workspace-layout); }
+                                }
+                            }
+                            Text {
+                                visible: root.settings-layout-matches;
+                                accessible-id: "workspace-layout-status";
+                                accessible-label: @tr("Saved pane layout status");
+                                text: root.workspace-layout-status;
+                                color: root.secondary-text;
+                                font-size: 11px;
+                                wrap: word-wrap;
+                            }
+                            Text {
+                                visible: root.settings-layout-matches;
+                                text: @tr("Transfer saved layouts");
+                                color: root.primary-text;
+                                font-size: 13px;
+                                font-weight: 700;
+                            }
+                            workspace-layout-profile-editor := TextEdit {
+                                visible: root.settings-layout-matches;
+                                text <=> root.workspace-layout-profile-json;
+                                accessible-id: "workspace-layout-profile-json";
+                                accessible-label: @tr("Saved pane layouts profile JSON");
+                                height: 88px;
+                                edited => {
+                                    root.workspace-layout-profile-ready = false;
+                                    root.workspace-layout-profile-status = @tr("Review the edited layout profile before applying it.");
+                                }
+                            }
+                            HorizontalLayout {
+                                visible: root.settings-layout-matches;
+                                spacing: 6px;
+                                Button {
+                                    text: @tr("Export");
+                                    accessible-id: "workspace-layout-profile-export";
+                                    clicked => {
+                                        root.workspace-layout-profile-json = root.export-workspace-layouts();
+                                        root.workspace-layout-profile-ready = false;
+                                    }
+                                }
+                                Button {
+                                    text: @tr("Copy JSON");
+                                    accessible-id: "workspace-layout-profile-copy";
+                                    enabled: !root.workspace-layout-profile-json.is-empty;
+                                    clicked => {
+                                        workspace-layout-profile-editor.focus();
+                                        workspace-layout-profile-editor.select-all();
+                                        workspace-layout-profile-editor.copy();
+                                    }
+                                }
+                                Button {
+                                    text: @tr("Review import");
+                                    accessible-id: "workspace-layout-profile-review";
+                                    enabled: !root.workspace-layout-profile-json.is-empty;
+                                    clicked => {
+                                        root.workspace-layout-profile-ready = false;
+                                        root.preview-workspace-layout-import(root.workspace-layout-profile-json);
+                                    }
+                                }
+                            }
+                            HorizontalLayout {
+                                visible: root.settings-layout-matches;
+                                spacing: 6px;
+                                CheckBox {
+                                    text: @tr("Replace matching layouts");
+                                    accessible-id: "workspace-layout-profile-replace";
+                                    checked <=> root.workspace-layout-replace-matching;
+                                }
+                                Button {
+                                    text: @tr("Apply reviewed layouts");
+                                    accessible-id: "workspace-layout-profile-apply";
+                                    enabled: root.workspace-layout-profile-ready;
+                                    clicked => { root.apply-workspace-layout-import(); }
+                                }
+                            }
+                            Text {
+                                visible: root.settings-layout-matches;
+                                accessible-id: "workspace-layout-profile-status";
+                                accessible-label: @tr("Layout profile review status");
+                                text: root.workspace-layout-profile-status;
+                                color: root.workspace-layout-profile-ready ? root.success-color : root.secondary-text;
+                                font-size: 11px;
+                                wrap: word-wrap;
+                            }
+                        }
+                        if root.workspace-windows-supported && root.settings-window-set-matches: Rectangle { height: 1px; background: root.border-color; }
+                        if root.workspace-windows-supported && root.settings-window-set-matches: Text {
+                            text: @tr("Saved window sets");
+                            color: root.primary-text;
+                            font-size: 14px;
+                            font-weight: 700;
+                        }
+                        if root.workspace-windows-supported && root.settings-window-set-matches: Text {
+                            text: @tr("A window set stores each window's pane layout and which panes were local shells. Restoring creates fresh shells or disconnected SSH slots.");
+                            color: root.secondary-text;
+                            font-size: 12px;
+                            wrap: word-wrap;
+                        }
+                        if root.workspace-windows-supported && root.settings-window-set-matches: LineEdit {
+                            text <=> root.workspace-set-name;
+                            accessible-id: "workspace-set-name";
+                            accessible-label: @tr("Saved window set name");
+                            placeholder-text: @tr("Name this window set");
+                        }
+                        if root.workspace-windows-supported && root.settings-window-set-matches: ComboBox {
+                            model: root.saved-workspace-sets;
+                            current-value: root.selected-workspace-set;
+                            accessible-id: "workspace-set-select";
+                            accessible-label: @tr("Saved window sets");
+                            selected(value) => { root.selected-workspace-set = value; }
+                        }
+                        if root.workspace-windows-supported && root.settings-window-set-matches: HorizontalLayout {
+                            spacing: 6px;
+                            Button {
+                                text: @tr("Save current windows");
+                                accessible-id: "workspace-set-save";
+                                enabled: !root.workspace-set-name.is-empty;
+                                clicked => { root.save-workspace-set(root.workspace-set-name); }
+                            }
+                            Button {
+                                text: @tr("Open as new windows");
+                                accessible-id: "workspace-set-restore";
+                                enabled: !root.selected-workspace-set.is-empty && !root.connecting;
+                                clicked => { root.restore-workspace-set(root.selected-workspace-set); }
+                            }
+                            Button {
+                                text: @tr("Remove");
+                                accessible-id: "workspace-set-remove";
+                                enabled: !root.selected-workspace-set.is-empty;
+                                clicked => { root.remove-workspace-set(root.selected-workspace-set); }
+                            }
+                        }
+                        if root.workspace-windows-supported && root.settings-window-set-matches: Text {
+                            accessible-id: "workspace-set-status";
+                            accessible-label: @tr("Saved window set status");
+                            text: root.workspace-set-status;
+                            color: root.secondary-text;
+                            font-size: 11px;
+                            wrap: word-wrap;
+                        }
+                        if root.workspace-windows-supported && root.settings-window-set-matches: Text {
+                            text: @tr("Transfer saved window sets");
+                            color: root.primary-text;
+                            font-size: 13px;
+                            font-weight: 700;
+                        }
+                        workspace-set-profile-editor := TextEdit {
+                            visible: root.workspace-windows-supported && root.settings-window-set-matches;
+                            text <=> root.workspace-set-profile-json;
+                            accessible-id: "workspace-set-profile-json";
+                            accessible-label: @tr("Saved window sets profile JSON");
+                            height: 88px;
+                            edited => {
+                                root.workspace-set-profile-ready = false;
+                                root.workspace-set-profile-status = @tr("Review the edited window set profile before applying it.");
+                            }
+                        }
+                        if root.workspace-windows-supported && root.settings-window-set-matches: HorizontalLayout {
+                            spacing: 6px;
+                            Button {
+                                text: @tr("Export");
+                                accessible-id: "workspace-set-profile-export";
+                                clicked => {
+                                    root.workspace-set-profile-json = root.export-workspace-sets();
+                                    root.workspace-set-profile-ready = false;
+                                }
+                            }
+                            Button {
+                                text: @tr("Copy JSON");
+                                accessible-id: "workspace-set-profile-copy";
+                                enabled: !root.workspace-set-profile-json.is-empty;
+                                clicked => {
+                                    workspace-set-profile-editor.focus();
+                                    workspace-set-profile-editor.select-all();
+                                    workspace-set-profile-editor.copy();
+                                }
+                            }
+                            Button {
+                                text: @tr("Review import");
+                                accessible-id: "workspace-set-profile-review";
+                                enabled: !root.workspace-set-profile-json.is-empty;
+                                clicked => {
+                                    root.workspace-set-profile-ready = false;
+                                    root.preview-workspace-set-import(root.workspace-set-profile-json);
+                                }
+                            }
+                        }
+                        if root.workspace-windows-supported && root.settings-window-set-matches: HorizontalLayout {
+                            spacing: 6px;
+                            CheckBox {
+                                text: @tr("Replace matching window sets");
+                                accessible-id: "workspace-set-profile-replace";
+                                checked <=> root.workspace-set-replace-matching;
+                            }
+                            Button {
+                                text: @tr("Apply reviewed window sets");
+                                accessible-id: "workspace-set-profile-apply";
+                                enabled: root.workspace-set-profile-ready;
+                                clicked => { root.apply-workspace-set-import(); }
+                            }
+                        }
+                        if root.workspace-windows-supported && root.settings-window-set-matches: Text {
+                            accessible-id: "workspace-set-profile-status";
+                            accessible-label: @tr("Window set profile review status");
+                            text: root.workspace-set-profile-status;
+                            color: root.workspace-set-profile-ready ? root.success-color : root.secondary-text;
+                            font-size: 11px;
+                            wrap: word-wrap;
+                        }
+                        Text {
+                            visible: !root.settings-search-query.is-empty && !root.settings-search-has-results;
+                            accessible-id: "settings-search-empty";
+                            accessible-label: @tr("No settings match your search");
+                            text: @tr("No settings match your search.");
+                            color: root.secondary-text;
+                            wrap: word-wrap;
+                        }
                     }
                 }
-                Text {
-                    visible: root.theme-save-failed;
-                    text: "Theme is active but could not be saved on this device.";
-                    color: root.warning-color;
-                    wrap: word-wrap;
-                }
-                Rectangle { vertical-stretch: 1; }
                 HorizontalLayout {
                     Rectangle { horizontal-stretch: 1; }
                     Button {
-                        text: "Close";
+                        text: @tr("Close");
+                        accessible-id: "settings-close";
                         clicked => { root.settings-visible = false; }
                     }
                 }
@@ -1947,7 +3268,7 @@ export component MainWindow inherits Window {
         visible: root.action-palette-visible;
         enabled: root.action-palette-visible;
         accessible-role: groupbox;
-        accessible-label: "Terminal actions";
+        accessible-label: @tr("Terminal actions");
         key-pressed(event) => {
             if (event.text == Key.Escape) { root.close-action-palette(); accept }
             else { reject }
@@ -1969,22 +3290,23 @@ export component MainWindow inherits Window {
                 padding: 16px;
                 spacing: 10px;
                 Text {
-                    text: "Terminal actions";
+                    text: @tr("Terminal actions");
                     color: root.primary-text;
                     font-size: 18px;
                     font-weight: 700;
                 }
                 action-search := LineEdit {
                     text <=> root.action-query;
-                    placeholder-text: "Search actions by name or task";
-                    accessible-label: "Search terminal actions by name or task";
+                    placeholder-text: @tr("Search actions by name or task");
+                    accessible-id: "action-search-input";
+                    accessible-label: @tr("Search terminal actions by name or task");
                     key-pressed(event) => {
                         if (event.text == Key.Escape) { root.close-action-palette(); accept }
                         else { reject }
                     }
                 }
                 Text {
-                    text: root.macos ? "App shortcuts: ⌘+Shift+P" : "App shortcuts: Ctrl+Shift+P";
+                    text: root.macos ? @tr("App shortcuts: {}", "⌘+Shift+P") : @tr("App shortcuts: {}", "Ctrl+Shift+P");
                     color: root.subtle-text;
                     font-size: 11px;
                     visible: root.app-shortcuts;
@@ -1996,8 +3318,8 @@ export component MainWindow inherits Window {
                     VerticalLayout {
                         spacing: 5px;
                         if root.workspace-actions-empty: Text {
-                            text: "No actions match this search.";
-                            accessible-label: "No actions match this search.";
+                            text: @tr("No actions match this search.");
+                            accessible-label: @tr("No actions match this search.");
                             color: root.secondary-text;
                             vertical-alignment: center;
                         }
@@ -2045,7 +3367,7 @@ export component MainWindow inherits Window {
                     }
                 }
                 Text {
-                    text: "Use Tab to reach an action. Escape closes this panel.";
+                    text: @tr("Use Tab to reach an action. Escape closes this panel.");
                     color: root.subtle-text;
                     font-size: 11px;
                 }

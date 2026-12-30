@@ -21,8 +21,27 @@ in the user's configuration directory (app storage on mobile) or browser
 local storage. If storage is unavailable, zoom still works and the control
 offers to retry saving.
 
+## Terminal graphics
+
+The terminal displays Sixel DCS graphics with VT340 default colors, per-image
+or shared color registers, transparent backgrounds, and terminal-compatible
+cursor movement. Image dimensions, encoded input, draw work, and retained image
+memory are bounded. The shared decoder and renderer are used by native and
+WebAssembly builds; native mobile and browser rendering still needs device and
+browser qualification.
+
 Open **Settings** to choose a dark, light, or high-contrast theme. The choice
 updates the app and all open terminal tabs, then persists on this device.
+
+Settings also lets you choose the UI language or follow the device or browser
+language. The selection persists locally and travels in the portable settings
+profile. The client bundles the project's available translations so it can
+switch languages offline; strings without a matching translation remain in
+English.
+
+Use the search field at the top of Settings to narrow the view by setting name
+or task. Search ignores letter case and spaces, and an empty result explains
+that no settings matched.
 
 ## Build and run
 
@@ -55,17 +74,24 @@ receives them.
 
 Use **Actions** in the terminal toolbar, or **Ctrl+Shift+P** in App shortcut
 mode, to search current client operations by name or task. On macOS, use
-**Command+Shift+P**. The list includes appearance, search and review, history,
+**Command+Shift+P**. The list includes appearance, search and previous/next
+match navigation, review, history,
 text size, shortcut mode, session, and tab actions. It can reset text size or
 save the current size as the device default. Profile import/export opens the
 secret-free transfer editor; private-key actions are available only on
 supporting native platforms. It shows why a platform or session-dependent
 action is unavailable before you select it.
 
-In App shortcut mode, use **Ctrl+PageUp** and **Ctrl+PageDown** to select the
-previous or next session tab. On macOS, use **Command+PageUp** and
-**Command+PageDown**. If there is no tab on that side, the key is passed to the
-terminal when the session is ready for input.
+In App shortcut mode, use **Ctrl+Shift+T** to open a tab and **Ctrl+Shift+W**
+to request closing the current tab. Use **Ctrl+PageUp** and **Ctrl+PageDown**
+to select the previous or next tab. On macOS, use **Command+T**,
+**Command+W**, **Command+PageUp**, and **Command+PageDown**. Closing a live tab
+still asks for confirmation. **Ctrl+1** through **Ctrl+9** (or **Command+1**
+through **Command+9** on macOS) selects the matching existing tab. If there is
+no tab on that side or at that number, the key is passed to the terminal when
+the session is ready for input. Closing the app while a tab has an open
+connection or retained terminal history asks before stopping sessions and
+discarding their scrollback.
 
 Scroll the wheel over the terminal or use the history arrows in the status
 bar. **Latest** returns to the live prompt. These controls work in both
@@ -108,6 +134,16 @@ when the server requests them; responses are cleared after submission and
 never saved. Browser gateway connections use password authentication only, so
 the browser never sends a private key to the gateway.
 
+Open **Settings** to save up to eight named appearance and keyboard profiles on
+this device. A profile includes the app theme, language, default terminal font
+size and shortcut mode; it contains no connection details or credentials.
+Saving over a matching name requires **Replace matching settings profile**.
+Choose **Review saved settings** to inspect its portable JSON, then **Review
+import** and apply the validated preview to activate it. You can also export
+the current settings and copy the JSON to another Slint client. Imported and
+saved settings profiles are limited to 4 KiB and reject unknown fields. The app
+applies all preferences together after one successful local save.
+
 ## Session tabs
 
 Native desktop, Android and iOS builds can keep several local or SSH sessions
@@ -118,6 +154,53 @@ connection is stopped. Each tab keeps its own terminal screen,
 scrollback and search state. Desktop tabs start a new local shell; mobile tabs
 start empty so you can connect them to a host. Browser and TV tabs each keep an
 independent session through the configured gateway.
+
+Use **↶** or search the action palette for **Restore recently closed tab** to
+reopen one of the last four closed tabs with its terminal screen, scrollback
+and search state. Closing a tab stops its local or remote connection; restoring
+it never reconnects automatically. Recently closed tabs stay in memory until
+the app exits.
+
+## Split terminal panes
+
+Use **Split pane right** or **Split pane down** above the terminal, or find
+those actions in **Actions**, to show up to four sessions in a nested split
+layout. On desktop each split starts a local shell; on mobile and browser/TV it
+opens an empty session that you can connect. Pane focus follows the session
+tabs and the directional focus actions. Search **Expand current pane** or
+**Shrink current pane** in **Actions** to adjust the divider in five-percent
+steps, or drag a divider directly. Each visible pane keeps its own output,
+scrollback and search state.
+Scrolling, terminal mouse reporting, hyperlinks, selection review and terminal
+graphics are available inside panes. Closing a pane uses the usual tab-close
+review. Selecting a session outside the visible split layout shows that
+session by itself.
+
+Open **Settings → Saved pane layouts** to save the current arrangement by
+name, reopen it as fresh sessions, or remove a saved layout. The layout file
+stores split proportions and the active pane only. It does not store terminal
+output, SSH targets, passwords or gateway tokens. Restoring a layout starts
+new local shells on desktop and creates empty session slots on mobile and
+browser/TV; it does not reconnect to remote hosts. Use **Transfer saved
+layouts** in Settings to export or copy the versioned JSON, review an imported
+profile, and choose whether matching names may be replaced.
+
+On desktop, use **↗** or search **Open a new workspace window** in **Actions**
+to open an independent terminal window. Each window has its own sessions and
+saved layout selector. Use **Settings → Saved window sets**, or search for
+**Manage saved workspace sets** in **Actions**, to save all visible desktop
+windows together, open a saved set as fresh windows, or remove it. Search for
+**Manage saved workspace sets** in **Actions** to open Settings.
+Set profiles can be exported, copied, reviewed and imported with an explicit
+choice to replace matching names. These files contain pane layouts and local
+shell markers only; they omit terminal output, SSH targets and credentials.
+The client keeps a small local recovery snapshot of visible session layouts.
+On the next launch, it offers to restore fresh local shells and disconnected
+SSH slots, or start a new workspace. It never resumes a remote connection.
+On native desktop, Android, and iOS builds, open **Settings → Workspace
+recovery** to turn this off; disabling it clears the current snapshot and
+stops future saves. This setting only controls automatic workspace recovery.
+Saved profiles and layouts keep their own explicit save and removal controls.
 
 To switch from a running native shell, check **Replace the current session**.
 The current shell continues running until the SSH server accepts both
@@ -169,30 +252,36 @@ xcodebuild -project kwiNG.xcodeproj -scheme kwiNG -destination 'generic/platform
 cargo build --locked --release --manifest-path clients/slint/gateway/Cargo.toml
 ```
 
-Successful **Slint clients** workflow runs upload Linux x64 and arm64 plus the
-Windows desktop executable, macOS native executable plus an x86_64 build on Apple
-Silicon runners, WebAssembly site, four Android ABI-split debug APKs plus an
-unsigned Android App Bundle, unsigned iOS
-simulator and arm64 device apps, webOS IPK, Vega VPKG packages and Linux gateway executable as
-14-day GitHub Actions artifacts. Tizen WGT creation still needs a locally
-configured Samsung TV certificate profile and its distributor package ID.
+Successful **Slint clients** workflow runs upload Linux x64 and arm64
+executables, Debian packages and Fedora RPMs, plus the Windows desktop
+executable, macOS native executable plus an x86_64 build on Apple Silicon
+runners, the WebAssembly site, four Android ABI-split debug APKs and an
+unsigned Android App Bundle, unsigned iOS simulator and arm64 device apps,
+webOS IPK, Vega VPKG packages and Linux gateway executable as 14-day GitHub
+Actions artifacts. Tizen WGT creation still needs a locally configured Samsung
+TV certificate profile and its distributor package ID.
 The BSD workflow also uploads generic FreeBSD, NetBSD, and OpenBSD user-install
 tarballs as 14-day artifacts.
 The mobile artifacts are for device qualification; signed store packages are
 not produced by this workflow. The gateway artifact is an unsigned server
-binary and still needs an operator-managed TLS proxy and deployment.
+binary and still needs an operator-managed TLS proxy and deployment. The
+WebAssembly job also launches the built app in Chromium, Firefox, and
+WebKit. It checks initial and responsive canvas sizing, accessible
+connection-dialog focus, Escape dismissal, dialog containment on a narrow
+viewport, Tizen-style D-pad focus and TV Back dismissal, and browser console
+and network errors.
 
 ## Current platform status
 
 | Target | UI/build path | Session transport |
 | --- | --- | --- |
-| Linux desktop | Slint Winit, X11 or Wayland | Local PTY; pinned SSH password, imported private key, keyboard-interactive/MFA, and SSH agent through `SSH_AUTH_SOCK` |
-| Windows desktop | Slint Winit; hosted x64 and native Windows 11 ARM64 build and launch checks | ConPTY through `portable-pty`; pinned SSH password, imported private key, keyboard-interactive/MFA, and Windows OpenSSH agent pipe |
-| macOS desktop | Slint Winit | Local PTY; pinned SSH password, imported private key, keyboard-interactive/MFA, and SSH agent through `SSH_AUTH_SOCK` |
-| BSD desktop | Hosted release builds passed on FreeBSD 15.2, NetBSD 11.1 and OpenBSD 8.0 (`a97b07f`); the hosted workflow generates generic user-install tarballs | Local PTY; pinned SSH password, imported private key, keyboard-interactive/MFA, and SSH agent through `SSH_AUTH_SOCK`; compositor, input, native package-manager format and device qualification pending |
+| Linux desktop | Slint Winit, X11 or Wayland; hosted X11 launch smoke with and without Openbox; hosted Debian and Fedora packages; POSIX PTY shell output and resize regression; Secret Service credential-store round trip | Local PTY; pinned SSH password, imported private key, keyboard-interactive/MFA, and SSH agent through `SSH_AUTH_SOCK` |
+| Windows desktop | Slint Winit; hosted x64 and native Windows 11 ARM64 build and launch checks; portable ZIP supports per-user install, upgrade and uninstall; hosted Credential Manager round trip | ConPTY through `portable-pty`; pinned SSH password, imported private key, keyboard-interactive/MFA, and Windows OpenSSH agent pipe |
+| macOS desktop | Slint Winit; hosted Apple Silicon builds and launches arm64 and x86_64 app bundles from unsigned DMGs; POSIX PTY shell output and resize regression; hosted Keychain round trip | Local PTY; pinned SSH password, imported private key, keyboard-interactive/MFA, and SSH agent through `SSH_AUTH_SOCK` |
+| BSD desktop | Hosted release builds and unit tests run on FreeBSD 15.2, NetBSD 11.1 and OpenBSD 8.0; tests exercise POSIX PTY shell output and resize; the hosted workflow generates generic user-install tarballs | Local PTY; pinned SSH password, imported private key, keyboard-interactive/MFA, and SSH agent through `SSH_AUTH_SOCK`; interactive PTY, compositor, input, native package-manager format and device qualification pending |
 | Android | NativeActivity and Gradle project; Slint Android backend; min API 26, target API 36; `armeabi-v7a`, `arm64-v8a`, `x86`, and `x86_64`; hosted Android 16 x86_64 emulator installs and launches its ABI APK | Pinned SSH password, imported private key, or keyboard-interactive/MFA; touch keyboard input |
 | iOS | XcodeGen app project; Slint Winit backend; iOS 15+; hosted simulator and unsigned arm64 device builds | Pinned SSH password, imported private key, or keyboard-interactive/MFA; touch keyboard input |
-| WebAssembly | Slint Winit canvas backend, HTML host and authenticated WebSocket gateway client | Password-only gateway transport; gateway deployment and end-to-end session qualification pending |
+| WebAssembly | Slint Winit canvas backend, HTML host and authenticated WebSocket gateway client; host tests cover authorization, one-use tickets, target allowlisting and terminal I/O through a local password-authenticated SSH server; hosted Chromium, Firefox, and WebKit launch the built app and check responsive canvas layout, dialog focus, Escape behavior, Tizen-style D-pad focus and TV Back | Password-only gateway transport; deployed gateway and multi-session qualification pending |
 | Samsung Tizen TV | Tizen TV manifest and WGT packaging script embed the shared WebAssembly build into one HTML file | Requires a local Samsung TV certificate profile and its 10-character distributor package ID; package, D-pad, text-entry, signing and TV qualification pending |
 | LG webOS TV | Official webOS CLI packages a self-contained HTML entry point generated from the Slint WebAssembly build; minimum target webOS TV 5.0 | Hosted artifact, D-pad and text-entry behavior, and TV qualification pending |
 | Amazon Fire TV (Fire OS) | Android TV remote navigation and Leanback launcher metadata; ABI-split `armeabi-v7a` and `arm64-v8a` APKs; min API 26 | Fire OS 5 and 6 expose only API 22 and 25, below Slint's minimum; qualify Fire OS 7+ install and lifecycle, remote text entry and VoiceView, and signed Appstore package |
@@ -228,9 +317,16 @@ command-output rows.
 Screen-reader behavior still needs qualification on every native OS, browser,
 and TV target.
 
-In a browser session, **Type to terminal** opens a masked DOM text field so
-touch keyboards can send text to the canvas terminal. Characters and completed
-IME compositions are sent immediately, and paste preserves multiline text.
+On desktop, choose **Type** to open the platform text input for IME composition,
+or choose **Paste** / use Ctrl+Shift+V (Command+V on macOS). On mobile, the
+input field and **Paste** control sit beside the terminal key controls. Short
+plain text is sent directly; multiline, control-containing, or large paste
+opens a review with non-printing characters shown as escapes before you choose
+to send it.
+In a browser session, paste with the browser shortcut while terminal input is
+focused. **Type to terminal** opens a masked DOM text field so touch keyboards
+can send text to the canvas terminal. Characters and completed IME compositions
+are sent immediately.
 The input panel includes Escape, Tab, Ctrl+C, Ctrl+D and arrow keys; focus
 **Close keyboard** to return to the terminal canvas. The panel closes and
 clears its field when the session ends or a dialog opens.
@@ -258,10 +354,14 @@ full snapshot across wrapped rows. The browser path uses the separately hosted
 SSH gateway described above. The shared Ghostty encoder follows terminal
 cursor, xterm modifyOtherKeys, and Kitty keyboard modes, including repeat and
 release actions. App/terminal shortcut mode and terminal font size persist per
-device. Native desktop clients render static and animated Kitty graphics with
-RGB, RGBA, grayscale, and bounded PNG data in the protocol's z layers. Android
-and WebAssembly builds do not currently expose Kitty graphics. Sixel, terminal
-IME composition, physical-layout and platform-modifier handling, marks, and
+device. Native desktop and Android clients render static and animated Kitty
+graphics with RGB, RGBA, grayscale, and bounded PNG data in the protocol's z
+layers. Ghostty disables Kitty graphics in its freestanding WebAssembly build
+because that target has no OS clock; the browser client currently supports
+Sixel graphics but not Kitty graphics. Android keeps Ghostty's Kitty graphics
+enabled by isolating its Wuffs symbols from the Android renderer at link time.
+Browser and native mobile graphics still need device qualification. Terminal IME
+composition, physical-layout and platform-modifier handling, marks, and
 per-target input qualification remain incomplete.
 
 The WebAssembly backend draws its main terminal surface into a canvas. The HTML

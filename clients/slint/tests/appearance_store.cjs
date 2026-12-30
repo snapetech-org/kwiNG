@@ -22,11 +22,27 @@ assert.equal(context.read("font-size-pt"), null);
 assert.equal(context.read("keyboard-shortcuts"), null);
 assert.equal(context.write("font-size-pt", "15"), true);
 assert.equal(context.write("keyboard-shortcuts", "app"), true);
+const namedSettingsProfiles = JSON.stringify({
+    version: 1,
+    profiles: [{
+        name: "Work",
+        profile: {
+            version: 2,
+            theme: "Dark",
+            font_size_pt: 10.5,
+            app_shortcuts: false,
+            locale: "auto",
+        },
+    }],
+});
+assert.equal(context.write("settings-profiles-v1", namedSettingsProfiles), true);
 assert.equal(context.read("font-size-pt"), "15");
 assert.equal(context.read("keyboard-shortcuts"), "app");
+assert.equal(context.read("settings-profiles-v1"), namedSettingsProfiles);
 assert.deepEqual([...entries.keys()].sort(), [
     "kwing-slint.font-size-pt",
     "kwing-slint.keyboard-shortcuts",
+    "kwing-slint.settings-profiles-v1",
 ]);
 
 const blocked = vm.createContext({

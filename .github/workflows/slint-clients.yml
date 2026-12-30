@@ -18,6 +18,8 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'pull_request_target' || (github.event_name == 'push' && github.ref_type == 'branch') }}
 jobs:
   desktop:
+    env:
+      AWS_LC_SYS_USE_SYSTEM: '0'
     strategy:
       fail-fast: true
       max-parallel: 2
@@ -41,7 +43,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install --yes libfontconfig1-dev libgl1-mesa-dev libwayland-dev libx11-dev libxcursor-dev libxkbcommon-dev libxkbcommon-x11-dev weston xdotool xvfb
+          sudo apt-get install --yes dbus-x11 gnome-keyring libfontconfig1-dev libgl1-mesa-dev libwayland-dev libx11-dev libxcursor-dev libxkbcommon-dev libxkbcommon-x11-dev openbox weston x11-utils xdotool xvfb
       - name: Test portable desktop bundle generation
         run: python -m unittest discover -s clients/slint/tests -p 'test_desktop_bundle.py' -v
       - name: Build native desktop client
@@ -49,6 +51,9 @@ jobs:
       - name: Launch native client in an X11 desktop
         if: runner.os == 'Linux'
         run: bash clients/slint/tests/smoke-linux-x11.sh clients/slint/target/release/kwing-slint
+      - name: Launch native client under the Openbox window manager
+        if: runner.os == 'Linux'
+        run: bash clients/slint/tests/smoke-linux-openbox.sh clients/slint/target/release/kwing-slint
       - name: Launch native client in a Wayland compositor
         if: runner.os == 'Linux'
         run: bash clients/slint/tests/smoke-linux-wayland.sh clients/slint/target/release/kwing-slint
@@ -59,6 +64,38 @@ jobs:
       - name: Launch native client on macOS
         if: runner.os == 'macOS'
         run: bash clients/slint/tests/smoke-macos.sh clients/slint/target/release/kwing-slint
+      - name: Build, upgrade and launch the Debian package
+        if: runner.os == 'Linux'
+        run: |
+          set -euo pipefail
+          package_dir="$RUNNER_TEMP/kwing-slint-deb"
+          package_arch="$(dpkg --print-architecture)"
+          client_version=$(cargo pkgid --manifest-path clients/slint/Cargo.toml | sed 's/.*@//')
+          mkdir -p "$package_dir"
+          python3 clients/slint/packaging/package_deb.py \
+            --binary clients/slint/target/release/kwing-slint \
+            --architecture "$package_arch" \
+            --output "$package_dir" \
+            --version 0.0.0
+          python3 clients/slint/packaging/package_deb.py \
+            --binary clients/slint/target/release/kwing-slint \
+            --architecture "$package_arch" \
+            --output "$package_dir"
+          sudo apt-get install --yes --no-install-recommends \
+            "$package_dir/kwing-slint_0.0.0_$package_arch.deb"
+          sudo apt-get install --yes --no-install-recommends \
+            "$package_dir/kwing-slint_${client_version}_${package_arch}.deb"
+          installed_version=$(dpkg-query --showformat='${Version}' --show kwing-slint)
+          test "$installed_version" = "$client_version"
+          bash clients/slint/tests/smoke-linux-x11.sh /usr/bin/kwing-slint
+      - name: Upload Debian desktop package
+        if: runner.os == 'Linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: slint-deb-${{ runner.arch }}
+          path: ${{ runner.temp }}/kwing-slint-deb/kwing-slint_*.deb
+          if-no-files-found: error
+          retention-days: 14
       - name: Build Intel macOS client
         if: runner.os == 'macOS' && runner.arch == 'ARM64'
         run: |
@@ -71,6 +108,30 @@ jobs:
           --platform "${{ runner.os }}"
           --architecture "${{ runner.arch }}"
           --output "${{ runner.temp }}/kwing-slint-desktop-bundles"
+      - name: Install, upgrade, launch and uninstall Windows bundle
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $packageRoot = Join-Path $env:RUNNER_TEMP 'kwing-slint-installer-packages'
+          $oldOutput = Join-Path $packageRoot 'old'
+          $currentOutput = Join-Path $packageRoot 'current'
+          New-Item -ItemType Directory -Force -Path $oldOutput, $currentOutput | Out-Null
+          python clients/slint/packaging/package_desktop.py `
+            --binary clients/slint/target/release/kwing-slint.exe `
+            --platform Windows `
+            --architecture '${{ runner.arch }}' `
+            --version 0.0.0 `
+            --output $oldOutput
+          python clients/slint/packaging/package_desktop.py `
+            --binary clients/slint/target/release/kwing-slint.exe `
+            --platform Windows `
+            --architecture '${{ runner.arch }}' `
+            --output $currentOutput
+          $oldArchive = Get-ChildItem -LiteralPath $oldOutput -Filter '*.zip' | Select-Object -First 1
+          $currentArchive = Get-ChildItem -LiteralPath $currentOutput -Filter '*.zip' | Select-Object -First 1
+          ./clients/slint/tests/smoke-windows-installer.ps1 `
+            -OldArchive $oldArchive.FullName `
+            -CurrentArchive $currentArchive.FullName
       - name: Package Intel macOS bundle
         if: runner.os == 'macOS' && runner.arch == 'ARM64'
         run: >-
@@ -79,10 +140,68 @@ jobs:
           --platform macOS
           --architecture x86_64
           --output "$RUNNER_TEMP/kwing-slint-desktop-bundles"
+      - name: Package, mount and launch macOS disk images
+        if: runner.os == 'macOS'
+        run: |
+          set -euo pipefail
+          bundle_dir="$RUNNER_TEMP/kwing-slint-desktop-bundles"
+          for bundle in "$bundle_dir"/*-macos-*.zip; do
+            [[ -f "$bundle" ]] || continue
+            staging=$(mktemp -d "$RUNNER_TEMP/kwing-macos-dmg-stage.XXXXXX")
+            mountpoint=$(mktemp -d "$RUNNER_TEMP/kwing-macos-dmg-mount.XXXXXX")
+            mounted=false
+            cleanup_dmg_test() {
+              if [[ "$mounted" == true ]]; then
+                hdiutil detach -quiet "$mountpoint" || true
+              fi
+              rm -rf -- "$staging" "$mountpoint"
+            }
+            trap cleanup_dmg_test EXIT
+            ditto -x -k "$bundle" "$staging"
+            app_bundle=$(find "$staging" -type d -name kwiNG.app -print -quit)
+            test -n "$app_bundle"
+            dmg="${bundle%.zip}.dmg"
+            bash clients/slint/packaging/package_macos_dmg.sh "$app_bundle" "$dmg"
+            mounted=true
+            hdiutil attach -quiet -readonly -nobrowse -mountpoint "$mountpoint" "$dmg"
+            test -L "$mountpoint/Applications"
+            bash clients/slint/tests/smoke-macos.sh "$mountpoint/kwiNG.app/Contents/MacOS/kwing-slint"
+            hdiutil detach -quiet "$mountpoint"
+            mounted=false
+            rm -rf -- "$staging" "$mountpoint"
+            trap - EXIT
+          done
       - name: Run native Slint client tests
         env:
           SLINT_EMIT_DEBUG_INFO: '1'
         run: cargo test --locked --release --lib --manifest-path clients/slint/Cargo.toml
+      - name: Exercise Linux Secret Service credential storage
+        if: runner.os == 'Linux' && runner.arch == 'X64'
+        run: |
+          set -euo pipefail
+          vault="$RUNNER_TEMP/kwing-slint-secret-service"
+          mkdir -m 700 -p "$vault/run" "$vault/data" "$vault/config"
+          trap 'rm -rf -- "$vault"' EXIT
+          env XDG_RUNTIME_DIR="$vault/run" XDG_DATA_HOME="$vault/data" XDG_CONFIG_HOME="$vault/config" \
+            dbus-run-session -- bash -ec '
+              printf "%s" "$(openssl rand -hex 32)" | gnome-keyring-daemon --unlock --components=secrets >/dev/null
+              default=$(gdbus call --session --timeout 10 --dest org.freedesktop.secrets --object-path /org/freedesktop/secrets --method org.freedesktop.Secret.Service.ReadAlias default)
+              if [[ "$default" != *"/org/freedesktop/secrets/collection/"* ]]; then
+                gdbus call --session --timeout 10 --dest org.freedesktop.secrets --object-path /org/freedesktop/secrets --method org.freedesktop.Secret.Service.SetAlias default /org/freedesktop/secrets/collection/login >/dev/null
+              fi
+              KWING_TEST_NATIVE_CREDENTIAL_STORE=1 cargo test --locked --release --lib --manifest-path clients/slint/Cargo.toml credentials::tests::native_credential_store_round_trips_when_qualified
+            '
+      - name: Exercise native Windows and macOS credential stores
+        if: runner.os == 'Windows' || runner.os == 'macOS'
+        env:
+          KWING_TEST_NATIVE_CREDENTIAL_STORE: '1'
+          SLINT_EMIT_DEBUG_INFO: '1'
+        run: cargo test --locked --release --lib --manifest-path clients/slint/Cargo.toml credentials::tests::native_credential_store_round_trips_when_qualified
+      - name: Test browser SSH gateway ticket and WebSocket flow
+        if: runner.os == 'Linux' && runner.arch == 'X64'
+        env:
+          CARGO_TARGET_DIR: clients/slint/target
+        run: cargo test --locked --manifest-path clients/slint/gateway/Cargo.toml
       - name: Upload native desktop executable
         uses: actions/upload-artifact@v4
         with:
@@ -106,6 +225,53 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  rpm:
+    needs: desktop
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - architecture: x86_64
+            runner: ubuntu-24.04
+            artifact_architecture: X64
+          - architecture: aarch64
+            runner: ubuntu-24.04-arm
+            artifact_architecture: ARM64
+    runs-on: ${{ matrix.runner }}
+    container: fedora:rawhide
+    timeout-minutes: 30
+    steps:
+      - name: Install RPM builder and launch-smoke tools
+        run: dnf -y install git python3 rpm-build fontconfig xorg-x11-server-Xvfb xdotool xorg-x11-xauth
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: slint-desktop-Linux-${{ matrix.artifact_architecture }}
+          path: ${{ runner.temp }}/kwing-slint-rpm-input
+      - name: Build and install the Fedora RPM
+        run: |
+          set -euo pipefail
+          package_dir="$RUNNER_TEMP/kwing-slint-rpm"
+          mkdir -p "$package_dir"
+          python3 clients/slint/packaging/package_rpm.py \
+            --binary "$RUNNER_TEMP/kwing-slint-rpm-input/kwing-slint" \
+            --architecture "${{ matrix.architecture }}" \
+            --output "$package_dir"
+          package=$(find "$package_dir" -maxdepth 1 -name '*.rpm' -print -quit)
+          test -n "$package"
+          dnf -y --nogpgcheck install "$package"
+          installed_arch=$(rpm -q --queryformat '%{ARCH}' kwing-slint)
+          test "$installed_arch" = "${{ matrix.architecture }}"
+          bash clients/slint/tests/smoke-linux-x11.sh /usr/bin/kwing-slint
+      - uses: actions/upload-artifact@v4
+        with:
+          name: slint-rpm-${{ matrix.architecture }}
+          path: ${{ runner.temp }}/kwing-slint-rpm/*.rpm
+          if-no-files-found: error
+          retention-days: 14
+
   webassembly:
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -125,7 +291,9 @@ jobs:
         working-directory: clients/slint
         run: wasm-pack build --target web --release --out-dir web/pkg
       - name: Install headless Slint input test packages
-        run: npm install --prefix "$RUNNER_TEMP/kwing-slint-test" --no-save --no-package-lock --no-audit --no-fund slint-ui@1.19.1 slint-ui-dev@1.19.1
+        run: npm install --prefix "$RUNNER_TEMP/kwing-slint-test" --no-save --no-package-lock --no-audit --no-fund slint-ui@1.19.1 slint-ui-dev@1.19.1 playwright@1.66.1
+      - name: Install browser engines for browser smoke tests
+        run: "$RUNNER_TEMP/kwing-slint-test/node_modules/.bin/playwright" install --with-deps chromium firefox webkit
       - name: Test native terminal input routing
         working-directory: clients/slint
         env:
@@ -140,6 +308,14 @@ jobs:
       - name: Test browser preference storage
         working-directory: clients/slint
         run: node tests/appearance_store.cjs
+      - name: Run browser client in Chromium, Firefox, and WebKit
+        working-directory: clients/slint
+        env:
+          NODE_PATH: ${{ runner.temp }}/kwing-slint-test/node_modules
+        run: |
+          for browser in chromium firefox webkit; do
+            KWING_BROWSER="$browser" node tests/browser_smoke.cjs
+          done
       - name: Test self-contained TV bundle generation
         run: python3 -m unittest discover -s clients/slint/tests -p 'test_tv_bundle.py' -v
       - name: Upload browser client
@@ -221,6 +397,8 @@ jobs:
           retention-days: 14
 
   gateway:
+    env:
+      AWS_LC_SYS_USE_SYSTEM: '0'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -246,6 +424,8 @@ jobs:
           retention-days: 14
 
   android:
+    env:
+      AWS_LC_SYS_USE_SYSTEM: '0'
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
@@ -337,6 +517,8 @@ jobs:
           retention-days: 14
 
   ios:
+    env:
+      AWS_LC_SYS_USE_SYSTEM: '0'
     runs-on: macos-latest
     timeout-minutes: 60
     steps:

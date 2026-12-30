@@ -159,7 +159,7 @@ const context = vm.createContext({ document, window, CustomEvent: TestEvent, Eve
 vm.runInContext(script, context);
 
 const actions = new Map();
-for (const action of ["open", "cancel", "submit", "field-update", "lookup-host-key", "disconnect-request", "keep", "confirm-disconnect", "history-page", "review-open", "search-open", "search-close", "search-query", "search-next", "zoom", "terminal-text", "terminal-key", "terminal-key-repeat", "terminal-key-release", "profile-load", "profile-save", "profile-remove", "profile-export", "profile-transfer-update", "profile-import"]) {
+for (const action of ["open", "cancel", "submit", "field-update", "lookup-host-key", "disconnect-request", "keep", "confirm-disconnect", "history-page", "review-open", "search-open", "search-close", "search-query", "search-next", "zoom", "terminal-text", "terminal-paste", "terminal-key", "terminal-key-repeat", "terminal-key-release", "profile-load", "profile-save", "profile-remove", "profile-export", "profile-transfer-update", "profile-import"]) {
     window.addEventListener(`kwing-connection-${action}`, event => actions.set(action, event.detail));
 }
 
@@ -293,7 +293,7 @@ const terminalPaste = new TestEvent("paste", {
 });
 elements["kwing-terminal-input"].dispatchEvent(terminalPaste);
 assert.equal(terminalPaste.defaultPrevented, true);
-assert.deepEqual(JSON.parse(JSON.stringify(actions.get("terminal-text"))), { text: "pwd\nwhoami" });
+assert.deepEqual(JSON.parse(JSON.stringify(actions.get("terminal-paste"))), { text: "pwd\nwhoami" });
 assert.equal(elements["kwing-terminal-input"].value, "");
 const mobileArrow = new TestEvent("keydown", { key: "ArrowUp", ctrlKey: false, altKey: false, shiftKey: false });
 elements["kwing-terminal-input"].dispatchEvent(mobileArrow);

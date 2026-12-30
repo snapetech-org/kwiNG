@@ -9,13 +9,19 @@ import org.junit.Test;
 
 public class TvRemoteNavigationTest {
     @Test
-    public void directionalKeysBecomeTabNavigation() {
-        assertEquals(KeyEvent.KEYCODE_TAB, TvRemoteNavigation.tabKeyCode(KeyEvent.KEYCODE_DPAD_LEFT));
-        assertEquals(KeyEvent.KEYCODE_TAB, TvRemoteNavigation.tabKeyCode(KeyEvent.KEYCODE_DPAD_UP));
-        assertEquals(KeyEvent.KEYCODE_TAB, TvRemoteNavigation.tabKeyCode(KeyEvent.KEYCODE_DPAD_RIGHT));
-        assertEquals(KeyEvent.KEYCODE_TAB, TvRemoteNavigation.tabKeyCode(KeyEvent.KEYCODE_DPAD_DOWN));
-        assertEquals(KeyEvent.KEYCODE_ESCAPE, TvRemoteNavigation.tabKeyCode(KeyEvent.KEYCODE_BACK));
-        assertEquals(KeyEvent.KEYCODE_ENTER, TvRemoteNavigation.tabKeyCode(KeyEvent.KEYCODE_ENTER));
+    public void directionalKeysBecomeTabNavigationOnlyOnTelevision() {
+        assertEquals(KeyEvent.KEYCODE_TAB, TvRemoteNavigation.keyCode(KeyEvent.KEYCODE_DPAD_LEFT, true));
+        assertEquals(KeyEvent.KEYCODE_TAB, TvRemoteNavigation.keyCode(KeyEvent.KEYCODE_DPAD_UP, true));
+        assertEquals(KeyEvent.KEYCODE_TAB, TvRemoteNavigation.keyCode(KeyEvent.KEYCODE_DPAD_RIGHT, true));
+        assertEquals(KeyEvent.KEYCODE_TAB, TvRemoteNavigation.keyCode(KeyEvent.KEYCODE_DPAD_DOWN, true));
+        assertEquals(KeyEvent.KEYCODE_DPAD_LEFT, TvRemoteNavigation.keyCode(KeyEvent.KEYCODE_DPAD_LEFT, false));
+        assertEquals(KeyEvent.KEYCODE_ENTER, TvRemoteNavigation.keyCode(KeyEvent.KEYCODE_ENTER, true));
+    }
+
+    @Test
+    public void backAlwaysBecomesEscapeForAppPanelDismissal() {
+        assertEquals(KeyEvent.KEYCODE_ESCAPE, TvRemoteNavigation.keyCode(KeyEvent.KEYCODE_BACK, false));
+        assertEquals(KeyEvent.KEYCODE_ESCAPE, TvRemoteNavigation.keyCode(KeyEvent.KEYCODE_BACK, true));
     }
 
     @Test

@@ -7,15 +7,15 @@ import android.view.KeyEvent;
 final class TvRemoteNavigation {
     private TvRemoteNavigation() {}
 
-    static int tabKeyCode(int keyCode) {
+    static int keyCode(int keyCode, boolean television) {
+        if (keyCode == KeyEvent.KEYCODE_BACK) return KeyEvent.KEYCODE_ESCAPE;
+        if (!television) return keyCode;
         switch (keyCode) {
             case KeyEvent.KEYCODE_DPAD_LEFT:
             case KeyEvent.KEYCODE_DPAD_UP:
             case KeyEvent.KEYCODE_DPAD_RIGHT:
             case KeyEvent.KEYCODE_DPAD_DOWN:
                 return KeyEvent.KEYCODE_TAB;
-            case KeyEvent.KEYCODE_BACK:
-                return KeyEvent.KEYCODE_ESCAPE;
             default:
                 return keyCode;
         }

@@ -52,6 +52,8 @@ mod header;
 mod source;
 #[path = "build/targets.rs"]
 mod targets;
+#[path = "build/wuffs.rs"]
+mod wuffs;
 
 use source::{Library, Origin};
 use targets::{Asset, MachArch};
@@ -139,6 +141,11 @@ fn main() {
         "GHOSTTY_VT_PREBUILT_SHA256",
         "GHOSTTY_VT_PREBUILT_URL",
         "GHOSTTY_ZIG_SYSTEM_DIR",
+        "ANDROID_NDK_HOME",
+        "ANDROID_NDK_ROOT",
+        "ANDROID_NDK",
+        "LLVM_NM",
+        "LLVM_OBJCOPY",
         "ZIG",
     ] {
         println!("cargo:rerun-if-env-changed={knob}");
@@ -879,20 +886,14 @@ fn build_tree(src: &Path, lock: &Lock, target: &str) {
         // simdutf as C++ and expects libc headers that this target does not
         // provide. Ghostty itself defaults SIMD off for freestanding builds.
         build.arg("-Dsimd=false");
-    } else if target.contains("netbsd") {
-        // Zig 0.17's NetBSD shared-library link rejects non-PIC objects from
-        // Ghostty's SIMD dependencies (simdutf and Highway). The Slint client
-        // links the static terminal archive, and NetBSD's portable scalar
-        // implementation keeps that build usable without those objects.
+    } else if target.contains("netbsd") || target.contains("openbsd") {
+        // BSD Zig builds do not consistently expose Ghostty's SIMD dependency
+        // headers (simdutf and Highway). The Slint client links the static
+        // terminal archive, and the portable scalar implementation keeps the
+        // NetBSD and OpenBSD builds usable without those objects.
         build.arg("-Dsimd=false");
     } else {
         build.arg("-Dsimd=true");
-    }
-    if target.contains("android") {
-        // Slint's Android renderer links Skia, which embeds Wuffs v0.3.
-        // Ghostty's Kitty graphics embeds Wuffs v0.4 with the same exported
-        // C symbols, so the Android shared library cannot link both copies.
-        build.arg("-Dvt-features=-kitty-graphics");
     }
     if lock.release.is_some() {
         build.arg(format!(
@@ -937,6 +938,9 @@ fn build_tree(src: &Path, lock: &Lock, target: &str) {
         "zig build did not produce {}",
         archive.display()
     );
+    if target.contains("android") {
+        wuffs::namespace_archive(&archive, &out_dir);
+    }
     let include_dir = prefix.join("include");
     // The freestanding Zig target produces the static archive but doesn't
     // install C headers; this crate uses its checked-in Rust FFI bindings.

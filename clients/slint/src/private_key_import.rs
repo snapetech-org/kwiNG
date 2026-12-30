@@ -1,20 +1,19 @@
 // SPDX-FileCopyrightText: 2026 SnapeTech contributors
 // SPDX-License-Identifier: GPL-3.0-only
 
+#[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
 use std::io::Read;
+#[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
 use std::path::Path;
-use std::sync::{OnceLock, mpsc};
+use std::sync::mpsc;
+#[cfg(any(target_os = "android", target_os = "ios"))]
+use std::sync::{Mutex, OnceLock};
 use zeroize::Zeroizing;
 
 const MAX_PRIVATE_KEY_BYTES: usize = 128 * 1024;
-type ImportResult = Result<Zeroizing<Vec<u8>>, &'static str>;
-static IMPORT_SENDER: OnceLock<mpsc::SyncSender<ImportResult>> = OnceLock::new();
-
-pub fn install(sender: mpsc::SyncSender<ImportResult>) -> Result<(), &'static str> {
-    IMPORT_SENDER
-        .set(sender)
-        .map_err(|_| "SSH key import is already initialized")
-}
+pub(crate) type ImportResult = Result<Zeroizing<Vec<u8>>, &'static str>;
+#[cfg(any(target_os = "android", target_os = "ios"))]
+static IMPORT_SENDER: OnceLock<Mutex<Option<mpsc::SyncSender<ImportResult>>>> = OnceLock::new();
 
 pub fn parse_key_file(bytes: Vec<u8>) -> Result<Zeroizing<String>, &'static str> {
     let mut bytes = Zeroizing::new(bytes);
@@ -35,13 +34,9 @@ pub fn parse_key_file(bytes: Vec<u8>) -> Result<Zeroizing<String>, &'static str>
     Ok(Zeroizing::new(text))
 }
 
-pub fn request() -> Result<(), &'static str> {
+pub fn request(sender: mpsc::SyncSender<ImportResult>) -> Result<(), &'static str> {
     #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
     {
-        let sender = IMPORT_SENDER
-            .get()
-            .ok_or("SSH key import is unavailable")?
-            .clone();
         slint::spawn_local(async move {
             let file = rfd::AsyncFileDialog::new()
                 .set_title("Select SSH private key")
@@ -58,6 +53,10 @@ pub fn request() -> Result<(), &'static str> {
 
     #[cfg(target_os = "android")]
     {
+        *IMPORT_SENDER
+            .get_or_init(|| Mutex::new(None))
+            .lock()
+            .map_err(|_| "SSH key import is unavailable")? = Some(sender);
         let context = ndk_context::android_context();
         let vm = unsafe { jni::JavaVM::from_raw(context.vm().cast()) }
             .map_err(|_| "could not access the Android activity")?;
@@ -74,11 +73,16 @@ pub fn request() -> Result<(), &'static str> {
 
     #[cfg(target_os = "ios")]
     {
+        *IMPORT_SENDER
+            .get_or_init(|| Mutex::new(None))
+            .lock()
+            .map_err(|_| "SSH key import is unavailable")? = Some(sender);
         unsafe { kwing_pick_private_key() };
         Ok(())
     }
 }
 
+#[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
 fn read_key_file(path: &Path) -> ImportResult {
     let file = std::fs::File::open(path).map_err(|_| "could not read the selected SSH key file")?;
     let mut bytes = Zeroizing::new(Vec::with_capacity(MAX_PRIVATE_KEY_BYTES.min(8192)));
@@ -93,7 +97,11 @@ fn read_key_file(path: &Path) -> ImportResult {
 
 #[cfg(any(target_os = "android", target_os = "ios"))]
 fn deliver_import(bytes: Vec<u8>) {
-    if let Some(sender) = IMPORT_SENDER.get() {
+    if let Some(sender) = IMPORT_SENDER
+        .get()
+        .and_then(|sender| sender.lock().ok())
+        .and_then(|sender| sender.clone())
+    {
         let _ = sender.try_send(Ok(Zeroizing::new(bytes)));
     }
 }

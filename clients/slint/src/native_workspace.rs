@@ -3,14 +3,114 @@
 
 use crate::session::{SessionTransport, TransportState};
 use crate::{
-    MainWindow, WorkspaceTab, host_keys, private_key_import, terminal_core::TerminalCore,
-    terminal_grid, update_history, update_review, update_terminal_view, workspace_order,
+    MainWindow, WorkspaceDivider, WorkspacePane, WorkspaceTab, host_keys, pane_layout::Direction,
+    pane_layout::Orientation, pane_layout::PaneTemplate, private_key_import,
+    terminal_core::TerminalCore, terminal_grid, update_history, update_review,
+    update_terminal_view, workspace_layouts, workspace_order, workspace_sets,
 };
 use slint::ComponentHandle;
 use std::cell::{Cell, RefCell};
-use std::rc::Rc;
-use std::time::Duration;
+use std::collections::VecDeque;
+use std::rc::{Rc, Weak};
+use std::time::{Duration, Instant};
 use zeroize::Zeroizing;
+
+const MAX_RECENTLY_CLOSED_TABS: usize = 4;
+const MAX_CLOSE_OUTPUT_BYTES: usize = 1024 * 1024;
+
+struct RegisteredWindow {
+    window: slint::Weak<MainWindow>,
+    workspace: Weak<RefCell<NativeWorkspace>>,
+}
+
+thread_local! {
+    static NATIVE_WINDOWS: RefCell<Vec<RegisteredWindow>> = const { RefCell::new(Vec::new()) };
+    static RECOVERY_PENDING: Cell<bool> = const { Cell::new(false) };
+}
+
+fn register_window(window: &MainWindow, workspace: &Rc<RefCell<NativeWorkspace>>) {
+    NATIVE_WINDOWS.with(|windows| {
+        windows.borrow_mut().push(RegisteredWindow {
+            window: window.as_weak(),
+            workspace: Rc::downgrade(workspace),
+        });
+    });
+}
+
+fn capture_windows() -> Vec<workspace_sets::WindowLayout> {
+    NATIVE_WINDOWS.with(|windows| {
+        let mut windows = windows.borrow_mut();
+        windows.retain(|entry| {
+            entry
+                .window
+                .upgrade()
+                .is_some_and(|window| window.window().is_visible())
+                && entry.workspace.upgrade().is_some()
+        });
+        windows
+            .iter()
+            .filter_map(|entry| {
+                let window = entry.window.upgrade()?;
+                if !window.window().is_visible() {
+                    return None;
+                }
+                let workspace = entry.workspace.upgrade()?;
+                let workspace = workspace.borrow();
+                let pane_ids = workspace.pane_ids();
+                let (root, active_pane) = workspace.layout_template();
+                let local_shell_panes = pane_ids
+                    .iter()
+                    .map(|id| workspace.tab(*id).is_some_and(NativeTab::is_local_shell))
+                    .collect();
+                Some(workspace_sets::WindowLayout {
+                    root,
+                    active_pane,
+                    local_shell_panes,
+                })
+            })
+            .collect()
+    })
+}
+
+fn save_recovery_snapshot() {
+    RECOVERY_PENDING.with(|pending| {
+        if pending.get() {
+            return;
+        }
+        if !crate::appearance::workspace_recovery_enabled() {
+            workspace_sets::clear_recovery();
+            return;
+        }
+        let windows = capture_windows();
+        if windows.is_empty() {
+            workspace_sets::clear_recovery();
+        } else {
+            let _ = workspace_sets::save_recovery(&windows);
+        }
+    });
+}
+
+pub fn set_workspace_recovery_enabled(window: &MainWindow, enabled: bool) -> bool {
+    if !crate::appearance::save_workspace_recovery_enabled(enabled) {
+        return false;
+    }
+    if enabled {
+        save_recovery_snapshot();
+    } else {
+        RECOVERY_PENDING.with(|pending| pending.set(false));
+        workspace_sets::clear_recovery();
+        window.set_workspace_recovery_visible(false);
+    }
+    true
+}
+
+fn refresh_saved_workspace_sets(window: &MainWindow) {
+    let names = workspace_sets::list()
+        .into_iter()
+        .map(|set| set.name.into())
+        .collect::<Vec<slint::SharedString>>();
+    window.set_saved_workspace_sets(Rc::new(slint::VecModel::from(names)).into());
+}
 
 pub struct NativeTab {
     pub id: i32,
@@ -49,6 +149,12 @@ impl NativeTab {
         self.state() == Some(TransportState::Running)
     }
 
+    pub fn is_local_shell(&self) -> bool {
+        self.transport
+            .as_ref()
+            .is_some_and(|transport| transport.is_local_shell())
+    }
+
     pub fn reset(
         &mut self,
         title: String,
@@ -66,10 +172,34 @@ impl NativeTab {
         self.previous_size = size;
         self.search_query.clear();
     }
+
+    fn stop_transport_preserving_output(&mut self) {
+        let Some(mut transport) = self.transport.take() else {
+            return;
+        };
+        let mut total = 0usize;
+        while total < MAX_CLOSE_OUTPUT_BYTES {
+            let chunks = transport.drain_output(MAX_CLOSE_OUTPUT_BYTES - total);
+            if chunks.is_empty() {
+                break;
+            }
+            let drained = chunks.iter().map(Vec::len).sum::<usize>();
+            for chunk in chunks {
+                self.terminal.process(&chunk);
+            }
+            if drained == 0 {
+                break;
+            }
+            total = total.saturating_add(drained);
+        }
+        transport.close();
+    }
 }
 
 pub struct NativeWorkspace {
     tabs: Vec<NativeTab>,
+    recently_closed: VecDeque<NativeTab>,
+    pane_layout: crate::pane_layout::PaneLayout,
     active: usize,
     next_id: i32,
     theme: String,
@@ -84,6 +214,8 @@ impl NativeWorkspace {
     ) -> Self {
         Self {
             tabs: vec![NativeTab::new(1, title, transport, size, &theme)],
+            recently_closed: VecDeque::new(),
+            pane_layout: crate::pane_layout::PaneLayout::new(1),
             active: 0,
             next_id: 2,
             theme,
@@ -122,11 +254,24 @@ impl NativeWorkspace {
         &mut self.tabs
     }
 
+    fn needs_close_confirmation(&self) -> bool {
+        !self.recently_closed.is_empty() || self.tabs.iter().any(|tab| tab.transport.is_some())
+    }
+
+    fn can_restore_closed_tab(&self) -> bool {
+        !self.recently_closed.is_empty()
+    }
+
     pub fn select(&mut self, id: i32) -> bool {
         let Some(index) = self.tabs.iter().position(|tab| tab.id == id) else {
             return false;
         };
         self.active = index;
+        if self.pane_layout.contains(id) {
+            self.pane_layout.focus(id);
+        } else {
+            self.pane_layout.show_single(id);
+        }
         true
     }
 
@@ -139,6 +284,9 @@ impl NativeWorkspace {
         for tab in &mut self.tabs {
             tab.terminal.set_theme(theme)?;
         }
+        for tab in &mut self.recently_closed {
+            tab.terminal.set_theme(theme)?;
+        }
         Ok(())
     }
 
@@ -148,33 +296,198 @@ impl NativeWorkspace {
         transport: Option<Box<dyn SessionTransport>>,
         size: (u16, u16),
     ) -> i32 {
-        let id = self.next_id;
-        self.next_id = self.next_id.saturating_add(1).max(1);
+        let id = self.allocate_tab_id();
         self.tabs
             .push(NativeTab::new(id, title, transport, size, &self.theme));
         self.active = self.tabs.len() - 1;
+        self.pane_layout.show_single(id);
         id
     }
 
-    /// Close a tab and select its nearest neighbor. The final tab stays open
-    /// as a clean empty tab so every workspace always has a place to connect.
+    pub fn pane_ids(&self) -> Vec<i32> {
+        self.pane_layout.pane_ids()
+    }
+
+    pub fn can_split_pane(&self) -> bool {
+        self.pane_ids().len() < 4
+    }
+
+    pub fn pane_placements(&self) -> Vec<(i32, crate::pane_layout::Rect)> {
+        self.pane_layout.placements()
+    }
+
+    pub fn pane_dividers(&self) -> Vec<crate::pane_layout::Divider> {
+        self.pane_layout.dividers()
+    }
+
+    pub fn adjust_divider(&mut self, id: usize, amount: f32) -> bool {
+        self.pane_layout.adjust_divider(id, amount)
+    }
+
+    pub fn layout_template(&self) -> (PaneTemplate, usize) {
+        (self.pane_layout.template(), self.pane_layout.active_index())
+    }
+
+    pub fn restore_layout(
+        &mut self,
+        template: &PaneTemplate,
+        active_pane: usize,
+        sessions: Vec<(String, Option<Box<dyn SessionTransport>>)>,
+        size: (u16, u16),
+    ) -> bool {
+        if sessions.len() != template.pane_count() || !(1..=4).contains(&sessions.len()) {
+            return false;
+        }
+        let ids = (0..sessions.len())
+            .map(|_| self.allocate_tab_id())
+            .collect::<Vec<_>>();
+        let Some(layout) =
+            crate::pane_layout::PaneLayout::from_template(template, &ids, active_pane)
+        else {
+            return false;
+        };
+        let theme = self.theme.clone();
+        let restored = sessions
+            .into_iter()
+            .zip(ids)
+            .map(|((title, transport), id)| NativeTab::new(id, title, transport, size, &theme))
+            .collect::<Vec<_>>();
+        self.tabs.extend(restored);
+        self.pane_layout = layout;
+        self.active = self
+            .tabs
+            .iter()
+            .position(|tab| tab.id == self.pane_layout.active_id())
+            .unwrap_or(self.active);
+        true
+    }
+
+    pub fn replace_layout(
+        &mut self,
+        template: &PaneTemplate,
+        active_pane: usize,
+        sessions: Vec<(String, Option<Box<dyn SessionTransport>>)>,
+        size: (u16, u16),
+    ) -> bool {
+        for tab in &mut self.tabs {
+            if let Some(mut transport) = tab.transport.take() {
+                transport.close();
+            }
+        }
+        for tab in &mut self.recently_closed {
+            if let Some(mut transport) = tab.transport.take() {
+                transport.close();
+            }
+        }
+        self.tabs.clear();
+        self.recently_closed.clear();
+        self.next_id = 1;
+        self.active = 0;
+        self.pane_layout = crate::pane_layout::PaneLayout::new(1);
+        self.restore_layout(template, active_pane, sessions, size)
+    }
+
+    pub fn split_active(
+        &mut self,
+        title: String,
+        transport: Option<Box<dyn SessionTransport>>,
+        size: (u16, u16),
+        orientation: Orientation,
+    ) -> Option<i32> {
+        if self.pane_layout.pane_ids().len() >= 4 {
+            return None;
+        }
+        let id = self.allocate_tab_id();
+        if !self.pane_layout.split_active(id, orientation) {
+            return None;
+        }
+        self.tabs
+            .push(NativeTab::new(id, title, transport, size, &self.theme));
+        self.active = self.tabs.len() - 1;
+        Some(id)
+    }
+
+    pub fn focus_pane(&mut self, id: i32) -> bool {
+        if !self.pane_layout.focus(id) {
+            return false;
+        }
+        self.select(id)
+    }
+
+    pub fn focus_pane_direction(&mut self, direction: Direction) -> bool {
+        if !self.pane_layout.focus_direction(direction) {
+            return false;
+        }
+        self.focus_pane(self.pane_layout.active_id())
+    }
+
+    pub fn adjust_active_pane(&mut self, direction: Direction, amount: f32) -> bool {
+        self.pane_layout.adjust_active_split(direction, amount)
+    }
+
+    fn allocate_tab_id(&mut self) -> i32 {
+        let id = self.next_id;
+        self.next_id = self.next_id.saturating_add(1).max(1);
+        id
+    }
+
+    fn retain_closed_tab(&mut self, mut tab: NativeTab) {
+        tab.stop_transport_preserving_output();
+        tab.previous_state = None;
+        self.recently_closed.push_front(tab);
+        self.recently_closed.truncate(MAX_RECENTLY_CLOSED_TABS);
+    }
+
+    pub fn restore_closed_tab(&mut self) -> bool {
+        let Some(mut tab) = self.recently_closed.pop_front() else {
+            return false;
+        };
+        tab.previous_size = (0, 0);
+        tab.previous_state = None;
+        self.pane_layout.show_single(tab.id);
+        self.tabs.push(tab);
+        self.active = self.tabs.len() - 1;
+        true
+    }
+
+    /// Close a tab, retain its terminal history, and select its nearest neighbor.
+    /// The final tab is replaced with a clean connection slot.
     pub fn close_tab(&mut self, id: i32, size: (u16, u16)) -> bool {
         let Some(index) = self.tabs.iter().position(|tab| tab.id == id) else {
             return false;
         };
         if self.tabs.len() == 1 {
-            self.tabs[0].reset("New session".to_owned(), None, size, &self.theme);
+            let tab = self.tabs.remove(0);
+            self.retain_closed_tab(tab);
+            let id = self.allocate_tab_id();
+            self.tabs.push(NativeTab::new(
+                id,
+                "New session".to_owned(),
+                None,
+                size,
+                &self.theme,
+            ));
             self.active = 0;
+            self.pane_layout.show_single(id);
             return true;
         }
-        let mut tab = self.tabs.remove(index);
-        if let Some(mut transport) = tab.transport.take() {
-            transport.close();
+        let tab = self.tabs.remove(index);
+        if self.pane_layout.contains(id) {
+            self.pane_layout.close(id);
         }
+        self.retain_closed_tab(tab);
         if self.active > index {
             self.active -= 1;
         } else if self.active == index {
             self.active = index.min(self.tabs.len() - 1);
+        }
+        if let Some(index) = self
+            .tabs
+            .iter()
+            .position(|tab| tab.id == self.pane_layout.active_id())
+            && self.pane_layout.contains(self.tabs[index].id)
+        {
+            self.active = index;
         }
         true
     }
@@ -196,13 +509,33 @@ struct PendingSession {
 }
 
 pub fn run(window: &MainWindow) -> anyhow::Result<slint::Timer> {
+    run_with_layout(window, None)
+}
+
+fn run_with_layout(
+    window: &MainWindow,
+    restore_layout: Option<workspace_sets::WindowLayout>,
+) -> anyhow::Result<slint::Timer> {
     #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
     use crate::session::spawn_local_shell;
     use crate::session::{AuthenticationMethod, spawn_ssh_session};
 
+    let pending_recovery = if restore_layout.is_none()
+        && capture_windows().is_empty()
+        && crate::appearance::workspace_recovery_enabled()
+    {
+        workspace_sets::load_recovery()
+    } else {
+        if !crate::appearance::workspace_recovery_enabled() {
+            workspace_sets::clear_recovery();
+        }
+        None
+    };
+    if pending_recovery.is_some() {
+        RECOVERY_PENDING.with(|pending| pending.set(true));
+    }
     let initial_size = terminal_grid(window);
     let (private_key_sender, private_key_receiver) = std::sync::mpsc::sync_channel(1);
-    private_key_import::install(private_key_sender).map_err(anyhow::Error::msg)?;
     let selected_private_key = Rc::new(RefCell::new(None::<Zeroizing<String>>));
     let workspace = Rc::new(RefCell::new(NativeWorkspace::new(
         "New session".to_owned(),
@@ -210,6 +543,7 @@ pub fn run(window: &MainWindow) -> anyhow::Result<slint::Timer> {
         initial_size,
         window.get_theme_name().to_string(),
     )));
+    register_window(window, &workspace);
     let apply_theme_workspace = Rc::clone(&workspace);
     let apply_theme_window = window.as_weak();
     window.on_apply_terminal_theme(move |theme| {
@@ -229,9 +563,271 @@ pub fn run(window: &MainWindow) -> anyhow::Result<slint::Timer> {
     let pending = Rc::new(RefCell::new(None::<PendingSession>));
     let pending_close_tab = Rc::new(Cell::new(None::<i32>));
     let search_request = Rc::new(RefCell::new(None::<(String, bool)>));
+    let pending_recovery = Rc::new(RefCell::new(pending_recovery));
 
     window.set_workspace_tabs_supported(true);
     window.set_ssh_private_key_supported(true);
+    refresh_saved_workspace_sets(window);
+    #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
+    let child_windows = Rc::new(RefCell::new(
+        Vec::<(slint::Weak<MainWindow>, slint::Timer)>::new(),
+    ));
+    #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
+    {
+        window.set_workspace_windows_supported(true);
+        let child_windows_for_callback = Rc::clone(&child_windows);
+        let parent_window = window.as_weak();
+        window.on_new_workspace_window(move || {
+            let Some(parent) = parent_window.upgrade() else {
+                return;
+            };
+            let _ = open_child_window(&parent, &child_windows_for_callback, None);
+        });
+    }
+    if pending_recovery.borrow().is_some() {
+        let message = if window.get_workspace_windows_supported() {
+            "A previous session ended with saved window layouts. Restoring creates fresh local shells and disconnected SSH slots; it never reconnects to remote hosts."
+        } else {
+            "A previous session ended with a saved pane layout. Restoring creates a fresh local shell or a disconnected SSH slot; it never reconnects to a remote host."
+        };
+        window.set_workspace_recovery_message(message.into());
+        window.set_workspace_recovery_visible(true);
+    }
+
+    let save_set_window = window.as_weak();
+    window.on_save_workspace_set(move |name| {
+        let Some(window) = save_set_window.upgrade() else {
+            return;
+        };
+        let set = workspace_sets::WorkspaceSet {
+            name: name.to_string(),
+            windows: capture_windows(),
+        };
+        match workspace_sets::save(set) {
+            Ok(()) => {
+                refresh_saved_workspace_sets(&window);
+                window.set_selected_workspace_set(name.clone());
+                window.set_workspace_set_status("Saved the visible window layouts.".into());
+            }
+            Err(error) => window.set_workspace_set_status(error.into()),
+        }
+    });
+
+    #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
+    {
+        let restore_set_window = window.as_weak();
+        let restore_set_children = Rc::clone(&child_windows);
+        window.on_restore_workspace_set(move |name| {
+            let Some(window) = restore_set_window.upgrade() else {
+                return;
+            };
+            let Some(set) = workspace_sets::find(name.as_str()) else {
+                window.set_workspace_set_status("Saved window set was not found.".into());
+                refresh_saved_workspace_sets(&window);
+                return;
+            };
+            let mut opened = 0;
+            for layout in set.windows {
+                if open_child_window(&window, &restore_set_children, Some(layout)).is_none() {
+                    window.set_workspace_set_status(
+                        format!("Opened {opened} of the saved windows; a later window could not be opened.")
+                            .into(),
+                    );
+                    return;
+                }
+                opened += 1;
+            }
+            window.set_settings_visible(false);
+            window.set_workspace_set_status(
+                format!("Opened {opened} fresh workspace windows. Remote sessions remain disconnected.")
+                    .into(),
+            );
+            save_recovery_snapshot();
+        });
+    }
+
+    let remove_set_window = window.as_weak();
+    window.on_remove_workspace_set(move |name| {
+        let Some(window) = remove_set_window.upgrade() else {
+            return;
+        };
+        match workspace_sets::remove(name.as_str()) {
+            Ok(true) => {
+                refresh_saved_workspace_sets(&window);
+                window.set_selected_workspace_set("".into());
+                window.set_workspace_set_status("Removed the saved window set.".into());
+            }
+            Ok(false) => window.set_workspace_set_status("Saved window set was not found.".into()),
+            Err(error) => window.set_workspace_set_status(error.into()),
+        }
+    });
+
+    let export_set_window = window.as_weak();
+    window.on_export_workspace_sets(move || {
+        let Some(window) = export_set_window.upgrade() else {
+            return "".into();
+        };
+        match workspace_sets::export_json() {
+            Ok(json) => {
+                window.set_workspace_set_profile_json(json.clone().into());
+                window.set_workspace_set_profile_status(
+                    "Exported window layouts without session data or credentials.".into(),
+                );
+                json.into()
+            }
+            Err(error) => {
+                window.set_workspace_set_profile_status(error.into());
+                window.get_workspace_set_profile_json()
+            }
+        }
+    });
+
+    let pending_set_import = Rc::new(RefCell::new(None::<String>));
+    let preview_set_window = window.as_weak();
+    let preview_set_import = Rc::clone(&pending_set_import);
+    window.on_preview_workspace_set_import(move |json| {
+        let Some(window) = preview_set_window.upgrade() else {
+            return;
+        };
+        match workspace_sets::parse_json(json.as_str()) {
+            Ok(incoming) if !incoming.is_empty() => {
+                let existing = workspace_sets::list();
+                let matching = incoming
+                    .iter()
+                    .filter(|set| existing.iter().any(|saved| saved.name == set.name))
+                    .count();
+                window.set_workspace_set_profile_status(
+                    format!(
+                        "Ready to import {} window sets; {matching} name matches may be replaced if selected.",
+                        incoming.len(),
+                    )
+                    .into(),
+                );
+                *preview_set_import.borrow_mut() = Some(json.to_string());
+                window.set_workspace_set_profile_ready(true);
+            }
+            Ok(_) => {
+                preview_set_import.borrow_mut().take();
+                window.set_workspace_set_profile_status("The import contains no saved window sets.".into());
+                window.set_workspace_set_profile_ready(false);
+            }
+            Err(error) => {
+                preview_set_import.borrow_mut().take();
+                window.set_workspace_set_profile_status(error.into());
+                window.set_workspace_set_profile_ready(false);
+            }
+        }
+    });
+
+    let apply_set_window = window.as_weak();
+    let apply_set_import = Rc::clone(&pending_set_import);
+    window.on_apply_workspace_set_import(move || {
+        let Some(window) = apply_set_window.upgrade() else {
+            return;
+        };
+        let Some(json) = apply_set_import.borrow_mut().take() else {
+            window.set_workspace_set_profile_status(
+                "Review a valid window set profile before applying it.".into(),
+            );
+            window.set_workspace_set_profile_ready(false);
+            return;
+        };
+        match workspace_sets::import_json(
+            json.as_str(),
+            window.get_workspace_set_replace_matching(),
+        ) {
+            Ok(count) => {
+                refresh_saved_workspace_sets(&window);
+                window.set_workspace_set_profile_status(
+                    format!("Imported {count} saved window sets on this device.").into(),
+                );
+                window.set_workspace_set_profile_ready(false);
+            }
+            Err(error) => {
+                *apply_set_import.borrow_mut() = Some(json);
+                window.set_workspace_set_profile_status(error.into());
+                window.set_workspace_set_profile_ready(true);
+            }
+        }
+    });
+
+    let restore_recovery_window = window.as_weak();
+    let restore_recovery_pending = Rc::clone(&pending_recovery);
+    #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
+    let restore_recovery_children = Rc::clone(&child_windows);
+    let restore_recovery_workspace = Rc::clone(&workspace);
+    window.on_restore_workspace_recovery(move || {
+        let Some(window) = restore_recovery_window.upgrade() else {
+            return;
+        };
+        let Some(layouts) = restore_recovery_pending.borrow_mut().take() else {
+            window.set_workspace_recovery_visible(false);
+            return;
+        };
+        #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
+        let mut layouts = layouts;
+        let Some(first) = layouts.first().cloned() else {
+            workspace_sets::clear_recovery();
+            RECOVERY_PENDING.with(|pending| pending.set(false));
+            window.set_workspace_recovery_visible(false);
+            return;
+        };
+        let size = terminal_grid(&window);
+        let sessions = restored_window_sessions(&window, &first, size);
+        if !restore_recovery_workspace.borrow_mut().replace_layout(
+            &first.root,
+            first.active_pane,
+            sessions,
+            size,
+        ) {
+            *restore_recovery_pending.borrow_mut() = Some(layouts);
+            window.set_status("The recovered workspace window is invalid; recovery was retained.".into());
+            return;
+        }
+        #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
+        {
+            for layout in layouts.drain(1..) {
+                if open_child_window(&window, &restore_recovery_children, Some(layout)).is_none() {
+                    window.set_status("Some recovered windows could not be opened; the open layouts were restored.".into());
+                    break;
+                }
+            }
+        }
+        window.set_workspace_recovery_visible(false);
+        window.set_settings_visible(false);
+        {
+            let mut workspace = restore_recovery_workspace.borrow_mut();
+            let active = workspace.active();
+            window.set_session_title(active.title.clone().into());
+            window.set_session_active(active.connected());
+            window.set_history_offset(0);
+            window.set_search_query(active.search_query.clone().into());
+            window.invoke_dismiss_review();
+            if let Err(error) = update_terminal_view(&window, &mut workspace.active_mut().terminal) {
+                window.set_status(format!("Terminal render failed: {error}").into());
+            }
+            refresh_tabs(&window, &mut workspace);
+        }
+        RECOVERY_PENDING.with(|pending| pending.set(false));
+        save_recovery_snapshot();
+        window.set_status(
+            "Recovered the workspace layout using fresh local shells and disconnected SSH slots."
+                .into(),
+        );
+    });
+
+    let discard_recovery_window = window.as_weak();
+    let discard_recovery_pending = Rc::clone(&pending_recovery);
+    window.on_discard_workspace_recovery(move || {
+        discard_recovery_pending.borrow_mut().take();
+        workspace_sets::clear_recovery();
+        RECOVERY_PENDING.with(|pending| pending.set(false));
+        if let Some(window) = discard_recovery_window.upgrade() {
+            window.set_workspace_recovery_visible(false);
+            save_recovery_snapshot();
+        }
+    });
+    let private_key_sender = private_key_sender.clone();
     let import_window = window.as_weak();
     window.on_import_ssh_private_key(move || {
         let Some(window) = import_window.upgrade() else {
@@ -241,7 +837,7 @@ pub fn run(window: &MainWindow) -> anyhow::Result<slint::Timer> {
             return;
         }
         window.set_status("Choose an SSH private-key file. It will stay on this device.".into());
-        if let Err(error) = private_key_import::request() {
+        if let Err(error) = private_key_import::request(private_key_sender.clone()) {
             window.set_status(error.into());
         }
     });
@@ -258,12 +854,17 @@ pub fn run(window: &MainWindow) -> anyhow::Result<slint::Timer> {
     let initial_transport: Option<Box<dyn SessionTransport>> = {
         #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
         {
-            match spawn_local_shell(initial_size.0, initial_size.1) {
-                Ok(transport) => Some(transport),
-                Err(error) => {
-                    window.set_input_error(format!("Could not start local shell: {error}").into());
-                    None
-                }
+            match restore_layout.as_ref() {
+                Some(_) => None,
+                None => match spawn_local_shell(initial_size.0, initial_size.1) {
+                    Ok(transport) => Some(transport),
+                    Err(error) => {
+                        window.set_input_error(
+                            format!("Could not start local shell: {error}").into(),
+                        );
+                        None
+                    }
+                },
             }
         }
         #[cfg(any(target_os = "android", target_os = "ios"))]
@@ -277,24 +878,158 @@ pub fn run(window: &MainWindow) -> anyhow::Result<slint::Timer> {
         tab.title = "Local shell".to_owned();
         tab.transport = initial_transport;
     }
+    if let Some(layout) = restore_layout {
+        let size = terminal_grid(window);
+        let sessions = restored_window_sessions(window, &layout, size);
+        if !workspace
+            .borrow_mut()
+            .replace_layout(&layout.root, layout.active_pane, sessions, size)
+        {
+            window.set_status("The saved workspace window is invalid.".into());
+        }
+    }
     window.set_session_title(workspace.borrow().active().title.clone().into());
     window.set_session_active(workspace.borrow().active().connected());
-    refresh_tabs(window, &workspace.borrow());
+    refresh_tabs(window, &mut workspace.borrow_mut());
     #[cfg(any(target_os = "android", target_os = "ios"))]
     window.set_status("No session · connect to a remote SSH host".into());
 
+    let save_layout_workspace = Rc::clone(&workspace);
+    let save_layout_window = window.as_weak();
+    window.on_save_workspace_layout(move |name| {
+        let Some(window) = save_layout_window.upgrade() else {
+            return;
+        };
+        let (root, active_pane) = save_layout_workspace.borrow().layout_template();
+        let layout = workspace_layouts::Layout {
+            name: name.to_string(),
+            root,
+            active_pane,
+        };
+        match workspace_layouts::save(layout) {
+            Ok(()) => {
+                crate::refresh_saved_workspace_layouts(&window);
+                window.set_selected_workspace_layout(name.clone());
+                window.set_workspace_layout_name(name.clone());
+                window.set_workspace_layout_status("Saved the current pane arrangement.".into());
+            }
+            Err(error) => window.set_workspace_layout_status(error.into()),
+        }
+    });
+
+    let restore_layout_workspace = Rc::clone(&workspace);
+    let restore_layout_window = window.as_weak();
+    window.on_restore_workspace_layout(move |name| {
+        let Some(window) = restore_layout_window.upgrade() else {
+            return;
+        };
+        if window.get_connecting() {
+            window.set_workspace_layout_status("Wait for the connection attempt to finish.".into());
+            return;
+        }
+        let Some(layout) = workspace_layouts::find(name.as_str()) else {
+            window.set_workspace_layout_status("Saved workspace layout was not found.".into());
+            crate::refresh_saved_workspace_layouts(&window);
+            return;
+        };
+        let size = terminal_grid(&window);
+        let mut sessions: Vec<(String, Option<Box<dyn SessionTransport>>)> =
+            Vec::with_capacity(layout.root.pane_count());
+        for _ in 0..layout.root.pane_count() {
+            #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
+            let transport = match spawn_local_shell(size.0, size.1) {
+                Ok(transport) => Some(transport as Box<dyn SessionTransport>),
+                Err(error) => {
+                    for (_, mut transport) in sessions {
+                        if let Some(transport) = transport.as_mut() {
+                            transport.close();
+                        }
+                    }
+                    window.set_workspace_layout_status(
+                        format!("Could not restore the layout: {error}").into(),
+                    );
+                    return;
+                }
+            };
+            #[cfg(any(target_os = "android", target_os = "ios"))]
+            let transport: Option<Box<dyn SessionTransport>> = None;
+            let title = if transport.is_some() {
+                "Local shell"
+            } else {
+                "New session"
+            };
+            sessions.push((title.to_owned(), transport));
+        }
+        let restored = restore_layout_workspace.borrow_mut().restore_layout(
+            &layout.root,
+            layout.active_pane,
+            sessions,
+            size,
+        );
+        if !restored {
+            window.set_workspace_layout_status("The saved workspace layout is invalid.".into());
+            return;
+        }
+        let mut workspace = restore_layout_workspace.borrow_mut();
+        let active = workspace.active_mut();
+        window.set_session_title(active.title.clone().into());
+        window.set_session_active(active.connected());
+        window.set_history_offset(0);
+        window.set_search_query(active.search_query.clone().into());
+        window.invoke_dismiss_review();
+        if let Err(error) = update_terminal_view(&window, &mut active.terminal) {
+            window.set_status(format!("Terminal render failed: {error}").into());
+        }
+        refresh_tabs(&window, &mut workspace);
+        window.set_settings_visible(false);
+        window.set_workspace_layout_status(
+            "Opened fresh sessions from the saved layout. No remote connection was resumed.".into(),
+        );
+    });
+
+    let remove_layout_window = window.as_weak();
+    window.on_remove_workspace_layout(move |name| {
+        let Some(window) = remove_layout_window.upgrade() else {
+            return;
+        };
+        match workspace_layouts::remove(name.as_str()) {
+            Ok(true) => {
+                crate::refresh_saved_workspace_layouts(&window);
+                window.set_selected_workspace_layout("".into());
+                window.set_workspace_layout_status("Removed the saved layout.".into());
+            }
+            Ok(false) => window.set_workspace_layout_status("Saved layout was not found.".into()),
+            Err(error) => window.set_workspace_layout_status(error.into()),
+        }
+    });
+
     let close_pending = Rc::clone(&pending);
     let close_workspace = Rc::clone(&workspace);
+    let close_request_window = window.as_weak();
     window.window().on_close_requested(move || {
-        if let Some(mut candidate) = close_pending.borrow_mut().take() {
-            candidate.transport.close();
+        let Some(window) = close_request_window.upgrade() else {
+            return slint::CloseRequestResponse::HideWindow;
+        };
+        if window.get_connecting() || close_workspace.borrow().needs_close_confirmation() {
+            window.set_window_close_review_visible(true);
+            return slint::CloseRequestResponse::KeepWindowShown;
         }
-        for tab in close_workspace.borrow_mut().tabs_mut() {
-            if let Some(mut transport) = tab.transport.take() {
-                transport.close();
+        save_recovery_snapshot();
+        close_sessions(&close_pending, &close_workspace);
+        slint::CloseRequestResponse::HideWindow
+    });
+
+    let confirm_close_pending = Rc::clone(&pending);
+    let confirm_close_workspace = Rc::clone(&workspace);
+    let confirm_close_window = window.as_weak();
+    window.on_confirm_window_close(move || {
+        save_recovery_snapshot();
+        close_sessions(&confirm_close_pending, &confirm_close_workspace);
+        if let Some(window) = confirm_close_window.upgrade() {
+            if let Err(error) = window.hide() {
+                window.set_status(format!("Could not close kwiNG: {error}").into());
             }
         }
-        slint::CloseRequestResponse::HideWindow
     });
 
     let new_tab_workspace = Rc::clone(&workspace);
@@ -325,12 +1060,12 @@ pub fn run(window: &MainWindow) -> anyhow::Result<slint::Timer> {
         new_tab_workspace
             .borrow_mut()
             .create_tab(title.to_owned(), next, size);
-        let workspace = new_tab_workspace.borrow();
+        let mut workspace = new_tab_workspace.borrow_mut();
         window.set_session_title(workspace.active().title.clone().into());
         window.set_session_active(workspace.active().connected());
         window.set_history_offset(0);
         window.invoke_dismiss_review();
-        refresh_tabs(&window, &workspace);
+        refresh_tabs(&window, &mut workspace);
         window.set_status(if workspace.active().connected() {
             "Local shell · xterm-256color".into()
         } else {
@@ -347,7 +1082,7 @@ pub fn run(window: &MainWindow) -> anyhow::Result<slint::Timer> {
         if window.get_connecting() || !select_workspace.borrow_mut().select(id) {
             return;
         }
-        let workspace = select_workspace.borrow();
+        let mut workspace = select_workspace.borrow_mut();
         let tab = workspace.active();
         window.set_session_title(tab.title.clone().into());
         window.set_session_active(tab.connected());
@@ -355,7 +1090,7 @@ pub fn run(window: &MainWindow) -> anyhow::Result<slint::Timer> {
         window.set_search_query(tab.search_query.clone().into());
         window.set_search_status("".into());
         window.invoke_dismiss_review();
-        refresh_tabs(&window, &workspace);
+        refresh_tabs(&window, &mut workspace);
     });
 
     let move_workspace = Rc::clone(&workspace);
@@ -367,7 +1102,145 @@ pub fn run(window: &MainWindow) -> anyhow::Result<slint::Timer> {
         if window.get_connecting() || !move_workspace.borrow_mut().move_active(direction) {
             return;
         }
-        refresh_tabs(&window, &move_workspace.borrow());
+        refresh_tabs(&window, &mut move_workspace.borrow_mut());
+    });
+
+    let split_workspace = Rc::clone(&workspace);
+    let split_window = window.as_weak();
+    window.on_split_workspace_pane(move |orientation| {
+        let Some(window) = split_window.upgrade() else {
+            return;
+        };
+        if window.get_connecting() {
+            return;
+        }
+        let orientation = match orientation {
+            0 => Orientation::Horizontal,
+            1 => Orientation::Vertical,
+            _ => return,
+        };
+        let size = terminal_grid(&window);
+        #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
+        let next = match spawn_local_shell(size.0, size.1) {
+            Ok(transport) => Some(transport as Box<dyn SessionTransport>),
+            Err(error) => {
+                window.set_input_error(format!("Could not start local shell: {error}").into());
+                None
+            }
+        };
+        #[cfg(any(target_os = "android", target_os = "ios"))]
+        let next: Option<Box<dyn SessionTransport>> = None;
+        let title = if next.is_some() {
+            "Local shell"
+        } else {
+            "New session"
+        };
+        let mut workspace = split_workspace.borrow_mut();
+        if workspace
+            .split_active(title.to_owned(), next, size, orientation)
+            .is_none()
+        {
+            return;
+        }
+        window.set_session_title(workspace.active().title.clone().into());
+        window.set_session_active(workspace.active().connected());
+        window.invoke_dismiss_review();
+        if let Err(error) = update_terminal_view(&window, &mut workspace.active_mut().terminal) {
+            window.set_status(format!("Terminal render failed: {error}").into());
+        }
+        refresh_tabs(&window, &mut workspace);
+        window.set_status("Split pane · new session".into());
+    });
+
+    let focus_workspace = Rc::clone(&workspace);
+    let focus_window = window.as_weak();
+    window.on_focus_workspace_pane(move |direction| {
+        let Some(window) = focus_window.upgrade() else {
+            return;
+        };
+        let direction = match direction {
+            0 => Direction::Left,
+            1 => Direction::Right,
+            2 => Direction::Up,
+            3 => Direction::Down,
+            _ => return,
+        };
+        let mut workspace = focus_workspace.borrow_mut();
+        if !workspace.focus_pane_direction(direction) {
+            return;
+        }
+        let active = workspace.active();
+        window.set_session_title(active.title.clone().into());
+        window.set_session_active(active.connected());
+        window.set_history_offset(active.terminal.history_state().0.min(i32::MAX as usize) as i32);
+        window.set_search_query(active.search_query.clone().into());
+        window.invoke_dismiss_review();
+        if let Err(error) = update_terminal_view(&window, &mut workspace.active_mut().terminal) {
+            window.set_status(format!("Terminal render failed: {error}").into());
+        }
+        refresh_tabs(&window, &mut workspace);
+    });
+
+    let resize_workspace = Rc::clone(&workspace);
+    let resize_window = window.as_weak();
+    window.on_resize_workspace_pane(move |direction, amount| {
+        let Some(window) = resize_window.upgrade() else {
+            return;
+        };
+        let direction = match direction {
+            0 => Direction::Right,
+            1 => Direction::Down,
+            _ => return,
+        };
+        let mut workspace = resize_workspace.borrow_mut();
+        if !workspace.adjust_active_pane(direction, amount) {
+            return;
+        }
+        refresh_tabs(&window, &mut workspace);
+    });
+
+    let drag_workspace = Rc::clone(&workspace);
+    let drag_window = window.as_weak();
+    window.on_drag_workspace_divider(move |id, amount| {
+        let Some(window) = drag_window.upgrade() else {
+            return;
+        };
+        if id < 0 {
+            return;
+        }
+        let mut workspace = drag_workspace.borrow_mut();
+        if workspace.adjust_divider(id as usize, amount) {
+            refresh_tabs(&window, &mut workspace);
+        }
+    });
+
+    let restore_workspace = Rc::clone(&workspace);
+    let restore_window = window.as_weak();
+    window.on_restore_closed_workspace_tab(move || {
+        let Some(window) = restore_window.upgrade() else {
+            return;
+        };
+        if window.get_connecting() || !restore_workspace.borrow_mut().restore_closed_tab() {
+            return;
+        }
+        let mut workspace = restore_workspace.borrow_mut();
+        let active = workspace.active();
+        let title = active.title.clone();
+        let history_offset = active.terminal.history_state().0.min(i32::MAX as usize) as i32;
+        let search_query = active.search_query.clone();
+        window.set_session_title(title.into());
+        window.set_session_active(false);
+        window.set_history_offset(history_offset);
+        window.set_search_query(search_query.into());
+        window.set_search_status("".into());
+        window.invoke_dismiss_review();
+        let render_result = update_terminal_view(&window, &mut workspace.active_mut().terminal);
+        if let Err(error) = render_result {
+            window.set_status(format!("Terminal render failed: {error}").into());
+        } else {
+            window.set_status("Restored tab · session remains disconnected".into());
+        }
+        refresh_tabs(&window, &mut workspace);
     });
 
     let request_close_workspace = Rc::clone(&workspace);
@@ -401,7 +1274,7 @@ pub fn run(window: &MainWindow) -> anyhow::Result<slint::Timer> {
         request_close_workspace
             .borrow_mut()
             .close_tab(id, terminal_grid(&window));
-        let workspace = request_close_workspace.borrow();
+        let mut workspace = request_close_workspace.borrow_mut();
         window.set_session_title(workspace.active().title.clone().into());
         window.set_session_active(workspace.active().connected());
         window.set_history_offset(
@@ -412,7 +1285,7 @@ pub fn run(window: &MainWindow) -> anyhow::Result<slint::Timer> {
                 .0
                 .min(i32::MAX as usize) as i32,
         );
-        refresh_tabs(&window, &workspace);
+        refresh_tabs(&window, &mut workspace);
     });
 
     let confirm_workspace = Rc::clone(&workspace);
@@ -426,7 +1299,7 @@ pub fn run(window: &MainWindow) -> anyhow::Result<slint::Timer> {
         confirm_workspace
             .borrow_mut()
             .close_tab(id, terminal_grid(&window));
-        let workspace = confirm_workspace.borrow();
+        let mut workspace = confirm_workspace.borrow_mut();
         window.set_session_title(workspace.active().title.clone().into());
         window.set_session_active(workspace.active().connected());
         window.set_history_offset(
@@ -438,7 +1311,7 @@ pub fn run(window: &MainWindow) -> anyhow::Result<slint::Timer> {
                 .min(i32::MAX as usize) as i32,
         );
         window.set_input_error("".into());
-        refresh_tabs(&window, &workspace);
+        refresh_tabs(&window, &mut workspace);
     });
 
     let key_workspace = Rc::clone(&workspace);
@@ -470,6 +1343,58 @@ pub fn run(window: &MainWindow) -> anyhow::Result<slint::Timer> {
     });
     let literal = send.clone();
     window.on_send_text(move |text| literal(text.as_str().as_bytes()));
+    let pending_paste = Rc::new(RefCell::new(None::<Zeroizing<String>>));
+    let request_paste_pending = Rc::clone(&pending_paste);
+    let request_paste_send = Rc::clone(&send);
+    let request_paste_window = window.as_weak();
+    window.on_request_terminal_paste(move |text| {
+        let Some(window) = request_paste_window.upgrade() else {
+            return;
+        };
+        if !window.get_input_ready() {
+            return;
+        }
+        let pasted = Zeroizing::new(text.to_string());
+        match crate::paste::assess(&pasted) {
+            crate::paste::PasteAssessment::Empty => {}
+            crate::paste::PasteAssessment::Send => request_paste_send(pasted.as_bytes()),
+            crate::paste::PasteAssessment::Review => {
+                let mut pending = request_paste_pending.borrow_mut();
+                if pending.is_some() {
+                    return;
+                }
+                window.set_terminal_paste_text(crate::paste::review_preview(&pasted).into());
+                *pending = Some(pasted);
+                window.set_terminal_paste_review_visible(true);
+            }
+            crate::paste::PasteAssessment::TooLarge => {
+                window.set_status("Clipboard text exceeds the 64 KiB paste limit.".into());
+            }
+        }
+    });
+    let confirm_paste_pending = Rc::clone(&pending_paste);
+    let confirm_paste_send = Rc::clone(&send);
+    let confirm_paste_window = window.as_weak();
+    window.on_confirm_terminal_paste(move || {
+        let Some(window) = confirm_paste_window.upgrade() else {
+            confirm_paste_pending.borrow_mut().take();
+            return;
+        };
+        let Some(text) = confirm_paste_pending.borrow_mut().take() else {
+            return;
+        };
+        window.set_terminal_paste_text("".into());
+        if window.get_input_ready() {
+            confirm_paste_send(text.as_bytes());
+        } else {
+            window.set_status("Paste canceled because the terminal session is not ready.".into());
+        }
+        window.invoke_dismiss_terminal_paste_review();
+    });
+    let cancel_paste_pending = Rc::clone(&pending_paste);
+    window.on_cancel_terminal_paste(move || {
+        cancel_paste_pending.borrow_mut().take();
+    });
     let pressed_workspace = Rc::clone(&encode_workspace);
     let pressed_send = send.clone();
     window.on_send_key(move |text, name, control, alt, shift| {
@@ -804,7 +1729,7 @@ pub fn run(window: &MainWindow) -> anyhow::Result<slint::Timer> {
         window.set_terminal_accessible_text("".into());
         window.set_history_offset(0);
         window.set_status("Session disconnected".into());
-        refresh_tabs(&window, &disconnect_workspace.borrow());
+        refresh_tabs(&window, &mut disconnect_workspace.borrow_mut());
     });
 
     let callback_search_request = Rc::clone(&search_request);
@@ -819,6 +1744,7 @@ pub fn run(window: &MainWindow) -> anyhow::Result<slint::Timer> {
     let timer_private_key = Rc::clone(&selected_private_key);
     let mut previous_active_id = workspace.borrow().active_id();
     let mut previous_panel_visible = false;
+    let mut previous_recovery_save = Instant::now();
     let timer = slint::Timer::default();
     timer.start(
         slint::TimerMode::Repeated,
@@ -829,6 +1755,7 @@ pub fn run(window: &MainWindow) -> anyhow::Result<slint::Timer> {
             };
             let mut changed = false;
             let mut tabs_changed = false;
+            let mut pane_views_changed = false;
             while let Ok(result) = private_key_receiver.try_recv() {
                 match result {
                     Ok(mut bytes) => {
@@ -942,22 +1869,48 @@ pub fn run(window: &MainWindow) -> anyhow::Result<slint::Timer> {
             {
                 let mut workspace = timer_workspace.borrow_mut();
                 let active_id = workspace.active_id();
+                let placements = workspace.pane_placements();
+                let active_size = placements
+                    .iter()
+                    .find(|(id, _)| *id == active_id)
+                    .map(|(_, rect)| crate::pane_terminal_grid(&window, *rect))
+                    .unwrap_or((rows, cols));
                 let active = workspace.active_mut();
-                if active.previous_size != (rows, cols) {
-                    let resized = active
-                        .transport
-                        .as_mut()
-                        .is_none_or(|transport| transport.resize(rows, cols).is_ok());
+                if active.previous_size != active_size {
+                    let resized = active.transport.as_mut().is_none_or(|transport| {
+                        transport.resize(active_size.0, active_size.1).is_ok()
+                    });
                     if resized {
-                        if let Err(error) = active.terminal.resize(rows, cols, 0, 0) {
+                        if let Err(error) =
+                            active.terminal.resize(active_size.0, active_size.1, 0, 0)
+                        {
                             window.set_status(format!("Terminal resize failed: {error}").into());
                         }
-                        active.previous_size = (rows, cols);
+                        active.previous_size = active_size;
                         changed = true;
+                        pane_views_changed = true;
                     }
                 }
 
                 for tab in workspace.tabs_mut() {
+                    if let Some((_, rect)) = placements.iter().find(|(id, _)| *id == tab.id) {
+                        let size = crate::pane_terminal_grid(&window, *rect);
+                        if tab.previous_size != size {
+                            let resized = tab
+                                .transport
+                                .as_mut()
+                                .is_none_or(|transport| transport.resize(size.0, size.1).is_ok());
+                            if resized {
+                                if let Err(error) = tab.terminal.resize(size.0, size.1, 0, 0) {
+                                    window.set_status(
+                                        format!("Terminal pane resize failed: {error}").into(),
+                                    );
+                                }
+                                tab.previous_size = size;
+                                pane_views_changed = true;
+                            }
+                        }
+                    }
                     let previous_state = tab.previous_state.clone();
                     let mut state = None;
                     if let Some(transport) = tab.transport.as_mut() {
@@ -987,14 +1940,25 @@ pub fn run(window: &MainWindow) -> anyhow::Result<slint::Timer> {
                                     _ => {}
                                 }
                             }
+                            if placements.len() > 1
+                                && placements.iter().any(|(id, _)| *id == tab.id)
+                            {
+                                pane_views_changed = true;
+                            }
                             if tab.id == active_id {
                                 changed = true;
                             }
                         }
                         state = Some(transport.state());
                     }
-                    if tab.terminal.advance_animations() && tab.id == active_id {
-                        changed = true;
+                    if tab.terminal.advance_animations() {
+                        if tab.id == active_id {
+                            changed = true;
+                        } else if placements.len() > 1
+                            && placements.iter().any(|(id, _)| *id == tab.id)
+                        {
+                            pane_views_changed = true;
+                        }
                     }
                     if state != previous_state {
                         tab.previous_state = state.clone();
@@ -1098,16 +2062,107 @@ pub fn run(window: &MainWindow) -> anyhow::Result<slint::Timer> {
                         window.set_status(status.into());
                     }
                 }
+                if changed && placements.len() > 1 {
+                    pane_views_changed = true;
+                }
             }
             if tabs_changed {
-                refresh_tabs(&window, &timer_workspace.borrow());
+                refresh_tabs(&window, &mut timer_workspace.borrow_mut());
+            } else if pane_views_changed {
+                refresh_workspace_panes(&window, &mut timer_workspace.borrow_mut());
+            }
+            if previous_recovery_save.elapsed() >= Duration::from_secs(2) {
+                save_recovery_snapshot();
+                previous_recovery_save = Instant::now();
             }
         },
     );
     Ok(timer)
 }
 
-fn refresh_tabs(window: &MainWindow, workspace: &NativeWorkspace) {
+fn restored_window_sessions(
+    _window: &MainWindow,
+    layout: &workspace_sets::WindowLayout,
+    _size: (u16, u16),
+) -> Vec<(String, Option<Box<dyn SessionTransport>>)> {
+    layout
+        .local_shell_panes
+        .iter()
+        .map(|_is_local| {
+            #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
+            let transport: Option<Box<dyn SessionTransport>> = if *_is_local {
+                match crate::session::spawn_local_shell(_size.0, _size.1) {
+                    Ok(transport) => Some(transport),
+                    Err(error) => {
+                        _window.set_status(
+                            format!("Could not start a restored local shell: {error}").into(),
+                        );
+                        None
+                    }
+                }
+            } else {
+                None
+            };
+            #[cfg(any(target_os = "android", target_os = "ios"))]
+            let transport: Option<Box<dyn SessionTransport>> = None;
+            let title = if transport.is_some() {
+                "Local shell"
+            } else {
+                "New session"
+            };
+            (title.to_owned(), transport)
+        })
+        .collect()
+}
+
+#[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
+fn open_child_window(
+    parent: &MainWindow,
+    child_windows: &Rc<RefCell<Vec<(slint::Weak<MainWindow>, slint::Timer)>>>,
+    layout: Option<workspace_sets::WindowLayout>,
+) -> Option<()> {
+    child_windows
+        .borrow_mut()
+        .retain(|(window, _)| window.upgrade().is_some());
+    let child = match MainWindow::new() {
+        Ok(child) => child,
+        Err(error) => {
+            parent.set_status(format!("Could not open workspace window: {error}").into());
+            return None;
+        }
+    };
+    crate::initialize_window(&child);
+    let timer = match run_with_layout(&child, layout) {
+        Ok(timer) => timer,
+        Err(error) => {
+            parent.set_status(format!("Could not start the new workspace window: {error}").into());
+            return None;
+        }
+    };
+    if let Err(error) = child.show() {
+        parent.set_status(format!("Could not show the new workspace window: {error}").into());
+        return None;
+    }
+    child_windows.borrow_mut().push((child.as_weak(), timer));
+    save_recovery_snapshot();
+    Some(())
+}
+
+fn close_sessions(
+    pending: &Rc<RefCell<Option<PendingSession>>>,
+    workspace: &Rc<RefCell<NativeWorkspace>>,
+) {
+    if let Some(mut candidate) = pending.borrow_mut().take() {
+        candidate.transport.close();
+    }
+    for tab in workspace.borrow_mut().tabs_mut() {
+        if let Some(mut transport) = tab.transport.take() {
+            transport.close();
+        }
+    }
+}
+
+fn refresh_tabs(window: &MainWindow, workspace: &mut NativeWorkspace) {
     let active_id = workspace.active_id();
     let tabs: Vec<WorkspaceTab> = workspace
         .tabs()
@@ -1124,4 +2179,238 @@ fn refresh_tabs(window: &MainWindow, workspace: &NativeWorkspace) {
     window.set_active_workspace_tab_index(workspace.active_index() as i32);
     window.set_workspace_can_move_left(workspace.active_index() > 0);
     window.set_workspace_can_move_right(workspace.active_index() + 1 < workspace.tabs().len());
+    window.set_workspace_can_restore(workspace.can_restore_closed_tab());
+    window.set_workspace_can_split(workspace.can_split_pane());
+    refresh_workspace_panes(window, workspace);
+}
+
+fn refresh_workspace_panes(window: &MainWindow, workspace: &mut NativeWorkspace) {
+    let placements = workspace.pane_placements();
+    let dividers = workspace
+        .pane_dividers()
+        .into_iter()
+        .map(|divider| WorkspaceDivider {
+            id: divider.id as i32,
+            vertical: matches!(divider.orientation, Orientation::Horizontal),
+            x: divider.rect.x,
+            y: divider.rect.y,
+            width: divider.rect.width,
+            height: divider.rect.height,
+            extent: divider.extent,
+        })
+        .collect::<Vec<_>>();
+    window.set_workspace_dividers(Rc::new(slint::VecModel::from(dividers)).into());
+    if placements.len() < 2 {
+        window.set_workspace_panes(
+            Rc::new(slint::VecModel::from(Vec::<WorkspacePane>::new())).into(),
+        );
+        return;
+    }
+    let active_id = workspace.active_id();
+    let mut panes = Vec::with_capacity(placements.len());
+    for (id, rect) in placements {
+        let Some(tab) = workspace.tab_mut(id) else {
+            continue;
+        };
+        let size = crate::pane_terminal_grid(window, rect);
+        if tab.previous_size != size {
+            let resized = tab
+                .transport
+                .as_mut()
+                .is_none_or(|transport| transport.resize(size.0, size.1).is_ok());
+            if resized {
+                if let Err(error) = tab.terminal.resize(size.0, size.1, 0, 0) {
+                    window.set_status(format!("Terminal pane resize failed: {error}").into());
+                    continue;
+                }
+                tab.previous_size = size;
+            }
+        }
+        if let Err(error) = tab.terminal.set_cell_pixel_size(
+            window.get_cell_width().ceil().max(1.0) as u32,
+            window.get_cell_height().ceil().max(1.0) as u32,
+        ) {
+            window.set_status(format!("Terminal pane render failed: {error}").into());
+            continue;
+        }
+        let Ok((_, rows, images)) = tab.terminal.render() else {
+            window.set_status("Terminal pane render failed.".into());
+            continue;
+        };
+        panes.push(WorkspacePane {
+            id,
+            title: tab.title.clone().into(),
+            active: id == active_id,
+            x: rect.x,
+            y: rect.y,
+            width: rect.width,
+            height: rect.height,
+            rows: Rc::new(slint::VecModel::from(rows)).into(),
+            images: Rc::new(slint::VecModel::from(images)).into(),
+        });
+    }
+    window.set_workspace_panes(Rc::new(slint::VecModel::from(panes)).into());
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    struct TestTransport(TransportState);
+
+    impl SessionTransport for TestTransport {
+        fn write_input(&mut self, _bytes: &[u8]) -> anyhow::Result<()> {
+            Ok(())
+        }
+
+        fn resize(&mut self, _rows: u16, _columns: u16) -> anyhow::Result<()> {
+            Ok(())
+        }
+
+        fn drain_output(&mut self, _max_bytes: usize) -> Vec<Vec<u8>> {
+            Vec::new()
+        }
+
+        fn state(&self) -> TransportState {
+            self.0.clone()
+        }
+
+        fn close(&mut self) {}
+    }
+
+    struct CloseCountingTransport(Arc<AtomicUsize>);
+
+    impl SessionTransport for CloseCountingTransport {
+        fn write_input(&mut self, _bytes: &[u8]) -> anyhow::Result<()> {
+            Ok(())
+        }
+
+        fn resize(&mut self, _rows: u16, _columns: u16) -> anyhow::Result<()> {
+            Ok(())
+        }
+
+        fn drain_output(&mut self, _max_bytes: usize) -> Vec<Vec<u8>> {
+            Vec::new()
+        }
+
+        fn state(&self) -> TransportState {
+            TransportState::Running
+        }
+
+        fn close(&mut self) {
+            self.0.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+
+    fn workspace_with_transport(state: Option<TransportState>) -> NativeWorkspace {
+        let transport =
+            state.map(|state| Box::new(TestTransport(state)) as Box<dyn SessionTransport>);
+        NativeWorkspace::new("Test session".into(), transport, (24, 80), "Dark".into())
+    }
+
+    #[test]
+    fn window_close_review_covers_connected_and_retained_sessions() {
+        assert!(!workspace_with_transport(None).needs_close_confirmation());
+        assert!(workspace_with_transport(Some(TransportState::Running)).needs_close_confirmation());
+        assert!(
+            workspace_with_transport(Some(TransportState::Connecting)).needs_close_confirmation()
+        );
+        assert!(
+            workspace_with_transport(Some(TransportState::AwaitingAuthentication(
+                crate::session::AuthenticationPrompt {
+                    name: "keyboard-interactive".into(),
+                    instructions: "".into(),
+                    prompt: "Password".into(),
+                    echo: false,
+                    round: 0,
+                    index: 0,
+                },
+            )))
+            .needs_close_confirmation()
+        );
+        assert!(workspace_with_transport(Some(TransportState::Closed)).needs_close_confirmation());
+        assert!(
+            workspace_with_transport(Some(TransportState::Failed("lost".into())))
+                .needs_close_confirmation()
+        );
+    }
+
+    #[test]
+    fn recently_closed_tab_restores_output_without_its_transport() {
+        let close_count = Arc::new(AtomicUsize::new(0));
+        let transport = Box::new(CloseCountingTransport(Arc::clone(&close_count)));
+        let mut workspace = NativeWorkspace::new(
+            "Production".into(),
+            Some(transport),
+            (24, 80),
+            "Dark".into(),
+        );
+        let closed_id = workspace.active_id();
+        workspace
+            .active_mut()
+            .terminal
+            .process(b"retained scrollback marker");
+
+        assert!(workspace.close_tab(closed_id, (24, 80)));
+        assert_eq!(close_count.load(Ordering::SeqCst), 1);
+        assert_ne!(workspace.active_id(), closed_id);
+        assert!(workspace.can_restore_closed_tab());
+        assert!(workspace.needs_close_confirmation());
+
+        assert!(workspace.restore_closed_tab());
+        assert_eq!(workspace.active_id(), closed_id);
+        assert_eq!(workspace.active().title, "Production");
+        assert!(workspace.active().transport.is_none());
+        assert!(
+            workspace
+                .active_mut()
+                .terminal
+                .render()
+                .unwrap()
+                .0
+                .contains("retained scrollback marker")
+        );
+        assert!(!workspace.can_restore_closed_tab());
+    }
+
+    #[test]
+    fn recently_closed_tabs_are_bounded_and_restore_newest_first() {
+        let mut workspace = workspace_with_transport(None);
+        let first = workspace.active_id();
+        for index in 0..MAX_RECENTLY_CLOSED_TABS + 2 {
+            let id = workspace.active_id();
+            assert!(workspace.close_tab(id, (24, 80)));
+            if index < MAX_RECENTLY_CLOSED_TABS + 1 {
+                workspace.create_tab(format!("tab {index}"), None, (24, 80));
+            }
+        }
+        assert_eq!(workspace.recently_closed.len(), MAX_RECENTLY_CLOSED_TABS);
+        assert!(workspace.restore_closed_tab());
+        assert_ne!(workspace.active_id(), first);
+        assert_eq!(workspace.active().title, "tab 4");
+    }
+
+    #[test]
+    fn splitting_focuses_and_closing_a_pane_preserves_its_sibling() {
+        let mut workspace = workspace_with_transport(None);
+        let first = workspace.active_id();
+        let second = workspace
+            .split_active(
+                "Second pane".into(),
+                None,
+                (24, 80),
+                Orientation::Horizontal,
+            )
+            .expect("split active pane");
+        assert_eq!(workspace.pane_ids(), vec![first, second]);
+        assert_eq!(workspace.active_id(), second);
+
+        assert!(workspace.focus_pane(first));
+        assert_eq!(workspace.active_id(), first);
+        assert!(workspace.close_tab(first, (24, 80)));
+        assert_eq!(workspace.pane_ids(), vec![second]);
+        assert_eq!(workspace.active_id(), second);
+    }
 }

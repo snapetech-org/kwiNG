@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use crate::{MainWindow, WorkspaceAction};
+use slint::Model;
 
 struct ActionDefinition {
     id: &'static str,
@@ -11,13 +12,29 @@ struct ActionDefinition {
     search_terms: &'static str,
 }
 
+macro_rules! select_tab_action {
+    ($number:literal) => {
+        ActionDefinition {
+            id: concat!("workspace.tab.select-", stringify!($number)),
+            label: concat!("Select terminal tab ", stringify!($number)),
+            description: concat!(
+                "Activate terminal tab ",
+                stringify!($number),
+                " when it exists."
+            ),
+            shortcut: concat!("Ctrl+", stringify!($number)),
+            search_terms: "switch activate choose numbered tab",
+        }
+    };
+}
+
 const ACTIONS: &[ActionDefinition] = &[
     ActionDefinition {
         id: "appearance.settings",
         label: "Appearance settings",
-        description: "Choose the application and terminal color theme.",
+        description: "Choose the application and terminal theme, and transfer portable preferences.",
         shortcut: "",
-        search_terms: "theme color dark light contrast settings",
+        search_terms: "theme color dark light contrast settings preferences named saved local replace profile import export keyboard font",
     },
     ActionDefinition {
         id: "appearance.font.set-default",
@@ -48,11 +65,32 @@ const ACTIONS: &[ActionDefinition] = &[
         search_terms: "search history output text",
     },
     ActionDefinition {
+        id: "terminal.search.previous",
+        label: "Previous search match",
+        description: "Move to the previous match in terminal history.",
+        shortcut: "",
+        search_terms: "find back earlier previous result",
+    },
+    ActionDefinition {
+        id: "terminal.search.next",
+        label: "Next search match",
+        description: "Move to the next match in terminal history.",
+        shortcut: "",
+        search_terms: "find forward later next result",
+    },
+    ActionDefinition {
         id: "terminal.review",
         label: "Review terminal output",
         description: "Open a read-only terminal selection for search and copy.",
         shortcut: "Ctrl+Shift+C",
         search_terms: "select copy clipboard output text",
+    },
+    ActionDefinition {
+        id: "terminal.paste",
+        label: "Paste from clipboard",
+        description: "Paste clipboard text into the active terminal and review risky content first.",
+        shortcut: "Ctrl+Shift+V",
+        search_terms: "clipboard paste input text",
     },
     ActionDefinition {
         id: "terminal.scroll.older",
@@ -142,7 +180,7 @@ const ACTIONS: &[ActionDefinition] = &[
         id: "workspace.tab.new",
         label: "Open a new terminal tab",
         description: "Create an independent terminal session tab.",
-        shortcut: "",
+        shortcut: "Ctrl+Shift+T",
         search_terms: "new session workspace terminal",
     },
     ActionDefinition {
@@ -159,12 +197,119 @@ const ACTIONS: &[ActionDefinition] = &[
         shortcut: "Ctrl+PageDown",
         search_terms: "switch activate choose right forward",
     },
+    select_tab_action!(1),
+    select_tab_action!(2),
+    select_tab_action!(3),
+    select_tab_action!(4),
+    select_tab_action!(5),
+    select_tab_action!(6),
+    select_tab_action!(7),
+    select_tab_action!(8),
+    select_tab_action!(9),
     ActionDefinition {
         id: "workspace.tab.close",
         label: "Close current terminal tab",
         description: "Review and confirm closing the current tab.",
-        shortcut: "",
+        shortcut: "Ctrl+Shift+W",
         search_terms: "remove tab session",
+    },
+    ActionDefinition {
+        id: "workspace.tab.restore-closed",
+        label: "Restore recently closed tab",
+        description: "Restore the most recently closed tab with its terminal history; its session stays disconnected.",
+        shortcut: "",
+        search_terms: "reopen restore undo closed history scrollback",
+    },
+    ActionDefinition {
+        id: "workspace.pane.split-right",
+        label: "Split pane right",
+        description: "Open a fresh terminal session in a pane to the right of the current pane.",
+        shortcut: "",
+        search_terms: "split pane side by side horizontal terminal session",
+    },
+    ActionDefinition {
+        id: "workspace.pane.split-down",
+        label: "Split pane down",
+        description: "Open a fresh terminal session below the current pane.",
+        shortcut: "",
+        search_terms: "split pane below vertical terminal session",
+    },
+    ActionDefinition {
+        id: "workspace.pane.focus-left",
+        label: "Focus pane to the left",
+        description: "Move terminal input focus to the nearest pane on the left.",
+        shortcut: "",
+        search_terms: "navigate select previous pane",
+    },
+    ActionDefinition {
+        id: "workspace.pane.focus-right",
+        label: "Focus pane to the right",
+        description: "Move terminal input focus to the nearest pane on the right.",
+        shortcut: "",
+        search_terms: "navigate select next pane",
+    },
+    ActionDefinition {
+        id: "workspace.pane.focus-up",
+        label: "Focus pane above",
+        description: "Move terminal input focus to the nearest pane above.",
+        shortcut: "",
+        search_terms: "navigate select previous pane",
+    },
+    ActionDefinition {
+        id: "workspace.pane.focus-down",
+        label: "Focus pane below",
+        description: "Move terminal input focus to the nearest pane below.",
+        shortcut: "",
+        search_terms: "navigate select next pane",
+    },
+    ActionDefinition {
+        id: "workspace.pane.resize-horizontal",
+        label: "Expand current pane horizontally",
+        description: "Move the nearest vertical divider to give the current pane more width.",
+        shortcut: "",
+        search_terms: "resize pane divider wider columns",
+    },
+    ActionDefinition {
+        id: "workspace.pane.resize-vertical",
+        label: "Expand current pane vertically",
+        description: "Move the nearest horizontal divider to give the current pane more height.",
+        shortcut: "",
+        search_terms: "resize pane divider taller rows",
+    },
+    ActionDefinition {
+        id: "workspace.pane.shrink-horizontal",
+        label: "Shrink current pane horizontally",
+        description: "Move the nearest vertical divider to give the current pane less width.",
+        shortcut: "",
+        search_terms: "resize pane divider narrower columns",
+    },
+    ActionDefinition {
+        id: "workspace.pane.shrink-vertical",
+        label: "Shrink current pane vertically",
+        description: "Move the nearest horizontal divider to give the current pane less height.",
+        shortcut: "",
+        search_terms: "resize pane divider shorter rows",
+    },
+    ActionDefinition {
+        id: "workspace.layout.manage",
+        label: "Manage saved pane layouts",
+        description: "Save the current split, or open a saved split as fresh sessions.",
+        shortcut: "",
+        search_terms: "save restore split arrangement workspace layout panes",
+    },
+    ActionDefinition {
+        id: "workspace.window.new",
+        label: "Open a new workspace window",
+        description: "Create an independent terminal workspace in another desktop window.",
+        shortcut: "",
+        search_terms: "new window workspace detach session terminal",
+    },
+    ActionDefinition {
+        id: "workspace.window-set.manage",
+        label: "Manage saved workspace sets",
+        description: "Save, open, remove, or transfer a group of desktop workspace windows.",
+        shortcut: "",
+        search_terms: "save restore import export copy profile multi window group layout recovery",
     },
     ActionDefinition {
         id: "workspace.tab.move-left",
@@ -185,6 +330,8 @@ const ACTIONS: &[ActionDefinition] = &[
 #[derive(Clone, Copy, Default)]
 struct ActionContext {
     session_active: bool,
+    search_open: bool,
+    search_query_empty: bool,
     connecting: bool,
     local_supported: bool,
     ssh_supported: bool,
@@ -194,6 +341,11 @@ struct ActionContext {
     workspace_tabs_supported: bool,
     workspace_can_move_left: bool,
     workspace_can_move_right: bool,
+    workspace_can_restore: bool,
+    workspace_can_split: bool,
+    workspace_windows_supported: bool,
+    workspace_tab_count: usize,
+    workspace_pane_count: usize,
     history_offset: i32,
     history_lines: i32,
     alternate_screen: bool,
@@ -207,6 +359,8 @@ impl ActionContext {
     fn from_window(window: &MainWindow) -> Self {
         Self {
             session_active: window.get_session_active(),
+            search_open: window.get_search_visible(),
+            search_query_empty: search_query_empty(window.get_search_query().as_str()),
             connecting: window.get_connecting(),
             local_supported: window.get_local_supported(),
             ssh_supported: window.get_ssh_supported(),
@@ -216,6 +370,11 @@ impl ActionContext {
             workspace_tabs_supported: window.get_workspace_tabs_supported(),
             workspace_can_move_left: window.get_workspace_can_move_left(),
             workspace_can_move_right: window.get_workspace_can_move_right(),
+            workspace_can_restore: window.get_workspace_can_restore(),
+            workspace_can_split: window.get_workspace_can_split(),
+            workspace_windows_supported: window.get_workspace_windows_supported(),
+            workspace_tab_count: window.get_workspace_tabs().row_count(),
+            workspace_pane_count: window.get_workspace_panes().row_count(),
             history_offset: window.get_history_offset(),
             history_lines: window.get_history_lines(),
             alternate_screen: window.get_alternate_screen(),
@@ -227,10 +386,52 @@ impl ActionContext {
     }
 
     fn availability(self, id: &str) -> (bool, &'static str) {
+        if let Some(index) = id
+            .strip_prefix("workspace.tab.select-")
+            .and_then(|number| number.parse::<usize>().ok())
+            .filter(|number| (1..=9).contains(number))
+        {
+            return (
+                self.workspace_tabs_supported
+                    && index <= self.workspace_tab_count
+                    && !self.connecting,
+                if !self.workspace_tabs_supported {
+                    "Session tabs are unavailable on this platform."
+                } else if self.connecting {
+                    "Wait for the current connection attempt to finish."
+                } else if index <= self.workspace_tab_count {
+                    ""
+                } else {
+                    "That numbered session tab does not exist."
+                },
+            );
+        }
         match id {
+            "terminal.search.previous" | "terminal.search.next" => (
+                self.session_active && self.search_open && !self.search_query_empty,
+                if !self.session_active {
+                    "Connect to a session first."
+                } else if !self.search_open {
+                    "Open terminal search first."
+                } else if self.search_query_empty {
+                    "Enter search text first."
+                } else {
+                    ""
+                },
+            ),
             "terminal.review" => (
                 self.session_active,
                 if self.session_active {
+                    ""
+                } else {
+                    "Connect to a session first."
+                },
+            ),
+            "terminal.paste" => (
+                self.session_active && !self.gateway_supported,
+                if self.gateway_supported {
+                    "Use the browser's paste shortcut while the terminal input is focused."
+                } else if self.session_active {
                     ""
                 } else {
                     "Connect to a session first."
@@ -342,6 +543,73 @@ impl ActionContext {
                     ""
                 },
             ),
+            "workspace.tab.restore-closed" => (
+                self.workspace_tabs_supported && self.workspace_can_restore && !self.connecting,
+                if !self.workspace_tabs_supported {
+                    "Session tabs are unavailable on this platform."
+                } else if self.connecting {
+                    "Wait for the current connection attempt to finish."
+                } else if self.workspace_can_restore {
+                    ""
+                } else {
+                    "There are no recently closed tabs to restore."
+                },
+            ),
+            "workspace.pane.split-right" | "workspace.pane.split-down" => (
+                self.workspace_tabs_supported && self.workspace_can_split && !self.connecting,
+                if !self.workspace_tabs_supported {
+                    "Session tabs are unavailable on this platform."
+                } else if self.connecting {
+                    "Wait for the current connection attempt to finish."
+                } else if self.workspace_can_split {
+                    ""
+                } else {
+                    "The workspace already has four visible panes."
+                },
+            ),
+            "workspace.pane.focus-left"
+            | "workspace.pane.focus-right"
+            | "workspace.pane.focus-up"
+            | "workspace.pane.focus-down"
+            | "workspace.pane.resize-horizontal"
+            | "workspace.pane.resize-vertical"
+            | "workspace.pane.shrink-horizontal"
+            | "workspace.pane.shrink-vertical" => (
+                self.workspace_tabs_supported && self.workspace_pane_count > 1 && !self.connecting,
+                if !self.workspace_tabs_supported {
+                    "Session tabs are unavailable on this platform."
+                } else if self.connecting {
+                    "Wait for the current connection attempt to finish."
+                } else if self.workspace_pane_count > 1 {
+                    ""
+                } else {
+                    "Split a terminal pane first."
+                },
+            ),
+            "workspace.layout.manage" => (
+                self.workspace_tabs_supported,
+                if self.workspace_tabs_supported {
+                    ""
+                } else {
+                    "Session layouts are unavailable on this platform."
+                },
+            ),
+            "workspace.window.new" => (
+                self.workspace_windows_supported,
+                if self.workspace_windows_supported {
+                    ""
+                } else {
+                    "Separate workspace windows are unavailable on this platform."
+                },
+            ),
+            "workspace.window-set.manage" => (
+                self.workspace_windows_supported,
+                if self.workspace_windows_supported {
+                    ""
+                } else {
+                    "Saved multi-window workspaces are unavailable on this platform."
+                },
+            ),
             "workspace.tab.move-left" | "workspace.tab.select-previous" => (
                 self.workspace_tabs_supported && self.workspace_can_move_left && !self.connecting,
                 if !self.workspace_tabs_supported {
@@ -371,6 +639,10 @@ impl ActionContext {
     }
 }
 
+fn search_query_empty(query: &str) -> bool {
+    query.trim().is_empty()
+}
+
 pub fn search(query: &str, window: &MainWindow) -> Vec<WorkspaceAction> {
     search_with_context(query, ActionContext::from_window(window))
 }
@@ -379,19 +651,34 @@ fn search_with_context(query: &str, context: ActionContext) -> Vec<WorkspaceActi
     let query = query.trim().to_lowercase();
     ACTIONS
         .iter()
-        .filter(|action| {
+        .map(|action| {
+            (
+                action,
+                crate::appearance::translate(action.label),
+                crate::appearance::translate(action.description),
+            )
+        })
+        .filter(|(action, label, description)| {
             query.is_empty()
                 || query.split_whitespace().all(|term| {
-                    action.label.to_lowercase().contains(term)
-                        || action.description.to_lowercase().contains(term)
+                    label.to_lowercase().contains(term)
+                        || description.to_lowercase().contains(term)
                         || action.id.contains(term)
                         || action.search_terms.contains(term)
                 })
         })
-        .map(|action| {
+        .map(|(action, label, description)| {
             let (enabled, reason) = context.availability(action.id);
-            let shortcut = if !context.app_shortcuts && action.shortcut.starts_with("Ctrl+") {
+            let shortcut = if action.id == "terminal.paste" && context.macos {
+                "⌘+V".to_owned()
+            } else if action.id == "terminal.paste" {
+                action.shortcut.to_owned()
+            } else if !context.app_shortcuts && action.shortcut.starts_with("Ctrl+") {
                 String::new()
+            } else if context.macos && action.id == "workspace.tab.new" {
+                "⌘+T".to_owned()
+            } else if context.macos && action.id == "workspace.tab.close" {
+                "⌘+W".to_owned()
             } else if context.macos && action.shortcut.starts_with("Ctrl+") {
                 action.shortcut.replacen("Ctrl+", "⌘+", 1)
             } else {
@@ -399,11 +686,11 @@ fn search_with_context(query: &str, context: ActionContext) -> Vec<WorkspaceActi
             };
             WorkspaceAction {
                 id: action.id.into(),
-                label: action.label.into(),
-                description: action.description.into(),
+                label: label.into(),
+                description: description.into(),
                 shortcut: shortcut.into(),
                 enabled,
-                unavailable_reason: reason.into(),
+                unavailable_reason: crate::appearance::translate(reason).into(),
             }
         })
         .collect()
@@ -423,6 +710,15 @@ mod tests {
         let by_id = search_with_context("TERMINAL.ZOOM.RESET", ActionContext::default());
         assert_eq!(by_id.len(), 1);
         assert_eq!(by_id[0].id.as_str(), "terminal.zoom.reset");
+
+        let settings = search_with_context("portable settings profile", ActionContext::default());
+        assert_eq!(settings.len(), 1);
+        assert_eq!(settings[0].id.as_str(), "appearance.settings");
+
+        let named_settings =
+            search_with_context("named settings profile", ActionContext::default());
+        assert_eq!(named_settings.len(), 1);
+        assert_eq!(named_settings[0].id.as_str(), "appearance.settings");
     }
 
     #[test]
@@ -450,6 +746,42 @@ mod tests {
         .expect("local shell action");
         assert!(local.enabled);
         assert_eq!(local.unavailable_reason.as_str(), "");
+    }
+
+    #[test]
+    fn search_match_actions_require_an_open_search_and_query() {
+        let unavailable = search_with_context("previous search match", ActionContext::default())
+            .into_iter()
+            .next()
+            .expect("previous search action");
+        assert_eq!(unavailable.id.as_str(), "terminal.search.previous");
+        assert!(!unavailable.enabled);
+        assert_eq!(
+            unavailable.unavailable_reason.as_str(),
+            "Connect to a session first."
+        );
+
+        let available = search_with_context(
+            "next search match",
+            ActionContext {
+                session_active: true,
+                search_open: true,
+                search_query_empty: false,
+                ..ActionContext::default()
+            },
+        )
+        .into_iter()
+        .next()
+        .expect("next search action");
+        assert_eq!(available.id.as_str(), "terminal.search.next");
+        assert!(available.enabled);
+        assert_eq!(available.unavailable_reason.as_str(), "");
+    }
+
+    #[test]
+    fn whitespace_only_search_text_does_not_enable_match_navigation() {
+        assert!(search_query_empty(" \t\n"));
+        assert!(!search_query_empty("  prompt  "));
     }
 
     #[test]
@@ -513,6 +845,114 @@ mod tests {
         .next()
         .expect("next tab action");
         assert_eq!(next_tab.shortcut.as_str(), "⌘+PageDown");
+
+        let new_tab = search_with_context(
+            "open a new terminal tab",
+            ActionContext {
+                app_shortcuts: true,
+                macos: true,
+                workspace_tabs_supported: true,
+                ..ActionContext::default()
+            },
+        )
+        .into_iter()
+        .next()
+        .expect("new tab action");
+        assert_eq!(new_tab.shortcut.as_str(), "⌘+T");
+
+        let close_tab = search_with_context(
+            "close current terminal tab",
+            ActionContext {
+                app_shortcuts: true,
+                macos: true,
+                workspace_tabs_supported: true,
+                ..ActionContext::default()
+            },
+        )
+        .into_iter()
+        .next()
+        .expect("close tab action");
+        assert_eq!(close_tab.shortcut.as_str(), "⌘+W");
+
+        let tab_three = search_with_context(
+            "select terminal tab 3",
+            ActionContext {
+                app_shortcuts: true,
+                macos: true,
+                workspace_tabs_supported: true,
+                workspace_tab_count: 3,
+                ..ActionContext::default()
+            },
+        )
+        .into_iter()
+        .next()
+        .expect("numbered tab action");
+        assert_eq!(tab_three.id.as_str(), "workspace.tab.select-3");
+        assert_eq!(tab_three.shortcut.as_str(), "⌘+3");
+        assert!(tab_three.enabled);
+
+        let missing_tab = search_with_context(
+            "select terminal tab 4",
+            ActionContext {
+                app_shortcuts: true,
+                workspace_tabs_supported: true,
+                workspace_tab_count: 3,
+                ..ActionContext::default()
+            },
+        )
+        .into_iter()
+        .next()
+        .expect("numbered tab action");
+        assert!(!missing_tab.enabled);
+        assert!(missing_tab.unavailable_reason.contains("does not exist"));
+    }
+
+    #[test]
+    fn paste_action_uses_platform_shortcuts_and_explains_gateway_route() {
+        let native = search_with_context(
+            "paste clipboard",
+            ActionContext {
+                session_active: true,
+                ..ActionContext::default()
+            },
+        )
+        .into_iter()
+        .next()
+        .expect("paste action");
+        assert_eq!(native.id.as_str(), "terminal.paste");
+        assert!(native.enabled);
+        assert_eq!(native.shortcut.as_str(), "Ctrl+Shift+V");
+
+        let macos = search_with_context(
+            "paste clipboard",
+            ActionContext {
+                session_active: true,
+                macos: true,
+                ..ActionContext::default()
+            },
+        )
+        .into_iter()
+        .next()
+        .expect("paste action");
+        assert_eq!(macos.shortcut.as_str(), "⌘+V");
+
+        let browser = search_with_context(
+            "paste clipboard",
+            ActionContext {
+                session_active: true,
+                gateway_supported: true,
+                ..ActionContext::default()
+            },
+        )
+        .into_iter()
+        .next()
+        .expect("paste action");
+        assert!(!browser.enabled);
+        assert!(
+            browser
+                .unavailable_reason
+                .contains("browser's paste shortcut")
+        );
     }
 
     #[test]
@@ -628,5 +1068,66 @@ mod tests {
             ..context
         };
         assert!(!search_with_context("select next tab", connecting)[0].enabled);
+    }
+
+    #[test]
+    fn restoring_closed_tab_requires_retained_history_and_idle_connection_state() {
+        let unavailable = search_with_context(
+            "restore recently closed tab",
+            ActionContext {
+                workspace_tabs_supported: true,
+                ..ActionContext::default()
+            },
+        )
+        .into_iter()
+        .next()
+        .expect("restore tab action");
+        assert_eq!(unavailable.id.as_str(), "workspace.tab.restore-closed");
+        assert!(!unavailable.enabled);
+        assert_eq!(
+            unavailable.unavailable_reason.as_str(),
+            "There are no recently closed tabs to restore."
+        );
+
+        let available_context = ActionContext {
+            workspace_tabs_supported: true,
+            workspace_can_restore: true,
+            ..ActionContext::default()
+        };
+        assert!(search_with_context("restore recently closed tab", available_context)[0].enabled);
+        assert!(
+            !search_with_context(
+                "restore recently closed tab",
+                ActionContext {
+                    connecting: true,
+                    ..available_context
+                }
+            )[0]
+            .enabled
+        );
+    }
+
+    #[test]
+    fn pane_actions_follow_split_capacity_and_visible_panes() {
+        let single = ActionContext {
+            workspace_tabs_supported: true,
+            workspace_can_split: true,
+            ..ActionContext::default()
+        };
+        assert!(search_with_context("split pane right", single)[0].enabled);
+        assert!(!search_with_context("focus pane left", single)[0].enabled);
+
+        let split = ActionContext {
+            workspace_pane_count: 2,
+            ..single
+        };
+        assert!(search_with_context("focus pane left", split)[0].enabled);
+        assert!(search_with_context("expand current pane horizontally", split)[0].enabled);
+
+        let full = ActionContext {
+            workspace_can_split: false,
+            ..split
+        };
+        assert!(!search_with_context("split pane right", full)[0].enabled);
     }
 }

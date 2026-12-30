@@ -6,33 +6,102 @@ import android.app.NativeActivity;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.view.KeyEvent;
+import android.view.View;
+import android.view.WindowInsets;
+import android.view.WindowInsetsController;
+import android.window.OnBackInvokedDispatcher;
+import android.view.inputmethod.InputMethodManager;
 import java.io.InputStream;
 
 public final class MainActivity extends NativeActivity {
     private static final int REQUEST_PRIVATE_KEY = 7401;
     private static final int MAX_PRIVATE_KEY_BYTES = 128 * 1024;
+    private final AndroidBackNavigation backNavigation = new AndroidBackNavigation();
     private boolean television;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        // NativeActivity loads android.app.lib_name with dlopen. Load the same
+        // library through this class loader as well so these Java native methods
+        // can resolve their exported JNI symbols.
+        System.loadLibrary("kwing_slint_client");
         television = getPackageManager().hasSystemFeature(PackageManager.FEATURE_LEANBACK);
+        installImeVisibilityTracking();
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                OnBackInvokedDispatcher.PRIORITY_OVERLAY,
+                this::dispatchEscapeToNative
+            );
+        }
     }
 
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
-        if (!television) return super.dispatchKeyEvent(event);
-        int keyCode = TvRemoteNavigation.tabKeyCode(event.getKeyCode());
+        int keyCode = TvRemoteNavigation.keyCode(event.getKeyCode(), television);
         if (keyCode == event.getKeyCode()) return super.dispatchKeyEvent(event);
-        int metaState = TvRemoteNavigation.tabMetaState(event.getKeyCode(), event.getMetaState());
+        int metaState = television
+            ? TvRemoteNavigation.tabMetaState(event.getKeyCode(), event.getMetaState())
+            : event.getMetaState();
         KeyEvent tabEvent = new KeyEvent(
             event.getDownTime(), event.getEventTime(), event.getAction(), keyCode,
             event.getRepeatCount(), metaState, event.getDeviceId(), event.getScanCode(),
             event.getFlags(), event.getSource()
         );
-        return super.dispatchKeyEvent(tabEvent);
+        boolean handled = super.dispatchKeyEvent(tabEvent);
+        return handled || event.getKeyCode() == KeyEvent.KEYCODE_BACK;
+    }
+
+    @Override
+    public void onBackPressed() {
+        dispatchEscapeToNative();
+    }
+
+    private void dispatchEscapeToNative() {
+        boolean keyboardHidden = hideKeyboardIfVisible();
+        if (keyboardHidden) return;
+        nativeBackPressed();
+    }
+
+    private void installImeVisibilityTracking() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return;
+        View decor = getWindow().getDecorView();
+        WindowInsets initialInsets = decor.getRootWindowInsets();
+        if (initialInsets != null) {
+            backNavigation.onImeVisibilityChanged(
+                initialInsets.isVisible(WindowInsets.Type.ime())
+            );
+        }
+        decor.setOnApplyWindowInsetsListener((view, insets) -> {
+            backNavigation.onImeVisibilityChanged(insets.isVisible(WindowInsets.Type.ime()));
+            return insets;
+        });
+        decor.requestApplyInsets();
+    }
+
+    private boolean hideKeyboardIfVisible() {
+        View decor = getWindow().getDecorView();
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            WindowInsets insets = decor.getRootWindowInsets();
+            boolean fallbackVisible = insets != null && insets.isVisible(WindowInsets.Type.ime());
+            if (!backNavigation.shouldHideIme(fallbackVisible)) return false;
+            WindowInsetsController controller = getWindow().getInsetsController();
+            if (controller != null) {
+                controller.hide(WindowInsets.Type.ime());
+            } else {
+                InputMethodManager inputMethod = getSystemService(InputMethodManager.class);
+                if (inputMethod != null) {
+                    inputMethod.hideSoftInputFromWindow(decor.getWindowToken(), 0);
+                }
+            }
+            return true;
+        }
+        InputMethodManager inputMethod = getSystemService(InputMethodManager.class);
+        return inputMethod != null
+            && inputMethod.hideSoftInputFromWindow(decor.getWindowToken(), 0);
     }
 
     public void choosePrivateKey() {
@@ -74,4 +143,5 @@ public final class MainActivity extends NativeActivity {
     }
 
     private static native void nativePrivateKeySelected(byte[] contents);
+    private static native void nativeBackPressed();
 }
