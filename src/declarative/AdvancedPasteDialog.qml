@@ -1,0 +1,150 @@
+// SPDX-FileCopyrightText: 2026 SnapeTech contributors
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import QtQuick
+import QtQuick.Controls as Controls
+import QtQuick.Layouts
+import org.kde.kirigami as Kirigami
+import org.kde.ki18n
+import io.github.snapetech_org.kwing
+import io.github.snapetech_org.kwing.terminal as TerminalComponents
+
+Kirigami.PromptDialog {
+    id: dialog
+
+    objectName: "advancedPasteDialog"
+    property TerminalComponents.TerminalView terminalView: null
+    property var targetSession: null
+    property string pasteContent: ""
+    property string transformError: ""
+
+    parent: Controls.Overlay.overlay
+    preferredWidth: Math.min(parent.width - Kirigami.Units.largeSpacing * 2, Kirigami.Units.gridUnit * 42)
+    contentBottomPadding: Kirigami.Units.smallSpacing
+    modal: true
+    closePolicy: Controls.Popup.CloseOnEscape
+    dialogType: Kirigami.PromptDialog.Information
+    title: KI18n.i18nc("@title:window", "Advanced Paste")
+
+    footer: PromptDialogFooter {
+        onRejected: dialog.reject()
+
+        action: Kirigami.Action {
+            text: KI18n.i18nc("@action:button", "Paste")
+            icon.name: "edit-paste"
+            enabled: !!dialog.terminalView && !!dialog.targetSession && !dialog.targetSession.readOnly
+            onTriggered: dialog.accept()
+        }
+    }
+
+    function applyTransform(operation: string): void {
+        if (!terminalView)
+            return;
+        const result = terminalView.transformPasteText(pasteEditor.text, operation, regexPattern.text, regexReplacement.text);
+        if (!result.ok) {
+            transformError = result.error;
+            return;
+        }
+        pasteEditor.text = result.text;
+        transformError = "";
+    }
+
+    ColumnLayout {
+        Layout.fillWidth: true
+        spacing: Kirigami.Units.smallSpacing
+
+        Controls.Label {
+            Layout.fillWidth: true
+            text: KI18n.i18nc("@info", "Review and edit clipboard text before it enters the terminal. Multiline input still uses the normal paste confirmation.")
+            wrapMode: Text.WordWrap
+        }
+
+        Flow {
+            Layout.fillWidth: true
+            spacing: Kirigami.Units.smallSpacing
+
+            Controls.Button {
+                text: KI18n.i18nc("@action", "Escape Spaces and Backslashes")
+                onClicked: dialog.applyTransform("escape_special")
+            }
+            Controls.Button {
+                text: KI18n.i18nc("@action", "Base64 Encode")
+                onClicked: dialog.applyTransform("base64_encode")
+            }
+            Controls.Button {
+                text: KI18n.i18nc("@action", "Base64 Decode")
+                onClicked: dialog.applyTransform("base64_decode")
+            }
+        }
+
+        GridLayout {
+            Layout.fillWidth: true
+            columns: 2
+
+            Controls.Label { text: KI18n.i18nc("@label", "Regular expression") }
+            Controls.TextField {
+                id: regexPattern
+                Layout.fillWidth: true
+                maximumLength: 256
+                placeholderText: KI18n.i18nc("@info:placeholder", "Pattern (bounded match and depth)")
+            }
+
+            Controls.Label { text: KI18n.i18nc("@label", "Replacement") }
+            Controls.TextField {
+                id: regexReplacement
+                Layout.fillWidth: true
+                maximumLength: 4096
+                placeholderText: KI18n.i18nc("@info:placeholder", "Replacement text; use \\1 for capture groups")
+            }
+        }
+
+        Controls.Button {
+            text: KI18n.i18nc("@action", "Replace Matches")
+            enabled: regexPattern.text.length > 0
+            onClicked: dialog.applyTransform("regex_replace")
+        }
+
+        Controls.ScrollView {
+            Layout.fillWidth: true
+            Layout.preferredHeight: Math.min(Kirigami.Units.gridUnit * 14, dialog.parent.height / 2)
+            contentWidth: availableWidth
+            Controls.ScrollBar.horizontal.policy: Controls.ScrollBar.AlwaysOff
+
+            Controls.TextArea {
+                id: pasteEditor
+                objectName: "advancedPasteText"
+                textFormat: TextEdit.PlainText
+                wrapMode: TextEdit.Wrap
+                selectByMouse: true
+                Accessible.name: KI18n.i18nc("@info:accessibility", "Editable advanced paste text")
+            }
+        }
+
+        Controls.Label {
+            Layout.fillWidth: true
+            visible: dialog.transformError.length > 0
+            text: dialog.transformError
+            color: Kirigami.Theme.negativeTextColor
+            wrapMode: Text.WordWrap
+            Accessible.role: Accessible.AlertMessage
+        }
+    }
+
+    onOpened: {
+        pasteEditor.text = pasteContent;
+        transformError = "";
+        regexPattern.clear();
+        regexReplacement.clear();
+        pasteEditor.forceActiveFocus();
+    }
+    onClosed: {
+        pasteContent = "";
+        targetSession = null;
+        terminalView = null;
+    }
+    onAccepted: {
+        if (terminalView && targetSession && targetSession === terminalView.session && !targetSession.readOnly)
+            terminalView.requestPaste(pasteEditor.text);
+    }
+    onRejected: transformError = ""
+}

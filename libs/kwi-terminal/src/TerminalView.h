@@ -480,11 +480,19 @@ public:
      * Pastes the clipboard text through requestPaste().
      */
     Q_INVOKABLE void paste();
+    Q_INVOKABLE QString clipboardText() const;
     /*! \qmlmethod bool TerminalView::pasteSlow()
      * Pastes the clipboard text through the normal review policy, then sends it
      * in bounded, paced chunks when approved.
      */
     Q_INVOKABLE bool pasteSlow();
+    /*! Applies a bounded clipboard text conversion for the Advanced Paste editor. */
+    Q_INVOKABLE QVariantMap transformPasteText(const QString &text,
+                                               const QString &operation,
+                                               const QString &pattern = {},
+                                               const QString &replacement = {}) const;
+    /*! Base64-encodes one local file URL from the clipboard and pastes the result. */
+    Q_INVOKABLE bool pasteFileBase64();
     /*!
      * \qmlmethod void TerminalView::pasteSelection()
      * Pastes the primary selection through requestPaste(). The platform must

@@ -168,6 +168,8 @@ private Q_SLOTS:
     void modifiedArrowsReachChild();
     void selectionKeepsShiftArrows();
     void confirmsAndSanitizesPaste();
+    void advancedPasteTransformsAreBounded();
+    void pasteFileBase64UsesOneLocalClipboardFile();
     void quickPasteUsesDefaultPacedChunks();
     void pasteRateControlsChangeChunkingAndClamp();
     void slowPasteUsesPacedBracketedChunks();
@@ -412,6 +414,68 @@ void TerminalInputTest::confirmsAndSanitizesPaste()
     QCOMPARE(requested.first().at(0).value<Kwi::Session *>(), &fixture.session);
     fixture.session.pasteApprovedText(requested.first().at(1).toString());
     QTRY_COMPARE(fixture.captured(), QByteArray("\x1b[200~one\rtwo[201~\t") + QStringLiteral("\u202eשלום👩‍💻").toUtf8() + QByteArray("\x1b[201~"));
+}
+
+// Advanced Paste applies reversible text transforms and rejects invalid or oversized input.
+void TerminalInputTest::advancedPasteTransformsAreBounded()
+{
+    InputFixture fixture;
+    const auto escaped{fixture.view.transformPasteText(QStringLiteral("two words\\path"), QStringLiteral("escape_special"))};
+    QVERIFY(escaped.value(QStringLiteral("ok")).toBool());
+    QCOMPARE(escaped.value(QStringLiteral("text")).toString(), QStringLiteral("two\\ words\\\\path"));
+
+    const QString source{QStringLiteral("שלום 👩‍💻")};
+    const auto encoded{fixture.view.transformPasteText(source, QStringLiteral("base64_encode"))};
+    QVERIFY(encoded.value(QStringLiteral("ok")).toBool());
+    QCOMPARE(encoded.value(QStringLiteral("text")).toString(), QString::fromLatin1(source.toUtf8().toBase64()));
+    const auto decoded{fixture.view.transformPasteText(encoded.value(QStringLiteral("text")).toString(), QStringLiteral("base64_decode"))};
+    QVERIFY(decoded.value(QStringLiteral("ok")).toBool());
+    QCOMPARE(decoded.value(QStringLiteral("text")).toString(), source);
+    QVERIFY(!fixture.view.transformPasteText(QStringLiteral("not base64!"), QStringLiteral("base64_decode")).value(QStringLiteral("ok")).toBool());
+    QVERIFY(!fixture.view.transformPasteText(QStringLiteral("/w=="), QStringLiteral("base64_decode")).value(QStringLiteral("ok")).toBool());
+
+    const auto replaced{fixture.view.transformPasteText(QStringLiteral("name=alpha"), QStringLiteral("regex_replace"), QStringLiteral("name=(.+)"), QStringLiteral("user=\\1"))};
+    QVERIFY(replaced.value(QStringLiteral("ok")).toBool());
+    QCOMPARE(replaced.value(QStringLiteral("text")).toString(), QStringLiteral("user=alpha"));
+    QVERIFY(!fixture.view.transformPasteText(QStringLiteral("text"), QStringLiteral("regex_replace"), QStringLiteral("("), QString{}).value(QStringLiteral("ok")).toBool());
+    QVERIFY(!fixture.view.transformPasteText(QStringLiteral("text"), QStringLiteral("regex_replace"), QStringLiteral("a").repeated(257), QString{}).value(QStringLiteral("ok")).toBool());
+    QVERIFY(!fixture.view.transformPasteText(QStringLiteral("x").repeated(4 * 1024 * 1024 + 1), QStringLiteral("escape_special")).value(QStringLiteral("ok")).toBool());
+}
+
+// File Base64 paste reads exactly one bounded local file from the clipboard.
+void TerminalInputTest::pasteFileBase64UsesOneLocalClipboardFile()
+{
+    InputFixture fixture;
+    QVERIFY(fixture.start());
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const QString path{directory.filePath(QStringLiteral("payload.bin"))};
+    const QByteArray contents{"local\0payload", 13};
+    QFile file{path};
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    QCOMPARE(file.write(contents), contents.size());
+    file.close();
+
+    auto *mime = new QMimeData;
+    mime->setUrls({QUrl::fromLocalFile(path)});
+    QGuiApplication::clipboard()->setMimeData(mime);
+    QVERIFY(fixture.view.pasteFileBase64());
+    QTRY_COMPARE_WITH_TIMEOUT(fixture.captured(), contents.toBase64(), 1000);
+
+    auto *multipleFiles = new QMimeData;
+    multipleFiles->setUrls({QUrl::fromLocalFile(path), QUrl::fromLocalFile(path)});
+    QGuiApplication::clipboard()->setMimeData(multipleFiles);
+    QVERIFY(!fixture.view.pasteFileBase64());
+
+    const QString oversizedPath{directory.filePath(QStringLiteral("oversized.bin"))};
+    QFile oversized{oversizedPath};
+    QVERIFY(oversized.open(QIODevice::WriteOnly));
+    QCOMPARE(oversized.write(QByteArray(4 * 1024 * 1024 + 1, 'x')), qint64(4 * 1024 * 1024 + 1));
+    oversized.close();
+    auto *oversizedMime = new QMimeData;
+    oversizedMime->setUrls({QUrl::fromLocalFile(oversizedPath)});
+    QGuiApplication::clipboard()->setMimeData(oversizedMime);
+    QVERIFY(!fixture.view.pasteFileBase64());
 }
 
 // Regular paste uses iTerm2's documented 1,024-byte and 10 ms default pacing.

@@ -169,6 +169,9 @@ AC.ActionCollectionManager {
         AC.ActionData { name: "copy_with_control_sequences"; text: KI18n.i18nc("@action", "Copy with Control Sequences"); icon.name: "edit-copy" }
         AC.ActionData { name: "paste"; text: KI18n.i18nc("@action", "Paste"); icon.name: "edit-paste"; defaultShortcut: "Ctrl+Shift+V"; defaultAlternateShortcut: "Shift+Ins" }
         AC.ActionData { name: "paste_slow"; text: KI18n.i18nc("@action", "Paste Slowly"); icon.name: "edit-paste" }
+        AC.ActionData { name: "paste_advanced"; text: KI18n.i18nc("@action", "Advanced Paste"); icon.name: "document-edit" }
+        AC.ActionData { name: "paste_escape_special"; text: KI18n.i18nc("@action", "Paste Escaping Special Characters"); icon.name: "edit-paste" }
+        AC.ActionData { name: "paste_file_base64"; text: KI18n.i18nc("@action", "Paste File Base64-Encoded"); icon.name: "document-send" }
         AC.ActionData { name: "paste_faster"; text: KI18n.i18nc("@action", "Paste Faster"); icon.name: "go-up" }
         AC.ActionData { name: "paste_slower"; text: KI18n.i18nc("@action", "Paste Slower"); icon.name: "go-down" }
         AC.ActionData { name: "paste_slow_faster"; text: KI18n.i18nc("@action", "Paste Slowly Faster"); icon.name: "go-up" }

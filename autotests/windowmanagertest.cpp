@@ -564,6 +564,7 @@ void WindowManagerTest::workflowDialogs()
     QTRY_VERIFY(window->property("terminalActionsEnabled").toBool());
     const QList<QPair<QString, QString>> dialogs{
         {QStringLiteral("actionPickerAction"), QStringLiteral("actionPicker")},
+        {QStringLiteral("advancedPasteAction"), QStringLiteral("advancedPasteDialog")},
         {QStringLiteral("draftAction"), QStringLiteral("commandDraft")},
         {QStringLiteral("recordingsAction"), QStringLiteral("recordingDialog")},
         {QStringLiteral("paneMarksAction"), QStringLiteral("paneMarksDialog")},
@@ -623,6 +624,13 @@ void WindowManagerTest::workflowDialogs()
         if(item.first==QLatin1String("sessionShareAction")) QVERIFY(window->findChild<QObject *>(QStringLiteral("sessionSharingService")));
         if(item.first==QLatin1String("managedTunnelAction")) QVERIFY(window->findChild<QObject *>(QStringLiteral("managedTunnelService")));
         QTRY_VERIFY(dialog->property("visible").toBool());
+        if (item.first == QLatin1String("advancedPasteAction")) {
+            auto *editor = dialog->findChild<QObject *>(QStringLiteral("advancedPasteText"));
+            QVERIFY(editor);
+            editor->setProperty("text", QStringLiteral("review this"));
+            QVERIFY(QMetaObject::invokeMethod(dialog, "applyTransform", Q_ARG(QString, QStringLiteral("base64_encode"))));
+            QCOMPARE(editor->property("text").toString(), QString::fromLatin1(QByteArrayLiteral("review this").toBase64()));
+        }
         if (item.first == QLatin1String("sshAction")) {
             QVERIFY(dialog->findChild<QObject *>(QStringLiteral("sshInspectRoute")));
             QVERIFY(dialog->findChild<QObject *>(QStringLiteral("sshHostSearch")));
@@ -2917,7 +2925,8 @@ void WindowManagerTest::applicationMenuStaysVisible()
     QVERIFY(editRow);
     auto *editMenu = editRow->property("subMenu").value<QObject *>();
     QVERIFY(editMenu);
-    for (const auto *name : {"copyWithStylesAction", "copyWithControlSequencesAction", "pasteSlowAction", "pasteFasterAction", "pasteSlowerAction",
+    for (const auto *name : {"copyWithStylesAction", "copyWithControlSequencesAction", "pasteSlowAction", "advancedPasteAction",
+                             "pasteEscapeSpecialAction", "pasteFileBase64Action", "pasteFasterAction", "pasteSlowerAction",
                              "pasteSlowFasterAction", "pasteSlowSlowerAction"}) {
         auto *action = window->findChild<QObject *>(QString::fromLatin1(name));
         QVERIFY2(action, name);

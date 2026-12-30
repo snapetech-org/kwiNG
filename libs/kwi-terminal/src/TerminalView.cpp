@@ -22,6 +22,7 @@
 #include <QDragEnterEvent>
 #include <QDragMoveEvent>
 #include <QDropEvent>
+#include <QFile>
 #include <QFileInfo>
 #include <QFontDatabase>
 #include <QFontInfo>
@@ -38,6 +39,7 @@
 #include <QRegularExpression>
 #include <QScopedValueRollback>
 #include <QStyleHints>
+#include <QStringDecoder>
 #include <QVector>
 #include <QWheelEvent>
 #include <algorithm>
@@ -1744,6 +1746,94 @@ void TerminalView::requestPaste(const QString &text)
 void TerminalView::paste()
 {
     requestPaste(QGuiApplication::clipboard()->text());
+}
+
+QString TerminalView::clipboardText() const
+{
+    return QGuiApplication::clipboard()->text();
+}
+
+QVariantMap TerminalView::transformPasteText(const QString &text, const QString &operation, const QString &pattern, const QString &replacement) const
+{
+    constexpr qsizetype maximumBytes{4 * 1024 * 1024};
+    const auto inputBytes{text.toUtf8()};
+    if (inputBytes.size() > maximumBytes) {
+        return {{QStringLiteral("ok"), false}, {QStringLiteral("error"), i18nd("kwi-terminal", "The paste text is larger than 4 MiB.")}};
+    }
+
+    QString transformed;
+    if (operation == QLatin1String("escape_special")) {
+        transformed.reserve(text.size() * 2);
+        for (const QChar character : text) {
+            if (character == QLatin1Char(' ') || character == QLatin1Char('\\')) {
+                transformed.append(QLatin1Char('\\'));
+            }
+            transformed.append(character);
+        }
+    } else if (operation == QLatin1String("base64_encode")) {
+        transformed = QString::fromLatin1(inputBytes.toBase64());
+    } else if (operation == QLatin1String("base64_decode")) {
+        const QByteArray encoded{text.trimmed().toLatin1()};
+        const auto decoded{QByteArray::fromBase64Encoding(encoded, QByteArray::AbortOnBase64DecodingErrors)};
+        if (!decoded || decoded.decoded.toBase64() != encoded) {
+            return {{QStringLiteral("ok"), false}, {QStringLiteral("error"), i18nd("kwi-terminal", "The text is not canonical Base64.")}};
+        }
+        QStringDecoder decoder{QStringDecoder::Utf8};
+        transformed = decoder(decoded.decoded);
+        if (decoder.hasError() || transformed.toUtf8() != decoded.decoded) {
+            return {{QStringLiteral("ok"), false}, {QStringLiteral("error"), i18nd("kwi-terminal", "The decoded bytes are not valid UTF-8 text.")}};
+        }
+    } else if (operation == QLatin1String("regex_replace")) {
+        if (pattern.isEmpty() || pattern.size() > 256 || replacement.size() > 4096) {
+            return {{QStringLiteral("ok"), false}, {QStringLiteral("error"), i18nd("kwi-terminal", "Enter a pattern up to 256 characters and replacement text up to 4,096 characters.")}};
+        }
+        const QRegularExpression expression{QStringLiteral("(*LIMIT_MATCH=25000)(*LIMIT_DEPTH=64)(?:") + pattern + QLatin1Char(')')};
+        if (!expression.isValid()) {
+            return {{QStringLiteral("ok"), false}, {QStringLiteral("error"), expression.errorString()}};
+        }
+        if (!expression.match(text).isValid()) {
+            return {{QStringLiteral("ok"), false}, {QStringLiteral("error"), i18nd("kwi-terminal", "The pattern exceeded its safe matching limits.")}};
+        }
+        transformed = text;
+        transformed.replace(expression, replacement);
+    } else {
+        return {{QStringLiteral("ok"), false}, {QStringLiteral("error"), i18nd("kwi-terminal", "Choose a supported paste transformation.")}};
+    }
+
+    if (transformed.toUtf8().size() > maximumBytes) {
+        return {{QStringLiteral("ok"), false}, {QStringLiteral("error"), i18nd("kwi-terminal", "The transformed paste is larger than 4 MiB.")}};
+    }
+    return {{QStringLiteral("ok"), true}, {QStringLiteral("text"), transformed}, {QStringLiteral("changed"), transformed != text}};
+}
+
+bool TerminalView::pasteFileBase64()
+{
+    constexpr qint64 maximumFileBytes{4 * 1024 * 1024};
+    if (!m_session || !m_session->isActive() || m_session->isReadOnly() || m_session->pasteInProgress()) {
+        return false;
+    }
+
+    const QMimeData *mime{QGuiApplication::clipboard()->mimeData()};
+    const QList<QUrl> urls{mime ? mime->urls() : QList<QUrl>{}};
+    if (urls.size() != 1 || !urls.constFirst().isLocalFile()) {
+        return false;
+    }
+
+    QFileInfo info{urls.constFirst().toLocalFile()};
+    if (!info.isFile() || info.size() < 1 || info.size() > maximumFileBytes) {
+        return false;
+    }
+    QFile file{info.filePath()};
+    if (!file.open(QIODevice::ReadOnly)) {
+        return false;
+    }
+    const QByteArray contents{file.read(maximumFileBytes + 1)};
+    if (file.error() != QFileDevice::NoError || contents.isEmpty() || contents.size() > maximumFileBytes) {
+        return false;
+    }
+
+    requestPaste(QString::fromLatin1(contents.toBase64()));
+    return true;
 }
 
 bool TerminalView::pasteSlow()
