@@ -178,6 +178,8 @@ jobs:
   vega:
     needs: webassembly
     runs-on: ubuntu-24.04
+    # Vega's documented Python 3.8 development dependency is available on Ubuntu 20.04.
+    container: ubuntu:20.04
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
@@ -192,11 +194,9 @@ jobs:
           path: clients/slint/web
       - name: Install Vega build prerequisites
         run: |
-          sudo apt-get update
-          sudo apt-get install --yes build-essential jq lz4 watchman
-          sudo add-apt-repository --yes ppa:deadsnakes/ppa
-          sudo apt-get update
-          sudo apt-get install --yes libpython3.8-dev
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install --yes --no-install-recommends \
+            build-essential ca-certificates curl git jq libpython3.8-dev lz4 watchman
       - name: Install Vega Developer Tools and package the app
         env:
           NONINTERACTIVE: 'true'

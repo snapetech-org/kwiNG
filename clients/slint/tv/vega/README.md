@@ -22,8 +22,9 @@ Set `VEGA_CLI` to use a CLI outside `PATH`, or set `KWING_WEB_SOURCE` to use a
 browser bundle in another directory. The packages are copied to
 `clients/slint/tv/vega/build/`. The hosted workflow installs the vendor SDK and
 uploads the generated architecture-specific packages. CI has verified package
-generation; simulator and physical-device installation and runtime checks are
-still required.
+generation in an Ubuntu 20.04 build environment with the Python 3.8 development
+headers required by the SDK; simulator and physical-device installation and
+runtime checks are still required.
 
 The app gives initial focus to an actionable browser control. The shared web
 client uses directional keys to move focus through visible controls, opens
