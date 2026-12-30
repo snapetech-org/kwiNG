@@ -277,7 +277,7 @@ pub struct String {
     pub len: usize,
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), target_pointer_width = "64"))]
 const _: () = {
     ["Size of String"][::std::mem::size_of::<String>() - 16usize];
     ["Alignment of String"][::std::mem::align_of::<String>() - 8usize];
@@ -305,7 +305,7 @@ pub struct Buffer {
     pub len: usize,
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), target_pointer_width = "64"))]
 const _: () = {
     ["Size of Buffer"][::std::mem::size_of::<Buffer>() - 24usize];
     ["Alignment of Buffer"][::std::mem::align_of::<Buffer>() - 8usize];
@@ -332,7 +332,7 @@ pub struct SurfacePosition {
     pub y: f64,
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), target_pointer_width = "64"))]
 const _: () = {
     ["Size of SurfacePosition"][::std::mem::size_of::<SurfacePosition>() - 16usize];
     ["Alignment of SurfacePosition"][::std::mem::align_of::<SurfacePosition>() - 8usize];
@@ -349,7 +349,7 @@ pub struct Codepoints {
     pub len: usize,
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), target_pointer_width = "64"))]
 const _: () = {
     ["Size of Codepoints"][::std::mem::size_of::<Codepoints>() - 16usize];
     ["Alignment of Codepoints"][::std::mem::align_of::<Codepoints>() - 8usize];
@@ -377,7 +377,7 @@ pub struct CodepointBuffer {
     pub len: usize,
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), target_pointer_width = "64"))]
 const _: () = {
     ["Size of CodepointBuffer"][::std::mem::size_of::<CodepointBuffer>() - 24usize];
     ["Alignment of CodepointBuffer"][::std::mem::align_of::<CodepointBuffer>() - 8usize];
@@ -462,7 +462,7 @@ pub struct AllocatorVtable {
     pub reserved: [*mut ::std::os::raw::c_void; 4usize],
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), target_pointer_width = "64"))]
 const _: () = {
     ["Size of AllocatorVtable"][::std::mem::size_of::<AllocatorVtable>() - 64usize];
     ["Alignment of AllocatorVtable"][::std::mem::align_of::<AllocatorVtable>() - 8usize];
@@ -496,7 +496,7 @@ pub struct Allocator {
     pub vtable: *const AllocatorVtable,
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), target_pointer_width = "64"))]
 const _: () = {
     ["Size of Allocator"][::std::mem::size_of::<Allocator>() - 16usize];
     ["Alignment of Allocator"][::std::mem::align_of::<Allocator>() - 8usize];
@@ -598,7 +598,7 @@ pub struct ColorRgb {
     pub b: u8,
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), target_pointer_width = "64"))]
 const _: () = {
     ["Size of ColorRgb"][::std::mem::size_of::<ColorRgb>() - 3usize];
     ["Alignment of ColorRgb"][::std::mem::align_of::<ColorRgb>() - 1usize];
@@ -615,7 +615,7 @@ pub struct ColorPaletteMask {
     pub bits: [u64; 4usize],
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), target_pointer_width = "64"))]
 const _: () = {
     ["Size of ColorPaletteMask"][::std::mem::size_of::<ColorPaletteMask>() - 32usize];
     ["Alignment of ColorPaletteMask"][::std::mem::align_of::<ColorPaletteMask>() - 8usize];
@@ -632,7 +632,7 @@ pub struct ColorX11Entry {
     pub color: ColorRgb,
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), target_pointer_width = "64"))]
 const _: () = {
     ["Size of ColorX11Entry"][::std::mem::size_of::<ColorX11Entry>() - 16usize];
     ["Alignment of ColorX11Entry"][::std::mem::align_of::<ColorX11Entry>() - 8usize];
@@ -732,7 +732,7 @@ pub struct DeviceAttributesPrimary {
     pub num_features: usize,
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), target_pointer_width = "64"))]
 const _: () = {
     ["Size of DeviceAttributesPrimary"]
         [::std::mem::size_of::<DeviceAttributesPrimary>() - 144usize];
@@ -766,7 +766,7 @@ pub struct DeviceAttributesSecondary {
     pub rom_cartridge: u16,
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), target_pointer_width = "64"))]
 const _: () = {
     ["Size of DeviceAttributesSecondary"]
         [::std::mem::size_of::<DeviceAttributesSecondary>() - 6usize];
@@ -787,7 +787,7 @@ pub struct DeviceAttributesTertiary {
     pub unit_id: u32,
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), target_pointer_width = "64"))]
 const _: () = {
     ["Size of DeviceAttributesTertiary"]
         [::std::mem::size_of::<DeviceAttributesTertiary>() - 4usize];
@@ -805,7 +805,7 @@ pub struct DeviceAttributes {
     pub tertiary: DeviceAttributesTertiary,
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), target_pointer_width = "64"))]
 const _: () = {
     ["Size of DeviceAttributes"][::std::mem::size_of::<DeviceAttributes>() - 160usize];
     ["Alignment of DeviceAttributes"][::std::mem::align_of::<DeviceAttributes>() - 8usize];
@@ -878,7 +878,7 @@ pub struct Reader {
     pub userdata: *mut ::std::os::raw::c_void,
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), target_pointer_width = "64"))]
 const _: () = {
     ["Size of Reader"][::std::mem::size_of::<Reader>() - 16usize];
     ["Alignment of Reader"][::std::mem::align_of::<Reader>() - 8usize];
@@ -902,7 +902,7 @@ pub struct Writer {
     pub userdata: *mut ::std::os::raw::c_void,
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), target_pointer_width = "64"))]
 const _: () = {
     ["Size of Writer"][::std::mem::size_of::<Writer>() - 16usize];
     ["Alignment of Writer"][::std::mem::align_of::<Writer>() - 8usize];
@@ -934,7 +934,7 @@ pub struct MimeReader {
     pub userdata: *mut ::std::os::raw::c_void,
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), target_pointer_width = "64"))]
 const _: () = {
     ["Size of MimeReader"][::std::mem::size_of::<MimeReader>() - 16usize];
     ["Alignment of MimeReader"][::std::mem::align_of::<MimeReader>() - 8usize];
@@ -965,7 +965,7 @@ pub struct CellsView {
     pub len: usize,
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), target_pointer_width = "64"))]
 const _: () = {
     ["Size of CellsView"][::std::mem::size_of::<CellsView>() - 16usize];
     ["Alignment of CellsView"][::std::mem::align_of::<CellsView>() - 8usize];
@@ -1141,7 +1141,7 @@ pub union StyleColorValue {
     pub rgb: ColorRgb,
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), target_pointer_width = "64"))]
 const _: () = {
     ["Size of StyleColorValue"][::std::mem::size_of::<StyleColorValue>() - 3usize];
     ["Alignment of StyleColorValue"][::std::mem::align_of::<StyleColorValue>() - 1usize];
@@ -1169,7 +1169,7 @@ pub struct StyleColor {
     pub value: StyleColorValue,
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), target_pointer_width = "64"))]
 const _: () = {
     ["Size of StyleColor"][::std::mem::size_of::<StyleColor>() - 4usize];
     ["Alignment of StyleColor"][::std::mem::align_of::<StyleColor>() - 1usize];
@@ -1203,7 +1203,7 @@ pub struct Style {
     pub reserved: u16,
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), target_pointer_width = "64"))]
 const _: () = {
     ["Size of Style"][::std::mem::size_of::<Style>() - 16usize];
     ["Alignment of Style"][::std::mem::align_of::<Style>() - 2usize];
@@ -1243,7 +1243,7 @@ pub struct GridRef {
     pub y: u16,
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), target_pointer_width = "64"))]
 const _: () = {
     ["Size of GridRef"][::std::mem::size_of::<GridRef>() - 16usize];
     ["Alignment of GridRef"][::std::mem::align_of::<GridRef>() - 8usize];
@@ -1300,7 +1300,7 @@ pub struct PointCoordinate {
     pub y: u32,
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), target_pointer_width = "64"))]
 const _: () = {
     ["Size of PointCoordinate"][::std::mem::size_of::<PointCoordinate>() - 8usize];
     ["Alignment of PointCoordinate"][::std::mem::align_of::<PointCoordinate>() - 4usize];
@@ -1331,7 +1331,7 @@ pub union PointValue {
     pub _padding: [u64; 2usize],
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), target_pointer_width = "64"))]
 const _: () = {
     ["Size of PointValue"][::std::mem::size_of::<PointValue>() - 16usize];
     ["Alignment of PointValue"][::std::mem::align_of::<PointValue>() - 8usize];
@@ -1357,7 +1357,7 @@ pub struct Point {
     pub value: PointValue,
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), target_pointer_width = "64"))]
 const _: () = {
     ["Size of Point"][::std::mem::size_of::<Point>() - 24usize];
     ["Alignment of Point"][::std::mem::align_of::<Point>() - 8usize];
@@ -1399,7 +1399,7 @@ pub struct Selection {
     pub rectangle: bool,
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), target_pointer_width = "64"))]
 const _: () = {
     ["Size of Selection"][::std::mem::size_of::<Selection>() - 40usize];
     ["Alignment of Selection"][::std::mem::align_of::<Selection>() - 8usize];
@@ -1429,7 +1429,7 @@ pub struct SelectionBuffer {
     pub len: usize,
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), target_pointer_width = "64"))]
 const _: () = {
     ["Size of SelectionBuffer"][::std::mem::size_of::<SelectionBuffer>() - 24usize];
     ["Alignment of SelectionBuffer"][::std::mem::align_of::<SelectionBuffer>() - 8usize];
@@ -1463,7 +1463,7 @@ pub struct TerminalSelectWordOptions {
     pub boundary_codepoints_len: usize,
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), target_pointer_width = "64"))]
 const _: () = {
     ["Size of TerminalSelectWordOptions"]
         [::std::mem::size_of::<TerminalSelectWordOptions>() - 40usize];
@@ -1503,7 +1503,7 @@ pub struct TerminalSelectWordBetweenOptions {
     pub boundary_codepoints_len: usize,
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), target_pointer_width = "64"))]
 const _: () = {
     ["Size of TerminalSelectWordBetweenOptions"]
         [::std::mem::size_of::<TerminalSelectWordBetweenOptions>() - 56usize];
@@ -1547,7 +1547,7 @@ pub struct TerminalSelectLineOptions {
     pub semantic_prompt_boundary: bool,
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), target_pointer_width = "64"))]
 const _: () = {
     ["Size of TerminalSelectLineOptions"]
         [::std::mem::size_of::<TerminalSelectLineOptions>() - 48usize];
@@ -1639,7 +1639,7 @@ pub struct SelectionGestureBehaviors {
     pub triple_click: SelectionGestureBehavior::Type,
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), target_pointer_width = "64"))]
 const _: () = {
     ["Size of SelectionGestureBehaviors"]
         [::std::mem::size_of::<SelectionGestureBehaviors>() - 12usize];
@@ -1675,7 +1675,7 @@ pub struct SelectionGestureGeometry {
     pub screen_height: u32,
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), target_pointer_width = "64"))]
 const _: () = {
     ["Size of SelectionGestureGeometry"]
         [::std::mem::size_of::<SelectionGestureGeometry>() - 16usize];
@@ -2081,7 +2081,7 @@ pub struct SizeReportSize {
     pub cell_height: u32,
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), target_pointer_width = "64"))]
 const _: () = {
     ["Size of SizeReportSize"][::std::mem::size_of::<SizeReportSize>() - 12usize];
     ["Alignment of SizeReportSize"][::std::mem::align_of::<SizeReportSize>() - 4usize];
@@ -2231,7 +2231,7 @@ pub struct KittyGraphicsPlacementRenderInfo {
     pub source_height: u32,
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), target_pointer_width = "64"))]
 const _: () = {
     ["Size of KittyGraphicsPlacementRenderInfo"]
         [::std::mem::size_of::<KittyGraphicsPlacementRenderInfo>() - 56usize];
@@ -2455,7 +2455,7 @@ pub union TerminalScrollViewportValue {
     pub _padding: [u64; 2usize],
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), target_pointer_width = "64"))]
 const _: () = {
     ["Size of TerminalScrollViewportValue"]
         [::std::mem::size_of::<TerminalScrollViewportValue>() - 16usize];
@@ -2487,7 +2487,7 @@ pub struct TerminalScrollViewport {
     pub value: TerminalScrollViewportValue,
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), target_pointer_width = "64"))]
 const _: () = {
     ["Size of TerminalScrollViewport"][::std::mem::size_of::<TerminalScrollViewport>() - 24usize];
     ["Alignment of TerminalScrollViewport"]
@@ -2594,7 +2594,7 @@ pub struct TerminalWriteStop {
     pub byte: u8,
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), target_pointer_width = "64"))]
 const _: () = {
     ["Size of TerminalWriteStop"][::std::mem::size_of::<TerminalWriteStop>() - 40usize];
     ["Alignment of TerminalWriteStop"][::std::mem::align_of::<TerminalWriteStop>() - 8usize];
@@ -2634,7 +2634,7 @@ pub struct TerminalScrollbar {
     pub len: u64,
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), target_pointer_width = "64"))]
 const _: () = {
     ["Size of TerminalScrollbar"][::std::mem::size_of::<TerminalScrollbar>() - 24usize];
     ["Alignment of TerminalScrollbar"][::std::mem::align_of::<TerminalScrollbar>() - 8usize];
@@ -2679,7 +2679,7 @@ pub struct TerminalMemoryUsage {
     pub alternate_image_bytes: u64,
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), target_pointer_width = "64"))]
 const _: () = {
     ["Size of TerminalMemoryUsage"][::std::mem::size_of::<TerminalMemoryUsage>() - 112usize];
     ["Alignment of TerminalMemoryUsage"][::std::mem::align_of::<TerminalMemoryUsage>() - 8usize];
@@ -2736,7 +2736,7 @@ pub struct TerminalUnknownStringSequence {
     pub content: String,
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), target_pointer_width = "64"))]
 const _: () = {
     ["Size of TerminalUnknownStringSequence"]
         [::std::mem::size_of::<TerminalUnknownStringSequence>() - 24usize];
@@ -2768,7 +2768,7 @@ pub struct TerminalUnknownOscSequence {
     pub terminator: OscTerminator::Type,
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), target_pointer_width = "64"))]
 const _: () = {
     ["Size of TerminalUnknownOscSequence"]
         [::std::mem::size_of::<TerminalUnknownOscSequence>() - 32usize];
@@ -2802,7 +2802,7 @@ pub union TerminalUnknownSequenceValue {
     pub _padding: [u64; 16usize],
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), target_pointer_width = "64"))]
 const _: () = {
     ["Size of TerminalUnknownSequenceValue"]
         [::std::mem::size_of::<TerminalUnknownSequenceValue>() - 128usize];
@@ -2832,7 +2832,7 @@ pub struct TerminalUnknownSequence {
     pub value: TerminalUnknownSequenceValue,
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), target_pointer_width = "64"))]
 const _: () = {
     ["Size of TerminalUnknownSequence"]
         [::std::mem::size_of::<TerminalUnknownSequence>() - 136usize];
@@ -2882,7 +2882,7 @@ pub struct ClipboardContent {
     pub data: String,
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), target_pointer_width = "64"))]
 const _: () = {
     ["Size of ClipboardContent"][::std::mem::size_of::<ClipboardContent>() - 32usize];
     ["Alignment of ClipboardContent"][::std::mem::align_of::<ClipboardContent>() - 8usize];
@@ -2930,7 +2930,7 @@ pub struct ClipboardWriteReply {
     pub remember: bool,
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), target_pointer_width = "64"))]
 const _: () = {
     ["Size of ClipboardWriteReply"][::std::mem::size_of::<ClipboardWriteReply>() - 16usize];
     ["Alignment of ClipboardWriteReply"][::std::mem::align_of::<ClipboardWriteReply>() - 8usize];
@@ -2976,7 +2976,7 @@ pub struct ClipboardWrite {
     pub reply: ClipboardWriteReplyFn,
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), target_pointer_width = "64"))]
 const _: () = {
     ["Size of ClipboardWrite"][::std::mem::size_of::<ClipboardWrite>() - 64usize];
     ["Alignment of ClipboardWrite"][::std::mem::align_of::<ClipboardWrite>() - 8usize];
@@ -3049,7 +3049,7 @@ pub struct ClipboardReadReply {
     pub remember: bool,
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), target_pointer_width = "64"))]
 const _: () = {
     ["Size of ClipboardReadReply"][::std::mem::size_of::<ClipboardReadReply>() - 56usize];
     ["Alignment of ClipboardReadReply"][::std::mem::align_of::<ClipboardReadReply>() - 8usize];
@@ -3105,7 +3105,7 @@ pub struct ClipboardRead {
     pub reply: ClipboardReadReplyFn,
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), target_pointer_width = "64"))]
 const _: () = {
     ["Size of ClipboardRead"][::std::mem::size_of::<ClipboardRead>() - 72usize];
     ["Alignment of ClipboardRead"][::std::mem::align_of::<ClipboardRead>() - 8usize];
@@ -3152,7 +3152,7 @@ pub struct TerminalDesktopNotification {
     pub body: String,
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), target_pointer_width = "64"))]
 const _: () = {
     ["Size of TerminalDesktopNotification"]
         [::std::mem::size_of::<TerminalDesktopNotification>() - 32usize];
@@ -3206,7 +3206,7 @@ pub struct TerminalProgressReport {
     pub progress: i8,
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), target_pointer_width = "64"))]
 const _: () = {
     ["Size of TerminalProgressReport"][::std::mem::size_of::<TerminalProgressReport>() - 8usize];
     ["Alignment of TerminalProgressReport"]
@@ -3285,7 +3285,7 @@ pub struct TerminalProgramStatus {
     pub message: String,
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), target_pointer_width = "64"))]
 const _: () = {
     ["Size of TerminalProgramStatus"][::std::mem::size_of::<TerminalProgramStatus>() - 80usize];
     ["Alignment of TerminalProgramStatus"]
@@ -3370,7 +3370,7 @@ pub struct TerminalSemanticPrompt {
     pub error: String,
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), target_pointer_width = "64"))]
 const _: () = {
     ["Size of TerminalSemanticPrompt"][::std::mem::size_of::<TerminalSemanticPrompt>() - 48usize];
     ["Alignment of TerminalSemanticPrompt"]
@@ -3427,7 +3427,7 @@ pub struct TerminalResizeWindowGrid {
     pub columns: u16,
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), target_pointer_width = "64"))]
 const _: () = {
     ["Size of TerminalResizeWindowGrid"]
         [::std::mem::size_of::<TerminalResizeWindowGrid>() - 4usize];
@@ -3448,7 +3448,7 @@ pub union TerminalResizeWindowValue {
     pub _padding: [u64; 2usize],
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), target_pointer_width = "64"))]
 const _: () = {
     ["Size of TerminalResizeWindowValue"]
         [::std::mem::size_of::<TerminalResizeWindowValue>() - 16usize];
@@ -3476,7 +3476,7 @@ pub struct TerminalResizeWindow {
     pub value: TerminalResizeWindowValue,
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), target_pointer_width = "64"))]
 const _: () = {
     ["Size of TerminalResizeWindow"][::std::mem::size_of::<TerminalResizeWindow>() - 24usize];
     ["Alignment of TerminalResizeWindow"][::std::mem::align_of::<TerminalResizeWindow>() - 8usize];
@@ -3565,7 +3565,7 @@ pub struct TerminalModeConfig {
     pub value: bool,
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), target_pointer_width = "64"))]
 const _: () = {
     ["Size of TerminalModeConfig"][::std::mem::size_of::<TerminalModeConfig>() - 4usize];
     ["Alignment of TerminalModeConfig"][::std::mem::align_of::<TerminalModeConfig>() - 2usize];
@@ -3998,7 +3998,7 @@ pub struct RenderStateOverscan {
     pub below: u16,
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), target_pointer_width = "64"))]
 const _: () = {
     ["Size of RenderStateOverscan"][::std::mem::size_of::<RenderStateOverscan>() - 4usize];
     ["Alignment of RenderStateOverscan"][::std::mem::align_of::<RenderStateOverscan>() - 2usize];
@@ -4015,7 +4015,7 @@ pub struct RenderStateRowId {
     pub bits: [u64; 2usize],
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), target_pointer_width = "64"))]
 const _: () = {
     ["Size of RenderStateRowId"][::std::mem::size_of::<RenderStateRowId>() - 16usize];
     ["Alignment of RenderStateRowId"][::std::mem::align_of::<RenderStateRowId>() - 8usize];
@@ -4198,7 +4198,7 @@ pub struct RenderStateRowSelection {
     pub end_x: u16,
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), target_pointer_width = "64"))]
 const _: () = {
     ["Size of RenderStateRowSelection"][::std::mem::size_of::<RenderStateRowSelection>() - 16usize];
     ["Alignment of RenderStateRowSelection"]
@@ -4234,7 +4234,7 @@ pub struct RenderStateCursor {
     pub visual_style: CursorStyle::Type,
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), target_pointer_width = "64"))]
 const _: () = {
     ["Size of RenderStateCursor"][::std::mem::size_of::<RenderStateCursor>() - 24usize];
     ["Alignment of RenderStateCursor"][::std::mem::align_of::<RenderStateCursor>() - 8usize];
@@ -4284,7 +4284,7 @@ pub struct RenderStateColors {
     pub palette: [ColorRgb; 256usize],
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), target_pointer_width = "64"))]
 const _: () = {
     ["Size of RenderStateColors"][::std::mem::size_of::<RenderStateColors>() - 792usize];
     ["Alignment of RenderStateColors"][::std::mem::align_of::<RenderStateColors>() - 8usize];
@@ -4601,7 +4601,7 @@ pub struct SgrUnknown {
     pub partial_len: usize,
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), target_pointer_width = "64"))]
 const _: () = {
     ["Size of SgrUnknown"][::std::mem::size_of::<SgrUnknown>() - 32usize];
     ["Alignment of SgrUnknown"][::std::mem::align_of::<SgrUnknown>() - 8usize];
@@ -4642,7 +4642,7 @@ pub union SgrAttributeValue {
     pub _padding: [u64; 8usize],
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), target_pointer_width = "64"))]
 const _: () = {
     ["Size of SgrAttributeValue"][::std::mem::size_of::<SgrAttributeValue>() - 64usize];
     ["Alignment of SgrAttributeValue"][::std::mem::align_of::<SgrAttributeValue>() - 8usize];
@@ -4690,7 +4690,7 @@ pub struct SgrAttribute {
     pub value: SgrAttributeValue,
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), target_pointer_width = "64"))]
 const _: () = {
     ["Size of SgrAttribute"][::std::mem::size_of::<SgrAttribute>() - 72usize];
     ["Alignment of SgrAttribute"][::std::mem::align_of::<SgrAttribute>() - 8usize];
@@ -4761,7 +4761,7 @@ pub struct SysImage {
     pub data_len: usize,
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), target_pointer_width = "64"))]
 const _: () = {
     ["Size of SysImage"][::std::mem::size_of::<SysImage>() - 24usize];
     ["Alignment of SysImage"][::std::mem::align_of::<SysImage>() - 8usize];
@@ -5247,7 +5247,7 @@ pub struct MousePosition {
     pub y: f32,
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), target_pointer_width = "64"))]
 const _: () = {
     ["Size of MousePosition"][::std::mem::size_of::<MousePosition>() - 8usize];
     ["Alignment of MousePosition"][::std::mem::align_of::<MousePosition>() - 4usize];
@@ -5370,7 +5370,7 @@ pub struct MouseEncoderSize {
     pub padding_left: u32,
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), target_pointer_width = "64"))]
 const _: () = {
     ["Size of MouseEncoderSize"][::std::mem::size_of::<MouseEncoderSize>() - 40usize];
     ["Alignment of MouseEncoderSize"][::std::mem::align_of::<MouseEncoderSize>() - 8usize];
@@ -5520,7 +5520,7 @@ pub struct Paste {
     pub allow_unsafe: bool,
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), target_pointer_width = "64"))]
 const _: () = {
     ["Size of Paste"][::std::mem::size_of::<Paste>() - 56usize];
     ["Alignment of Paste"][::std::mem::align_of::<Paste>() - 8usize];

@@ -1075,7 +1075,7 @@ fn zig_target(target: &str) -> &'static str {
         "aarch64-apple-ios-sim" => "aarch64-ios-simulator",
         "aarch64-linux-android" => "aarch64-linux-android",
         "armv7-linux-androideabi" => "arm-linux-androideabi",
-        "i686-linux-android" => "i386-linux-android",
+        "i686-linux-android" => "x86-linux-android",
         "x86_64-linux-android" => "x86_64-linux-android",
         "x86_64-unknown-freebsd" => "x86_64-freebsd",
         "aarch64-unknown-freebsd" => "aarch64-freebsd",

@@ -10,8 +10,8 @@
 use std::env;
 use std::path::PathBuf;
 
-use bindgen::EnumVariation;
 use bindgen::callbacks::{EnumVariantValue, IntKind, ItemInfo, ItemKind, ParseCallbacks};
+use bindgen::EnumVariation;
 
 use heck::ToShoutySnakeCase;
 
@@ -66,6 +66,32 @@ fn main() {
     bindings
         .write_to_file(&out)
         .unwrap_or_else(|error| panic!("failed to write bindings to {}: {error}", out.display()));
+
+    // bindgen emits layout assertions for the host architecture. The FFI
+    // structs themselves use repr(C) and pointer-sized Rust types, so their
+    // layout follows the compilation target; the generated numeric assertions
+    // only describe the 64-bit host used to generate this checked-in file.
+    // Keep those assertions active on 64-bit targets, and omit them on 32-bit
+    // targets where their host sizes would reject otherwise valid C layouts.
+    let source = std::fs::read_to_string(&out).unwrap_or_else(|error| {
+        panic!(
+            "failed to read generated bindings {}: {error}",
+            out.display()
+        )
+    });
+    let host_layout_guard = "#[cfg(not(target_arch = \"wasm32\"))]";
+    let replaced = source.matches(host_layout_guard).count();
+    let source = source.replace(
+        host_layout_guard,
+        "#[cfg(all(not(target_arch = \"wasm32\"), target_pointer_width = \"64\"))]",
+    );
+    assert!(replaced > 0, "bindgen emitted no native layout assertions");
+    std::fs::write(&out, source).unwrap_or_else(|error| {
+        panic!(
+            "failed to update generated bindings {}: {error}",
+            out.display()
+        )
+    });
 }
 
 const PREFIXES: &[(&str, &str)] = &[

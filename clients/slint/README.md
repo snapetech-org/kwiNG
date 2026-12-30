@@ -132,10 +132,11 @@ rustup target add wasm32-unknown-unknown
 cargo install wasm-pack
 cd clients/slint && wasm-pack build --target web --out-dir web/pkg
 
-# Android arm64 and x86_64 APK; requires Android SDK API 35, NDK r30+, Gradle 8.10.2,
-# and cargo-ndk.
+# Android ABI-split APKs for armeabi-v7a, arm64-v8a, x86 and x86_64; requires
+# Android SDK API 35, NDK r30+, Ninja 1.7.2+, Gradle 8.10.2 and cargo-ndk.
 cargo install cargo-ndk
 export ANDROID_NDK_ROOT="$ANDROID_HOME/ndk/30.0.16248370"
+export ANDROID_NDK="$ANDROID_NDK_ROOT"
 export ANDROID_PLATFORM=35
 export ANDROID_JAR="$ANDROID_HOME/platforms/android-35/android.jar"
 cd clients/slint/android && gradle :app:assembleDebug
@@ -151,7 +152,7 @@ cargo build --locked --release --manifest-path clients/slint/gateway/Cargo.toml
 
 Successful **Slint clients** workflow runs upload Linux x64 and arm64 plus the
 Windows desktop executable, macOS native executable plus an x86_64 build on Apple
-Silicon runners, WebAssembly site, Android debug APK, unsigned iOS
+Silicon runners, WebAssembly site, four Android ABI-split debug APKs, unsigned iOS
 simulator and arm64 device apps, webOS IPK, Vega VPKG packages and Linux gateway executable as
 14-day GitHub Actions artifacts. Tizen WGT creation still needs a locally
 configured Samsung TV certificate profile and its distributor package ID.
@@ -167,12 +168,12 @@ binary and still needs an operator-managed TLS proxy and deployment.
 | Windows desktop | Slint Winit | ConPTY through `portable-pty`; pinned SSH password, imported private key, keyboard-interactive/MFA, and Windows OpenSSH agent pipe |
 | macOS desktop | Slint Winit | Local PTY; pinned SSH password, imported private key, keyboard-interactive/MFA, and SSH agent through `SSH_AUTH_SOCK` |
 | BSD desktop | Hosted release builds passed on FreeBSD 15.2, NetBSD 11.1 and OpenBSD 8.0 (`a97b07f`) | Local PTY; pinned SSH password, imported private key, keyboard-interactive/MFA, and SSH agent through `SSH_AUTH_SOCK`; compositor, input and device qualification pending |
-| Android | NativeActivity and Gradle project; Slint Android backend; arm64 and x86_64, Android API 26+; hosted x86_64 emulator installs and launches the APK | Pinned SSH password, imported private key, or keyboard-interactive/MFA; touch keyboard input |
+| Android | NativeActivity and Gradle project; Slint Android backend; `armeabi-v7a`, `arm64-v8a`, `x86`, and `x86_64`; Android API 26+; hosted x86_64 emulator installs and launches its ABI APK | Pinned SSH password, imported private key, or keyboard-interactive/MFA; touch keyboard input |
 | iOS | XcodeGen app project; Slint Winit backend; iOS 15+; hosted simulator and unsigned arm64 device builds | Pinned SSH password, imported private key, or keyboard-interactive/MFA; touch keyboard input |
 | WebAssembly | Slint Winit canvas backend, HTML host and authenticated WebSocket gateway client | Password-only gateway transport; gateway deployment and end-to-end session qualification pending |
 | Samsung Tizen TV | Tizen TV manifest and WGT packaging script embed the shared WebAssembly build into one HTML file | Requires a local Samsung TV certificate profile and its 10-character distributor package ID; package, D-pad, text-entry, signing and TV qualification pending |
 | LG webOS TV | Official webOS CLI packages a self-contained HTML entry point generated from the Slint WebAssembly build; minimum target webOS TV 5.0 | Hosted artifact, D-pad and text-entry behavior, and TV qualification pending |
-| Amazon Fire TV (Fire OS) | Android arm64 debug APK build; Android API 26+; Fire OS installation is unqualified | Remote-control navigation, Fire OS qualification, and signed Appstore package pending |
+| Amazon Fire TV (Fire OS) | Android TV remote navigation and Leanback launcher metadata; ABI-split `armeabi-v7a` and `arm64-v8a` APKs; Android API 26+ | Fire OS 5 and 6 expose only API 22 and 25, below Slint's minimum; qualify Fire OS 7+ install and lifecycle, remote text entry and VoiceView, and signed Appstore package |
 | Amazon Fire TV (Vega OS) | React Native WebView wrapper embeds the shared WebAssembly build into one HTML asset; OS minimum 1.2, target 2.0; hosted VPKG lane | Package run, D-pad, text-entry, accessibility and physical Fire TV qualification pending |
 
 Slint supports desktop, mobile, and WebAssembly applications, but that does not
