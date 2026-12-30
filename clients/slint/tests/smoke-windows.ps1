@@ -16,10 +16,15 @@ try {
             throw "Slint client exited before opening a window (exit code $($process.ExitCode))."
         }
         if ($process.MainWindowHandle -ne [IntPtr]::Zero) {
-            if ($process.MainWindowTitle -ne 'kwiNG') {
-                throw "Slint opened a window with unexpected title '$($process.MainWindowTitle)'."
+            $windowTitle = $process.MainWindowTitle
+            if ([string]::IsNullOrWhiteSpace($windowTitle)) {
+                Start-Sleep -Milliseconds 250
+                continue
             }
-            Write-Host "Slint Windows window appeared with title '$($process.MainWindowTitle)'."
+            if ($windowTitle -ne 'kwiNG') {
+                throw "Slint opened a window with unexpected title '$windowTitle'."
+            }
+            Write-Host "Slint Windows window appeared with title '$windowTitle'."
             return
         }
         Start-Sleep -Milliseconds 250
