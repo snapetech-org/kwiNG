@@ -489,6 +489,7 @@ export component MainWindow inherits Window {
     in-out property <bool> workspace-can-move-right: false;
     in-out property <bool> workspace-can-restore: false;
     in-out property <bool> workspace-can-split: false;
+    in-out property <bool> workspace-windows-supported: false;
     private property <string> handled-workspace-tab-shortcut: "";
     pure function workspace-tab-index(value: string) -> int {
         if (value == "1") { return 0; }
@@ -508,6 +509,7 @@ export component MainWindow inherits Window {
     callback request-close-workspace-tab(int);
     callback confirm-close-workspace-tab();
     callback restore-closed-workspace-tab();
+    callback new-workspace-window();
     callback split-workspace-pane(int);
     callback focus-workspace-pane(int);
     callback resize-workspace-pane(int, float);
@@ -1259,6 +1261,15 @@ export component MainWindow inherits Window {
                                 accessible-label: "Split pane down";
                                 enabled: root.workspace-can-split && !root.modal-active && !root.connecting;
                                 clicked => { root.split-workspace-pane(1); terminal-area.focus(); }
+                            }
+                            Button {
+                                visible: root.workspace-windows-supported;
+                                width: 34px;
+                                text: "↗";
+                                accessible-id: "workspace-window-new";
+                                accessible-label: "Open a new workspace window";
+                                enabled: !root.connecting;
+                                clicked => { root.new-workspace-window(); }
                             }
                         }
                     }

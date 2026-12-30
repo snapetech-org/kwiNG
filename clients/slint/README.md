@@ -171,6 +171,11 @@ browser/TV; it does not reconnect to remote hosts. Use **Transfer saved
 layouts** in Settings to export or copy the versioned JSON, review an imported
 profile, and choose whether matching names may be replaced.
 
+On desktop, use **↗** or search **Open a new workspace window** in **Actions**
+to open an independent terminal window. Each window has its own sessions and
+saved layout selector. Portable sets that capture several windows together
+are not implemented yet.
+
 To switch from a running native shell, check **Replace the current session**.
 The current shell continues running until the SSH server accepts both
 the terminal and the shell. **Cancel** during startup keeps the original

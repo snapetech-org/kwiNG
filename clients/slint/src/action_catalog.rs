@@ -284,6 +284,13 @@ const ACTIONS: &[ActionDefinition] = &[
         search_terms: "save restore split arrangement workspace layout panes",
     },
     ActionDefinition {
+        id: "workspace.window.new",
+        label: "Open a new workspace window",
+        description: "Create an independent terminal workspace in another desktop window.",
+        shortcut: "",
+        search_terms: "new window workspace detach session terminal",
+    },
+    ActionDefinition {
         id: "workspace.tab.move-left",
         label: "Move current tab left",
         description: "Move the current session one position earlier.",
@@ -313,6 +320,7 @@ struct ActionContext {
     workspace_can_move_right: bool,
     workspace_can_restore: bool,
     workspace_can_split: bool,
+    workspace_windows_supported: bool,
     workspace_tab_count: usize,
     workspace_pane_count: usize,
     history_offset: i32,
@@ -339,6 +347,7 @@ impl ActionContext {
             workspace_can_move_right: window.get_workspace_can_move_right(),
             workspace_can_restore: window.get_workspace_can_restore(),
             workspace_can_split: window.get_workspace_can_split(),
+            workspace_windows_supported: window.get_workspace_windows_supported(),
             workspace_tab_count: window.get_workspace_tabs().row_count(),
             workspace_pane_count: window.get_workspace_panes().row_count(),
             history_offset: window.get_history_offset(),
@@ -546,6 +555,14 @@ impl ActionContext {
                     ""
                 } else {
                     "Session layouts are unavailable on this platform."
+                },
+            ),
+            "workspace.window.new" => (
+                self.workspace_windows_supported,
+                if self.workspace_windows_supported {
+                    ""
+                } else {
+                    "Separate workspace windows are unavailable on this platform."
                 },
             ),
             "workspace.tab.move-left" | "workspace.tab.select-previous" => (

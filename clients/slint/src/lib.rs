@@ -30,6 +30,26 @@ pub mod session;
 
 pub fn run() {
     let window = MainWindow::new().expect("failed to create kwiNG window");
+    initialize_window(&window);
+
+    #[cfg(not(target_arch = "wasm32"))]
+    let _native_session_timer = match run_native_terminal(&window) {
+        Ok(timer) => Some(timer),
+        Err(error) => {
+            window.set_status(format!("Could not start terminal: {error}").into());
+            None
+        }
+    };
+
+    #[cfg(target_arch = "wasm32")]
+    let _web_session_timer = run_web_terminal(&window);
+
+    if let Err(error) = window.run() {
+        eprintln!("kwiNG Slint client stopped: {error}");
+    }
+}
+
+pub(crate) fn initialize_window(window: &MainWindow) {
     window.on_open_terminal_link(|value| {
         let Some(uri) = terminal_core::TerminalCore::normalize_hyperlink_uri(value.as_str()) else {
             return false;
@@ -254,22 +274,6 @@ pub fn run() {
         window.set_ssh_supported(true);
         window.set_gateway_supported(true);
     }
-
-    #[cfg(not(target_arch = "wasm32"))]
-    let _native_session_timer = match run_native_terminal(&window) {
-        Ok(timer) => Some(timer),
-        Err(error) => {
-            window.set_status(format!("Could not start terminal: {error}").into());
-            None
-        }
-    };
-
-    #[cfg(target_arch = "wasm32")]
-    let _web_session_timer = run_web_terminal(&window);
-
-    if let Err(error) = window.run() {
-        eprintln!("kwiNG Slint client stopped: {error}");
-    }
 }
 
 fn refresh_saved_profiles(window: &MainWindow) {
@@ -488,6 +492,7 @@ fn install_action_callbacks(window: &MainWindow) {
             "workspace.pane.shrink-horizontal" => window.invoke_resize_workspace_pane(0, -0.05),
             "workspace.pane.shrink-vertical" => window.invoke_resize_workspace_pane(1, -0.05),
             "workspace.layout.manage" => window.set_settings_visible(true),
+            "workspace.window.new" => window.invoke_new_workspace_window(),
             "workspace.tab.move-left" => window.invoke_move_workspace_tab(-1),
             "workspace.tab.move-right" => window.invoke_move_workspace_tab(1),
             _ => {}

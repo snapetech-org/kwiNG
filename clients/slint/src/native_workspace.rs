@@ -390,7 +390,6 @@ pub fn run(window: &MainWindow) -> anyhow::Result<slint::Timer> {
 
     let initial_size = terminal_grid(window);
     let (private_key_sender, private_key_receiver) = std::sync::mpsc::sync_channel(1);
-    private_key_import::install(private_key_sender).map_err(anyhow::Error::msg)?;
     let selected_private_key = Rc::new(RefCell::new(None::<Zeroizing<String>>));
     let workspace = Rc::new(RefCell::new(NativeWorkspace::new(
         "New session".to_owned(),
@@ -420,6 +419,49 @@ pub fn run(window: &MainWindow) -> anyhow::Result<slint::Timer> {
 
     window.set_workspace_tabs_supported(true);
     window.set_ssh_private_key_supported(true);
+    #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
+    {
+        window.set_workspace_windows_supported(true);
+        let child_windows = Rc::new(RefCell::new(
+            Vec::<(slint::Weak<MainWindow>, slint::Timer)>::new(),
+        ));
+        let child_windows_for_callback = Rc::clone(&child_windows);
+        let parent_window = window.as_weak();
+        window.on_new_workspace_window(move || {
+            let Some(parent) = parent_window.upgrade() else {
+                return;
+            };
+            child_windows_for_callback
+                .borrow_mut()
+                .retain(|(window, _)| window.upgrade().is_some());
+            let child = match MainWindow::new() {
+                Ok(child) => child,
+                Err(error) => {
+                    parent.set_status(format!("Could not open workspace window: {error}").into());
+                    return;
+                }
+            };
+            crate::initialize_window(&child);
+            let timer = match run(&child) {
+                Ok(timer) => timer,
+                Err(error) => {
+                    parent.set_status(
+                        format!("Could not start the new workspace window: {error}").into(),
+                    );
+                    return;
+                }
+            };
+            if let Err(error) = child.show() {
+                parent
+                    .set_status(format!("Could not show the new workspace window: {error}").into());
+                return;
+            }
+            child_windows_for_callback
+                .borrow_mut()
+                .push((child.as_weak(), timer));
+        });
+    }
+    let private_key_sender = private_key_sender.clone();
     let import_window = window.as_weak();
     window.on_import_ssh_private_key(move || {
         let Some(window) = import_window.upgrade() else {
@@ -429,7 +471,7 @@ pub fn run(window: &MainWindow) -> anyhow::Result<slint::Timer> {
             return;
         }
         window.set_status("Choose an SSH private-key file. It will stay on this device.".into());
-        if let Err(error) = private_key_import::request() {
+        if let Err(error) = private_key_import::request(private_key_sender.clone()) {
             window.set_status(error.into());
         }
     });
