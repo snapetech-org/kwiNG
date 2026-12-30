@@ -949,10 +949,35 @@ void WindowManagerTest::clipboardHistoryScopes()
     QTRY_VERIFY(dialog->property("entries").toStringList().isEmpty());
 
     fixture.clipboardHistoryStore.setPersistentEnabled(true);
-    fixture.manager.sessions(window)->currentSession()->setPrivatePane(true);
+    fixture.clipboardHistoryStore.addEntry(QStringLiteral("shared item"));
+    QVERIFY(QMetaObject::invokeMethod(dialog, "close"));
+    auto *advancedPasteAction = window->findChild<QObject *>(QStringLiteral("advancedPasteAction"));
+    QVERIFY(advancedPasteAction);
+    QTRY_VERIFY(advancedPasteAction->property("enabled").toBool());
+    QVERIFY(QMetaObject::invokeMethod(advancedPasteAction, "trigger"));
+    auto *advancedPasteDialog = window->findChild<QObject *>(QStringLiteral("advancedPasteDialog"));
+    QVERIFY(advancedPasteDialog);
+    QTRY_VERIFY(advancedPasteDialog->property("visible").toBool());
+    auto *advancedPasteHistoryButton = advancedPasteDialog->findChild<QObject *>(QStringLiteral("advancedPasteHistoryButton"));
+    auto *advancedPasteText = advancedPasteDialog->findChild<QObject *>(QStringLiteral("advancedPasteText"));
+    QVERIFY(advancedPasteHistoryButton && advancedPasteText);
+    QVERIFY(advancedPasteHistoryButton->property("visible").toBool());
+    QVERIFY(QMetaObject::invokeMethod(window, "showClipboardHistoryForAdvancedPaste"));
+    QTRY_VERIFY(dialog->property("visible").toBool());
+    QVERIFY(dialog->property("selectForAdvancedPaste").toBool());
+    QCOMPARE(dialog->property("entries").toStringList(), QStringList{QStringLiteral("shared item")});
+    QVERIFY(QMetaObject::invokeMethod(window, "selectAdvancedPasteHistoryEntry", Q_ARG(QString, QStringLiteral("shared item"))));
     QTRY_VERIFY(!dialog->property("visible").toBool());
+    QTRY_VERIFY(advancedPasteDialog->property("visible").toBool());
+    QCOMPARE(advancedPasteText->property("text").toString(), QStringLiteral("shared item"));
+
+    fixture.manager.sessions(window)->currentSession()->setPrivatePane(true);
+    QTRY_VERIFY(!advancedPasteHistoryButton->property("visible").toBool());
+    QVERIFY(QMetaObject::invokeMethod(window, "showClipboardHistoryForAdvancedPaste"));
+    QTRY_VERIFY(!dialog->property("visible").toBool());
+    QVERIFY(QMetaObject::invokeMethod(advancedPasteDialog, "close"));
     QVERIFY(QMetaObject::invokeMethod(window, "rememberClipboardHistory", Q_ARG(QString, QStringLiteral("private text"))));
-    QVERIFY(fixture.clipboardHistoryStore.entries().isEmpty());
+    QCOMPARE(fixture.clipboardHistoryStore.entries(), QStringList{QStringLiteral("shared item")});
     QVERIFY(QMetaObject::invokeMethod(window, "showClipboardHistory"));
     QCoreApplication::processEvents();
     QVERIFY(!dialog->property("visible").toBool());

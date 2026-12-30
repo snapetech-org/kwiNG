@@ -17,6 +17,7 @@ Kirigami.PromptDialog {
     property var targetSession: null
     property string pasteContent: ""
     property string transformError: ""
+    signal pasteHistoryRequested()
 
     parent: Controls.Overlay.overlay
     preferredWidth: Math.min(parent.width - Kirigami.Units.largeSpacing * 2, Kirigami.Units.gridUnit * 42)
@@ -49,6 +50,12 @@ Kirigami.PromptDialog {
         transformError = "";
     }
 
+    function setClipboardSource(text: string): void {
+        pasteEditor.text = text;
+        transformError = "";
+        pasteEditor.forceActiveFocus();
+    }
+
     ColumnLayout {
         Layout.fillWidth: true
         spacing: Kirigami.Units.smallSpacing
@@ -57,6 +64,15 @@ Kirigami.PromptDialog {
             Layout.fillWidth: true
             text: KI18n.i18nc("@info", "Review and edit clipboard text before it enters the terminal. Multiline input still uses the normal paste confirmation.")
             wrapMode: Text.WordWrap
+        }
+
+        Controls.Button {
+            objectName: "advancedPasteHistoryButton"
+            Layout.alignment: Qt.AlignLeft
+            visible: !!dialog.targetSession && !dialog.targetSession.privatePane
+            text: KI18n.i18nc("@action", "Choose from Paste History…")
+            icon.name: "edit-paste"
+            onClicked: dialog.pasteHistoryRequested()
         }
 
         Flow {

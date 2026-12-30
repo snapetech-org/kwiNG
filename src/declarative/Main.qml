@@ -984,6 +984,21 @@ Kirigami.ApplicationWindow {
         dialog.open();
     }
 
+    function showClipboardHistoryForAdvancedPaste(): void {
+        const advancedDialog = advancedPasteLoader.dialog as AdvancedPasteDialog;
+        const targetSession = advancedDialog?.targetSession;
+        if (!advancedDialog?.visible || targetSession !== root.currentSession || targetSession?.privatePane) {
+            root.showPassiveNotification(KI18n.i18nc("@info", "Paste history is unavailable for this pane."));
+            return;
+        }
+
+        const historyDialog = clipboardHistoryLoader.load() as ClipboardHistoryDialog;
+        historyDialog.targetSession = targetSession;
+        historyDialog.selectForAdvancedPaste = true;
+        historyDialog.entries = root.visibleClipboardHistoryEntries();
+        historyDialog.open();
+    }
+
     function showChooser(links: bool): void {
         const chooserDialog = chooserLoader.load() as ChooserDialog;
         chooserDialog.choosingLinks = links;
@@ -1222,6 +1237,33 @@ Kirigami.ApplicationWindow {
         }
 
         root.terminal.requestPaste(text);
+    }
+
+    function selectAdvancedPasteHistoryEntry(text: string): void {
+        const historyDialog = clipboardHistoryLoader.dialog as ClipboardHistoryDialog;
+        const targetSession = historyDialog?.targetSession;
+        const advancedDialog = advancedPasteLoader.dialog as AdvancedPasteDialog;
+        historyDialog?.close();
+
+        if (!advancedDialog || targetSession !== root.currentSession || targetSession?.privatePane
+                || (advancedDialog.targetSession && advancedDialog.targetSession !== targetSession)) {
+            root.showPassiveNotification(KI18n.i18nc("@info", "The pane changed or paste history is unavailable."));
+            return;
+        }
+        advancedDialog.terminalView = root.terminal;
+        advancedDialog.targetSession = targetSession;
+        advancedDialog.pasteContent = text;
+        advancedDialog.setClipboardSource(text);
+        if (!advancedDialog.visible)
+            advancedDialog.open();
+    }
+
+    function activateClipboardHistoryEntry(text: string): void {
+        const dialog = clipboardHistoryLoader.dialog as ClipboardHistoryDialog;
+        if (dialog?.selectForAdvancedPaste)
+            root.selectAdvancedPasteHistoryEntry(text);
+        else
+            root.pasteClipboardHistoryEntry(text);
     }
 
     Connections {
@@ -5435,7 +5477,9 @@ Kirigami.ApplicationWindow {
 
     DialogLoader {
         id: advancedPasteLoader
-        sourceComponent: AdvancedPasteDialog {}
+        sourceComponent: AdvancedPasteDialog {
+            onPasteHistoryRequested: root.showClipboardHistoryForAdvancedPaste()
+        }
     }
 
     DialogLoader {
@@ -5569,7 +5613,7 @@ Kirigami.ApplicationWindow {
             elide: Text.ElideRight
         }
 
-        onClicked: root.pasteClipboardHistoryEntry(modelData)
+        onClicked: root.activateClipboardHistoryEntry(modelData)
     }
 
     component ClipboardHistoryDialog: KirigamiDialogs.SearchDialog {
@@ -5578,6 +5622,7 @@ Kirigami.ApplicationWindow {
         objectName: "clipboardHistoryDialog"
         property var entries: []
         property var targetSession: null
+        property bool selectForAdvancedPaste: false
 
         parent: Controls.Overlay.overlay
         height: Math.min(Kirigami.Units.gridUnit * 20, parent.height - topMargin - bottomMargin)
@@ -5624,12 +5669,13 @@ Kirigami.ApplicationWindow {
 
         onAccepted: {
             if (currentItem)
-                root.pasteClipboardHistoryEntry((currentItem as ClipboardHistoryDelegate).modelData);
+                root.activateClipboardHistoryEntry((currentItem as ClipboardHistoryDelegate).modelData);
         }
 
         onClosed: {
             entries = [];
             targetSession = null;
+            selectForAdvancedPaste = false;
             text = "";
             root.focusTerminal();
         }
