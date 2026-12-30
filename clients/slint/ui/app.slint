@@ -117,6 +117,8 @@ export struct TerminalRow {
     cursor-column: int,
     cursor-visible: bool,
     search-highlight: bool,
+    accessible-label: string,
+    accessible-value: string,
     segments: [TerminalSegment],
 }
 
@@ -897,9 +899,8 @@ export component MainWindow inherits Window {
                         min-width: 0px;
                         min-height: 0px;
                         focus-on-click: true;
-                        accessible-role: text;
-                        accessible-label: "Terminal output";
-                        accessible-value: root.terminal-accessible-text;
+                        accessible-role: region;
+                        accessible-label: root.session-title + " terminal output";
                         key-pressed(event) => {
                             if (root.macos && event.modifiers.control) { return reject; }
                             root.route-key(event.text, root.terminal-control(event.modifiers), event.modifiers.alt, event.modifiers.shift, event.repeat);
@@ -916,6 +917,10 @@ export component MainWindow inherits Window {
                             VerticalLayout {
                                 spacing: 0px;
                                 for row[row-index] in root.terminal-rows: Rectangle {
+                                    accessible-role: text;
+                                    accessible-id: "terminal-row-" + row-index;
+                                    accessible-label: row.accessible-label;
+                                    accessible-value: row.accessible-value;
                                     width: row.columns * root.cell-width;
                                     height: root.cell-height;
                                     clip: true;
