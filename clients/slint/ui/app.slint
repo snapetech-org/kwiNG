@@ -218,6 +218,11 @@ export component MainWindow inherits Window {
     in-out property <string> close-tab-title: "";
     in-out property <bool> window-close-review-visible: false;
     callback confirm-window-close();
+    in-out property <string> terminal-paste-text: "";
+    in-out property <bool> terminal-paste-review-visible: false;
+    callback request-terminal-paste(string);
+    callback confirm-terminal-paste();
+    callback cancel-terminal-paste();
     in-out property <bool> ssh-supported: false;
     in-out property <bool> gateway-supported: false;
     in property <bool> macos: false;
@@ -359,6 +364,13 @@ export component MainWindow inherits Window {
         terminal-area.focus();
     }
 
+    public function dismiss-terminal-paste-review() {
+        root.terminal-paste-review-visible = false;
+        root.terminal-paste-text = "";
+        root.cancel-terminal-paste();
+        terminal-area.focus();
+    }
+
 
     glyph-probe := Text {
         visible: false;
@@ -444,6 +456,11 @@ export component MainWindow inherits Window {
     in-out property <bool> local-supported: false;
     callback open-local();
     callback send-text(string);
+    public function paste-from-clipboard() {
+        if (root.input-ready && !root.modal-active && !root.gateway-supported) {
+            clipboard-paste-source.paste();
+        }
+    }
     // Keep text commits separate from key names. Pasting "home" must type it.
     callback send-key(string, string, bool, bool, bool);
     callback send-key-repeat(string, string, bool, bool, bool);
@@ -499,6 +516,9 @@ export component MainWindow inherits Window {
     }
 
     pure function app-shortcut-key(value: string, control: bool, alt: bool, shift: bool) -> bool {
+        if (!root.gateway-supported && root.input-ready && control && !alt
+            && ((root.macos && !shift) || (!root.macos && shift))
+            && (value == "v" || value == "V")) { return true; }
         if (root.app-shortcuts && control && !alt) {
             if (value == Key.PageUp) {
                 return !shift && root.workspace-tabs-supported && root.workspace-can-move-left && !root.connecting;
@@ -533,6 +553,10 @@ export component MainWindow inherits Window {
             if (control && !alt && !repeated) {
                 if (shift && (value == "c" || value == "C")) { root.open-review(0, 0, 0, 0); }
                 else if (shift && (value == "p" || value == "P")) { root.open-action-palette(); }
+                else if ((root.macos && !shift && (value == "v" || value == "V"))
+                    || (!root.macos && shift && (value == "v" || value == "V"))) {
+                    root.paste-from-clipboard();
+                }
                 else if (value == Key.PageUp) {
                     root.handled-workspace-tab-shortcut = value;
                     root.run-workspace-action("workspace.tab.select-previous");
@@ -617,7 +641,7 @@ export component MainWindow inherits Window {
     callback cancel-ssh-authentication();
     callback disconnect-session();
     out property <bool> disconnect-review: false;
-    private property <bool> modal-active: root.settings-visible || root.action-palette-visible || root.connection-panel-visible || root.disconnect-review || root.close-tab-review-visible || root.window-close-review-visible || root.review-visible || root.link-review-visible || root.authentication-prompt-visible;
+    private property <bool> modal-active: root.settings-visible || root.action-palette-visible || root.connection-panel-visible || root.disconnect-review || root.close-tab-review-visible || root.window-close-review-visible || root.terminal-paste-review-visible || root.review-visible || root.link-review-visible || root.authentication-prompt-visible;
 
     public function open-action-palette() {
         if (!root.modal-active) { root.action-palette-visible = true; }
@@ -945,6 +969,14 @@ export component MainWindow inherits Window {
                                 clicked => { root.open-search(); }
                             }
                             Button {
+                                visible: !root.gateway-supported && !root.mobile-input-supported;
+                                enabled: root.input-ready && !root.modal-active;
+                                text: "Paste";
+                                accessible-id: "terminal-paste";
+                                accessible-label: "Paste text from the system clipboard into the terminal";
+                                clicked => { root.paste-from-clipboard(); }
+                            }
+                            Button {
                                 enabled: !root.modal-active;
                                 text: root.width < 720px ? "⋯" : "Actions";
                                 width: root.width < 720px ? 34px : 68px;
@@ -971,6 +1003,19 @@ export component MainWindow inherits Window {
                         search(query, backwards) => { root.search-terminal(query, backwards); }
                         close => { root.close-search(); }
                     }
+                    clipboard-paste-source := TextInput {
+                        visible: false;
+                        enabled: root.input-ready;
+                        accessible-role: none;
+                        input-type: text;
+                        edited => {
+                            let pasted = self.text;
+                            self.text = "";
+                            if (!pasted.is-empty && root.input-ready) {
+                                root.request-terminal-paste(pasted);
+                            }
+                        }
+                    }
                     mobile-input := LineEdit {
                         enabled: root.input-ready;
                         min-width: 0px;
@@ -986,7 +1031,7 @@ export component MainWindow inherits Window {
                         edited(text) => {
                             if (!root.input-ready) { self.text = ""; return; }
                             if (!text.is-empty) {
-                                root.send-text(text);
+                                root.request-terminal-paste(text);
                                 self.text = "";
                             }
                         }
@@ -1056,6 +1101,16 @@ export component MainWindow inherits Window {
                                 height: 40px;
                                 accessible-id: "mobile-key-control-d";
                                 clicked => { root.tap-terminal-key("d", "", true, false, false); }
+                            }
+                            Button {
+                                visible: !root.gateway-supported;
+                                enabled: root.input-ready;
+                                text: "Paste";
+                                width: 48px;
+                                height: 40px;
+                                accessible-id: "terminal-mobile-paste";
+                                accessible-label: "Paste from clipboard into terminal";
+                                clicked => { root.paste-from-clipboard(); }
                             }
                             Button {
                                 enabled: root.input-ready;
@@ -1615,6 +1670,63 @@ export component MainWindow inherits Window {
                         text: "Close kwiNG";
                         accessible-id: "window-close-confirm";
                         clicked => { root.window-close-review-visible = false; root.confirm-window-close(); }
+                    }
+                }
+            }
+        }
+    }
+
+    FocusScope {
+        visible: root.terminal-paste-review-visible;
+        enabled: root.terminal-paste-review-visible;
+        changed visible => { if (self.visible) { terminal-paste-cancel-button.focus(); } }
+        key-pressed(event) => {
+            if (event.text == Key.Escape) { root.dismiss-terminal-paste-review(); accept }
+            else { reject }
+        }
+        Rectangle { background: root.modal-scrim; TouchArea {} }
+        Rectangle {
+            width: min(480px, root.width - 24px);
+            height: min(380px, root.height - 24px);
+            x: (root.width - self.width) / 2;
+            y: (root.height - self.height) / 2;
+            background: root.raised-background;
+            border-color: root.border-color;
+            border-width: 1px;
+            border-radius: 9px;
+            accessible-role: region;
+            accessible-label: "Review terminal paste";
+            VerticalLayout {
+                padding: 16px;
+                spacing: 9px;
+                Text { text: "Review terminal paste"; color: root.primary-text; font-weight: 700; }
+                Text {
+                    text: "This paste contains control characters, multiple lines, or a large amount of text. Review it before sending it to the active terminal.";
+                    color: root.warning-color;
+                    wrap: word-wrap;
+                }
+                TextEdit {
+                    text: root.terminal-paste-text;
+                    read-only: true;
+                    accessible-id: "terminal-paste-review-text";
+                    accessible-label: "Text waiting to be pasted into the terminal";
+                    height: 210px;
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    terminal-paste-cancel-button := Button {
+                        text: "Cancel paste";
+                        accessible-id: "terminal-paste-review-cancel";
+                        clicked => { root.dismiss-terminal-paste-review(); }
+                    }
+                    Button {
+                        text: "Send paste";
+                        accessible-id: "terminal-paste-review-confirm";
+                        clicked => {
+                            root.terminal-paste-review-visible = false;
+                            root.terminal-paste-text = "";
+                            root.confirm-terminal-paste();
+                        }
                     }
                 }
             }

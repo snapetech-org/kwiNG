@@ -234,9 +234,14 @@ command-output rows.
 Screen-reader behavior still needs qualification on every native OS, browser,
 and TV target.
 
-In a browser session, **Type to terminal** opens a masked DOM text field so
-touch keyboards can send text to the canvas terminal. Characters and completed
-IME compositions are sent immediately, and paste preserves multiline text.
+On desktop, choose **Paste** or use Ctrl+Shift+V (Command+V on macOS). On
+mobile, choose **Paste** beside the terminal key controls. Short plain text is
+sent directly; multiline, control-containing, or large paste opens a review
+with non-printing characters shown as escapes before you choose to send it.
+In a browser session, paste with the browser shortcut while terminal input is
+focused. **Type to terminal** opens a masked DOM text field so touch keyboards
+can send text to the canvas terminal. Characters and completed IME compositions
+are sent immediately.
 The input panel includes Escape, Tab, Ctrl+C, Ctrl+D and arrow keys; focus
 **Close keyboard** to return to the terminal canvas. The panel closes and
 clears its field when the session ends or a dialog opens.

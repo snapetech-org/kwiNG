@@ -17,6 +17,7 @@ const selectedWorkspaceTabIds = [];
 let mouseReporting = false;
 window.ssh_supported = true;
 window.send_text = text => events.push(["literal", text]);
+window.request_terminal_paste = text => window.send_text(text);
 window.send_key = (...args) => events.push(args);
 window.send_key_release = (...args) => releaseEvents.push(args);
 window.send_mouse = (...args) => {
@@ -143,7 +144,11 @@ try {
     chord([keys.meta], "c");
     chord([keys.ctrl], "c");
     assert.deepEqual(events.splice(0), [["c", "", true, false, false]]);
+    chord([keys.meta], "v");
+    assert.deepEqual(events.splice(0), [["literal", "界cde"]]);
     window.macos = false;
+    chord([keys.ctrl, keys.shift], "v");
+    assert.deepEqual(events.splice(0), [["literal", "界cde"]]);
     window.workspace_actions = [{
         id: "terminal.find",
         label: "Find in scrollback",
@@ -158,6 +163,16 @@ try {
     assert.equal(window.input_ready, false);
     key("\u001b");
     assert.equal(window.action_palette_visible, false);
+    assert.equal(window.input_ready, true);
+    let pasteCanceled = 0;
+    window.cancel_terminal_paste = () => pasteCanceled++;
+    window.terminal_paste_text = "printf\\n\\u{1b}";
+    window.terminal_paste_review_visible = true;
+    assert.equal(window.input_ready, false);
+    key("\u001b");
+    assert.equal(window.terminal_paste_review_visible, false);
+    assert.equal(window.terminal_paste_text, "");
+    assert.equal(pasteCanceled, 1);
     assert.equal(window.input_ready, true);
     window.workspace_tabs_supported = true;
     window.workspace_can_move_left = true;

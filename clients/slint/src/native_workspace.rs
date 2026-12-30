@@ -487,6 +487,58 @@ pub fn run(window: &MainWindow) -> anyhow::Result<slint::Timer> {
     });
     let literal = send.clone();
     window.on_send_text(move |text| literal(text.as_str().as_bytes()));
+    let pending_paste = Rc::new(RefCell::new(None::<Zeroizing<String>>));
+    let request_paste_pending = Rc::clone(&pending_paste);
+    let request_paste_send = Rc::clone(&send);
+    let request_paste_window = window.as_weak();
+    window.on_request_terminal_paste(move |text| {
+        let Some(window) = request_paste_window.upgrade() else {
+            return;
+        };
+        if !window.get_input_ready() {
+            return;
+        }
+        let pasted = Zeroizing::new(text.to_string());
+        match crate::paste::assess(&pasted) {
+            crate::paste::PasteAssessment::Empty => {}
+            crate::paste::PasteAssessment::Send => request_paste_send(pasted.as_bytes()),
+            crate::paste::PasteAssessment::Review => {
+                let mut pending = request_paste_pending.borrow_mut();
+                if pending.is_some() {
+                    return;
+                }
+                window.set_terminal_paste_text(crate::paste::review_preview(&pasted).into());
+                *pending = Some(pasted);
+                window.set_terminal_paste_review_visible(true);
+            }
+            crate::paste::PasteAssessment::TooLarge => {
+                window.set_status("Clipboard text exceeds the 64 KiB paste limit.".into());
+            }
+        }
+    });
+    let confirm_paste_pending = Rc::clone(&pending_paste);
+    let confirm_paste_send = Rc::clone(&send);
+    let confirm_paste_window = window.as_weak();
+    window.on_confirm_terminal_paste(move || {
+        let Some(window) = confirm_paste_window.upgrade() else {
+            confirm_paste_pending.borrow_mut().take();
+            return;
+        };
+        let Some(text) = confirm_paste_pending.borrow_mut().take() else {
+            return;
+        };
+        window.set_terminal_paste_text("".into());
+        if window.get_input_ready() {
+            confirm_paste_send(text.as_bytes());
+        } else {
+            window.set_status("Paste canceled because the terminal session is not ready.".into());
+        }
+        window.invoke_dismiss_terminal_paste_review();
+    });
+    let cancel_paste_pending = Rc::clone(&pending_paste);
+    window.on_cancel_terminal_paste(move || {
+        cancel_paste_pending.borrow_mut().take();
+    });
     let pressed_workspace = Rc::clone(&encode_workspace);
     let pressed_send = send.clone();
     window.on_send_key(move |text, name, control, alt, shift| {

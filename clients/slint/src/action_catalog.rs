@@ -72,6 +72,13 @@ const ACTIONS: &[ActionDefinition] = &[
         search_terms: "select copy clipboard output text",
     },
     ActionDefinition {
+        id: "terminal.paste",
+        label: "Paste from clipboard",
+        description: "Paste clipboard text into the active terminal and review risky content first.",
+        shortcut: "Ctrl+Shift+V",
+        search_terms: "clipboard paste input text",
+    },
+    ActionDefinition {
         id: "terminal.scroll.older",
         label: "Scroll to older output",
         description: "Move one page toward older terminal history.",
@@ -284,6 +291,16 @@ impl ActionContext {
                     "Connect to a session first."
                 },
             ),
+            "terminal.paste" => (
+                self.session_active && !self.gateway_supported,
+                if self.gateway_supported {
+                    "Use the browser's paste shortcut while the terminal input is focused."
+                } else if self.session_active {
+                    ""
+                } else {
+                    "Connect to a session first."
+                },
+            ),
             "terminal.scroll.older" => (
                 !self.alternate_screen && self.history_offset < self.history_lines,
                 if !self.alternate_screen && self.history_offset < self.history_lines {
@@ -438,7 +455,11 @@ fn search_with_context(query: &str, context: ActionContext) -> Vec<WorkspaceActi
         })
         .map(|action| {
             let (enabled, reason) = context.availability(action.id);
-            let shortcut = if !context.app_shortcuts && action.shortcut.starts_with("Ctrl+") {
+            let shortcut = if action.id == "terminal.paste" && context.macos {
+                "⌘+V".to_owned()
+            } else if action.id == "terminal.paste" {
+                action.shortcut.to_owned()
+            } else if !context.app_shortcuts && action.shortcut.starts_with("Ctrl+") {
                 String::new()
             } else if context.macos && action.id == "workspace.tab.new" {
                 "⌘+T".to_owned()
@@ -625,6 +646,54 @@ mod tests {
         .expect("numbered tab action");
         assert!(!missing_tab.enabled);
         assert!(missing_tab.unavailable_reason.contains("does not exist"));
+    }
+
+    #[test]
+    fn paste_action_uses_platform_shortcuts_and_explains_gateway_route() {
+        let native = search_with_context(
+            "paste clipboard",
+            ActionContext {
+                session_active: true,
+                ..ActionContext::default()
+            },
+        )
+        .into_iter()
+        .next()
+        .expect("paste action");
+        assert_eq!(native.id.as_str(), "terminal.paste");
+        assert!(native.enabled);
+        assert_eq!(native.shortcut.as_str(), "Ctrl+Shift+V");
+
+        let macos = search_with_context(
+            "paste clipboard",
+            ActionContext {
+                session_active: true,
+                macos: true,
+                ..ActionContext::default()
+            },
+        )
+        .into_iter()
+        .next()
+        .expect("paste action");
+        assert_eq!(macos.shortcut.as_str(), "⌘+V");
+
+        let browser = search_with_context(
+            "paste clipboard",
+            ActionContext {
+                session_active: true,
+                gateway_supported: true,
+                ..ActionContext::default()
+            },
+        )
+        .into_iter()
+        .next()
+        .expect("paste action");
+        assert!(!browser.enabled);
+        assert!(
+            browser
+                .unavailable_reason
+                .contains("browser's paste shortcut")
+        );
     }
 
     #[test]

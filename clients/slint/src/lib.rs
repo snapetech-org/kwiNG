@@ -10,6 +10,7 @@ mod credentials;
 mod host_keys;
 #[cfg(not(target_arch = "wasm32"))]
 mod native_workspace;
+mod paste;
 #[cfg(not(target_arch = "wasm32"))]
 mod private_key_import;
 mod profiles;
@@ -278,6 +279,7 @@ fn install_action_callbacks(window: &MainWindow) {
             "profiles.import-json" => window.invoke_open_profile_import(),
             "terminal.find" => window.invoke_open_search(),
             "terminal.review" => window.invoke_open_review(0, 0, 0, 0),
+            "terminal.paste" => window.invoke_paste_from_clipboard(),
             "terminal.scroll.older" => window.invoke_page_history(1),
             "terminal.scroll.newer" => window.invoke_page_history(-1),
             "terminal.scroll.latest" => window.set_history_offset(0),
@@ -492,6 +494,10 @@ mod accessibility_tests {
         for (label, accessible_id) in [
             ("Open appearance settings", "settings-open"),
             ("Find text in terminal scrollback", "terminal-find-open"),
+            (
+                "Paste text from the system clipboard into the terminal",
+                "terminal-paste",
+            ),
             ("Open searchable terminal actions", "terminal-actions-open"),
             (
                 "Select, search and copy terminal output",
@@ -626,6 +632,29 @@ mod accessibility_tests {
             let control = ElementHandle::find_by_accessible_label(&window, label)
                 .next()
                 .unwrap_or_else(|| panic!("window-close control {label}"));
+            assert_eq!(control.accessible_id().unwrap().as_str(), accessible_id);
+        }
+    }
+
+    #[test]
+    fn terminal_paste_review_exposes_preview_and_named_choices() {
+        i_slint_backend_testing::init_no_event_loop();
+
+        let window = MainWindow::new().expect("create Slint paste-review window");
+        window.set_terminal_paste_text("command\\n\\u{1b}".into());
+        window.set_terminal_paste_review_visible(true);
+
+        for (label, accessible_id) in [
+            (
+                "Text waiting to be pasted into the terminal",
+                "terminal-paste-review-text",
+            ),
+            ("Cancel paste", "terminal-paste-review-cancel"),
+            ("Send paste", "terminal-paste-review-confirm"),
+        ] {
+            let control = ElementHandle::find_by_accessible_label(&window, label)
+                .next()
+                .unwrap_or_else(|| panic!("terminal-paste control {label}"));
             assert_eq!(control.accessible_id().unwrap().as_str(), accessible_id);
         }
     }

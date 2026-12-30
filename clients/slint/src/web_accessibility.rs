@@ -255,7 +255,7 @@ use wasm_bindgen::{JsCast, closure::Closure, prelude::*};
                 if (!text) return;
                 event.preventDefault();
                 terminalInput.value = "";
-                sendText(text);
+                dispatch("terminal-paste", { text });
             });
             terminalInput.addEventListener("compositionstart", () => { composing = true; });
             terminalInput.addEventListener("compositionend", event => {
@@ -438,7 +438,7 @@ use wasm_bindgen::{JsCast, closure::Closure, prelude::*};
     }
 
     export function installConnectionActionEvents(callback) {
-        for (const name of ["open", "cancel", "submit", "field-update", "lookup-host-key", "disconnect-request", "keep", "confirm-disconnect", "history-page", "review-open", "search-open", "search-close", "search-query", "search-next", "zoom", "terminal-text", "terminal-key", "terminal-key-repeat", "terminal-key-release", "profile-load", "profile-save", "profile-remove", "profile-export", "profile-transfer-update", "profile-import"]) {
+        for (const name of ["open", "cancel", "submit", "field-update", "lookup-host-key", "disconnect-request", "keep", "confirm-disconnect", "history-page", "review-open", "search-open", "search-close", "search-query", "search-next", "zoom", "terminal-text", "terminal-paste", "terminal-key", "terminal-key-repeat", "terminal-key-release", "profile-load", "profile-save", "profile-remove", "profile-export", "profile-transfer-update", "profile-import"]) {
             window.addEventListener(`kwing-connection-${name}`, callback);
         }
     }
@@ -845,6 +845,16 @@ pub fn install_connection_events(window: &super::MainWindow) {
                     .unwrap_or_default();
                 if !text.is_empty() {
                     window.invoke_send_text(text.into());
+                }
+            }
+            "kwing-connection-terminal-paste" => {
+                let text = js_sys::Reflect::get(&event, &"detail".into())
+                    .ok()
+                    .and_then(|detail| js_sys::Reflect::get(&detail, &"text".into()).ok())
+                    .and_then(|value| value.as_string())
+                    .unwrap_or_default();
+                if !text.is_empty() {
+                    window.invoke_request_terminal_paste(text.into());
                 }
             }
             "kwing-connection-terminal-key"
