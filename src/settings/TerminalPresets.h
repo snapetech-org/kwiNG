@@ -144,6 +144,7 @@ public:
     [[nodiscard]] Q_INVOKABLE QVariantMap reviewWindowsTerminalProfile(const QUrl &url, const QString &profileId) const;
     [[nodiscard]] Q_INVOKABLE QVariantMap reviewTabbyProfile(const QUrl &url, const QString &profileId) const;
     [[nodiscard]] Q_INVOKABLE QVariantMap reviewTermiusHost(const QUrl &url, const QString &profileId) const;
+    [[nodiscard]] Q_INVOKABLE QVariantMap reviewOpenSshHost(const QUrl &url, const QString &profileId) const;
     [[nodiscard]] Q_INVOKABLE QVariantMap reviewWindowsTerminalMenu(const QUrl &url) const;
     [[nodiscard]] Q_INVOKABLE QVariantMap reviewWindowsTerminalMenu(const QUrl &url, const QVariantMap &profileMappings) const;
     [[nodiscard]] Q_INVOKABLE QVariantMap reviewWindowsTerminalMenu(const QUrl &url,
@@ -167,6 +168,8 @@ public:
     Q_INVOKABLE bool importReviewedTabbyProfile(const QUrl &url, const QString &revision, const QString &profileId,
                                                 const QString &name, bool command);
     Q_INVOKABLE bool importReviewedTermiusHost(const QUrl &url, const QString &revision, const QString &profileId,
+                                               const QString &name, bool command);
+    Q_INVOKABLE bool importReviewedOpenSshHost(const QUrl &url, const QString &revision, const QString &profileId,
                                                const QString &name, bool command);
     [[nodiscard]] Q_INVOKABLE QVariantMap reviewPresetExport(const QString &name, bool command, bool directory, bool container, bool appearance,
                                                               bool profileKeyboardMappings = false) const;

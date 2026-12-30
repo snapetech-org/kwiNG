@@ -3,6 +3,7 @@
 
 #include "TerminalPresets.h"
 #include "ConfigSync_p.h"
+#include "OpenSshConfigImport_p.h"
 #include "TerminalPaletteModel.h"
 #include "TerminalSettings.h"
 #include "WorkflowStore.h"
@@ -1554,6 +1555,37 @@ QVariantList termiusHostChoices(const QByteArray &bytes)
                                    {QStringLiteral("group"), host->group}});
     }
     return choices;
+}
+
+QVariantList openSshHostChoices(const QByteArray &bytes, const QString &sourcePath)
+{
+    const auto imports = parseOpenSshConfigImport(bytes, sourcePath);
+    if (!imports)
+        return {};
+    QVariantList choices;
+    choices.reserve(imports->size());
+    for (const auto &host : *imports)
+        choices.append(QVariantMap{{QStringLiteral("id"), host.alias}, {QStringLiteral("name"), host.alias}});
+    return choices;
+}
+
+std::optional<OpenSshConfigImport> decodeOpenSshHostImport(const QByteArray &bytes, const QString &profileId, const QString &sourcePath)
+{
+    if (profileId.isEmpty())
+        return std::nullopt;
+    const auto imports = parseOpenSshConfigImport(bytes, sourcePath);
+    if (!imports)
+        return std::nullopt;
+    const auto host = std::find_if(imports->cbegin(), imports->cend(), [&profileId](const OpenSshConfigImport &candidate) {
+        return candidate.alias == profileId;
+    });
+    return host == imports->cend() ? std::nullopt : std::optional<OpenSshConfigImport>{*host};
+}
+
+QString openSshSourceRevision(const QByteArray &bytes, const QString &sourcePath)
+{
+    const auto imports = parseOpenSshConfigImport(bytes, sourcePath);
+    return imports && !imports->isEmpty() ? imports->constFirst().sourceRevision : hash(bytes);
 }
 
 std::optional<Import> decodeTermiusCsvImport(const QByteArray &bytes, const QString &profileId)
@@ -4574,8 +4606,15 @@ QVariantMap TerminalPresets::reviewPresetImport(const QUrl &url) const
     const auto incoming = QFileInfo(url.toLocalFile()).suffix().compare(QLatin1String("conf"), Qt::CaseInsensitive) == 0
         ? decodeKittyImport(bytes, url.toLocalFile())
         : decodeImport(bytes);
-    if (!incoming)
+    if (!incoming) {
+        const auto openSshHosts = parseOpenSshConfigImport(bytes, url.toLocalFile());
+        if (openSshHosts)
+            return {{QStringLiteral("valid"), false},
+                    {QStringLiteral("sourceFormat"), QStringLiteral("OpenSSH")},
+                    {QStringLiteral("profiles"), openSshHostChoices(bytes, url.toLocalFile())},
+                    {QStringLiteral("revision"), openSshHosts->constFirst().sourceRevision}};
         return {{QStringLiteral("valid"), false}};
+    }
     auto review = summary(incoming->name,
                           incoming->launch,
                           incoming->environmentCount,
@@ -4726,6 +4765,22 @@ QVariantMap TerminalPresets::reviewTermiusHost(const QUrl &url, const QString &p
     review.insert(QStringLiteral("sourceGroup"), imported->menuFolder);
     review.insert(QStringLiteral("revision"), hash(bytes));
     review.insert(QStringLiteral("conflict"), preset(imported->name).has_value());
+    return review;
+}
+
+QVariantMap TerminalPresets::reviewOpenSshHost(const QUrl &url, const QString &profileId) const
+{
+    const auto bytes = readImport(url);
+    const auto imported = decodeOpenSshHostImport(bytes, profileId, url.toLocalFile());
+    if (!imported)
+        return {{QStringLiteral("valid"), false},
+                {QStringLiteral("sourceFormat"), QStringLiteral("OpenSSH")},
+                {QStringLiteral("profiles"), openSshHostChoices(bytes, url.toLocalFile())},
+                {QStringLiteral("revision"), openSshSourceRevision(bytes, url.toLocalFile())}};
+    auto review = summary(imported->alias, imported->launch, 0, {}, {}, 0, -1, {}, {}, QStringLiteral("OpenSSH"), {}, imported->omittedFields);
+    review.insert(QStringLiteral("profileId"), imported->alias);
+    review.insert(QStringLiteral("revision"), imported->sourceRevision);
+    review.insert(QStringLiteral("conflict"), preset(imported->alias).has_value());
     return review;
 }
 QVariantMap TerminalPresets::reviewWindowsTerminalMenu(const QUrl &url) const
@@ -5509,6 +5564,24 @@ bool TerminalPresets::importReviewedTermiusHost(const QUrl &url,
     }
     setError({});
     return true;
+}
+
+bool TerminalPresets::importReviewedOpenSshHost(const QUrl &url,
+                                                const QString &revision,
+                                                const QString &profileId,
+                                                const QString &name,
+                                                bool command)
+{
+    const auto bytes = readImport(url);
+    const auto imported = decodeOpenSshHostImport(bytes, profileId, url.toLocalFile());
+    if (!imported || revision.isEmpty() || imported->sourceRevision != revision)
+        return setError(i18n("The OpenSSH config changed or cannot be read. Review the file again."));
+    if (!validName(name) || !WorkflowStore::validName(name) || name == builtinPresetName())
+        return setError(i18n("Choose a valid new preset name."));
+    refresh();
+    if (preset(name))
+        return setError(i18n("A preset with this name exists. Choose another name; imports never replace a preset."));
+    return savePreset(name, selectedLaunch(imported->launch, command, false, false), false);
 }
 QVariantMap TerminalPresets::reviewPresetExport(const QString &name,
                                                  bool command,

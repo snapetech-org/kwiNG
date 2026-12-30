@@ -34,6 +34,7 @@
 #include <QObject>
 #include <QPointF>
 #include <QPointer>
+#include <QProcess>
 #include <QSignalSpy>
 #include <QStyleHints>
 #include <QQmlComponent>
@@ -122,6 +123,7 @@ private Q_SLOTS:
     void kittyPresetImportReview();
     void tabbySshProfileImportReview();
     void termiusCsvHostImportReview();
+    void openSshConfigHostImportReview();
     void windowsTerminalDesktopWallpaperSource();
     void windowsTerminalIntenseTextStyle();
     void windowsTerminalBuiltInPaletteCatalog();
@@ -1877,6 +1879,174 @@ void ApplicationTest::termiusCsvHostImportReview()
     const auto malformedReview = fixture.presets.reviewPresetImport(QUrl::fromLocalFile(malformedPath));
     QVERIFY(!malformedReview.value(QStringLiteral("valid")).toBool());
     QVERIFY(malformedReview.value(QStringLiteral("profiles")).toList().isEmpty());
+}
+
+void ApplicationTest::openSshConfigHostImportReview()
+{
+    ApplicationFixture fixture;
+    QVERIFY(fixture.prepareShell());
+    QPointer<QQuickWindow> window{fixture.windows.launch(fixture.shell())};
+    QVERIFY(window);
+    QVERIFY(QTest::qWaitForWindowExposed(window));
+    auto *settings = window->findChild<QObject *>(QStringLiteral("settingsView"));
+    QVERIFY(settings);
+    QVERIFY(QMetaObject::invokeMethod(settings, "open", Q_ARG(QVariant, QVariant(QStringLiteral("presets")))));
+    auto *page = window->findChild<QObject *>(QStringLiteral("presetsSettings"));
+    QTRY_VERIFY(page);
+
+    QTemporaryDir source;
+    QVERIFY(source.isValid());
+    const QString marker = source.filePath(QStringLiteral("must-not-run"));
+    const QString filePath{source.filePath(QStringLiteral("config"))};
+    QDir includedDirectory{source.filePath(QStringLiteral("parts"))};
+    QVERIFY(includedDirectory.mkpath(QStringLiteral(".")));
+    QFile includedLocal{includedDirectory.filePath(QStringLiteral("01-local.conf"))};
+    QVERIFY(includedLocal.open(QIODevice::WriteOnly));
+    const QByteArray includedLocalBytes{"LocalForward 13307:db.internal.test:3307\nServerAliveInterval 99\n"};
+    QCOMPARE(includedLocal.write(includedLocalBytes), includedLocalBytes.size());
+    includedLocal.close();
+    QFile includedRemote{includedDirectory.filePath(QStringLiteral("02-remote.conf"))};
+    QVERIFY(includedRemote.open(QIODevice::WriteOnly));
+    const QByteArray includedRemoteBytes{"RemoteForward 127.0.0.1:19091 localhost:9091\n"};
+    QCOMPARE(includedRemote.write(includedRemoteBytes), includedRemoteBytes.size());
+    includedRemote.close();
+    const QByteArray bytes = QStringLiteral(
+                                 "Host *\n"
+                                 "  User shared\n"
+                                 "  ServerAliveInterval 15\n"
+                                 "Host gateway\n"
+                                 "  HostName jump.internal.test\n"
+                                 "  Port 2201\n"
+                                 "Host app-db\n"
+                                 "  HostName db.internal.test # inline comment\n"
+                                 "  User = ignored-user\n"
+                                 "  Port 2222\n"
+                                 "  IdentityFile \"~/.ssh/database key\"\n"
+                                 "  CertificateFile \"~/.ssh/database-cert.pub\"\n"
+                                 "  ProxyJump gateway\n"
+                                 "  ForwardAgent yes\n"
+                                 "  ForwardX11 yes\n"
+                                 "  ForwardX11Trusted yes\n"
+                                 "  LocalForward 127.0.0.1:13306 db.internal.test:3306\n"
+                                 "  LocalForward \"   \"\n"
+                                 "  RemoteForward 127.0.0.1:19090 localhost:9090\n"
+                                 "  DynamicForward 127.0.0.1:1080\n"
+                                 "  ServerAliveInterval 30\n"
+                                 "  ServerAliveCountMax 4\n"
+                                 "  ConnectTimeout 12\n"
+                                 "  PreferredAuthentications publickey,keyboard-interactive\n"
+                                 "  HostKeyAlgorithms ssh-ed25519\n"
+                                 "  StrictHostKeyChecking accept-new\n"
+                                 "  Compression yes\n"
+                                 "  ProxyCommand touch %1\n"
+                                 "  RemoteCommand touch %1\n"
+                                 "  Include %2/parts/*.conf\n"
+                                 "  Include $HOME/not-expanded.conf\n"
+                                 "Match exec \"touch %1\"\n"
+                                 "  User match-user\n"
+                                 "  Include %2/parts/*.conf\n")
+                                 .arg(marker, source.path())
+                                 .toUtf8();
+    QByteArray configBytes = bytes;
+    configBytes.append("Host blocked !blocked\n  User never-imported\n");
+    {
+        QFile rewrite{filePath};
+        QVERIFY(rewrite.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        QCOMPARE(rewrite.write(configBytes), configBytes.size());
+    }
+    const QByteArray importedBytes = configBytes;
+
+    auto *review = page->findChild<QObject *>(QStringLiteral("presetTransferReview"));
+    QVERIFY(review);
+    const QUrl fileUrl{QUrl::fromLocalFile(filePath)};
+    QVERIFY(QMetaObject::invokeMethod(review, "openImport", Q_ARG(QUrl, fileUrl), Q_ARG(QString, QString{})));
+    auto plan = review->property("review").toMap();
+    QVERIFY(!plan.value(QStringLiteral("valid")).toBool());
+    QCOMPARE(plan.value(QStringLiteral("sourceFormat")).toString(), QStringLiteral("OpenSSH"));
+    QCOMPARE(plan.value(QStringLiteral("profiles")).toList().size(), 2);
+    auto *selector = page->findChild<QObject *>(QStringLiteral("openSshHostSelector"));
+    QVERIFY(selector);
+    selector->setProperty("currentIndex", 1);
+    QVERIFY(QMetaObject::invokeMethod(review, "chooseWindowsTerminalProfile"));
+    plan = review->property("review").toMap();
+    QVERIFY(plan.value(QStringLiteral("valid")).toBool());
+    QCOMPARE(plan.value(QStringLiteral("sourceFormat")).toString(), QStringLiteral("OpenSSH"));
+    QCOMPARE(plan.value(QStringLiteral("name")).toString(), QStringLiteral("app-db"));
+    const QStringList command = plan.value(QStringLiteral("command")).toStringList();
+    QCOMPARE(command.first(), QStringLiteral("ssh"));
+    QCOMPARE(command.at(1), QStringLiteral("-F"));
+    QCOMPARE(command.at(2), QProcess::nullDevice());
+    QVERIFY(command.contains(QStringLiteral("-l")));
+    QVERIFY(command.contains(QStringLiteral("shared")));
+    QVERIFY(command.contains(QStringLiteral("-p")));
+    QVERIFY(command.contains(QStringLiteral("2222")));
+    QVERIFY(command.contains(QStringLiteral("~/.ssh/database key")));
+    QVERIFY(command.contains(QStringLiteral("CertificateFile=~/.ssh/database-cert.pub")));
+    QVERIFY(command.contains(QStringLiteral("shared@jump.internal.test:2201")));
+    QVERIFY(command.contains(QStringLiteral("-A")));
+    QVERIFY(command.contains(QStringLiteral("-Y")));
+    QVERIFY(command.contains(QStringLiteral("-L")));
+    QVERIFY(command.contains(QStringLiteral("127.0.0.1:13306:db.internal.test:3306")));
+    QVERIFY(command.contains(QStringLiteral("13307:db.internal.test:3307")));
+    QVERIFY(command.contains(QStringLiteral("-R")));
+    QVERIFY(command.contains(QStringLiteral("127.0.0.1:19090:localhost:9090")));
+    QVERIFY(command.contains(QStringLiteral("127.0.0.1:19091:localhost:9091")));
+    QVERIFY(command.contains(QStringLiteral("-D")));
+    QVERIFY(command.contains(QStringLiteral("127.0.0.1:1080")));
+    QVERIFY(command.contains(QStringLiteral("ServerAliveInterval=15")));
+    QVERIFY(command.contains(QStringLiteral("ServerAliveCountMax=4")));
+    QVERIFY(command.contains(QStringLiteral("ConnectTimeout=12")));
+    QVERIFY(command.contains(QStringLiteral("PreferredAuthentications=publickey,keyboard-interactive")));
+    QVERIFY(command.contains(QStringLiteral("HostKeyAlgorithms=ssh-ed25519")));
+    QVERIFY(command.contains(QStringLiteral("StrictHostKeyChecking=accept-new")));
+    QVERIFY(command.contains(QStringLiteral("-C")));
+    QCOMPARE(command.constLast(), QStringLiteral("db.internal.test"));
+    const QStringList omitted = plan.value(QStringLiteral("omittedFields")).toStringList();
+    QVERIFY(omitted.contains(QStringLiteral("Include paths with dynamic tokens or excessive globs are not expanded")));
+    QVERIFY(omitted.contains(QStringLiteral("Include directives inside Match blocks are not evaluated")));
+    QVERIFY(omitted.contains(QStringLiteral("Match conditions (including exec) are not evaluated")));
+    QVERIFY(omitted.contains(QStringLiteral("options.proxycommand (not imported or executed)")));
+    QVERIFY(omitted.contains(QStringLiteral("options.remotecommand (not imported or executed)")));
+    QVERIFY(omitted.contains(QStringLiteral("options.localforward (unsupported forwarding form)")));
+    QVERIFY(!command.join(QLatin1Char(' ')).contains(marker));
+    QVERIFY(!omitted.join(QLatin1Char(' ')).contains(marker));
+    QVERIFY(!QFileInfo::exists(marker));
+
+    auto *nameField = page->findChild<QObject *>(QStringLiteral("presetTransferName"));
+    auto *includeCommand = page->findChild<QObject *>(QStringLiteral("presetImportCommand"));
+    QVERIFY(nameField && includeCommand);
+    nameField->setProperty("text", QStringLiteral("Imported OpenSSH database"));
+    includeCommand->setProperty("checked", true);
+    QVERIFY(QMetaObject::invokeMethod(review, "commit"));
+    QTRY_VERIFY(fixture.presets.preset(QStringLiteral("Imported OpenSSH database")).has_value());
+    QCOMPARE(fixture.presets.preset(QStringLiteral("Imported OpenSSH database"))->launch.command, command);
+    QVERIFY(!QFileInfo::exists(marker));
+
+    QFile includedChange{includedDirectory.filePath(QStringLiteral("01-local.conf"))};
+    QVERIFY(includedChange.open(QIODevice::WriteOnly | QIODevice::Truncate));
+    const QByteArray changedIncludedBytes{"LocalForward 13309:db.internal.test:3309\n"};
+    QCOMPARE(includedChange.write(changedIncludedBytes), changedIncludedBytes.size());
+    includedChange.close();
+    QVERIFY(!fixture.presets.importReviewedOpenSshHost(fileUrl,
+                                                       plan.value(QStringLiteral("revision")).toString(),
+                                                       QStringLiteral("app-db"),
+                                                       QStringLiteral("Stale Included OpenSSH host"),
+                                                       true));
+    QVERIFY(!fixture.presets.preset(QStringLiteral("Stale Included OpenSSH host")));
+
+    QFile file{filePath};
+    QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+    QByteArray changedBytes = importedBytes;
+    changedBytes.append("# changed after review\n");
+    QCOMPARE(file.write(changedBytes), changedBytes.size());
+    file.close();
+    QVERIFY(!fixture.presets.importReviewedOpenSshHost(fileUrl,
+                                                       plan.value(QStringLiteral("revision")).toString(),
+                                                       QStringLiteral("app-db"),
+                                                       QStringLiteral("Stale OpenSSH host"),
+                                                       true));
+    QVERIFY(!fixture.presets.preset(QStringLiteral("Stale OpenSSH host")));
+    QVERIFY(fixture.presets.removePreset(QStringLiteral("Imported OpenSSH database")));
 }
 
 void ApplicationTest::windowsTerminalPresetImportReview()

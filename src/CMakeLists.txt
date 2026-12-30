@@ -41,6 +41,7 @@ add_library(kwi-core STATIC
     settings/TerminalSettings.cpp settings/SettingsConstraints_p.h
     settings/LaunchSettings.cpp
     settings/TerminalPresets.cpp
+    settings/OpenSshConfigImport.cpp settings/OpenSshConfigImport_p.h
     settings/PresetEditor.cpp
     settings/TerminalPaletteModel.cpp
 )
