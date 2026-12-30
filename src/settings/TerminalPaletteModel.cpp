@@ -52,8 +52,8 @@ struct ImportedScheme {
     QColor boldForeground{};
     QColor cursor{};
     QColor cursorText{};
-    std::array<QColor, 16> ansi{};
-    std::array<bool, 16> hasAnsi{};
+    std::array<QColor, 256> ansi{};
+    std::array<bool, 256> hasAnsi{};
 };
 
 QColor importedColor(QString value)
@@ -173,12 +173,15 @@ bool parseItermScheme(const QByteArray &bytes, ImportedScheme &scheme)
 
     const auto colors = root.toMap();
     scheme.format = QStringLiteral("iTerm2");
-    for (int index = 0; index < 16; ++index) {
-        const QColor color{itermColor(colors.value(QStringLiteral("Ansi %1 Color").arg(index)))};
-        if (color.isValid()) {
-            scheme.ansi[index] = color;
-            scheme.hasAnsi[index] = true;
-        }
+    for (int index = 0; index < 256; ++index) {
+        const QString key{QStringLiteral("Ansi %1 Color").arg(index)};
+        if (!colors.contains(key))
+            continue;
+        const QColor color{itermColor(colors.value(key))};
+        if (!color.isValid())
+            return false;
+        scheme.ansi[index] = color;
+        scheme.hasAnsi[index] = true;
     }
     const auto set = [&colors, &scheme](const QString &source, const QString &target) {
         const QColor color{itermColor(colors.value(source))};
@@ -273,7 +276,7 @@ bool parseTextScheme(const QByteArray &bytes, const QString &extension, Imported
                     return false;
                 bool ok = false;
                 const int index = match.captured(1).toInt(&ok);
-                if (!ok || index > 255 || (index < 16 && !setImportedColor(scheme, {}, match.captured(2), index)))
+                if (!ok || index > 255 || !setImportedColor(scheme, {}, match.captured(2), index))
                     return false;
             } else if (key == QLatin1String("foreground") || key == QLatin1String("background") || key == QLatin1String("selection-foreground")
                        || key == QLatin1String("selection-background") || key == QLatin1String("cursor-color") || key == QLatin1String("cursor-text")
@@ -291,7 +294,7 @@ bool parseTextScheme(const QByteArray &bytes, const QString &extension, Imported
         if (paletteMatch.hasMatch()) {
             bool ok = false;
             const int index = paletteMatch.captured(1).toInt(&ok);
-            if (!ok || index > 255 || (index < 16 && !setImportedColor(scheme, {}, match.captured(2), index)))
+            if (!ok || index > 255 || !setImportedColor(scheme, {}, match.captured(2), index))
                 return false;
         } else if (key == QLatin1String("foreground") || key == QLatin1String("background") || key == QLatin1String("selection_foreground")
                    || key == QLatin1String("selection_background") || key == QLatin1String("cursor") || key == QLatin1String("cursor_text_color")) {
@@ -501,10 +504,15 @@ bool TerminalPaletteModel::importScheme(const QUrl &url)
     }
 
     QVariantList ansi;
-    ansi.reserve(16);
-    for (int index = 0; index < 16; ++index) {
-        if (!imported.hasAnsi[index])
-            imported.ansi[index] = imported.ansi[index % 8];
+    ansi.reserve(256);
+    const auto defaults = terminalColors(QStringLiteral("system"), QGuiApplication::palette()).ansi;
+    for (int index = 0; index < 256; ++index) {
+        if (!imported.hasAnsi[index]) {
+            if (index < 16)
+                imported.ansi[index] = imported.ansi[index % 8];
+            else
+                imported.ansi[index] = QColor::fromRgb(defaults.at(index));
+        }
         ansi.append(imported.ansi[index]);
     }
     const auto appPalette = QGuiApplication::palette();
@@ -552,10 +560,15 @@ QString TerminalPaletteModel::importWindowsTerminalScheme(const QVariantMap &sch
     const QColor foreground{scheme.value(QStringLiteral("foreground")).toString()};
     const QColor background{scheme.value(QStringLiteral("background")).toString()};
     const auto sourceAnsi = scheme.value(QStringLiteral("ansi")).toList();
+    const auto defaults = terminalColors(QStringLiteral("system"), QGuiApplication::palette()).ansi;
     QVariantList ansi;
-    ansi.reserve(sourceAnsi.size());
-    for (const auto &value : sourceAnsi) {
-        const QColor color{value.toString()};
+    if (sourceAnsi.size() != 16 && sourceAnsi.size() != 256) {
+        setError(i18nc("@info", "The Windows Terminal color scheme is incomplete."));
+        return {};
+    }
+    ansi.reserve(256);
+    for (int index = 0; index < 256; ++index) {
+        const QColor color = index < sourceAnsi.size() ? QColor{sourceAnsi.at(index).toString()} : QColor::fromRgb(defaults.at(index));
         if (!color.isValid() || color.alpha() != 255) {
             setError(i18nc("@info", "The Windows Terminal color scheme contains an invalid palette color."));
             return {};
@@ -568,7 +581,7 @@ QString TerminalPaletteModel::importWindowsTerminalScheme(const QVariantMap &sch
     const QColor cursor = cursorValue.isValid() ? QColor{cursorValue.toString()} : QColor{};
     if (!foreground.isValid() || !background.isValid() || foreground.alpha() != 255 || background.alpha() != 255
         || (selectionValue.isValid() && (!selectionBackground.isValid() || selectionBackground.alpha() != 255))
-        || (cursorValue.isValid() && (!cursor.isValid() || cursor.alpha() != 255)) || ansi.size() != 16) {
+        || (cursorValue.isValid() && (!cursor.isValid() || cursor.alpha() != 255))) {
         setError(i18nc("@info", "The Windows Terminal color scheme is incomplete."));
         return {};
     }
@@ -633,11 +646,25 @@ bool TerminalPaletteModel::exportScheme(const QString &id, const QUrl &url)
             setError(i18nc("@info", "Could not export the color scheme."));
             return false;
         }
-        for (int index = 0; index < colors.ansi.size(); ++index) {
+        for (int index = 0; index < qMin(colors.ansi.size(), 16); ++index) {
             const auto group = QByteArray("Color") + QByteArray::number(index % 8) + (index >= 8 ? QByteArray("Intense") : QByteArray{});
             if (!writeColor(group, QColor::fromRgb(colors.ansi[index]))) {
                 setError(i18nc("@info", "Could not export the color scheme."));
                 return false;
+            }
+        }
+        if (colors.ansi.size() > 16) {
+            if (!write("[ExtendedColors]\n")) {
+                setError(i18nc("@info", "Could not export the color scheme."));
+                return false;
+            }
+            for (int index = 16; index < qMin(colors.ansi.size(), 256); ++index) {
+                const auto line = QByteArray("Color") + QByteArray::number(index) + '='
+                    + QColor::fromRgb(colors.ansi[index]).name(QColor::HexRgb).toLatin1() + '\n';
+                if (!write(line)) {
+                    setError(i18nc("@info", "Could not export the color scheme."));
+                    return false;
+                }
             }
         }
         if (colors.faint) {
@@ -803,7 +830,8 @@ bool TerminalPaletteModel::saveScheme(const QString &id,
         }
     }
 
-    if ((boldForeground.isValid() && boldForeground.alpha() != 255) || ansi.size() != 16 || (cursor.isValid() && cursor.alpha() != 255)
+    if ((boldForeground.isValid() && boldForeground.alpha() != 255) || (ansi.size() != 16 && ansi.size() != 256)
+        || (cursor.isValid() && cursor.alpha() != 255)
         || (cursorText.isValid() && cursorText.alpha() != 255) || std::any_of(colors.cbegin(), colors.cend(), [](const QColor &color) {
                return !color.isValid() || color.alpha() != 255;
            })) {
@@ -872,10 +900,21 @@ bool TerminalPaletteModel::saveScheme(const QString &id,
         writeOptionalColor(groupName + QStringLiteral("Faint"), value.value<QColor>());
     }
 
+    const auto defaults = terminalColors(QStringLiteral("system"), QGuiApplication::palette()).ansi;
+    QVector<QColor> completeAnsi;
+    completeAnsi.reserve(256);
+    for (const auto color : defaults)
+        completeAnsi.append(QColor::fromRgb(color));
+    for (int index = 0; index < ansi.size(); ++index)
+        completeAnsi[index] = ansi.at(index).value<QColor>();
+
     for (int index{0}; index < 16; ++index) {
         KConfigGroup(&config, QStringLiteral("Color%1%2").arg(index % 8).arg(index >= 8 ? QStringLiteral("Intense") : QString{}))
-            .writeEntry("Color", colors[index + 4]);
+            .writeEntry("Color", completeAnsi[index]);
     }
+    auto extendedColors = config.group(QStringLiteral("ExtendedColors"));
+    for (int index = 16; index < 256; ++index)
+        extendedColors.writeEntry(QStringLiteral("Color%1").arg(index), completeAnsi[index]);
 
     if (!syncConfig(config)) {
         setError(i18nc("@info", "The color scheme could not be saved."));

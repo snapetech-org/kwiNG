@@ -25,6 +25,7 @@ public:
 private Q_SLOTS:
     void loadsKonsoleColors();
     void loadsCursorAndSelectionColors();
+    void loadsExtendedAnsiColors();
 };
 
 // Color schemes load correctly without a GUI application.
@@ -77,6 +78,25 @@ void TerminalColorsTest::loadsCursorAndSelectionColors()
     const auto blankPalette = QPalette{};
     QCOMPARE(withoutCursorAndSelection->colors.selectionForeground, blankPalette.color(QPalette::Active, QPalette::HighlightedText));
     QCOMPARE(withoutCursorAndSelection->colors.selectionBackground, blankPalette.color(QPalette::Active, QPalette::Highlight));
+}
+
+void TerminalColorsTest::loadsExtendedAnsiColors()
+{
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const QString path{directory.filePath(QStringLiteral("extended.colorscheme"))};
+    QFile file{path};
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    const QByteArray contents{"[Foreground]\nColor=255,255,255\n[Background]\nColor=0,0,0\n[ExtendedColors]\nColor255=18,52,86\n"};
+    QCOMPARE(file.write(contents), contents.size());
+    file.close();
+
+    const auto palette = Kwi::loadTerminalPaletteFile(path, QPalette{});
+    QVERIFY(palette);
+    QCOMPARE(palette->colors.ansi.size(), 256);
+    QCOMPARE(palette->colors.ansi.at(16), qRgb(0, 0, 0));
+    QCOMPARE(palette->colors.ansi.at(231), qRgb(255, 255, 255));
+    QCOMPARE(palette->colors.ansi.at(255), qRgb(18, 52, 86));
 }
 
 QTEST_GUILESS_MAIN(TerminalColorsTest)

@@ -85,7 +85,23 @@ QVector<QRgb> defaultAnsiColors(const QColor &background)
                                            0xff007a85,
                                            0xffffffff};
     const bool light{KColorUtils::contrastRatio(background, Qt::black) > KColorUtils::contrastRatio(background, Qt::white)};
-    auto colors = light ? onLight : onDark;
+    QVector<QRgb> colors;
+    colors.reserve(256);
+    const auto basePalette = light ? onLight : onDark;
+    for (const auto color : basePalette)
+        colors.append(color);
+
+    // Keep the standard xterm 256-color cube and grayscale ramp in every
+    // scheme unless a source explicitly overrides those extended slots.
+    constexpr std::array<int, 6> levels{0, 95, 135, 175, 215, 255};
+    for (const int red : levels)
+        for (const int green : levels)
+            for (const int blue : levels)
+                colors.append(qRgb(red, green, blue));
+    for (int index = 0; index < 24; ++index) {
+        const int gray = 8 + index * 10;
+        colors.append(qRgb(gray, gray, gray));
+    }
 
     // Aim for 5:1 contrast.
     constexpr std::array adjustable{1, 2, 3, 4, 5, 6, 8, 9, 10, 11, 12, 13, 14};
@@ -275,6 +291,17 @@ std::optional<TerminalPalette> loadTerminalPaletteFile(const QString &path, cons
             return std::nullopt;
         }
 
+        result.ansi[index] = color.rgb();
+    }
+
+    const auto extended = config.group(QStringLiteral("ExtendedColors"));
+    for (int index = 16; index < 256; ++index) {
+        const QString key{QStringLiteral("Color%1").arg(index)};
+        if (!extended.hasKey(key))
+            continue;
+        const QColor color{extended.readEntry(key, QColor{})};
+        if (!color.isValid())
+            return std::nullopt;
         result.ansi[index] = color.rgb();
     }
 

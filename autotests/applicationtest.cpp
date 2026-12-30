@@ -7,6 +7,7 @@
 #include "TerminalSession.h"
 #include "TerminalTab.h"
 #include "TerminalView.h"
+#include "TerminalColors.h"
 #include "WindowManager.h"
 #include "settings/AutomationGrantStore.h"
 #include "settings/TerminalPaletteModel.h"
@@ -144,12 +145,16 @@ void ApplicationTest::terminalThemeImport_data()
     for (int index = 0; index < 8; ++index)
         kitty += QStringLiteral("color%1 %2\n").arg(index).arg(ansi.at(index));
     QTest::newRow("kitty base palette") << QStringLiteral("kitty.conf") << kitty.toUtf8() << true;
+    QTest::newRow("kitty extended palette") << QStringLiteral("kitty-extended.conf")
+                                               << (kitty + QStringLiteral("color255 #654321\n")).toUtf8() << true;
 
     QString ghostty{
         QStringLiteral("foreground = #dddddd\nbackground = #111111\nselection-foreground = #222222\nselection-background = #333333\ncursor-color = #eeeeee\n")};
     for (int index = 0; index < ansi.size(); ++index)
         ghostty += QStringLiteral("palette = %1=%2\n").arg(index).arg(ansi.at(index));
     QTest::newRow("Ghostty theme") << QStringLiteral("Ghostty Theme") << ghostty.toUtf8() << true;
+    QTest::newRow("Ghostty extended palette") << QStringLiteral("ghostty-extended.conf")
+                                                 << (ghostty + QStringLiteral("palette = 255=#123456\n")).toUtf8() << true;
 
     QString alacritty{QStringLiteral("[colors.primary]\nforeground = \"#dddddd\"\nbackground = \"#111111\"\nbright_foreground = \"#eeeeee\"\n")};
     const QStringList names{QStringLiteral("black"),
@@ -187,6 +192,10 @@ void ApplicationTest::terminalThemeImport_data()
         iterm += itermColor(QStringLiteral("Ansi %1 Color").arg(index), QColor{ansi.at(index)});
     iterm += QStringLiteral("</dict></plist>");
     QTest::newRow("iTerm2 plist") << QStringLiteral("theme.itermcolors") << iterm.toUtf8() << true;
+    QString itermExtended{iterm};
+    itermExtended.insert(itermExtended.lastIndexOf(QStringLiteral("</dict></plist>")),
+                         itermColor(QStringLiteral("Ansi 255 Color"), QColor{QStringLiteral("#abcdef")}));
+    QTest::newRow("iTerm2 extended palette") << QStringLiteral("theme-extended.itermcolors") << itermExtended.toUtf8() << true;
 
     QTest::newRow("incomplete palette") << QStringLiteral("incomplete.conf") << QByteArrayLiteral("foreground #ffffff\nbackground #000000\ncolor0 #000000\n")
                                         << false;
@@ -220,12 +229,29 @@ void ApplicationTest::terminalThemeImport()
     QCOMPARE(data.value(QStringLiteral("background")).value<QColor>(), QColor{QStringLiteral("#111111")});
     QCOMPARE(data.value(QStringLiteral("selectionForeground")).value<QColor>(), QColor{QStringLiteral("#222222")});
     QCOMPARE(data.value(QStringLiteral("selectionBackground")).value<QColor>(), QColor{QStringLiteral("#333333")});
-    QCOMPARE(data.value(QStringLiteral("ansi")).toList().size(), 16);
+    QCOMPARE(data.value(QStringLiteral("ansi")).toList().size(), 256);
     QCOMPARE(data.value(QStringLiteral("ansi")).toList().at(0).value<QColor>(), QColor{QStringLiteral("#000000")});
-    if (fileName == QLatin1String("kitty.conf")) {
+    if (fileName == QLatin1String("kitty.conf") || fileName == QLatin1String("kitty-extended.conf")) {
         QCOMPARE(data.value(QStringLiteral("ansi")).toList().at(8).value<QColor>(), QColor{QStringLiteral("#000000")});
     } else {
         QCOMPARE(data.value(QStringLiteral("ansi")).toList().at(15).value<QColor>(), QColor{QStringLiteral("#ffffff")});
+    }
+    const auto extendedColor = data.value(QStringLiteral("ansi")).toList().at(255).value<QColor>();
+    if (fileName == QLatin1String("ghostty-extended.conf")) {
+        QCOMPARE(extendedColor, QColor{QStringLiteral("#123456")});
+        QTemporaryDir exported;
+        QVERIFY(exported.isValid());
+        const auto outputPath = exported.filePath(QStringLiteral("roundtrip.colorscheme"));
+        QVERIFY(fixture.palettes.exportScheme(fixture.settings.colorScheme(), QUrl::fromLocalFile(outputPath)));
+        const auto roundtrip = Kwi::loadTerminalPaletteFile(outputPath, QGuiApplication::palette());
+        QVERIFY(roundtrip);
+        QCOMPARE(roundtrip->colors.ansi.at(255), qRgb(18, 52, 86));
+    } else if (fileName == QLatin1String("kitty-extended.conf")) {
+        QCOMPARE(extendedColor, QColor{QStringLiteral("#654321")});
+    } else if (fileName == QLatin1String("theme-extended.itermcolors")) {
+        QCOMPARE(extendedColor, QColor{QStringLiteral("#abcdef")});
+    } else {
+        QCOMPARE(data.value(QStringLiteral("ansi")).toList().at(255).value<QColor>(), QColor{QStringLiteral("#eeeeee")});
     }
 }
 
@@ -262,7 +288,7 @@ void ApplicationTest::windowsTerminalBuiltInPaletteCatalog()
         const auto data = fixture.palettes.schemeData(found->toMap().value(QStringLiteral("id")).toString());
         QVERIFY(data.value(QStringLiteral("foreground")).value<QColor>().isValid());
         QVERIFY(data.value(QStringLiteral("background")).value<QColor>().isValid());
-        QCOMPARE(data.value(QStringLiteral("ansi")).toList().size(), 16);
+        QCOMPARE(data.value(QStringLiteral("ansi")).toList().size(), 256);
     }
 }
 

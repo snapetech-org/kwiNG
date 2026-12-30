@@ -31,6 +31,7 @@ Controls.Dialog {
     property color cursorTextColor
     property var ansi: []
     property var faintColors: ({})
+    property bool showExtendedAnsiColors: false
     readonly property var colorNames: [KI18n.i18nc("@label:color", "Black"), KI18n.i18nc("@label:color", "Red"), KI18n.i18nc("@label:color", "Green"), KI18n.i18nc("@label:color", "Yellow"), KI18n.i18nc("@label:color", "Blue"), KI18n.i18nc("@label:color", "Magenta"), KI18n.i18nc("@label:color", "Cyan"), KI18n.i18nc("@label:color", "White")]
     readonly property var brightColorNames: [KI18n.i18nc("@label:color", "Bright Black"), KI18n.i18nc("@label:color", "Bright Red"), KI18n.i18nc("@label:color", "Bright Green"), KI18n.i18nc("@label:color", "Bright Yellow"), KI18n.i18nc("@label:color", "Bright Blue"), KI18n.i18nc("@label:color", "Bright Magenta"), KI18n.i18nc("@label:color", "Bright Cyan"), KI18n.i18nc("@label:color", "Bright White")]
     readonly property var faintColorNames: [KI18n.i18nc("@label:color", "Faint Black"), KI18n.i18nc("@label:color", "Faint Red"), KI18n.i18nc("@label:color", "Faint Green"), KI18n.i18nc("@label:color", "Faint Yellow"), KI18n.i18nc("@label:color", "Faint Blue"), KI18n.i18nc("@label:color", "Faint Magenta"), KI18n.i18nc("@label:color", "Faint Cyan"), KI18n.i18nc("@label:color", "Faint White")]
@@ -138,7 +139,7 @@ Controls.Dialog {
         PaletteColorButton {
             objectName: "schemeAnsiButton" + colorEntry.colorIndex
             Layout.preferredWidth: colorForm.colorColumnWidth
-            color: root.ansi.length === 16 ? root.ansi[colorEntry.colorIndex] : "black"
+            color: root.ansi.length >= 16 ? root.ansi[colorEntry.colorIndex] : "black"
             dialogTitle: colorEntry.colorName
             Accessible.name: colorEntry.colorName
 
@@ -148,7 +149,7 @@ Controls.Dialog {
         PaletteColorButton {
             objectName: "schemeAnsiButton" + (colorEntry.colorIndex + 8)
             Layout.preferredWidth: colorForm.colorColumnWidth
-            color: root.ansi.length === 16 ? root.ansi[colorEntry.colorIndex + 8] : "black"
+            color: root.ansi.length >= 16 ? root.ansi[colorEntry.colorIndex + 8] : "black"
             dialogTitle: root.brightColorNames[colorEntry.colorIndex]
             Accessible.name: dialogTitle
 
@@ -158,7 +159,7 @@ Controls.Dialog {
         FaintColorControl {
             group: "Color" + colorEntry.colorIndex
             colorName: root.faintColorNames[colorEntry.colorIndex]
-            normalColor: root.ansi.length === 16 ? root.ansi[colorEntry.colorIndex] : "black"
+            normalColor: root.ansi.length >= 16 ? root.ansi[colorEntry.colorIndex] : "black"
         }
     }
 
@@ -180,6 +181,7 @@ Controls.Dialog {
         cursorTextColor = scheme.cursorText;
         ansi = scheme.ansi;
         faintColors = scheme.faintColors;
+        showExtendedAnsiColors = false;
         root.terminalPalettes.clearError();
         open();
     }
@@ -326,7 +328,7 @@ Controls.Dialog {
                         columns: 8
 
                         Repeater {
-                            model: root.ansi.length === 16 ? 24 : 0
+                            model: root.ansi.length >= 16 ? 24 : 0
 
                             Controls.Label {
                                 required property int index
@@ -495,6 +497,35 @@ Controls.Dialog {
                         required property int index
 
                         colorIndex: index
+                    }
+                }
+            }
+
+            Controls.CheckBox {
+                objectName: "showExtendedAnsiColorsCheckBox"
+                text: KI18n.i18nc("@option:check", "Edit extended ANSI colors (16–255)")
+                visible: root.ansi.length >= 256
+                checked: root.showExtendedAnsiColors
+                onToggled: root.showExtendedAnsiColors = checked
+            }
+
+            GridLayout {
+                objectName: "extendedAnsiColorsGrid"
+                Layout.fillWidth: true
+                columns: 8
+
+                Repeater {
+                    model: root.showExtendedAnsiColors && root.ansi.length >= 256 ? 240 : 0
+
+                    PaletteColorButton {
+                        required property int index
+
+                        objectName: "schemeExtendedAnsiButton" + (index + 16)
+                        color: root.ansi[index + 16]
+                        dialogTitle: KI18n.i18nc("@title:window ANSI color index", "ANSI color %1", index + 16)
+                        Accessible.name: dialogTitle
+
+                        onAccepted: color => root.setAnsiColor(index + 16, color)
                     }
                 }
             }

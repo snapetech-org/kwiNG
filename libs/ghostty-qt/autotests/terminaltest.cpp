@@ -145,6 +145,18 @@ private Q_SLOTS:
         QVERIFY(replies.isEmpty());
     }
 
+    void extendedAnsiPaletteRendersIndexedText()
+    {
+        Terminal terminal{4,2};
+        QVector<QRgb> palette(256,qRgb(0,0,0));
+        palette[255]=qRgb(18,52,86);
+        terminal.setColors(Qt::white,Qt::black,palette);
+        QVERIFY(terminal.feed("\x1b[38;5;255mX"));
+        Frame frame;
+        QVERIFY(terminal.snapshot(frame));
+        QCOMPARE(frame.rows.at(0).at(0).foreground,qRgb(18,52,86));
+    }
+
     void boldDefaultForegroundRespectsCellStyles_data()
     {
         QTest::addColumn<bool>("boldFont");

@@ -1858,7 +1858,7 @@ SettingsPage {
         }
         function deriveWindowsTerminalPalette(baseId: string, role: string, overrides: var): string {
             const base = root.terminalPalettes.schemeData(baseId);
-            if (!base || !base.ansi || base.ansi.length !== 16) return "";
+            if (!base || !base.ansi || base.ansi.length < 16) return "";
             const data = {
                 name: (base.name ?? "Windows Terminal palette") + " · " + review.name + " overrides",
                 foreground: colorString(base.foreground),
