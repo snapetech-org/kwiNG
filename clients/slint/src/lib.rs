@@ -53,6 +53,7 @@ pub fn run() {
 
 pub(crate) fn initialize_window(window: &MainWindow) {
     appearance::select_initial_locale();
+    refresh_saved_settings_profiles(window);
     window.set_locale_names(
         std::rc::Rc::new(slint::VecModel::from(appearance::locale_names())).into(),
     );
@@ -72,6 +73,53 @@ pub(crate) fn initialize_window(window: &MainWindow) {
     window.on_save_font(appearance::save);
     window.set_app_shortcuts(appearance::load_app_shortcuts());
     window.on_save_app_shortcuts(appearance::save_app_shortcuts);
+    let save_named_profile_window = window.as_weak();
+    window.on_save_named_settings_profile(move |name, replace| {
+        let Some(window) = save_named_profile_window.upgrade() else {
+            return false;
+        };
+        match appearance::save_named_settings_profile(name.as_str(), replace) {
+            Ok(saved_name) => {
+                refresh_saved_settings_profiles(&window);
+                window.set_selected_settings_profile(saved_name.clone().into());
+                window.set_settings_profile_name(saved_name.into());
+                window.set_settings_profile_status(
+                    "Saved named settings profile on this device.".into(),
+                );
+                true
+            }
+            Err(error) => {
+                window.set_settings_profile_status(error.into());
+                false
+            }
+        }
+    });
+    window.on_load_named_settings_profile(|name| {
+        appearance::named_settings_profile_json(name.as_str())
+            .unwrap_or_default()
+            .into()
+    });
+    let remove_named_profile_window = window.as_weak();
+    window.on_remove_named_settings_profile(move |name| {
+        let Some(window) = remove_named_profile_window.upgrade() else {
+            return false;
+        };
+        match appearance::remove_named_settings_profile(name.as_str()) {
+            Ok(removed_name) => {
+                refresh_saved_settings_profiles(&window);
+                if window.get_selected_settings_profile().as_str() == removed_name {
+                    window.set_selected_settings_profile("".into());
+                    window.set_settings_profile_name("".into());
+                }
+                window.set_settings_profile_status("Removed saved settings profile.".into());
+                true
+            }
+            Err(error) => {
+                window.set_settings_profile_status(error.into());
+                false
+            }
+        }
+    });
     let pending_settings_profile =
         std::rc::Rc::new(std::cell::RefCell::new(None::<appearance::SettingsProfile>));
     let export_settings_window = window.as_weak();
@@ -303,6 +351,14 @@ fn refresh_saved_profiles(window: &MainWindow) {
     let profile_json = serde_json::to_string(&profiles).unwrap_or_else(|_| "[]".to_owned());
     window.set_saved_profile_json(profile_json.into());
     window.set_saved_profiles(std::rc::Rc::new(slint::VecModel::from(names)).into());
+}
+
+fn refresh_saved_settings_profiles(window: &MainWindow) {
+    let names = appearance::saved_settings_profile_names()
+        .into_iter()
+        .map(Into::into)
+        .collect::<Vec<slint::SharedString>>();
+    window.set_saved_settings_profiles(std::rc::Rc::new(slint::VecModel::from(names)).into());
 }
 
 pub(crate) fn refresh_saved_workspace_layouts(window: &MainWindow) {
@@ -649,6 +705,20 @@ mod accessibility_tests {
     use super::*;
     use i_slint_backend_testing::{AccessibleRole, ElementHandle};
 
+    fn accessible_id_at_any_settings_scroll(window: &MainWindow, label: &str) -> Option<String> {
+        for offset in [
+            0.0, -40.0, -80.0, -120.0, -160.0, -200.0, -240.0, -280.0, -320.0, -360.0, -400.0,
+        ] {
+            window.set_settings_scroll_y(offset);
+            if let Some(control) = ElementHandle::find_by_accessible_label(window, label).next() {
+                return control
+                    .accessible_id()
+                    .map(|accessible_id| accessible_id.to_string());
+            }
+        }
+        None
+    }
+
     #[test]
     fn terminal_rows_expose_accessible_values_and_ids() {
         i_slint_backend_testing::init_no_event_loop();
@@ -709,9 +779,6 @@ mod accessibility_tests {
         assert_eq!(theme.accessible_id().unwrap().as_str(), "settings-theme");
         assert_eq!(theme.accessible_value().unwrap().as_str(), "Dark");
 
-        // The profile controls follow the appearance controls inside a ScrollView.
-        window.set_settings_scroll_y(-96.0);
-
         for (label, accessible_id) in [
             (
                 "Appearance and keyboard settings profile JSON",
@@ -723,10 +790,46 @@ mod accessibility_tests {
             ("Apply reviewed settings", "settings-profile-apply"),
             ("Settings profile review status", "settings-profile-status"),
         ] {
-            let control = ElementHandle::find_by_accessible_label(&window, label)
-                .next()
-                .unwrap_or_else(|| panic!("{label} control in Slint accessibility tree"));
-            assert_eq!(control.accessible_id().unwrap().as_str(), accessible_id);
+            assert_eq!(
+                accessible_id_at_any_settings_scroll(&window, label).as_deref(),
+                Some(accessible_id),
+                "{label} control in Slint accessibility tree"
+            );
+        }
+    }
+
+    #[test]
+    fn named_settings_profiles_expose_accessible_controls() {
+        i_slint_backend_testing::init_no_event_loop();
+
+        let window = MainWindow::new().expect("create named settings profile test window");
+        window.set_saved_settings_profiles(
+            std::rc::Rc::new(slint::VecModel::from(vec!["Work".into()])).into(),
+        );
+        window.set_selected_settings_profile("Work".into());
+        window.set_settings_visible(true);
+        for (label, accessible_id) in [
+            (
+                "Named appearance and keyboard profile name",
+                "settings-profile-name",
+            ),
+            (
+                "Saved appearance and keyboard settings profiles",
+                "settings-profile-select",
+            ),
+            (
+                "Replace matching settings profile",
+                "settings-profile-replace",
+            ),
+            ("Save current settings", "settings-profile-save"),
+            ("Review saved settings", "settings-profile-load"),
+            ("Remove saved settings", "settings-profile-remove"),
+        ] {
+            assert_eq!(
+                accessible_id_at_any_settings_scroll(&window, label).as_deref(),
+                Some(accessible_id),
+                "{label} control in Slint accessibility tree"
+            );
         }
     }
 

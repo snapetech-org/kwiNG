@@ -444,6 +444,10 @@ export component MainWindow inherits Window {
     in-out property <length> settings-scroll-y: 0px;
     in-out property <bool> theme-save-failed: false;
     in-out property <string> settings-profile-json: "";
+    in-out property <string> settings-profile-name: "";
+    in-out property <[string]> saved-settings-profiles: [];
+    in-out property <string> selected-settings-profile: "";
+    in-out property <bool> settings-profile-replace-existing: false;
     in-out property <string> settings-profile-status: "";
     in-out property <bool> settings-profile-ready: false;
     in-out property <[string]> saved-workspace-layouts: [];
@@ -471,6 +475,9 @@ export component MainWindow inherits Window {
     callback export-settings-profile() -> string;
     callback preview-settings-profile(string);
     callback apply-settings-profile();
+    callback save-named-settings-profile(string, bool) -> bool;
+    callback load-named-settings-profile(string) -> string;
+    callback remove-named-settings-profile(string) -> bool;
     private property <bool> light-theme: root.theme-name == "Light";
     private property <bool> high-contrast-theme: root.theme-name == "High contrast";
     private property <bool> settings-appearance-matches: root.settings-query-matches(root.settings-search-query, @tr("Appearance") + " " + @tr("Application and terminal color theme") + " " + @tr("Application language") + " " + @tr("High contrast") + " appearance theme color dark light language locale contrast");
@@ -2796,6 +2803,68 @@ export component MainWindow inherits Window {
                         }
                         if root.settings-profile-matches: VerticalLayout {
                             spacing: 8px;
+                            Text {
+                                text: @tr("Save these preferences under a local profile name. Profiles contain no connections or credentials.");
+                                color: root.secondary-text;
+                                font-size: 12px;
+                                wrap: word-wrap;
+                            }
+                            LineEdit {
+                                text <=> root.settings-profile-name;
+                                accessible-id: "settings-profile-name";
+                                accessible-label: @tr("Named appearance and keyboard profile name");
+                                placeholder-text: @tr("Name this profile");
+                            }
+                            ComboBox {
+                                model: root.saved-settings-profiles;
+                                current-value: root.selected-settings-profile;
+                                accessible-id: "settings-profile-select";
+                                accessible-label: @tr("Saved appearance and keyboard settings profiles");
+                                selected(value) => {
+                                    root.selected-settings-profile = value;
+                                    root.settings-profile-name = value;
+                                }
+                            }
+                            HorizontalLayout {
+                                spacing: 6px;
+                                CheckBox {
+                                    text: @tr("Replace matching settings profile");
+                                    accessible-id: "settings-profile-replace";
+                                    checked <=> root.settings-profile-replace-existing;
+                                }
+                                Button {
+                                    text: @tr("Save current settings");
+                                    accessible-id: "settings-profile-save";
+                                    enabled: !root.settings-profile-name.is-empty;
+                                    clicked => { root.save-named-settings-profile(root.settings-profile-name, root.settings-profile-replace-existing); }
+                                }
+                            }
+                            HorizontalLayout {
+                                spacing: 6px;
+                                Button {
+                                    text: @tr("Review saved settings");
+                                    accessible-id: "settings-profile-load";
+                                    enabled: !root.selected-settings-profile.is-empty;
+                                    clicked => {
+                                        let json = root.load-named-settings-profile(root.selected-settings-profile);
+                                        if (json.is-empty) {
+                                            root.settings-profile-status = @tr("Saved settings profile was not found.");
+                                            root.settings-profile-ready = false;
+                                        } else {
+                                            root.settings-profile-name = root.selected-settings-profile;
+                                            root.settings-profile-json = json;
+                                            root.settings-profile-ready = false;
+                                            root.preview-settings-profile(json);
+                                        }
+                                    }
+                                }
+                                Button {
+                                    text: @tr("Remove saved settings");
+                                    accessible-id: "settings-profile-remove";
+                                    enabled: !root.selected-settings-profile.is-empty;
+                                    clicked => { root.remove-named-settings-profile(root.selected-settings-profile); }
+                                }
+                            }
                             Text {
                                 visible: root.settings-profile-matches;
                                 text: @tr("Move the theme, language, default terminal font size, and shortcut mode between devices. Connection details and credentials are not included.");

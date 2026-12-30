@@ -56,6 +56,10 @@ const LOCALES: &[(&str, &str)] = &[
 ];
 const SETTINGS_PROFILE_VERSION: u8 = 2;
 const SETTINGS_PROFILE_LIMIT: usize = 4096;
+const NAMED_SETTINGS_PROFILE_STORE_KEY: &str = "settings-profiles-v1";
+const NAMED_SETTINGS_PROFILE_VERSION: u8 = 1;
+const MAX_NAMED_SETTINGS_PROFILES: usize = 8;
+const MAX_SETTINGS_PROFILE_NAME_CHARS: usize = 48;
 
 #[derive(Clone, Debug, PartialEq, serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
@@ -76,6 +80,20 @@ struct SettingsProfileDocument {
     app_shortcuts: bool,
     #[serde(default)]
     locale: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+struct NamedSettingsProfile {
+    name: String,
+    profile: SettingsProfile,
+}
+
+#[derive(serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+struct NamedSettingsProfileDocument {
+    version: u8,
+    profiles: Vec<NamedSettingsProfile>,
 }
 
 impl SettingsProfile {
@@ -151,6 +169,146 @@ pub fn parse_settings_profile(json: &str) -> Result<SettingsProfile, &'static st
     }
     profile.theme = theme.to_owned();
     Ok(profile)
+}
+
+fn parse_named_settings_profiles(json: &str) -> Result<Vec<NamedSettingsProfile>, &'static str> {
+    if json.len() > SETTINGS_PROFILE_LIMIT {
+        return Err("Saved settings profiles exceed the 4 KiB limit.");
+    }
+    let document: NamedSettingsProfileDocument =
+        serde_json::from_str(json).map_err(|_| "Saved settings profile data is invalid.")?;
+    if document.version != NAMED_SETTINGS_PROFILE_VERSION {
+        return Err("Saved settings profile data version is not supported.");
+    }
+    if document.profiles.len() > MAX_NAMED_SETTINGS_PROFILES {
+        return Err("Too many saved settings profiles.");
+    }
+
+    let mut profiles = Vec::with_capacity(document.profiles.len());
+    for mut named in document.profiles {
+        named.name = validate_settings_profile_name(&named.name)?;
+        let profile_json = serde_json::to_string(&named.profile)
+            .map_err(|_| "Saved settings profile data is invalid.")?;
+        named.profile = parse_settings_profile(&profile_json)?;
+        if profiles.iter().any(|profile: &NamedSettingsProfile| {
+            same_settings_profile_name(&profile.name, &named.name)
+        }) {
+            return Err("Saved settings profile names must be unique.");
+        }
+        profiles.push(named);
+    }
+    Ok(profiles)
+}
+
+fn same_settings_profile_name(left: &str, right: &str) -> bool {
+    left.to_lowercase() == right.to_lowercase()
+}
+
+fn validate_settings_profile_name(name: &str) -> Result<String, &'static str> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err("Enter a name for the settings profile.");
+    }
+    if name.chars().count() > MAX_SETTINGS_PROFILE_NAME_CHARS || name.chars().any(char::is_control)
+    {
+        return Err(
+            "Settings profile names must be 48 characters or fewer and contain no control characters.",
+        );
+    }
+    Ok(name.to_owned())
+}
+
+fn upsert_named_settings_profile(
+    profiles: &mut Vec<NamedSettingsProfile>,
+    name: &str,
+    profile: SettingsProfile,
+    replace: bool,
+) -> Result<String, &'static str> {
+    let name = validate_settings_profile_name(name)?;
+    if let Some(existing) = profiles
+        .iter_mut()
+        .find(|existing| same_settings_profile_name(&existing.name, &name))
+    {
+        if !replace {
+            return Err(
+                "A settings profile with that name already exists. Select Replace matching settings profile first.",
+            );
+        }
+        existing.name = name.clone();
+        existing.profile = profile;
+    } else {
+        if profiles.len() >= MAX_NAMED_SETTINGS_PROFILES {
+            return Err("You can save up to eight named settings profiles.");
+        }
+        profiles.push(NamedSettingsProfile {
+            name: name.clone(),
+            profile,
+        });
+    }
+    Ok(name)
+}
+
+fn write_named_settings_profiles(profiles: &[NamedSettingsProfile]) -> Result<(), &'static str> {
+    let document = NamedSettingsProfileDocument {
+        version: NAMED_SETTINGS_PROFILE_VERSION,
+        profiles: profiles.to_vec(),
+    };
+    let json = serde_json::to_string(&document)
+        .map_err(|_| "Could not encode the saved settings profiles.")?;
+    if json.len() > SETTINGS_PROFILE_LIMIT {
+        return Err("Saved settings profiles exceed the 4 KiB limit.");
+    }
+    if !store::write(NAMED_SETTINGS_PROFILE_STORE_KEY, &json) {
+        return Err("Could not save named settings profiles on this device.");
+    }
+    Ok(())
+}
+
+fn read_named_settings_profiles() -> Result<Vec<NamedSettingsProfile>, &'static str> {
+    store::read(NAMED_SETTINGS_PROFILE_STORE_KEY)
+        .map(|json| parse_named_settings_profiles(&json))
+        .unwrap_or_else(|| Ok(Vec::new()))
+}
+
+pub fn saved_settings_profile_names() -> Vec<String> {
+    let mut names = read_named_settings_profiles()
+        .unwrap_or_default()
+        .into_iter()
+        .map(|profile| profile.name)
+        .collect::<Vec<_>>();
+    names.sort_by_key(|name| name.to_lowercase());
+    names
+}
+
+pub fn save_named_settings_profile(name: &str, replace: bool) -> Result<String, &'static str> {
+    let mut profiles = read_named_settings_profiles()?;
+    let name =
+        upsert_named_settings_profile(&mut profiles, name, SettingsProfile::current(), replace)?;
+    write_named_settings_profiles(&profiles)?;
+    Ok(name)
+}
+
+pub fn named_settings_profile_json(name: &str) -> Option<String> {
+    let name = validate_settings_profile_name(name).ok()?;
+    let profile = read_named_settings_profiles()
+        .ok()?
+        .into_iter()
+        .find(|profile| same_settings_profile_name(&profile.name, &name))?;
+    serde_json::to_string_pretty(&profile.profile).ok()
+}
+
+pub fn remove_named_settings_profile(name: &str) -> Result<String, &'static str> {
+    let name = validate_settings_profile_name(name)?;
+    let mut profiles = read_named_settings_profiles()?;
+    let Some(index) = profiles
+        .iter()
+        .position(|profile| same_settings_profile_name(&profile.name, &name))
+    else {
+        return Err("Saved settings profile was not found.");
+    };
+    let removed = profiles.remove(index).name;
+    write_named_settings_profiles(&profiles)?;
+    Ok(removed)
 }
 
 pub fn export_settings_profile() -> String {
@@ -501,6 +659,117 @@ mod tests {
             assert!(parse_settings_profile(json).is_err(), "accepted {json}");
         }
         assert!(parse_settings_profile(&" ".repeat(SETTINGS_PROFILE_LIMIT + 1)).is_err());
+    }
+
+    #[test]
+    fn named_settings_profile_names_are_trimmed_bounded_and_case_insensitive() {
+        assert_eq!(
+            validate_settings_profile_name("  Work  "),
+            Ok("Work".to_owned())
+        );
+        assert!(validate_settings_profile_name("  ").is_err());
+        assert!(validate_settings_profile_name("bad\nname").is_err());
+        assert!(
+            validate_settings_profile_name(&"x".repeat(MAX_SETTINGS_PROFILE_NAME_CHARS + 1))
+                .is_err()
+        );
+        assert!(same_settings_profile_name("Cafe", "CAFE"));
+        assert!(same_settings_profile_name("École", "éCOLE"));
+    }
+
+    #[test]
+    fn named_settings_profiles_parse_strictly_and_enforce_unique_names() {
+        let profile = SettingsProfile::defaults();
+        let document = NamedSettingsProfileDocument {
+            version: NAMED_SETTINGS_PROFILE_VERSION,
+            profiles: vec![NamedSettingsProfile {
+                name: "Work".to_owned(),
+                profile: profile.clone(),
+            }],
+        };
+        let json = serde_json::to_string(&document).expect("serialize named settings profiles");
+        assert_eq!(
+            parse_named_settings_profiles(&json).unwrap()[0].profile,
+            profile
+        );
+
+        let duplicate_names = NamedSettingsProfileDocument {
+            version: NAMED_SETTINGS_PROFILE_VERSION,
+            profiles: vec![
+                NamedSettingsProfile {
+                    name: "Café".to_owned(),
+                    profile: SettingsProfile::defaults(),
+                },
+                NamedSettingsProfile {
+                    name: "CAFÉ".to_owned(),
+                    profile: SettingsProfile::defaults(),
+                },
+            ],
+        };
+        let json = serde_json::to_string(&duplicate_names).expect("serialize duplicate names");
+        assert!(parse_named_settings_profiles(&json).is_err());
+
+        let too_many = NamedSettingsProfileDocument {
+            version: NAMED_SETTINGS_PROFILE_VERSION,
+            profiles: (0..=MAX_NAMED_SETTINGS_PROFILES)
+                .map(|index| NamedSettingsProfile {
+                    name: format!("Profile {index}"),
+                    profile: SettingsProfile::defaults(),
+                })
+                .collect(),
+        };
+        let json = serde_json::to_string(&too_many).expect("serialize too many profiles");
+        assert!(parse_named_settings_profiles(&json).is_err());
+        assert!(parse_named_settings_profiles(&" ".repeat(SETTINGS_PROFILE_LIMIT + 1)).is_err());
+        assert!(parse_named_settings_profiles(r#"{"version":2,"profiles":[]}"#).is_err());
+        assert!(
+            parse_named_settings_profiles(r#"{"version":1,"profiles":[],"extra":true}"#).is_err()
+        );
+    }
+
+    #[test]
+    fn named_settings_profile_replacement_requires_explicit_choice_and_respects_limit() {
+        let mut profiles = vec![NamedSettingsProfile {
+            name: "Work".to_owned(),
+            profile: SettingsProfile::defaults(),
+        }];
+        assert!(
+            upsert_named_settings_profile(
+                &mut profiles,
+                "work",
+                SettingsProfile::defaults(),
+                false,
+            )
+            .is_err()
+        );
+        let mut replacement = SettingsProfile::defaults();
+        replacement.theme = "Light".to_owned();
+        assert_eq!(
+            upsert_named_settings_profile(&mut profiles, "work", replacement, true),
+            Ok("work".to_owned())
+        );
+        assert_eq!(profiles.len(), 1);
+        assert_eq!(profiles[0].profile.theme, "Light");
+
+        for index in 1..MAX_NAMED_SETTINGS_PROFILES {
+            upsert_named_settings_profile(
+                &mut profiles,
+                &format!("Profile {index}"),
+                SettingsProfile::defaults(),
+                false,
+            )
+            .expect("add a profile within the limit");
+        }
+        assert_eq!(profiles.len(), MAX_NAMED_SETTINGS_PROFILES);
+        assert!(
+            upsert_named_settings_profile(
+                &mut profiles,
+                "One too many",
+                SettingsProfile::defaults(),
+                false,
+            )
+            .is_err()
+        );
     }
 
     #[test]
