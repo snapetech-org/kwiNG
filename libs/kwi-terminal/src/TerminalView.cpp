@@ -1159,6 +1159,50 @@ void TerminalView::copy()
     }
 }
 
+bool TerminalView::copyWithStyles()
+{
+    const QString text{selectedText()};
+    if (text.isEmpty() || text.size() > 1024 * 1024 || text.toUtf8().size() > 1024 * 1024 || !m_session) {
+        return false;
+    }
+
+    const QByteArray html{m_session->selectionHtml()};
+    auto *clipboard = QGuiApplication::clipboard();
+    if (html.isEmpty() || html.size() > 4 * 1024 * 1024 || !clipboard) {
+        return false;
+    }
+
+    auto *mime = new QMimeData;
+    mime->setText(text);
+    mime->setHtml(QString::fromUtf8(html));
+    clipboard->setMimeData(mime);
+    Q_EMIT clipboardTextCopied(text);
+    return true;
+}
+
+bool TerminalView::copyWithControlSequences()
+{
+    const QString text{selectedText()};
+    if (text.isEmpty() || text.size() > 1024 * 1024 || !m_session) {
+        return false;
+    }
+
+    const QByteArray formatted{m_session->selectionControlSequences()};
+    auto *clipboard = QGuiApplication::clipboard();
+    if (formatted.isEmpty() || formatted.size() > 4 * 1024 * 1024 || !clipboard) {
+        return false;
+    }
+
+    const QString clipboardText{QString::fromUtf8(formatted)};
+    if (clipboardText.isEmpty()) {
+        return false;
+    }
+
+    clipboard->setText(clipboardText);
+    Q_EMIT clipboardTextCopied(clipboardText);
+    return true;
+}
+
 bool TerminalView::copyText(const QString &text)
 {
     if (text.isEmpty() || text.size() > 1024 * 1024 || text.toUtf8().size() > 1024 * 1024) {

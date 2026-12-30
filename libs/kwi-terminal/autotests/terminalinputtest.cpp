@@ -191,6 +191,7 @@ private Q_SLOTS:
     void rectangularSelectionOverridesMouseReporting();
     void readOnlyBlocksInputButRepliesToTerminalQueries();
     void copyOnSelectIsOptIn();
+    void copiesSelectionAsRichAndControlSequenceFormats();
     void shiftClickExtendsSelection_data();
     void shiftClickExtendsSelection();
     void shiftClickAfterScrolling();
@@ -958,6 +959,48 @@ void TerminalInputTest::copyOnSelectIsOptIn()
     select(6, 9);
     QCOMPARE(fixture.view.selectedText(), QStringLiteral("beta"));
     QCOMPARE(QGuiApplication::clipboard()->text(), QStringLiteral("beta"));
+}
+
+// Rich copy keeps plain text, styled HTML escapes terminal content, and VT copy generates style controls.
+void TerminalInputTest::copiesSelectionAsRichAndControlSequenceFormats()
+{
+    InputFixture fixture;
+    fixture.session.feed("\x1b[31m<red>\x1b[0m");
+    QVERIFY(QQuickTest::qWaitForPolish(&fixture.view));
+    const QPointF first{fixture.position(0.5, 0.5)};
+    const QPointF last{fixture.position(4.9, 0.5)};
+    QMouseEvent press{QEvent::MouseButtonPress, first, first, Qt::LeftButton, Qt::LeftButton, Qt::NoModifier};
+    fixture.mouse(press);
+    QMouseEvent move{QEvent::MouseMove, last, last, Qt::NoButton, Qt::LeftButton, Qt::NoModifier};
+    fixture.mouse(move);
+    QMouseEvent release{QEvent::MouseButtonRelease, last, last, Qt::LeftButton, Qt::NoButton, Qt::NoModifier};
+    fixture.mouse(release);
+    QCOMPARE(fixture.view.selectedText(), QStringLiteral("<red>"));
+
+    QSignalSpy copied{&fixture.view, &TerminalView::clipboardTextCopied};
+    QVERIFY(fixture.view.copyWithStyles());
+    const QMimeData *mime{QGuiApplication::clipboard()->mimeData()};
+    QVERIFY(mime->hasHtml());
+    QCOMPARE(mime->text(), QStringLiteral("<red>"));
+    QVERIFY(mime->html().contains(QStringLiteral("&lt;red&gt;")));
+    QVERIFY(mime->html().contains(QStringLiteral("style=")));
+    QCOMPARE(copied.size(), 1);
+    QCOMPARE(copied.takeFirst().at(0).toString(), QStringLiteral("<red>"));
+
+    QVERIFY(fixture.view.copyWithControlSequences());
+    const QString controlSequenceText{QGuiApplication::clipboard()->text()};
+    const auto sgrStart{controlSequenceText.indexOf(QString{QChar(0x1b)} + QLatin1Char('['))};
+    QVERIFY(sgrStart >= 0);
+    QVERIFY(controlSequenceText.indexOf(QLatin1Char('m'), sgrStart) > sgrStart);
+    QVERIFY(sgrStart < controlSequenceText.indexOf(QStringLiteral("<red>")));
+    QCOMPARE(copied.size(), 1);
+    QCOMPARE(copied.takeFirst().at(0).toString(), controlSequenceText);
+
+    fixture.view.clearSearch();
+    QGuiApplication::clipboard()->setText(QStringLiteral("unchanged"));
+    QVERIFY(!fixture.view.copyWithStyles());
+    QVERIFY(!fixture.view.copyWithControlSequences());
+    QCOMPARE(QGuiApplication::clipboard()->text(), QStringLiteral("unchanged"));
 }
 
 void TerminalInputTest::shiftClickExtendsSelection_data()

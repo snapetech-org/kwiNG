@@ -522,6 +522,8 @@ public:
     [[nodiscard]] GhosttyQt::Terminal *terminal() const;
     void setSixelScrollsRight(bool enabled);
     [[nodiscard]] QString selectionText() const;
+    [[nodiscard]] QByteArray selectionHtml() const;
+    [[nodiscard]] QByteArray selectionControlSequences() const;
     [[nodiscard]] QString commandOutput() const;
     void setColors(QColor foreground, QColor background, const QVector<QRgb> &palette, QColor boldForeground = {});
     [[nodiscard]] qreal zoomOffset() const;

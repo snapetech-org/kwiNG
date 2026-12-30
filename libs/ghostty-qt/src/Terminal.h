@@ -231,6 +231,8 @@ public:
     [[nodiscard]] std::unique_ptr<HistoryReader> createRecentHistoryReader(uint32_t maxRows);
 
     [[nodiscard]] QString selectionText() const;
+    [[nodiscard]] QByteArray selectionHtml() const;
+    [[nodiscard]] QByteArray selectionControlSequences() const;
     [[nodiscard]] QString historyText() const;
     [[nodiscard]] QString commandOutput() const;
     [[nodiscard]] QString linkAt(QPoint cell) const;

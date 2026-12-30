@@ -1222,6 +1222,8 @@ Kirigami.ApplicationWindow {
             return KI18n.i18nc("@info:keywords", "keyboard mode modal leader layer shortcut navigation timeout Escape");
         if (action === focusModeAction) return KI18n.i18nc("@info:keywords", "focus zen hide chrome titlebar tabs distraction minimal view");
         if (action === alwaysOnTopAction) return KI18n.i18nc("@info:keywords", "always on top keep above floating overlay window stack");
+        if (action === copyWithStylesAction) return KI18n.i18nc("@info:keywords", "copy rich text HTML style colors fonts selection clipboard");
+        if (action === copyWithControlSequencesAction) return KI18n.i18nc("@info:keywords", "copy ANSI VT escape sequences colors formatting SGR terminal selection clipboard");
         if (action === quickSelectAction || action === quickSelectWordsAction) return KI18n.i18nc("@info:keywords", "quick select hint regex custom pattern word path file line URL address IP hash commit copy visible output");
         if (action === pasteHistoryAction) return KI18n.i18nc("@info:keywords", "paste history clipboard recent copy paste command local memory");
         if (action === commandTimelineAction) return KI18n.i18nc("@info:keywords", "command shell result exit runtime failure timeline OSC history");
@@ -1487,7 +1489,7 @@ Kirigami.ApplicationWindow {
             return KI18n.i18nc("@info:status", "Cannot duplicate a private pane into a non-private pane");
         if ((action === outputWatchesAction || action === paneMarksAction || action === commandTimelineAction || action === saveRedactedOutputAction) && root.currentSession.privatePane)
             return KI18n.i18nc("@info:status", "Unavailable in a private pane");
-        if ((action === copyAction || action === saveSelectedOutputAction || action === printSelectionAction) && !root.terminal?.hasSelection)
+        if ((action === copyAction || action === copyWithStylesAction || action === copyWithControlSequencesAction || action === saveSelectedOutputAction || action === printSelectionAction) && !root.terminal?.hasSelection)
             return KI18n.i18nc("@info:status", "Select terminal text first");
         if ((action === pasteAction || action === pasteSelectionAction) && root.currentSession.readOnly)
             return KI18n.i18nc("@info:status", "Pane is read-only");
@@ -1633,6 +1635,8 @@ Kirigami.ApplicationWindow {
             [attentionHistoryAction, KI18n.i18nc("@info", "Review recent terminal bells, activity, silence, output watch matches, process exits, and shell command completion or failure. The per-window history stores event kind and time only, never terminal output, command text or notification bodies. Show an open pane or dismiss individual events."), "workspace-tools.md#attention-history"],
             [quickSelectAction, KI18n.i18nc("@info", "Find visible web addresses, paths, file-and-line locations, IPv4 addresses, hexadecimal IDs or configured regular-expression matches. Select up to 64 targets, choose line-break, space, comma or JSON joining, then copy or insert them in screen order through the normal paste policy. Open a URL explicitly, or review a local file and editor before jumping to its line. SSH and container paths are not opened as local files."), "workspace-tools.md#output-local-files-and-portability"],
             [quickSelectWordsAction, KI18n.i18nc("@info", "Choose visible words or configured regular-expression matches. Filter the list or use keyboard labels; select up to 64 targets for an ordered copy or guarded batch insert. A batch never sends Enter."), "workspace-tools.md#output-local-files-and-portability"],
+            [copyWithStylesAction, KI18n.i18nc("@info", "Copy the current selection with its terminal colors and styles as rich HTML, while keeping the same plain-text clipboard value for applications that do not accept rich text."), "workspace-tools.md#output-local-files-and-portability"],
+            [copyWithControlSequencesAction, KI18n.i18nc("@info", "Copy generated VT control sequences with the selected text so another terminal can reproduce its cell styles. These are generated from the visible selection; they are not the original bytes sent by the program."), "workspace-tools.md#output-local-files-and-portability"],
             [pasteHistoryAction, KI18n.i18nc("@info", "Opt in to a per-window in-memory history of text copied from or pasted into this terminal. It keeps at most 20 bounded entries, never watches unrelated clipboard changes, and clears when a private pane is entered."), "workspace-tools.md#output-local-files-and-portability"],
             [saveOutputAction, KI18n.i18nc("@info", "Save complete retained text or choose structured JSON Lines with an export-time timestamp and ordered text chunks. Select text and use Save Selected Text As to export only that reviewed selection. Times are export times, not historical command times. Use Print Selected Text for a native print review of the non-private selection."), "workspace-tools.md#output-local-files-and-portability"],
             [recordingsAction, KI18n.i18nc("@info", "Explicitly start recording incoming output only. Pause or stop at any time. Review styled graphical playback or accessible text in a standalone viewer with adjustable speed and no attached PTY. Separately start a timestamped log to preserve UTC receipt times and new incoming bytes for JSON Lines export. Select up to eight segments for bounded rotation and export the listed consecutive saved segments together. Output may contain secrets, so recordings stay local."), "workspace-tools.md#output-local-files-and-portability"],
@@ -1705,7 +1709,7 @@ Kirigami.ApplicationWindow {
                 paneModeResizeUpAction, paneModeResizeDownAction, paneModeSplitRightAction, paneModeSplitBelowAction,
                 paneModeMaximizeAction, paneModeCloseAction]],
             [KI18n.i18nc("@title:group", "Keyboard Modes"), customKeyboardModeActions.actions.concat([enterPaneModeAction, enterTabModeAction, exitKeyboardModeAction])],
-            [KI18n.i18nc("@title:group", "Terminal"), [copyAction, pasteAction, pasteSelectionAction, pasteHistoryAction,
+            [KI18n.i18nc("@title:group", "Terminal"), [copyAction, copyWithStylesAction, copyWithControlSequencesAction, pasteAction, pasteSelectionAction, pasteHistoryAction,
                 selectAllAction, selectionModeAction, readOnlyAction, findAction, findNextAction,
                 findPreviousAction, zoomInAction, zoomOutAction, resetZoomAction, saveOutputAction, saveSelectedOutputAction, saveRedactedOutputAction, printSelectionAction,
                 toggleBackgroundOpacityAction, toggleRetroEffectAction,
@@ -2864,6 +2868,30 @@ Kirigami.ApplicationWindow {
     }
 
     Kirigami.Action {
+        id: copyWithStylesAction
+        objectName: "copyWithStylesAction"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.terminal"
+        AC.ActionCollection.action: "copy_with_styles"
+        enabled: root.terminalActionsEnabled && root.terminal.hasSelection
+        onTriggered: {
+            if (!root.terminal.copyWithStyles())
+                root.showPassiveNotification(KI18n.i18nc("@info", "The selection could not be copied with styles."));
+        }
+    }
+
+    Kirigami.Action {
+        id: copyWithControlSequencesAction
+        objectName: "copyWithControlSequencesAction"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.terminal"
+        AC.ActionCollection.action: "copy_with_control_sequences"
+        enabled: root.terminalActionsEnabled && root.terminal.hasSelection
+        onTriggered: {
+            if (!root.terminal.copyWithControlSequences())
+                root.showPassiveNotification(KI18n.i18nc("@info", "The selection could not be copied with control sequences."));
+        }
+    }
+
+    Kirigami.Action {
         id: pasteAction
 
         objectName: "pasteAction"
@@ -3698,6 +3726,8 @@ Kirigami.ApplicationWindow {
         title: KI18n.i18nc("@title:menu", "Edit")
 
         Controls.MenuItem { action: copyAction }
+        Controls.MenuItem { action: copyWithStylesAction }
+        Controls.MenuItem { action: copyWithControlSequencesAction }
         Controls.MenuItem { action: pasteAction }
         Controls.MenuItem { action: pasteSelectionAction }
         Controls.MenuItem { action: pasteHistoryAction }
@@ -4191,7 +4221,7 @@ Kirigami.ApplicationWindow {
 
             NativeMenu {
                 title: KI18n.i18nc("@title:menu", "Edit")
-                actions: [copyAction, pasteAction, pasteSelectionAction, pasteHistoryAction, draftAction, runMacrosAction, menuSeparator,
+                actions: [copyAction, copyWithStylesAction, copyWithControlSequencesAction, pasteAction, pasteSelectionAction, pasteHistoryAction, draftAction, runMacrosAction, menuSeparator,
                           selectAllAction, selectionModeAction, readOnlyAction, menuSeparator,
                           findAction, findNextAction, findPreviousAction, paneHistoryAction]
             }
@@ -5007,6 +5037,14 @@ Kirigami.ApplicationWindow {
 
                     Controls.MenuItem {
                         action: copyAction
+                    }
+
+                    Controls.MenuItem {
+                        action: copyWithStylesAction
+                    }
+
+                    Controls.MenuItem {
+                        action: copyWithControlSequencesAction
                     }
 
                     Controls.MenuItem {

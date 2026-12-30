@@ -2913,6 +2913,25 @@ void WindowManagerTest::applicationMenuStaysVisible()
         QVERIFY2(found, qPrintable(name));
     }
 
+    auto *editRow = itemAt(menu, 3);
+    QVERIFY(editRow);
+    auto *editMenu = editRow->property("subMenu").value<QObject *>();
+    QVERIFY(editMenu);
+    for (const auto *name : {"copyWithStylesAction", "copyWithControlSequencesAction"}) {
+        auto *action = window->findChild<QObject *>(QString::fromLatin1(name));
+        QVERIFY2(action, name);
+        bool found = false;
+        for (int child = 0; child < editMenu->property("count").toInt(); ++child) {
+            auto *entry = itemAt(editMenu, child);
+            QVERIFY(entry);
+            if (entry->property("action").value<QObject *>() == action) {
+                found = true;
+                break;
+            }
+        }
+        QVERIFY2(found, name);
+    }
+
     auto *first = itemAt(menu, 0);
     QVERIFY(first && first->isEnabled());
     QTest::mouseClick(items->window(), Qt::LeftButton, Qt::NoModifier, first->mapToScene(first->boundingRect().center()).toPoint());

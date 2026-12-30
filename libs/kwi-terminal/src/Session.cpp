@@ -1058,6 +1058,22 @@ QString Session::selectionText() const
     return m_terminal->selectionText();
 }
 
+QByteArray Session::selectionHtml() const
+{
+    if (!m_terminal) {
+        return {};
+    }
+    return m_terminal->selectionHtml();
+}
+
+QByteArray Session::selectionControlSequences() const
+{
+    if (!m_terminal) {
+        return {};
+    }
+    return m_terminal->selectionControlSequences();
+}
+
 QString Session::historyText() const
 {
     if (!m_terminal) {

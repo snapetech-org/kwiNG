@@ -309,6 +309,32 @@ QString formattedText(GhosttyTerminal terminal, const GhosttySelection *selectio
     return result;
 }
 
+QByteArray formattedSelection(GhosttyTerminal terminal, const GhosttySelection *selection, GhosttyFormatterFormat format)
+{
+    Handle<GhosttyFormatter, ghostty_formatter_free> formatter;
+    if (ghostty_formatter_terminal_new(nullptr, formatter.out(), terminal) != GHOSTTY_SUCCESS)
+        return {};
+
+    constexpr GhosttyFormatterExtras extras = GHOSTTY_FORMATTER_EXTRAS_NONE;
+    const bool unwrap{true};
+    const bool trim{false};
+    if (ghostty_formatter_set(formatter, GHOSTTY_FORMATTER_OPT_EMIT, &format) != GHOSTTY_SUCCESS
+        || ghostty_formatter_set(formatter, GHOSTTY_FORMATTER_OPT_UNWRAP, &unwrap) != GHOSTTY_SUCCESS
+        || ghostty_formatter_set(formatter, GHOSTTY_FORMATTER_OPT_TRIM, &trim) != GHOSTTY_SUCCESS
+        || ghostty_formatter_set(formatter, GHOSTTY_FORMATTER_OPT_SELECTION, selection) != GHOSTTY_SUCCESS
+        || ghostty_formatter_set(formatter, GHOSTTY_FORMATTER_OPT_EXTRAS, &extras) != GHOSTTY_SUCCESS)
+        return {};
+
+    uint8_t *bytes{nullptr};
+    size_t length{0};
+    if (ghostty_formatter_format_alloc(formatter, nullptr, &bytes, &length) != GHOSTTY_SUCCESS)
+        return {};
+
+    const QByteArray result(reinterpret_cast<const char *>(bytes), qsizetype(length));
+    ghostty_free(nullptr, bytes, length);
+    return result;
+}
+
 QByteArray formattedPendingWrapRestore(GhosttyTerminal terminal, QPoint cursor)
 {
     Handle<GhosttyFormatter, ghostty_formatter_free> formatter;
@@ -2489,6 +2515,24 @@ QString Terminal::selectionText() const
 
     return ghostty_terminal_get(d->terminal, GHOSTTY_TERMINAL_DATA_SELECTION, &selection) == GHOSTTY_SUCCESS ? formattedText(d->terminal, &selection)
                                                                                                              : QString{};
+}
+
+QByteArray Terminal::selectionHtml() const
+{
+    d->assertThread();
+    GhosttySelection selection{};
+    return ghostty_terminal_get(d->terminal, GHOSTTY_TERMINAL_DATA_SELECTION, &selection) == GHOSTTY_SUCCESS
+        ? formattedSelection(d->terminal, &selection, GHOSTTY_FORMATTER_FORMAT_HTML)
+        : QByteArray{};
+}
+
+QByteArray Terminal::selectionControlSequences() const
+{
+    d->assertThread();
+    GhosttySelection selection{};
+    return ghostty_terminal_get(d->terminal, GHOSTTY_TERMINAL_DATA_SELECTION, &selection) == GHOSTTY_SUCCESS
+        ? formattedSelection(d->terminal, &selection, GHOSTTY_FORMATTER_FORMAT_VT)
+        : QByteArray{};
 }
 
 QString Terminal::historyText() const

@@ -449,6 +449,20 @@ public:
      */
     Q_INVOKABLE void copy();
     /*!
+     * \qmlmethod bool TerminalView::copyWithStyles()
+     * Copies the selected text as plain text and styled HTML. Returns false
+     * when the selection or formatted representation is empty or exceeds its
+     * clipboard size limit.
+     */
+    Q_INVOKABLE bool copyWithStyles();
+    /*!
+     * \qmlmethod bool TerminalView::copyWithControlSequences()
+     * Copies the selected text with generated VT control sequences that
+     * reproduce its cell styles. Returns false when no bounded selection is
+     * available.
+     */
+    Q_INVOKABLE bool copyWithControlSequences();
+    /*!
      * \qmlmethod bool TerminalView::copyCommandOutput()
      * Copies the latest command's output to the clipboard, using shell integration
      * markers to identify it. Returns true if nonempty output was copied.
