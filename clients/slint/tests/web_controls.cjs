@@ -12,6 +12,7 @@ class TestEvent {
         Object.assign(this, values);
     }
     preventDefault() { this.defaultPrevented = true; }
+    stopPropagation() { this.propagationStopped = true; }
 }
 
 class Element {
@@ -19,6 +20,8 @@ class Element {
         this.id = id;
         this.listeners = new Map();
         this.dataset = {};
+        this.parentElement = null;
+        this.tagName = "BUTTON";
         this.hidden = true;
         this.disabled = false;
         this.value = "";
@@ -67,8 +70,15 @@ const ids = [
     "kwing-connection-profile", "kwing-profile-name", "kwing-save-profile", "kwing-remove-profile",
     "kwing-profile-transfer-json", "kwing-replace-profiles", "kwing-export-profiles", "kwing-import-profiles",
     "kwing-copy-profiles",
+    "kwing-terminal-review", "kwing-review-search", "kwing-review-text",
+    "kwing-review-previous", "kwing-review-next", "kwing-review-select-all",
+    "kwing-review-copy", "kwing-review-close",
 ];
 const elements = Object.fromEntries(ids.map(id => [id, new Element(id)]));
+for (const id of ["kwing-terminal-input", "kwing-search-query", "kwing-review-search", "kwing-review-text", "kwing-ssh-host", "kwing-ssh-port", "kwing-ssh-user", "kwing-ssh-fingerprint", "kwing-ssh-password", "kwing-gateway-url", "kwing-gateway-token", "kwing-profile-name", "kwing-profile-transfer-json"]) {
+    elements[id].tagName = id === "kwing-profile-transfer-json" || id === "kwing-review-text" ? "TEXTAREA" : "INPUT";
+}
+elements["kwing-connection-profile"].tagName = "SELECT";
 elements["kwing-connection-panel"].children = [
     elements["kwing-connection-profile"], elements["kwing-profile-name"], elements["kwing-save-profile"],
     elements["kwing-remove-profile"], elements["kwing-profile-transfer-json"], elements["kwing-replace-profiles"],
@@ -81,9 +91,40 @@ elements["kwing-connection-panel"].children = [
 elements["kwing-disconnect-panel"].children = [
     elements["kwing-keep-session"], elements["kwing-confirm-disconnect"],
 ];
+elements["kwing-terminal-review"].children = [
+    elements["kwing-review-search"], elements["kwing-review-previous"], elements["kwing-review-next"],
+    elements["kwing-review-text"], elements["kwing-review-select-all"], elements["kwing-review-copy"],
+    elements["kwing-review-close"],
+];
+for (const [parentId, childIds] of [
+    ["kwing-browser-controls", ["kwing-open-connection", "kwing-cancel-connection", "kwing-request-disconnect", "kwing-open-terminal-input", "kwing-history-older", "kwing-history-newer", "kwing-zoom-out", "kwing-zoom-in", "kwing-show-terminal-output", "kwing-open-search", "kwing-open-review"]],
+    ["kwing-terminal-input-panel", ["kwing-terminal-input", "kwing-terminal-escape", "kwing-terminal-tab", "kwing-terminal-ctrl-c", "kwing-terminal-ctrl-d", "kwing-terminal-up", "kwing-terminal-down", "kwing-terminal-left", "kwing-terminal-right", "kwing-close-terminal-input"]],
+    ["kwing-terminal-search", ["kwing-search-query", "kwing-search-previous", "kwing-search-next", "kwing-search-close"]],
+    ["kwing-connection-panel", ["kwing-connection-profile", "kwing-profile-name", "kwing-save-profile", "kwing-remove-profile", "kwing-profile-transfer-json", "kwing-export-profiles", "kwing-copy-profiles", "kwing-import-profiles", "kwing-gateway-url", "kwing-gateway-token", "kwing-ssh-host", "kwing-ssh-port", "kwing-ssh-user", "kwing-ssh-fingerprint", "kwing-load-host-key", "kwing-ssh-password", "kwing-cancel-connection-panel", "kwing-submit-connection"]],
+    ["kwing-disconnect-panel", ["kwing-keep-session", "kwing-confirm-disconnect"]],
+    ["kwing-terminal-review", ["kwing-review-search", "kwing-review-previous", "kwing-review-next", "kwing-review-text", "kwing-review-select-all", "kwing-review-copy", "kwing-review-close"]],
+]) {
+    for (const id of childIds) elements[id].parentElement = elements[parentId];
+}
+const remoteFocusableIds = [
+    "canvas", "kwing-terminal-transcript", "kwing-open-connection", "kwing-cancel-connection",
+    "kwing-request-disconnect", "kwing-open-terminal-input", "kwing-history-older", "kwing-history-newer",
+    "kwing-zoom-out", "kwing-zoom-in", "kwing-show-terminal-output", "kwing-open-search", "kwing-open-review",
+    "kwing-terminal-input", "kwing-terminal-escape", "kwing-terminal-tab", "kwing-terminal-ctrl-c",
+    "kwing-terminal-ctrl-d", "kwing-terminal-up", "kwing-terminal-down", "kwing-terminal-left",
+    "kwing-terminal-right", "kwing-close-terminal-input", "kwing-search-query", "kwing-search-previous",
+    "kwing-search-next", "kwing-search-close", "kwing-connection-profile", "kwing-profile-name",
+    "kwing-save-profile", "kwing-remove-profile", "kwing-profile-transfer-json", "kwing-export-profiles",
+    "kwing-copy-profiles", "kwing-import-profiles", "kwing-gateway-url", "kwing-gateway-token",
+    "kwing-ssh-host", "kwing-ssh-port", "kwing-ssh-user", "kwing-ssh-fingerprint", "kwing-load-host-key",
+    "kwing-ssh-password", "kwing-cancel-connection-panel", "kwing-submit-connection", "kwing-keep-session",
+    "kwing-confirm-disconnect", "kwing-review-search", "kwing-review-previous", "kwing-review-next",
+    "kwing-review-text", "kwing-review-select-all", "kwing-review-copy", "kwing-review-close",
+].map(id => elements[id]);
 const document = {
     activeElement: null,
     getElementById: id => elements[id] ?? null,
+    querySelectorAll: () => remoteFocusableIds,
     createElement: tag => new Element(tag),
     execCommand: command => command === "copy",
 };
@@ -319,5 +360,45 @@ context.updateConnectionControls(false, false, false, false, false, "Ready", fal
 assert.equal(elements["kwing-terminal-input-panel"].hidden, true);
 assert.equal(elements["kwing-terminal-input"].value, "");
 assert.equal(elements["kwing-open-terminal-input"].hidden, true);
+
+elements["kwing-browser-controls"].hidden = false;
+elements.canvas.hidden = false;
+elements["kwing-terminal-transcript"].hidden = false;
+for (const id of ["kwing-history-older", "kwing-history-newer", "kwing-zoom-out", "kwing-zoom-in", "kwing-show-terminal-output", "kwing-open-search", "kwing-open-review"]) {
+    elements[id].hidden = false;
+}
+context.navigator = { userAgent: "Mozilla/5.0 (SMART-TV; Tizen 8.0)" };
+context.location = { search: "" };
+context.installRemoteNavigation();
+assert.equal(document.activeElement, elements["kwing-open-connection"]);
+const remoteRight = new TestEvent("keydown", { key: "ArrowRight", target: document.activeElement });
+window.dispatchEvent(remoteRight);
+assert.equal(remoteRight.defaultPrevented, true);
+assert.equal(remoteRight.propagationStopped, true);
+assert.equal(document.activeElement, elements["kwing-history-older"]);
+const remoteLeft = new TestEvent("keydown", { key: "ArrowLeft", target: document.activeElement });
+window.dispatchEvent(remoteLeft);
+assert.equal(document.activeElement, elements["kwing-open-connection"]);
+const remoteBackWithoutPanel = new TestEvent("keydown", { key: "Back", keyCode: 10009 });
+window.dispatchEvent(remoteBackWithoutPanel);
+assert.equal(remoteBackWithoutPanel.defaultPrevented, false);
+
+context.updateConnectionControls(true, false, false, false, false, "Ready", false, "No session", "", "22", "", "", "", false, "", "");
+const remoteBackFromConnection = new TestEvent("keydown", { key: "Back", keyCode: 10009, target: elements["kwing-ssh-host"] });
+window.dispatchEvent(remoteBackFromConnection);
+assert.equal(remoteBackFromConnection.defaultPrevented, true);
+assert.equal(actions.has("cancel"), true);
+
+context.updateConnectionControls(false, false, false, false, false, "Ready", false, "No session", "", "22", "", "", "", false, "", "");
+context.updateConnectionControls(false, false, true, false, false, "Connected", false, "SSH · user@host:22", "host", "22", "user", "SHA256:key", "https://gateway.example", false, "", "");
+elements["kwing-open-terminal-input"].click();
+const remoteArrowInTerminal = new TestEvent("keydown", { key: "ArrowUp", target: elements["kwing-terminal-input"] });
+window.dispatchEvent(remoteArrowInTerminal);
+assert.equal(remoteArrowInTerminal.defaultPrevented, false);
+const remoteBackFromTerminal = new TestEvent("keydown", { key: "Back", keyCode: 10009, target: elements["kwing-terminal-input"] });
+window.dispatchEvent(remoteBackFromTerminal);
+assert.equal(remoteBackFromTerminal.defaultPrevented, true);
+assert.equal(elements["kwing-terminal-input-panel"].hidden, true);
+assert.equal(document.activeElement, elements["kwing-open-terminal-input"]);
 
 console.log("browser session and search control tests passed");

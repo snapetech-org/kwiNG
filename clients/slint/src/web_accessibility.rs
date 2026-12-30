@@ -5,6 +5,164 @@ use slint::ComponentHandle;
 use wasm_bindgen::{JsCast, closure::Closure, prelude::*};
 
 #[wasm_bindgen(inline_js = r#"
+    let tvRemoteControls = false;
+    let remoteNavigationInstalled = false;
+
+    function isTvPlatform() {
+        const userAgent = typeof navigator === "undefined" ? "" : navigator.userAgent || "";
+        const search = typeof location === "undefined" ? "" : location.search || "";
+        return /(?:tizen|webos|netcast|amazonwebappplatform|\bAFT[A-Z0-9]+\b|smart-tv)/i.test(userAgent)
+            || /(?:^|[?&])kwing-tv=1(?:&|$)/i.test(search);
+    }
+
+    function isRemoteBack(event) {
+        return event.key === "Back" || event.key === "BrowserBack" || event.key === "GoBack"
+            || event.keyCode === 461 || event.keyCode === 10009;
+    }
+
+    function visibleRemoteControls() {
+        return Array.from(document.querySelectorAll(
+            "button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex='-1'])"
+        )).filter(element => {
+            let current = element;
+            while (current) {
+                if (current.hidden || current.inert || current.disabled) return false;
+                current = current.parentElement;
+            }
+            return !element.getClientRects || element.getClientRects().length > 0;
+        });
+    }
+
+    function isTextEntry(element) {
+        if (!element) return false;
+        const tag = (element.tagName || "").toLowerCase();
+        return tag === "input" || tag === "textarea" || tag === "select" || element.isContentEditable;
+    }
+
+    function nextRemoteControl(controls, active, key) {
+        const currentRect = active && active.getBoundingClientRect ? active.getBoundingClientRect() : null;
+        if (currentRect && (currentRect.width > 0 || currentRect.height > 0)) {
+            const centerX = (currentRect.left + currentRect.right) / 2;
+            const centerY = (currentRect.top + currentRect.bottom) / 2;
+            let nearest = null;
+            let bestScore = Number.POSITIVE_INFINITY;
+            for (const candidate of controls) {
+                if (candidate === active || !candidate.getBoundingClientRect) continue;
+                const rect = candidate.getBoundingClientRect();
+                if (rect.width === 0 && rect.height === 0) continue;
+                const candidateX = (rect.left + rect.right) / 2;
+                const candidateY = (rect.top + rect.bottom) / 2;
+                let primary;
+                let cross;
+                if (key === "ArrowLeft") {
+                    primary = centerX - candidateX;
+                    cross = Math.abs(centerY - candidateY);
+                } else if (key === "ArrowRight") {
+                    primary = candidateX - centerX;
+                    cross = Math.abs(centerY - candidateY);
+                } else if (key === "ArrowUp") {
+                    primary = centerY - candidateY;
+                    cross = Math.abs(centerX - candidateX);
+                } else {
+                    primary = candidateY - centerY;
+                    cross = Math.abs(centerX - candidateX);
+                }
+                if (primary < 0) continue;
+                const score = primary + cross * 2;
+                if (score < bestScore) {
+                    nearest = candidate;
+                    bestScore = score;
+                }
+            }
+            if (nearest) return nearest;
+        }
+        const current = controls.indexOf(active);
+        const backwards = key === "ArrowLeft" || key === "ArrowUp";
+        const next = current < 0
+            ? (backwards ? controls.length - 1 : 0)
+            : (current + (backwards ? -1 : 1) + controls.length) % controls.length;
+        return controls[next];
+    }
+
+    function handleRemoteBack() {
+        const review = document.getElementById("kwing-terminal-review");
+        if (review && !review.hidden) {
+            window.dispatchEvent(new Event("kwing-review-close"));
+            return true;
+        }
+        const search = document.getElementById("kwing-terminal-search");
+        if (search && !search.hidden) {
+            const close = document.getElementById("kwing-search-close");
+            if (close) close.click();
+            return true;
+        }
+        const inputPanel = document.getElementById("kwing-terminal-input-panel");
+        if (inputPanel && !inputPanel.hidden) {
+            const close = document.getElementById("kwing-close-terminal-input");
+            if (close) close.click();
+            return true;
+        }
+        const connection = document.getElementById("kwing-connection-panel");
+        if (connection && !connection.hidden) {
+            const cancel = document.getElementById("kwing-cancel-connection-panel");
+            if (cancel) cancel.click();
+            return true;
+        }
+        const disconnect = document.getElementById("kwing-disconnect-panel");
+        if (disconnect && !disconnect.hidden) {
+            const keep = document.getElementById("kwing-keep-session");
+            if (keep) keep.click();
+            return true;
+        }
+        return false;
+    }
+
+    export function installRemoteNavigation(force = false) {
+        if (remoteNavigationInstalled || (!force && !isTvPlatform())) return;
+        tvRemoteControls = true;
+        remoteNavigationInstalled = true;
+        window.addEventListener("keydown", event => {
+            if (isRemoteBack(event)) {
+                if (handleRemoteBack()) {
+                    event.preventDefault();
+                    event.stopPropagation();
+                }
+                return;
+            }
+            if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.key)) return;
+            const active = event.target || document.activeElement;
+            if (isTextEntry(active)) {
+                const tag = (active.tagName || "").toLowerCase();
+                if (active.id === "kwing-terminal-input" || tag !== "input"
+                    || event.key === "ArrowLeft" || event.key === "ArrowRight") return;
+            }
+            const controls = visibleRemoteControls();
+            if (controls.length === 0) return;
+            const next = nextRemoteControl(controls, document.activeElement, event.key);
+            if (!next) return;
+            event.preventDefault();
+            event.stopPropagation();
+            next.focus();
+        }, true);
+        focus("kwing-open-connection");
+    }
+
+    function focusTerminalReturn() {
+        if (tvRemoteControls) {
+            const terminalInput = document.getElementById("kwing-open-terminal-input");
+            const connection = document.getElementById("kwing-open-connection");
+            if (terminalInput && !terminalInput.hidden) {
+                terminalInput.focus();
+                return;
+            }
+            if (connection && !connection.hidden) {
+                connection.focus();
+                return;
+            }
+        }
+        focus("canvas");
+    }
+
     export function updateTerminalTranscript(text) {
         const region = document.getElementById("kwing-terminal-transcript");
         if (region && region.textContent !== text) {
@@ -41,7 +199,7 @@ use wasm_bindgen::{JsCast, closure::Closure, prelude::*};
         const status = document.getElementById("kwing-review-status");
         if (status) status.textContent = "";
         const canvas = document.getElementById("canvas");
-        if (canvas) canvas.focus();
+        focusTerminalReturn();
     }
 
     export function installConnectionControls() {
@@ -70,7 +228,7 @@ use wasm_bindgen::{JsCast, closure::Closure, prelude::*};
             inputPanel.dataset.open = "false";
             inputPanel.hidden = true;
             setValue("kwing-terminal-input", "");
-            focus("canvas");
+            focusTerminalReturn();
         });
         const terminalInput = document.getElementById("kwing-terminal-input");
         if (terminalInput) {
@@ -258,6 +416,7 @@ use wasm_bindgen::{JsCast, closure::Closure, prelude::*};
             }));
         }
 
+        installRemoteNavigation();
         panel.addEventListener("submit", event => {
             event.preventDefault();
             dispatch("submit", {
@@ -340,7 +499,7 @@ use wasm_bindgen::{JsCast, closure::Closure, prelude::*};
             const inputOpen = terminalInputPanel.dataset.open === "true" && sessionActive && !modalVisible;
             terminalInputPanel.hidden = !inputOpen;
             terminalInputPanel.inert = !sessionActive || modalVisible;
-            if (inputWasOpen && !inputOpen && !modalVisible) focus("canvas");
+            if (inputWasOpen && !inputOpen && !modalVisible) focusTerminalReturn();
         }
         if (searchPanel) {
             searchPanel.hidden = !searchVisible;
@@ -352,7 +511,7 @@ use wasm_bindgen::{JsCast, closure::Closure, prelude::*};
                 focus("kwing-search-query");
                 if (searchInput) searchInput.select();
             } else if (!searchVisible && wasSearchVisible && !modalVisible) {
-                focus("canvas");
+                focusTerminalReturn();
             }
         }
         if (searchStatusElement) searchStatusElement.textContent = searchStatus;
@@ -387,7 +546,7 @@ use wasm_bindgen::{JsCast, closure::Closure, prelude::*};
             } else if (!panelVisible && wasPanelVisible) {
                 setValue("kwing-gateway-token", "");
                 setValue("kwing-ssh-password", "");
-                if (!disconnectReview) focus("canvas");
+                if (!disconnectReview) focusTerminalReturn();
             }
             const statusElement = document.getElementById("kwing-connection-status");
             if (statusElement) statusElement.textContent = portError ? "Enter an SSH port from 1 to 65535." : status;
@@ -398,7 +557,7 @@ use wasm_bindgen::{JsCast, closure::Closure, prelude::*};
             const title = document.getElementById("kwing-disconnect-session");
             if (title) title.textContent = sessionTitle;
             if (disconnectReview && !wasDisconnectReview) focus("kwing-keep-session");
-            if (!disconnectReview && wasDisconnectReview && !panelVisible) focus("canvas");
+            if (!disconnectReview && wasDisconnectReview && !panelVisible) focusTerminalReturn();
         }
     }
 

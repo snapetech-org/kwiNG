@@ -8,7 +8,7 @@ export const App = () => (
   <View style={styles.container}>
     <WebView
       hasTVPreferredFocus={true}
-      source={{ uri: "file:///pkg/assets/web/index.html" }}
+      source={{ uri: "file:///pkg/assets/web/index.html?kwing-tv=1" }}
       javaScriptEnabled={true}
       domStorageEnabled={true}
     />

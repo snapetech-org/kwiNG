@@ -23,9 +23,10 @@ browser bundle in another directory. The packages are copied to
 `clients/slint/tv/vega/build/`. The hosted workflow installs the vendor SDK and
 uploads the generated packages; its first result is still pending.
 
-The app gives initial focus to the WebView so remote key events can reach the
-browser client. This does not establish full D-pad navigation or remote text
-entry. Install on a Vega Virtual Device for initial checks, then qualify on a
+The app gives initial focus to an actionable browser control. The shared web
+client uses directional keys to move focus through visible controls, opens
+terminal text entry on selection, and handles Back inside dialogs and panels.
+Install on a Vega Virtual Device for initial checks, then qualify on a
 physical Fire TV device before claiming support. The canvas UI, gateway
 connection, focus recovery, keyboard service behavior, accessibility and
 Appstore submission remain unqualified.

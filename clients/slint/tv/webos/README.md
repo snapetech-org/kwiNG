@@ -41,9 +41,11 @@ client's target. The metadata schema does not provide an install-time minimum
 version field, so the target is documented here rather than enforced by the
 package manager.
 
+The shared web client detects webOS and uses directional keys to move focus
+through visible controls; Back closes the active in-app dialog or panel.
 Install the package in the webOS TV simulator and on supported physical TVs.
-Qualify the minimum Chromium engine, secure gateway requests, D-pad navigation,
-text entry, focus recovery and long-running terminal output. The Slint browser
+Qualify the minimum Chromium engine, secure gateway requests, remote text entry,
+focus recovery and long-running terminal output. The Slint browser
 backend draws to a canvas, so package success does not establish screen-reader
 support or TV usability. Store signing, seller review and upgrade behavior are
 not covered by the CI artifact.

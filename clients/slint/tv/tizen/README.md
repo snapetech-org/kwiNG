@@ -29,7 +29,8 @@ WGT is written to `clients/slint/tv/tizen/build/kwing-0.1.0.wgt`.
 
 The manifest allows outbound connections because the user supplies the HTTPS
 gateway address at runtime. The gateway must still enforce its own origin and
-SSH-target allowlists. The wrapper has not been installed or qualified on a
-Samsung TV. D-pad control, remote text entry, focus recovery, the web engine
-baseline, WebAssembly compatibility, accessibility and store submission still
-need device evidence.
+SSH-target allowlists. The shared web client detects Tizen and uses directional
+keys to move focus through visible controls; Back closes the active in-app
+dialog or panel. The wrapper has not been installed or qualified on a Samsung
+TV. Remote text entry, focus recovery, the web engine baseline, WebAssembly
+compatibility, accessibility and store submission still need device evidence.
