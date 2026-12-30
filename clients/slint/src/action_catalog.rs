@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use crate::{MainWindow, WorkspaceAction};
+use slint::Model;
 
 struct ActionDefinition {
     id: &'static str,
@@ -9,6 +10,22 @@ struct ActionDefinition {
     description: &'static str,
     shortcut: &'static str,
     search_terms: &'static str,
+}
+
+macro_rules! select_tab_action {
+    ($number:literal) => {
+        ActionDefinition {
+            id: concat!("workspace.tab.select-", stringify!($number)),
+            label: concat!("Select terminal tab ", stringify!($number)),
+            description: concat!(
+                "Activate terminal tab ",
+                stringify!($number),
+                " when it exists."
+            ),
+            shortcut: concat!("Ctrl+", stringify!($number)),
+            search_terms: "switch activate choose numbered tab",
+        }
+    };
 }
 
 const ACTIONS: &[ActionDefinition] = &[
@@ -159,6 +176,15 @@ const ACTIONS: &[ActionDefinition] = &[
         shortcut: "Ctrl+PageDown",
         search_terms: "switch activate choose right forward",
     },
+    select_tab_action!(1),
+    select_tab_action!(2),
+    select_tab_action!(3),
+    select_tab_action!(4),
+    select_tab_action!(5),
+    select_tab_action!(6),
+    select_tab_action!(7),
+    select_tab_action!(8),
+    select_tab_action!(9),
     ActionDefinition {
         id: "workspace.tab.close",
         label: "Close current terminal tab",
@@ -194,6 +220,7 @@ struct ActionContext {
     workspace_tabs_supported: bool,
     workspace_can_move_left: bool,
     workspace_can_move_right: bool,
+    workspace_tab_count: usize,
     history_offset: i32,
     history_lines: i32,
     alternate_screen: bool,
@@ -216,6 +243,7 @@ impl ActionContext {
             workspace_tabs_supported: window.get_workspace_tabs_supported(),
             workspace_can_move_left: window.get_workspace_can_move_left(),
             workspace_can_move_right: window.get_workspace_can_move_right(),
+            workspace_tab_count: window.get_workspace_tabs().row_count(),
             history_offset: window.get_history_offset(),
             history_lines: window.get_history_lines(),
             alternate_screen: window.get_alternate_screen(),
@@ -227,6 +255,26 @@ impl ActionContext {
     }
 
     fn availability(self, id: &str) -> (bool, &'static str) {
+        if let Some(index) = id
+            .strip_prefix("workspace.tab.select-")
+            .and_then(|number| number.parse::<usize>().ok())
+            .filter(|number| (1..=9).contains(number))
+        {
+            return (
+                self.workspace_tabs_supported
+                    && index <= self.workspace_tab_count
+                    && !self.connecting,
+                if !self.workspace_tabs_supported {
+                    "Session tabs are unavailable on this platform."
+                } else if self.connecting {
+                    "Wait for the current connection attempt to finish."
+                } else if index <= self.workspace_tab_count {
+                    ""
+                } else {
+                    "That numbered session tab does not exist."
+                },
+            );
+        }
         match id {
             "terminal.review" => (
                 self.session_active,
@@ -545,6 +593,38 @@ mod tests {
         .next()
         .expect("close tab action");
         assert_eq!(close_tab.shortcut.as_str(), "⌘+W");
+
+        let tab_three = search_with_context(
+            "select terminal tab 3",
+            ActionContext {
+                app_shortcuts: true,
+                macos: true,
+                workspace_tabs_supported: true,
+                workspace_tab_count: 3,
+                ..ActionContext::default()
+            },
+        )
+        .into_iter()
+        .next()
+        .expect("numbered tab action");
+        assert_eq!(tab_three.id.as_str(), "workspace.tab.select-3");
+        assert_eq!(tab_three.shortcut.as_str(), "⌘+3");
+        assert!(tab_three.enabled);
+
+        let missing_tab = search_with_context(
+            "select terminal tab 4",
+            ActionContext {
+                app_shortcuts: true,
+                workspace_tabs_supported: true,
+                workspace_tab_count: 3,
+                ..ActionContext::default()
+            },
+        )
+        .into_iter()
+        .next()
+        .expect("numbered tab action");
+        assert!(!missing_tab.enabled);
+        assert!(missing_tab.unavailable_reason.contains("does not exist"));
     }
 
     #[test]

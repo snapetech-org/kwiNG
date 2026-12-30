@@ -13,6 +13,7 @@ const window = new ui.MainWindow();
 const events = [];
 const releaseEvents = [];
 const mouseEvents = [];
+const selectedWorkspaceTabIds = [];
 let mouseReporting = false;
 window.ssh_supported = true;
 window.send_text = text => events.push(["literal", text]);
@@ -39,6 +40,7 @@ const keyModule = slint.loadSource(`export component TestKeys inherits Window {
 const keys = new keyModule.TestKeys();
 const workspaceActionIds = [];
 window.run_workspace_action = id => workspaceActionIds.push(id);
+window.select_workspace_tab = id => selectedWorkspaceTabIds.push(id);
 
 function chord(modifiers, text) {
     for (const modifier of modifiers)
@@ -160,6 +162,11 @@ try {
     window.workspace_tabs_supported = true;
     window.workspace_can_move_left = true;
     window.workspace_can_move_right = true;
+    window.workspace_tabs = [
+        { id: 101, title: "one", active: true, connected: true },
+        { id: 202, title: "two", active: false, connected: true },
+        { id: 303, title: "three", active: false, connected: false },
+    ];
     chord([keys.ctrl, keys.shift], keys.page);
     assert.deepEqual(events.splice(0), [[keys.page, "page-up", true, false, true]]);
     chord([keys.ctrl], keys.page);
@@ -173,15 +180,25 @@ try {
         "workspace.tab.close",
     ]);
     assert.deepEqual(events.splice(0), []);
+    events.length = 0;
+    releaseEvents.length = 0;
+    chord([keys.ctrl], "1");
+    chord([keys.ctrl], "3");
+    chord([keys.ctrl], "4");
+    assert.deepEqual(selectedWorkspaceTabIds.splice(0), [101, 303]);
+    assert.deepEqual(events.splice(0), [["4", "", true, false, false]]);
+    assert.deepEqual(releaseEvents.splice(0), [["4", "", true, false, false]]);
     window.macos = true;
     chord([keys.meta], keys.page_down);
     chord([keys.meta], "t");
     chord([keys.meta], "w");
+    chord([keys.meta], "2");
     assert.deepEqual(workspaceActionIds.splice(0), [
         "workspace.tab.select-next",
         "workspace.tab.new",
         "workspace.tab.close",
     ]);
+    assert.deepEqual(selectedWorkspaceTabIds.splice(0), [202]);
     assert.deepEqual(events.splice(0), []);
     window.macos = false;
     window.workspace_can_move_left = false;

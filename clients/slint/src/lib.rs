@@ -263,6 +263,14 @@ fn install_action_callbacks(window: &MainWindow) {
             window.set_status(action.unavailable_reason);
             return;
         }
+        if let Some(index) = action_id
+            .strip_prefix("workspace.tab.select-")
+            .and_then(|number| number.parse::<usize>().ok())
+            .filter(|number| (1..=9).contains(number))
+        {
+            select_workspace_tab_index(&window, index - 1);
+            return;
+        }
         match action_id.as_str() {
             "appearance.settings" => window.set_settings_visible(true),
             "appearance.font.set-default" => window.invoke_save_font_as_default(),
@@ -311,8 +319,12 @@ fn select_adjacent_workspace_tab(window: &MainWindow, direction: i32) {
     if next_index < 0 {
         return;
     }
+    select_workspace_tab_index(window, next_index as usize);
+}
+
+fn select_workspace_tab_index(window: &MainWindow, index: usize) {
     let tabs = window.get_workspace_tabs();
-    if let Some(tab) = tabs.row_data(next_index as usize) {
+    if let Some(tab) = tabs.row_data(index) {
         window.invoke_select_workspace_tab(tab.id);
     }
 }

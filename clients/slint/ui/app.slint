@@ -197,6 +197,18 @@ export component MainWindow inherits Window {
     in-out property <bool> workspace-can-move-left: false;
     in-out property <bool> workspace-can-move-right: false;
     private property <string> handled-workspace-tab-shortcut: "";
+    pure function workspace-tab-index(value: string) -> int {
+        if (value == "1") { return 0; }
+        if (value == "2") { return 1; }
+        if (value == "3") { return 2; }
+        if (value == "4") { return 3; }
+        if (value == "5") { return 4; }
+        if (value == "6") { return 5; }
+        if (value == "7") { return 6; }
+        if (value == "8") { return 7; }
+        if (value == "9") { return 8; }
+        return -1;
+    }
     callback new-workspace-tab();
     callback select-workspace-tab(int);
     callback move-workspace-tab(int);
@@ -492,6 +504,9 @@ export component MainWindow inherits Window {
             if (value == Key.PageDown) {
                 return !shift && root.workspace-tabs-supported && root.workspace-can-move-right && !root.connecting;
             }
+            let tab-index = root.workspace-tab-index(value);
+            if (!shift && tab-index >= 0 && root.workspace-tabs-supported
+                && tab-index < root.workspace-tabs.length && !root.connecting) { return true; }
             if (((root.macos && !shift) || (!root.macos && shift))
                 && (value == "t" || value == "T" || value == "w" || value == "W")) {
                 return root.workspace-tabs-supported && !root.connecting;
@@ -523,6 +538,10 @@ export component MainWindow inherits Window {
                 else if (value == Key.PageDown) {
                     root.handled-workspace-tab-shortcut = value;
                     root.run-workspace-action("workspace.tab.select-next");
+                }
+                else if (!shift && root.workspace-tab-index(value) >= 0) {
+                    root.handled-workspace-tab-shortcut = value;
+                    root.select-workspace-tab(root.workspace-tabs[root.workspace-tab-index(value)].id);
                 }
                 else if (((root.macos && !shift) || (!root.macos && shift))
                     && (value == "t" || value == "T")) {
