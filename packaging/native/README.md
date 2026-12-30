@@ -8,7 +8,7 @@ SDK-capable runners; it will not provision a new paid runner.
 ## SDK and runner preflight
 Prepare native Qt 6.11+, KF6 6.29+, Kirigami Addons 1.11+,
 Kirigami App Components 1.1+, Ghostty VT 1.1+, OpenSSL 3, CMake 3.28+,
-Ninja and a C++23 compiler from audited/redistributable packages (e.g. an
+Ninja, yaml-cpp and a C++23 compiler from audited/redistributable packages (e.g. an
 organization-managed KDE Craft SDK). Use a consistent architecture and
 compiler ABI, including Ghostty and all Qt/KDE dependencies; populate the
 specified SDK prefix with their CMake files, libraries, QML modules and

@@ -27,7 +27,7 @@ jobs:
     steps:
       - name: Install native build and comparative GUI applications
         run: |
-          pacman -Syu --needed --noconfirm git cmake ninja python python-psutil extra-cmake-modules \
+          pacman -Syu --needed --noconfirm git cmake ninja python python-psutil extra-cmake-modules yaml-cpp \
             qt6-base qt6-declarative kconfig kcoreaddons kcolorscheme kdbusaddons \
             kguiaddons ki18n kio kirigami kirigami-addons kirigami-app-components \
             kitemmodels knotifications kpty kwindowsystem libghostty-vt libx11 ncurses \

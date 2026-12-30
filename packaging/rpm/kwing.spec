@@ -13,6 +13,7 @@ BuildRequires:  extra-cmake-modules
 BuildRequires:  ncurses
 BuildRequires:  gettext
 BuildRequires:  openssl-devel
+BuildRequires:  yaml-cpp-devel
 BuildRequires:  qt6qml(org.kde.desktop)
 BuildRequires:  qt6qml(org.kde.kitemmodels)
 BuildRequires:  qt6qml(Qt.labs.platform)

@@ -1571,7 +1571,7 @@ SettingsPage {
         id: importDialog
 
         title: KI18n.i18nc("@title:window", "Import Terminal Preset")
-        nameFilters: [KI18n.i18nc("@item:inlistbox", "Terminal presets, settings and kitty config (*.preset *.kwipreset.json *.json *.conf)")]
+        nameFilters: [KI18n.i18nc("@item:inlistbox", "Terminal presets, settings and kitty or Tabby config (*.preset *.kwipreset.json *.json *.conf *.yaml *.yml)")]
 
         onAccepted: transferReview.openImport(selectedFile, "")
     }
@@ -1809,9 +1809,10 @@ SettingsPage {
             importing = true;
             sourceFile = file;
             sourceProfileId = profileId;
-            review = profileId.length > 0
-                ? root.terminalPresets.reviewWindowsTerminalProfile(file, profileId)
-                : root.terminalPresets.reviewPresetImport(file);
+            const sourceReview = root.terminalPresets.reviewPresetImport(file);
+            review = profileId.length === 0 ? sourceReview
+                : sourceReview.sourceFormat === "Tabby" ? root.terminalPresets.reviewTabbyProfile(file, profileId)
+                : root.terminalPresets.reviewWindowsTerminalProfile(file, profileId);
             if (review.valid && review.sourceFormat === "Windows Terminal") resolveWindowsTerminalSchemeNames();
             resetChoices();
             nameField.text = review.name ?? "";
@@ -1970,6 +1971,9 @@ SettingsPage {
                         paletteImport.references.colorScheme, paletteImport.references.lightColorScheme,
                         paletteImport.references.darkColorScheme, paletteImport.references.unfocusedColorScheme,
                         paletteImport.references.unfocusedLightColorScheme, paletteImport.references.unfocusedDarkColorScheme)
+                    : review.sourceFormat === "Tabby SSH"
+                    ? root.terminalPresets.importReviewedTabbyProfile(sourceFile, review.revision, sourceProfileId,
+                        nameField.text.trim(), includeCommand.checked)
                     : root.terminalPresets.importReviewedPreset(sourceFile, review.revision, nameField.text.trim(),
                         includeCommand.checked, includeDirectory.checked, includeContainer.checked, includeAppearance.checked,
                         includeKeyboardMappings.checked, paletteImport.references.colorScheme);
@@ -2047,14 +2051,16 @@ SettingsPage {
                     Layout.fillWidth: true
                     visible: !transferReview.review.valid
                     text: (transferReview.review.profiles?.length ?? 0) > 0
-                        ? KI18n.i18nc("@info", "Choose a Windows Terminal profile to review.")
+                        ? transferReview.review.sourceFormat === "Tabby"
+                            ? KI18n.i18nc("@info", "Choose a Tabby SSH profile to review.")
+                            : KI18n.i18nc("@info", "Choose a Windows Terminal profile to review.")
                         : KI18n.i18nc("@info", "Cannot read this preset file.")
                     color: Kirigami.Theme.negativeTextColor
                     wrapMode: Text.WordWrap
                 }
                 Controls.ComboBox {
                     id: profileSelector
-                    objectName: "windowsTerminalProfileSelector"
+                    objectName: transferReview.review.sourceFormat === "Tabby" ? "tabbyProfileSelector" : "windowsTerminalProfileSelector"
                     property var profileList: transferReview.review.profiles ?? []
                     Layout.fillWidth: true
                     visible: transferReview.importing && profileList.length > 0
@@ -2066,7 +2072,9 @@ SettingsPage {
                             if (profileList[index].id === transferReview.sourceProfileId) return index;
                         return -1;
                     }
-                    Accessible.name: KI18n.i18nc("@label", "Windows Terminal profile to import")
+                    Accessible.name: transferReview.review.sourceFormat === "Tabby"
+                        ? KI18n.i18nc("@label", "Tabby SSH profile to import")
+                        : KI18n.i18nc("@label", "Windows Terminal profile to import")
                     onActivated: transferReview.chooseWindowsTerminalProfile()
                 }
                 Controls.TextField {
@@ -2091,7 +2099,9 @@ SettingsPage {
                 Controls.CheckBox {
                     id: includeCommand
                     objectName: "presetImportCommand"
-                    text: KI18n.i18nc("@option:check", "Include executable and arguments")
+                    text: transferReview.review.sourceFormat === "Tabby SSH"
+                        ? KI18n.i18nc("@option:check", "Include SSH launch and transport options")
+                        : KI18n.i18nc("@option:check", "Include executable and arguments")
                     enabled: transferReview.review.valid && (transferReview.review.command?.length ?? 0) > 0
                     Accessible.description: !transferReview.review.valid
                         ? KI18n.i18nc("@info:accessibility", "The source preset could not be read.")
@@ -2113,13 +2123,15 @@ SettingsPage {
                     id: includeDirectory
                     objectName: "presetImportDirectory"
                     text: KI18n.i18nc("@option:check", "Include starting directory policy")
-                    enabled: transferReview.review.valid
+                    enabled: transferReview.review.valid && transferReview.review.sourceFormat !== "Tabby SSH"
                     Accessible.description: !enabled ? KI18n.i18nc("@info:accessibility", "The source preset could not be read.") : ""
                 }
                 Controls.Label {
                     Layout.fillWidth: true
                     textFormat: Text.PlainText
-                    text: transferReview.review.directoryMode === 2 ? transferReview.review.directory
+                    text: transferReview.review.sourceFormat === "Tabby SSH"
+                        ? KI18n.i18nc("@info", "No local starting directory is imported; the SSH server controls remote working directories.")
+                        : transferReview.review.directoryMode === 2 ? transferReview.review.directory
                         : transferReview.review.directoryMode === 1 ? KI18n.i18nc("@info", "Home directory") : KI18n.i18nc("@info", "Current directory")
                     wrapMode: Text.WrapAnywhere
                 }

@@ -87,6 +87,9 @@ if(BUILD_KPART)
 endif()
 
 find_package(Ghostty 1.1.0 REQUIRED)
+if(BUILD_APP OR BUILD_KPART)
+    find_package(yaml-cpp CONFIG REQUIRED)
+endif()
 
 qt_policy(SET QTP0004 NEW)
 qt_policy(SET QTP0005 NEW)

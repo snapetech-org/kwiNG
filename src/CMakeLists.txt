@@ -44,6 +44,11 @@ add_library(kwi-core STATIC
     settings/PresetEditor.cpp
     settings/TerminalPaletteModel.cpp
 )
+if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+    # yaml-cpp reports malformed documents with exceptions; keep the rest of
+    # kwiNG's no-exceptions build while containing that boundary locally.
+    set_source_files_properties(settings/TerminalPresets.cpp PROPERTIES COMPILE_OPTIONS "-fexceptions")
+endif()
 kconfig_add_kcfg_files(kwi-core GENERATE_MOC settings/TerminalPreferences.kcfgc)
 install(FILES settings/kwi.kcfg DESTINATION ${KDE_INSTALL_KCFGDIR})
 target_include_directories(kwi-core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_BINARY_DIR}")
@@ -51,6 +56,13 @@ target_link_libraries(kwi-core
     PUBLIC Qt6::Core Qt6::Gui Qt6::QmlIntegration KF6::ConfigCore KF6::ConfigGui
         KF6::I18n kwi-terminal
     PRIVATE Qt6::Concurrent Qt6::Network Qt6::Widgets Qt6::PrintSupport KF6::CoreAddons KF6::KIOCore KF6::KIOGui KF6::Notifications KF6::WindowSystem)
+if(TARGET yaml-cpp::yaml-cpp)
+    target_link_libraries(kwi-core PRIVATE yaml-cpp::yaml-cpp)
+elseif(TARGET yaml-cpp)
+    target_link_libraries(kwi-core PRIVATE yaml-cpp)
+else()
+    message(FATAL_ERROR "yaml-cpp was found but did not provide a supported CMake target")
+endif()
 if(TARGET KF6::GlobalAccel)
     target_link_libraries(kwi-core PRIVATE KF6::GlobalAccel)
     target_compile_definitions(kwi-core PRIVATE KWI_HAVE_GLOBAL_ACCEL)

@@ -120,6 +120,7 @@ private Q_SLOTS:
     void livePaneHistorySearch();
     void windowsTerminalPresetImportReview();
     void kittyPresetImportReview();
+    void tabbySshProfileImportReview();
     void windowsTerminalDesktopWallpaperSource();
     void windowsTerminalIntenseTextStyle();
     void windowsTerminalBuiltInPaletteCatalog();
@@ -1601,6 +1602,188 @@ void ApplicationTest::kittyPresetImportReview()
     QVERIFY(!QFileInfo::exists(marker));
     QVERIFY(fixture.presets.removePreset(QStringLiteral("Imported Kitty Profile")));
     QVERIFY(fixture.palettes.removeScheme(imported->colorScheme));
+}
+
+void ApplicationTest::tabbySshProfileImportReview()
+{
+    ApplicationFixture fixture;
+    QVERIFY(fixture.prepareShell());
+    QPointer<QQuickWindow> window{fixture.windows.launch(fixture.shell())};
+    QVERIFY(window);
+    QVERIFY(QTest::qWaitForWindowExposed(window));
+    auto *settings = window->findChild<QObject *>(QStringLiteral("settingsView"));
+    QVERIFY(settings);
+    QVERIFY(QMetaObject::invokeMethod(settings, "open", Q_ARG(QVariant, QVariant(QStringLiteral("presets")))));
+    auto *page = window->findChild<QObject *>(QStringLiteral("presetsSettings"));
+    QTRY_VERIFY(page);
+
+    QTemporaryDir source;
+    QVERIFY(source.isValid());
+    const QString marker{source.filePath(QStringLiteral("tabby-proxy-must-not-run"))};
+    QString config = QStringLiteral(R"yaml(version: 1
+profileDefaults:
+  options:
+    host: default.example.test
+    keepaliveCountMax: 10
+    algorithms:
+      kex: [curve25519-sha256]
+profiles:
+  - id: ssh:custom:production
+    type: ssh
+    name: Production database
+    group: Infrastructure/Production
+    options:
+      host: db.example.test
+      port: 2201
+      user: deploy
+      auth: publicKey
+      privateKeys: ["~/.ssh/team key"]
+      jumpHost: ssh:custom:jump
+      agentForward: true
+      x11: true
+      keepaliveInterval: 4000
+      forwardedPorts:
+        - type: Local
+          host: 127.0.0.1
+          port: 15432
+          targetAddress: db.internal
+          targetPort: 5432
+        - type: Dynamic
+          host: 127.0.0.1
+          port: 1080
+          targetAddress: ""
+          targetPort: 0
+      algorithms:
+        cipher: [chacha20-poly1305@openssh.com]
+        hmac: [hmac-sha2-256]
+        serverHostKey: [ssh-ed25519]
+      password: "never-display-this-secret"
+      proxyCommand: "touch %1"
+      scripts: ["touch %1"]
+      cwd: /srv/private
+      reuseSession: true
+      socksProxyHost: 127.0.0.1
+      socksProxyPort: 1081
+      term: xterm-256color
+  - id: serial:custom:console
+    type: serial
+    name: Console
+    options: {}
+  - id: ssh:custom:defaults
+    type: ssh
+    name: Inherited SSH profile
+  - id: ssh:custom:jump
+    type: ssh
+    name: Jump relay
+    options:
+      host: jump.example.test
+      port: 2222
+      user: relay
+      jumpHost: ssh:custom:gateway
+      auth: publicKey
+      privateKeys: ["~/.ssh/jump key"]
+  - id: ssh:custom:gateway
+    type: ssh
+    name: Jump gateway
+    options:
+      host: gateway.example.test
+)yaml")
+                         .arg(marker);
+    const QString filePath{source.filePath(QStringLiteral("config.yaml"))};
+    QFile file{filePath};
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    const QByteArray bytes{config.toUtf8()};
+    QCOMPARE(file.write(bytes), bytes.size());
+    file.close();
+
+    auto *review = page->findChild<QObject *>(QStringLiteral("presetTransferReview"));
+    QVERIFY(review);
+    const QUrl fileUrl{QUrl::fromLocalFile(filePath)};
+    QVERIFY(QMetaObject::invokeMethod(review, "openImport", Q_ARG(QUrl, fileUrl), Q_ARG(QString, QString{})));
+    auto plan = review->property("review").toMap();
+    QVERIFY(!plan.value(QStringLiteral("valid")).toBool());
+    QCOMPARE(plan.value(QStringLiteral("sourceFormat")).toString(), QStringLiteral("Tabby"));
+    QCOMPARE(plan.value(QStringLiteral("profiles")).toList().size(), 4);
+    auto *selector = page->findChild<QObject *>(QStringLiteral("tabbyProfileSelector"));
+    QVERIFY(selector);
+    selector->setProperty("currentIndex", 0);
+    QVERIFY(QMetaObject::invokeMethod(review, "chooseWindowsTerminalProfile"));
+    plan = review->property("review").toMap();
+    QVERIFY(plan.value(QStringLiteral("valid")).toBool());
+    QCOMPARE(plan.value(QStringLiteral("sourceFormat")).toString(), QStringLiteral("Tabby SSH"));
+    QCOMPARE(plan.value(QStringLiteral("name")).toString(), QStringLiteral("Production database"));
+    const QStringList command = plan.value(QStringLiteral("command")).toStringList();
+    QCOMPARE(command.first(), QStringLiteral("ssh"));
+    QVERIFY(command.contains(QStringLiteral("-l")));
+    QVERIFY(command.contains(QStringLiteral("deploy")));
+    QVERIFY(command.contains(QStringLiteral("-p")));
+    QVERIFY(command.contains(QStringLiteral("2201")));
+    QVERIFY(command.contains(QStringLiteral("~/.ssh/team key")));
+    QVERIFY(command.contains(QStringLiteral("-A")));
+    QVERIFY(command.contains(QStringLiteral("-X")));
+    QVERIFY(command.contains(QStringLiteral("root@gateway.example.test,relay@jump.example.test:2222")));
+    QVERIFY(command.contains(QStringLiteral("ServerAliveInterval=4")));
+    QVERIFY(command.contains(QStringLiteral("ServerAliveCountMax=10")));
+    QVERIFY(command.contains(QStringLiteral("KexAlgorithms=curve25519-sha256")));
+    QVERIFY(command.contains(QStringLiteral("Ciphers=chacha20-poly1305@openssh.com")));
+    QVERIFY(command.contains(QStringLiteral("MACs=hmac-sha2-256")));
+    QVERIFY(command.contains(QStringLiteral("HostKeyAlgorithms=ssh-ed25519")));
+    QVERIFY(command.contains(QStringLiteral("127.0.0.1:15432:db.internal:5432")));
+    QVERIFY(command.contains(QStringLiteral("127.0.0.1:1080")));
+    QCOMPARE(command.constLast(), QStringLiteral("db.example.test"));
+    const QStringList omitted = plan.value(QStringLiteral("omittedFields")).toStringList();
+    QVERIFY(omitted.contains(QStringLiteral("options.password (credential value is never imported)")));
+    QVERIFY(omitted.contains(QStringLiteral("options.proxyCommand (local command is never imported)")));
+    QVERIFY(omitted.contains(QStringLiteral("options.scripts (local login scripts are never imported)")));
+    QVERIFY(omitted.contains(QStringLiteral("options.reuseSession (Tabby session reuse needs a different connection manager)")));
+    QVERIFY(omitted.contains(
+        QStringLiteral("options.jumpHost profile-specific authentication, keys, and transport settings (configure the jump host in local SSH config)")));
+    QVERIFY(omitted.join(QLatin1Char(' ')).contains(QStringLiteral("options.socksProxyHost")));
+    QVERIFY(!omitted.join(QLatin1Char(' ')).contains(QStringLiteral("never-display-this-secret")));
+    QVERIFY(!omitted.join(QLatin1Char(' ')).contains(marker));
+    QVERIFY(!command.join(QLatin1Char(' ')).contains(marker));
+    QVERIFY(!QFileInfo::exists(marker));
+    const auto inherited = fixture.presets.reviewTabbyProfile(fileUrl, QStringLiteral("ssh:custom:defaults"));
+    QVERIFY(inherited.value(QStringLiteral("valid")).toBool());
+    QCOMPARE(inherited.value(QStringLiteral("command")).toStringList().constLast(), QStringLiteral("default.example.test"));
+    QVERIFY(inherited.value(QStringLiteral("command")).toStringList().contains(QStringLiteral("KexAlgorithms=curve25519-sha256")));
+    QVERIFY(inherited.value(QStringLiteral("command")).toStringList().contains(QStringLiteral("root")));
+
+    auto *nameField = page->findChild<QObject *>(QStringLiteral("presetTransferName"));
+    auto *includeCommand = page->findChild<QObject *>(QStringLiteral("presetImportCommand"));
+    QVERIFY(nameField && includeCommand);
+    nameField->setProperty("text", QStringLiteral("Imported Tabby SSH"));
+    includeCommand->setProperty("checked", true);
+    QVERIFY(QMetaObject::invokeMethod(review, "commit"));
+    QTRY_VERIFY(fixture.presets.preset(QStringLiteral("Imported Tabby SSH")).has_value());
+    const auto imported = fixture.presets.preset(QStringLiteral("Imported Tabby SSH"));
+    QVERIFY(imported);
+    QCOMPARE(imported->launch.command, command);
+    QVERIFY(!QFileInfo::exists(marker));
+
+    QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+    QByteArray changedBytes = bytes;
+    changedBytes.append("# changed after review\n");
+    QCOMPARE(file.write(changedBytes), changedBytes.size());
+    file.close();
+    QVERIFY(!fixture.presets.importReviewedTabbyProfile(fileUrl,
+                                                        plan.value(QStringLiteral("revision")).toString(),
+                                                        QStringLiteral("ssh:custom:production"),
+                                                        QStringLiteral("Stale Tabby"),
+                                                        true));
+    QVERIFY(!fixture.presets.preset(QStringLiteral("Stale Tabby")));
+    const QString duplicatePath{source.filePath(QStringLiteral("duplicate.yaml"))};
+    QFile duplicateFile{duplicatePath};
+    QVERIFY(duplicateFile.open(QIODevice::WriteOnly));
+    const QByteArray duplicateBytes{
+        "profiles:\n  - id: ssh:duplicate\n    type: ssh\n    name: Duplicate keys\n    options:\n      host: first.example.test\n      host: "
+        "second.example.test\n"};
+    QCOMPARE(duplicateFile.write(duplicateBytes), duplicateBytes.size());
+    duplicateFile.close();
+    const auto duplicateReview = fixture.presets.reviewTabbyProfile(QUrl::fromLocalFile(duplicatePath), QStringLiteral("ssh:duplicate"));
+    QVERIFY(!duplicateReview.value(QStringLiteral("valid")).toBool());
+    QVERIFY(!QFileInfo::exists(marker));
+    QVERIFY(fixture.presets.removePreset(QStringLiteral("Imported Tabby SSH")));
 }
 
 void ApplicationTest::windowsTerminalPresetImportReview()

@@ -33,6 +33,7 @@
 #include <QStandardPaths>
 #include <QStringView>
 #include <QUuid>
+#include <yaml-cpp/yaml.h>
 
 #include <QVariantMap>
 #include <algorithm>
@@ -769,6 +770,239 @@ struct Import {
     QVariantMap portablePalettes;
 };
 
+bool uniqueYamlMap(const YAML::Node &node)
+{
+    if (!node.IsDefined() || !node.IsMap())
+        return false;
+    QSet<QString> keys;
+    for (const auto &entry : node) {
+        if (!entry.first.IsScalar())
+            return false;
+        const auto key = QString::fromStdString(entry.first.Scalar());
+        if (key.isEmpty() || key.contains(QChar::Null) || keys.contains(key))
+            return false;
+        keys.insert(key);
+    }
+    return true;
+}
+
+YAML::Node yamlMember(const YAML::Node &node, const char *key)
+{
+    if (!node.IsDefined() || !node.IsMap())
+        return {};
+    return node[std::string(key)];
+}
+
+std::optional<YAML::Node> parseTabbyConfig(const QByteArray &bytes)
+{
+    if (bytes.isEmpty() || bytes.size() > MaxImportBytes)
+        return std::nullopt;
+    try {
+        const auto documents = YAML::LoadAll(bytes.toStdString());
+        if (documents.size() != 1 || !uniqueYamlMap(documents.front()))
+            return std::nullopt;
+        const auto profiles = yamlMember(documents.front(), "profiles");
+        if (!profiles.IsDefined() || !profiles.IsSequence() || profiles.size() > 4096)
+            return std::nullopt;
+        return documents.front();
+    } catch (const YAML::Exception &) {
+        return std::nullopt;
+    }
+}
+
+std::optional<QString> yamlText(const YAML::Node &node, qsizetype maximum = 4096)
+{
+    if (!node.IsDefined() || !node.IsScalar())
+        return std::nullopt;
+    const auto value = QString::fromStdString(node.Scalar());
+    if (value.size() > maximum || value.contains(QChar::Null) || value.contains(QLatin1Char('\n')) || value.contains(QLatin1Char('\r')))
+        return std::nullopt;
+    return value;
+}
+
+std::optional<qint64> yamlInteger(const YAML::Node &node)
+{
+    const auto text = yamlText(node, 24);
+    if (!text)
+        return std::nullopt;
+    bool valid = false;
+    const qint64 value = text->toLongLong(&valid);
+    return valid ? std::optional<qint64>{value} : std::nullopt;
+}
+
+std::optional<bool> yamlBoolean(const YAML::Node &node)
+{
+    const auto text = yamlText(node, 8);
+    if (!text)
+        return std::nullopt;
+    if (text->compare(QLatin1String("true"), Qt::CaseInsensitive) == 0)
+        return true;
+    if (text->compare(QLatin1String("false"), Qt::CaseInsensitive) == 0)
+        return false;
+    return std::nullopt;
+}
+
+bool safeSshToken(const QString &value, qsizetype maximum = 1024)
+{
+    return !value.isEmpty() && value.size() <= maximum && !value.startsWith(QLatin1Char('-')) && std::none_of(value.cbegin(), value.cend(), [](QChar ch) {
+        return ch.isSpace() || ch.category() == QChar::Other_Control || ch.isNull() || ch.isNonCharacter();
+    });
+}
+
+QVariantList tabbyProfileChoices(const QByteArray &bytes)
+{
+    const auto root = parseTabbyConfig(bytes);
+    if (!root)
+        return {};
+    const auto profiles = yamlMember(*root, "profiles");
+    QVariantList choices;
+    for (qsizetype index = 0; index < static_cast<qsizetype>(profiles.size()); ++index) {
+        const auto profile = profiles[static_cast<std::size_t>(index)];
+        if (!uniqueYamlMap(profile))
+            continue;
+        const auto type = yamlText(yamlMember(profile, "type"), 32);
+        const auto name = yamlText(yamlMember(profile, "name"), 128);
+        if (!type || *type != QLatin1String("ssh") || !name || name->trimmed().isEmpty())
+            continue;
+        const auto sourceId = yamlText(yamlMember(profile, "id"), 256);
+        const QString id = sourceId && !sourceId->isEmpty() ? *sourceId : QStringLiteral("index:%1").arg(index);
+        choices.append(QVariantMap{{QStringLiteral("id"), id}, {QStringLiteral("name"), *name}});
+    }
+    return choices;
+}
+
+struct TabbyProfileView {
+    YAML::Node profile;
+    QString id;
+};
+
+std::optional<TabbyProfileView> findTabbyProfile(const YAML::Node &root, const QString &profileId)
+{
+    const auto profiles = yamlMember(root, "profiles");
+    std::optional<TabbyProfileView> result;
+    for (qsizetype index = 0; index < static_cast<qsizetype>(profiles.size()); ++index) {
+        const auto profile = profiles[static_cast<std::size_t>(index)];
+        if (!uniqueYamlMap(profile))
+            continue;
+        const auto id = yamlText(yamlMember(profile, "id"), 256);
+        const QString candidateId = id && !id->isEmpty() ? *id : QStringLiteral("index:%1").arg(index);
+        if (candidateId != profileId)
+            continue;
+        if (result)
+            return std::nullopt;
+        result = TabbyProfileView{profile, candidateId};
+    }
+    return result;
+}
+
+std::optional<YAML::Node> effectiveTabbyOptions(const YAML::Node &root, const YAML::Node &profile)
+{
+    const auto defaults = yamlMember(root, "profileDefaults");
+    if (defaults.IsDefined() && !defaults.IsNull() && !uniqueYamlMap(defaults))
+        return std::nullopt;
+    const auto defaultOptions = yamlMember(defaults, "options");
+    if (defaultOptions.IsDefined() && !defaultOptions.IsNull() && !uniqueYamlMap(defaultOptions))
+        return std::nullopt;
+    const auto profileOptions = yamlMember(profile, "options");
+    if (profileOptions.IsDefined() && !profileOptions.IsNull() && !uniqueYamlMap(profileOptions))
+        return std::nullopt;
+
+    YAML::Node merged(YAML::NodeType::Map);
+    if (defaultOptions.IsDefined() && defaultOptions.IsMap()) {
+        for (const auto &entry : defaultOptions)
+            merged[entry.first.Scalar()] = entry.second;
+    }
+    if (profileOptions.IsDefined() && !profileOptions.IsNull()) {
+        for (const auto &entry : profileOptions)
+            merged[entry.first.Scalar()] = entry.second;
+    }
+    const auto inheritedAlgorithms = yamlMember(defaultOptions, "algorithms");
+    const auto explicitAlgorithms = yamlMember(profileOptions, "algorithms");
+    if ((inheritedAlgorithms.IsDefined() && !inheritedAlgorithms.IsNull() && !uniqueYamlMap(inheritedAlgorithms))
+        || (explicitAlgorithms.IsDefined() && !explicitAlgorithms.IsNull() && !uniqueYamlMap(explicitAlgorithms)))
+        return std::nullopt;
+    const bool inheritedAlgorithmsMap = inheritedAlgorithms.IsDefined() && inheritedAlgorithms.IsMap();
+    const bool explicitAlgorithmsMap = explicitAlgorithms.IsDefined() && explicitAlgorithms.IsMap();
+    if (inheritedAlgorithmsMap || explicitAlgorithmsMap) {
+        YAML::Node mergedAlgorithms(YAML::NodeType::Map);
+        if (inheritedAlgorithmsMap) {
+            for (const auto &entry : inheritedAlgorithms)
+                mergedAlgorithms[entry.first.Scalar()] = entry.second;
+        }
+        if (explicitAlgorithmsMap) {
+            for (const auto &entry : explicitAlgorithms)
+                mergedAlgorithms[entry.first.Scalar()] = entry.second;
+        }
+        merged["algorithms"] = mergedAlgorithms;
+    }
+    return merged;
+}
+
+std::optional<QString> tabbySshDestination(const YAML::Node &options, bool *promptForUser = nullptr)
+{
+    const auto host = yamlText(yamlMember(options, "host"), 253);
+    if (!host || !safeSshToken(*host, 253) || host->contains(QLatin1Char('@')))
+        return std::nullopt;
+    const auto userNode = yamlMember(options, "user");
+    const auto user = !userNode.IsDefined() ? std::optional<QString>{QStringLiteral("root")}
+        : userNode.IsNull()                 ? std::optional<QString>{QString{}}
+                                            : yamlText(userNode, 128);
+    if (!user || (!user->isEmpty() && !safeSshToken(*user, 128)))
+        return std::nullopt;
+    if (promptForUser)
+        *promptForUser = user->isEmpty();
+    const auto portNode = yamlMember(options, "port");
+    const auto port = portNode.IsDefined() && !portNode.IsNull() ? yamlInteger(portNode) : std::optional<qint64>{22};
+    if (!port || *port < 1 || *port > 65535)
+        return std::nullopt;
+    QString hostPart = *host;
+    if (hostPart.contains(QLatin1Char(':')) && !hostPart.startsWith(QLatin1Char('[')))
+        hostPart = QStringLiteral("[%1]").arg(hostPart);
+    QString destination = user->isEmpty() ? hostPart : QStringLiteral("%1@%2").arg(*user, hostPart);
+    if (*port != 22)
+        destination += QStringLiteral(":%1").arg(*port);
+    return destination;
+}
+
+bool collectTabbyJumpChain(const YAML::Node &root, const QString &profileId, QSet<QString> &visited, QStringList &chain, QStringList &omitted, int depth = 0)
+{
+    if (depth >= 8 || profileId.isEmpty() || visited.contains(profileId))
+        return false;
+    const auto profile = findTabbyProfile(root, profileId);
+    if (!profile)
+        return false;
+    const auto type = yamlText(yamlMember(profile->profile, "type"), 32);
+    const auto options = effectiveTabbyOptions(root, profile->profile);
+    if (!type || *type != QLatin1String("ssh") || !options)
+        return false;
+    visited.insert(profileId);
+    const auto next = yamlMember(*options, "jumpHost");
+    if (next.IsDefined() && !next.IsNull()) {
+        const auto nextId = yamlText(next, 256);
+        if (!nextId || (!nextId->isEmpty() && !collectTabbyJumpChain(root, *nextId, visited, chain, omitted, depth + 1)))
+            return false;
+    }
+    bool promptForUser = false;
+    const auto destination = tabbySshDestination(*options, &promptForUser);
+    if (!destination)
+        return false;
+    if (promptForUser)
+        omitted.append(QStringLiteral("options.jumpHost profile username prompt (OpenSSH uses the local account when no username is specified)"));
+    const auto keys = yamlMember(*options, "privateKeys");
+    const auto auth = yamlMember(*options, "auth");
+    const auto proxy = yamlMember(*options, "proxyCommand");
+    const auto forwards = yamlMember(*options, "forwardedPorts");
+    const auto keyOrAuth =
+        (keys.IsDefined() && keys.IsSequence() && keys.size() > 0) || (auth.IsDefined() && !auth.IsNull() && !yamlText(auth, 32).value_or(QString{}).isEmpty());
+    const auto extraTransport = (proxy.IsDefined() && !proxy.IsNull()) || (forwards.IsDefined() && forwards.IsSequence() && forwards.size() > 0)
+        || yamlMember(*options, "socksProxyHost").IsDefined() || yamlMember(*options, "httpProxyHost").IsDefined();
+    if (keyOrAuth || extraTransport)
+        omitted.append(
+            QStringLiteral("options.jumpHost profile-specific authentication, keys, and transport settings (configure the jump host in local SSH config)"));
+    chain.append(*destination);
+    return true;
+}
+
 QJsonArray profileKeyboardMappingsForPreset(const TerminalSettings &settings, const QString &presetName)
 {
     QJsonParseError parseError;
@@ -809,9 +1043,321 @@ QJsonArray profileKeyboardMappingsForPreset(const TerminalSettings &settings, co
     return result;
 }
 
-std::optional<QVariantList> replaceProfileKeyboardMappings(const TerminalSettings &settings,
-                                                           const QString &presetName,
-                                                           const QJsonArray &replacement)
+std::optional<Import> decodeTabbyImport(const QByteArray &bytes, const QString &profileId)
+{
+    try {
+        const auto root = parseTabbyConfig(bytes);
+        if (!root || profileId.isEmpty())
+            return std::nullopt;
+        const auto selectedProfile = findTabbyProfile(*root, profileId);
+        if (!selectedProfile)
+            return std::nullopt;
+        const auto profile = selectedProfile->profile;
+        const auto type = yamlText(yamlMember(profile, "type"), 32);
+        const auto profileName = yamlText(yamlMember(profile, "name"), 128);
+        if (!type || *type != QLatin1String("ssh") || !profileName)
+            return std::nullopt;
+        const auto name = profileName->trimmed();
+        if (!validName(name) || !WorkflowStore::validName(name) || name == TerminalPresets::builtinPresetName())
+            return std::nullopt;
+        const auto effectiveOptions = effectiveTabbyOptions(*root, profile);
+        if (!effectiveOptions)
+            return std::nullopt;
+        const auto option = [&effectiveOptions](const char *key) {
+            return yamlMember(*effectiveOptions, key);
+        };
+        const auto textOption = [&option](const char *key, qsizetype maximum = 4096) -> std::optional<QString> {
+            const auto value = option(key);
+            if (!value.IsDefined() || value.IsNull())
+                return QString{};
+            return yamlText(value, maximum);
+        };
+
+        const auto host = textOption("host", 253);
+        if (!host || !safeSshToken(*host, 253) || host->contains(QLatin1Char('@')))
+            return std::nullopt;
+        Import result;
+        result.name = name;
+        result.sourceFormat = QStringLiteral("Tabby SSH");
+        result.launch.command = {QStringLiteral("ssh")};
+        const auto omit = [&result](const QString &field) {
+            result.omittedFields.append(field);
+        };
+        const auto addOption = [&result](const QString &value) {
+            result.launch.command.append(QStringLiteral("-o"));
+            result.launch.command.append(value);
+        };
+
+        const auto userNode = option("user");
+        const auto user = !userNode.IsDefined() ? std::optional<QString>{QStringLiteral("root")}
+            : userNode.IsNull()                 ? std::optional<QString>{QString{}}
+                                                : yamlText(userNode, 128);
+        if (user && !user->isEmpty() && safeSshToken(*user, 128)) {
+            result.launch.command << QStringLiteral("-l") << *user;
+        } else if (user && user->isEmpty()) {
+            omit(QStringLiteral("options.user (Tabby asks for a username at connect time)"));
+        } else if (!user) {
+            omit(QStringLiteral("options.user (unsafe value)"));
+        }
+
+        const auto portNode = option("port");
+        const auto port = portNode.IsDefined() && !portNode.IsNull() ? yamlInteger(portNode) : std::optional<qint64>{22};
+        if (!port || *port < 1 || *port > 65535)
+            return std::nullopt;
+        if (*port != 22)
+            result.launch.command << QStringLiteral("-p") << QString::number(*port);
+
+        const auto keyPaths = option("privateKeys");
+        if (keyPaths.IsDefined() && !keyPaths.IsNull()) {
+            if (!keyPaths.IsSequence() || keyPaths.size() > 32) {
+                omit(QStringLiteral("options.privateKeys (expected at most 32 key paths)"));
+            } else {
+                for (const auto &keyNode : keyPaths) {
+                    const auto key = yamlText(keyNode, 4096);
+                    if (key && !key->isEmpty())
+                        result.launch.command << QStringLiteral("-i") << *key;
+                    else
+                        omit(QStringLiteral("options.privateKeys (invalid path omitted)"));
+                }
+            }
+        }
+
+        const auto booleanOption = [&option, &omit](const char *key) -> std::optional<bool> {
+            const auto value = option(key);
+            if (!value.IsDefined() || value.IsNull())
+                return false;
+            const auto boolean = yamlBoolean(value);
+            if (!boolean)
+                omit(QStringLiteral("options.%1 (expected true or false)").arg(QLatin1String(key)));
+            return boolean;
+        };
+        if (booleanOption("agentForward").value_or(false))
+            result.launch.command.append(QStringLiteral("-A"));
+        if (booleanOption("x11").value_or(false))
+            result.launch.command.append(QStringLiteral("-X"));
+
+        const auto jumpHost = textOption("jumpHost", 256);
+        if (jumpHost && !jumpHost->isEmpty()) {
+            QStringList jumpChain;
+            QSet<QString> visitedProfiles{selectedProfile->id};
+            if (collectTabbyJumpChain(*root, *jumpHost, visitedProfiles, jumpChain, result.omittedFields))
+                result.launch.command << QStringLiteral("-J") << jumpChain.join(QLatin1Char(','));
+            else
+                omit(QStringLiteral("options.jumpHost (referenced SSH profile is unavailable or the jump chain is invalid)"));
+        } else if (!jumpHost) {
+            omit(QStringLiteral("options.jumpHost (invalid profile reference)"));
+        }
+
+        const auto positiveInt = [&option, &omit](const char *key, qint64 fallback, qint64 maximum) -> std::optional<qint64> {
+            const auto value = option(key);
+            if (!value.IsDefined() || value.IsNull())
+                return fallback;
+            const auto integer = yamlInteger(value);
+            if (!integer || *integer < 0 || *integer > maximum) {
+                omit(QStringLiteral("options.%1 (outside supported range)").arg(QLatin1String(key)));
+                return std::nullopt;
+            }
+            return integer;
+        };
+        if (const auto interval = positiveInt("keepaliveInterval", 5000, 86400000)) {
+            addOption(QStringLiteral("ServerAliveInterval=%1").arg((*interval + 999) / 1000));
+        }
+        if (const auto count = positiveInt("keepaliveCountMax", 10, 255)) {
+            addOption(QStringLiteral("ServerAliveCountMax=%1").arg(*count));
+        }
+        const auto timeoutNode = option("readyTimeout");
+        if (timeoutNode.IsDefined() && !timeoutNode.IsNull()) {
+            if (const auto timeout = positiveInt("readyTimeout", 0, 300000))
+                addOption(QStringLiteral("ConnectTimeout=%1").arg((*timeout + 999) / 1000));
+        }
+
+        const auto auth = textOption("auth", 32);
+        if (auth && !auth->isEmpty()) {
+            if (*auth == QLatin1String("publicKey") || *auth == QLatin1String("agent"))
+                addOption(QStringLiteral("PreferredAuthentications=publickey"));
+            else if (*auth == QLatin1String("password"))
+                addOption(QStringLiteral("PreferredAuthentications=password,keyboard-interactive"));
+            else if (*auth == QLatin1String("keyboardInteractive"))
+                addOption(QStringLiteral("PreferredAuthentications=keyboard-interactive"));
+            else
+                omit(QStringLiteral("options.auth (unsupported authentication mode)"));
+        } else if (!auth) {
+            omit(QStringLiteral("options.auth (invalid value)"));
+        }
+
+        const auto algorithms = option("algorithms");
+        bool hasMappedAlgorithmList = false;
+        if (algorithms.IsDefined() && !algorithms.IsNull()) {
+            if (!uniqueYamlMap(algorithms)) {
+                omit(QStringLiteral("options.algorithms (invalid mapping)"));
+            } else {
+                const QList<QPair<const char *, const char *>> algorithmFields{{"kex", "KexAlgorithms"},
+                                                                               {"cipher", "Ciphers"},
+                                                                               {"hmac", "MACs"},
+                                                                               {"serverHostKey", "HostKeyAlgorithms"}};
+                for (const auto &[sourceKey, sshKey] : algorithmFields) {
+                    const auto list = yamlMember(algorithms, sourceKey);
+                    if (!list.IsDefined() || list.IsNull())
+                        continue;
+                    QStringList values;
+                    bool valid = list.IsDefined() && list.IsSequence() && list.size() <= 128;
+                    if (valid) {
+                        for (const auto &item : list) {
+                            const auto value = yamlText(item, 128);
+                            if (!value || !QRegularExpression(QStringLiteral("^[A-Za-z0-9@._+-]+$")).match(*value).hasMatch()) {
+                                valid = false;
+                                break;
+                            }
+                            values.append(*value);
+                        }
+                    }
+                    if (valid && !values.isEmpty()) {
+                        addOption(QStringLiteral("%1=%2").arg(QLatin1String(sshKey), values.join(QLatin1Char(','))));
+                        hasMappedAlgorithmList = true;
+                    } else if (!valid)
+                        omit(QStringLiteral("options.algorithms.%1 (unsupported list)").arg(QLatin1String(sourceKey)));
+                }
+                const auto compression = yamlMember(algorithms, "compression");
+                if (compression.IsDefined() && !compression.IsNull() && (!compression.IsSequence() || compression.size() > 0))
+                    omit(QStringLiteral("options.algorithms.compression (Tabby algorithm list differs from OpenSSH compression toggle)"));
+                static const QSet<QString> knownAlgorithms{QStringLiteral("kex"),
+                                                           QStringLiteral("cipher"),
+                                                           QStringLiteral("hmac"),
+                                                           QStringLiteral("serverHostKey"),
+                                                           QStringLiteral("compression")};
+                for (const auto &entry : algorithms) {
+                    const auto key = QString::fromStdString(entry.first.Scalar());
+                    if (!knownAlgorithms.contains(key))
+                        omit(QStringLiteral("options.algorithms.%1 (unsupported category)").arg(key));
+                }
+            }
+        }
+        if (!hasMappedAlgorithmList)
+            omit(QStringLiteral("options.algorithms (Tabby's provider defaults are not copied; OpenSSH applies its local policy)"));
+
+        const auto forwarded = option("forwardedPorts");
+        if (forwarded.IsDefined() && !forwarded.IsNull()) {
+            if (!forwarded.IsSequence() || forwarded.size() > 64) {
+                omit(QStringLiteral("options.forwardedPorts (expected at most 64 entries)"));
+            } else {
+                const auto hostPort = [](const QString &value) {
+                    if (value.contains(QLatin1Char(':')) && !value.startsWith(QLatin1Char('[')))
+                        return QStringLiteral("[%1]").arg(value);
+                    return value;
+                };
+                const auto validForwardHost = [](const QString &value) {
+                    return value.isEmpty() || (safeSshToken(value, 253) && !value.contains(QLatin1Char(',')));
+                };
+                for (qsizetype index = 0; index < static_cast<qsizetype>(forwarded.size()); ++index) {
+                    const auto item = forwarded[static_cast<std::size_t>(index)];
+                    if (!uniqueYamlMap(item)) {
+                        omit(QStringLiteral("options.forwardedPorts[%1] (invalid mapping)").arg(index));
+                        continue;
+                    }
+                    const auto typeValue = yamlText(yamlMember(item, "type"), 16);
+                    const auto bindHost = yamlText(yamlMember(item, "host"), 253);
+                    const auto bindPort = yamlInteger(yamlMember(item, "port"));
+                    if (!typeValue || !bindHost || !bindPort || *bindPort < 1 || *bindPort > 65535 || !validForwardHost(*bindHost)) {
+                        omit(QStringLiteral("options.forwardedPorts[%1] (invalid bind endpoint)").arg(index));
+                        continue;
+                    }
+                    QString specification = bindHost->isEmpty() ? QString::number(*bindPort) : QStringLiteral("%1:%2").arg(hostPort(*bindHost)).arg(*bindPort);
+                    if (*typeValue == QLatin1String("Dynamic")) {
+                        result.launch.command << QStringLiteral("-D") << specification;
+                        continue;
+                    }
+                    const auto targetHost = yamlText(yamlMember(item, "targetAddress"), 253);
+                    const auto targetPort = yamlInteger(yamlMember(item, "targetPort"));
+                    if (!targetHost || !safeSshToken(*targetHost, 253) || targetHost->contains(QLatin1Char(',')) || !targetPort || *targetPort < 1
+                        || *targetPort > 65535 || (*typeValue != QLatin1String("Local") && *typeValue != QLatin1String("Remote"))) {
+                        omit(QStringLiteral("options.forwardedPorts[%1] (invalid target or unsupported type)").arg(index));
+                        continue;
+                    }
+                    specification += QStringLiteral(":%1:%2").arg(hostPort(*targetHost)).arg(*targetPort);
+                    result.launch.command << (*typeValue == QLatin1String("Local") ? QStringLiteral("-L") : QStringLiteral("-R")) << specification;
+                }
+            }
+        }
+
+        result.launch.command.append(*host);
+        static const QSet<QString> recognizedOptions{QStringLiteral("host"),
+                                                     QStringLiteral("port"),
+                                                     QStringLiteral("user"),
+                                                     QStringLiteral("auth"),
+                                                     QStringLiteral("password"),
+                                                     QStringLiteral("privateKeys"),
+                                                     QStringLiteral("keepaliveInterval"),
+                                                     QStringLiteral("keepaliveCountMax"),
+                                                     QStringLiteral("readyTimeout"),
+                                                     QStringLiteral("x11"),
+                                                     QStringLiteral("skipBanner"),
+                                                     QStringLiteral("jumpHost"),
+                                                     QStringLiteral("agentForward"),
+                                                     QStringLiteral("warnOnClose"),
+                                                     QStringLiteral("algorithms"),
+                                                     QStringLiteral("proxyCommand"),
+                                                     QStringLiteral("forwardedPorts"),
+                                                     QStringLiteral("socksProxyHost"),
+                                                     QStringLiteral("socksProxyPort"),
+                                                     QStringLiteral("httpProxyHost"),
+                                                     QStringLiteral("httpProxyPort"),
+                                                     QStringLiteral("reuseSession"),
+                                                     QStringLiteral("scripts"),
+                                                     QStringLiteral("input"),
+                                                     QStringLiteral("cwd"),
+                                                     QStringLiteral("rememberCwd"),
+                                                     QStringLiteral("term")};
+        for (const auto &entry : *effectiveOptions) {
+            const QString key = QString::fromStdString(entry.first.Scalar());
+            if (key == QLatin1String("password"))
+                omit(QStringLiteral("options.password (credential value is never imported)"));
+            else if (key == QLatin1String("proxyCommand"))
+                omit(QStringLiteral("options.proxyCommand (local command is never imported)"));
+            else if (key == QLatin1String("socksProxyHost") || key == QLatin1String("socksProxyPort") || key == QLatin1String("httpProxyHost")
+                     || key == QLatin1String("httpProxyPort"))
+                omit(QStringLiteral("options.%1 (proxy transport is not representable by this SSH launch)").arg(key));
+            else if (key == QLatin1String("scripts"))
+                omit(QStringLiteral("options.scripts (local login scripts are never imported)"));
+            else if (key == QLatin1String("reuseSession")) {
+                const auto enabled = yamlBoolean(entry.second);
+                if (!enabled)
+                    omit(QStringLiteral("options.reuseSession (invalid value)"));
+                else if (*enabled)
+                    omit(QStringLiteral("options.reuseSession (Tabby session reuse needs a different connection manager)"));
+            } else if (key == QLatin1String("cwd"))
+                omit(QStringLiteral("options.cwd (remote working directory is not launched as a remote command)"));
+            else if (key == QLatin1String("rememberCwd"))
+                omit(QStringLiteral("options.rememberCwd (Tabby remote directory history)"));
+            else if (key == QLatin1String("term"))
+                omit(QStringLiteral("options.term (remote PTY type is controlled by OpenSSH)"));
+            else if (key == QLatin1String("skipBanner"))
+                omit(QStringLiteral("options.skipBanner (Tabby SSH banner behavior)"));
+            else if (key == QLatin1String("warnOnClose"))
+                omit(QStringLiteral("options.warnOnClose (Tabby confirmation behavior)"));
+            else if (key == QLatin1String("input"))
+                omit(QStringLiteral("options.input (Tabby key processing behavior)"));
+            else if (!recognizedOptions.contains(key))
+                omit(QStringLiteral("options.%1 (unsupported field)").arg(key));
+        }
+        for (const auto &entry : profile) {
+            const QString key = QString::fromStdString(entry.first.Scalar());
+            if (key != QLatin1String("id") && key != QLatin1String("type") && key != QLatin1String("name") && key != QLatin1String("options"))
+                omit(QStringLiteral("profile.%1 (not imported)").arg(key));
+        }
+        const auto reuseSession = option("reuseSession");
+        if (!reuseSession.IsDefined() || reuseSession.IsNull())
+            omit(QStringLiteral("options.reuseSession (Tabby's default session reuse needs a different connection manager)"));
+        result.omittedFields.removeDuplicates();
+        std::sort(result.omittedFields.begin(), result.omittedFields.end());
+        if (!validateLaunchSettings(result.launch))
+            return std::nullopt;
+        return result;
+    } catch (const YAML::Exception &) {
+        return std::nullopt;
+    }
+}
+
+std::optional<QVariantList> replaceProfileKeyboardMappings(const TerminalSettings &settings, const QString &presetName, const QJsonArray &replacement)
 {
     QJsonParseError parseError;
     const auto document = QJsonDocument::fromJson(settings.profileKeyboardMappings().toUtf8(), &parseError);
@@ -3746,6 +4292,14 @@ bool TerminalPresets::removePreset(const QString &name)
 QVariantMap TerminalPresets::reviewPresetImport(const QUrl &url) const
 {
     const auto bytes = readImport(url);
+    const auto suffix = QFileInfo(url.toLocalFile()).suffix();
+    if (suffix.compare(QLatin1String("yaml"), Qt::CaseInsensitive) == 0
+        || suffix.compare(QLatin1String("yml"), Qt::CaseInsensitive) == 0) {
+        return {{QStringLiteral("valid"), false},
+                {QStringLiteral("sourceFormat"), QStringLiteral("Tabby")},
+                {QStringLiteral("profiles"), tabbyProfileChoices(bytes)},
+                {QStringLiteral("revision"), hash(bytes)}};
+    }
     const auto document = parseJsonc(bytes);
     const auto root = document && document->isObject() ? document->object() : QJsonObject{};
     if (root.value(QStringLiteral("profiles")).isObject())
@@ -3875,6 +4429,22 @@ QVariantMap TerminalPresets::reviewWindowsTerminalProfile(const QUrl &url, const
     review.insert(QStringLiteral("profileId"), imported->profileId);
     review.insert(QStringLiteral("revision"), hash(bytes));
     review.insert(QStringLiteral("profiles"), windowsTerminalProfileChoices(bytes));
+    review.insert(QStringLiteral("conflict"), preset(imported->name).has_value());
+    return review;
+}
+
+QVariantMap TerminalPresets::reviewTabbyProfile(const QUrl &url, const QString &profileId) const
+{
+    const auto bytes = readImport(url);
+    const auto imported = decodeTabbyImport(bytes, profileId);
+    if (!imported)
+        return {{QStringLiteral("valid"), false},
+                {QStringLiteral("sourceFormat"), QStringLiteral("Tabby SSH")},
+                {QStringLiteral("profiles"), tabbyProfileChoices(bytes)},
+                {QStringLiteral("revision"), hash(bytes)}};
+    auto review = summary(imported->name, imported->launch, 0, {}, {}, 0, -1, {}, {}, imported->sourceFormat, {}, imported->omittedFields);
+    review.insert(QStringLiteral("profileId"), profileId);
+    review.insert(QStringLiteral("revision"), hash(bytes));
     review.insert(QStringLiteral("conflict"), preset(imported->name).has_value());
     return review;
 }
@@ -4616,6 +5186,24 @@ bool TerminalPresets::importReviewedWindowsTerminalProfile(const QUrl &url,
                       appearance ? imported->unfocusedUseAcrylic : -1,
                       appearance ? imported->retroTerminalEffect : -1,
                       appearance ? imported->unfocusedRetroTerminalEffect : -1);
+}
+
+bool TerminalPresets::importReviewedTabbyProfile(const QUrl &url,
+                                                 const QString &revision,
+                                                 const QString &profileId,
+                                                 const QString &name,
+                                                 bool command)
+{
+    const auto bytes = readImport(url);
+    const auto imported = decodeTabbyImport(bytes, profileId);
+    if (!imported || revision.isEmpty() || hash(bytes) != revision)
+        return setError(i18n("The Tabby configuration changed or cannot be read. Review the file again."));
+    if (!validName(name) || !WorkflowStore::validName(name) || name == builtinPresetName())
+        return setError(i18n("Choose a valid new preset name."));
+    refresh();
+    if (preset(name))
+        return setError(i18n("A preset with this name exists. Choose another name; imports never replace a preset."));
+    return savePreset(name, selectedLaunch(imported->launch, command, false, false), false);
 }
 QVariantMap TerminalPresets::reviewPresetExport(const QString &name,
                                                  bool command,

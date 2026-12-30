@@ -28,7 +28,7 @@ jobs:
     steps:
       - name: Install dependencies
         run: |
-          pacman -Syu --needed --noconfirm git cmake ninja python extra-cmake-modules \
+          pacman -Syu --needed --noconfirm git cmake ninja python extra-cmake-modules yaml-cpp \
             qt6-base qt6-declarative kconfig kcoreaddons kcolorscheme kdbusaddons \
             kguiaddons ki18n kio kirigami kirigami-addons kirigami-app-components \
             kitemmodels knotifications kpty kwindowsystem libghostty-vt libx11 ncurses \
