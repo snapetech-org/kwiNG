@@ -234,7 +234,7 @@ jobs:
           python3 -m pip install --disable-pip-version-check --no-input --prefix "$RUNNER_TEMP/ninja" ninja==1.13.0
           echo "$RUNNER_TEMP/ninja/bin" >> "$GITHUB_PATH"
       - name: Install Android SDK, NDK, and x86_64 emulator image
-        run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0' 'ndk;30.0.16248370' 'system-images;android-35;google_apis;x86_64'
+        run: sdkmanager 'platforms;android-36' 'build-tools;36.0.0' 'ndk;30.0.16248370' 'system-images;android-36;google_apis;x86_64'
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: armv7-linux-androideabi aarch64-linux-android i686-linux-android x86_64-linux-android
@@ -245,7 +245,7 @@ jobs:
         run: cargo install cargo-ndk --locked
       - uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '8.10.2'
+          gradle-version: '8.11.1'
       - name: Test Fire TV remote focus mapping
         working-directory: clients/slint/android
         run: gradle --no-daemon :app:testDebugUnitTest
@@ -255,18 +255,19 @@ jobs:
           export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/30.0.16248370"
           export ANDROID_NDK_ROOT="$ANDROID_NDK_HOME"
           export ANDROID_NDK="$ANDROID_NDK_HOME"
-          export ANDROID_PLATFORM=35
-          export ANDROID_JAR="$ANDROID_HOME/platforms/android-35/android.jar"
+          export ANDROID_PLATFORM=36
+          export ANDROID_JAR="$ANDROID_HOME/platforms/android-36/android.jar"
           test -f "$ANDROID_JAR"
           gradle --no-daemon :app:assembleDebug
-      - name: Verify Android TV launcher metadata
+      - name: Verify Android API and TV launcher metadata
         run: |
-          aapt="$ANDROID_HOME/build-tools/35.0.0/aapt"
+          aapt="$ANDROID_HOME/build-tools/36.0.0/aapt"
           for abi in armeabi-v7a arm64-v8a x86 x86_64; do
             apk="clients/slint/android/app/build/outputs/apk/debug/app-${abi}-debug.apk"
             test -f "$apk"
             badging="$($aapt dump badging "$apk")"
             grep -Fq "native-code: '$abi'" <<< "$badging"
+            grep -Fq "targetSdkVersion:'36'" <<< "$badging"
           done
           badging="$($aapt dump badging clients/slint/android/app/build/outputs/apk/debug/app-x86_64-debug.apk)"
           grep -Eq "^leanback-launchable-activity: name='io.github.snapetech_org.kwing.MainActivity'" <<< "$badging"
@@ -274,11 +275,34 @@ jobs:
           grep -Eq "^application: .*icon='res/mipmap-anydpi-v26/ic_launcher.xml'.*banner='res/mipmap-xhdpi-v4/tv_banner.png'" <<< "$badging"
       - name: Install and launch Android APK in x86_64 emulator
         run: bash clients/slint/android/smoke-x86_64.sh clients/slint/android/app/build/outputs/apk/debug/app-x86_64-debug.apk
+      - name: Build unsigned Android App Bundle
+        working-directory: clients/slint/android
+        run: |
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/30.0.16248370"
+          export ANDROID_NDK_ROOT="$ANDROID_NDK_HOME"
+          export ANDROID_NDK="$ANDROID_NDK_HOME"
+          export ANDROID_PLATFORM=36
+          export ANDROID_JAR="$ANDROID_HOME/platforms/android-36/android.jar"
+          gradle --no-daemon :app:bundleRelease
+      - name: Verify Android App Bundle ABI coverage
+        run: |
+          aab=clients/slint/android/app/build/outputs/bundle/release/app-release.aab
+          test -f "$aab"
+          for abi in armeabi-v7a arm64-v8a x86 x86_64; do
+            unzip -l "$aab" | grep -Fq "base/lib/$abi/libkwing_slint_client.so"
+          done
       - name: Upload Android ABI debug APKs
         uses: actions/upload-artifact@v4
         with:
           name: slint-android-debug-abi-splits
           path: clients/slint/android/app/build/outputs/apk/debug/app-*-debug.apk
+          if-no-files-found: error
+          retention-days: 14
+      - name: Upload unsigned Android App Bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: slint-android-unsigned-aab
+          path: clients/slint/android/app/build/outputs/bundle/release/app-release.aab
           if-no-files-found: error
           retention-days: 14
 
