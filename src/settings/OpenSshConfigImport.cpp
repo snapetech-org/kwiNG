@@ -7,6 +7,7 @@
 
 #include <KLocalizedString>
 #include <KUser>
+#include <QByteArray>
 #include <QByteArrayView>
 #include <QCryptographicHash>
 #include <QDir>
@@ -19,6 +20,12 @@
 
 #include <algorithm>
 #include <limits>
+
+#ifdef Q_OS_UNIX
+#include <pwd.h>
+#include <sys/types.h>
+#include <unistd.h>
+#endif
 
 namespace Kwi
 {
@@ -36,6 +43,39 @@ struct SourceLocation {
     QString file;
     qsizetype line{};
 };
+
+struct LocalUserAccount {
+    QString name;
+    QString home;
+};
+
+LocalUserAccount localUserAccount()
+{
+    const KUser account;
+    LocalUserAccount result{account.loginName(), account.homeDir()};
+#ifdef Q_OS_UNIX
+    struct passwd accountEntry {};
+    struct passwd *resolvedAccount = nullptr;
+    const long configuredBufferSize = ::sysconf(_SC_GETPW_R_SIZE_MAX);
+    const long bufferSize = configuredBufferSize > 0 && configuredBufferSize <= 1024 * 1024 ? configuredBufferSize : 16384;
+    QByteArray buffer{static_cast<qsizetype>(bufferSize), Qt::Uninitialized};
+    if (::getpwuid_r(::getuid(), &accountEntry, buffer.data(), static_cast<size_t>(buffer.size()), &resolvedAccount) == 0
+        && resolvedAccount) {
+        if (resolvedAccount->pw_name) {
+            result.name = QString::fromLocal8Bit(resolvedAccount->pw_name);
+        }
+        if (resolvedAccount->pw_dir) {
+            result.home = QString::fromLocal8Bit(resolvedAccount->pw_dir);
+        }
+    }
+#endif
+    return result;
+}
+
+QString localUserHome()
+{
+    return localUserAccount().home;
+}
 
 struct Rule {
     QStringList patterns;
@@ -199,16 +239,16 @@ std::optional<QStringList> expandIncludePath(const QString &sourcePath)
         return std::nullopt;
     QString pattern = QDir::fromNativeSeparators(sourcePath);
     if (pattern == QLatin1String("~"))
-        pattern = QDir::homePath();
+        pattern = localUserHome();
     else if (pattern.startsWith(QStringLiteral("~/")))
-        pattern = QDir::home().filePath(pattern.mid(2));
+        pattern = QDir(localUserHome()).filePath(pattern.mid(2));
     else if (pattern.startsWith(QLatin1Char('~')))
         return std::nullopt;
 
     QString base;
     QString remainder;
     if (!QDir::isAbsolutePath(pattern)) {
-        base = QDir(QDir::homePath()).filePath(QStringLiteral(".ssh"));
+        base = QDir(localUserHome()).filePath(QStringLiteral(".ssh"));
         remainder = pattern;
     } else if (pattern.startsWith(QStringLiteral("//"))) {
         const auto components = pattern.sliced(2).split(QLatin1Char('/'), Qt::SkipEmptyParts);
@@ -704,9 +744,9 @@ std::optional<QString> resolveKnownHostPath(const QString &value, const QString 
                                             const std::optional<qint64> &port, const QString &remoteUser)
 {
     if (!safeOptionValue(value) || value == QLatin1String("none") || value.contains(QLatin1Char('$'))) return std::nullopt;
-    const KUser localAccount;
-    const QString localUser = localAccount.loginName();
-    const QString localHome = localAccount.homeDir();
+    const LocalUserAccount localAccount = localUserAccount();
+    const QString &localUser = localAccount.name;
+    const QString &localHome = localAccount.home;
     QString expanded;
     expanded.reserve(value.size() + localHome.size());
     for (qsizetype index = 0; index < value.size(); ++index) {
@@ -838,7 +878,7 @@ std::optional<OpenSshConfigImport> buildHost(const QString &alias, const QMap<QS
         appendRouteDetail(result, i18n("Host key alias"), safeHostToken(hostKeyAlias) ? hostKeyAlias
                           : i18n("Configured value omitted from preview"),
                           singleSource(effective, QStringLiteral("hostkeyalias")));
-    const QString localUser = KUser().loginName();
+    const QString localUser = localUserAccount().name;
     const QString remoteUser = validUser ? (user.isEmpty() ? localUser : user) : QString{};
     appendKnownHostFileDetails(result, effective, QStringLiteral("userknownhostsfile"), i18n("User known-hosts file"),
                                alias, hostname, effectivePort, remoteUser);
