@@ -959,6 +959,7 @@ export component MainWindow inherits Window {
                         input-method-hints: { capitalization: none, auto-correct: false, auto-complete: false };
                         placeholder-text: root.connecting ? "Input paused while connecting"
                             : root.session-active ? "Tap to type · characters go directly to the terminal" : "Connect to enable terminal input";
+                        accessible-id: "mobile-terminal-input";
                         accessible-label: root.input-ready ? "Terminal keyboard input. Characters are sent immediately." : self.placeholder-text;
                         accessible-value: "";
                         edited(text) => {
@@ -1008,6 +1009,7 @@ export component MainWindow inherits Window {
                                 text: "Esc";
                                 width: 36px;
                                 height: 40px;
+                                accessible-id: "mobile-key-escape";
                                 clicked => { root.tap-terminal-key("", "escape", false, false, false); }
                             }
                             Button {
@@ -1015,6 +1017,7 @@ export component MainWindow inherits Window {
                                 text: "Tab";
                                 width: 36px;
                                 height: 40px;
+                                accessible-id: "mobile-key-tab";
                                 clicked => { root.tap-terminal-key("", "tab", false, false, false); }
                             }
                             Button {
@@ -1386,6 +1389,7 @@ export component MainWindow inherits Window {
                 text: root.review-text;
                 read-only: true;
                 wrap: word-wrap;
+                accessible-id: "terminal-review-selection";
                 font-family: "monospace";
                 font-size: root.terminal-font;
                 min-width: 0px;
@@ -1604,6 +1608,7 @@ export component MainWindow inherits Window {
                     visible: root.authentication-echo;
                     text <=> root.authentication-response;
                     placeholder-text: root.authentication-prompt;
+                    accessible-id: "ssh-auth-visible-response";
                     accessible-label: root.authentication-prompt;
                     height: 42px;
                 }
@@ -1611,7 +1616,7 @@ export component MainWindow inherits Window {
                     theme-background: root.terminal-background;
                     theme-border: root.border-color;
                     theme-text: root.primary-text;
-                        input-id: "ssh-auth-secret-response";
+                    input-id: "ssh-auth-secret-response";
                     visible: !root.authentication-echo;
                     text <=> root.authentication-response;
                     input-label: root.authentication-prompt;
@@ -1732,18 +1737,19 @@ export component MainWindow inherits Window {
                     }
                     CheckBox {
                         text: "Replace matching profiles during import";
+                        accessible-id: "ssh-profile-replace-matching";
                         checked <=> root.replace-profiles-on-import;
                     }
                     HorizontalLayout {
                         spacing: 8px;
                         Button {
                             text: "Export profile JSON";
-                        accessible-id: "ssh-profile-export";
+                            accessible-id: "ssh-profile-export";
                             clicked => { root.profile-transfer-json = root.export-profiles(); }
                         }
                         Button {
                             text: "Copy profile JSON";
-                        accessible-id: "ssh-profile-copy";
+                            accessible-id: "ssh-profile-copy";
                             enabled: !root.profile-transfer-json.is-empty;
                             clicked => {
                                 profile-transfer-editor.focus();
@@ -1753,7 +1759,7 @@ export component MainWindow inherits Window {
                         }
                         Button {
                             text: "Import profile JSON";
-                        accessible-id: "ssh-profile-import";
+                            accessible-id: "ssh-profile-import";
                             enabled: !root.profile-transfer-json.is-empty;
                             clicked => { root.import-profiles(root.profile-transfer-json, root.replace-profiles-on-import); }
                         }
@@ -1841,17 +1847,20 @@ export component MainWindow inherits Window {
                     CheckBox {
                         visible: root.ssh-agent-supported;
                         text: "Use desktop SSH agent";
+                        accessible-id: "ssh-auth-use-agent";
                         checked <=> root.use-ssh-agent;
                     }
                     CheckBox {
                         visible: root.ssh-keyboard-interactive-supported;
                         text: "Use keyboard-interactive / MFA";
+                        accessible-id: "ssh-auth-use-keyboard-interactive";
                         checked <=> root.use-ssh-keyboard-interactive;
                     }
                     CheckBox {
                         visible: root.ssh-private-key-supported;
                         enabled: root.ssh-private-key-selected;
                         text: "Use imported SSH private key";
+                        accessible-id: "ssh-auth-use-private-key";
                         checked <=> root.use-ssh-private-key;
                     }
                     HorizontalLayout {
@@ -1902,6 +1911,7 @@ export component MainWindow inherits Window {
                         visible: root.ssh-supported && !root.gateway-supported
                             && !root.use-ssh-agent && !root.use-ssh-keyboard-interactive && !root.use-ssh-private-key;
                         text: "Remember after a successful connection";
+                        accessible-id: "ssh-password-remember";
                         checked <=> root.remember-ssh-password;
                         accessible-label: "Remember SSH password in the device credential store after a successful connection";
                     }
@@ -1927,6 +1937,7 @@ export component MainWindow inherits Window {
                     replace-session := CheckBox {
                         visible: root.session-active;
                         text: "Replace the current session";
+                        accessible-id: "ssh-session-replace";
                     }
                     Text {
                         text: root.port-error ? "" : root.status;
