@@ -116,16 +116,9 @@ def create_unix_bundle(binary: Path, stage: Path) -> None:
         REPO_ROOT / f"data/icons/48-apps-{APP_ID}.png",
         icon_dir / f"{APP_ID}.png",
     )
-    (app_dir / f"{APP_ID}.desktop").write_text(
-        "[Desktop Entry]\n"
-        "Type=Application\n"
-        "Name=kwiNG\n"
-        "Exec=kwing-slint\n"
-        f"Icon={APP_ID}\n"
-        "Terminal=false\n"
-        "Categories=Utility;\n"
-        "StartupNotify=true\n",
-        encoding="utf-8",
+    shutil.copy2(
+        REPO_ROOT / "clients/slint/packaging/kwing-slint.desktop",
+        app_dir / f"{APP_ID}.desktop",
     )
     (stage / "install.sh").write_text(
         "#!/bin/sh\n"

@@ -139,6 +139,53 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  rpm:
+    needs: desktop
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - architecture: x86_64
+            runner: ubuntu-24.04
+            artifact_architecture: X64
+          - architecture: aarch64
+            runner: ubuntu-24.04-arm
+            artifact_architecture: ARM64
+    runs-on: ${{ matrix.runner }}
+    container: fedora:rawhide
+    timeout-minutes: 30
+    steps:
+      - name: Install RPM builder and launch-smoke tools
+        run: dnf -y install git python3 rpm-build fontconfig xorg-x11-server-Xvfb xdotool xorg-x11-xauth
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: slint-desktop-Linux-${{ matrix.artifact_architecture }}
+          path: ${{ runner.temp }}/kwing-slint-rpm-input
+      - name: Build and install the Fedora RPM
+        run: |
+          set -euo pipefail
+          package_dir="$RUNNER_TEMP/kwing-slint-rpm"
+          mkdir -p "$package_dir"
+          python3 clients/slint/packaging/package_rpm.py \
+            --binary "$RUNNER_TEMP/kwing-slint-rpm-input/kwing-slint" \
+            --architecture "${{ matrix.architecture }}" \
+            --output "$package_dir"
+          package=$(find "$package_dir" -maxdepth 1 -name '*.rpm' -print -quit)
+          test -n "$package"
+          dnf -y --nogpgcheck install "$package"
+          installed_arch=$(rpm -q --queryformat '%{ARCH}' kwing-slint)
+          test "$installed_arch" = "${{ matrix.architecture }}"
+          bash clients/slint/tests/smoke-linux-x11.sh /usr/bin/kwing-slint
+      - uses: actions/upload-artifact@v4
+        with:
+          name: slint-rpm-${{ matrix.architecture }}
+          path: ${{ runner.temp }}/kwing-slint-rpm/*.rpm
+          if-no-files-found: error
+          retention-days: 14
+
   webassembly:
     runs-on: ubuntu-latest
     timeout-minutes: 45

@@ -41,16 +41,12 @@ def package_deb(binary: Path, architecture: str, output_dir: Path, version: str 
         shutil.copy2(REPO_ROOT / f"data/icons/48-apps-{APP_ID}.png", icon_dir / f"{APP_ID}.png")
         shutil.copy2(REPO_ROOT / "LICENSES/GPL-3.0-only.txt", docs_dir / "copyright")
         shutil.copy2(REPO_ROOT / "clients/slint/packaging/README.md", docs_dir / "README")
-        (desktop_dir / f"{APP_ID}.desktop").write_text(
-            "[Desktop Entry]\n"
-            "Type=Application\n"
-            "Name=kwiNG\n"
-            "Exec=/usr/bin/kwing-slint\n"
-            f"Icon={APP_ID}\n"
-            "Terminal=false\n"
-            "Categories=Utility;TerminalEmulator;Network;\n"
-            "StartupNotify=true\n"
-            "Keywords=terminal;ssh;workspace;\n",
+        desktop_entry = desktop_dir / f"{APP_ID}.desktop"
+        shutil.copy2(REPO_ROOT / "clients/slint/packaging/kwing-slint.desktop", desktop_entry)
+        desktop_entry.write_text(
+            desktop_entry.read_text(encoding="utf-8").replace(
+                "Exec=kwing-slint\n", "Exec=/usr/bin/kwing-slint\n", 1
+            ),
             encoding="utf-8",
         )
         (control_dir / "control").write_text(

@@ -22,6 +22,7 @@ sys.path.insert(0, str(REPO_ROOT / "clients/slint/packaging"))
 
 from package_deb import package_deb  # noqa: E402
 from package_desktop import package_desktop, unix_archive_mode  # noqa: E402
+from package_rpm import package_rpm  # noqa: E402
 
 
 class DesktopBundleTests(unittest.TestCase):
@@ -158,6 +159,53 @@ class DesktopBundleTests(unittest.TestCase):
             "./usr/share/doc/kwing-slint/copyright",
         ):
             self.assertIn(path, contents)
+        extracted = self.root / "debian-extracted"
+        subprocess.run(["dpkg-deb", "--extract", str(package), str(extracted)], check=True)
+        desktop_entry = extracted / "usr/share/applications/io.github.snapetech_org.kwing.desktop"
+        self.assertIn("Exec=/usr/bin/kwing-slint", desktop_entry.read_text(encoding="utf-8"))
+
+    @unittest.skipUnless(
+        shutil.which("rpmbuild") and shutil.which("rpm"),
+        "rpmbuild and rpm are required",
+    )
+    def test_fedora_package_has_native_desktop_files_and_metadata(self) -> None:
+        for architecture, expected_arch in (("amd64", "x86_64"), ("arm64", "aarch64")):
+            with self.subTest(architecture=architecture):
+                package = package_rpm(self.binary, architecture, self.output, version="0.0.0")
+                metadata = subprocess.run(
+                    [
+                        "rpm",
+                        "-qp",
+                        "--queryformat",
+                        "%{NAME}\n%{VERSION}\n%{ARCH}\n",
+                        str(package),
+                    ],
+                    check=True,
+                    capture_output=True,
+                    text=True,
+                ).stdout.splitlines()
+                contents = subprocess.run(
+                    ["rpm", "-qpl", str(package)],
+                    check=True,
+                    capture_output=True,
+                    text=True,
+                ).stdout
+                self.assertEqual(metadata[:2], ["kwing-slint", "0.0.0"])
+                self.assertEqual(metadata[2], expected_arch)
+                requirements = subprocess.run(
+                    ["rpm", "-qp", "--requires", str(package)],
+                    check=True,
+                    capture_output=True,
+                    text=True,
+                ).stdout
+                self.assertIn("fontconfig", requirements)
+                for path in (
+                    "/usr/bin/kwing-slint",
+                    "/usr/share/applications/io.github.snapetech_org.kwing.desktop",
+                    "/usr/share/icons/hicolor/48x48/apps/io.github.snapetech_org.kwing.png",
+                    "/usr/share/licenses/kwing-slint/GPL-3.0-only.txt",
+                ):
+                    self.assertIn(path, contents)
 
 
 if __name__ == "__main__":
