@@ -9,7 +9,6 @@ import QtQuick.Window
 import QtQuick.Controls as Controls
 import QtQuick.Templates as T
 import QtQuick.Layouts
-import QtQuick.Dialogs as Dialogs
 import Qt.labs.platform as Platform
 import org.kde.ki18n
 import org.kde.coreaddons as KCoreAddons

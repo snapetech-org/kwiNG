@@ -9,7 +9,6 @@ import QtQuick.Window
 import QtQuick.Controls as Controls
 import QtQuick.Templates as T
 import QtQuick.Layouts
-import QtQuick.Dialogs as Dialogs
 import Qt.labs.platform as Platform
 import org.kde.ki18n
 import org.kde.coreaddons as KCoreAddons
@@ -3387,27 +3386,27 @@ Kirigami.AbstractApplicationWindow {
 
     Loader {
         id: tabColorLoader
+        objectName: "tabColorLoader"
         active: false
-        sourceComponent: Dialogs.ColorDialog {
-            property TerminalTab targetTab: null
-            title: KI18n.i18nc("@title:window", "Choose Tab Colour")
-            onAccepted: {
-                if (targetTab && root.sessionModel.indexOfTab(targetTab) >= 0)
-                    targetTab.tabColor = selectedColor.toString();
-                targetTab = null;
-                root.focusTerminal();
-            }
-            onRejected: {
-                targetTab = null;
-                root.focusTerminal();
-            }
-        }
+        source: Qt.resolvedUrl("TabColorDialog.qml")
         function choose(tab: TerminalTab): void {
             active = true;
             item.targetTab = tab;
             item.selectedColor = tab.tabColor || root.Kirigami.Theme.highlightColor;
             item.open();
         }
+    }
+
+    Connections {
+        target: tabColorLoader.item
+
+        function onColorChosen(tab: TerminalTab, selectedColor: color): void {
+            if (tab && root.sessionModel.indexOfTab(tab) >= 0)
+                tab.tabColor = selectedColor.toString();
+            root.focusTerminal();
+        }
+
+        function onDismissed(): void { root.focusTerminal(); }
     }
 
     PopupLoader {
@@ -4161,40 +4160,16 @@ Kirigami.AbstractApplicationWindow {
         }
     }
 
-    property Dialogs.FileDialog saveDialog: null
-    function outputSaveDialog(): Dialogs.FileDialog {
-        if (!saveDialog) saveDialog = saveDialogComponent.createObject(root) as Dialogs.FileDialog;
+    property var saveDialog: null
+    function outputSaveDialog(): var {
+        if (!saveDialog) {
+            const component = Qt.createComponent(Qt.resolvedUrl("OutputSaveDialog.qml"), Component.PreferSynchronous);
+            if (component.status !== Component.Ready) {
+                console.warn(component.errorString());
+                return null;
+            }
+            saveDialog = component.createObject(root, {appWindow: root});
+        }
         return saveDialog;
-    }
-    Component {
-      id: saveDialogComponent
-      Dialogs.FileDialog {
-        id: outputDialog
-
-        objectName: "saveOutputDialog"
-
-        property var targetSession: null
-        property string selectionRevision: ""
-
-        title: selectionRevision.length > 0 ? KI18n.i18nc("@title:window", "Save Selected Terminal Text")
-            : KI18n.i18nc("@title:window", "Save Terminal Output")
-        fileMode: Dialogs.FileDialog.SaveFile
-        defaultSuffix: selectedNameFilter.index === 1 ? "jsonl" : "txt"
-        nameFilters: [KI18n.i18nc("@item:inlistbox", "Plain text (*.txt)"),
-            KI18n.i18nc("@item:inlistbox", "Structured text, export timestamp (*.jsonl)"), KI18n.i18nc("@item:inlistbox", "All files (*)")]
-
-        onAccepted: {
-            root.desktopIntegration.exportOutput(selectedFile, targetSession, selectedNameFilter.index === 1, selectionRevision);
-            targetSession = null;
-            selectionRevision = "";
-            root.focusTerminal();
-        }
-
-        onRejected: {
-            targetSession = null;
-            selectionRevision = "";
-            root.focusTerminal();
-        }
-    }
     }
 }

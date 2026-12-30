@@ -25,6 +25,7 @@
 #include <QAbstractItemModelTester>
 #include <QAccessible>
 #include <QAction>
+#include <QColor>
 #include <QStandardItemModel>
 #include <QKeySequence>
 #include <QApplication>
@@ -217,6 +218,7 @@ private Q_SLOTS:
     void tabBarWheel_data();
     void tabBarWheel();
     void tabContextMenu();
+    void tabColorDialogLoadsOnDemand();
     void bellIndicators();
     void crossWindowPanePicker();
     void bellBurst_data();
@@ -652,6 +654,52 @@ void WindowManagerTest::tabContextMenu()
     QCOMPARE(destination->currentSession(), pane);
     QCOMPARE(destination->pinnedCount(), 1);
     QVERIFY(!fixture.manager.moveTabToWindow(model, background, id));
+}
+
+void WindowManagerTest::tabColorDialogLoadsOnDemand()
+{
+    Windows fixture;
+    auto *window = fixture.open();
+    QVERIFY(window);
+
+    auto *tab = fixture.manager.sessions(window)->currentTab();
+    auto *loader = window->findChild<QObject *>(QStringLiteral("tabColorLoader"));
+    QVERIFY(loader);
+    QVERIFY(!loader->property("item").value<QObject *>());
+
+    window->requestActivate();
+    QVERIFY(QTest::qWaitForWindowActive(window));
+    auto *tabOptions = window->findChild<QObject *>(QStringLiteral("tabOptionsAction"));
+    QVERIFY(tabOptions);
+    QVERIFY(QMetaObject::invokeMethod(tabOptions, "trigger"));
+    auto *menu = window->findChild<QObject *>(QStringLiteral("tabContextMenu"));
+    QVERIFY(menu);
+    QTRY_VERIFY(menu->property("opened").toBool());
+    QCOMPARE(menu->property("targetTab").value<TerminalTab *>(), tab);
+
+    auto *appearanceMenu = window->findChild<QObject *>(QStringLiteral("tabAppearanceMenu"));
+    QVERIFY(appearanceMenu);
+    QVERIFY(QMetaObject::invokeMethod(appearanceMenu, "open"));
+    QTRY_VERIFY(appearanceMenu->property("opened").toBool());
+    auto *colorAction = window->findChild<QObject *>(QStringLiteral("tabContextColor"));
+    QVERIFY(colorAction);
+    QVERIFY(colorAction->property("enabled").toBool());
+    auto *colorItem = qobject_cast<QQuickItem *>(colorAction);
+    QVERIFY(colorItem);
+    QTRY_VERIFY(colorItem->isVisible() && colorItem->height() > 0);
+    QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
+                      colorItem->mapToScene(colorItem->boundingRect().center()).toPoint());
+
+    QTRY_VERIFY(loader->property("item").value<QObject *>());
+    auto *dialog = loader->property("item").value<QObject *>();
+    QTRY_VERIFY(dialog->property("visible").toBool());
+    QCOMPARE(dialog->property("targetTab").value<TerminalTab *>(), tab);
+    const QColor selected(QStringLiteral("#2468ac"));
+    QVERIFY(dialog->setProperty("selectedColor", selected));
+    QVERIFY(QMetaObject::invokeMethod(dialog, "accepted"));
+    QTRY_COMPARE(QColor(tab->tabColor()), selected);
+    QVERIFY(!dialog->property("targetTab").value<TerminalTab *>());
+    QVERIFY(QMetaObject::invokeMethod(dialog, "close"));
 }
 
 void WindowManagerTest::compactTabGeometry()
@@ -1223,6 +1271,11 @@ void WindowManagerTest::workflowDialogs()
     QCOMPARE(model->parent()->findChild<PresetEditor *>(QString(),Qt::FindDirectChildrenOnly),presetEditor);
     for(const auto name : {"remoteFilesService","sessionSharingService","managedTunnelService","saveOutputDialog"})
         QVERIFY2(!window->findChild<QObject *>(QString::fromLatin1(name)),name);
+    QVariant saveDialogResult;
+    QVERIFY(QMetaObject::invokeMethod(window, "outputSaveDialog", Q_RETURN_ARG(QVariant, saveDialogResult)));
+    auto *saveDialog = saveDialogResult.value<QObject *>();
+    QVERIFY(saveDialog);
+    QCOMPARE(saveDialog->objectName(), QStringLiteral("saveOutputDialog"));
     for(const auto &item:dialogs)QVERIFY2(!window->findChild<QObject *>(item.second),qPrintable(item.second));
     const QString macroName=QStringLiteral("Palette fixture ")+QUuid::createUuid().toString(QUuid::WithoutBraces);
     QVERIFY(model->saveMacroRecipe(macroName,{QVariantMap{{QStringLiteral("label"),QStringLiteral("Inspect")},{QStringLiteral("kind"),QStringLiteral("note")},{QStringLiteral("text"),QStringLiteral("Review only")}}},{}));

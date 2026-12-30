@@ -114,6 +114,8 @@ if(BUILD_APP)
     list(APPEND kwi_qml_files
         declarative/ActionDefinitions.qml
         declarative/Main.qml
+        declarative/TabColorDialog.qml
+        declarative/OutputSaveDialog.qml
         declarative/WindowActions.qml
         declarative/GettingStartedDialog.qml
         declarative/GuideFailure.qml
@@ -205,7 +207,9 @@ if(KWI_ENABLE_QMLTC)
             REGEX "^import (QtQuick[.]Controls|org[.]kde[.]kirigami)")
         if(qmltc_unsupported_imports
            OR qml_file STREQUAL "declarative/TerminalPane.qml"
-           OR qml_file STREQUAL "declarative/TerminalWorkspace.qml")
+           OR qml_file STREQUAL "declarative/TerminalWorkspace.qml"
+           OR qml_file STREQUAL "declarative/TabColorDialog.qml"
+           OR qml_file STREQUAL "declarative/OutputSaveDialog.qml")
             set_source_files_properties("${qml_file}" PROPERTIES QT_QML_SKIP_TYPE_COMPILER TRUE)
         endif()
     endforeach()
