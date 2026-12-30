@@ -40,7 +40,7 @@ def package_desktop(binary: Path, platform: str, architecture: str, output_dir: 
         if platform in UNIX_DESKTOP_PLATFORMS:
             create_unix_bundle(binary, stage)
             with tarfile.open(destination, "w:gz") as archive:
-                archive.add(stage, arcname=package_name)
+                archive.add(stage, arcname=package_name, filter=unix_archive_mode)
         elif platform == "windows":
             copy_common_files(stage)
             shutil.copy2(binary, stage / "kwing-slint.exe")
@@ -50,6 +50,13 @@ def package_desktop(binary: Path, platform: str, architecture: str, output_dir: 
             zip_directory(stage, destination)
 
     return destination
+
+
+def unix_archive_mode(member: tarfile.TarInfo) -> tarfile.TarInfo:
+    """Keep launcher permissions in Unix bundles across host platforms."""
+    if member.name.endswith("/bin/kwing-slint") or member.name.endswith("/install.sh"):
+        member.mode = 0o755
+    return member
 
 
 def normalize_platform(value: str) -> str:

@@ -18,7 +18,7 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(REPO_ROOT / "clients/slint/packaging"))
 
-from package_desktop import package_desktop  # noqa: E402
+from package_desktop import package_desktop, unix_archive_mode  # noqa: E402
 
 
 class DesktopBundleTests(unittest.TestCase):
@@ -31,6 +31,18 @@ class DesktopBundleTests(unittest.TestCase):
 
     def tearDown(self) -> None:
         self.temporary.cleanup()
+
+    def test_unix_archive_mode_marks_launchers_executable(self) -> None:
+        binary = tarfile.TarInfo("bundle/bin/kwing-slint")
+        binary.mode = 0o644
+        installer = tarfile.TarInfo("bundle/install.sh")
+        installer.mode = 0o644
+        readme = tarfile.TarInfo("bundle/README.md")
+        readme.mode = 0o644
+
+        self.assertEqual(unix_archive_mode(binary).mode, 0o755)
+        self.assertEqual(unix_archive_mode(installer).mode, 0o755)
+        self.assertEqual(unix_archive_mode(readme).mode, 0o644)
 
     def test_linux_tarball_contains_installable_files_and_permissions(self) -> None:
         package = package_desktop(self.binary, "Linux", "X64", self.output)
