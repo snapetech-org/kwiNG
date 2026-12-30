@@ -94,6 +94,9 @@ jobs:
       - name: Test browser session and search controls
         working-directory: clients/slint
         run: node tests/web_controls.cjs
+      - name: Test browser preference storage
+        working-directory: clients/slint
+        run: node tests/appearance_store.cjs
       - name: Test self-contained TV bundle generation
         run: python3 -m unittest discover -s clients/slint/tests -p 'test_tv_bundle.py' -v
       - name: Upload browser client
