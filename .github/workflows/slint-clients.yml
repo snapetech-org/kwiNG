@@ -104,6 +104,30 @@ jobs:
           --platform "${{ runner.os }}"
           --architecture "${{ runner.arch }}"
           --output "${{ runner.temp }}/kwing-slint-desktop-bundles"
+      - name: Install, upgrade, launch and uninstall Windows bundle
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $packageRoot = Join-Path $env:RUNNER_TEMP 'kwing-slint-installer-packages'
+          $oldOutput = Join-Path $packageRoot 'old'
+          $currentOutput = Join-Path $packageRoot 'current'
+          New-Item -ItemType Directory -Force -Path $oldOutput, $currentOutput | Out-Null
+          python clients/slint/packaging/package_desktop.py `
+            --binary clients/slint/target/release/kwing-slint.exe `
+            --platform Windows `
+            --architecture '${{ runner.arch }}' `
+            --version 0.0.0 `
+            --output $oldOutput
+          python clients/slint/packaging/package_desktop.py `
+            --binary clients/slint/target/release/kwing-slint.exe `
+            --platform Windows `
+            --architecture '${{ runner.arch }}' `
+            --output $currentOutput
+          $oldArchive = Get-ChildItem -LiteralPath $oldOutput -Filter '*.zip' | Select-Object -First 1
+          $currentArchive = Get-ChildItem -LiteralPath $currentOutput -Filter '*.zip' | Select-Object -First 1
+          ./clients/slint/tests/smoke-windows-installer.ps1 `
+            -OldArchive $oldArchive.FullName `
+            -CurrentArchive $currentArchive.FullName
       - name: Package Intel macOS bundle
         if: runner.os == 'macOS' && runner.arch == 'ARM64'
         run: >-

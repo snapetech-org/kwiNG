@@ -13,10 +13,14 @@ architecture in its name.
 - Other Linux and BSD systems: extract the tarball and run `./install.sh`.
   It installs to `~/.local` by default; pass a different prefix as the first
   argument.
-- Windows: extract the zip and run `kwing-slint.exe`.
+- Windows: extract the zip and run `install.ps1` to install under
+  `%LOCALAPPDATA%\Programs\kwiNG` and add a Start menu shortcut. Running it
+  again upgrades the same install after closing kwiNG; run `uninstall.ps1`
+  from that directory to remove the app. Both scripts accept alternate install
+  and Start menu paths.
 - macOS: extract the zip and open `kwiNG.app`.
 
 The hosted CI artifacts are unsigned validation bundles. A signed public
-release and native install, upgrade, and rollback qualification remain separate
-release work. BSD bundles provide a generic user install rather than native
-FreeBSD, NetBSD, or OpenBSD package-manager metadata.
+release and failed-upgrade rollback qualification remain separate release work.
+BSD bundles provide a generic user install rather than native FreeBSD, NetBSD,
+or OpenBSD package-manager metadata.

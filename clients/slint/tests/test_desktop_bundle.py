@@ -95,10 +95,34 @@ class DesktopBundleTests(unittest.TestCase):
         self.assertEqual(package.name, "kwing-slint-0.1.0-windows-aarch64.zip")
         with zipfile.ZipFile(package) as archive:
             names = set(archive.namelist())
+            version = archive.read("kwing-slint-0.1.0-windows-aarch64/version.txt")
         prefix = "kwing-slint-0.1.0-windows-aarch64/"
         self.assertIn(prefix + "kwing-slint.exe", names)
         self.assertIn(prefix + "README.md", names)
         self.assertIn(prefix + "GPL-3.0-only.txt", names)
+        self.assertIn(prefix + "install.ps1", names)
+        self.assertIn(prefix + "uninstall.ps1", names)
+        self.assertEqual(version, b"0.1.0\n")
+
+    def test_windows_upgrade_bundles_keep_the_same_install_identity(self) -> None:
+        old_package = package_desktop(
+            self.binary, "Windows", "x64", self.output, version="0.0.0"
+        )
+        current_package = package_desktop(self.binary, "Windows", "x64", self.output)
+        with zipfile.ZipFile(old_package) as old_archive, zipfile.ZipFile(current_package) as current_archive:
+            old_prefix = "kwing-slint-0.0.0-windows-x86_64/"
+            current_prefix = "kwing-slint-0.1.0-windows-x86_64/"
+            self.assertIn(old_prefix + "install.ps1", old_archive.namelist())
+            self.assertIn(current_prefix + "install.ps1", current_archive.namelist())
+            self.assertEqual(old_archive.read(old_prefix + "version.txt"), b"0.0.0\n")
+            self.assertEqual(current_archive.read(current_prefix + "version.txt"), b"0.1.0\n")
+            old_installer = old_archive.read(old_prefix + "install.ps1")
+            current_installer = current_archive.read(current_prefix + "install.ps1")
+        self.assertEqual(old_installer, current_installer)
+
+    def test_desktop_bundle_rejects_unsafe_version_values(self) -> None:
+        with self.assertRaisesRegex(ValueError, "invalid desktop bundle version"):
+            package_desktop(self.binary, "Windows", "x64", self.output, version="../escape")
 
     def test_bsd_archives_have_a_generic_unix_launcher_and_install_script(self) -> None:
         for platform in ("FreeBSD", "NetBSD", "OpenBSD"):

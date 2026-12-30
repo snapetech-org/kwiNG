@@ -20,14 +20,20 @@ APP_ID = "io.github.snapetech_org.kwing"
 UNIX_DESKTOP_PLATFORMS = {"linux", "freebsd", "netbsd", "openbsd"}
 
 
-def package_desktop(binary: Path, platform: str, architecture: str, output_dir: Path) -> Path:
+def package_desktop(
+    binary: Path,
+    platform: str,
+    architecture: str,
+    output_dir: Path,
+    version: str | None = None,
+) -> Path:
     binary = binary.resolve()
     if not binary.is_file():
         raise FileNotFoundError(f"desktop executable does not exist: {binary}")
 
     platform = normalize_platform(platform)
     architecture = normalize_architecture(architecture)
-    version = read_version()
+    version = normalize_version(version if version is not None else read_version())
     output_dir.mkdir(parents=True, exist_ok=True)
 
     suffix = ".tar.gz" if platform in UNIX_DESKTOP_PLATFORMS else ".zip"
@@ -42,8 +48,7 @@ def package_desktop(binary: Path, platform: str, architecture: str, output_dir: 
             with tarfile.open(destination, "w:gz") as archive:
                 archive.add(stage, arcname=package_name, filter=unix_archive_mode)
         elif platform == "windows":
-            copy_common_files(stage)
-            shutil.copy2(binary, stage / "kwing-slint.exe")
+            create_windows_bundle(binary, stage, version)
             zip_directory(stage, destination)
         else:
             create_macos_bundle(binary, stage, version)
@@ -96,6 +101,12 @@ def read_version() -> str:
     return version.group(1)
 
 
+def normalize_version(value: str) -> str:
+    if re.fullmatch(r"[0-9]+(?:\.[0-9]+){2}", value) is None:
+        raise ValueError(f"invalid desktop bundle version: {value}")
+    return value
+
+
 def copy_common_files(stage: Path) -> None:
     shutil.copy2(REPO_ROOT / "clients/slint/packaging/README.md", stage / "README.md")
     shutil.copy2(REPO_ROOT / "LICENSES/GPL-3.0-only.txt", stage / "GPL-3.0-only.txt")
@@ -138,6 +149,20 @@ def create_unix_bundle(binary: Path, stage: Path) -> None:
         encoding="utf-8",
     )
     (stage / "install.sh").chmod(0o755)
+
+
+def create_windows_bundle(binary: Path, stage: Path, version: str) -> None:
+    copy_common_files(stage)
+    shutil.copy2(binary, stage / "kwing-slint.exe")
+    shutil.copy2(
+        REPO_ROOT / "clients/slint/packaging/install-windows.ps1",
+        stage / "install.ps1",
+    )
+    shutil.copy2(
+        REPO_ROOT / "clients/slint/packaging/uninstall-windows.ps1",
+        stage / "uninstall.ps1",
+    )
+    (stage / "version.txt").write_text(version + "\n", encoding="utf-8")
 
 
 def create_macos_bundle(binary: Path, stage: Path, version: str) -> None:
@@ -187,8 +212,15 @@ def main() -> int:
     parser.add_argument("--platform", required=True)
     parser.add_argument("--architecture", required=True)
     parser.add_argument("--output", required=True, type=Path)
+    parser.add_argument("--version")
     arguments = parser.parse_args()
-    package = package_desktop(arguments.binary, arguments.platform, arguments.architecture, arguments.output)
+    package = package_desktop(
+        arguments.binary,
+        arguments.platform,
+        arguments.architecture,
+        arguments.output,
+        version=arguments.version,
+    )
     print(f"Created portable desktop bundle: {package}")
     return 0
 
