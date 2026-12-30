@@ -23,7 +23,8 @@ jobs:
     strategy:
       fail-fast: true
       matrix:
-        os: [ubuntu-latest, ubuntu-24.04-arm, windows-latest, windows-11-arm, macos-latest]
+        # Keep the Linux package build on 24.04 for the Flatpak runtime ABI baseline.
+        os: [ubuntu-24.04, ubuntu-24.04-arm, windows-latest, windows-11-arm, macos-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     steps:
@@ -42,7 +43,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install --yes dbus-x11 gnome-keyring libfontconfig1-dev libgl1-mesa-dev libwayland-dev libx11-dev libxcursor-dev libxkbcommon-dev libxkbcommon-x11-dev openbox weston x11-utils xdotool xvfb
+          sudo apt-get install --yes dbus-x11 flatpak flatpak-builder gnome-keyring libfontconfig1-dev libgl1-mesa-dev libwayland-dev libx11-dev libxcursor-dev libxkbcommon-dev libxkbcommon-x11-dev openbox weston x11-utils xdotool xvfb
       - name: Test portable desktop bundle generation
         run: python -m unittest discover -s clients/slint/tests -p 'test_desktop_bundle.py' -v
       - name: Build native desktop client
@@ -53,6 +54,29 @@ jobs:
       - name: Launch native client under the Openbox window manager
         if: runner.os == 'Linux'
         run: bash clients/slint/tests/smoke-linux-openbox.sh clients/slint/target/release/kwing-slint
+      - name: Build, install and launch the Flatpak
+        if: runner.os == 'Linux'
+        run: |
+          set -euo pipefail
+          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+          package_dir="$RUNNER_TEMP/kwing-slint-flatpak"
+          mkdir -p "$package_dir"
+          trap 'flatpak uninstall --user --assumeyes --noninteractive org.snapetech.kwing >/dev/null 2>&1 || true' EXIT
+          python3 clients/slint/packaging/package_flatpak.py \
+            --binary clients/slint/target/release/kwing-slint \
+            --output "$package_dir"
+          bundle=$(find "$package_dir" -maxdepth 1 -name '*.flatpak' -print -quit)
+          test -n "$bundle"
+          flatpak install --user --assumeyes --noninteractive --bundle "$bundle"
+          bash clients/slint/tests/smoke-linux-flatpak.sh org.snapetech.kwing
+      - name: Upload Flatpak bundle
+        if: runner.os == 'Linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: slint-flatpak-${{ runner.arch }}
+          path: ${{ runner.temp }}/kwing-slint-flatpak/*.flatpak
+          if-no-files-found: error
+          retention-days: 14
       - name: Launch native client in a Wayland compositor
         if: runner.os == 'Linux'
         run: bash clients/slint/tests/smoke-linux-wayland.sh clients/slint/target/release/kwing-slint

@@ -1,0 +1,11 @@
+# SPDX-FileCopyrightText: 2026 SnapeTech contributors
+# SPDX-License-Identifier: CC0-1.0
+[Desktop Entry]
+Type=Application
+Name=kwiNG
+Exec=kwing-slint
+Icon=org.snapetech.kwing
+Terminal=false
+Categories=Utility;TerminalEmulator;Network;
+StartupNotify=true
+Keywords=terminal;ssh;workspace;
