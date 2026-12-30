@@ -93,6 +93,7 @@ private Q_SLOTS:
     void remoteSystemSnapshotPolicy();
     void liveRemoteWorkflows();
     void sshAgentPolicy();
+    void liveSshAgentLifecycle();
     void credentialVaultPolicy();
     void credentialVaultProviderOutcomes();
     void liveCredentialVault();
@@ -3794,6 +3795,144 @@ void TabModelTest::sshAgentPolicy()
     const auto command = SshAgent::command(QStringLiteral("add"), key, 3600, true, true);
     QCOMPARE(command.mid(0, 4), (QStringList{QStringLiteral("ssh-add"), QStringLiteral("-t"), QStringLiteral("3600"), QStringLiteral("-c")}));
     QCOMPARE(command.last(), QFileInfo(file.fileName()).canonicalFilePath());
+}
+
+void TabModelTest::liveSshAgentLifecycle()
+{
+#if defined(Q_OS_WIN)
+    QSKIP("This fixture requires a private Unix-domain OpenSSH agent socket.");
+#else
+    const auto agentProgram = QStandardPaths::findExecutable(QStringLiteral("ssh-agent"));
+    const auto addProgram = QStandardPaths::findExecutable(QStringLiteral("ssh-add"));
+    const auto keygenProgram = QStandardPaths::findExecutable(QStringLiteral("ssh-keygen"));
+    if (agentProgram.isEmpty() || addProgram.isEmpty() || keygenProgram.isEmpty()) {
+        QSKIP("OpenSSH agent tools are unavailable.");
+    }
+
+    // Keep the socket path short enough for sockaddr_un on every supported Unix host.
+    QTemporaryDir fixture{QStringLiteral("/tmp/kwi-agent-XXXXXX")};
+    QVERIFY(fixture.isValid());
+    const auto socketPath = fixture.filePath(QStringLiteral("agent.sock"));
+    const auto keyPath = fixture.filePath(QStringLiteral("synthetic-ed25519"));
+    const auto askpassPath = fixture.filePath(QStringLiteral("askpass"));
+    const auto askpassLogPath = fixture.filePath(QStringLiteral("askpass.log"));
+
+    QFile askpass{askpassPath};
+    QVERIFY(askpass.open(QIODevice::WriteOnly | QIODevice::Truncate));
+    const QByteArray askpassScript("#!/bin/sh\nprintf '%s:%s\\n' \"$SSH_ASKPASS_PROMPT\" \"$*\" >> \"$KWI_TEST_ASKPASS_LOG\"\nif [ \"$SSH_ASKPASS_PROMPT\" = confirm ]; then printf '%s\\n' yes; else printf '%s\\n' 'kwing-test-lock-secret'; fi\n");
+    QCOMPARE(askpass.write(askpassScript), askpassScript.size());
+    askpass.close();
+    QVERIFY(QFile::setPermissions(askpassPath, QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner));
+
+    QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
+    environment.insert(QStringLiteral("SSH_AUTH_SOCK"), socketPath);
+    environment.insert(QStringLiteral("DISPLAY"), QStringLiteral(":kwing-agent-test"));
+    environment.insert(QStringLiteral("SSH_ASKPASS"), askpassPath);
+    environment.insert(QStringLiteral("SSH_ASKPASS_REQUIRE"), QStringLiteral("force"));
+    environment.insert(QStringLiteral("KWI_TEST_ASKPASS_LOG"), askpassLogPath);
+
+    const bool hadAgentSocket = qEnvironmentVariableIsSet("SSH_AUTH_SOCK");
+    const auto previousAgentSocket = qgetenv("SSH_AUTH_SOCK");
+    qputenv("SSH_AUTH_SOCK", socketPath.toLocal8Bit());
+    const auto restoreAgentSocket = qScopeGuard([&] {
+        if (hadAgentSocket) qputenv("SSH_AUTH_SOCK", previousAgentSocket);
+        else qunsetenv("SSH_AUTH_SOCK");
+    });
+
+    QProcess privateAgent;
+    privateAgent.setProcessEnvironment(environment);
+    privateAgent.setStandardOutputFile(QProcess::nullDevice());
+    privateAgent.setStandardErrorFile(QProcess::nullDevice());
+    privateAgent.start(agentProgram, {QStringLiteral("-D"), QStringLiteral("-a"), socketPath});
+    const auto stopPrivateAgent = qScopeGuard([&] {
+        if (privateAgent.state() == QProcess::NotRunning) return;
+        privateAgent.terminate();
+        if (!privateAgent.waitForFinished(1500)) {
+            privateAgent.kill();
+            privateAgent.waitForFinished(1500);
+        }
+    });
+    QVERIFY2(privateAgent.waitForStarted(3000), qPrintable(privateAgent.errorString()));
+    QTRY_VERIFY_WITH_TIMEOUT(QFileInfo::exists(socketPath), 3000);
+
+    const auto runSshAdd = [&](QStringList command) {
+        struct Result {
+            bool started{};
+            bool finished{};
+            int exitCode{-1};
+            QByteArray output;
+        } result;
+        if (command.isEmpty() || command.takeFirst() != QLatin1String("ssh-add")) return result;
+        QProcess process;
+        process.setProcessEnvironment(environment);
+        process.setProcessChannelMode(QProcess::MergedChannels);
+        process.start(addProgram, command);
+        result.started = process.waitForStarted(3000);
+        if (!result.started) {
+            result.output = process.errorString().toUtf8();
+            return result;
+        }
+        result.finished = process.waitForFinished(5000);
+        if (!result.finished) {
+            process.kill();
+            process.waitForFinished(1500);
+        }
+        result.exitCode = process.exitCode();
+        result.output = process.readAll();
+        return result;
+    };
+    const auto verifySuccess = [&](const QStringList &command) {
+        const auto result = runSshAdd(command);
+        return result.started && result.finished && result.exitCode == 0;
+    };
+
+    QProcess keygen;
+    keygen.setProcessChannelMode(QProcess::MergedChannels);
+    keygen.start(keygenProgram, {QStringLiteral("-q"), QStringLiteral("-t"), QStringLiteral("ed25519"),
+        QStringLiteral("-N"), QString{}, QStringLiteral("-C"), QStringLiteral("kwing-agent-lifecycle-test"),
+        QStringLiteral("-f"), keyPath});
+    QVERIFY2(keygen.waitForStarted(3000), qPrintable(keygen.errorString()));
+    QVERIFY2(keygen.waitForFinished(5000), "ssh-keygen did not finish");
+    QCOMPARE(keygen.exitCode(), 0);
+    QVERIFY(QFileInfo::exists(keyPath));
+
+    const auto key = QUrl::fromLocalFile(keyPath);
+    QVERIFY(verifySuccess(SshAgent::command(QStringLiteral("add"), key, 120, true, true)));
+    SshAgent listing;
+    listing.refresh();
+    QTRY_VERIFY_WITH_TIMEOUT(!listing.busy(), 4000);
+    QCOMPARE(listing.identities().size(), 1);
+    QCOMPARE(listing.identities().first().toMap().value(QStringLiteral("comment")).toString(),
+        QStringLiteral("kwing-agent-lifecycle-test"));
+
+    const auto askpassCallsBeforeSigning = QFileInfo(askpassLogPath).size();
+    const auto confirmation = runSshAdd({QStringLiteral("ssh-add"), QStringLiteral("-T"), keyPath + QStringLiteral(".pub")});
+    QVERIFY2(confirmation.started, confirmation.output.constData());
+    QVERIFY2(confirmation.finished, confirmation.output.constData());
+    QVERIFY2(confirmation.exitCode == 0, confirmation.output.constData());
+    QVERIFY(QFileInfo(askpassLogPath).size() > askpassCallsBeforeSigning);
+
+    QVERIFY(verifySuccess(SshAgent::command(QStringLiteral("lock"), {}, 0, false, true)));
+    listing.refresh();
+    QTRY_VERIFY_WITH_TIMEOUT(!listing.busy(), 4000);
+    QVERIFY(listing.identities().isEmpty());
+
+    QVERIFY(verifySuccess(SshAgent::command(QStringLiteral("unlock"), {}, 0, false, true)));
+    listing.refresh();
+    QTRY_VERIFY_WITH_TIMEOUT(!listing.busy(), 4000);
+    QCOMPARE(listing.identities().size(), 1);
+
+    QVERIFY(verifySuccess(SshAgent::command(QStringLiteral("remove"), key, 0, false, true)));
+    listing.refresh();
+    QTRY_VERIFY_WITH_TIMEOUT(!listing.busy(), 4000);
+    QVERIFY(listing.identities().isEmpty());
+
+    QVERIFY(verifySuccess(SshAgent::command(QStringLiteral("add"), key, 1, false, true)));
+    QTest::qWait(1400);
+    listing.refresh();
+    QTRY_VERIFY_WITH_TIMEOUT(!listing.busy(), 4000);
+    QVERIFY(listing.identities().isEmpty());
+#endif
 }
 
 void TabModelTest::liveRemoteWorkflows()
