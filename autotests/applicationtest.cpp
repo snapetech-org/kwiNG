@@ -559,6 +559,7 @@ void ApplicationTest::keyboardRouteInspectorLayers()
     auto *modeBindingAction = window->findChild<QObject *>(QStringLiteral("customModeBindingAction"));
     auto *modeBindingText = window->findChild<QObject *>(QStringLiteral("customModeBindingText"));
     auto *modeBindingForwardKey = window->findChild<QObject *>(QStringLiteral("customModeBindingForwardKey"));
+    auto *modeTimeout = window->findChild<QObject *>(QStringLiteral("customModeTimeout"));
     auto *modeExitAfterAction = window->findChild<QObject *>(QStringLiteral("customModeExitAfterAction"));
     auto *addActionStepButton = window->findChild<QObject *>(QStringLiteral("addCustomModeActionStepButton"));
     auto *shareBinding = window->findChild<QObject *>(QStringLiteral("customModeBindingSharing"));
@@ -568,6 +569,7 @@ void ApplicationTest::keyboardRouteInspectorLayers()
     QVERIFY(modeBindingAction);
     QVERIFY(modeBindingText);
     QVERIFY(modeBindingForwardKey);
+    QVERIFY(modeTimeout);
     QVERIFY(modeExitAfterAction);
     QVERIFY(addActionStepButton);
     QVERIFY(shareBinding);
@@ -575,6 +577,7 @@ void ApplicationTest::keyboardRouteInspectorLayers()
     QVERIFY(QMetaObject::invokeMethod(newModeButton, "clicked"));
     modeName->setProperty("text", QStringLiteral("Review"));
     modeEntryShortcut->setProperty("text", QStringLiteral("Ctrl+Alt+M, C"));
+    modeTimeout->setProperty("value", 10000);
     modeBindingShortcut->setProperty("text", QStringLiteral("H"));
     modeBindingAction->setProperty("currentIndex", 10);
     auto *addBindingButton = window->findChild<QObject *>(QStringLiteral("addCustomModeBindingButton"));
@@ -666,6 +669,20 @@ void ApplicationTest::keyboardRouteInspectorLayers()
                                                           {QStringLiteral("text"), QStringLiteral("printf 'multi-ok\\n'")}},
                                               QVariantMap{{QStringLiteral("actionId"), QStringLiteral("terminal_send_key")},
                                                           {QStringLiteral("forwardKey"), QStringLiteral("Return, Return")}}}}});
+    const QVariantList shortPrefixChain{QVariantMap{{QStringLiteral("actionId"), QStringLiteral("terminal_send_text")},
+                                                     {QStringLiteral("text"), QStringLiteral("printf 'short-prefix\\n'")}},
+                                        QVariantMap{{QStringLiteral("actionId"), QStringLiteral("terminal_send_key")},
+                                                     {QStringLiteral("forwardKey"), QStringLiteral("Return")}}};
+    const QVariantList longPrefixChain{QVariantMap{{QStringLiteral("actionId"), QStringLiteral("terminal_send_text")},
+                                                    {QStringLiteral("text"), QStringLiteral("printf 'long-prefix\\n'")}},
+                                       QVariantMap{{QStringLiteral("actionId"), QStringLiteral("terminal_send_key")},
+                                                    {QStringLiteral("forwardKey"), QStringLiteral("Return")}}};
+    reviewBindings.push_back(QVariantMap{{QStringLiteral("shortcut"), QStringLiteral("A")},
+                                         {QStringLiteral("actions"), shortPrefixChain}});
+    reviewBindings.push_back(QVariantMap{{QStringLiteral("shortcut"), QStringLiteral("A, B")},
+                                         {QStringLiteral("actions"), longPrefixChain}});
+    reviewBindings.push_back(QVariantMap{{QStringLiteral("shortcut"), QStringLiteral("Z, B")},
+                                         {QStringLiteral("actionId"), QStringLiteral("pane_focus_left")}});
     reviewMode.insert(QStringLiteral("bindings"), reviewBindings);
     modesWithStackedMode[0] = reviewMode;
     modesWithStackedMode.push_back(QVariantMap{{QStringLiteral("id"), QStringLiteral("stacked-mode")},
@@ -688,6 +705,16 @@ void ApplicationTest::keyboardRouteInspectorLayers()
     QVERIFY(fixture.settings.saveCustomKeyboardModes(modesWithStackedMode).isEmpty());
     QTest::keyClick(window, Qt::Key_D);
     QTRY_VERIFY(modePane->historyText().contains(QStringLiteral("multi-ok")));
+    QTest::keyClick(window, Qt::Key_A);
+    QTest::qWait(1100);
+    QTRY_VERIFY(modePane->historyText().contains(QStringLiteral("short-prefix")));
+    QTest::keyClick(window, Qt::Key_A);
+    QTest::keyClick(window, Qt::Key_B);
+    QTRY_VERIFY(modePane->historyText().contains(QStringLiteral("long-prefix")));
+    QCOMPARE(window->property("activeKeyboardMode").toString(), QStringLiteral("custom:") + customModeId);
+    QTest::keyClick(window, Qt::Key_Z);
+    QTest::qWait(1100);
+    QTRY_VERIFY(modePane->historyText().trimmed().endsWith(QLatin1Char('z')));
     QTest::keyClick(window, Qt::Key_N, Qt::ControlModifier | Qt::AltModifier);
     QTRY_COMPARE(window->property("activeKeyboardMode").toString(), QStringLiteral("custom:stacked-mode"));
     QTest::keyClick(window, Qt::Key_H);

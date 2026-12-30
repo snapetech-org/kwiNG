@@ -6,7 +6,6 @@
 #include "settings/LaunchSettings.h"
 
 #include <QHash>
-#include <QElapsedTimer>
 #include <QList>
 #include <QObject>
 #include <QPointer>
@@ -163,11 +162,22 @@ private:
         bool entersMode{false};
         QVariantMap payload;
     };
+    struct PendingKeyboardKey {
+        int key{};
+        Qt::KeyboardModifiers modifiers{};
+        QString text{};
+        bool autoRepeat{false};
+        ushort count{1};
+    };
     struct CustomKeyboardRouteState {
         QList<CustomKeyboardRoute> routes;
         QString activeModeId;
         QList<QKeyCombination> pending;
-        QElapsedTimer pendingTimer;
+        QList<PendingKeyboardKey> pendingEvents;
+        QPointer<QQuickItem> pendingTarget;
+        CustomKeyboardRoute pendingExact;
+        QPointer<QTimer> sequenceTimer;
+        bool hasPendingExact{false};
         bool enabled{false};
     };
     class WindowContext;

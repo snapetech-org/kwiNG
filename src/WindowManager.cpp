@@ -766,11 +766,52 @@ void WindowManager::configureCustomKeyboardModeRoutes(QQuickWindow *window,
 
     const bool firstRegistration = !m_customKeyboardRoutes.contains(window);
     if (state.routes.isEmpty()) {
+        if (auto it = m_customKeyboardRoutes.find(window); it != m_customKeyboardRoutes.end() && it->sequenceTimer) {
+            it->sequenceTimer->stop();
+        }
         m_customKeyboardRoutes.remove(window);
         if (window != m_keyEventCaptureWindow) {
             window->removeEventFilter(this);
         }
         return;
+    }
+    if (const auto existing = m_customKeyboardRoutes.constFind(window); existing != m_customKeyboardRoutes.cend()) {
+        state.sequenceTimer = existing->sequenceTimer;
+    }
+    if (!state.sequenceTimer) {
+        auto *timer = new QTimer(window);
+        timer->setSingleShot(true);
+        state.sequenceTimer = timer;
+        connect(timer, &QTimer::timeout, this, [this, window] {
+            auto it = m_customKeyboardRoutes.find(window);
+            if (it == m_customKeyboardRoutes.end()) {
+                return;
+            }
+            const bool dispatchExact = it->hasPendingExact;
+            const CustomKeyboardRoute route = it->pendingExact;
+            const QList<PendingKeyboardKey> replayEvents = it->pendingEvents;
+            QPointer<QQuickItem> replayTarget = it->pendingTarget;
+            it->pending.clear();
+            it->pendingEvents.clear();
+            it->pendingTarget.clear();
+            it->pendingExact = {};
+            it->hasPendingExact = false;
+            if (dispatchExact) {
+                Q_EMIT customKeyboardShortcutActivated(window, route.modeId, route.actionId, route.entersMode, route.payload);
+            } else if (replayTarget) {
+                for (const PendingKeyboardKey &pendingKey : replayEvents) {
+                    QKeyEvent replay{QEvent::KeyPress,
+                                     pendingKey.key,
+                                     pendingKey.modifiers,
+                                     pendingKey.text,
+                                     pendingKey.autoRepeat,
+                                     pendingKey.count};
+                    QCoreApplication::sendEvent(replayTarget, &replay);
+                }
+            }
+        });
+    } else {
+        state.sequenceTimer->stop();
     }
     m_customKeyboardRoutes.insert(window, std::move(state));
     if (enabled) {
@@ -794,7 +835,14 @@ bool WindowManager::eventFilter(QObject *watched, QEvent *event)
             cancelKeyEventCapture(window);
         }
         if (auto it = m_customKeyboardRoutes.find(window); it != m_customKeyboardRoutes.end()) {
+            if (it->sequenceTimer) {
+                it->sequenceTimer->stop();
+            }
             it->pending.clear();
+            it->pendingEvents.clear();
+            it->pendingTarget.clear();
+            it->pendingExact = {};
+            it->hasPendingExact = false;
         }
         return QObject::eventFilter(watched, event);
     }
@@ -816,10 +864,6 @@ bool WindowManager::eventFilter(QObject *watched, QEvent *event)
         if (modifierKey) {
             return QObject::eventFilter(watched, event);
         }
-        if (!routeState->pending.isEmpty() && routeState->pendingTimer.isValid() && routeState->pendingTimer.elapsed() > 1000) {
-            routeState->pending.clear();
-        }
-
         const auto keyCombination = key->keyCombination();
         const auto matchSequence = [&routeState](const QList<QKeyCombination> &pressed, CustomKeyboardRoute *exact, bool *partial) {
             *exact = {};
@@ -839,19 +883,32 @@ bool WindowManager::eventFilter(QObject *watched, QEvent *event)
                     continue;
                 }
                 if (pressed.size() == route.sequence.count()) {
-                    *exact = route;
-                    return;
+                    if (exact->sequence.isEmpty()) {
+                        *exact = route;
+                    }
+                } else {
+                    *partial = true;
                 }
-                *partial = true;
             }
         };
 
         routeState->pending.push_back(keyCombination);
+        routeState->pendingEvents.push_back({key->key(), key->modifiers(), key->text(), key->isAutoRepeat(), static_cast<ushort>(key->count())});
+        if (routeState->pendingEvents.size() == 1) {
+            routeState->pendingTarget = window->activeFocusItem();
+        }
         CustomKeyboardRoute exactRoute;
         bool partialMatch{false};
         matchSequence(routeState->pending, &exactRoute, &partialMatch);
-        if (!exactRoute.sequence.isEmpty()) {
+        if (!exactRoute.sequence.isEmpty() && !partialMatch) {
+            if (routeState->sequenceTimer) {
+                routeState->sequenceTimer->stop();
+            }
             routeState->pending.clear();
+            routeState->pendingEvents.clear();
+            routeState->pendingTarget.clear();
+            routeState->pendingExact = {};
+            routeState->hasPendingExact = false;
             const QString modeId = exactRoute.modeId;
             const QString actionId = exactRoute.actionId;
             const bool entersMode = exactRoute.entersMode;
@@ -860,17 +917,63 @@ bool WindowManager::eventFilter(QObject *watched, QEvent *event)
             return true;
         }
         if (partialMatch) {
-            routeState->pendingTimer.start();
+            if (!exactRoute.sequence.isEmpty()) {
+                routeState->pendingExact = exactRoute;
+                routeState->hasPendingExact = true;
+            } else {
+                routeState->pendingExact = {};
+                routeState->hasPendingExact = false;
+            }
+            routeState->sequenceTimer->start(1000);
             return true;
         }
 
         const bool hadPending = routeState->pending.size() > 1;
+        const bool dispatchPendingExact = routeState->hasPendingExact;
+        const CustomKeyboardRoute pendingExact = routeState->pendingExact;
+        const QList<PendingKeyboardKey> pendingEvents = routeState->pendingEvents;
+        QPointer<QQuickItem> pendingTarget = routeState->pendingTarget;
         routeState->pending.clear();
+        routeState->pendingEvents.clear();
+        routeState->pendingTarget.clear();
+        routeState->pendingExact = {};
+        routeState->hasPendingExact = false;
+        if (routeState->sequenceTimer) {
+            routeState->sequenceTimer->stop();
+        }
+        if (dispatchPendingExact) {
+            Q_EMIT customKeyboardShortcutActivated(window,
+                                                   pendingExact.modeId,
+                                                   pendingExact.actionId,
+                                                   pendingExact.entersMode,
+                                                   pendingExact.payload);
+        } else if (hadPending && pendingTarget) {
+            for (qsizetype index = 0; index + 1 < pendingEvents.size(); ++index) {
+                const PendingKeyboardKey &pendingKey = pendingEvents[static_cast<int>(index)];
+                QKeyEvent replay{QEvent::KeyPress,
+                                 pendingKey.key,
+                                 pendingKey.modifiers,
+                                 pendingKey.text,
+                                 pendingKey.autoRepeat,
+                                 pendingKey.count};
+                QCoreApplication::sendEvent(pendingTarget, &replay);
+            }
+        }
         if (hadPending) {
+            routeState = m_customKeyboardRoutes.find(window);
+            if (routeState == m_customKeyboardRoutes.end() || !routeState->enabled) {
+                return QObject::eventFilter(watched, event);
+            }
             routeState->pending.push_back(keyCombination);
+            routeState->pendingEvents.push_back({key->key(), key->modifiers(), key->text(), key->isAutoRepeat(), static_cast<ushort>(key->count())});
+            routeState->pendingTarget = window->activeFocusItem();
             matchSequence(routeState->pending, &exactRoute, &partialMatch);
-            if (!exactRoute.sequence.isEmpty()) {
+            if (!exactRoute.sequence.isEmpty() && !partialMatch) {
                 routeState->pending.clear();
+                routeState->pendingEvents.clear();
+                routeState->pendingTarget.clear();
+                routeState->pendingExact = {};
+                routeState->hasPendingExact = false;
                 const QString modeId = exactRoute.modeId;
                 const QString actionId = exactRoute.actionId;
                 const bool entersMode = exactRoute.entersMode;
@@ -879,10 +982,21 @@ bool WindowManager::eventFilter(QObject *watched, QEvent *event)
                 return true;
             }
             if (partialMatch) {
-                routeState->pendingTimer.start();
+                if (!exactRoute.sequence.isEmpty()) {
+                    routeState->pendingExact = exactRoute;
+                    routeState->hasPendingExact = true;
+                } else {
+                    routeState->pendingExact = {};
+                    routeState->hasPendingExact = false;
+                }
+                routeState->sequenceTimer->start(1000);
                 return true;
             }
             routeState->pending.clear();
+            routeState->pendingEvents.clear();
+            routeState->pendingTarget.clear();
+            routeState->pendingExact = {};
+            routeState->hasPendingExact = false;
         }
         return QObject::eventFilter(watched, event);
     }

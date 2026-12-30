@@ -626,7 +626,10 @@ hardware, deployment or external-provider qualification.
   inactive sessions. Modes can push onto a per-window stack and fall through
   to bindings in lower custom-mode layers. Binding sharing supports all modes,
   selected modes, and all modes except selected ones. Unknown keys pass to the
-  terminal. OS/compositor shortcuts outside the KDE registry and arbitrary
+  terminal; overlapping route prefixes wait one second, preferring the longer
+  route and dispatching a shorter exact match on timeout. A nonmatching or
+  timed-out unbound prefix is replayed to the focused terminal. OS/compositor
+  shortcuts outside the KDE registry and arbitrary
   remote bindings remain unobservable. Profile input maps and native
   AltGr/IME/key-release qualification remain open.
 - **Output (K25):** native selected-text printing reviews a bounded plain-text
@@ -1496,10 +1499,13 @@ The stream fixture checks the new mark event separately from unchanged VT bytes.
   10,000 ms timeout, an exit-after-action choice, and up to 32 unique
   one-to-four-stroke bindings to the supported Pane and Tab actions.
 - `WindowManager` now matches these sequences per window. A partial sequence
-  waits up to one second for its next stroke; unmatched keys continue to the
-  terminal. Entering a mode activates its binding table, and a mapped action
-  can exit the mode before dispatch. The action palette lists each mode and
-  its entry sequence.
+  waits up to one second for its next stroke. When a short route is also a
+  prefix of a longer one, the longer route wins if completed; otherwise the
+  short action runs after the timeout. Unmatched buffered prefixes replay to
+  the focused terminal, and unmatched current keys continue through normally.
+  Entering a mode activates its binding table, and a mapped action can exit
+  the mode before dispatch. The action palette lists each mode and its entry
+  sequence.
 - Named modes can also insert 1 to 512 characters without line breaks or
   forward one-to-four-stroke terminal key sequences. Both payloads are validated
   before persistence; runtime dispatch refuses read-only or inactive panes.
@@ -1531,8 +1537,9 @@ The stream fixture checks the new mark event separately from unchanged VT bytes.
   and route diagnostics. The custom mode integration also verifies a text-plus-
   Return action chain, shared route resolution from a mode outside the active
   stack, top-to-bottom parent-layer lookup, and multi-stroke terminal-key
-  forwarding. Settings validation checks action counts, sharing targets, text,
-  and forwarded-key sequence bounds.
+  forwarding. The same integration checks the timeout choice for overlapping
+  chords and replay of an unmatched prefix. Settings validation checks action
+  counts, sharing targets, text, and forwarded-key sequence bounds.
 - The inspected upstream references are [WezTerm key tables](https://wezterm.org/config/key-tables.html),
   [kitty keyboard mappings](https://sw.kovidgoyal.net/kitty/mapping/),
   [Zellij shared bindings](https://zellij.dev/documentation/keybindings-shared),

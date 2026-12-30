@@ -22,7 +22,9 @@ exit-after-action, action-palette entry, ordered chains of up to 16 actions,
 bounded literal text insertion, and one-to-four-stroke terminal-key sequences.
 Nested modes can stack and resolve bindings from the active mode through earlier stack layers;
 bindings can be shared with every mode, selected modes, or all except selected
-modes. Unassigned keys continue to the terminal. Profile-scoped input maps
+modes. Overlapping key prefixes wait one second for a longer match; exact
+prefixes run on timeout, and unmatched prefix keys are replayed to the
+terminal. Unassigned keys continue to the terminal. Profile-scoped input maps
 and physical-key/IME-qualified routes remain open.
 Windows Terminal profile migration now maps direct focused and unfocused color
 overrides and stores unfocused light/dark schemes in presets and portable sync.
