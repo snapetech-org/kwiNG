@@ -180,7 +180,8 @@ jobs:
         run: |
           set -euo pipefail
           vault="$RUNNER_TEMP/kwing-slint-secret-service"
-          mkdir -m 700 -p "$vault/run" "$vault/data" "$vault/config"
+          mkdir -p "$vault/run" "$vault/data" "$vault/config"
+          chmod 700 "$vault" "$vault/run" "$vault/data" "$vault/config"
           trap 'rm -rf -- "$vault"' EXIT
           env XDG_RUNTIME_DIR="$vault/run" XDG_DATA_HOME="$vault/data" XDG_CONFIG_HOME="$vault/config" \
             dbus-run-session -- bash -ec '
@@ -293,7 +294,8 @@ jobs:
       - name: Install headless Slint input test packages
         run: npm install --prefix "$RUNNER_TEMP/kwing-slint-test" --no-save --no-package-lock --no-audit --no-fund slint-ui@1.19.1 slint-ui-dev@1.19.1 playwright@1.66.1
       - name: Install browser engines for browser smoke tests
-        run: "$RUNNER_TEMP/kwing-slint-test/node_modules/.bin/playwright" install --with-deps chromium firefox webkit
+        run: |
+          "$RUNNER_TEMP/kwing-slint-test/node_modules/.bin/playwright" install --with-deps chromium firefox webkit
       - name: Test native terminal input routing
         working-directory: clients/slint
         env:
@@ -498,8 +500,9 @@ jobs:
         run: |
           aab=clients/slint/android/app/build/outputs/bundle/release/app-release.aab
           test -f "$aab"
+          unzip -Z1 "$aab" > "$RUNNER_TEMP/kwing-slint-aab-files.txt"
           for abi in armeabi-v7a arm64-v8a x86 x86_64; do
-            unzip -l "$aab" | grep -Fq "base/lib/$abi/libkwing_slint_client.so"
+            grep -Fxq "base/lib/$abi/libkwing_slint_client.so" "$RUNNER_TEMP/kwing-slint-aab-files.txt"
           done
       - name: Upload Android ABI debug APKs
         uses: actions/upload-artifact@v4
