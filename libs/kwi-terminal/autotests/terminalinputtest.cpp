@@ -513,7 +513,7 @@ void TerminalInputTest::pasteFileBase64UsesOneLocalClipboardFile()
     const QString oversizedPath{directory.filePath(QStringLiteral("oversized.bin"))};
     QFile oversized{oversizedPath};
     QVERIFY(oversized.open(QIODevice::WriteOnly));
-    QCOMPARE(oversized.write(QByteArray(4 * 1024 * 1024 + 1, 'x')), qint64(4 * 1024 * 1024 + 1));
+    QVERIFY(oversized.resize(16 * 1024 * 1024 + 1));
     oversized.close();
     auto *oversizedMime = new QMimeData;
     oversizedMime->setUrls({QUrl::fromLocalFile(oversizedPath)});

@@ -1885,7 +1885,7 @@ QVariantMap TerminalView::transformPasteText(const QString &text, const QString 
 
 bool TerminalView::pasteFileBase64()
 {
-    constexpr qint64 maximumFileBytes{4 * 1024 * 1024};
+    constexpr qint64 maximumFileBytes{16 * 1024 * 1024};
     if (!m_session || !m_session->isActive() || m_session->isReadOnly() || m_session->pasteInProgress()) {
         return false;
     }

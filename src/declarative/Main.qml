@@ -1730,7 +1730,7 @@ Kirigami.ApplicationWindow {
             [pasteSlowAction, KI18n.i18nc("@info", "Review multiline clipboard text through the normal confirmation, then send the sanitized and bracketed paste at this session's slow-paste rate. The default is 16-byte chunks spaced 125 ms apart. A slow paste stays with its originating session and can be cancelled from Edit."), "workspace-tools.md#output-local-files-and-portability"],
             [advancedPasteAction, KI18n.i18nc("@info", "Choose plain text, HTML rendered as text, or a file and link list when available. Edit the result before it enters the terminal, pretty-print valid JSON, apply bounded regex replacement, escape spaces and backslashes, or encode or decode UTF-8 Base64. Multiline text still goes through the normal paste confirmation."), "workspace-tools.md#output-local-files-and-portability"],
             [pasteEscapeSpecialAction, KI18n.i18nc("@info", "Paste clipboard text after prefixing spaces and backslashes with a backslash. Multiline text still goes through the normal paste confirmation."), "workspace-tools.md#output-local-files-and-portability"],
-            [pasteFileBase64Action, KI18n.i18nc("@info", "Read one local file from the clipboard and paste its Base64-encoded contents through the normal paste policy. Files larger than 4 MiB are refused."), "workspace-tools.md#output-local-files-and-portability"],
+            [pasteFileBase64Action, KI18n.i18nc("@info", "Read one local file from the clipboard and paste its Base64-encoded contents through the normal paste policy. Files larger than 16 MiB are refused."), "workspace-tools.md#output-local-files-and-portability"],
             [pasteFasterAction, KI18n.i18nc("@info", "Increase this session's regular paste rate. The default sends 1,024-byte chunks every 10 ms; paste rates can be adjusted in bounded steps."), "workspace-tools.md#output-local-files-and-portability"],
             [pasteSlowerAction, KI18n.i18nc("@info", "Decrease this session's regular paste rate. The default sends 1,024-byte chunks every 10 ms; paste rates can be adjusted in bounded steps."), "workspace-tools.md#output-local-files-and-portability"],
             [pasteSlowFasterAction, KI18n.i18nc("@info", "Increase this session's slow-paste rate. The default sends 16-byte chunks every 125 ms; paste rates can be adjusted in bounded steps."), "workspace-tools.md#output-local-files-and-portability"],
@@ -3073,7 +3073,7 @@ Kirigami.ApplicationWindow {
             && !root.currentSession.readOnly && !root.currentSession.pasteInProgress
         onTriggered: {
             if (!root.terminal.pasteFileBase64())
-                root.showPassiveNotification(KI18n.i18nc("@info", "Place one local file up to 4 MiB on the clipboard to paste its Base64 contents."));
+                root.showPassiveNotification(KI18n.i18nc("@info", "Place one local file up to 16 MiB on the clipboard to paste its Base64 contents."));
         }
     }
 

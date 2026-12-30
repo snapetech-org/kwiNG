@@ -442,7 +442,7 @@ text before sending it. kwiNG's **Advanced Paste** opens a review editor for
 clipboard text, with UTF-8 Base64 encode/decode, bounded regex replacement, and pretty-printing for valid JSON objects or arrays;
 the user can edit the converted text before confirming. **Paste Escaping
 Special Characters** prefixes spaces and backslashes, while **Paste File
-Base64-Encoded** accepts exactly one local clipboard file up to 4 MiB. A
+Base64-Encoded** accepts exactly one local clipboard file up to 16 MiB. A
 **Clipboard text representation** selector can load the current plain text,
 HTML rendered as plain text, or a file/link list into the editor; binary and
 app-specific clipboard formats are not sent as raw bytes. A searchable
@@ -453,8 +453,8 @@ resulting text goes through kwiNG's standard paste policy, including multiline
 review. Pattern, replacement, representation, input and file sizes are bounded;
 invalid Base64, invalid UTF-8 and invalid patterns are rejected. Remaining
 gaps include historical tmux graphics reconstruction, richer transforms,
-other binary or app-specific clipboard representations, and larger file
-transfers. [iTerm2 menu items](https://iterm2.com/documentation-menu-items.html)
+other binary or app-specific clipboard representations, and files larger than
+16 MiB. [iTerm2 menu items](https://iterm2.com/documentation-menu-items.html)
 documents the source-selection and Paste Selection behaviors behind this
 comparison.
 
