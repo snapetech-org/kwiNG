@@ -163,8 +163,14 @@ export component MainWindow inherits Window {
     callback run-workspace-action(string);
     in-out property <bool> settings-visible: false;
     in-out property <bool> theme-save-failed: false;
+    in-out property <string> settings-profile-json: "";
+    in-out property <string> settings-profile-status: "";
+    in-out property <bool> settings-profile-ready: false;
     callback save-theme(string) -> bool;
     callback apply-terminal-theme(string);
+    callback export-settings-profile() -> string;
+    callback preview-settings-profile(string);
+    callback apply-settings-profile();
     private property <bool> light-theme: root.theme-name == "Light";
     private property <bool> high-contrast-theme: root.theme-name == "High contrast";
     private property <color> app-background: root.high-contrast-theme ? #000000 : root.light-theme ? #f3f6f9 : #11151b;
@@ -414,6 +420,16 @@ export component MainWindow inherits Window {
             root.app-shortcuts = next;
         }
         terminal-area.focus();
+    }
+
+    public function apply-imported-settings(theme: string, points: float, use-app-shortcuts: bool) {
+        root.theme-name = theme;
+        root.default-font-pt = points;
+        root.font-pt = points;
+        root.app-shortcuts = use-app-shortcuts;
+        root.theme-save-failed = false;
+        root.save-failed = false;
+        root.shortcut-save-failed = false;
     }
 
     in-out property <int> history-offset: 0;
@@ -2208,7 +2224,7 @@ export component MainWindow inherits Window {
             x: (root.width - self.width) / 2;
             y: (root.height - self.height) / 2;
             width: root.width < 460px ? root.width - 24px : 420px;
-            height: 242px;
+            height: root.height < 510px ? root.height - 24px : 480px;
             border-radius: 8px;
             background: root.raised-background;
             border-color: root.border-color;
@@ -2222,29 +2238,100 @@ export component MainWindow inherits Window {
                     font-size: 18px;
                     font-weight: 700;
                 }
-                Text {
-                    text: "Choose a color theme for the app and terminal. The high-contrast theme uses a black surface and bright text.";
-                    color: root.secondary-text;
-                    wrap: word-wrap;
-                }
-                theme-choice := ComboBox {
-                    model: ["Dark", "Light", "High contrast"];
-                    current-value: root.theme-name;
-                    accessible-id: "settings-theme";
-                    accessible-label: "Application and terminal color theme";
-                    selected(value) => {
-                        root.theme-name = value;
-                        root.theme-save-failed = !root.save-theme(value);
-                        root.apply-terminal-theme(value);
+                ScrollView {
+                    vertical-stretch: 1;
+                    vertical-scrollbar-policy: ScrollBarPolicy.as-needed;
+                    VerticalLayout {
+                        spacing: 12px;
+                        Text {
+                            text: "Choose a color theme for the app and terminal. The high-contrast theme uses a black surface and bright text.";
+                            color: root.secondary-text;
+                            wrap: word-wrap;
+                        }
+                        theme-choice := ComboBox {
+                            model: ["Dark", "Light", "High contrast"];
+                            current-value: root.theme-name;
+                            accessible-id: "settings-theme";
+                            accessible-label: "Application and terminal color theme";
+                            selected(value) => {
+                                root.theme-name = value;
+                                root.theme-save-failed = !root.save-theme(value);
+                                root.apply-terminal-theme(value);
+                            }
+                        }
+                        Text {
+                            visible: root.theme-save-failed;
+                            text: "Theme is active but could not be saved on this device.";
+                            color: root.warning-color;
+                            wrap: word-wrap;
+                        }
+                        Text {
+                            text: "Move the theme, default terminal font size, and shortcut mode between devices. Connection details and credentials are not included.";
+                            color: root.secondary-text;
+                            font-size: 12px;
+                            wrap: word-wrap;
+                        }
+                        settings-profile-editor := TextEdit {
+                            text <=> root.settings-profile-json;
+                            accessible-id: "settings-profile-json";
+                            accessible-label: "Appearance and keyboard settings profile JSON";
+                            height: 96px;
+                            edited => {
+                                root.settings-profile-ready = false;
+                                root.settings-profile-status = "Review the edited profile before applying it.";
+                            }
+                        }
+                        HorizontalLayout {
+                            spacing: 6px;
+                            Button {
+                                text: "Export";
+                                accessible-id: "settings-profile-export";
+                                clicked => {
+                                    root.settings-profile-json = root.export-settings-profile();
+                                    root.settings-profile-ready = false;
+                                    root.settings-profile-status = "Exported the current preferences. Copy the JSON to move them to another device.";
+                                }
+                            }
+                            Button {
+                                text: "Copy JSON";
+                                accessible-id: "settings-profile-copy";
+                                enabled: !root.settings-profile-json.is-empty;
+                                clicked => {
+                                    settings-profile-editor.focus();
+                                    settings-profile-editor.select-all();
+                                    settings-profile-editor.copy();
+                                }
+                            }
+                            Button {
+                                text: "Review import";
+                                accessible-id: "settings-profile-review";
+                                enabled: !root.settings-profile-json.is-empty;
+                                clicked => {
+                                    root.settings-profile-ready = false;
+                                    root.preview-settings-profile(root.settings-profile-json);
+                                }
+                            }
+                        }
+                        HorizontalLayout {
+                            spacing: 6px;
+                            Button {
+                                text: "Apply reviewed settings";
+                                accessible-id: "settings-profile-apply";
+                                enabled: root.settings-profile-ready;
+                                clicked => { root.apply-settings-profile(); }
+                            }
+                            Text {
+                                accessible-id: "settings-profile-status";
+                                accessible-label: "Settings profile review status";
+                                vertical-stretch: 1;
+                                text: root.settings-profile-status;
+                                color: root.settings-profile-ready ? root.success-color : root.secondary-text;
+                                font-size: 11px;
+                                wrap: word-wrap;
+                            }
+                        }
                     }
                 }
-                Text {
-                    visible: root.theme-save-failed;
-                    text: "Theme is active but could not be saved on this device.";
-                    color: root.warning-color;
-                    wrap: word-wrap;
-                }
-                Rectangle { vertical-stretch: 1; }
                 HorizontalLayout {
                     Rectangle { horizontal-stretch: 1; }
                     Button {

@@ -32,9 +32,9 @@ const ACTIONS: &[ActionDefinition] = &[
     ActionDefinition {
         id: "appearance.settings",
         label: "Appearance settings",
-        description: "Choose the application and terminal color theme.",
+        description: "Choose the application and terminal theme, and transfer portable preferences.",
         shortcut: "",
-        search_terms: "theme color dark light contrast settings",
+        search_terms: "theme color dark light contrast settings preferences profile import export keyboard font",
     },
     ActionDefinition {
         id: "appearance.font.set-default",
@@ -496,6 +496,10 @@ mod tests {
         let by_id = search_with_context("TERMINAL.ZOOM.RESET", ActionContext::default());
         assert_eq!(by_id.len(), 1);
         assert_eq!(by_id[0].id.as_str(), "terminal.zoom.reset");
+
+        let settings = search_with_context("portable settings profile", ActionContext::default());
+        assert_eq!(settings.len(), 1);
+        assert_eq!(settings[0].id.as_str(), "appearance.settings");
     }
 
     #[test]

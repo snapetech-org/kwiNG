@@ -123,6 +123,13 @@ when the server requests them; responses are cleared after submission and
 never saved. Browser gateway connections use password authentication only, so
 the browser never sends a private key to the gateway.
 
+Open **Settings** to export the app theme, default terminal font size and
+keyboard shortcut mode as a versioned JSON settings profile. Copy the JSON to
+another Slint client, paste it in that client's Settings panel, choose **Review
+import**, then apply the validated preview. Profiles are limited to 4 KiB and
+cannot contain unknown fields or connection credentials. The app applies all
+three preferences together after one successful local save.
+
 ## Session tabs
 
 Native desktop, Android and iOS builds can keep several local or SSH sessions

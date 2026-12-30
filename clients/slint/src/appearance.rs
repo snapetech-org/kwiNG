@@ -4,6 +4,82 @@
 // 10.5 pt at 96 logical pixels per inch preserves the original 14 px display.
 pub const INITIAL_POINTS: f32 = 10.5;
 pub const DEFAULT_THEME: &str = "Dark";
+const SETTINGS_PROFILE_VERSION: u8 = 1;
+const SETTINGS_PROFILE_LIMIT: usize = 4096;
+
+#[derive(Clone, Debug, PartialEq, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct SettingsProfile {
+    pub version: u8,
+    pub theme: String,
+    pub font_size_pt: f32,
+    pub app_shortcuts: bool,
+}
+
+impl SettingsProfile {
+    fn defaults() -> Self {
+        Self {
+            version: SETTINGS_PROFILE_VERSION,
+            theme: DEFAULT_THEME.to_owned(),
+            font_size_pt: INITIAL_POINTS,
+            app_shortcuts: false,
+        }
+    }
+
+    fn current() -> Self {
+        if let Some(saved) = store::read("preferences-v1")
+            && let Ok(saved) = parse_settings_profile(&saved)
+        {
+            return saved;
+        }
+        let mut profile = Self::defaults();
+        profile.theme = store::read("theme")
+            .as_deref()
+            .and_then(parse_theme)
+            .unwrap_or(DEFAULT_THEME)
+            .to_owned();
+        profile.font_size_pt = store::read("font-size-pt")
+            .as_deref()
+            .and_then(parse_size)
+            .unwrap_or(INITIAL_POINTS);
+        profile.app_shortcuts = store::read("keyboard-shortcuts")
+            .as_deref()
+            .and_then(parse_shortcut_mode)
+            .unwrap_or(false);
+        profile
+    }
+}
+
+pub fn parse_settings_profile(json: &str) -> Result<SettingsProfile, &'static str> {
+    if json.len() > SETTINGS_PROFILE_LIMIT {
+        return Err("Settings profile exceeds the 4 KiB limit.");
+    }
+    let mut profile: SettingsProfile =
+        serde_json::from_str(json).map_err(|_| "Settings profile JSON is invalid.")?;
+    if profile.version != SETTINGS_PROFILE_VERSION {
+        return Err("Settings profile version is not supported.");
+    }
+    let Some(theme) = parse_theme(&profile.theme) else {
+        return Err("Settings profile has an unsupported theme.");
+    };
+    if !valid_size(profile.font_size_pt) {
+        return Err("Settings profile font size must be between 6 and 72 points.");
+    }
+    profile.theme = theme.to_owned();
+    Ok(profile)
+}
+
+pub fn export_settings_profile() -> String {
+    serde_json::to_string_pretty(&SettingsProfile::current())
+        .expect("settings profile serialization is infallible")
+}
+
+pub fn save_settings_profile(profile: &SettingsProfile) -> bool {
+    let Ok(json) = serde_json::to_string(profile) else {
+        return false;
+    };
+    parse_settings_profile(&json).is_ok() && store::write("preferences-v1", &json)
+}
 
 fn valid_size(points: f32) -> bool {
     (6.0..=72.0).contains(&points)
@@ -14,14 +90,16 @@ fn parse_size(text: &str) -> Option<f32> {
 }
 
 pub fn load() -> f32 {
-    store::read("font-size-pt")
-        .as_deref()
-        .and_then(parse_size)
-        .unwrap_or(INITIAL_POINTS)
+    SettingsProfile::current().font_size_pt
 }
 
 pub fn save(points: f32) -> bool {
-    valid_size(points) && store::write("font-size-pt", &points.to_string())
+    if !valid_size(points) {
+        return false;
+    }
+    let mut profile = SettingsProfile::current();
+    profile.font_size_pt = points;
+    save_settings_profile(&profile)
 }
 
 fn parse_shortcut_mode(value: &str) -> Option<bool> {
@@ -33,17 +111,13 @@ fn parse_shortcut_mode(value: &str) -> Option<bool> {
 }
 
 pub fn load_app_shortcuts() -> bool {
-    store::read("keyboard-shortcuts")
-        .as_deref()
-        .and_then(parse_shortcut_mode)
-        .unwrap_or(false)
+    SettingsProfile::current().app_shortcuts
 }
 
 pub fn save_app_shortcuts(enabled: bool) -> bool {
-    store::write(
-        "keyboard-shortcuts",
-        if enabled { "app" } else { "terminal" },
-    )
+    let mut profile = SettingsProfile::current();
+    profile.app_shortcuts = enabled;
+    save_settings_profile(&profile)
 }
 
 pub fn parse_theme(value: &str) -> Option<&'static str> {
@@ -56,17 +130,17 @@ pub fn parse_theme(value: &str) -> Option<&'static str> {
 }
 
 pub fn load_theme() -> &'static str {
-    store::read("theme")
-        .as_deref()
-        .and_then(parse_theme)
-        .unwrap_or(DEFAULT_THEME)
+    let profile = SettingsProfile::current();
+    parse_theme(&profile.theme).unwrap_or(DEFAULT_THEME)
 }
 
 pub fn save_theme(value: &str) -> bool {
     let Some(theme) = parse_theme(value) else {
         return false;
     };
-    store::write("theme", theme)
+    let mut profile = SettingsProfile::current();
+    profile.theme = theme.to_owned();
+    save_settings_profile(&profile)
 }
 
 pub fn terminal_colors(theme: &str) -> (ghostty_vt::style::RgbColor, ghostty_vt::style::RgbColor) {
@@ -114,7 +188,7 @@ mod store {
 
     pub fn read(name: &str) -> Option<String> {
         let path = file(name)?;
-        if fs::metadata(&path).ok()?.len() > 32 {
+        if fs::metadata(&path).ok()?.len() > super::SETTINGS_PROFILE_LIMIT as u64 {
             return None;
         }
         fs::read_to_string(path).ok()
@@ -152,8 +226,13 @@ mod store {
         }
     "#)]
     extern "C" {
-        pub fn read(name: &str) -> Option<String>;
+        #[wasm_bindgen(js_name = read)]
+        fn read_raw(name: &str) -> Option<String>;
         pub fn write(name: &str, value: &str) -> bool;
+    }
+
+    pub fn read(name: &str) -> Option<String> {
+        read_raw(name).filter(|value| value.len() <= super::SETTINGS_PROFILE_LIMIT)
     }
 }
 
@@ -186,6 +265,40 @@ mod tests {
         for value in ["", "true", "false", "APP", "app ", "cli"] {
             assert_eq!(parse_shortcut_mode(value), None);
         }
+    }
+
+    #[test]
+    fn settings_profiles_are_versioned_bounded_and_strict() {
+        let profile = SettingsProfile {
+            version: 1,
+            theme: "High contrast".to_owned(),
+            font_size_pt: 16.5,
+            app_shortcuts: true,
+        };
+        let json = serde_json::to_string(&profile).expect("serialize settings profile");
+        assert_eq!(parse_settings_profile(&json), Ok(profile.clone()));
+
+        for json in [
+            r#"{"version":2,"theme":"Dark","font_size_pt":10.5,"app_shortcuts":false}"#,
+            r#"{"version":1,"theme":"Blue","font_size_pt":10.5,"app_shortcuts":false}"#,
+            r#"{"version":1,"theme":"Dark","font_size_pt":5.9,"app_shortcuts":false}"#,
+            r#"{"version":1,"theme":"Dark","font_size_pt":72.1,"app_shortcuts":false}"#,
+            r#"{"version":1,"theme":"Dark","font_size_pt":10.5,"app_shortcuts":false,"gateway_token":"secret"}"#,
+            r#"{"version":1,"theme":"Dark","font_size_pt":10.5,"font_size_pt":11,"app_shortcuts":false}"#,
+        ] {
+            assert!(parse_settings_profile(json).is_err(), "accepted {json}");
+        }
+        assert!(parse_settings_profile(&" ".repeat(SETTINGS_PROFILE_LIMIT + 1)).is_err());
+    }
+
+    #[test]
+    fn settings_profile_export_is_portable_and_excludes_connection_secrets() {
+        let profile = SettingsProfile::defaults();
+        let json = serde_json::to_string_pretty(&profile).expect("serialize profile");
+        assert_eq!(parse_settings_profile(&json), Ok(profile));
+        assert!(!json.contains("password"));
+        assert!(!json.contains("token"));
+        assert!(!json.contains("private_key"));
     }
 
     #[test]

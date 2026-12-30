@@ -41,6 +41,81 @@ pub fn run() {
     window.on_save_font(appearance::save);
     window.set_app_shortcuts(appearance::load_app_shortcuts());
     window.on_save_app_shortcuts(appearance::save_app_shortcuts);
+    let pending_settings_profile =
+        std::rc::Rc::new(std::cell::RefCell::new(None::<appearance::SettingsProfile>));
+    let export_settings_window = window.as_weak();
+    window.on_export_settings_profile(move || {
+        let Some(window) = export_settings_window.upgrade() else {
+            return "".into();
+        };
+        let json = appearance::export_settings_profile();
+        window.set_settings_profile_json(json.clone().into());
+        window.set_settings_profile_status(
+            "Exported the current preferences. Copy the JSON to move them to another device."
+                .into(),
+        );
+        json.into()
+    });
+    let preview_settings_window = window.as_weak();
+    let preview_settings_profile = std::rc::Rc::clone(&pending_settings_profile);
+    window.on_preview_settings_profile(move |json| {
+        let Some(window) = preview_settings_window.upgrade() else {
+            return;
+        };
+        match appearance::parse_settings_profile(json.as_str()) {
+            Ok(profile) => {
+                let shortcuts = if profile.app_shortcuts {
+                    "app shortcuts"
+                } else {
+                    "terminal shortcuts"
+                };
+                window.set_settings_profile_status(
+                    format!(
+                        "Ready to apply: {} theme, {:.1} pt default font, {shortcuts}.",
+                        profile.theme, profile.font_size_pt
+                    )
+                    .into(),
+                );
+                *preview_settings_profile.borrow_mut() = Some(profile);
+                window.set_settings_profile_ready(true);
+            }
+            Err(error) => {
+                preview_settings_profile.borrow_mut().take();
+                window.set_settings_profile_status(error.into());
+                window.set_settings_profile_ready(false);
+            }
+        }
+    });
+    let apply_settings_window = window.as_weak();
+    let apply_settings_profile = std::rc::Rc::clone(&pending_settings_profile);
+    window.on_apply_settings_profile(move || {
+        let Some(window) = apply_settings_window.upgrade() else {
+            return;
+        };
+        let Some(profile) = apply_settings_profile.borrow_mut().take() else {
+            window.set_settings_profile_status(
+                "Review a valid settings profile before applying it.".into(),
+            );
+            window.set_settings_profile_ready(false);
+            return;
+        };
+        if !appearance::save_settings_profile(&profile) {
+            window.set_settings_profile_status(
+                "Could not save the settings profile on this device.".into(),
+            );
+            window.set_settings_profile_ready(false);
+            return;
+        }
+        window.invoke_apply_imported_settings(
+            profile.theme.clone().into(),
+            profile.font_size_pt,
+            profile.app_shortcuts,
+        );
+        window.set_settings_profile_json(appearance::export_settings_profile().into());
+        window.set_settings_profile_status("Preferences applied and saved on this device.".into());
+        window.set_settings_profile_ready(false);
+        window.invoke_apply_terminal_theme(profile.theme.into());
+    });
     window.on_lookup_host_key(|host, port| {
         let Ok(port) = port.as_str().trim().parse::<u16>() else {
             return "".into();
@@ -475,6 +550,7 @@ mod accessibility_tests {
 
         let window = MainWindow::new().expect("create Slint settings test window");
         window.set_settings_visible(true);
+        window.set_settings_profile_status("Review a settings profile.".into());
 
         let theme = ElementHandle::find_by_accessible_label(
             &window,
@@ -485,6 +561,23 @@ mod accessibility_tests {
         assert_eq!(theme.accessible_role(), Some(AccessibleRole::Combobox));
         assert_eq!(theme.accessible_id().unwrap().as_str(), "settings-theme");
         assert_eq!(theme.accessible_value().unwrap().as_str(), "Dark");
+
+        for (label, accessible_id) in [
+            (
+                "Appearance and keyboard settings profile JSON",
+                "settings-profile-json",
+            ),
+            ("Export", "settings-profile-export"),
+            ("Copy JSON", "settings-profile-copy"),
+            ("Review import", "settings-profile-review"),
+            ("Apply reviewed settings", "settings-profile-apply"),
+            ("Settings profile review status", "settings-profile-status"),
+        ] {
+            let control = ElementHandle::find_by_accessible_label(&window, label)
+                .next()
+                .unwrap_or_else(|| panic!("{label} control in Slint accessibility tree"));
+            assert_eq!(control.accessible_id().unwrap().as_str(), accessible_id);
+        }
     }
 
     #[test]
