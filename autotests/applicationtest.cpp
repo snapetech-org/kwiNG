@@ -33,6 +33,7 @@
 #include <QPointF>
 #include <QPointer>
 #include <QSignalSpy>
+#include <QStyleHints>
 #include <QQmlComponent>
 #include <QQmlEngine>
 #include <QQuickItem>
@@ -117,6 +118,7 @@ private Q_SLOTS:
     void windowsTerminalBuiltInPaletteCatalog();
     void terminalThemeImport_data();
     void terminalThemeImport();
+    void ghosttyLightDarkThemeImport();
 };
 
 void ApplicationTest::terminalThemeImport_data()
@@ -253,6 +255,60 @@ void ApplicationTest::terminalThemeImport()
     } else {
         QCOMPARE(data.value(QStringLiteral("ansi")).toList().at(255).value<QColor>(), QColor{QStringLiteral("#eeeeee")});
     }
+}
+
+void ApplicationTest::ghosttyLightDarkThemeImport()
+{
+    ApplicationFixture fixture;
+    QTemporaryDir source;
+    QVERIFY(source.isValid());
+    QVERIFY(QDir{source.path()}.mkpath(QStringLiteral("themes")));
+
+    const auto writeFile = [](const QString &path, const QByteArray &contents) {
+        QFile file{path};
+        if (!file.open(QIODevice::WriteOnly))
+            return false;
+        return file.write(contents) == contents.size();
+    };
+    const auto theme = [](const QString &foreground, const QString &background, const QString &paletteColor) {
+        QString contents{QStringLiteral("foreground = %1\nbackground = %2\n").arg(foreground, background)};
+        for (int index = 0; index < 8; ++index)
+            contents += QStringLiteral("palette = %1=%2\n").arg(index).arg(paletteColor);
+        return contents.toUtf8();
+    };
+    QVERIFY(writeFile(source.filePath(QStringLiteral("themes/Day")), theme(QStringLiteral("#222222"), QStringLiteral("#eeeeee"), QStringLiteral("#aa0000"))));
+    QVERIFY(writeFile(source.filePath(QStringLiteral("themes/Night")), theme(QStringLiteral("#dddddd"), QStringLiteral("#111111"), QStringLiteral("#0000bb"))));
+
+    const QString configPath{source.filePath(QStringLiteral("config"))};
+    const QByteArray config{QByteArrayLiteral("theme = dark:Night,light:Day\nbackground-opacity = 0.2\npalette = 0=#abcdef\ninclude = ignored.conf\n")};
+    QVERIFY(writeFile(configPath, config));
+    const qreal originalOpacity{fixture.settings.backgroundOpacity()};
+    QVERIFY(fixture.palettes.importScheme(QUrl::fromLocalFile(configPath)));
+
+    const QString lightId{fixture.settings.lightColorScheme()};
+    const QString darkId{fixture.settings.darkColorScheme()};
+    QVERIFY(lightId.startsWith(QStringLiteral("user:")));
+    QVERIFY(darkId.startsWith(QStringLiteral("user:")));
+    QVERIFY(lightId != darkId);
+    const auto light = fixture.palettes.schemeData(lightId);
+    const auto dark = fixture.palettes.schemeData(darkId);
+    QCOMPARE(light.value(QStringLiteral("background")).value<QColor>(), QColor{QStringLiteral("#eeeeee")});
+    QCOMPARE(dark.value(QStringLiteral("background")).value<QColor>(), QColor{QStringLiteral("#111111")});
+    QCOMPARE(light.value(QStringLiteral("ansi")).toList().at(0).value<QColor>(), QColor{QStringLiteral("#abcdef")});
+    QCOMPARE(dark.value(QStringLiteral("ansi")).toList().at(0).value<QColor>(), QColor{QStringLiteral("#abcdef")});
+    QVERIFY(light.value(QStringLiteral("ansi")).toList().at(1).value<QColor>()
+            != dark.value(QStringLiteral("ansi")).toList().at(1).value<QColor>());
+    QCOMPARE(fixture.settings.backgroundOpacity(), originalOpacity);
+    const auto systemAppearance = qGuiApp->styleHints()->colorScheme();
+    if (systemAppearance == Qt::ColorScheme::Light)
+        QCOMPARE(fixture.settings.activeColorScheme(), lightId);
+    else if (systemAppearance == Qt::ColorScheme::Dark)
+        QCOMPARE(fixture.settings.activeColorScheme(), darkId);
+
+    QVERIFY(writeFile(configPath, QByteArrayLiteral("theme = light:Day\n")));
+    QVERIFY(!fixture.palettes.importScheme(QUrl::fromLocalFile(configPath)));
+    QCOMPARE(fixture.settings.lightColorScheme(), lightId);
+    QCOMPARE(fixture.settings.darkColorScheme(), darkId);
 }
 
 void ApplicationTest::windowsTerminalBuiltInPaletteCatalog()

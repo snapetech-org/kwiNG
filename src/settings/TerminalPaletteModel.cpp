@@ -56,6 +56,15 @@ struct ImportedScheme {
     std::array<bool, 256> hasAnsi{};
 };
 
+struct GhosttyThemeSelection {
+    bool present{};
+    bool valid{true};
+    QString light;
+    QString dark;
+};
+
+bool parseTextScheme(const QByteArray &bytes, const QString &extension, ImportedScheme &scheme);
+
 QColor importedColor(QString value)
 {
     value = value.trimmed();
@@ -147,6 +156,128 @@ QColor itermColor(const QVariant &value)
     if (components.contains(QStringLiteral("Alpha Component")) && (!component(QStringLiteral("Alpha Component"), alpha) || alpha != 1.0))
         return {};
     return QColor::fromRgbF(red, green, blue, alpha);
+}
+
+GhosttyThemeSelection parseGhosttyThemeSelection(const QByteArray &bytes)
+{
+    GhosttyThemeSelection selection;
+    const QString text{QString::fromUtf8(bytes)};
+    if (text.toUtf8() != bytes) {
+        selection.valid = false;
+        return selection;
+    }
+
+    const QRegularExpression assignment{QStringLiteral("^theme\\s*=\\s*(.*?)\\s*(?:#.*)?$")};
+    const QRegularExpression variant{QStringLiteral("^(light|dark)\\s*:\\s*(.+)$"), QRegularExpression::CaseInsensitiveOption};
+    for (QString line : text.split(QLatin1Char('\n'))) {
+        line = line.trimmed();
+        if (line.isEmpty() || line.startsWith(QLatin1Char('#')))
+            continue;
+        const auto match = assignment.match(line);
+        if (!match.hasMatch())
+            continue;
+        if (selection.present) {
+            selection.valid = false;
+            return selection;
+        }
+        selection.present = true;
+        QString value{match.captured(1).trimmed()};
+        if (value.size() >= 2 && value.startsWith(QLatin1Char('"')) && value.endsWith(QLatin1Char('"')))
+            value = value.sliced(1, value.size() - 2).trimmed();
+        const auto variants = value.split(QLatin1Char(','), Qt::KeepEmptyParts);
+        if (variants.size() != 2) {
+            selection.valid = false;
+            return selection;
+        }
+        for (const auto &item : variants) {
+            const auto variantMatch = variant.match(item.trimmed());
+            if (!variantMatch.hasMatch()) {
+                selection.valid = false;
+                return selection;
+            }
+            const QString name{variantMatch.captured(2).trimmed()};
+            if (name.isEmpty()) {
+                selection.valid = false;
+                return selection;
+            }
+            QString &target = variantMatch.captured(1).compare(QLatin1String("light"), Qt::CaseInsensitive) == 0 ? selection.light : selection.dark;
+            if (!target.isEmpty()) {
+                selection.valid = false;
+                return selection;
+            }
+            target = name;
+        }
+        if (selection.light.isEmpty() || selection.dark.isEmpty())
+            selection.valid = false;
+    }
+    return selection;
+}
+
+QString resolveGhosttyTheme(const QString &name, const QString &sourcePath)
+{
+    QStringList candidates;
+    QString resolvedName{name};
+    if (resolvedName.startsWith(QStringLiteral("~/")))
+        resolvedName = QDir::home().filePath(resolvedName.sliced(2));
+    const QFileInfo requested{resolvedName};
+    if (requested.isAbsolute()) {
+        candidates.append(requested.filePath());
+    } else {
+        if (resolvedName.contains(QLatin1Char('/')) || resolvedName.contains(QLatin1Char('\\')))
+            return {};
+        candidates.append(QDir{QFileInfo{sourcePath}.absolutePath()}.filePath(QStringLiteral("themes/") + resolvedName));
+        const QString configTheme = QDir{QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation)}
+                                        .filePath(QStringLiteral("ghostty/themes/") + resolvedName);
+        candidates.append(configTheme);
+        candidates.append(QStandardPaths::locateAll(QStandardPaths::GenericDataLocation,
+                                                     QStringLiteral("ghostty/themes/") + resolvedName,
+                                                     QStandardPaths::LocateFile));
+    }
+    for (const auto &candidate : candidates) {
+        const QFileInfo info{candidate};
+        if (info.isFile() && info.isReadable() && info.size() <= 256 * 1024)
+            return info.canonicalFilePath();
+    }
+    return {};
+}
+
+bool loadGhosttyTheme(const QString &name, const QString &sourcePath, ImportedScheme &scheme)
+{
+    const QString path{resolveGhosttyTheme(name, sourcePath)};
+    if (path.isEmpty())
+        return false;
+    QFile input{path};
+    if (!input.open(QIODevice::ReadOnly))
+        return false;
+    const QByteArray bytes{input.readAll()};
+    return bytes.size() <= 256 * 1024 && parseTextScheme(bytes, {}, scheme) && scheme.foreground.isValid() && scheme.background.isValid()
+        && std::all_of(scheme.hasAnsi.cbegin(), scheme.hasAnsi.cbegin() + 8, [](bool present) {
+               return present;
+           });
+}
+
+void applyGhosttyOverrides(ImportedScheme &target, const ImportedScheme &overrides)
+{
+    if (overrides.foreground.isValid())
+        target.foreground = overrides.foreground;
+    if (overrides.background.isValid())
+        target.background = overrides.background;
+    if (overrides.selectionForeground.isValid())
+        target.selectionForeground = overrides.selectionForeground;
+    if (overrides.selectionBackground.isValid())
+        target.selectionBackground = overrides.selectionBackground;
+    if (overrides.boldForeground.isValid())
+        target.boldForeground = overrides.boldForeground;
+    if (overrides.cursor.isValid())
+        target.cursor = overrides.cursor;
+    if (overrides.cursorText.isValid())
+        target.cursorText = overrides.cursorText;
+    for (int index = 0; index < int(target.ansi.size()); ++index) {
+        if (overrides.hasAnsi[index]) {
+            target.ansi[index] = overrides.ansi[index];
+            target.hasAnsi[index] = true;
+        }
+    }
 }
 
 bool parseItermScheme(const QByteArray &bytes, ImportedScheme &scheme)
@@ -490,6 +621,109 @@ bool TerminalPaletteModel::importScheme(const QUrl &url)
         return false;
     }
     const QByteArray bytes{input.readAll()};
+
+    if (source.suffix().compare(QLatin1String("itermcolors"), Qt::CaseInsensitive) != 0
+        && source.suffix().compare(QLatin1String("toml"), Qt::CaseInsensitive) != 0) {
+        const GhosttyThemeSelection selection{parseGhosttyThemeSelection(bytes)};
+        if (selection.present) {
+            if (!selection.valid) {
+                setError(i18nc("@info", "The Ghostty theme setting must name exactly one light and one dark theme."));
+                return false;
+            }
+
+            ImportedScheme light;
+            ImportedScheme dark;
+            ImportedScheme overrides;
+            if (!loadGhosttyTheme(selection.light, source.filePath(), light) || !loadGhosttyTheme(selection.dark, source.filePath(), dark)
+                || !parseTextScheme(bytes, source.suffix(), overrides)) {
+                setError(i18nc("@info", "Both Ghostty theme files must be available and contain opaque foreground, background, and eight ANSI colors."));
+                return false;
+            }
+            applyGhosttyOverrides(light, overrides);
+            applyGhosttyOverrides(dark, overrides);
+
+            const auto defaults = terminalColors(QStringLiteral("system"), QGuiApplication::palette()).ansi;
+            const auto appPalette = QGuiApplication::palette();
+            const auto uniqueName = [this](const QString &baseName) {
+                QString name{baseName.left(80).trimmed()};
+                const QString initial{name};
+                for (int suffix = 2; std::ranges::any_of(entries(), [&name](const QVariant &entry) {
+                         return entry.toMap().value(QStringLiteral("name")).toString().compare(name, Qt::CaseInsensitive) == 0;
+                     }); ++suffix) {
+                    const QString postfix{QStringLiteral(" %1").arg(suffix)};
+                    name = initial.left(80 - postfix.size()).trimmed() + postfix;
+                }
+                return name;
+            };
+            const auto saveVariant = [this, &defaults, &appPalette, &uniqueName](const ImportedScheme &scheme, const QString &name) {
+                QVariantList ansi;
+                ansi.reserve(256);
+                for (int index = 0; index < 256; ++index) {
+                    QColor color;
+                    if (scheme.hasAnsi[index])
+                        color = scheme.ansi[index];
+                    else if (index < 16)
+                        color = scheme.ansi[index % 8];
+                    else
+                        color = QColor::fromRgb(defaults.at(index));
+                    ansi.append(color);
+                }
+                const QColor selectionForeground = scheme.selectionForeground.isValid()
+                    ? scheme.selectionForeground
+                    : appPalette.color(QPalette::Active, QPalette::HighlightedText);
+                const QColor selectionBackground = scheme.selectionBackground.isValid()
+                    ? scheme.selectionBackground
+                    : appPalette.color(QPalette::Active, QPalette::Highlight);
+                const QString storedName{uniqueName(name)};
+                if (!saveScheme({},
+                                storedName,
+                                scheme.foreground,
+                                scheme.background,
+                                selectionForeground,
+                                selectionBackground,
+                                ansi,
+                                scheme.boldForeground,
+                                false,
+                                {},
+                                scheme.cursor,
+                                scheme.cursorText,
+                                false))
+                    return QString{};
+                for (const auto &entry : entries()) {
+                    const auto values = entry.toMap();
+                    if (values.value(QStringLiteral("name")).toString() == storedName)
+                        return values.value(QStringLiteral("id")).toString();
+                }
+                return QString{};
+            };
+
+            const QString lightId{saveVariant(light, i18nc("@item color scheme", "Ghostty light: %1", selection.light))};
+            if (lightId.isEmpty())
+                return false;
+            const QString darkId{saveVariant(dark, i18nc("@item color scheme", "Ghostty dark: %1", selection.dark))};
+            if (darkId.isEmpty()) {
+                removeScheme(lightId);
+                return false;
+            }
+
+            const QString oldLight{m_settings->lightColorScheme()};
+            const QString oldDark{m_settings->darkColorScheme()};
+            m_settings->setLightColorScheme(lightId);
+            m_settings->setDarkColorScheme(darkId);
+            if (m_settings->lightColorScheme() != lightId || m_settings->darkColorScheme() != darkId) {
+                m_settings->setLightColorScheme(oldLight);
+                m_settings->setDarkColorScheme(oldDark);
+                removeScheme(lightId);
+                removeScheme(darkId);
+                setError(i18nc("@info", "The imported theme pair could not be selected because appearance settings are locked."));
+                return false;
+            }
+            m_settings->save();
+            clearError();
+            return true;
+        }
+    }
+
     ImportedScheme imported;
     const bool parsed = source.suffix().compare(QLatin1String("itermcolors"), Qt::CaseInsensitive) == 0 ? parseItermScheme(bytes, imported)
                                                                                                         : parseTextScheme(bytes, source.suffix(), imported);
