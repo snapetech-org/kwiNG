@@ -6,6 +6,7 @@ from __future__ import annotations
 import io
 import os
 import plistlib
+import shutil
 import stat
 import subprocess
 import sys
@@ -19,6 +20,7 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(REPO_ROOT / "clients/slint/packaging"))
 
+from package_deb import package_deb  # noqa: E402
 from package_desktop import package_desktop, unix_archive_mode  # noqa: E402
 
 
@@ -127,6 +129,35 @@ class DesktopBundleTests(unittest.TestCase):
         self.assertEqual(info["CFBundleIdentifier"], "org.snapetech.kwing.slint")
         self.assertEqual(info["CFBundleExecutable"], "kwing-slint")
         self.assertEqual(info["CFBundlePackageType"], "APPL")
+
+    @unittest.skipUnless(shutil.which("dpkg-deb"), "dpkg-deb is required")
+    def test_debian_package_has_installable_desktop_files_and_metadata(self) -> None:
+        package = package_deb(self.binary, "x86_64", self.output, version="0.0.0")
+        self.assertEqual(package.name, "kwing-slint_0.0.0_amd64.deb")
+
+        fields = subprocess.run(
+            ["dpkg-deb", "--field", str(package)],
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout
+        contents = subprocess.run(
+            ["dpkg-deb", "--contents", str(package)],
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout
+        self.assertIn("Package: kwing-slint", fields)
+        self.assertIn("Version: 0.0.0", fields)
+        self.assertIn("Architecture: amd64", fields)
+        self.assertIn("Depends: libc6, libfontconfig1", fields)
+        for path in (
+            "./usr/bin/kwing-slint",
+            "./usr/share/applications/io.github.snapetech_org.kwing.desktop",
+            "./usr/share/icons/hicolor/48x48/apps/io.github.snapetech_org.kwing.png",
+            "./usr/share/doc/kwing-slint/copyright",
+        ):
+            self.assertIn(path, contents)
 
 
 if __name__ == "__main__":

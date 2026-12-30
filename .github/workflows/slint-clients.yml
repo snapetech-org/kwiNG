@@ -18,6 +18,8 @@ concurrency:
   cancel-in-progress: false
 jobs:
   desktop:
+    env:
+      AWS_LC_SYS_USE_SYSTEM: '0'
     strategy:
       fail-fast: true
       matrix:
@@ -58,6 +60,38 @@ jobs:
       - name: Launch native client on macOS
         if: runner.os == 'macOS'
         run: bash clients/slint/tests/smoke-macos.sh clients/slint/target/release/kwing-slint
+      - name: Build, upgrade and launch the Debian package
+        if: runner.os == 'Linux'
+        run: |
+          set -euo pipefail
+          package_dir="$RUNNER_TEMP/kwing-slint-deb"
+          package_arch="$(dpkg --print-architecture)"
+          client_version=$(cargo pkgid --manifest-path clients/slint/Cargo.toml | sed 's/.*@//')
+          mkdir -p "$package_dir"
+          python3 clients/slint/packaging/package_deb.py \
+            --binary clients/slint/target/release/kwing-slint \
+            --architecture "$package_arch" \
+            --output "$package_dir" \
+            --version 0.0.0
+          python3 clients/slint/packaging/package_deb.py \
+            --binary clients/slint/target/release/kwing-slint \
+            --architecture "$package_arch" \
+            --output "$package_dir"
+          sudo apt-get install --yes --no-install-recommends \
+            "$package_dir/kwing-slint_0.0.0_$package_arch.deb"
+          sudo apt-get install --yes --no-install-recommends \
+            "$package_dir/kwing-slint_${client_version}_${package_arch}.deb"
+          installed_version=$(dpkg-query --showformat='${Version}' --show kwing-slint)
+          test "$installed_version" = "$client_version"
+          bash clients/slint/tests/smoke-linux-x11.sh /usr/bin/kwing-slint
+      - name: Upload Debian desktop package
+        if: runner.os == 'Linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: slint-deb-${{ runner.arch }}
+          path: ${{ runner.temp }}/kwing-slint-deb/kwing-slint_*.deb
+          if-no-files-found: error
+          retention-days: 14
       - name: Build Intel macOS client
         if: runner.os == 'macOS' && runner.arch == 'ARM64'
         run: |
@@ -220,6 +254,8 @@ jobs:
           retention-days: 14
 
   gateway:
+    env:
+      AWS_LC_SYS_USE_SYSTEM: '0'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -245,6 +281,8 @@ jobs:
           retention-days: 14
 
   android:
+    env:
+      AWS_LC_SYS_USE_SYSTEM: '0'
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
@@ -336,6 +374,8 @@ jobs:
           retention-days: 14
 
   ios:
+    env:
+      AWS_LC_SYS_USE_SYSTEM: '0'
     runs-on: macos-latest
     timeout-minutes: 60
     steps:

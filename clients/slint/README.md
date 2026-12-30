@@ -241,13 +241,14 @@ xcodebuild -project kwiNG.xcodeproj -scheme kwiNG -destination 'generic/platform
 cargo build --locked --release --manifest-path clients/slint/gateway/Cargo.toml
 ```
 
-Successful **Slint clients** workflow runs upload Linux x64 and arm64 plus the
-Windows desktop executable, macOS native executable plus an x86_64 build on Apple
-Silicon runners, WebAssembly site, four Android ABI-split debug APKs plus an
-unsigned Android App Bundle, unsigned iOS
-simulator and arm64 device apps, webOS IPK, Vega VPKG packages and Linux gateway executable as
-14-day GitHub Actions artifacts. Tizen WGT creation still needs a locally
-configured Samsung TV certificate profile and its distributor package ID.
+Successful **Slint clients** workflow runs upload Linux x64 and arm64
+executables and Debian packages, plus the Windows desktop executable, macOS
+native executable plus an x86_64 build on Apple Silicon runners, WebAssembly
+site, four Android ABI-split debug APKs plus an unsigned Android App Bundle,
+unsigned iOS simulator and arm64 device apps, webOS IPK, Vega VPKG packages and
+Linux gateway executable as 14-day GitHub Actions artifacts. Tizen WGT creation
+still needs a locally configured Samsung TV certificate profile and its
+distributor package ID.
 The BSD workflow also uploads generic FreeBSD, NetBSD, and OpenBSD user-install
 tarballs as 14-day artifacts.
 The mobile artifacts are for device qualification; signed store packages are
