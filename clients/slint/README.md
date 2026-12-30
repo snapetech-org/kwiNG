@@ -168,7 +168,7 @@ binary and still needs an operator-managed TLS proxy and deployment.
 | Target | UI/build path | Session transport |
 | --- | --- | --- |
 | Linux desktop | Slint Winit, X11 or Wayland | Local PTY; pinned SSH password, imported private key, keyboard-interactive/MFA, and SSH agent through `SSH_AUTH_SOCK` |
-| Windows desktop | Slint Winit | ConPTY through `portable-pty`; pinned SSH password, imported private key, keyboard-interactive/MFA, and Windows OpenSSH agent pipe |
+| Windows desktop | Slint Winit; hosted x64 and native Windows 11 ARM64 build and launch checks | ConPTY through `portable-pty`; pinned SSH password, imported private key, keyboard-interactive/MFA, and Windows OpenSSH agent pipe |
 | macOS desktop | Slint Winit | Local PTY; pinned SSH password, imported private key, keyboard-interactive/MFA, and SSH agent through `SSH_AUTH_SOCK` |
 | BSD desktop | Hosted release builds passed on FreeBSD 15.2, NetBSD 11.1 and OpenBSD 8.0 (`a97b07f`) | Local PTY; pinned SSH password, imported private key, keyboard-interactive/MFA, and SSH agent through `SSH_AUTH_SOCK`; compositor, input and device qualification pending |
 | Android | NativeActivity and Gradle project; Slint Android backend; min API 26, target API 36; `armeabi-v7a`, `arm64-v8a`, `x86`, and `x86_64`; hosted Android 16 x86_64 emulator installs and launches its ABI APK | Pinned SSH password, imported private key, or keyboard-interactive/MFA; touch keyboard input |
