@@ -133,6 +133,15 @@ export struct WorkspaceTab {
     connected: bool,
 }
 
+export struct WorkspaceAction {
+    id: string,
+    label: string,
+    description: string,
+    shortcut: string,
+    enabled: bool,
+    unavailable-reason: string,
+}
+
 export component MainWindow inherits Window {
     title: "kwiNG";
     preferred-width: 1120px;
@@ -140,6 +149,11 @@ export component MainWindow inherits Window {
     background: root.app-background;
 
     in-out property <string> theme-name: "Dark";
+    in-out property <bool> action-palette-visible: false;
+    in-out property <string> action-query: "";
+    in-out property <[WorkspaceAction]> workspace-actions: [];
+    callback refresh-action-items(string);
+    callback run-workspace-action(string);
     in-out property <bool> settings-visible: false;
     in-out property <bool> theme-save-failed: false;
     callback save-theme(string) -> bool;
@@ -171,6 +185,7 @@ export component MainWindow inherits Window {
     in-out property <string> session-title: "Local shell";
     in property <bool> workspace-tabs-supported: false;
     in-out property <[WorkspaceTab]> workspace-tabs: [];
+    in-out property <int> active-workspace-tab-id: 0;
     in-out property <bool> workspace-can-move-left: false;
     in-out property <bool> workspace-can-move-right: false;
     callback new-workspace-tab();
@@ -335,6 +350,25 @@ export component MainWindow inherits Window {
         terminal-area.focus();
     }
 
+    public function save-font-as-default() {
+        root.save-failed = !root.save-font(root.font-pt);
+        if (!root.save-failed) {
+            root.default-font-pt = root.font-pt;
+        }
+        terminal-area.focus();
+    }
+
+    public function toggle-app-shortcuts() {
+        if (root.shortcut-save-failed) {
+            root.shortcut-save-failed = !root.save-app-shortcuts(root.app-shortcuts);
+        } else {
+            let next = !root.app-shortcuts;
+            root.shortcut-save-failed = !root.save-app-shortcuts(next);
+            root.app-shortcuts = next;
+        }
+        terminal-area.focus();
+    }
+
     in-out property <int> history-offset: 0;
     in-out property <int> history-lines: 0;
     in-out property <bool> alternate-screen: false;
@@ -371,6 +405,7 @@ export component MainWindow inherits Window {
         if (!root.input-ready) { mobile-input.text = ""; }
     }
     in-out property <bool> connecting: false;
+    changed connecting => { root.refresh-action-results(); }
     in-out property <string> input-error: "";
     in-out property <bool> local-supported: false;
     callback open-local();
@@ -431,7 +466,7 @@ export component MainWindow inherits Window {
 
     pure function app-shortcut-key(value: string, control: bool, alt: bool, shift: bool) -> bool {
         if (root.app-shortcuts && control && !alt) {
-            if (shift && (value == "c" || value == "C")) { return true; }
+            if (shift && (value == "c" || value == "C" || value == "p" || value == "P")) { return true; }
             if (value == "f" || value == "+" || value == "=" || value == "-" || value == "0") { return true; }
         }
         return root.app-shortcuts && !root.alternate-screen && shift && !control && !alt
@@ -450,6 +485,7 @@ export component MainWindow inherits Window {
         if (root.app-shortcut-key(value, control, alt, shift)) {
             if (control && !alt && !repeated) {
                 if (shift && (value == "c" || value == "C")) { root.open-review(0, 0, 0, 0); }
+                else if (shift && (value == "p" || value == "P")) { root.open-action-palette(); }
                 else if (value == "f") { root.open-search(); }
                 else if (value == "+" || value == "=") { root.zoom(1); }
                 else if (value == "-") { root.zoom(-1); }
@@ -508,7 +544,41 @@ export component MainWindow inherits Window {
     callback cancel-ssh-authentication();
     callback disconnect-session();
     out property <bool> disconnect-review: false;
-    private property <bool> modal-active: root.settings-visible || root.connection-panel-visible || root.disconnect-review || root.close-tab-review-visible || root.review-visible || root.link-review-visible || root.authentication-prompt-visible;
+    private property <bool> modal-active: root.settings-visible || root.action-palette-visible || root.connection-panel-visible || root.disconnect-review || root.close-tab-review-visible || root.review-visible || root.link-review-visible || root.authentication-prompt-visible;
+
+    public function open-action-palette() {
+        if (!root.modal-active) { root.action-palette-visible = true; }
+    }
+
+    public function close-action-palette() {
+        root.action-palette-visible = false;
+    }
+
+    function refresh-action-results() {
+        if (root.action-palette-visible) { root.refresh-action-items(root.action-query); }
+    }
+
+    changed action-query => { root.refresh-action-results(); }
+    changed action-palette-visible => {
+        if (self.action-palette-visible) {
+            root.action-query = "";
+            root.refresh-action-items("");
+            action-search.focus();
+        } else {
+            root.action-query = "";
+            terminal-area.focus();
+        }
+    }
+    changed history-offset => { root.refresh-action-results(); }
+    changed history-lines => { root.refresh-action-results(); }
+    changed alternate-screen => { root.refresh-action-results(); }
+    changed font-pt => { root.refresh-action-results(); }
+    changed app-shortcuts => { root.refresh-action-results(); }
+    changed workspace-tabs-supported => { root.refresh-action-results(); }
+    changed workspace-tabs => { root.refresh-action-results(); }
+    changed active-workspace-tab-id => { root.refresh-action-results(); }
+    changed workspace-can-move-left => { root.refresh-action-results(); }
+    changed workspace-can-move-right => { root.refresh-action-results(); }
 
     public function keep-session() {
         root.disconnect-review = false;
@@ -520,6 +590,7 @@ export component MainWindow inherits Window {
     }
 
     changed session-active => {
+        root.refresh-action-results();
         if (!self.session-active && root.disconnect-review) { root.keep-session(); }
     }
 
@@ -764,13 +835,7 @@ export component MainWindow inherits Window {
                                 text: root.save-failed ? "Retry Save" : root.font-pt == root.default-font-pt ? "Default" : "Set Default";
                                 enabled: !root.modal-active && root.font-pt != root.default-font-pt;
                                 accessible-label: "Use " + root.font-pt + " points as the default font size";
-                                clicked => {
-                                    root.save-failed = !root.save-font(root.font-pt);
-                                    if (!root.save-failed) {
-                                        root.default-font-pt = root.font-pt;
-                                    }
-                                    terminal-area.focus();
-                                }
+                                clicked => { root.save-font-as-default(); }
                             }
                             Button {
                                 enabled: !root.modal-active;
@@ -781,14 +846,7 @@ export component MainWindow inherits Window {
                                         ? "App shortcuts active. Switch to terminal input"
                                         : "Terminal input active. Enable zoom and scrollback shortcuts";
                                 clicked => {
-                                    if (root.shortcut-save-failed) {
-                                        root.shortcut-save-failed = !root.save-app-shortcuts(root.app-shortcuts);
-                                    } else {
-                                        let next = !root.app-shortcuts;
-                                        root.shortcut-save-failed = !root.save-app-shortcuts(next);
-                                        root.app-shortcuts = next;
-                                    }
-                                    terminal-area.focus();
+                                    root.toggle-app-shortcuts();
                                 }
                             }
                             Button {
@@ -796,6 +854,13 @@ export component MainWindow inherits Window {
                                 text: "Find";
                                 accessible-label: "Find text in terminal scrollback";
                                 clicked => { root.open-search(); }
+                            }
+                            Button {
+                                enabled: !root.modal-active;
+                                text: root.width < 720px ? "⋯" : "Actions";
+                                width: root.width < 720px ? 34px : 68px;
+                                accessible-label: "Open searchable terminal actions";
+                                clicked => { root.open-action-palette(); }
                             }
                             Rectangle { horizontal-stretch: 1; }
                             if root.width >= 880px: Text {
@@ -1836,6 +1901,109 @@ export component MainWindow inherits Window {
                         text: "Close";
                         clicked => { root.settings-visible = false; }
                     }
+                }
+            }
+        }
+    }
+
+    action-panel := FocusScope {
+        visible: root.action-palette-visible;
+        enabled: root.action-palette-visible;
+        accessible-role: groupbox;
+        accessible-label: "Terminal actions";
+        key-pressed(event) => {
+            if (event.text == Key.Escape) { root.close-action-palette(); accept }
+            else { reject }
+        }
+        Rectangle {
+            background: root.modal-scrim;
+            TouchArea { clicked => { root.close-action-palette(); } }
+        }
+        Rectangle {
+            x: (root.width - self.width) / 2;
+            y: (root.height - self.height) / 2;
+            width: root.width < 460px ? root.width - 24px : 480px;
+            height: root.height < 540px ? root.height - 24px : 500px;
+            border-radius: 8px;
+            background: root.raised-background;
+            border-color: root.border-color;
+            border-width: 1px;
+            VerticalLayout {
+                padding: 16px;
+                spacing: 10px;
+                Text {
+                    text: "Terminal actions";
+                    color: root.primary-text;
+                    font-size: 18px;
+                    font-weight: 700;
+                }
+                action-search := LineEdit {
+                    text <=> root.action-query;
+                    placeholder-text: "Search actions by name or task";
+                    accessible-label: "Search terminal actions by name or task";
+                    key-pressed(event) => {
+                        if (event.text == Key.Escape) { root.close-action-palette(); accept }
+                        else { reject }
+                    }
+                }
+                Text {
+                    text: root.macos ? "App shortcuts: ⌘+Shift+P" : "App shortcuts: Ctrl+Shift+P";
+                    color: root.subtle-text;
+                    font-size: 11px;
+                    visible: root.app-shortcuts;
+                }
+                ScrollView {
+                    min-height: 0px;
+                    vertical-stretch: 1;
+                    horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+                    VerticalLayout {
+                        spacing: 5px;
+                        for action in root.workspace-actions: Rectangle {
+                            height: 64px;
+                            border-radius: 4px;
+                            border-color: root.border-color;
+                            border-width: 1px;
+                            background: root.panel-background;
+                            VerticalLayout {
+                                padding-left: 8px;
+                                padding-right: 8px;
+                                padding-top: 3px;
+                                padding-bottom: 3px;
+                                spacing: 0px;
+                                HorizontalLayout {
+                                    Button {
+                                        horizontal-stretch: 1;
+                                        text: action.label;
+                                        enabled: action.enabled;
+                                        accessible-label: action.enabled
+                                            ? action.label
+                                            : action.label + ". Unavailable: " + action.unavailable-reason;
+                                        clicked => {
+                                            root.action-palette-visible = false;
+                                            root.run-workspace-action(action.id);
+                                        }
+                                    }
+                                    Text {
+                                        text: action.shortcut;
+                                        color: root.secondary-text;
+                                        font-size: 11px;
+                                        vertical-alignment: center;
+                                    }
+                                }
+                                Text {
+                                    text: action.enabled ? action.description : action.unavailable-reason;
+                                    color: action.enabled ? root.secondary-text : root.warning-color;
+                                    font-size: 11px;
+                                    wrap: word-wrap;
+                                }
+                            }
+                        }
+                    }
+                }
+                Text {
+                    text: "Use Tab to reach an action. Escape closes this panel.";
+                    color: root.subtle-text;
+                    font-size: 11px;
                 }
             }
         }

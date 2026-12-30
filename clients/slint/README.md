@@ -53,6 +53,13 @@ program still receives those page keys. Click **App** to switch back.
 A browser or operating system may reserve shortcuts before the client
 receives them.
 
+Use **Actions** in the terminal toolbar, or **Ctrl+Shift+P** in App shortcut
+mode, to search current client operations by name or task. On macOS, use
+**Command+Shift+P**. The list includes appearance, search and review, history,
+text size, shortcut mode, session, and tab actions. It can reset text size or
+save the current size as the device default. It shows why a platform or
+session-dependent action is unavailable before you select it.
+
 Scroll the wheel over the terminal or use the history arrows in the status
 bar. **Latest** returns to the live prompt. These controls work in both
 keyboard modes and stay out of full-screen applications. Sending input

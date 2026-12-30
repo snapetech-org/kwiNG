@@ -1,0 +1,472 @@
+// SPDX-FileCopyrightText: 2026 SnapeTech contributors
+// SPDX-License-Identifier: GPL-3.0-only
+
+use crate::{MainWindow, WorkspaceAction};
+
+struct ActionDefinition {
+    id: &'static str,
+    label: &'static str,
+    description: &'static str,
+    shortcut: &'static str,
+    search_terms: &'static str,
+}
+
+const ACTIONS: &[ActionDefinition] = &[
+    ActionDefinition {
+        id: "appearance.settings",
+        label: "Appearance settings",
+        description: "Choose the application and terminal color theme.",
+        shortcut: "",
+        search_terms: "theme color dark light contrast settings",
+    },
+    ActionDefinition {
+        id: "appearance.font.set-default",
+        label: "Set current text size as default",
+        description: "Save the current terminal text size as the default for this device.",
+        shortcut: "",
+        search_terms: "font text size typography default save",
+    },
+    ActionDefinition {
+        id: "terminal.find",
+        label: "Find in scrollback",
+        description: "Search the current terminal history.",
+        shortcut: "Ctrl+F",
+        search_terms: "search history output text",
+    },
+    ActionDefinition {
+        id: "terminal.review",
+        label: "Review terminal output",
+        description: "Open a read-only terminal selection for search and copy.",
+        shortcut: "Ctrl+Shift+C",
+        search_terms: "select copy clipboard output text",
+    },
+    ActionDefinition {
+        id: "terminal.scroll.older",
+        label: "Scroll to older output",
+        description: "Move one page toward older terminal history.",
+        shortcut: "Shift+PageUp",
+        search_terms: "scroll up previous history earlier",
+    },
+    ActionDefinition {
+        id: "terminal.scroll.newer",
+        label: "Scroll to newer output",
+        description: "Move one page toward the live terminal output.",
+        shortcut: "Shift+PageDown",
+        search_terms: "scroll down next history later",
+    },
+    ActionDefinition {
+        id: "terminal.scroll.latest",
+        label: "Return to latest output",
+        description: "Follow the current terminal output again.",
+        shortcut: "",
+        search_terms: "live bottom latest tail prompt",
+    },
+    ActionDefinition {
+        id: "terminal.zoom.in",
+        label: "Increase terminal text size",
+        description: "Make terminal text larger by half a point.",
+        shortcut: "Ctrl++",
+        search_terms: "zoom larger font bigger",
+    },
+    ActionDefinition {
+        id: "terminal.zoom.out",
+        label: "Decrease terminal text size",
+        description: "Make terminal text smaller by half a point.",
+        shortcut: "Ctrl+-",
+        search_terms: "zoom smaller font",
+    },
+    ActionDefinition {
+        id: "terminal.zoom.reset",
+        label: "Reset terminal text size",
+        description: "Return terminal text to its saved default size.",
+        shortcut: "Ctrl+0",
+        search_terms: "zoom normal reset font default",
+    },
+    ActionDefinition {
+        id: "terminal.shortcut-mode",
+        label: "Toggle app and terminal shortcuts",
+        description: "Choose whether app shortcuts or the terminal receives key combinations.",
+        shortcut: "",
+        search_terms: "keyboard cli app key mode",
+    },
+    ActionDefinition {
+        id: "session.local",
+        label: "Open local shell",
+        description: "Start a local terminal session on this device.",
+        shortcut: "",
+        search_terms: "shell command prompt local",
+    },
+    ActionDefinition {
+        id: "session.connect-ssh",
+        label: "Connect to an SSH host",
+        description: "Open the pinned-host SSH connection form.",
+        shortcut: "",
+        search_terms: "remote server connect login",
+    },
+    ActionDefinition {
+        id: "session.disconnect",
+        label: "Disconnect current session",
+        description: "Review and confirm stopping the active session.",
+        shortcut: "",
+        search_terms: "cancel stop close connection",
+    },
+    ActionDefinition {
+        id: "workspace.tab.new",
+        label: "Open a new terminal tab",
+        description: "Create an independent terminal session tab.",
+        shortcut: "",
+        search_terms: "new session workspace terminal",
+    },
+    ActionDefinition {
+        id: "workspace.tab.close",
+        label: "Close current terminal tab",
+        description: "Review and confirm closing the current tab.",
+        shortcut: "",
+        search_terms: "remove tab session",
+    },
+    ActionDefinition {
+        id: "workspace.tab.move-left",
+        label: "Move current tab left",
+        description: "Move the current session one position earlier.",
+        shortcut: "",
+        search_terms: "reorder previous tab",
+    },
+    ActionDefinition {
+        id: "workspace.tab.move-right",
+        label: "Move current tab right",
+        description: "Move the current session one position later.",
+        shortcut: "",
+        search_terms: "reorder next tab",
+    },
+];
+
+#[derive(Clone, Copy, Default)]
+struct ActionContext {
+    session_active: bool,
+    connecting: bool,
+    local_supported: bool,
+    ssh_supported: bool,
+    gateway_supported: bool,
+    workspace_tabs_supported: bool,
+    workspace_can_move_left: bool,
+    workspace_can_move_right: bool,
+    history_offset: i32,
+    history_lines: i32,
+    alternate_screen: bool,
+    font_points: f32,
+    default_font_points: f32,
+    app_shortcuts: bool,
+    macos: bool,
+}
+
+impl ActionContext {
+    fn from_window(window: &MainWindow) -> Self {
+        Self {
+            session_active: window.get_session_active(),
+            connecting: window.get_connecting(),
+            local_supported: window.get_local_supported(),
+            ssh_supported: window.get_ssh_supported(),
+            gateway_supported: window.get_gateway_supported(),
+            workspace_tabs_supported: window.get_workspace_tabs_supported(),
+            workspace_can_move_left: window.get_workspace_can_move_left(),
+            workspace_can_move_right: window.get_workspace_can_move_right(),
+            history_offset: window.get_history_offset(),
+            history_lines: window.get_history_lines(),
+            alternate_screen: window.get_alternate_screen(),
+            font_points: window.get_font_pt(),
+            default_font_points: window.get_default_font_pt(),
+            app_shortcuts: window.get_app_shortcuts(),
+            macos: window.get_macos(),
+        }
+    }
+
+    fn availability(self, id: &str) -> (bool, &'static str) {
+        match id {
+            "terminal.review" => (
+                self.session_active,
+                if self.session_active {
+                    ""
+                } else {
+                    "Connect to a session first."
+                },
+            ),
+            "terminal.scroll.older" => (
+                !self.alternate_screen && self.history_offset < self.history_lines,
+                if !self.alternate_screen && self.history_offset < self.history_lines {
+                    ""
+                } else {
+                    "There is no older primary-screen history to show."
+                },
+            ),
+            "terminal.scroll.newer" | "terminal.scroll.latest" => (
+                !self.alternate_screen && self.history_offset > 0,
+                if !self.alternate_screen && self.history_offset > 0 {
+                    ""
+                } else {
+                    "The terminal is already at its latest output."
+                },
+            ),
+            "terminal.zoom.in" => (
+                self.font_points < 72.0,
+                if self.font_points < 72.0 {
+                    ""
+                } else {
+                    "Terminal text is already at its largest size."
+                },
+            ),
+            "terminal.zoom.out" => (
+                self.font_points > 6.0,
+                if self.font_points > 6.0 {
+                    ""
+                } else {
+                    "Terminal text is already at its smallest size."
+                },
+            ),
+            "terminal.zoom.reset" | "appearance.font.set-default" => (
+                self.font_points != self.default_font_points,
+                if self.font_points != self.default_font_points {
+                    ""
+                } else {
+                    "Terminal text is already at its saved default size."
+                },
+            ),
+            "session.local" => (
+                self.local_supported && !self.session_active && !self.connecting,
+                if !self.local_supported {
+                    "Local shells are unavailable on this platform."
+                } else if self.connecting {
+                    "Wait for the current connection attempt to finish."
+                } else if self.session_active {
+                    "Disconnect the current session before opening a local shell."
+                } else {
+                    ""
+                },
+            ),
+            "session.connect-ssh" => (
+                self.ssh_supported
+                    && !self.connecting
+                    && !(self.gateway_supported && self.session_active),
+                if !self.ssh_supported {
+                    "SSH connections are unavailable on this platform."
+                } else if self.connecting {
+                    "Wait for the current connection attempt to finish."
+                } else if self.gateway_supported && self.session_active {
+                    "Open a new terminal tab before connecting another gateway session."
+                } else {
+                    ""
+                },
+            ),
+            "session.disconnect" => (
+                self.session_active || self.connecting,
+                if self.session_active || self.connecting {
+                    ""
+                } else {
+                    "There is no active session or connection attempt."
+                },
+            ),
+            "workspace.tab.new" | "workspace.tab.close" => (
+                self.workspace_tabs_supported && !self.connecting,
+                if !self.workspace_tabs_supported {
+                    "Session tabs are unavailable on this platform."
+                } else if self.connecting {
+                    "Wait for the current connection attempt to finish."
+                } else {
+                    ""
+                },
+            ),
+            "workspace.tab.move-left" => (
+                self.workspace_can_move_left && !self.connecting,
+                if self.connecting {
+                    "Wait for the current connection attempt to finish."
+                } else if self.workspace_can_move_left {
+                    ""
+                } else {
+                    "The current tab cannot move farther left right now."
+                },
+            ),
+            "workspace.tab.move-right" => (
+                self.workspace_can_move_right && !self.connecting,
+                if self.connecting {
+                    "Wait for the current connection attempt to finish."
+                } else if self.workspace_can_move_right {
+                    ""
+                } else {
+                    "The current tab cannot move farther right right now."
+                },
+            ),
+            _ => (true, ""),
+        }
+    }
+}
+
+pub fn search(query: &str, window: &MainWindow) -> Vec<WorkspaceAction> {
+    search_with_context(query, ActionContext::from_window(window))
+}
+
+fn search_with_context(query: &str, context: ActionContext) -> Vec<WorkspaceAction> {
+    let query = query.trim().to_lowercase();
+    ACTIONS
+        .iter()
+        .filter(|action| {
+            query.is_empty()
+                || query.split_whitespace().all(|term| {
+                    action.label.to_lowercase().contains(term)
+                        || action.description.to_lowercase().contains(term)
+                        || action.search_terms.contains(term)
+                })
+        })
+        .map(|action| {
+            let (enabled, reason) = context.availability(action.id);
+            let shortcut = if !context.app_shortcuts && action.shortcut.starts_with("Ctrl+") {
+                String::new()
+            } else if context.macos && action.shortcut.starts_with("Ctrl+") {
+                action.shortcut.replacen("Ctrl+", "⌘+", 1)
+            } else {
+                action.shortcut.to_owned()
+            };
+            WorkspaceAction {
+                id: action.id.into(),
+                label: action.label.into(),
+                description: action.description.into(),
+                shortcut: shortcut.into(),
+                enabled,
+                unavailable_reason: reason.into(),
+            }
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn catalog_search_is_case_insensitive_and_keeps_stable_action_ids() {
+        let matches = search_with_context("  SSH REMOTE  ", ActionContext::default());
+        assert_eq!(matches.len(), 1);
+        assert_eq!(matches[0].id.as_str(), "session.connect-ssh");
+        assert_eq!(matches[0].label.as_str(), "Connect to an SSH host");
+    }
+
+    #[test]
+    fn unavailable_actions_include_a_reason_and_follow_live_context() {
+        let context = ActionContext::default();
+        let local = search_with_context("local shell", context)
+            .into_iter()
+            .next()
+            .expect("local shell action");
+        assert!(!local.enabled);
+        assert_eq!(
+            local.unavailable_reason.as_str(),
+            "Local shells are unavailable on this platform."
+        );
+
+        let local = search_with_context(
+            "local shell",
+            ActionContext {
+                local_supported: true,
+                ..context
+            },
+        )
+        .into_iter()
+        .next()
+        .expect("local shell action");
+        assert!(local.enabled);
+        assert_eq!(local.unavailable_reason.as_str(), "");
+    }
+
+    #[test]
+    fn shortcuts_follow_the_active_platform_and_app_mode() {
+        let default = search_with_context("find", ActionContext::default())
+            .into_iter()
+            .next()
+            .expect("find action");
+        assert_eq!(default.shortcut.as_str(), "");
+
+        let app_mode = search_with_context(
+            "find",
+            ActionContext {
+                app_shortcuts: true,
+                ..ActionContext::default()
+            },
+        )
+        .into_iter()
+        .next()
+        .expect("find action");
+        assert_eq!(app_mode.shortcut.as_str(), "Ctrl+F");
+
+        let macos = search_with_context(
+            "find",
+            ActionContext {
+                app_shortcuts: true,
+                macos: true,
+                ..ActionContext::default()
+            },
+        )
+        .into_iter()
+        .next()
+        .expect("find action");
+        assert_eq!(macos.shortcut.as_str(), "⌘+F");
+    }
+
+    #[test]
+    fn gateway_connections_require_an_idle_tab() {
+        let connecting = search_with_context(
+            "connect ssh",
+            ActionContext {
+                ssh_supported: true,
+                gateway_supported: true,
+                session_active: true,
+                ..ActionContext::default()
+            },
+        )
+        .into_iter()
+        .next()
+        .expect("SSH connection action");
+        assert!(!connecting.enabled);
+        assert!(connecting.unavailable_reason.contains("new terminal tab"));
+
+        let idle = search_with_context(
+            "connect ssh",
+            ActionContext {
+                ssh_supported: true,
+                gateway_supported: true,
+                ..ActionContext::default()
+            },
+        )
+        .into_iter()
+        .next()
+        .expect("SSH connection action");
+        assert!(idle.enabled);
+    }
+
+    #[test]
+    fn font_actions_follow_the_saved_default_size() {
+        let changed = ActionContext {
+            font_points: 14.0,
+            default_font_points: 10.5,
+            ..ActionContext::default()
+        };
+        let reset = search_with_context("reset font", changed)
+            .into_iter()
+            .next()
+            .expect("reset text size action");
+        assert_eq!(reset.id.as_str(), "terminal.zoom.reset");
+        assert!(reset.enabled);
+
+        let save = search_with_context("save current font default", changed)
+            .into_iter()
+            .next()
+            .expect("save default text size action");
+        assert_eq!(save.id.as_str(), "appearance.font.set-default");
+        assert!(save.enabled);
+
+        let default = ActionContext {
+            font_points: 10.5,
+            default_font_points: 10.5,
+            ..ActionContext::default()
+        };
+        assert!(!search_with_context("reset font", default)[0].enabled);
+        assert!(!search_with_context("save current font default", default)[0].enabled);
+    }
+}

@@ -139,6 +139,21 @@ try {
     chord([keys.ctrl], "c");
     assert.deepEqual(events.splice(0), [["c", "", true, false, false]]);
     window.macos = false;
+    window.workspace_actions = [{
+        id: "terminal.find",
+        label: "Find in scrollback",
+        description: "Search the current terminal history.",
+        shortcut: "",
+        enabled: true,
+        unavailable_reason: "",
+    }];
+    window.app_shortcuts = true;
+    chord([keys.ctrl, keys.shift], "p");
+    assert.equal(window.action_palette_visible, true);
+    assert.equal(window.input_ready, false);
+    key("\u001b");
+    assert.equal(window.action_palette_visible, false);
+    assert.equal(window.input_ready, true);
     click(927, 24);
     wheel(90);
     assert.equal(window.history_offset, 0);

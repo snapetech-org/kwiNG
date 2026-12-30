@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 slint::include_modules!();
 
+mod action_catalog;
 mod appearance;
 #[cfg(not(target_arch = "wasm32"))]
 mod credentials;
@@ -71,6 +72,7 @@ pub fn run() {
     window.set_status("Starting local shell…".into());
     refresh_saved_profiles(&window);
     install_profile_callbacks(&window);
+    install_action_callbacks(&window);
 
     #[cfg(not(target_arch = "wasm32"))]
     window.set_ssh_supported(true);
@@ -234,6 +236,68 @@ fn install_profile_callbacks(window: &MainWindow) {
     });
 }
 
+fn install_action_callbacks(window: &MainWindow) {
+    let refresh_window = window.as_weak();
+    window.on_refresh_action_items(move |query| {
+        if let Some(window) = refresh_window.upgrade() {
+            let actions = action_catalog::search(query.as_str(), &window);
+            window.set_workspace_actions(std::rc::Rc::new(slint::VecModel::from(actions)).into());
+        }
+    });
+
+    let action_window = window.as_weak();
+    window.on_run_workspace_action(move |id| {
+        let Some(window) = action_window.upgrade() else {
+            return;
+        };
+        let action_id = id.to_string();
+        let Some(action) = action_catalog::search("", &window)
+            .into_iter()
+            .find(|action| action.id.as_str() == action_id)
+        else {
+            return;
+        };
+        if !action.enabled {
+            window.set_status(action.unavailable_reason);
+            return;
+        }
+        match action_id.as_str() {
+            "appearance.settings" => window.set_settings_visible(true),
+            "appearance.font.set-default" => window.invoke_save_font_as_default(),
+            "terminal.find" => window.invoke_open_search(),
+            "terminal.review" => window.invoke_open_review(0, 0, 0, 0),
+            "terminal.scroll.older" => window.invoke_page_history(1),
+            "terminal.scroll.newer" => window.invoke_page_history(-1),
+            "terminal.scroll.latest" => window.set_history_offset(0),
+            "terminal.zoom.in" => window.invoke_zoom(0.5),
+            "terminal.zoom.out" => window.invoke_zoom(-0.5),
+            "terminal.zoom.reset" => {
+                window.invoke_zoom(window.get_default_font_pt() - window.get_font_pt())
+            }
+            "terminal.shortcut-mode" => window.invoke_toggle_app_shortcuts(),
+            "session.local" => window.invoke_open_local(),
+            "session.connect-ssh" => window.invoke_open_panel(),
+            "session.disconnect" => {
+                if window.get_connecting() {
+                    window.invoke_disconnect_session();
+                } else {
+                    window.invoke_open_disconnect_review();
+                }
+            }
+            "workspace.tab.new" => window.invoke_new_workspace_tab(),
+            "workspace.tab.close" => {
+                let active_id = window.get_active_workspace_tab_id();
+                if active_id > 0 {
+                    window.invoke_request_close_workspace_tab(active_id);
+                }
+            }
+            "workspace.tab.move-left" => window.invoke_move_workspace_tab(-1),
+            "workspace.tab.move-right" => window.invoke_move_workspace_tab(1),
+            _ => {}
+        }
+    });
+}
+
 fn update_review(window: &MainWindow, terminal: &terminal_core::TerminalCore) {
     if !window.get_review_pending() {
         return;
@@ -386,5 +450,59 @@ mod accessibility_tests {
         .expect("theme selector in Slint accessibility tree");
         assert_eq!(theme.accessible_role(), Some(AccessibleRole::Combobox));
         assert_eq!(theme.accessible_value().unwrap().as_str(), "Dark");
+    }
+
+    #[test]
+    fn action_palette_exposes_search_and_available_actions() {
+        i_slint_backend_testing::init_no_event_loop();
+
+        let window = MainWindow::new().expect("create Slint action palette test window");
+        window.set_workspace_actions(
+            std::rc::Rc::new(slint::VecModel::from(vec![WorkspaceAction {
+                id: "terminal.find".into(),
+                label: "Find in scrollback".into(),
+                description: "Search the current terminal history.".into(),
+                shortcut: "".into(),
+                enabled: true,
+                unavailable_reason: "".into(),
+            }]))
+            .into(),
+        );
+        window.set_action_palette_visible(true);
+
+        let dialog = ElementHandle::find_by_accessible_label(&window, "Terminal actions")
+            .next()
+            .expect("action palette in Slint accessibility tree");
+        assert_eq!(dialog.accessible_role(), Some(AccessibleRole::Groupbox));
+
+        let query = ElementHandle::find_by_accessible_label(
+            &window,
+            "Search terminal actions by name or task",
+        )
+        .next()
+        .expect("action search field");
+        assert_eq!(query.accessible_role(), Some(AccessibleRole::TextInput));
+
+        let action = ElementHandle::find_by_accessible_label(&window, "Find in scrollback")
+            .next()
+            .expect("terminal find action");
+        assert_eq!(action.accessible_role(), Some(AccessibleRole::Button));
+    }
+
+    #[test]
+    fn action_palette_runs_font_default_and_reset_actions() {
+        i_slint_backend_testing::init_no_event_loop();
+
+        let window = MainWindow::new().expect("create Slint action dispatch test window");
+        window.on_save_font(|_| true);
+        install_action_callbacks(&window);
+        window.set_font_pt(15.0);
+
+        window.invoke_run_workspace_action("appearance.font.set-default".into());
+        assert_eq!(window.get_default_font_pt(), 15.0);
+
+        window.set_font_pt(13.5);
+        window.invoke_run_workspace_action("terminal.zoom.reset".into());
+        assert_eq!(window.get_font_pt(), 15.0);
     }
 }
