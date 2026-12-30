@@ -173,6 +173,102 @@ async function main() {
         await page.keyboard.press("Escape");
         await dialog.waitFor({ state: "hidden" });
 
+        await page.route("https://gateway.example/api/ticket", async route => {
+            const headers = {
+                "Access-Control-Allow-Origin": new URL(url).origin,
+                "Access-Control-Allow-Headers": "authorization",
+                "Access-Control-Allow-Methods": "POST, OPTIONS",
+            };
+            if (route.request().method() === "OPTIONS") {
+                await route.fulfill({ status: 204, headers });
+            } else {
+                await route.fulfill({
+                    status: 200,
+                    headers: { ...headers, "Content-Type": "application/json" },
+                    body: JSON.stringify({ ticket: "one-use-browser-test-ticket" }),
+                });
+            }
+        });
+        await page.evaluate(() => {
+            class MockGatewaySocket extends EventTarget {
+                static CONNECTING = 0;
+                static OPEN = 1;
+                static CLOSING = 2;
+                static CLOSED = 3;
+
+                constructor(socketUrl) {
+                    super();
+                    this.url = socketUrl;
+                    this.readyState = MockGatewaySocket.CONNECTING;
+                    this.bufferedAmount = 0;
+                    this.binaryType = "arraybuffer";
+                    setTimeout(() => {
+                        this.readyState = MockGatewaySocket.OPEN;
+                        this.onopen?.(new Event("open"));
+                    }, 0);
+                }
+
+                send(value) {
+                    if (typeof value !== "string") return;
+                    const request = JSON.parse(value);
+                    if (request.host) {
+                        window.__kwingGatewayConnectRequest = request;
+                        this.onmessage?.(new MessageEvent("message", {
+                            data: JSON.stringify({
+                                type: "status",
+                                state: "authentication",
+                                message: "SSH requires an additional authentication response",
+                                name: "Multi-factor authentication",
+                                instructions: "Enter the one-time code from your authenticator.",
+                                prompt: "Verification code:",
+                                echo: false,
+                            }),
+                        }));
+                    } else if (request.type === "auth-response") {
+                        window.__kwingGatewayAuthResponse = request;
+                        setTimeout(() => this.onmessage?.(new MessageEvent("message", {
+                            data: JSON.stringify({
+                                type: "status",
+                                state: "running",
+                                message: "SSH host key matched and authentication succeeded",
+                            }),
+                        })), 0);
+                    }
+                }
+
+                close() {
+                    this.readyState = MockGatewaySocket.CLOSED;
+                    this.onclose?.(new CloseEvent("close"));
+                }
+            }
+
+            window.WebSocket = MockGatewaySocket;
+        });
+        await page.getByRole("button", { name: "Connect SSH" }).click();
+        await dialog.waitFor({ state: "visible" });
+        await page.locator("#kwing-gateway-url").fill("https://gateway.example");
+        await page.locator("#kwing-gateway-token").fill("browser-gateway-test-token-000000000000");
+        await page.locator("#kwing-ssh-host").fill("ssh.example");
+        await page.locator("#kwing-ssh-port").fill("22");
+        await page.locator("#kwing-ssh-user").fill("browser-test");
+        await page.locator("#kwing-ssh-fingerprint").fill(`SHA256:${"a".repeat(43)}`);
+        await page.getByRole("checkbox", { name: "Use keyboard-interactive / MFA" }).check();
+        await page.getByRole("button", { name: "Connect", exact: true }).click();
+        const authenticationDialog = page.getByRole("dialog", { name: "SSH authentication challenge" });
+        await authenticationDialog.waitFor({ state: "visible" });
+        const authenticationResponse = page.getByRole("textbox", { name: "Verification code:" });
+        await authenticationResponse.waitFor({ state: "visible" });
+        assert.equal(await authenticationResponse.getAttribute("type"), "password");
+        await authenticationResponse.fill("843921");
+        await page.getByRole("button", { name: "Continue" }).click();
+        await page.waitForFunction(() => window.__kwingGatewayAuthResponse?.response === "843921");
+        await page.waitForFunction(() => window.__kwingGatewayConnectRequest?.authentication === "keyboard-interactive");
+        assert.deepEqual(await page.evaluate(() => window.__kwingGatewayAuthResponse), {
+            type: "auth-response",
+            response: "843921",
+        });
+        await authenticationDialog.waitFor({ state: "hidden" });
+
         const tvPage = await browser.newPage({
             viewport: { width: 1280, height: 800 },
             userAgent: "Mozilla/5.0 (SMART-TV; Tizen 8.0)",

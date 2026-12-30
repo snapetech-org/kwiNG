@@ -39,6 +39,29 @@ struct GatewayStatus {
     state: String,
     #[serde(default)]
     message: String,
+    #[serde(default)]
+    name: String,
+    #[serde(default)]
+    instructions: String,
+    #[serde(default)]
+    prompt: String,
+    #[serde(default)]
+    echo: Option<bool>,
+}
+
+#[derive(serde::Serialize)]
+struct AuthenticationResponse<'a> {
+    #[serde(rename = "type")]
+    kind: &'static str,
+    response: &'a str,
+}
+
+#[derive(Clone)]
+struct BrowserAuthenticationPrompt {
+    name: String,
+    instructions: String,
+    prompt: String,
+    echo: bool,
 }
 
 struct WebSocketHandlers {
@@ -57,6 +80,7 @@ struct BrowserTab {
     output: VecDeque<Vec<u8>>,
     queued_bytes: usize,
     terminal: TerminalCore,
+    authentication: Option<BrowserAuthenticationPrompt>,
     search_query: String,
     previous_state: BrowserState,
     reported_size: Option<(u16, u16)>,
@@ -74,6 +98,7 @@ impl BrowserTab {
             output: VecDeque::new(),
             queued_bytes: 0,
             terminal: TerminalCore::new_with_theme(size.0, size.1, theme),
+            authentication: None,
             search_query: String::new(),
             previous_state: BrowserState::Idle,
             reported_size: None,
@@ -106,6 +131,7 @@ impl BrowserTab {
         self.output.clear();
         self.queued_bytes = 0;
         self.terminal = TerminalCore::new_with_theme(size.0, size.1, theme);
+        self.authentication = None;
         self.search_query.clear();
         self.reported_size = None;
     }
@@ -462,8 +488,19 @@ fn refresh_workspace_panes(window: &MainWindow, workspace: &BrowserWorkspace) {
 
 fn show_active_tab(window: &MainWindow, tab: &mut BrowserTab) {
     window.set_session_title(tab.title.clone().into());
-    window.set_connecting(tab.state == BrowserState::Connecting);
+    window.set_connecting(tab.state == BrowserState::Connecting || tab.authentication.is_some());
     window.set_session_active(tab.state == BrowserState::Running);
+    if let Some(prompt) = &tab.authentication {
+        window.set_authentication_name(prompt.name.clone().into());
+        window.set_authentication_instructions(prompt.instructions.clone().into());
+        window.set_authentication_prompt(prompt.prompt.clone().into());
+        window.set_authentication_echo(prompt.echo);
+        window.set_authentication_response("".into());
+        window.set_authentication_prompt_visible(true);
+    } else {
+        window.set_authentication_prompt_visible(false);
+        window.set_authentication_response("".into());
+    }
     window.set_history_offset(tab.terminal.history_state().0.min(i32::MAX as usize) as i32);
     window.set_search_query(tab.search_query.clone().into());
     window.set_search_status("".into());
@@ -927,6 +964,52 @@ pub fn run(window: &MainWindow) -> slint::Timer {
         },
     );
 
+    let authentication_workspace = Rc::clone(&workspace);
+    let authentication_window = window.as_weak();
+    window.on_submit_ssh_authentication(move |response| {
+        let response = Zeroizing::new(response.to_string());
+        let request = serde_json::to_string(&AuthenticationResponse {
+            kind: "auth-response",
+            response: response.as_str(),
+        });
+        let Some(window) = authentication_window.upgrade() else {
+            return;
+        };
+        let Some(mut request) = request.ok().map(Zeroizing::new) else {
+            window.set_status("Could not encode the SSH authentication response".into());
+            return;
+        };
+        let tab = authentication_workspace.borrow().active();
+        let mut tab = tab.borrow_mut();
+        let sent = tab.authentication.is_some()
+            && tab.socket.as_ref().is_some_and(|socket| {
+                socket.ready_state() == WebSocket::OPEN
+                    && (socket.buffered_amount() as usize).saturating_add(request.len())
+                        <= MAX_QUEUED_OUTPUT
+                    && socket.send_with_str(request.as_str()).is_ok()
+            });
+        request.zeroize();
+        if sent {
+            tab.authentication = None;
+            tab.state = BrowserState::Connecting;
+            window.set_authentication_prompt_visible(false);
+            window.set_authentication_response("".into());
+            window.set_status("Waiting for the SSH server to verify the response…".into());
+        } else {
+            window.set_status(
+                "SSH authentication response was not sent; check the gateway connection".into(),
+            );
+        }
+    });
+    let cancel_authentication_window = window.as_weak();
+    window.on_cancel_ssh_authentication(move || {
+        if let Some(window) = cancel_authentication_window.upgrade() {
+            window.set_authentication_prompt_visible(false);
+            window.set_authentication_response("".into());
+            window.invoke_disconnect_session();
+        }
+    });
+
     let connect_workspace = Rc::clone(&workspace);
     let connect_window = window.as_weak();
     window.on_connect_ssh(
@@ -945,9 +1028,9 @@ pub fn run(window: &MainWindow) -> slint::Timer {
             let Some(window) = connect_window.upgrade() else { return };
             window.set_ssh_password("".into());
             window.set_gateway_token("".into());
-            if use_agent || use_keyboard_interactive || use_private_key || !private_key_passphrase.is_empty() {
+            if use_agent || use_private_key || !private_key_passphrase.is_empty() {
                 window.set_status(
-                    "Native SSH agents, private keys and keyboard-interactive authentication are not available through the browser gateway.".into(),
+                    "Native SSH agents and private keys are not available through the browser gateway.".into(),
                 );
                 return;
             }
@@ -1082,6 +1165,7 @@ pub fn run(window: &MainWindow) -> slint::Timer {
                     "username": username,
                     "expected_fingerprint": expected_fingerprint,
                     "password": password.as_str(),
+                    "authentication": if use_keyboard_interactive { "keyboard-interactive" } else { "password" },
                     "rows": rows,
                     "columns": columns
                 })) {
@@ -1116,12 +1200,28 @@ pub fn run(window: &MainWindow) -> slint::Timer {
                                     "connecting" => tab.state = BrowserState::Connecting,
                                     "running" => {
                                         tab.state = BrowserState::Running;
+                                        tab.authentication = None;
                                         let _ = host_keys::remember(&pin_host, pin_port, &pin_fingerprint);
                                     }
-                                    "closed" => tab.state = BrowserState::Closed,
-                                    "failed" => tab.state = BrowserState::Failed(if status.message.is_empty() {
-                                        "SSH connection failed".to_owned()
-                                    } else { status.message.clone() }),
+                                    "authentication" => {
+                                        tab.state = BrowserState::Connecting;
+                                        tab.authentication = Some(BrowserAuthenticationPrompt {
+                                            name: status.name.clone(),
+                                            instructions: status.instructions.clone(),
+                                            prompt: status.prompt.clone(),
+                                            echo: status.echo.unwrap_or(false),
+                                        });
+                                    }
+                                    "closed" => {
+                                        tab.state = BrowserState::Closed;
+                                        tab.authentication = None;
+                                    }
+                                    "failed" => {
+                                        tab.state = BrowserState::Failed(if status.message.is_empty() {
+                                            "SSH connection failed".to_owned()
+                                        } else { status.message.clone() });
+                                        tab.authentication = None;
+                                    }
                                     _ => {}
                                 }
                             }
@@ -1129,8 +1229,22 @@ pub fn run(window: &MainWindow) -> slint::Timer {
                                 && let Some(window) = message_window.upgrade()
                             {
                                 if status.state == "running" {
+                                    window.set_authentication_prompt_visible(false);
+                                    window.set_authentication_response("".into());
                                     window.set_status("SSH session connected through the secure gateway".into());
+                                } else if status.state == "authentication" {
+                                    window.set_connecting(true);
+                                    window.set_session_active(false);
+                                    window.set_authentication_name(status.name.clone().into());
+                                    window.set_authentication_instructions(status.instructions.clone().into());
+                                    window.set_authentication_prompt(status.prompt.clone().into());
+                                    window.set_authentication_echo(status.echo.unwrap_or(false));
+                                    window.set_authentication_response("".into());
+                                    window.set_authentication_prompt_visible(true);
+                                    window.set_status(status.message.clone().into());
                                 } else if status.state == "failed" {
+                                    window.set_authentication_prompt_visible(false);
+                                    window.set_authentication_response("".into());
                                     window.set_status(format!("SSH gateway: {}", status.message).into());
                                 }
                             }

@@ -131,7 +131,9 @@
       #kwing-browser-controls button:disabled { opacity: .55; }
       #kwing-session-status { color: #a9b5c3; padding-inline: 4px; }
       #kwing-connection-panel[hidden],
-      #kwing-disconnect-panel[hidden] { display: none !important; }
+      #kwing-disconnect-panel[hidden],
+      #kwing-authentication-panel[hidden] { display: none !important; }
+      #kwing-connection-panel label[hidden] { display: none !important; }
       #kwing-modal-backdrop[hidden] { display: none !important; }
       #kwing-terminal-search[hidden] { display: none !important; }
       #kwing-terminal-search {
@@ -178,7 +180,8 @@
         background: #0008;
       }
       #kwing-connection-panel,
-      #kwing-disconnect-panel {
+      #kwing-disconnect-panel,
+      #kwing-authentication-panel {
         position: fixed;
         z-index: 3;
         inset: 8px;
@@ -199,18 +202,23 @@
         font: 14px/1.4 system-ui, sans-serif;
       }
       #kwing-connection-panel h1,
-      #kwing-disconnect-panel h1 { margin: 0; font-size: 1.15rem; }
+      #kwing-disconnect-panel h1,
+      #kwing-authentication-panel h1 { margin: 0; font-size: 1.15rem; }
       #kwing-connection-panel p,
-      #kwing-disconnect-panel p { margin: 0; color: #a9b5c3; }
+      #kwing-disconnect-panel p,
+      #kwing-authentication-panel p { margin: 0; color: #a9b5c3; }
       #kwing-connection-panel .connection-fields,
       #kwing-connection-panel .connection-actions,
-      #kwing-disconnect-panel .connection-actions {
+      #kwing-disconnect-panel .connection-actions,
+      #kwing-authentication-panel .connection-actions {
         display: flex;
         flex-wrap: wrap;
         gap: 8px;
       }
       #kwing-connection-panel label { display: flex; flex: 1 1 12rem; flex-direction: column; gap: 3px; }
       #kwing-connection-panel input { width: 100%; }
+      #kwing-connection-panel #kwing-ssh-keyboard-interactive-label { flex-direction: row; align-items: center; }
+      #kwing-connection-panel #kwing-ssh-keyboard-interactive { width: auto; }
       #kwing-connection-panel .connection-fields > label { flex-basis: 100%; }
       #kwing-connection-panel #kwing-ssh-port { flex-basis: 6rem; }
       #kwing-connection-panel #kwing-ssh-user { flex-basis: 12rem; }
@@ -226,6 +234,7 @@
       #kwing-connection-panel :focus-visible,
       #kwing-terminal-search :focus-visible,
       #kwing-disconnect-panel :focus-visible,
+      #kwing-authentication-panel :focus-visible,
       #kwing-browser-controls :focus-visible { outline: 2px solid #65c8ff; outline-offset: 2px; }
       @media (max-width: 420px) {
         #kwing-browser-controls { inset: auto 4px 4px 4px; justify-content: center; }
@@ -274,8 +283,8 @@
     <div id="kwing-modal-backdrop" aria-hidden="true" hidden></div>
     <form id="kwing-connection-panel" role="dialog" aria-modal="true" aria-labelledby="kwing-connection-title" hidden>
       <h1 id="kwing-connection-title">Connect to SSH</h1>
-      <p>Use a SHA256 host-key fingerprint from a trusted channel or load a saved host key. The SSH password is sent after the host key matches and is not saved.</p>
-      <p>Browser access requires a trusted HTTPS gateway. The gateway receives the SSH password to open the connection.</p>
+      <p>Use a SHA256 host-key fingerprint from a trusted channel or load a saved host key. The gateway receives the supplied password before host-key verification, then forwards it only after the target key matches the pin.</p>
+      <p>Browser access requires a trusted HTTPS gateway. Password authentication and keyboard-interactive/MFA are available; challenge responses are cleared after submission and are not saved.</p>
       <div class="connection-fields">
         <label for="kwing-connection-profile">Saved SSH connection profile
           <select id="kwing-connection-profile"><option value="">Saved connection profiles</option></select>
@@ -312,6 +321,7 @@
           <input id="kwing-ssh-fingerprint" type="text" autocomplete="off" required />
         </label>
         <button id="kwing-load-host-key" type="button">Use saved host key</button>
+        <label id="kwing-ssh-keyboard-interactive-label" for="kwing-ssh-keyboard-interactive"><input id="kwing-ssh-keyboard-interactive" type="checkbox" /> Use keyboard-interactive / MFA</label>
         <label for="kwing-ssh-password">SSH password
           <input id="kwing-ssh-password" type="password" autocomplete="current-password" />
         </label>
@@ -331,6 +341,17 @@
         <button id="kwing-confirm-disconnect" type="button">Disconnect</button>
       </div>
     </section>
+    <form id="kwing-authentication-panel" role="dialog" aria-modal="true" aria-labelledby="kwing-authentication-title" aria-describedby="kwing-authentication-instructions" hidden>
+      <h1 id="kwing-authentication-title">SSH authentication challenge</h1>
+      <p id="kwing-authentication-name"></p>
+      <p id="kwing-authentication-instructions"></p>
+      <label id="kwing-authentication-response-label" for="kwing-authentication-response">Authentication response</label>
+      <input id="kwing-authentication-response" type="password" autocomplete="one-time-code" autocapitalize="off" spellcheck="false" />
+      <div class="connection-actions">
+        <button id="kwing-authentication-cancel" type="button">Cancel connection</button>
+        <button id="kwing-authentication-submit" type="submit">Continue</button>
+      </div>
+    </form>
     <section id="kwing-terminal-review" role="dialog" aria-modal="true" aria-labelledby="kwing-review-title" hidden>
       <h1 id="kwing-review-title">Select and copy terminal output</h1>
       <p id="kwing-review-status" role="status" aria-live="polite">Select text to copy it.</p>

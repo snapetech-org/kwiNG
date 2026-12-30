@@ -390,6 +390,7 @@ pub(crate) fn initialize_window(window: &MainWindow) {
     #[cfg(target_arch = "wasm32")]
     {
         window.set_ssh_supported(true);
+        window.set_ssh_keyboard_interactive_supported(true);
         window.set_gateway_supported(true);
     }
 }
@@ -1096,6 +1097,55 @@ mod accessibility_tests {
         assert_eq!(
             profile_name.accessible_id().unwrap().as_str(),
             "ssh-profile-name"
+        );
+    }
+
+    #[test]
+    fn ssh_authentication_challenge_exposes_masked_and_echo_inputs() {
+        i_slint_backend_testing::init_no_event_loop();
+
+        let window = MainWindow::new().expect("create Slint SSH authentication test window");
+        window.set_authentication_name("Multi-factor authentication".into());
+        window.set_authentication_instructions("Enter the one-time code.".into());
+        window.set_authentication_prompt("Verification code:".into());
+        window.set_authentication_echo(false);
+        window.set_authentication_prompt_visible(true);
+
+        let secret = ElementHandle::find_by_accessible_label(&window, "Verification code:")
+            .find(|control| {
+                control
+                    .accessible_id()
+                    .is_some_and(|id| id.as_str() == "ssh-auth-secret-response")
+            })
+            .expect("masked SSH authentication response field");
+        assert_eq!(secret.accessible_role(), Some(AccessibleRole::TextInput));
+        assert_eq!(
+            secret.accessible_id().unwrap().as_str(),
+            "ssh-auth-secret-response"
+        );
+        assert!(
+            ElementHandle::find_by_accessible_label(&window, "Continue")
+                .next()
+                .is_some()
+        );
+        assert!(
+            ElementHandle::find_by_accessible_label(&window, "Cancel connection")
+                .next()
+                .is_some()
+        );
+
+        window.set_authentication_echo(true);
+        let visible = ElementHandle::find_by_accessible_label(&window, "Verification code:")
+            .find(|control| {
+                control
+                    .accessible_id()
+                    .is_some_and(|id| id.as_str() == "ssh-auth-visible-response")
+            })
+            .expect("echo-enabled SSH authentication response field");
+        assert_eq!(visible.accessible_role(), Some(AccessibleRole::TextInput));
+        assert_eq!(
+            visible.accessible_id().unwrap().as_str(),
+            "ssh-auth-visible-response"
         );
     }
 

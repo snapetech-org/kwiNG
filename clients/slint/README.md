@@ -131,8 +131,11 @@ Linux and BSD use the XDG document portal with a Zenity fallback.
 Native keyboard-interactive authentication supports repeated server challenges
 and can complete additional factors after password, agent or private-key auth
 when the server requests them; responses are cleared after submission and
-never saved. Browser gateway connections use password authentication only, so
-the browser never sends a private key to the gateway.
+never saved. Browser gateway connections support password authentication with
+server-requested MFA, or keyboard-interactive authentication when selected in
+the SSH form. The browser clears each response after submission. Browser SSH
+agent and private-key authentication remain unavailable, so private keys are
+never sent to the gateway.
 
 Open **Settings** to save up to eight named appearance and keyboard profiles on
 this device. A profile includes the app theme, language, default terminal font
@@ -281,7 +284,7 @@ and network errors.
 | BSD desktop | Hosted release builds and unit tests run on FreeBSD 15.2, NetBSD 11.1 and OpenBSD 8.0; tests exercise POSIX PTY shell output and resize; the hosted workflow generates generic user-install tarballs | Local PTY; pinned SSH password, imported private key, keyboard-interactive/MFA, and SSH agent through `SSH_AUTH_SOCK`; interactive PTY, compositor, input, native package-manager format and device qualification pending |
 | Android | NativeActivity and Gradle project; Slint Android backend; min API 26, target API 36; `armeabi-v7a`, `arm64-v8a`, `x86`, and `x86_64`; hosted Android 16 x86_64 emulator installs and launches its ABI APK | Pinned SSH password, imported private key, or keyboard-interactive/MFA; touch keyboard input |
 | iOS | XcodeGen app project; Slint Winit backend; iOS 15+; hosted simulator and unsigned arm64 device builds | Pinned SSH password, imported private key, or keyboard-interactive/MFA; touch keyboard input |
-| WebAssembly | Slint Winit canvas backend, HTML host and authenticated WebSocket gateway client; host tests cover authorization, one-use tickets, target allowlisting and terminal I/O through a local password-authenticated SSH server; hosted Chromium, Firefox, and WebKit launch the built app and check responsive canvas layout, dialog focus, Escape behavior, Tizen-style D-pad focus and TV Back | Password-only gateway transport; deployed gateway and multi-session qualification pending |
+| WebAssembly | Slint Winit canvas backend, HTML host and authenticated WebSocket gateway client; host tests cover authorization, one-use tickets, target allowlisting, password plus MFA, keyboard-interactive MFA, and terminal I/O through local SSH servers; hosted Chromium, Firefox, and WebKit launch the built app and check responsive canvas layout, accessible SSH setup and MFA dialogs, masked challenge responses, Escape behavior, Tizen-style D-pad focus and TV Back | Deployed gateway and multi-session qualification pending |
 | Samsung Tizen TV | Tizen TV manifest and WGT packaging script embed the shared WebAssembly build into one HTML file | Requires a local Samsung TV certificate profile and its 10-character distributor package ID; package, D-pad, text-entry, signing and TV qualification pending |
 | LG webOS TV | Official webOS CLI packages a self-contained HTML entry point generated from the Slint WebAssembly build; minimum target webOS TV 5.0 | Hosted artifact, D-pad and text-entry behavior, and TV qualification pending |
 | Amazon Fire TV (Fire OS) | Android TV remote navigation and Leanback launcher metadata; ABI-split `armeabi-v7a` and `arm64-v8a` APKs; min API 26 | Fire OS 5 and 6 expose only API 22 and 25, below Slint's minimum; qualify Fire OS 7+ install and lifecycle, remote text entry and VoiceView, and signed Appstore package |

@@ -207,6 +207,7 @@ use wasm_bindgen::{JsCast, closure::Closure, prelude::*};
     export function installConnectionControls() {
         const panel = document.getElementById("kwing-connection-panel");
         const disconnectPanel = document.getElementById("kwing-disconnect-panel");
+        const authenticationPanel = document.getElementById("kwing-authentication-panel");
         if (!panel || panel.dataset.initialized === "true") return;
         panel.dataset.initialized = "true";
         const dispatch = (name, detail = {}) => window.dispatchEvent(new CustomEvent(`kwing-connection-${name}`, { detail }));
@@ -417,6 +418,14 @@ use wasm_bindgen::{JsCast, closure::Closure, prelude::*};
                 value: event.target.value,
             }));
         }
+        const keyboardInteractive = document.getElementById("kwing-ssh-keyboard-interactive");
+        if (keyboardInteractive) keyboardInteractive.addEventListener("change", event => {
+            if (event.target.checked) setValue("kwing-ssh-password", "");
+            dispatch("field-update", {
+                field: "kwing-ssh-keyboard-interactive",
+                value: event.target.checked ? "true" : "false",
+            });
+        });
 
         installRemoteNavigation();
         panel.addEventListener("submit", event => {
@@ -429,30 +438,61 @@ use wasm_bindgen::{JsCast, closure::Closure, prelude::*};
                 username: value("kwing-ssh-user"),
                 fingerprint: value("kwing-ssh-fingerprint"),
                 password: value("kwing-ssh-password"),
+                keyboardInteractive: document.getElementById("kwing-ssh-keyboard-interactive")?.checked ? "true" : "false",
             });
             setValue("kwing-gateway-token", "");
             setValue("kwing-ssh-password", "");
         });
         panel.addEventListener("keydown", event => trapDialogKeys(event, panel, () => dispatch("cancel")));
         disconnectPanel.addEventListener("keydown", event => trapDialogKeys(event, disconnectPanel, () => dispatch("keep")));
+        const authenticationResponse = document.getElementById("kwing-authentication-response");
+        button("kwing-authentication-cancel", () => {
+            setValue("kwing-authentication-response", "");
+            dispatch("authentication-cancel");
+        });
+        if (authenticationPanel && authenticationResponse) {
+            authenticationPanel.addEventListener("submit", event => {
+                event.preventDefault();
+                const response = authenticationResponse.value;
+                authenticationResponse.value = "";
+                dispatch("authentication-submit", { response });
+            });
+            authenticationPanel.addEventListener("keydown", event => trapDialogKeys(
+                event,
+                authenticationPanel,
+                () => {
+                    authenticationResponse.value = "";
+                    dispatch("authentication-cancel");
+                },
+            ));
+        }
     }
 
     export function installConnectionActionEvents(callback) {
-        for (const name of ["open", "cancel", "submit", "field-update", "lookup-host-key", "disconnect-request", "keep", "confirm-disconnect", "history-page", "review-open", "search-open", "search-close", "search-query", "search-next", "zoom", "terminal-text", "terminal-paste", "terminal-key", "terminal-key-repeat", "terminal-key-release", "profile-load", "profile-save", "profile-remove", "profile-export", "profile-transfer-update", "profile-import"]) {
+        for (const name of ["open", "cancel", "submit", "field-update", "lookup-host-key", "disconnect-request", "keep", "confirm-disconnect", "authentication-submit", "authentication-cancel", "history-page", "review-open", "search-open", "search-close", "search-query", "search-next", "zoom", "terminal-text", "terminal-paste", "terminal-key", "terminal-key-repeat", "terminal-key-release", "profile-load", "profile-save", "profile-remove", "profile-export", "profile-transfer-update", "profile-import"]) {
             window.addEventListener(`kwing-connection-${name}`, callback);
         }
     }
 
-    export function updateConnectionControls(panelVisible, connecting, sessionActive, disconnectReview, reviewVisible, status, portError, sessionTitle, host, port, username, fingerprint, gatewayUrl, searchVisible, searchQuery, searchStatus, profilesJson = "[]", selectedProfile = "", profileTransferJson = "") {
+    export function updateConnectionControls(panelVisible, connecting, sessionActive, disconnectReview, reviewVisible, status, portError, sessionTitle, host, port, username, fingerprint, gatewayUrl, keyboardInteractive, authenticationVisible, authenticationName, authenticationInstructions, authenticationPrompt, authenticationEcho, searchVisible, searchQuery, searchStatus, profilesJson = "[]", selectedProfile = "", profileTransferJson = "") {
         const panel = document.getElementById("kwing-connection-panel");
         const disconnectPanel = document.getElementById("kwing-disconnect-panel");
+        const authenticationPanel = document.getElementById("kwing-authentication-panel");
         const wasPanelVisible = panel && panel.dataset.visible === "true";
         const wasDisconnectReview = disconnectPanel && disconnectPanel.dataset.visible === "true";
+        const wasAuthenticationVisible = authenticationPanel && authenticationPanel.dataset.visible === "true";
         const open = document.getElementById("kwing-open-connection");
         const cancel = document.getElementById("kwing-cancel-connection");
         const disconnect = document.getElementById("kwing-request-disconnect");
         const submit = document.getElementById("kwing-submit-connection");
-        const modalVisible = panelVisible || disconnectReview || reviewVisible;
+        const keyboardInteractiveInput = document.getElementById("kwing-ssh-keyboard-interactive");
+        const passwordInput = document.getElementById("kwing-ssh-password");
+        if (keyboardInteractiveInput && keyboardInteractiveInput.checked !== keyboardInteractive) {
+            keyboardInteractiveInput.checked = keyboardInteractive;
+        }
+        const passwordLabel = passwordInput?.closest("label");
+        if (passwordLabel) passwordLabel.hidden = keyboardInteractive;
+        const modalVisible = panelVisible || disconnectReview || reviewVisible || authenticationVisible;
         const backdrop = document.getElementById("kwing-modal-backdrop");
         const controls = document.getElementById("kwing-browser-controls");
         const canvas = document.getElementById("canvas");
@@ -560,6 +600,33 @@ use wasm_bindgen::{JsCast, closure::Closure, prelude::*};
             if (title) title.textContent = sessionTitle;
             if (disconnectReview && !wasDisconnectReview) focus("kwing-keep-session");
             if (!disconnectReview && wasDisconnectReview && !panelVisible) focusTerminalReturn();
+        }
+        if (authenticationPanel) {
+            authenticationPanel.hidden = !authenticationVisible;
+            authenticationPanel.dataset.visible = authenticationVisible ? "true" : "false";
+            const title = document.getElementById("kwing-authentication-name");
+            const instructions = document.getElementById("kwing-authentication-instructions");
+            const responseLabel = document.getElementById("kwing-authentication-response-label");
+            const response = document.getElementById("kwing-authentication-response");
+            const promptKey = JSON.stringify([authenticationName, authenticationInstructions, authenticationPrompt, authenticationEcho]);
+            const promptChanged = authenticationPanel.dataset.prompt !== promptKey;
+            if (title) title.textContent = authenticationName || "Additional SSH authentication";
+            if (instructions) instructions.textContent = authenticationInstructions || authenticationPrompt;
+            if (responseLabel) {
+                responseLabel.textContent = authenticationPrompt || "Authentication response";
+                responseLabel.htmlFor = "kwing-authentication-response";
+            }
+            if (response) response.type = authenticationEcho ? "text" : "password";
+            if (promptChanged) {
+                authenticationPanel.dataset.prompt = promptKey;
+                if (response) response.value = "";
+            }
+            if (authenticationVisible && (!wasAuthenticationVisible || promptChanged) && response) {
+                response.focus();
+            } else if (!authenticationVisible && wasAuthenticationVisible && response) {
+                response.value = "";
+                if (!panelVisible && !disconnectReview && !reviewVisible) focusTerminalReturn();
+            }
         }
     }
 
@@ -744,6 +811,12 @@ extern "C" {
         username: &str,
         fingerprint: &str,
         gateway_url: &str,
+        keyboard_interactive: bool,
+        authentication_visible: bool,
+        authentication_name: &str,
+        authentication_instructions: &str,
+        authentication_prompt: &str,
+        authentication_echo: bool,
         search_visible: bool,
         search_query: &str,
         search_status: &str,
@@ -791,6 +864,15 @@ pub fn install_connection_events(window: &super::MainWindow) {
         match event.type_().as_str() {
             "kwing-connection-open" => window.invoke_open_panel(),
             "kwing-connection-cancel" => window.invoke_cancel_panel(),
+            "kwing-connection-authentication-cancel" => window.invoke_cancel_ssh_authentication(),
+            "kwing-connection-authentication-submit" => {
+                let response = js_sys::Reflect::get(&event, &"detail".into())
+                    .ok()
+                    .and_then(|detail| js_sys::Reflect::get(&detail, &"response".into()).ok())
+                    .and_then(|value| value.as_string())
+                    .unwrap_or_default();
+                window.invoke_submit_ssh_authentication(response.into());
+            }
             "kwing-connection-search-open" => window.invoke_open_search(),
             "kwing-connection-search-close" => window.invoke_close_search(),
             "kwing-connection-review-open" => window.invoke_open_review(0, 0, 0, 0),
@@ -972,6 +1054,9 @@ pub fn install_connection_events(window: &super::MainWindow) {
                     "kwing-ssh-port" => window.set_ssh_port(value.into()),
                     "kwing-ssh-user" => window.set_ssh_user(value.into()),
                     "kwing-ssh-fingerprint" => window.set_ssh_fingerprint(value.into()),
+                    "kwing-ssh-keyboard-interactive" => {
+                        window.set_use_ssh_keyboard_interactive(value == "true")
+                    }
                     _ => {}
                 }
             }
@@ -991,13 +1076,19 @@ pub fn install_connection_events(window: &super::MainWindow) {
                 let port = field("port");
                 let username = field("username");
                 let fingerprint = field("fingerprint");
-                let password = field("password");
+                let keyboard_interactive = field("keyboardInteractive") == "true";
+                let password = if keyboard_interactive {
+                    String::new()
+                } else {
+                    field("password")
+                };
                 window.set_gateway_url(gateway_url.clone().into());
                 window.set_gateway_token(gateway_token.clone().into());
                 window.set_ssh_host(host.clone().into());
                 window.set_ssh_port(port.clone().into());
                 window.set_ssh_user(username.clone().into());
                 window.set_ssh_fingerprint(fingerprint.clone().into());
+                window.set_use_ssh_keyboard_interactive(keyboard_interactive);
                 window.set_ssh_password(password.clone().into());
                 window.invoke_connect_ssh(
                     gateway_url.into(),
@@ -1008,7 +1099,7 @@ pub fn install_connection_events(window: &super::MainWindow) {
                     fingerprint.into(),
                     password.into(),
                     false,
-                    false,
+                    keyboard_interactive,
                     false,
                     "".into(),
                     false,
@@ -1072,6 +1163,12 @@ pub fn sync_connection_controls(window: &super::MainWindow) {
         window.get_ssh_user().as_str(),
         window.get_ssh_fingerprint().as_str(),
         window.get_gateway_url().as_str(),
+        window.get_use_ssh_keyboard_interactive(),
+        window.get_authentication_prompt_visible(),
+        window.get_authentication_name().as_str(),
+        window.get_authentication_instructions().as_str(),
+        window.get_authentication_prompt().as_str(),
+        window.get_authentication_echo(),
         window.get_search_visible(),
         window.get_search_query().as_str(),
         window.get_search_status().as_str(),
