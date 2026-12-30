@@ -648,6 +648,26 @@ void ApplicationTest::keyboardRouteInspectorLayers()
     QVERIFY(probe);
     auto *summary = window->findChild<QObject *>(QStringLiteral("shortcutDiagnosticSummary"));
     QVERIFY(summary);
+    auto *releaseActionSelector = window->findChild<QObject *>(QStringLiteral("shortcutReleaseActionSelector"));
+    auto *primaryRelease = window->findChild<QObject *>(QStringLiteral("primaryShortcutOnRelease"));
+    auto *alternateRelease = window->findChild<QObject *>(QStringLiteral("alternateShortcutOnRelease"));
+    QVERIFY(releaseActionSelector);
+    QVERIFY(primaryRelease);
+    QVERIFY(alternateRelease);
+    QVariantList releaseRows = page->property("shortcutReleaseRows").toList();
+    auto firstBoundAction = std::ranges::find_if(releaseRows, [](const QVariant &entry) {
+        return !entry.toMap().value(QStringLiteral("primary")).toString().isEmpty();
+    });
+    QVERIFY(firstBoundAction != releaseRows.cend());
+    const QString releaseActionId = firstBoundAction->toMap().value(QStringLiteral("id")).toString();
+    page->setProperty("shortcutReleaseActionId", releaseActionId);
+    QVERIFY(QMetaObject::invokeMethod(page, "setSelectedShortcutReleasePhase", Q_ARG(int, 0), Q_ARG(bool, true)));
+    QTRY_VERIFY(primaryRelease->property("checked").toBool());
+    QVERIFY(!fixture.settings.shortcutReleaseBindings().isEmpty());
+    QVERIFY(QMetaObject::invokeMethod(page, "setSelectedShortcutReleasePhase", Q_ARG(int, 0), Q_ARG(bool, false)));
+    QTRY_VERIFY(!primaryRelease->property("checked").toBool());
+    QVERIFY(fixture.settings.shortcutReleaseBindings().isEmpty()
+            || fixture.settings.shortcutReleaseBindings() == QStringLiteral("[]"));
     probe->setProperty("text", QStringLiteral("Ctrl+B, C"));
     QTRY_VERIFY(!page->property("diagnostics").toList().isEmpty());
     QTRY_VERIFY(summary->property("text").toString().contains(QStringLiteral("possible external routes")));

@@ -11,6 +11,7 @@
 #include <QPointer>
 #include <QPair>
 #include <QKeySequence>
+#include <QAction>
 #include <QString>
 #include <QTimer>
 #include <QUrl>
@@ -115,6 +116,8 @@ public:
     [[nodiscard]] bool historySearchContains(const TerminalSession *session) const;
     Q_INVOKABLE bool focusHistorySession(const QString &id);
     Q_INVOKABLE QVariantList shortcutDiagnostics(QAbstractItemModel *model, const QString &probe = {}) const;
+    Q_INVOKABLE QVariantList shortcutBindingRows(QAbstractItemModel *model) const;
+    Q_INVOKABLE bool setShortcutReleasePhase(QAbstractItemModel *model, const QString &actionId, int slot, bool enabled);
     Q_INVOKABLE QVariantMap pendingShortcutEdits(QAbstractItemModel *model) const;
     Q_INVOKABLE void restoreShortcutEdits(QAbstractItemModel *model, const QVariantMap &edits) const;
     Q_INVOKABLE bool captureNextKeyEvent(QQuickWindow *window);
@@ -191,6 +194,14 @@ private:
         PendingKeyboardKey key;
         QPointer<QQuickItem> target;
     };
+    struct PendingApplicationShortcutRelease {
+        QPointer<QAction> action;
+        QPointer<QQuickWindow> window;
+        QPointer<QQuickItem> focusItem;
+        QKeySequence shortcut;
+        int slot{-1};
+        PendingKeyboardKey key;
+    };
     struct CustomKeyboardRouteState {
         QList<CustomKeyboardRoute> routes;
         QString activeModeId;
@@ -247,6 +258,9 @@ private:
     quint32 m_keyEventCaptureScanCode{};
     quint32 m_keyEventCaptureVirtualKey{};
     QHash<QQuickWindow *, CustomKeyboardRouteState> m_customKeyboardRoutes{};
+    QHash<QQuickWindow *, PendingKeyboardKey> m_recentApplicationShortcutKeys{};
+    QHash<QQuickWindow *, QList<PendingApplicationShortcutRelease>> m_pendingApplicationShortcutReleases{};
+    QHash<QQuickWindow *, QMetaObject::Connection> m_applicationShortcutFocusConnections{};
     QAction *m_quickTerminalShortcutAction{};
     QVariantMap m_lastProgress{};
     QTimer m_workspaceSetRecoveryTimer{};

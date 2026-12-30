@@ -118,6 +118,7 @@ TerminalSettings::TerminalSettings(QObject *parent)
                                 &TerminalPreferences::restoreLastLayoutOnStartupChanged,
                                 &TerminalPreferences::keyModeTimeoutMsChanged,
                                 &TerminalPreferences::customKeyboardModesChanged,
+                                &TerminalPreferences::shortcutReleaseBindingsChanged,
                                 &TerminalPreferences::confirmCloseRunningChanged,
                                 &TerminalPreferences::confirmCloseAllTabsChanged,
                                 &TerminalPreferences::alwaysOnTopChanged,

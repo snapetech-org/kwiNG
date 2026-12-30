@@ -39,6 +39,7 @@
 #include <QQmlEngine>
 #include <QQuickItem>
 #include <QQuickWindow>
+#include <QShortcutEvent>
 #include <QScreen>
 #include <QSignalSpy>
 #include <QStandardPaths>
@@ -165,6 +166,7 @@ private Q_SLOTS:
     void commandDraftSnippetSearch();
     void fullWorkspaceHistorySearch();
     void shortcutRouteDiagnostics();
+    void applicationShortcutReleasePhase();
     void movesPaneBetweenTabs_data();
     void movesPaneBetweenTabs();
     void movesPaneToTabBar_data();
@@ -1526,6 +1528,74 @@ void WindowManagerTest::shortcutRouteDiagnostics()
     QCOMPARE(model.data(model.index(0,0),shortcut).value<QKeySequence>(),c.shortcut());
     QCOMPARE(model.data(model.index(1,0),shortcut).value<QKeySequence>(),a.shortcut());
     QCOMPARE(model.data(model.index(2,0),shortcut).value<QKeySequence>(),QKeySequence(QStringLiteral("Ctrl+Shift+B")));
+}
+
+void WindowManagerTest::applicationShortcutReleasePhase()
+{
+    Windows fixture;
+    QObject collection;
+    collection.setProperty("name", QStringLiteral("test.collection"));
+    QAction action(QStringLiteral("Release action"), &collection);
+    action.setProperty("name", QStringLiteral("release_action"));
+    const QKeySequence shortcut(Qt::CTRL | Qt::ALT | Qt::SHIFT | Qt::Key_F9);
+    const QKeySequence alternateShortcut(Qt::CTRL | Qt::ALT | Qt::SHIFT | Qt::Key_F8);
+    action.setShortcuts({shortcut, alternateShortcut});
+
+    constexpr int description = Qt::UserRole + 1;
+    constexpr int primary = Qt::UserRole + 2;
+    constexpr int alternate = Qt::UserRole + 3;
+    QStandardItemModel model;
+    model.setItemRoleNames({{Qt::DisplayRole, "display"}, {description, "actionDescription"},
+                            {primary, "shortcut"}, {alternate, "alternateShortcut"}});
+    auto *item = new QStandardItem(action.text());
+    item->setData(QVariant::fromValue(static_cast<QObject *>(&action)), description);
+    item->setData(QVariant::fromValue(shortcut), primary);
+    item->setData(QVariant::fromValue(alternateShortcut), alternate);
+    model.appendRow(item);
+
+    QVERIFY(fixture.manager.setShortcutReleasePhase(&model, QStringLiteral("test.collection/release_action"), 0, true));
+    const auto rows = fixture.manager.shortcutBindingRows(&model);
+    QCOMPARE(rows.size(), 1);
+    QVERIFY(rows.first().toMap().value(QStringLiteral("primaryRelease")).toBool());
+    QVERIFY(fixture.manager.setShortcutReleasePhase(&model, QStringLiteral("test.collection/release_action"), 1, true));
+    const auto bothRows = fixture.manager.shortcutBindingRows(&model);
+    QVERIFY(bothRows.first().toMap().value(QStringLiteral("primaryRelease")).toBool());
+    QVERIFY(bothRows.first().toMap().value(QStringLiteral("alternateRelease")).toBool());
+
+    auto *window = fixture.open();
+    QVERIFY(window);
+    QSignalSpy triggered(&action, &QAction::triggered);
+    QTest::keyPress(window, Qt::Key_F9, Qt::ControlModifier | Qt::AltModifier | Qt::ShiftModifier);
+    QShortcutEvent pressShortcut(shortcut, 1);
+    QCoreApplication::sendEvent(&action, &pressShortcut);
+    QShortcutEvent repeatedShortcut(shortcut, 1);
+    QCoreApplication::sendEvent(&action, &repeatedShortcut);
+    QCOMPARE(triggered.count(), 0);
+    QKeyEvent repeatedRelease(QEvent::KeyRelease, Qt::Key_F9,
+                              Qt::ControlModifier | Qt::AltModifier | Qt::ShiftModifier, QString{}, true, 1);
+    QCoreApplication::sendEvent(window, &repeatedRelease);
+    QCOMPARE(triggered.count(), 0);
+
+    QTest::keyRelease(window, Qt::Key_F8, Qt::ControlModifier | Qt::AltModifier | Qt::ShiftModifier);
+    QCOMPARE(triggered.count(), 0);
+    QTest::keyRelease(window, Qt::Key_F9, Qt::ControlModifier | Qt::AltModifier | Qt::ShiftModifier);
+    QCOMPARE(triggered.count(), 1);
+
+    QTest::keyPress(window, Qt::Key_F8, Qt::ControlModifier | Qt::AltModifier | Qt::ShiftModifier);
+    QShortcutEvent alternatePressShortcut(alternateShortcut, 2);
+    QCoreApplication::sendEvent(&action, &alternatePressShortcut);
+    QCOMPARE(triggered.count(), 1);
+    QTest::keyRelease(window, Qt::Key_F8, Qt::ControlModifier | Qt::AltModifier | Qt::ShiftModifier);
+    QCOMPARE(triggered.count(), 2);
+
+    QTest::keyPress(window, Qt::Key_F9, Qt::ControlModifier | Qt::AltModifier | Qt::ShiftModifier);
+    QShortcutEvent cancelledShortcut(shortcut, 1);
+    QCoreApplication::sendEvent(&action, &cancelledShortcut);
+    QCOMPARE(triggered.count(), 2);
+    QEvent deactivate(QEvent::WindowDeactivate);
+    QCoreApplication::sendEvent(window, &deactivate);
+    QTest::keyRelease(window, Qt::Key_F9, Qt::ControlModifier | Qt::AltModifier | Qt::ShiftModifier);
+    QCOMPARE(triggered.count(), 2);
 }
 
 void WindowManagerTest::fullWorkspaceHistorySearch()

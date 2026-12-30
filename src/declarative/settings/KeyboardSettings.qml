@@ -37,6 +37,8 @@ Kirigami.Page {
     property var editingSharedModeIds: []
     property var selectedModePresetNames: []
     property var profileMappings: []
+    property var shortcutReleaseRows: []
+    property string shortcutReleaseActionId: ""
     property int selectedCustomModeIndex: -1
     property string customModeMessage: ""
     property string profileMappingMessage: ""
@@ -78,6 +80,34 @@ Kirigami.Page {
         if (!editor || rebuilding) return;
         pendingEdits = windowManager.pendingShortcutEdits(editor.model);
         diagnostics = windowManager.shortcutDiagnostics(editor.model, probe.text);
+        updateShortcutReleaseRows();
+    }
+
+    function updateShortcutReleaseRows(): void {
+        if (!editor || rebuilding) return;
+        shortcutReleaseRows = windowManager.shortcutBindingRows(editor.model);
+        if (!shortcutReleaseRows.some(row => row.id === shortcutReleaseActionId))
+            shortcutReleaseActionId = shortcutReleaseRows.length ? shortcutReleaseRows[0].id : "";
+    }
+
+    function selectedShortcutReleaseRow(): var {
+        return shortcutReleaseRows.find(row => row.id === shortcutReleaseActionId) ?? null;
+    }
+
+    function selectedShortcutBinding(slot: int): string {
+        const row = selectedShortcutReleaseRow();
+        return row ? (slot === 0 ? row.primary : row.alternate) : "";
+    }
+
+    function selectedShortcutReleaseEnabled(slot: int): bool {
+        const row = selectedShortcutReleaseRow();
+        return row ? (slot === 0 ? row.primaryRelease : row.alternateRelease) : false;
+    }
+
+    function setSelectedShortcutReleasePhase(slot: int, enabled: bool): void {
+        if (!shortcutReleaseActionId || !windowManager.setShortcutReleasePhase(editor.model, shortcutReleaseActionId, slot, enabled))
+            return;
+        updateShortcutReleaseRows();
     }
 
     function diagnosticSeverityLabel(severity: string): string {
@@ -537,6 +567,7 @@ Kirigami.Page {
     Connections {
         target: root.appSettings
         function onProfileKeyboardMappingsChanged(): void { root.loadProfileMappings(); }
+        function onShortcutReleaseBindingsChanged(): void { root.updateShortcutReleaseRows(); }
     }
     Connections {
         target: root.editor ? root.editor.model : null
@@ -1235,6 +1266,52 @@ Kirigami.Page {
                 wrapMode: Text.WordWrap
                 Accessible.role: Accessible.StatusBar
                 Accessible.name: text
+            }
+        }
+        Kirigami.Heading {
+            Layout.fillWidth: true
+            Layout.leftMargin: Kirigami.Units.smallSpacing
+            Layout.rightMargin: Kirigami.Units.smallSpacing
+            level: 3
+            text: KI18n.i18nc("@title", "Application shortcut trigger phase")
+        }
+        Controls.Label {
+            Layout.fillWidth: true
+            Layout.leftMargin: Kirigami.Units.smallSpacing
+            Layout.rightMargin: Kirigami.Units.smallSpacing
+            text: KI18n.i18nc("@info", "Choose whether each application binding runs when pressed or when its matching key is released. Release bindings consume auto-repeat and are cancelled if focus changes.")
+            wrapMode: Text.WordWrap
+        }
+        RowLayout {
+            Layout.fillWidth: true
+            Layout.leftMargin: Kirigami.Units.smallSpacing
+            Layout.rightMargin: Kirigami.Units.smallSpacing
+            Controls.ComboBox {
+                id: shortcutReleaseActionSelector
+                objectName: "shortcutReleaseActionSelector"
+                Layout.fillWidth: true
+                model: root.shortcutReleaseRows
+                textRole: "label"
+                valueRole: "id"
+                currentIndex: root.shortcutReleaseRows.findIndex(row => row.id === root.shortcutReleaseActionId)
+                Accessible.name: KI18n.i18nc("@label:combobox", "Application action for trigger phase")
+                onActivated: index => root.shortcutReleaseActionId = root.shortcutReleaseRows[index].id
+            }
+            Controls.CheckBox {
+                objectName: "primaryShortcutOnRelease"
+                text: KI18n.i18nc("@option", "Primary on release")
+                enabled: root.selectedShortcutBinding(0).length > 0
+                checked: root.selectedShortcutReleaseEnabled(0)
+                Accessible.description: root.selectedShortcutBinding(0)
+                onToggled: root.setSelectedShortcutReleasePhase(0, checked)
+            }
+            Controls.CheckBox {
+                objectName: "alternateShortcutOnRelease"
+                text: KI18n.i18nc("@option", "Alternate on release")
+                enabled: root.selectedShortcutBinding(1).length > 0
+                checked: root.selectedShortcutReleaseEnabled(1)
+                Accessible.description: root.selectedShortcutBinding(1)
+                onToggled: root.setSelectedShortcutReleasePhase(1, checked)
             }
         }
         Item {

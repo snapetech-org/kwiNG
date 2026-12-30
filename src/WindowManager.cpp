@@ -49,11 +49,13 @@
 #include <QEventLoopLocker>
 #include <QGuiApplication>
 #include <QKeyEvent>
+#include <QMap>
 #include <QMetaObject>
 #include <QQmlApplicationEngine>
 #include <QQmlComponent>
 #include <QQuickItem>
 #include <QQuickWindow>
+#include <QShortcutEvent>
 #include <QStringList>
 #include <QProcess>
 #include <QRegion>
@@ -378,6 +380,13 @@ struct ShortcutRow {
     QString id, label;
     QList<QKeySequence> pending, applied;
 };
+QString shortcutActionId(const QAction *action)
+{
+    if (!action || !action->parent()) return {};
+    const auto collection = action->parent()->property("name").toString();
+    const auto name = action->property("name").toString();
+    return collection.isEmpty() || name.isEmpty() ? QString{} : collection + u'/' + name;
+}
 int roleNamed(const QAbstractItemModel *model, const QByteArray &name)
 {
     return model ? model->roleNames().key(name, -1) : -1;
@@ -400,12 +409,11 @@ QList<ShortcutRow> shortcutRows(QAbstractItemModel *model)
         if (!action || !action->parent()) continue;
         // The collection name and ActionData name are stable, untranslated
         // identities; multiple preset actions can have the same visible label.
-        const auto collection = action->parent()->property("name").toString();
-        const auto name = action->property("name").toString();
-        if (collection.isEmpty() || name.isEmpty()) continue;
+        const auto id = shortcutActionId(action);
+        if (id.isEmpty()) continue;
         auto applied = action->shortcuts();
         while (applied.size() < 2) applied.append(QKeySequence());
-        rows.append({index, collection + u'/' + name, model->data(index,Qt::DisplayRole).toString(),
+        rows.append({index, id, model->data(index,Qt::DisplayRole).toString(),
             {sequence(model->data(index,primary)),sequence(model->data(index,alternate))},applied});
     }
     return rows;
@@ -483,6 +491,83 @@ QList<QPair<QString, QString>> commonExternalRoutes(const QKeySequence &key)
     return routes;
 }
 }
+QVariantList WindowManager::shortcutBindingRows(QAbstractItemModel *model) const
+{
+    QSet<QString> releaseBindings;
+    const auto document = QJsonDocument::fromJson(m_settings->shortcutReleaseBindings().toUtf8());
+    if (document.isArray()) {
+        for (const auto &value : document.array()) {
+            const auto object = value.toObject();
+            const int slot = object.value(QStringLiteral("slot")).toInt(-1);
+            const QString id = object.value(QStringLiteral("action")).toString();
+            if (!id.isEmpty() && (slot == 0 || slot == 1)) {
+                releaseBindings.insert(id + u'#' + QString::number(slot));
+            }
+        }
+    }
+
+    QVariantList result;
+    for (const auto &row : shortcutRows(model)) {
+        QVariantMap item{{QStringLiteral("id"), row.id}, {QStringLiteral("label"), row.label}};
+        for (int slot = 0; slot < 2; ++slot) {
+            item.insert(slot == 0 ? QStringLiteral("primary") : QStringLiteral("alternate"),
+                        row.pending[slot].toString(QKeySequence::PortableText));
+            item.insert(slot == 0 ? QStringLiteral("primaryRelease") : QStringLiteral("alternateRelease"),
+                        releaseBindings.contains(row.id + u'#' + QString::number(slot)));
+        }
+        result.append(item);
+    }
+    return result;
+}
+
+bool WindowManager::setShortcutReleasePhase(QAbstractItemModel *model,
+                                             const QString &actionId,
+                                             int slot,
+                                             bool enabled)
+{
+    if (slot < 0 || slot > 1 || actionId.isEmpty()) {
+        return false;
+    }
+    const auto rows = shortcutRows(model);
+    const auto row = std::ranges::find(rows, actionId, &ShortcutRow::id);
+    if (row == rows.cend() || row->pending[slot].isEmpty()) {
+        return false;
+    }
+
+    const QByteArray source = m_settings->shortcutReleaseBindings().toUtf8();
+    const auto document = QJsonDocument::fromJson(source);
+    if (!source.isEmpty() && (!document.isArray() || document.isNull())) {
+        return false;
+    }
+    QMap<QString, QSet<int>> bindings;
+    for (const auto &value : document.array()) {
+        const auto object = value.toObject();
+        const QString id = object.value(QStringLiteral("action")).toString();
+        const int existingSlot = object.value(QStringLiteral("slot")).toInt(-1);
+        if (!id.isEmpty() && (existingSlot == 0 || existingSlot == 1)) {
+            bindings[id].insert(existingSlot);
+        }
+    }
+    if (enabled) {
+        bindings[actionId].insert(slot);
+    } else if (auto it = bindings.find(actionId); it != bindings.end()) {
+        it->remove(slot);
+        if (it->isEmpty()) bindings.erase(it);
+    }
+
+    QJsonArray result;
+    for (auto it = bindings.cbegin(); it != bindings.cend(); ++it) {
+        for (int bindingSlot = 0; bindingSlot < 2; ++bindingSlot) {
+            if (it.value().contains(bindingSlot)) {
+                result.append(QJsonObject{{QStringLiteral("action"), it.key()},
+                                          {QStringLiteral("slot"), bindingSlot}});
+            }
+        }
+    }
+    m_settings->setShortcutReleaseBindings(QString::fromUtf8(QJsonDocument(result).toJson(QJsonDocument::Compact)));
+    return true;
+}
+
 QVariantMap WindowManager::pendingShortcutEdits(QAbstractItemModel *model) const
 {
     QVariantMap result;
@@ -1092,10 +1177,6 @@ void WindowManager::dispatchCustomKeyboardRoute(QQuickWindow *window,
 
 bool WindowManager::eventFilter(QObject *watched, QEvent *event)
 {
-    auto *window = qobject_cast<QQuickWindow *>(watched);
-    if (!window) {
-        return QObject::eventFilter(watched, event);
-    }
     const auto keyIdentityMatches = [](const PendingKeyboardKey &pressed, const QKeyEvent &event) {
         if (pressed.key != event.key()) {
             return false;
@@ -1108,7 +1189,92 @@ bool WindowManager::eventFilter(QObject *watched, QEvent *event)
         }
         return true;
     };
+    if (event->type() == QEvent::Shortcut) {
+        auto *action = qobject_cast<QAction *>(watched);
+        auto *shortcutEvent = static_cast<QShortcutEvent *>(event);
+        if (!action || shortcutEvent->isAmbiguous()) {
+            return QObject::eventFilter(watched, event);
+        }
+        const QString actionId = shortcutActionId(action);
+        auto *window = qobject_cast<QQuickWindow *>(QGuiApplication::focusWindow());
+        if (!window) window = m_activeWindow;
+        if (actionId.isEmpty() || !window) {
+            return QObject::eventFilter(watched, event);
+        }
+        const auto pressed = m_recentApplicationShortcutKeys.constFind(window);
+        if (pressed == m_recentApplicationShortcutKeys.cend()) {
+            return QObject::eventFilter(watched, event);
+        }
+        const auto document = QJsonDocument::fromJson(m_settings->shortcutReleaseBindings().toUtf8());
+        if (!document.isArray()) {
+            return QObject::eventFilter(watched, event);
+        }
+        int configuredSlot = -1;
+        const auto actionShortcuts = action->shortcuts();
+        for (const auto &value : document.array()) {
+            const auto object = value.toObject();
+            const int slot = object.value(QStringLiteral("slot")).toInt(-1);
+            if (object.value(QStringLiteral("action")).toString() == actionId && (slot == 0 || slot == 1)
+                && slot < actionShortcuts.size() && actionShortcuts.at(slot) == shortcutEvent->key()) {
+                configuredSlot = slot;
+                break;
+            }
+        }
+        if (configuredSlot < 0) {
+            return QObject::eventFilter(watched, event);
+        }
+
+        auto &pending = m_pendingApplicationShortcutReleases[window];
+        const bool alreadyPending = std::ranges::any_of(pending, [action, configuredSlot, &pressed](const PendingApplicationShortcutRelease &entry) {
+            return entry.action == action && entry.slot == configuredSlot
+                && entry.key.key == pressed->key
+                && (entry.key.nativeScanCode == 0 || pressed->nativeScanCode == 0
+                    || entry.key.nativeScanCode == pressed->nativeScanCode);
+        });
+        if (!alreadyPending) {
+            pending.append({action, window, window->activeFocusItem(), shortcutEvent->key(), configuredSlot, pressed.value()});
+        }
+        if (!pending.isEmpty() && !m_applicationShortcutFocusConnections.contains(window)) {
+            const auto connection = connect(window, &QQuickWindow::activeFocusItemChanged, this, [this, window] {
+                auto it = m_pendingApplicationShortcutReleases.find(window);
+                if (it == m_pendingApplicationShortcutReleases.end()) return;
+                QList<PendingApplicationShortcutRelease> stillFocused;
+                for (const auto &pendingRelease : std::as_const(it.value())) {
+                    if (pendingRelease.focusItem == window->activeFocusItem()) stillFocused.append(pendingRelease);
+                }
+                if (stillFocused.isEmpty()) {
+                    m_pendingApplicationShortcutReleases.erase(it);
+                    QObject::disconnect(m_applicationShortcutFocusConnections.take(window));
+                } else {
+                    it.value() = std::move(stillFocused);
+                }
+            });
+            m_applicationShortcutFocusConnections.insert(window, connection);
+        }
+        return true;
+    }
+
+    auto *window = qobject_cast<QQuickWindow *>(watched);
+    if (!window) {
+        return QObject::eventFilter(watched, event);
+    }
+    if (event->type() == QEvent::KeyPress) {
+        auto *pressed = static_cast<QKeyEvent *>(event);
+        if (!pressed->isAutoRepeat()) {
+            m_recentApplicationShortcutKeys.insert(window,
+                {pressed->key(), pressed->modifiers(), pressed->text(), false, static_cast<ushort>(pressed->count()),
+                 pressed->nativeScanCode(), pressed->nativeVirtualKey()});
+        }
+    }
+    if (event->type() == QEvent::Destroy) {
+        m_recentApplicationShortcutKeys.remove(window);
+        m_pendingApplicationShortcutReleases.remove(window);
+        QObject::disconnect(m_applicationShortcutFocusConnections.take(window));
+    }
     if (event->type() == QEvent::WindowDeactivate || event->type() == QEvent::WindowBlocked) {
+        m_recentApplicationShortcutKeys.remove(window);
+        m_pendingApplicationShortcutReleases.remove(window);
+        QObject::disconnect(m_applicationShortcutFocusConnections.take(window));
         if (window == m_keyEventCaptureWindow) {
             cancelKeyEventCapture(window);
         }
@@ -1124,6 +1290,48 @@ bool WindowManager::eventFilter(QObject *watched, QEvent *event)
             it->hasPendingExact = false;
         }
         return QObject::eventFilter(watched, event);
+    }
+    if (event->type() == QEvent::KeyRelease) {
+        auto *released = static_cast<QKeyEvent *>(event);
+        auto pendingIt = m_pendingApplicationShortcutReleases.find(window);
+        if (pendingIt != m_pendingApplicationShortcutReleases.end()) {
+            bool matchedRelease = false;
+            QList<QPointer<QAction>> dispatch;
+            QList<PendingApplicationShortcutRelease> remaining;
+            for (const auto &pending : std::as_const(pendingIt.value())) {
+                if (!keyIdentityMatches(pending.key, *released)) {
+                    remaining.append(pending);
+                    continue;
+                }
+                matchedRelease = true;
+                if (released->isAutoRepeat()) {
+                    return true;
+                }
+                const auto shortcuts = pending.action ? pending.action->shortcuts() : QList<QKeySequence>{};
+                if (pending.action && pending.action->isEnabled() && pending.slot >= 0
+                    && pending.slot < shortcuts.size() && shortcuts.at(pending.slot) == pending.shortcut
+                    && pending.window == window && pending.focusItem == window->activeFocusItem()) {
+                    dispatch.append(pending.action);
+                }
+            }
+            if (matchedRelease) {
+                if (remaining.isEmpty()) {
+                    m_pendingApplicationShortcutReleases.erase(pendingIt);
+                    QObject::disconnect(m_applicationShortcutFocusConnections.take(window));
+                } else {
+                    pendingIt.value() = std::move(remaining);
+                }
+                m_recentApplicationShortcutKeys.remove(window);
+                for (const auto &action : std::as_const(dispatch)) {
+                    if (action) action->trigger();
+                }
+                return true;
+            }
+        }
+        auto recent = m_recentApplicationShortcutKeys.constFind(window);
+        if (recent != m_recentApplicationShortcutKeys.cend() && keyIdentityMatches(recent.value(), *released)) {
+            m_recentApplicationShortcutKeys.remove(window);
+        }
     }
     const auto replayPendingForComposition = [this, window] {
         if (window == m_keyEventCaptureWindow) {
@@ -1453,6 +1661,7 @@ WindowManager::WindowManager(TerminalSettings *settings,
     if (m_engine->rootObjects().isEmpty()) {
         qFatal("Could not initialize application actions.");
     }
+    QCoreApplication::instance()->installEventFilter(this);
 
     connect(presets, &TerminalPresets::changed, this, &WindowManager::updatePresetActions);
     updatePresetActions();
@@ -1495,6 +1704,9 @@ TabModel *WindowManager::profileSyncModel()
 
 WindowManager::~WindowManager()
 {
+    if (QCoreApplication::instance()) {
+        QCoreApplication::instance()->removeEventFilter(this);
+    }
     if (m_keyEventCaptureWindow) {
         cancelKeyEventCapture(m_keyEventCaptureWindow);
     }
