@@ -761,6 +761,7 @@ struct Import {
     QString sourceFormat{QStringLiteral("kwiNG")};
     QString profileId;
     QString sourceDirectory;
+    QString menuFolder;
     QStringList omittedFields;
     QVariantMap windowsTerminalPalettes;
     QVariantMap windowsTerminalSchemeNames;
@@ -1355,6 +1356,263 @@ std::optional<Import> decodeTabbyImport(const QByteArray &bytes, const QString &
     } catch (const YAML::Exception &) {
         return std::nullopt;
     }
+}
+
+struct TermiusCsvDocument {
+    QList<QStringList> rows;
+    QMap<QString, qsizetype> columns;
+};
+
+std::optional<TermiusCsvDocument> parseTermiusCsv(const QByteArray &bytes)
+{
+    if (bytes.isEmpty() || bytes.size() > MaxImportBytes)
+        return std::nullopt;
+    QByteArray utf8 = bytes;
+    if (utf8.startsWith("\xef\xbb\xbf"))
+        utf8.remove(0, 3);
+    const QString source = QString::fromUtf8(utf8);
+    if (source.toUtf8() != utf8 || source.contains(QChar::Null))
+        return std::nullopt;
+
+    TermiusCsvDocument document;
+    QStringList row;
+    QString field;
+    bool quoted = false;
+    bool afterQuote = false;
+    bool recordStarted = false;
+    const auto appendField = [&]() {
+        if (row.size() >= 64 || field.size() > 4096)
+            return false;
+        row.append(field);
+        field.clear();
+        afterQuote = false;
+        return true;
+    };
+    const auto appendRow = [&]() {
+        if (!appendField() || document.rows.size() >= 4097)
+            return false;
+        document.rows.append(row);
+        row.clear();
+        recordStarted = false;
+        return true;
+    };
+    for (qsizetype index = 0; index < source.size(); ++index) {
+        const QChar current = source.at(index);
+        if (quoted) {
+            if (current == QLatin1Char('"')) {
+                if (index + 1 < source.size() && source.at(index + 1) == QLatin1Char('"')) {
+                    field.append(QLatin1Char('"'));
+                    ++index;
+                } else {
+                    quoted = false;
+                    afterQuote = true;
+                }
+            } else {
+                field.append(current);
+            }
+            recordStarted = true;
+            continue;
+        }
+        if (afterQuote) {
+            if (current == QLatin1Char(' ') || current == QLatin1Char('\t'))
+                continue;
+            if (current == QLatin1Char(',')) {
+                if (!appendField())
+                    return std::nullopt;
+                recordStarted = true;
+                continue;
+            }
+            if (current == QLatin1Char('\r') || current == QLatin1Char('\n')) {
+                if (!appendRow())
+                    return std::nullopt;
+                if (current == QLatin1Char('\r') && index + 1 < source.size() && source.at(index + 1) == QLatin1Char('\n'))
+                    ++index;
+                continue;
+            }
+            return std::nullopt;
+        }
+        if (current == QLatin1Char('"')) {
+            if (!field.isEmpty())
+                return std::nullopt;
+            quoted = true;
+            recordStarted = true;
+        } else if (current == QLatin1Char(',')) {
+            if (!appendField())
+                return std::nullopt;
+            recordStarted = true;
+        } else if (current == QLatin1Char('\r') || current == QLatin1Char('\n')) {
+            if (!appendRow())
+                return std::nullopt;
+            if (current == QLatin1Char('\r') && index + 1 < source.size() && source.at(index + 1) == QLatin1Char('\n'))
+                ++index;
+        } else {
+            field.append(current);
+            recordStarted = true;
+        }
+    }
+    if (quoted)
+        return std::nullopt;
+    if (recordStarted || !field.isEmpty() || !row.isEmpty()) {
+        if (!appendRow())
+            return std::nullopt;
+    }
+    while (!document.rows.isEmpty() && document.rows.constLast().size() == 1 && document.rows.constLast().first().trimmed().isEmpty())
+        document.rows.removeLast();
+    if (document.rows.size() < 2 || document.rows.constFirst().size() > 64)
+        return std::nullopt;
+
+    const QMap<QString, QStringList> aliases{
+        {QStringLiteral("group"), {QStringLiteral("group"), QStringLiteral("groups")}},
+        {QStringLiteral("label"), {QStringLiteral("label"), QStringLiteral("name")}},
+        {QStringLiteral("tags"), {QStringLiteral("tag"), QStringLiteral("tags")}},
+        {QStringLiteral("address"),
+         {QStringLiteral("host"), QStringLiteral("hostname"), QStringLiteral("hostnameip"), QStringLiteral("address"), QStringLiteral("ip")}},
+        {QStringLiteral("protocol"), {QStringLiteral("protocol"), QStringLiteral("type")}},
+        {QStringLiteral("port"), {QStringLiteral("port")}},
+        {QStringLiteral("user"), {QStringLiteral("username"), QStringLiteral("user")}},
+        {QStringLiteral("password"), {QStringLiteral("password")}},
+    };
+    for (qsizetype index = 0; index < document.rows.constFirst().size(); ++index) {
+        QString header = document.rows.constFirst().at(index).trimmed().toCaseFolded();
+        header.remove(QRegularExpression(QStringLiteral("[^a-z0-9]")));
+        if (header.isEmpty())
+            continue;
+        for (auto it = aliases.cbegin(); it != aliases.cend(); ++it) {
+            if (!it.value().contains(header))
+                continue;
+            if (document.columns.contains(it.key()))
+                return std::nullopt;
+            document.columns.insert(it.key(), index);
+            break;
+        }
+    }
+    return document.columns.contains(QStringLiteral("address")) ? std::optional<TermiusCsvDocument>{document} : std::nullopt;
+}
+
+struct TermiusCsvHost {
+    qsizetype rowIndex{};
+    QString label;
+    QString address;
+    QString user;
+    QString protocol;
+    QString group;
+    QString tags;
+    QString password;
+    qint64 port{};
+};
+
+std::optional<TermiusCsvHost> termiusCsvHost(const TermiusCsvDocument &document, qsizetype rowIndex)
+{
+    if (rowIndex < 0 || rowIndex + 1 >= document.rows.size())
+        return std::nullopt;
+    const auto &row = document.rows.at(rowIndex + 1);
+    const auto value = [&document, &row](const QString &column) {
+        const auto it = document.columns.constFind(column);
+        return it == document.columns.cend() || it.value() >= row.size() ? QString{} : row.at(it.value()).trimmed();
+    };
+    TermiusCsvHost host;
+    host.rowIndex = rowIndex;
+    host.address = value(QStringLiteral("address"));
+    host.label = value(QStringLiteral("label"));
+    if (host.label.isEmpty())
+        host.label = host.address;
+    host.user = value(QStringLiteral("user"));
+    host.protocol = value(QStringLiteral("protocol")).toCaseFolded();
+    if (host.protocol.isEmpty())
+        host.protocol = QStringLiteral("ssh");
+    host.group = value(QStringLiteral("group"));
+    host.tags = value(QStringLiteral("tags"));
+    host.password = value(QStringLiteral("password"));
+    const auto portText = value(QStringLiteral("port"));
+    host.port = host.protocol == QLatin1String("telnet") ? 23 : 22;
+    if (!portText.isEmpty()) {
+        bool valid = false;
+        host.port = portText.toLongLong(&valid);
+        if (!valid)
+            return std::nullopt;
+    }
+    if (!validName(host.label) || !safeSshToken(host.address, 253) || host.address.contains(QLatin1Char('@'))
+        || (host.protocol != QLatin1String("ssh") && host.protocol != QLatin1String("telnet")) || host.port < 1 || host.port > 65535
+        || (!host.user.isEmpty() && !safeSshToken(host.user, 128)))
+        return std::nullopt;
+    return host;
+}
+
+QVariantList termiusHostChoices(const QByteArray &bytes)
+{
+    const auto document = parseTermiusCsv(bytes);
+    if (!document)
+        return {};
+    QVariantList choices;
+    for (qsizetype index = 0; index + 1 < document->rows.size(); ++index) {
+        const auto host = termiusCsvHost(*document, index);
+        if (!host)
+            continue;
+        const auto displayName = host->group.isEmpty() ? host->label : QStringLiteral("%1 / %2").arg(host->group, host->label);
+        choices.append(QVariantMap{{QStringLiteral("id"), QStringLiteral("row:%1").arg(index)},
+                                   {QStringLiteral("name"), displayName},
+                                   {QStringLiteral("group"), host->group}});
+    }
+    return choices;
+}
+
+std::optional<Import> decodeTermiusCsvImport(const QByteArray &bytes, const QString &profileId)
+{
+    if (!profileId.startsWith(QStringLiteral("row:")))
+        return std::nullopt;
+    bool validIndex = false;
+    const qsizetype rowIndex = profileId.sliced(4).toLongLong(&validIndex);
+    if (!validIndex || rowIndex < 0)
+        return std::nullopt;
+    const auto document = parseTermiusCsv(bytes);
+    if (!document)
+        return std::nullopt;
+    const auto host = termiusCsvHost(*document, rowIndex);
+    if (!host)
+        return std::nullopt;
+
+    Import result;
+    result.name = host->label;
+    result.sourceFormat = QStringLiteral("Termius Host");
+    result.menuFolder = host->group;
+    if (!result.menuFolder.isEmpty()) {
+        while (result.menuFolder.startsWith(QLatin1Char('/')))
+            result.menuFolder.remove(0, 1);
+        while (result.menuFolder.endsWith(QLatin1Char('/')))
+            result.menuFolder.chop(1);
+        if (!validMenuFolderPath(result.menuFolder)) {
+            result.menuFolder.clear();
+            result.omittedFields.append(QStringLiteral("host group (folder path is not supported)"));
+        }
+    }
+    if (host->protocol == QLatin1String("ssh")) {
+        result.launch.command = {QStringLiteral("ssh")};
+        if (!host->user.isEmpty())
+            result.launch.command << QStringLiteral("-l") << host->user;
+        if (host->port != 22)
+            result.launch.command << QStringLiteral("-p") << QString::number(host->port);
+        result.launch.command.append(host->address);
+    } else {
+        result.launch.command = {QStringLiteral("telnet"), host->address};
+        if (host->port != 23)
+            result.launch.command.append(QString::number(host->port));
+        if (!host->user.isEmpty())
+            result.omittedFields.append(QStringLiteral("host username (Telnet username is negotiated after connection)"));
+    }
+    if (!host->tags.isEmpty())
+        result.omittedFields.append(QStringLiteral("host tags (not represented by terminal presets)"));
+    if (!host->password.isEmpty())
+        result.omittedFields.append(QStringLiteral("password (credential values are never imported)"));
+    if (document->columns.contains(QStringLiteral("password")) && host->password.isEmpty())
+        result.omittedFields.append(QStringLiteral("password column (credential values are never imported)"));
+    result.omittedFields.append(
+        QStringLiteral("Termius keychain entries, known hosts, jump hosts, proxies, and reusable tunnels are not imported by this adapter"));
+    if (document->columns.size() < document->rows.constFirst().size())
+        result.omittedFields.append(QStringLiteral("additional CSV columns (not represented by terminal presets)"));
+    result.omittedFields.removeDuplicates();
+    if (!validateLaunchSettings(result.launch))
+        return std::nullopt;
+    return result;
 }
 
 std::optional<QVariantList> replaceProfileKeyboardMappings(const TerminalSettings &settings, const QString &presetName, const QJsonArray &replacement)
@@ -4300,6 +4558,12 @@ QVariantMap TerminalPresets::reviewPresetImport(const QUrl &url) const
                 {QStringLiteral("profiles"), tabbyProfileChoices(bytes)},
                 {QStringLiteral("revision"), hash(bytes)}};
     }
+    if (suffix.compare(QLatin1String("csv"), Qt::CaseInsensitive) == 0) {
+        return {{QStringLiteral("valid"), false},
+                {QStringLiteral("sourceFormat"), QStringLiteral("Termius")},
+                {QStringLiteral("profiles"), termiusHostChoices(bytes)},
+                {QStringLiteral("revision"), hash(bytes)}};
+    }
     const auto document = parseJsonc(bytes);
     const auto root = document && document->isObject() ? document->object() : QJsonObject{};
     if (root.value(QStringLiteral("profiles")).isObject())
@@ -4444,6 +4708,22 @@ QVariantMap TerminalPresets::reviewTabbyProfile(const QUrl &url, const QString &
                 {QStringLiteral("revision"), hash(bytes)}};
     auto review = summary(imported->name, imported->launch, 0, {}, {}, 0, -1, {}, {}, imported->sourceFormat, {}, imported->omittedFields);
     review.insert(QStringLiteral("profileId"), profileId);
+    review.insert(QStringLiteral("revision"), hash(bytes));
+    review.insert(QStringLiteral("conflict"), preset(imported->name).has_value());
+    return review;
+}
+QVariantMap TerminalPresets::reviewTermiusHost(const QUrl &url, const QString &profileId) const
+{
+    const auto bytes = readImport(url);
+    const auto imported = decodeTermiusCsvImport(bytes, profileId);
+    if (!imported)
+        return {{QStringLiteral("valid"), false},
+                {QStringLiteral("sourceFormat"), QStringLiteral("Termius Host")},
+                {QStringLiteral("profiles"), termiusHostChoices(bytes)},
+                {QStringLiteral("revision"), hash(bytes)}};
+    auto review = summary(imported->name, imported->launch, 0, {}, {}, 0, -1, {}, {}, imported->sourceFormat, {}, imported->omittedFields);
+    review.insert(QStringLiteral("profileId"), profileId);
+    review.insert(QStringLiteral("sourceGroup"), imported->menuFolder);
     review.insert(QStringLiteral("revision"), hash(bytes));
     review.insert(QStringLiteral("conflict"), preset(imported->name).has_value());
     return review;
@@ -5204,6 +5484,31 @@ bool TerminalPresets::importReviewedTabbyProfile(const QUrl &url,
     if (preset(name))
         return setError(i18n("A preset with this name exists. Choose another name; imports never replace a preset."));
     return savePreset(name, selectedLaunch(imported->launch, command, false, false), false);
+}
+bool TerminalPresets::importReviewedTermiusHost(const QUrl &url,
+                                                const QString &revision,
+                                                const QString &profileId,
+                                                const QString &name,
+                                                bool command)
+{
+    const auto bytes = readImport(url);
+    const auto imported = decodeTermiusCsvImport(bytes, profileId);
+    if (!imported || revision.isEmpty() || hash(bytes) != revision)
+        return setError(i18n("The Termius CSV changed or cannot be read. Review the file again."));
+    if (!validName(name) || !WorkflowStore::validName(name) || name == builtinPresetName())
+        return setError(i18n("Choose a valid new preset name."));
+    refresh();
+    if (preset(name))
+        return setError(i18n("A preset with this name exists. Choose another name; imports never replace a preset."));
+    if (!savePreset(name, selectedLaunch(imported->launch, command, false, false), false))
+        return false;
+    if (!imported->menuFolder.isEmpty() && !setMenuFolderForPreset(name, imported->menuFolder)) {
+        const QString folderError = errorString();
+        removePreset(name);
+        return setError(folderError);
+    }
+    setError({});
+    return true;
 }
 QVariantMap TerminalPresets::reviewPresetExport(const QString &name,
                                                  bool command,

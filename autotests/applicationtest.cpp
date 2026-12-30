@@ -121,6 +121,7 @@ private Q_SLOTS:
     void windowsTerminalPresetImportReview();
     void kittyPresetImportReview();
     void tabbySshProfileImportReview();
+    void termiusCsvHostImportReview();
     void windowsTerminalDesktopWallpaperSource();
     void windowsTerminalIntenseTextStyle();
     void windowsTerminalBuiltInPaletteCatalog();
@@ -1784,6 +1785,98 @@ profiles:
     QVERIFY(!duplicateReview.value(QStringLiteral("valid")).toBool());
     QVERIFY(!QFileInfo::exists(marker));
     QVERIFY(fixture.presets.removePreset(QStringLiteral("Imported Tabby SSH")));
+}
+
+void ApplicationTest::termiusCsvHostImportReview()
+{
+    ApplicationFixture fixture;
+    QVERIFY(fixture.prepareShell());
+    QPointer<QQuickWindow> window{fixture.windows.launch(fixture.shell())};
+    QVERIFY(window);
+    QVERIFY(QTest::qWaitForWindowExposed(window));
+    auto *settings = window->findChild<QObject *>(QStringLiteral("settingsView"));
+    QVERIFY(settings);
+    QVERIFY(QMetaObject::invokeMethod(settings, "open", Q_ARG(QVariant, QVariant(QStringLiteral("presets")))));
+    auto *page = window->findChild<QObject *>(QStringLiteral("presetsSettings"));
+    QTRY_VERIFY(page);
+
+    QTemporaryDir source;
+    QVERIFY(source.isValid());
+    const QString filePath{source.filePath(QStringLiteral("termius-hosts.csv"))};
+    QFile file{filePath};
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    const QByteArray bytes{
+        "Groups,Label,Tags,Hostname/IP,Protocol,Port,Username,Password\r\n"
+        "Platform/Prod,\"Prod, Database\",\"database,critical\",db.example.test,SSH,2209,deploy,never-display-this-secret\r\n"
+        "Network,Router,network,router.example.test,Telnet,23,,\r\n"
+        "Devices,Serial,hardware,console.example.test,Serial,0,,\r\n"};
+    QCOMPARE(file.write(bytes), bytes.size());
+    file.close();
+
+    auto *review = page->findChild<QObject *>(QStringLiteral("presetTransferReview"));
+    QVERIFY(review);
+    const QUrl fileUrl{QUrl::fromLocalFile(filePath)};
+    QVERIFY(QMetaObject::invokeMethod(review, "openImport", Q_ARG(QUrl, fileUrl), Q_ARG(QString, QString{})));
+    auto plan = review->property("review").toMap();
+    QVERIFY(!plan.value(QStringLiteral("valid")).toBool());
+    QCOMPARE(plan.value(QStringLiteral("sourceFormat")).toString(), QStringLiteral("Termius"));
+    QCOMPARE(plan.value(QStringLiteral("profiles")).toList().size(), 2);
+    auto *selector = page->findChild<QObject *>(QStringLiteral("termiusHostSelector"));
+    QVERIFY(selector);
+    selector->setProperty("currentIndex", 0);
+    QVERIFY(QMetaObject::invokeMethod(review, "chooseWindowsTerminalProfile"));
+    plan = review->property("review").toMap();
+    QVERIFY(plan.value(QStringLiteral("valid")).toBool());
+    QCOMPARE(plan.value(QStringLiteral("sourceFormat")).toString(), QStringLiteral("Termius Host"));
+    QCOMPARE(plan.value(QStringLiteral("name")).toString(), QStringLiteral("Prod, Database"));
+    QCOMPARE(plan.value(QStringLiteral("sourceGroup")).toString(), QStringLiteral("Platform/Prod"));
+    const QStringList command = plan.value(QStringLiteral("command")).toStringList();
+    QCOMPARE(command,
+             QStringList({QStringLiteral("ssh"),
+                          QStringLiteral("-l"),
+                          QStringLiteral("deploy"),
+                          QStringLiteral("-p"),
+                          QStringLiteral("2209"),
+                          QStringLiteral("db.example.test")}));
+    const QStringList omitted = plan.value(QStringLiteral("omittedFields")).toStringList();
+    QVERIFY(omitted.contains(QStringLiteral("host tags (not represented by terminal presets)")));
+    QVERIFY(omitted.contains(QStringLiteral("password (credential values are never imported)")));
+    QVERIFY(!QJsonDocument::fromVariant(plan).toJson().contains("never-display-this-secret"));
+    const auto telnet = fixture.presets.reviewTermiusHost(fileUrl, QStringLiteral("row:1"));
+    QVERIFY(telnet.value(QStringLiteral("valid")).toBool());
+    QCOMPARE(telnet.value(QStringLiteral("command")).toStringList(), QStringList({QStringLiteral("telnet"), QStringLiteral("router.example.test")}));
+
+    auto *nameField = page->findChild<QObject *>(QStringLiteral("presetTransferName"));
+    auto *includeCommand = page->findChild<QObject *>(QStringLiteral("presetImportCommand"));
+    QVERIFY(nameField && includeCommand);
+    nameField->setProperty("text", QStringLiteral("Imported Termius database"));
+    includeCommand->setProperty("checked", true);
+    QVERIFY(QMetaObject::invokeMethod(review, "commit"));
+    QTRY_VERIFY(fixture.presets.preset(QStringLiteral("Imported Termius database")).has_value());
+    QVERIFY(fixture.presets.menuFolders().contains(QStringLiteral("Platform/Prod")));
+
+    QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+    QByteArray changedBytes = bytes;
+    changedBytes.append("# changed after review\r\n");
+    QCOMPARE(file.write(changedBytes), changedBytes.size());
+    file.close();
+    QVERIFY(!fixture.presets.importReviewedTermiusHost(fileUrl,
+                                                       plan.value(QStringLiteral("revision")).toString(),
+                                                       QStringLiteral("row:0"),
+                                                       QStringLiteral("Stale Termius"),
+                                                       true));
+    QVERIFY(!fixture.presets.preset(QStringLiteral("Stale Termius")));
+    QVERIFY(fixture.presets.removePreset(QStringLiteral("Imported Termius database")));
+
+    const QString malformedPath{source.filePath(QStringLiteral("malformed.csv"))};
+    QFile malformed{malformedPath};
+    QVERIFY(malformed.open(QIODevice::WriteOnly));
+    const QByteArray malformedBytes{"Groups,Label,Hostname/IP\r\nOps,\"unfinished,host.example.test\r\n"};
+    QCOMPARE(malformed.write(malformedBytes), malformedBytes.size());
+    malformed.close();
+    const auto malformedReview = fixture.presets.reviewPresetImport(QUrl::fromLocalFile(malformedPath));
+    QVERIFY(!malformedReview.value(QStringLiteral("valid")).toBool());
+    QVERIFY(malformedReview.value(QStringLiteral("profiles")).toList().isEmpty());
 }
 
 void ApplicationTest::windowsTerminalPresetImportReview()

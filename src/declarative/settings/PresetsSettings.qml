@@ -1571,7 +1571,7 @@ SettingsPage {
         id: importDialog
 
         title: KI18n.i18nc("@title:window", "Import Terminal Preset")
-        nameFilters: [KI18n.i18nc("@item:inlistbox", "Terminal presets, settings and kitty or Tabby config (*.preset *.kwipreset.json *.json *.conf *.yaml *.yml)")]
+        nameFilters: [KI18n.i18nc("@item:inlistbox", "Terminal presets and profile imports (*.preset *.kwipreset.json *.json *.conf *.yaml *.yml *.csv)")]
 
         onAccepted: transferReview.openImport(selectedFile, "")
     }
@@ -1812,6 +1812,7 @@ SettingsPage {
             const sourceReview = root.terminalPresets.reviewPresetImport(file);
             review = profileId.length === 0 ? sourceReview
                 : sourceReview.sourceFormat === "Tabby" ? root.terminalPresets.reviewTabbyProfile(file, profileId)
+                : sourceReview.sourceFormat === "Termius" ? root.terminalPresets.reviewTermiusHost(file, profileId)
                 : root.terminalPresets.reviewWindowsTerminalProfile(file, profileId);
             if (review.valid && review.sourceFormat === "Windows Terminal") resolveWindowsTerminalSchemeNames();
             resetChoices();
@@ -1974,6 +1975,9 @@ SettingsPage {
                     : review.sourceFormat === "Tabby SSH"
                     ? root.terminalPresets.importReviewedTabbyProfile(sourceFile, review.revision, sourceProfileId,
                         nameField.text.trim(), includeCommand.checked)
+                    : review.sourceFormat === "Termius Host"
+                    ? root.terminalPresets.importReviewedTermiusHost(sourceFile, review.revision, sourceProfileId,
+                        nameField.text.trim(), includeCommand.checked)
                     : root.terminalPresets.importReviewedPreset(sourceFile, review.revision, nameField.text.trim(),
                         includeCommand.checked, includeDirectory.checked, includeContainer.checked, includeAppearance.checked,
                         includeKeyboardMappings.checked, paletteImport.references.colorScheme);
@@ -2053,6 +2057,8 @@ SettingsPage {
                     text: (transferReview.review.profiles?.length ?? 0) > 0
                         ? transferReview.review.sourceFormat === "Tabby"
                             ? KI18n.i18nc("@info", "Choose a Tabby SSH profile to review.")
+                            : transferReview.review.sourceFormat === "Termius"
+                            ? KI18n.i18nc("@info", "Choose a Termius host to review.")
                             : KI18n.i18nc("@info", "Choose a Windows Terminal profile to review.")
                         : KI18n.i18nc("@info", "Cannot read this preset file.")
                     color: Kirigami.Theme.negativeTextColor
@@ -2060,7 +2066,8 @@ SettingsPage {
                 }
                 Controls.ComboBox {
                     id: profileSelector
-                    objectName: transferReview.review.sourceFormat === "Tabby" ? "tabbyProfileSelector" : "windowsTerminalProfileSelector"
+                    objectName: transferReview.review.sourceFormat === "Tabby" ? "tabbyProfileSelector"
+                        : transferReview.review.sourceFormat === "Termius" ? "termiusHostSelector" : "windowsTerminalProfileSelector"
                     property var profileList: transferReview.review.profiles ?? []
                     Layout.fillWidth: true
                     visible: transferReview.importing && profileList.length > 0
@@ -2074,6 +2081,8 @@ SettingsPage {
                     }
                     Accessible.name: transferReview.review.sourceFormat === "Tabby"
                         ? KI18n.i18nc("@label", "Tabby SSH profile to import")
+                        : transferReview.review.sourceFormat === "Termius"
+                        ? KI18n.i18nc("@label", "Termius host to import")
                         : KI18n.i18nc("@label", "Windows Terminal profile to import")
                     onActivated: transferReview.chooseWindowsTerminalProfile()
                 }
@@ -2101,6 +2110,8 @@ SettingsPage {
                     objectName: "presetImportCommand"
                     text: transferReview.review.sourceFormat === "Tabby SSH"
                         ? KI18n.i18nc("@option:check", "Include SSH launch and transport options")
+                        : transferReview.review.sourceFormat === "Termius Host"
+                        ? KI18n.i18nc("@option:check", "Include host launch options")
                         : KI18n.i18nc("@option:check", "Include executable and arguments")
                     enabled: transferReview.review.valid && (transferReview.review.command?.length ?? 0) > 0
                     Accessible.description: !transferReview.review.valid
@@ -2124,12 +2135,13 @@ SettingsPage {
                     objectName: "presetImportDirectory"
                     text: KI18n.i18nc("@option:check", "Include starting directory policy")
                     enabled: transferReview.review.valid && transferReview.review.sourceFormat !== "Tabby SSH"
+                        && transferReview.review.sourceFormat !== "Termius Host"
                     Accessible.description: !enabled ? KI18n.i18nc("@info:accessibility", "The source preset could not be read.") : ""
                 }
                 Controls.Label {
                     Layout.fillWidth: true
                     textFormat: Text.PlainText
-                    text: transferReview.review.sourceFormat === "Tabby SSH"
+                    text: transferReview.review.sourceFormat === "Tabby SSH" || transferReview.review.sourceFormat === "Termius Host"
                         ? KI18n.i18nc("@info", "No local starting directory is imported; the SSH server controls remote working directories.")
                         : transferReview.review.directoryMode === 2 ? transferReview.review.directory
                         : transferReview.review.directoryMode === 1 ? KI18n.i18nc("@info", "Home directory") : KI18n.i18nc("@info", "Current directory")
