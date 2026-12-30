@@ -37,9 +37,12 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install --yes libfontconfig1-dev libgl1-mesa-dev libwayland-dev libx11-dev libxcursor-dev libxkbcommon-dev libxkbcommon-x11-dev
+          sudo apt-get install --yes libfontconfig1-dev libgl1-mesa-dev libwayland-dev libx11-dev libxcursor-dev libxkbcommon-dev libxkbcommon-x11-dev xdotool xvfb
       - name: Build native desktop client
         run: cargo build --locked --release --manifest-path clients/slint/Cargo.toml
+      - name: Launch native client in an X11 desktop
+        if: runner.os == 'Linux'
+        run: bash clients/slint/tests/smoke-linux-x11.sh clients/slint/target/release/kwing-slint
       - name: Build Intel macOS client
         if: runner.os == 'macOS' && runner.arch == 'ARM64'
         run: |
