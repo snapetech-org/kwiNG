@@ -2076,3 +2076,40 @@ The stream fixture checks the new mark event separately from unchanged VT bytes.
   performance win; the option remains an opt-in build path while K01 remains
   open. Full records:
   `/home/keith/.codex/task-scratch/kwing-fullscope-20261224-f709952/paired-qmltc-30-local-20261229.json`.
+
+### December 29 Behavior settings warning fix and hosted K01 baseline
+
+- The remaining settings warnings occurred when the Behavior page created its
+  hidden optional shortcut-unavailable `FormEntry` without a `contentItem`.
+  Kirigami's card style reads the item’s `Layout` and `KirigamiLayouts` attached
+  properties during construction even when the row is invisible. The row now
+  provides a zero-size `Item` as its layout content and keeps the same subtitle
+  and visibility behavior.
+- `WindowManagerTest::defaultFontSize` captures the owning QML engine's warning
+  signal and requires zero warnings when it opens and closes Appearance,
+  opens Behavior, then shows and hides the optional message. The focused test
+  passed, and the full headless Release CTest run passed **63/63** under Qt's
+  offscreen platform and software renderer. The first full-suite attempt
+  correctly caught stale `Main.qml` line references in the generated action
+  inventory; `scripts/action-route-audit.py --write` refreshed the 127-action
+  CSV, and its check passed before the successful rerun. Logs are retained at
+  `/home/keith/.codex/task-scratch/kwing-fullscope-20261224-f709952/behavior-formentry-fix/`.
+- Hosted [run 52662700317](https://github.com/snapetech-org/kwiNG/actions/runs/52662700317)
+  passed its comparative workload qualification. Across 30 fresh and 30 warm
+  profile launches, child-start p50/p95 was **336.04/354.27 ms** fresh and
+  **306.13/317.23 ms** warm. App `frameSwapped` was **240.69/254.70 ms** and
+  **214.26/225.92 ms**; prompt receipt was **302.79/320.23 ms** and
+  **272.02/283.02 ms**. Appearance first-tool visibility was **321.00/348.05
+  ms**. The separate 30-trial headless Weston probe measured prompt receipt
+  **267.88/302.46 ms**, next app frame **11.01/15.10 ms**, and Wayland callback
+  **25.62/30.23 ms**. These do not meet the fresh/warm launch targets, and the
+  run did not include a paired-startup job, so it establishes a baseline rather
+  than a comparative win.
+- The hosted ten-tab workload reached its first ready shell in **615 ms**, had
+  **148 ms** median additional-tab readiness and settled at **252 MiB** sampled
+  process-tree RSS. Ten panes reached first ready in **638 ms**, had **148 ms**
+  median additional-pane readiness and settled at **267 MiB**. Each workload
+  sent 72 Kitty image frames through nine writers and received nine cursor
+  reports. The cursor response confirms parser progress; it is not a frame
+  completion fence. Full run evidence is retained at
+  `/home/keith/.codex/task-scratch/kwing-fullscope-20261224-f709952/hosted-2d753479-comparative-evidence/linux-headless-comparative-evidence/`.

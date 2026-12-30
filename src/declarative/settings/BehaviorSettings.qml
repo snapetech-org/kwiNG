@@ -298,8 +298,17 @@ SettingsPage {
             }
 
             Forms.FormEntry {
+                objectName: "quickTerminalShortcutUnavailableMessage"
                 visible: root.shortcutSettingsUnavailable
                 subtitle: KI18n.i18nc("@info", "Open System Settings → Keyboard → Shortcuts and search for kwiNG. You can also assign kwing --summon as a desktop shortcut.")
+
+                // Kirigami's card FormEntry style currently requires a non-null
+                // content item even when this optional message is hidden.
+                contentItem: Item {
+                    Layout.fillWidth: true
+                    implicitWidth: 0
+                    implicitHeight: 0
+                }
             }
         }
 

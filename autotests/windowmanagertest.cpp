@@ -275,6 +275,8 @@ void WindowManagerTest::defaultFontSize()
     Windows fixture;
     auto *window = fixture.open();
     QVERIFY(window);
+    QSignalSpy qmlWarnings{qmlEngine(window), &QQmlEngine::warnings};
+    QVERIFY(qmlWarnings.isValid());
     auto *sessions = fixture.manager.sessions(window);
     const auto activeView = [&] {
         return view(fixture.manager, sessions->currentTab()->paneForSession(sessions->currentSession()));
@@ -288,6 +290,7 @@ void WindowManagerTest::defaultFontSize()
     QTRY_VERIFY(open->property("enabled").toBool());
     QVERIFY(QMetaObject::invokeMethod(open, "trigger"));
     QTRY_VERIFY(configuration->property("configViewItem").value<QObject *>());
+    QCOMPARE(qmlWarnings.size(), 0);
     auto *dialog = qobject_cast<QQuickWindow *>(configuration->property("configViewItem").value<QObject *>());
     QVERIFY(dialog);
     QTRY_VERIFY(findVisualItem(dialog->contentItem(), QStringLiteral("fontSizeSetting")));
@@ -306,6 +309,7 @@ void WindowManagerTest::defaultFontSize()
     QVERIFY(fixture.settings.saveFontSize(15.5));
     QVERIFY(dialog->close());
     QTRY_VERIFY(window->property("terminalActionsEnabled").toBool());
+    QCOMPARE(qmlWarnings.size(), 0);
 
     first->zoomIn();
     QCOMPARE(first->effectiveFontPointSize(), 16.5);
@@ -334,6 +338,17 @@ void WindowManagerTest::defaultFontSize()
     auto *behavior = qobject_cast<QQuickWindow *>(configuration->property("configViewItem").value<QObject *>());
     QVERIFY(behavior);
     QTRY_VERIFY(findVisualItem(behavior->contentItem(), QStringLiteral("useCurrentGridButton")));
+    QCOMPARE(qmlWarnings.size(), 0);
+    auto *behaviorSettings = findVisualItem(behavior->contentItem(), QStringLiteral("behaviorSettings"));
+    auto *shortcutUnavailable = findVisualItem(behavior->contentItem(), QStringLiteral("quickTerminalShortcutUnavailableMessage"));
+    QVERIFY(behaviorSettings && shortcutUnavailable);
+    QVERIFY(!shortcutUnavailable->isVisible());
+    QVERIFY(behaviorSettings->setProperty("shortcutSettingsUnavailable", true));
+    QTRY_VERIFY(shortcutUnavailable->isVisible());
+    QCOMPARE(qmlWarnings.size(), 0);
+    QVERIFY(behaviorSettings->setProperty("shortcutSettingsUnavailable", false));
+    QTRY_VERIFY(!shortcutUnavailable->isVisible());
+    QCOMPARE(qmlWarnings.size(), 0);
     auto *copy = findVisualItem(behavior->contentItem(), QStringLiteral("useCurrentGridButton"));
     QTRY_VERIFY(copy->isVisible() && copy->isEnabled());
     const auto grid = sessions->currentSession()->gridSize();
