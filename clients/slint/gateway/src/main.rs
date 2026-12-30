@@ -372,3 +372,43 @@ fn constant_time_equal(left: &[u8], right: &[u8]) -> bool {
         })
         == 0
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn browser_origin_requires_an_exact_configured_origin() {
+        let origins = HashSet::from(["https://terminal.example".to_owned()]);
+        let mut headers = HeaderMap::new();
+
+        assert!(!origin_is_allowed(&headers, &origins));
+        headers.insert(ORIGIN, HeaderValue::from_static("https://terminal.example"));
+        assert!(origin_is_allowed(&headers, &origins));
+
+        headers.insert(ORIGIN, HeaderValue::from_static("https://other.example"));
+        assert!(!origin_is_allowed(&headers, &origins));
+    }
+
+    #[test]
+    fn browser_origin_does_not_match_prefixes_or_wildcards() {
+        let origins = HashSet::from(["https://terminal.example".to_owned()]);
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            ORIGIN,
+            HeaderValue::from_static("https://terminal.example.attacker.invalid"),
+        );
+        assert!(!origin_is_allowed(&headers, &origins));
+
+        let wildcard = HashSet::from(["*".to_owned()]);
+        headers.insert(ORIGIN, HeaderValue::from_static("https://terminal.example"));
+        assert!(!origin_is_allowed(&headers, &wildcard));
+    }
+
+    #[test]
+    fn gateway_tokens_require_equal_length_and_content() {
+        assert!(constant_time_equal(b"gateway-token", b"gateway-token"));
+        assert!(!constant_time_equal(b"gateway-token", b"gateway-token!"));
+        assert!(!constant_time_equal(b"gateway-token", b"gateway-t0ken"));
+    }
+}
