@@ -703,6 +703,9 @@ mod accessibility_tests {
         assert_eq!(theme.accessible_id().unwrap().as_str(), "settings-theme");
         assert_eq!(theme.accessible_value().unwrap().as_str(), "Dark");
 
+        // The profile controls follow the appearance controls inside a ScrollView.
+        window.set_settings_scroll_y(-96.0);
+
         for (label, accessible_id) in [
             (
                 "Appearance and keyboard settings profile JSON",

@@ -72,9 +72,13 @@ fn main() {
         "cargo:rerun-if-changed={}",
         manifest.join("ui/app.slint").display()
     );
+    println!("cargo:rerun-if-env-changed=SLINT_EMIT_DEBUG_INFO");
+    let emit_debug_info =
+        std::env::var("SLINT_EMIT_DEBUG_INFO").is_ok_and(|enabled| enabled == "1");
     let configuration = slint_build::CompilerConfiguration::new()
         .with_bundled_translations(&bundled_root)
-        .with_default_translation_context(slint_build::DefaultTranslationContext::None);
+        .with_default_translation_context(slint_build::DefaultTranslationContext::None)
+        .with_debug_info(emit_debug_info);
     slint_build::compile_with_config("ui/app.slint", configuration)
         .expect("Slint UI compilation failed");
 }

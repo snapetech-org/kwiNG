@@ -440,6 +440,7 @@ export component MainWindow inherits Window {
     callback refresh-action-items(string);
     callback run-workspace-action(string);
     in-out property <bool> settings-visible: false;
+    in-out property <length> settings-scroll-y: 0px;
     in-out property <bool> theme-save-failed: false;
     in-out property <string> settings-profile-json: "";
     in-out property <string> settings-profile-status: "";
@@ -2715,9 +2716,10 @@ export component MainWindow inherits Window {
                     font-size: 18px;
                     font-weight: 700;
                 }
-                ScrollView {
+                settings-scroll := ScrollView {
                     vertical-stretch: 1;
                     vertical-scrollbar-policy: ScrollBarPolicy.as-needed;
+                    content-y <=> root.settings-scroll-y;
                     VerticalLayout {
                         spacing: 12px;
                         Text {
