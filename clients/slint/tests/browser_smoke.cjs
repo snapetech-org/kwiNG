@@ -4,7 +4,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const http = require("node:http");
 const path = require("node:path");
-const { chromium } = require("playwright");
+const { chromium, firefox, webkit } = require("playwright");
 
 const webRoot = path.resolve(__dirname, "../web");
 const mimeTypes = new Map([
@@ -59,14 +59,17 @@ async function main() {
     const { server, url } = await serveWebClient();
     let browser;
     try {
-        const launchOptions = {
-            headless: true,
-            args: ["--no-sandbox", "--use-gl=swiftshader", "--enable-unsafe-swiftshader"],
-        };
-        if (process.env.KWING_CHROMIUM_EXECUTABLE_PATH) {
+        const browserName = process.env.KWING_BROWSER ?? "chromium";
+        const browserType = { chromium, firefox, webkit }[browserName];
+        assert.ok(browserType, `unsupported browser engine: ${browserName}`);
+        const launchOptions = { headless: true };
+        if (browserName === "chromium") {
+            launchOptions.args = ["--no-sandbox", "--use-gl=swiftshader", "--enable-unsafe-swiftshader"];
+        }
+        if (browserName === "chromium" && process.env.KWING_CHROMIUM_EXECUTABLE_PATH) {
             launchOptions.executablePath = process.env.KWING_CHROMIUM_EXECUTABLE_PATH;
         }
-        browser = await chromium.launch(launchOptions);
+        browser = await browserType.launch(launchOptions);
         const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
         await page.addInitScript(() => { Error.stackTraceLimit = 100; });
         const pageErrors = [];
@@ -171,7 +174,10 @@ async function main() {
         await dialog.waitFor({ state: "hidden" });
 
         assert.deepEqual(pageErrors, [], `browser page errors: ${pageErrors.join("; ")}`);
-        process.stdout.write("Chromium Slint browser smoke passed: WebAssembly canvas resize, modal focus and Escape, narrow viewport.\n");
+        assert.deepEqual(browserErrors, [], `browser console errors: ${browserErrors.join("; ")}`);
+        assert.deepEqual(httpErrors, [], `browser HTTP errors: ${httpErrors.join("; ")}`);
+        assert.deepEqual(failedRequests, [], `failed browser requests: ${failedRequests.join("; ")}`);
+        process.stdout.write(`${browserName} Slint browser smoke passed: WebAssembly canvas resize, modal focus and Escape, narrow viewport.\n`);
     } finally {
         if (browser) await browser.close();
         await new Promise(resolve => server.close(resolve));

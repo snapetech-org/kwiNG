@@ -291,8 +291,8 @@ jobs:
         run: wasm-pack build --target web --release --out-dir web/pkg
       - name: Install headless Slint input test packages
         run: npm install --prefix "$RUNNER_TEMP/kwing-slint-test" --no-save --no-package-lock --no-audit --no-fund slint-ui@1.19.1 slint-ui-dev@1.19.1 playwright@1.66.1
-      - name: Install Chromium for browser smoke test
-        run: "$RUNNER_TEMP/kwing-slint-test/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Install browser engines for browser smoke tests
+        run: "$RUNNER_TEMP/kwing-slint-test/node_modules/.bin/playwright" install --with-deps chromium firefox webkit
       - name: Test native terminal input routing
         working-directory: clients/slint
         env:
@@ -307,11 +307,14 @@ jobs:
       - name: Test browser preference storage
         working-directory: clients/slint
         run: node tests/appearance_store.cjs
-      - name: Run browser client in Chromium
+      - name: Run browser client in Chromium, Firefox, and WebKit
         working-directory: clients/slint
         env:
           NODE_PATH: ${{ runner.temp }}/kwing-slint-test/node_modules
-        run: node tests/browser_smoke.cjs
+        run: |
+          for browser in chromium firefox webkit; do
+            KWING_BROWSER="$browser" node tests/browser_smoke.cjs
+          done
       - name: Test self-contained TV bundle generation
         run: python3 -m unittest discover -s clients/slint/tests -p 'test_tv_bundle.py' -v
       - name: Upload browser client
