@@ -142,7 +142,7 @@ const ACTIONS: &[ActionDefinition] = &[
         id: "workspace.tab.new",
         label: "Open a new terminal tab",
         description: "Create an independent terminal session tab.",
-        shortcut: "",
+        shortcut: "Ctrl+Shift+T",
         search_terms: "new session workspace terminal",
     },
     ActionDefinition {
@@ -163,7 +163,7 @@ const ACTIONS: &[ActionDefinition] = &[
         id: "workspace.tab.close",
         label: "Close current terminal tab",
         description: "Review and confirm closing the current tab.",
-        shortcut: "",
+        shortcut: "Ctrl+Shift+W",
         search_terms: "remove tab session",
     },
     ActionDefinition {
@@ -392,6 +392,10 @@ fn search_with_context(query: &str, context: ActionContext) -> Vec<WorkspaceActi
             let (enabled, reason) = context.availability(action.id);
             let shortcut = if !context.app_shortcuts && action.shortcut.starts_with("Ctrl+") {
                 String::new()
+            } else if context.macos && action.id == "workspace.tab.new" {
+                "⌘+T".to_owned()
+            } else if context.macos && action.id == "workspace.tab.close" {
+                "⌘+W".to_owned()
             } else if context.macos && action.shortcut.starts_with("Ctrl+") {
                 action.shortcut.replacen("Ctrl+", "⌘+", 1)
             } else {
@@ -513,6 +517,34 @@ mod tests {
         .next()
         .expect("next tab action");
         assert_eq!(next_tab.shortcut.as_str(), "⌘+PageDown");
+
+        let new_tab = search_with_context(
+            "open a new terminal tab",
+            ActionContext {
+                app_shortcuts: true,
+                macos: true,
+                workspace_tabs_supported: true,
+                ..ActionContext::default()
+            },
+        )
+        .into_iter()
+        .next()
+        .expect("new tab action");
+        assert_eq!(new_tab.shortcut.as_str(), "⌘+T");
+
+        let close_tab = search_with_context(
+            "close current terminal tab",
+            ActionContext {
+                app_shortcuts: true,
+                macos: true,
+                workspace_tabs_supported: true,
+                ..ActionContext::default()
+            },
+        )
+        .into_iter()
+        .next()
+        .expect("close tab action");
+        assert_eq!(close_tab.shortcut.as_str(), "⌘+W");
     }
 
     #[test]

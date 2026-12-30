@@ -62,10 +62,12 @@ secret-free transfer editor; private-key actions are available only on
 supporting native platforms. It shows why a platform or session-dependent
 action is unavailable before you select it.
 
-In App shortcut mode, use **Ctrl+PageUp** and **Ctrl+PageDown** to select the
-previous or next session tab. On macOS, use **Command+PageUp** and
-**Command+PageDown**. If there is no tab on that side, the key is passed to the
-terminal when the session is ready for input.
+In App shortcut mode, use **Ctrl+Shift+T** to open a tab and **Ctrl+Shift+W**
+to request closing the current tab. Use **Ctrl+PageUp** and **Ctrl+PageDown**
+to select the previous or next tab. On macOS, use **Command+T**,
+**Command+W**, **Command+PageUp**, and **Command+PageDown**. Closing a live tab
+still asks for confirmation. If there is no tab on that side, the navigation
+key is passed to the terminal when the session is ready for input.
 
 Scroll the wheel over the terminal or use the history arrows in the status
 bar. **Latest** returns to the live prompt. These controls work in both

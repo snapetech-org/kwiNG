@@ -9,7 +9,9 @@ component PasswordInput inherits Rectangle {
     in property <color> theme-text: #e6edf3;
     in property <string> input-label: "SSH password";
     in property <string> input-placeholder: "Password is not saved";
+    in property <string> input-id: "";
     accessible-role: text-input;
+    accessible-id: root.input-id;
     accessible-label: root.input-label;
     accessible-value: "";
     accessible-placeholder-text: root.input-placeholder;
@@ -58,6 +60,7 @@ component TerminalSearchBar inherits HorizontalLayout {
         height: 38px;
         text <=> root.query;
         placeholder-text: "Search terminal scrollback";
+        accessible-id: "terminal-search-input";
         accessible-label: "Search terminal scrollback";
         edited(text) => {
             root.result-status = "";
@@ -71,11 +74,13 @@ component TerminalSearchBar inherits HorizontalLayout {
     }
     Button {
         text: "↑";
+        accessible-id: "terminal-search-previous";
         accessible-label: "Previous search match";
         clicked => { root.search(root.query, true); query-input.focus(); }
     }
     Button {
         text: "↓";
+        accessible-id: "terminal-search-next";
         accessible-label: "Next search match";
         clicked => { root.search(root.query, false); query-input.focus(); }
     }
@@ -89,6 +94,7 @@ component TerminalSearchBar inherits HorizontalLayout {
     }
     Button {
         text: "×";
+        accessible-id: "terminal-search-close";
         accessible-label: "Close terminal search";
         clicked => { root.close(); }
     }
@@ -486,6 +492,10 @@ export component MainWindow inherits Window {
             if (value == Key.PageDown) {
                 return !shift && root.workspace-tabs-supported && root.workspace-can-move-right && !root.connecting;
             }
+            if (((root.macos && !shift) || (!root.macos && shift))
+                && (value == "t" || value == "T" || value == "w" || value == "W")) {
+                return root.workspace-tabs-supported && !root.connecting;
+            }
             if (shift && (value == "c" || value == "C" || value == "p" || value == "P")) { return true; }
             if (value == "f" || value == "+" || value == "=" || value == "-" || value == "0") { return true; }
         }
@@ -513,6 +523,16 @@ export component MainWindow inherits Window {
                 else if (value == Key.PageDown) {
                     root.handled-workspace-tab-shortcut = value;
                     root.run-workspace-action("workspace.tab.select-next");
+                }
+                else if (((root.macos && !shift) || (!root.macos && shift))
+                    && (value == "t" || value == "T")) {
+                    root.handled-workspace-tab-shortcut = value;
+                    root.run-workspace-action("workspace.tab.new");
+                }
+                else if (((root.macos && !shift) || (!root.macos && shift))
+                    && (value == "w" || value == "W")) {
+                    root.handled-workspace-tab-shortcut = value;
+                    root.run-workspace-action("workspace.tab.close");
                 }
                 else if (value == "f") { root.open-search(); }
                 else if (value == "+" || value == "=") { root.zoom(1); }
@@ -678,6 +698,7 @@ export component MainWindow inherits Window {
                 }
                 Button {
                     text: "Settings";
+                    accessible-id: "settings-open";
                     accessible-label: "Open appearance settings";
                     enabled: !root.modal-active;
                     clicked => { root.settings-visible = true; }
@@ -699,16 +720,19 @@ export component MainWindow inherits Window {
                 if root.local-supported && !root.session-active && !root.connecting: Button {
                     enabled: !root.modal-active;
                     text: "Local shell";
+                    accessible-id: "session-local-shell";
                     clicked => { root.open-local(); terminal-area.focus(); }
                 }
                 if root.ssh-supported: Button {
                     enabled: !root.modal-active && !root.connecting && !(root.gateway-supported && root.session-active);
                     text: "Connect SSH";
+                    accessible-id: "session-connect-ssh";
                     clicked => { root.open-panel(); }
                 }
                 if root.ssh-supported: Button {
                     enabled: !root.modal-active && (root.connecting || root.session-active);
                     text: root.connecting ? "Cancel" : "Disconnect";
+                    accessible-id: "session-disconnect";
                     clicked => {
                         if (root.connecting) {
                             root.disconnect-session();
@@ -773,6 +797,7 @@ export component MainWindow inherits Window {
                     Button {
                         enabled: !root.modal-active && !root.connecting && !(root.gateway-supported && root.session-active);
                         text: "Connect to SSH host";
+                        accessible-id: "session-connect-ssh-sidebar";
                         visible: root.ssh-supported;
                         clicked => { root.open-panel(); }
                     }
@@ -850,6 +875,7 @@ export component MainWindow inherits Window {
                             Button {
                                 text: "−";
                                 width: 34px;
+                                accessible-id: "terminal-zoom-out";
                                 accessible-label: "Decrease terminal font size";
                                 enabled: !root.modal-active && root.font-pt > 6;
                                 clicked => { root.zoom(-0.5); }
@@ -858,12 +884,14 @@ export component MainWindow inherits Window {
                                 enabled: !root.modal-active;
                                 text: root.font-pt + " pt";
                                 width: 68px;
+                                accessible-id: "terminal-zoom-reset";
                                 accessible-label: "Reset zoom to " + root.default-font-pt + " points";
                                 clicked => { root.zoom(root.default-font-pt - root.font-pt); }
                             }
                             Button {
                                 text: "+";
                                 width: 34px;
+                                accessible-id: "terminal-zoom-in";
                                 accessible-label: "Increase terminal font size";
                                 enabled: !root.modal-active && root.font-pt < 72;
                                 clicked => { root.zoom(0.5); }
@@ -871,12 +899,14 @@ export component MainWindow inherits Window {
                             Button {
                                 text: root.save-failed ? "Retry Save" : root.font-pt == root.default-font-pt ? "Default" : "Set Default";
                                 enabled: !root.modal-active && root.font-pt != root.default-font-pt;
+                                accessible-id: "terminal-font-set-default";
                                 accessible-label: "Use " + root.font-pt + " points as the default font size";
                                 clicked => { root.save-font-as-default(); }
                             }
                             Button {
                                 enabled: !root.modal-active;
                                 text: root.shortcut-save-failed ? "Retry save" : root.app-shortcuts ? "App" : "CLI";
+                                accessible-id: "terminal-shortcut-mode";
                                 accessible-label: root.shortcut-save-failed
                                     ? "Shortcut mode was not saved. Retry saving the current mode"
                                     : root.app-shortcuts
@@ -889,6 +919,7 @@ export component MainWindow inherits Window {
                             Button {
                                 enabled: !root.modal-active;
                                 text: "Find";
+                                accessible-id: "terminal-find-open";
                                 accessible-label: "Find text in terminal scrollback";
                                 clicked => { root.open-search(); }
                             }
@@ -896,6 +927,7 @@ export component MainWindow inherits Window {
                                 enabled: !root.modal-active;
                                 text: root.width < 720px ? "⋯" : "Actions";
                                 width: root.width < 720px ? 34px : 68px;
+                                accessible-id: "terminal-actions-open";
                                 accessible-label: "Open searchable terminal actions";
                                 clicked => { root.open-action-palette(); }
                             }
@@ -990,6 +1022,7 @@ export component MainWindow inherits Window {
                                 text: "Ctrl+C";
                                 width: 48px;
                                 height: 40px;
+                                accessible-id: "mobile-key-control-c";
                                 clicked => { root.tap-terminal-key("c", "", true, false, false); }
                             }
                             Button {
@@ -997,6 +1030,7 @@ export component MainWindow inherits Window {
                                 text: "Ctrl+D";
                                 width: 48px;
                                 height: 40px;
+                                accessible-id: "mobile-key-control-d";
                                 clicked => { root.tap-terminal-key("d", "", true, false, false); }
                             }
                             Button {
@@ -1004,6 +1038,7 @@ export component MainWindow inherits Window {
                                 text: "↑";
                                 width: 30px;
                                 height: 40px;
+                                accessible-id: "mobile-key-up";
                                 accessible-label: "Up arrow";
                                 clicked => { root.tap-terminal-key("", "up", false, false, false); }
                             }
@@ -1012,6 +1047,7 @@ export component MainWindow inherits Window {
                                 text: "↓";
                                 width: 30px;
                                 height: 40px;
+                                accessible-id: "mobile-key-down";
                                 accessible-label: "Down arrow";
                                 clicked => { root.tap-terminal-key("", "down", false, false, false); }
                             }
@@ -1020,6 +1056,7 @@ export component MainWindow inherits Window {
                                 text: "←";
                                 width: 30px;
                                 height: 40px;
+                                accessible-id: "mobile-key-left";
                                 accessible-label: "Left arrow";
                                 clicked => { root.tap-terminal-key("", "left", false, false, false); }
                             }
@@ -1028,6 +1065,7 @@ export component MainWindow inherits Window {
                                 text: "→";
                                 width: 30px;
                                 height: 40px;
+                                accessible-id: "mobile-key-right";
                                 accessible-label: "Right arrow";
                                 clicked => { root.tap-terminal-key("", "right", false, false, false); }
                             }
@@ -1258,6 +1296,7 @@ export component MainWindow inherits Window {
                 Button {
                     enabled: !root.modal-active && !root.connecting;
                     text: "Select";
+                    accessible-id: "terminal-review-open";
                     accessible-label: "Select, search and copy terminal output";
                     clicked => { root.open-review(0, 0, 0, 0); }
                 }
@@ -1265,6 +1304,7 @@ export component MainWindow inherits Window {
                     width: 38px;
                     enabled: !root.modal-active && root.history-offset < root.history-lines;
                     text: "↑";
+                    accessible-id: "terminal-history-older";
                     accessible-label: "Previous page of terminal history";
                     clicked => { root.scroll-history(root.page-lines); terminal-area.focus(); }
                 }
@@ -1272,12 +1312,14 @@ export component MainWindow inherits Window {
                     width: 38px;
                     enabled: !root.modal-active;
                     text: "↓";
+                    accessible-id: "terminal-history-newer";
                     accessible-label: "Next page of terminal history";
                     clicked => { root.scroll-history(-root.page-lines); terminal-area.focus(); }
                 }
                 if root.history-offset > 0 && !root.alternate-screen: Button {
                     enabled: !root.modal-active;
                     text: "Latest";
+                    accessible-id: "terminal-history-latest";
                     accessible-label: "Return to the latest terminal output";
                     clicked => { root.history-offset = 0; terminal-area.focus(); }
                 }
@@ -1314,18 +1356,21 @@ export component MainWindow inherits Window {
                     min-width: 0px;
                     horizontal-stretch: 1;
                     placeholder-text: "Find exact text";
+                    accessible-id: "terminal-review-search-input";
                     accessible-label: "Find exact text in the snapshot";
                     edited => { root.review-index = -1; root.review-count = ""; }
                     accepted => { root.review-search(self.text, false); }
                 }
                 Button {
                     text: "↑"; width: 36px;
+                    accessible-id: "terminal-review-search-previous";
                     accessible-label: "Previous occurrence";
                     enabled: !review-query.text.is-empty;
                     clicked => { root.review-search(review-query.text, true); }
                 }
                 Button {
                     text: "↓"; width: 36px;
+                    accessible-id: "terminal-review-search-next";
                     accessible-label: "Next occurrence";
                     enabled: !review-query.text.is-empty;
                     clicked => { root.review-search(review-query.text, false); }
@@ -1350,9 +1395,9 @@ export component MainWindow inherits Window {
             }
             HorizontalLayout {
                 spacing: 4px;
-                Button { text: "Select all"; clicked => { selection.focus(); selection.select-all(); } }
-                Button { text: "Copy"; accessible-label: "Copy selected text"; clicked => { selection.copy(); selection.focus(); } }
-                Button { text: "Done"; clicked => { root.dismiss-review(); } }
+                Button { text: "Select all"; accessible-id: "terminal-review-select-all"; clicked => { selection.focus(); selection.select-all(); } }
+                Button { text: "Copy"; accessible-id: "terminal-review-copy"; accessible-label: "Copy selected text"; clicked => { selection.copy(); selection.focus(); } }
+                Button { text: "Done"; accessible-id: "terminal-review-done"; clicked => { root.dismiss-review(); } }
             }
         }
     }
@@ -1388,10 +1433,12 @@ export component MainWindow inherits Window {
                     spacing: 8px;
                     keep := Button {
                         text: "Keep session";
+                        accessible-id: "session-disconnect-cancel";
                         clicked => { root.keep-session(); }
                     }
                     Button {
                         text: "Disconnect";
+                        accessible-id: "session-disconnect-confirm";
                         clicked => {
                             root.keep-session();
                             if (root.session-active && !root.connecting) { root.disconnect-session(); }
@@ -1446,9 +1493,10 @@ export component MainWindow inherits Window {
                 HorizontalLayout {
                     spacing: 8px;
                     Rectangle { horizontal-stretch: 1; }
-                    Button { text: "Cancel"; clicked => { root.dismiss-link-review(); } }
+                    Button { text: "Cancel"; accessible-id: "terminal-link-cancel"; clicked => { root.dismiss-link-review(); } }
                     open-link-button := Button {
                         text: "Open link";
+                        accessible-id: "terminal-link-open";
                         clicked => {
                             let opened = root.open-terminal-link(root.terminal-link-url);
                             root.status = opened ? "Opened terminal link." : "Could not open terminal link.";
@@ -1491,9 +1539,10 @@ export component MainWindow inherits Window {
                 }
                 HorizontalLayout {
                     spacing: 8px;
-                    Button { text: "Keep tab"; clicked => { root.close-tab-review-visible = false; terminal-area.focus(); } }
+                    Button { text: "Keep tab"; accessible-id: "workspace-tab-close-cancel"; clicked => { root.close-tab-review-visible = false; terminal-area.focus(); } }
                     Button {
                         text: "Close tab";
+                        accessible-id: "workspace-tab-close-confirm";
                         clicked => { root.close-tab-review-visible = false; root.confirm-close-workspace-tab(); }
                     }
                 }
@@ -1562,6 +1611,7 @@ export component MainWindow inherits Window {
                     theme-background: root.terminal-background;
                     theme-border: root.border-color;
                     theme-text: root.primary-text;
+                        input-id: "ssh-auth-secret-response";
                     visible: !root.authentication-echo;
                     text <=> root.authentication-response;
                     input-label: root.authentication-prompt;
@@ -1573,10 +1623,12 @@ export component MainWindow inherits Window {
                     Rectangle { horizontal-stretch: 1; }
                     Button {
                         text: "Cancel connection";
+                        accessible-id: "ssh-auth-cancel";
                         clicked => { root.cancel-ssh-authentication(); }
                     }
                     Button {
                         text: "Continue";
+                        accessible-id: "ssh-auth-continue";
                         clicked => {
                             root.submit-ssh-authentication(root.authentication-response);
                             root.authentication-response = "";
@@ -1634,6 +1686,7 @@ export component MainWindow inherits Window {
                         model: root.saved-profiles;
                         current-value: root.selected-profile;
                         enabled: root.saved-profiles.length > 0;
+                        accessible-id: "ssh-profile-select";
                         accessible-label: "Saved SSH connection profiles";
                         selected(value) => {
                             root.selected-profile = value;
@@ -1643,6 +1696,7 @@ export component MainWindow inherits Window {
                     LineEdit {
                         text <=> root.profile-name;
                         placeholder-text: "Profile name";
+                        accessible-id: "ssh-profile-name";
                         accessible-label: "Connection profile name";
                         height: 42px;
                     }
@@ -1650,6 +1704,7 @@ export component MainWindow inherits Window {
                         spacing: 8px;
                         Button {
                             text: "Save profile";
+                        accessible-id: "ssh-profile-save";
                             enabled: !root.ssh-host.is-empty && !root.ssh-user.is-empty && !root.ssh-fingerprint.is-empty;
                             clicked => {
                                 root.save-profile(root.profile-name, root.ssh-host, root.ssh-port, root.ssh-user, root.ssh-fingerprint, root.gateway-url);
@@ -1657,6 +1712,7 @@ export component MainWindow inherits Window {
                         }
                         Button {
                             text: "Remove profile";
+                        accessible-id: "ssh-profile-remove";
                             enabled: !root.selected-profile.is-empty;
                             clicked => { root.remove-profile(root.selected-profile); }
                         }
@@ -1670,6 +1726,7 @@ export component MainWindow inherits Window {
                     }
                     profile-transfer-editor := TextEdit {
                         text <=> root.profile-transfer-json;
+                        accessible-id: "ssh-profile-json";
                         accessible-label: "Connection profile JSON import and export";
                         height: 120px;
                     }
@@ -1681,10 +1738,12 @@ export component MainWindow inherits Window {
                         spacing: 8px;
                         Button {
                             text: "Export profile JSON";
+                        accessible-id: "ssh-profile-export";
                             clicked => { root.profile-transfer-json = root.export-profiles(); }
                         }
                         Button {
                             text: "Copy profile JSON";
+                        accessible-id: "ssh-profile-copy";
                             enabled: !root.profile-transfer-json.is-empty;
                             clicked => {
                                 profile-transfer-editor.focus();
@@ -1694,6 +1753,7 @@ export component MainWindow inherits Window {
                         }
                         Button {
                             text: "Import profile JSON";
+                        accessible-id: "ssh-profile-import";
                             enabled: !root.profile-transfer-json.is-empty;
                             clicked => { root.import-profiles(root.profile-transfer-json, root.replace-profiles-on-import); }
                         }
@@ -1710,6 +1770,7 @@ export component MainWindow inherits Window {
                         visible: root.gateway-supported;
                         text <=> root.gateway-url;
                         placeholder-text: "HTTPS gateway URL";
+                        accessible-id: "ssh-gateway-url";
                         accessible-label: "HTTPS gateway URL";
                         height: 42px;
                     }
@@ -1719,12 +1780,14 @@ export component MainWindow inherits Window {
                         theme-text: root.primary-text;
                         visible: root.gateway-supported;
                         text <=> root.gateway-token;
+                        input-id: "ssh-gateway-token";
                         input-label: "Gateway access token";
                         input-placeholder: "Gateway token is not saved";
                     }
                     host-input := LineEdit {
                         text <=> root.ssh-host;
                         placeholder-text: "Host name or IP address";
+                        accessible-id: "ssh-host";
                         accessible-label: "SSH host name or IP address";
                         height: 42px;
                     }
@@ -1733,6 +1796,7 @@ export component MainWindow inherits Window {
                         port-input := LineEdit {
                             text <=> root.ssh-port;
                             placeholder-text: "Port";
+                            accessible-id: "ssh-port";
                             accessible-label: "SSH port";
                             width: 100px;
                             height: 42px;
@@ -1740,6 +1804,7 @@ export component MainWindow inherits Window {
                         LineEdit {
                             text <=> root.ssh-user;
                             placeholder-text: "User name";
+                            accessible-id: "ssh-user";
                             accessible-label: "SSH user name";
                             horizontal-stretch: 1;
                             height: 42px;
@@ -1755,11 +1820,13 @@ export component MainWindow inherits Window {
                     LineEdit {
                         text <=> root.ssh-fingerprint;
                         placeholder-text: "SHA256 host-key fingerprint";
+                        accessible-id: "ssh-host-key-fingerprint";
                         accessible-label: "Expected SSH host-key SHA256 fingerprint";
                         height: 42px;
                     }
                     Button {
                         text: "Use saved host key";
+                        accessible-id: "ssh-host-key-load";
                         enabled: !root.ssh-host.is-empty;
                         clicked => {
                             let saved = root.lookup-host-key(root.ssh-host, root.ssh-port);
@@ -1792,6 +1859,7 @@ export component MainWindow inherits Window {
                         spacing: 8px;
                         Button {
                             text: "Choose private-key file";
+                            accessible-id: "ssh-private-key-import";
                             clicked => { root.import-ssh-private-key(); }
                         }
                         Text {
@@ -1803,6 +1871,7 @@ export component MainWindow inherits Window {
                         Button {
                             visible: root.ssh-private-key-selected;
                             text: "Clear key";
+                            accessible-id: "ssh-private-key-clear";
                             clicked => {
                                 root.clear-ssh-private-key();
                                 root.ssh-private-key-selected = false;
@@ -1816,6 +1885,7 @@ export component MainWindow inherits Window {
                         theme-text: root.primary-text;
                         visible: root.use-ssh-private-key;
                         text <=> root.ssh-private-key-passphrase;
+                        input-id: "ssh-private-key-passphrase";
                         input-label: "SSH private-key passphrase";
                         input-placeholder: "Passphrase is not saved";
                     }
@@ -1825,6 +1895,7 @@ export component MainWindow inherits Window {
                         theme-text: root.primary-text;
                         visible: !root.use-ssh-agent && !root.use-ssh-keyboard-interactive && !root.use-ssh-private-key;
                         text <=> root.ssh-password;
+                        input-id: "ssh-password";
                         input-label: "SSH password";
                     }
                     CheckBox {
@@ -1841,12 +1912,14 @@ export component MainWindow inherits Window {
                         Button {
                             text: "Load saved password";
                             enabled: !root.ssh-host.is-empty && !root.ssh-user.is-empty;
+                            accessible-id: "ssh-password-load";
                             accessible-label: "Load the saved SSH password for this host and user";
                             clicked => { root.load-ssh-password(root.ssh-host, root.ssh-port, root.ssh-user); }
                         }
                         Button {
                             text: "Forget saved password";
                             enabled: !root.ssh-host.is-empty && !root.ssh-user.is-empty;
+                            accessible-id: "ssh-password-forget";
                             accessible-label: "Forget the saved SSH password for this host and user";
                             clicked => { root.forget-ssh-password(root.ssh-host, root.ssh-port, root.ssh-user); }
                         }
@@ -1866,10 +1939,12 @@ export component MainWindow inherits Window {
                         Rectangle { horizontal-stretch: 1; }
                         Button {
                             text: "Cancel";
+                            accessible-id: "ssh-connect-cancel";
                             clicked => { root.cancel-panel(); }
                         }
                         Button {
                             text: "Connect";
+                            accessible-id: "ssh-connect-submit";
                             enabled: !root.connecting && (!root.session-active || replace-session.checked) && (!root.use-ssh-private-key || root.ssh-private-key-selected);
                             clicked => {
                                 root.connect-ssh(root.gateway-url, root.gateway-token, root.ssh-host, root.ssh-port, root.ssh-user, root.ssh-fingerprint, root.ssh-password, root.use-ssh-agent, root.use-ssh-keyboard-interactive, root.use-ssh-private-key, root.ssh-private-key-passphrase, root.remember-ssh-password);
@@ -1918,6 +1993,7 @@ export component MainWindow inherits Window {
                 theme-choice := ComboBox {
                     model: ["Dark", "Light", "High contrast"];
                     current-value: root.theme-name;
+                    accessible-id: "settings-theme";
                     accessible-label: "Application and terminal color theme";
                     selected(value) => {
                         root.theme-name = value;
@@ -1936,6 +2012,7 @@ export component MainWindow inherits Window {
                     Rectangle { horizontal-stretch: 1; }
                     Button {
                         text: "Close";
+                        accessible-id: "settings-close";
                         clicked => { root.settings-visible = false; }
                     }
                 }
@@ -1977,6 +2054,7 @@ export component MainWindow inherits Window {
                 action-search := LineEdit {
                     text <=> root.action-query;
                     placeholder-text: "Search actions by name or task";
+                    accessible-id: "action-search-input";
                     accessible-label: "Search terminal actions by name or task";
                     key-pressed(event) => {
                         if (event.text == Key.Escape) { root.close-action-palette(); accept }

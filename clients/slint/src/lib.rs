@@ -468,7 +468,61 @@ mod accessibility_tests {
         .next()
         .expect("theme selector in Slint accessibility tree");
         assert_eq!(theme.accessible_role(), Some(AccessibleRole::Combobox));
+        assert_eq!(theme.accessible_id().unwrap().as_str(), "settings-theme");
         assert_eq!(theme.accessible_value().unwrap().as_str(), "Dark");
+    }
+
+    #[test]
+    fn terminal_toolbar_controls_expose_stable_accessible_ids() {
+        i_slint_backend_testing::init_no_event_loop();
+
+        let window = MainWindow::new().expect("create Slint toolbar accessibility test window");
+        for (label, accessible_id) in [
+            ("Open appearance settings", "settings-open"),
+            ("Find text in terminal scrollback", "terminal-find-open"),
+            ("Open searchable terminal actions", "terminal-actions-open"),
+            (
+                "Select, search and copy terminal output",
+                "terminal-review-open",
+            ),
+        ] {
+            let control = ElementHandle::find_by_accessible_label(&window, label)
+                .next()
+                .unwrap_or_else(|| panic!("toolbar control {label}"));
+            assert_eq!(control.accessible_id().unwrap().as_str(), accessible_id);
+        }
+    }
+
+    #[test]
+    fn ssh_connection_fields_expose_stable_accessible_ids() {
+        i_slint_backend_testing::init_no_event_loop();
+
+        let window = MainWindow::new().expect("create Slint SSH accessibility test window");
+        window.set_ssh_supported(true);
+        window.set_connection_panel_visible(true);
+
+        let profiles =
+            ElementHandle::find_by_accessible_label(&window, "Saved SSH connection profiles")
+                .next()
+                .expect("saved SSH profiles selector");
+        assert_eq!(profiles.accessible_role(), Some(AccessibleRole::Combobox));
+        assert_eq!(
+            profiles.accessible_id().unwrap().as_str(),
+            "ssh-profile-select"
+        );
+
+        let profile_name =
+            ElementHandle::find_by_accessible_label(&window, "Connection profile name")
+                .next()
+                .expect("SSH profile-name field");
+        assert_eq!(
+            profile_name.accessible_role(),
+            Some(AccessibleRole::TextInput)
+        );
+        assert_eq!(
+            profile_name.accessible_id().unwrap().as_str(),
+            "ssh-profile-name"
+        );
     }
 
     #[test]
@@ -502,6 +556,10 @@ mod accessibility_tests {
         .next()
         .expect("action search field");
         assert_eq!(query.accessible_role(), Some(AccessibleRole::TextInput));
+        assert_eq!(
+            query.accessible_id().unwrap().as_str(),
+            "action-search-input"
+        );
 
         let action = ElementHandle::find_by_accessible_label(&window, "Find in scrollback")
             .next()

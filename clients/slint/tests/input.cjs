@@ -164,14 +164,24 @@ try {
     assert.deepEqual(events.splice(0), [[keys.page, "page-up", true, false, true]]);
     chord([keys.ctrl], keys.page);
     chord([keys.ctrl], keys.page_down);
+    chord([keys.ctrl, keys.shift], "t");
+    chord([keys.ctrl, keys.shift], "w");
     assert.deepEqual(workspaceActionIds.splice(0), [
         "workspace.tab.select-previous",
         "workspace.tab.select-next",
+        "workspace.tab.new",
+        "workspace.tab.close",
     ]);
     assert.deepEqual(events.splice(0), []);
     window.macos = true;
     chord([keys.meta], keys.page_down);
-    assert.deepEqual(workspaceActionIds.splice(0), ["workspace.tab.select-next"]);
+    chord([keys.meta], "t");
+    chord([keys.meta], "w");
+    assert.deepEqual(workspaceActionIds.splice(0), [
+        "workspace.tab.select-next",
+        "workspace.tab.new",
+        "workspace.tab.close",
+    ]);
     assert.deepEqual(events.splice(0), []);
     window.macos = false;
     window.workspace_can_move_left = false;
