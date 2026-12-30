@@ -162,7 +162,7 @@ def create_windows_bundle(binary: Path, stage: Path, version: str) -> None:
         REPO_ROOT / "clients/slint/packaging/uninstall-windows.ps1",
         stage / "uninstall.ps1",
     )
-    (stage / "version.txt").write_text(version + "\n", encoding="utf-8")
+    (stage / "version.txt").write_bytes((version + "\n").encode("utf-8"))
 
 
 def create_macos_bundle(binary: Path, stage: Path, version: str) -> None:
