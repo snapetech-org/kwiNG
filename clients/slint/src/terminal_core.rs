@@ -668,21 +668,28 @@ impl TerminalCore {
                     .map_or(-1, |position| {
                         i32::from(position.x.min(columns.saturating_sub(1)))
                     });
+                let accessible_value = accessible_line.trim_end().to_owned();
+                let accessible_label = match semantic_prompt {
+                    RowSemanticPrompt::Prompt => "Shell prompt",
+                    RowSemanticPrompt::Continuation => "Continuation prompt",
+                    RowSemanticPrompt::None => "",
+                };
+                let accessible_line = match accessible_label {
+                    "Shell prompt" => format!("Prompt: {accessible_value}"),
+                    "Continuation prompt" => {
+                        format!("Prompt continuation: {accessible_value}")
+                    }
+                    _ => accessible_value.clone(),
+                };
                 rendered_rows.push(TerminalRow {
                     columns: i32::from(columns),
                     cursor_column,
                     cursor_visible,
                     search_highlight: selected_search_row == Some(absolute_row),
+                    accessible_label: accessible_label.into(),
+                    accessible_value: accessible_value.into(),
                     segments: Rc::new(slint::VecModel::from(segments)).into(),
                 });
-                let accessible_line = accessible_line.trim_end();
-                let accessible_line = match semantic_prompt {
-                    RowSemanticPrompt::Prompt => format!("Prompt: {accessible_line}"),
-                    RowSemanticPrompt::Continuation => {
-                        format!("Prompt continuation: {accessible_line}")
-                    }
-                    RowSemanticPrompt::None => accessible_line.to_owned(),
-                };
                 accessible_rows.push(accessible_line);
             }
         }
@@ -1388,7 +1395,9 @@ mod tests {
         let mut terminal = TerminalCore::new(2, 32);
         terminal.process(b"\x1b]133;A\x07user@host$ \x1b]133;B\x07whoami\x1b]133;C\x07\r\nuser");
 
-        let (accessible_text, _, _) = terminal.render().unwrap();
+        let (accessible_text, rows, _) = terminal.render().unwrap();
+        assert_eq!(rows[0].accessible_label.as_str(), "Shell prompt");
+        assert_eq!(rows[0].accessible_value.as_str(), "user@host$ whoami");
         assert!(accessible_text.starts_with("Prompt: user@host$ whoami"));
         assert!(accessible_text.contains("\nuser"));
     }
