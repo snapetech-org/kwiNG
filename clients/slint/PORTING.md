@@ -25,7 +25,7 @@ what the Slint tree actually implements.
 
 | Platform | Current evidence | Still required |
 | --- | --- | --- |
-| Linux desktop | Hosted x64 and arm64 Ubuntu build lanes; Slint Winit uses X11/Wayland; SSH password storage uses Secret Service | KDE, GNOME, other Wayland compositors, X11, Flatpak, Secret Service runtime, accessibility, IME, packaging and install/upgrade checks. |
+| Linux desktop | Hosted x64 and arm64 Ubuntu build lanes; X11 window launch smoke; headless Weston launch verifies a committed Wayland surface; SSH password storage uses Secret Service | KDE, GNOME, other desktop sessions, compositor-specific behavior, Flatpak, Secret Service runtime, accessibility, IME, packaging and install/upgrade checks. |
 | Windows | Hosted desktop build lane; SSH password storage uses Windows Credential Manager | Native input, fonts, credential-store runtime, screen readers, installer/portable packaging, upgrade and rollback. |
 | macOS | Hosted native desktop build lane; Apple Silicon runners also cross-build x86_64; SSH password storage uses Keychain | arm64 and Intel runtime qualification, Keychain runtime, VoiceOver, native input/menu behavior, signed and notarized package. |
 | FreeBSD and other BSDs | Hosted release builds passed on FreeBSD 15.2, NetBSD 11.1 and OpenBSD 8.0 at `a97b07f`; SSH password storage uses Secret Service where available | Qualify local PTY, display/compositor integration, Secret Service runtime, input, accessibility, packages and physical devices. |
