@@ -105,6 +105,15 @@ impl TerminalCore {
         terminal
             .set_default_bg_color(Some(background))
             .expect("libghostty-vt rejected the default background");
+        let mut device_attributes = ghostty_vt::terminal::DeviceAttributes::default();
+        device_attributes.primary = ghostty_vt::terminal::PrimaryDeviceAttributes::new(
+            ghostty_vt::terminal::ConformanceLevel::LEVEL_2,
+            &[
+                ghostty_vt::terminal::DeviceAttributeFeature::SIXEL,
+                ghostty_vt::terminal::DeviceAttributeFeature::ANSI_COLOR,
+            ],
+        );
+        terminal.set_device_attributes(Some(device_attributes));
         terminal.set_clipboard_write_policy(ghostty_vt::terminal::ClipboardWritePolicy::Deny);
         terminal
             .set_clipboard_write_max_bytes(Some(1024 * 1024))
@@ -1829,6 +1838,13 @@ mod tests {
         let events = terminal.process(b"\x1b[?1;2S\x1b[?1;1;0S");
         assert!(events.contains(&super::Event::PtyWrite(b"\x1b[?1;0;256S".to_vec())));
         assert!(events.contains(&super::Event::PtyWrite(b"\x1b[?1;0;256S".to_vec())));
+    }
+
+    #[test]
+    fn advertises_sixel_support_in_primary_device_attributes() {
+        let mut terminal = TerminalCore::new(4, 8);
+        let events = terminal.process(b"\x1b[c");
+        assert!(events.contains(&super::Event::PtyWrite(b"\x1b[?62;4;22c".to_vec())));
     }
 
     #[test]
