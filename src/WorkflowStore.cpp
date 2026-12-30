@@ -1225,6 +1225,134 @@ QStringList savedSshCommand(const QString &name, bool reconnect)
     command.append(destination);
     return command;
 }
+
+QVariantMap knownHostKeyReview(const QString &destination, int port, const QString &knownHostsFile)
+{
+    const auto invalid = [](const QString &error) {
+        return QVariantMap{{QStringLiteral("valid"), false}, {QStringLiteral("error"), error},
+                           {QStringLiteral("keys"), QVariantList{}}};
+    };
+    if (!validDestination(destination) || port < 1 || port > 65535)
+        return invalid(i18n("Enter a valid SSH destination and port."));
+
+    QString hostname = destination;
+    const auto at = hostname.lastIndexOf(QLatin1Char('@'));
+    if (at >= 0) hostname = hostname.mid(at + 1);
+    const QString target = port == 22 ? hostname : QStringLiteral("[%1]:%2").arg(hostname).arg(port);
+    const QString path = knownHostsFile.isEmpty()
+        ? QDir(QDir::homePath()).filePath(QStringLiteral(".ssh/known_hosts"))
+        : QFileInfo(knownHostsFile).absoluteFilePath();
+    const QFileInfo info(path);
+    if (info.isSymLink() || (info.exists() && (!info.isFile() || info.size() > 16 * 1024 * 1024)))
+        return invalid(i18n("The selected known-hosts path is not a regular file or exceeds the review limit."));
+
+    QByteArray contents;
+    if (info.exists()) {
+        QFile file(path);
+        if (!file.open(QIODevice::ReadOnly)) return invalid(i18n("The known-hosts file could not be read."));
+        contents = file.read(16 * 1024 * 1024 + 1);
+        if (contents.size() > 16 * 1024 * 1024 || file.error() != QFileDevice::NoError)
+            return invalid(i18n("The known-hosts file changed or exceeds the review limit."));
+    }
+    QCryptographicHash revisionHash(QCryptographicHash::Sha256);
+    revisionHash.addData(path.toUtf8());
+    revisionHash.addData(QByteArrayView("\0", 1));
+    revisionHash.addData(target.toUtf8());
+    revisionHash.addData(QByteArrayView("\0", 1));
+    revisionHash.addData(info.exists() ? QByteArrayView("present", 7) : QByteArrayView("missing", 7));
+    revisionHash.addData(contents);
+    const auto revision = QString::fromLatin1(revisionHash.result().toHex());
+    if (!info.exists()) {
+        return {{QStringLiteral("valid"), true}, {QStringLiteral("status"), QStringLiteral("unknown")},
+                {QStringLiteral("hasEntries"), false}, {QStringLiteral("destination"), destination},
+                {QStringLiteral("port"), port},
+                {QStringLiteral("target"), target}, {QStringLiteral("knownHostsFile"), path},
+                {QStringLiteral("keys"), QVariantList{}}, {QStringLiteral("revision"), revision}};
+    }
+
+    const auto executable = QStandardPaths::findExecutable(QStringLiteral("ssh-keygen"));
+    if (executable.isEmpty()) return invalid(i18n("OpenSSH ssh-keygen is unavailable on this machine."));
+    QProcess process;
+    process.setProgram(executable);
+    process.setArguments({QStringLiteral("-F"), target, QStringLiteral("-f"), path});
+    process.setStandardInputFile(QProcess::nullDevice());
+    process.setProcessChannelMode(QProcess::SeparateChannels);
+    process.start();
+    if (!process.waitForStarted(1000)) return invalid(i18n("OpenSSH ssh-keygen could not be started."));
+    if (!process.waitForFinished(5000)) {
+        process.kill();
+        process.waitForFinished(1000);
+        return invalid(i18n("Known-host lookup timed out."));
+    }
+    const auto output = process.readAllStandardOutput();
+    if (output.size() > 1024 * 1024) return invalid(i18n("Known-host lookup returned too much data."));
+    if (process.exitStatus() != QProcess::NormalExit || (process.exitCode() != 0 && process.exitCode() != 1))
+        return invalid(i18n("OpenSSH could not inspect this known-host entry."));
+
+    QVariantList keys;
+    QSet<QString> seen;
+    bool revoked = false;
+    for (const auto &line : QString::fromUtf8(output).split(QLatin1Char('\n'), Qt::SkipEmptyParts)) {
+        if (line.startsWith(QLatin1Char('#'))) continue;
+        const auto parts = line.simplified().split(QLatin1Char(' '), Qt::SkipEmptyParts);
+        const int keyTypeIndex = !parts.isEmpty() && parts.first().startsWith(QLatin1Char('@')) ? 2 : 1;
+        if (parts.size() <= keyTypeIndex + 1) continue;
+        const auto keyType = parts.at(keyTypeIndex);
+        const auto keyBytes = QByteArray::fromBase64(parts.at(keyTypeIndex + 1).toLatin1());
+        if (keyBytes.isEmpty()) continue;
+        QByteArray fingerprintBytes = QCryptographicHash::hash(keyBytes, QCryptographicHash::Sha256).toBase64();
+        while (fingerprintBytes.endsWith('=')) fingerprintBytes.chop(1);
+        const QString fingerprint = QString(QStringLiteral("SHA256:") + QString::fromLatin1(fingerprintBytes));
+        const auto marker = keyTypeIndex > 0 && parts.first().startsWith(QLatin1Char('@')) ? parts.first() : QString{};
+        const QString unique = QString(marker + QLatin1Char('|') + keyType + QLatin1Char('|') + fingerprint);
+        if (seen.contains(unique)) continue;
+        seen.insert(unique);
+        revoked |= marker == QLatin1String("@revoked");
+        const QString comment = QString(parts.mid(keyTypeIndex + 2).join(QLatin1Char(' ')));
+        QVariantMap key;
+        key.insert(QStringLiteral("type"), keyType);
+        key.insert(QStringLiteral("fingerprint"), fingerprint);
+        key.insert(QStringLiteral("marker"), marker);
+        key.insert(QStringLiteral("comment"), QVariant(comment));
+        keys.append(key);
+    }
+    return {{QStringLiteral("valid"), true},
+            {QStringLiteral("status"), keys.isEmpty() ? QStringLiteral("unknown") : revoked ? QStringLiteral("revoked") : QStringLiteral("trusted")},
+            {QStringLiteral("hasEntries"), !keys.isEmpty()}, {QStringLiteral("destination"), destination},
+            {QStringLiteral("port"), port},
+            {QStringLiteral("target"), target}, {QStringLiteral("knownHostsFile"), path},
+            {QStringLiteral("keys"), keys}, {QStringLiteral("revision"), revision}};
+}
+
+bool removeKnownHostKeys(const QString &destination, int port, const QString &revision, bool confirmed,
+                         const QString &knownHostsFile)
+{
+    if (!confirmed || revision.isEmpty()) return false;
+    const auto review = knownHostKeyReview(destination, port, knownHostsFile);
+    if (!review.value(QStringLiteral("valid")).toBool() || !review.value(QStringLiteral("hasEntries")).toBool()
+        || review.value(QStringLiteral("revision")).toString() != revision) return false;
+    const auto executable = QStandardPaths::findExecutable(QStringLiteral("ssh-keygen"));
+    if (executable.isEmpty()) return false;
+    QProcess process;
+    process.setProgram(executable);
+    process.setArguments({QStringLiteral("-R"), review.value(QStringLiteral("target")).toString(),
+                          QStringLiteral("-f"), review.value(QStringLiteral("knownHostsFile")).toString()});
+    process.setStandardInputFile(QProcess::nullDevice());
+    process.setStandardOutputFile(QProcess::nullDevice());
+    process.setStandardErrorFile(QProcess::nullDevice());
+    process.start();
+    if (!process.waitForStarted(1000) || !process.waitForFinished(5000)) {
+        if (process.state() != QProcess::NotRunning) {
+            process.kill();
+            process.waitForFinished(1000);
+        }
+        return false;
+    }
+    if (process.exitStatus() != QProcess::NormalExit || process.exitCode() != 0) return false;
+    const auto after = knownHostKeyReview(destination, port, knownHostsFile);
+    return after.value(QStringLiteral("valid")).toBool() && !after.value(QStringLiteral("hasEntries")).toBool();
+}
+
 namespace {
 bool remoteDirectory(const QString &directory){
     return directory.size()<=4096&&directory.startsWith(QLatin1Char('/'))&&validText(directory)

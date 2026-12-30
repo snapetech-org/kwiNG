@@ -64,6 +64,9 @@ constexpr qsizetype MaxText = 16384;
 [[nodiscard]] QString remoteProgram(const QString &mode);
 [[nodiscard]] QStringList reconnectingSshCommand(const QString &destination);
 [[nodiscard]] QStringList savedSshCommand(const QString &name, bool reconnect);
+[[nodiscard]] QVariantMap knownHostKeyReview(const QString &destination, int port, const QString &knownHostsFile = {});
+[[nodiscard]] bool removeKnownHostKeys(const QString &destination, int port, const QString &revision,
+                                       bool confirmed, const QString &knownHostsFile = {});
 [[nodiscard]] QStringList remoteProjectCommand(const QString &destination,const QString &directory);
 [[nodiscard]] QStringList wslProjectCommand(const QString &distro,const QString &directory);
 [[nodiscard]] QStringList containerProjectCommand(const QString &runtime,const QString &context,const QString &container,const QString &directory);

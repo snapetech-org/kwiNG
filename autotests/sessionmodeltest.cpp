@@ -123,6 +123,7 @@ private Q_SLOTS:
     void outputRulePrivacyAndCooldown();
     void workflowImportReview();
     void sshHostGroupsAndSavedRoute();
+    void knownHostTrustInventoryAndRemoval();
     void runbookExecutionRecovery();
     void runbookGraphRollback();
     void runbookParametersAndParallel();
@@ -687,6 +688,71 @@ void TabModelTest::sshHostGroupsAndSavedRoute()
     QCOMPARE(restoredSettings.value(QStringLiteral("user")).toString(), QStringLiteral("team-user"));
     QCOMPARE(restoredSettings.value(QStringLiteral("port")).toInt(), 2222);
     QCOMPARE(restoredSettings.value(QStringLiteral("jumpHost")).toString(), QStringLiteral("edge-gateway"));
+}
+
+void TabModelTest::knownHostTrustInventoryAndRemoval()
+{
+    const auto sshKeygen = QStandardPaths::findExecutable(QStringLiteral("ssh-keygen"));
+    if (sshKeygen.isEmpty()) QSKIP("OpenSSH ssh-keygen is unavailable");
+    QTemporaryDir fixture;
+    QVERIFY(fixture.isValid());
+    const auto keyFile = fixture.filePath(QStringLiteral("fixture-key"));
+    const auto knownHosts = fixture.filePath(QStringLiteral("known_hosts"));
+    QProcess generate;
+    generate.start(sshKeygen, {QStringLiteral("-q"), QStringLiteral("-t"), QStringLiteral("ed25519"),
+                              QStringLiteral("-N"), QString{}, QStringLiteral("-f"), keyFile});
+    QVERIFY(generate.waitForStarted(1000));
+    QVERIFY(generate.waitForFinished(5000));
+    QCOMPARE(generate.exitStatus(), QProcess::NormalExit);
+    QCOMPARE(generate.exitCode(), 0);
+    QFile publicKeyFile(keyFile + QStringLiteral(".pub"));
+    QVERIFY(publicKeyFile.open(QIODevice::ReadOnly));
+    const auto publicKey = QString::fromUtf8(publicKeyFile.readAll()).simplified().split(QLatin1Char(' '));
+    QVERIFY(publicKey.size() >= 2);
+    QFile knownHostsFile(knownHosts);
+    QVERIFY(knownHostsFile.open(QIODevice::WriteOnly));
+    const auto hostLine = QStringLiteral("[fixture.example]:2222 %1 %2 local-fixture\n").arg(publicKey.at(0), publicKey.at(1)).toUtf8();
+    QCOMPARE(knownHostsFile.write(hostLine), hostLine.size());
+    knownHostsFile.close();
+
+    auto review = WorkflowStore::knownHostKeyReview(QStringLiteral("user@fixture.example"), 2222, knownHosts);
+    QVERIFY(review.value(QStringLiteral("valid")).toBool());
+    QCOMPARE(review.value(QStringLiteral("status")).toString(), QStringLiteral("trusted"));
+    QCOMPARE(review.value(QStringLiteral("target")).toString(), QStringLiteral("[fixture.example]:2222"));
+    auto keys = review.value(QStringLiteral("keys")).toList();
+    QCOMPARE(keys.size(), 1);
+    QCOMPARE(keys.first().toMap().value(QStringLiteral("type")).toString(), QStringLiteral("ssh-ed25519"));
+    QVERIFY(keys.first().toMap().value(QStringLiteral("fingerprint")).toString().startsWith(QStringLiteral("SHA256:")));
+
+    QProcess hashHosts;
+    hashHosts.start(sshKeygen, {QStringLiteral("-H"), QStringLiteral("-f"), knownHosts});
+    QVERIFY(hashHosts.waitForStarted(1000));
+    QVERIFY(hashHosts.waitForFinished(5000));
+    QCOMPARE(hashHosts.exitStatus(), QProcess::NormalExit);
+    QCOMPARE(hashHosts.exitCode(), 0);
+    QVERIFY(QFile::remove(knownHosts + QStringLiteral(".old")));
+    review = WorkflowStore::knownHostKeyReview(QStringLiteral("user@fixture.example"), 2222, knownHosts);
+    QVERIFY(review.value(QStringLiteral("valid")).toBool());
+    QCOMPARE(review.value(QStringLiteral("status")).toString(), QStringLiteral("trusted"));
+    QCOMPARE(review.value(QStringLiteral("keys")).toList().size(), 1);
+    const auto staleRevision = review.value(QStringLiteral("revision")).toString();
+
+    QVERIFY(knownHostsFile.open(QIODevice::Append));
+    const QByteArray concurrentEdit{"# concurrent local edit\n"};
+    QCOMPARE(knownHostsFile.write(concurrentEdit), concurrentEdit.size());
+    knownHostsFile.close();
+    QVERIFY(!WorkflowStore::removeKnownHostKeys(QStringLiteral("user@fixture.example"), 2222,
+                                                staleRevision, true, knownHosts));
+    review = WorkflowStore::knownHostKeyReview(QStringLiteral("user@fixture.example"), 2222, knownHosts);
+    const auto currentRevision = review.value(QStringLiteral("revision")).toString();
+    QVERIFY(!WorkflowStore::removeKnownHostKeys(QStringLiteral("user@fixture.example"), 2222,
+                                                currentRevision, false, knownHosts));
+    QVERIFY(WorkflowStore::removeKnownHostKeys(QStringLiteral("user@fixture.example"), 2222,
+                                               currentRevision, true, knownHosts));
+    QVERIFY(QFileInfo::exists(knownHosts + QStringLiteral(".old")));
+    review = WorkflowStore::knownHostKeyReview(QStringLiteral("user@fixture.example"), 2222, knownHosts);
+    QVERIFY(review.value(QStringLiteral("valid")).toBool());
+    QCOMPARE(review.value(QStringLiteral("status")).toString(), QStringLiteral("unknown"));
 }
 
 void TabModelTest::runbookExecutionRecovery()

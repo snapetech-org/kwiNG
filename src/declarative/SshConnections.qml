@@ -19,9 +19,11 @@ Controls.Dialog {
     property var records: []
     property var filteredHosts: []
     property var routeReview: ({valid: false})
+    property var trustReview: ({valid: false})
     property string message: ""
     property string selectedSavedName: ""
     property bool deleting: false
+    property bool trustRemovalArmed: false
     readonly property string mode: modeBox.currentValue ?? "ssh"
     readonly property bool providerAvailable: sessionModel.remoteProviderAvailable(mode)
     readonly property bool tunnel: mode === "forward" || mode === "socks"
@@ -41,6 +43,8 @@ Controls.Dialog {
         aliasesBox.model = sessionModel.sshAliases();
         aliasesBox.currentIndex = -1;
         routeReview = ({valid: false});
+        trustReview = ({valid: false});
+        trustRemovalArmed = false;
     }
 
     function applySavedFilter(): void {
@@ -76,6 +80,28 @@ Controls.Dialog {
         routeReview = terminalPresets.inspectOpenSshAlias(alias);
     }
 
+    function inspectKnownHost(): void {
+        const inheritedPort = effectiveGroupSettings.port;
+        const port = inheritedPort > 0 ? inheritedPort : knownHostPort.value;
+        knownHostPort.value = port;
+        trustReview = sessionModel.inspectKnownHost(destination.text.trim(), port);
+        trustRemovalArmed = false;
+    }
+
+    function removeReviewedHostKeys(): void {
+        if (!trustRemovalArmed) {
+            trustRemovalArmed = true;
+            message = KI18n.i18nc("@info", "Review this exact host and known-hosts file, then choose Confirm removal again.");
+            return;
+        }
+        const removed = sessionModel.removeKnownHost(destination.text.trim(), knownHostPort.value,
+                                                     trustReview.revision ?? "", true);
+        trustRemovalArmed = false;
+        message = removed ? KI18n.i18nc("@info", "The matching known-host entries were removed. OpenSSH kept its known_hosts.old backup.")
+                          : KI18n.i18nc("@info", "The known-host file changed or could not be updated. Inspect it again before retrying.");
+        inspectKnownHost();
+    }
+
     function exists(name: string): bool {
         return records.some(record => record.name === name);
     }
@@ -89,6 +115,8 @@ Controls.Dialog {
         modeBox.currentIndex = 0;
         reconnectShell.checked = false;
         selectedSavedName = "";
+        trustReview = ({valid: false});
+        trustRemovalArmed = false;
         hostSearch.clear();
         groupPath.clear();
         tagsField.clear();
@@ -101,6 +129,7 @@ Controls.Dialog {
         localPort.value = 8080;
         targetHost.text = "localhost";
         targetPort.value = 80;
+        knownHostPort.value = 22;
         routeReview = ({valid: false});
     }
     onOpened: destination.forceActiveFocus()
@@ -114,6 +143,8 @@ Controls.Dialog {
         certificateFileField.clear();
         identityAgentField.clear();
         selectedSavedName = "";
+        trustReview = ({valid: false});
+        trustRemovalArmed = false;
         records = [];
         filteredHosts = [];
         aliasesBox.model = [];
@@ -196,6 +227,8 @@ Controls.Dialog {
                 const record = dialog.filteredHosts[currentIndex];
                 if (record) {
                     dialog.selectedSavedName = record.name;
+                    dialog.trustReview = ({valid: false});
+                    dialog.trustRemovalArmed = false;
                     nameField.text = record.name;
                     destination.text = record.value;
                     groupPath.text = record.group;
@@ -297,6 +330,79 @@ Controls.Dialog {
             }
         }
 
+        RowLayout {
+            Layout.fillWidth: true
+            Controls.Label { text: KI18n.i18nc("@label:spinbox", "Known-host port") }
+            Controls.SpinBox {
+                id: knownHostPort
+                objectName: "sshKnownHostPort"
+                from: 1
+                to: 65535
+                value: 22
+                editable: true
+                Accessible.name: KI18n.i18nc("@info:accessibility", "Port used to look up this host in known_hosts")
+                onValueChanged: if (dialog.trustReview.valid === true && dialog.trustReview.port !== value) dialog.trustReview = ({valid: false})
+            }
+            Controls.Button {
+                objectName: "sshInspectKnownHost"
+                text: KI18n.i18nc("@action:button", "Inspect host keys")
+                enabled: destination.text.trim().length > 0
+                onClicked: dialog.inspectKnownHost()
+            }
+        }
+        Controls.Label {
+            Layout.fillWidth: true
+            text: KI18n.i18nc("@info", "Reviews only the shown default user known_hosts file. This view does not add keys; HostKeyAlias, custom UserKnownHostsFile and system-wide stores may use other entries.")
+            wrapMode: Text.WordWrap
+        }
+        ColumnLayout {
+            objectName: "sshKnownHostReview"
+            Layout.fillWidth: true
+            visible: dialog.trustReview.valid === true
+            spacing: Kirigami.Units.smallSpacing
+            Controls.Label {
+                Layout.fillWidth: true
+                text: dialog.trustReview.hasEntries
+                    ? KI18n.i18nc("@title", "Known-host status: %1", dialog.trustReview.status)
+                    : KI18n.i18nc("@title", "No matching known-host entry")
+                font.bold: true
+            }
+            Controls.Label {
+                Layout.fillWidth: true
+                text: KI18n.i18nc("@info", "File: %1", dialog.trustReview.knownHostsFile ?? "")
+                textFormat: Text.PlainText
+                wrapMode: Text.WrapAnywhere
+            }
+            Repeater {
+                model: dialog.trustReview.keys ?? []
+                delegate: ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 0
+                    Controls.Label {
+                        Layout.fillWidth: true
+                        text: KI18n.i18nc("@info", "%1 · %2", modelData.type, modelData.fingerprint)
+                        textFormat: Text.PlainText
+                        wrapMode: Text.WrapAnywhere
+                    }
+                    Controls.Label {
+                        Layout.fillWidth: true
+                        visible: (modelData.marker ?? "").length > 0 || (modelData.comment ?? "").length > 0
+                        text: [modelData.marker ?? "", modelData.comment ?? ""].filter(item => item.length > 0).join(" · ")
+                        textFormat: Text.PlainText
+                        wrapMode: Text.WrapAnywhere
+                    }
+                }
+            }
+            Controls.Button {
+                objectName: "sshRemoveKnownHost"
+                Layout.alignment: Qt.AlignRight
+                visible: dialog.trustReview.hasEntries === true
+                text: dialog.trustRemovalArmed ? KI18n.i18nc("@action:button", "Confirm removal")
+                                               : KI18n.i18nc("@action:button", "Remove saved host keys")
+                onClicked: dialog.removeReviewedHostKeys()
+            }
+        }
+
         Controls.Label {
             text: KI18n.i18nc("@label:textbox", "SSH destination")
         }
@@ -312,6 +418,8 @@ Controls.Dialog {
                     const selected = dialog.records.find(record => record.name === dialog.selectedSavedName);
                     if (!selected || selected.value !== text.trim()) dialog.selectedSavedName = "";
                 }
+                dialog.trustReview = ({valid: false});
+                dialog.trustRemovalArmed = false;
                 if (dialog.routeReview.valid && text.trim().toLocaleLowerCase() !== (dialog.routeReview.alias ?? "").toLocaleLowerCase()) dialog.routeReview = ({valid: false});
             }
         }

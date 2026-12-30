@@ -1117,6 +1117,16 @@ bool TabModel::connectSavedSshHost(const QString &name, bool reconnect)
         TerminalPresets::builtinPresetName(),true,i18nc("@title","SSH: %1",name),reconnect);
 }
 
+QVariantMap TabModel::inspectKnownHost(const QString &destination, int port) const
+{
+    return WorkflowStore::knownHostKeyReview(destination, port);
+}
+
+bool TabModel::removeKnownHost(const QString &destination, int port, const QString &revision, bool confirmed)
+{
+    return WorkflowStore::removeKnownHostKeys(destination, port, revision, confirmed);
+}
+
 bool TabModel::launchReviewedProvider(const QStringList &args,const QString &title) { return launchProvider(args,title); }
 
 bool TabModel::launchProvider(QStringList command, const QString &title)
