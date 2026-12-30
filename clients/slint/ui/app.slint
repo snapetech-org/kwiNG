@@ -440,6 +440,7 @@ export component MainWindow inherits Window {
     callback refresh-action-items(string);
     callback run-workspace-action(string);
     in-out property <bool> settings-visible: false;
+    in-out property <string> settings-search-query: "";
     in-out property <length> settings-scroll-y: 0px;
     in-out property <bool> theme-save-failed: false;
     in-out property <string> settings-profile-json: "";
@@ -472,6 +473,11 @@ export component MainWindow inherits Window {
     callback apply-settings-profile();
     private property <bool> light-theme: root.theme-name == "Light";
     private property <bool> high-contrast-theme: root.theme-name == "High contrast";
+    private property <bool> settings-appearance-matches: root.settings-query-matches(root.settings-search-query, "appearance theme color dark light language locale contrast");
+    private property <bool> settings-profile-matches: root.settings-query-matches(root.settings-search-query, "settings appearance theme language profile preferences keyboard shortcut font size json transfer export copy review import apply");
+    private property <bool> settings-layout-matches: root.settings-query-matches(root.settings-search-query, "pane layout split workspace geometry tabs saved name select save open fresh remove export copy review import replace apply");
+    private property <bool> settings-window-set-matches: root.settings-query-matches(root.settings-search-query, "window set multi-window workspace layout name save open new remove export copy review import replace apply");
+    private property <bool> settings-search-has-results: root.settings-appearance-matches || root.settings-profile-matches || root.settings-layout-matches || (root.workspace-windows-supported && root.settings-window-set-matches);
     private property <color> app-background: root.high-contrast-theme ? #000000 : root.light-theme ? #f3f6f9 : #11151b;
     private property <color> terminal-background: root.high-contrast-theme ? #000000 : root.light-theme ? #f8fafc : #0d1117;
     private property <color> panel-background: root.high-contrast-theme ? #000000 : root.light-theme ? #ffffff : #171c24;
@@ -483,6 +489,12 @@ export component MainWindow inherits Window {
     private property <color> subtle-text: root.high-contrast-theme ? #ffffff : root.light-theme ? #52606d : #738091;
     private property <color> accent-color: root.high-contrast-theme ? #00ffff : root.light-theme ? #005a9c : #65c8ff;
     private property <color> warning-color: root.high-contrast-theme ? #ffff00 : root.light-theme ? #805400 : #e7bf79;
+
+    pure function settings-query-matches(query: string, keywords: string) -> bool {
+        let normalized-query = query.to-lowercase().replace-all(" ", "");
+        let haystack = keywords.to-lowercase().replace-all(" ", "");
+        return normalized-query.is-empty || haystack != haystack.replace-all(normalized-query, "");
+    }
     private property <color> success-color: root.high-contrast-theme ? #00ff66 : root.light-theme ? #007a3d : #75d39b;
     private property <color> idle-color: root.high-contrast-theme ? #ffffff : root.light-theme ? #52606d : #92a0b1;
     private property <color> modal-scrim: root.high-contrast-theme ? #000000dd : #00000088;
@@ -562,10 +574,13 @@ export component MainWindow inherits Window {
     changed settings-visible => {
         if (self.settings-visible) {
             root.locale-index = root.load-locale();
-            theme-choice.focus();
+            root.settings-search-query = "";
+            root.settings-scroll-y = 0px;
+            settings-search.focus();
         }
         else { terminal-area.focus(); }
     }
+    changed settings-search-query => { root.settings-scroll-y = 0px; }
     in-out property <string> ssh-host: "";
     in-out property <string> ssh-port: "22";
     in-out property <bool> port-error: false;
@@ -2716,271 +2731,309 @@ export component MainWindow inherits Window {
                     font-size: 18px;
                     font-weight: 700;
                 }
+                settings-search := LineEdit {
+                    text <=> root.settings-search-query;
+                    accessible-id: "settings-search";
+                    accessible-label: @tr("Search settings by name or task");
+                    placeholder-text: @tr("Search settings");
+                }
                 settings-scroll := ScrollView {
                     vertical-stretch: 1;
                     vertical-scrollbar-policy: ScrollBarPolicy.as-needed;
                     content-y <=> root.settings-scroll-y;
                     VerticalLayout {
                         spacing: 12px;
-                        Text {
-                            text: @tr("Choose a color theme for the app and terminal. The high-contrast theme uses a black surface and bright text.");
-                            color: root.secondary-text;
-                            wrap: word-wrap;
-                        }
-                        theme-choice := ComboBox {
-                            model: [@tr("Dark"), @tr("Light"), @tr("High contrast")];
-                            current-index: root.theme-name == "Light" ? 1 : root.theme-name == "High contrast" ? 2 : 0;
-                            accessible-id: "settings-theme";
-                            accessible-label: @tr("Application and terminal color theme");
-                            selected(value) => {
-                                if (theme-choice.current-index == 0) { root.theme-name = "Dark"; }
-                                else if (theme-choice.current-index == 1) { root.theme-name = "Light"; }
-                                else { root.theme-name = "High contrast"; }
-                                root.theme-save-failed = !root.save-theme(root.theme-name);
-                                root.apply-terminal-theme(root.theme-name);
+                        if root.settings-appearance-matches: VerticalLayout {
+                            spacing: 8px;
+                            Text {
+                                visible: root.settings-appearance-matches;
+                                text: @tr("Choose a color theme for the app and terminal. The high-contrast theme uses a black surface and bright text.");
+                                color: root.secondary-text;
+                                wrap: word-wrap;
                             }
-                        }
-                        Text {
-                            text: @tr("Language");
-                            color: root.secondary-text;
-                        }
-                        locale-choice := ComboBox {
-                            model: root.locale-names;
-                            current-index: root.locale-index;
-                            accessible-id: "settings-language";
-                            accessible-label: @tr("Application language");
-                            selected(value) => {
-                                root.locale-index = locale-choice.current-index;
-                                root.locale-save-failed = !root.save-locale(root.locale-index);
-                            }
-                        }
-                        Text {
-                            visible: root.locale-save-failed;
-                            text: @tr("Language is active but could not be saved on this device.");
-                            color: root.warning-color;
-                            wrap: word-wrap;
-                        }
-                        Text {
-                            visible: root.theme-save-failed;
-                            text: @tr("Theme is active but could not be saved on this device.");
-                            color: root.warning-color;
-                            wrap: word-wrap;
-                        }
-                        Text {
-                            text: @tr("Move the theme, language, default terminal font size, and shortcut mode between devices. Connection details and credentials are not included.");
-                            color: root.secondary-text;
-                            font-size: 12px;
-                            wrap: word-wrap;
-                        }
-                        settings-profile-editor := TextEdit {
-                            text <=> root.settings-profile-json;
-                            accessible-id: "settings-profile-json";
-                            accessible-label: @tr("Appearance and keyboard settings profile JSON");
-                            height: 96px;
-                            edited => {
-                                root.settings-profile-ready = false;
-                                root.settings-profile-status = @tr("Review the edited profile before applying it.");
-                            }
-                        }
-                        HorizontalLayout {
-                            spacing: 6px;
-                            Button {
-                                text: @tr("Export");
-                                accessible-id: "settings-profile-export";
-                                clicked => {
-                                    root.settings-profile-json = root.export-settings-profile();
-                                    root.settings-profile-ready = false;
-                                    root.settings-profile-status = @tr("Exported the current preferences. Copy the JSON to move them to another device.");
+                            theme-choice := ComboBox {
+                                visible: root.settings-appearance-matches;
+                                model: [@tr("Dark"), @tr("Light"), @tr("High contrast")];
+                                current-index: root.theme-name == "Light" ? 1 : root.theme-name == "High contrast" ? 2 : 0;
+                                accessible-id: "settings-theme";
+                                accessible-label: @tr("Application and terminal color theme");
+                                selected(value) => {
+                                    if (theme-choice.current-index == 0) { root.theme-name = "Dark"; }
+                                    else if (theme-choice.current-index == 1) { root.theme-name = "Light"; }
+                                    else { root.theme-name = "High contrast"; }
+                                    root.theme-save-failed = !root.save-theme(root.theme-name);
+                                    root.apply-terminal-theme(root.theme-name);
                                 }
-                            }
-                            Button {
-                                text: @tr("Copy JSON");
-                                accessible-id: "settings-profile-copy";
-                                enabled: !root.settings-profile-json.is-empty;
-                                clicked => {
-                                    settings-profile-editor.focus();
-                                    settings-profile-editor.select-all();
-                                    settings-profile-editor.copy();
-                                }
-                            }
-                            Button {
-                                text: @tr("Review import");
-                                accessible-id: "settings-profile-review";
-                                enabled: !root.settings-profile-json.is-empty;
-                                clicked => {
-                                    root.settings-profile-ready = false;
-                                    root.preview-settings-profile(root.settings-profile-json);
-                                }
-                            }
-                        }
-                        HorizontalLayout {
-                            spacing: 6px;
-                            Button {
-                                text: @tr("Apply reviewed settings");
-                                accessible-id: "settings-profile-apply";
-                                enabled: root.settings-profile-ready;
-                                clicked => { root.apply-settings-profile(); }
                             }
                             Text {
-                                accessible-id: "settings-profile-status";
-                                accessible-label: @tr("Settings profile review status");
-                                vertical-stretch: 1;
-                                text: root.settings-profile-status;
-                                color: root.settings-profile-ready ? root.success-color : root.secondary-text;
+                                visible: root.settings-appearance-matches;
+                                text: @tr("Language");
+                                color: root.secondary-text;
+                            }
+                            locale-choice := ComboBox {
+                                visible: root.settings-appearance-matches;
+                                model: root.locale-names;
+                                current-index: root.locale-index;
+                                accessible-id: "settings-language";
+                                accessible-label: @tr("Application language");
+                                selected(value) => {
+                                    root.locale-index = locale-choice.current-index;
+                                    root.locale-save-failed = !root.save-locale(root.locale-index);
+                                }
+                            }
+                            Text {
+                                visible: root.settings-appearance-matches && root.locale-save-failed;
+                                text: @tr("Language is active but could not be saved on this device.");
+                                color: root.warning-color;
+                                wrap: word-wrap;
+                            }
+                            Text {
+                                visible: root.settings-appearance-matches && root.theme-save-failed;
+                                text: @tr("Theme is active but could not be saved on this device.");
+                                color: root.warning-color;
+                                wrap: word-wrap;
+                            }
+                        }
+                        if root.settings-profile-matches: VerticalLayout {
+                            spacing: 8px;
+                            Text {
+                                visible: root.settings-profile-matches;
+                                text: @tr("Move the theme, language, default terminal font size, and shortcut mode between devices. Connection details and credentials are not included.");
+                                color: root.secondary-text;
+                                font-size: 12px;
+                                wrap: word-wrap;
+                            }
+                            settings-profile-editor := TextEdit {
+                                visible: root.settings-profile-matches;
+                                text <=> root.settings-profile-json;
+                                accessible-id: "settings-profile-json";
+                                accessible-label: @tr("Appearance and keyboard settings profile JSON");
+                                height: 96px;
+                                edited => {
+                                    root.settings-profile-ready = false;
+                                    root.settings-profile-status = @tr("Review the edited profile before applying it.");
+                                }
+                            }
+                            HorizontalLayout {
+                                visible: root.settings-profile-matches;
+                                spacing: 6px;
+                                Button {
+                                    text: @tr("Export");
+                                    accessible-id: "settings-profile-export";
+                                    clicked => {
+                                        root.settings-profile-json = root.export-settings-profile();
+                                        root.settings-profile-ready = false;
+                                        root.settings-profile-status = @tr("Exported the current preferences. Copy the JSON to move them to another device.");
+                                    }
+                                }
+                                Button {
+                                    text: @tr("Copy JSON");
+                                    accessible-id: "settings-profile-copy";
+                                    enabled: !root.settings-profile-json.is-empty;
+                                    clicked => {
+                                        settings-profile-editor.focus();
+                                        settings-profile-editor.select-all();
+                                        settings-profile-editor.copy();
+                                    }
+                                }
+                                Button {
+                                    text: @tr("Review import");
+                                    accessible-id: "settings-profile-review";
+                                    enabled: !root.settings-profile-json.is-empty;
+                                    clicked => {
+                                        root.settings-profile-ready = false;
+                                        root.preview-settings-profile(root.settings-profile-json);
+                                    }
+                                }
+                            }
+                            HorizontalLayout {
+                                visible: root.settings-profile-matches;
+                                spacing: 6px;
+                                Button {
+                                    text: @tr("Apply reviewed settings");
+                                    accessible-id: "settings-profile-apply";
+                                    enabled: root.settings-profile-ready;
+                                    clicked => { root.apply-settings-profile(); }
+                                }
+                                Text {
+                                    accessible-id: "settings-profile-status";
+                                    accessible-label: @tr("Settings profile review status");
+                                    vertical-stretch: 1;
+                                    text: root.settings-profile-status;
+                                    color: root.settings-profile-ready ? root.success-color : root.secondary-text;
+                                    font-size: 11px;
+                                    wrap: word-wrap;
+                                }
+                            }
+                        }
+                        if root.settings-layout-matches: VerticalLayout {
+                            spacing: 8px;
+                            Rectangle {
+                                visible: root.settings-layout-matches;
+                                height: 1px;
+                                background: root.border-color;
+                            }
+                            Text {
+                                visible: root.settings-layout-matches;
+                                text: @tr("Saved pane layouts");
+                                color: root.primary-text;
+                                font-size: 14px;
+                                font-weight: 700;
+                            }
+                            Text {
+                                visible: root.settings-layout-matches;
+                                text: @tr("Layouts keep only pane positions and proportions. Opening one creates fresh sessions and never reconnects to a host.");
+                                color: root.secondary-text;
+                                font-size: 12px;
+                                wrap: word-wrap;
+                            }
+                            LineEdit {
+                                visible: root.settings-layout-matches;
+                                text <=> root.workspace-layout-name;
+                                accessible-id: "workspace-layout-name";
+                                accessible-label: @tr("Saved pane layout name");
+                                placeholder-text: @tr("Name this layout");
+                            }
+                            ComboBox {
+                                visible: root.settings-layout-matches;
+                                model: root.saved-workspace-layouts;
+                                current-value: root.selected-workspace-layout;
+                                accessible-id: "workspace-layout-select";
+                                accessible-label: @tr("Saved pane layouts");
+                                selected(value) => { root.selected-workspace-layout = value; }
+                            }
+                            HorizontalLayout {
+                                visible: root.settings-layout-matches;
+                                spacing: 6px;
+                                Button {
+                                    text: @tr("Save");
+                                    accessible-id: "workspace-layout-save";
+                                    enabled: !root.workspace-layout-name.is-empty;
+                                    clicked => { root.save-workspace-layout(root.workspace-layout-name); }
+                                }
+                                Button {
+                                    text: @tr("Open fresh");
+                                    accessible-id: "workspace-layout-restore";
+                                    enabled: !root.selected-workspace-layout.is-empty && !root.connecting;
+                                    clicked => { root.restore-workspace-layout(root.selected-workspace-layout); }
+                                }
+                                Button {
+                                    text: @tr("Remove");
+                                    accessible-id: "workspace-layout-remove";
+                                    enabled: !root.selected-workspace-layout.is-empty;
+                                    clicked => { root.remove-workspace-layout(root.selected-workspace-layout); }
+                                }
+                            }
+                            Text {
+                                visible: root.settings-layout-matches;
+                                accessible-id: "workspace-layout-status";
+                                accessible-label: @tr("Saved pane layout status");
+                                text: root.workspace-layout-status;
+                                color: root.secondary-text;
+                                font-size: 11px;
+                                wrap: word-wrap;
+                            }
+                            Text {
+                                visible: root.settings-layout-matches;
+                                text: @tr("Transfer saved layouts");
+                                color: root.primary-text;
+                                font-size: 13px;
+                                font-weight: 700;
+                            }
+                            workspace-layout-profile-editor := TextEdit {
+                                visible: root.settings-layout-matches;
+                                text <=> root.workspace-layout-profile-json;
+                                accessible-id: "workspace-layout-profile-json";
+                                accessible-label: @tr("Saved pane layouts profile JSON");
+                                height: 88px;
+                                edited => {
+                                    root.workspace-layout-profile-ready = false;
+                                    root.workspace-layout-profile-status = @tr("Review the edited layout profile before applying it.");
+                                }
+                            }
+                            HorizontalLayout {
+                                visible: root.settings-layout-matches;
+                                spacing: 6px;
+                                Button {
+                                    text: @tr("Export");
+                                    accessible-id: "workspace-layout-profile-export";
+                                    clicked => {
+                                        root.workspace-layout-profile-json = root.export-workspace-layouts();
+                                        root.workspace-layout-profile-ready = false;
+                                    }
+                                }
+                                Button {
+                                    text: @tr("Copy JSON");
+                                    accessible-id: "workspace-layout-profile-copy";
+                                    enabled: !root.workspace-layout-profile-json.is-empty;
+                                    clicked => {
+                                        workspace-layout-profile-editor.focus();
+                                        workspace-layout-profile-editor.select-all();
+                                        workspace-layout-profile-editor.copy();
+                                    }
+                                }
+                                Button {
+                                    text: @tr("Review import");
+                                    accessible-id: "workspace-layout-profile-review";
+                                    enabled: !root.workspace-layout-profile-json.is-empty;
+                                    clicked => {
+                                        root.workspace-layout-profile-ready = false;
+                                        root.preview-workspace-layout-import(root.workspace-layout-profile-json);
+                                    }
+                                }
+                            }
+                            HorizontalLayout {
+                                visible: root.settings-layout-matches;
+                                spacing: 6px;
+                                CheckBox {
+                                    text: @tr("Replace matching layouts");
+                                    accessible-id: "workspace-layout-profile-replace";
+                                    checked <=> root.workspace-layout-replace-matching;
+                                }
+                                Button {
+                                    text: @tr("Apply reviewed layouts");
+                                    accessible-id: "workspace-layout-profile-apply";
+                                    enabled: root.workspace-layout-profile-ready;
+                                    clicked => { root.apply-workspace-layout-import(); }
+                                }
+                            }
+                            Text {
+                                visible: root.settings-layout-matches;
+                                accessible-id: "workspace-layout-profile-status";
+                                accessible-label: @tr("Layout profile review status");
+                                text: root.workspace-layout-profile-status;
+                                color: root.workspace-layout-profile-ready ? root.success-color : root.secondary-text;
                                 font-size: 11px;
                                 wrap: word-wrap;
                             }
                         }
-                        Rectangle { height: 1px; background: root.border-color; }
-                        Text {
-                            text: @tr("Saved pane layouts");
-                            color: root.primary-text;
-                            font-size: 14px;
-                            font-weight: 700;
-                        }
-                        Text {
-                            text: @tr("Layouts keep only pane positions and proportions. Opening one creates fresh sessions and never reconnects to a host.");
-                            color: root.secondary-text;
-                            font-size: 12px;
-                            wrap: word-wrap;
-                        }
-                        LineEdit {
-                            text <=> root.workspace-layout-name;
-                            accessible-id: "workspace-layout-name";
-                            accessible-label: @tr("Saved pane layout name");
-                            placeholder-text: @tr("Name this layout");
-                        }
-                        ComboBox {
-                            model: root.saved-workspace-layouts;
-                            current-value: root.selected-workspace-layout;
-                            accessible-id: "workspace-layout-select";
-                            accessible-label: @tr("Saved pane layouts");
-                            selected(value) => { root.selected-workspace-layout = value; }
-                        }
-                        HorizontalLayout {
-                            spacing: 6px;
-                            Button {
-                                text: @tr("Save");
-                                accessible-id: "workspace-layout-save";
-                                enabled: !root.workspace-layout-name.is-empty;
-                                clicked => { root.save-workspace-layout(root.workspace-layout-name); }
-                            }
-                            Button {
-                                text: @tr("Open fresh");
-                                accessible-id: "workspace-layout-restore";
-                                enabled: !root.selected-workspace-layout.is-empty && !root.connecting;
-                                clicked => { root.restore-workspace-layout(root.selected-workspace-layout); }
-                            }
-                            Button {
-                                text: @tr("Remove");
-                                accessible-id: "workspace-layout-remove";
-                                enabled: !root.selected-workspace-layout.is-empty;
-                                clicked => { root.remove-workspace-layout(root.selected-workspace-layout); }
-                            }
-                        }
-                        Text {
-                            accessible-id: "workspace-layout-status";
-                            accessible-label: @tr("Saved pane layout status");
-                            text: root.workspace-layout-status;
-                            color: root.secondary-text;
-                            font-size: 11px;
-                            wrap: word-wrap;
-                        }
-                        Text {
-                            text: @tr("Transfer saved layouts");
-                            color: root.primary-text;
-                            font-size: 13px;
-                            font-weight: 700;
-                        }
-                        workspace-layout-profile-editor := TextEdit {
-                            text <=> root.workspace-layout-profile-json;
-                            accessible-id: "workspace-layout-profile-json";
-                            accessible-label: @tr("Saved pane layouts profile JSON");
-                            height: 88px;
-                            edited => {
-                                root.workspace-layout-profile-ready = false;
-                                root.workspace-layout-profile-status = @tr("Review the edited layout profile before applying it.");
-                            }
-                        }
-                        HorizontalLayout {
-                            spacing: 6px;
-                            Button {
-                                text: @tr("Export");
-                                accessible-id: "workspace-layout-profile-export";
-                                clicked => {
-                                    root.workspace-layout-profile-json = root.export-workspace-layouts();
-                                    root.workspace-layout-profile-ready = false;
-                                }
-                            }
-                            Button {
-                                text: @tr("Copy JSON");
-                                accessible-id: "workspace-layout-profile-copy";
-                                enabled: !root.workspace-layout-profile-json.is-empty;
-                                clicked => {
-                                    workspace-layout-profile-editor.focus();
-                                    workspace-layout-profile-editor.select-all();
-                                    workspace-layout-profile-editor.copy();
-                                }
-                            }
-                            Button {
-                                text: @tr("Review import");
-                                accessible-id: "workspace-layout-profile-review";
-                                enabled: !root.workspace-layout-profile-json.is-empty;
-                                clicked => {
-                                    root.workspace-layout-profile-ready = false;
-                                    root.preview-workspace-layout-import(root.workspace-layout-profile-json);
-                                }
-                            }
-                        }
-                        HorizontalLayout {
-                            spacing: 6px;
-                            CheckBox {
-                                text: @tr("Replace matching layouts");
-                                accessible-id: "workspace-layout-profile-replace";
-                                checked <=> root.workspace-layout-replace-matching;
-                            }
-                            Button {
-                                text: @tr("Apply reviewed layouts");
-                                accessible-id: "workspace-layout-profile-apply";
-                                enabled: root.workspace-layout-profile-ready;
-                                clicked => { root.apply-workspace-layout-import(); }
-                            }
-                        }
-                        Text {
-                            accessible-id: "workspace-layout-profile-status";
-                            accessible-label: @tr("Layout profile review status");
-                            text: root.workspace-layout-profile-status;
-                            color: root.workspace-layout-profile-ready ? root.success-color : root.secondary-text;
-                            font-size: 11px;
-                            wrap: word-wrap;
-                        }
-                        if root.workspace-windows-supported: Rectangle { height: 1px; background: root.border-color; }
-                        if root.workspace-windows-supported: Text {
+                        if root.workspace-windows-supported && root.settings-window-set-matches: Rectangle { height: 1px; background: root.border-color; }
+                        if root.workspace-windows-supported && root.settings-window-set-matches: Text {
                             text: @tr("Saved window sets");
                             color: root.primary-text;
                             font-size: 14px;
                             font-weight: 700;
                         }
-                        if root.workspace-windows-supported: Text {
+                        if root.workspace-windows-supported && root.settings-window-set-matches: Text {
                             text: @tr("A window set stores each window's pane layout and which panes were local shells. Restoring creates fresh shells or disconnected SSH slots.");
                             color: root.secondary-text;
                             font-size: 12px;
                             wrap: word-wrap;
                         }
-                        if root.workspace-windows-supported: LineEdit {
+                        if root.workspace-windows-supported && root.settings-window-set-matches: LineEdit {
                             text <=> root.workspace-set-name;
                             accessible-id: "workspace-set-name";
                             accessible-label: @tr("Saved window set name");
                             placeholder-text: @tr("Name this window set");
                         }
-                        if root.workspace-windows-supported: ComboBox {
+                        if root.workspace-windows-supported && root.settings-window-set-matches: ComboBox {
                             model: root.saved-workspace-sets;
                             current-value: root.selected-workspace-set;
                             accessible-id: "workspace-set-select";
                             accessible-label: @tr("Saved window sets");
                             selected(value) => { root.selected-workspace-set = value; }
                         }
-                        if root.workspace-windows-supported: HorizontalLayout {
+                        if root.workspace-windows-supported && root.settings-window-set-matches: HorizontalLayout {
                             spacing: 6px;
                             Button {
                                 text: @tr("Save current windows");
@@ -3001,7 +3054,7 @@ export component MainWindow inherits Window {
                                 clicked => { root.remove-workspace-set(root.selected-workspace-set); }
                             }
                         }
-                        if root.workspace-windows-supported: Text {
+                        if root.workspace-windows-supported && root.settings-window-set-matches: Text {
                             accessible-id: "workspace-set-status";
                             accessible-label: @tr("Saved window set status");
                             text: root.workspace-set-status;
@@ -3009,14 +3062,14 @@ export component MainWindow inherits Window {
                             font-size: 11px;
                             wrap: word-wrap;
                         }
-                        if root.workspace-windows-supported: Text {
+                        if root.workspace-windows-supported && root.settings-window-set-matches: Text {
                             text: @tr("Transfer saved window sets");
                             color: root.primary-text;
                             font-size: 13px;
                             font-weight: 700;
                         }
                         workspace-set-profile-editor := TextEdit {
-                            visible: root.workspace-windows-supported;
+                            visible: root.workspace-windows-supported && root.settings-window-set-matches;
                             text <=> root.workspace-set-profile-json;
                             accessible-id: "workspace-set-profile-json";
                             accessible-label: @tr("Saved window sets profile JSON");
@@ -3026,7 +3079,7 @@ export component MainWindow inherits Window {
                                 root.workspace-set-profile-status = @tr("Review the edited window set profile before applying it.");
                             }
                         }
-                        if root.workspace-windows-supported: HorizontalLayout {
+                        if root.workspace-windows-supported && root.settings-window-set-matches: HorizontalLayout {
                             spacing: 6px;
                             Button {
                                 text: @tr("Export");
@@ -3056,7 +3109,7 @@ export component MainWindow inherits Window {
                                 }
                             }
                         }
-                        if root.workspace-windows-supported: HorizontalLayout {
+                        if root.workspace-windows-supported && root.settings-window-set-matches: HorizontalLayout {
                             spacing: 6px;
                             CheckBox {
                                 text: @tr("Replace matching window sets");
@@ -3070,12 +3123,20 @@ export component MainWindow inherits Window {
                                 clicked => { root.apply-workspace-set-import(); }
                             }
                         }
-                        if root.workspace-windows-supported: Text {
+                        if root.workspace-windows-supported && root.settings-window-set-matches: Text {
                             accessible-id: "workspace-set-profile-status";
                             accessible-label: @tr("Window set profile review status");
                             text: root.workspace-set-profile-status;
                             color: root.workspace-set-profile-ready ? root.success-color : root.secondary-text;
                             font-size: 11px;
+                            wrap: word-wrap;
+                        }
+                        Text {
+                            visible: !root.settings-search-query.is-empty && !root.settings-search-has-results;
+                            accessible-id: "settings-search-empty";
+                            accessible-label: @tr("No settings match your search");
+                            text: @tr("No settings match your search.");
+                            color: root.secondary-text;
                             wrap: word-wrap;
                         }
                     }

@@ -39,6 +39,10 @@ profile. The client bundles the project's available translations so it can
 switch languages offline; strings without a matching translation remain in
 English.
 
+Use the search field at the top of Settings to narrow the view by setting name
+or task. Search ignores letter case and spaces, and an empty result explains
+that no settings matched.
+
 ## Build and run
 
 Install Rust 1.96 or newer and the native build prerequisites for Slint’s Winit

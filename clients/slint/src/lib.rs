@@ -731,6 +731,61 @@ mod accessibility_tests {
     }
 
     #[test]
+    fn settings_search_filters_sections_case_insensitively() {
+        i_slint_backend_testing::init_no_event_loop();
+
+        let window = MainWindow::new().expect("create Slint settings search test window");
+        window.set_settings_visible(true);
+
+        let search =
+            ElementHandle::find_by_accessible_label(&window, "Search settings by name or task")
+                .next()
+                .expect("accessible settings search field");
+        assert_eq!(search.accessible_role(), Some(AccessibleRole::TextInput));
+        assert_eq!(search.accessible_id().unwrap().as_str(), "settings-search");
+
+        window.set_settings_search_query("  LaYoUt  ".into());
+        let search_value =
+            ElementHandle::find_by_accessible_label(&window, "Search settings by name or task")
+                .next()
+                .expect("settings search field remains visible");
+        assert_eq!(
+            search_value.accessible_value().unwrap().as_str(),
+            "  LaYoUt  "
+        );
+        let empty_results_visible =
+            ElementHandle::find_by_accessible_label(&window, "No settings match your search")
+                .next()
+                .is_some();
+        assert!(
+            ElementHandle::find_by_accessible_label(&window, "Saved pane layout name")
+                .next()
+                .is_some(),
+            "layout result should be visible (empty state visible: {empty_results_visible})"
+        );
+        assert!(
+            ElementHandle::find_by_accessible_label(
+                &window,
+                "Application and terminal color theme"
+            )
+            .next()
+            .is_none()
+        );
+
+        window.set_settings_search_query("not-in-settings".into());
+        assert!(
+            ElementHandle::find_by_accessible_label(&window, "No settings match your search")
+                .next()
+                .is_some()
+        );
+        assert!(
+            ElementHandle::find_by_accessible_label(&window, "Saved pane layout name")
+                .next()
+                .is_none()
+        );
+    }
+
+    #[test]
     fn terminal_toolbar_controls_expose_stable_accessible_ids() {
         i_slint_backend_testing::init_no_event_loop();
 
