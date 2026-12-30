@@ -2245,3 +2245,19 @@ The stream fixture checks the new mark event separately from unchanged VT bytes.
 - The focused first-use shortcut log, initial no-window-manager failure,
   corrected full CTest run, complete build, and benchmark output are retained
   under `/home/keith/.codex/task-scratch/kwing-fullscope-20261224-f709952/`.
+- The new `firstSearchLatency` probe measures from Ctrl+Shift+F dispatch until
+  the Find field owns active focus. It verifies the lazy loader and field are
+  absent before the request on the candidate, while remaining compatible with
+  the baseline's eager bar. The reusable paired runner uses isolated profiles,
+  randomized warmups, alternating adjacent order, and the same paired bootstrap
+  analysis used by other K01 probes. Thirty local pairs against `ec76fe8`
+  completed: the paired median changed **+2.94%** (95% bootstrap interval
+  **[+0.54%, +7.05%]**) with a **+1.47 ms** paired median delta. This small
+  first-use cost does not meet the plan's 10% performance bar. The full Release
+  CTest suite passed **68/68**, and benchmark tests passed **68/68**, headlessly
+  with Xvfb, task-owned Openbox, and the project's private D-Bus config. Full
+  hosted paired comparisons now include this probe. Full
+  paired records are at
+  `/home/keith/.codex/task-scratch/kwing-fullscope-20261224-f709952/k01-first-search-paired-ec76-to-f03-20261230.json`;
+  the CTest log is at
+  `/home/keith/.codex/task-scratch/kwing-fullscope-20261224-f709952/k01-first-search-ctest-20261230.log`.

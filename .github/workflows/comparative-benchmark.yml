@@ -147,7 +147,7 @@ jobs:
             kguiaddons ki18n kio kirigami kirigami-addons kirigami-app-components \
             kitemmodels knotifications kpty kwindowsystem libghostty-vt libx11 ncurses \
             qqc2-desktop-style appstream desktop-file-utils openssh kio-extras openssl \
-            xorg-server-xvfb xorg-xauth mesa qt6-wayland weston ttf-dejavu kitty alacritty konsole xterm
+            xorg-server-xvfb xorg-xauth openbox mesa qt6-wayland weston ttf-dejavu kitty alacritty konsole xterm
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
@@ -203,6 +203,23 @@ jobs:
               --before-revision "$BEFORE_SHA" --after-revision "$AFTER_SHA" \
               --test-harness-revision "$GITHUB_SHA" \
               --repeats 30 --out evidence/paired-startup.json
+      - name: Compare first Find field readiness
+        run: |
+          mkdir -m 700 /tmp/kwing-first-search-runtime
+          dbus-run-session -- xvfb-run -a -s '-screen 0 1600x1000x24' bash -euc '
+            export XDG_RUNTIME_DIR=/tmp/kwing-first-search-runtime
+            export LIBGL_ALWAYS_SOFTWARE=1 QT_QPA_PLATFORM=xcb QT_QPA_PLATFORMTHEME=generic QT_QUICK_BACKEND=software
+            openbox --sm-disable >/dev/null 2>&1 &
+            wm_pid=$!
+            trap '\''kill "$wm_pid" 2>/dev/null || true; wait "$wm_pid" 2>/dev/null || true'\'' EXIT
+            sleep 1
+            python benchmarks/first-search-paired-qualification.py \
+              --before-test "$RUNNER_TEMP/kwing-before-build/bin/applicationtest" \
+              --after-test "$RUNNER_TEMP/kwing-after-build/bin/applicationtest" \
+              --before-revision "$BEFORE_SHA" --after-revision "$AFTER_SHA" \
+              --test-harness-revision "$GITHUB_SHA" \
+              --repeats 30 --out evidence/paired-first-search.json
+          '
       - name: Run 30 randomized clean moved-row snapshot pairs
         run: |
           python benchmarks/terminal-snapshot-pair-qualification.py \

@@ -62,7 +62,7 @@ if(BUILD_APP)
     foreach(workflow IN ITEMS
             keyboardTabsAndSearch inputMethodComposition actionPicker
             startupStartsShellBeforeQml startupStartsRequestedCommandBeforeQml actionPickerFirstInput
-            firstInputLatency firstShortcutLatency firstToolLatency secondWindowLatency secondWindowFirstShortcutLatency
+            firstInputLatency firstShortcutLatency firstToolLatency firstSearchLatency secondWindowLatency secondWindowFirstShortcutLatency
             secondWindowActionsOnDemand presetActionsLoadAfterFirstFrame windowActionsLoadOnFirstUse keyToolBarLazyInitialization
             keyboardPanes closePaneButton detachPreservesSession pastePreview gettingStartedTour desktopWallpaperFallback
             desktopWallpaperPreferences desktopWallpaperReuse)

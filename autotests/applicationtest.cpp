@@ -113,6 +113,7 @@ private Q_SLOTS:
     void firstInputLatency();
     void firstShortcutLatency();
     void firstToolLatency();
+    void firstSearchLatency();
     void secondWindowLatency();
     void secondWindowFirstShortcutLatency();
     void secondWindowActionsOnDemand();
@@ -639,6 +640,40 @@ void ApplicationTest::firstToolLatency()
     }
     QVERIFY(toolWindow->close());
     QTRY_VERIFY(!settings->property("configViewItem").value<QObject *>());
+}
+
+// Measure the first Find request until the search field is ready for typing.
+void ApplicationTest::firstSearchLatency()
+{
+    ApplicationFixture fixture;
+    QVERIFY(fixture.prepareShell());
+    QPointer<QQuickWindow> window{fixture.windows.launch(fixture.shell())};
+    QVERIFY(window);
+    QVERIFY(QTest::qWaitForWindowExposed(window));
+    window->requestActivate();
+    QVERIFY(QTest::qWaitForWindowActive(window));
+    QTRY_VERIFY(qobject_cast<TerminalView *>(window->activeFocusItem()));
+
+    auto *findBarLoader = window->findChild<QObject *>(QStringLiteral("terminalSearchBarLoader"));
+    if (findBarLoader) {
+        QVERIFY(!findBarLoader->property("active").toBool());
+        QVERIFY(!window->findChild<QObject *>(QStringLiteral("findField")));
+    }
+
+    QElapsedTimer timer;
+    timer.start();
+    QTest::keyClick(window, Qt::Key_F, Qt::ControlModifier | Qt::ShiftModifier);
+
+    QObject *findField{};
+    QTRY_VERIFY([&] {
+        findField = window->findChild<QObject *>(QStringLiteral("findField"));
+        return findField;
+    }());
+    QTRY_VERIFY(window->activeFocusItem() == qobject_cast<QQuickItem *>(findField));
+
+    if (qEnvironmentVariableIsSet("KWI_FIRST_SEARCH_BENCHMARK")) {
+        qInfo().noquote() << QStringLiteral("kwing-first-search latency_ms=%1").arg(timer.nsecsElapsed() / 1'000'000.0, 0, 'f', 3);
+    }
 }
 
 // Measure a second window's app-internal first frame after the shared manager is warm.
