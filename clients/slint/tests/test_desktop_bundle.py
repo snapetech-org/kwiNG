@@ -67,9 +67,17 @@ class DesktopBundleTests(unittest.TestCase):
         )
         prefix = self.root / prefix_name
         staged = extracted / "kwing-slint-0.1.0-linux-x86_64"
-        subprocess.run(["sh", str(staged / "install.sh"), str(prefix)], check=True, capture_output=True, text=True)
+        installation = subprocess.run(
+            ["sh", str(staged / "install.sh"), str(prefix)],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
         desktop_entry = prefix / "share/applications/io.github.snapetech_org.kwing.desktop"
-        installed_exec = (prefix / "bin/kwing-slint").as_posix()
+        installed_prefix = installation.stdout.strip().removeprefix(
+            "Installed kwiNG Slint client under "
+        )
+        installed_exec = f"{installed_prefix}/bin/kwing-slint"
         escaped_exec = (
             installed_exec.replace("\\", "\\\\")
             .replace('"', '\\"')
