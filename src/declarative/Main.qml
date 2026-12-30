@@ -1109,14 +1109,19 @@ Kirigami.ApplicationWindow {
     property bool clipboardHistoryEnabled: false
 
     function rememberClipboardHistory(text: string): void {
-        if (!clipboardHistoryEnabled || root.currentSession?.privatePane || text.length === 0 || text.length > 32768)
+        if (root.currentSession?.privatePane || text.length === 0 || text.length > 32768)
             return;
 
-        const entries = root.clipboardHistory.filter(entry => entry !== text);
-        entries.unshift(text);
-        while (entries.length > 20)
-            entries.pop();
-        root.clipboardHistory = entries;
+        if (clipboardHistoryEnabled) {
+            const entries = root.clipboardHistory.filter(entry => entry !== text);
+            entries.unshift(text);
+            while (entries.length > 20)
+                entries.pop();
+            root.clipboardHistory = entries;
+        }
+
+        if (root.windowManager.clipboardHistoryStore.persistentEnabled)
+            root.windowManager.clipboardHistoryStore.addEntry(text);
     }
 
     function clearClipboardHistory(stopRemembering: bool): void {
@@ -1128,6 +1133,32 @@ Kirigami.ApplicationWindow {
             dialog.reject();
     }
 
+    function visibleClipboardHistoryEntries(): var {
+        const store = root.windowManager.clipboardHistoryStore;
+        const entries = store.persistentEnabled ? store.entries.slice() : [];
+        for (const entry of root.clipboardHistory) {
+            if (!entries.includes(entry))
+                entries.push(entry);
+        }
+        return entries;
+    }
+
+    function refreshClipboardHistoryDialog(): void {
+        const dialog = clipboardHistoryLoader.dialog as ClipboardHistoryDialog;
+        if (dialog?.visible)
+            dialog.entries = root.visibleClipboardHistoryEntries();
+    }
+
+    function clearAllClipboardHistory(): void {
+        root.clipboardHistory = [];
+        root.windowManager.clipboardHistoryStore.clear();
+        const dialog = clipboardHistoryLoader.dialog as ClipboardHistoryDialog;
+        if (dialog?.visible) {
+            dialog.entries = [];
+            dialog.text = "";
+        }
+    }
+
     function showClipboardHistory(): void {
         if (!root.currentSession || root.currentSession.privatePane) {
             root.clearClipboardHistory(true);
@@ -1136,7 +1167,7 @@ Kirigami.ApplicationWindow {
 
         const dialog = clipboardHistoryLoader.load() as ClipboardHistoryDialog;
         dialog.targetSession = root.currentSession;
-        dialog.entries = root.clipboardHistory.slice();
+        dialog.entries = root.visibleClipboardHistoryEntries();
         dialog.open();
     }
 
@@ -1162,6 +1193,18 @@ Kirigami.ApplicationWindow {
         }
 
         root.terminal.requestPaste(text);
+    }
+
+    Connections {
+        target: root.windowManager.clipboardHistoryStore
+
+        function onEntriesChanged(): void {
+            root.refreshClipboardHistoryDialog();
+        }
+
+        function onPersistentEnabledChanged(): void {
+            root.refreshClipboardHistoryDialog();
+        }
     }
 
     // Recency is deliberately per-window and transient. No command or query is recorded.
@@ -5257,18 +5300,27 @@ Kirigami.ApplicationWindow {
             return entries.filter(entry => root.matchesSubsequence(entry, query));
         }
         searchFieldPlaceholderText: KI18n.i18nc("@info:placeholder", "Search copied and pasted text…")
-        emptyText: root.clipboardHistoryEnabled
+        emptyText: root.clipboardHistoryEnabled || root.windowManager.clipboardHistoryStore.persistentEnabled
             ? KI18n.i18nc("@info", "No matching history. Copy or paste text in a non-private pane to add it.")
-            : KI18n.i18nc("@info", "History is off. Enable remembering to collect new copies and pastes.")
+            : KI18n.i18nc("@info", "History is off. Enable remembering here or save history to disk to collect copies and pastes.")
 
         delegate: ClipboardHistoryDelegate {}
 
         footer: RowLayout {
-            Controls.CheckBox {
-                objectName: "rememberClipboardHistoryCheckBox"
-                text: KI18n.i18nc("@option:check", "Remember in this window")
-                checked: root.clipboardHistoryEnabled
-                onToggled: root.clipboardHistoryEnabled = checked
+            ColumnLayout {
+                Controls.CheckBox {
+                    objectName: "rememberClipboardHistoryCheckBox"
+                    text: KI18n.i18nc("@option:check", "Remember in this window")
+                    checked: root.clipboardHistoryEnabled
+                    onToggled: root.clipboardHistoryEnabled = checked
+                }
+
+                Controls.CheckBox {
+                    objectName: "persistentClipboardHistoryCheckBox"
+                    text: KI18n.i18nc("@option:check", "Save copy/paste history to disk")
+                    checked: root.windowManager.clipboardHistoryStore.persistentEnabled
+                    onToggled: root.windowManager.clipboardHistoryStore.persistentEnabled = checked
+                }
             }
 
             Item { Layout.fillWidth: true }
@@ -5278,11 +5330,7 @@ Kirigami.ApplicationWindow {
                 text: KI18n.i18nc("@action:button", "Clear History")
                 icon.name: "edit-clear-history"
                 enabled: clipboardHistoryDialog.entries.length > 0
-                onClicked: {
-                    root.clipboardHistory = [];
-                    clipboardHistoryDialog.entries = [];
-                    clipboardHistoryDialog.text = "";
-                }
+                onClicked: root.clearAllClipboardHistory()
             }
         }
 

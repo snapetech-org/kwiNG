@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
 
 #include "WindowManager.h"
+#include "settings/ClipboardHistoryStore.h"
 #include "WorkspaceHistorySearch.h"
 #include "DesktopIntegration.h"
 #include "PaneNode.h"
@@ -83,6 +84,7 @@ class Windows
 {
 public:
     Windows()
+        : clipboardHistoryStore{QDir{clipboardHistoryDirectory.path()}.filePath(QStringLiteral("clipboardrc"))}
     {
         resetSettingsDefaults(settings);
         settings.setConfirmCloseRunning(false);
@@ -133,7 +135,9 @@ public:
     TerminalSettings settings;
     TerminalPresets presets{&settings};
     TerminalPaletteModel palettes{&settings};
-    WindowManager manager{&settings, &presets, &palettes};
+    QTemporaryDir clipboardHistoryDirectory;
+    ClipboardHistoryStore clipboardHistoryStore;
+    WindowManager manager{&settings, &presets, &palettes, nullptr, nullptr, &clipboardHistoryStore};
 };
 }
 
@@ -155,6 +159,7 @@ private Q_SLOTS:
     void tabRowAcrylicMaterial();
     void newTabPresetMenuFolders();
     void workflowDialogs();
+    void clipboardHistoryScopes();
     void workspaceSetRoundTrip();
     void workspaceSetPortableTemplate();
     void workspacePlanMultiplexerReattach();
@@ -906,6 +911,43 @@ void WindowManagerTest::workflowDialogs()
     QCOMPARE(fixture.manager.launch({.quickTerminal = true}), quick);
     QCOMPARE(fixture.manager.sessions(quick)->currentSession(), quickSession);
     QCOMPARE(fixture.manager.count(), 2);
+}
+
+void WindowManagerTest::clipboardHistoryScopes()
+{
+    Windows fixture;
+    QVERIFY(fixture.clipboardHistoryDirectory.isValid());
+    auto *window = fixture.open();
+    QVERIFY(window);
+    QVERIFY(QMetaObject::invokeMethod(window, "showClipboardHistory"));
+
+    auto *dialog = window->findChild<QObject *>(QStringLiteral("clipboardHistoryDialog"));
+    QVERIFY(dialog);
+    QTRY_VERIFY(dialog->property("visible").toBool());
+    auto *windowScope = dialog->findChild<QObject *>(QStringLiteral("rememberClipboardHistoryCheckBox"));
+    auto *diskScope = dialog->findChild<QObject *>(QStringLiteral("persistentClipboardHistoryCheckBox"));
+    QVERIFY(windowScope);
+    QVERIFY(diskScope);
+    QVERIFY(!windowScope->property("checked").toBool());
+    QVERIFY(!diskScope->property("checked").toBool());
+
+    fixture.clipboardHistoryStore.setPersistentEnabled(true);
+    fixture.clipboardHistoryStore.addEntry(QStringLiteral("shared item"));
+    QTRY_VERIFY(diskScope->property("checked").toBool());
+    QTRY_COMPARE(dialog->property("entries").toStringList(), QStringList{QStringLiteral("shared item")});
+
+    fixture.clipboardHistoryStore.setPersistentEnabled(false);
+    QTRY_VERIFY(!diskScope->property("checked").toBool());
+    QTRY_VERIFY(dialog->property("entries").toStringList().isEmpty());
+
+    fixture.clipboardHistoryStore.setPersistentEnabled(true);
+    fixture.manager.sessions(window)->currentSession()->setPrivatePane(true);
+    QTRY_VERIFY(!dialog->property("visible").toBool());
+    QVERIFY(QMetaObject::invokeMethod(window, "rememberClipboardHistory", Q_ARG(QString, QStringLiteral("private text"))));
+    QVERIFY(fixture.clipboardHistoryStore.entries().isEmpty());
+    QVERIFY(QMetaObject::invokeMethod(window, "showClipboardHistory"));
+    QCoreApplication::processEvents();
+    QVERIFY(!dialog->property("visible").toBool());
 }
 
 void WindowManagerTest::workspaceSetRoundTrip()

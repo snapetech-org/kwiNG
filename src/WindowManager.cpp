@@ -3,6 +3,7 @@
 
 #include "WindowManager.h"
 #include "settings/AutomationGrantStore.h"
+#include "settings/ClipboardHistoryStore.h"
 #include "DesktopIntegration.h"
 #include "ProfileSync.h"
 #include "AccountProfileSync.h"
@@ -1696,12 +1697,14 @@ WindowManager::WindowManager(TerminalSettings *settings,
                              TerminalPresets *presets,
                              TerminalPaletteModel *palettes,
                              QObject *parent,
-                             AutomationGrantStore *automationGrantStore)
+                             AutomationGrantStore *automationGrantStore,
+                             ClipboardHistoryStore *clipboardHistoryStore)
     : QObject{parent}
     , m_settings{settings}
     , m_presets{presets}
     , m_palettes{palettes}
     , m_automationGrantStore{automationGrantStore}
+    , m_clipboardHistoryStore{clipboardHistoryStore ? clipboardHistoryStore : new ClipboardHistoryStore{this}}
     , m_engine{std::make_unique<QQmlApplicationEngine>()}
     , m_folderSync{new ProfileSync(this)}
     , m_accountSync{new AccountProfileSync(this)}

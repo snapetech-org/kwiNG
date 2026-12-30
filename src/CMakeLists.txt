@@ -38,6 +38,7 @@ add_library(kwi-core STATIC
     RunningCommandCheck.cpp
     DesktopIntegration.cpp
     settings/AutomationGrantStore.cpp settings/AutomationGrantStore.h
+    settings/ClipboardHistoryStore.cpp settings/ClipboardHistoryStore.h
     settings/TerminalSettings.cpp settings/SettingsConstraints_p.h
     settings/LaunchSettings.cpp
     settings/TerminalPresets.cpp
