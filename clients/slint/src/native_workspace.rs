@@ -8,9 +8,13 @@ use crate::{
 };
 use slint::ComponentHandle;
 use std::cell::{Cell, RefCell};
+use std::collections::VecDeque;
 use std::rc::Rc;
 use std::time::Duration;
 use zeroize::Zeroizing;
+
+const MAX_RECENTLY_CLOSED_TABS: usize = 4;
+const MAX_CLOSE_OUTPUT_BYTES: usize = 1024 * 1024;
 
 pub struct NativeTab {
     pub id: i32,
@@ -66,10 +70,33 @@ impl NativeTab {
         self.previous_size = size;
         self.search_query.clear();
     }
+
+    fn stop_transport_preserving_output(&mut self) {
+        let Some(mut transport) = self.transport.take() else {
+            return;
+        };
+        let mut total = 0usize;
+        while total < MAX_CLOSE_OUTPUT_BYTES {
+            let chunks = transport.drain_output(MAX_CLOSE_OUTPUT_BYTES - total);
+            if chunks.is_empty() {
+                break;
+            }
+            let drained = chunks.iter().map(Vec::len).sum::<usize>();
+            for chunk in chunks {
+                self.terminal.process(&chunk);
+            }
+            if drained == 0 {
+                break;
+            }
+            total = total.saturating_add(drained);
+        }
+        transport.close();
+    }
 }
 
 pub struct NativeWorkspace {
     tabs: Vec<NativeTab>,
+    recently_closed: VecDeque<NativeTab>,
     active: usize,
     next_id: i32,
     theme: String,
@@ -84,6 +111,7 @@ impl NativeWorkspace {
     ) -> Self {
         Self {
             tabs: vec![NativeTab::new(1, title, transport, size, &theme)],
+            recently_closed: VecDeque::new(),
             active: 0,
             next_id: 2,
             theme,
@@ -123,7 +151,11 @@ impl NativeWorkspace {
     }
 
     fn needs_close_confirmation(&self) -> bool {
-        self.tabs.iter().any(|tab| tab.transport.is_some())
+        !self.recently_closed.is_empty() || self.tabs.iter().any(|tab| tab.transport.is_some())
+    }
+
+    fn can_restore_closed_tab(&self) -> bool {
+        !self.recently_closed.is_empty()
     }
 
     pub fn select(&mut self, id: i32) -> bool {
@@ -143,6 +175,9 @@ impl NativeWorkspace {
         for tab in &mut self.tabs {
             tab.terminal.set_theme(theme)?;
         }
+        for tab in &mut self.recently_closed {
+            tab.terminal.set_theme(theme)?;
+        }
         Ok(())
     }
 
@@ -152,29 +187,59 @@ impl NativeWorkspace {
         transport: Option<Box<dyn SessionTransport>>,
         size: (u16, u16),
     ) -> i32 {
-        let id = self.next_id;
-        self.next_id = self.next_id.saturating_add(1).max(1);
+        let id = self.allocate_tab_id();
         self.tabs
             .push(NativeTab::new(id, title, transport, size, &self.theme));
         self.active = self.tabs.len() - 1;
         id
     }
 
-    /// Close a tab and select its nearest neighbor. The final tab stays open
-    /// as a clean empty tab so every workspace always has a place to connect.
+    fn allocate_tab_id(&mut self) -> i32 {
+        let id = self.next_id;
+        self.next_id = self.next_id.saturating_add(1).max(1);
+        id
+    }
+
+    fn retain_closed_tab(&mut self, mut tab: NativeTab) {
+        tab.stop_transport_preserving_output();
+        tab.previous_state = None;
+        self.recently_closed.push_front(tab);
+        self.recently_closed.truncate(MAX_RECENTLY_CLOSED_TABS);
+    }
+
+    pub fn restore_closed_tab(&mut self) -> bool {
+        let Some(mut tab) = self.recently_closed.pop_front() else {
+            return false;
+        };
+        tab.previous_size = (0, 0);
+        tab.previous_state = None;
+        self.tabs.push(tab);
+        self.active = self.tabs.len() - 1;
+        true
+    }
+
+    /// Close a tab, retain its terminal history, and select its nearest neighbor.
+    /// The final tab is replaced with a clean connection slot.
     pub fn close_tab(&mut self, id: i32, size: (u16, u16)) -> bool {
         let Some(index) = self.tabs.iter().position(|tab| tab.id == id) else {
             return false;
         };
         if self.tabs.len() == 1 {
-            self.tabs[0].reset("New session".to_owned(), None, size, &self.theme);
+            let tab = self.tabs.remove(0);
+            self.retain_closed_tab(tab);
+            let id = self.allocate_tab_id();
+            self.tabs.push(NativeTab::new(
+                id,
+                "New session".to_owned(),
+                None,
+                size,
+                &self.theme,
+            ));
             self.active = 0;
             return true;
         }
-        let mut tab = self.tabs.remove(index);
-        if let Some(mut transport) = tab.transport.take() {
-            transport.close();
-        }
+        let tab = self.tabs.remove(index);
+        self.retain_closed_tab(tab);
         if self.active > index {
             self.active -= 1;
         } else if self.active == index {
@@ -385,6 +450,35 @@ pub fn run(window: &MainWindow) -> anyhow::Result<slint::Timer> {
             return;
         }
         refresh_tabs(&window, &move_workspace.borrow());
+    });
+
+    let restore_workspace = Rc::clone(&workspace);
+    let restore_window = window.as_weak();
+    window.on_restore_closed_workspace_tab(move || {
+        let Some(window) = restore_window.upgrade() else {
+            return;
+        };
+        if window.get_connecting() || !restore_workspace.borrow_mut().restore_closed_tab() {
+            return;
+        }
+        let mut workspace = restore_workspace.borrow_mut();
+        let active = workspace.active();
+        let title = active.title.clone();
+        let history_offset = active.terminal.history_state().0.min(i32::MAX as usize) as i32;
+        let search_query = active.search_query.clone();
+        window.set_session_title(title.into());
+        window.set_session_active(false);
+        window.set_history_offset(history_offset);
+        window.set_search_query(search_query.into());
+        window.set_search_status("".into());
+        window.invoke_dismiss_review();
+        let render_result = update_terminal_view(&window, &mut workspace.active_mut().terminal);
+        if let Err(error) = render_result {
+            window.set_status(format!("Terminal render failed: {error}").into());
+        } else {
+            window.set_status("Restored tab · session remains disconnected".into());
+        }
+        refresh_tabs(&window, &workspace);
     });
 
     let request_close_workspace = Rc::clone(&workspace);
@@ -1207,11 +1301,14 @@ fn refresh_tabs(window: &MainWindow, workspace: &NativeWorkspace) {
     window.set_active_workspace_tab_index(workspace.active_index() as i32);
     window.set_workspace_can_move_left(workspace.active_index() > 0);
     window.set_workspace_can_move_right(workspace.active_index() + 1 < workspace.tabs().len());
+    window.set_workspace_can_restore(workspace.can_restore_closed_tab());
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
 
     struct TestTransport(TransportState);
 
@@ -1233,6 +1330,30 @@ mod tests {
         }
 
         fn close(&mut self) {}
+    }
+
+    struct CloseCountingTransport(Arc<AtomicUsize>);
+
+    impl SessionTransport for CloseCountingTransport {
+        fn write_input(&mut self, _bytes: &[u8]) -> anyhow::Result<()> {
+            Ok(())
+        }
+
+        fn resize(&mut self, _rows: u16, _columns: u16) -> anyhow::Result<()> {
+            Ok(())
+        }
+
+        fn drain_output(&mut self, _max_bytes: usize) -> Vec<Vec<u8>> {
+            Vec::new()
+        }
+
+        fn state(&self) -> TransportState {
+            TransportState::Running
+        }
+
+        fn close(&mut self) {
+            self.0.fetch_add(1, Ordering::SeqCst);
+        }
     }
 
     fn workspace_with_transport(state: Option<TransportState>) -> NativeWorkspace {
@@ -1266,5 +1387,60 @@ mod tests {
             workspace_with_transport(Some(TransportState::Failed("lost".into())))
                 .needs_close_confirmation()
         );
+    }
+
+    #[test]
+    fn recently_closed_tab_restores_output_without_its_transport() {
+        let close_count = Arc::new(AtomicUsize::new(0));
+        let transport = Box::new(CloseCountingTransport(Arc::clone(&close_count)));
+        let mut workspace = NativeWorkspace::new(
+            "Production".into(),
+            Some(transport),
+            (24, 80),
+            "Dark".into(),
+        );
+        let closed_id = workspace.active_id();
+        workspace
+            .active_mut()
+            .terminal
+            .process(b"retained scrollback marker");
+
+        assert!(workspace.close_tab(closed_id, (24, 80)));
+        assert_eq!(close_count.load(Ordering::SeqCst), 1);
+        assert_ne!(workspace.active_id(), closed_id);
+        assert!(workspace.can_restore_closed_tab());
+        assert!(workspace.needs_close_confirmation());
+
+        assert!(workspace.restore_closed_tab());
+        assert_eq!(workspace.active_id(), closed_id);
+        assert_eq!(workspace.active().title, "Production");
+        assert!(workspace.active().transport.is_none());
+        assert!(
+            workspace
+                .active_mut()
+                .terminal
+                .render()
+                .unwrap()
+                .0
+                .contains("retained scrollback marker")
+        );
+        assert!(!workspace.can_restore_closed_tab());
+    }
+
+    #[test]
+    fn recently_closed_tabs_are_bounded_and_restore_newest_first() {
+        let mut workspace = workspace_with_transport(None);
+        let first = workspace.active_id();
+        for index in 0..MAX_RECENTLY_CLOSED_TABS + 2 {
+            let id = workspace.active_id();
+            assert!(workspace.close_tab(id, (24, 80)));
+            if index < MAX_RECENTLY_CLOSED_TABS + 1 {
+                workspace.create_tab(format!("tab {index}"), None, (24, 80));
+            }
+        }
+        assert_eq!(workspace.recently_closed.len(), MAX_RECENTLY_CLOSED_TABS);
+        assert!(workspace.restore_closed_tab());
+        assert_ne!(workspace.active_id(), first);
+        assert_eq!(workspace.active().title, "tab 4");
     }
 }

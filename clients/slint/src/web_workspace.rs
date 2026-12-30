@@ -21,6 +21,7 @@ use web_sys::{
 use zeroize::{Zeroize, Zeroizing};
 
 const MAX_QUEUED_OUTPUT: usize = 1024 * 1024;
+const MAX_RECENTLY_CLOSED_TABS: usize = 4;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum BrowserState {
@@ -88,6 +89,13 @@ impl BrowserTab {
         self.handlers.take();
     }
 
+    fn apply_queued_output(&mut self) {
+        while let Some(chunk) = self.output.pop_front() {
+            self.queued_bytes = self.queued_bytes.saturating_sub(chunk.len());
+            self.terminal.process(&chunk);
+        }
+    }
+
     fn reset(&mut self, title: String, state: BrowserState, size: (u16, u16), theme: &str) {
         self.shutdown();
         self.title = title;
@@ -103,6 +111,7 @@ impl BrowserTab {
 
 struct BrowserWorkspace {
     tabs: Vec<Rc<RefCell<BrowserTab>>>,
+    recently_closed: VecDeque<Rc<RefCell<BrowserTab>>>,
     active: usize,
     next_id: i32,
     theme: String,
@@ -117,6 +126,7 @@ impl BrowserWorkspace {
                 size,
                 &theme,
             )))],
+            recently_closed: VecDeque::new(),
             active: 0,
             next_id: 2,
             theme,
@@ -156,12 +166,20 @@ impl BrowserWorkspace {
         for tab in &self.tabs {
             tab.borrow_mut().terminal.set_theme(theme)?;
         }
+        for tab in &self.recently_closed {
+            tab.borrow_mut().terminal.set_theme(theme)?;
+        }
         Ok(())
     }
 
-    fn create_tab(&mut self, size: (u16, u16)) {
+    fn allocate_tab_id(&mut self) -> i32 {
         let id = self.next_id;
         self.next_id = self.next_id.saturating_add(1).max(1);
+        id
+    }
+
+    fn create_tab(&mut self, size: (u16, u16)) {
+        let id = self.allocate_tab_id();
         self.tabs.push(Rc::new(RefCell::new(BrowserTab::new(
             id,
             "New session".to_owned(),
@@ -171,21 +189,52 @@ impl BrowserWorkspace {
         self.active = self.tabs.len() - 1;
     }
 
+    fn can_restore_closed_tab(&self) -> bool {
+        !self.recently_closed.is_empty()
+    }
+
+    fn restore_closed_tab(&mut self) -> bool {
+        let Some(tab) = self.recently_closed.pop_front() else {
+            return false;
+        };
+        tab.borrow_mut().reported_size = None;
+        self.tabs.push(tab);
+        self.active = self.tabs.len() - 1;
+        true
+    }
+
     fn close_tab(&mut self, id: i32, size: (u16, u16)) -> bool {
         let Some(index) = self.tabs.iter().position(|tab| tab.borrow().id == id) else {
             return false;
         };
-        if self.tabs.len() == 1 {
-            self.tabs[0].borrow_mut().reset(
+        let tab = self.tabs.remove(index);
+        {
+            let mut tab_state = tab.borrow_mut();
+            tab_state.apply_queued_output();
+            if matches!(
+                tab_state.state,
+                BrowserState::Connecting | BrowserState::Running
+            ) {
+                tab_state.state = BrowserState::Closed;
+                tab_state.previous_state = BrowserState::Closed;
+            }
+            tab_state.shutdown();
+            tab_state.output.clear();
+            tab_state.queued_bytes = 0;
+        }
+        self.recently_closed.push_front(tab);
+        self.recently_closed.truncate(MAX_RECENTLY_CLOSED_TABS);
+        if self.tabs.is_empty() {
+            let id = self.allocate_tab_id();
+            self.tabs.push(Rc::new(RefCell::new(BrowserTab::new(
+                id,
                 "New session".to_owned(),
-                BrowserState::Idle,
                 size,
                 &self.theme,
-            );
+            ))));
             self.active = 0;
             return true;
         }
-        self.tabs.remove(index).borrow_mut().shutdown();
         if self.active > index {
             self.active -= 1;
         } else if self.active == index {
@@ -223,6 +272,7 @@ fn refresh_tabs(window: &MainWindow, workspace: &BrowserWorkspace) {
     window.set_active_workspace_tab_index(workspace.active_index() as i32);
     window.set_workspace_can_move_left(workspace.active_index() > 0);
     window.set_workspace_can_move_right(workspace.active_index() + 1 < workspace.tabs.len());
+    window.set_workspace_can_restore(workspace.can_restore_closed_tab());
 }
 
 fn show_active_tab(window: &MainWindow, tab: &mut BrowserTab) {
@@ -320,6 +370,23 @@ pub fn run(window: &MainWindow) -> slint::Timer {
             return;
         }
         refresh_tabs(&window, &move_workspace.borrow());
+    });
+
+    let restore_workspace = Rc::clone(&workspace);
+    let restore_window = window.as_weak();
+    window.on_restore_closed_workspace_tab(move || {
+        let Some(window) = restore_window.upgrade() else {
+            return;
+        };
+        if window.get_connecting() || !restore_workspace.borrow_mut().restore_closed_tab() {
+            return;
+        }
+        let workspace = restore_workspace.borrow();
+        let active = workspace.active();
+        show_active_tab(&window, &mut active.borrow_mut());
+        window.set_input_error("".into());
+        window.set_status("Restored tab · session remains disconnected".into());
+        refresh_tabs(&window, &workspace);
     });
 
     let request_workspace = Rc::clone(&workspace);

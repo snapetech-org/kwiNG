@@ -385,6 +385,7 @@ fn install_action_callbacks(window: &MainWindow) {
                     window.invoke_request_close_workspace_tab(active_id);
                 }
             }
+            "workspace.tab.restore-closed" => window.invoke_restore_closed_workspace_tab(),
             "workspace.tab.move-left" => window.invoke_move_workspace_tab(-1),
             "workspace.tab.move-right" => window.invoke_move_workspace_tab(1),
             _ => {}
@@ -728,6 +729,7 @@ mod accessibility_tests {
         );
         window.set_workspace_can_move_left(true);
         window.set_workspace_can_move_right(true);
+        window.set_workspace_can_restore(true);
 
         for (label, accessible_id) in [
             ("Move current tab left", "workspace-tab-move-left"),
@@ -735,6 +737,7 @@ mod accessibility_tests {
             ("Current tab, Production", "workspace-tab-7"),
             ("Close tab, Production", "workspace-tab-close-7"),
             ("Open a new terminal tab", "workspace-tab-new"),
+            ("Restore recently closed tab", "workspace-tab-restore"),
         ] {
             let control = ElementHandle::find_by_accessible_label(&window, label)
                 .next()

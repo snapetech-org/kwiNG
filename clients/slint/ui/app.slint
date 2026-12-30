@@ -202,6 +202,7 @@ export component MainWindow inherits Window {
     in-out property <int> active-workspace-tab-index: 0;
     in-out property <bool> workspace-can-move-left: false;
     in-out property <bool> workspace-can-move-right: false;
+    in-out property <bool> workspace-can-restore: false;
     private property <string> handled-workspace-tab-shortcut: "";
     pure function workspace-tab-index(value: string) -> int {
         if (value == "1") { return 0; }
@@ -220,6 +221,7 @@ export component MainWindow inherits Window {
     callback move-workspace-tab(int);
     callback request-close-workspace-tab(int);
     callback confirm-close-workspace-tab();
+    callback restore-closed-workspace-tab();
     in-out property <bool> close-tab-review-visible: false;
     in-out property <string> close-tab-title: "";
     in-out property <bool> window-close-review-visible: false;
@@ -703,6 +705,7 @@ export component MainWindow inherits Window {
     changed active-workspace-tab-id => { root.refresh-action-results(); }
     changed workspace-can-move-left => { root.refresh-action-results(); }
     changed workspace-can-move-right => { root.refresh-action-results(); }
+    changed workspace-can-restore => { root.refresh-action-results(); }
 
     public function keep-session() {
         root.disconnect-review = false;
@@ -934,6 +937,14 @@ export component MainWindow inherits Window {
                                 accessible-label: "Open a new terminal tab";
                                 enabled: !root.modal-active && !root.connecting;
                                 clicked => { root.new-workspace-tab(); terminal-area.focus(); }
+                            }
+                            Button {
+                                width: 38px;
+                                text: "↶";
+                                accessible-id: "workspace-tab-restore";
+                                accessible-label: "Restore recently closed tab";
+                                enabled: root.workspace-can-restore && !root.modal-active && !root.connecting;
+                                clicked => { root.restore-closed-workspace-tab(); terminal-area.focus(); }
                             }
                         }
                     }
@@ -1676,7 +1687,7 @@ export component MainWindow inherits Window {
                 Text { text: "Close terminal tab?"; color: root.primary-text; font-weight: 700; }
                 Text { text: root.close-tab-title; color: root.warning-color; overflow: elide; min-width: 0px; }
                 Text {
-                    text: "The shell or remote connection will close and its scrollback will be discarded.";
+                    text: "The shell or remote connection will stop. You can restore this tab's terminal history later, but its session will stay disconnected.";
                     color: root.secondary-text;
                     wrap: word-wrap;
                 }
@@ -1718,7 +1729,7 @@ export component MainWindow inherits Window {
                 spacing: 9px;
                 Text { text: "Close kwiNG?"; color: root.primary-text; font-weight: 700; }
                 Text {
-                    text: "One or more session tabs have an open connection or terminal history. Closing the app stops connections and discards their scrollback.";
+                    text: "One or more session tabs have a connection, terminal history, or recently closed tab history. Closing the app stops connections and discards that history.";
                     color: root.secondary-text;
                     wrap: word-wrap;
                 }

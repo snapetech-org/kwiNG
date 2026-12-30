@@ -200,6 +200,13 @@ const ACTIONS: &[ActionDefinition] = &[
         search_terms: "remove tab session",
     },
     ActionDefinition {
+        id: "workspace.tab.restore-closed",
+        label: "Restore recently closed tab",
+        description: "Restore the most recently closed tab with its terminal history; its session stays disconnected.",
+        shortcut: "",
+        search_terms: "reopen restore undo closed history scrollback",
+    },
+    ActionDefinition {
         id: "workspace.tab.move-left",
         label: "Move current tab left",
         description: "Move the current session one position earlier.",
@@ -227,6 +234,7 @@ struct ActionContext {
     workspace_tabs_supported: bool,
     workspace_can_move_left: bool,
     workspace_can_move_right: bool,
+    workspace_can_restore: bool,
     workspace_tab_count: usize,
     history_offset: i32,
     history_lines: i32,
@@ -250,6 +258,7 @@ impl ActionContext {
             workspace_tabs_supported: window.get_workspace_tabs_supported(),
             workspace_can_move_left: window.get_workspace_can_move_left(),
             workspace_can_move_right: window.get_workspace_can_move_right(),
+            workspace_can_restore: window.get_workspace_can_restore(),
             workspace_tab_count: window.get_workspace_tabs().row_count(),
             history_offset: window.get_history_offset(),
             history_lines: window.get_history_lines(),
@@ -405,6 +414,18 @@ impl ActionContext {
                     "Wait for the current connection attempt to finish."
                 } else {
                     ""
+                },
+            ),
+            "workspace.tab.restore-closed" => (
+                self.workspace_tabs_supported && self.workspace_can_restore && !self.connecting,
+                if !self.workspace_tabs_supported {
+                    "Session tabs are unavailable on this platform."
+                } else if self.connecting {
+                    "Wait for the current connection attempt to finish."
+                } else if self.workspace_can_restore {
+                    ""
+                } else {
+                    "There are no recently closed tabs to restore."
                 },
             ),
             "workspace.tab.move-left" | "workspace.tab.select-previous" => (
@@ -813,5 +834,42 @@ mod tests {
             ..context
         };
         assert!(!search_with_context("select next tab", connecting)[0].enabled);
+    }
+
+    #[test]
+    fn restoring_closed_tab_requires_retained_history_and_idle_connection_state() {
+        let unavailable = search_with_context(
+            "restore recently closed tab",
+            ActionContext {
+                workspace_tabs_supported: true,
+                ..ActionContext::default()
+            },
+        )
+        .into_iter()
+        .next()
+        .expect("restore tab action");
+        assert_eq!(unavailable.id.as_str(), "workspace.tab.restore-closed");
+        assert!(!unavailable.enabled);
+        assert_eq!(
+            unavailable.unavailable_reason.as_str(),
+            "There are no recently closed tabs to restore."
+        );
+
+        let available_context = ActionContext {
+            workspace_tabs_supported: true,
+            workspace_can_restore: true,
+            ..ActionContext::default()
+        };
+        assert!(search_with_context("restore recently closed tab", available_context)[0].enabled);
+        assert!(
+            !search_with_context(
+                "restore recently closed tab",
+                ActionContext {
+                    connecting: true,
+                    ..available_context
+                }
+            )[0]
+            .enabled
+        );
     }
 }

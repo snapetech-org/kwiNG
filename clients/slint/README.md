@@ -141,6 +141,12 @@ scrollback and search state. Desktop tabs start a new local shell; mobile tabs
 start empty so you can connect them to a host. Browser and TV tabs each keep an
 independent session through the configured gateway.
 
+Use **↶** or search the action palette for **Restore recently closed tab** to
+reopen one of the last four closed tabs with its terminal screen, scrollback
+and search state. Closing a tab stops its local or remote connection; restoring
+it never reconnects automatically. Recently closed tabs stay in memory until
+the app exits.
+
 To switch from a running native shell, check **Replace the current session**.
 The current shell continues running until the SSH server accepts both
 the terminal and the shell. **Cancel** during startup keeps the original
