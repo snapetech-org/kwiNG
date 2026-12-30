@@ -772,6 +772,9 @@ void CliTest::forwardsSplitRequests()
                                    QStringLiteral("SessionsChanged"),
                                    &eventReceiver,
                                    SLOT(capture(QVariantMap))));
+            // Let any D-Bus signal queued before disconnect reach the receiver
+            // before measuring whether later split requests remain unsubscribed.
+            QTest::qWait(100);
             eventsAfterUnsubscribe = eventReceiver.count;
         }
     }

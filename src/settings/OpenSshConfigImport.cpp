@@ -704,9 +704,11 @@ std::optional<QString> resolveKnownHostPath(const QString &value, const QString 
                                             const std::optional<qint64> &port, const QString &remoteUser)
 {
     if (!safeOptionValue(value) || value == QLatin1String("none") || value.contains(QLatin1Char('$'))) return std::nullopt;
-    const QString localUser = KUser().loginName();
+    const KUser localAccount;
+    const QString localUser = localAccount.loginName();
+    const QString localHome = localAccount.homeDir();
     QString expanded;
-    expanded.reserve(value.size() + QDir::homePath().size());
+    expanded.reserve(value.size() + localHome.size());
     for (qsizetype index = 0; index < value.size(); ++index) {
         const QChar current = value.at(index);
         if (current != QLatin1Char('%')) {
@@ -716,7 +718,7 @@ std::optional<QString> resolveKnownHostPath(const QString &value, const QString 
         if (++index >= value.size()) return std::nullopt;
         const QChar token = value.at(index);
         if (token == QLatin1Char('%')) expanded.append(QLatin1Char('%'));
-        else if (token == QLatin1Char('d')) expanded.append(QDir::homePath());
+        else if (token == QLatin1Char('d')) expanded.append(localHome);
         else if (token == QLatin1Char('h')) expanded.append(hostname);
         else if (token == QLatin1Char('n')) expanded.append(alias);
         else if (token == QLatin1Char('p') && port) expanded.append(QString::number(*port));
@@ -724,8 +726,8 @@ std::optional<QString> resolveKnownHostPath(const QString &value, const QString 
         else if (token == QLatin1Char('u') && !localUser.isEmpty()) expanded.append(localUser);
         else return std::nullopt;
     }
-    if (expanded == QLatin1String("~")) expanded = QDir::homePath();
-    else if (expanded.startsWith(QStringLiteral("~/"))) expanded = QDir::home().filePath(expanded.mid(2));
+    if (expanded == QLatin1String("~")) expanded = localHome;
+    else if (expanded.startsWith(QStringLiteral("~/"))) expanded = QDir(localHome).filePath(expanded.mid(2));
     if (!QDir::isAbsolutePath(expanded)) return std::nullopt;
     return QDir::cleanPath(expanded);
 }
@@ -836,7 +838,7 @@ std::optional<OpenSshConfigImport> buildHost(const QString &alias, const QMap<QS
         appendRouteDetail(result, i18n("Host key alias"), safeHostToken(hostKeyAlias) ? hostKeyAlias
                           : i18n("Configured value omitted from preview"),
                           singleSource(effective, QStringLiteral("hostkeyalias")));
-    const QString localUser = QFileInfo(QDir::homePath()).owner();
+    const QString localUser = KUser().loginName();
     const QString remoteUser = validUser ? (user.isEmpty() ? localUser : user) : QString{};
     appendKnownHostFileDetails(result, effective, QStringLiteral("userknownhostsfile"), i18n("User known-hosts file"),
                                alias, hostname, effectivePort, remoteUser);
