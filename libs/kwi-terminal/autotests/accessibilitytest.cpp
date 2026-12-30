@@ -143,6 +143,7 @@ private Q_SLOTS:
     void textAttributes();
     void logicalTextSurvivesReflow();
     void hiddenViewReconstructsLiveText();
+    void inlineGraphicsHaveSpatialAccessibilityDescriptions();
     void updatesDescribeLogicalTextChanges();
     void sessionAndScreenChanges();
 };
@@ -199,6 +200,33 @@ void AccessibilityTest::hiddenViewReconstructsLiveText()
     fixture.view.setVisible(true);
     QTRY_VERIFY(text->text(0,-1).contains(QStringLiteral("first\nsecond")));
     QVERIFY(!QAccessible::queryAccessibleInterface(&fixture.view)->state().invisible);
+}
+
+void AccessibilityTest::inlineGraphicsHaveSpatialAccessibilityDescriptions()
+{
+    Fixture fixture;
+    QVERIFY(fixture.prepare(20, 8));
+    auto *accessible = QAccessible::queryAccessibleInterface(&fixture.view);
+    QVERIFY(accessible);
+
+    QByteArray graphics;
+    for (int index{0}; index < 4; ++index) {
+        graphics += "\x1b[";
+        graphics += QByteArray::number(index + 1);
+        graphics += ';';
+        graphics += QByteArray::number(index + 1);
+        graphics += 'H';
+        graphics += "\x1b_Ga=T,i=";
+        graphics += QByteArray::number(index + 1);
+        graphics += ",s=1,v=1,f=32,c=1,r=1;/wAA/w==\x1b\\";
+    }
+    fixture.session.feed(graphics);
+    QTRY_VERIFY(fixture.view.inlineGraphicsDescription().contains(QStringLiteral("column 1, row 1")));
+    const auto description = fixture.view.inlineGraphicsDescription();
+    QVERIFY(description.contains(QStringLiteral("4 inline graphics are visible")));
+    QVERIFY2(description.contains(QStringLiteral("1 by 1 pixel graphic")), qPrintable(description));
+    QVERIFY(description.contains(QStringLiteral("1 more")));
+    QVERIFY(accessible->text(QAccessible::Description).contains(QStringLiteral("No text alternative is available")));
 }
 
 // Accessible offsets and selections map Unicode characters to their terminal cells across wrapped lines.

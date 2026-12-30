@@ -270,9 +270,9 @@ class KWI_TERMINAL_EXPORT TerminalView : public QQuickItem
      * \qmlproperty string TerminalView::inlineGraphicsDescription
      * \readonly
      * A translated accessibility description of the visible inline terminal
-     * graphics, or an empty string when none are visible. The terminal view
-     * does not expose a text alternative for graphic content, so the
-     * description reports its presence without guessing at image content.
+     * graphics, or an empty string when none are visible. It reports pixel
+     * size and screen position for up to three graphics, counts any others,
+     * and makes clear that their visual content has no text alternative.
      */
     Q_PROPERTY(QString inlineGraphicsDescription READ inlineGraphicsDescription NOTIFY inlineGraphicsDescriptionChanged)
 

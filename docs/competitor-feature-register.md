@@ -612,8 +612,23 @@ side and two million pixels; the existing animated GIF/WebP path retains its
 frame and memory limits. Tests cover core BMP/PPM support, installed codec
 plugins, ICNS sizing and oversized-icon rejection, PDF rendering when present,
 and cursor preservation.
-PICT decoding, inline text/Markdown, non-inline file transfer and downloads
-remain gaps; PDF availability also varies with the installed Qt plugin set.
+The terminal accessibility summary now reports source pixel dimensions and
+screen position for up to three visible graphics and counts the rest; it
+explicitly says their visual content has no text alternative. It does not infer
+content or expose the iTerm filename as an alternative yet. PICT decoding,
+inline text/Markdown, non-inline file transfer and downloads remain gaps; PDF
+availability also varies with the installed Qt plugin set.
+
+## Implementation slice: accessible inline graphics
+
+The terminal's `Accessible.description` now adds a bounded summary of visible
+graphic placements: source pixel dimensions and one-based screen position for
+the first three, followed by a count of any remaining placements. The summary
+updates when placements or their positions change and explicitly states that
+the pixels have no semantic text alternative. This gives screen-reader users
+spatial context without claiming to recognize image content. iTerm's optional
+base64 filename is not yet used as a text alternative, and native Kitty/Sixel
+graphics have no supplied description in kwiNG.
 
 ## Implementation slice: shell command timeline
 

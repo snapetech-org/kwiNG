@@ -817,9 +817,23 @@ QString TerminalView::inlineGraphicsDescription() const
         return {};
     }
 
-    return i18np("%1 inline graphic is visible. No text alternative is available.",
-                 "%1 inline graphics are visible. No text alternatives are available.",
-                 count);
+    QStringList locations;
+    constexpr qsizetype MaxDescribedGraphics{3};
+    for (qsizetype index{0}; index < qMin(qsizetype(count), MaxDescribedGraphics); ++index) {
+        const auto &image = m_frame.images[index];
+        const QSize pixels{!image.image.isNull() ? image.image.size() : image.pixelSize};
+        locations.append(i18n("a %1 by %2 pixel graphic at column %3, row %4",
+                              pixels.width(),
+                              pixels.height(),
+                              image.cell.x() + 1,
+                              image.cell.y() + 1));
+    }
+    if (count > locations.size()) {
+        locations.append(i18n("%1 more", count - locations.size()));
+    }
+
+    const auto countDescription = i18np("%1 inline graphic is visible", "%1 inline graphics are visible", count);
+    return i18n("%1: %2. No text alternative is available for the visual content.", countDescription, locations.join(QStringLiteral("; ")));
 }
 
 qreal TerminalView::scrollPosition() const
@@ -847,7 +861,7 @@ void TerminalView::updatePolish()
     const auto previousOffset = m_frame.scrollOffset;
     const auto previousScrollTotal = m_frame.scrollTotal;
     const auto previousVisibleRows = m_frame.rows.size();
-    const auto previousInlineGraphicsCount = m_frame.images.size();
+    const auto previousInlineGraphicsDescription = inlineGraphicsDescription();
     const QRectF previousInputMethodCursor{inputMethodQuery(Qt::ImCursorRectangle).toRectF()};
     const auto previousCursor = m_frame.cursor;
     const QColor previousForeground{m_frame.foreground};
@@ -868,7 +882,7 @@ void TerminalView::updatePolish()
                 m_frame.cursorStyle = GhosttyQt::CursorStyle::DoubleUnderline;
         }
         m_frame.cursorHeight = m_cursorHeight;
-        if (m_frame.images.size() != previousInlineGraphicsCount) {
+        if (inlineGraphicsDescription() != previousInlineGraphicsDescription) {
             Q_EMIT inlineGraphicsDescriptionChanged();
         }
         m_searchMatches = m_search ? m_search->viewportMatches(previousOffset != m_frame.scrollOffset) : QRegion();
