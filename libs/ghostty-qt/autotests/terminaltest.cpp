@@ -773,6 +773,22 @@ private Q_SLOTS:
         QVERIFY(terminal.feed(raster));QVERIFY(terminal.snapshot(frame));QCOMPARE(frame.images.size(),1);
     }
 
+    void legacySixelLatePaletteDefinitionRecolorsEarlierPixels()
+    {
+        Terminal terminal{4,3};
+        QVERIFY(terminal.resize(4,3,{10,20}));
+
+        // Sixel pixels keep register indices until the complete DCS has been
+        // decoded. The second definition therefore changes both pixels that
+        // were written before and after it.
+        QVERIFY(terminal.feed("\x1bP0;1;0q#1;2;100;0;0@#1;2;0;100;0@\x1b\\"));
+        Frame frame;
+        QVERIFY(terminal.snapshot(frame));
+        QCOMPARE(frame.images.size(),1);
+        QCOMPARE(frame.images.first().image.pixelColor(0,0),QColor(Qt::green));
+        QCOMPARE(frame.images.first().image.pixelColor(1,0),QColor(Qt::green));
+    }
+
     void legacySixelPreservesPendingWrap()
     {
         Terminal terminal{5, 3};

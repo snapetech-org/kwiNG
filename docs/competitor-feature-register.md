@@ -475,7 +475,7 @@ attributes, not historical image payloads, so older graphics need provider
 support or a durable stream captured before attachment. See [XTerm's
 `sixelScrollsRight` behavior](https://invisible-island.net/xterm/manpage/xterm.html),
 the [XTerm control-sequence reference](https://invisible-island.net/xterm/ctlseqs/ctlseqs.html),
-and DEC's [VT340 default color map](https://bitsavers.org/pdf/dec/terminal/vt340/EK-VT3XX-GP-001_VT330_VT340_Graphics_Programming_Mar87.pdf#page=49).
+and DEC's [VT340 default color map](https://bitsavers.org/pdf/dec/terminal/vt340/EK-VT3XX-GP-001_VT330_VT340_Graphics_Programming_Mar87.pdf#page=49). Sixel pixels retain their register numbers through the complete DCS and resolve against its final palette, so a later in-band register definition recolors earlier pixels in the same image. This matches the indexed-pixel behavior described in [Windows Terminal issue 20588](https://github.com/microsoft/terminal/issues/20588); changing shared registers in a later DCS still does not recolor already placed images.
 
 ## Implementation slice: shell command timeline
 

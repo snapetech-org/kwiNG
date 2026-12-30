@@ -294,7 +294,7 @@ std::array<QRgb,256> sixelPalette()
     }
     return palette;
 }
-bool sixelPass(QByteArrayView body,SixelGeometry &geometry,std::array<QRgb,256> &palette,int registers,QImage *image=nullptr)
+bool sixelPass(QByteArrayView body,SixelGeometry &geometry,std::array<QRgb,256> &palette,int registers,QImage *registersImage=nullptr)
 {
     int x=0,y=0,color=0,operationCount=0;
     for(qsizetype i=0;i<body.size();){
@@ -342,10 +342,10 @@ bool sixelPass(QByteArrayView body,SixelGeometry &geometry,std::array<QRgb,256> 
         if(!geometry.declaredHeight)geometry.height=std::max(geometry.height,y+6);
         for(int bit=0;bit<6;++bit)if(mask&(1<<bit)){
             geometry.height=std::max(geometry.height,y+bit+1);
-            if(image){
-                if(y+bit>=image->height()||x+repeat>image->width())return false;
-                auto *line=reinterpret_cast<QRgb*>(image->scanLine(y+bit));
-                std::fill(line+x,line+x+repeat,palette[color]);
+            if(registersImage){
+                if(y+bit>=registersImage->height()||x+repeat>registersImage->width())return false;
+                auto *line=reinterpret_cast<QRgb*>(registersImage->scanLine(y+bit));
+                std::fill(line+x,line+x+repeat,qRgba(color,0,0,255));
             }
         }
         x+=repeat;
@@ -361,12 +361,24 @@ bool sixelBitmap(QByteArray &out,QByteArrayView body,int mode,int aspect,QSize g
     SixelGeometry geometry;geometry.aspectV=aspect;
     auto finalPalette=palette;
     if(!sixelPass(body,geometry,finalPalette,registers))return false;
+    QImage registerPixels(geometry.width,geometry.height,QImage::Format_ARGB32);
+    if(registerPixels.isNull())return false;
+    registerPixels.fill(Qt::transparent);
+    SixelGeometry check;check.aspectV=aspect;
+    auto drawPalette=palette;
+    if(!sixelPass(body,check,drawPalette,registers,&registerPixels))return false;
     QImage image(geometry.width,geometry.height,QImage::Format_ARGB32);
     if(image.isNull())return false;
     image.fill(mode==1?QColor(Qt::transparent):(background.isValid()?background:QColor(Qt::black)));
-    SixelGeometry check;check.aspectV=aspect;
-    auto drawPalette=palette;
-    if(!sixelPass(body,check,drawPalette,registers,&image))return false;
+    // Resolve the palette after decoding the complete graphic. VT340-style
+    // registers are indexed storage: redefining a register later in a DCS
+    // changes pixels already written with that register earlier in the DCS.
+    for(int y=0;y<geometry.height;++y){
+        const auto *source=reinterpret_cast<const QRgb*>(registerPixels.constScanLine(y));
+        auto *destination=reinterpret_cast<QRgb*>(image.scanLine(y));
+        for(int x=0;x<geometry.width;++x)
+            if(qAlpha(source[x]))destination[x]=finalPalette[size_t(qRed(source[x]))];
+    }
     const auto scaledHeight=std::clamp(qint64(geometry.height)*geometry.aspectV/geometry.aspectH,qint64(1),qint64(MaxDimension));
     const QSize natural{geometry.width,int(scaledHeight)};
     const auto fitted=placement(natural,ImageOptions{},grid,cell);
