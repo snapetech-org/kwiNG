@@ -808,6 +808,87 @@ private Q_SLOTS:
         QVERIFY(terminal.feed(inlinePacket));QVERIFY(terminal.snapshot(frame));QCOMPARE(frame.images.size(),1);
     }
 
+    void legacyInlineDocumentRendering()
+    {
+        Terminal terminal{48,12};
+        QVERIFY(terminal.resize(48,12,{10,20}));
+        const QByteArray markdown="# Guide\n\nA **bold** note with `code`, [docs](https://docs.example/path), and [unsafe](javascript:alert(1)).\n\n"
+            "- first item\n- second item\n\n![diagram](https://assets.example/diagram.png)\n";
+        QByteArray packet{"\x1b]1337;File=inline=1;type=text/markdown;mode=regular;name=guide.md:"};
+        packet+=markdown.toBase64();
+        packet+='\x07';
+        QVERIFY(terminal.feed(packet));
+
+        Frame frame;
+        QVERIFY(terminal.snapshot(frame));
+        QVERIFY(frame.images.isEmpty());
+        const auto rendered=terminal.historyText();
+        QVERIFY(rendered.contains(QStringLiteral("Guide")));
+        QVERIFY(rendered.contains(QStringLiteral("bold")));
+        QVERIFY(rendered.contains(QStringLiteral("code")));
+        QVERIFY(rendered.contains(QStringLiteral("first item")));
+        QVERIFY(rendered.contains(QStringLiteral("second item")));
+        QVERIFY2(rendered.contains(QStringLiteral("diagram")),qPrintable(rendered));
+        QVERIFY(!rendered.contains(QStringLiteral("assets.example")));
+        QVERIFY(!rendered.contains(QStringLiteral("docs.example")));
+        QVERIFY(frame.rows[0][0].flags&BoldFont);
+        const auto linkForWord=[&](QStringView word){
+            for(int y=0;y<frame.rows.size();++y){
+                for(int x=0;x+word.size()<=frame.rows[y].size();++x){
+                    bool matches=true;
+                    for(qsizetype offset=0;offset<word.size();++offset){
+                        if(frame.rows[y][x+offset].text!=word.mid(offset,1)){matches=false;break;}
+                    }
+                    if(matches)return terminal.linkAt(QPoint(x,y));
+                }
+            }
+            return QString{};
+        };
+        QCOMPARE(linkForWord(QStringLiteral("docs")),QStringLiteral("https://docs.example/path"));
+        QCOMPARE(linkForWord(QStringLiteral("diagram")),QStringLiteral("https://assets.example/diagram.png"));
+        QVERIFY(linkForWord(QStringLiteral("unsafe")).isEmpty());
+
+        terminal.reset();
+        QByteArray unsafe="# Safe\nInjected \x1b[2J text";
+        packet=QByteArray("\x1b]1337;File=inline=1;type=markdown:")+unsafe.toBase64()+"\x07";
+        QVERIFY(terminal.feed(packet));
+        QVERIFY(terminal.feed(" after"));
+        const auto safeRendered=terminal.historyText();
+        QVERIFY(safeRendered.contains(QStringLiteral("Safe")));
+        QVERIFY(safeRendered.contains(QStringLiteral("[2J text")));
+        QVERIFY(safeRendered.contains(QStringLiteral("after")));
+
+        terminal.reset();
+        QByteArray invalidUtf8{"\xc3\x28",2};
+        packet=QByteArray("\x1b]1337;File=inline=1;type=text/markdown:")+invalidUtf8.toBase64()+"\x07";
+        QVERIFY(terminal.feed(packet));
+        QVERIFY(terminal.feed("fallback"));
+        QVERIFY(terminal.historyText().contains(QStringLiteral("fallback")));
+        QVERIFY(terminal.historyText().contains(QStringLiteral("not valid UTF-8")));
+
+        terminal.reset();
+        const QByteArray tooLarge=QByteArray(256*1024+1,'x');
+        packet=QByteArray("\x1b]1337;File=inline=1;type=markdown:")+tooLarge.toBase64()+"\x07";
+        QVERIFY(terminal.feed(packet));
+        QVERIFY(terminal.feed("after limit"));
+        QVERIFY(terminal.historyText().contains(QStringLiteral("after limit")));
+        QVERIFY(terminal.historyText().contains(QStringLiteral("256 KiB render limit")));
+        QVERIFY(!terminal.historyText().contains(QStringLiteral("xxxxx")));
+
+        terminal.reset();
+        const QByteArray tooManyLines(16*1024+1,'\n');
+        packet=QByteArray("\x1b]1337;File=inline=1;type=markdown:")+tooManyLines.toBase64()+"\x07";
+        QVERIFY(terminal.feed(packet));
+        QVERIFY(terminal.historyText().contains(QStringLiteral("16,384 line render limit")));
+
+        Terminal lineEndingTerminal{48,12};
+        QVERIFY(lineEndingTerminal.resize(48,12,{10,20}));
+        packet=QByteArray("\x1b]1337;File=inline=1;type=text/plain:")+QByteArray("alpha\r\nbeta").toBase64()+"\x07";
+        QVERIFY(lineEndingTerminal.feed(packet));
+        QVERIFY2(lineEndingTerminal.historyText().contains(QStringLiteral("alpha\nbeta")),qPrintable(lineEndingTerminal.historyText()));
+        QVERIFY(!lineEndingTerminal.historyText().contains(QStringLiteral("alpha\n\nbeta")));
+    }
+
     void legacyInlineBitmapFormatCoverage()
     {
         Terminal terminal{20,12};

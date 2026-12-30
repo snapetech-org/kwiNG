@@ -3,9 +3,19 @@
 #include "LegacyGraphics.h"
 
 #include <QBuffer>
+#include <QFont>
 #include <QImage>
 #include <QImageReader>
 #include <QSet>
+#include <QRegularExpression>
+#include <QStringDecoder>
+#include <QTextBlock>
+#include <QTextCharFormat>
+#include <QTextDocument>
+#include <QTextFragment>
+#include <QTextList>
+#include <QTextListFormat>
+#include <QUrl>
 #include <QVector>
 #include <QtEndian>
 #include <algorithm>
@@ -19,6 +29,8 @@ namespace {
 constexpr qsizetype MaxDownloadBytes=16*1024*1024;
 constexpr qsizetype MaxLegacyPayload=2*1024*1024;
 constexpr qsizetype MaxFileTransferEncoded=((MaxDownloadBytes+2)/3)*4;
+constexpr qsizetype MaxInlineDocumentBytes=256*1024,MaxInlineDocumentOutputBytes=2*1024*1024;
+constexpr qsizetype MaxInlineDocumentLines=16*1024;
 constexpr qsizetype MaxBitmapBytes=1024*1024,MaxGenerated=12*1024*1024;
 constexpr qsizetype MaxAnimationDecodedBytes=8*1024*1024,MaxAnimationEncodedBytes=11*1024*1024;
 constexpr qsizetype MaxIndexedSixelBytes=32*1024*1024;
@@ -88,6 +100,7 @@ struct ImageOptions {
     Dimension width,height;
     bool preserve{true},inlineImage{},stay{};
     QString accessibleFileName;
+    QString type,mode;
 };
 std::optional<ImageOptions> parseFileOptions(QByteArrayView header,bool allowDownload=false)
 {
@@ -119,6 +132,8 @@ std::optional<ImageOptions> parseFileOptions(QByteArrayView header,bool allowDow
                 options.accessibleFileName=safeAccessibleFileName(decoded.decoded);
         }else if(name=="type"||name=="mode"){
             if(value.size()>128)return {};
+            if(name=="type")options.type=QString::fromLatin1(value);
+            else options.mode=QString::fromLatin1(value);
         }else return {};
     }
     if(!options.inlineImage&&!allowDownload)return {};
@@ -159,6 +174,129 @@ void appendFileTransferReply(QList<LegacyGraphics::Reply> *replies,qsizetype off
     reply.fileTransferName=options.accessibleFileName.isEmpty()?QStringLiteral("Unnamed file"):options.accessibleFileName;
     reply.fileTransferContents=decoded.decoded;
     replies->append(std::move(reply));
+}
+QString sanitizeInlineText(QString text)
+{
+    QString safe;
+    safe.reserve(text.size());
+    for(qsizetype index=0;index<text.size();++index){
+        const QChar character=text.at(index);
+        if(character==QLatin1Char('\r')){
+            safe.append(QLatin1Char('\n'));
+            if(index+1<text.size()&&text.at(index+1)==QLatin1Char('\n'))++index;
+        }else if(character==QLatin1Char('\n')){
+            safe.append(QLatin1Char('\n'));
+        }else if(character==QLatin1Char('\t')){
+            safe.append(QStringLiteral("    "));
+        }else{
+            const ushort code=character.unicode();
+            const bool bidiControl=(code>=0x202a&&code<=0x202e)||(code>=0x2066&&code<=0x2069)
+                ||code==0x200e||code==0x200f||code==0x061c;
+            if(character.category()!=QChar::Other_Control&&!bidiControl)safe.append(character);
+        }
+    }
+    return safe;
+}
+QByteArray renderInlineDocument(QByteArrayView data,const ImageOptions &options)
+{
+    if(data.isEmpty())return {};
+    if(data.size()>MaxInlineDocumentBytes)
+        return QByteArray("Inline document omitted: exceeds kwiNG's 256 KiB render limit.\r\n");
+    QStringDecoder decoder{QStringDecoder::Utf8};
+    QString source=decoder(data);
+    if(decoder.hasError())return QByteArray("Inline document omitted: content is not valid UTF-8.\r\n");
+    source=sanitizeInlineText(std::move(source));
+    if(source.isEmpty())return {};
+
+    const auto type=options.type.trimmed().toLower();
+    const auto fileName=options.accessibleFileName.toLower();
+    const bool markdown=type==QLatin1String("md")||type==QLatin1String(".md")
+        ||type.contains(QLatin1String("markdown"))||fileName.endsWith(QLatin1String(".md"))
+        ||fileName.endsWith(QLatin1String(".markdown"));
+    if(!markdown){
+        auto bytes=source.toUtf8();
+        bytes.replace("\n","\r\n");
+        if(bytes.size()>MaxInlineDocumentOutputBytes)return {};
+        return bytes+QByteArray("\r\n");
+    }
+
+    // Image destinations become ordinary links before parsing. QTextDocument
+    // therefore never receives an image resource to load, remotely or locally.
+    source.remove(QRegularExpression(QStringLiteral("<[^>\\r\\n]{0,2048}>")));
+    source.replace(QStringLiteral("!["),QStringLiteral("["));
+    if(source.count(QLatin1Char('\n'))>=MaxInlineDocumentLines)
+        return QByteArray("Inline document omitted: exceeds kwiNG's 16,384 line render limit.\r\n");
+
+    QTextDocument document;
+    document.setUndoRedoEnabled(false);
+    document.setDefaultFont(QFont(QStringLiteral("monospace"),10));
+    document.setMarkdown(source,QTextDocument::MarkdownDialectGitHub);
+    QByteArray output;
+    output.reserve(qMin(qsizetype(source.size()*2),MaxInlineDocumentOutputBytes));
+    const auto append=[&output](QByteArrayView value){
+        if(output.size()+value.size()>MaxInlineDocumentOutputBytes)return false;
+        output.append(value.data(),value.size());
+        return true;
+    };
+    const auto safeLink=[](const QString &href)->QByteArray{
+        const QUrl url{href,QUrl::StrictMode};
+        const auto scheme=url.scheme().toLower();
+        if(!url.isValid()||url.isEmpty()||(scheme!=QLatin1String("http")&&scheme!=QLatin1String("https")
+            &&scheme!=QLatin1String("mailto")))return {};
+        return url.toString(QUrl::FullyEncoded).toUtf8();
+    };
+
+    for(QTextBlock block=document.begin();block.isValid();block=block.next()){
+        const auto blockFormat=block.blockFormat();
+        const int headingLevel=blockFormat.headingLevel();
+        if(headingLevel>0&&!append("\x1b[1;36m"))return {};
+        if(const auto *list=block.textList()){
+            const auto format=list->format();
+            const int itemNumber=list->itemNumber(block)+1;
+            const bool numbered=format.style()==QTextListFormat::ListDecimal
+                ||format.style()==QTextListFormat::ListLowerAlpha||format.style()==QTextListFormat::ListUpperAlpha
+                ||format.style()==QTextListFormat::ListLowerRoman||format.style()==QTextListFormat::ListUpperRoman;
+            const auto prefix=numbered?QByteArray::number(itemNumber)+format.numberSuffix().toUtf8()+QByteArray(" "):QByteArray("• ");
+            if(!append(prefix))return {};
+        }else if(blockFormat.indent()>0){
+            if(!append("│ "))return {};
+        }
+
+        for(auto iterator=block.begin();!iterator.atEnd();++iterator){
+            const auto fragment=iterator.fragment();
+            if(!fragment.isValid())continue;
+            const auto format=fragment.charFormat();
+            if(format.isImageFormat()){
+                auto alt=format.property(QTextFormat::ImageAltText).toString();
+                if(alt.isEmpty())alt=QStringLiteral("image omitted");
+                QByteArray imagePlaceholder{"["};
+                imagePlaceholder+=sanitizeInlineText(alt).toUtf8();
+                imagePlaceholder+=']';
+                if(!append(imagePlaceholder))return {};
+                continue;
+            }
+
+            QByteArray style;
+            if(headingLevel>0)style+="\x1b[1;36m";
+            else if(format.fontFamilies().toStringList().join(QLatin1Char(' ')).contains(QLatin1String("mono"),Qt::CaseInsensitive))style+="\x1b[38;5;81;48;5;236m";
+            if(format.fontWeight()>=QFont::Bold)style+="\x1b[1m";
+            if(format.fontItalic())style+="\x1b[3m";
+            if(format.fontUnderline())style+="\x1b[4m";
+            if(format.fontStrikeOut())style+="\x1b[9m";
+            const auto link=format.isAnchor()?safeLink(format.anchorHref()):QByteArray{};
+            if(!link.isEmpty())style+="\x1b]8;;"+link+"\x1b\\";
+            if(!style.isEmpty()&&!append(style))return {};
+            const auto text=sanitizeInlineText(fragment.text()).toUtf8();
+            if(!append(text))return {};
+            if(!link.isEmpty()&&!append("\x1b]8;;\x1b\\"))return {};
+            if(!style.isEmpty()&&!append("\x1b[0m"))return {};
+        }
+        if(headingLevel>0&&!append("\x1b[0m"))return {};
+        if(block.next().isValid()&&!append("\r\n"))return {};
+    }
+    if(output.isEmpty())return {};
+    if(!output.endsWith("\n"))output+="\r\n";
+    return output;
 }
 QSize placement(QSize natural,const ImageOptions &options,QSize grid,QSize cell)
 {
@@ -394,7 +532,10 @@ void inlineBitmap(QByteArray &out,QByteArrayView header,const QByteArray &encode
     // Select a bounded set of known raster/document handlers from content
     // signatures only. User supplied filenames never choose a Qt plugin.
     const auto format=imageReaderFormat(data);
-    if(format.isEmpty())return;
+    if(format.isEmpty()){
+        out+=renderInlineDocument(data,*options);
+        return;
+    }
     QByteArray content=bytes;
     QBuffer device(&content);
     if(!device.open(QIODevice::ReadOnly))return;
