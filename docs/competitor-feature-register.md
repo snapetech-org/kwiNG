@@ -425,8 +425,12 @@ Sources: [Zellij floating panes](https://zellij.dev/features/),
 [kitty layouts](https://sw.kovidgoyal.net/kitty/layouts/),
 [kitty sessions](https://sw.kovidgoyal.net/kitty/sessions/),
 [Zellij layouts](https://zellij.dev/documentation/layouts.html). Current gaps
-include multiple independent floating stacks, richer drag previews, and native
-platform and assistive-technology qualification.
+include multiple independent floating stacks and native platform and
+assistive-technology qualification. Pane and tab drops now preview their source,
+target, and chosen edge in the target half-pane, with an accessible description
+announcing the same relation as the pointer changes sides. The headless UI test
+checks the pane preview description; WindowManager tests cover pane moves across
+tabs and windows.
 [kitty layouts](https://sw.kovidgoyal.net/kitty/layouts/),
 [Windows Terminal panes](https://learn.microsoft.com/en-us/windows/terminal/panes),
 [Zellij pane layouts](https://zellij.dev/features/)

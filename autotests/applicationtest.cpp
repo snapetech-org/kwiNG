@@ -2157,6 +2157,21 @@ void ApplicationTest::keyboardPanes()
     QPointer<TerminalView> rightView{qobject_cast<TerminalView *>(window->activeFocusItem())};
     QCOMPARE(rightView->session(), right.data());
     const auto rightPid = right->processId();
+    auto *rightContentForDrop = fixture.windows.paneContent(tab->paneForSession(right.data()));
+    QVERIFY(rightContentForDrop);
+    auto *paneDropArea = rightContentForDrop->findChild<QObject *>(QStringLiteral("paneDropArea"));
+    QVERIFY(paneDropArea);
+    const QString previewToken = fixture.windows.beginPaneDrag(model, left.data());
+    QVERIFY(!previewToken.isEmpty());
+    QTRY_COMPARE(paneDropArea->property("draggedSession").value<TerminalSession *>(), left.data());
+    QString dropPreviewDescription;
+    QVERIFY(QMetaObject::invokeMethod(paneDropArea, "descriptionForEdge", Qt::DirectConnection,
+                                      Q_RETURN_ARG(QString, dropPreviewDescription), Q_ARG(int, int(Qt::LeftEdge))));
+    QVERIFY(dropPreviewDescription.contains(left->title()));
+    QVERIFY(dropPreviewDescription.contains(right->title()));
+    QVERIFY(dropPreviewDescription.contains(QStringLiteral("left of")));
+    fixture.windows.finishDrag(previewToken, Qt::IgnoreAction);
+    QTRY_VERIFY(fixture.windows.draggedPane() == nullptr);
     typeText(window, "printf '\\nRIGHT_ONLY\\n'");
     QTest::keyClick(window, Qt::Key_Return);
     QTRY_VERIFY(right->historyText().contains(QStringLiteral("\nRIGHT_ONLY\n")));
