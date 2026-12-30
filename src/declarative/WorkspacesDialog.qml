@@ -498,39 +498,40 @@ Controls.Dialog {
                     clip: true
                     model: workspaceSetDialog.setReview.valid ? workspaceSetDialog.reviewRows() : []
                     delegate: Controls.ItemDelegate {
+                        id: reviewRow
                         required property var modelData
                         width: ListView.view.width
                         text: modelData.title
                         Accessible.description: modelData.description + (modelData.issue.length ? " " + modelData.issue : "")
                         contentItem: ColumnLayout {
-                            Controls.Label { Layout.fillWidth: true; text: modelData.title; font.bold: true; wrapMode: Text.WordWrap }
-                            Controls.Label { Layout.fillWidth: true; text: modelData.description; wrapMode: Text.WrapAnywhere }
+                            Controls.Label { Layout.fillWidth: true; text: reviewRow.modelData.title; font.bold: true; wrapMode: Text.WordWrap }
+                            Controls.Label { Layout.fillWidth: true; text: reviewRow.modelData.description; wrapMode: Text.WrapAnywhere }
                             Controls.Label {
                                 Layout.fillWidth: true
-                                visible: modelData.issue.length > 0
-                                text: modelData.issue
+                                visible: reviewRow.modelData.issue.length > 0
+                                text: reviewRow.modelData.issue
                                 color: Kirigami.Theme.negativeTextColor
                                 wrapMode: Text.WordWrap
                             }
                             Controls.Button {
                                 objectName: "previewLiveWorkspacePane"
-                                visible: workspaceSetDialog.selectedSetIsLive && modelData.paneId.length > 0
-                                text: workspaceSetDialog.livePanePreviews[modelData.paneId] !== undefined
+                                visible: workspaceSetDialog.selectedSetIsLive && reviewRow.modelData.paneId.length > 0
+                                text: workspaceSetDialog.livePanePreviews[reviewRow.modelData.paneId] !== undefined
                                     ? KI18n.i18nc("@action:button", "Hide Recent Output")
                                     : KI18n.i18nc("@action:button", "Preview Recent Output…")
                                 Accessible.description: KI18n.i18nc("@info", "Reads up to 8,192 characters of recent retained text from this pane. The text may contain sensitive information; it is not copied or saved.")
-                                onClicked: workspaceSetDialog.toggleLivePanePreview(modelData.paneId)
+                                onClicked: workspaceSetDialog.toggleLivePanePreview(reviewRow.modelData.paneId)
                             }
                             Controls.TextArea {
                                 objectName: "liveWorkspaceOutputPreview"
                                 Layout.fillWidth: true
                                 Layout.preferredHeight: 120
-                                visible: workspaceSetDialog.livePanePreviews[modelData.paneId] !== undefined
+                                visible: workspaceSetDialog.livePanePreviews[reviewRow.modelData.paneId] !== undefined
                                 readOnly: true
                                 selectByMouse: true
                                 wrapMode: TextEdit.Wrap
                                 textFormat: Text.PlainText
-                                text: visible ? workspaceSetDialog.livePanePreviews[modelData.paneId] : ""
+                                text: visible ? workspaceSetDialog.livePanePreviews[reviewRow.modelData.paneId] : ""
                                 Accessible.name: KI18n.i18nc("@info:accessibility", "Recent pane output preview")
                             }
                         }
