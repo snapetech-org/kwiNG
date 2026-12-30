@@ -914,13 +914,14 @@ private Q_SLOTS:
         QVERIFY(linkForWord(QStringLiteral("unsafe")).isEmpty());
 
         terminal.reset();
-        QByteArray unsafe="# Safe\nInjected \x1b[2J text";
+        QByteArray unsafe="# Safe\nInjected \x1b[2J text\n<script>alert(1)</script>\n<img src=\"https://assets.example/hidden.png\">";
         packet=QByteArray("\x1b]1337;File=inline=1;type=markdown:")+unsafe.toBase64()+"\x07";
         QVERIFY(terminal.feed(packet));
         QVERIFY(terminal.feed(" after"));
         const auto safeRendered=terminal.historyText();
         QVERIFY(safeRendered.contains(QStringLiteral("Safe")));
         QVERIFY(safeRendered.contains(QStringLiteral("[2J text")));
+        QVERIFY(!safeRendered.contains(QStringLiteral("assets.example")));
         QVERIFY(safeRendered.contains(QStringLiteral("after")));
 
         terminal.reset();
@@ -959,7 +960,7 @@ private Q_SLOTS:
             "- [x] complete\n- [ ] open\n- nested\n  - child\n\n"
             "> quoted line\n> second quote line\n\n"
             "| Name | Value |\n| --- | ---: |\n| first | 7 |\n| **second** | 12 |\n\n"
-            "~~~cpp\nint number = 1;\n~~~\n\n"
+            "~~~cpp\nint number = 1;\nstd::vector<int> values;\n~~~\n\n"
             "Visit https://docs.example/a?b=1&amp;c=2, www.example.org, and support@example.org.\n\n"
             "See note[^tip].\n\n[^tip]: Footnote text.\n";
         packet=QByteArray("\x1b]1337;File=inline=1;type=text/markdown;mode=regular:")+markdownFeatures.toBase64()+"\x07";
@@ -973,6 +974,7 @@ private Q_SLOTS:
         QVERIFY(featureText.contains(QStringLiteral("Name   │ Value")));
         QVERIFY(featureText.contains(QStringLiteral("───────┼──────")));
         QVERIFY(featureText.contains(QStringLiteral("second │ 12")));
+        QVERIFY(featureText.contains(QStringLiteral("std::vector<int> values;")));
         QVERIFY(featureText.contains(QStringLiteral("See note[1].")));
         QVERIFY(featureText.contains(QStringLiteral("Footnotes\n1. Footnote text.")));
         QVERIFY(featureText.contains(QStringLiteral("b=1&c=2")));

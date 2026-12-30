@@ -348,6 +348,7 @@ QString linkifyMarkdownAutoLinks(QString source)
             continue;
         }
         if(inFence){result.append(line);continue;}
+        QString safeLine;
         QString transformed;
         for(qsizetype index=0;index<line.size();){
             if(line.at(index)==QLatin1Char('`')){
@@ -355,16 +356,36 @@ QString linkifyMarkdownAutoLinks(QString source)
                 while(end<line.size()&&line.at(end)==QLatin1Char('`'))++end;
                 const auto delimiter=line.mid(index,end-index);
                 const auto close=line.indexOf(delimiter,end);
-                if(close>=0){transformed+=line.mid(index,close+delimiter.size()-index);index=close+delimiter.size();continue;}
+                if(close>=0){
+                    safeLine+=line.mid(index,close+delimiter.size()-index);
+                    index=close+delimiter.size();
+                    continue;
+                }
             }
-            if(line.mid(index).startsWith(QStringLiteral("]("))){
-                const auto close=line.indexOf(QLatin1Char(')'),index+2);
-                if(close>=0){transformed+=line.mid(index,close-index+1);index=close+1;continue;}
+            if(line.at(index)==QLatin1Char('<')){
+                const auto close=line.indexOf(QLatin1Char('>'),index+1);
+                if(close>index&&close-index<=2048){
+                    const auto tag=line.mid(index+1,close-index-1).trimmed();
+                    const auto first=tag.isEmpty()?QChar{}:tag.front();
+                    const bool htmlTag=!tag.contains(QLatin1Char('<'))&&!tag.contains(QLatin1Char('@'))
+                        &&(first==QLatin1Char('/')||first==QLatin1Char('!')||first.isLetter())
+                        &&!tag.startsWith(QStringLiteral("http"),Qt::CaseInsensitive)
+                        &&!tag.startsWith(QStringLiteral("mailto:"),Qt::CaseInsensitive);
+                    if(htmlTag){index=close+1;continue;}
+                }
             }
-            const auto previous=index?line.at(index-1):QChar{};
-            const bool validBoundary=index==0||previous.isSpace()||QStringLiteral("([{<\"'=,:;").contains(previous);
+            safeLine.append(line.at(index));
+            ++index;
+        }
+        for(qsizetype index=0;index<safeLine.size();){
+            if(safeLine.mid(index).startsWith(QStringLiteral("]("))){
+                const auto close=safeLine.indexOf(QLatin1Char(')'),index+2);
+                if(close>=0){transformed+=safeLine.mid(index,close-index+1);index=close+1;continue;}
+            }
+            const auto previous=index?safeLine.at(index-1):QChar{};
+            const bool validBoundary=index==0||previous.isSpace()||QStringLiteral("([{\"'=,:;").contains(previous);
             if(validBoundary){
-                const auto match=link.matchView(QStringView(line).mid(index));
+                const auto match=link.matchView(QStringView(safeLine).mid(index));
                 if(match.hasMatch()){
                     auto display=match.captured(1);
                     while(!display.isEmpty()&&QStringLiteral(".,;:!?)]}").contains(display.back()))display.chop(1);
@@ -378,7 +399,7 @@ QString linkifyMarkdownAutoLinks(QString source)
                     }
                 }
             }
-            transformed.append(line.at(index++));
+            transformed.append(safeLine.at(index++));
         }
         result.append(std::move(transformed));
     }
@@ -547,7 +568,6 @@ QByteArray renderInlineDocument(QByteArrayView data,const ImageOptions &options,
 
     // Image destinations become ordinary links before parsing. QTextDocument
     // therefore never receives an image resource to load, remotely or locally.
-    source.remove(QRegularExpression(QStringLiteral("<[^>\\r\\n]{0,2048}>")));
     source.replace(QStringLiteral("!["),QStringLiteral("["));
     source=prepareInlineMarkdown(std::move(source));
     source=linkifyMarkdownAutoLinks(std::move(source));
@@ -557,7 +577,7 @@ QByteArray renderInlineDocument(QByteArrayView data,const ImageOptions &options,
     QTextDocument document;
     document.setUndoRedoEnabled(false);
     document.setDefaultFont(QFont(QStringLiteral("monospace"),10));
-    document.setMarkdown(source,QTextDocument::MarkdownDialectGitHub);
+    document.setMarkdown(source,QTextDocument::MarkdownFeatures(QTextDocument::MarkdownDialectGitHub)|QTextDocument::MarkdownNoHTML);
     QByteArray output;
     output.reserve(qMin(qsizetype(source.size()*2),MaxInlineDocumentOutputBytes));
     const auto append=[&output](QByteArrayView value){
