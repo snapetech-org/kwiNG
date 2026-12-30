@@ -108,6 +108,7 @@ private Q_SLOTS:
     void keyboardPanes();
     void actionPicker();
     void startupStartsShellBeforeQml();
+    void startupStartsRequestedCommandBeforeQml();
     void actionPickerFirstInput();
     void firstInputLatency();
     void firstShortcutLatency();
@@ -482,6 +483,25 @@ void ApplicationTest::startupStartsShellBeforeQml()
         }
         return false;
     }());
+}
+
+void ApplicationTest::startupStartsRequestedCommandBeforeQml()
+{
+    ApplicationFixture fixture;
+    QVERIFY(fixture.prepareShell());
+
+    LaunchOptions options{};
+    options.startup = true;
+    options.launch.command = QStringList{QStringLiteral("/bin/sh"), QStringLiteral("-i")};
+    QPointer<QQuickWindow> window{fixture.windows.launch(options)};
+    QVERIFY(window);
+    auto *sessions = fixture.windows.sessions(window);
+    QVERIFY(sessions);
+    auto *session = sessions->currentSession();
+    QVERIFY(session);
+    // Explicit CLI commands use the same pre-QML start path as a plain shell.
+    QCOMPARE(session->state(), Session::State::Starting);
+    QTRY_VERIFY(session->isActive());
 }
 
 // Measure first terminal text with deferred action setup held behind the frame callback.

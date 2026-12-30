@@ -34,6 +34,22 @@ class StartupPairQualificationTest(unittest.TestCase):
                 "kwing-startup phase=first-frame elapsed_ms=321.456\n"
         self.assertEqual(pair._qualification.startup_trace_elapsed_ms(trace, "first-frame"), 321.456)
 
+    def test_candidate_startup_pair_requires_session_creation_before_main_qml(self):
+        valid = {
+            "status": "ok",
+            "startup_phase_order": ["window-context-ready", "terminal-session-created", "main-qml-loaded"],
+        }
+        self.assertTrue(pair.require_candidate_prelaunch_path("after", valid)["prelaunch_session_before_main_qml"])
+
+        invalid = {
+            "status": "ok",
+            "startup_phase_order": ["window-context-ready", "main-qml-loaded", "terminal-session-created"],
+        }
+        result = pair.require_candidate_prelaunch_path("after", invalid)
+        self.assertEqual(result["status"], "invalid")
+        self.assertIn("before Main.qml", result["reason"])
+        self.assertEqual(pair.require_candidate_prelaunch_path("before", invalid)["status"], "ok")
+
     def test_first_input_timing_is_parsed_once(self):
         output = "QINFO : ApplicationTest::firstInputLatency() kwing-first-input latency_ms= 12.500\n"
         self.assertEqual(pair.first_input_elapsed_ms(output), 12.5)

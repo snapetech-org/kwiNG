@@ -223,9 +223,12 @@ class Test(unittest.TestCase):
                 if trace_startup:
                     result["first_frame_ms"] = 16.25
                     result["startup_phases"] = {
-                        "first-frame": {"kind": "elapsed", "ms": 16.25},
+                        "terminal-session-created": {"kind": "duration", "ms": 0.6},
+                        "main-qml-loaded": {"kind": "duration", "ms": 72.0},
                         "main-qml-created": {"kind": "duration", "ms": 120.0},
+                        "first-frame": {"kind": "elapsed", "ms": 16.25},
                     }
+                    result["startup_phase_order"] = list(result["startup_phases"])
                 return result
 
             arguments = [
@@ -243,6 +246,9 @@ class Test(unittest.TestCase):
             self.assertEqual(summaries[("kwing", "plain")]["first_frame_ms_p50"], 16.25)
             self.assertEqual(summaries[("kwing", "plain")]["first_frame_ms_p95"], 16.25)
             self.assertEqual(summaries[("kwing", "plain")]["startup_phases_ms"]["main-qml-created"]["median"], 120.0)
+            self.assertEqual(report["records"][0]["startup_phase_order"], [
+                "terminal-session-created", "main-qml-loaded", "main-qml-created", "first-frame"
+            ])
             self.assertNotIn("first_frame_ms_median", summaries[("xterm", "plain")])
     def test_missing_is_not_measured(self):
         self.assertEqual(q.run("missing",["kwing-definitely-missing","{child}"],"plain",1,5,True)["status"],"unavailable")

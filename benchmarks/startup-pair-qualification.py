@@ -113,6 +113,20 @@ def run_one(binary: Path, workload: str, lines: int, timeout: int) -> dict[str, 
         return {"status": "error", "reason": str(error)}
 
 
+def require_candidate_prelaunch_path(label: str, measured: dict[str, object]) -> dict[str, object]:
+    phases = measured.get("startup_phase_order", [])
+    if not isinstance(phases, list):
+        phases = []
+    session_index = phases.index("terminal-session-created") if "terminal-session-created" in phases else -1
+    qml_index = phases.index("main-qml-loaded") if "main-qml-loaded" in phases else -1
+    verified = session_index >= 0 and qml_index >= 0 and session_index < qml_index
+    result = {**measured, "prelaunch_session_before_main_qml": verified}
+    if label == "after" and measured.get("status") == "ok" and not verified:
+        result["status"] = "invalid"
+        result["reason"] = "candidate startup trace did not show the initial session created before Main.qml loaded"
+    return result
+
+
 def first_input_elapsed_ms(output: str) -> float:
     matches = re.findall(r"kwing-first-input latency_ms=\s*([0-9]+(?:\.[0-9]+)?)", output)
     if len(matches) != 1:
@@ -371,7 +385,9 @@ def main() -> int:
         order = ["before", "after"]
         rng.shuffle(order)
         for label in order:
-            measured = run_one(binaries[label], workload, options.lines, options.timeout)
+            measured = require_candidate_prelaunch_path(
+                label, run_one(binaries[label], workload, options.lines, options.timeout)
+            )
             warmups.append({"revision": label, "workload": workload, **measured})
             if measured.get("status") != "ok":
                 failure = True
@@ -403,7 +419,9 @@ def main() -> int:
                 order = order_for_trial(first_by_workload[workload], iteration)
                 pair: dict[str, object] = {"iteration": iteration, "workload": workload, "order": list(order)}
                 for label in order:
-                    measured = run_one(binaries[label], workload, options.lines, options.timeout)
+                    measured = require_candidate_prelaunch_path(
+                        label, run_one(binaries[label], workload, options.lines, options.timeout)
+                    )
                     pair[label] = measured
                     records.append({"iteration": iteration, "workload": workload, "revision": label, **measured})
                     if measured.get("status") != "ok":

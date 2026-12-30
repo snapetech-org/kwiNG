@@ -490,6 +490,7 @@ def run(
             trace_file.close()
             try:
                 row["startup_phases"] = startup_trace_phases(trace_output)
+                row["startup_phase_order"] = list(row["startup_phases"])
                 row["first_frame_ms"] = startup_trace_elapsed_ms(trace_output, "first-frame")
                 if trace_prompt:
                     row["first_prompt_ms"] = startup_trace_elapsed_ms(trace_output, "first-prompt")

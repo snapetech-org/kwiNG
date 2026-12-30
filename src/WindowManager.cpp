@@ -2483,6 +2483,7 @@ QQuickWindow *WindowManager::launch(const LaunchOptions &options)
     const bool plainStartup = options.startup && m_windows.isEmpty() && !options.newTab
         && !options.launch.command && !options.launch.container && options.launch.environmentChanges.isEmpty()
         && options.launch.directory.isEmpty() && options.presetName.isEmpty() && options.title.isEmpty() && !options.hold;
+    const bool initialStartup = options.startup && m_windows.isEmpty() && !options.newTab;
     QString pendingRecovery;
     if (plainStartup) {
         // Prefer an intact set over its component checkpoints. Multiple candidates require a choice.
@@ -2509,12 +2510,22 @@ QQuickWindow *WindowManager::launch(const LaunchOptions &options)
     if (newWindow) {
         // Reject a missing explicit preset before creating any QML window.
         if(!options.presetName.isEmpty()&&!m_presets->preset(options.presetName))return nullptr;
-        if (plainStartup && pendingRecovery.isEmpty() && !m_settings->restoreLastLayoutOnStartup()) {
+        if (initialStartup && (!plainStartup || (pendingRecovery.isEmpty() && !m_settings->restoreLastLayoutOnStartup()))) {
             context = createWindowContext();
-            if (context && context->sessions->recoveryEntries().isEmpty()) {
-                restored = context->sessions->launchTab(request, presetName, options.hold, options.title, false, true);
+            if (!context) {
+                return nullptr;
             }
-            if (!context || !createWindowSurface(context)) {
+
+            const bool shouldPrelaunchSession = !plainStartup || context->sessions->recoveryEntries().isEmpty();
+            if (shouldPrelaunchSession) {
+                restored = context->sessions->launchTab(request, presetName, options.hold, options.title, false, true);
+                if (!restored) {
+                    delete context;
+                    return nullptr;
+                }
+            }
+
+            if (!createWindowSurface(context)) {
                 return nullptr;
             }
         } else {
