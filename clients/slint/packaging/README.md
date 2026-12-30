@@ -18,9 +18,11 @@ architecture in its name.
   again upgrades the same install after closing kwiNG; run `uninstall.ps1`
   from that directory to remove the app. Both scripts accept alternate install
   and Start menu paths.
-- macOS: extract the zip and open `kwiNG.app`.
+- macOS: extract the zip and open `kwiNG.app`, or mount the DMG and drag
+  `kwiNG.app` into Applications.
 
-The hosted CI artifacts are unsigned validation bundles. A signed public
-release and failed-upgrade rollback qualification remain separate release work.
-BSD bundles provide a generic user install rather than native FreeBSD, NetBSD,
-or OpenBSD package-manager metadata.
+The hosted CI artifacts are unsigned validation bundles. macOS DMGs are unsigned
+and still need signing and notarization for public distribution. Failed-upgrade
+rollback qualification also remains release work. BSD bundles provide a
+generic user install rather than native FreeBSD, NetBSD, or OpenBSD
+package-manager metadata.

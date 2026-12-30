@@ -136,6 +136,37 @@ jobs:
           --platform macOS
           --architecture x86_64
           --output "$RUNNER_TEMP/kwing-slint-desktop-bundles"
+      - name: Package, mount and launch macOS disk images
+        if: runner.os == 'macOS'
+        run: |
+          set -euo pipefail
+          bundle_dir="$RUNNER_TEMP/kwing-slint-desktop-bundles"
+          for bundle in "$bundle_dir"/*-macos-*.zip; do
+            [[ -f "$bundle" ]] || continue
+            staging=$(mktemp -d "$RUNNER_TEMP/kwing-macos-dmg-stage.XXXXXX")
+            mountpoint=$(mktemp -d "$RUNNER_TEMP/kwing-macos-dmg-mount.XXXXXX")
+            mounted=false
+            cleanup_dmg_test() {
+              if [[ "$mounted" == true ]]; then
+                hdiutil detach -quiet "$mountpoint" || true
+              fi
+              rm -rf -- "$staging" "$mountpoint"
+            }
+            trap cleanup_dmg_test EXIT
+            ditto -x -k "$bundle" "$staging"
+            app_bundle=$(find "$staging" -type d -name kwiNG.app -print -quit)
+            test -n "$app_bundle"
+            dmg="${bundle%.zip}.dmg"
+            bash clients/slint/packaging/package_macos_dmg.sh "$app_bundle" "$dmg"
+            mounted=true
+            hdiutil attach -quiet -readonly -nobrowse -mountpoint "$mountpoint" "$dmg"
+            test -L "$mountpoint/Applications"
+            bash clients/slint/tests/smoke-macos.sh "$mountpoint/kwiNG.app/Contents/MacOS/kwing-slint"
+            hdiutil detach -quiet "$mountpoint"
+            mounted=false
+            rm -rf -- "$staging" "$mountpoint"
+            trap - EXIT
+          done
       - name: Run native Slint client tests
         env:
           SLINT_EMIT_DEBUG_INFO: '1'
