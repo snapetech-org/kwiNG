@@ -46,6 +46,10 @@ jobs:
       - name: Launch native client in a Wayland compositor
         if: runner.os == 'Linux'
         run: bash clients/slint/tests/smoke-linux-wayland.sh clients/slint/target/release/kwing-slint
+      - name: Launch native client in Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./clients/slint/tests/smoke-windows.ps1 -Executable ./clients/slint/target/release/kwing-slint.exe
       - name: Build Intel macOS client
         if: runner.os == 'macOS' && runner.arch == 'ARM64'
         run: |
