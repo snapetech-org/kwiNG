@@ -329,6 +329,7 @@ def run(
     trace_startup=False,
     trace_prompt=False,
     trace_wayland_frame=False,
+    extra_environment=None,
 ):
     trace_prompt = trace_prompt or trace_wayland_frame
     try:
@@ -344,16 +345,19 @@ def run(
         child=[sys.executable,str(Path(__file__).resolve()),"--worker",directory,workload,str(count)]
         args=expand(template, child)
         before=time.monotonic_ns()
-        environment = None
+        environment = os.environ.copy() if (
+            trace_startup or trace_prompt or trace_wayland_frame or extra_environment
+        ) else None
         trace_file = tempfile.TemporaryFile(mode="w+t", encoding="utf-8") if trace_startup or trace_prompt or trace_wayland_frame else None
         if trace_startup or trace_prompt or trace_wayland_frame:
-            environment = os.environ.copy()
             environment["KWI_STARTUP_TRACE"] = "1"
         if trace_prompt:
             environment["KWI_FIRST_PROMPT_TRACE"] = "1"
         if trace_wayland_frame:
             environment["KWI_FIRST_PROMPT_TRACE"] = "1"
             environment["WAYLAND_DEBUG"] = "client"
+        if extra_environment:
+            environment.update({str(key): str(value) for key, value in extra_environment.items()})
         try:
             proc=subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                   stderr=trace_file if trace_file is not None else subprocess.DEVNULL,

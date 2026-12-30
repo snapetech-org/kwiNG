@@ -99,6 +99,13 @@ jobs:
                 --binary /usr/bin/kwing --repeats 30 --timeout 20 --wayland-frame-callback \
                 --out evidence/prompt-startup-wayland.json
           '
+      - name: Measure fresh and warmed isolated app profiles
+        run: |
+          dbus-run-session -- xvfb-run -a -s '-screen 0 1600x1000x24' env \
+            XDG_RUNTIME_DIR=/tmp/kwing-benchmark-runtime LIBGL_ALWAYS_SOFTWARE=1 QT_QPA_PLATFORM=xcb QT_QUICK_BACKEND=software \
+            python benchmarks/k01-startup-profile-qualification.py \
+              --binary /usr/bin/kwing --repeats 30 --timeout 20 \
+              --out evidence/k01-startup-profiles.json
       - name: Exercise ten actual tabs with nine concurrent writers and PNG frames
         run: |
           xvfb-run -a -s '-screen 0 1600x1000x24' env \

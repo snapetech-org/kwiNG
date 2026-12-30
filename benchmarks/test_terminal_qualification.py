@@ -87,6 +87,9 @@ class Test(unittest.TestCase):
             launcher = Path(folder) / "pty-launcher.py"
             launcher.write_text(
                 "import os, pty, sys\n"
+                "if os.environ.get('KWI_PROFILE_EXPECT') == 'present' and os.environ.get('KWI_PROFILE_FIXTURE') != 'present':\n"
+                " open(sys.argv[4] + '/error', 'w').write('profile environment was not forwarded')\n"
+                " raise SystemExit(2)\n"
                 "if os.environ.get('KWI_STARTUP_TRACE') == '1':\n"
                 " print('kwing-startup phase=window-context-ready duration_ms=0.125', file=sys.stderr, flush=True)\n"
                 " print('kwing-startup phase=first-frame elapsed_ms=16.250', file=sys.stderr, flush=True)\n"
@@ -111,6 +114,16 @@ class Test(unittest.TestCase):
             self.assertEqual(traced["first_frame_ms"], 16.25)
             self.assertEqual(traced["startup_phases"]["window-context-ready"],
                              {"kind": "duration", "ms": 0.125})
+            isolated = q.run(
+                "test-pty",
+                [sys.executable, str(launcher), "{child}"],
+                "plain",
+                3000,
+                10,
+                True,
+                extra_environment={"KWI_PROFILE_EXPECT": "present", "KWI_PROFILE_FIXTURE": "present"},
+            )
+            self.assertEqual(isolated["status"], "ok", isolated)
 
     @unittest.skipUnless(sys.platform.startswith("linux"), "Requires a POSIX PTY")
     def test_interactive_prompt_worker_emits_the_controlled_shell_prompt(self):
