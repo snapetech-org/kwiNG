@@ -1066,6 +1066,8 @@ export component MainWindow inherits Window {
                                 if (!root.input-ready) { self.text = ""; return; }
                                 if (!text.is-empty) {
                                     root.request-terminal-paste(text);
+                                    self.text = "";
+                                    return;
                                 }
                                 root.tap-terminal-key("", "enter", false, false, false);
                                 self.text = "";
