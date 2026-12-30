@@ -56,7 +56,16 @@ CredentialVault::CredentialVault(QObject *parent):QObject(parent)
             m_message=settings.status()==QSettings::NoError
                 ? (m_mode==Mode::Store?i18n("Saved in the system credential store."):i18n("Removed from the system credential store."))
                 : i18n("System credential action succeeded, but the local label index could not be updated. Enter the same label manually.");
-        } else m_message=i18n("The credential store rejected the request, the item was missing, or authentication was cancelled.");
+        } else if(m_mode==Mode::Remove && result.failure==Failure::Missing) {
+            QSettings settings;
+            auto names=labels();
+            names.removeAll(m_name);
+            settings.setValue(Index,names);
+            settings.sync();
+            m_message=settings.status()==QSettings::NoError
+                ? i18n("Credential was already absent; its local label was removed.")
+                : i18n("Credential was already absent, but its local label could not be updated.");
+        } else m_message=failureMessage(result.failure);
         wipe(result.secret);
         m_model.clear(); m_pane.clear(); m_name.clear(); m_parameter.clear();
         Q_EMIT changed();
@@ -91,6 +100,20 @@ bool CredentialVault::validLabel(const QString &name) {
 bool CredentialVault::validSecret(const QString &secret) {
     return !secret.isEmpty() && secret.toUtf8().size()<=MaxSecret && WorkflowStore::validText(secret)
         && !secret.contains(QLatin1Char('\n')) && !secret.contains(QLatin1Char('\t')) && !secret.contains(QLatin1Char('\r'));
+}
+QString CredentialVault::failureMessage(Failure failure)
+{
+    switch(failure) {
+    case Failure::Missing: return i18n("Credential not found in the system store.");
+    case Failure::Denied: return i18n("The system credential store denied access.");
+    case Failure::Cancelled: return i18n("Authentication was cancelled. No value was loaded or changed.");
+    case Failure::Locked: return i18n("The system credential store is locked or cannot open its authentication prompt.");
+    case Failure::Unavailable: return i18n("The system credential provider is unavailable for this user session.");
+    case Failure::ProviderRejected: return i18n("The Secret Service did not complete the request. It may be locked, unavailable, or have declined access.");
+    case Failure::None: return i18n("Credential action completed.");
+    case Failure::Failed: return i18n("The system credential action failed. Check provider permissions and try again.");
+    }
+    return i18n("The system credential action failed. Check provider permissions and try again.");
 }
 bool CredentialVault::eligible(TabModel *model,const QString &pane) {
     const auto *session=model?model->currentSession():nullptr;
@@ -135,15 +158,26 @@ CredentialVault::Result CredentialVault::operateScoped(Mode action,const QString
     auto bytes=secret.toStdString();
     const auto mode=action==Mode::Store?CredentialAction::Store:
         action==Mode::Remove?CredentialAction::Remove:CredentialAction::Read;
-    result.ok=nativeCredentialForService(mode,service.toUtf8().toStdString(),name.toUtf8().toStdString(),bytes);
+    CredentialStatus status=CredentialStatus::Failed;
+    result.ok=nativeCredentialForService(mode,service.toUtf8().toStdString(),name.toUtf8().toStdString(),bytes,&status);
+    switch(status) {
+    case CredentialStatus::Success: result.failure=Failure::None; break;
+    case CredentialStatus::NotFound: result.failure=Failure::Missing; break;
+    case CredentialStatus::AccessDenied: result.failure=Failure::Denied; break;
+    case CredentialStatus::Cancelled: result.failure=Failure::Cancelled; break;
+    case CredentialStatus::Locked: result.failure=Failure::Locked; break;
+    case CredentialStatus::Unavailable: result.failure=Failure::Unavailable; break;
+    case CredentialStatus::Failed: result.failure=Failure::Failed; break;
+    }
     const bool readAction=action==Mode::Read||action==Mode::DraftRead;
-    if(result.ok&&readAction&&qsizetype(bytes.size())>maxBytes)result.ok=false;
+    if(result.ok&&readAction&&qsizetype(bytes.size())>maxBytes) {result.ok=false;result.failure=Failure::Failed;}
     if(result.ok&&readAction)result.secret=QByteArray(bytes.data(),qsizetype(bytes.size()));
     volatile char *clear=bytes.data();
     for(size_t i=0;i<bytes.size();++i)clear[i]=0;
 #else
     const auto binary=QStandardPaths::findExecutable(QStringLiteral("secret-tool"));
-    if(!binary.isEmpty()) {
+    if(binary.isEmpty())result.failure=Failure::Unavailable;
+    else {
         QProcess process;
         process.setStandardErrorFile(QProcess::nullDevice());
         QStringList args;
@@ -156,13 +190,19 @@ CredentialVault::Result CredentialVault::operateScoped(Mode action,const QString
             process.closeWriteChannel();
             if(process.waitForFinished(60000) && process.exitStatus()==QProcess::NormalExit && process.exitCode()==0) {
                 result.ok=true;
+                result.failure=Failure::None;
                 if(action==Mode::Read||action==Mode::DraftRead) {
                     result.secret=process.readAllStandardOutput();
                     if(result.secret.endsWith('\n')) result.secret.chop(1);
-                    if(result.secret.isEmpty()||result.secret.size()>maxBytes) {wipe(result.secret);result.ok=false;}
+                    if(result.secret.isEmpty()||result.secret.size()>maxBytes) {
+                        wipe(result.secret);result.ok=false;result.failure=Failure::Failed;
+                    }
                 }
-            } else if(process.state()!=QProcess::NotRunning) {process.kill();process.waitForFinished(1000);}
-        }
+            } else {
+                result.failure=Failure::ProviderRejected;
+                if(process.state()!=QProcess::NotRunning) {process.kill();process.waitForFinished(1000);}
+            }
+        } else result.failure=Failure::Unavailable;
     }
 #endif
     wipe(secret);

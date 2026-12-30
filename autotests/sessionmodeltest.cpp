@@ -94,6 +94,7 @@ private Q_SLOTS:
     void liveRemoteWorkflows();
     void sshAgentPolicy();
     void credentialVaultPolicy();
+    void credentialVaultProviderOutcomes();
     void liveCredentialVault();
     void projectIntegrationPolicy();
     void liveProjectProviders();
@@ -3722,6 +3723,28 @@ void TabModelTest::credentialVaultPolicy()
     QCOMPARE(loaded.secret,QByteArray("fixture-only-secret"));
     QVERIFY(CredentialVault::operate(Mode::Remove,label,{}).ok);
 #endif
+}
+
+void TabModelTest::credentialVaultProviderOutcomes()
+{
+    using Failure=CredentialVault::Failure;
+    const QStringList messages{
+        CredentialVault::failureMessage(Failure::Missing),
+        CredentialVault::failureMessage(Failure::Denied),
+        CredentialVault::failureMessage(Failure::Cancelled),
+        CredentialVault::failureMessage(Failure::Locked),
+        CredentialVault::failureMessage(Failure::Unavailable),
+        CredentialVault::failureMessage(Failure::ProviderRejected),
+        CredentialVault::failureMessage(Failure::Failed)
+    };
+    for(const auto &message:messages) QVERIFY(!message.isEmpty());
+    for(qsizetype i=0;i<messages.size();++i)
+        for(qsizetype j=i+1;j<messages.size();++j) QVERIFY(messages.at(i)!=messages.at(j));
+    QVERIFY(messages.at(0).contains(QStringLiteral("not found")));
+    QVERIFY(messages.at(1).contains(QStringLiteral("denied")));
+    QVERIFY(messages.at(2).contains(QStringLiteral("cancelled")));
+    QVERIFY(messages.at(3).contains(QStringLiteral("locked")));
+    QVERIFY(messages.at(4).contains(QStringLiteral("unavailable")));
 }
 
 void TabModelTest::liveCredentialVault()

@@ -3,6 +3,20 @@
 #include <Security/Security.h>
 namespace Kwi {
 namespace {
+CredentialStatus statusForError(OSStatus error)
+{
+    if(error==errSecSuccess)return CredentialStatus::Success;
+    if(error==errSecItemNotFound)return CredentialStatus::NotFound;
+    if(error==errSecAuthFailed)return CredentialStatus::AccessDenied;
+    if(error==errSecUserCanceled)return CredentialStatus::Cancelled;
+    if(error==errSecInteractionNotAllowed||error==errSecInteractionRequired)return CredentialStatus::Locked;
+    if(error==errSecNotAvailable||error==errSecNoSuchKeychain)return CredentialStatus::Unavailable;
+    return CredentialStatus::Failed;
+}
+void setStatus(CredentialStatus *status,CredentialStatus value)
+{
+    if(status)*status=value;
+}
 struct CFRef {
     CFTypeRef value{};
     explicit CFRef(CFTypeRef v):value(v){}
@@ -21,8 +35,10 @@ bool nativeCredential(CredentialAction action,const std::string &name,std::strin
     volatile char *clear=buffer.data();for(size_t i=0;i<buffer.size();++i)clear[i]=0;
     return ok;
 }
-bool nativeCredentialForService(CredentialAction action,const std::string &service,const std::string &name,std::string &secret)
+bool nativeCredentialForService(CredentialAction action,const std::string &service,const std::string &name,
+    std::string &secret,CredentialStatus *status)
 {
+    setStatus(status,CredentialStatus::Failed);
     if(service.empty()||service.size()>128||service.find('\0')!=std::string::npos)return false;
     if(name.empty()||name.size()>320||name.find('\0')!=std::string::npos||secret.size()>2400)return false;
     if(action==CredentialAction::Store&&secret.empty())return false;
@@ -36,7 +52,11 @@ bool nativeCredentialForService(CredentialAction action,const std::string &servi
         CFDictionarySetValue(dictionary,kSecClass,kSecClassGenericPassword);
         CFDictionarySetValue(dictionary,kSecAttrService,serviceValue.value);
         CFDictionarySetValue(dictionary,kSecAttrAccount,account.value);
-        if(action==CredentialAction::Remove) ok=SecItemDelete(dictionary)==errSecSuccess;
+        if(action==CredentialAction::Remove) {
+            const auto code=SecItemDelete(dictionary);
+            ok=code==errSecSuccess;
+            setStatus(status,statusForError(code));
+        }
         else if(action==CredentialAction::Store) {
             CFRef data(CFDataCreate(kCFAllocatorDefault,reinterpret_cast<const UInt8*>(secret.data()),secret.size()));
             if(data.value) {
@@ -51,13 +71,16 @@ bool nativeCredentialForService(CredentialAction action,const std::string &servi
                         code=SecItemAdd(dictionary,nullptr);
                     }
                     ok=code==errSecSuccess;
+                    setStatus(status,statusForError(code));
                 }
             }
         } else {
             CFDictionarySetValue(dictionary,kSecReturnData,kCFBooleanTrue);
             CFDictionarySetValue(dictionary,kSecMatchLimit,kSecMatchLimitOne);
             CFTypeRef raw{};
-            if(SecItemCopyMatching(dictionary,&raw)==errSecSuccess && raw) {
+            const auto code=SecItemCopyMatching(dictionary,&raw);
+            setStatus(status,statusForError(code));
+            if(code==errSecSuccess && raw) {
                 CFRef data(raw);
                 if(CFGetTypeID(raw)==CFDataGetTypeID()) {
                     auto bytes=(CFDataRef)raw;
@@ -65,9 +88,11 @@ bool nativeCredentialForService(CredentialAction action,const std::string &servi
                     if(count>0&&count<=2400) {
                         secret.assign(reinterpret_cast<const char*>(CFDataGetBytePtr(bytes)),count);
                         ok=true;
+                        setStatus(status,CredentialStatus::Success);
                     }
                 }
-            }
+                if(!ok)setStatus(status,CredentialStatus::Failed);
+            } else if(code==errSecSuccess)setStatus(status,CredentialStatus::Failed);
         }
     }
     return ok;

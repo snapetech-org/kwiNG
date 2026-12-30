@@ -47,7 +47,9 @@ private:
     friend class ::TabModelTest;
     friend class AccountProfileSync;
     enum class Mode { Store, Remove, Read, DraftRead };
-    struct Result { bool ok{}; QByteArray secret; };
+    enum class Failure { None, Missing, Denied, Cancelled, Locked, Unavailable, ProviderRejected, Failed };
+    struct Result { bool ok{}; QByteArray secret; Failure failure{Failure::Failed}; };
+    static QString failureMessage(Failure failure);
     static Result operate(Mode action,const QString &name,QByteArray secret);
     static Result operateScoped(Mode action,const QString &service,const QString &name,QByteArray secret,qsizetype maxBytes);
     bool begin(Mode action,const QString &name,QByteArray secret={});

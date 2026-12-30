@@ -5,6 +5,20 @@
 #include <windows.h>
 #include <wincred.h>
 namespace Kwi {
+namespace {
+CredentialStatus statusForError(DWORD error)
+{
+    if(error==ERROR_NOT_FOUND)return CredentialStatus::NotFound;
+    if(error==ERROR_ACCESS_DENIED)return CredentialStatus::AccessDenied;
+    if(error==ERROR_CANCELLED)return CredentialStatus::Cancelled;
+    if(error==ERROR_NO_SUCH_LOGON_SESSION)return CredentialStatus::Unavailable;
+    return CredentialStatus::Failed;
+}
+void setStatus(CredentialStatus *status,CredentialStatus value)
+{
+    if(status)*status=value;
+}
+}
 bool nativeCredential(CredentialAction action,const std::string &name,std::string &secret)
 {
     if(secret.size()>1024)return false;
@@ -15,8 +29,10 @@ bool nativeCredential(CredentialAction action,const std::string &name,std::strin
     volatile char *clear=buffer.data();for(size_t i=0;i<buffer.size();++i)clear[i]=0;
     return ok;
 }
-bool nativeCredentialForService(CredentialAction action,const std::string &service,const std::string &name,std::string &secret)
+bool nativeCredentialForService(CredentialAction action,const std::string &service,const std::string &name,
+    std::string &secret,CredentialStatus *status)
 {
+    setStatus(status,CredentialStatus::Failed);
     if(service.empty()||service.size()>128||service.find('\0')!=std::string::npos||service.find('/')!=std::string::npos)return false;
     if(name.empty()||name.size()>320||name.find('\0')!=std::string::npos||secret.size()>2400) return false;
     const std::string utf8=service+"/"+name;
@@ -31,15 +47,25 @@ bool nativeCredentialForService(CredentialAction action,const std::string &servi
         entry.CredentialBlobSize=static_cast<DWORD>(secret.size());
         entry.CredentialBlob=reinterpret_cast<LPBYTE>(secret.data());
         entry.Persist=CRED_PERSIST_LOCAL_MACHINE;
-        return CredWriteW(&entry,0)!=FALSE;
+        if(CredWriteW(&entry,0)) {setStatus(status,CredentialStatus::Success);return true;}
+        setStatus(status,statusForError(GetLastError()));
+        return false;
     }
-    if(action==CredentialAction::Remove)return CredDeleteW(target.c_str(),CRED_TYPE_GENERIC,0)!=FALSE;
+    if(action==CredentialAction::Remove) {
+        if(CredDeleteW(target.c_str(),CRED_TYPE_GENERIC,0)) {setStatus(status,CredentialStatus::Success);return true;}
+        setStatus(status,statusForError(GetLastError()));
+        return false;
+    }
     PCREDENTIALW entry{};
-    if(!CredReadW(target.c_str(),CRED_TYPE_GENERIC,0,&entry))return false;
+    if(!CredReadW(target.c_str(),CRED_TYPE_GENERIC,0,&entry)) {
+        setStatus(status,statusForError(GetLastError()));
+        return false;
+    }
     const bool ok=entry->CredentialBlobSize>0&&entry->CredentialBlobSize<=2400;
     if(ok)secret.assign(reinterpret_cast<const char*>(entry->CredentialBlob),entry->CredentialBlobSize);
     if(entry->CredentialBlobSize)SecureZeroMemory(entry->CredentialBlob,entry->CredentialBlobSize);
     CredFree(entry);
+    setStatus(status,ok?CredentialStatus::Success:CredentialStatus::Failed);
     return ok;
 }
 }
