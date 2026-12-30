@@ -1704,7 +1704,8 @@ pub mod tests {
         );
     }
 
-    #[test]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
     fn renders_kitty_graphics_placements() {
         let mut terminal = TerminalCore::new(2, 8);
         terminal.set_cell_pixel_size(8, 16).unwrap();
@@ -1717,7 +1718,8 @@ pub mod tests {
         assert!(!terminal.advance_animations());
     }
 
-    #[test]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
     fn renders_sixel_with_terminal_background_and_tracks_its_grid_anchor() {
         let mut terminal = TerminalCore::new(4, 8);
         terminal.set_cell_pixel_size(2, 3).unwrap();
@@ -1929,7 +1931,8 @@ pub mod tests {
         assert_eq!(next_frame, [4, 5, 6, 255]);
     }
 
-    #[test]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
     fn renders_bounded_png_kitty_graphics() {
         let mut terminal = TerminalCore::new(2, 8);
         terminal.set_cell_pixel_size(8, 16).unwrap();
@@ -1939,6 +1942,8 @@ pub mod tests {
 
         let (_, _, images) = terminal.render().unwrap();
         assert_eq!(images.len(), 1);
+        let pixels = images[0].source.to_rgba8().unwrap();
+        assert_eq!(pixels.as_bytes().len(), 4);
     }
 
     #[test]
