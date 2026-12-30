@@ -35,6 +35,8 @@ class TerminalTab final : public QAbstractListModel
     Q_PROPERTY(QString group READ group NOTIFY organizationChanged)
     Q_PROPERTY(bool attention READ attention NOTIFY attentionChanged)
     Q_PROPERTY(bool hasUnreadOutput READ hasUnreadOutput NOTIFY unreadOutputChanged)
+    Q_PROPERTY(bool canUndoPaneLayout READ canUndoPaneLayout NOTIFY paneLayoutHistoryChanged)
+    Q_PROPERTY(bool canRedoPaneLayout READ canRedoPaneLayout NOTIFY paneLayoutHistoryChanged)
 
 public:
     enum Roles {
@@ -81,6 +83,12 @@ public:
     Q_INVOKABLE void resizePane(Qt::Edge edge, qreal amount = 0.05);
     Q_INVOKABLE void equalize();
     Q_INVOKABLE bool arrangePanes(const QString &layout);
+    [[nodiscard]] bool canUndoPaneLayout() const { return !m_undoPaneLayouts.isEmpty(); }
+    [[nodiscard]] bool canRedoPaneLayout() const { return !m_redoPaneLayouts.isEmpty(); }
+    Q_INVOKABLE bool undoPaneLayout();
+    Q_INVOKABLE bool redoPaneLayout();
+    Q_INVOKABLE void beginPaneLayoutEdit();
+    Q_INVOKABLE void endPaneLayoutEdit();
 
 Q_SIGNALS:
     void rootChanged();
@@ -91,11 +99,16 @@ Q_SIGNALS:
     void organizationChanged();
     void attentionChanged();
     void unreadOutputChanged();
+    void paneLayoutHistoryChanged();
 
 private:
     void connectSession(TerminalSession *session);
     [[nodiscard]] PaneNode *makePaneChain(const QList<PaneNode *> &panes, Qt::Orientation axis, qsizetype first = 0) const;
     [[nodiscard]] PaneNode *makePaneGrid(QList<PaneNode *> panes) const;
+    [[nodiscard]] QByteArray paneLayoutSnapshot() const;
+    bool restorePaneLayoutSnapshot(const QByteArray &snapshot);
+    void recordPaneLayoutChange(const QByteArray &before);
+    void clearPaneLayoutHistory();
     void replaceNode(const PaneNode *node, PaneNode *replacement, PaneNode *parent);
     void detachNode(PaneNode *node);
     void splitNode(PaneNode *target, PaneNode *subtree, Qt::Edge edge);
@@ -108,5 +121,8 @@ private:
     bool m_maximized{false};
     bool m_pinned{false};
     QString m_group;
+    QList<QByteArray> m_undoPaneLayouts;
+    QList<QByteArray> m_redoPaneLayouts;
+    QByteArray m_pendingPaneLayoutEdit;
 };
 }

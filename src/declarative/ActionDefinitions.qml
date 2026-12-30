@@ -85,6 +85,8 @@ AC.ActionCollectionManager {
         AC.ActionData { name: "close_pane"; text: KI18n.i18nc("@action", "Close Pane"); icon.name: "tab-close-other"; defaultShortcut: "Ctrl+Shift+W" }
         AC.ActionData { name: "maximize_pane"; text: KI18n.i18nc("@action", "Maximize Pane"); icon.name: "view-fullscreen"; defaultShortcut: "Ctrl+Shift+E" }
         AC.ActionData { name: "equalize_panes"; text: KI18n.i18nc("@action", "Equalize Panes"); icon.name: "view-grid"; defaultShortcut: "Ctrl+Shift+\\" }
+        AC.ActionData { name: "undo_pane_layout"; text: KI18n.i18nc("@action", "Undo Pane Layout Change"); icon.name: "edit-undo" }
+        AC.ActionData { name: "redo_pane_layout"; text: KI18n.i18nc("@action", "Redo Pane Layout Change"); icon.name: "edit-redo" }
         AC.ActionData { name: "arrange_panes_columns"; text: KI18n.i18nc("@action", "Arrange Panes as Columns"); icon.name: "view-split-left-right" }
         AC.ActionData { name: "arrange_panes_rows"; text: KI18n.i18nc("@action", "Arrange Panes as Rows"); icon.name: "view-split-top-bottom" }
         AC.ActionData { name: "arrange_panes_grid"; text: KI18n.i18nc("@action", "Arrange Panes as Grid"); icon.name: "view-grid" }

@@ -13,6 +13,7 @@ Item {
     id: root
 
     required property PaneNode node
+    required property TerminalTab tab
     property real minimumPaneWidth: Kirigami.Units.gridUnit * 8
     property real minimumPaneHeight: Kirigami.Units.gridUnit * 5
     readonly property BranchView split: branchLoader.item as BranchView
@@ -192,7 +193,9 @@ Item {
             const ratio = Math.max(minimumRatio, Math.min(maximumRatio, root.node.ratio + delta / extent));
             if (ratio === root.node.ratio) return;
 
+            root.tab.beginPaneLayoutEdit();
             root.node.ratio = ratio;
+            root.tab.endPaneLayoutEdit();
             divider.Accessible.announce(KI18n.i18nc("@info:accessibility", "Divider moved. First pane is %1 percent of the available space.", Math.round(ratio * 100)), Accessible.Polite);
         }
 
@@ -201,13 +204,17 @@ Item {
         }
 
         onResizingChanged: {
-            if (!resizing && root.node) {
-                const extent = (orientation === Qt.Horizontal ? availableWidth : availableHeight) - handleThickness;
-
-                if (extent > 0) {
-                    root.node.ratio = (orientation === Qt.Horizontal ? first.width : first.height) / extent;
-                }
+            if (!root.tab || !root.node) return;
+            if (resizing) {
+                root.tab.beginPaneLayoutEdit();
+                return;
             }
+
+            const extent = (orientation === Qt.Horizontal ? availableWidth : availableHeight) - handleThickness;
+            if (extent > 0) {
+                root.node.ratio = (orientation === Qt.Horizontal ? first.width : first.height) / extent;
+            }
+            root.tab.endPaneLayoutEdit();
         }
 
         Loader {
@@ -224,6 +231,7 @@ Item {
 
             Component.onCompleted: setSource(Qt.resolvedUrl("PaneTree.qml"), {
                 node: Qt.binding(() => root.node.first),
+                tab: Qt.binding(() => root.tab),
                 minimumPaneWidth: Qt.binding(() => root.minimumPaneWidth),
                 minimumPaneHeight: Qt.binding(() => root.minimumPaneHeight)
             })
@@ -243,6 +251,7 @@ Item {
 
             Component.onCompleted: setSource(Qt.resolvedUrl("PaneTree.qml"), {
                 node: Qt.binding(() => root.node.second),
+                tab: Qt.binding(() => root.tab),
                 minimumPaneWidth: Qt.binding(() => root.minimumPaneWidth),
                 minimumPaneHeight: Qt.binding(() => root.minimumPaneHeight)
             })

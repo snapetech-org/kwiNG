@@ -175,6 +175,28 @@ QtObject {
         }
     }
 
+    readonly property Kirigami.Action undoLayout: Kirigami.Action {
+        objectName: "undoPaneLayoutAction"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.panes"
+        AC.ActionCollection.action: "undo_pane_layout"
+        enabled: root.currentTab && root.currentTab.canUndoPaneLayout
+        onTriggered: {
+            if (root.currentTab.undoPaneLayout())
+                root.focusRequested();
+        }
+    }
+
+    readonly property Kirigami.Action redoLayout: Kirigami.Action {
+        objectName: "redoPaneLayoutAction"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.panes"
+        AC.ActionCollection.action: "redo_pane_layout"
+        enabled: root.currentTab && root.currentTab.canRedoPaneLayout
+        onTriggered: {
+            if (root.currentTab.redoPaneLayout())
+                root.focusRequested();
+        }
+    }
+
     readonly property Kirigami.Action arrangeColumns: Kirigami.Action {
         objectName: "arrangePanesColumnsAction"
         AC.ActionCollection.collection: "io.github.snapetech_org.kwing.panes"

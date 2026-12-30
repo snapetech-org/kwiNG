@@ -85,7 +85,13 @@ To rearrange panes that are already running, open **Panes → Arrange Panes** an
 choose columns, rows, grid, main-left or main-top. These arrangements only change
 the split tree: each shell keeps its process, working directory, profile,
 scrollback and pane identity. Main-left and main-top give the focused pane the
-larger region and arrange the other panes along the opposite axis.
+larger region and arrange the other panes along the opposite axis. **Undo Pane
+Layout Change** and **Redo Pane Layout Change** reverse up to 64 recent
+arrangements, equalize operations, divider edits and same-tab moves. They restore
+the same pane sessions. Creating or closing a pane, or transferring one to
+another tab or window, clears this history so undo never recreates or kills a
+shell. These actions can also be assigned in the action editor or a custom
+keyboard mode.
 
 Use **Switch Workspace** on a saved set to open its layout as a new running
 group and hide the currently visible group. **Open New Windows** remains

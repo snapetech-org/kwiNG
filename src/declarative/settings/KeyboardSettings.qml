@@ -73,7 +73,9 @@ Kirigami.Page {
         { id: "pane_arrange_rows", text: KI18n.i18nc("@action", "Arrange Panes as Rows") },
         { id: "pane_arrange_grid", text: KI18n.i18nc("@action", "Arrange Panes as Grid") },
         { id: "pane_arrange_main_left", text: KI18n.i18nc("@action", "Arrange Panes with Main on Left") },
-        { id: "pane_arrange_main_top", text: KI18n.i18nc("@action", "Arrange Panes with Main on Top") }
+        { id: "pane_arrange_main_top", text: KI18n.i18nc("@action", "Arrange Panes with Main on Top") },
+        { id: "pane_layout_undo", text: KI18n.i18nc("@action", "Undo Pane Layout Change") },
+        { id: "pane_layout_redo", text: KI18n.i18nc("@action", "Redo Pane Layout Change") }
     ]
 
     objectName: "keyboardSettings"

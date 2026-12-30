@@ -49,6 +49,7 @@ FocusScope {
         id: tree
 
         anchors.fill: parent
+        tab: root.tab
         node: root.tab ? root.tab.root : null
         visible: !root.tab || !root.tab.maximized
     }

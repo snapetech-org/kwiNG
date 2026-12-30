@@ -6,6 +6,12 @@
 #include "TerminalSession.h"
 
 #include <QPointF>
+#include <QHash>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QJsonParseError>
+#include <QSet>
+#include <QUuid>
 
 #include <cmath>
 #include <functional>
@@ -16,6 +22,7 @@ namespace
 {
 using Kwi::PaneNode;
 using Kwi::TerminalSession;
+constexpr qsizetype MaxPaneLayoutUndoSteps{64};
 
 int leafCount(const PaneNode *node)
 {
@@ -85,6 +92,18 @@ void equalizeNode(PaneNode *node)
     node->setRatio(qreal(firstWeight) / (firstWeight + secondWeight));
     equalizeNode(node->first());
     equalizeNode(node->second());
+}
+
+QJsonObject paneLayoutNodeDocument(const PaneNode *node)
+{
+    if (auto *session = node->session()) {
+        return {{QStringLiteral("session"), session->id().toString(QUuid::WithoutBraces)}};
+    }
+
+    return {{QStringLiteral("orientation"), static_cast<int>(node->orientation())},
+            {QStringLiteral("ratio"), node->ratio()},
+            {QStringLiteral("first"), paneLayoutNodeDocument(node->first())},
+            {QStringLiteral("second"), paneLayoutNodeDocument(node->second())}};
 }
 }
 
@@ -299,6 +318,7 @@ bool TerminalTab::splitPane(TerminalSession *target, TerminalSession *session, Q
         session->setInitialTitle(target->title());
     }
 
+    clearPaneLayoutHistory();
     insertSubtree(new PaneNode(session), targetPane, edge);
 
     return true;
@@ -313,6 +333,7 @@ PaneNode *TerminalTab::takePane(TerminalSession *session)
         return nullptr;
     }
 
+    clearPaneLayoutHistory();
     beginRemoveRows({}, row, row);
     detachNode(pane);
     endRemoveRows();
@@ -333,6 +354,7 @@ PaneNode *TerminalTab::takeRoot()
         return nullptr;
     }
 
+    clearPaneLayoutHistory();
     const auto entries = sessions();
     beginRemoveRows({}, 0, paneCount() - 1);
     auto *subtree = std::exchange(m_root, nullptr);
@@ -357,6 +379,7 @@ bool TerminalTab::insertPane(PaneNode *subtree, TerminalSession *target, Qt::Edg
         return false;
     }
 
+    clearPaneLayoutHistory();
     insertSubtree(subtree, targetPane, edge);
 
     return true;
@@ -394,6 +417,7 @@ bool TerminalTab::movePane(TerminalSession *session, TerminalSession *target, Qt
         return false;
     }
 
+    const auto beforeLayout = paneLayoutSnapshot();
     const int sourceRow{indexOf(session)};
     const int insertionRow{indexOf(target) + (before(edge) ? 0 : 1)};
     const int destinationRow{insertionRow - (sourceRow < insertionRow ? 1 : 0)};
@@ -413,6 +437,7 @@ bool TerminalTab::movePane(TerminalSession *session, TerminalSession *target, Qt
     setMaximized(false);
 
     Q_EMIT rootChanged();
+    recordPaneLayoutChange(beforeLayout);
 
     return true;
 }
@@ -479,8 +504,13 @@ void TerminalTab::resizePane(Qt::Edge edge, qreal amount)
         auto *parent = node->parentNode();
 
         if (parent->orientation() == orientation(edge)) {
+            const auto beforeLayout = paneLayoutSnapshot();
+            const qreal beforeRatio{parent->ratio()};
             parent->setRatio(parent->ratio() + (before(edge) ? -amount : amount));
             setMaximized(false);
+            if (!qFuzzyCompare(beforeRatio, parent->ratio())) {
+                recordPaneLayoutChange(beforeLayout);
+            }
 
             return;
         }
@@ -491,7 +521,9 @@ void TerminalTab::resizePane(Qt::Edge edge, qreal amount)
 
 void TerminalTab::equalize()
 {
+    const auto beforeLayout = paneLayoutSnapshot();
     equalizeNode(m_root);
+    recordPaneLayoutChange(beforeLayout);
 }
 
 bool TerminalTab::arrangePanes(const QString &layout)
@@ -502,6 +534,7 @@ bool TerminalTab::arrangePanes(const QString &layout)
         return false;
     }
 
+    const auto beforeLayout = paneLayoutSnapshot();
     QList<PaneNode *> panes;
     const auto currentSessions = sessions();
     panes.reserve(currentSessions.size());
@@ -540,6 +573,7 @@ bool TerminalTab::arrangePanes(const QString &layout)
     setMaximized(false);
     endResetModel();
     Q_EMIT rootChanged();
+    recordPaneLayoutChange(beforeLayout);
     return true;
 }
 
@@ -591,6 +625,189 @@ PaneNode *TerminalTab::makePaneGrid(QList<PaneNode *> panes) const
     };
 
     return buildRows(0, rows.size());
+}
+
+QByteArray TerminalTab::paneLayoutSnapshot() const
+{
+    if (!m_root) {
+        return {};
+    }
+
+    return QJsonDocument(QJsonObject{{QStringLiteral("root"), paneLayoutNodeDocument(m_root)},
+                                     {QStringLiteral("current"), m_currentSession ? m_currentSession->id().toString(QUuid::WithoutBraces) : QString{}},
+                                     {QStringLiteral("maximized"), m_maximized}})
+        .toJson(QJsonDocument::Compact);
+}
+
+bool TerminalTab::restorePaneLayoutSnapshot(const QByteArray &snapshot)
+{
+    if (snapshot.isEmpty() || snapshot.size() > 2 * 1024 * 1024 || paneCount() < 2) {
+        return false;
+    }
+
+    QJsonParseError error;
+    const auto document = QJsonDocument::fromJson(snapshot, &error);
+    if (error.error != QJsonParseError::NoError || !document.isObject()) {
+        return false;
+    }
+    const auto rootObject = document.object();
+    const auto rootValue = rootObject.value(QStringLiteral("root"));
+    const auto currentId = rootObject.value(QStringLiteral("current")).toString();
+    if (!rootValue.isObject() || currentId.isEmpty()) {
+        return false;
+    }
+
+    QHash<QString, PaneNode *> leaves;
+    QHash<QString, TerminalSession *> currentSessionsById;
+    for (auto *session : sessions()) {
+        const QString id{session->id().toString(QUuid::WithoutBraces)};
+        auto *pane = paneForSession(session);
+        if (id.isEmpty() || !pane || leaves.contains(id)) {
+            return false;
+        }
+        leaves.insert(id, pane);
+        currentSessionsById.insert(id, session);
+    }
+
+    QSet<QString> visited;
+    qsizetype visitedNodes = 0;
+    const qsizetype maxNodes{paneCount() * 2 - 1};
+    std::function<bool(const QJsonValue &, qsizetype)> validNode = [&](const QJsonValue &value, qsizetype depth) {
+        if (!value.isObject() || depth > paneCount() || ++visitedNodes > maxNodes) {
+            return false;
+        }
+        const auto object = value.toObject();
+        if (object.contains(QStringLiteral("session"))) {
+            const auto id = object.value(QStringLiteral("session")).toString();
+            if (id.isEmpty() || !leaves.contains(id) || visited.contains(id)) {
+                return false;
+            }
+            visited.insert(id);
+            return true;
+        }
+
+        const int axis{object.value(QStringLiteral("orientation")).toInt(-1)};
+        const double ratio{object.value(QStringLiteral("ratio")).toDouble(std::numeric_limits<double>::quiet_NaN())};
+        const auto first = object.value(QStringLiteral("first"));
+        const auto second = object.value(QStringLiteral("second"));
+        return (axis == static_cast<int>(Qt::Horizontal) || axis == static_cast<int>(Qt::Vertical)) && std::isfinite(ratio) && ratio > 0 && ratio < 1
+            && first.isObject() && second.isObject() && validNode(first, depth + 1) && validNode(second, depth + 1);
+    };
+
+    if (!validNode(rootValue, 0) || visited.size() != leaves.size() || !currentSessionsById.contains(currentId)) {
+        return false;
+    }
+
+    const bool maximized = rootObject.value(QStringLiteral("maximized")).toBool();
+    std::function<PaneNode *(const QJsonObject &)> restoreNode = [&](const QJsonObject &object) -> PaneNode * {
+        if (object.contains(QStringLiteral("session"))) {
+            return leaves.value(object.value(QStringLiteral("session")).toString());
+        }
+        auto *first = restoreNode(object.value(QStringLiteral("first")).toObject());
+        auto *second = restoreNode(object.value(QStringLiteral("second")).toObject());
+        auto *node = new PaneNode(static_cast<Qt::Orientation>(object.value(QStringLiteral("orientation")).toInt()), first, second);
+        node->setRatio(object.value(QStringLiteral("ratio")).toDouble());
+        return node;
+    };
+
+    beginResetModel();
+    for (auto *pane : leaves) {
+        pane->setParent(nullptr);
+    }
+    delete std::exchange(m_root, nullptr);
+    m_root = restoreNode(rootValue.toObject());
+    m_root->setParent(this);
+    setCurrentSession(currentSessionsById.value(currentId));
+    setMaximized(maximized);
+    endResetModel();
+    Q_EMIT rootChanged();
+    return true;
+}
+
+void TerminalTab::recordPaneLayoutChange(const QByteArray &before)
+{
+    const auto after = paneLayoutSnapshot();
+    if (before.isEmpty() || before == after) {
+        return;
+    }
+
+    if (m_undoPaneLayouts.size() >= MaxPaneLayoutUndoSteps) {
+        m_undoPaneLayouts.removeFirst();
+    }
+    m_undoPaneLayouts.append(before);
+    m_redoPaneLayouts.clear();
+    Q_EMIT paneLayoutHistoryChanged();
+}
+
+void TerminalTab::clearPaneLayoutHistory()
+{
+    if (m_undoPaneLayouts.isEmpty() && m_redoPaneLayouts.isEmpty() && m_pendingPaneLayoutEdit.isEmpty()) {
+        return;
+    }
+
+    m_undoPaneLayouts.clear();
+    m_redoPaneLayouts.clear();
+    m_pendingPaneLayoutEdit.clear();
+    Q_EMIT paneLayoutHistoryChanged();
+}
+
+bool TerminalTab::undoPaneLayout()
+{
+    if (m_undoPaneLayouts.isEmpty()) {
+        return false;
+    }
+
+    const auto previous = m_undoPaneLayouts.takeLast();
+    const auto current = paneLayoutSnapshot();
+    if (!restorePaneLayoutSnapshot(previous)) {
+        m_undoPaneLayouts.append(previous);
+        Q_EMIT paneLayoutHistoryChanged();
+        return false;
+    }
+    if (m_redoPaneLayouts.size() >= MaxPaneLayoutUndoSteps) {
+        m_redoPaneLayouts.removeFirst();
+    }
+    m_redoPaneLayouts.append(current);
+    Q_EMIT paneLayoutHistoryChanged();
+    return true;
+}
+
+bool TerminalTab::redoPaneLayout()
+{
+    if (m_redoPaneLayouts.isEmpty()) {
+        return false;
+    }
+
+    const auto next = m_redoPaneLayouts.takeLast();
+    const auto current = paneLayoutSnapshot();
+    if (!restorePaneLayoutSnapshot(next)) {
+        m_redoPaneLayouts.append(next);
+        Q_EMIT paneLayoutHistoryChanged();
+        return false;
+    }
+    if (m_undoPaneLayouts.size() >= MaxPaneLayoutUndoSteps) {
+        m_undoPaneLayouts.removeFirst();
+    }
+    m_undoPaneLayouts.append(current);
+    Q_EMIT paneLayoutHistoryChanged();
+    return true;
+}
+
+void TerminalTab::beginPaneLayoutEdit()
+{
+    if (m_pendingPaneLayoutEdit.isEmpty()) {
+        m_pendingPaneLayoutEdit = paneLayoutSnapshot();
+    }
+}
+
+void TerminalTab::endPaneLayoutEdit()
+{
+    if (m_pendingPaneLayoutEdit.isEmpty()) {
+        return;
+    }
+
+    const auto before = std::exchange(m_pendingPaneLayoutEdit, QByteArray{});
+    recordPaneLayoutChange(before);
 }
 
 void TerminalTab::connectSession(TerminalSession *session)

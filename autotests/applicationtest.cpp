@@ -904,6 +904,9 @@ void ApplicationTest::keyboardRouteInspectorLayers()
     modeBindingOnRelease->setProperty("checked", false);
     modePhysicalMatch->setProperty("checked", false);
     QVERIFY(QMetaObject::invokeMethod(addBindingButton, "clicked"));
+    modeBindingShortcut->setProperty("text", QStringLiteral("U"));
+    modeBindingAction->setProperty("currentIndex", 26);
+    QVERIFY(QMetaObject::invokeMethod(addBindingButton, "clicked"));
     modeExitAfterAction->setProperty("checked", false);
     QVERIFY(QMetaObject::invokeMethod(saveModeButton, "clicked"));
     QTRY_VERIFY(fixture.settings.customKeyboardModes().contains(QStringLiteral("Review")));
@@ -912,7 +915,7 @@ void ApplicationTest::keyboardRouteInspectorLayers()
     const auto savedBindings = modes.first().toObject().value(QStringLiteral("bindings")).toArray();
     QCOMPARE(modes.first().toObject().value(QStringLiteral("entryMatchMode")).toString(), QStringLiteral("physical"));
     QCOMPARE(modes.first().toObject().value(QStringLiteral("entryPhysicalStrokes")).toArray().size(), 2);
-    QCOMPARE(savedBindings.size(), 5);
+    QCOMPARE(savedBindings.size(), 6);
     QCOMPARE(savedBindings.first().toObject().value(QStringLiteral("actionId")).toString(), QStringLiteral("pane_maximize"));
     QCOMPARE(savedBindings.at(1).toObject().value(QStringLiteral("actionId")).toString(), QStringLiteral("terminal_send_text"));
     QCOMPARE(savedBindings.at(1).toObject().value(QStringLiteral("text")).toString(), QStringLiteral("printf 'literal text\\n'"));
@@ -924,6 +927,8 @@ void ApplicationTest::keyboardRouteInspectorLayers()
     QVERIFY(savedBindings.at(3).toObject().value(QStringLiteral("triggerOnRelease")).toBool());
     QCOMPARE(savedBindings.at(4).toObject().value(QStringLiteral("shortcut")).toString(), QStringLiteral("G"));
     QCOMPARE(savedBindings.at(4).toObject().value(QStringLiteral("actionId")).toString(), QStringLiteral("pane_arrange_grid"));
+    QCOMPARE(savedBindings.at(5).toObject().value(QStringLiteral("shortcut")).toString(), QStringLiteral("U"));
+    QCOMPARE(savedBindings.at(5).toObject().value(QStringLiteral("actionId")).toString(), QStringLiteral("pane_layout_undo"));
     const QString customModeId = modes.first().toObject().value(QStringLiteral("id")).toString();
     QVERIFY(!customModeId.isEmpty());
     QVERIFY(dialog->close());
@@ -1034,6 +1039,9 @@ void ApplicationTest::keyboardRouteInspectorLayers()
     QTest::keyClick(window, Qt::Key_G);
     QTRY_COMPARE(customModeTab->root()->ratio(), 0.5);
     QCOMPARE(customModeTab->paneCount(), 2);
+    QCOMPARE(window->property("activeKeyboardMode").toString(), QStringLiteral("custom:") + customModeId);
+    QTest::keyClick(window, Qt::Key_U);
+    QTRY_COMPARE(customModeTab->root()->ratio(), 0.7);
     QCOMPARE(window->property("activeKeyboardMode").toString(), QStringLiteral("custom:") + customModeId);
     QTest::keyClick(window, Qt::Key_Q);
     QTRY_VERIFY(modePane->historyText().contains(QLatin1Char('q')));
@@ -2191,6 +2199,15 @@ void ApplicationTest::keyboardPanes()
     QCOMPARE(tab->paneCount(), 2);
     QCOMPARE(model->currentSession(), left.data());
     QCOMPARE(right->processId(), rightPid);
+    auto *undoPaneLayoutAction = window->findChild<QObject *>(QStringLiteral("undoPaneLayoutAction"));
+    auto *redoPaneLayoutAction = window->findChild<QObject *>(QStringLiteral("redoPaneLayoutAction"));
+    QVERIFY(undoPaneLayoutAction && undoPaneLayoutAction->property("enabled").toBool());
+    QVERIFY(redoPaneLayoutAction && !redoPaneLayoutAction->property("enabled").toBool());
+    QVERIFY(QMetaObject::invokeMethod(undoPaneLayoutAction, "trigger", Qt::DirectConnection));
+    QCOMPARE(tab->root()->ratio(), 0.7);
+    QVERIFY(redoPaneLayoutAction->property("enabled").toBool());
+    QVERIFY(QMetaObject::invokeMethod(redoPaneLayoutAction, "trigger", Qt::DirectConnection));
+    QCOMPARE(tab->root()->ratio(), 0.5);
 
     QTest::keyClick(window, Qt::Key_W, Qt::ControlModifier | Qt::ShiftModifier);
     QTRY_VERIFY(left.isNull());

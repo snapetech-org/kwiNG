@@ -56,6 +56,7 @@ private Q_SLOTS:
     void equalizingRespectsOrientation();
     void arrangementLayoutsPreserveRunningSessions();
     void arrangementGridBalancesRaggedRows();
+    void paneLayoutUndoRedoTracksReversibleEdits();
     void navigationAndResizing();
     void titlesStatusAndMaximization();
 };
@@ -315,6 +316,78 @@ void TerminalTabTest::arrangementGridBalancesRaggedRows()
         QCOMPARE(tab.paneForSession(panes.at(index)), originalNodes.at(index));
         QVERIFY(qAbs(geometry.width() * geometry.height() - 0.2) < 0.00001);
     }
+}
+
+// Undo and redo restore ratios and topology without replacing a running pane.
+void TerminalTabTest::paneLayoutUndoRedoTracksReversibleEdits()
+{
+    Sessions factory;
+    auto *first = factory.create();
+    auto *second = factory.create();
+    auto *third = factory.create();
+    TerminalTab tab{first};
+    QAbstractItemModelTester tester{&tab, QAbstractItemModelTester::FailureReportingMode::QtTest};
+    QVERIFY(tab.splitPane(first, second, Qt::RightEdge));
+    QVERIFY(tab.splitPane(second, third, Qt::BottomEdge));
+    tab.root()->setRatio(0.7);
+    tab.setCurrentSession(third);
+    const QList<TerminalSession *> originalSessions{first, second, third};
+    const QList<PaneNode *> originalPanes{tab.paneForSession(first), tab.paneForSession(second), tab.paneForSession(third)};
+
+    QVERIFY(tab.arrangePanes(QStringLiteral("columns")));
+    QVERIFY(tab.canUndoPaneLayout());
+    QVERIFY(!tab.canRedoPaneLayout());
+    QVERIFY(tab.undoPaneLayout());
+    QCOMPARE(tab.root()->ratio(), 0.7);
+    QCOMPARE(tab.root()->orientation(), Qt::Horizontal);
+    QCOMPARE(tab.paneForSession(second)->parentNode()->orientation(), Qt::Vertical);
+    QCOMPARE(tab.currentSession(), third);
+    QVERIFY(tab.canRedoPaneLayout());
+    for (int index = 0; index < originalSessions.size(); ++index) {
+        QCOMPARE(tab.paneForSession(originalSessions.at(index)), originalPanes.at(index));
+    }
+
+    QVERIFY(tab.redoPaneLayout());
+    QCOMPARE(tab.root()->ratio(), qreal(1.0 / 3));
+    QCOMPARE(tab.currentSession(), third);
+    QVERIFY(!tab.canRedoPaneLayout());
+
+    tab.resizePane(Qt::RightEdge, 0.05);
+    QCOMPARE(tab.paneForSession(third)->parentNode()->ratio(), 0.55);
+    QVERIFY(tab.undoPaneLayout());
+    QCOMPARE(tab.paneForSession(third)->parentNode()->ratio(), 0.5);
+    QVERIFY(tab.redoPaneLayout());
+    QCOMPARE(tab.paneForSession(third)->parentNode()->ratio(), 0.55);
+
+    tab.equalize();
+    QCOMPARE(tab.paneForSession(third)->parentNode()->ratio(), 0.5);
+    QVERIFY(tab.undoPaneLayout());
+    QCOMPARE(tab.paneForSession(third)->parentNode()->ratio(), 0.55);
+
+    const qreal beforeDrag{tab.root()->ratio()};
+    tab.beginPaneLayoutEdit();
+    tab.root()->setRatio(0.55);
+    tab.root()->setRatio(0.6);
+    tab.endPaneLayoutEdit();
+    QCOMPARE(tab.root()->ratio(), 0.6);
+    QVERIFY(tab.undoPaneLayout());
+    QCOMPARE(tab.root()->ratio(), beforeDrag);
+    QVERIFY(tab.redoPaneLayout());
+    QCOMPARE(tab.root()->ratio(), 0.6);
+
+    QVERIFY(tab.movePane(first, third, Qt::BottomEdge));
+    QVERIFY(tab.undoPaneLayout());
+    QCOMPARE(tab.root()->ratio(), 0.6);
+    QCOMPARE(tab.sessions().size(), originalSessions.size());
+    for (auto *session : originalSessions) {
+        QVERIFY(tab.sessions().contains(session));
+    }
+
+    auto *fourth = factory.create();
+    QVERIFY(tab.splitPane(third, fourth, Qt::RightEdge));
+    QVERIFY(!tab.canUndoPaneLayout());
+    QVERIFY(!tab.canRedoPaneLayout());
+    QVERIFY(!tab.undoPaneLayout());
 }
 
 // Pane navigation and resizing follow the split layout.

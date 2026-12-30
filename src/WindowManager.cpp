@@ -804,6 +804,7 @@ void WindowManager::configureCustomKeyboardModeRoutes(QQuickWindow *window,
         QStringLiteral("tab_new"), QStringLiteral("tab_close"), QStringLiteral("tab_rename"), QStringLiteral("terminal_send_text"),
         QStringLiteral("terminal_send_key"), QStringLiteral("pane_arrange_columns"), QStringLiteral("pane_arrange_rows"),
         QStringLiteral("pane_arrange_grid"), QStringLiteral("pane_arrange_main_left"), QStringLiteral("pane_arrange_main_top"),
+        QStringLiteral("pane_layout_undo"), QStringLiteral("pane_layout_redo"),
     };
     if (!window) {
         return;

@@ -395,9 +395,12 @@ around existing pane and session objects, keeps the focused session selected,
 and preserves running processes and retained output. Main-left and Main-top
 give the focused pane 60% of the available axis and distribute the remaining
 panes evenly across the supporting region. Each arrangement can be assigned in
-the global action editor or a user-created keyboard mode. Current gaps include
-saved user-defined live presets, floating and stacked pane windows, spatially
-labeled focus cues, layout undo/redo, and richer drag previews.
+the global action editor or a user-created keyboard mode. Bounded undo/redo also
+restores arrangements, equalization, keyboard or pointer divider edits, and
+same-tab moves using the same session objects. Creating, closing or transferring
+a pane clears history, so undo never kills or recreates a shell. Current gaps
+include saved user-defined live presets, floating and stacked pane windows,
+spatially labeled focus cues, and richer drag previews.
 [kitty layouts](https://sw.kovidgoyal.net/kitty/layouts/),
 [Windows Terminal panes](https://learn.microsoft.com/en-us/windows/terminal/panes),
 [Zellij pane layouts](https://zellij.dev/features/)
