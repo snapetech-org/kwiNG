@@ -30,6 +30,8 @@
 #include <QHoverEvent>
 #include <QInputMethod>
 #include <QInputMethodEvent>
+#include <QJsonDocument>
+#include <QJsonParseError>
 #include <QKeyEvent>
 #include <QMimeData>
 #include <QMouseEvent>
@@ -1851,6 +1853,13 @@ QVariantMap TerminalView::transformPasteText(const QString &text, const QString 
         if (decoder.hasError() || transformed.toUtf8() != decoded.decoded) {
             return {{QStringLiteral("ok"), false}, {QStringLiteral("error"), i18nd("kwi-terminal", "The decoded bytes are not valid UTF-8 text.")}};
         }
+    } else if (operation == QLatin1String("pretty_json")) {
+        QJsonParseError parseError;
+        const QJsonDocument document{QJsonDocument::fromJson(inputBytes, &parseError)};
+        if (parseError.error != QJsonParseError::NoError || document.isNull()) {
+            return {{QStringLiteral("ok"), false}, {QStringLiteral("error"), i18nd("kwi-terminal", "Enter a valid JSON object or array to format.")}};
+        }
+        transformed = QString::fromUtf8(document.toJson(QJsonDocument::Indented));
     } else if (operation == QLatin1String("regex_replace")) {
         if (pattern.isEmpty() || pattern.size() > 256 || replacement.size() > 4096) {
             return {{QStringLiteral("ok"), false}, {QStringLiteral("error"), i18nd("kwi-terminal", "Enter a pattern up to 256 characters and replacement text up to 4,096 characters.")}};

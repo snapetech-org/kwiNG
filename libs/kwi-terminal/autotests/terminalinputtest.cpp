@@ -436,6 +436,11 @@ void TerminalInputTest::advancedPasteTransformsAreBounded()
     QVERIFY(!fixture.view.transformPasteText(QStringLiteral("not base64!"), QStringLiteral("base64_decode")).value(QStringLiteral("ok")).toBool());
     QVERIFY(!fixture.view.transformPasteText(QStringLiteral("/w=="), QStringLiteral("base64_decode")).value(QStringLiteral("ok")).toBool());
 
+    const auto formattedJson{fixture.view.transformPasteText(QStringLiteral("{\"name\":\"kwiNG\",\"ok\":true,\"items\":[1,2]}"), QStringLiteral("pretty_json"))};
+    QVERIFY(formattedJson.value(QStringLiteral("ok")).toBool());
+    QCOMPARE(formattedJson.value(QStringLiteral("text")).toString(), QStringLiteral("{\n    \"items\": [\n        1,\n        2\n    ],\n    \"name\": \"kwiNG\",\n    \"ok\": true\n}\n"));
+    QVERIFY(!fixture.view.transformPasteText(QStringLiteral("{invalid}"), QStringLiteral("pretty_json")).value(QStringLiteral("ok")).toBool());
+
     const auto replaced{fixture.view.transformPasteText(QStringLiteral("name=alpha"), QStringLiteral("regex_replace"), QStringLiteral("name=(.+)"), QStringLiteral("user=\\1"))};
     QVERIFY(replaced.value(QStringLiteral("ok")).toBool());
     QCOMPARE(replaced.value(QStringLiteral("text")).toString(), QStringLiteral("user=alpha"));

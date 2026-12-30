@@ -129,6 +129,10 @@ Kirigami.PromptDialog {
                 text: KI18n.i18nc("@action", "Base64 Decode")
                 onClicked: dialog.applyTransform("base64_decode")
             }
+            Controls.Button {
+                text: KI18n.i18nc("@action", "Pretty-print JSON")
+                onClicked: dialog.applyTransform("pretty_json")
+            }
         }
 
         GridLayout {
