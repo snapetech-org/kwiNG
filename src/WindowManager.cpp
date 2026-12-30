@@ -782,12 +782,24 @@ void WindowManager::configureCustomKeyboardModeRoutes(QQuickWindow *window,
         }
         const QKeySequence sequence = QKeySequence::fromString(mapping.value(QStringLiteral("shortcut")).toString(), QKeySequence::PortableText);
         const QString actionId = mapping.value(QStringLiteral("actionId")).toString();
+        const bool physical = mapping.value(QStringLiteral("matchMode")).toString() == QLatin1String("physical");
         if (sequence.isEmpty() || sequence.count() > 4
+            || (physical && sequence.count() != 1)
             || (actionId != QLatin1String("terminal_send_text") && actionId != QLatin1String("terminal_send_key")
                 && actionId != QLatin1String("terminal_ignore"))) {
             continue;
         }
-        if (std::ranges::any_of(state.routes, [&sequence](const CustomKeyboardRoute &route) { return route.sequence == sequence; })) {
+        bool scanCodeValid{false};
+        const quint32 nativeScanCode = physical ? mapping.value(QStringLiteral("nativeScanCode")).toUInt(&scanCodeValid) : 0;
+        const int modifierMask = physical ? mapping.value(QStringLiteral("modifiers")).toInt() : 0;
+        if (physical && (!scanCodeValid || nativeScanCode == 0 || modifierMask < 0)) {
+            continue;
+        }
+        const quint32 physicalModifiers = static_cast<quint32>(modifierMask);
+        if (std::ranges::any_of(state.routes, [&sequence, physical, nativeScanCode, physicalModifiers](const CustomKeyboardRoute &route) {
+                return route.physical == physical && (physical ? route.nativeScanCode == nativeScanCode && route.physicalModifiers == physicalModifiers
+                                                               : route.sequence == sequence);
+            })) {
             continue;
         }
         QVariantMap action{{QStringLiteral("actionId"), actionId}};
@@ -811,13 +823,17 @@ void WindowManager::configureCustomKeyboardModeRoutes(QQuickWindow *window,
             }
             action.insert(QStringLiteral("keys"), keys);
         }
-        state.routes.push_back({sequence,
-                                {},
-                                actionId,
-                                false,
-                                {{QStringLiteral("profileInputMapping"), true},
-                                 {QStringLiteral("presetName"), activePresetName},
-                                 {QStringLiteral("actions"), QVariantList{action}}}});
+        CustomKeyboardRoute route{sequence,
+                                  {},
+                                  actionId,
+                                  false,
+                                  {{QStringLiteral("profileInputMapping"), true},
+                                   {QStringLiteral("presetName"), activePresetName},
+                                   {QStringLiteral("actions"), QVariantList{action}}}};
+        route.physical = physical;
+        route.nativeScanCode = nativeScanCode;
+        route.physicalModifiers = physicalModifiers;
+        state.routes.push_back(std::move(route));
     }
 
     const bool firstRegistration = !m_customKeyboardRoutes.contains(window);
@@ -921,7 +937,10 @@ bool WindowManager::eventFilter(QObject *watched, QEvent *event)
             return QObject::eventFilter(watched, event);
         }
         const auto keyCombination = key->keyCombination();
-        const auto matchSequence = [&routeState](const QList<QKeyCombination> &pressed, CustomKeyboardRoute *exact, bool *partial) {
+        const auto matchSequence = [&routeState](const QList<QKeyCombination> &pressed,
+                                                  const QList<PendingKeyboardKey> &pressedEvents,
+                                                  CustomKeyboardRoute *exact,
+                                                  bool *partial) {
             *exact = {};
             *partial = false;
             for (const auto &route : routeState->routes) {
@@ -930,7 +949,14 @@ bool WindowManager::eventFilter(QObject *watched, QEvent *event)
                 }
                 bool matches = true;
                 for (qsizetype index = 0; index < pressed.size(); ++index) {
-                    if (route.sequence[static_cast<int>(index)] != pressed[index]) {
+                    if (route.physical) {
+                        if (pressed.size() != 1 || pressedEvents.size() != 1 || route.sequence.count() != 1
+                            || pressedEvents.first().nativeScanCode != route.nativeScanCode
+                            || pressedEvents.first().modifiers.toInt() != route.physicalModifiers) {
+                            matches = false;
+                            break;
+                        }
+                    } else if (route.sequence[static_cast<int>(index)] != pressed[index]) {
                         matches = false;
                         break;
                     }
@@ -949,13 +975,13 @@ bool WindowManager::eventFilter(QObject *watched, QEvent *event)
         };
 
         routeState->pending.push_back(keyCombination);
-        routeState->pendingEvents.push_back({key->key(), key->modifiers(), key->text(), key->isAutoRepeat(), static_cast<ushort>(key->count())});
+        routeState->pendingEvents.push_back({key->key(), key->modifiers(), key->text(), key->isAutoRepeat(), static_cast<ushort>(key->count()), key->nativeScanCode()});
         if (routeState->pendingEvents.size() == 1) {
             routeState->pendingTarget = window->activeFocusItem();
         }
         CustomKeyboardRoute exactRoute;
         bool partialMatch{false};
-        matchSequence(routeState->pending, &exactRoute, &partialMatch);
+        matchSequence(routeState->pending, routeState->pendingEvents, &exactRoute, &partialMatch);
         if (!exactRoute.sequence.isEmpty() && !partialMatch) {
             if (routeState->sequenceTimer) {
                 routeState->sequenceTimer->stop();
@@ -1021,9 +1047,9 @@ bool WindowManager::eventFilter(QObject *watched, QEvent *event)
                 return QObject::eventFilter(watched, event);
             }
             routeState->pending.push_back(keyCombination);
-            routeState->pendingEvents.push_back({key->key(), key->modifiers(), key->text(), key->isAutoRepeat(), static_cast<ushort>(key->count())});
+            routeState->pendingEvents.push_back({key->key(), key->modifiers(), key->text(), key->isAutoRepeat(), static_cast<ushort>(key->count()), key->nativeScanCode()});
             routeState->pendingTarget = window->activeFocusItem();
-            matchSequence(routeState->pending, &exactRoute, &partialMatch);
+            matchSequence(routeState->pending, routeState->pendingEvents, &exactRoute, &partialMatch);
             if (!exactRoute.sequence.isEmpty() && !partialMatch) {
                 routeState->pending.clear();
                 routeState->pendingEvents.clear();

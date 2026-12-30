@@ -26,6 +26,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 namespace Kwi
 {
@@ -799,6 +800,8 @@ QString TerminalSettings::saveProfileKeyboardMappings(const QVariantList &mappin
         const QString presetName = mapping.value(QStringLiteral("presetName")).toString().trimmed();
         const QString shortcutText = mapping.value(QStringLiteral("shortcut")).toString().trimmed();
         const QString actionId = mapping.value(QStringLiteral("actionId")).toString();
+        const QString matchMode = mapping.value(QStringLiteral("matchMode")).toString().isEmpty()
+            ? QStringLiteral("logical") : mapping.value(QStringLiteral("matchMode")).toString();
         if (presetName.isEmpty() || presetName.size() > 128 || presetName.contains(QLatin1Char('\n')) || presetName.contains(QLatin1Char('\r'))) {
             return i18n("Profile key mappings need a launch profile name of at most 128 characters.");
         }
@@ -810,14 +813,41 @@ QString TerminalSettings::saveProfileKeyboardMappings(const QVariantList &mappin
         }
         const QKeySequence shortcut = QKeySequence::fromString(shortcutText, QKeySequence::PortableText);
         const QString normalizedShortcut = shortcut.toString(QKeySequence::PortableText);
-        const QString shortcutKey = presetName.toCaseFolded() + QLatin1Char('\n') + normalizedShortcut;
-        if (shortcut.isEmpty() || shortcut.count() > 4 || normalizedShortcut.isEmpty() || uniqueShortcuts.contains(shortcutKey)) {
+        if (matchMode != QLatin1String("logical") && matchMode != QLatin1String("physical")) {
+            return i18n("Profile key mappings must match a logical shortcut or a captured physical key.");
+        }
+        if (shortcut.isEmpty() || shortcut.count() > 4 || normalizedShortcut.isEmpty()
+            || (matchMode == QLatin1String("physical") && shortcut.count() != 1)) {
+            return i18n("Profile key mappings need unique key sequences of one to four strokes per launch profile; physical mappings use one stroke.");
+        }
+        const quint64 nativeScanCode = matchMode == QLatin1String("physical") ? mapping.value(QStringLiteral("nativeScanCode")).toULongLong() : 0;
+        const int modifiers = matchMode == QLatin1String("physical") ? mapping.value(QStringLiteral("modifiers")).toInt() : 0;
+        const int allowedModifiers = (Qt::ShiftModifier | Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier | Qt::KeypadModifier
+                                      | Qt::GroupSwitchModifier)
+                                         .toInt();
+        if (matchMode == QLatin1String("physical")
+            && (nativeScanCode == 0 || nativeScanCode > std::numeric_limits<quint32>::max() || modifiers < 0 || (modifiers & ~allowedModifiers) != 0)) {
+            return i18n("A physical key mapping needs a captured native scan code and supported modifier keys.");
+        }
+        QString shortcutKey = presetName.toCaseFolded() + QLatin1Char('\n');
+        if (matchMode == QLatin1String("physical")) {
+            shortcutKey += QStringLiteral("physical:%1:%2").arg(nativeScanCode).arg(modifiers);
+        } else {
+            shortcutKey += QStringLiteral("logical:");
+            shortcutKey += normalizedShortcut;
+        }
+        if (uniqueShortcuts.contains(shortcutKey)) {
             return i18n("Profile key mappings need unique key sequences of one to four strokes per launch profile.");
         }
 
         QJsonObject normalizedMapping{{QStringLiteral("presetName"), presetName},
                                       {QStringLiteral("shortcut"), normalizedShortcut},
+                                      {QStringLiteral("matchMode"), matchMode},
                                       {QStringLiteral("actionId"), actionId}};
+        if (matchMode == QLatin1String("physical")) {
+            normalizedMapping.insert(QStringLiteral("nativeScanCode"), static_cast<qint64>(nativeScanCode));
+            normalizedMapping.insert(QStringLiteral("modifiers"), modifiers);
+        }
         if (actionId == QLatin1String("terminal_send_text")) {
             const QString text = mapping.value(QStringLiteral("text")).toString();
             if (text.isEmpty() || text.size() > 512 || text.contains(QLatin1Char('\r')) || text.contains(QLatin1Char('\n'))

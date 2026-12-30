@@ -163,6 +163,9 @@ private:
         QString actionId;
         bool entersMode{false};
         QVariantMap payload;
+        bool physical{false};
+        quint32 nativeScanCode{};
+        quint32 physicalModifiers{};
     };
     struct PendingKeyboardKey {
         int key{};
@@ -170,6 +173,7 @@ private:
         QString text{};
         bool autoRepeat{false};
         ushort count{1};
+        quint32 nativeScanCode{};
     };
     struct CustomKeyboardRouteState {
         QList<CustomKeyboardRoute> routes;

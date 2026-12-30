@@ -26,8 +26,10 @@ modes. Overlapping key prefixes wait one second for a longer match; exact
 prefixes run on timeout, and unmatched prefix keys are replayed to the
 terminal. Unassigned keys continue to the terminal. Named modes can be scoped
 to selected launch profiles, and the focused pane's profile can provide its own
-terminal text/key/ignore mappings outside named modes. Physical-key/IME-qualified
-routes remain open.
+terminal text/key/ignore mappings outside named modes. One-stroke physical
+matching uses a captured native scan code in profile maps; physical identity in
+named modes, multi-stroke physical routes, key releases, and AltGr/IME routes
+remain open.
 Windows Terminal profile migration now maps direct focused and unfocused color
 overrides and stores unfocused light/dark schemes in presets and portable sync.
 Profile font weight, OpenType features and variable axes, focused/unfocused
@@ -266,8 +268,10 @@ profile and refreshes when focus or profile changes. Matching custom-mode routes
 take precedence; profile routes are checked before app shortcuts and the
 keyboard editor reports matching app or registered desktop shortcuts. Unmapped
 keys continue to the terminal. Mappings are local app settings and are not yet
-included in profile export/sync. Physical-key matching, key-release rules,
-AltGr/IME behavior, and native platform qualification remain open. [iTerm2 profile key mappings](https://iterm2.com/documentation-preferences-profiles-keys.html),
+included in profile export/sync. One-stroke physical matching uses a captured
+native scan code and Qt modifier mask; physical routing for named modes and
+multi-stroke sequences, key-release rules, AltGr/IME behavior, and native
+platform qualification remain open. [iTerm2 profile key mappings](https://iterm2.com/documentation-preferences-profiles-keys.html),
 [kitty keyboard mappings](https://sw.kovidgoyal.net/kitty/mapping/).
 
 ## Implementation slice: one-shot key diagnostics

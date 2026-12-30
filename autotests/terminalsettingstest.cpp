@@ -525,6 +525,12 @@ void TerminalSettingsTest::profileKeyboardMappingsPersistAndValidate()
                     {QStringLiteral("shortcut"), QStringLiteral("Ctrl+Alt+K")},
                     {QStringLiteral("actionId"), QStringLiteral("terminal_send_key")},
                     {QStringLiteral("forwardKey"), QStringLiteral("Ctrl+S, Ctrl+C")}},
+        QVariantMap{{QStringLiteral("presetName"), QStringLiteral("Work")},
+                    {QStringLiteral("shortcut"), QStringLiteral("Ctrl+Alt+A")},
+                    {QStringLiteral("matchMode"), QStringLiteral("physical")},
+                    {QStringLiteral("nativeScanCode"), 30},
+                    {QStringLiteral("modifiers"), static_cast<int>(Qt::ControlModifier | Qt::AltModifier)},
+                    {QStringLiteral("actionId"), QStringLiteral("terminal_ignore")}},
         QVariantMap{{QStringLiteral("presetName"), QStringLiteral("Incident")},
                     {QStringLiteral("shortcut"), QStringLiteral("Ctrl+Alt+H")},
                     {QStringLiteral("actionId"), QStringLiteral("terminal_ignore")}}};
@@ -533,14 +539,30 @@ void TerminalSettingsTest::profileKeyboardMappingsPersistAndValidate()
     QCOMPARE(changed.count(), 1);
     const QJsonDocument parsed = QJsonDocument::fromJson(settings.profileKeyboardMappings().toUtf8());
     QVERIFY(parsed.isArray());
-    QCOMPARE(parsed.array().size(), 3);
+    QCOMPARE(parsed.array().size(), 4);
     QCOMPARE(parsed.array().at(1).toObject().value(QStringLiteral("forwardKey")).toString(), QStringLiteral("Ctrl+S, Ctrl+C"));
+    QCOMPARE(parsed.array().at(2).toObject().value(QStringLiteral("matchMode")).toString(), QStringLiteral("physical"));
+    QCOMPARE(parsed.array().at(2).toObject().value(QStringLiteral("nativeScanCode")).toInt(), 30);
 
     const QString validSavedValue = settings.profileKeyboardMappings();
     QVariantList invalidMappings = mappings;
     invalidMappings[1] = QVariantMap{{QStringLiteral("presetName"), QStringLiteral("Work")},
                                      {QStringLiteral("shortcut"), QStringLiteral("Alt+Ctrl+H")},
                                      {QStringLiteral("actionId"), QStringLiteral("terminal_ignore")}};
+    QVERIFY(!settings.saveProfileKeyboardMappings(invalidMappings).isEmpty());
+    QCOMPARE(settings.profileKeyboardMappings(), validSavedValue);
+
+    invalidMappings = mappings;
+    QVariantMap invalidPhysicalMapping = invalidMappings.at(2).toMap();
+    invalidPhysicalMapping.insert(QStringLiteral("shortcut"), QStringLiteral("Ctrl+Alt+A, B"));
+    invalidMappings[2] = invalidPhysicalMapping;
+    QVERIFY(!settings.saveProfileKeyboardMappings(invalidMappings).isEmpty());
+    QCOMPARE(settings.profileKeyboardMappings(), validSavedValue);
+
+    invalidMappings = mappings;
+    invalidPhysicalMapping = invalidMappings.at(2).toMap();
+    invalidPhysicalMapping.insert(QStringLiteral("nativeScanCode"), 0);
+    invalidMappings[2] = invalidPhysicalMapping;
     QVERIFY(!settings.saveProfileKeyboardMappings(invalidMappings).isEmpty());
     QCOMPARE(settings.profileKeyboardMappings(), validSavedValue);
 

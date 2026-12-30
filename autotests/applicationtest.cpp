@@ -18,10 +18,12 @@
 #include <KirigamiAppDefaults>
 #include <QApplication>
 #include <QByteArrayView>
+#include <QCoreApplication>
 #include <QDir>
 #include <QFile>
 #include <QGuiApplication>
 #include <QImage>
+#include <QKeyEvent>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -554,6 +556,8 @@ void ApplicationTest::keyboardRouteInspectorLayers()
     auto *profileMappingAction = window->findChild<QObject *>(QStringLiteral("profileKeyboardMappingAction"));
     auto *profileMappingPayload = window->findChild<QObject *>(QStringLiteral("profileKeyboardMappingPayload"));
     auto *profileMappingConflictNotice = window->findChild<QObject *>(QStringLiteral("profileKeyboardMappingConflictNotice"));
+    auto *profileMappingPhysicalKey = window->findChild<QObject *>(QStringLiteral("profileKeyboardMappingPhysicalKey"));
+    auto *captureProfilePhysicalKeyButton = window->findChild<QObject *>(QStringLiteral("captureProfilePhysicalKeyButton"));
     auto *addProfileMappingButton = window->findChild<QObject *>(QStringLiteral("addProfileKeyboardMappingButton"));
     auto *saveProfileMappingsButton = window->findChild<QObject *>(QStringLiteral("saveProfileKeyboardMappingsButton"));
     QVERIFY(profileMappingPreset);
@@ -561,6 +565,8 @@ void ApplicationTest::keyboardRouteInspectorLayers()
     QVERIFY(profileMappingAction);
     QVERIFY(profileMappingPayload);
     QVERIFY(profileMappingConflictNotice);
+    QVERIFY(profileMappingPhysicalKey);
+    QVERIFY(captureProfilePhysicalKeyButton);
     QVERIFY(addProfileMappingButton);
     QVERIFY(saveProfileMappingsButton);
     const QStringList profileNames = fixture.presets.names();
@@ -573,11 +579,27 @@ void ApplicationTest::keyboardRouteInspectorLayers()
     profileMappingAction->setProperty("currentIndex", 0);
     profileMappingPayload->setProperty("text", QStringLiteral("printf 'profile-input-map\\n'"));
     QVERIFY(QMetaObject::invokeMethod(addProfileMappingButton, "clicked"));
+    profileMappingPhysicalKey->setProperty("checked", true);
+    QVERIFY(QMetaObject::invokeMethod(captureProfilePhysicalKeyButton, "clicked"));
+    QTRY_VERIFY(page->property("physicalMappingCaptureArmed").toBool());
+    QKeyEvent physicalCapture{QEvent::KeyPress,
+                              Qt::Key_A,
+                              Qt::ControlModifier | Qt::AltModifier,
+                              30,
+                              0x41,
+                              0,
+                              QStringLiteral("a")};
+    QCoreApplication::sendEvent(dialog, &physicalCapture);
+    QTRY_COMPARE(page->property("profileMappingNativeScanCode").toInt(), 30);
+    profileMappingPayload->setProperty("text", QStringLiteral("printf 'physical-profile-map\\n'"));
+    QVERIFY(QMetaObject::invokeMethod(addProfileMappingButton, "clicked"));
     QVERIFY(QMetaObject::invokeMethod(saveProfileMappingsButton, "clicked"));
     QTRY_VERIFY(fixture.settings.profileKeyboardMappings().contains(QStringLiteral("profile-input-map")));
     const auto savedProfileMappings = QJsonDocument::fromJson(fixture.settings.profileKeyboardMappings().toUtf8()).array();
-    QCOMPARE(savedProfileMappings.size(), 1);
+    QCOMPARE(savedProfileMappings.size(), 2);
     QCOMPARE(savedProfileMappings.first().toObject().value(QStringLiteral("presetName")).toString(), QStringLiteral("Test shell"));
+    QCOMPARE(savedProfileMappings.at(1).toObject().value(QStringLiteral("matchMode")).toString(), QStringLiteral("physical"));
+    QCOMPARE(savedProfileMappings.at(1).toObject().value(QStringLiteral("nativeScanCode")).toInt(), 30);
 
     auto *modeEditor = window->findChild<QObject *>(QStringLiteral("customKeyboardModesEditor"));
     auto *newModeButton = window->findChild<QObject *>(QStringLiteral("newCustomModeButton"));
@@ -825,7 +847,7 @@ void ApplicationTest::keyboardRouteInspectorLayers()
     QTest::keyClick(window, Qt::Key_T);
     QTRY_COMPARE(window->property("activeKeyboardMode").toString(), QString{});
 
-    QTRY_COMPARE(window->property("profileKeyboardMappings").toList().size(), 1);
+    QTRY_COMPARE(window->property("profileKeyboardMappings").toList().size(), 2);
     QSignalSpy profileMappingActivated{&fixture.windows, &WindowManager::customKeyboardShortcutActivated};
     QTest::keyClick(window, Qt::Key_G, Qt::ControlModifier | Qt::AltModifier);
     QTRY_COMPARE(profileMappingActivated.count(), 1);
@@ -837,6 +859,23 @@ void ApplicationTest::keyboardRouteInspectorLayers()
     QCOMPARE(profileActions.first().toMap().value(QStringLiteral("text")).toString(), QStringLiteral("printf 'profile-input-map\\n'"));
     QTest::keyClick(window, Qt::Key_Return);
     QTRY_VERIFY2(focusedPane->historyText().contains(QStringLiteral("profile-input-map")), qPrintable(focusedPane->historyText()));
+
+    QSignalSpy physicalMappingActivated{&fixture.windows, &WindowManager::customKeyboardShortcutActivated};
+    QKeyEvent alternateLayoutKey{QEvent::KeyPress,
+                                 Qt::Key_Q,
+                                 Qt::ControlModifier | Qt::AltModifier,
+                                 30,
+                                 0x51,
+                                 0,
+                                 QStringLiteral("q")};
+    QCoreApplication::sendEvent(window, &alternateLayoutKey);
+    QTRY_COMPARE(physicalMappingActivated.count(), 1);
+    const QVariantMap physicalPayload = physicalMappingActivated.first().at(4).toMap();
+    QVERIFY(physicalPayload.value(QStringLiteral("profileInputMapping")).toBool());
+    QCOMPARE(physicalPayload.value(QStringLiteral("actions")).toList().first().toMap().value(QStringLiteral("text")).toString(),
+             QStringLiteral("printf 'physical-profile-map\\n'"));
+    QTest::keyClick(window, Qt::Key_Return);
+    QTRY_VERIFY2(focusedPane->historyText().contains(QStringLiteral("physical-profile-map")), qPrintable(focusedPane->historyText()));
 
     const QVariantList scopedMappings{
         QVariantMap{{QStringLiteral("presetName"), QStringLiteral("Test shell")},

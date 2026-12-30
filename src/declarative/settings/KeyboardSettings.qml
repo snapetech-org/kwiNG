@@ -22,6 +22,9 @@ Kirigami.Page {
     property var diagnostics: []
     property bool rebuilding: false
     property bool captureArmed: false
+    property bool physicalMappingCaptureArmed: false
+    property int profileMappingNativeScanCode: 0
+    property int profileMappingModifiers: 0
     property string lastKeyEventDetails: ""
     property var customModes: []
     property var editingBindings: []
@@ -120,6 +123,15 @@ Kirigami.Page {
             }
             mapping.forwardKey = profileMappingPayload.text.trim();
         }
+        mapping.matchMode = profileMappingPhysicalKey.checked ? "physical" : "logical";
+        if (profileMappingPhysicalKey.checked) {
+            if (root.profileMappingNativeScanCode <= 0) {
+                root.profileMappingMessage = KI18n.i18nc("@info", "Capture a physical key before adding this mapping.");
+                return;
+            }
+            mapping.nativeScanCode = root.profileMappingNativeScanCode;
+            mapping.modifiers = root.profileMappingModifiers;
+        }
         root.profileMappings = root.profileMappings.concat([mapping]);
         profileMappingShortcut.clear();
         profileMappingPayload.clear();
@@ -136,11 +148,27 @@ Kirigami.Page {
     }
 
     function profileMappingLabel(mapping): string {
+        const prefix = mapping.matchMode === "physical" ? KI18n.i18nc("@info", "Physical ") : "";
         if (mapping.actionId === "terminal_send_text")
-            return mapping.shortcut + " → " + KI18n.i18nc("@info", "text (%1 characters)", String(mapping.text ?? "").length);
+            return prefix + mapping.shortcut + " → " + KI18n.i18nc("@info", "text (%1 characters)", String(mapping.text ?? "").length);
         if (mapping.actionId === "terminal_send_key")
-            return mapping.shortcut + " → " + String(mapping.forwardKey ?? "");
-        return mapping.shortcut + " → " + KI18n.i18nc("@info", "ignore");
+            return prefix + mapping.shortcut + " → " + String(mapping.forwardKey ?? "");
+        return prefix + mapping.shortcut + " → " + KI18n.i18nc("@info", "ignore");
+    }
+
+    function capturePhysicalProfileKey(): void {
+        const captureWindow = root.Window.window;
+        if (root.physicalMappingCaptureArmed) {
+            root.windowManager.cancelKeyEventCapture(captureWindow);
+            root.physicalMappingCaptureArmed = false;
+            return;
+        }
+        root.profileMappingNativeScanCode = 0;
+        root.physicalMappingCaptureArmed = true;
+        if (!root.windowManager.captureNextKeyEvent(captureWindow)) {
+            root.physicalMappingCaptureArmed = false;
+            root.profileMappingMessage = KI18n.i18nc("@info", "Could not start physical key capture.");
+        }
     }
 
     function profileMappingConflictText(): string {
@@ -399,8 +427,11 @@ Kirigami.Page {
     Connections {
         target: root.windowManager
         function onKeyboardEventCaptureStateChanged(window, armed): void {
-            if (window === root.Window.window)
+            if (window === root.Window.window) {
                 root.captureArmed = armed;
+                if (!armed)
+                    Qt.callLater(() => { root.physicalMappingCaptureArmed = false; });
+            }
         }
         function onKeyboardEventCaptured(window, event): void {
             if (window !== root.Window.window)
@@ -415,6 +446,15 @@ Kirigami.Page {
                 KI18n.i18nc("@info", "Text code points: %1", event.textCodePoints.length ? event.textCodePoints : KI18n.i18nc("@info", "none")),
                 KI18n.i18nc("@info", "Auto-repeat: %1 · count: %2 · timestamp: %3", event.autoRepeat ? KI18n.i18nc("@info", "yes") : KI18n.i18nc("@info", "no"), event.count, event.timestamp),
             ].join("\n");
+            if (root.physicalMappingCaptureArmed) {
+                root.profileMappingNativeScanCode = Number(event.nativeScanCode);
+                root.profileMappingModifiers = Number(event.modifiers);
+                profileMappingShortcut.text = String(event.key ?? "");
+                root.physicalMappingCaptureArmed = false;
+                root.profileMappingMessage = root.profileMappingNativeScanCode > 0
+                    ? KI18n.i18nc("@info", "Captured physical key with native scan code %1.", "0x" + root.profileMappingNativeScanCode.toString(16).toUpperCase())
+                    : KI18n.i18nc("@info", "This platform did not provide a native scan code for the captured key.");
+            }
         }
     }
     Connections {
@@ -471,6 +511,37 @@ Kirigami.Page {
                     model: root.terminalPresets.names
                     currentIndex: Math.max(0, model.indexOf(root.terminalPresets.defaultPresetName))
                     Accessible.name: KI18n.i18nc("@label", "Launch profile for terminal key mappings")
+                }
+                Controls.CheckBox {
+                    id: profileMappingPhysicalKey
+                    objectName: "profileKeyboardMappingPhysicalKey"
+                    text: KI18n.i18nc("@option", "Match the physical key, ignoring input layout")
+                    Accessible.description: KI18n.i18nc("@info:accessibility", "Physical matching uses a native scan code and is available only for one-stroke mappings on this platform.")
+                    onToggled: {
+                        root.profileMappingNativeScanCode = 0;
+                        root.profileMappingModifiers = 0;
+                    }
+                }
+                RowLayout {
+                    Layout.fillWidth: true
+                    visible: profileMappingPhysicalKey.checked
+                    Controls.Button {
+                        objectName: "captureProfilePhysicalKeyButton"
+                        text: root.physicalMappingCaptureArmed
+                            ? KI18n.i18nc("@action:button", "Cancel physical key capture")
+                            : KI18n.i18nc("@action:button", "Capture physical key")
+                        onClicked: root.capturePhysicalProfileKey()
+                        Accessible.description: KI18n.i18nc("@info:accessibility", "Capture one key event in this settings window. The captured key is consumed and will not reach the terminal or shortcuts.")
+                    }
+                    Controls.Label {
+                        Layout.fillWidth: true
+                        text: root.profileMappingNativeScanCode > 0
+                            ? KI18n.i18nc("@label", "Native scan code: 0x%1", root.profileMappingNativeScanCode.toString(16).toUpperCase())
+                            : root.physicalMappingCaptureArmed
+                                ? KI18n.i18nc("@info", "Press one key to capture its physical identity.")
+                                : KI18n.i18nc("@info", "No physical key captured.")
+                        wrapMode: Text.Wrap
+                    }
                 }
                 Repeater {
                     model: root.profileMappings.filter(mapping => mapping.presetName === profileMappingPreset.currentText)
@@ -806,8 +877,10 @@ Kirigami.Page {
                     const captureWindow = root.Window.window;
                     if (root.captureArmed)
                         root.windowManager.cancelKeyEventCapture(captureWindow);
-                    else
+                    else {
+                        root.physicalMappingCaptureArmed = false;
                         root.windowManager.captureNextKeyEvent(captureWindow);
+                    }
                 }
                 Accessible.description: KI18n.i18nc("@info:accessibility", "Capture and consume one non-modifier key press, showing Qt and native key codes without sending the key to the terminal or triggering an application shortcut.")
             }
