@@ -61,5 +61,14 @@ if [[ ! "$pid" =~ ^[1-9][0-9]*$ ]]; then
     exit 1
 fi
 sleep 2
-xcrun simctl spawn "$simulator_udid" /bin/kill -0 "$pid"
+survived_result=$(xcrun simctl launch "$simulator_udid" "$bundle_id")
+survived_pid=$(sed -nE 's/.*: ([0-9]+)$/\1/p' <<<"$survived_result")
+if [[ ! "$survived_pid" =~ ^[1-9][0-9]*$ ]]; then
+    echo "iOS simulator app relaunch check did not return a process ID: $survived_result" >&2
+    exit 1
+fi
+if [[ "$survived_pid" != "$pid" ]]; then
+    echo "iOS simulator app restarted after launch (PID $pid became $survived_pid)" >&2
+    exit 1
+fi
 printf 'iOS simulator app launched and remained running as PID %s.\n' "$pid"

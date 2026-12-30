@@ -2113,3 +2113,23 @@ The stream fixture checks the new mark event separately from unchanged VT bytes.
   reports. The cursor response confirms parser progress; it is not a frame
   completion fence. Full run evidence is retained at
   `/home/keith/.codex/task-scratch/kwing-fullscope-20261224-f709952/hosted-2d753479-comparative-evidence/linux-headless-comparative-evidence/`.
+
+### December 30 Slint row accessibility and iOS simulator smoke
+
+- Commit `1be4f8ca` exposes each visible Slint terminal row as accessible text,
+  with viewport row IDs and explicit shell-prompt labels. Hyperlink controls
+  remain individually actionable. The headless native Slint library suite
+  passed **36/36** on Rust 1.100.1 with the staged Zig 0.17.1 binary. The exact
+  log is retained at
+  `/home/keith/.codex/task-scratch/kwing-fullscope-20261224-f709952/slint-main-1be4f8ca-slint-lib-test.log`.
+- Hosted run `52678738988` on `5b6b4dfa` failed its iOS simulator smoke step
+  after the app launched. The liveness probe spawned the simulator's `/bin/kill`,
+  which aborted because that runtime could not load `/usr/lib/libSystem.B.dylib`.
+  This was a smoke-script failure, not an app crash. The run was canceled after
+  preserving its failure log at
+  `/home/keith/.codex/task-scratch/kwing-fullscope-20261224-f709952/main-5b6b4dfa-slint-failure-ios-job-163027387069.log`.
+- `clients/slint/ios/smoke-simulator.sh` now launches the same bundle again
+  without terminating an existing process and requires the returned PID to
+  match the first launch. `bash -n` and task-local mocks passed for both a
+  stable process and a changed PID. Hosted validation of this correction is
+  still pending. Physical screen-reader qualification also remains open.
