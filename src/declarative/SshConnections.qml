@@ -269,6 +269,16 @@ Controls.Dialog {
                 }
             }
         }
+        Controls.Label {
+            Layout.fillWidth: true
+            visible: dialog.selectedSavedName.length > 0 && dialog.mode !== "ssh"
+            wrapMode: Text.WordWrap
+            text: dialog.mode === "sftp"
+                ? KI18n.i18nc("@info", "This SFTP console uses the saved host's identity, certificate, agent, username, port and jump host through OpenSSH-compatible options.")
+                : dialog.mode === "mosh"
+                    ? KI18n.i18nc("@info", "Mosh uses the saved host's identity, certificate, agent, username, port and jump host for its initial SSH connection.")
+                    : KI18n.i18nc("@info", "This SSH tunnel uses the saved host's identity, certificate, agent, username, port and jump host.")
+        }
 
         RowLayout {
             Layout.fillWidth: true
@@ -731,8 +741,11 @@ Controls.Dialog {
             Controls.DialogButtonBox.buttonRole: Controls.DialogButtonBox.ActionRole
             enabled: dialog.providerAvailable && destination.text.trim().length > 0
             onClicked: {
-                const ok = dialog.mode === "ssh" && dialog.selectedSavedName.length > 0
+                const ok = dialog.selectedSavedName.length > 0 && dialog.mode === "ssh"
                     ? dialog.sessionModel.connectSavedSshHost(dialog.selectedSavedName, reconnectShell.checked)
+                    : dialog.selectedSavedName.length > 0
+                        ? dialog.sessionModel.connectSavedRemoteHost(dialog.selectedSavedName, dialog.mode,
+                            localPort.value, targetHost.text.trim(), targetPort.value)
                     : dialog.mode === "ssh" && reconnectShell.checked
                         ? dialog.sessionModel.connectSshWithReconnect(destination.text.trim())
                         : dialog.sessionModel.connectRemote(dialog.mode, destination.text.trim(), localPort.value, targetHost.text.trim(), targetPort.value);

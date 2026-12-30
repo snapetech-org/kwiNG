@@ -631,6 +631,56 @@ void TabModelTest::sshHostGroupsAndSavedRoute()
     QVERIFY(!explicitCommand.contains(QStringLiteral("-l")));
     QVERIFY(explicitCommand.contains(QStringLiteral("named-user@app-west.example")));
 
+    QCOMPARE(savedRemoteCommand(host, QStringLiteral("sftp"), 0, {}, 0),
+             (QStringList{QStringLiteral("sftp"), QStringLiteral("-i"), identityFile,
+                          QStringLiteral("-o"), QStringLiteral("IdentitiesOnly=yes"),
+                          QStringLiteral("-o"), QStringLiteral("CertificateFile=%1").arg(certificateFile),
+                          QStringLiteral("-o"), QStringLiteral("IdentityAgent=SSH_AUTH_SOCK"),
+                          QStringLiteral("-P"), QStringLiteral("2222"), QStringLiteral("-J"),
+                          QStringLiteral("edge-gateway"), QStringLiteral("team-user@app-west.example")}));
+    const auto mosh = savedRemoteCommand(host, QStringLiteral("mosh"), 0, {}, 0);
+    QCOMPARE(mosh.size(), 3);
+    QCOMPARE(mosh.first(), QStringLiteral("mosh"));
+    QCOMPARE(mosh.last(), QStringLiteral("app-west.example"));
+    QCOMPARE(mosh.at(1), QStringLiteral("--ssh='ssh' '-i' '%1' '-o' 'IdentitiesOnly=yes' '-o' 'CertificateFile=%2' "
+                                       "'-o' 'IdentityAgent=SSH_AUTH_SOCK' '-l' 'team-user' '-p' '2222' '-J' 'edge-gateway'")
+                           .arg(identityFile, certificateFile));
+    const auto forward = savedRemoteCommand(host, QStringLiteral("forward"), 8080,
+                                            QStringLiteral("127.0.0.1"), 8443);
+    QCOMPARE(forward, (QStringList{QStringLiteral("ssh"), QStringLiteral("-N"), QStringLiteral("-T"),
+                                   QStringLiteral("-o"), QStringLiteral("ExitOnForwardFailure=yes"),
+                                   QStringLiteral("-L"), QStringLiteral("127.0.0.1:8080:127.0.0.1:8443"),
+                                   QStringLiteral("-i"), identityFile, QStringLiteral("-o"),
+                                   QStringLiteral("IdentitiesOnly=yes"), QStringLiteral("-o"),
+                                   QStringLiteral("CertificateFile=%1").arg(certificateFile), QStringLiteral("-o"),
+                                   QStringLiteral("IdentityAgent=SSH_AUTH_SOCK"), QStringLiteral("-l"),
+                                   QStringLiteral("team-user"), QStringLiteral("-p"), QStringLiteral("2222"),
+                                   QStringLiteral("-J"), QStringLiteral("edge-gateway"), QStringLiteral("app-west.example")}));
+    const auto socks = savedRemoteCommand(host, QStringLiteral("socks"), 9050, {}, 0);
+    QCOMPARE(socks, (QStringList{QStringLiteral("ssh"), QStringLiteral("-N"), QStringLiteral("-T"),
+                                 QStringLiteral("-o"), QStringLiteral("ExitOnForwardFailure=yes"),
+                                 QStringLiteral("-D"), QStringLiteral("127.0.0.1:9050"),
+                                 QStringLiteral("-i"), identityFile, QStringLiteral("-o"),
+                                 QStringLiteral("IdentitiesOnly=yes"), QStringLiteral("-o"),
+                                 QStringLiteral("CertificateFile=%1").arg(certificateFile), QStringLiteral("-o"),
+                                 QStringLiteral("IdentityAgent=SSH_AUTH_SOCK"), QStringLiteral("-l"),
+                                 QStringLiteral("team-user"), QStringLiteral("-p"), QStringLiteral("2222"),
+                                 QStringLiteral("-J"), QStringLiteral("edge-gateway"), QStringLiteral("app-west.example")}));
+    QVERIFY(savedRemoteCommand(host, QStringLiteral("telnet"), 0, {}, 0).isEmpty());
+    QVERIFY(savedRemoteCommand(host, QStringLiteral("socks"), 0, {}, 0).isEmpty());
+    const auto explicitSftp = savedRemoteCommand(explicitHost, QStringLiteral("sftp"), 0, {}, 0);
+    QVERIFY(!explicitSftp.contains(QStringLiteral("-l")));
+    QCOMPARE(explicitSftp.last(), QStringLiteral("named-user@app-west.example"));
+
+    const QString trickyIdentity = QStringLiteral("/tmp/keys/team key/it's-key.pub");
+    QVERIFY(saveHost(host, QStringLiteral("app-west.example"), child, {}, trickyIdentity,
+                     certificateFile, QStringLiteral("SSH_AUTH_SOCK")));
+    const auto quotedMosh = savedRemoteCommand(host, QStringLiteral("mosh"), 0, {}, 0);
+    QVERIFY(quotedMosh.at(1).contains(QStringLiteral("'/tmp/keys/team key/it'\\''s-key.pub'")));
+    QVERIFY(saveHost(host, QStringLiteral("app-west.example"), child,
+                     {QStringLiteral("production"), QStringLiteral("database")},
+                     identityFile, certificateFile, QStringLiteral("SSH_AUTH_SOCK")));
+
     const auto portable = portableEntry(Kind::Hosts, host);
     QVERIFY(!portable.isEmpty());
     QVERIFY(portable.contains("\"localAuthenticationOmitted\":true"));

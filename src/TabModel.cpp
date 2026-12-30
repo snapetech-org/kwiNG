@@ -1117,6 +1117,18 @@ bool TabModel::connectSavedSshHost(const QString &name, bool reconnect)
         TerminalPresets::builtinPresetName(),true,i18nc("@title","SSH: %1",name),reconnect);
 }
 
+bool TabModel::connectSavedRemoteHost(const QString &name, const QString &mode, int localPort,
+                                      const QString &targetHost, int targetPort)
+{
+    const auto args = WorkflowStore::savedRemoteCommand(name, mode, localPort, targetHost, targetPort);
+    if (args.isEmpty()) return false;
+    const QString title = mode == QLatin1String("sftp") ? i18nc("@title", "SFTP: %1", name)
+        : mode == QLatin1String("mosh") ? i18nc("@title", "Mosh: %1", name)
+        : mode == QLatin1String("forward") ? i18nc("@title", "SSH local tunnel: %1", name)
+        : i18nc("@title", "SSH SOCKS proxy: %1", name);
+    return launchProvider(args, title);
+}
+
 QVariantMap TabModel::inspectKnownHost(const QString &destination, int port, const QString &knownHostsFile,
                                        const QString &hostKeyAlias) const
 {

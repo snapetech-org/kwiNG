@@ -1226,6 +1226,62 @@ QStringList savedSshCommand(const QString &name, bool reconnect)
     return command;
 }
 
+QStringList savedRemoteCommand(const QString &name, const QString &mode, int localPort,
+                               const QString &targetHost, int targetPort)
+{
+    if (mode != QLatin1String("sftp") && mode != QLatin1String("mosh")
+        && mode != QLatin1String("forward") && mode != QLatin1String("socks")) return {};
+
+    auto sshRoute = savedSshCommand(name, false);
+    if (sshRoute.size() < 2 || sshRoute.constFirst() != QLatin1String("ssh")) return {};
+    const QString destination = sshRoute.takeLast();
+    const QStringList sshOptions = sshRoute.mid(1);
+
+    if (mode == QLatin1String("mosh")) {
+        auto quoteForShell = [](QString value) {
+            value.replace(QStringLiteral("'"), QStringLiteral("'\\''"));
+            return QStringLiteral("'") + value + QLatin1Char('\'');
+        };
+        QStringList sshCommand{QStringLiteral("ssh")};
+        sshCommand.append(sshOptions);
+        QStringList quoted;
+        quoted.reserve(sshCommand.size());
+        for (const auto &argument : sshCommand) quoted.append(quoteForShell(argument));
+        return {QStringLiteral("mosh"), QStringLiteral("--ssh=") + quoted.join(QLatin1Char(' ')), destination};
+    }
+
+    QStringList options = sshOptions;
+    if (mode == QLatin1String("sftp")) {
+        QString sftpDestination = destination;
+        for (qsizetype i = 0; i < options.size();) {
+            if (options.at(i) == QLatin1String("-l")) {
+                if (i + 1 >= options.size()) return {};
+                const auto user = options.takeAt(i + 1);
+                options.removeAt(i);
+                if (!sftpDestination.contains(QLatin1Char('@'))) {
+                    sftpDestination.prepend(user + QLatin1Char('@'));
+                }
+                continue;
+            }
+            if (options.at(i) == QLatin1String("-p")) options[i] = QStringLiteral("-P");
+            ++i;
+        }
+        auto command = remoteCommand(mode, sftpDestination, 0, {}, 0);
+        if (command.size() < 2) return {};
+        const auto operand = command.takeLast();
+        command.append(options);
+        command.append(operand);
+        return command;
+    }
+
+    auto command = remoteCommand(mode, destination, localPort, targetHost, targetPort);
+    if (command.size() < 2) return {};
+    const auto operand = command.takeLast();
+    command.append(options);
+    command.append(operand);
+    return command;
+}
+
 QVariantMap knownHostKeyReview(const QString &destination, int port, const QString &knownHostsFile,
                                const QString &hostKeyAlias)
 {
