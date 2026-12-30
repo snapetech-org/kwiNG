@@ -69,7 +69,9 @@ to select the previous or next tab. On macOS, use **Command+T**,
 still asks for confirmation. **Ctrl+1** through **Ctrl+9** (or **Command+1**
 through **Command+9** on macOS) selects the matching existing tab. If there is
 no tab on that side or at that number, the key is passed to the terminal when
-the session is ready for input.
+the session is ready for input. Closing the app while a tab has an open
+connection or retained terminal history asks before stopping sessions and
+discarding their scrollback.
 
 Scroll the wheel over the terminal or use the history arrows in the status
 bar. **Latest** returns to the live prompt. These controls work in both

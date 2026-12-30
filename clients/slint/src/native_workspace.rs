@@ -122,6 +122,10 @@ impl NativeWorkspace {
         &mut self.tabs
     }
 
+    fn needs_close_confirmation(&self) -> bool {
+        self.tabs.iter().any(|tab| tab.transport.is_some())
+    }
+
     pub fn select(&mut self, id: i32) -> bool {
         let Some(index) = self.tabs.iter().position(|tab| tab.id == id) else {
             return false;
@@ -285,16 +289,29 @@ pub fn run(window: &MainWindow) -> anyhow::Result<slint::Timer> {
 
     let close_pending = Rc::clone(&pending);
     let close_workspace = Rc::clone(&workspace);
+    let close_request_window = window.as_weak();
     window.window().on_close_requested(move || {
-        if let Some(mut candidate) = close_pending.borrow_mut().take() {
-            candidate.transport.close();
+        let Some(window) = close_request_window.upgrade() else {
+            return slint::CloseRequestResponse::HideWindow;
+        };
+        if window.get_connecting() || close_workspace.borrow().needs_close_confirmation() {
+            window.set_window_close_review_visible(true);
+            return slint::CloseRequestResponse::KeepWindowShown;
         }
-        for tab in close_workspace.borrow_mut().tabs_mut() {
-            if let Some(mut transport) = tab.transport.take() {
-                transport.close();
+        close_sessions(&close_pending, &close_workspace);
+        slint::CloseRequestResponse::HideWindow
+    });
+
+    let confirm_close_pending = Rc::clone(&pending);
+    let confirm_close_workspace = Rc::clone(&workspace);
+    let confirm_close_window = window.as_weak();
+    window.on_confirm_window_close(move || {
+        close_sessions(&confirm_close_pending, &confirm_close_workspace);
+        if let Some(window) = confirm_close_window.upgrade() {
+            if let Err(error) = window.hide() {
+                window.set_status(format!("Could not close kwiNG: {error}").into());
             }
         }
-        slint::CloseRequestResponse::HideWindow
     });
 
     let new_tab_workspace = Rc::clone(&workspace);
@@ -1107,6 +1124,20 @@ pub fn run(window: &MainWindow) -> anyhow::Result<slint::Timer> {
     Ok(timer)
 }
 
+fn close_sessions(
+    pending: &Rc<RefCell<Option<PendingSession>>>,
+    workspace: &Rc<RefCell<NativeWorkspace>>,
+) {
+    if let Some(mut candidate) = pending.borrow_mut().take() {
+        candidate.transport.close();
+    }
+    for tab in workspace.borrow_mut().tabs_mut() {
+        if let Some(mut transport) = tab.transport.take() {
+            transport.close();
+        }
+    }
+}
+
 fn refresh_tabs(window: &MainWindow, workspace: &NativeWorkspace) {
     let active_id = workspace.active_id();
     let tabs: Vec<WorkspaceTab> = workspace
@@ -1124,4 +1155,64 @@ fn refresh_tabs(window: &MainWindow, workspace: &NativeWorkspace) {
     window.set_active_workspace_tab_index(workspace.active_index() as i32);
     window.set_workspace_can_move_left(workspace.active_index() > 0);
     window.set_workspace_can_move_right(workspace.active_index() + 1 < workspace.tabs().len());
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct TestTransport(TransportState);
+
+    impl SessionTransport for TestTransport {
+        fn write_input(&mut self, _bytes: &[u8]) -> anyhow::Result<()> {
+            Ok(())
+        }
+
+        fn resize(&mut self, _rows: u16, _columns: u16) -> anyhow::Result<()> {
+            Ok(())
+        }
+
+        fn drain_output(&mut self, _max_bytes: usize) -> Vec<Vec<u8>> {
+            Vec::new()
+        }
+
+        fn state(&self) -> TransportState {
+            self.0.clone()
+        }
+
+        fn close(&mut self) {}
+    }
+
+    fn workspace_with_transport(state: Option<TransportState>) -> NativeWorkspace {
+        let transport =
+            state.map(|state| Box::new(TestTransport(state)) as Box<dyn SessionTransport>);
+        NativeWorkspace::new("Test session".into(), transport, (24, 80), "Dark".into())
+    }
+
+    #[test]
+    fn window_close_review_covers_connected_and_retained_sessions() {
+        assert!(!workspace_with_transport(None).needs_close_confirmation());
+        assert!(workspace_with_transport(Some(TransportState::Running)).needs_close_confirmation());
+        assert!(
+            workspace_with_transport(Some(TransportState::Connecting)).needs_close_confirmation()
+        );
+        assert!(
+            workspace_with_transport(Some(TransportState::AwaitingAuthentication(
+                crate::session::AuthenticationPrompt {
+                    name: "keyboard-interactive".into(),
+                    instructions: "".into(),
+                    prompt: "Password".into(),
+                    echo: false,
+                    round: 0,
+                    index: 0,
+                },
+            )))
+            .needs_close_confirmation()
+        );
+        assert!(workspace_with_transport(Some(TransportState::Closed)).needs_close_confirmation());
+        assert!(
+            workspace_with_transport(Some(TransportState::Failed("lost".into())))
+                .needs_close_confirmation()
+        );
+    }
 }

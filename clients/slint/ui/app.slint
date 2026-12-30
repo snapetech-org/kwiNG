@@ -216,6 +216,8 @@ export component MainWindow inherits Window {
     callback confirm-close-workspace-tab();
     in-out property <bool> close-tab-review-visible: false;
     in-out property <string> close-tab-title: "";
+    in-out property <bool> window-close-review-visible: false;
+    callback confirm-window-close();
     in-out property <bool> ssh-supported: false;
     in-out property <bool> gateway-supported: false;
     in property <bool> macos: false;
@@ -615,7 +617,7 @@ export component MainWindow inherits Window {
     callback cancel-ssh-authentication();
     callback disconnect-session();
     out property <bool> disconnect-review: false;
-    private property <bool> modal-active: root.settings-visible || root.action-palette-visible || root.connection-panel-visible || root.disconnect-review || root.close-tab-review-visible || root.review-visible || root.link-review-visible || root.authentication-prompt-visible;
+    private property <bool> modal-active: root.settings-visible || root.action-palette-visible || root.connection-panel-visible || root.disconnect-review || root.close-tab-review-visible || root.window-close-review-visible || root.review-visible || root.link-review-visible || root.authentication-prompt-visible;
 
     public function open-action-palette() {
         if (!root.modal-active) { root.action-palette-visible = true; }
@@ -1567,6 +1569,52 @@ export component MainWindow inherits Window {
                         text: "Close tab";
                         accessible-id: "workspace-tab-close-confirm";
                         clicked => { root.close-tab-review-visible = false; root.confirm-close-workspace-tab(); }
+                    }
+                }
+            }
+        }
+    }
+
+    FocusScope {
+        visible: root.window-close-review-visible;
+        enabled: root.window-close-review-visible;
+        changed visible => { if (self.visible) { window-close-cancel-button.focus(); } }
+        key-pressed(event) => {
+            if (event.text == Key.Escape) { root.window-close-review-visible = false; accept }
+            else { reject }
+        }
+        Rectangle { background: root.modal-scrim; TouchArea {} }
+        Rectangle {
+            width: min(440px, root.width - 24px);
+            height: min(210px, root.height - 24px);
+            x: (root.width - self.width) / 2;
+            y: (root.height - self.height) / 2;
+            background: root.raised-background;
+            border-color: root.border-color;
+            border-width: 1px;
+            border-radius: 9px;
+            accessible-role: region;
+            accessible-label: "Close kwiNG?";
+            VerticalLayout {
+                padding: 16px;
+                spacing: 9px;
+                Text { text: "Close kwiNG?"; color: root.primary-text; font-weight: 700; }
+                Text {
+                    text: "One or more session tabs have an open connection or terminal history. Closing the app stops connections and discards their scrollback.";
+                    color: root.secondary-text;
+                    wrap: word-wrap;
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    window-close-cancel-button := Button {
+                        text: "Keep sessions open";
+                        accessible-id: "window-close-cancel";
+                        clicked => { root.window-close-review-visible = false; terminal-area.focus(); }
+                    }
+                    Button {
+                        text: "Close kwiNG";
+                        accessible-id: "window-close-confirm";
+                        clicked => { root.window-close-review-visible = false; root.confirm-window-close(); }
                     }
                 }
             }

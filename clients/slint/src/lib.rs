@@ -613,6 +613,24 @@ mod accessibility_tests {
     }
 
     #[test]
+    fn window_close_review_exposes_named_choices_and_accessible_ids() {
+        i_slint_backend_testing::init_no_event_loop();
+
+        let window = MainWindow::new().expect("create Slint window-close review window");
+        window.set_window_close_review_visible(true);
+
+        for (label, accessible_id) in [
+            ("Keep sessions open", "window-close-cancel"),
+            ("Close kwiNG", "window-close-confirm"),
+        ] {
+            let control = ElementHandle::find_by_accessible_label(&window, label)
+                .next()
+                .unwrap_or_else(|| panic!("window-close control {label}"));
+            assert_eq!(control.accessible_id().unwrap().as_str(), accessible_id);
+        }
+    }
+
+    #[test]
     fn action_palette_runs_font_default_and_reset_actions() {
         i_slint_backend_testing::init_no_event_loop();
 
