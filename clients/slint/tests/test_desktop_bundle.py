@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import io
+import os
 import plistlib
 import stat
 import subprocess
@@ -59,7 +60,12 @@ class DesktopBundleTests(unittest.TestCase):
         self.assertTrue(executable.mode & stat.S_IXUSR)
         self.assertTrue(installer.mode & stat.S_IXUSR)
 
-        prefix = self.root / 'install prefix & "quoted" % $cash `tick`'
+        prefix_name = (
+            'install prefix & "quoted" % $cash `tick`'
+            if os.name == "posix"
+            else "install prefix with spaces"
+        )
+        prefix = self.root / prefix_name
         staged = extracted / "kwing-slint-0.1.0-linux-x86_64"
         subprocess.run(["sh", str(staged / "install.sh"), str(prefix)], check=True, capture_output=True, text=True)
         desktop_entry = prefix / "share/applications/io.github.snapetech_org.kwing.desktop"
