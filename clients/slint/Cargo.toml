@@ -37,7 +37,7 @@ sys-locale = { version = "=0.3.2", features = ["js"] }
 wasm-bindgen = "0.2"
 wasm-bindgen-futures = "0.4"
 js-sys = "0.3"
-web-sys = { version = "0.3", features = ["AbortController", "AbortSignal", "BinaryType", "CloseEvent", "ErrorEvent", "Event", "Headers", "MessageEvent", "Request", "RequestInit", "Response", "Url", "WebSocket", "Window"] }
+web-sys = { version = "0.3", features = ["AbortController", "AbortSignal", "BinaryType", "CloseEvent", "ErrorEvent", "Event", "Headers", "MessageEvent", "Request", "RequestInit", "Response", "Url", "WebSocket", "Window", "console"] }
 zeroize = "1"
 
 [target.'cfg(target_arch = "wasm32")'.dev-dependencies]

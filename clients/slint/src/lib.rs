@@ -742,6 +742,9 @@ fn run_web_terminal(window: &MainWindow) -> slint::Timer {
 #[cfg(target_arch = "wasm32")]
 #[wasm_bindgen::prelude::wasm_bindgen(start)]
 pub fn start_web() {
+    std::panic::set_hook(Box::new(|panic| {
+        web_sys::console::error_1(&format!("kwiNG WebAssembly panic: {panic}").into());
+    }));
     run();
 }
 
