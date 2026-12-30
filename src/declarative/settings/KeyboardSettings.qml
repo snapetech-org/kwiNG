@@ -24,6 +24,8 @@ Kirigami.Page {
     property string lastKeyEventDetails: ""
     property var customModes: []
     property var editingBindings: []
+    property var editingBindingActions: []
+    property var editingSharedModeIds: []
     property int selectedCustomModeIndex: -1
     property string customModeMessage: ""
     readonly property var customModeActionOptions: [
@@ -84,7 +86,20 @@ Kirigami.Page {
         customModeEntryShortcut.text = mode.entryShortcut;
         customModeTimeout.value = Number(mode.timeoutMs);
         customModeExitAfterAction.checked = mode.exitAfterAction !== false;
-        root.editingBindings = mode.bindings.slice();
+        customModeActivationPolicy.currentIndex = mode.activationPolicy === "stack" ? 1 : 0;
+        root.editingBindings = mode.bindings.map(binding => ({
+            shortcut: binding.shortcut,
+            actions: Array.isArray(binding.actions) && binding.actions.length > 0 ? binding.actions.slice() : [{
+                actionId: binding.actionId,
+                text: binding.text,
+                forwardKey: binding.forwardKey
+            }],
+            shared: !!binding.shared,
+            sharingPolicy: binding.sharingPolicy || (binding.shared ? "all" : "none"),
+            sharedModeIds: Array.isArray(binding.sharedModeIds) ? binding.sharedModeIds.slice() : []
+        }));
+        root.editingBindingActions = [];
+        root.editingSharedModeIds = [];
         root.customModeMessage = "";
     }
 
@@ -95,7 +110,10 @@ Kirigami.Page {
         customModeEntryShortcut.text = "";
         customModeTimeout.value = 2000;
         customModeExitAfterAction.checked = true;
+        customModeActivationPolicy.currentIndex = 0;
         root.editingBindings = [];
+        root.editingBindingActions = [];
+        root.editingSharedModeIds = [];
         root.customModeMessage = "";
     }
 
@@ -104,35 +122,100 @@ Kirigami.Page {
         return option ? option.text : actionId;
     }
 
-    function addCustomModeBinding(): void {
+    function customModeBindingLabel(binding): string {
+        const actions = Array.isArray(binding.actions) ? binding.actions : [{ actionId: binding.actionId, text: binding.text, forwardKey: binding.forwardKey }];
+        const labels = actions.map(action => {
+            let label = root.customModeActionLabel(action.actionId);
+            if (action.actionId === "terminal_send_text")
+                label += KI18n.i18nc("@info", " (%1 characters)", String(action.text ?? "").length);
+            else if (action.actionId === "terminal_send_key")
+                label += " (" + String(action.forwardKey ?? "") + ")";
+            return label;
+        });
+        const sharingPolicy = binding.sharingPolicy || (binding.shared ? "all" : "none");
+        const sharingLabel = sharingPolicy === "all" ? KI18n.i18nc("@info", " · shared with all modes")
+            : sharingPolicy === "selected" ? KI18n.i18nc("@info", " · shared with selected modes")
+            : sharingPolicy === "except" ? KI18n.i18nc("@info", " · shared except selected modes") : "";
+        return binding.shortcut + " · " + labels.join(" → ") + sharingLabel;
+    }
+
+    function toggleSharedMode(id: string, checked: bool): void {
+        if (checked) {
+            if (!root.editingSharedModeIds.includes(id))
+                root.editingSharedModeIds = root.editingSharedModeIds.concat([id]);
+        } else {
+            root.editingSharedModeIds = root.editingSharedModeIds.filter(modeId => modeId !== id);
+        }
+    }
+
+    function selectedCustomModeAction(): var {
         const option = root.customModeActionOptions[bindingAction.currentIndex];
+        if (!option)
+            return null;
+        const action = { actionId: option.id };
+        if (option.id === "terminal_send_text") {
+            if (bindingText.text.length === 0 || /[\r\n\u0000]/.test(bindingText.text)) {
+                root.customModeMessage = KI18n.i18nc("@info", "Enter plain text without line breaks. The mapping never presses Enter.");
+                return null;
+            }
+            action.text = bindingText.text;
+        } else if (option.id === "terminal_send_key") {
+            if (bindingForwardKey.text.trim().length === 0) {
+                root.customModeMessage = KI18n.i18nc("@info", "Enter a terminal key sequence of one to four strokes.");
+                return null;
+            }
+            action.forwardKey = bindingForwardKey.text.trim();
+        }
+        return action;
+    }
+
+    function addCustomModeActionStep(): void {
+        const action = root.selectedCustomModeAction();
+        if (!action)
+            return;
+        if (root.editingBindingActions.length >= 16) {
+            root.customModeMessage = KI18n.i18nc("@info", "A binding can contain at most 16 ordered actions.");
+            return;
+        }
+        root.editingBindingActions = root.editingBindingActions.concat([action]);
+        root.customModeMessage = KI18n.i18nc("@info", "Action added to the pending chain.");
+    }
+
+    function addCustomModeBinding(): void {
         const shortcut = bindingShortcut.text.trim();
-        if (!option || shortcut.length === 0) {
-            root.customModeMessage = KI18n.i18nc("@info", "Choose an action and enter its key sequence first.");
+        if (shortcut.length === 0) {
+            root.customModeMessage = KI18n.i18nc("@info", "Enter the key sequence for this binding.");
             return;
         }
         if (root.editingBindings.some(binding => binding.shortcut.toUpperCase() === shortcut.toUpperCase())) {
             root.customModeMessage = KI18n.i18nc("@info", "That key sequence is already used in this mode.");
             return;
         }
-        const binding = { shortcut: shortcut, actionId: option.id };
-        if (option.id === "terminal_send_text") {
-            if (bindingText.text.length === 0 || /[\r\n\u0000]/.test(bindingText.text)) {
-                root.customModeMessage = KI18n.i18nc("@info", "Enter plain text without line breaks. The mapping never presses Enter.");
+        let actions = root.editingBindingActions.slice();
+        if (actions.length === 0) {
+            const action = root.selectedCustomModeAction();
+            if (!action)
                 return;
-            }
-            binding.text = bindingText.text;
-        } else if (option.id === "terminal_send_key") {
-            if (bindingForwardKey.text.trim().length === 0) {
-                root.customModeMessage = KI18n.i18nc("@info", "Enter the terminal key combination to forward.");
-                return;
-            }
-            binding.forwardKey = bindingForwardKey.text.trim();
+            actions = [action];
         }
-        root.editingBindings = root.editingBindings.concat([binding]);
+        const sharingPolicy = ["none", "all", "selected", "except"][shareBindingScope.currentIndex] || "none";
+        if (sharingPolicy === "selected" && root.editingSharedModeIds.length === 0) {
+            root.customModeMessage = KI18n.i18nc("@info", "Choose at least one mode for a selected-mode binding.");
+            return;
+        }
+        root.editingBindings = root.editingBindings.concat([{
+            shortcut: shortcut,
+            actions: actions,
+            shared: sharingPolicy === "all",
+            sharingPolicy: sharingPolicy,
+            sharedModeIds: root.editingSharedModeIds.slice()
+        }]);
+        root.editingBindingActions = [];
         bindingShortcut.clear();
         bindingText.clear();
         bindingForwardKey.clear();
+        shareBindingScope.currentIndex = 0;
+        root.editingSharedModeIds = [];
         root.customModeMessage = "";
     }
 
@@ -148,6 +231,7 @@ Kirigami.Page {
             entryShortcut: customModeEntryShortcut.text.trim(),
             timeoutMs: customModeTimeout.value,
             exitAfterAction: customModeExitAfterAction.checked,
+            activationPolicy: customModeActivationPolicy.currentIndex === 1 ? "stack" : "replace",
             bindings: root.editingBindings.slice()
         };
         const updatedModes = root.customModes.slice();
@@ -337,6 +421,17 @@ Kirigami.Page {
                         Accessible.name: KI18n.i18nc("@label:spinbox", "Custom mode timeout in milliseconds")
                     }
                 }
+                Controls.ComboBox {
+                    id: customModeActivationPolicy
+                    objectName: "customModeActivationPolicy"
+                    Layout.fillWidth: true
+                    model: [
+                        KI18n.i18nc("@option", "Replace the active mode"),
+                        KI18n.i18nc("@option", "Stack on the active mode")
+                    ]
+                    Accessible.name: KI18n.i18nc("@label", "How this mode activates")
+                    Accessible.description: KI18n.i18nc("@info:accessibility", "Stacked modes return to the previous mode when Escape or an exit-after-action binding fires.")
+                }
                 Controls.CheckBox {
                     id: customModeExitAfterAction
                     objectName: "customModeExitAfterAction"
@@ -360,9 +455,57 @@ Kirigami.Page {
                         Accessible.name: KI18n.i18nc("@label:textbox", "Shortcut for the selected mode action")
                     }
                     Controls.Button {
+                        objectName: "addCustomModeActionStepButton"
+                        text: KI18n.i18nc("@action:button", "Add chain step")
+                        onClicked: root.addCustomModeActionStep()
+                    }
+                    Controls.Button {
                         objectName: "addCustomModeBindingButton"
                         text: KI18n.i18nc("@action:button", "Add binding")
                         onClicked: root.addCustomModeBinding()
+                    }
+                }
+                RowLayout {
+                    Layout.fillWidth: true
+                    Controls.Label {
+                        Layout.fillWidth: true
+                        text: root.editingBindingActions.length > 0
+                            ? KI18n.i18nc("@info", "%1 ordered action steps are ready for the next binding.", root.editingBindingActions.length)
+                            : KI18n.i18nc("@info", "Add one action directly, or build an ordered chain first.")
+                        wrapMode: Text.WordWrap
+                    }
+                    Controls.Button {
+                        objectName: "clearCustomModeActionChainButton"
+                        visible: root.editingBindingActions.length > 0
+                        text: KI18n.i18nc("@action:button", "Clear chain")
+                        onClicked: root.editingBindingActions = []
+                    }
+                }
+                Controls.ComboBox {
+                    id: shareBindingScope
+                    objectName: "customModeBindingSharing"
+                    Layout.fillWidth: true
+                    model: [
+                        KI18n.i18nc("@option", "Keep binding in this mode"),
+                        KI18n.i18nc("@option", "Share with every custom mode"),
+                        KI18n.i18nc("@option", "Share only with selected modes"),
+                        KI18n.i18nc("@option", "Share with all except selected modes")
+                    ]
+                    Accessible.name: KI18n.i18nc("@label", "Binding sharing scope")
+                    Accessible.description: KI18n.i18nc("@info:accessibility", "A binding declared here can be available to every mode, selected modes, or every mode except selected modes. Local bindings take precedence.")
+                }
+                Flow {
+                    Layout.fillWidth: true
+                    visible: shareBindingScope.currentIndex === 2 || shareBindingScope.currentIndex === 3
+                    Repeater {
+                        model: root.customModes.filter(mode => mode.id !== (root.selectedCustomModeIndex >= 0
+                            ? root.customModes[root.selectedCustomModeIndex].id : ""))
+                        delegate: Controls.CheckBox {
+                            required property var modelData
+                            text: modelData.name
+                            checked: root.editingSharedModeIds.includes(modelData.id)
+                            onToggled: root.toggleSharedMode(modelData.id, checked)
+                        }
                     }
                 }
                 Controls.TextField {
@@ -380,15 +523,15 @@ Kirigami.Page {
                     objectName: "customModeBindingForwardKey"
                     Layout.fillWidth: true
                     visible: root.customModeActionOptions[bindingAction.currentIndex]?.id === "terminal_send_key"
-                    placeholderText: KI18n.i18nc("@info:placeholder", "Terminal key to forward, e.g. Ctrl+S")
-                    Accessible.name: KI18n.i18nc("@label:textbox", "Terminal key forwarded by this binding")
+                    placeholderText: KI18n.i18nc("@info:placeholder", "Terminal key sequence, e.g. Ctrl+S, Escape")
+                    Accessible.name: KI18n.i18nc("@label:textbox", "Terminal key sequence forwarded by this binding")
                 }
                 Controls.Label {
                     Layout.fillWidth: true
                     visible: bindingText.visible || bindingForwardKey.visible
                     text: bindingText.visible
                         ? KI18n.i18nc("@info", "Text is saved locally and inserted without submitting a command. Avoid sensitive values in saved mappings.")
-                        : KI18n.i18nc("@info", "The selected terminal key is sent to the focused writable pane.")
+                        : KI18n.i18nc("@info", "The selected terminal key sequence is sent to the focused writable pane.")
                     wrapMode: Text.WordWrap
                 }
                 ListView {
@@ -403,9 +546,7 @@ Kirigami.Page {
                         width: ListView.view.width
                         Controls.Label {
                             Layout.fillWidth: true
-                            text: modelData.shortcut + " · " + root.customModeActionLabel(modelData.actionId)
-                                + (modelData.actionId === "terminal_send_text" ? KI18n.i18nc("@info", " (%1 characters)", modelData.text.length) : "")
-                                + (modelData.actionId === "terminal_send_key" ? " (" + modelData.forwardKey + ")" : "")
+                            text: root.customModeBindingLabel(modelData)
                             elide: Text.ElideRight
                         }
                         Controls.Button {

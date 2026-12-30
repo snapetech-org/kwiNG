@@ -390,18 +390,23 @@ void TerminalSettingsTest::customKeyboardModesPersistAndValidate()
     const QVariantList bindings{QVariantMap{{QStringLiteral("shortcut"), QStringLiteral("H")},
                                              {QStringLiteral("actionId"), QStringLiteral("pane_focus_left")}},
                                 QVariantMap{{QStringLiteral("shortcut"), QStringLiteral("L")},
-                                             {QStringLiteral("actionId"), QStringLiteral("pane_focus_right")}},
+                                             {QStringLiteral("actionId"), QStringLiteral("pane_focus_right")},
+                                             {QStringLiteral("actions"), QVariantList{
+                                                  QVariantMap{{QStringLiteral("actionId"), QStringLiteral("pane_focus_right")}},
+                                                  QVariantMap{{QStringLiteral("actionId"), QStringLiteral("pane_focus_left")}}}},
+                                             {QStringLiteral("shared"), true}},
                                 QVariantMap{{QStringLiteral("shortcut"), QStringLiteral("J")},
                                              {QStringLiteral("actionId"), QStringLiteral("terminal_send_text")},
                                              {QStringLiteral("text"), QStringLiteral("literal text")}},
                                 QVariantMap{{QStringLiteral("shortcut"), QStringLiteral("K")},
                                              {QStringLiteral("actionId"), QStringLiteral("terminal_send_key")},
-                                             {QStringLiteral("forwardKey"), QStringLiteral("Ctrl+S")}}};
+                                             {QStringLiteral("forwardKey"), QStringLiteral("Ctrl+S, Ctrl+C")}}};
     const QVariantList modes{QVariantMap{{QStringLiteral("id"), QStringLiteral("test-mode-1")},
                                          {QStringLiteral("name"), QStringLiteral("Test mode")},
                                          {QStringLiteral("entryShortcut"), QStringLiteral("Ctrl+Alt+M")},
                                          {QStringLiteral("timeoutMs"), 3250},
                                          {QStringLiteral("exitAfterAction"), false},
+                                         {QStringLiteral("activationPolicy"), QStringLiteral("stack")},
                                          {QStringLiteral("bindings"), bindings}}};
     QSignalSpy changed{&settings, &TerminalPreferences::customKeyboardModesChanged};
     QVERIFY(settings.saveCustomKeyboardModes(modes).isEmpty());
@@ -414,10 +419,13 @@ void TerminalSettingsTest::customKeyboardModesPersistAndValidate()
     QCOMPARE(savedMode.value(QStringLiteral("name")).toString(), QStringLiteral("Test mode"));
     QCOMPARE(savedMode.value(QStringLiteral("entryShortcut")).toString(), QStringLiteral("Ctrl+Alt+M"));
     QCOMPARE(savedMode.value(QStringLiteral("timeoutMs")).toInt(), 3250);
+    QCOMPARE(savedMode.value(QStringLiteral("activationPolicy")).toString(), QStringLiteral("stack"));
     const auto savedBindings = savedMode.value(QStringLiteral("bindings")).toArray();
     QCOMPARE(savedBindings.size(), 4);
+    QCOMPARE(savedBindings.at(1).toObject().value(QStringLiteral("actions")).toArray().size(), 2);
+    QVERIFY(savedBindings.at(1).toObject().value(QStringLiteral("shared")).toBool());
     QCOMPARE(savedBindings.at(2).toObject().value(QStringLiteral("text")).toString(), QStringLiteral("literal text"));
-    QCOMPARE(savedBindings.at(3).toObject().value(QStringLiteral("forwardKey")).toString(), QStringLiteral("Ctrl+S"));
+    QCOMPARE(savedBindings.at(3).toObject().value(QStringLiteral("forwardKey")).toString(), QStringLiteral("Ctrl+S, Ctrl+C"));
 
     const QString validSavedValue = settings.customKeyboardModes();
     QVariantList invalidModes = modes;
@@ -427,6 +435,13 @@ void TerminalSettingsTest::customKeyboardModesPersistAndValidate()
     invalidBinding.insert(QStringLiteral("actionId"), QStringLiteral("run_arbitrary_command"));
     invalidBindings[0] = invalidBinding;
     invalidMode.insert(QStringLiteral("bindings"), invalidBindings);
+    invalidModes[0] = invalidMode;
+    QVERIFY(!settings.saveCustomKeyboardModes(invalidModes).isEmpty());
+    QCOMPARE(settings.customKeyboardModes(), validSavedValue);
+
+    invalidModes = modes;
+    invalidMode = invalidModes.first().toMap();
+    invalidMode.insert(QStringLiteral("activationPolicy"), QStringLiteral("teleport"));
     invalidModes[0] = invalidMode;
     QVERIFY(!settings.saveCustomKeyboardModes(invalidModes).isEmpty());
     QCOMPARE(settings.customKeyboardModes(), validSavedValue);
@@ -446,15 +461,53 @@ void TerminalSettingsTest::customKeyboardModesPersistAndValidate()
     invalidMode = invalidModes.first().toMap();
     invalidBindings = invalidMode.value(QStringLiteral("bindings")).toList();
     invalidBinding = invalidBindings.at(3).toMap();
-    invalidBinding.insert(QStringLiteral("forwardKey"), QStringLiteral("Ctrl+S, Ctrl+C"));
+    invalidBinding.insert(QStringLiteral("forwardKey"), QStringLiteral("Ctrl+S, Ctrl+C, Ctrl+X, Ctrl+V, Ctrl+Z"));
     invalidBindings[3] = invalidBinding;
     invalidMode.insert(QStringLiteral("bindings"), invalidBindings);
     invalidModes[0] = invalidMode;
     QVERIFY(!settings.saveCustomKeyboardModes(invalidModes).isEmpty());
     QCOMPARE(settings.customKeyboardModes(), validSavedValue);
 
+    TerminalSettings scopedSettings;
+    const QVariantList scopedModes{
+        QVariantMap{{QStringLiteral("id"), QStringLiteral("scope-one")},
+                    {QStringLiteral("name"), QStringLiteral("Scope One")},
+                    {QStringLiteral("entryShortcut"), QStringLiteral("Ctrl+Alt+1")},
+                    {QStringLiteral("timeoutMs"), 2000},
+                    {QStringLiteral("bindings"), QVariantList{QVariantMap{
+                         {QStringLiteral("shortcut"), QStringLiteral("A")},
+                         {QStringLiteral("actionId"), QStringLiteral("pane_focus_left")},
+                         {QStringLiteral("sharingPolicy"), QStringLiteral("selected")},
+                         {QStringLiteral("sharedModeIds"), QVariantList{QStringLiteral("scope-two")}}}}}},
+        QVariantMap{{QStringLiteral("id"), QStringLiteral("scope-two")},
+                    {QStringLiteral("name"), QStringLiteral("Scope Two")},
+                    {QStringLiteral("entryShortcut"), QStringLiteral("Ctrl+Alt+2")},
+                    {QStringLiteral("timeoutMs"), 2000},
+                    {QStringLiteral("bindings"), QVariantList{QVariantMap{
+                         {QStringLiteral("shortcut"), QStringLiteral("B")},
+                         {QStringLiteral("actionId"), QStringLiteral("pane_focus_right")},
+                         {QStringLiteral("sharingPolicy"), QStringLiteral("except")},
+                         {QStringLiteral("sharedModeIds"), QVariantList{QStringLiteral("scope-one")}}}}}}};
+    QVERIFY(scopedSettings.saveCustomKeyboardModes(scopedModes).isEmpty());
+    const auto savedScopedModes = QJsonDocument::fromJson(scopedSettings.customKeyboardModes().toUtf8()).array();
+    QCOMPARE(savedScopedModes.at(0).toObject().value(QStringLiteral("bindings")).toArray().first().toObject()
+                 .value(QStringLiteral("sharingPolicy")).toString(),
+             QStringLiteral("selected"));
+    QCOMPARE(savedScopedModes.at(1).toObject().value(QStringLiteral("bindings")).toArray().first().toObject()
+                 .value(QStringLiteral("sharingPolicy")).toString(),
+             QStringLiteral("except"));
+    QVariantList invalidScopeModes = scopedModes;
+    QVariantMap invalidScopeMode = invalidScopeModes.first().toMap();
+    QVariantList invalidScopeBindings = invalidScopeMode.value(QStringLiteral("bindings")).toList();
+    QVariantMap invalidScopeBinding = invalidScopeBindings.first().toMap();
+    invalidScopeBinding.insert(QStringLiteral("sharedModeIds"), QVariantList{QStringLiteral("missing-mode")});
+    invalidScopeBindings[0] = invalidScopeBinding;
+    invalidScopeMode.insert(QStringLiteral("bindings"), invalidScopeBindings);
+    invalidScopeModes[0] = invalidScopeMode;
+    QVERIFY(!scopedSettings.saveCustomKeyboardModes(invalidScopeModes).isEmpty());
+
     TerminalSettings reopened;
-    QCOMPARE(reopened.customKeyboardModes(), validSavedValue);
+    QCOMPARE(reopened.customKeyboardModes(), scopedSettings.customKeyboardModes());
 }
 
 int main(int argc, char **argv)

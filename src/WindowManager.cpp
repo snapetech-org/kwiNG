@@ -607,6 +607,7 @@ bool WindowManager::cancelKeyEventCapture(QQuickWindow *window)
 void WindowManager::configureCustomKeyboardModeRoutes(QQuickWindow *window,
                                                        const QVariantList &modes,
                                                        const QString &activeModeId,
+                                                       const QVariantList &modeResolutionOrder,
                                                        bool enabled)
 {
     static const QSet<QString> supportedActions{
@@ -624,46 +625,142 @@ void WindowManager::configureCustomKeyboardModeRoutes(QQuickWindow *window,
     CustomKeyboardRouteState state;
     state.enabled = enabled;
     state.activeModeId = activeModeId;
+    QSet<QString> resolvedSequences;
+    const auto addBindingRoutes = [&](const QVariantMap &mode, bool sharedOnly) {
+        const QString modeId = mode.value(QStringLiteral("id")).toString();
+        if (modeId.isEmpty()) {
+            return;
+        }
+        for (const QVariant &bindingValue : mode.value(QStringLiteral("bindings")).toList()) {
+            const QVariantMap binding = bindingValue.toMap();
+            if (sharedOnly) {
+                const QString policy = binding.value(QStringLiteral("sharingPolicy")).toString().isEmpty()
+                    ? (binding.value(QStringLiteral("shared")).toBool() ? QStringLiteral("all") : QStringLiteral("none"))
+                    : binding.value(QStringLiteral("sharingPolicy")).toString();
+                const QStringList sharedModeIds = [&binding] {
+                    QStringList result;
+                    for (const QVariant &id : binding.value(QStringLiteral("sharedModeIds")).toList()) {
+                        result.push_back(id.toString());
+                    }
+                    return result;
+                }();
+                const bool available = policy == QLatin1String("all")
+                    || (policy == QLatin1String("selected") && sharedModeIds.contains(activeModeId))
+                    || (policy == QLatin1String("except") && !sharedModeIds.contains(activeModeId));
+                if (!available) {
+                    continue;
+                }
+            }
+            const QKeySequence sequence = QKeySequence::fromString(binding.value(QStringLiteral("shortcut")).toString(), QKeySequence::PortableText);
+            if (sequence.isEmpty() || sequence.count() > 4) {
+                continue;
+            }
+            const QString sequenceKey = sequence.toString(QKeySequence::PortableText);
+            if (resolvedSequences.contains(sequenceKey)) {
+                continue;
+            }
+            QVariantList actions = binding.value(QStringLiteral("actions")).toList();
+            if (actions.isEmpty()) {
+                QVariantMap action{{QStringLiteral("actionId"), binding.value(QStringLiteral("actionId")).toString()}};
+                if (binding.contains(QStringLiteral("text"))) {
+                    action.insert(QStringLiteral("text"), binding.value(QStringLiteral("text")));
+                }
+                if (binding.contains(QStringLiteral("forwardKey"))) {
+                    action.insert(QStringLiteral("forwardKey"), binding.value(QStringLiteral("forwardKey")));
+                }
+                actions.push_back(action);
+            }
+            if (actions.isEmpty() || actions.size() > 16) {
+                continue;
+            }
+            QVariantList normalizedActions;
+            bool valid = true;
+            for (const QVariant &actionValue : actions) {
+                const QVariantMap action = actionValue.toMap();
+                const QString actionId = action.value(QStringLiteral("actionId")).toString();
+                if (!supportedActions.contains(actionId)) {
+                    valid = false;
+                    break;
+                }
+                QVariantMap normalizedAction{{QStringLiteral("actionId"), actionId}};
+                if (actionId == QLatin1String("terminal_send_text")) {
+                    const QString text = action.value(QStringLiteral("text")).toString();
+                    if (text.isEmpty() || text.size() > 512 || text.contains(QLatin1Char('\r')) || text.contains(QLatin1Char('\n'))
+                        || text.contains(QChar::Null)) {
+                        valid = false;
+                        break;
+                    }
+                    normalizedAction.insert(QStringLiteral("text"), text);
+                } else if (actionId == QLatin1String("terminal_send_key")) {
+                    const QString forwardKeyText = action.value(QStringLiteral("forwardKey")).toString();
+                    const QKeySequence forwardKey = QKeySequence::fromString(forwardKeyText,
+                                                                             QKeySequence::PortableText);
+                    if (forwardKeyText.count(QLatin1Char(',')) > 3 || forwardKey.count() < 1 || forwardKey.count() > 4 || forwardKey.isEmpty()) {
+                        valid = false;
+                        break;
+                    }
+                    QVariantList keys;
+                    for (qsizetype index = 0; index < forwardKey.count(); ++index) {
+                        const QKeyCombination combination = forwardKey[static_cast<int>(index)];
+                        keys.push_back(QVariantMap{{QStringLiteral("key"), static_cast<int>(combination.key())},
+                                                   {QStringLiteral("modifiers"), combination.keyboardModifiers().toInt()}});
+                    }
+                    normalizedAction.insert(QStringLiteral("keys"), keys);
+                }
+                normalizedActions.push_back(normalizedAction);
+            }
+            if (!valid) {
+                continue;
+            }
+            QVariantMap payload{{QStringLiteral("actions"), normalizedActions}};
+            const QString actionId = normalizedActions.first().toMap().value(QStringLiteral("actionId")).toString();
+            state.routes.push_back({sequence, activeModeId, actionId, false, payload});
+            resolvedSequences.insert(sequenceKey);
+        }
+    };
+
+    if (!activeModeId.isEmpty()) {
+        QStringList resolutionOrder;
+        for (const QVariant &modeIdValue : modeResolutionOrder) {
+            const QString modeId = modeIdValue.toString();
+            if (!modeId.isEmpty() && !resolutionOrder.contains(modeId)) {
+                resolutionOrder.push_back(modeId);
+            }
+        }
+        if (resolutionOrder.isEmpty()) {
+            resolutionOrder.push_back(activeModeId);
+        }
+        // Resolve the active layer first, then fall through older stacked
+        // layers. A repeated sequence is claimed by the first table.
+        for (const QString &modeId : std::as_const(resolutionOrder)) {
+            for (const QVariant &modeValue : modes) {
+                const QVariantMap mode = modeValue.toMap();
+                if (mode.value(QStringLiteral("id")).toString() == modeId) {
+                    addBindingRoutes(mode, false);
+                    break;
+                }
+            }
+        }
+        // Shared bindings from modes outside the activation stack are the
+        // final lookup layer, with saved mode order resolving collisions.
+        for (const QVariant &modeValue : modes) {
+            const QVariantMap mode = modeValue.toMap();
+            if (!resolutionOrder.contains(mode.value(QStringLiteral("id")).toString())) {
+                addBindingRoutes(mode, true);
+            }
+        }
+    }
     for (const QVariant &modeValue : modes) {
         const QVariantMap mode = modeValue.toMap();
         const QString modeId = mode.value(QStringLiteral("id")).toString();
         if (modeId.isEmpty()) {
             continue;
         }
-
-        if (modeId == activeModeId) {
-            const QVariantList bindings = mode.value(QStringLiteral("bindings")).toList();
-            for (const QVariant &bindingValue : bindings) {
-                const QVariantMap binding = bindingValue.toMap();
-                const QKeySequence sequence = QKeySequence::fromString(binding.value(QStringLiteral("shortcut")).toString(), QKeySequence::PortableText);
-                const QString actionId = binding.value(QStringLiteral("actionId")).toString();
-                if (!sequence.isEmpty() && sequence.count() <= 4 && supportedActions.contains(actionId)) {
-                    QVariantMap payload;
-                    if (actionId == QLatin1String("terminal_send_text")) {
-                        const QString text = binding.value(QStringLiteral("text")).toString();
-                        if (text.isEmpty() || text.size() > 512 || text.contains(QLatin1Char('\r')) || text.contains(QLatin1Char('\n'))
-                            || text.contains(QChar::Null)) {
-                            continue;
-                        }
-                        payload.insert(QStringLiteral("text"), text);
-                    } else if (actionId == QLatin1String("terminal_send_key")) {
-                        const QKeySequence forwardKey = QKeySequence::fromString(binding.value(QStringLiteral("forwardKey")).toString(),
-                                                                                 QKeySequence::PortableText);
-                        if (forwardKey.count() != 1 || forwardKey.isEmpty()) {
-                            continue;
-                        }
-                        const QKeyCombination combination = forwardKey[0];
-                        payload.insert(QStringLiteral("key"), static_cast<int>(combination.key()));
-                        payload.insert(QStringLiteral("modifiers"), combination.keyboardModifiers().toInt());
-                    }
-                    state.routes.push_back({sequence, modeId, actionId, false, payload});
-                }
-            }
-        }
-
         const QKeySequence entry = QKeySequence::fromString(mode.value(QStringLiteral("entryShortcut")).toString(), QKeySequence::PortableText);
         if (!entry.isEmpty() && entry.count() <= 4) {
-            state.routes.push_back({entry, modeId, {}, true, {}});
+            const QString policy = mode.value(QStringLiteral("activationPolicy")).toString() == QLatin1String("stack")
+                ? QStringLiteral("stack") : QStringLiteral("replace");
+            state.routes.push_back({entry, modeId, {}, true, {{QStringLiteral("activationPolicy"), policy}}});
         }
     }
 

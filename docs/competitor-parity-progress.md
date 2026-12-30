@@ -620,13 +620,15 @@ hardware, deployment or external-provider qualification.
   collection/action identity, not row position. Built-in Pane and Tab modes
   plus up to 16 user-created named modes now route one-to-four-stroke entry
   sequences and active bindings per window, with per-mode timeout and
-  exit-after-action choice. Bindings call supported Pane/Tab actions, insert
-  up to 512 characters of literal text without Enter, or forward one terminal
-  key combination. Text/key actions refuse read-only and inactive sessions;
-  unknown keys pass to the terminal. OS/compositor shortcuts outside the
-  KDE registry and arbitrary remote bindings remain unobservable. Profile
-  input maps, stacked/shared tables, ordered action chains, multi-key forwarding and
-  native AltGr/IME/key-release qualification remain open.
+  exit-after-action choice. Each binding can run an ordered chain of up to 16
+  Pane/Tab, text, or terminal-key actions. Text is capped at 512 characters
+  and does not append Enter; terminal text/key actions refuse read-only and
+  inactive sessions. Modes can push onto a per-window stack and fall through
+  to bindings in lower custom-mode layers. Binding sharing supports all modes,
+  selected modes, and all modes except selected ones. Unknown keys pass to the
+  terminal. OS/compositor shortcuts outside the KDE registry and arbitrary
+  remote bindings remain unobservable. Profile input maps and native
+  AltGr/IME/key-release qualification remain open.
 - **Output (K25):** native selected-text printing reviews a bounded plain-text
   selection and refuses a changed/closed/private target after the system print
   dialog. Timestamped output capture is separately initiated, records real UTC
@@ -1499,30 +1501,38 @@ The stream fixture checks the new mark event separately from unchanged VT bytes.
   can exit the mode before dispatch. The action palette lists each mode and
   its entry sequence.
 - Named modes can also insert 1 to 512 characters without line breaks or
-  forward one parsed terminal key combination. Both payloads are validated
+  forward one-to-four-stroke terminal key sequences. Both payloads are validated
   before persistence; runtime dispatch refuses read-only or inactive panes.
   Text is stored in local Behavior settings, and the action never appends
   Enter, so the binding cannot submit the typed line on its own.
+- Each binding can now hold an ordered chain of up to 16 supported Pane/Tab,
+  text, and terminal-key actions. Mode activation can push on the current
+  mode; key lookup checks the active mode and then lower custom layers, with
+  the first layer claiming a sequence. Binding sharing can target every mode,
+  selected modes, or every mode except selected modes. Duplicate shared
+  sequences resolve to the active or highest layer first, then saved mode
+  order.
 - The mode definition is JSON persisted in Behavior settings. C++ validates
   IDs, case-insensitive names, shortcut uniqueness and bounds, timeouts,
   binding counts and action IDs before saving. Settings reject unsupported
   actions and restore the previous value if persistence fails.
-- Official competitor docs add several specific gaps to the backlog:
-  WezTerm stacks key tables with one-shot/timeout/replacement behavior; kitty
-  forwards arbitrary text and keys and can exit a mode after an action;
-  Zellij applies shared bindings across selected modes and lets a binding run
-  ordered actions; Windows Terminal also supports ordered action chains and
-  explicit unbinding to pass a key to the terminal program. kwiNG currently
-  covers timed named tables, pass-through, bounded text insertion and one-key
-  forwarding, but not stack/shared semantics, action chains, multi-key
-  forwarding or profile maps.
+- WezTerm documents a stack that searches from the top down and can pop or
+  replace the current table; kitty documents keyboard-mode push/pop and
+  ordered action mappings; Zellij distinguishes `shared`, `shared_except`,
+  and `shared_among`. kwiNG now implements custom-mode stack fallthrough,
+  bounded ordered action chains, and those three sharing scopes. Profile maps
+  and physical/IME-qualified routing remain open.
+  Windows Terminal also supports ordered action chains and explicit unbinding
+  to pass keys through.
 - Build passed for `kwing`, `terminalsettingstest`, and `applicationtest`.
   Seven headless tests passed: settings validation/persistence, custom mode UI
   creation, a two-stroke entry sequence, an active action binding, unknown-key
   terminal pass-through, built-in modes, pane/tab shortcuts, action palette,
-  and route diagnostics. The custom mode integration also verifies literal
-  terminal insertion without Enter; settings validation checks text and
-  forwarded-key payload bounds.
+  and route diagnostics. The custom mode integration also verifies a text-plus-
+  Return action chain, shared route resolution from a mode outside the active
+  stack, top-to-bottom parent-layer lookup, and multi-stroke terminal-key
+  forwarding. Settings validation checks action counts, sharing targets, text,
+  and forwarded-key sequence bounds.
 - The inspected upstream references are [WezTerm key tables](https://wezterm.org/config/key-tables.html),
   [kitty keyboard mappings](https://sw.kovidgoyal.net/kitty/mapping/),
   [Zellij shared bindings](https://zellij.dev/documentation/keybindings-shared),

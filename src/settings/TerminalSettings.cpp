@@ -607,6 +607,13 @@ QString TerminalSettings::saveCustomKeyboardModes(const QVariantList &modes)
     }
 
     QJsonArray normalizedModes;
+    QSet<QString> allModeIds;
+    for (const QVariant &value : modes) {
+        const QString id = value.toMap().value(QStringLiteral("id")).toString().trimmed();
+        if (!id.isEmpty()) {
+            allModeIds.insert(id);
+        }
+    }
     QSet<QString> ids;
     QSet<QString> names;
     QSet<QString> entryShortcuts;
@@ -635,6 +642,11 @@ QString TerminalSettings::saveCustomKeyboardModes(const QVariantList &modes)
         if (timeoutMs < 250 || timeoutMs > 10000) {
             return i18n("Shortcut mode timeouts must be between 250 and 10,000 milliseconds.");
         }
+        const QString activationPolicy = mode.value(QStringLiteral("activationPolicy")).toString().isEmpty()
+            ? QStringLiteral("replace") : mode.value(QStringLiteral("activationPolicy")).toString();
+        if (activationPolicy != QLatin1String("replace") && activationPolicy != QLatin1String("stack")) {
+            return i18n("Shortcut mode activation must replace the current mode or stack on it.");
+        }
         const QVariantList bindings = mode.value(QStringLiteral("bindings")).toList();
         if (bindings.isEmpty() || bindings.size() > 32) {
             return i18n("Each custom shortcut mode needs between one and 32 bindings.");
@@ -645,7 +657,6 @@ QString TerminalSettings::saveCustomKeyboardModes(const QVariantList &modes)
         for (const QVariant &bindingValue : bindings) {
             const QVariantMap binding = bindingValue.toMap();
             const QString shortcutText = binding.value(QStringLiteral("shortcut")).toString().trimmed();
-            const QString actionId = binding.value(QStringLiteral("actionId")).toString();
             if (shortcutText.size() > 256) {
                 return i18n("Mode binding sequences must contain at most four strokes.");
             }
@@ -654,28 +665,86 @@ QString TerminalSettings::saveCustomKeyboardModes(const QVariantList &modes)
             if (shortcut.isEmpty() || shortcut.count() > 4 || normalizedShortcut.isEmpty() || bindingShortcuts.contains(normalizedShortcut)) {
                 return i18n("Mode bindings need unique key sequences of one to four strokes.");
             }
-            if (!supportedActions.contains(actionId)) {
-                return i18n("A custom shortcut mode refers to an unsupported action.");
-            }
             bindingShortcuts.insert(normalizedShortcut);
-            QJsonObject normalizedBinding{{QStringLiteral("shortcut"), normalizedShortcut}, {QStringLiteral("actionId"), actionId}};
-            if (actionId == QLatin1String("terminal_send_text")) {
-                const QString text = binding.value(QStringLiteral("text")).toString();
-                if (text.isEmpty() || text.size() > 512 || text.contains(QLatin1Char('\r')) || text.contains(QLatin1Char('\n'))
-                    || text.contains(QChar::Null)) {
-                    return i18n("Text bindings must contain 1 to 512 characters and cannot include Enter or line breaks.");
+            QVariantList actions = binding.value(QStringLiteral("actions")).toList();
+            if (actions.isEmpty()) {
+                QVariantMap action{{QStringLiteral("actionId"), binding.value(QStringLiteral("actionId")).toString()}};
+                for (const QString &field : {QStringLiteral("text"), QStringLiteral("forwardKey")}) {
+                    if (binding.contains(field)) {
+                        action.insert(field, binding.value(field));
+                    }
                 }
-                normalizedBinding.insert(QStringLiteral("text"), text);
-            } else if (actionId == QLatin1String("terminal_send_key")) {
-                const QString forwardKeyText = binding.value(QStringLiteral("forwardKey")).toString().trimmed();
-                if (forwardKeyText.size() > 128) {
-                    return i18n("A forwarded key must be one key combination.");
+                actions.push_back(action);
+            }
+            if (actions.isEmpty() || actions.size() > 16) {
+                return i18n("Each shortcut binding needs between one and 16 ordered actions.");
+            }
+            QJsonArray normalizedActions;
+            for (const QVariant &actionValue : actions) {
+                const QVariantMap action = actionValue.toMap();
+                const QString actionId = action.value(QStringLiteral("actionId")).toString();
+                if (!supportedActions.contains(actionId)) {
+                    return i18n("A custom shortcut mode refers to an unsupported action.");
                 }
-                const QKeySequence forwardKey = QKeySequence::fromString(forwardKeyText, QKeySequence::PortableText);
-                if (forwardKey.count() != 1 || forwardKey.isEmpty()) {
-                    return i18n("A forwarded key must be one key combination.");
+                QJsonObject normalizedAction{{QStringLiteral("actionId"), actionId}};
+                if (actionId == QLatin1String("terminal_send_text")) {
+                    const QString text = action.value(QStringLiteral("text")).toString();
+                    if (text.isEmpty() || text.size() > 512 || text.contains(QLatin1Char('\r')) || text.contains(QLatin1Char('\n'))
+                        || text.contains(QChar::Null)) {
+                        return i18n("Text bindings must contain 1 to 512 characters and cannot include Enter or line breaks.");
+                    }
+                    normalizedAction.insert(QStringLiteral("text"), text);
+                } else if (actionId == QLatin1String("terminal_send_key")) {
+                    const QString forwardKeyText = action.value(QStringLiteral("forwardKey")).toString().trimmed();
+                    if (forwardKeyText.size() > 128 || forwardKeyText.count(QLatin1Char(',')) > 3) {
+                        return i18n("A forwarded key sequence can contain one to four strokes.");
+                    }
+                    const QKeySequence forwardKey = QKeySequence::fromString(forwardKeyText, QKeySequence::PortableText);
+                    if (forwardKey.count() < 1 || forwardKey.count() > 4 || forwardKey.isEmpty()) {
+                        return i18n("A forwarded key sequence can contain one to four strokes.");
+                    }
+                    normalizedAction.insert(QStringLiteral("forwardKey"), forwardKey.toString(QKeySequence::PortableText));
                 }
-                normalizedBinding.insert(QStringLiteral("forwardKey"), forwardKey.toString(QKeySequence::PortableText));
+                normalizedActions.append(normalizedAction);
+            }
+            QJsonObject normalizedBinding{{QStringLiteral("shortcut"), normalizedShortcut},
+                                          {QStringLiteral("actions"), normalizedActions},
+                                          {QStringLiteral("shared"), binding.value(QStringLiteral("shared")).toBool()}};
+            QString sharingPolicy = binding.value(QStringLiteral("sharingPolicy")).toString();
+            if (sharingPolicy.isEmpty()) {
+                sharingPolicy = binding.value(QStringLiteral("shared")).toBool() ? QStringLiteral("all") : QStringLiteral("none");
+            }
+            if (sharingPolicy != QLatin1String("none") && sharingPolicy != QLatin1String("all")
+                && sharingPolicy != QLatin1String("selected") && sharingPolicy != QLatin1String("except")) {
+                return i18n("Binding sharing must target every mode, selected modes, or all except selected modes.");
+            }
+            const QVariantList sharedModeIds = binding.value(QStringLiteral("sharedModeIds")).toList();
+            if (sharedModeIds.size() > 16) {
+                return i18n("A shared binding can name at most 16 shortcut modes.");
+            }
+            QSet<QString> normalizedSharedModeIds;
+            QJsonArray sharedModeIdsJson;
+            for (const QVariant &sharedModeValue : sharedModeIds) {
+                const QString sharedModeId = sharedModeValue.toString();
+                if (!allModeIds.contains(sharedModeId) || normalizedSharedModeIds.contains(sharedModeId)) {
+                    return i18n("Shared bindings must reference unique existing shortcut modes.");
+                }
+                normalizedSharedModeIds.insert(sharedModeId);
+                sharedModeIdsJson.append(sharedModeId);
+            }
+            if (sharingPolicy == QLatin1String("selected") && sharedModeIdsJson.isEmpty()) {
+                return i18n("Choose at least one mode for a selected-mode binding.");
+            }
+            normalizedBinding.insert(QStringLiteral("sharingPolicy"), sharingPolicy);
+            normalizedBinding.insert(QStringLiteral("sharedModeIds"), sharedModeIdsJson);
+            normalizedBinding.insert(QStringLiteral("shared"), sharingPolicy == QLatin1String("all"));
+            const QJsonObject firstAction = normalizedActions.first().toObject();
+            normalizedBinding.insert(QStringLiteral("actionId"), firstAction.value(QStringLiteral("actionId")));
+            if (firstAction.contains(QStringLiteral("text"))) {
+                normalizedBinding.insert(QStringLiteral("text"), firstAction.value(QStringLiteral("text")));
+            }
+            if (firstAction.contains(QStringLiteral("forwardKey"))) {
+                normalizedBinding.insert(QStringLiteral("forwardKey"), firstAction.value(QStringLiteral("forwardKey")));
             }
             normalizedBindings.append(normalizedBinding);
         }
@@ -688,6 +757,7 @@ QString TerminalSettings::saveCustomKeyboardModes(const QVariantList &modes)
                                            {QStringLiteral("entryShortcut"), normalizedEntryShortcut},
                                            {QStringLiteral("timeoutMs"), timeoutMs},
                                            {QStringLiteral("exitAfterAction"), mode.value(QStringLiteral("exitAfterAction")).toBool()},
+                                           {QStringLiteral("activationPolicy"), activationPolicy},
                                            {QStringLiteral("bindings"), normalizedBindings}});
     }
 

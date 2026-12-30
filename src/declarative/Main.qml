@@ -167,6 +167,7 @@ Kirigami.ApplicationWindow {
     property bool focusMode: false
     property bool gettingStartedHintEligible: false
     property string activeKeyboardMode: ""
+    property var keyboardModeStack: []
     readonly property var customKeyboardModes: root.readCustomKeyboardModes()
     readonly property var activeCustomKeyboardMode: root.activeKeyboardMode.startsWith("custom:")
         ? root.customKeyboardModes.find(mode => mode.id === root.activeKeyboardMode.slice(7)) ?? null : null
@@ -186,7 +187,7 @@ Kirigami.ApplicationWindow {
         root.applyProfileBlurState();
         root.updateCustomKeyboardModeRoutes();
     }
-    Component.onDestruction: root.windowManager.configureCustomKeyboardModeRoutes(root, [], "", false)
+    Component.onDestruction: root.windowManager.configureCustomKeyboardModeRoutes(root, [], "", [], false)
 
     Connections {
         target: root.windowManager
@@ -195,7 +196,7 @@ Kirigami.ApplicationWindow {
             if (window !== root || !root.terminalActionsEnabled)
                 return;
             if (entersMode)
-                root.enterCustomKeyboardMode(modeId);
+                root.enterCustomKeyboardMode(modeId, String(payload.activationPolicy ?? "replace"));
             else if (root.activeKeyboardMode === "custom:" + modeId)
                 root.dispatchCustomKeyboardAction(actionId, payload);
         }
@@ -210,18 +211,18 @@ Kirigami.ApplicationWindow {
 
     onActiveChanged: {
         if (!active)
-            leaveKeyboardMode();
+            clearKeyboardModeStack();
         if (!active && menuBarRevealed)
             dismissTraditionalMenu();
     }
     onTerminalActionsEnabledChanged: {
         if (!terminalActionsEnabled)
-            leaveKeyboardMode();
+            clearKeyboardModeStack();
         updateCustomKeyboardModeRoutes();
     }
     onActiveKeyboardModeChanged: updateCustomKeyboardModeRoutes()
     onCustomKeyboardModesChanged: updateCustomKeyboardModeRoutes()
-    onCurrentTabChanged: leaveKeyboardMode()
+    onCurrentTabChanged: clearKeyboardModeStack()
     onUseLocalMenuBarChanged: {
         if (!useLocalMenuBar && menuBarRevealed)
             dismissTraditionalMenu();
@@ -513,7 +514,7 @@ Kirigami.ApplicationWindow {
             text: KI18n.i18nc("@action", "Enter %1 Mode (%2)", modelData.name, modelData.entryShortcut)
             icon.name: "input-keyboard"
             enabled: root.terminalActionsEnabled
-            onTriggered: root.enterCustomKeyboardMode(modelData.id)
+            onTriggered: root.enterCustomKeyboardMode(modelData.id, String(modelData.activationPolicy ?? "replace"))
         }
     }
 
@@ -1194,9 +1195,16 @@ Kirigami.ApplicationWindow {
 
     function updateCustomKeyboardModeRoutes(): void {
         const activeModeId = root.activeKeyboardMode.startsWith("custom:") ? root.activeKeyboardMode.slice(7) : "";
+        const modeResolutionOrder = activeModeId.length > 0 ? [activeModeId] : [];
+        for (let index = root.keyboardModeStack.length - 1; index >= 0; --index) {
+            const mode = String(root.keyboardModeStack[index]);
+            if (mode.startsWith("custom:"))
+                modeResolutionOrder.push(mode.slice(7));
+        }
         root.windowManager.configureCustomKeyboardModeRoutes(root,
             root.customKeyboardModes,
             activeModeId,
+            modeResolutionOrder,
             root.terminalActionsEnabled);
     }
 
@@ -1225,10 +1233,15 @@ Kirigami.ApplicationWindow {
         return actions[actionId] ?? null;
     }
 
-    function enterCustomKeyboardMode(modeId: string): void {
+    function enterCustomKeyboardMode(modeId: string, activationPolicy: string): void {
         const mode = root.customKeyboardModes.find(candidate => candidate.id === modeId);
         if (!mode || !root.terminalActionsEnabled)
             return;
+        const policy = activationPolicy === "stack" ? "stack" : "replace";
+        if (policy === "stack" && root.activeKeyboardMode.length > 0)
+            root.keyboardModeStack = root.keyboardModeStack.concat([root.activeKeyboardMode]).slice(-16);
+        else if (policy !== "stack")
+            root.keyboardModeStack = [];
         root.activeKeyboardMode = "custom:" + mode.id;
         keyboardModeTimer.interval = Number(mode.timeoutMs);
         keyboardModeTimer.restart();
@@ -1239,23 +1252,31 @@ Kirigami.ApplicationWindow {
         const mode = root.activeCustomKeyboardMode;
         if (!mode)
             return;
-        if (actionId === "terminal_send_text" || actionId === "terminal_send_key") {
-            if (!root.currentSession || root.currentSession.readOnly || !root.currentSession.active)
-                return;
-            if (mode.exitAfterAction !== false)
-                root.leaveKeyboardMode();
-            if (actionId === "terminal_send_text")
-                root.currentSession.sendInput(String(payload.text ?? ""));
-            else
-                root.terminal?.sendKey(Number(payload.key), Number(payload.modifiers), "");
-            return;
-        }
-        const action = root.keyboardModeAction(actionId);
-        if (!action || !action.enabled)
-            return;
         if (mode.exitAfterAction !== false)
             root.leaveKeyboardMode();
-        action.trigger();
+        const actions = payload.actions && payload.actions.length > 0
+            ? payload.actions : [{ actionId: actionId, text: payload.text, key: payload.key, modifiers: payload.modifiers }];
+        for (const step of actions) {
+            const stepId = String(step.actionId ?? "");
+            if (stepId === "terminal_send_text" || stepId === "terminal_send_key") {
+                const session = root.currentSession;
+                if (!session || session.readOnly || !session.active)
+                    break;
+                if (stepId === "terminal_send_text")
+                    session.sendInput(String(step.text ?? ""));
+                else {
+                    const keys = step.keys && step.keys.length > 0
+                        ? step.keys : [{ key: step.key, modifiers: step.modifiers }];
+                    for (const key of keys)
+                        root.terminal?.sendKey(Number(key.key), Number(key.modifiers), "");
+                }
+                continue;
+            }
+            const action = root.keyboardModeAction(stepId);
+            if (!action || !action.enabled)
+                break;
+            action.trigger();
+        }
     }
 
     function activeCustomKeyboardModeSummary(): string {
@@ -1263,18 +1284,25 @@ Kirigami.ApplicationWindow {
         if (!mode)
             return "";
         const bindings = mode.bindings.slice(0, 6).map(binding => {
-            const action = root.keyboardModeAction(binding.actionId);
-            if (binding.actionId === "terminal_send_text")
-                return binding.shortcut + " " + KI18n.i18nc("@info", "insert text");
-            if (binding.actionId === "terminal_send_key")
-                return binding.shortcut + " " + KI18n.i18nc("@info", "send %1", binding.forwardKey);
-            return binding.shortcut + " " + (action ? action.text : binding.actionId);
+            const actions = Array.isArray(binding.actions) && binding.actions.length > 0
+                ? binding.actions : [{ actionId: binding.actionId, text: binding.text, forwardKey: binding.forwardKey }];
+            const labels = actions.map(step => {
+                if (step.actionId === "terminal_send_text")
+                    return KI18n.i18nc("@info", "insert text");
+                if (step.actionId === "terminal_send_key")
+                    return KI18n.i18nc("@info", "send %1", step.forwardKey);
+                const action = root.keyboardModeAction(step.actionId);
+                return action ? action.text : step.actionId;
+            });
+            return binding.shortcut + " " + labels.join(" → ");
         });
         if (mode.bindings.length > 6)
             bindings.push("…");
         const exitText = mode.exitAfterAction === false
             ? KI18n.i18nc("@info", "actions stay in mode") : KI18n.i18nc("@info", "actions exit mode");
-        return bindings.join(" · ") + " · " + exitText;
+        const stackText = root.keyboardModeStack.length > 0
+            ? KI18n.i18nc("@info", "stacked over %1 mode(s)", root.keyboardModeStack.length) : "";
+        return bindings.join(" · ") + " · " + exitText + (stackText.length > 0 ? " · " + stackText : "");
     }
 
     function actionUnavailableReason(action): string {
@@ -1374,6 +1402,7 @@ Kirigami.ApplicationWindow {
 
     function enterKeyboardMode(mode: string): void {
         if (!root.terminalActionsEnabled || (mode !== "pane" && mode !== "tab")) return;
+        root.keyboardModeStack = [];
         root.activeKeyboardMode = mode;
         keyboardModeTimer.interval = root.appSettings.keyModeTimeoutMs;
         keyboardModeTimer.restart();
@@ -1382,8 +1411,23 @@ Kirigami.ApplicationWindow {
 
     function leaveKeyboardMode(): void {
         keyboardModeTimer.stop();
-        if (root.activeKeyboardMode.length > 0)
+        if (root.keyboardModeStack.length > 0) {
+            const previous = root.keyboardModeStack[root.keyboardModeStack.length - 1];
+            root.keyboardModeStack = root.keyboardModeStack.slice(0, -1);
+            root.activeKeyboardMode = previous;
+            const previousMode = previous.startsWith("custom:")
+                ? root.customKeyboardModes.find(mode => mode.id === previous.slice(7)) : null;
+            keyboardModeTimer.interval = previousMode ? Number(previousMode.timeoutMs) : root.appSettings.keyModeTimeoutMs;
+            keyboardModeTimer.restart();
+        } else {
             root.activeKeyboardMode = "";
+        }
+    }
+
+    function clearKeyboardModeStack(): void {
+        keyboardModeTimer.stop();
+        root.keyboardModeStack = [];
+        root.activeKeyboardMode = "";
     }
 
     function rememberPaletteAction(action): void {

@@ -122,6 +122,7 @@ public:
     Q_INVOKABLE void configureCustomKeyboardModeRoutes(QQuickWindow *window,
                                                        const QVariantList &modes,
                                                        const QString &activeModeId,
+                                                       const QVariantList &modeResolutionOrder,
                                                        bool enabled);
 
     [[nodiscard]] int count() const;

@@ -558,13 +558,19 @@ void ApplicationTest::keyboardRouteInspectorLayers()
     auto *modeBindingShortcut = window->findChild<QObject *>(QStringLiteral("customModeBindingShortcut"));
     auto *modeBindingAction = window->findChild<QObject *>(QStringLiteral("customModeBindingAction"));
     auto *modeBindingText = window->findChild<QObject *>(QStringLiteral("customModeBindingText"));
+    auto *modeBindingForwardKey = window->findChild<QObject *>(QStringLiteral("customModeBindingForwardKey"));
     auto *modeExitAfterAction = window->findChild<QObject *>(QStringLiteral("customModeExitAfterAction"));
+    auto *addActionStepButton = window->findChild<QObject *>(QStringLiteral("addCustomModeActionStepButton"));
+    auto *shareBinding = window->findChild<QObject *>(QStringLiteral("customModeBindingSharing"));
     QVERIFY(modeName);
     QVERIFY(modeEntryShortcut);
     QVERIFY(modeBindingShortcut);
     QVERIFY(modeBindingAction);
     QVERIFY(modeBindingText);
+    QVERIFY(modeBindingForwardKey);
     QVERIFY(modeExitAfterAction);
+    QVERIFY(addActionStepButton);
+    QVERIFY(shareBinding);
     modeEditor->setProperty("checked", true);
     QVERIFY(QMetaObject::invokeMethod(newModeButton, "clicked"));
     modeName->setProperty("text", QStringLiteral("Review"));
@@ -578,7 +584,12 @@ void ApplicationTest::keyboardRouteInspectorLayers()
     QVERIFY(QMetaObject::invokeMethod(addBindingButton, "clicked"));
     modeBindingAction->setProperty("currentIndex", 19);
     modeBindingShortcut->setProperty("text", QStringLiteral("J"));
-    modeBindingText->setProperty("text", QStringLiteral("literal text"));
+    modeBindingText->setProperty("text", QStringLiteral("printf 'literal text\\n'"));
+    shareBinding->setProperty("currentIndex", 1);
+    QVERIFY(QMetaObject::invokeMethod(addActionStepButton, "clicked"));
+    modeBindingAction->setProperty("currentIndex", 20);
+    modeBindingForwardKey->setProperty("text", QStringLiteral("Return"));
+    QVERIFY(QMetaObject::invokeMethod(addActionStepButton, "clicked"));
     QVERIFY(QMetaObject::invokeMethod(addBindingButton, "clicked"));
     modeExitAfterAction->setProperty("checked", false);
     QVERIFY(QMetaObject::invokeMethod(saveModeButton, "clicked"));
@@ -589,7 +600,9 @@ void ApplicationTest::keyboardRouteInspectorLayers()
     QCOMPARE(savedBindings.size(), 2);
     QCOMPARE(savedBindings.first().toObject().value(QStringLiteral("actionId")).toString(), QStringLiteral("pane_maximize"));
     QCOMPARE(savedBindings.at(1).toObject().value(QStringLiteral("actionId")).toString(), QStringLiteral("terminal_send_text"));
-    QCOMPARE(savedBindings.at(1).toObject().value(QStringLiteral("text")).toString(), QStringLiteral("literal text"));
+    QCOMPARE(savedBindings.at(1).toObject().value(QStringLiteral("text")).toString(), QStringLiteral("printf 'literal text\\n'"));
+    QCOMPARE(savedBindings.at(1).toObject().value(QStringLiteral("actions")).toArray().size(), 2);
+    QVERIFY(savedBindings.at(1).toObject().value(QStringLiteral("shared")).toBool());
     const QString customModeId = modes.first().toObject().value(QStringLiteral("id")).toString();
     QVERIFY(!customModeId.isEmpty());
     QVERIFY(dialog->close());
@@ -622,7 +635,91 @@ void ApplicationTest::keyboardRouteInspectorLayers()
     QTRY_VERIFY(sessions->currentTab()->maximized());
     QCOMPARE(window->property("activeKeyboardMode").toString(), QStringLiteral("custom:") + customModeId);
     QTest::keyClick(window, Qt::Key_J);
+    QTRY_VERIFY2(modePane->historyText().contains(QStringLiteral("literal text")), qPrintable(modePane->historyText()));
+    QTRY_VERIFY(modePane->historyText().contains(QStringLiteral("printf")));
+    QCOMPARE(window->property("activeKeyboardMode").toString(), QStringLiteral("custom:") + customModeId);
+
+    QVariantList modesWithStackedMode;
+    for (const auto &modeValue : QJsonDocument::fromJson(fixture.settings.customKeyboardModes().toUtf8()).array())
+        modesWithStackedMode.push_back(modeValue.toObject().toVariantMap());
+    QVariantMap reviewMode = modesWithStackedMode.first().toMap();
+    QVariantList reviewBindings = reviewMode.value(QStringLiteral("bindings")).toList();
+    const QVariantList selectedChain{QVariantMap{{QStringLiteral("actionId"), QStringLiteral("terminal_send_text")},
+                                                  {QStringLiteral("text"), QStringLiteral("printf 'selected-ok\\n'")}},
+                                     QVariantMap{{QStringLiteral("actionId"), QStringLiteral("terminal_send_key")},
+                                                  {QStringLiteral("forwardKey"), QStringLiteral("Return")}}};
+    reviewBindings.push_back(QVariantMap{{QStringLiteral("shortcut"), QStringLiteral("K")},
+                                         {QStringLiteral("actions"), selectedChain},
+                                         {QStringLiteral("sharingPolicy"), QStringLiteral("selected")},
+                                         {QStringLiteral("sharedModeIds"), QVariantList{QStringLiteral("stacked-mode")}}});
+    const QVariantList exceptChain{QVariantMap{{QStringLiteral("actionId"), QStringLiteral("terminal_send_text")},
+                                                {QStringLiteral("text"), QStringLiteral("printf 'except-ok\\n'")}},
+                                   QVariantMap{{QStringLiteral("actionId"), QStringLiteral("terminal_send_key")},
+                                                {QStringLiteral("forwardKey"), QStringLiteral("Return")}}};
+    reviewBindings.push_back(QVariantMap{{QStringLiteral("shortcut"), QStringLiteral("L")},
+                                         {QStringLiteral("actions"), exceptChain},
+                                         {QStringLiteral("sharingPolicy"), QStringLiteral("except")},
+                                         {QStringLiteral("sharedModeIds"), QVariantList{QStringLiteral("blocked-mode")}}});
+    reviewBindings.push_back(QVariantMap{{QStringLiteral("shortcut"), QStringLiteral("D")},
+                                         {QStringLiteral("actions"), QVariantList{
+                                              QVariantMap{{QStringLiteral("actionId"), QStringLiteral("terminal_send_text")},
+                                                          {QStringLiteral("text"), QStringLiteral("printf 'multi-ok\\n'")}},
+                                              QVariantMap{{QStringLiteral("actionId"), QStringLiteral("terminal_send_key")},
+                                                          {QStringLiteral("forwardKey"), QStringLiteral("Return, Return")}}}}});
+    reviewMode.insert(QStringLiteral("bindings"), reviewBindings);
+    modesWithStackedMode[0] = reviewMode;
+    modesWithStackedMode.push_back(QVariantMap{{QStringLiteral("id"), QStringLiteral("stacked-mode")},
+                                               {QStringLiteral("name"), QStringLiteral("Stacked")},
+                                               {QStringLiteral("entryShortcut"), QStringLiteral("Ctrl+Alt+N")},
+                                               {QStringLiteral("timeoutMs"), 2000},
+                                               {QStringLiteral("exitAfterAction"), true},
+                                               {QStringLiteral("activationPolicy"), QStringLiteral("stack")},
+                                               {QStringLiteral("bindings"), QVariantList{QVariantMap{
+                                                    {QStringLiteral("shortcut"), QStringLiteral("O")},
+                                                    {QStringLiteral("actionId"), QStringLiteral("pane_focus_right")}}}}});
+    modesWithStackedMode.push_back(QVariantMap{{QStringLiteral("id"), QStringLiteral("blocked-mode")},
+                                               {QStringLiteral("name"), QStringLiteral("Blocked")},
+                                               {QStringLiteral("entryShortcut"), QStringLiteral("Ctrl+Alt+B")},
+                                               {QStringLiteral("timeoutMs"), 2000},
+                                               {QStringLiteral("exitAfterAction"), true},
+                                               {QStringLiteral("bindings"), QVariantList{QVariantMap{
+                                                    {QStringLiteral("shortcut"), QStringLiteral("P")},
+                                                    {QStringLiteral("actionId"), QStringLiteral("pane_focus_left")}}}}});
+    QVERIFY(fixture.settings.saveCustomKeyboardModes(modesWithStackedMode).isEmpty());
+    QTest::keyClick(window, Qt::Key_D);
+    QTRY_VERIFY(modePane->historyText().contains(QStringLiteral("multi-ok")));
+    QTest::keyClick(window, Qt::Key_N, Qt::ControlModifier | Qt::AltModifier);
+    QTRY_COMPARE(window->property("activeKeyboardMode").toString(), QStringLiteral("custom:stacked-mode"));
+    QTest::keyClick(window, Qt::Key_H);
+    QTRY_COMPARE(window->property("activeKeyboardMode").toString(), QStringLiteral("custom:") + customModeId);
+    QTest::keyClick(window, Qt::Key_Escape);
+    QTest::keyClick(window, Qt::Key_Escape);
+    QTRY_COMPARE(window->property("activeKeyboardMode").toString(), QString{});
+
+    QTest::keyClick(window, Qt::Key_N, Qt::ControlModifier | Qt::AltModifier);
+    QTRY_COMPARE(window->property("activeKeyboardMode").toString(), QStringLiteral("custom:stacked-mode"));
+    QTest::keyClick(window, Qt::Key_J);
+    QTRY_COMPARE(window->property("activeKeyboardMode").toString(), QString{});
     QTRY_VERIFY(modePane->historyText().contains(QStringLiteral("literal text")));
+
+    QTest::keyClick(window, Qt::Key_N, Qt::ControlModifier | Qt::AltModifier);
+    QTRY_COMPARE(window->property("activeKeyboardMode").toString(), QStringLiteral("custom:stacked-mode"));
+    QTest::keyClick(window, Qt::Key_K);
+    QTRY_COMPARE(window->property("activeKeyboardMode").toString(), QString{});
+    QTRY_VERIFY(modePane->historyText().contains(QStringLiteral("selected-ok")));
+
+    QTest::keyClick(window, Qt::Key_N, Qt::ControlModifier | Qt::AltModifier);
+    QTRY_COMPARE(window->property("activeKeyboardMode").toString(), QStringLiteral("custom:stacked-mode"));
+    QTest::keyClick(window, Qt::Key_L);
+    QTRY_COMPARE(window->property("activeKeyboardMode").toString(), QString{});
+    QTRY_VERIFY(modePane->historyText().contains(QStringLiteral("except-ok")));
+
+    QTest::keyClick(window, Qt::Key_B, Qt::ControlModifier | Qt::AltModifier);
+    QTRY_COMPARE(window->property("activeKeyboardMode").toString(), QStringLiteral("custom:blocked-mode"));
+    QTest::keyClick(window, Qt::Key_L);
+    QTest::qWait(100);
+    QCOMPARE(window->property("activeKeyboardMode").toString(), QStringLiteral("custom:blocked-mode"));
+
     QTest::keyClick(window, Qt::Key_Escape);
     QTRY_COMPARE(window->property("activeKeyboardMode").toString(), QString{});
 }
