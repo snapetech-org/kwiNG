@@ -3,7 +3,7 @@
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{Query, State};
 use axum::http::header::{AUTHORIZATION, CACHE_CONTROL, ORIGIN};
-use axum::http::{HeaderMap, HeaderValue, Method, StatusCode};
+use axum::http::{HeaderMap, HeaderValue, Method, Request, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
@@ -35,7 +35,7 @@ struct GatewayState {
     active: Arc<Semaphore>,
 }
 
-#[derive(Serialize)]
+#[derive(Deserialize, Serialize)]
 struct TicketResponse {
     ticket: String,
 }
@@ -128,21 +128,25 @@ async fn main() -> anyhow::Result<()> {
         tickets: Arc::new(Mutex::new(HashMap::new())),
         active: Arc::new(Semaphore::new(MAX_ACTIVE_SESSIONS)),
     };
-    let cors = CorsLayer::new()
-        .allow_origin(AllowOrigin::list(allowed_origins))
-        .allow_methods([Method::POST])
-        .allow_headers([AUTHORIZATION]);
-    let app = Router::new()
-        .route("/health", get(health))
-        .route("/api/ticket", post(issue_ticket))
-        .route("/ws", get(upgrade_socket))
-        .layer(cors)
-        .with_state(state);
+    let app = build_app(state, allowed_origins);
 
     info!(%bind_address, "starting kwiNG secure WebSocket gateway");
     let listener = tokio::net::TcpListener::bind(bind_address).await?;
     axum::serve(listener, app).await?;
     Ok(())
+}
+
+fn build_app(state: GatewayState, allowed_origins: Vec<HeaderValue>) -> Router {
+    let cors = CorsLayer::new()
+        .allow_origin(AllowOrigin::list(allowed_origins))
+        .allow_methods([Method::POST])
+        .allow_headers([AUTHORIZATION]);
+    Router::new()
+        .route("/health", get(health))
+        .route("/api/ticket", post(issue_ticket))
+        .route("/ws", get(upgrade_socket))
+        .layer(cors)
+        .with_state(state)
 }
 
 async fn health() -> &'static str {
@@ -376,6 +380,169 @@ fn constant_time_equal(left: &[u8], right: &[u8]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use axum::body::{Body, to_bytes};
+    use futures_util::{SinkExt, StreamExt};
+    use russh::keys::ssh_key::HashAlg;
+    use russh::keys::{Algorithm, PrivateKey};
+    use russh::server::{self, Msg, Server as _, Session};
+    use russh::{Channel, ChannelId};
+    use tokio_tungstenite::tungstenite::Message as WsMessage;
+    use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+    use tokio_tungstenite::tungstenite::http::header::ORIGIN as WS_ORIGIN;
+    use tower::ServiceExt;
+
+    const TEST_ORIGIN: &str = "https://client.example";
+    const TEST_TOKEN: &str = "test-gateway-token-with-at-least-32-characters";
+    const TEST_SSH_USERNAME: &str = "kwing-gateway-test";
+    const TEST_SSH_PASSWORD: &str = "gateway-test-password";
+
+    #[derive(Clone)]
+    struct TestSshServer;
+
+    impl server::Server for TestSshServer {
+        type Handler = Self;
+
+        fn new_client(&mut self, _peer_addr: Option<SocketAddr>) -> Self::Handler {
+            self.clone()
+        }
+    }
+
+    impl server::Handler for TestSshServer {
+        type Error = russh::Error;
+
+        async fn auth_password(
+            &mut self,
+            username: &str,
+            password: &str,
+        ) -> Result<server::Auth, Self::Error> {
+            Ok(
+                if username == TEST_SSH_USERNAME && password == TEST_SSH_PASSWORD {
+                    server::Auth::Accept
+                } else {
+                    server::Auth::reject()
+                },
+            )
+        }
+
+        async fn channel_open_session(
+            &mut self,
+            _channel: Channel<Msg>,
+            reply: server::ChannelOpenHandle,
+            _session: &mut Session,
+        ) -> Result<(), Self::Error> {
+            reply.accept().await;
+            Ok(())
+        }
+
+        async fn pty_request(
+            &mut self,
+            channel: ChannelId,
+            _term: &str,
+            _col_width: u32,
+            _row_height: u32,
+            _pix_width: u32,
+            _pix_height: u32,
+            _modes: &[(russh::Pty, u32)],
+            session: &mut Session,
+        ) -> Result<(), Self::Error> {
+            session.channel_success(channel)?;
+            Ok(())
+        }
+
+        async fn shell_request(
+            &mut self,
+            channel: ChannelId,
+            session: &mut Session,
+        ) -> Result<(), Self::Error> {
+            session.channel_success(channel)?;
+            session.data(channel, b"gateway-e2e-ready\r\n".as_slice())?;
+            Ok(())
+        }
+
+        async fn data(
+            &mut self,
+            channel: ChannelId,
+            data: &[u8],
+            session: &mut Session,
+        ) -> Result<(), Self::Error> {
+            session.data(channel, data.to_vec())?;
+            Ok(())
+        }
+    }
+
+    fn test_state() -> GatewayState {
+        GatewayState {
+            token: Arc::new(Zeroizing::new(TEST_TOKEN.to_owned())),
+            origins: Arc::new(HashSet::from([TEST_ORIGIN.to_owned()])),
+            targets: Arc::new(HashSet::from(["allowed.example:22".to_owned()])),
+            tickets: Arc::new(Mutex::new(HashMap::new())),
+            active: Arc::new(Semaphore::new(MAX_ACTIVE_SESSIONS)),
+        }
+    }
+
+    fn test_app(state: GatewayState) -> Router {
+        build_app(state, vec![HeaderValue::from_static(TEST_ORIGIN)])
+    }
+
+    fn ticket_request(origin: &str, token: Option<&str>) -> Request<Body> {
+        let mut request = Request::builder()
+            .method(Method::POST)
+            .uri("/api/ticket")
+            .header(ORIGIN, origin);
+        if let Some(token) = token {
+            request = request.header(AUTHORIZATION, format!("Bearer {token}"));
+        }
+        request.body(Body::empty()).unwrap()
+    }
+
+    async fn request_ticket(app: Router) -> (StatusCode, HeaderMap, Vec<u8>) {
+        let response = app
+            .oneshot(ticket_request(TEST_ORIGIN, Some(TEST_TOKEN)))
+            .await
+            .unwrap();
+        let status = response.status();
+        let headers = response.headers().clone();
+        let body = to_bytes(response.into_body(), 1024).await.unwrap().to_vec();
+        (status, headers, body)
+    }
+
+    async fn start_test_server(state: GatewayState) -> (SocketAddr, tokio::task::JoinHandle<()>) {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            axum::serve(listener, test_app(state)).await.unwrap();
+        });
+        (address, server)
+    }
+
+    async fn connect_with_ticket(
+        address: SocketAddr,
+        ticket: &str,
+        origin: &str,
+    ) -> Result<
+        tokio_tungstenite::WebSocketStream<
+            tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>,
+        >,
+        tokio_tungstenite::tungstenite::Error,
+    > {
+        let mut request = format!("ws://{address}/ws?ticket={ticket}")
+            .into_client_request()
+            .unwrap();
+        request
+            .headers_mut()
+            .insert(WS_ORIGIN, HeaderValue::from_str(origin).unwrap());
+        tokio_tungstenite::connect_async(request)
+            .await
+            .map(|(socket, _)| socket)
+    }
+
+    async fn read_http_rejection(address: SocketAddr, ticket: &str, origin: &str) -> StatusCode {
+        match connect_with_ticket(address, ticket, origin).await {
+            Ok(_) => panic!("websocket handshake unexpectedly succeeded"),
+            Err(tokio_tungstenite::tungstenite::Error::Http(response)) => response.status(),
+            Err(error) => panic!("unexpected websocket handshake error: {error}"),
+        }
+    }
 
     #[test]
     fn browser_origin_requires_an_exact_configured_origin() {
@@ -410,5 +577,202 @@ mod tests {
         assert!(constant_time_equal(b"gateway-token", b"gateway-token"));
         assert!(!constant_time_equal(b"gateway-token", b"gateway-token!"));
         assert!(!constant_time_equal(b"gateway-token", b"gateway-t0ken"));
+    }
+
+    #[tokio::test]
+    async fn ticket_endpoint_rejects_untrusted_origins_and_tokens() {
+        let state = test_state();
+        let app = test_app(state.clone());
+
+        let response = app
+            .clone()
+            .oneshot(ticket_request("https://attacker.example", Some(TEST_TOKEN)))
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::FORBIDDEN);
+
+        let response = app
+            .clone()
+            .oneshot(ticket_request(TEST_ORIGIN, None))
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+
+        let response = app
+            .oneshot(ticket_request(
+                TEST_ORIGIN,
+                Some("wrong-gateway-token-that-is-long-enough"),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+        assert!(state.tickets.lock().await.is_empty());
+    }
+
+    #[tokio::test]
+    async fn ticket_endpoint_caps_outstanding_tickets() {
+        let state = test_state();
+        {
+            let mut tickets = state.tickets.lock().await;
+            for index in 0..MAX_TICKETS {
+                tickets.insert(format!("ticket-{index}"), Instant::now() + TICKET_LIFETIME);
+            }
+        }
+
+        let response = test_app(state)
+            .oneshot(ticket_request(TEST_ORIGIN, Some(TEST_TOKEN)))
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
+    }
+
+    #[tokio::test]
+    async fn websocket_ticket_flow_enforces_origin_target_and_single_use() {
+        let state = test_state();
+        let (status, headers, body) = request_ticket(test_app(state.clone())).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(headers.get(CACHE_CONTROL).unwrap(), "no-store");
+        let ticket: TicketResponse = serde_json::from_slice(&body).unwrap();
+
+        let (address, server) = start_test_server(state.clone()).await;
+        assert_eq!(
+            read_http_rejection(address, &ticket.ticket, "https://attacker.example").await,
+            StatusCode::FORBIDDEN
+        );
+
+        let expired_ticket = uuid::Uuid::new_v4().simple().to_string();
+        {
+            let mut tickets = state.tickets.lock().await;
+            tickets.insert(
+                expired_ticket.clone(),
+                Instant::now() - Duration::from_secs(1),
+            );
+        }
+        assert_eq!(
+            read_http_rejection(address, &expired_ticket, TEST_ORIGIN).await,
+            StatusCode::UNAUTHORIZED
+        );
+
+        let mut socket = connect_with_ticket(address, &ticket.ticket, TEST_ORIGIN)
+            .await
+            .unwrap();
+        socket
+            .send(WsMessage::Text(
+                serde_json::json!({
+                    "host": "not-allowed.example",
+                    "port": 22,
+                    "username": "test",
+                    "expected_fingerprint": "SHA256:test",
+                    "password": "not-a-real-secret",
+                    "rows": 28,
+                    "columns": 96
+                })
+                .to_string()
+                .into(),
+            ))
+            .await
+            .unwrap();
+        let Some(Ok(WsMessage::Text(status))) = socket.next().await else {
+            panic!("gateway did not return its target-denial status");
+        };
+        let status: serde_json::Value = serde_json::from_str(&status).unwrap();
+        assert_eq!(status["state"], "failed");
+        assert_eq!(
+            status["message"],
+            "SSH target is not allowed by this gateway"
+        );
+
+        assert_eq!(
+            read_http_rejection(address, &ticket.ticket, TEST_ORIGIN).await,
+            StatusCode::UNAUTHORIZED
+        );
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn browser_gateway_completes_a_password_ssh_session() {
+        let ssh_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let ssh_address = ssh_listener.local_addr().unwrap();
+        let host_key = PrivateKey::random(&mut rand::rng(), Algorithm::Ed25519).unwrap();
+        let fingerprint = host_key
+            .public_key()
+            .fingerprint(HashAlg::Sha256)
+            .to_string();
+        let mut ssh_config = server::Config::default();
+        ssh_config.keys.push(host_key);
+        let ssh = tokio::spawn(async move {
+            let mut server = TestSshServer;
+            server
+                .run_on_socket(Arc::new(ssh_config), &ssh_listener)
+                .await
+                .unwrap();
+        });
+
+        let mut state = test_state();
+        state.targets = Arc::new(HashSet::from([format!("127.0.0.1:{}", ssh_address.port())]));
+        let (gateway_address, gateway) = start_test_server(state.clone()).await;
+        let (ticket_status, _, ticket_body) = request_ticket(test_app(state)).await;
+        assert_eq!(ticket_status, StatusCode::OK);
+        let ticket: TicketResponse = serde_json::from_slice(&ticket_body).unwrap();
+        let mut socket = connect_with_ticket(gateway_address, &ticket.ticket, TEST_ORIGIN)
+            .await
+            .unwrap();
+        socket
+            .send(WsMessage::Text(
+                serde_json::json!({
+                    "host": "127.0.0.1",
+                    "port": ssh_address.port(),
+                    "username": TEST_SSH_USERNAME,
+                    "expected_fingerprint": fingerprint,
+                    "password": TEST_SSH_PASSWORD,
+                    "rows": 28,
+                    "columns": 96
+                })
+                .to_string()
+                .into(),
+            ))
+            .await
+            .unwrap();
+
+        let mut initial_output = Vec::new();
+        let mut reached_running = false;
+        while !reached_running
+            || !initial_output
+                .windows(b"gateway-e2e-ready".len())
+                .any(|part| part == b"gateway-e2e-ready")
+        {
+            let message = tokio::time::timeout(Duration::from_secs(5), socket.next())
+                .await
+                .expect("gateway did not send SSH startup output in time")
+                .expect("gateway closed before SSH startup completed")
+                .expect("gateway WebSocket failed during SSH startup");
+            match message {
+                WsMessage::Text(text) => {
+                    let status: serde_json::Value = serde_json::from_str(&text).unwrap();
+                    assert_ne!(status["state"], "failed", "{}", status["message"]);
+                    reached_running |= status["state"] == "running";
+                }
+                WsMessage::Binary(bytes) => initial_output.extend_from_slice(&bytes),
+                _ => {}
+            }
+        }
+
+        socket
+            .send(WsMessage::Binary(b"browser-input".to_vec().into()))
+            .await
+            .unwrap();
+        let echo = tokio::time::timeout(Duration::from_secs(5), socket.next())
+            .await
+            .expect("gateway did not echo browser terminal input in time")
+            .expect("gateway closed before echoing terminal input")
+            .expect("gateway WebSocket failed while echoing terminal input");
+        assert!(matches!(echo, WsMessage::Binary(bytes) if bytes.as_ref() == b"browser-input"));
+
+        socket
+            .send(WsMessage::Text(r#"{"type":"close"}"#.into()))
+            .await
+            .unwrap();
+        gateway.abort();
+        ssh.abort();
     }
 }

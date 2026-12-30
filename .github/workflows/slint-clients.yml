@@ -116,6 +116,11 @@ jobs:
         env:
           SLINT_EMIT_DEBUG_INFO: '1'
         run: cargo test --locked --release --lib --manifest-path clients/slint/Cargo.toml
+      - name: Test browser SSH gateway ticket and WebSocket flow
+        if: runner.os == 'Linux' && runner.arch == 'X64'
+        env:
+          CARGO_TARGET_DIR: clients/slint/target
+        run: cargo test --locked --manifest-path clients/slint/gateway/Cargo.toml
       - name: Upload native desktop executable
         uses: actions/upload-artifact@v4
         with:

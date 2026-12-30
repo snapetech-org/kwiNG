@@ -20,5 +20,12 @@ tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
 uuid = { version = "1", features = ["v4"] }
 zeroize = "1"
 
+[dev-dependencies]
+futures-util = "0.3"
+rand = "0.10"
+russh = { version = "=0.67.1", default-features = false, features = ["aws-lc-rs", "cipher-aes-cbc", "cipher-aes-ctr", "cipher-aes-gcm", "hash-sha1", "kex-dh", "kex-ecdh", "key-ecdsa", "key-encryption", "key-rsa"] }
+tokio-tungstenite = "0.29"
+tower = { version = "0.5", features = ["util"] }
+
 [patch.crates-io]
 ghostty-vt-sys = { path = "../vendor/ghostty-vt-sys" }
