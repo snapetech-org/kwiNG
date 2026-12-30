@@ -234,10 +234,12 @@ command-output rows.
 Screen-reader behavior still needs qualification on every native OS, browser,
 and TV target.
 
-On desktop, choose **Paste** or use Ctrl+Shift+V (Command+V on macOS). On
-mobile, choose **Paste** beside the terminal key controls. Short plain text is
-sent directly; multiline, control-containing, or large paste opens a review
-with non-printing characters shown as escapes before you choose to send it.
+On desktop, choose **Type** to open the platform text input for IME composition,
+or choose **Paste** / use Ctrl+Shift+V (Command+V on macOS). On mobile, the
+input field and **Paste** control sit beside the terminal key controls. Short
+plain text is sent directly; multiline, control-containing, or large paste
+opens a review with non-printing characters shown as escapes before you choose
+to send it.
 In a browser session, paste with the browser shortcut while terminal input is
 focused. **Type to terminal** opens a masked DOM text field so touch keyboards
 can send text to the canvas terminal. Characters and completed IME compositions

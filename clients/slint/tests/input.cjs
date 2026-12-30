@@ -74,6 +74,12 @@ try {
     assert.deepEqual(events, []);
     window.session_active = true;
     assert.equal(window.input_ready, true);
+    window.open_terminal_text_input();
+    assert.equal(window.terminal_text_input_visible, true);
+    key("界");
+    assert.deepEqual(events.splice(0), [["literal", "界"]]);
+    window.close_terminal_text_input();
+    assert.equal(window.terminal_text_input_visible, false);
     key("a");
     assert.deepEqual(events, [["a", "", false, false, false]]);
     events.length = 0;

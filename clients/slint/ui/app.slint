@@ -227,6 +227,7 @@ export component MainWindow inherits Window {
     in-out property <bool> gateway-supported: false;
     in property <bool> macos: false;
     in-out property <bool> mobile-input-supported: false;
+    in-out property <bool> terminal-text-input-visible: false;
     in-out property <bool> connection-panel-visible: false;
     changed settings-visible => {
         if (self.settings-visible) { theme-choice.focus(); }
@@ -460,6 +461,16 @@ export component MainWindow inherits Window {
         if (root.input-ready && !root.modal-active && !root.gateway-supported) {
             clipboard-paste-source.paste();
         }
+    }
+    public function open-terminal-text-input() {
+        if (root.input-ready && !root.modal-active && !root.gateway-supported) {
+            root.terminal-text-input-visible = true;
+            mobile-input.focus();
+        }
+    }
+    public function close-terminal-text-input() {
+        root.terminal-text-input-visible = false;
+        terminal-area.focus();
     }
     // Keep text commits separate from key names. Pasting "home" must type it.
     callback send-key(string, string, bool, bool, bool);
@@ -977,6 +988,14 @@ export component MainWindow inherits Window {
                                 clicked => { root.paste-from-clipboard(); }
                             }
                             Button {
+                                visible: !root.gateway-supported && !root.mobile-input-supported;
+                                enabled: root.input-ready && !root.modal-active;
+                                text: "Type";
+                                accessible-id: "terminal-text-input-open";
+                                accessible-label: "Open terminal text input for input methods";
+                                clicked => { root.open-terminal-text-input(); }
+                            }
+                            Button {
                                 enabled: !root.modal-active;
                                 text: root.width < 720px ? "⋯" : "Actions";
                                 width: root.width < 720px ? 34px : 68px;
@@ -1016,50 +1035,66 @@ export component MainWindow inherits Window {
                             }
                         }
                     }
-                    mobile-input := LineEdit {
-                        enabled: root.input-ready;
-                        min-width: 0px;
-                        visible: root.mobile-input-supported;
-                        height: root.mobile-input-supported ? 40px : 0px;
-                        input-type: password;
-                        input-method-hints: { capitalization: none, auto-correct: false, auto-complete: false };
-                        placeholder-text: root.connecting ? "Input paused while connecting"
-                            : root.session-active ? "Tap to type · characters go directly to the terminal" : "Connect to enable terminal input";
-                        accessible-id: "mobile-terminal-input";
-                        accessible-label: root.input-ready ? "Terminal keyboard input. Characters are sent immediately." : self.placeholder-text;
-                        accessible-value: "";
-                        edited(text) => {
-                            if (!root.input-ready) { self.text = ""; return; }
-                            if (!text.is-empty) {
-                                root.request-terminal-paste(text);
+                    HorizontalLayout {
+                        visible: root.mobile-input-supported || root.terminal-text-input-visible;
+                        height: self.visible ? 40px : 0px;
+                        spacing: 6px;
+                        mobile-input := LineEdit {
+                            enabled: root.input-ready;
+                            min-width: 0px;
+                            horizontal-stretch: 1;
+                            height: 40px;
+                            input-type: root.mobile-input-supported ? password : text;
+                            input-method-hints: { capitalization: none, auto-correct: false, auto-complete: false };
+                            placeholder-text: root.connecting ? "Input paused while connecting"
+                                : !root.session-active ? "Connect to enable terminal input"
+                                : root.mobile-input-supported ? "Tap to type · characters go directly to the terminal"
+                                : "Type with your keyboard or input method · text sends immediately";
+                            accessible-id: "terminal-text-input";
+                            accessible-label: root.input-ready
+                                ? (root.mobile-input-supported ? "Terminal keyboard input. Characters are sent immediately." : "Terminal text input for keyboard and IME entry. Characters are sent immediately.")
+                                : self.placeholder-text;
+                            accessible-value: "";
+                            edited(text) => {
+                                if (!root.input-ready) { self.text = ""; return; }
+                                if (!text.is-empty) {
+                                    root.request-terminal-paste(text);
+                                    self.text = "";
+                                }
+                            }
+                            accepted(text) => {
+                                if (!root.input-ready) { self.text = ""; return; }
+                                if (!text.is-empty) {
+                                    root.request-terminal-paste(text);
+                                }
+                                root.tap-terminal-key("", "enter", false, false, false);
                                 self.text = "";
                             }
-                        }
-                        accepted(text) => {
-                            if (!root.input-ready) { self.text = ""; return; }
-                            if (!text.is-empty) {
-                                root.send-text(text);
+                            key-pressed(event) => {
+                                if (!root.input-ready) { return accept; }
+                                // Let the platform input method compose ordinary text in this field.
+                                if (root.macos && event.modifiers.control) { return reject; }
+                                if (root.terminal-control(event.modifiers) || event.modifiers.alt
+                                    || (event.text != Key.Return && !root.key-name(event.text).is-empty)
+                                    || (event.text == Key.Return && event.modifiers.shift)) {
+                                    root.route-key(event.text, root.terminal-control(event.modifiers), event.modifiers.alt, event.modifiers.shift, event.repeat);
+                                    accept
+                                } else {
+                                    reject
+                                }
                             }
-                            root.tap-terminal-key("", "enter", false, false, false);
-                            self.text = "";
-                        }
-                        key-pressed(event) => {
-                            if (!root.input-ready) { return accept; }
-                            // Leave ordinary typing and IME commits to the text field.
-                            if (root.macos && event.modifiers.control) { return reject; }
-                            if (root.terminal-control(event.modifiers) || event.modifiers.alt
-                                || (event.text != Key.Return && !root.key-name(event.text).is-empty)
-                                || (event.text == Key.Return && event.modifiers.shift)) {
-                                root.route-key(event.text, root.terminal-control(event.modifiers), event.modifiers.alt, event.modifiers.shift, event.repeat);
+                            key-released(event) => {
+                                if (root.macos && event.modifiers.control) { return reject; }
+                                root.route-key-release(event.text, root.terminal-control(event.modifiers), event.modifiers.alt, event.modifiers.shift, true);
                                 accept
-                            } else {
-                                reject
                             }
                         }
-                        key-released(event) => {
-                            if (root.macos && event.modifiers.control) { return reject; }
-                            root.route-key-release(event.text, root.terminal-control(event.modifiers), event.modifiers.alt, event.modifiers.shift, true);
-                            accept
+                        Button {
+                            visible: !root.mobile-input-supported && root.terminal-text-input-visible;
+                            text: "Done";
+                            accessible-id: "terminal-text-input-close";
+                            accessible-label: "Close terminal text input";
+                            clicked => { root.close-terminal-text-input(); }
                         }
                     }
                     ScrollView {
@@ -1324,7 +1359,10 @@ export component MainWindow inherits Window {
                             }
                             private property <length> remainder: 0px;
                             enabled: !root.modal-active;
-                            clicked => { terminal-area.focus(); }
+                    clicked => {
+                        root.terminal-text-input-visible = false;
+                        terminal-area.focus();
+                    }
                             scroll-event(event) => {
                                 if (event.delta-y == 0px || event.modifiers.control) { return reject; }
                                 if ((self.remainder < 0px) != (event.delta-y < 0px)) { self.remainder = 0px; }

@@ -498,6 +498,10 @@ mod accessibility_tests {
                 "Paste text from the system clipboard into the terminal",
                 "terminal-paste",
             ),
+            (
+                "Open terminal text input for input methods",
+                "terminal-text-input-open",
+            ),
             ("Open searchable terminal actions", "terminal-actions-open"),
             (
                 "Select, search and copy terminal output",
@@ -509,6 +513,33 @@ mod accessibility_tests {
                 .unwrap_or_else(|| panic!("toolbar control {label}"));
             assert_eq!(control.accessible_id().unwrap().as_str(), accessible_id);
         }
+        window.set_session_active(true);
+        window.invoke_open_terminal_text_input();
+        let text_input = ElementHandle::find_by_accessible_label(
+            &window,
+            "Terminal text input for keyboard and IME entry. Characters are sent immediately.",
+        )
+        .next()
+        .expect("desktop IME text input");
+        assert_eq!(
+            text_input.accessible_role(),
+            Some(AccessibleRole::TextInput)
+        );
+        assert_eq!(
+            text_input.accessible_id().unwrap().as_str(),
+            "terminal-text-input"
+        );
+        window.invoke_close_terminal_text_input();
+
+        window.set_mobile_input_supported(true);
+        let paste =
+            ElementHandle::find_by_accessible_label(&window, "Paste from clipboard into terminal")
+                .next()
+                .expect("mobile paste button");
+        assert_eq!(
+            paste.accessible_id().unwrap().as_str(),
+            "terminal-mobile-paste"
+        );
     }
 
     #[test]
