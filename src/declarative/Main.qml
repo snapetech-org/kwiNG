@@ -3400,7 +3400,7 @@ Kirigami.AbstractApplicationWindow {
     Connections {
         target: tabColorLoader.item
 
-        function onColorChosen(tab: TerminalTab, selectedColor: color): void {
+        function onColorChosen(tab: TerminalTab, selectedColor: var): void {
             if (tab && root.sessionModel.indexOfTab(tab) >= 0)
                 tab.tabColor = selectedColor.toString();
             root.focusTerminal();
