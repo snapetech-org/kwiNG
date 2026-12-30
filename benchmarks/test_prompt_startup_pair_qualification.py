@@ -58,6 +58,55 @@ class PromptStartupPairQualificationTest(unittest.TestCase):
         self.assertTrue(summary["first_prompt_ms"]["at_least_10_percent_better_with_95_ci"])
         self.assertTrue(summary["first_prompt_to_frame_ms"]["at_least_10_percent_better_with_95_ci"])
         self.assertTrue(summary["wayland_frame_callback_ms"]["at_least_10_percent_better_with_95_ci"])
+        self.assertTrue(summary["process_to_prompt_frame_ms"]["at_least_10_percent_better_with_95_ci"])
+        self.assertTrue(summary["process_to_wayland_frame_callback_ms"]["at_least_10_percent_better_with_95_ci"])
+
+    def test_cumulative_metrics_bootstrap_each_pair_total(self):
+        pairs = []
+        for iteration in range(30):
+            pairs.append(
+                {
+                    "before": {
+                        "first_prompt_ms": 100.0 + iteration,
+                        "first_prompt_to_frame_ms": 4.0 + (iteration % 5),
+                        "wayland_frame_callback_ms": 18.0 + (iteration % 7),
+                    },
+                    "after": {
+                        "first_prompt_ms": 96.0 + iteration * 0.8,
+                        "first_prompt_to_frame_ms": 8.0 + (iteration % 3),
+                        "wayland_frame_callback_ms": 22.0 + (iteration % 4),
+                    },
+                }
+            )
+
+        seed = 49_031
+        summary = pair.summarize_pairs(pairs, wayland_frame_callback=True, seed=seed)
+        for offset, (name, tail) in enumerate(
+            (
+                (pair.PROCESS_TO_PROMPT_FRAME_METRIC, "first_prompt_to_frame_ms"),
+                (pair.PROCESS_TO_WAYLAND_CALLBACK_METRIC, "wayland_frame_callback_ms"),
+            ),
+            start=3,
+        ):
+            before = [row["before"]["first_prompt_ms"] + row["before"][tail] for row in pairs]
+            after = [row["after"]["first_prompt_ms"] + row["after"][tail] for row in pairs]
+            expected = pair._startup_pair.summarize_metric(
+                before, after, lower_is_better=True, seed=seed + offset
+            )
+            self.assertEqual(summary[name], expected)
+
+    def test_prompt_frame_total_is_available_without_wayland_measurement(self):
+        pairs = [
+            {
+                "before": {"first_prompt_ms": 100.0, "first_prompt_to_frame_ms": 10.0},
+                "after": {"first_prompt_ms": 95.0, "first_prompt_to_frame_ms": 12.0},
+            }
+            for _ in range(30)
+        ]
+        summary = pair.summarize_pairs(pairs, wayland_frame_callback=False, seed=1)
+        self.assertEqual(summary["process_to_prompt_frame_ms"]["before_median"], 110.0)
+        self.assertEqual(summary["process_to_prompt_frame_ms"]["after_median"], 107.0)
+        self.assertNotIn("process_to_wayland_frame_callback_ms", summary)
 
 
 if __name__ == "__main__":

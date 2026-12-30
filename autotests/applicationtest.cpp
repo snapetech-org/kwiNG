@@ -117,6 +117,7 @@ private Q_SLOTS:
     void secondWindowFirstShortcutLatency();
     void secondWindowActionsOnDemand();
     void presetActionsLoadAfterFirstFrame();
+    void windowActionsLoadOnFirstUse();
     void keyToolBarLazyInitialization();
     void gettingStartedTour();
     void closePaneButton_data();
@@ -696,10 +697,18 @@ void ApplicationTest::secondWindowFirstShortcutLatency()
 
     auto *firstPaneActionsLoader = firstWindow->findChild<QObject *>(QStringLiteral("paneActionsLoader"));
     QVERIFY(firstPaneActionsLoader);
-    QTRY_VERIFY(firstPaneActionsLoader->property("item").value<QObject *>());
     auto *firstWindowActionsLoader = firstWindow->findChild<QObject *>(QStringLiteral("windowActionsLoader"));
-    if (firstWindowActionsLoader)
-        QTRY_VERIFY(firstWindowActionsLoader->property("item").value<QObject *>());
+    QVERIFY(firstWindowActionsLoader);
+    QVERIFY(!firstPaneActionsLoader->property("item").value<QObject *>());
+    QVERIFY(!firstWindowActionsLoader->property("item").value<QObject *>());
+
+    QTest::keyClick(firstWindow, Qt::Key_P, Qt::ControlModifier | Qt::ShiftModifier);
+    auto *firstPicker = firstWindow->findChild<QObject *>(QStringLiteral("actionPicker"));
+    QTRY_VERIFY(firstPicker && firstPicker->property("opened").toBool());
+    QTRY_VERIFY(firstPaneActionsLoader->property("item").value<QObject *>());
+    QTRY_VERIFY(firstWindowActionsLoader->property("item").value<QObject *>());
+    QVERIFY(QMetaObject::invokeMethod(firstPicker, "close"));
+    QTRY_VERIFY(firstWindow->property("terminalActionsEnabled").toBool());
 
     QPointer<QQuickWindow> secondWindow{fixture.windows.launch(fixture.shell())};
     QVERIFY(secondWindow);
@@ -825,6 +834,51 @@ void ApplicationTest::presetActionsLoadAfterFirstFrame()
     QVERIFY(presetActionsLoader->property("item").value<QObject *>());
 }
 
+void ApplicationTest::windowActionsLoadOnFirstUse()
+{
+    ApplicationFixture fixture;
+    QVERIFY(fixture.prepareShell());
+    QPointer<QQuickWindow> window{fixture.windows.launch(fixture.shell())};
+    QVERIFY(window);
+
+    auto *windowActionsLoader = window->findChild<QObject *>(QStringLiteral("windowActionsLoader"));
+    QVERIFY(windowActionsLoader);
+    QVERIFY(!windowActionsLoader->property("active").toBool());
+    QVERIFY(!windowActionsLoader->property("item").value<QObject *>());
+
+    QSignalSpy frameSpy{window, &QQuickWindow::frameSwapped};
+    QVERIFY(QTest::qWaitForWindowExposed(window));
+    QTRY_VERIFY_WITH_TIMEOUT(frameSpy.count() > 0, 5000);
+    QTRY_VERIFY(window->property("terminalActionsEnabled").toBool());
+    QTRY_VERIFY(qobject_cast<TerminalView *>(window->activeFocusItem()));
+    QVERIFY(!windowActionsLoader->property("active").toBool());
+    QVERIFY(!windowActionsLoader->property("item").value<QObject *>());
+
+    auto *terminal = qobject_cast<TerminalView *>(window->activeFocusItem());
+    QVERIFY(terminal);
+    QSignalSpy outputSpy{terminal->session(), &Session::outputChunkReceived};
+    QTest::keyClick(window, Qt::Key_Z);
+    QTRY_VERIFY([&] {
+        for (const auto &arguments : outputSpy) {
+            if (arguments.size() == 1 && arguments.constFirst().toByteArray().contains('z'))
+                return true;
+        }
+        return false;
+    }());
+    QVERIFY(!windowActionsLoader->property("active").toBool());
+    QVERIFY(!windowActionsLoader->property("item").value<QObject *>());
+
+    QTest::keyClick(window, Qt::Key_P, Qt::ControlModifier | Qt::ShiftModifier);
+    QObject *picker{};
+    QTRY_VERIFY([&] {
+        picker = window->findChild<QObject *>(QStringLiteral("actionPicker"));
+        return picker && picker->property("opened").toBool();
+    }());
+    QTRY_VERIFY(windowActionsLoader->property("active").toBool());
+    QTRY_VERIFY(windowActionsLoader->property("item").value<QObject *>());
+    QVERIFY(windowActionsLoader->property("item").value<QObject *>()->findChild<QObject *>(QStringLiteral("newTabAction")));
+}
+
 void ApplicationTest::keyToolBarLazyInitialization()
 {
     ApplicationFixture fixture;
@@ -863,6 +917,14 @@ void ApplicationTest::gettingStartedTour()
     QTRY_VERIFY(hint->property("visible").toBool());
     QTRY_VERIFY(window->property("terminalActionsEnabled").toBool());
     QVERIFY(!window->findChild<QObject *>(QStringLiteral("gettingStartedDialog")));
+
+    // The first shortcut initializes window actions now that the startup frame no longer does.
+    QTest::keyClick(window, Qt::Key_P, Qt::ControlModifier | Qt::ShiftModifier);
+    auto *picker = window->findChild<QObject *>(QStringLiteral("actionPicker"));
+    QTRY_VERIFY(picker && picker->property("opened").toBool());
+    QVERIFY(QMetaObject::invokeMethod(picker, "close"));
+    QTRY_VERIFY(window->property("terminalActionsEnabled").toBool());
+
     auto *windowActionsLoader = window->findChild<QObject *>(QStringLiteral("windowActionsLoader"));
     QVERIFY(windowActionsLoader);
     QTRY_VERIFY(windowActionsLoader->property("item").value<QObject *>());

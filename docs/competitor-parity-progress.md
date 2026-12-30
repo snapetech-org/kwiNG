@@ -2133,3 +2133,89 @@ The stream fixture checks the new mark event separately from unchanged VT bytes.
   match the first launch. `bash -n` and task-local mocks passed for both a
   stable process and a changed PID. Hosted validation of this correction is
   still pending. Physical screen-reader qualification also remains open.
+
+### December 30 main integration and cumulative prompt accounting
+
+- The direct-main integration at `30aeda65` keeps K01's deferred action work
+  and fixes BSD Rust target storage: NetBSD and OpenBSD now put Cargo output in
+  the checked-out workspace backed by NFS, rather than filling the guest's
+  temporary filesystem. Local headless Release CTest passed **67/67**; the
+  pre-follow-up benchmark suite passed **63/63**. Linux, Fedora RPM, Flatpak,
+  embedded-console and comparative workflows passed at that head in runs
+  `52705001911`, `52705001878`, `52705001826`, `52705001870` and
+  `52705001914`. FreeBSD passed in BSD run `52705001942`; its NetBSD job failed
+  after building the Ghostty static library because the expected public header
+  was absent from the NFS-backed output directory. The failure log is retained
+  at `/home/keith/.codex/task-scratch/kwing-fullscope-20261224-f709952/ci/slint-bsd-main-52705001942-netbsd-failure.log`.
+- The hosted paired comparison of `d53c6d0` to `30aeda65` in run
+  `52705542977` completed 120 startup pairs, 30 moved-row snapshot pairs and
+  30 headless Weston prompt pairs. Startup-to-child changed **+0.28%** (95%
+  CI **[-0.43%, +0.90%]**), app first frame **-0.05%** (**[-0.48%, +0.59%]**),
+  and second-window ready **-7.15%** (**[-8.71%, -6.63%]**). None reaches the
+  10% K01 bar.
+- Prompt receipt improved **2.95%** (95% CI **[-4.93%, -0.99%]**), while the
+  interval after prompt receipt to app `frameSwapped` increased **101.84%**
+  (**[+43.46%, +151.85%]**) and the prompt-to-Wayland-callback interval
+  increased **24.29%** (**[+9.88%, +33.48%]**). The paired qualifier now
+  reports per-trial cumulative sums as well: process start to the next app
+  frame changed **-1.35%** (95% CI **[-3.33%, +1.53%]**) and the composite
+  process-to-Wayland-callback estimate **-0.83%** (**[-3.06%, +1.51%]**).
+  Both cumulative intervals span zero. The raw post-prompt waits stay in the
+  report and the comparison does not qualify as a performance win.
+- The cumulative-reporting change and regression coverage passed all
+  **65/65** benchmark unit tests headlessly. Logs and original hosted records
+  are retained at
+  `/home/keith/.codex/task-scratch/kwing-fullscope-20261224-f709952/kwing1-prompt-cumulative-benchmark-tests.log`
+  and
+  `/home/keith/.codex/task-scratch/kwing-fullscope-20261224-f709952/hosted-paired-main-d53c6d0-to-30aeda65/`.
+- The NetBSD failure did not reproduce the original temporary-filesystem
+  exhaustion: the library archive existed, but Zig had not installed
+  `include/ghostty/vt.h`. The vendored build now copies the complete public
+  header tree from the same pinned Ghostty source when the install directory
+  lacks `vt.h`, then continues to publish the include path. The fallback's
+  isolated filesystem tests passed **2/2**, and the headless Slint library
+  suite passed **55/55** with `SLINT_EMIT_DEBUG_INFO=1`. Logs are retained at
+  `/home/keith/.codex/task-scratch/kwing-fullscope-20261224-f709952/kwing1-netbsd-ghostty-header-fallback-cargo-test-debug-info.log`
+  and
+  `/home/keith/.codex/task-scratch/kwing-fullscope-20261224-f709952/ghostty-header-fallback-tests.log`.
+- Both Slint workflow concurrency groups now keep active public hosted runner
+  jobs intact and queue the next main matrix. The selected OS and architecture
+  classes are unchanged; exact-head CI validation will cover the workflow
+  revision.
+- The first local Slint test attempt omitted `SLINT_EMIT_DEBUG_INFO=1` and
+  failed five accessibility-tree assertions. The corrected environment passed
+  all 55 tests; the initial failure log remains at
+  `/home/keith/.codex/task-scratch/kwing-fullscope-20261224-f709952/kwing1-netbsd-ghostty-header-fallback-cargo-test.log`.
+- K01 remains open for a 10% paired win, named-reference cold and warm launch,
+  first usable prompt and physical presentation, multi-pane/idle budgets and
+  native hardware qualification. The remaining cross-platform CI, accessibility
+  runs and broader provider/platform evidence also remain release work.
+
+### December 30 deferred Kirigami settings import
+
+- The desktop settings host was already created on demand, but `Main.qml` still
+  statically imported Kirigami Addons' `ConfigurationView`; the profiler showed
+  its QML compiling during startup. The follow-up removes that import from the
+  main window and places the existing settings host and module definitions in
+  `SettingsViewHost.qml`. `Main.qml` sets that source on the first settings
+  request, then activates the loader. CMake includes the new QML file.
+- The existing `application-firstToolLatency` case still opens the Appearance
+  module and checks that it becomes visible. The headless Release CTest suite
+  passed **66/66** after regenerating the 127-action inventory, and the focused
+  `action-route-inventory` test passed. A Debug QML Profiler trace confirms
+  `ConfigurationView.qml` has no startup compile event; profiler timings are
+  not used as Release performance evidence.
+- The randomized local screening used 10 pairs for each of four startup
+  workloads. Launch-to-child changed **-2.62%** (95% CI
+  **[-3.97%, +1.71%]**) and app first frame changed **-0.70%**
+  (**[-5.86%, +3.71%]**). A separate 30-pair Appearance first-tool probe
+  changed **+2.23%** (95% bootstrap CI **[-1.57%, +9.66%]**). These results
+  show no 10% K01 performance win; the change remains an on-demand object and
+  dependency-lifetime improvement. K01 remains open.
+- Release build and full CTest logs, randomized screening, first-tool pairs,
+  and the QML trace are retained at:
+  `/home/keith/.codex/task-scratch/kwing-fullscope-20261224-f709952/k01-dynamic-settings-candidate-build-final.log`,
+  `/home/keith/.codex/task-scratch/kwing-fullscope-20261224-f709952/k01-dynamic-settings-candidate-ctest-final.log`,
+  `/home/keith/.codex/task-scratch/kwing-fullscope-20261224-f709952/k01-dynamic-settings-screen-10/paired-startup.json`,
+  `/home/keith/.codex/task-scratch/kwing-fullscope-20261224-f709952/k01-dynamic-settings-first-tool-paired-30.json`,
+  and `/home/keith/.codex/task-scratch/kwing-fullscope-20261224-f709952/kwing1-candidate-main-qml-profile.qzt`.

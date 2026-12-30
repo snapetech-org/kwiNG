@@ -63,7 +63,7 @@ if(BUILD_APP)
             keyboardTabsAndSearch inputMethodComposition actionPicker
             startupStartsShellBeforeQml startupStartsRequestedCommandBeforeQml actionPickerFirstInput
             firstInputLatency firstShortcutLatency firstToolLatency secondWindowLatency secondWindowFirstShortcutLatency
-            secondWindowActionsOnDemand presetActionsLoadAfterFirstFrame keyToolBarLazyInitialization
+            secondWindowActionsOnDemand presetActionsLoadAfterFirstFrame windowActionsLoadOnFirstUse keyToolBarLazyInitialization
             keyboardPanes closePaneButton detachPreservesSession pastePreview gettingStartedTour desktopWallpaperFallback
             desktopWallpaperPreferences desktopWallpaperReuse)
         add_test(NAME application-${workflow}

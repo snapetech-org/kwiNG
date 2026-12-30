@@ -118,6 +118,7 @@ if(BUILD_APP)
         declarative/GettingStartedDialog.qml
         declarative/GuideFailure.qml
         declarative/CommandDraft.qml
+        declarative/SettingsViewHost.qml
         declarative/RunbookExecutionDialog.qml
         declarative/SshConnections.qml
         declarative/WorkspacesDialog.qml

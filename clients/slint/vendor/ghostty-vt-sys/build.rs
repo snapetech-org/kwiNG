@@ -46,6 +46,8 @@ use sha2::{Digest, Sha256};
 
 #[path = "build/compiler_rt.rs"]
 mod compiler_rt;
+#[path = "build/header.rs"]
+mod header;
 #[path = "build/source.rs"]
 mod source;
 #[path = "build/targets.rs"]
@@ -943,8 +945,24 @@ fn build_tree(src: &Path, lock: &Lock, target: &str) {
     // The freestanding Zig target produces the static archive but doesn't
     // install C headers; this crate uses its checked-in Rust FFI bindings.
     if target != "wasm32-unknown-unknown" {
+        let header = include_dir.join("ghostty").join("vt.h");
+        if !header.is_file() {
+            let source_headers = src.join("include").join("ghostty");
+            match header::install_if_missing(&source_headers, &include_dir.join("ghostty")) {
+                Ok(true) => println!(
+                    "cargo:warning=Zig omitted public headers; copied the pinned source headers to {}",
+                    include_dir.display()
+                ),
+                Ok(false) => {}
+                Err(error) => panic!(
+                    "failed to copy pinned public headers from {} to {}: {error}",
+                    source_headers.display(),
+                    include_dir.display()
+                ),
+            }
+        }
         assert!(
-            include_dir.join("ghostty").join("vt.h").exists(),
+            header.is_file(),
             "zig build did not install headers in {}",
             include_dir.display()
         );

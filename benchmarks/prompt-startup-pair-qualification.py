@@ -28,6 +28,8 @@ _startup_pair = load_module("startup_pair_qualification", "startup-pair-qualific
 
 BASE_METRICS = ("first_prompt_ms", "first_prompt_to_frame_ms")
 WAYLAND_METRIC = "wayland_frame_callback_ms"
+PROCESS_TO_PROMPT_FRAME_METRIC = "process_to_prompt_frame_ms"
+PROCESS_TO_WAYLAND_CALLBACK_METRIC = "process_to_wayland_frame_callback_ms"
 
 
 def sha256(path: Path) -> str:
@@ -66,10 +68,32 @@ def summarize_pairs(
     pairs: list[dict[str, object]], *, wayland_frame_callback: bool, seed: int
 ) -> dict[str, object]:
     summary: dict[str, object] = {}
-    for offset, metric in enumerate(metric_names(wayland_frame_callback)):
+    raw_metrics = metric_names(wayland_frame_callback)
+    for offset, metric in enumerate(raw_metrics):
         before = [float(pair["before"][metric]) for pair in pairs]
         after = [float(pair["after"][metric]) for pair in pairs]
         summary[metric] = _startup_pair.summarize_metric(
+            before,
+            after,
+            lower_is_better=True,
+            seed=seed + offset,
+        )
+
+    derived_metrics = [
+        (PROCESS_TO_PROMPT_FRAME_METRIC, "first_prompt_to_frame_ms"),
+    ]
+    if wayland_frame_callback:
+        derived_metrics.append((PROCESS_TO_WAYLAND_CALLBACK_METRIC, WAYLAND_METRIC))
+    for offset, (name, after_prompt_metric) in enumerate(derived_metrics, start=len(raw_metrics)):
+        before = [
+            float(pair["before"]["first_prompt_ms"]) + float(pair["before"][after_prompt_metric])
+            for pair in pairs
+        ]
+        after = [
+            float(pair["after"]["first_prompt_ms"]) + float(pair["after"][after_prompt_metric])
+            for pair in pairs
+        ]
+        summary[name] = _startup_pair.summarize_metric(
             before,
             after,
             lower_is_better=True,
@@ -162,7 +186,9 @@ def main() -> int:
         "measurement": (
             "first_prompt_ms ends when kwiNG receives prompt bytes; "
             "first_prompt_to_frame_ms is the app's next QQuickWindow::frameSwapped; "
-            "wayland_frame_callback_ms is the matched wl_surface.frame callback after commit."
+            "wayland_frame_callback_ms is the matched wl_surface.frame callback after commit. "
+            "process_to_prompt_frame_ms adds first_prompt_ms and first_prompt_to_frame_ms within each trial; "
+            "process_to_wayland_frame_callback_ms adds first_prompt_ms and wayland_frame_callback_ms within each trial."
         ),
         "platform": platform.platform(),
         "machine": platform.machine(),
@@ -190,8 +216,9 @@ def main() -> int:
         "caveat": (
             "Prompt time ends at app receipt of prompt bytes, not glyph presentation or first usable input. "
             "frameSwapped is app-internal. A Wayland frame callback is compositor pacing acknowledgment, "
-            "not wp_presentation feedback or physical scanout. A headless Weston result does not qualify "
-            "a named reference display or native hardware."
+            "not wp_presentation feedback or physical scanout. Cumulative metrics are paired sums of "
+            "separately measured intervals; the Wayland total is a composite, not one end-to-end clock "
+            "sample. A headless Weston result does not qualify a named reference display or native hardware."
         ),
     }
     options.out.parent.mkdir(parents=True, exist_ok=True)
