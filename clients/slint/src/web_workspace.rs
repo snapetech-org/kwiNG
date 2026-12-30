@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use crate::{
-    MainWindow, WorkspacePane, WorkspaceTab, host_keys, pane_layout::Direction,
+    MainWindow, WorkspaceDivider, WorkspacePane, WorkspaceTab, host_keys, pane_layout::Direction,
     pane_layout::Orientation, pane_layout::PaneTemplate, terminal_core::TerminalCore,
     terminal_grid, update_history, update_review, update_terminal_view, web_accessibility,
     workspace_layouts, workspace_order,
@@ -211,6 +211,14 @@ impl BrowserWorkspace {
         self.pane_layout.placements()
     }
 
+    fn pane_dividers(&self) -> Vec<crate::pane_layout::Divider> {
+        self.pane_layout.dividers()
+    }
+
+    fn adjust_divider(&mut self, id: usize, amount: f32) -> bool {
+        self.pane_layout.adjust_divider(id, amount)
+    }
+
     fn layout_template(&self) -> (PaneTemplate, usize) {
         (self.pane_layout.template(), self.pane_layout.active_index())
     }
@@ -391,6 +399,20 @@ fn refresh_tabs(window: &MainWindow, workspace: &BrowserWorkspace) {
 
 fn refresh_workspace_panes(window: &MainWindow, workspace: &BrowserWorkspace) {
     let placements = workspace.pane_placements();
+    let dividers = workspace
+        .pane_dividers()
+        .into_iter()
+        .map(|divider| WorkspaceDivider {
+            id: divider.id as i32,
+            vertical: matches!(divider.orientation, Orientation::Horizontal),
+            x: divider.rect.x,
+            y: divider.rect.y,
+            width: divider.rect.width,
+            height: divider.rect.height,
+            extent: divider.extent,
+        })
+        .collect::<Vec<_>>();
+    window.set_workspace_dividers(Rc::new(slint::VecModel::from(dividers)).into());
     if placements.len() < 2 {
         window.set_workspace_panes(
             Rc::new(slint::VecModel::from(Vec::<WorkspacePane>::new())).into(),
@@ -672,6 +694,21 @@ pub fn run(window: &MainWindow) -> slint::Timer {
             return;
         }
         refresh_tabs(&window, &workspace);
+    });
+
+    let drag_workspace = Rc::clone(&workspace);
+    let drag_window = window.as_weak();
+    window.on_drag_workspace_divider(move |id, amount| {
+        let Some(window) = drag_window.upgrade() else {
+            return;
+        };
+        if id < 0 {
+            return;
+        }
+        let mut workspace = drag_workspace.borrow_mut();
+        if workspace.adjust_divider(id as usize, amount) {
+            refresh_tabs(&window, &workspace);
+        }
     });
 
     let restore_workspace = Rc::clone(&workspace);

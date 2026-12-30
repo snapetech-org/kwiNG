@@ -49,6 +49,14 @@ pub struct Rect {
     pub height: f32,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Divider {
+    pub id: usize,
+    pub orientation: Orientation,
+    pub rect: Rect,
+    pub extent: f32,
+}
+
 impl Rect {
     fn center(self) -> (f32, f32) {
         (self.x + self.width / 2.0, self.y + self.height / 2.0)
@@ -223,6 +231,27 @@ impl PaneLayout {
         self.root.adjust_split(self.active_id, direction, amount)
     }
 
+    pub fn adjust_divider(&mut self, id: usize, amount: f32) -> bool {
+        if !amount.is_finite() || amount == 0.0 {
+            return false;
+        }
+        self.root.adjust_divider(id, &mut 0, amount)
+    }
+
+    pub fn dividers(&self) -> Vec<Divider> {
+        let mut dividers = Vec::new();
+        self.root.dividers(
+            Rect {
+                x: 0.0,
+                y: 0.0,
+                width: 1.0,
+                height: 1.0,
+            },
+            &mut dividers,
+        );
+        dividers
+    }
+
     pub fn placements(&self) -> Vec<(i32, Rect)> {
         let mut placements = Vec::new();
         self.root.place(
@@ -274,6 +303,99 @@ impl Node {
             }
             PaneTemplate::Split { .. } => None,
         }
+    }
+
+    fn dividers(&self, rect: Rect, result: &mut Vec<Divider>) {
+        let Self::Split {
+            orientation,
+            ratio,
+            first,
+            second,
+        } = self
+        else {
+            return;
+        };
+        match orientation {
+            Orientation::Horizontal => {
+                let first_width = rect.width * ratio;
+                let id = result.len();
+                result.push(Divider {
+                    id,
+                    orientation: *orientation,
+                    rect: Rect {
+                        x: rect.x + first_width,
+                        y: rect.y,
+                        width: 0.0,
+                        height: rect.height,
+                    },
+                    extent: rect.width,
+                });
+                first.dividers(
+                    Rect {
+                        width: first_width,
+                        ..rect
+                    },
+                    result,
+                );
+                second.dividers(
+                    Rect {
+                        x: rect.x + first_width,
+                        width: rect.width - first_width,
+                        ..rect
+                    },
+                    result,
+                );
+            }
+            Orientation::Vertical => {
+                let first_height = rect.height * ratio;
+                let id = result.len();
+                result.push(Divider {
+                    id,
+                    orientation: *orientation,
+                    rect: Rect {
+                        x: rect.x,
+                        y: rect.y + first_height,
+                        width: rect.width,
+                        height: 0.0,
+                    },
+                    extent: rect.height,
+                });
+                first.dividers(
+                    Rect {
+                        height: first_height,
+                        ..rect
+                    },
+                    result,
+                );
+                second.dividers(
+                    Rect {
+                        y: rect.y + first_height,
+                        height: rect.height - first_height,
+                        ..rect
+                    },
+                    result,
+                );
+            }
+        }
+    }
+
+    fn adjust_divider(&mut self, wanted: usize, current: &mut usize, amount: f32) -> bool {
+        let Self::Split {
+            ratio,
+            first,
+            second,
+            ..
+        } = self
+        else {
+            return false;
+        };
+        if *current == wanted {
+            *ratio = (*ratio + amount).clamp(MIN_SPLIT_RATIO, MAX_SPLIT_RATIO);
+            return true;
+        }
+        *current += 1;
+        first.adjust_divider(wanted, current, amount)
+            || second.adjust_divider(wanted, current, amount)
     }
 
     fn collect(&self, panes: &mut Vec<i32>) {

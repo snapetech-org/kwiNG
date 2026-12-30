@@ -155,7 +155,8 @@ layout. On desktop each split starts a local shell; on mobile and browser/TV it
 opens an empty session that you can connect. Pane focus follows the session
 tabs and the directional focus actions. Search **Expand current pane** or
 **Shrink current pane** in **Actions** to adjust the divider in five-percent
-steps. Each visible pane keeps its own output, scrollback and search state.
+steps, or drag a divider directly. Each visible pane keeps its own output,
+scrollback and search state.
 Scrolling, terminal mouse reporting, hyperlinks, selection review and terminal
 graphics are available inside panes. Closing a pane uses the usual tab-close
 review. Selecting a session outside the visible split layout shows that

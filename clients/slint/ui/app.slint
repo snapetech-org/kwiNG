@@ -151,6 +151,16 @@ export struct WorkspacePane {
     images: [TerminalImage],
 }
 
+export struct WorkspaceDivider {
+    id: int,
+    vertical: bool,
+    x: float,
+    y: float,
+    width: float,
+    height: float,
+    extent: float,
+}
+
 export struct WorkspaceAction {
     id: string,
     label: string,
@@ -374,6 +384,45 @@ component WorkspaceTerminalPane inherits Rectangle {
     }
 }
 
+component WorkspacePaneDivider inherits Rectangle {
+    in property <int> divider-id: 0;
+    in property <bool> vertical: true;
+    in property <length> split-extent: 1px;
+    in property <color> divider-color: #394453;
+    in property <color> active-divider-color: #65c8ff;
+    callback resize-divider(int, float);
+    private property <bool> dragging: false;
+    private property <float> last-pointer: 0;
+    background: root.dragging ? root.active-divider-color : root.divider-color;
+    accessible-role: region;
+    accessible-label: "Pane divider. Drag to resize, or use pane resize actions.";
+    accessible-id: "workspace-pane-divider-" + root.divider-id;
+    TouchArea {
+        pointer-event(event) => {
+            let pointer = root.vertical
+                ? (root.x + self.mouse-x) / 1px
+                : (root.y + self.mouse-y) / 1px;
+            if (event.kind == PointerEventKind.down) {
+                root.dragging = true;
+                root.last-pointer = pointer;
+                return EventResult.accept;
+            }
+            if (event.kind == PointerEventKind.move && root.dragging) {
+                let extent = root.split-extent / 1px;
+                let amount = (pointer - root.last-pointer) / max(1.0, extent);
+                root.last-pointer = pointer;
+                root.resize-divider(root.divider-id, amount);
+                return EventResult.accept;
+            }
+            if (event.kind == PointerEventKind.up && root.dragging) {
+                root.dragging = false;
+                return EventResult.accept;
+            }
+            EventResult.reject
+        }
+    }
+}
+
 export component MainWindow inherits Window {
     title: "kwiNG";
     preferred-width: 1120px;
@@ -433,6 +482,7 @@ export component MainWindow inherits Window {
     in property <bool> workspace-tabs-supported: false;
     in-out property <[WorkspaceTab]> workspace-tabs: [];
     in-out property <[WorkspacePane]> workspace-panes: [];
+    in-out property <[WorkspaceDivider]> workspace-dividers: [];
     in-out property <int> active-workspace-tab-id: 0;
     in-out property <int> active-workspace-tab-index: 0;
     in-out property <bool> workspace-can-move-left: false;
@@ -461,6 +511,7 @@ export component MainWindow inherits Window {
     callback split-workspace-pane(int);
     callback focus-workspace-pane(int);
     callback resize-workspace-pane(int, float);
+    callback drag-workspace-divider(int, float);
     callback save-workspace-layout(string);
     callback restore-workspace-layout(string);
     callback remove-workspace-layout(string);
@@ -1668,6 +1719,23 @@ export component MainWindow inherits Window {
                                     action, button, control, alt, shift);
                             }
                             }
+                        }
+                        for divider in root.workspace-dividers: WorkspacePaneDivider {
+                            visible: root.workspace-panes.length > 1;
+                            x: divider.vertical
+                                ? divider.x * terminal-area.width - 4px
+                                : divider.x * terminal-area.width;
+                            y: divider.vertical
+                                ? divider.y * terminal-area.height
+                                : divider.y * terminal-area.height - 4px;
+                            width: divider.vertical ? 8px : divider.width * terminal-area.width;
+                            height: divider.vertical ? divider.height * terminal-area.height : 8px;
+                            divider-id: divider.id;
+                            vertical: divider.vertical;
+                            split-extent: divider.extent * (divider.vertical ? terminal-area.width : terminal-area.height);
+                            divider-color: root.border-color;
+                            active-divider-color: root.accent-color;
+                            resize-divider(id, amount) => { root.drag-workspace-divider(id, amount); }
                         }
                         TouchArea {
                             mouse-cursor: text;

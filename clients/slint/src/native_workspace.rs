@@ -3,7 +3,7 @@
 
 use crate::session::{SessionTransport, TransportState};
 use crate::{
-    MainWindow, WorkspacePane, WorkspaceTab, host_keys, pane_layout::Direction,
+    MainWindow, WorkspaceDivider, WorkspacePane, WorkspaceTab, host_keys, pane_layout::Direction,
     pane_layout::Orientation, pane_layout::PaneTemplate, private_key_import,
     terminal_core::TerminalCore, terminal_grid, update_history, update_review,
     update_terminal_view, workspace_layouts, workspace_order,
@@ -214,6 +214,14 @@ impl NativeWorkspace {
 
     pub fn pane_placements(&self) -> Vec<(i32, crate::pane_layout::Rect)> {
         self.pane_layout.placements()
+    }
+
+    pub fn pane_dividers(&self) -> Vec<crate::pane_layout::Divider> {
+        self.pane_layout.dividers()
+    }
+
+    pub fn adjust_divider(&mut self, id: usize, amount: f32) -> bool {
+        self.pane_layout.adjust_divider(id, amount)
     }
 
     pub fn layout_template(&self) -> (PaneTemplate, usize) {
@@ -764,6 +772,21 @@ pub fn run(window: &MainWindow) -> anyhow::Result<slint::Timer> {
             return;
         }
         refresh_tabs(&window, &mut workspace);
+    });
+
+    let drag_workspace = Rc::clone(&workspace);
+    let drag_window = window.as_weak();
+    window.on_drag_workspace_divider(move |id, amount| {
+        let Some(window) = drag_window.upgrade() else {
+            return;
+        };
+        if id < 0 {
+            return;
+        }
+        let mut workspace = drag_workspace.borrow_mut();
+        if workspace.adjust_divider(id as usize, amount) {
+            refresh_tabs(&window, &mut workspace);
+        }
     });
 
     let restore_workspace = Rc::clone(&workspace);
@@ -1665,6 +1688,20 @@ fn refresh_tabs(window: &MainWindow, workspace: &mut NativeWorkspace) {
 
 fn refresh_workspace_panes(window: &MainWindow, workspace: &mut NativeWorkspace) {
     let placements = workspace.pane_placements();
+    let dividers = workspace
+        .pane_dividers()
+        .into_iter()
+        .map(|divider| WorkspaceDivider {
+            id: divider.id as i32,
+            vertical: matches!(divider.orientation, Orientation::Horizontal),
+            x: divider.rect.x,
+            y: divider.rect.y,
+            width: divider.rect.width,
+            height: divider.rect.height,
+            extent: divider.extent,
+        })
+        .collect::<Vec<_>>();
+    window.set_workspace_dividers(Rc::new(slint::VecModel::from(dividers)).into());
     if placements.len() < 2 {
         window.set_workspace_panes(
             Rc::new(slint::VecModel::from(Vec::<WorkspacePane>::new())).into(),
