@@ -9,6 +9,7 @@
 #include <KConfigGroup>
 #include <KSharedConfig>
 #include <QByteArray>
+#include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -154,8 +155,31 @@ void TerminalPresetsTest::presetPersistenceAndOwnership()
                  .value(QStringLiteral("appearance")).toObject().value(QStringLiteral("hidden")).toBool(), true);
     QVERIFY(loaded->unfocusedBackgroundImageOverride);
     QCOMPARE(loaded->unfocusedBackgroundImage, unfocusedBackgroundImage);
+    const QVariantList shellMappings{
+        QVariantMap{{QStringLiteral("presetName"), QStringLiteral("Shell")},
+                    {QStringLiteral("shortcut"), QStringLiteral("Ctrl+Alt+I")},
+                    {QStringLiteral("actionId"), QStringLiteral("terminal_send_text")},
+                    {QStringLiteral("text"), QStringLiteral("ssh build-host.example")}},
+        QVariantMap{{QStringLiteral("presetName"), QStringLiteral("Shell")},
+                    {QStringLiteral("shortcut"), QStringLiteral("Ctrl+Alt+P")},
+                    {QStringLiteral("matchMode"), QStringLiteral("physical")},
+                    {QStringLiteral("nativeScanCode"), 30},
+                    {QStringLiteral("modifiers"), (Qt::ControlModifier | Qt::AltModifier).toInt()},
+                    {QStringLiteral("actionId"), QStringLiteral("terminal_send_key")},
+                    {QStringLiteral("forwardKey"), QStringLiteral("Shift+F1")}}};
+    QVERIFY(settings.saveProfileKeyboardMappings(shellMappings).isEmpty());
     const auto portable = presets.portablePreset(QStringLiteral("Shell"), true, true, true, true);
     QCOMPARE(QJsonDocument::fromJson(portable).object().value(QStringLiteral("version")).toInt(), 17);
+    QVERIFY(!QJsonDocument::fromJson(portable).object().contains(QStringLiteral("profileKeyboardMappings")));
+    const auto portableWithMappings = presets.portablePreset(QStringLiteral("Shell"), true, true, true, true, true);
+    const auto portableWithMappingsDocument = QJsonDocument::fromJson(portableWithMappings).object();
+    QCOMPARE(portableWithMappingsDocument.value(QStringLiteral("version")).toInt(), 18);
+    QCOMPARE(portableWithMappingsDocument.value(QStringLiteral("profileKeyboardMappings")).toArray().size(), 2);
+    const auto exportReview = presets.reviewPresetExport(QStringLiteral("Shell"), true, true, true, true, true);
+    QVERIFY(exportReview.value(QStringLiteral("valid")).toBool());
+    QCOMPARE(exportReview.value(QStringLiteral("profileKeyboardMappingCount")).toInt(), 2);
+    QCOMPARE(exportReview.value(QStringLiteral("revision")).toString().toLatin1(),
+             QCryptographicHash::hash(portableWithMappings, QCryptographicHash::Sha256).toHex());
     auto version14 = QJsonDocument::fromJson(portable).object();
     auto version14Appearance = version14.value(QStringLiteral("appearance")).toObject();
     version14Appearance.remove(QStringLiteral("icon"));
@@ -172,7 +196,9 @@ void TerminalPresetsTest::presetPersistenceAndOwnership()
     QCOMPARE(oldPortableReview.value(QStringLiteral("unfocusedUseAcrylic")).toInt(), -1);
     QCOMPARE(oldPortableReview.value(QStringLiteral("retroTerminalEffect")).toInt(), -1);
     QCOMPARE(oldPortableReview.value(QStringLiteral("unfocusedRetroTerminalEffect")).toInt(), -1);
-    const auto portableReview = presets.reviewPortablePreset(portable);
+    const auto portableReview = presets.reviewPortablePreset(portableWithMappings);
+    QVERIFY(portableReview.value(QStringLiteral("hasProfileKeyboardMappings")).toBool());
+    QCOMPARE(portableReview.value(QStringLiteral("profileKeyboardMappingCount")).toInt(), 2);
     QCOMPARE(portableReview.value(QStringLiteral("unfocusedColorScheme")).toString(), QStringLiteral("user:Unfocused.colorscheme"));
     QCOMPARE(portableReview.value(QStringLiteral("fontWeight")).toInt(), 750);
     QCOMPARE(portableReview.value(QStringLiteral("fontFeatures")).toMap().value(QStringLiteral("ss01")).toInt(), 1);
@@ -207,7 +233,25 @@ void TerminalPresetsTest::presetPersistenceAndOwnership()
         return entry.toMap().value(QStringLiteral("name")).toString() == QLatin1String("Shell");
     }));
 
-    QVERIFY(presets.importPortablePreset(portable, portableReview.value(QStringLiteral("revision")).toString(), QStringLiteral("Image copy"), true, true, true, true));
+    QVERIFY(presets.importPortablePreset(portableWithMappings, portableReview.value(QStringLiteral("revision")).toString(),
+                                         QStringLiteral("Image copy"), true, true, true, true, true));
+    const auto importedMappings = QJsonDocument::fromJson(settings.profileKeyboardMappings().toUtf8()).array();
+    const auto imageCopyMappings = std::count_if(importedMappings.cbegin(), importedMappings.cend(), [](const QJsonValue &value) {
+        return value.toObject().value(QStringLiteral("presetName")).toString() == QLatin1String("Image copy");
+    });
+    QCOMPARE(static_cast<int>(imageCopyMappings), 2);
+    QVERIFY(std::any_of(importedMappings.cbegin(), importedMappings.cend(), [](const QJsonValue &value) {
+        const auto mapping = value.toObject();
+        return mapping.value(QStringLiteral("presetName")).toString() == QLatin1String("Image copy")
+            && mapping.value(QStringLiteral("matchMode")).toString() == QLatin1String("physical")
+            && mapping.value(QStringLiteral("nativeScanCode")).toInt() == 30;
+    }));
+    QVERIFY(presets.importPortablePreset(portableWithMappings, portableReview.value(QStringLiteral("revision")).toString(),
+                                         QStringLiteral("Image copy without mappings"), true, true, true, true, false));
+    const auto mappingsAfterOptOut = QJsonDocument::fromJson(settings.profileKeyboardMappings().toUtf8()).array();
+    QVERIFY(std::none_of(mappingsAfterOptOut.cbegin(), mappingsAfterOptOut.cend(), [](const QJsonValue &value) {
+        return value.toObject().value(QStringLiteral("presetName")).toString() == QLatin1String("Image copy without mappings");
+    }));
     QCOMPARE(presets.preset(QStringLiteral("Image copy"))->unfocusedBackgroundImage, unfocusedBackgroundImage);
     QCOMPARE(presets.preset(QStringLiteral("Image copy"))->intenseTextStyle, QStringLiteral("all"));
     QCOMPARE(presets.preset(QStringLiteral("Image copy"))->cursorShape, QStringLiteral("vintage"));

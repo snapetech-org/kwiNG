@@ -62,9 +62,12 @@ bool validGraph(const QMap<QString,ProfileSync::Node> &graph){
 bool documentShape(const QJsonObject &obj,const QString &name){
     const int version=obj.value(QStringLiteral("version")).toInt();
     if(obj.value(QStringLiteral("format")).toString()!=QLatin1String("kwiNG-launch-preset")
-        ||(version<1||version>17)||obj.value(QStringLiteral("name")).toString()!=name
+        ||(version<1||version>18)||obj.value(QStringLiteral("name")).toString()!=name
         ||!obj.value(QStringLiteral("launch")).isObject())return false;
-    if((version==1&&obj.size()!=4)||(version>=2&&(obj.size()!=5||!obj.value(QStringLiteral("appearance")).isObject())))return false;
+    if((version==1&&obj.size()!=4)||(version>=2&&version<=17&&(obj.size()!=5||!obj.value(QStringLiteral("appearance")).isObject()))
+        ||(version==18&&(obj.size()!=6||!obj.value(QStringLiteral("appearance")).isObject()
+                         ||!obj.value(QStringLiteral("profileKeyboardMappings")).isArray()
+                         ||obj.value(QStringLiteral("profileKeyboardMappings")).toArray().size()>32)))return false;
     const auto launch=obj.value(QStringLiteral("launch")).toObject();
     if(launch.size()!=5||!launch.value(QStringLiteral("command")).isArray()||!launch.value(QStringLiteral("directoryMode")).isDouble()
         ||!launch.value(QStringLiteral("directory")).isString()||!launch.value(QStringLiteral("container")).isString()
@@ -183,7 +186,7 @@ bool documentShape(const QJsonObject &obj,const QString &name){
         &&appearance.value(QStringLiteral("unfocusedCursorHeight")).isDouble()
         &&appearance.value(QStringLiteral("tabColor")).isString();
     const bool v13Appearance=((version==13&&appearance.size()==32)||(version==14&&appearance.size()==33)||(version==15&&appearance.size()==34)
-        ||(version==16&&appearance.size()==36)||(version==17&&appearance.size()==38))
+        ||(version==16&&appearance.size()==36)||(version==17&&appearance.size()==38)||(version==18&&appearance.size()==38))
         &&appearance.value(QStringLiteral("backgroundOpacity")).isDouble()
         &&appearance.value(QStringLiteral("lightColorScheme")).isString()&&appearance.value(QStringLiteral("darkColorScheme")).isString()
         &&appearance.value(QStringLiteral("unfocusedColorScheme")).isString()
@@ -226,6 +229,19 @@ bool documentShape(const QJsonObject &obj,const QString &name){
         &&(version<17||(validAcrylic(appearance.value(QStringLiteral("retroTerminalEffect")))
             &&validAcrylic(appearance.value(QStringLiteral("unfocusedRetroTerminalEffect")))))
         &&bytes(obj).size()<=MaxPlain;
+}
+QString keyboardMappingKey(const QJsonObject &mapping){
+    if(mapping.value(QStringLiteral("matchMode")).toString()==QLatin1String("physical"))
+        return QStringLiteral("physical:%1:%2").arg(mapping.value(QStringLiteral("nativeScanCode")).toVariant().toULongLong())
+            .arg(mapping.value(QStringLiteral("modifiers")).toInt());
+    return QStringLiteral("logical:")+mapping.value(QStringLiteral("shortcut")).toString();
+}
+QMap<QString,QJsonObject> keyboardMappingMap(const QJsonObject &document){
+    QMap<QString,QJsonObject> result;
+    if(document.value(QStringLiteral("version")).toInt()<18)return result;
+    for(const auto &value:document.value(QStringLiteral("profileKeyboardMappings")).toArray())
+        if(value.isObject())result.insert(keyboardMappingKey(value.toObject()),value.toObject());
+    return result;
 }
 QJsonObject normalizeDocument(QJsonObject obj){
     const int version=obj.value(QStringLiteral("version")).toInt();
@@ -345,7 +361,45 @@ ProfileSync::Merge ProfileSync::merge(const QJsonObject &sourceBase,const QList<
     const auto mergedLaunch=mergeFields(base.value(QStringLiteral("launch")).toObject(),QStringLiteral("launch"),launchGroups);
     const auto mergedAppearance=mergeFields(base.value(QStringLiteral("appearance")).toObject(),QStringLiteral("appearance"),appearanceGroups);
     result.document=base;result.document.insert(QStringLiteral("launch"),mergedLaunch);
-    result.document.insert(QStringLiteral("appearance"),mergedAppearance);result.ok=result.conflicts.isEmpty();return result;
+    result.document.insert(QStringLiteral("appearance"),mergedAppearance);
+
+    const auto baseMappings=keyboardMappingMap(base);
+    QSet<QString> mappingKeys;
+    for(auto it=baseMappings.cbegin();it!=baseMappings.cend();++it)mappingKeys.insert(it.key());
+    for(const auto &version:versions){
+        const auto candidate=keyboardMappingMap(version);
+        for(auto it=candidate.cbegin();it!=candidate.cend();++it)mappingKeys.insert(it.key());
+    }
+    QMap<QString,QJsonObject> mergedMappings=baseMappings;
+    for(const QString &key:mappingKeys){
+        const bool baseHas=baseMappings.contains(key);
+        const QJsonObject baseValue=baseMappings.value(key);
+        bool changed=false,conflict=false,chosenExists=baseHas;
+        QJsonObject chosen=baseValue;
+        for(const auto &version:versions){
+            if(version.value(QStringLiteral("version")).toInt()<18)continue;
+            const auto candidateMappings=keyboardMappingMap(version);
+            const bool candidateExists=candidateMappings.contains(key);
+            const QJsonObject candidate=candidateMappings.value(key);
+            if(candidateExists==baseHas&&(!candidateExists||candidate==baseValue))continue;
+            if(changed&&(candidateExists!=chosenExists||(candidateExists&&candidate!=chosen))){conflict=true;break;}
+            changed=true;chosenExists=candidateExists;chosen=candidate;
+        }
+        if(conflict){result.conflicts.append(QStringLiteral("profileKeyboardMappings/")+key);continue;}
+        if(changed){
+            if(chosenExists)mergedMappings.insert(key,chosen);
+            else mergedMappings.remove(key);
+        }
+    }
+    const bool hasKeyboardMappingState=base.value(QStringLiteral("version")).toInt()>=18
+        ||std::any_of(versions.cbegin(),versions.cend(),[](const QJsonObject &version){return version.value(QStringLiteral("version")).toInt()>=18;});
+    if(hasKeyboardMappingState){
+        QJsonArray mappings;
+        for(auto it=mergedMappings.cbegin();it!=mergedMappings.cend();++it)mappings.append(it.value());
+        result.document.insert(QStringLiteral("version"),18);
+        result.document.insert(QStringLiteral("profileKeyboardMappings"),mappings);
+    }
+    result.ok=result.conflicts.isEmpty();return result;
 }
 QStringList ProfileSync::heads(const QMap<QString,Node> &graph){
     QSet<QString> parents;for(const auto &node:graph)for(const auto &p:node.parents)parents.insert(p);

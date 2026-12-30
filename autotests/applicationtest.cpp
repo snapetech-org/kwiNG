@@ -1579,6 +1579,43 @@ void ApplicationTest::windowsTerminalPresetImportReview()
     QVERIFY(importedDefault);
     QCOMPARE(importedDefault->colorScheme, QStringLiteral("konsole:WindowsTerminal-Campbell.colorscheme"));
 
+    QVERIFY(fixture.settings.saveProfileKeyboardMappings({QVariantMap{{QStringLiteral("presetName"), QStringLiteral("Reviewed Windows Preset")},
+        {QStringLiteral("shortcut"), QStringLiteral("Ctrl+Alt+J")}, {QStringLiteral("actionId"), QStringLiteral("terminal_send_text")},
+        {QStringLiteral("text"), QStringLiteral("ssh build-host.example")}}}).isEmpty());
+    const auto portablePath = source.filePath(QStringLiteral("portable-keyboard-preset.kwipreset.json"));
+    QFile portableFile{portablePath};
+    QVERIFY(portableFile.open(QIODevice::WriteOnly));
+    const auto portableBytes = fixture.presets.portablePreset(QStringLiteral("Reviewed Windows Preset"), false, false, false, false, true);
+    const auto portableReview = fixture.presets.reviewPortablePreset(portableBytes);
+    QVERIFY(portableReview.value(QStringLiteral("valid")).toBool());
+    QVERIFY(portableReview.value(QStringLiteral("hasProfileKeyboardMappings")).toBool());
+    QCOMPARE(portableFile.write(portableBytes), portableBytes.size());
+    portableFile.close();
+    QVERIFY(QMetaObject::invokeMethod(review, "openImport", Q_ARG(QUrl, QUrl::fromLocalFile(portablePath)), Q_ARG(QString, QString{})));
+    auto *keyboardMappings = page->findChild<QObject *>(QStringLiteral("presetTransferKeyboardMappings"));
+    auto *keyboardMappingReview = page->findChild<QObject *>(QStringLiteral("presetTransferKeyboardMappingsReview"));
+    QVERIFY(keyboardMappings);
+    QTRY_VERIFY(review->property("review").toMap().value(QStringLiteral("hasProfileKeyboardMappings")).toBool());
+    QTRY_VERIFY(keyboardMappings->property("visible").toBool());
+    QVERIFY(keyboardMappingReview);
+    QVERIFY(!keyboardMappings->property("checked").toBool());
+    keyboardMappings->setProperty("checked", true);
+    QTRY_VERIFY(keyboardMappingReview->property("text").toString().contains(QStringLiteral("ssh build-host.example")));
+    nameField->setProperty("text", QStringLiteral("Portable Keyboard Copy"));
+    QVERIFY(QMetaObject::invokeMethod(review, "commit"));
+    QVERIFY(fixture.presets.preset(QStringLiteral("Portable Keyboard Copy")));
+    const auto portableMappings = QJsonDocument::fromJson(fixture.settings.profileKeyboardMappings().toUtf8()).array();
+    QVERIFY(std::any_of(portableMappings.cbegin(), portableMappings.cend(), [](const QJsonValue &value) {
+        const auto mapping = value.toObject();
+        return mapping.value(QStringLiteral("presetName")).toString() == QLatin1String("Portable Keyboard Copy")
+            && mapping.value(QStringLiteral("shortcut")).toString() == QLatin1String("Ctrl+Alt+J")
+            && mapping.value(QStringLiteral("text")).toString() == QLatin1String("ssh build-host.example");
+    }));
+    QVERIFY(QMetaObject::invokeMethod(review, "openExport", Q_ARG(QString, QStringLiteral("Portable Keyboard Copy"))));
+    QVERIFY(keyboardMappings->property("visible").toBool());
+    QVERIFY(!keyboardMappings->property("checked").toBool());
+    QVERIFY(QMetaObject::invokeMethod(review, "close"));
+
     auto *dialog = qobject_cast<QWindow *>(settings->property("configViewItem").value<QObject *>());
     QVERIFY(dialog);
     QVERIFY(dialog->close());

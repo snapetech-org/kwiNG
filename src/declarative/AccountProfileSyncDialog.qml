@@ -64,7 +64,7 @@ Controls.Dialog {
     contentItem: ColumnLayout {
         Controls.Label {
             Layout.fillWidth:true; wrapMode:Text.WordWrap
-            text: KI18n.i18nc("@info","Synchronize every editable launch profile through a dedicated account/team on your trusted HTTPS relay. On another device, use the same origin, account name and recovery passphrase with its own writer token. Review missing profiles before restoring them. Environment variables, credentials, session content and local deletions are not synchronized.")
+            text: KI18n.i18nc("@info","Synchronize every editable launch profile, its appearance and per-profile key mappings through a dedicated account/team on your trusted HTTPS relay. Mappings can contain inserted text. On another device, use the same origin, account name and recovery passphrase with its own writer token. Review missing profiles before restoring them. Environment variables, credentials, session content and local deletions are not synchronized.")
         }
         Kirigami.InlineMessage {
             Layout.fillWidth:true

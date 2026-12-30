@@ -97,11 +97,12 @@ public:
     Q_INVOKABLE QVariantMap reviewPortableWorkflow(const QString &kind, const QUrl &file) const;
     Q_INVOKABLE bool importPortableWorkflow(const QString &kind, const QUrl &file, const QString &revision, const QStringList &selected, bool replace);
     [[nodiscard]] Q_INVOKABLE QVariantList sshHosts() const;
-    [[nodiscard]] QByteArray teamDocument(const QString &kind,const QString &name,bool command,bool directory,bool container,bool appearance) const;
+    [[nodiscard]] QByteArray teamDocument(const QString &kind,const QString &name,bool command,bool directory,bool container,bool appearance,
+                                          bool profileKeyboardMappings = true) const;
     [[nodiscard]] QVariantMap teamReview(const QString &kind,const QString &name,const QByteArray &bytes) const;
     bool applySyncedPreset(const QString &name,const QByteArray &expected,const QByteArray &incoming);
     bool teamImport(const QString &kind,const QString &name,const QByteArray &bytes,const QString &revision,
-                    bool replace,bool command,bool directory,bool container,bool appearance);
+                    bool replace,bool command,bool directory,bool container,bool appearance,bool profileKeyboardMappings = true);
     [[nodiscard]] Q_INVOKABLE QStringList syncableProfiles() const;
     [[nodiscard]] Q_INVOKABLE QStringList teamNames(const QString &kind) const;
     [[nodiscard]] Q_INVOKABLE QStringList sshAliases() const;

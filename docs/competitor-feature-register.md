@@ -32,8 +32,9 @@ codes and modifier masks. Dead-key presses replay pending prefixes; input-method
 preedit events also flush buffered prefixes before passing through, and
 GroupSwitch distinguishes AltGr from Ctrl+Alt. The settings inspector can
 capture either a single press or a consumed press and its matching release.
-Release-triggered app bindings, terminal keyboard-protocol release support,
-portable profile-map export/sync, and native platform qualification remain open.
+Profile mappings now have an explicit portable export/import choice and travel
+through encrypted profile sync. Release-triggered app bindings, terminal
+keyboard-protocol release support, and native platform qualification remain open.
 Windows Terminal profile migration now maps direct focused and unfocused color
 overrides and stores unfocused light/dark schemes in presets and portable sync.
 Profile font weight, OpenType features and variable axes, focused/unfocused
@@ -260,9 +261,9 @@ strokes. Dead-key presses bypass route matching and replay any pending prefix;
 input-method preedit events flush buffered prefixes before passing through;
 AltGr's GroupSwitch modifier stays distinct from ordinary Ctrl+Alt. The
 settings inspector reports a one-shot press or an opt-in matched press/release
-pair. Release-triggered app bindings, terminal keyboard-protocol release
-support, portable profile-map export/sync, and native platform qualification
-remain open.
+pair. Profile-map export/import and encrypted sync are implemented with field
+review. Release-triggered app bindings, terminal keyboard-protocol release
+support, and native platform qualification remain open.
 [WezTerm key bindings](https://wezterm.org/config/keys.html),
 [kitty mappings](https://sw.kovidgoyal.net/kitty/mapping/),
 [Zellij modes](https://zellij.dev/documentation/keybindings-modes),
@@ -279,17 +280,18 @@ key strokes, or ignore the matched key. Routing follows the focused pane's
 profile and refreshes when focus or profile changes. Matching custom-mode routes
 take precedence; profile routes are checked before app shortcuts and the
 keyboard editor reports matching app or registered desktop shortcuts. Unmapped
-keys continue to the terminal. Mappings are local app settings and are not yet
-included in profile export/sync. One-stroke profile physical matching and
+keys continue to the terminal. Mappings can be included in portable preset
+export/import after explicit review and travel with encrypted profile sync.
+One-stroke profile physical matching and
 one-to-four-stroke named-mode physical matching use captured native scan codes
 and Qt modifier masks. Dead keys do not start or continue shortcut sequences;
 IME preedit events flush buffered prefixes before passing through, and
 GroupSwitch participates in exact modifier matching so AltGr does not
 accidentally activate a plain Ctrl+Alt route. Mode
 entries can also use captured one-to-four-stroke physical sequences. The
-settings inspector can capture matched press/release phases, while
-release-triggered app mappings, terminal key-release protocol support, portable
-profile-map export/sync, and native platform qualification remain open.
+settings inspector can capture matched press/release phases. Release-triggered
+app mappings, terminal key-release protocol support, and native platform
+qualification remain open.
 [iTerm2 profile key mappings](https://iterm2.com/documentation-preferences-profiles-keys.html),
 [WezTerm physical and mapped keys](https://wezterm.org/config/keys.html),
 [kitty layout fallback and keyboard mappings](https://sw.kovidgoyal.net/kitty/mapping/),

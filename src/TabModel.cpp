@@ -1657,11 +1657,17 @@ QStringList TabModel::teamNames(const QString &kind) const
     }
     return names;
 }
-QByteArray TabModel::teamDocument(const QString &kind,const QString &name,bool command,bool directory,bool container,bool appearance) const
+QByteArray TabModel::teamDocument(const QString &kind,
+                                  const QString &name,
+                                  bool command,
+                                  bool directory,
+                                  bool container,
+                                  bool appearance,
+                                  bool profileKeyboardMappings) const
 {
     if(kind==QLatin1String("host")||kind==QLatin1String("snippet"))
         return WorkflowStore::portableEntry(kind==QLatin1String("host")?WorkflowStore::Kind::Hosts:WorkflowStore::Kind::Snippets,name);
-    if(kind==QLatin1String("preset"))return m_presets->portablePreset(name,command,directory,container,appearance);
+    if(kind==QLatin1String("preset"))return m_presets->portablePreset(name,command,directory,container,appearance,profileKeyboardMappings);
     if(kind==QLatin1String("workspace")) {
         if(!recoveryId(name).isEmpty())return {};
         const auto doc=portableLayout(readLayout(name),name);
@@ -1701,13 +1707,13 @@ bool TabModel::applySyncedPreset(const QString &name,const QByteArray &expected,
     return m_presets->applySyncedPreset(name,expected,incoming);
 }
 bool TabModel::teamImport(const QString &kind,const QString &name,const QByteArray &bytes,const QString &revision,
-                          bool replace,bool command,bool directory,bool container,bool appearance)
+                          bool replace,bool command,bool directory,bool container,bool appearance,bool profileKeyboardMappings)
 {
     const auto review=teamReview(kind,name,bytes);
     if(!review.value(QStringLiteral("valid")).toBool()||revision.isEmpty()||review.value(QStringLiteral("revision")).toString()!=revision)return false;
     if(kind==QLatin1String("host")||kind==QLatin1String("snippet"))
         return WorkflowStore::importBytes(kind==QLatin1String("host")?WorkflowStore::Kind::Hosts:WorkflowStore::Kind::Snippets,bytes,revision,{name},replace);
-    if(kind==QLatin1String("preset"))return m_presets->importPortablePreset(bytes,revision,name,command,directory,container,appearance);
+    if(kind==QLatin1String("preset"))return m_presets->importPortablePreset(bytes,revision,name,command,directory,container,appearance,profileKeyboardMappings);
     if(kind==QLatin1String("workspace")) {
         if(!recoveryId(name).isEmpty())return false;
         const auto path=layoutPath(name);

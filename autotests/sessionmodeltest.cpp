@@ -1785,6 +1785,9 @@ void TabModelTest::continuousProfileSync()
     QVERIFY(presets.savePreset(name,initial,true,{}, {},0,0.75,{}, {},{}, {},{},500,
                                {{QStringLiteral("liga"),0}},{{QStringLiteral("wdth"),90.0}},0.4,
                                QStringLiteral("8"),QStringLiteral("always"),initialImage));
+    QVERIFY(settings.saveProfileKeyboardMappings({QVariantMap{{QStringLiteral("presetName"),name},
+        {QStringLiteral("shortcut"),QStringLiteral("Ctrl+Alt+M")},{QStringLiteral("actionId"),QStringLiteral("terminal_send_text")},
+        {QStringLiteral("text"),QStringLiteral("initial profile map")}}}).isEmpty());
     auto legacyDocument=QJsonDocument::fromJson(presets.portablePreset(name,true,true,true,true)).object();
     auto legacyAppearance=legacyDocument.value(QStringLiteral("appearance")).toObject();
     legacyAppearance.remove(QStringLiteral("icon"));
@@ -1838,6 +1841,8 @@ void TabModelTest::continuousProfileSync()
     appearance.insert(QStringLiteral("retroTerminalEffect"),1);
     appearance.insert(QStringLiteral("unfocusedRetroTerminalEffect"),0);
     remote.insert(QStringLiteral("appearance"),appearance);
+    remote.insert(QStringLiteral("profileKeyboardMappings"),QJsonArray{QJsonObject{{QStringLiteral("shortcut"),QStringLiteral("Ctrl+Alt+N")},
+        {QStringLiteral("actionId"),QStringLiteral("terminal_send_text")},{QStringLiteral("text"),QStringLiteral("remote profile map")}}});
     ProfileSync::Node branch{QStringLiteral("11111111111111111111111111111111"),{id},remote,{}};
     QVERIFY(ProfileSync::writeNode(dir.path(),channel,name,branch,pass));
     auto local=initial;local.command.append(QStringLiteral("-i"));
@@ -1857,6 +1862,10 @@ void TabModelTest::continuousProfileSync()
     // A published merge and local update must both have completed.
     QVERIFY2(presets.preset(name)->launch.directoryMode==LaunchSettings::DirectoryMode::Home,qPrintable(sync.message()));
     QCOMPARE(presets.preset(name)->launch.command,local.command);QCOMPARE(presets.preset(name)->launch.environment,initial.environment);
+    const auto syncedMappings=QJsonDocument::fromJson(settings.profileKeyboardMappings().toUtf8()).array();
+    QCOMPARE(syncedMappings.size(),1);
+    QCOMPARE(syncedMappings.first().toObject().value(QStringLiteral("shortcut")).toString(),QStringLiteral("Ctrl+Alt+N"));
+    QCOMPARE(syncedMappings.first().toObject().value(QStringLiteral("text")).toString(),QStringLiteral("remote profile map"));
     QCOMPARE(presets.preset(name)->fontWeight,700);QCOMPARE(presets.preset(name)->fontAxes.value(QStringLiteral("wdth")).toDouble(),92.0);
     QCOMPARE(presets.preset(name)->unfocusedBackgroundOpacity,0.4);
     QCOMPARE(presets.preset(name)->padding,QStringLiteral("1, 2, 3, 4"));

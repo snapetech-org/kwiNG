@@ -1584,7 +1584,8 @@ SettingsPage {
         nameFilters: [KI18n.i18nc("@item:inlistbox", "Portable kwiNG Preset (*.kwipreset.json)")]
         onAccepted: {
             if (root.terminalPresets.exportPreset(transferReview.sourceName, selectedFile, transferReview.exportRevision,
-                                                 includeCommand.checked, includeDirectory.checked, includeContainer.checked, includeAppearance.checked))
+                                                 includeCommand.checked, includeDirectory.checked, includeContainer.checked,
+                                                 includeAppearance.checked, includeKeyboardMappings.checked))
                 transferReview.close();
             else transferReview.message = root.terminalPresets.errorString;
         }
@@ -1792,6 +1793,7 @@ SettingsPage {
             includeDirectory.checked = false;
             includeContainer.checked = false;
             includeAppearance.checked = false;
+            includeKeyboardMappings.checked = false;
             includeWindowImage.checked = false;
             includeTabWidthMode.checked = false;
             includeNewTabPosition.checked = false;
@@ -1932,7 +1934,7 @@ SettingsPage {
         function openExport(name: string): void {
             importing = false;
             sourceName = name;
-            review = root.terminalPresets.reviewPresetExport(name, true, true, true, true);
+            review = root.terminalPresets.reviewPresetExport(name, true, true, true, true, true);
             resetChoices();
             nameField.text = name;
             open();
@@ -1952,7 +1954,8 @@ SettingsPage {
                         paletteImport.references.darkColorScheme, paletteImport.references.unfocusedColorScheme,
                         paletteImport.references.unfocusedLightColorScheme, paletteImport.references.unfocusedDarkColorScheme)
                     : root.terminalPresets.importReviewedPreset(sourceFile, review.revision, nameField.text.trim(),
-                        includeCommand.checked, includeDirectory.checked, includeContainer.checked, includeAppearance.checked);
+                        includeCommand.checked, includeDirectory.checked, includeContainer.checked, includeAppearance.checked,
+                        includeKeyboardMappings.checked);
                 if (imported) {
                     if (includeWindowImage.checked || includeTabWidthMode.checked || includeNewTabPosition.checked || includeShowTabsFullscreen.checked || includeShowTerminalTitleInTitlebar.checked || includeUseAcrylicInTabRow.checked || includeAlwaysShowTabs.checked || includeConfirmCloseAllTabs.checked || includeAlwaysOnTop.checked) {
                         if (includeWindowImage.checked)
@@ -1983,9 +1986,9 @@ SettingsPage {
                 }
             } else {
                 const plan = root.terminalPresets.reviewPresetExport(sourceName, includeCommand.checked, includeDirectory.checked,
-                    includeContainer.checked, includeAppearance.checked);
+                    includeContainer.checked, includeAppearance.checked, includeKeyboardMappings.checked);
                 if (!plan.valid) { message = KI18n.i18nc("@info", "The preset is no longer available."); return; }
-                const current = root.terminalPresets.reviewPresetExport(sourceName, true, true, true, true);
+                const current = root.terminalPresets.reviewPresetExport(sourceName, true, true, true, true, true);
                 if (current.revision !== review.revision) {
                     review = current;
                     resetChoices();
@@ -2134,6 +2137,32 @@ SettingsPage {
                         : !enabled
                             ? KI18n.i18nc("@info:accessibility", "This preset follows the application appearance and has no overrides to include.")
                             : KI18n.i18nc("@info:accessibility", "Review the color scheme and font settings before including them.")
+                }
+                Controls.CheckBox {
+                    id: includeKeyboardMappings
+                    objectName: "presetTransferKeyboardMappings"
+                    visible: transferReview.review.valid && !!transferReview.review.hasProfileKeyboardMappings
+                    text: KI18n.i18nc("@option:check", "Include profile key mappings (%1)", transferReview.review.profileKeyboardMappingCount ?? 0)
+                    Accessible.description: KI18n.i18nc("@info:accessibility", "Includes shortcut sequences, physical key identifiers, and mapped text or forwarded terminal keys for this profile. Review the values below before sharing or importing them.")
+                }
+                Controls.Label {
+                    objectName: "presetTransferKeyboardMappingsReview"
+                    Layout.fillWidth: true
+                    visible: includeKeyboardMappings.checked
+                    text: (transferReview.review.profileKeyboardMappings ?? []).map(mapping => {
+                        const action = mapping.actionId === "terminal_send_text"
+                            ? KI18n.i18nc("@info", "insert text: %1", mapping.text ?? "")
+                            : mapping.actionId === "terminal_send_key"
+                                ? KI18n.i18nc("@info", "forward keys: %1", mapping.forwardKey ?? "")
+                                : KI18n.i18nc("@info", "ignore key");
+                        const identity = mapping.matchMode === "physical"
+                            ? KI18n.i18nc("@info", "%1, physical scan code 0x%2", mapping.shortcut ?? "", Number(mapping.nativeScanCode).toString(16).toUpperCase())
+                            : mapping.shortcut ?? "";
+                        return identity + " → " + action;
+                    }).join("\n")
+                    textFormat: Text.PlainText
+                    wrapMode: Text.WrapAnywhere
+                    Accessible.name: text
                 }
                 Controls.CheckBox {
                     id: includeWindowImage

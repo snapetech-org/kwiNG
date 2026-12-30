@@ -99,6 +99,7 @@ public:
     [[nodiscard]] Q_INVOKABLE QString previewTitleFormat(const QString &value, bool remote = false) const;
     [[nodiscard]] Q_INVOKABLE QString saveCustomKeyboardModes(const QVariantList &modes);
     [[nodiscard]] Q_INVOKABLE QString saveProfileKeyboardMappings(const QVariantList &mappings);
+    [[nodiscard]] static QString normalizeProfileKeyboardMappings(const QVariantList &mappings, QVariantList &normalizedMappings);
 
 Q_SIGNALS:
     void terminalFontChanged();

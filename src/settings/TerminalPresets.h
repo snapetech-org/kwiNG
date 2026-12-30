@@ -152,18 +152,23 @@ public:
                                                        const QVariantMap &actionMappings);
     Q_INVOKABLE bool clearImportedWindowsTerminalMenu();
     Q_INVOKABLE bool importReviewedPreset(const QUrl &url, const QString &revision, const QString &name,
-                                         bool command, bool directory, bool container, bool appearance);
+                                         bool command, bool directory, bool container, bool appearance,
+                                         bool profileKeyboardMappings = false);
     Q_INVOKABLE bool importReviewedWindowsTerminalProfile(const QUrl &url, const QString &revision, const QString &profileId,
                                                           const QString &name, bool command, bool directory, bool appearance,
                                                           const QString &colorScheme, const QString &lightColorScheme,
                                                           const QString &darkColorScheme, const QString &unfocusedColorScheme = {},
                                                           const QString &unfocusedLightColorScheme = {}, const QString &unfocusedDarkColorScheme = {});
-    [[nodiscard]] Q_INVOKABLE QVariantMap reviewPresetExport(const QString &name, bool command, bool directory, bool container, bool appearance) const;
-    Q_INVOKABLE bool exportPreset(const QString &name, const QUrl &url, const QString &revision, bool command, bool directory, bool container, bool appearance);
-    [[nodiscard]] QByteArray portablePreset(const QString &name, bool command, bool directory, bool container, bool appearance = true) const;
+    [[nodiscard]] Q_INVOKABLE QVariantMap reviewPresetExport(const QString &name, bool command, bool directory, bool container, bool appearance,
+                                                              bool profileKeyboardMappings = false) const;
+    Q_INVOKABLE bool exportPreset(const QString &name, const QUrl &url, const QString &revision, bool command, bool directory, bool container,
+                                  bool appearance, bool profileKeyboardMappings = false);
+    [[nodiscard]] QByteArray portablePreset(const QString &name, bool command, bool directory, bool container, bool appearance = true,
+                                            bool profileKeyboardMappings = false) const;
     [[nodiscard]] QVariantMap reviewPortablePreset(const QByteArray &bytes) const;
     bool importPortablePreset(const QByteArray &bytes, const QString &revision, const QString &name,
-                              bool command, bool directory, bool container, bool appearance);
+                              bool command, bool directory, bool container, bool appearance,
+                              bool profileKeyboardMappings = false);
     bool applySyncedPreset(const QString &name,const QByteArray &expected,const QByteArray &incoming);
     void refresh();
 

@@ -162,7 +162,7 @@ See [Workspace tools](workspace-tools.md) for usage. The separate [desktop autom
 | K06 | Session diagnostics | Session Details, local resource/process snapshot, redacted summary; authenticated remote Linux snapshot | Deeper process tree, more remote operating systems, live qualification and richer provider diagnostics. |
 | K07 | Embedding/KPart | Existing project architecture | Embedded workflow tool APIs, host integration and KPart tests, no forced desktop UI. |
 | K08 | Action discovery | Real action palette, ranking, transient recency, synonyms, contextual disabled reasons | Persistent pins, richer shortcut conflict feedback, complete keyboard/AT qualification. |
-| K09 | Keys | App-wide sequence editor with primary/alternate bindings, exact and prefix conflict reports, stable pending edits across preset changes; typed route inspection checks the KDE global shortcut registry when available and flags common OS/window-manager, terminal, shell, tmux, Screen and Zellij routes as possibilities; configurable built-in Pane and Tab modes with editable action shortcuts, accessible mode status, Escape and context exits, unknown-key terminal pass-through, and a persisted 250–10,000 ms timeout; user-created stacked modes with one-to-four-stroke logical or physical entry and action routes, action chains, selected-profile scope, and all/selected/except-selected binding sharing; profile-specific terminal maps with text/key forwarding, ignored keys, sequence timeout and one-stroke physical-key capture/matching; dead keys and IME preedit are preserved, while GroupSwitch remains distinct from Ctrl+Alt; visible app/desktop conflict hints; one-shot press capture plus opt-in matching release capture reports Qt/native key codes and Unicode code points without literal text or persistence | Release-triggered app bindings, terminal key-release protocol support, portable profile-map export/sync, and native platform qualification remain open; actual OS/compositor or arbitrary remote route discovery remains unavailable. External route hints are not proof. |
+| K09 | Keys | App-wide sequence editor with primary/alternate bindings, exact and prefix conflict reports, stable pending edits across preset changes; typed route inspection checks the KDE global shortcut registry when available and flags common OS/window-manager, terminal, shell, tmux, Screen and Zellij routes as possibilities; configurable built-in Pane and Tab modes with editable action shortcuts, accessible mode status, Escape and context exits, unknown-key terminal pass-through, and a persisted 250–10,000 ms timeout; user-created stacked modes with one-to-four-stroke logical or physical entry and action routes, action chains, selected-profile scope, and all/selected/except-selected binding sharing; profile-specific terminal maps with text/key forwarding, ignored keys, sequence timeout and one-stroke physical-key capture/matching; dead keys and IME preedit are preserved, while GroupSwitch remains distinct from Ctrl+Alt; visible app/desktop conflict hints; one-shot press capture plus opt-in matching release capture reports Qt/native key codes and Unicode code points without literal text or persistence; profile maps have reviewed portable export/import and encrypted sync with route-level merge | Release-triggered app bindings, terminal key-release protocol support, and native platform qualification remain open; actual OS/compositor or arbitrary remote route discovery remains unavailable. External route hints are not proof. |
 | K10 | Help | Searchable in-app workflow topics with direct tool actions; workspace guide | Onboarding, expanded terminal/key/protocol tutorials and translation QA. |
 | K11 | Tabs | Protected pins, named groups, title/group sorting, bounded fresh-local reopen; Duplicate Tab opens a fresh session with current preset, working-directory context and container; persistence in layouts | Keyboard/AT qualification, cross-window organization, richer drag/drop and runtime qualification. |
 | K12 | Panes | Existing split/move/resize; exact-pane chooser; Duplicate Pane opens a fresh pane with the current preset and working-directory context, disabled for private panes | Template layouts, spatial hints, richer drag/drop affordances, multi-window search and build/runtime qualification. |
@@ -722,7 +722,7 @@ gates. The full expanded capability backlog is not a claim of complete parity.
 | Area | Implemented code boundary | Still open |
 | --- | --- | --- |
 | K01 | Lazy services, incremental compression, attributable comparative and phase benchmark | Native hardware traces, idle/ten-pane and latency matrix, performance parity; headless CPU and startup remain slower |
-| K08/K09 | Exact/prefix action conflicts, stable edits, KDE desktop registry lookup, possible OS/window-manager and terminal/shell/multiplexer routes; timed editable Pane/Tab modes; user-created named action modes with logical or captured-physical multi-stroke entry/binding routes, timeout, exit policy, pass-through and ordered chains; profile-scoped text/key maps with one-stroke physical matching; dead-key and IME preedit pass-through plus AltGr GroupSwitch matching; one-shot native key diagnostics with press/release capture and headless interaction coverage | Profile-map export/sync, release-triggered app bindings, terminal key-release protocol support, non-KDE global shortcuts, arbitrary remote routes, native platform/AT lab |
+| K08/K09 | Exact/prefix action conflicts, stable edits, KDE desktop registry lookup, possible OS/window-manager and terminal/shell/multiplexer routes; timed editable Pane/Tab modes; user-created named action modes with logical or captured-physical multi-stroke entry/binding routes, timeout, exit policy, pass-through and ordered chains; profile-scoped text/key maps with one-stroke physical matching, reviewed portable inclusion and route-level encrypted sync merge; dead-key and IME preedit pass-through plus AltGr GroupSwitch matching; one-shot native key diagnostics with press/release capture and headless interaction coverage | Release-triggered app bindings, terminal key-release protocol support, non-KDE global shortcuts, arbitrary remote routes, native platform/AT lab |
 | K12/K22 | Exact indexed full-history literal/regex/word/case search and bounded marked-command ranges | Million-line multi-window responsiveness, native mixed-script/reflow qualification and latest revision CI |
 | K25 | Reviewed print, selected/retained structured and literal-redacted exports, and opt-in live UTC JSONL | Physical printer qualification, larger log rotation and richer formats |
 | K33 | Real tmux keyboard, SGR/UTF-8/classic mouse and copy-mode search/selection with reviewed paste-buffer copy | Older/newer tmux releases, graphics and other key protocols; native Attach compatibility path |
@@ -1603,6 +1603,26 @@ The stream fixture checks the new mark event separately from unchanged VT bytes.
   diagnostics](https://wezterm.org/config/lua/config/debug_key_events.html),
   [kitty keyboard protocol](https://sw.kovidgoyal.net/kitty/keyboard-protocol).
 - Remaining K09 gaps include release-triggered app binding rules, terminal
-  key-release protocol support (tracked with K03), portable profile-map
-  export/sync, and native keyboard-layout/compositor qualification across
-  supported platforms.
+  key-release protocol support (tracked with K03), and native keyboard-layout/
+  compositor qualification across supported platforms.
+
+## December 29 continuation: Portable profile keyboard mappings
+
+- Portable preset schema v18 carries up to 32 profile-specific keyboard
+  mappings, including logical sequences, captured physical scan codes and
+  modifiers, bounded text insertion, forwarded terminal key sequences, or
+  ignored keys. The existing schema v1–v17 readers remain supported.
+- File export and import expose a separate opt-in checkbox. The review shows
+  each shortcut, physical identity, and mapped text/key payload before the
+  user includes it. Import validates through the same rules as local settings
+  and assigns routes to the selected new preset name. Choosing not to include
+  mappings leaves the local mapping list untouched.
+- Continuous folder and encrypted account sync include profile mappings.
+  Concurrent edits to different mapping identities merge independently;
+  edits to the same mapping require the existing conflict review. Sync keeps
+  mappings untouched when older documents do not contain the v18 field.
+- Headless coverage passed for portable logical/physical round trips, renamed
+  import, opt-out, mapping validation, legacy profile documents, and a synced
+  remote mapping update alongside local launch and appearance edits. The
+  `terminalpresetstest`, `terminalsettingstest`, `sessionmodeltest`, and
+  `application-windowsTerminalPresetImportReview` CTest entries passed.

@@ -749,6 +749,8 @@ struct Import {
     TerminalBackgroundImage backgroundImage;
     bool unfocusedBackgroundImageOverride{false};
     TerminalBackgroundImage unfocusedBackgroundImage;
+    bool hasProfileKeyboardMappings{false};
+    QJsonArray profileKeyboardMappings;
     int environmentCount{};
     QString sourceFormat{QStringLiteral("kwiNG")};
     QString profileId;
@@ -758,6 +760,96 @@ struct Import {
     QVariantMap windowsTerminalSchemeNames;
     QVariantMap windowsTerminalPaletteOverrides;
 };
+
+QJsonArray profileKeyboardMappingsForPreset(const TerminalSettings &settings, const QString &presetName)
+{
+    QJsonParseError parseError;
+    const auto document = QJsonDocument::fromJson(settings.profileKeyboardMappings().toUtf8(), &parseError);
+    if (parseError.error != QJsonParseError::NoError || !document.isArray()) {
+        return {};
+    }
+
+    QVariantList selected;
+    for (const QJsonValue &value : document.array()) {
+        if (!value.isObject()) {
+            continue;
+        }
+        auto mapping = value.toObject().toVariantMap();
+        if (mapping.value(QStringLiteral("presetName")).toString() != presetName) {
+            continue;
+        }
+        mapping.remove(QStringLiteral("presetName"));
+        selected.append(mapping);
+    }
+
+    QVariantList normalized;
+    for (QVariant &mappingValue : selected) {
+        auto mapping = mappingValue.toMap();
+        mapping.insert(QStringLiteral("presetName"), presetName);
+        mappingValue = mapping;
+    }
+    if (!TerminalSettings::normalizeProfileKeyboardMappings(selected, normalized).isEmpty()) {
+        return {};
+    }
+
+    QJsonArray result;
+    for (const QVariant &mappingValue : normalized) {
+        auto mapping = mappingValue.toMap();
+        mapping.remove(QStringLiteral("presetName"));
+        result.append(QJsonObject::fromVariantMap(mapping));
+    }
+    return result;
+}
+
+std::optional<QVariantList> replaceProfileKeyboardMappings(const TerminalSettings &settings,
+                                                           const QString &presetName,
+                                                           const QJsonArray &replacement)
+{
+    QJsonParseError parseError;
+    const auto document = QJsonDocument::fromJson(settings.profileKeyboardMappings().toUtf8(), &parseError);
+    if (parseError.error != QJsonParseError::NoError || !document.isArray()) {
+        return std::nullopt;
+    }
+
+    QVariantList mappings;
+    const QString foldedName = presetName.toCaseFolded();
+    for (const QJsonValue &value : document.array()) {
+        if (!value.isObject()) {
+            return std::nullopt;
+        }
+        const auto mapping = value.toObject().toVariantMap();
+        if (mapping.value(QStringLiteral("presetName")).toString().toCaseFolded() != foldedName) {
+            mappings.append(mapping);
+        }
+    }
+    for (const QJsonValue &value : replacement) {
+        if (!value.isObject()) {
+            return std::nullopt;
+        }
+        auto mapping = value.toObject().toVariantMap();
+        mapping.insert(QStringLiteral("presetName"), presetName);
+        mappings.append(mapping);
+    }
+
+    QVariantList normalized;
+    if (!TerminalSettings::normalizeProfileKeyboardMappings(mappings, normalized).isEmpty()) {
+        return std::nullopt;
+    }
+    return normalized;
+}
+
+QByteArray portableWithProfileKeyboardMappings(const QByteArray &portableBytes, const QJsonArray &mappings)
+{
+    const auto document = QJsonDocument::fromJson(portableBytes);
+    if (!document.isObject()) {
+        return {};
+    }
+    auto object = document.object();
+    object.insert(QStringLiteral("version"), 18);
+    object.insert(QStringLiteral("profileKeyboardMappings"), mappings);
+    return QJsonDocument(object).toJson(QJsonDocument::Indented);
+}
+
 QString windowsTerminalProfileId(const QJsonObject &profile, qsizetype index)
 {
     const auto guid = profile.value(QStringLiteral("guid"));
@@ -1728,7 +1820,7 @@ std::optional<Import> decodeImport(const QByteArray &bytes)
     const auto object = QJsonDocument::fromJson(bytes).object();
     if (object.value(QStringLiteral("format")).toString() == QLatin1String("kwiNG-launch-preset")) {
         const int version{object.value(QStringLiteral("version")).toInt()};
-        if (version < 1 || version > 17) return std::nullopt;
+        if (version < 1 || version > 18) return std::nullopt;
         Import result;
         result.name = object.value(QStringLiteral("name")).toString();
         const auto launch = object.value(QStringLiteral("launch")).toObject();
@@ -1900,6 +1992,68 @@ std::optional<Import> decodeImport(const QByteArray &bytes)
                     return std::nullopt;
                 result.retroTerminalEffect = retroValue.toInt();
                 result.unfocusedRetroTerminalEffect = unfocusedRetroValue.toInt();
+            }
+            if (version >= 18) {
+                const auto mappingsValue = object.value(QStringLiteral("profileKeyboardMappings"));
+                if (!mappingsValue.isArray() || mappingsValue.toArray().size() > 32) {
+                    return std::nullopt;
+                }
+                QVariantList mappings;
+                for (const QJsonValue &mappingValue : mappingsValue.toArray()) {
+                    if (!mappingValue.isObject()) {
+                        return std::nullopt;
+                    }
+                    const QJsonObject mappingObject = mappingValue.toObject();
+                    static const QSet<QString> allowedFields{QStringLiteral("shortcut"), QStringLiteral("matchMode"),
+                                                             QStringLiteral("actionId"), QStringLiteral("nativeScanCode"),
+                                                             QStringLiteral("modifiers"), QStringLiteral("text"),
+                                                             QStringLiteral("forwardKey")};
+                    for (auto field = mappingObject.begin(); field != mappingObject.end(); ++field) {
+                        if (!allowedFields.contains(field.key())) {
+                            return std::nullopt;
+                        }
+                    }
+                    if (!mappingObject.value(QStringLiteral("shortcut")).isString()
+                        || !mappingObject.value(QStringLiteral("actionId")).isString()
+                        || (mappingObject.contains(QStringLiteral("matchMode"))
+                            && !mappingObject.value(QStringLiteral("matchMode")).isString())) {
+                        return std::nullopt;
+                    }
+                    const QString matchMode = mappingObject.value(QStringLiteral("matchMode")).isString()
+                        ? mappingObject.value(QStringLiteral("matchMode")).toString() : QStringLiteral("logical");
+                    const QString actionId = mappingObject.value(QStringLiteral("actionId")).toString();
+                    if (matchMode == QLatin1String("physical")) {
+                        const auto scanCode = mappingObject.value(QStringLiteral("nativeScanCode"));
+                        const auto modifiers = mappingObject.value(QStringLiteral("modifiers"));
+                        if (!scanCode.isDouble() || std::floor(scanCode.toDouble()) != scanCode.toDouble() || !modifiers.isDouble()
+                            || std::floor(modifiers.toDouble()) != modifiers.toDouble()) {
+                            return std::nullopt;
+                        }
+                    } else if (mappingObject.contains(QStringLiteral("nativeScanCode")) || mappingObject.contains(QStringLiteral("modifiers"))) {
+                        return std::nullopt;
+                    }
+                    if ((actionId == QLatin1String("terminal_send_text")
+                         && (!mappingObject.value(QStringLiteral("text")).isString() || mappingObject.contains(QStringLiteral("forwardKey"))))
+                        || (actionId == QLatin1String("terminal_send_key")
+                            && (!mappingObject.value(QStringLiteral("forwardKey")).isString() || mappingObject.contains(QStringLiteral("text"))))
+                        || (actionId == QLatin1String("terminal_ignore")
+                            && (mappingObject.contains(QStringLiteral("text")) || mappingObject.contains(QStringLiteral("forwardKey"))))) {
+                        return std::nullopt;
+                    }
+                    auto mapping = mappingObject.toVariantMap();
+                    mapping.insert(QStringLiteral("presetName"), result.name);
+                    mappings.append(mapping);
+                }
+                QVariantList normalizedMappings;
+                if (!TerminalSettings::normalizeProfileKeyboardMappings(mappings, normalizedMappings).isEmpty()) {
+                    return std::nullopt;
+                }
+                for (const QVariant &mappingValue : normalizedMappings) {
+                    auto mapping = mappingValue.toMap();
+                    mapping.remove(QStringLiteral("presetName"));
+                    result.profileKeyboardMappings.append(QJsonObject::fromVariantMap(mapping));
+                }
+                result.hasProfileKeyboardMappings = true;
             }
             if (!validAppearance(result.colorScheme,
                                  result.fontFamily,
@@ -3203,6 +3357,10 @@ QVariantMap TerminalPresets::reviewPresetImport(const QUrl &url) const
     review.insert(QStringLiteral("iconIsImage"), windowsTerminalIconUsesImage(incoming->icon));
     if (!incoming->icon.isEmpty())
         review.insert(QStringLiteral("hasAppearance"), true);
+    review.insert(QStringLiteral("profileKeyboardMappings"), incoming->profileKeyboardMappings.toVariantList());
+    review.insert(QStringLiteral("profileKeyboardMappingCount"), incoming->profileKeyboardMappings.size());
+    review.insert(QStringLiteral("hasProfileKeyboardMappings"), incoming->hasProfileKeyboardMappings
+                      && !incoming->profileKeyboardMappings.isEmpty());
     review.insert(QStringLiteral("revision"), hash(bytes));
     review.insert(QStringLiteral("conflict"), preset(incoming->name).has_value());
     return review;
@@ -3841,7 +3999,8 @@ bool TerminalPresets::importReviewedPreset(const QUrl &url,
                                            bool command,
                                            bool directory,
                                            bool container,
-                                           bool appearance)
+                                           bool appearance,
+                                           bool profileKeyboardMappings)
 {
     const auto bytes = readImport(url);
     const auto imported = decodeImport(bytes);
@@ -3884,7 +4043,14 @@ bool TerminalPresets::importReviewedPreset(const QUrl &url,
                                     appearance ? imported->backgroundImage : TerminalBackgroundImage{},
                                     appearance && imported->unfocusedBackgroundImageOverride,
                                     appearance ? imported->unfocusedBackgroundImage : TerminalBackgroundImage{}};
-    return savePreset(name,
+    std::optional<QVariantList> normalizedMappings;
+    if (profileKeyboardMappings && imported->hasProfileKeyboardMappings) {
+        normalizedMappings = replaceProfileKeyboardMappings(*m_settings, name, imported->profileKeyboardMappings);
+        if (!normalizedMappings) {
+            return setError(i18n("The imported profile key mappings exceed local limits or are invalid."));
+        }
+    }
+    if (!savePreset(name,
                       selectedLaunch(imported->launch, command, directory, container),
                       false,
                       visual.colorScheme,
@@ -3918,7 +4084,17 @@ bool TerminalPresets::importReviewedPreset(const QUrl &url,
                       visual.useAcrylic,
                       visual.unfocusedUseAcrylic,
                       visual.retroTerminalEffect,
-                      visual.unfocusedRetroTerminalEffect);
+                      visual.unfocusedRetroTerminalEffect)) {
+        return false;
+    }
+    if (normalizedMappings) {
+        const QString error = m_settings->saveProfileKeyboardMappings(*normalizedMappings);
+        if (!error.isEmpty()) {
+            (void)removePreset(name);
+            return setError(error);
+        }
+    }
+    return true;
 }
 bool TerminalPresets::importReviewedWindowsTerminalProfile(const QUrl &url,
                                                            const QString &revision,
@@ -3979,7 +4155,12 @@ bool TerminalPresets::importReviewedWindowsTerminalProfile(const QUrl &url,
                       appearance ? imported->retroTerminalEffect : -1,
                       appearance ? imported->unfocusedRetroTerminalEffect : -1);
 }
-QVariantMap TerminalPresets::reviewPresetExport(const QString &name, bool command, bool directory, bool container, bool appearance) const
+QVariantMap TerminalPresets::reviewPresetExport(const QString &name,
+                                                 bool command,
+                                                 bool directory,
+                                                 bool container,
+                                                 bool appearance,
+                                                 bool profileKeyboardMappings) const
 {
     const auto entry = preset(name);
     if (!entry || name == builtinPresetName())
@@ -4064,48 +4245,61 @@ QVariantMap TerminalPresets::reviewPresetExport(const QString &name, bool comman
                                 visual.unfocusedUseAcrylic,
                                 visual.retroTerminalEffect,
                                 visual.unfocusedRetroTerminalEffect)));
+    const QJsonArray mappings = profileKeyboardMappingsForPreset(*m_settings, name);
+    review.insert(QStringLiteral("profileKeyboardMappings"), mappings.toVariantList());
+    review.insert(QStringLiteral("profileKeyboardMappingCount"), mappings.size());
+    review.insert(QStringLiteral("hasProfileKeyboardMappings"), !mappings.isEmpty());
+    if (profileKeyboardMappings) {
+        review.insert(QStringLiteral("revision"), hash(portablePreset(name, command, directory, container, appearance, true)));
+    }
     return review;
 }
-QByteArray TerminalPresets::portablePreset(const QString &name, bool command, bool directory, bool container, bool appearance) const
+QByteArray TerminalPresets::portablePreset(const QString &name,
+                                           bool command,
+                                           bool directory,
+                                           bool container,
+                                           bool appearance,
+                                           bool profileKeyboardMappings) const
 {
     const auto entry = preset(name);
     if (!entry || name == builtinPresetName())
         return {};
     const auto visual = selectedAppearance(*entry, appearance);
-    return portable(name,
-                    selectedLaunch(entry->launch, command, directory, container),
-                    visual.colorScheme,
-                    visual.fontFamily,
-                    visual.fontPointSize,
-                    visual.backgroundOpacity,
-                    visual.lightColorScheme,
-                    visual.darkColorScheme,
-                    visual.unfocusedColorScheme,
-                    visual.unfocusedLightColorScheme,
-                    visual.unfocusedDarkColorScheme,
-                    visual.fontWeight,
-                    visual.fontFeatures,
-                    visual.fontAxes,
-                    visual.unfocusedBackgroundOpacity,
-                    visual.padding,
-                    visual.scrollbarState,
-                    visual.backgroundImage,
-                    visual.unfocusedBackgroundImageOverride,
-                    visual.unfocusedBackgroundImage,
-                    visual.intenseTextStyle,
-                    visual.cursorShape,
-                    visual.cursorHeight,
-                    visual.unfocusedCursorShape,
-                    visual.unfocusedCursorHeight,
-                    visual.tabColor,
-                    visual.tabTitle,
-                    visual.suppressApplicationTitle,
-                    visual.hidden,
-                    visual.icon,
-                    visual.useAcrylic,
-                    visual.unfocusedUseAcrylic,
-                    visual.retroTerminalEffect,
-                    visual.unfocusedRetroTerminalEffect);
+    const QByteArray bytes = portable(name,
+                                      selectedLaunch(entry->launch, command, directory, container),
+                                      visual.colorScheme,
+                                      visual.fontFamily,
+                                      visual.fontPointSize,
+                                      visual.backgroundOpacity,
+                                      visual.lightColorScheme,
+                                      visual.darkColorScheme,
+                                      visual.unfocusedColorScheme,
+                                      visual.unfocusedLightColorScheme,
+                                      visual.unfocusedDarkColorScheme,
+                                      visual.fontWeight,
+                                      visual.fontFeatures,
+                                      visual.fontAxes,
+                                      visual.unfocusedBackgroundOpacity,
+                                      visual.padding,
+                                      visual.scrollbarState,
+                                      visual.backgroundImage,
+                                      visual.unfocusedBackgroundImageOverride,
+                                      visual.unfocusedBackgroundImage,
+                                      visual.intenseTextStyle,
+                                      visual.cursorShape,
+                                      visual.cursorHeight,
+                                      visual.unfocusedCursorShape,
+                                      visual.unfocusedCursorHeight,
+                                      visual.tabColor,
+                                      visual.tabTitle,
+                                      visual.suppressApplicationTitle,
+                                      visual.hidden,
+                                      visual.icon,
+                                      visual.useAcrylic,
+                                      visual.unfocusedUseAcrylic,
+                                      visual.retroTerminalEffect,
+                                      visual.unfocusedRetroTerminalEffect);
+    return profileKeyboardMappings ? portableWithProfileKeyboardMappings(bytes, profileKeyboardMappingsForPreset(*m_settings, name)) : bytes;
 }
 QVariantMap TerminalPresets::reviewPortablePreset(const QByteArray &bytes) const
 {
@@ -4163,6 +4357,10 @@ QVariantMap TerminalPresets::reviewPortablePreset(const QByteArray &bytes) const
     review.insert(QStringLiteral("iconIsImage"), windowsTerminalIconUsesImage(incoming->icon));
     if (!incoming->icon.isEmpty())
         review.insert(QStringLiteral("hasAppearance"), true);
+    review.insert(QStringLiteral("profileKeyboardMappings"), incoming->profileKeyboardMappings.toVariantList());
+    review.insert(QStringLiteral("profileKeyboardMappingCount"), incoming->profileKeyboardMappings.size());
+    review.insert(QStringLiteral("hasProfileKeyboardMappings"), incoming->hasProfileKeyboardMappings
+                      && !incoming->profileKeyboardMappings.isEmpty());
     review.insert(QStringLiteral("revision"), hash(bytes));
     review.insert(QStringLiteral("conflict"), preset(incoming->name).has_value());
     return review;
@@ -4173,7 +4371,8 @@ bool TerminalPresets::importPortablePreset(const QByteArray &bytes,
                                            bool command,
                                            bool directory,
                                            bool container,
-                                           bool appearance)
+                                           bool appearance,
+                                           bool profileKeyboardMappings)
 {
     const auto review = reviewPortablePreset(bytes);
     if (!review.value(QStringLiteral("valid")).toBool() || revision.isEmpty() || hash(bytes) != revision || !validName(name) || !WorkflowStore::validName(name)
@@ -4215,7 +4414,14 @@ bool TerminalPresets::importPortablePreset(const QByteArray &bytes,
                                     appearance ? imported->backgroundImage : TerminalBackgroundImage{},
                                     appearance && imported->unfocusedBackgroundImageOverride,
                                     appearance ? imported->unfocusedBackgroundImage : TerminalBackgroundImage{}};
-    return savePreset(name,
+    std::optional<QVariantList> normalizedMappings;
+    if (profileKeyboardMappings && imported->hasProfileKeyboardMappings) {
+        normalizedMappings = replaceProfileKeyboardMappings(*m_settings, name, imported->profileKeyboardMappings);
+        if (!normalizedMappings) {
+            return setError(i18n("The imported profile key mappings exceed local limits or are invalid."));
+        }
+    }
+    if (!savePreset(name,
                       selectedLaunch(imported->launch, command, directory, container),
                       false,
                       visual.colorScheme,
@@ -4249,7 +4455,17 @@ bool TerminalPresets::importPortablePreset(const QByteArray &bytes,
                       visual.useAcrylic,
                       visual.unfocusedUseAcrylic,
                       visual.retroTerminalEffect,
-                      visual.unfocusedRetroTerminalEffect);
+                      visual.unfocusedRetroTerminalEffect)) {
+        return false;
+    }
+    if (normalizedMappings) {
+        const QString error = m_settings->saveProfileKeyboardMappings(*normalizedMappings);
+        if (!error.isEmpty()) {
+            (void)removePreset(name);
+            return setError(error);
+        }
+    }
+    return true;
 }
 
 bool TerminalPresets::applySyncedPreset(const QString &name, const QByteArray &expected, const QByteArray &incoming)
@@ -4264,7 +4480,11 @@ bool TerminalPresets::applySyncedPreset(const QString &name, const QByteArray &e
         return false;
     refresh();
     const auto current = preset(name);
-    if (!current || !current->editable || portablePreset(name, true, true, true, true) != expected)
+    const auto expectedDocument = QJsonDocument::fromJson(expected);
+    const bool expectedHasKeyboardMappings = expectedDocument.isObject()
+        && expectedDocument.object().contains(QStringLiteral("profileKeyboardMappings"));
+    if (!current || !current->editable
+        || portablePreset(name, true, true, true, true, expectedHasKeyboardMappings) != expected)
         return false;
     auto launch = decoded->launch;
     // The existing local environment is intentionally never transferred or erased.
@@ -4299,64 +4519,82 @@ bool TerminalPresets::applySyncedPreset(const QString &name, const QByteArray &e
                             decoded->unfocusedRetroTerminalEffect)
         || !validWindowsTerminalTabColor(decoded->tabColor)
         || !validWindowsTerminalTabTitle(decoded->tabTitle)
-        || !validWindowsTerminalIcon(decoded->icon)
-        || !writePreset(current->path,
-                        name,
-                        launch,
-                        decoded->colorScheme,
-                        decoded->fontFamily,
-                        decoded->fontPointSize,
-                        decoded->backgroundOpacity,
-                        decoded->lightColorScheme,
-                        decoded->darkColorScheme,
-                        decoded->unfocusedColorScheme,
-                        decoded->unfocusedLightColorScheme,
-                        decoded->unfocusedDarkColorScheme,
-                        decoded->fontWeight,
-                        decoded->fontFeatures,
-                        decoded->fontAxes,
-                        decoded->unfocusedBackgroundOpacity,
-                        decoded->padding,
-                        decoded->scrollbarState,
-                        decoded->backgroundImage,
-                        decoded->unfocusedBackgroundImageOverride,
-                        decoded->unfocusedBackgroundImage,
-                        decoded->intenseTextStyle,
-                        decoded->cursorShape,
-                        decoded->cursorHeight,
-                        decoded->unfocusedCursorShape,
-                        decoded->unfocusedCursorHeight,
-                        decoded->tabColor,
-                        decoded->tabTitle,
-                        decoded->suppressApplicationTitle,
-                        decoded->hidden,
-                        decoded->icon,
-                        decoded->useAcrylic,
-                        decoded->unfocusedUseAcrylic,
-                        decoded->retroTerminalEffect,
-                        decoded->unfocusedRetroTerminalEffect))
+        || !validWindowsTerminalIcon(decoded->icon))
         return false;
+
+    QString previousMappings;
+    std::optional<QVariantList> normalizedMappings;
+    if (decoded->hasProfileKeyboardMappings) {
+        normalizedMappings = replaceProfileKeyboardMappings(*m_settings, name, decoded->profileKeyboardMappings);
+        if (!normalizedMappings) {
+            return false;
+        }
+        previousMappings = m_settings->profileKeyboardMappings();
+        if (!m_settings->saveProfileKeyboardMappings(*normalizedMappings).isEmpty()) {
+            return false;
+        }
+    }
+
+    const bool written = writePreset(current->path,
+                                     name,
+                                     launch,
+                                     decoded->colorScheme,
+                                     decoded->fontFamily,
+                                     decoded->fontPointSize,
+                                     decoded->backgroundOpacity,
+                                     decoded->lightColorScheme,
+                                     decoded->darkColorScheme,
+                                     decoded->unfocusedColorScheme,
+                                     decoded->unfocusedLightColorScheme,
+                                     decoded->unfocusedDarkColorScheme,
+                                     decoded->fontWeight,
+                                     decoded->fontFeatures,
+                                     decoded->fontAxes,
+                                     decoded->unfocusedBackgroundOpacity,
+                                     decoded->padding,
+                                     decoded->scrollbarState,
+                                     decoded->backgroundImage,
+                                     decoded->unfocusedBackgroundImageOverride,
+                                     decoded->unfocusedBackgroundImage,
+                                     decoded->intenseTextStyle,
+                                     decoded->cursorShape,
+                                     decoded->cursorHeight,
+                                     decoded->unfocusedCursorShape,
+                                     decoded->unfocusedCursorHeight,
+                                     decoded->tabColor,
+                                     decoded->tabTitle,
+                                     decoded->suppressApplicationTitle,
+                                     decoded->hidden,
+                                     decoded->icon,
+                                     decoded->useAcrylic,
+                                     decoded->unfocusedUseAcrylic,
+                                     decoded->retroTerminalEffect,
+                                     decoded->unfocusedRetroTerminalEffect);
+    if (!written) {
+        if (normalizedMappings) {
+            m_settings->setProfileKeyboardMappings(previousMappings);
+            (void)m_settings->save();
+        }
+        return false;
+    }
     refresh();
     return true;
 }
 
-bool TerminalPresets::exportPreset(const QString &name, const QUrl &url, const QString &revision, bool command, bool directory, bool container, bool appearance)
+bool TerminalPresets::exportPreset(const QString &name,
+                                   const QUrl &url,
+                                   const QString &revision,
+                                   bool command,
+                                   bool directory,
+                                   bool container,
+                                   bool appearance,
+                                   bool profileKeyboardMappings)
 {
     refresh();
     const auto entry = preset(name);
     if (!entry || name == builtinPresetName())
         return setError(i18n("Choose an existing custom preset."));
-    const auto visual = selectedAppearance(*entry, appearance);
-    const auto bytes = portable(name, selectedLaunch(entry->launch, command, directory, container),
-                                visual.colorScheme, visual.fontFamily, visual.fontPointSize, visual.backgroundOpacity,
-                                visual.lightColorScheme, visual.darkColorScheme, visual.unfocusedColorScheme,
-                                visual.unfocusedLightColorScheme, visual.unfocusedDarkColorScheme, visual.fontWeight,
-                                visual.fontFeatures, visual.fontAxes, visual.unfocusedBackgroundOpacity, visual.padding, visual.scrollbarState,
-                                visual.backgroundImage, visual.unfocusedBackgroundImageOverride, visual.unfocusedBackgroundImage, visual.intenseTextStyle,
-                                visual.cursorShape, visual.cursorHeight, visual.unfocusedCursorShape, visual.unfocusedCursorHeight, visual.tabColor,
-                                visual.tabTitle, visual.suppressApplicationTitle, visual.hidden, visual.icon,
-                                visual.useAcrylic, visual.unfocusedUseAcrylic,
-                                visual.retroTerminalEffect, visual.unfocusedRetroTerminalEffect);
+    const auto bytes = portablePreset(name, command, directory, container, appearance, profileKeyboardMappings);
     if (revision.isEmpty() || hash(bytes) != revision) return setError(i18n("The preset changed. Review the export again."));
     const QFileInfo info(url.toLocalFile());
     if (!url.isLocalFile() || !url.host().isEmpty() || !info.isAbsolute() || info.exists() || info.isSymLink()

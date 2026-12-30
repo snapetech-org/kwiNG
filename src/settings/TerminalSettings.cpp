@@ -856,13 +856,13 @@ QString TerminalSettings::saveCustomKeyboardModes(const QVariantList &modes)
     return {};
 }
 
-QString TerminalSettings::saveProfileKeyboardMappings(const QVariantList &mappings)
+QString TerminalSettings::normalizeProfileKeyboardMappings(const QVariantList &mappings, QVariantList &normalizedMappings)
 {
+    normalizedMappings.clear();
     if (mappings.size() > 2048) {
         return i18n("Keep at most 2,048 profile key mappings.");
     }
 
-    QJsonArray normalizedMappings;
     QHash<QString, int> mappingCountByPreset;
     QSet<QString> uniqueShortcuts;
     for (const QVariant &mappingValue : mappings) {
@@ -910,12 +910,12 @@ QString TerminalSettings::saveProfileKeyboardMappings(const QVariantList &mappin
             return i18n("Profile key mappings need unique key sequences of one to four strokes per launch profile.");
         }
 
-        QJsonObject normalizedMapping{{QStringLiteral("presetName"), presetName},
-                                      {QStringLiteral("shortcut"), normalizedShortcut},
-                                      {QStringLiteral("matchMode"), matchMode},
-                                      {QStringLiteral("actionId"), actionId}};
+        QVariantMap normalizedMapping{{QStringLiteral("presetName"), presetName},
+                                       {QStringLiteral("shortcut"), normalizedShortcut},
+                                       {QStringLiteral("matchMode"), matchMode},
+                                       {QStringLiteral("actionId"), actionId}};
         if (matchMode == QLatin1String("physical")) {
-            normalizedMapping.insert(QStringLiteral("nativeScanCode"), static_cast<qint64>(nativeScanCode));
+            normalizedMapping.insert(QStringLiteral("nativeScanCode"), static_cast<qulonglong>(nativeScanCode));
             normalizedMapping.insert(QStringLiteral("modifiers"), modifiers);
         }
         if (actionId == QLatin1String("terminal_send_text")) {
@@ -941,9 +941,22 @@ QString TerminalSettings::saveProfileKeyboardMappings(const QVariantList &mappin
         uniqueShortcuts.insert(shortcutKey);
         normalizedMappings.append(normalizedMapping);
     }
+    return {};
+}
+
+QString TerminalSettings::saveProfileKeyboardMappings(const QVariantList &mappings)
+{
+    QVariantList normalizedMappings;
+    if (const QString error = normalizeProfileKeyboardMappings(mappings, normalizedMappings); !error.isEmpty()) {
+        return error;
+    }
+    QJsonArray normalizedJson;
+    for (const QVariant &mapping : normalizedMappings) {
+        normalizedJson.append(QJsonObject::fromVariantMap(mapping.toMap()));
+    }
 
     const QString previous = profileKeyboardMappings();
-    setProfileKeyboardMappings(QString::fromUtf8(QJsonDocument{normalizedMappings}.toJson(QJsonDocument::Compact)));
+    setProfileKeyboardMappings(QString::fromUtf8(QJsonDocument{normalizedJson}.toJson(QJsonDocument::Compact)));
     if (!save()) {
         setProfileKeyboardMappings(previous);
         return i18n("Could not save profile key mappings.");
