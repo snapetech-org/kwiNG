@@ -11,6 +11,7 @@
 #include <QAccessibleEvent>
 #include <QAccessibleTextInterface>
 #include <QAccessibleTextUpdateEvent>
+#include <QBuffer>
 #include <QByteArray>
 #include <QFile>
 #include <QGuiApplication>
@@ -144,6 +145,7 @@ private Q_SLOTS:
     void logicalTextSurvivesReflow();
     void hiddenViewReconstructsLiveText();
     void inlineGraphicsHaveSpatialAccessibilityDescriptions();
+    void inlineGraphicsReportSafeProtocolFileNames();
     void updatesDescribeLogicalTextChanges();
     void sessionAndScreenChanges();
 };
@@ -227,6 +229,26 @@ void AccessibilityTest::inlineGraphicsHaveSpatialAccessibilityDescriptions()
     QVERIFY2(description.contains(QStringLiteral("1 by 1 pixel graphic")), qPrintable(description));
     QVERIFY(description.contains(QStringLiteral("1 more")));
     QVERIFY(accessible->text(QAccessible::Description).contains(QStringLiteral("No text alternative is available")));
+}
+
+void AccessibilityTest::inlineGraphicsReportSafeProtocolFileNames()
+{
+    Fixture fixture;
+    QVERIFY(fixture.prepare(20, 8));
+    QImage image(1, 1, QImage::Format_RGBA8888);
+    image.fill(Qt::green);
+    QByteArray png;
+    QBuffer buffer(&png);
+    QVERIFY(buffer.open(QIODevice::WriteOnly));
+    QVERIFY(image.save(&buffer, "PNG"));
+
+    const QByteArray encodedName=QByteArray("/private/tmp/chart\x1b[31m.png").toBase64();
+    fixture.session.feed(QByteArray("\x1b]1337;File=inline=1;name=")+encodedName+':'+png.toBase64()+"\x1b\\");
+    QTRY_VERIFY(fixture.view.inlineGraphicsDescription().contains(QStringLiteral("chart [31m.png")));
+    const auto description=fixture.view.inlineGraphicsDescription();
+    QVERIFY(description.contains(QStringLiteral("supplied file name")));
+    QVERIFY(!description.contains(QStringLiteral("/private/tmp")));
+    QVERIFY(description.contains(QStringLiteral("No text alternative is available")));
 }
 
 // Accessible offsets and selections map Unicode characters to their terminal cells across wrapped lines.

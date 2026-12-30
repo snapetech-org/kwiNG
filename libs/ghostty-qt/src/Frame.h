@@ -62,6 +62,8 @@ struct ImagePlacement {
     quint32 imageId{0};
     quint32 placementId{0};
     quint64 generation{0}; // Opaque pixel revision, unique across screen switches and resets.
+    quint64 sourceGeneration{0}; // Native image revision used to associate protocol metadata.
+    QString accessibleFileName;
     ImageLayer layer{ImageLayer::AboveText};
     qint32 z{0};
     QPoint cell;

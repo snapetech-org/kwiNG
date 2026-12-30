@@ -5,10 +5,13 @@
 #include <QByteArray>
 #include <QByteArrayView>
 #include <QColor>
+#include <QHash>
 #include <QImage>
-#include <QSize>
 #include <QList>
+#include <QSize>
+#include <QString>
 #include <array>
+#include <functional>
 #include <optional>
 #include <utility>
 
@@ -37,9 +40,17 @@ public:
         QColor sixelBackground;
         std::array<QRgb,256> sixelPalette{};
         bool sixelSharedPalette{};
+        quint32 accessibleImageId{};
+        QString accessibleFileName;
     };
+    using ImageIdAllocator = std::function<quint32()>;
     std::optional<QByteArray> translate(QByteArrayView input,QSize grid,QSize cellPixels,QColor background,
-                                        QList<Reply> *replies=nullptr,bool preserveCursor=false,qreal cellScale=1.0);
+                                        QList<Reply> *replies=nullptr,bool preserveCursor=false,qreal cellScale=1.0,
+                                        const ImageIdAllocator &allocateImageId={});
+    void setAccessibleFileName(quint32 imageId,quint64 imageGeneration,QString fileName);
+    [[nodiscard]] QString accessibleFileName(quint32 imageId,quint64 imageGeneration) const;
+    [[nodiscard]] QHash<quint32,QString> accessibleFileNames() const;
+    void forgetAccessibleFileName(quint32 imageId);
     void setSixelScrollsRight(bool enabled);
     void registerSixelImage(quint32 imageId,QImage registerPixels,QColor background,
                             std::array<QRgb,256> palette,bool sharedPalette);
@@ -54,7 +65,8 @@ private:
     enum class State { Ground,Escape,CsiProbe,OscProbe,DcsProbe,String,StringEscape,Graphics,GraphicsEscape };
     enum class Kind { File,Multipart,Part,End,Sixel,CellSize,Mark };
     void startGraphics(Kind kind,bool osc);
-    void finishGraphics(QByteArray &output,QSize grid,QSize cellPixels,QColor background,QList<Reply> *replies,bool preserveCursor,qreal cellScale);
+    void finishGraphics(QByteArray &output,QSize grid,QSize cellPixels,QColor background,QList<Reply> *replies,bool preserveCursor,
+                        qreal cellScale,const ImageIdAllocator &allocateImageId);
     void finishCsi(QByteArray &output,QList<Reply> *replies,QSize grid,QSize cell);
     void cancelGraphics();
     bool recolorSharedSixelImages(const std::array<QRgb,256> &palette);
@@ -74,6 +86,11 @@ private:
         std::array<QRgb,256> palette{};
         bool sharedPalette{};
     };
+    struct AccessibleImageName {
+        quint64 imageGeneration{};
+        QString fileName;
+    };
+    QHash<quint32,AccessibleImageName> m_accessibleImageNames;
     QVector<IndexedSixelImage> m_indexedSixelImages;
     qsizetype m_indexedSixelBytes{};
     quint64 m_imageGeneration{1};

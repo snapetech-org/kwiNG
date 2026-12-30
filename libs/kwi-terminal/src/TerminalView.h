@@ -272,7 +272,8 @@ class KWI_TERMINAL_EXPORT TerminalView : public QQuickItem
      * A translated accessibility description of the visible inline terminal
      * graphics, or an empty string when none are visible. It reports pixel
      * size and screen position for up to three graphics, counts any others,
-     * and makes clear that their visual content has no text alternative.
+     * and includes a safe filename when an inline-image protocol supplies one.
+     * It makes clear that a filename does not describe visual content.
      */
     Q_PROPERTY(QString inlineGraphicsDescription READ inlineGraphicsDescription NOTIFY inlineGraphicsDescriptionChanged)
 

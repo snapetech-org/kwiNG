@@ -1043,6 +1043,7 @@ public:
                 placement.pixelSize = QSize(int(width), int(imageHeight));
                 placement.gridSize = QSize(int(imageColumns), int(imageRows));
                 placement.source = QRect(int(sourceX), int(sourceY), int(sourceWidth), int(sourceHeight));
+                placement.sourceGeneration = placement.generation;
                 placement.image = image(placement.imageId, placement.generation);
 
                 if (placement.image.isNull())
@@ -1052,6 +1053,7 @@ public:
                     placement.image=std::move(sixelImage);
 
                 placement.generation = quint64(placement.image.cacheKey());
+                placement.accessibleFileName=legacyGraphics.accessibleFileName(placement.imageId,placement.sourceGeneration);
                 visibleImages.insert(placement.imageId);
                 frame.images.append(std::move(placement));
             }
@@ -1131,6 +1133,7 @@ public:
     QTimer compressionTimer;
     QElapsedTimer clock;
     QHash<quint32, std::pair<quint64, QImage>> imageCache;
+    quint32 nextAccessibleImageId{0x70000000u};
     QHash<quint64, GhosttyTrackedGridRef> marks;
     quint64 nextMark{1};
 };
@@ -1408,7 +1411,21 @@ bool Terminal::feedImpl(QByteArrayView bytes,bool preserveLegacyCursor)
 
     const auto previousLegacyImagesGeneration=d->legacyGraphics.imageGeneration();
     QList<LegacyGraphics::Reply> replies;
-    const auto translated=d->legacyGraphics.translate(bytes,{d->columns,d->rows},d->cellPixels,d->frame.background,&replies,preserveLegacyCursor,d->cellScale);
+    const auto allocateImageId=[this]{
+        const auto storage=d->graphics();
+        if(!storage)return quint32(0);
+        for(int attempt=0;attempt<65536;++attempt){
+            auto candidate=d->nextAccessibleImageId++;
+            if(!candidate){
+                d->nextAccessibleImageId=0x70000000u;
+                continue;
+            }
+            if(!ghostty_kitty_graphics_image(storage,candidate))return candidate;
+        }
+        return quint32(0);
+    };
+    const auto translated=d->legacyGraphics.translate(bytes,{d->columns,d->rows},d->cellPixels,d->frame.background,
+                                                       &replies,preserveLegacyCursor,d->cellScale,allocateImageId);
     if(translated)bytes=QByteArrayView(*translated);
     const bool legacyImagesChanged=previousLegacyImagesGeneration!=d->legacyGraphics.imageGeneration();
     if(bytes.isEmpty()&&replies.isEmpty()){
@@ -1532,8 +1549,17 @@ bool Terminal::feedImpl(QByteArrayView bytes,bool preserveLegacyCursor)
                 wroteTerminalInput=true;
                 registerSixelImage();
             }
-        }
-        else Q_EMIT writeRequested(reply.bytes);
+        }else if(reply.accessibleImageId&&!reply.accessibleFileName.isEmpty()){
+            if(d->capture()){
+                const auto placement=std::find_if(d->frame.images.begin(),d->frame.images.end(),[&reply](const auto &image){
+                    return image.imageId==reply.accessibleImageId;
+                });
+                if(placement!=d->frame.images.end()){
+                    d->legacyGraphics.setAccessibleFileName(placement->imageId,placement->sourceGeneration,reply.accessibleFileName);
+                    placement->accessibleFileName=reply.accessibleFileName;
+                }
+            }
+        }else Q_EMIT writeRequested(reply.bytes);
     }
     write(bytes.sliced(offset));
     d->feeding = false;
@@ -1692,6 +1718,20 @@ bool Terminal::restoreCheckpoint(const QByteArray &checkpoint)
     d->held = false;
     d->compressionDebt = 0;
     d->compressionActivity.reset();
+    if(const auto storage=d->graphics()){
+        constexpr GhosttyKittyGraphicsImageData generationKey=GHOSTTY_KITTY_GRAPHICS_IMAGE_DATA_GENERATION;
+        const auto names=d->legacyGraphics.accessibleFileNames();
+        for(auto it=names.cbegin();it!=names.cend();++it){
+            const auto image=ghostty_kitty_graphics_image(storage,it.key());
+            uint64_t generation{};
+            void *values[]{&generation};
+            if(!image||ghostty_kitty_graphics_image_get_multi(image,1,&generationKey,values,nullptr)!=GHOSTTY_SUCCESS){
+                d->legacyGraphics.forgetAccessibleFileName(it.key());
+                continue;
+            }
+            d->legacyGraphics.setAccessibleFileName(it.key(),generation,it.value());
+        }
+    }
     d->invalidateFrame();
     return true;
 }

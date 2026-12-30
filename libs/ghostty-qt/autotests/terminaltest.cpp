@@ -848,7 +848,8 @@ private Q_SLOTS:
         QVERIFY(buffer.open(QIODevice::WriteOnly));
         QVERIFY(png.save(&buffer, "PNG"));
         const auto encoded = bytes.toBase64();
-        const QByteArray header = "inline=1;width=2;height=1;preserveAspectRatio=0;doNotMoveCursor=1;size=" + QByteArray::number(bytes.size());
+        const QByteArray header = "inline=1;width=2;height=1;preserveAspectRatio=0;doNotMoveCursor=1;size="
+            + QByteArray::number(bytes.size()) + ";name=Y2hhcnQucG5n";
         const QByteArray kittyImage = "\x1b]1337;File=" + header + ':' + encoded + '\x07';
         QVERIFY(original.feed(kittyImage));
 
@@ -867,6 +868,16 @@ private Q_SLOTS:
         QCOMPARE(restoredFrame.images.size(), 2);
         QCOMPARE(restoredFrame.images[0].image.pixelColor(0, 0), originalFrame.images[0].image.pixelColor(0, 0));
         QCOMPARE(restoredFrame.images[1].image.pixelColor(0, 0), originalFrame.images[1].image.pixelColor(0, 0));
+        const auto originalNamedImage=std::find_if(originalFrame.images.cbegin(),originalFrame.images.cend(),[](const auto &image){
+            return image.accessibleFileName==QStringLiteral("chart.png");
+        });
+        QVERIFY(originalNamedImage!=originalFrame.images.cend());
+        QCOMPARE(originalNamedImage->imageId,quint32(0x70000000u));
+        const auto restoredNamedImage=std::find_if(restoredFrame.images.cbegin(),restoredFrame.images.cend(),[originalNamedImage](const auto &image){
+            return image.imageId==originalNamedImage->imageId;
+        });
+        QVERIFY(restoredNamedImage!=restoredFrame.images.cend());
+        QCOMPARE(restoredNamedImage->accessibleFileName,QStringLiteral("chart.png"));
 
         const QByteArray sharedRegisterUse = "\x1bP7;1q#1~\x1b\\";
         QVERIFY(original.feed(sharedRegisterUse));

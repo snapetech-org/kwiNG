@@ -20,6 +20,7 @@ constexpr qsizetype MaxEncoded=2*1024*1024,MaxBitmapBytes=1024*1024,MaxGenerated
 constexpr qsizetype MaxAnimationDecodedBytes=8*1024*1024,MaxAnimationEncodedBytes=11*1024*1024;
 constexpr qsizetype MaxIndexedSixelBytes=32*1024*1024;
 constexpr qsizetype MaxIndexedSixelImages=1024;
+constexpr qsizetype MaxAccessibleImageNames=256,MaxAccessibleFileNameBytes=512,MaxAccessibleFileNameCharacters=128;
 constexpr int MaxAnimationFrames=32;
 constexpr int MaxDimension=2048,MaxPixels=2*1024*1024,MaxSixelOperations=4*1024*1024;
 constexpr char Esc='\x1b',Bel='\x07',Can='\x18',Sub='\x1a';
@@ -58,10 +59,33 @@ bool parseDimension(const QByteArray &value,Dimension &result)
     if(!decimal(view,n,unit==Dimension::Percent?100:65535)||n<=0)return false;
     result={n,unit};return true;
 }
+QString safeAccessibleFileName(QByteArrayView bytes)
+{
+    if(bytes.isEmpty()||bytes.size()>1024)return {};
+    QString name=QString::fromUtf8(bytes.data(),bytes.size()).normalized(QString::NormalizationForm_C);
+    name=name.mid(std::max(name.lastIndexOf(QLatin1Char('/')),name.lastIndexOf(QLatin1Char('\\')))+1);
+    QString safe;
+    safe.reserve(name.size());
+    for(const QChar character:name){
+        const ushort code=character.unicode();
+        const bool bidiControl=(code>=0x202a&&code<=0x202e)||(code>=0x2066&&code<=0x2069)||code==0x200e||code==0x200f;
+        if(character.category()==QChar::Other_Control||bidiControl){
+            if(!safe.isEmpty()&&!safe.endsWith(QLatin1Char(' ')))safe.append(QLatin1Char(' '));
+        }else safe.append(character);
+    }
+    safe=safe.simplified();
+    if(safe.size()>MaxAccessibleFileNameCharacters){
+        safe.truncate(MaxAccessibleFileNameCharacters);
+        if(!safe.isEmpty()&&safe.back().isHighSurrogate())safe.chop(1);
+        safe.append(QChar(0x2026));
+    }
+    return safe;
+}
 struct ImageOptions {
     Dimension width,height;
     bool preserve{true},inlineImage{},stay{};
     int declaredSize{-1};
+    QString accessibleFileName;
 };
 std::optional<ImageOptions> parseImageOptions(QByteArrayView header)
 {
@@ -87,12 +111,36 @@ std::optional<ImageOptions> parseImageOptions(QByteArrayView header)
         }else if(name=="size"){
             if(!decimal(value,options.declaredSize,int(MaxBitmapBytes)))return {};
         }else if(name=="name"){
-            // Filename metadata is never interpreted as a local path or used
-            // to save anything; the length is already bounded by the header.
+            const auto decoded=QByteArray::fromBase64Encoding(value,QByteArray::AbortOnBase64DecodingErrors);
+            if(decoded&&decoded.decoded.size()<=1024&&decoded.decoded.toBase64()==value)
+                options.accessibleFileName=safeAccessibleFileName(decoded.decoded);
         }else return {}; // no text/Markdown/PDF/file transfer or unknown modes
     }
     if(!options.inlineImage)return {};
     return options;
+}
+quint32 allocateImageNumber(quint32 &nextImageNumber,const LegacyGraphics::ImageIdAllocator &allocateImageId)
+{
+    if(allocateImageId){
+        const auto imageId=allocateImageId();
+        if(imageId){
+            nextImageNumber=imageId==std::numeric_limits<quint32>::max()?1:imageId+1;
+            return imageId;
+        }
+        return 0;
+    }
+    const auto imageId=nextImageNumber?nextImageNumber:1;
+    nextImageNumber=imageId==std::numeric_limits<quint32>::max()?1:imageId+1;
+    return imageId;
+}
+void appendAccessibleFileNameReply(QList<LegacyGraphics::Reply> *replies,qsizetype offset,quint32 imageId,const QString &fileName)
+{
+    if(!replies||replies->size()>=128||!imageId||fileName.isEmpty())return;
+    LegacyGraphics::Reply reply;
+    reply.offset=offset;
+    reply.accessibleImageId=imageId;
+    reply.accessibleFileName=fileName;
+    replies->append(std::move(reply));
 }
 QSize placement(QSize natural,const ImageOptions &options,QSize grid,QSize cell)
 {
@@ -140,7 +188,7 @@ bool sendKitty(QByteArray &out,QByteArrayView bytes,int format,QSize natural,QSi
     if(format==32)header+=",s="+QByteArray::number(natural.width())+",v="+QByteArray::number(natural.height());
     header+=",c="+QByteArray::number(cells.width())+",r="+QByteArray::number(cells.height());
     if(stay)header+=",C=1";
-    if(imageNumber)header+=",I="+QByteArray::number(imageNumber);
+    if(imageNumber)header+=",i="+QByteArray::number(imageNumber);
     header+=",m=";
     return sendKittyPayload(out,bytes,header,QByteArrayView("\x1b_Gm="),priorOutput);
 }
@@ -149,7 +197,7 @@ bool sendKittyFrame(QByteArray &out,QByteArrayView bytes,QSize natural,quint32 i
 {
     if(bytes.isEmpty()||natural.isEmpty()||!imageNumber)return false;
     QByteArray header="\x1b_Ga=f,t=d,q=2,f=32,s="+QByteArray::number(natural.width())+",v="+QByteArray::number(natural.height())
-        +",I="+QByteArray::number(imageNumber)+",c=1,X=1,z="+QByteArray::number(delay)+",m=";
+        +",i="+QByteArray::number(imageNumber)+",c=1,X=1,z="+QByteArray::number(delay)+",m=";
     return sendKittyPayload(out,bytes,header,QByteArrayView("\x1b_Ga=f,m="),priorOutput);
 }
 bool sendRaster(QByteArray &out,const QImage &image,QSize cells,bool stay,qsizetype priorOutput=0,quint32 imageNumber=0)
@@ -281,7 +329,7 @@ std::optional<AnimatedRaster> readAnimation(QImageReader &reader,const QImage &f
 }
 bool appendAnimationControl(QByteArray &out,quint32 imageNumber,QByteArrayView settings,qsizetype priorOutput)
 {
-    const auto control=QByteArray("\x1b_Ga=a,q=2,I=")+QByteArray::number(imageNumber)+','+settings.toByteArray()+"\x1b\\";
+    const auto control=QByteArray("\x1b_Ga=a,q=2,i=")+QByteArray::number(imageNumber)+','+settings.toByteArray()+"\x1b\\";
     if(priorOutput+out.size()+control.size()>MaxGenerated)return false;
     out+=control;
     return true;
@@ -305,7 +353,9 @@ bool sendAnimatedRaster(QByteArray &out,const AnimatedRaster &animation,QSize ce
     out+=payload;
     return true;
 }
-void inlineBitmap(QByteArray &out,QByteArrayView header,const QByteArray &encoded,QSize grid,QSize cell,bool preserveCursor,quint32 &nextImageNumber)
+void inlineBitmap(QByteArray &out,QByteArrayView header,const QByteArray &encoded,QSize grid,QSize cell,bool preserveCursor,
+                  quint32 &nextImageNumber,QList<LegacyGraphics::Reply> *replies,
+                  const LegacyGraphics::ImageIdAllocator &allocateImageId)
 {
     const auto options=parseImageOptions(header);
     if(!options||encoded.isEmpty()||encoded.size()>((MaxBitmapBytes+2)/3)*4)return;
@@ -319,7 +369,9 @@ void inlineBitmap(QByteArray &out,QByteArrayView header,const QByteArray &encode
         const auto w=qFromBigEndian<quint32>(data.data()+16),h=qFromBigEndian<quint32>(data.data()+20);
         if(w>MaxDimension||h>MaxDimension||!validDimensions(int(w),int(h)))return;
         const QSize size{int(w),int(h)};
-        sendKitty(out,data,100,size,placement(size,*options,grid,cell),options->stay||preserveCursor);
+        const auto imageId=options->accessibleFileName.isEmpty()?0:allocateImageNumber(nextImageNumber,allocateImageId);
+        if(sendKitty(out,data,100,size,placement(size,*options,grid,cell),options->stay||preserveCursor,out.size(),imageId))
+            appendAccessibleFileNameReply(replies,out.size(),imageId,options->accessibleFileName);
         return;
     }
     // Select a bounded set of known raster/document handlers from content
@@ -341,14 +393,19 @@ void inlineBitmap(QByteArray &out,QByteArrayView header,const QByteArray &encode
         if(image.width()>size.width()||image.height()>size.height())return;
     }else if(image.size()!=size)return;
     const auto cells=placement(size,*options,grid,cell);
+    const bool animatedFormat=(format=="gif"||format=="webp")&&reader.supportsAnimation();
+    const auto imageNumber=options->accessibleFileName.isEmpty()&&!animatedFormat
+        ?quint32(0):allocateImageNumber(nextImageNumber,allocateImageId);
     if((format=="gif"||format=="webp")&&reader.supportsAnimation()){
         if(const auto animation=readAnimation(reader,image)){
-            const auto imageNumber=nextImageNumber?nextImageNumber:1;
-            nextImageNumber=imageNumber==std::numeric_limits<quint32>::max()?1:imageNumber+1;
-            if(sendAnimatedRaster(out,*animation,cells,options->stay||preserveCursor,out.size(),imageNumber))return;
+            if(imageNumber&&sendAnimatedRaster(out,*animation,cells,options->stay||preserveCursor,out.size(),imageNumber)){
+                appendAccessibleFileNameReply(replies,out.size(),imageNumber,options->accessibleFileName);
+                return;
+            }
         }
     }
-    sendRaster(out,image,cells,options->stay||preserveCursor);
+    if(sendRaster(out,image,cells,options->stay||preserveCursor,out.size(),imageNumber))
+        appendAccessibleFileNameReply(replies,out.size(),imageNumber,options->accessibleFileName);
 }
 struct SixelGeometry {int width{},height{},aspectV{1},aspectH{1};bool declaredHeight{};};
 struct SixelNumbers {std::array<int,5> values{};int count{};};
@@ -551,12 +608,37 @@ void LegacyGraphics::reset()
 {
     m_state=State::Ground;m_osc=m_discard=m_multipart=false;m_sixelBackground=0;m_sixelAspect=2;m_registerCount=256;m_privatePalette=true;m_sixelDisplayMode=false;m_sixelCursorRight=m_sixelScrollsRight;m_sixelCursorRightOverridden=false;m_nextImageNumber=1;m_sharedPalette.reset();
     m_indexedSixelImages.clear();m_indexedSixelBytes=0;++m_imageGeneration;
-    m_probe.clear();m_payload.clear();m_multipartHeader.clear();m_multipartData.clear();
+    m_probe.clear();m_payload.clear();m_multipartHeader.clear();m_multipartData.clear();m_accessibleImageNames.clear();
 }
 void LegacyGraphics::setSixelScrollsRight(bool enabled)
 {
     m_sixelScrollsRight=enabled;
     if(!m_sixelCursorRightOverridden)m_sixelCursorRight=enabled;
+}
+void LegacyGraphics::setAccessibleFileName(quint32 imageId,quint64 imageGeneration,QString fileName)
+{
+    fileName=safeAccessibleFileName(fileName.toUtf8());
+    if(!imageId||!imageGeneration||fileName.isEmpty())return;
+    if(!m_accessibleImageNames.contains(imageId)&&m_accessibleImageNames.size()>=MaxAccessibleImageNames)
+        m_accessibleImageNames.erase(m_accessibleImageNames.begin());
+    m_accessibleImageNames.insert(imageId,{imageGeneration,std::move(fileName)});
+}
+QString LegacyGraphics::accessibleFileName(quint32 imageId,quint64 imageGeneration) const
+{
+    const auto it=m_accessibleImageNames.constFind(imageId);
+    return it!=m_accessibleImageNames.cend()&&it->imageGeneration==imageGeneration?it->fileName:QString{};
+}
+QHash<quint32,QString> LegacyGraphics::accessibleFileNames() const
+{
+    QHash<quint32,QString> names;
+    names.reserve(m_accessibleImageNames.size());
+    for(auto it=m_accessibleImageNames.cbegin();it!=m_accessibleImageNames.cend();++it)
+        names.insert(it.key(),it->fileName);
+    return names;
+}
+void LegacyGraphics::forgetAccessibleFileName(quint32 imageId)
+{
+    m_accessibleImageNames.remove(imageId);
 }
 void LegacyGraphics::registerSixelImage(quint32 imageId,QImage registerPixels,QColor background,
                                         std::array<QRgb,256> palette,bool sharedPalette)
@@ -619,7 +701,7 @@ QByteArray LegacyGraphics::checkpoint() const
     // libghostty-vt's parser. Such a state cannot be represented by a native
     // terminal snapshot, so let playback continue until the protocol is idle.
     if(m_state!=State::Ground||m_multipart||m_discard||!m_probe.isEmpty()||!m_payload.isEmpty())return {};
-    QByteArray data{"LGCP\x02",5};
+    QByteArray data{"LGCP\x03",5};
     const auto flag=[&data](bool value){data.append(value?char(1):char(0));};
     flag(m_privatePalette);
     flag(m_sixelDisplayMode);
@@ -632,6 +714,9 @@ QByteArray LegacyGraphics::checkpoint() const
     };
     const auto append32=[&data](quint32 value){
         data.append(char(value>>24));data.append(char(value>>16));data.append(char(value>>8));data.append(char(value));
+    };
+    const auto append64=[&data](quint64 value){
+        for(int shift=56;shift>=0;shift-=8)data.append(char(value>>shift));
     };
     append16(quint16(m_registerCount));
     append32(m_nextImageNumber);
@@ -674,13 +759,28 @@ QByteArray LegacyGraphics::checkpoint() const
         append32(quint32(compressed.size()));
         data+=compressed;
     }
+    if(m_accessibleImageNames.size()>MaxAccessibleImageNames)return {};
+    append16(quint16(m_accessibleImageNames.size()));
+    auto imageIds=m_accessibleImageNames.keys();
+    std::sort(imageIds.begin(),imageIds.end());
+    for(const auto imageId:imageIds){
+        const auto &record=m_accessibleImageNames.value(imageId);
+        const auto fileName=record.fileName.toUtf8();
+        if(!imageId||!record.imageGeneration||fileName.isEmpty()||fileName.size()>MaxAccessibleFileNameBytes
+            ||safeAccessibleFileName(fileName)!=record.fileName)return {};
+        append32(imageId);
+        append64(record.imageGeneration);
+        append16(quint16(fileName.size()));
+        data+=fileName;
+    }
     return data;
 }
 bool LegacyGraphics::restoreCheckpoint(QByteArrayView data)
 {
     constexpr qsizetype headerSize=5+6+2+4;
-    if(data.size()<headerSize||data.first(4)!=QByteArrayView("LGCP",4)||(data[4]!=1&&data[4]!=2))return false;
-    const bool hasIndexedImages=data[4]==2;
+    if(data.size()<headerSize||data.first(4)!=QByteArrayView("LGCP",4)||(data[4]!=1&&data[4]!=2&&data[4]!=3))return false;
+    const bool hasIndexedImages=data[4]>=2;
+    const bool hasAccessibleImageNames=data[4]>=3;
     for(qsizetype i=5;i<11;++i)if(data[i]!=0&&data[i]!=1)return false;
     const bool hasSharedPalette=data[10]!=0;
     if(data.size()<headerSize+(hasSharedPalette?768:0))return false;
@@ -690,6 +790,11 @@ bool LegacyGraphics::restoreCheckpoint(QByteArrayView data)
     const auto read32=[data](qsizetype offset){
         return (quint32(quint8(data[offset]))<<24)|(quint32(quint8(data[offset+1]))<<16)
             |(quint32(quint8(data[offset+2]))<<8)|quint8(data[offset+3]);
+    };
+    const auto read64=[data](qsizetype offset){
+        quint64 result{};
+        for(qsizetype index=0;index<8;++index)result=(result<<8)|quint8(data[offset+index]);
+        return result;
     };
     const int registerCount=read16(11);
     const quint32 imageNumber=read32(13);
@@ -755,6 +860,26 @@ bool LegacyGraphics::restoreCheckpoint(QByteArrayView data)
             indexedImages.append({imageId,std::move(registerPixels),std::move(rendered),backgroundColor,imagePalette,shared});
         }
     }else if(data.size()!=headerSize+(hasSharedPalette?768:0))return false;
+    QHash<quint32,AccessibleImageName> accessibleImageNames;
+    if(hasAccessibleImageNames){
+        if(data.size()-offset<2)return false;
+        const auto imageCount=read16(offset);offset+=2;
+        if(imageCount>MaxAccessibleImageNames)return false;
+        for(quint16 index=0;index<imageCount;++index){
+            constexpr qsizetype fixedRecordSize=4+8+2;
+            if(data.size()-offset<fixedRecordSize)return false;
+            const auto imageId=read32(offset);offset+=4;
+            const auto imageGeneration=read64(offset);offset+=8;
+            const auto nameSize=read16(offset);offset+=2;
+            if(!imageId||!imageGeneration||nameSize==0||nameSize>MaxAccessibleFileNameBytes
+                ||nameSize>data.size()-offset||accessibleImageNames.contains(imageId))return false;
+            const auto bytes=data.sliced(offset,nameSize).toByteArray();
+            offset+=nameSize;
+            const auto fileName=safeAccessibleFileName(bytes);
+            if(fileName.isEmpty()||fileName.toUtf8()!=bytes)return false;
+            accessibleImageNames.insert(imageId,{imageGeneration,fileName});
+        }
+    }
     if(offset!=data.size())return false;
     m_state=State::Ground;m_osc=m_discard=m_multipart=false;
     m_privatePalette=data[5]!=0;
@@ -767,6 +892,7 @@ bool LegacyGraphics::restoreCheckpoint(QByteArrayView data)
     m_sharedPalette=std::move(sharedPalette);
     m_indexedSixelImages=std::move(indexedImages);
     m_indexedSixelBytes=indexedBytes;
+    m_accessibleImageNames=std::move(accessibleImageNames);
     ++m_imageGeneration;
     m_sixelBackground=0;m_sixelAspect=2;
     m_probe.clear();m_payload.clear();m_multipartHeader.clear();m_multipartData.clear();
@@ -781,7 +907,8 @@ void LegacyGraphics::cancelGraphics()
     m_payload.clear();m_probe.clear();m_discard=false;m_multipart=false;
     m_multipartData.clear();m_multipartHeader.clear();m_state=State::Ground;
 }
-void LegacyGraphics::finishGraphics(QByteArray &out,QSize grid,QSize cell,QColor background,QList<Reply> *replies,bool preserveCursor,qreal cellScale)
+void LegacyGraphics::finishGraphics(QByteArray &out,QSize grid,QSize cell,QColor background,QList<Reply> *replies,bool preserveCursor,
+                                    qreal cellScale,const ImageIdAllocator &allocateImageId)
 {
     if(m_discard){cancelGraphics();return;}
     switch(m_kind){
@@ -815,7 +942,9 @@ void LegacyGraphics::finishGraphics(QByteArray &out,QSize grid,QSize cell,QColor
         break;
     case Kind::File:{
         const auto separator=m_payload.indexOf(':');
-        if(separator>=0&&separator<=2048)inlineBitmap(out,QByteArrayView(m_payload).first(separator),m_payload.mid(separator+1),grid,cell,preserveCursor,m_nextImageNumber);
+        if(separator>=0&&separator<=2048)
+            inlineBitmap(out,QByteArrayView(m_payload).first(separator),m_payload.mid(separator+1),grid,cell,preserveCursor,
+                         m_nextImageNumber,replies,allocateImageId);
         break;
     }
     case Kind::Multipart:
@@ -830,7 +959,8 @@ void LegacyGraphics::finishGraphics(QByteArray &out,QSize grid,QSize cell,QColor
         }
         break;
     case Kind::End:
-        if(m_multipart&&m_payload.isEmpty())inlineBitmap(out,m_multipartHeader,m_multipartData,grid,cell,preserveCursor,m_nextImageNumber);
+        if(m_multipart&&m_payload.isEmpty())
+            inlineBitmap(out,m_multipartHeader,m_multipartData,grid,cell,preserveCursor,m_nextImageNumber,replies,allocateImageId);
         m_multipart=false;m_multipartHeader.clear();m_multipartData.clear();
         break;
     }
@@ -893,7 +1023,8 @@ void LegacyGraphics::finishCsi(QByteArray &output,QList<Reply> *replies,QSize gr
     }
     m_probe.clear();m_state=State::Ground;
 }
-std::optional<QByteArray> LegacyGraphics::translate(QByteArrayView input,QSize grid,QSize cell,QColor background,QList<Reply> *replies,bool preserveCursor,qreal cellScale)
+std::optional<QByteArray> LegacyGraphics::translate(QByteArrayView input,QSize grid,QSize cell,QColor background,QList<Reply> *replies,
+                                                     bool preserveCursor,qreal cellScale,const ImageIdAllocator &allocateImageId)
 {
     if(m_state==State::Ground&&!needsScan(input))return std::nullopt;
     QByteArray output;output.reserve(input.size());
@@ -931,7 +1062,7 @@ std::optional<QByteArray> LegacyGraphics::translate(QByteArrayView input,QSize g
                 if(byte==Esc)break;
                 output+=byte;
                 if(byte=='_'||byte=='^'||byte=='X'){m_osc=false;m_state=State::String;}
-                else {m_state=State::Ground;if(byte=='c'){m_multipart=false;m_multipartData.clear();m_multipartHeader.clear();m_privatePalette=true;m_sixelDisplayMode=false;m_sixelCursorRight=m_sixelScrollsRight;m_sixelCursorRightOverridden=false;m_nextImageNumber=1;m_registerCount=256;m_sharedPalette.reset();}}
+                else {m_state=State::Ground;if(byte=='c'){m_multipart=false;m_multipartData.clear();m_multipartHeader.clear();m_privatePalette=true;m_sixelDisplayMode=false;m_sixelCursorRight=m_sixelScrollsRight;m_sixelCursorRightOverridden=false;m_nextImageNumber=1;m_registerCount=256;m_sharedPalette.reset();m_accessibleImageNames.clear();}}
             }
             break;
         case State::CsiProbe:
@@ -989,7 +1120,7 @@ std::optional<QByteArray> LegacyGraphics::translate(QByteArrayView input,QSize g
             else if(byte!=Esc)m_state=State::String;
             break;
         case State::Graphics:
-            if(m_osc&&byte==Bel)finishGraphics(output,grid,cell,background,replies,preserveCursor,cellScale);
+            if(m_osc&&byte==Bel)finishGraphics(output,grid,cell,background,replies,preserveCursor,cellScale,allocateImageId);
             else if(byte==Esc)m_state=State::GraphicsEscape;
             else if(byte==Can||byte==Sub)cancelGraphics();
             else if(!m_discard){
@@ -998,7 +1129,7 @@ std::optional<QByteArray> LegacyGraphics::translate(QByteArrayView input,QSize g
             }
             break;
         case State::GraphicsEscape:
-            if(byte=='\\'||(m_osc&&byte==Bel))finishGraphics(output,grid,cell,background,replies,preserveCursor,cellScale);
+            if(byte=='\\'||(m_osc&&byte==Bel))finishGraphics(output,grid,cell,background,replies,preserveCursor,cellScale,allocateImageId);
             else if(byte==Can||byte==Sub)cancelGraphics();
             else {m_discard=true;m_payload.clear();if(byte!=Esc)m_state=State::Graphics;}
             break;

@@ -822,11 +822,14 @@ QString TerminalView::inlineGraphicsDescription() const
     for (qsizetype index{0}; index < qMin(qsizetype(count), MaxDescribedGraphics); ++index) {
         const auto &image = m_frame.images[index];
         const QSize pixels{!image.image.isNull() ? image.image.size() : image.pixelSize};
-        locations.append(i18n("a %1 by %2 pixel graphic at column %3, row %4",
-                              pixels.width(),
-                              pixels.height(),
-                              image.cell.x() + 1,
-                              image.cell.y() + 1));
+        auto location=i18n("a %1 by %2 pixel graphic at column %3, row %4",
+                           pixels.width(),
+                           pixels.height(),
+                           image.cell.x() + 1,
+                           image.cell.y() + 1);
+        if(!image.accessibleFileName.isEmpty())
+            location+=i18n("; supplied file name: %1",image.accessibleFileName);
+        locations.append(std::move(location));
     }
     if (count > locations.size()) {
         locations.append(i18n("%1 more", count - locations.size()));
