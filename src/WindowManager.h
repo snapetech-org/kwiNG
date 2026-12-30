@@ -6,6 +6,7 @@
 #include "settings/LaunchSettings.h"
 
 #include <QHash>
+#include <QByteArray>
 #include <QList>
 #include <QObject>
 #include <QPointer>
@@ -113,6 +114,8 @@ public:
     Q_INVOKABLE bool exportWorkspaceSet(const QString &name, const QString &revision, const QUrl &file) const;
     Q_INVOKABLE bool importWorkspaceSet(const QString &name, const QUrl &file, const QString &revision, bool replace);
     Q_INVOKABLE bool removeWorkspaceSet(const QString &name, const QString &revision);
+    Q_INVOKABLE QUrl terminalFileTransferDefaultUrl(const QString &fileName) const;
+    Q_INVOKABLE bool saveTerminalFileTransfer(const QUrl &destination, const QByteArray &contents) const;
     Q_INVOKABLE bool restoreWorkspaceSet(const QString &name, const QString &revision, bool allowReplacement);
     Q_INVOKABLE bool switchWorkspaceSet(const QString &name, const QString &revision, bool allowReplacement);
     Q_INVOKABLE bool switchPreviousWorkspace();

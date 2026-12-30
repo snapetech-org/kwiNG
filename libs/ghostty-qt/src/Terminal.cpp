@@ -1575,6 +1575,8 @@ bool Terminal::feedImpl(QByteArrayView bytes,bool preserveLegacyCursor)
                 wroteTerminalInput=true;
                 registerSixelImage();
             }
+        }else if(reply.fileTransfer){
+            Q_EMIT fileTransferReceived(reply.fileTransferName, reply.fileTransferContents, reply.fileTransferContents.size());
         }else if(reply.accessibleImageId&&!reply.accessibleFileName.isEmpty()){
             if(d->capture()){
                 const auto placement=std::find_if(d->frame.images.begin(),d->frame.images.end(),[&reply](const auto &image){

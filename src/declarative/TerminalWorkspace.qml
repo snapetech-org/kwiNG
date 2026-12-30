@@ -29,6 +29,7 @@ FocusScope {
     signal multilinePasteRequested(TerminalComponents.Session origin, string text)
     signal tabsToSpacesPasteRequested(TerminalComponents.Session origin, string text, bool slowPaste)
     signal slowMultilinePasteRequested(TerminalComponents.Session origin, string text)
+    signal terminalFileTransferReceived(TerminalComponents.Session origin, string fileName, var contents, int byteCount)
     signal contextMenuRequested(TerminalComponents.TerminalView terminalView, point position)
     signal linkActivated(url url)
     signal closePaneRequested(TerminalSession session)

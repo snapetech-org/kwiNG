@@ -97,6 +97,8 @@ FocusScope {
     signal slowMultilinePasteRequested(Session origin, string text)
     /*! Forwards a tab conversion prompt request from the contained view. */
     signal tabsToSpacesPasteRequested(Session origin, string text, bool slowPaste)
+    /*! Forwards a validated OSC 1337 non-inline file transfer from the session. */
+    signal fileTransferReceived(Session origin, string fileName, var contents, int byteCount)
     /*!
         \qmlsignal Terminal::contextMenuRequested(point position)
         Forwards \l {TerminalView::contextMenuRequested()}{view.contextMenuRequested()}
@@ -109,6 +111,14 @@ FocusScope {
         with \a url unchanged.
     */
     signal linkActivated(url url)
+
+    Connections {
+        target: root.session
+
+        function onFileTransferReceived(fileName, contents, byteCount): void {
+            root.fileTransferReceived(root.session, fileName, contents, byteCount);
+        }
+    }
 
     KI18nContext {
         id: translations

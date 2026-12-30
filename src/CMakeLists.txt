@@ -120,6 +120,7 @@ if(BUILD_APP)
         declarative/Main.qml
         declarative/AdvancedPasteDialog.qml
         declarative/MarkdownSelectionDialog.qml
+        declarative/TerminalDownloadsDialog.qml
         declarative/GettingStartedDialog.qml
         declarative/CommandDraft.qml
         declarative/RunbookExecutionDialog.qml

@@ -736,6 +736,7 @@ private Q_SLOTS:
         Terminal terminal{20,12};
         QVERIFY(terminal.resize(20,12,{10,20}));
         QSignalSpy replies(&terminal,&Terminal::writeRequested);
+        QSignalSpy downloads(&terminal,&Terminal::fileTransferReceived);
         QImage png{3,2,QImage::Format_RGBA8888};
         png.fill(QColor(Qt::green));
         QByteArray bytes;
@@ -765,20 +766,44 @@ private Q_SLOTS:
         QVERIFY(terminal.feed("\x1b]1337;FileEnd\x07"));
         QVERIFY(terminal.snapshot(frame));QCOMPARE(frame.images.size(),1);
 
-        // Non-inline downloads, malformed base64 and a hostile declared
-        // size never produce an image. Valid text following them survives.
+        // Non-inline downloads produce a reviewed host event, never an image.
+        // Malformed base64 is rejected; advertised size remains advisory.
         terminal.reset();
-        const QByteArray downloads="\x1b]1337;File=inline=0;name=L3RtcC9rd2ktbm90LWEtdHJhbnNmZXI=:"+encoded+"\x07";
-        QVERIFY(terminal.feed(downloads));
+        const QByteArray transfer="\x1b]1337;File=name=L3RtcC9rd2ktbm90LWEtdHJhbnNmZXI=;size=1:"+bytes.toBase64()+"\x07";
+        QVERIFY(terminal.feed(transfer));
+        QCOMPARE(downloads.size(),1);
+        QCOMPARE(downloads.first().at(0).toString(),QStringLiteral("kwi-not-a-transfer"));
+        QCOMPARE(downloads.first().at(1).toByteArray(),bytes);
+        QCOMPARE(downloads.first().at(2).toInt(),bytes.size());
+        const QByteArray multipartDownload="\x1b]1337;MultipartFile=inline=0;name=cmVhZG1lLnR4dA==;size=1\x07"
+            "\x1b]1337;FilePart="+bytes.toBase64().left(9)+"\x07"
+            "\x1b]1337;FilePart="+bytes.toBase64().mid(9)+"\x1b\\"
+            "\x1b]1337;FileEnd\x07";
+        QVERIFY(terminal.feed(multipartDownload));
+        QCOMPARE(downloads.size(),2);
+        QCOMPARE(downloads.last().at(0).toString(),QStringLiteral("readme.txt"));
+        QCOMPARE(downloads.last().at(1).toByteArray(),bytes);
+        QCOMPARE(downloads.last().at(2).toInt(),bytes.size());
+        QVERIFY(terminal.feed("\x1b]1337;File=name=ZW1wdHkudHh0;size=0:\x07"));
+        QCOMPARE(downloads.size(),3);
+        QCOMPARE(downloads.last().at(0).toString(),QStringLiteral("empty.txt"));
+        QVERIFY(downloads.last().at(1).toByteArray().isEmpty());
+        QCOMPARE(downloads.last().at(2).toInt(),0);
+        const QByteArray oversizedDownload="\x1b]1337;File=inline=0:"+QByteArray(16*1024*1024+1,'a').toBase64()+"\x07";
+        QVERIFY(terminal.feed(oversizedDownload));
+        QCOMPARE(downloads.size(),3);
         QVERIFY(terminal.feed("\x1b]1337;File=inline=1:bad!\x07"));
         const QByteArray mismatch="\x1b]1337;File=inline=1;size=1:"+encoded+"\x07";
         QVERIFY(terminal.feed(mismatch));
+        QVERIFY(terminal.snapshot(frame));QCOMPARE(frame.images.size(),1);
+        terminal.reset();
         const QByteArray oversize=QByteArray("\x1b]1337;File=inline=1:")+QByteArray(2*1024*1024+1,'A')+"\x07";
         QVERIFY(terminal.feed(oversize));
         QVERIFY(terminal.feed("after invalid image"));
         QVERIFY(terminal.snapshot(frame));QVERIFY(frame.images.isEmpty());
         QVERIFY(terminal.historyText().contains(QStringLiteral("after invalid image")));
         QVERIFY(replies.isEmpty());
+        QCOMPARE(downloads.size(),3);
         // The following valid image still renders after the rejected packet.
         QVERIFY(terminal.feed(inlinePacket));QVERIFY(terminal.snapshot(frame));QCOMPARE(frame.images.size(),1);
     }

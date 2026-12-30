@@ -27,6 +27,7 @@
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
+#include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -162,6 +163,7 @@ private Q_SLOTS:
     void workflowDialogs();
     void pasteTabConversionPrompt();
     void nativeMarkdownSelectionPreview();
+    void terminalFileTransferQueue();
     void clipboardHistoryScopes();
     void workspaceSetRoundTrip();
     void workspaceSetPortableTemplate();
@@ -1088,6 +1090,68 @@ void WindowManagerTest::nativeMarkdownSelectionPreview()
     QCOMPARE(terminal->selectedText(), selectionBefore);
     QVERIFY(QMetaObject::invokeMethod(dialog, "close"));
     QTRY_VERIFY(!dialog->property("visible").toBool());
+}
+
+void WindowManagerTest::terminalFileTransferQueue()
+{
+    Windows fixture;
+    auto *window = fixture.open();
+    QVERIFY(window);
+    auto *session = fixture.manager.sessions(window)->currentSession();
+    QVERIFY(session);
+    const QByteArray contents{"review before save"};
+    QByteArray packet{"\x1b]1337;File=inline=0;name="};
+    packet += QByteArray("report.txt").toBase64();
+    packet += ':';
+    packet += contents.toBase64();
+    packet += '\x07';
+    QSignalSpy sessionTransfers(session, &Session::fileTransferReceived);
+    session->feed(packet);
+    QTRY_COMPARE(sessionTransfers.size(), 1);
+    QCOMPARE(sessionTransfers.first().at(2).toInt(), contents.size());
+
+    auto *action = window->findChild<QObject *>(QStringLiteral("terminalDownloadsAction"));
+    QVERIFY(action);
+    QTRY_VERIFY(action->property("enabled").toBool());
+    const auto queued = window->property("pendingTerminalDownloads").toList();
+    QCOMPARE(queued.size(), 1);
+    QCOMPARE(queued.first().toMap().value(QStringLiteral("fileName")).toString(), QStringLiteral("report.txt"));
+    QCOMPARE(queued.first().toMap().value(QStringLiteral("contents")).toByteArray(), contents);
+    QCOMPARE(queued.first().toMap().value(QStringLiteral("byteCount")).toInt(), contents.size());
+    QVERIFY(QMetaObject::invokeMethod(action, "trigger"));
+
+    auto *dialog = window->findChild<QObject *>(QStringLiteral("terminalDownloadsDialog"));
+    QVERIFY(dialog);
+    QTRY_VERIFY(dialog->property("visible").toBool());
+    QCOMPARE(dialog->property("downloads").toList().size(), 1);
+    QVERIFY(QMetaObject::invokeMethod(dialog, "removeDownload", Q_ARG(int, 0)));
+    QTRY_VERIFY(window->property("pendingTerminalDownloads").toList().isEmpty());
+    QTRY_VERIFY(!action->property("enabled").toBool());
+
+    for (int index = 0; index < 9; ++index) {
+        QByteArray queuedPacket{"\x1b]1337;File=inline=0;name="};
+        queuedPacket += QStringLiteral("item-%1.txt").arg(index).toUtf8().toBase64();
+        queuedPacket += ':';
+        queuedPacket += QByteArray("x").toBase64();
+        queuedPacket += '\x07';
+        session->feed(queuedPacket);
+    }
+    QTRY_COMPARE(window->property("pendingTerminalDownloads").toList().size(), 8);
+    for (int index = 0; index < 8; ++index)
+        QVERIFY(QMetaObject::invokeMethod(dialog, "removeDownload", Q_ARG(int, 0)));
+    QTRY_VERIFY(window->property("pendingTerminalDownloads").toList().isEmpty());
+
+    QTemporaryDir destination;
+    QVERIFY(destination.isValid());
+    const auto outputPath = QDir(destination.path()).filePath(QStringLiteral("report.txt"));
+    QVERIFY(fixture.manager.saveTerminalFileTransfer(QUrl::fromLocalFile(outputPath), contents));
+    QFile output(outputPath);
+    QVERIFY(output.open(QIODevice::ReadOnly));
+    QCOMPARE(output.readAll(), contents);
+    QVERIFY(!fixture.manager.saveTerminalFileTransfer(QUrl(QStringLiteral("https://example.invalid/report.txt")), contents));
+    QVERIFY(!fixture.manager.saveTerminalFileTransfer(QUrl::fromLocalFile(outputPath), QByteArray(16 * 1024 * 1024 + 1, 'x')));
+    const auto suggested = fixture.manager.terminalFileTransferDefaultUrl(QStringLiteral("../report.txt"));
+    QCOMPARE(QFileInfo(suggested.toLocalFile()).fileName(), QStringLiteral("report.txt"));
 }
 
 void WindowManagerTest::workspaceSetRoundTrip()

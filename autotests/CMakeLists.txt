@@ -72,6 +72,8 @@ if(BUILD_APP)
         --config-file=${private_bus_config} -- $<TARGET_FILE:windowmanagertest> pasteTabConversionPrompt)
     add_test(NAME windowmanager-nativeMarkdownSelectionPreview COMMAND ${DBUS_RUN_SESSION_EXECUTABLE}
         --config-file=${private_bus_config} -- $<TARGET_FILE:windowmanagertest> nativeMarkdownSelectionPreview)
+    add_test(NAME windowmanager-terminalFileTransferQueue COMMAND ${DBUS_RUN_SESSION_EXECUTABLE}
+        --config-file=${private_bus_config} -- $<TARGET_FILE:windowmanagertest> terminalFileTransferQueue)
     add_test(NAME windowmanager-clipboardHistoryScopes COMMAND ${DBUS_RUN_SESSION_EXECUTABLE}
         --config-file=${private_bus_config} -- $<TARGET_FILE:windowmanagertest> clipboardHistoryScopes)
     add_test(NAME windowmanager-workspaceSetRoundTrip COMMAND ${DBUS_RUN_SESSION_EXECUTABLE}
@@ -113,7 +115,7 @@ if(BUILD_APP)
         --config-file=${private_bus_config} -- $<TARGET_FILE:windowmanagertest> shortcutRouteDiagnostics)
     add_test(NAME windowmanager-applicationShortcutReleasePhase COMMAND ${DBUS_RUN_SESSION_EXECUTABLE}
         --config-file=${private_bus_config} -- $<TARGET_FILE:windowmanagertest> applicationShortcutReleasePhase)
-    set_tests_properties(clitest windowmanager-shortcutRouteDiagnostics windowmanager-applicationShortcutReleasePhase windowmanager-fullWorkspaceHistorySearch windowmanager-privatePaneAutomation windowmanager-workflowDialogs windowmanager-pasteTabConversionPrompt windowmanager-nativeMarkdownSelectionPreview windowmanager-clipboardHistoryScopes windowmanager-workspaceSetRoundTrip windowmanager-workspaceSetLiveSwitch windowmanager-workspaceSetCrashRecovery windowmanager-tabWidthModesAndCompactGeometry windowmanager-newTabPositionBehavior windowmanager-tabVisibilityInFullscreen windowmanager-multiTabCloseConfirmationDialog windowmanager-alwaysOnTopPreferenceAppliesToWindows windowmanager-activeTerminalWindowTitlePreference windowmanager-tabRowAcrylicMaterial windowmanager-newTabPresetMenuFolders windowmanager-applicationMenu
+    set_tests_properties(clitest windowmanager-shortcutRouteDiagnostics windowmanager-applicationShortcutReleasePhase windowmanager-fullWorkspaceHistorySearch windowmanager-privatePaneAutomation windowmanager-workflowDialogs windowmanager-pasteTabConversionPrompt windowmanager-nativeMarkdownSelectionPreview windowmanager-terminalFileTransferQueue windowmanager-clipboardHistoryScopes windowmanager-workspaceSetRoundTrip windowmanager-workspaceSetLiveSwitch windowmanager-workspaceSetCrashRecovery windowmanager-tabWidthModesAndCompactGeometry windowmanager-newTabPositionBehavior windowmanager-tabVisibilityInFullscreen windowmanager-multiTabCloseConfirmationDialog windowmanager-alwaysOnTopPreferenceAppliesToWindows windowmanager-activeTerminalWindowTitlePreference windowmanager-tabRowAcrylicMaterial windowmanager-newTabPresetMenuFolders windowmanager-applicationMenu
         PROPERTIES TIMEOUT 60 LABELS "integration;application;gui" RESOURCE_LOCK kwi_gui
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
 endif()

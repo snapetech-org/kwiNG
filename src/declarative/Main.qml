@@ -166,13 +166,14 @@ Kirigami.ApplicationWindow {
     property bool quickTerminalWindow: false
     property bool focusMode: false
     property bool gettingStartedHintEligible: false
+    property var pendingTerminalDownloads: []
     property string activeKeyboardMode: ""
     property var keyboardModeStack: []
     readonly property var customKeyboardModes: root.readCustomKeyboardModes()
     readonly property var profileKeyboardMappings: root.readProfileKeyboardMappings()
     readonly property var activeCustomKeyboardMode: root.activeKeyboardMode.startsWith("custom:")
         ? root.customKeyboardModes.find(mode => mode.id === root.activeKeyboardMode.slice(7)) ?? null : null
-    readonly property bool terminalActionsEnabled: root.terminal !== null && !root.desktopIntegration.windowBlocked && !closeLoader.showing && !pasteLoader.showing && !pasteTabsLoader.showing && !markdownSelectionLoader.showing && !advancedPasteLoader.showing && !clipboardHistoryLoader.showing && !renameLoader.showing && !chooserLoader.showing && !quickSelectLoader.showing && !quickSelectFileLoader.showing && !actionPickerLoader.showing && !panePickerLoader.showing && !detailsDialog.showing && !draftDialog.showing && !sshDialog.showing && !workspacesDialog.showing && !paneHistoryDialog.showing && !groupInputDialog.showing && !redactedOutputDialog.showing && !consoleToolsDialog.showing && !recordingDialog.showing && !marksDialog.showing && !localFilesDialog.showing && !outputWatchesDialog.showing && !workflowTransferDialog.showing && !localSystemDialog.showing && !workflowHelpDialog.showing && !gettingStartedDialog.showing && !tabOrganizer.showing && !managedTunnelDialog.showing && !remoteFilesDialog.showing && !commandTimelineDialog.showing && !attentionHistoryDialog.showing && !remoteSystemDialog.showing && !sshAgentDialog.showing && !credentialVaultDialog.showing && !teamTransferDialog.showing && !projectToolsDialog.showing && !sessionShareDialog.showing && !root.saveDialog?.visible && !layoutErrorLoader.showing && !settingsView.configViewItem
+    readonly property bool terminalActionsEnabled: root.terminal !== null && !root.desktopIntegration.windowBlocked && !closeLoader.showing && !pasteLoader.showing && !pasteTabsLoader.showing && !markdownSelectionLoader.showing && !terminalDownloadsLoader.showing && !advancedPasteLoader.showing && !clipboardHistoryLoader.showing && !renameLoader.showing && !chooserLoader.showing && !quickSelectLoader.showing && !quickSelectFileLoader.showing && !actionPickerLoader.showing && !panePickerLoader.showing && !detailsDialog.showing && !draftDialog.showing && !sshDialog.showing && !workspacesDialog.showing && !paneHistoryDialog.showing && !groupInputDialog.showing && !redactedOutputDialog.showing && !consoleToolsDialog.showing && !recordingDialog.showing && !marksDialog.showing && !localFilesDialog.showing && !outputWatchesDialog.showing && !workflowTransferDialog.showing && !localSystemDialog.showing && !workflowHelpDialog.showing && !gettingStartedDialog.showing && !tabOrganizer.showing && !managedTunnelDialog.showing && !remoteFilesDialog.showing && !commandTimelineDialog.showing && !attentionHistoryDialog.showing && !remoteSystemDialog.showing && !sshAgentDialog.showing && !credentialVaultDialog.showing && !teamTransferDialog.showing && !projectToolsDialog.showing && !sessionShareDialog.showing && !root.saveDialog?.visible && !layoutErrorLoader.showing && !settingsView.configViewItem
     readonly property var savedPaneLayoutTemplates: {
         try {
             const templates = JSON.parse(root.appSettings.paneLayoutTemplates || "[]");
@@ -1271,6 +1272,39 @@ Kirigami.ApplicationWindow {
         dialog.open();
     }
 
+    function queueTerminalDownload(origin: TerminalComponents.Session, fileName: string, contents: var, byteCount: int): void {
+        const queuedBytes = pendingTerminalDownloads.reduce((total, item) => total + Number(item.byteCount), 0);
+        if (!Number.isSafeInteger(byteCount) || byteCount < 0 || byteCount > 16 * 1024 * 1024
+                || pendingTerminalDownloads.length >= 8 || queuedBytes + byteCount > 32 * 1024 * 1024) {
+            root.showPassiveNotification(KI18n.i18nc("@info", "The terminal file queue is full; this transfer was discarded."));
+            return;
+        }
+
+        const downloads = pendingTerminalDownloads.slice();
+        downloads.push({ fileName: String(fileName || "Unnamed file").slice(0, 128), byteCount,
+            sourceTitle: origin?.title || KI18n.i18nc("@info", "Terminal session"), contents });
+        pendingTerminalDownloads = downloads;
+        if (terminalDownloadsLoader.dialog?.visible)
+            terminalDownloadsLoader.dialog.downloads = downloads;
+        root.showPassiveNotification(KI18n.i18nc("@info", "Received %1 from a terminal. Open Terminal Downloads to save or remove it.", downloads[downloads.length - 1].fileName));
+    }
+
+    function removeTerminalDownload(index: int): void {
+        if (index < 0 || index >= pendingTerminalDownloads.length)
+            return;
+        const downloads = pendingTerminalDownloads.slice();
+        downloads.splice(index, 1);
+        pendingTerminalDownloads = downloads;
+        if (terminalDownloadsLoader.dialog)
+            terminalDownloadsLoader.dialog.downloads = downloads;
+    }
+
+    function showTerminalDownloads(): void {
+        const dialog = terminalDownloadsLoader.load() as TerminalDownloadsDialog;
+        dialog.downloads = pendingTerminalDownloads;
+        dialog.open();
+    }
+
     function activateClipboardHistoryEntry(text: string): void {
         const dialog = clipboardHistoryLoader.dialog as ClipboardHistoryDialog;
         if (dialog?.selectForAdvancedPaste)
@@ -1309,6 +1343,7 @@ Kirigami.ApplicationWindow {
         if (action === copyWithStylesAction) return KI18n.i18nc("@info:keywords", "copy rich text HTML style colors fonts selection clipboard");
         if (action === copyWithControlSequencesAction) return KI18n.i18nc("@info:keywords", "copy ANSI VT escape sequences colors formatting SGR terminal selection clipboard");
         if (action === renderSelectionNativelyAction) return KI18n.i18nc("@info:keywords", "render selection natively markdown preview formatted source read only headings tables lists");
+        if (action === terminalDownloadsAction) return KI18n.i18nc("@info:keywords", "terminal download received file transfer OSC 1337 save review remove");
         if (action === quickSelectAction || action === quickSelectWordsAction) return KI18n.i18nc("@info:keywords", "quick select hint regex custom pattern word path file line URL address IP hash commit copy visible output");
         if (action === pasteHistoryAction) return KI18n.i18nc("@info:keywords", "paste history clipboard recent copy paste command local memory");
         if (action === pasteSlowAction) return KI18n.i18nc("@info:keywords", "paste slowly pace rate throttle 16 bytes delay clipboard input");
@@ -1741,6 +1776,7 @@ Kirigami.ApplicationWindow {
             [quickSelectWordsAction, KI18n.i18nc("@info", "Choose visible words or configured regular-expression matches. Filter the list or use keyboard labels; select up to 64 targets for an ordered copy or guarded batch insert. A batch never sends Enter."), "workspace-tools.md#output-local-files-and-portability"],
             [copyWithStylesAction, KI18n.i18nc("@info", "Copy the current selection with its terminal colors and styles as rich HTML, while keeping the same plain-text clipboard value for applications that do not accept rich text."), "workspace-tools.md#output-local-files-and-portability"],
             [renderSelectionNativelyAction, KI18n.i18nc("@info", "Show selected Markdown in a read-only native preview without changing terminal output. Embedded images are omitted."), "workspace-tools.md#output-local-files-and-portability"],
+            [terminalDownloadsAction, KI18n.i18nc("@info", "Review bounded files received through OSC 1337. Save a chosen file to a location you select, or remove it from memory."), "workspace-tools.md#terminal-file-downloads"],
             [copyWithControlSequencesAction, KI18n.i18nc("@info", "Copy generated VT control sequences with the selected text so another terminal can reproduce its cell styles. These are generated from the visible selection; they are not the original bytes sent by the program."), "workspace-tools.md#output-local-files-and-portability"],
             [pasteSlowAction, KI18n.i18nc("@info", "Review multiline clipboard text through the normal confirmation, then send the sanitized and bracketed paste at this session's slow-paste rate. The default is 16-byte chunks spaced 125 ms apart. A slow paste stays with its originating session and can be cancelled from Edit."), "workspace-tools.md#output-local-files-and-portability"],
             [advancedPasteAction, KI18n.i18nc("@info", "Choose plain text, HTML rendered as text, or a file and link list when available. Edit the result before it enters the terminal, pretty-print valid JSON, convert tabs to a chosen number of spaces, apply bounded regex replacement, escape spaces and backslashes, or encode or decode UTF-8 Base64. Multiline text still goes through the normal paste confirmation."), "workspace-tools.md#output-local-files-and-portability"],
@@ -1823,7 +1859,7 @@ Kirigami.ApplicationWindow {
                 paneModeResizeUpAction, paneModeResizeDownAction, paneModeSplitRightAction, paneModeSplitBelowAction,
                 paneModeMaximizeAction, paneModeCloseAction]],
             [KI18n.i18nc("@title:group", "Keyboard Modes"), customKeyboardModeActions.actions.concat([enterPaneModeAction, enterTabModeAction, exitKeyboardModeAction])],
-            [KI18n.i18nc("@title:group", "Terminal"), [copyAction, copyWithStylesAction, copyWithControlSequencesAction, renderSelectionNativelyAction, pasteAction, pasteSlowAction, advancedPasteAction, pasteEscapeSpecialAction, pasteFileBase64Action,
+            [KI18n.i18nc("@title:group", "Terminal"), [copyAction, copyWithStylesAction, copyWithControlSequencesAction, renderSelectionNativelyAction, terminalDownloadsAction, pasteAction, pasteSlowAction, advancedPasteAction, pasteEscapeSpecialAction, pasteFileBase64Action,
                 pasteFasterAction, pasteSlowerAction, pasteSlowFasterAction, pasteSlowSlowerAction, cancelSlowPasteAction, pasteSelectionAction, pasteHistoryAction,
                 selectAllAction, selectionModeAction, readOnlyAction, findAction, findNextAction,
                 findPreviousAction, zoomInAction, zoomOutAction, resetZoomAction, saveOutputAction, saveSelectedOutputAction, saveRedactedOutputAction, printSelectionAction,
@@ -3032,6 +3068,15 @@ Kirigami.ApplicationWindow {
     }
 
     Kirigami.Action {
+        id: terminalDownloadsAction
+        objectName: "terminalDownloadsAction"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.terminal"
+        AC.ActionCollection.action: "terminal_downloads"
+        enabled: root.terminalActionsEnabled && root.pendingTerminalDownloads.length > 0
+        onTriggered: root.showTerminalDownloads()
+    }
+
+    Kirigami.Action {
         id: pasteAction
 
         objectName: "pasteAction"
@@ -3978,6 +4023,7 @@ Kirigami.ApplicationWindow {
         Controls.MenuItem { action: copyWithStylesAction }
         Controls.MenuItem { action: copyWithControlSequencesAction }
         Controls.MenuItem { action: renderSelectionNativelyAction }
+        Controls.MenuItem { action: terminalDownloadsAction }
         Controls.MenuItem { action: pasteAction }
         Controls.MenuItem { action: pasteSlowAction }
         Controls.MenuItem { action: advancedPasteAction }
@@ -4480,7 +4526,7 @@ Kirigami.ApplicationWindow {
 
             NativeMenu {
                 title: KI18n.i18nc("@title:menu", "Edit")
-                actions: [copyAction, copyWithStylesAction, copyWithControlSequencesAction, renderSelectionNativelyAction, pasteAction, pasteSlowAction,
+                actions: [copyAction, copyWithStylesAction, copyWithControlSequencesAction, renderSelectionNativelyAction, terminalDownloadsAction, pasteAction, pasteSlowAction,
                           advancedPasteAction, pasteEscapeSpecialAction, pasteFileBase64Action, pasteFasterAction, pasteSlowerAction,
                           pasteSlowFasterAction, pasteSlowSlowerAction, cancelSlowPasteAction, pasteSelectionAction, pasteHistoryAction, draftAction, runMacrosAction, menuSeparator,
                           selectAllAction, selectionModeAction, readOnlyAction, menuSeparator,
@@ -5161,6 +5207,7 @@ Kirigami.ApplicationWindow {
                     dialog.slowPaste = slowPaste;
                     dialog.open();
                 }
+                onTerminalFileTransferReceived: (origin, fileName, contents, byteCount) => root.queueTerminalDownload(origin, fileName, contents, byteCount)
                 onSlowMultilinePasteRequested: (origin, text) => {
                     const pasteDialog = pasteLoader.load() as PasteDialog;
                     pasteDialog.targetSession = origin;
@@ -5524,6 +5571,16 @@ Kirigami.ApplicationWindow {
     DialogLoader {
         id: markdownSelectionLoader
         source: Qt.resolvedUrl("MarkdownSelectionDialog.qml")
+    }
+
+    DialogLoader {
+        id: terminalDownloadsLoader
+        sourceComponent: TerminalDownloadsDialog {
+            windowManager: root.windowManager
+            downloads: root.pendingTerminalDownloads
+            onRemoveRequested: index => root.removeTerminalDownload(index)
+        }
+        returnFocusOnClose: true
     }
 
     DialogLoader {

@@ -189,6 +189,7 @@ FocusScope {
         onMultilinePasteRequested: (origin, text) => content.workspace.multilinePasteRequested(origin, text)
         onTabsToSpacesPasteRequested: (origin, text, slowPaste) => content.workspace.tabsToSpacesPasteRequested(origin, text, slowPaste)
         onSlowMultilinePasteRequested: (origin, text) => content.workspace.slowMultilinePasteRequested(origin, text)
+        onFileTransferReceived: (origin, fileName, contents, byteCount) => content.workspace.terminalFileTransferReceived(origin, fileName, contents, byteCount)
         onContextMenuRequested: position => {
             content.activate();
             content.workspace.contextMenuRequested(terminal, position);

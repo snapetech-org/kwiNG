@@ -178,6 +178,7 @@ constexpr int MaxWorkspaceSetWindows = 16;
 constexpr int MaxWorkspaceSetRecoverySnapshots = 16;
 constexpr qsizetype MaxWorkspaceSetLayoutBytes = 256 * 1024;
 constexpr qsizetype MaxWorkspaceSetBytes = MaxWorkspaceSetWindows * MaxWorkspaceSetLayoutBytes + 64 * 1024;
+constexpr qsizetype MaxTerminalFileTransferBytes = 16 * 1024 * 1024;
 const QString WorkspaceSetRecoveryNamePrefix = QStringLiteral("recovery-set:");
 const QString LiveWorkspaceNamePrefix = QStringLiteral("live-workspace:");
 
@@ -230,6 +231,25 @@ QString liveWorkspaceGroupId(const QString &name)
     const auto id = name.mid(LiveWorkspaceNamePrefix.size());
     const QUuid uuid{id};
     return uuid.isNull() || uuid.toString(QUuid::WithoutBraces).compare(id, Qt::CaseInsensitive) != 0 ? QString{} : uuid.toString(QUuid::WithoutBraces);
+}
+
+QString safeTerminalFileName(QString fileName)
+{
+    fileName = fileName.normalized(QString::NormalizationForm_C);
+    fileName = fileName.mid(std::max(fileName.lastIndexOf(QLatin1Char('/')), fileName.lastIndexOf(QLatin1Char('\\'))) + 1);
+    QString safe;
+    safe.reserve(fileName.size());
+    for (const QChar character : fileName) {
+        const auto code = character.unicode();
+        const bool forbidden = character.category() == QChar::Other_Control || QStringLiteral("<>:\"/\\|?*").contains(character)
+            || (code >= 0x202a && code <= 0x202e) || (code >= 0x2066 && code <= 0x2069) || code == 0x200e || code == 0x200f;
+        safe.append(forbidden ? QLatin1Char('_') : character);
+    }
+    safe = safe.trimmed();
+    while (safe.endsWith(QLatin1Char('.'))) safe.chop(1);
+    if (safe.isEmpty() || safe == QLatin1String(".") || safe == QLatin1String("..")) safe = QStringLiteral("Unnamed file");
+    if (safe.size() > 128) safe.truncate(128);
+    return safe;
 }
 
 QByteArray readWorkspaceSetBytes(const QString &path)
@@ -2947,6 +2967,25 @@ bool WindowManager::saveWorkspaceSet(const QString &name, const QString &expecte
     m_workspaceGroupLabels.insert(m_activeWorkspaceGroupId, name);
     m_workspaceGroupSetNames.insert(m_activeWorkspaceGroupId, name);
     return true;
+}
+
+QUrl WindowManager::terminalFileTransferDefaultUrl(const QString &fileName) const
+{
+    auto directory = QStandardPaths::writableLocation(QStandardPaths::DownloadLocation);
+    if (directory.isEmpty() || !QDir(directory).exists()) directory = QDir::homePath();
+    return QUrl::fromLocalFile(QDir(directory).filePath(safeTerminalFileName(fileName)));
+}
+
+bool WindowManager::saveTerminalFileTransfer(const QUrl &destination, const QByteArray &contents) const
+{
+    if (contents.size() > MaxTerminalFileTransferBytes) return false;
+    const auto path = externalWorkspaceSetPath(destination);
+    if (path.isEmpty()) return false;
+    QSaveFile file(path);
+    file.setDirectWriteFallback(false);
+    return file.open(QIODevice::WriteOnly)
+        && file.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner)
+        && file.write(contents) == contents.size() && file.commit();
 }
 
 bool WindowManager::exportWorkspaceSet(const QString &name, const QString &revision, const QUrl &file) const

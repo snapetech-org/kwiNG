@@ -40,6 +40,9 @@ public:
         QColor sixelBackground;
         std::array<QRgb,256> sixelPalette{};
         bool sixelSharedPalette{};
+        bool fileTransfer{};
+        QString fileTransferName;
+        QByteArray fileTransferContents;
         quint32 accessibleImageId{};
         QString accessibleFileName;
     };
@@ -72,7 +75,7 @@ private:
     bool recolorSharedSixelImages(const std::array<QRgb,256> &palette);
     State m_state{State::Ground};
     Kind m_kind{Kind::File};
-    bool m_osc{},m_discard{},m_multipart{};
+    bool m_osc{},m_discard{},m_multipart{},m_multipartInline{};
     int m_sixelBackground{},m_sixelAspect{2},m_registerCount{256};
     bool m_sixelDisplayMode{false},m_sixelCursorRight{false},m_sixelScrollsRight{false},m_sixelCursorRightOverridden{false};
     bool m_privatePalette{true};
