@@ -30,6 +30,8 @@ public:
     std::optional<QByteArray> translate(QByteArrayView input,QSize grid,QSize cellPixels,QColor background,
                                         QList<Reply> *replies=nullptr,bool preserveCursor=false,qreal cellScale=1.0);
     void setSixelScrollsRight(bool enabled);
+    [[nodiscard]] QByteArray checkpoint() const;
+    bool restoreCheckpoint(QByteArrayView data);
     void reset();
 private:
     enum class State { Ground,Escape,CsiProbe,OscProbe,DcsProbe,String,StringEscape,Graphics,GraphicsEscape };

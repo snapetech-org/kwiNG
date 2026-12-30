@@ -664,6 +664,7 @@ bool RecordingPlayback::resetRenderer()
     }
     m_cursor = 0;
     m_position = 0;
+    m_nextCheckpointTime = m_checkpoints.isEmpty() ? 5000 : m_checkpoints.constLast().time + 5000;
     m_text.clear();
     GhosttyQt::Frame frame;
     m_screen=m_terminal->snapshot(frame)?renderSharedFrame(frame):QImage{};
@@ -676,6 +677,9 @@ void RecordingPlayback::clear()
     m_recording = {};
     m_terminal.reset();
     m_cursor = 0;
+    m_checkpoints.clear();
+    m_checkpointBytes = 0;
+    m_nextCheckpointTime = 5000;
     m_position = 0;
     m_target = 0;
     m_playing = false;
@@ -693,9 +697,26 @@ void RecordingPlayback::seek(qint64 target)
     }
     m_playing = false;
     m_target = qBound<qint64>(0, target, duration());
-    if (m_target < m_position && !resetRenderer()) {
-        clear();
-        return;
+    if (m_target < m_position) {
+        bool restored{};
+        for (auto it = m_checkpoints.crbegin(); it != m_checkpoints.crend(); ++it) {
+            if (it->time > m_target || it->cursor < 0 || it->cursor > m_recording.events.size())
+                continue;
+            if (!m_terminal->restoreCheckpoint(it->state))
+                continue;
+            m_cursor = it->cursor;
+            m_position = it->time;
+            m_nextCheckpointTime = m_position + 5000;
+            m_text = m_terminal->historyText();
+            GhosttyQt::Frame frame;
+            m_screen = m_terminal->snapshot(frame) ? renderSharedFrame(frame) : QImage{};
+            restored = true;
+            break;
+        }
+        if (!restored && !resetRenderer()) {
+            clear();
+            return;
+        }
     }
     m_busy = true;
     m_timer.start();
@@ -769,11 +790,35 @@ void RecordingPlayback::tick()
             m_timer.stop();
         }
     }
+    maybeCaptureCheckpoint();
     if(steps>0||m_screen.isNull()){
         m_text = m_terminal->historyText();
         GhosttyQt::Frame frame;
         m_screen=m_terminal->snapshot(frame)?renderSharedFrame(frame):QImage{};
     }
     Q_EMIT changed();
+}
+
+void RecordingPlayback::maybeCaptureCheckpoint()
+{
+    if (m_position < m_nextCheckpointTime)
+        return;
+    m_nextCheckpointTime = m_position + 5000;
+    if (!m_terminal || (!m_checkpoints.isEmpty() && m_position <= m_checkpoints.constLast().time))
+        return;
+
+    const QByteArray state = m_terminal->checkpoint();
+    constexpr qsizetype maxCheckpointBytes = 32 * 1024 * 1024;
+    constexpr int maxCheckpoints = 16;
+    if (state.isEmpty() || state.size() > maxCheckpointBytes)
+        return;
+
+    while (!m_checkpoints.isEmpty()
+           && (m_checkpoints.size() >= maxCheckpoints || m_checkpointBytes + state.size() > maxCheckpointBytes)) {
+        m_checkpointBytes -= m_checkpoints.first().state.size();
+        m_checkpoints.removeFirst();
+    }
+    m_checkpointBytes += state.size();
+    m_checkpoints.append({m_position, m_cursor, state});
 }
 }

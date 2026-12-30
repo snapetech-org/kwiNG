@@ -121,6 +121,7 @@ private Q_SLOTS:
     void groupInputKeyboardBroadcast();
     void groupInputRemoteKeyboardBroadcast();
     void recordingPrivacyAndReplay();
+    void indexedReplayCheckpoints();
     void marksAndExitWatch();
     void outputRulePrivacyAndCooldown();
     void workflowImportReview();
@@ -533,6 +534,39 @@ void TabModelTest::localFileReviewAndConflict()
     QCOMPARE(file.write(QByteArray("a\0b", 3)), 3);
     file.close();
     QVERIFY(!LocalFiles::preview(path).value(QStringLiteral("ok")).toBool());
+}
+
+void TabModelTest::indexedReplayCheckpoints()
+{
+    RecordingStore::Writer writer;
+    QVERIFY(writer.start(QSize(80, 24)));
+    for (int index = 0; index < 240; ++index) {
+        const qint64 time = qint64(index) * 100;
+        if (time == 9500)
+            QVERIFY(writer.resizeAt(time, QSize(96, 30)));
+        QVERIFY(writer.appendAt(time, QByteArray("line-") + QByteArray::number(index).rightJustified(3, '0') + "\r\n"));
+    }
+    QVERIFY(writer.finish());
+    const QString id = writer.id();
+    const auto cleanup = qScopeGuard([&] { (void)RecordingStore::remove(id); });
+
+    RecordingPlayback indexed;
+    QVERIFY(indexed.load(id));
+    indexed.seek(indexed.duration());
+    QTRY_VERIFY_WITH_TIMEOUT(!indexed.busy(), 5000);
+    QVERIFY(indexed.checkpointCount() >= 2);
+
+    indexed.seek(14500);
+    QTRY_VERIFY_WITH_TIMEOUT(!indexed.busy(), 5000);
+    QCOMPARE(indexed.position(), qint64(14500));
+    QVERIFY(indexed.text().contains(QStringLiteral("line-144")));
+
+    RecordingPlayback cleanReplay;
+    QVERIFY(cleanReplay.load(id));
+    cleanReplay.seek(14500);
+    QTRY_VERIFY_WITH_TIMEOUT(!cleanReplay.busy(), 5000);
+    QCOMPARE(indexed.text(), cleanReplay.text());
+    QVERIFY(indexed.screen() == cleanReplay.screen());
 }
 
 void TabModelTest::workflowImportReview()

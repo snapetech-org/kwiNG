@@ -751,6 +751,51 @@ private Q_SLOTS:
         QVERIFY(terminal.feed(inlinePacket));QVERIFY(terminal.snapshot(frame));QCOMPARE(frame.images.size(),1);
     }
 
+    void terminalCheckpointRestoresHistoryAndGraphics()
+    {
+        Terminal original{20, 12};
+        QVERIFY(original.resize(20, 12, {10, 20}));
+        original.setCellScale(1.5);
+        QVERIFY(original.feed("checkpoint history\r\n"));
+        QVERIFY(original.feed("\x1b[?1070l\x1bP7;1q#1;2;100;0;0~\x1b\\"));
+
+        QImage png{3, 2, QImage::Format_RGBA8888};
+        png.fill(QColor(Qt::green));
+        QByteArray bytes;
+        QBuffer buffer(&bytes);
+        QVERIFY(buffer.open(QIODevice::WriteOnly));
+        QVERIFY(png.save(&buffer, "PNG"));
+        const auto encoded = bytes.toBase64();
+        const QByteArray header = "inline=1;width=2;height=1;preserveAspectRatio=0;doNotMoveCursor=1;size=" + QByteArray::number(bytes.size());
+        const QByteArray kittyImage = "\x1b]1337;File=" + header + ':' + encoded + '\x07';
+        QVERIFY(original.feed(kittyImage));
+
+        const QByteArray state = original.checkpoint();
+        QVERIFY(!state.isEmpty());
+        Terminal restored{20, 12};
+        QVERIFY(restored.restoreCheckpoint(state));
+        QCOMPARE(restored.historyText(), original.historyText());
+
+        Frame originalFrame;
+        Frame restoredFrame;
+        QVERIFY(original.snapshot(originalFrame));
+        QVERIFY(restored.snapshot(restoredFrame));
+        QCOMPARE(restoredFrame.cursor, originalFrame.cursor);
+        QCOMPARE(restoredFrame.images.size(), originalFrame.images.size());
+        QCOMPARE(restoredFrame.images.size(), 2);
+        QCOMPARE(restoredFrame.images[0].image.pixelColor(0, 0), originalFrame.images[0].image.pixelColor(0, 0));
+        QCOMPARE(restoredFrame.images[1].image.pixelColor(0, 0), originalFrame.images[1].image.pixelColor(0, 0));
+
+        const QByteArray sharedRegisterUse = "\x1bP7;1q#1~\x1b\\";
+        QVERIFY(original.feed(sharedRegisterUse));
+        QVERIFY(restored.feed(sharedRegisterUse));
+        QVERIFY(original.snapshot(originalFrame));
+        QVERIFY(restored.snapshot(restoredFrame));
+        QCOMPARE(restoredFrame.images.size(), originalFrame.images.size());
+        QCOMPARE(restoredFrame.images.last().image.pixelColor(0, 0), QColor(Qt::red));
+        QCOMPARE(restoredFrame.images.last().image.pixelColor(0, 0), originalFrame.images.last().image.pixelColor(0, 0));
+    }
+
     void legacySixelDisplay()
     {
         Terminal terminal{30,12};

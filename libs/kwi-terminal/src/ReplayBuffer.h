@@ -26,6 +26,8 @@ public:
     [[nodiscard]] bool scrollFromBottom(quint64 rows);
     void scrollBottom();
     void reset();
+    [[nodiscard]] QByteArray checkpoint() const;
+    [[nodiscard]] bool restoreCheckpoint(const QByteArray &checkpoint);
     [[nodiscard]] QString historyText() const;
     bool snapshot(GhosttyQt::Frame &frame);
 private:

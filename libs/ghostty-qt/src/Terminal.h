@@ -172,6 +172,9 @@ public:
     [[nodiscard]] Error error() const;
 
     bool feed(QByteArrayView bytes);
+    // Bounded full terminal snapshot for isolated recorded-session playback.
+    [[nodiscard]] QByteArray checkpoint() const;
+    bool restoreCheckpoint(const QByteArray &checkpoint);
     // For reviewed tmux passthrough only: decoded legacy placements may not
     // independently move the authoritative server-side cursor.
     bool feedGraphicsPreservingCursor(QByteArrayView bytes);

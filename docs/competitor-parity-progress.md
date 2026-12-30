@@ -173,7 +173,7 @@ See [Workspace tools](workspace-tools.md) for usage. The separate [desktop autom
 | K17 | Attention | One-shot activity/silence, terminal-process exit and output watches; literal and bounded single-line regular-expression triggers with per-line, match-engine and per-batch limits; shell-reported next-failure and next-command-completion watches; per-event desktop notification filters and configurable focused-pane delivery; 100-entry per-window in-memory attention history with event type/time, arrow-key recency navigation, Enter-to-return, individual dismissal and private-mode clearing | Platform notification-delivery qualification and large-line/provider stress verification. |
 | K18 | Quick terminal | Reusable dedicated quick terminal, CLI summon, KDE Plasma global F12 shortcut with System Settings configuration, selectable active/pointer/primary display, configurable width/height and optional hide-on-focus-loss, screen-top X11 placement | Global shortcut integration on non-KDE desktops, Wayland compositor-specific dropdown/activation, workspace targeting, animation, focus edge cases and runtime qualification. |
 | K19 | Commands/results | OSC 133/633 command result timeline; elapsed time and status filters; label and command-text search; independently opt-in 4 KiB command text and 32 KiB output; copy or insert a captured command as an unsubmitted draft; reviewed setup for Bash/Zsh/Fish/PowerShell/Nushell/Elvish | Local PTY qualification passes Bash and PowerShell, including OSC 633 E escaping and native/error status attribution. Zsh/Fish need a host with those shells; Nushell/Elvish and multi-shell/OS coexistence are not qualified. Command ranges, cwd provenance and verified status provenance remain open. |
-| K20 | History/record/replay | Bounded recent extraction, consented local recording, quotas, pause/seek/play on isolated renderer, asciicast v2/v3 import and selectable v2/v3 export with output, resize, markers, v3 exit status and millisecond timing; imported input content is discarded | Long-recording indexed seek, consented redaction, recording rotation policy, cross-engine visual round trips and long-run tests. |
+| K20 | History/record/replay | Bounded recent extraction, consented local recording, quotas, pause/seek/play on isolated renderer, asciicast v2/v3 import and selectable v2/v3 export with output, resize, markers, v3 exit status and millisecond timing; imported input content is discarded; backward seeks use up to 16 in-memory terminal checkpoints within a 32 MiB aggregate budget | Consented redaction, recording rotation policy, cross-engine visual round trips and long-run tests. |
 | K21 | Marks/notes/highlights | Named tracked retained-grid bookmarks, in-memory notes, expiry and jump | Persistent logical-line marks across reflow, bounded pattern highlighting and renderer stress tests. |
 | K22 | Find | Recent cross-pane and full retained-history search; debounced live query; regex, case-sensitive, smart-case and whole-word filters; current-window or all-window scope; marked command-output ranges; exact match preview and cell selection; cancellation, bounded per-pane work and private/alternate-screen exclusion | Large-history stress and native accessibility qualification. |
 | K23 | Selection/copy | Existing keyboard/mouse selection; quick-select labels for visible URLs, paths, file:line references, IPv4 addresses and hexadecimal IDs; individual-word picker; explicit single-target actions and ordered copy/insert batches of up to 64 with line, space, comma or JSON joining; opt-in per-window memory-only clipboard history, no implicit Enter | Build/runtime validation, wrapped-cell fidelity, batch limits/order, stale-frame handling, accessibility review, history privacy and richer copy formats. |
@@ -375,8 +375,17 @@ joined; invalid UTF-8 or a code point interrupted by a resize/marker is
 rejected. The controls warn that terminal output may contain secrets. Focused
 headless coverage checks v2/v3 import, both export formats, marker navigation,
 exit status, replay, resize timing, discarded input, malformed timing,
-confirmation and no-overwrite behavior. Indexed seek, export-time redaction and
-visual round trips across all image protocols remain open.
+confirmation and no-overwrite behavior. Long playback captures a native terminal
+snapshot about every five seconds while the stream is at a safe adapter boundary.
+Snapshots preserve terminal history, screen state, Kitty placements, geometry
+and kwiNG's Sixel palette/mode adapter state. The in-memory cache holds at most
+16 checkpoints and 32 MiB total; oversized or incomplete protocol states are
+skipped. Backward seek restores the newest checkpoint at or before the target,
+then replays forward in the existing time-sliced loop; targets before the oldest
+retained checkpoint still replay from the beginning. A deterministic long-run
+test compares the restored transcript and rendered frame with a clean replay.
+Consented redaction, recording rotation policy and cross-engine visual round
+trips across all image protocols remain open.
 
 ### Optional embedded vendor web console
 

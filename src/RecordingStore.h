@@ -121,6 +121,7 @@ public:
     [[nodiscard]] bool playing() const { return m_playing; }
     [[nodiscard]] bool busy() const { return m_busy; }
     [[nodiscard]] bool loaded() const { return m_terminal != nullptr; }
+    [[nodiscard]] int checkpointCount() const { return m_checkpoints.size(); }
     [[nodiscard]] QString error() const { return m_error; }
     [[nodiscard]] QVariantList markers() const;
     [[nodiscard]] bool markersTruncated() const;
@@ -137,9 +138,18 @@ public:
 Q_SIGNALS:
     void changed();
 private:
+    struct Checkpoint {
+        qint64 time{};
+        qsizetype cursor{};
+        QByteArray state;
+    };
     void tick();
     bool resetRenderer();
+    void maybeCaptureCheckpoint();
     RecordingStore::Recording m_recording;
+    QVector<Checkpoint> m_checkpoints;
+    qsizetype m_checkpointBytes{};
+    qint64 m_nextCheckpointTime{5000};
     std::unique_ptr<ReplayBuffer> m_terminal;
     QTimer m_timer;
     QElapsedTimer m_clock;

@@ -148,6 +148,19 @@ bool ReplayBuffer::scrollFromBottom(quint64 rows)
 }
 void ReplayBuffer::scrollBottom() { m_terminal->scrollBottom(); }
 void ReplayBuffer::reset() { m_tmuxCandidate.clear();m_tmuxPayload.clear();m_tmuxWrapped=m_tmuxEscaped=m_tmuxInvalid=false;m_terminal->reset(); }
+QByteArray ReplayBuffer::checkpoint() const
+{
+    if (pendingTmuxGraphic())
+        return {};
+    return m_terminal->checkpoint();
+}
+bool ReplayBuffer::restoreCheckpoint(const QByteArray &checkpoint)
+{
+    if (!m_terminal->restoreCheckpoint(checkpoint))
+        return false;
+    m_tmuxCandidate.clear();m_tmuxPayload.clear();m_tmuxWrapped=m_tmuxEscaped=m_tmuxInvalid=false;
+    return true;
+}
 QString ReplayBuffer::historyText() const { return m_terminal->historyText(); }
 bool ReplayBuffer::snapshot(GhosttyQt::Frame &frame) { return m_terminal->snapshot(frame); }
 }

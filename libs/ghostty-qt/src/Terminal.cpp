@@ -10,10 +10,12 @@
 #include "Search_p.h"
 
 #include <ghostty/vt.h>
+#include <ghostty/vt/snapshot.h>
 
 #include <QBuffer>
 #include <QByteArray>
 #include <QChar>
+#include <QDataStream>
 #include <QElapsedTimer>
 #include <QHash>
 #include <QImageReader>
@@ -67,6 +69,8 @@ public:
 };
 
 constexpr size_t ImageLimit = 64 * 1024 * 1024;
+constexpr size_t CheckpointLimit = 32 * 1024 * 1024;
+constexpr char TerminalCheckpointMagic[] = "KWTCP\x01";
 constexpr uint32_t WordSeparators[]{0, ' ', '\t', '!', '"', '$', '\'', '(', ')', '*', ',', ';', '<', '>', '[', '\\', ']', '^', '`', '{', '|', '}', U'\u2502'};
 
 QString string(GhosttyString value)
@@ -1518,6 +1522,145 @@ void Terminal::setSixelScrollsRight(bool enabled)
 {
     d->assertThread();
     d->legacyGraphics.setSixelScrollsRight(enabled);
+}
+
+QByteArray Terminal::checkpoint() const
+{
+    d->assertThread();
+    if (!isValid())
+        return {};
+
+    const QByteArray legacy = d->legacyGraphics.checkpoint();
+    if (legacy.isEmpty())
+        return {};
+
+    size_t nativeSize{};
+    const auto sizing = ghostty_snapshot_encode_buf(d->terminal, nullptr, 0, &nativeSize);
+    if ((sizing != GHOSTTY_OUT_OF_SPACE && sizing != GHOSTTY_SUCCESS) || nativeSize == 0
+        || nativeSize > CheckpointLimit || size_t(legacy.size()) > CheckpointLimit - nativeSize)
+        return {};
+
+    QByteArray native(qsizetype(nativeSize), Qt::Uninitialized);
+    size_t written{};
+    if (ghostty_snapshot_encode_buf(d->terminal, reinterpret_cast<uint8_t *>(native.data()), nativeSize, &written) != GHOSTTY_SUCCESS
+        || written != nativeSize)
+        return {};
+
+    QByteArray result;
+    QDataStream stream(&result, QIODevice::WriteOnly);
+    stream.setVersion(QDataStream::Qt_6_0);
+    stream.setByteOrder(QDataStream::BigEndian);
+    stream.writeRawData(TerminalCheckpointMagic, sizeof(TerminalCheckpointMagic) - 1);
+    stream << quint16(d->columns) << quint16(d->rows)
+           << quint32(std::max(0, d->cellPixels.width())) << quint32(std::max(0, d->cellPixels.height()))
+           << double(d->cellScale) << quint32(native.size()) << quint32(legacy.size());
+    if (stream.writeRawData(native.constData(), int(native.size())) != native.size()
+        || stream.writeRawData(legacy.constData(), int(legacy.size())) != legacy.size() || stream.status() != QDataStream::Ok
+        || size_t(result.size()) > CheckpointLimit)
+        return {};
+    return result;
+}
+
+bool Terminal::restoreCheckpoint(const QByteArray &checkpoint)
+{
+    constexpr qsizetype fixedSize = sizeof(TerminalCheckpointMagic) - 1 + 2 + 2 + 4 + 4 + 8 + 4 + 4;
+    d->assertThread();
+    if (!isValid() || checkpoint.size() < fixedSize || size_t(checkpoint.size()) > CheckpointLimit)
+        return false;
+
+    QDataStream stream(checkpoint);
+    stream.setVersion(QDataStream::Qt_6_0);
+    stream.setByteOrder(QDataStream::BigEndian);
+    QByteArray magic(qsizetype(sizeof(TerminalCheckpointMagic) - 1), Qt::Uninitialized);
+    if (stream.readRawData(magic.data(), int(magic.size())) != magic.size()
+        || magic != QByteArrayView(TerminalCheckpointMagic, sizeof(TerminalCheckpointMagic) - 1))
+        return false;
+
+    quint16 columns{}, rows{};
+    quint32 cellWidth{}, cellHeight{}, nativeSize{}, legacySize{};
+    double cellScale{};
+    stream >> columns >> rows >> cellWidth >> cellHeight >> cellScale >> nativeSize >> legacySize;
+    const qsizetype remaining = checkpoint.size() - fixedSize;
+    if (stream.status() != QDataStream::Ok || columns == 0 || rows == 0 || cellWidth > quint32(std::numeric_limits<int>::max())
+        || cellHeight > quint32(std::numeric_limits<int>::max()) || !std::isfinite(cellScale) || cellScale < 0.25 || cellScale > 16.0
+        || quint64(nativeSize) + legacySize != quint64(remaining) || nativeSize == 0 || legacySize == 0)
+        return false;
+
+    QByteArray native(qsizetype(nativeSize), Qt::Uninitialized);
+    QByteArray legacy(qsizetype(legacySize), Qt::Uninitialized);
+    if (stream.readRawData(native.data(), int(native.size())) != native.size()
+        || stream.readRawData(legacy.data(), int(legacy.size())) != legacy.size() || !stream.atEnd())
+        return false;
+
+    LegacyGraphics restoredLegacy;
+    if (!restoredLegacy.restoreCheckpoint(legacy))
+        return false;
+
+    Handle<GhosttySnapshotDecoder, ghostty_snapshot_decoder_free> decoder;
+    if (ghostty_snapshot_decoder_new_buf(nullptr, decoder.out(), reinterpret_cast<const uint8_t *>(native.constData()), size_t(native.size()))
+        != GHOSTTY_SUCCESS)
+        return false;
+    const bool compressHistory{true};
+    const bool retainContinuation{true};
+    const size_t continuationLimit{1024 * 1024};
+    const uint64_t imageLimit{ImageLimit};
+    if (ghostty_snapshot_decoder_set(decoder, GHOSTTY_SNAPSHOT_DECODER_OPT_COMPRESS_HISTORY, &compressHistory) != GHOSTTY_SUCCESS
+        || ghostty_snapshot_decoder_set(decoder, GHOSTTY_SNAPSHOT_DECODER_OPT_RETAIN_CONTINUATION, &retainContinuation) != GHOSTTY_SUCCESS
+        || ghostty_snapshot_decoder_set(decoder, GHOSTTY_SNAPSHOT_DECODER_OPT_MAX_CONTINUATION_BYTES, &continuationLimit) != GHOSTTY_SUCCESS
+        || ghostty_snapshot_decoder_set(decoder, GHOSTTY_SNAPSHOT_DECODER_OPT_KITTY_IMAGE_STORAGE_LIMIT, &imageLimit) != GHOSTTY_SUCCESS)
+        return false;
+
+    Handle<GhosttyTerminal, ghostty_terminal_free> restored;
+    if (ghostty_snapshot_decoder_decode(decoder, restored.out()) != GHOSTTY_SUCCESS || !restored.value)
+        return false;
+
+    // A playback restore has no PTY or host callbacks. Keep its media and
+    // continuation budgets explicit even if the native snapshot predates them.
+    ghostty_terminal_set(restored, GHOSTTY_TERMINAL_OPT_USERDATA, d.get());
+    const bool denied{false};
+    ghostty_terminal_set(restored, GHOSTTY_TERMINAL_OPT_KITTY_IMAGE_MEDIUM_FILE, &denied);
+    ghostty_terminal_set(restored, GHOSTTY_TERMINAL_OPT_KITTY_IMAGE_MEDIUM_TEMP_FILE, nullptr);
+    ghostty_terminal_set(restored, GHOSTTY_TERMINAL_OPT_KITTY_IMAGE_MEDIUM_SHARED_MEM, &denied);
+    ghostty_terminal_set(restored, GHOSTTY_TERMINAL_OPT_KITTY_IMAGE_STORAGE_LIMIT, &imageLimit);
+    ghostty_terminal_set(restored, GHOSTTY_TERMINAL_OPT_CONTINUATION_MAX_BYTES, &continuationLimit);
+
+    size_t scrollbackBytes{};
+    if (ghostty_terminal_get(d->terminal, GHOSTTY_TERMINAL_DATA_SCROLLBACK_MAX_BYTES, &scrollbackBytes) == GHOSTTY_SUCCESS)
+        ghostty_terminal_set(restored, GHOSTTY_TERMINAL_OPT_SCROLLBACK_MAX_BYTES, &scrollbackBytes);
+    size_t scrollbackLines{};
+    if (ghostty_terminal_get(d->terminal, GHOSTTY_TERMINAL_DATA_SCROLLBACK_MAX_LINES, &scrollbackLines) == GHOSTTY_SUCCESS)
+        ghostty_terminal_set(restored, GHOSTTY_TERMINAL_OPT_SCROLLBACK_MAX_LINES, &scrollbackLines);
+
+    GhosttySelectionGesture restoredGesture{};
+    if (ghostty_selection_gesture_new(nullptr, &restoredGesture) != GHOSTTY_SUCCESS)
+        return false;
+
+    d->holdTimer.stop();
+    d->animationTimer.stop();
+    d->compressionTimer.stop();
+    d->clearMarks();
+    d->resetGesture();
+    const auto previous = d->terminal.value;
+    if (d->gesture)
+        ghostty_selection_gesture_free(d->gesture, previous);
+    d->gesture = restoredGesture;
+    d->terminal.value = restored.value;
+    restored.value = nullptr;
+    ghostty_terminal_free(previous);
+
+    d->legacyGraphics = std::move(restoredLegacy);
+    d->columns = columns;
+    d->rows = rows;
+    d->cellPixels = {int(cellWidth), int(cellHeight)};
+    d->cellScale = cellScale;
+    d->imageCache.clear();
+    d->progress = {};
+    d->notification.reset();
+    d->held = false;
+    d->compressionDebt = 0;
+    d->compressionActivity.reset();
+    d->invalidateFrame();
+    return true;
 }
 
 bool Terminal::resize(int columns, int rows, QSize cellPixels)

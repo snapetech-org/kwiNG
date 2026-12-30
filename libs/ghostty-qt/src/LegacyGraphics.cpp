@@ -452,6 +452,77 @@ void LegacyGraphics::setSixelScrollsRight(bool enabled)
     m_sixelScrollsRight=enabled;
     if(!m_sixelCursorRightOverridden)m_sixelCursorRight=enabled;
 }
+QByteArray LegacyGraphics::checkpoint() const
+{
+    // The adapter may hold an incomplete DCS or iTerm multipart file outside
+    // libghostty-vt's parser. Such a state cannot be represented by a native
+    // terminal snapshot, so let playback continue until the protocol is idle.
+    if(m_state!=State::Ground||m_multipart||m_discard||!m_probe.isEmpty()||!m_payload.isEmpty())return {};
+    QByteArray data{"LGCP\x01",5};
+    const auto flag=[&data](bool value){data.append(value?char(1):char(0));};
+    flag(m_privatePalette);
+    flag(m_sixelDisplayMode);
+    flag(m_sixelCursorRight);
+    flag(m_sixelScrollsRight);
+    flag(m_sixelCursorRightOverridden);
+    flag(m_sharedPalette.has_value());
+    const auto append16=[&data](quint16 value){
+        data.append(char(value>>8));data.append(char(value));
+    };
+    const auto append32=[&data](quint32 value){
+        data.append(char(value>>24));data.append(char(value>>16));data.append(char(value>>8));data.append(char(value));
+    };
+    append16(quint16(m_registerCount));
+    append32(m_nextImageNumber);
+    if(m_sharedPalette){
+        for(const auto color:*m_sharedPalette){
+            data.append(char(qRed(color)));
+            data.append(char(qGreen(color)));
+            data.append(char(qBlue(color)));
+        }
+    }
+    return data;
+}
+bool LegacyGraphics::restoreCheckpoint(QByteArrayView data)
+{
+    constexpr qsizetype headerSize=5+6+2+4;
+    if(data.size()<headerSize||data.first(5)!=QByteArrayView("LGCP\x01",5))return false;
+    for(qsizetype i=5;i<11;++i)if(data[i]!=0&&data[i]!=1)return false;
+    const bool hasSharedPalette=data[10]!=0;
+    if(data.size()!=headerSize+(hasSharedPalette?768:0))return false;
+    const auto read16=[data](qsizetype offset){
+        return quint16((quint16(quint8(data[offset]))<<8)|quint8(data[offset+1]));
+    };
+    const auto read32=[data](qsizetype offset){
+        return (quint32(quint8(data[offset]))<<24)|(quint32(quint8(data[offset+1]))<<16)
+            |(quint32(quint8(data[offset+2]))<<8)|quint8(data[offset+3]);
+    };
+    const int registerCount=read16(11);
+    const quint32 imageNumber=read32(13);
+    if(registerCount<1||registerCount>256||imageNumber==0)return false;
+    std::optional<std::array<QRgb,256>> sharedPalette;
+    if(hasSharedPalette){
+        std::array<QRgb,256> colors{};
+        qsizetype offset=headerSize;
+        for(auto &color:colors){
+            color=qRgb(quint8(data[offset]),quint8(data[offset+1]),quint8(data[offset+2]));
+            offset+=3;
+        }
+        sharedPalette=colors;
+    }
+    m_state=State::Ground;m_osc=m_discard=m_multipart=false;
+    m_privatePalette=data[5]!=0;
+    m_sixelDisplayMode=data[6]!=0;
+    m_sixelCursorRight=data[7]!=0;
+    m_sixelScrollsRight=data[8]!=0;
+    m_sixelCursorRightOverridden=data[9]!=0;
+    m_registerCount=registerCount;
+    m_nextImageNumber=imageNumber;
+    m_sharedPalette=std::move(sharedPalette);
+    m_sixelBackground=0;m_sixelAspect=2;
+    m_probe.clear();m_payload.clear();m_multipartHeader.clear();m_multipartData.clear();
+    return true;
+}
 void LegacyGraphics::startGraphics(Kind kind,bool osc)
 {
     m_kind=kind;m_osc=osc;m_discard=false;m_payload.clear();m_probe.clear();m_state=State::Graphics;
