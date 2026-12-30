@@ -23,7 +23,7 @@ offers to retry saving.
 
 ## Build and run
 
-Install Rust 1.95 or newer and the native build prerequisites for Slint’s Winit
+Install Rust 1.96 or newer and the native build prerequisites for Slint’s Winit
 backend (on Linux, X11/Wayland development headers and `libxkbcommon`), then run:
 
 ```sh
@@ -236,11 +236,11 @@ full snapshot across wrapped rows. The browser path uses the separately hosted
 SSH gateway described above. The shared Ghostty encoder follows terminal
 cursor, xterm modifyOtherKeys, and Kitty keyboard modes, including repeat and
 release actions. App/terminal shortcut mode and terminal font size persist per
-device. Native clients render static Kitty graphics with RGB, RGBA,
-grayscale, and bounded PNG data in the protocol's z layers. Android and
-WebAssembly builds do not currently expose Kitty graphics. Animated Kitty
-frames, Sixel, terminal IME composition, physical-layout and platform-modifier
-handling, marks, and per-target input qualification remain incomplete.
+device. Native desktop clients render static and animated Kitty graphics with
+RGB, RGBA, grayscale, and bounded PNG data in the protocol's z layers. Android
+and WebAssembly builds do not currently expose Kitty graphics. Sixel, terminal
+IME composition, physical-layout and platform-modifier handling, marks, and
+per-target input qualification remain incomplete.
 
 The WebAssembly backend draws its main terminal surface into a canvas. The HTML
 host provides DOM-backed session controls, an SSH dialog, disconnect
