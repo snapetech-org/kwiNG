@@ -1085,14 +1085,35 @@ QStringList TabModel::sshAliases() const
     return WorkflowStore::sshAliases();
 }
 
-bool TabModel::saveSshHost(const QString &name, const QString &destination)
+bool TabModel::saveSshHost(const QString &name, const QString &destination, const QString &group, const QStringList &tags)
 {
-    return WorkflowStore::save(WorkflowStore::Kind::Hosts, name, destination);
+    return WorkflowStore::saveHost(name, destination, group, tags);
 }
 
 bool TabModel::removeSshHost(const QString &name)
 {
     return WorkflowStore::remove(WorkflowStore::Kind::Hosts, name);
+}
+
+QVariantList TabModel::sshHostGroups() const { return WorkflowStore::hostGroups(); }
+
+QVariantMap TabModel::sshHostGroupSettings(const QString &group) const { return WorkflowStore::hostGroupSettings(group); }
+
+bool TabModel::saveSshHostGroup(const QString &group, const QString &user, int port, const QString &jumpHost)
+{
+    return WorkflowStore::saveHostGroup(group, user, port, jumpHost);
+}
+
+bool TabModel::connectSavedSshHost(const QString &name, bool reconnect)
+{
+    const auto args = WorkflowStore::savedSshCommand(name, reconnect);
+    if (args.isEmpty()) return false;
+    const auto executable = QStandardPaths::findExecutable(args.first());
+    if (executable.isEmpty()) return false;
+    auto command = args;
+    command[0] = executable;
+    return launchTab({.command=command,.directory=QDir::homePath(),.container=QString{}},
+        TerminalPresets::builtinPresetName(),true,i18nc("@title","SSH: %1",name),reconnect);
 }
 
 bool TabModel::launchReviewedProvider(const QStringList &args,const QString &title) { return launchProvider(args,title); }

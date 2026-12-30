@@ -612,9 +612,27 @@ void WindowManagerTest::workflowDialogs()
         QTRY_VERIFY(dialog->property("visible").toBool());
         if (item.first == QLatin1String("sshAction")) {
             QVERIFY(dialog->findChild<QObject *>(QStringLiteral("sshInspectRoute")));
+            QVERIFY(dialog->findChild<QObject *>(QStringLiteral("sshHostSearch")));
+            QVERIFY(dialog->findChild<QObject *>(QStringLiteral("sshHostGroupPath")));
+            QVERIFY(dialog->findChild<QObject *>(QStringLiteral("sshHostTags")));
+            QVERIFY(dialog->findChild<QObject *>(QStringLiteral("sshSaveGroupDefaults")));
             auto *routeReview = dialog->findChild<QObject *>(QStringLiteral("sshRouteReview"));
             QVERIFY(routeReview);
             QVERIFY(!routeReview->property("visible").toBool());
+            const auto suffix = QUuid::createUuid().toString(QUuid::WithoutBraces);
+            const QString bookmarkName = QStringLiteral("SSH filter fixture %1").arg(suffix);
+            const QString searchTag = QStringLiteral("cross-group-%1").arg(suffix.left(12));
+            QVERIFY(model->saveSshHost(bookmarkName, QStringLiteral("filter-fixture.example"),
+                                       QStringLiteral("Production/West"), {searchTag}));
+            QVERIFY(QMetaObject::invokeMethod(dialog, "refresh"));
+            auto *hostSearch = dialog->findChild<QObject *>(QStringLiteral("sshHostSearch"));
+            auto *savedHosts = dialog->findChild<QObject *>(QStringLiteral("sshSavedHostBox"));
+            QVERIFY(hostSearch && savedHosts);
+            hostSearch->setProperty("text", searchTag);
+            QTRY_COMPARE(savedHosts->property("count").toInt(), 1);
+            hostSearch->setProperty("text", QStringLiteral("no-match-%1").arg(suffix));
+            QTRY_COMPARE(savedHosts->property("count").toInt(), 0);
+            QVERIFY(model->removeSshHost(bookmarkName));
             QTemporaryDir source;
             QVERIFY(source.isValid());
             QFile config(source.filePath(QStringLiteral("config")));

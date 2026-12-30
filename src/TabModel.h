@@ -106,8 +106,12 @@ public:
     [[nodiscard]] Q_INVOKABLE QStringList syncableProfiles() const;
     [[nodiscard]] Q_INVOKABLE QStringList teamNames(const QString &kind) const;
     [[nodiscard]] Q_INVOKABLE QStringList sshAliases() const;
-    Q_INVOKABLE bool saveSshHost(const QString &name, const QString &destination);
+    Q_INVOKABLE bool saveSshHost(const QString &name, const QString &destination, const QString &group = {}, const QStringList &tags = {});
     Q_INVOKABLE bool removeSshHost(const QString &name);
+    [[nodiscard]] Q_INVOKABLE QVariantList sshHostGroups() const;
+    [[nodiscard]] Q_INVOKABLE QVariantMap sshHostGroupSettings(const QString &group) const;
+    Q_INVOKABLE bool saveSshHostGroup(const QString &group, const QString &user, int port, const QString &jumpHost);
+    Q_INVOKABLE bool connectSavedSshHost(const QString &name, bool reconnect);
     Q_INVOKABLE bool connectSsh(const QString &destination);
     Q_INVOKABLE bool connectSshWithReconnect(const QString &destination);
     Q_INVOKABLE bool openAgentAction(const QString &mode, const QUrl &file, int lifetime, bool confirmEach, bool confirmed);

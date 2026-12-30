@@ -122,6 +122,7 @@ private Q_SLOTS:
     void marksAndExitWatch();
     void outputRulePrivacyAndCooldown();
     void workflowImportReview();
+    void sshHostGroupsAndSavedRoute();
     void runbookExecutionRecovery();
     void runbookGraphRollback();
     void runbookParametersAndParallel();
@@ -563,6 +564,87 @@ void TabModelTest::workflowImportReview()
     review = reviewImport(Kind::Snippets, url);
     QVERIFY(importFile(Kind::Snippets, url, review.value(QStringLiteral("revision")).toString(), {name}, false));
     QVERIFY(remove(Kind::Snippets, name));
+}
+
+void TabModelTest::sshHostGroupsAndSavedRoute()
+{
+    using namespace WorkflowStore;
+    const auto suffix = QUuid::createUuid().toString(QUuid::WithoutBraces);
+    const auto parent = QStringLiteral("Parity-") + suffix;
+    const auto child = parent + QStringLiteral("/West");
+    const auto host = QStringLiteral("Parity host ") + suffix;
+    const auto explicitHost = QStringLiteral("Explicit user host ") + suffix;
+    const auto cleanup = qScopeGuard([&] {
+        Q_UNUSED(remove(Kind::Hosts, host));
+        Q_UNUSED(remove(Kind::Hosts, explicitHost));
+        Q_UNUSED(saveHostGroup(child, {}, 0, {}));
+        Q_UNUSED(saveHostGroup(parent, {}, 0, {}));
+    });
+
+    QVERIFY(saveHostGroup(parent, QStringLiteral("team-user"), 2200, QStringLiteral("edge-gateway")));
+    QVERIFY(saveHostGroup(child, {}, 2222, {}));
+    QVERIFY(saveHost(host, QStringLiteral("app-west.example"), child,
+                     {QStringLiteral("production"), QStringLiteral("database")}));
+    QVERIFY(!saveHost(host, QStringLiteral("app-west.example"), child,
+                      {QStringLiteral("duplicate"), QStringLiteral("DUPLICATE")}));
+
+    const auto listed = entries(Kind::Hosts);
+    const auto saved = std::find_if(listed.cbegin(), listed.cend(), [&host](const QVariant &item) {
+        return item.toMap().value(QStringLiteral("name")).toString() == host;
+    });
+    QVERIFY(saved != listed.cend());
+    QCOMPARE(saved->toMap().value(QStringLiteral("group")).toString(), child);
+    QCOMPARE(saved->toMap().value(QStringLiteral("tags")).toStringList(),
+             QStringList({QStringLiteral("production"), QStringLiteral("database")}));
+
+    const auto inherited = hostGroupSettings(child);
+    QCOMPARE(inherited.value(QStringLiteral("user")).toString(), QStringLiteral("team-user"));
+    QCOMPARE(inherited.value(QStringLiteral("userSource")).toString(), parent);
+    QCOMPARE(inherited.value(QStringLiteral("port")).toInt(), 2222);
+    QCOMPARE(inherited.value(QStringLiteral("portSource")).toString(), child);
+    QCOMPARE(inherited.value(QStringLiteral("jumpHost")).toString(), QStringLiteral("edge-gateway"));
+    QCOMPARE(inherited.value(QStringLiteral("jumpSource")).toString(), parent);
+    QCOMPARE(savedSshCommand(host, false),
+             (QStringList{QStringLiteral("ssh"), QStringLiteral("-l"), QStringLiteral("team-user"),
+                          QStringLiteral("-p"), QStringLiteral("2222"), QStringLiteral("-J"),
+                          QStringLiteral("edge-gateway"), QStringLiteral("app-west.example")}));
+    const auto reconnect = savedSshCommand(host, true);
+    QVERIFY(reconnect.size() > 8);
+    QCOMPARE(reconnect.first(), QStringLiteral("ssh"));
+    QCOMPARE(reconnect.last(), QStringLiteral("app-west.example"));
+    QVERIFY(reconnect.contains(QStringLiteral("-tt")));
+    QVERIFY(reconnect.contains(QStringLiteral("StrictHostKeyChecking=yes")));
+    QVERIFY(saveHost(explicitHost, QStringLiteral("named-user@app-west.example"), child, {}));
+    const auto explicitCommand = savedSshCommand(explicitHost, false);
+    QVERIFY(!explicitCommand.contains(QStringLiteral("-l")));
+    QVERIFY(explicitCommand.contains(QStringLiteral("named-user@app-west.example")));
+
+    const auto portable = portableEntry(Kind::Hosts, host);
+    QVERIFY(!portable.isEmpty());
+    QCOMPARE(remove(Kind::Hosts, host), true);
+    QVERIFY(saveHostGroup(child, QStringLiteral("local-user"), 2201, QStringLiteral("local-gateway")));
+    auto review = reviewImportBytes(Kind::Hosts, portable);
+    QVERIFY(review.value(QStringLiteral("valid")).toBool());
+    const auto row = review.value(QStringLiteral("entries")).toList().first().toMap();
+    QCOMPARE(row.value(QStringLiteral("status")).toString(), QStringLiteral("conflict"));
+    QVERIFY(row.value(QStringLiteral("groupSettingsConflict")).toBool());
+    const auto revision = review.value(QStringLiteral("revision")).toString();
+    QVERIFY(!importBytes(Kind::Hosts, portable, revision, {host}, false));
+    review = reviewImportBytes(Kind::Hosts, portable);
+    QVERIFY(importBytes(Kind::Hosts, portable, review.value(QStringLiteral("revision")).toString(), {host}, true));
+
+    const auto restoredEntries = entries(Kind::Hosts);
+    const auto restoredHost = std::find_if(restoredEntries.cbegin(), restoredEntries.cend(), [&host](const QVariant &item) {
+        return item.toMap().value(QStringLiteral("name")).toString() == host;
+    });
+    QVERIFY(restoredHost != restoredEntries.cend());
+    QCOMPARE(restoredHost->toMap().value(QStringLiteral("group")).toString(), child);
+    QCOMPARE(restoredHost->toMap().value(QStringLiteral("tags")).toStringList(),
+             QStringList({QStringLiteral("production"), QStringLiteral("database")}));
+    const auto restoredSettings = hostGroupSettings(child);
+    QCOMPARE(restoredSettings.value(QStringLiteral("user")).toString(), QStringLiteral("team-user"));
+    QCOMPARE(restoredSettings.value(QStringLiteral("port")).toInt(), 2222);
+    QCOMPARE(restoredSettings.value(QStringLiteral("jumpHost")).toString(), QStringLiteral("edge-gateway"));
 }
 
 void TabModelTest::runbookExecutionRecovery()

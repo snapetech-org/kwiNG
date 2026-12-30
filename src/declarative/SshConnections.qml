@@ -16,8 +16,10 @@ Controls.Dialog {
     required property TabModel sessionModel
     required property PresetCatalog terminalPresets
     property var records: []
+    property var filteredHosts: []
     property var routeReview: ({valid: false})
     property string message: ""
+    property string selectedSavedName: ""
     property bool deleting: false
     readonly property string mode: modeBox.currentValue ?? "ssh"
     readonly property bool providerAvailable: sessionModel.remoteProviderAvailable(mode)
@@ -32,11 +34,41 @@ Controls.Dialog {
 
     function refresh(): void {
         records = sessionModel.sshHosts();
+        selectedSavedName = "";
+        applySavedFilter();
         savedBox.currentIndex = -1;
         aliasesBox.model = sessionModel.sshAliases();
         aliasesBox.currentIndex = -1;
         routeReview = ({valid: false});
     }
+
+    function applySavedFilter(): void {
+        const query = hostSearch.text.trim().toLocaleLowerCase();
+        filteredHosts = records.filter(record => {
+            const tags = (record.tags ?? []).join(" ");
+            const haystack = [record.name, record.value, record.group ?? "", tags].join(" ").toLocaleLowerCase();
+            return query.length === 0 || haystack.includes(query);
+        }).map(record => {
+            const details = [record.group ?? "", (record.tags ?? []).map(tag => "#" + tag).join(" ")].filter(value => value.length > 0).join(" · ");
+            return {name: record.name, value: record.value, group: record.group ?? "", tags: record.tags ?? [],
+                    label: details.length > 0 ? record.name + " — " + details : record.name};
+        });
+        if (savedBox) savedBox.currentIndex = -1;
+    }
+
+    function loadGroupDefaults(): void {
+        const path = groupPath.text.trim();
+        const saved = sessionModel.sshHostGroups().find(item => item.group === path);
+        groupUser.text = saved ? saved.user : "";
+        groupPort.value = saved ? saved.port : 0;
+        groupJump.text = saved ? saved.jumpHost : "";
+    }
+
+    function parsedTags(): var {
+        return tagsField.text.split(",").map(tag => tag.trim()).filter(tag => tag.length > 0);
+    }
+
+    readonly property var effectiveGroupSettings: sessionModel.sshHostGroupSettings(groupPath.text.trim())
 
     function inspectRoute(alias: string): void {
         routeReview = terminalPresets.inspectOpenSshAlias(alias);
@@ -54,6 +86,13 @@ Controls.Dialog {
         deleting = false;
         modeBox.currentIndex = 0;
         reconnectShell.checked = false;
+        selectedSavedName = "";
+        hostSearch.clear();
+        groupPath.clear();
+        tagsField.clear();
+        groupUser.clear();
+        groupPort.value = 0;
+        groupJump.clear();
         localPort.value = 8080;
         targetHost.text = "localhost";
         targetPort.value = 80;
@@ -63,7 +102,12 @@ Controls.Dialog {
     onClosed: {
         nameField.clear();
         destination.clear();
+        hostSearch.clear();
+        groupPath.clear();
+        tagsField.clear();
+        selectedSavedName = "";
         records = [];
+        filteredHosts = [];
         aliasesBox.model = [];
         routeReview = ({valid: false});
         deleting = false;
@@ -110,18 +154,31 @@ Controls.Dialog {
                         : KI18n.i18nc("@info", "Use the interactive SFTP console to list, upload or download files.")
         }
 
+        Controls.TextField {
+            id: hostSearch
+            objectName: "sshHostSearch"
+            Layout.fillWidth: true
+            placeholderText: KI18n.i18nc("@info:placeholder", "Search saved hosts by name, destination, group or tag")
+            Accessible.name: KI18n.i18nc("@info:accessibility", "Search saved SSH hosts by name, destination, group or tag")
+            onTextChanged: dialog.applySavedFilter()
+        }
+
         Controls.ComboBox {
             id: savedBox
+            objectName: "sshSavedHostBox"
             Layout.fillWidth: true
-            model: dialog.records
-            textRole: "name"
+            model: dialog.filteredHosts
+            textRole: "label"
             displayText: currentIndex < 0 ? KI18n.i18nc("@info:placeholder", "Saved connections…") : currentText
             Accessible.name: KI18n.i18nc("@info:accessibility", "Saved SSH connections")
             onActivated: {
-                const record = dialog.records[currentIndex];
+                const record = dialog.filteredHosts[currentIndex];
                 if (record) {
+                    dialog.selectedSavedName = record.name;
                     nameField.text = record.name;
                     destination.text = record.value;
+                    groupPath.text = record.group;
+                    tagsField.text = record.tags.join(", ");
                     dialog.deleting = false;
                 }
             }
@@ -135,8 +192,11 @@ Controls.Dialog {
                 displayText: currentIndex < 0 ? KI18n.i18nc("@info:placeholder", "Aliases from SSH config and static includes…") : currentText
                 Accessible.name: KI18n.i18nc("@info:accessibility", "SSH configuration aliases")
                 onActivated: {
+                    dialog.selectedSavedName = "";
                     destination.text = currentText;
                     nameField.clear();
+                    groupPath.clear();
+                    tagsField.clear();
                     savedBox.currentIndex = -1;
                     dialog.inspectRoute(currentText);
                 }
@@ -220,7 +280,88 @@ Controls.Dialog {
             placeholderText: KI18n.i18nc("@info:placeholder", "alias or user@host")
             maximumLength: 255
             Accessible.name: KI18n.i18nc("@info:accessibility", "SSH destination")
-            onTextChanged: if (dialog.routeReview.valid && text.trim().toLocaleLowerCase() !== (dialog.routeReview.alias ?? "").toLocaleLowerCase()) dialog.routeReview = ({valid: false})
+            onTextChanged: {
+                if (dialog.selectedSavedName.length > 0) {
+                    const selected = dialog.records.find(record => record.name === dialog.selectedSavedName);
+                    if (!selected || selected.value !== text.trim()) dialog.selectedSavedName = "";
+                }
+                if (dialog.routeReview.valid && text.trim().toLocaleLowerCase() !== (dialog.routeReview.alias ?? "").toLocaleLowerCase()) dialog.routeReview = ({valid: false});
+            }
+        }
+
+        Controls.Label { text: KI18n.i18nc("@label:textbox", "Host group path") }
+        Controls.TextField {
+            id: groupPath
+            objectName: "sshHostGroupPath"
+            Layout.fillWidth: true
+            placeholderText: KI18n.i18nc("@info:placeholder", "For example: Production/West")
+            maximumLength: 128
+            Accessible.name: KI18n.i18nc("@info:accessibility", "Nested SSH host group path")
+            onTextChanged: dialog.loadGroupDefaults()
+        }
+        Controls.Label { text: KI18n.i18nc("@label:textbox", "Tags, separated by commas") }
+        Controls.TextField {
+            id: tagsField
+            objectName: "sshHostTags"
+            Layout.fillWidth: true
+            placeholderText: KI18n.i18nc("@info:placeholder", "production, database, on-call")
+            Accessible.name: KI18n.i18nc("@info:accessibility", "Cross-group SSH host tags")
+        }
+
+        Controls.Label {
+            Layout.fillWidth: true
+            visible: groupPath.text.trim().length > 0
+            wrapMode: Text.WordWrap
+            text: {
+                const settings = dialog.effectiveGroupSettings;
+                if (!settings.valid) return KI18n.i18nc("@info", "Use up to eight nonempty group names separated by slashes.");
+                const user = settings.user.length ? settings.user + (settings.userSource.length ? " (" + settings.userSource + ")" : "") : KI18n.i18nc("@info", "system default");
+                const port = settings.port > 0 ? settings.port + (settings.portSource.length ? " (" + settings.portSource + ")" : "") : KI18n.i18nc("@info", "system default");
+                const jump = settings.jumpHost.length ? settings.jumpHost + (settings.jumpSource.length ? " (" + settings.jumpSource + ")" : "") : KI18n.i18nc("@info", "none");
+                return KI18n.i18nc("@info", "Inherited SSH defaults — user: %1; port: %2; jump host: %3", user, port, jump);
+            }
+            textFormat: Text.PlainText
+        }
+
+        Controls.Label {
+            Layout.fillWidth: true
+            text: KI18n.i18nc("@title", "Defaults for this group")
+            Accessible.description: KI18n.i18nc("@info:accessibility", "Blank username and jump host, or port zero, leave that field inherited from a parent group or OpenSSH configuration.")
+        }
+        RowLayout {
+            Layout.fillWidth: true
+            Controls.TextField {
+                id: groupUser
+                Layout.fillWidth: true
+                placeholderText: KI18n.i18nc("@info:placeholder", "Default user")
+                Accessible.name: KI18n.i18nc("@info:accessibility", "Group default SSH user")
+            }
+            Controls.SpinBox {
+                id: groupPort
+                from: 0
+                to: 65535
+                value: 0
+                editable: true
+                Accessible.name: KI18n.i18nc("@info:accessibility", "Group default SSH port, zero means unset")
+            }
+            Controls.TextField {
+                id: groupJump
+                Layout.fillWidth: true
+                placeholderText: KI18n.i18nc("@info:placeholder", "Jump host alias")
+                Accessible.name: KI18n.i18nc("@info:accessibility", "Group default SSH jump host")
+            }
+        }
+        Controls.Button {
+            objectName: "sshSaveGroupDefaults"
+            Layout.alignment: Qt.AlignRight
+            text: KI18n.i18nc("@action:button", "Save group defaults")
+            enabled: groupPath.text.trim().length > 0
+            onClicked: {
+                const ok = dialog.sessionModel.saveSshHostGroup(groupPath.text.trim(), groupUser.text.trim(), groupPort.value, groupJump.text.trim());
+                dialog.message = ok ? KI18n.i18nc("@info", "Group defaults saved. Matching descendants inherit the nearest setting for each field.")
+                                   : KI18n.i18nc("@info", "Could not save group defaults. Check the group path, user, port and jump host alias.");
+                if (ok) dialog.loadGroupDefaults();
+            }
         }
         RowLayout {
             Layout.fillWidth: true
@@ -274,10 +415,14 @@ Controls.Dialog {
                 text: dialog.exists(nameField.text.trim()) ? KI18n.i18nc("@action:button", "Replace Saved") : KI18n.i18nc("@action:button", "Save")
                 enabled: nameField.text.trim().length > 0 && destination.text.trim().length > 0
                 onClicked: {
-                    const ok = dialog.sessionModel.saveSshHost(nameField.text.trim(), destination.text.trim());
+                    const ok = dialog.sessionModel.saveSshHost(nameField.text.trim(), destination.text.trim(), groupPath.text.trim(), dialog.parsedTags());
                     dialog.message = ok ? KI18n.i18nc("@info", "Connection saved.") : KI18n.i18nc("@info", "Could not save. Enter a name and a valid SSH destination without command-line options.");
-                    if (ok)
+                    if (ok) {
+                        const savedName = nameField.text.trim();
                         dialog.refresh();
+                        dialog.selectedSavedName = savedName;
+                        savedBox.currentIndex = dialog.filteredHosts.findIndex(record => record.name === savedName);
+                    }
                 }
             }
             Controls.Button {
@@ -330,7 +475,12 @@ Controls.Dialog {
             Controls.DialogButtonBox.buttonRole: Controls.DialogButtonBox.ActionRole
             enabled: dialog.providerAvailable && destination.text.trim().length > 0
             onClicked: {
-                if (dialog.mode === "ssh" && reconnectShell.checked ? dialog.sessionModel.connectSshWithReconnect(destination.text.trim()) : dialog.sessionModel.connectRemote(dialog.mode, destination.text.trim(), localPort.value, targetHost.text.trim(), targetPort.value)) {
+                const ok = dialog.mode === "ssh" && dialog.selectedSavedName.length > 0
+                    ? dialog.sessionModel.connectSavedSshHost(dialog.selectedSavedName, reconnectShell.checked)
+                    : dialog.mode === "ssh" && reconnectShell.checked
+                        ? dialog.sessionModel.connectSshWithReconnect(destination.text.trim())
+                        : dialog.sessionModel.connectRemote(dialog.mode, destination.text.trim(), localPort.value, targetHost.text.trim(), targetPort.value);
+                if (ok) {
                     dialog.close();
                 } else {
                     dialog.message = KI18n.i18nc("@info", "Could not launch the selected provider. Check the destination, port settings, and installed client.");
