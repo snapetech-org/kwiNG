@@ -173,7 +173,7 @@ See [Workspace tools](workspace-tools.md) for usage. The separate [desktop autom
 | K17 | Attention | One-shot activity/silence, terminal-process exit and output watches; literal and bounded single-line regular-expression triggers with per-line, match-engine and per-batch limits; shell-reported next-failure and next-command-completion watches; per-event desktop notification filters and configurable focused-pane delivery; 100-entry per-window in-memory attention history with event type/time, arrow-key recency navigation, Enter-to-return, individual dismissal and private-mode clearing | Platform notification-delivery qualification and large-line/provider stress verification. |
 | K18 | Quick terminal | Reusable dedicated quick terminal, CLI summon, KDE Plasma global F12 shortcut with System Settings configuration, selectable active/pointer/primary display, configurable width/height and optional hide-on-focus-loss, screen-top X11 placement | Global shortcut integration on non-KDE desktops, Wayland compositor-specific dropdown/activation, workspace targeting, animation, focus edge cases and runtime qualification. |
 | K19 | Commands/results | OSC 133/633 command result timeline; elapsed time and status filters; label and command-text search; independently opt-in 4 KiB command text and 32 KiB output; copy or insert a captured command as an unsubmitted draft; reviewed setup for Bash/Zsh/Fish/PowerShell/Nushell/Elvish | Local PTY qualification passes Bash and PowerShell, including OSC 633 E escaping and native/error status attribution. Zsh/Fish need a host with those shells; Nushell/Elvish and multi-shell/OS coexistence are not qualified. Command ranges, cwd provenance and verified status provenance remain open. |
-| K20 | History/record/replay | Bounded recent extraction, consented local recording, quotas, pause/seek/play on isolated renderer, asciicast v2/v3 import and selectable v2/v3 export with output, resize, markers, v3 exit status and millisecond timing; imported input content is discarded; backward seeks use up to 16 in-memory terminal checkpoints within a 32 MiB aggregate budget; portable export has reviewed temporary literal redaction with cross-event matching and stale-review checks | Recording rotation policy, cross-engine visual round trips and long-run tests. |
+| K20 | History/record/replay | Bounded recent extraction, consented local recording, quotas, pause/seek/play on isolated renderer, asciicast v2/v3 import and selectable v2/v3 export with output, resize, markers, v3 exit status and millisecond timing; imported input content is discarded; backward seeks use up to 16 in-memory terminal checkpoints within a 32 MiB aggregate budget; portable export has reviewed temporary literal redaction with cross-event matching and stale-review checks; visual recording and timestamped logging can each rotate through one to eight bounded files, with complete visual groups replayed/exported as a single timeline | Retention controls beyond the store quota, cross-engine visual round trips and long-run tests. |
 | K21 | Marks/notes/highlights | Named tracked retained-grid bookmarks, in-memory notes, expiry and jump | Persistent logical-line marks across reflow, bounded pattern highlighting and renderer stress tests. |
 | K22 | Find | Recent cross-pane and full retained-history search; debounced live query; regex, case-sensitive, smart-case and whole-word filters; current-window or all-window scope; marked command-output ranges; exact match preview and cell selection; cancellation, bounded per-pane work and private/alternate-screen exclusion | Large-history stress and native accessibility qualification. |
 | K23 | Selection/copy | Existing keyboard/mouse selection; quick-select labels for visible URLs, paths, file:line references, IPv4 addresses and hexadecimal IDs; individual-word picker; explicit single-target actions and ordered copy/insert batches of up to 64 with line, space, comma or JSON joining; opt-in per-window memory-only clipboard history, no implicit Enter | Build/runtime validation, wrapped-cell fidelity, batch limits/order, stale-frame handling, accessibility review, history privacy and richer copy formats. |
@@ -366,9 +366,10 @@ times and v3 relative intervals are converted without cumulative interval
 rounding. Marker labels remain navigable in replay (up to the first 256, with a
 visible truncation cue), and v3 exit status survives v3 export. Input and unknown event payloads are dropped while their timeline
 position is retained. Imports require supported versions, valid dimensions,
-monotonic bounded timestamps and an 8 MiB source limit, then use the existing
+monotonic bounded timestamps and a 64 MiB aggregate source limit, then use the existing
 local recording quota and atomic owner-only store. Exports omit host, shell and
-command metadata, refuse existing destinations, and cap output at 8 MiB. V2
+command metadata, refuse existing destinations, and cap single-recording output
+at 8 MiB and grouped captures at 64 MiB. V2
 export refuses recordings containing v3 exit-status events because v2 cannot
 represent them. Adjacent output fragments that complete a UTF-8 code point are
 joined; invalid UTF-8 or a code point interrupted by a resize/marker is
@@ -384,7 +385,14 @@ skipped. Backward seek restores the newest checkpoint at or before the target,
 then replays forward in the existing time-sliced loop; targets before the oldest
 retained checkpoint still replay from the beginning. A deterministic long-run
 test compares the restored transcript and rendered frame with a clean replay.
-Recording rotation policy and cross-engine visual round trips across all image
+Both visual recordings and timestamped logs can rotate through one to eight
+files, each bounded by the 8 MiB per-file limit and existing 128 MiB/64-file
+store quota. Visual groups preserve one monotonic timeline, mark their final
+saved segment, replay the complete capture when any segment is selected, and
+export the full group as one asciicast. If a later segment cannot be saved,
+playback identifies the capture as incomplete and portable export refuses it.
+Older timestamped-log groups remain individually readable. Retention controls
+beyond the store quota and cross-engine visual round trips across all image
 protocols remain open.
 
 Portable `.cast` export also has a separate reviewed redaction path. It accepts
@@ -398,6 +406,18 @@ detection; unmatched secrets can remain, and replacing bytes inside image or
 terminal-control payloads can change their behavior. Headless tests verify
 cross-event replacement, stale-review refusal, marker/resize preservation and
 source immutability.
+
+Visual capture rotation uses the same one-to-eight segment control as timestamped
+logs. A group may use fewer files than its selected maximum; a footer on its last
+saved segment records the actual group length. Playback loads all segments in
+order and keeps their millisecond clock continuous. A segment selected from an
+incomplete group replays only the saved prefix and exposes a visible warning;
+portable export and redacted export refuse incomplete groups. Selecting **Delete
+Capture** removes every saved visual segment in that group. Each segment keeps
+its own owner-only atomic file and 8 MiB cap, with no automatic deletion of older
+recordings. Headless coverage forces a real file-size rollover, then verifies
+byte-exact group reconstruction, replay from the second segment, one-file
+asciicast export/import, and the existing timestamped-log segment export.
 
 ### Optional embedded vendor web console
 

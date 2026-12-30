@@ -131,21 +131,21 @@ Controls.Dialog {
         Controls.Label {
             Layout.fillWidth: true
             wrapMode: Text.WordWrap
-            text: KI18n.i18nc("@info", "Record incoming output only from now on. Echoed commands, passwords, or tokens can appear in output. Recordings stay locally on this machine, and a private pane cannot record. Each file holds up to 8 MiB; timestamped logs can continue into reviewed segments without deleting older recordings. Capture stops at its segment count, a storage limit, or when the pane exits.")
+            text: KI18n.i18nc("@info", "Record incoming output only from now on. Echoed commands, passwords, or tokens can appear in output. Recordings stay locally on this machine, and a private pane cannot record. Each file holds up to 8 MiB; visual recordings and timestamped logs can continue into up to eight segments without deleting older recordings. Capture stops at its segment count, the 24-hour timeline limit, a storage limit, or when the pane exits.")
         }
 
         RowLayout {
             Layout.fillWidth: true
             Controls.Label {
-                text: KI18n.i18nc("@label","Timestamped log segments")
+                text: KI18n.i18nc("@label","Maximum capture segments")
             }
             Controls.SpinBox {
                 id: segments
                 from: 1; to: 8; value: 1
                 enabled: !!dialog.targetSession && !dialog.targetSession.privatePane && !dialog.targetSession.recording
-                Accessible.name: KI18n.i18nc("@label","Maximum timestamped log segments")
+                Accessible.name: KI18n.i18nc("@label","Maximum visual recording or timestamped log segments")
                 Controls.ToolTip.visible: hovered || activeFocus
-                Controls.ToolTip.text: KI18n.i18nc("@info","One segment disables rotation. Up to eight segments use existing storage quotas and never delete old logs.")
+                Controls.ToolTip.text: KI18n.i18nc("@info","One segment disables rotation. Up to eight segments use existing storage quotas and never delete older recordings or logs.")
             }
             Controls.Label {
                 Layout.fillWidth: true
@@ -157,11 +157,11 @@ Controls.Dialog {
             Layout.fillWidth: true
             spacing: Kirigami.Units.smallSpacing
             Controls.Button {
-                text: KI18n.i18nc("@action:button", "Start Recording")
+                text: KI18n.i18nc("@action:button", "Start Visual Recording")
                 icon.name: "media-record"
                 enabled: !!dialog.targetSession && !dialog.targetSession.privatePane && dialog.targetSession.active && !dialog.targetSession.recording
                 Accessible.description: enabled ? "" : dialog.recordingUnavailableReason()
-                onClicked: dialog.targetSession.startRecording()
+                onClicked: dialog.targetSession.startRecording(segments.value)
             }
             Controls.Button {
                 text: KI18n.i18nc("@action:button", "Start Timestamped Log")
@@ -214,13 +214,12 @@ Controls.Dialog {
             Controls.ComboBox {
                 id: listBox
                 Layout.fillWidth: true
-                model: dialog.records.map(record => record.started + " · " + (record.group ? KI18n.i18nc("@info","Capture %1 · segment %2",record.group.slice(0,8),record.segment) + " · " : "") + (record.wallClock ? KI18n.i18nc("@info", "Timestamped log") + " · " : "") + Math.ceil(record.size / 1024) + " KiB")
+                model: dialog.records.map(record => record.started + " · " + (record.group ? KI18n.i18nc("@info","Capture %1 · segment %2 of up to %3",record.group.slice(0,8),record.segment,record.segmentLimit) + " · " : "") + (record.wallClock ? KI18n.i18nc("@info", "Timestamped log") + " · " : "") + Math.ceil(record.size / 1024) + " KiB")
                 displayText: currentIndex < 0 ? KI18n.i18nc("@info:placeholder", "Choose a saved recording…") : currentText
                 Accessible.name: KI18n.i18nc("@info:accessibility", "Saved recordings")
                 onActivated: {
                     dialog.confirmingDelete = false;
-                    dialog.message = "";
-                    player.load(dialog.selectedId);
+                    dialog.message = player.load(dialog.selectedId) ? player.error : KI18n.i18nc("@info", "This recording could not be opened.");
                 }
             }
             Controls.Button {
@@ -228,18 +227,23 @@ Controls.Dialog {
                 onClicked: dialog.refresh()
             }
             Controls.Button {
-                text: dialog.confirmingDelete ? KI18n.i18nc("@action:button", "Confirm Deletion") : KI18n.i18nc("@action:button", "Delete")
+                text: dialog.confirmingDelete ? KI18n.i18nc("@action:button", "Confirm Deletion")
+                    : dialog.selectedId.length > 0 && dialog.records[listBox.currentIndex]?.group && !dialog.records[listBox.currentIndex]?.wallClock
+                        ? KI18n.i18nc("@action:button", "Delete Capture") : KI18n.i18nc("@action:button", "Delete")
                 enabled: dialog.selectedId.length > 0
                 onClicked: {
                     if (!dialog.confirmingDelete) {
                         dialog.confirmingDelete = true;
                         return;
                     }
-                    const id = dialog.selectedId;
+                    const selected = dialog.records[listBox.currentIndex];
+                    const ids = selected.group && !selected.wallClock
+                        ? dialog.records.filter(record => record.group === selected.group).map(record => record.id)
+                        : [dialog.selectedId];
                     player.clear();
-                    const ok = player.remove(id);
+                    const ok = ids.every(id => player.remove(id));
                     dialog.refresh();
-                    dialog.message = ok ? KI18n.i18nc("@info", "Recording deleted.") : KI18n.i18nc("@info", "Could not delete the recording.");
+                    dialog.message = ok ? KI18n.i18nc("@info", "Recording or capture deleted.") : KI18n.i18nc("@info", "Could not delete the recording or complete capture.");
                 }
             }
         }
@@ -285,7 +289,7 @@ Controls.Dialog {
             }
             Controls.Button {
                 text: KI18n.i18nc("@action:button","Export saved segments…")
-                visible: !!dialog.records[listBox.currentIndex]?.group
+                visible: !!dialog.records[listBox.currentIndex]?.group && !!dialog.records[listBox.currentIndex]?.wallClock
                 enabled: {
                     const group=dialog.records[listBox.currentIndex]?.group;
                     const rows=dialog.records.filter(row => row.group === group).sort((a,b) => a.segment-b.segment);

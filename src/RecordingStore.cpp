@@ -11,6 +11,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QHash>
 #include <QCryptographicHash>
 #include <QDataStream>
 #include <QJsonArray>
@@ -89,14 +90,16 @@ QSize parseGrid(const QJsonObject &obj)
     return {obj.value(QStringLiteral("columns")).toInt(), obj.value(QStringLiteral("rows")).toInt()};
 }
 
-bool rotationInfo(const QJsonObject &header,QString &group,int &segment)
+bool rotationInfo(const QJsonObject &header,QString &group,int &segment,int &segmentLimit)
 {
-    if(!header.contains(QStringLiteral("group"))&&!header.contains(QStringLiteral("segment")))return true;
+    if(!header.contains(QStringLiteral("group"))&&!header.contains(QStringLiteral("segment"))
+       &&!header.contains(QStringLiteral("segments")))return true;
     group=header.value(QStringLiteral("group")).toString();
     segment=header.value(QStringLiteral("segment")).toInt(-1);
+    segmentLimit=header.contains(QStringLiteral("segments"))?header.value(QStringLiteral("segments")).toInt(-1):0;
     const QUuid uuid(group);
-    return header.value(QStringLiteral("wallClock")).toBool()&&!uuid.isNull()&&
-        uuid.toString(QUuid::WithoutBraces)==group&&segment>=1&&segment<=MaxSegments;
+    return !uuid.isNull()&&uuid.toString(QUuid::WithoutBraces)==group&&segment>=1&&segment<=MaxSegments
+        &&(segmentLimit==0||(segmentLimit>=2&&segmentLimit<=MaxSegments&&segment<=segmentLimit));
 }
 
 QFileInfoList files()
@@ -123,6 +126,7 @@ QJsonObject lineObject(QFile &file)
 QVariantList entries()
 {
     QVariantList result;
+    QHash<QString,int> observedGroupLimits;
     for (const auto &info : files()) {
         if (result.size() >= 64 || info.size() > MaxFileBytes || path(info.completeBaseName()) != info.absoluteFilePath()) {
             continue;
@@ -132,14 +136,22 @@ QVariantList entries()
             continue;
         }
         const auto header = lineObject(file);
-        QString group;int segment=0;
-        if (header.value(QStringLiteral("version")).toInt() != 1 || !validGrid(parseGrid(header))||!rotationInfo(header,group,segment)) {
+        QString group;int segment=0;int segmentLimit=1;
+        if (header.value(QStringLiteral("version")).toInt() != 1 || !validGrid(parseGrid(header))||!rotationInfo(header,group,segment,segmentLimit)) {
             continue;
         }
         result.append(QVariantMap{{QStringLiteral("id"), info.completeBaseName()},
                                   {QStringLiteral("started"), header.value(QStringLiteral("started")).toString()},
                                   {QStringLiteral("size"), info.size()}, {QStringLiteral("wallClock"), header.value(QStringLiteral("wallClock")).toBool()},
-                                  {QStringLiteral("group"),group},{QStringLiteral("segment"),segment}});
+                                  {QStringLiteral("group"),group},{QStringLiteral("segment"),segment},{QStringLiteral("segmentLimit"),segmentLimit}});
+        if(!group.isEmpty())observedGroupLimits[group]=qMax(observedGroupLimits.value(group),segment);
+    }
+    for(auto &entry:result){
+        auto row=entry.toMap();
+        const auto group=row.value(QStringLiteral("group")).toString();
+        if(!group.isEmpty()&&row.value(QStringLiteral("segmentLimit")).toInt()==0)
+            row.insert(QStringLiteral("segmentLimit"),observedGroupLimits.value(group));
+        entry=row;
     }
     return result;
 }
@@ -162,11 +174,20 @@ bool read(const QString &id, Recording &recording)
     Recording next;
     next.initialGrid = parseGrid(header);
     next.wallClock = header.value(QStringLiteral("wallClock")).toBool();
-    if (header.value(QStringLiteral("version")).toInt() != 1 || !validGrid(next.initialGrid)||!rotationInfo(header,next.group,next.segment)) {
+    if (header.value(QStringLiteral("version")).toInt() != 1 || !validGrid(next.initialGrid)
+        ||!rotationInfo(header,next.group,next.segment,next.segmentLimit)) {
         return false;
     }
     while (!file.atEnd()) {
         const auto item = lineObject(file);
+        if(item.value(QStringLiteral("end")).isBool()){
+            const int captureSegments=item.value(QStringLiteral("captureSegments")).toInt(-1);
+            if(!item.value(QStringLiteral("end")).toBool()||next.group.isEmpty()||item.size()!=2
+               ||captureSegments!=next.segment||captureSegments<1||captureSegments>MaxSegments||!file.atEnd())return false;
+            next.captureComplete=true;
+            next.captureSegments=captureSegments;
+            break;
+        }
         const auto time = item.value(QStringLiteral("t")).toInteger(-1);
         if (time < next.duration || time > MaxDuration || next.events.size() >= MaxEvents) {
             return false;
@@ -211,14 +232,76 @@ bool read(const QString &id, Recording &recording)
     return true;
 }
 
+bool readCapture(const QString &id,Recording &recording)
+{
+    Recording selected;
+    if(!read(id,selected))return false;
+    if(selected.group.isEmpty()){
+        selected.captureComplete=true;
+        selected.captureSegments=1;
+        recording=std::move(selected);
+        return true;
+    }
+    if(selected.wallClock){
+        selected.captureComplete=true;
+        selected.captureSegments=1;
+        recording=std::move(selected);
+        return true;
+    }
+
+    QVector<Recording> segments;
+    for(const auto &info:files()){
+        const auto candidate=info.completeBaseName();
+        if(path(candidate)!=info.absoluteFilePath()||QFileInfo(info.absoluteFilePath()).isSymLink())continue;
+        QFile indexedFile(info.absoluteFilePath());
+        if(!indexedFile.open(QIODevice::ReadOnly))continue;
+        const auto indexedHeader=lineObject(indexedFile);
+        if(indexedHeader.value(QStringLiteral("group")).toString()!=selected.group)continue;
+        Recording part;
+        if(!read(candidate,part)||part.group!=selected.group||part.wallClock)return false;
+        segments.append(std::move(part));
+        if(segments.size()>MaxSegments)return false;
+    }
+    std::sort(segments.begin(),segments.end(),[](const Recording &left,const Recording &right){return left.segment<right.segment;});
+    if(segments.isEmpty()||segments.first().segment!=1)return false;
+    for(qsizetype index=0;index<segments.size();++index){
+        const auto &part=segments.at(index);
+        if(part.segment!=index+1||part.segmentLimit!=selected.segmentLimit||part.group!=selected.group)return false;
+    }
+    const auto &last=segments.constLast();
+    if(last.captureComplete&&(last.captureSegments!=last.segment||last.segment!=segments.size()))return false;
+    for(qsizetype index=0;index+1<segments.size();++index)
+        if(segments.at(index).captureComplete)return false;
+
+    Recording combined=segments.first();
+    qint64 totalBytes{};
+    qsizetype totalEvents{};
+    for(const auto &part:segments){
+        totalEvents+=part.events.size();
+        for(const auto &event:part.events)totalBytes+=event.output.size();
+        if(totalEvents>MaxCaptureEvents||totalBytes>MaxCaptureBytes)return false;
+        if(&part==&segments.first())continue;
+        if(!part.events.isEmpty()&&!combined.events.isEmpty()&&part.events.first().time<combined.events.constLast().time)return false;
+        combined.events+=part.events;
+        if(!part.events.isEmpty())combined.duration=part.events.constLast().time;
+    }
+    combined.segment=1;
+    combined.segmentLimit=selected.segmentLimit;
+    combined.captureSegments=segments.size();
+    combined.captureComplete=last.captureComplete;
+    recording=std::move(combined);
+    return true;
+}
+
 Writer::Writer() = default;
 Writer::~Writer() { (void)finish(); }
 
 bool Writer::start(QSize grid,bool wallClock,int segments)
 {
-    if(m_file||segments<1||segments>MaxSegments||(!wallClock&&segments!=1))return false;
+    if(m_file||segments<1||segments>MaxSegments)return false;
     m_wallClock=wallClock;m_segments=segments;m_segment=1;m_savedSegments=0;
     m_group=segments>1?QUuid::createUuid().toString(QUuid::WithoutBraces):QString{};
+    m_clock.start();
     return startSegment(grid);
 }
 bool Writer::startSegment(QSize grid)
@@ -252,6 +335,7 @@ bool Writer::startSegment(QSize grid)
                                                   {QStringLiteral("rows"), grid.height()}};
     if(!m_group.isEmpty()){
         metadata.insert(QStringLiteral("group"),m_group);metadata.insert(QStringLiteral("segment"),m_segment);
+        metadata.insert(QStringLiteral("segments"),m_segments);
     }
     const QByteArray header=QJsonDocument(metadata).toJson(QJsonDocument::Compact)+'\n';
     m_written = m_file->write(header);
@@ -265,7 +349,7 @@ bool Writer::startSegment(QSize grid)
     m_reserved = true;
     reservedBytes += m_limit;
     ++activeWriters;
-    m_clock.start();
+    if(m_wallClock&&m_segment>1)m_clock.start();
     m_grid=grid;
     return true;
 }
@@ -274,23 +358,26 @@ bool Writer::event(const QVariantMap &fields, std::optional<qint64> requestedTim
 {
     if(!m_file||m_failed)return false;
     qint64 eventTime=requestedTime.value_or(m_clock.elapsed());
-    if(eventTime<m_lastTime||eventTime>MaxDuration)return false;
+    if(eventTime<m_lastTime)return false;
+    const bool durationElapsed=eventTime>MaxDuration;
+    if(durationElapsed&&(!m_wallClock||requestedTime||m_segment>=m_segments))return false;
     const auto encode=[&]() -> QByteArray {
         auto data=fields;
         data.insert(QStringLiteral("t"),eventTime);
         return QJsonDocument(QJsonObject::fromVariantMap(data)).toJson(QJsonDocument::Compact)+'\n';
     };
     auto line=encode();
-    if(m_clock.elapsed()>MaxDuration||m_events>=MaxEvents||m_written+line.size()>m_limit){
+    const qint64 footerReserve=m_group.isEmpty()?0:96;
+    if(durationElapsed||m_clock.elapsed()>MaxDuration||m_events>=MaxEvents||m_written+line.size()+footerReserve>m_limit){
         if(m_segment>=m_segments)return false;
         // Commit only complete events. Retry this event, not the whole PTY
         // packet (which may already have written previous 64 KiB chunks).
-        if(!finish())return false;
+        if(!commitSegment(false))return false;
         ++m_segment;
         if(!startSegment(m_grid))return false;
         if(!requestedTime)eventTime=m_clock.elapsed();
         line=encode();
-        if(m_written+line.size()>m_limit)return false;
+        if(m_written+line.size()+footerReserve>m_limit)return false;
     }
     if(m_file->write(line)!=line.size()){
         m_failed=true;return false;
@@ -362,6 +449,19 @@ bool Writer::finish()
 {
     if (!m_file) {
         return false;
+    }
+    return commitSegment(!m_group.isEmpty());
+}
+
+bool Writer::commitSegment(bool captureComplete)
+{
+    if(!m_file)return false;
+    if(captureComplete&&!m_failed){
+        const QByteArray footer=QJsonDocument(QJsonObject{{QStringLiteral("end"),true},
+                                                         {QStringLiteral("captureSegments"),m_segment}})
+            .toJson(QJsonDocument::Compact)+'\n';
+        if(m_written+footer.size()>m_limit||m_file->write(footer)!=footer.size())m_failed=true;
+        else m_written+=footer.size();
     }
     const bool ok = !m_failed && m_file->commit();
     m_file.reset();
@@ -484,13 +584,13 @@ bool RecordingPlayback::importPortableRecording(const QUrl &source,bool confirme
     const QFileInfo info(filename);
     QFile file(filename);
     if(filename.isEmpty()||info.isSymLink()||!file.open(QIODevice::ReadOnly)||file.size()<1
-       ||file.size()>RecordingStore::MaxFileBytes)return false;
+       ||file.size()>RecordingStore::MaxCaptureBytes)return false;
     qint64 bytesRead=0;
     const auto readLine=[&](QByteArray &line){
-        line=file.readLine(RecordingStore::MaxFileBytes+1);
-        if(line.isEmpty()||line.size()>RecordingStore::MaxFileBytes||(!line.endsWith('\n')&&!file.atEnd()))return false;
+        line=file.readLine(RecordingStore::MaxCaptureBytes+1);
+        if(line.isEmpty()||line.size()>RecordingStore::MaxCaptureBytes||(!line.endsWith('\n')&&!file.atEnd()))return false;
         bytesRead+=line.size();
-        if(bytesRead>RecordingStore::MaxFileBytes)return false;
+        if(bytesRead>RecordingStore::MaxCaptureBytes)return false;
         if(line.endsWith('\n'))line.chop(1);
         if(line.endsWith('\r'))line.chop(1);
         return !line.isEmpty();
@@ -514,7 +614,7 @@ bool RecordingPlayback::importPortableRecording(const QUrl &source,bool confirme
     if(!validGrid(initialGrid))return false;
 
     RecordingStore::Writer writer;
-    if(!writer.start(initialGrid))return false;
+    if(!writer.start(initialGrid,false,RecordingStore::MaxSegments))return false;
     bool valid=true;
     qint64 lastTime=0;
     double v3ElapsedSeconds=0.0;
@@ -576,11 +676,13 @@ bool RecordingPlayback::importPortableRecording(const QUrl &source,bool confirme
 bool RecordingPlayback::load(const QString &id)
 {
     clear();
-    if (!RecordingStore::read(id, m_recording) || !resetRenderer()) {
+    if (!RecordingStore::readCapture(id, m_recording) || !resetRenderer()) {
         m_error = i18n("This recording could not be opened.");
         Q_EMIT changed();
         return false;
     }
+    if(!m_recording.group.isEmpty()&&!m_recording.captureComplete)
+        m_error=i18n("This capture ended before its final segment was saved. Replaying the saved segments only.");
     Q_EMIT changed();
     return true;
 }
@@ -827,7 +929,7 @@ bool redactRecording(const RecordingStore::Recording &source, const QStringList 
         if (piece.bytes.isEmpty())
             return true;
         outputBytes += piece.bytes.size();
-        if (outputBytes > RecordingStore::MaxFileBytes)
+        if (outputBytes > RecordingStore::MaxCaptureBytes)
             return false;
         if (!redacted->events.isEmpty() && !redacted->events.constLast().output.isEmpty()
             && redacted->events.constLast().time == piece.time)
@@ -838,7 +940,7 @@ bool redactRecording(const RecordingStore::Recording &source, const QStringList 
             event.output = piece.bytes;
             redacted->events.append(std::move(event));
         }
-        return redacted->events.size() <= RecordingStore::MaxEvents;
+        return redacted->events.size() <= RecordingStore::MaxCaptureEvents;
     };
 
     for (const auto &event : source.events) {
@@ -862,7 +964,7 @@ bool redactRecording(const RecordingStore::Recording &source, const QStringList 
         if (!appendOutput(piece))
             return false;
     }
-    if (redacted->events.size() > RecordingStore::MaxEvents)
+    if (redacted->events.size() > RecordingStore::MaxCaptureEvents)
         return false;
     QByteArray utf8Pending;
     for (const auto &event : redacted->events) {
@@ -892,7 +994,8 @@ bool exportPortableRecordingFile(const QString &id, const QUrl &destination, boo
     RecordingStore::Recording recording;
     const auto validGrid = [](QSize grid) { return grid.width() >= 2 && grid.width() <= 1000 && grid.height() >= 1 && grid.height() <= 500; };
     if (!confirmed || (version != 2 && version != 3) || !destination.isLocalFile() || filename.isEmpty() || info.exists() || info.isSymLink()
-        || !info.dir().exists() || !RecordingStore::read(id, recording) || recording.wallClock)
+        || !info.dir().exists() || !RecordingStore::readCapture(id, recording) || recording.wallClock
+        || (!recording.group.isEmpty()&&!recording.captureComplete))
         return false;
     if (!redactions.isEmpty()) {
         if (expectedRevision.isEmpty() || reviewRevision(recording, redactions) != expectedRevision)
@@ -909,10 +1012,11 @@ bool exportPortableRecordingFile(const QString &id, const QUrl &destination, boo
     QTemporaryFile file(info.dir().filePath(QStringLiteral(".kwing-cast-XXXXXX")));
     if (!file.open() || !file.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner))
         return false;
+    const qint64 exportLimit=recording.group.isEmpty()?RecordingStore::MaxFileBytes:RecordingStore::MaxCaptureBytes;
     qint64 exportedBytes = 0;
     const auto write = [&](const QJsonDocument &document) {
         const QByteArray line = document.toJson(QJsonDocument::Compact) + '\n';
-        if (exportedBytes + line.size() > RecordingStore::MaxFileBytes)
+        if (exportedBytes + line.size() > exportLimit)
             return false;
         exportedBytes += line.size();
         return file.write(line) == line.size();
@@ -1001,7 +1105,8 @@ QVariantMap RecordingPlayback::previewRedactedPortableRecording(const QString &i
         return QVariantMap{{QStringLiteral("valid"), false}, {QStringLiteral("error"), error}};
     };
     RecordingStore::Recording recording;
-    if (!RecordingStore::read(id, recording) || recording.wallClock)
+    if (!RecordingStore::readCapture(id, recording) || recording.wallClock
+        || (!recording.group.isEmpty()&&!recording.captureComplete))
         return reject(i18n("This portable visual recording is unavailable."));
     if (terms.isEmpty() || !OutputSaveJob::validRedactionTerms(terms))
         return reject(i18n("Enter up to 16 unique literal terms, each at most 256 characters."));

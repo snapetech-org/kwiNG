@@ -26,10 +26,12 @@ namespace Kwi
 class ReplayBuffer;
 namespace RecordingStore
 {
+constexpr int MaxSegments = 8;
 constexpr qint64 MaxFileBytes = 8 * 1024 * 1024;
+constexpr qint64 MaxCaptureBytes = MaxFileBytes * MaxSegments;
 constexpr qint64 MaxTotalBytes = 128 * 1024 * 1024;
 constexpr int MaxEvents = 50000;
-constexpr int MaxSegments = 8;
+constexpr int MaxCaptureEvents = MaxEvents * MaxSegments;
 constexpr qint64 MaxDuration = 24 * 60 * 60 * 1000;
 struct Event {
     qint64 time{};
@@ -47,6 +49,9 @@ struct Recording {
     bool wallClock{};
     QString group;
     int segment{};
+    int segmentLimit{1};
+    int captureSegments{};
+    bool captureComplete{};
     QVector<Event> events;
     qint64 duration{};
 };
@@ -54,6 +59,7 @@ struct Recording {
 [[nodiscard]] QVariantList entries();
 [[nodiscard]] bool remove(const QString &id);
 [[nodiscard]] bool read(const QString &id, Recording &recording);
+[[nodiscard]] bool readCapture(const QString &id, Recording &recording);
 
 class Writer final
 {
@@ -74,10 +80,12 @@ public:
     [[nodiscard]] const QString &id() const { return m_id; }
     [[nodiscard]] int segment() const { return m_segment; }
     [[nodiscard]] int savedSegments() const { return m_savedSegments; }
+    [[nodiscard]] int segmentLimit() const { return m_segments; }
     [[nodiscard]] bool wallClock() const { return m_wallClock; }
 private:
     bool event(const QVariantMap &fields, std::optional<qint64> time = std::nullopt);
     bool startSegment(QSize grid);
+    bool commitSegment(bool captureComplete);
     std::unique_ptr<QSaveFile> m_file;
     QElapsedTimer m_clock;
     QString m_id,m_group;

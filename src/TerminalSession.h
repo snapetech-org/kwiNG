@@ -104,7 +104,7 @@ public:
     [[nodiscard]] bool recording() const { return m_recording != nullptr; }
     [[nodiscard]] bool recordingPaused() const { return m_recordingPaused; }
     [[nodiscard]] QString recordingStatus() const { return m_recordingStatus; }
-    Q_INVOKABLE bool startRecording();
+    Q_INVOKABLE bool startRecording(int segments = 1);
     Q_INVOKABLE bool startTimestampedLog(bool confirmed);
     Q_INVOKABLE bool startRotatingLog(int segments,bool confirmed);
     void setSshReconnect(const TerminalLaunch &launch);

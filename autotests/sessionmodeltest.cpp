@@ -435,10 +435,10 @@ void TabModelTest::recordingPrivacyAndReplay()
     // Full-sized packet rotation must not duplicate chunks or lose the event
     // that crossed a segment boundary. Use the actual bounded file writer.
     RecordingStore::Writer writer;
-    QVERIFY(!writer.start(QSize(80,24),false,2));
+    QVERIFY(!writer.start(QSize(80,24),false,0));
     QVERIFY(writer.start(QSize(80,24),true,2));
     QByteArray payload;
-    for(int i=0;i<150;++i)payload.append(QByteArray(65536,char(i)));
+    for(int i=0;i<150;++i)payload.append(QByteArray(65536,'A'));
     QVERIFY(writer.append(payload));
     QCOMPARE(writer.segment(),2);
     QVERIFY(writer.resize(QSize(100,30)));
@@ -463,6 +463,9 @@ void TabModelTest::recordingPrivacyAndReplay()
     }
     QVERIFY(!group.isEmpty());
     QCOMPARE(recovered[0]+recovered[1],payload);
+    QVERIFY(player.load(ids[0])); // timestamped log segments remain individually replayable
+    QVERIFY(player.loaded());
+    player.clear();
     const auto combined=QUrl::fromLocalFile(logDir.filePath(QStringLiteral("combined.jsonl")));
     QVERIFY(!player.exportLogSegments({ids[1],ids[0]},combined,true));
     QVERIFY(!QFileInfo::exists(combined.toLocalFile()));
@@ -474,6 +477,77 @@ void TabModelTest::recordingPrivacyAndReplay()
     QVERIFY(combinedHeader.contains("\"segments\":2"));
     QVERIFY(RecordingStore::remove(ids[0]));
     QVERIFY(RecordingStore::remove(ids[1]));
+
+    RecordingStore::Writer visualWriter;
+    QVERIFY(visualWriter.start(QSize(80,24),false,2));
+    QVERIFY(visualWriter.append(payload));
+    QCOMPARE(visualWriter.segment(),2);
+    QVERIFY(visualWriter.resize(QSize(100,30)));
+    QVERIFY(visualWriter.finish());
+    QString visualIds[2];
+    QString visualGroup;
+    for(const auto &entry:RecordingStore::entries()){
+        const auto row=entry.toMap();
+        const auto candidateGroup=row.value(QStringLiteral("group")).toString();
+        if(candidateGroup.isEmpty())continue;
+        RecordingStore::Recording candidate;
+        QVERIFY(RecordingStore::read(row.value(QStringLiteral("id")).toString(),candidate));
+        if(candidate.wallClock)continue;
+        if(visualGroup.isEmpty())visualGroup=candidate.group;
+        if(candidate.group!=visualGroup)continue;
+        QVERIFY(candidate.segment>=1&&candidate.segment<=2);
+        visualIds[candidate.segment-1]=row.value(QStringLiteral("id")).toString();
+    }
+    QVERIFY(!visualGroup.isEmpty());
+    QVERIFY(!visualIds[0].isEmpty());
+    QVERIFY(!visualIds[1].isEmpty());
+    QVERIFY(RecordingStore::readCapture(visualIds[0],data));
+    QVERIFY(data.captureComplete);
+    QCOMPARE(data.captureSegments,2);
+    QByteArray captureOutput;
+    for(const auto &event:data.events)captureOutput+=event.output;
+    QCOMPARE(captureOutput,payload);
+    QVERIFY(player.load(visualIds[1])); // selecting either segment opens the complete visual capture
+    QVERIFY(player.error().isEmpty());
+    player.seek(player.duration());
+    QTRY_VERIFY(!player.busy());
+    QVERIFY(player.text().contains(QStringLiteral("AAAA")));
+    const auto captureCast=QUrl::fromLocalFile(logDir.filePath(QStringLiteral("rotated-capture.cast")));
+    QVERIFY(player.exportPortableRecording(visualIds[1],captureCast,true));
+    QFile captureCastFile(captureCast.toLocalFile());
+    QVERIFY(captureCastFile.open(QIODevice::ReadOnly));
+    const auto captureHeader=QJsonDocument::fromJson(captureCastFile.readLine()).object();
+    QCOMPARE(captureHeader.value(QStringLiteral("version")).toInt(),3);
+    QByteArray exportedCaptureOutput;
+    while(!captureCastFile.atEnd()){
+        const auto captureEvent=QJsonDocument::fromJson(captureCastFile.readLine()).array();
+        if(captureEvent.size()==3&&captureEvent.at(1).toString()==QStringLiteral("o"))
+            exportedCaptureOutput+=captureEvent.at(2).toString().toUtf8();
+    }
+    QCOMPARE(exportedCaptureOutput,payload);
+    QVERIFY(player.importPortableRecording(captureCast,true));
+    QString importedCaptureId;
+    for(const auto &entry:RecordingStore::entries()){
+        const auto row=entry.toMap();
+        if(row.value(QStringLiteral("group")).toString().isEmpty()
+           ||row.value(QStringLiteral("group")).toString()==visualGroup||row.value(QStringLiteral("wallClock")).toBool())continue;
+        importedCaptureId=row.value(QStringLiteral("id")).toString();
+        break;
+    }
+    QVERIFY(!importedCaptureId.isEmpty());
+    QVERIFY(RecordingStore::readCapture(importedCaptureId,data));
+    QVERIFY(data.captureComplete);
+    QByteArray importedCaptureOutput;
+    for(const auto &event:data.events)importedCaptureOutput+=event.output;
+    QCOMPARE(importedCaptureOutput,payload);
+    player.clear();
+    QVERIFY(RecordingStore::remove(visualIds[0]));
+    QVERIFY(RecordingStore::remove(visualIds[1]));
+    for(const auto &entry:RecordingStore::entries()){
+        const auto row=entry.toMap();
+        if(row.value(QStringLiteral("group")).toString()==data.group)
+            QVERIFY(RecordingStore::remove(row.value(QStringLiteral("id")).toString()));
+    }
 
 }
 

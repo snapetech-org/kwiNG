@@ -118,7 +118,9 @@ TerminalSession::TerminalSession(TerminalSettings *settings, TerminalPresets *pr
             const int segment=m_recording->segment();
             if(!m_recording->append(bytes))finishRecording(true);
             else if(m_recording->segment()!=segment){
-                m_recordingStatus=i18n("Timestamped output capture · segment %1 (earlier segments saved).",m_recording->segment());
+                m_recordingStatus=m_recording->wallClock()
+                    ? i18n("Timestamped output capture · segment %1 of up to %2.",m_recording->segment(),m_recording->segmentLimit())
+                    : i18n("Visual recording · segment %1 of up to %2.",m_recording->segment(),m_recording->segmentLimit());
                 Q_EMIT recordingChanged();
             }
         }
@@ -142,8 +144,15 @@ TerminalSession::TerminalSession(TerminalSettings *settings, TerminalPresets *pr
         }
     });
     connect(this, &Session::gridSizeChanged, this, [this] {
-        if (m_recording && !m_recordingPaused && !m_recording->resize(gridSize())) {
-            finishRecording(true);
+        if (m_recording && !m_recordingPaused) {
+            const int segment=m_recording->segment();
+            if(!m_recording->resize(gridSize()))finishRecording(true);
+            else if(m_recording->segment()!=segment){
+                m_recordingStatus=m_recording->wallClock()
+                    ? i18n("Timestamped output capture · segment %1 of up to %2.",m_recording->segment(),m_recording->segmentLimit())
+                    : i18n("Visual recording · segment %1 of up to %2.",m_recording->segment(),m_recording->segmentLimit());
+                Q_EMIT recordingChanged();
+            }
         }
     });
     connect(this, &Session::stateChanged, this, [this] {
@@ -325,7 +334,10 @@ bool TerminalSession::removeCommandResult(const QString &id)
     return true;
 }
 
-bool TerminalSession::startRecording() { return beginRecording(false); }
+bool TerminalSession::startRecording(int segments)
+{
+    return segments>=1&&segments<=RecordingStore::MaxSegments&&beginRecording(false,segments);
+}
 bool TerminalSession::startTimestampedLog(bool confirmed) { return confirmed && beginRecording(true); }
 bool TerminalSession::startRotatingLog(int segments,bool confirmed) { return confirmed&&segments>=2&&segments<=RecordingStore::MaxSegments&&beginRecording(true,segments); }
 bool TerminalSession::beginRecording(bool wallClock,int segments)
@@ -342,7 +354,11 @@ bool TerminalSession::beginRecording(bool wallClock,int segments)
     m_recording = std::move(writer);
     m_recordingPaused = false;
     setOutputBatchingEnabled(false);
-    m_recordingStatus = segments>1 ? i18n("Capturing timestamped output · up to %1 segments.",segments) : wallClock ? i18n("Capturing output with UTC receipt timestamps.") : i18n("Recording incoming terminal output.");
+    m_recordingStatus = segments>1
+        ? wallClock ? i18n("Capturing timestamped output · up to %1 segments.",segments)
+                    : i18n("Capturing visual recording · up to %1 segments.",segments)
+        : wallClock ? i18n("Capturing output with UTC receipt timestamps.")
+                    : i18n("Recording incoming terminal output.");
     Q_EMIT recordingChanged();
     Q_EMIT iconNameChanged();
     return true;
@@ -359,7 +375,12 @@ void TerminalSession::pauseRecording(bool pause)
     }
     m_recordingPaused = pause;
     setOutputBatchingEnabled(pause);
-    m_recordingStatus = pause ? i18n("Recording paused; new output is not captured.") : m_recording->wallClock() ? i18n("Capturing output with UTC receipt timestamps.") : i18n("Recording incoming terminal output.");
+    m_recordingStatus = pause ? i18n("Recording paused; new output is not captured.")
+        : m_recording->segmentLimit()>1
+            ? m_recording->wallClock() ? i18n("Timestamped output capture · segment %1 of up to %2.",m_recording->segment(),m_recording->segmentLimit())
+                                       : i18n("Visual recording · segment %1 of up to %2.",m_recording->segment(),m_recording->segmentLimit())
+            : m_recording->wallClock() ? i18n("Capturing output with UTC receipt timestamps.")
+                                       : i18n("Recording incoming terminal output.");
     Q_EMIT recordingChanged();
     Q_EMIT iconNameChanged();
 }
