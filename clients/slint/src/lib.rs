@@ -467,6 +467,12 @@ fn install_action_callbacks(window: &MainWindow) {
             "profiles.export-json" => window.invoke_open_profile_export(),
             "profiles.import-json" => window.invoke_open_profile_import(),
             "terminal.find" => window.invoke_open_search(),
+            "terminal.search.previous" => {
+                window.invoke_search_terminal(window.get_search_query(), true)
+            }
+            "terminal.search.next" => {
+                window.invoke_search_terminal(window.get_search_query(), false)
+            }
             "terminal.review" => window.invoke_open_review(0, 0, 0, 0),
             "terminal.paste" => window.invoke_paste_from_clipboard(),
             "terminal.scroll.older" => window.invoke_page_history(1),
@@ -778,6 +784,23 @@ mod accessibility_tests {
             paste.accessible_id().unwrap().as_str(),
             "terminal-mobile-paste"
         );
+    }
+
+    #[test]
+    fn terminal_search_match_controls_expose_stable_accessible_ids() {
+        i_slint_backend_testing::init_no_event_loop();
+
+        let window = MainWindow::new().expect("create Slint search accessibility test window");
+        window.set_search_visible(true);
+        for (label, accessible_id) in [
+            ("Previous search match", "terminal-search-previous"),
+            ("Next search match", "terminal-search-next"),
+        ] {
+            let control = ElementHandle::find_by_accessible_label(&window, label)
+                .next()
+                .unwrap_or_else(|| panic!("search control {label}"));
+            assert_eq!(control.accessible_id().unwrap().as_str(), accessible_id);
+        }
     }
 
     #[test]

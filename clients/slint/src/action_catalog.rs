@@ -65,6 +65,20 @@ const ACTIONS: &[ActionDefinition] = &[
         search_terms: "search history output text",
     },
     ActionDefinition {
+        id: "terminal.search.previous",
+        label: "Previous search match",
+        description: "Move to the previous match in terminal history.",
+        shortcut: "",
+        search_terms: "find back earlier previous result",
+    },
+    ActionDefinition {
+        id: "terminal.search.next",
+        label: "Next search match",
+        description: "Move to the next match in terminal history.",
+        shortcut: "",
+        search_terms: "find forward later next result",
+    },
+    ActionDefinition {
         id: "terminal.review",
         label: "Review terminal output",
         description: "Open a read-only terminal selection for search and copy.",
@@ -316,6 +330,8 @@ const ACTIONS: &[ActionDefinition] = &[
 #[derive(Clone, Copy, Default)]
 struct ActionContext {
     session_active: bool,
+    search_open: bool,
+    search_query_empty: bool,
     connecting: bool,
     local_supported: bool,
     ssh_supported: bool,
@@ -343,6 +359,8 @@ impl ActionContext {
     fn from_window(window: &MainWindow) -> Self {
         Self {
             session_active: window.get_session_active(),
+            search_open: window.get_search_visible(),
+            search_query_empty: window.get_search_query().is_empty(),
             connecting: window.get_connecting(),
             local_supported: window.get_local_supported(),
             ssh_supported: window.get_ssh_supported(),
@@ -389,6 +407,18 @@ impl ActionContext {
             );
         }
         match id {
+            "terminal.search.previous" | "terminal.search.next" => (
+                self.session_active && self.search_open && !self.search_query_empty,
+                if !self.session_active {
+                    "Connect to a session first."
+                } else if !self.search_open {
+                    "Open terminal search first."
+                } else if self.search_query_empty {
+                    "Enter search text first."
+                } else {
+                    ""
+                },
+            ),
             "terminal.review" => (
                 self.session_active,
                 if self.session_active {
@@ -707,6 +737,36 @@ mod tests {
         .expect("local shell action");
         assert!(local.enabled);
         assert_eq!(local.unavailable_reason.as_str(), "");
+    }
+
+    #[test]
+    fn search_match_actions_require_an_open_search_and_query() {
+        let unavailable = search_with_context("previous search match", ActionContext::default())
+            .into_iter()
+            .next()
+            .expect("previous search action");
+        assert_eq!(unavailable.id.as_str(), "terminal.search.previous");
+        assert!(!unavailable.enabled);
+        assert_eq!(
+            unavailable.unavailable_reason.as_str(),
+            "Connect to a session first."
+        );
+
+        let available = search_with_context(
+            "next search match",
+            ActionContext {
+                session_active: true,
+                search_open: true,
+                search_query_empty: false,
+                ..ActionContext::default()
+            },
+        )
+        .into_iter()
+        .next()
+        .expect("next search action");
+        assert_eq!(available.id.as_str(), "terminal.search.next");
+        assert!(available.enabled);
+        assert_eq!(available.unavailable_reason.as_str(), "");
     }
 
     #[test]
