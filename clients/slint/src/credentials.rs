@@ -75,7 +75,7 @@ pub fn forget(host: &str, port: u16, username: &str) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::account;
+    use super::{account, forget, load, save};
 
     #[test]
     fn credential_identity_keeps_hosts_ports_and_users_distinct() {
@@ -90,5 +90,53 @@ mod tests {
         assert!(account("", 22, "alice").is_err());
         assert!(account("example.test", 22, "").is_err());
         assert!(account(&"x".repeat(1025), 22, "alice").is_err());
+    }
+
+    #[test]
+    fn native_credential_store_round_trips_when_qualified() {
+        if std::env::var("KWING_TEST_NATIVE_CREDENTIAL_STORE").as_deref() != Ok("1") {
+            return;
+        }
+
+        struct Cleanup {
+            host: String,
+            port: u16,
+            username: String,
+        }
+        impl Drop for Cleanup {
+            fn drop(&mut self) {
+                let _ = forget(&self.host, self.port, &self.username);
+            }
+        }
+
+        let host = format!("kwing-slint-test-{}.invalid", std::process::id());
+        let port = 22;
+        let username = format!("credential-test-{}", std::process::id());
+        let password = "temporary credential-store qualification value";
+        let cleanup = Cleanup {
+            host: host.clone(),
+            port,
+            username: username.clone(),
+        };
+
+        forget(&host, port, &username).expect("clear stale qualification credential");
+        assert!(
+            load(&host, port, &username)
+                .expect("read empty qualification credential")
+                .is_none()
+        );
+        save(&host, port, &username, password).expect("save qualification credential");
+        let loaded = load(&host, port, &username)
+            .expect("read qualification credential")
+            .expect("saved credential is present");
+        assert_eq!(loaded.as_str(), password);
+        drop(loaded);
+        forget(&host, port, &username).expect("remove qualification credential");
+        assert!(
+            load(&host, port, &username)
+                .expect("read removed qualification credential")
+                .is_none()
+        );
+        drop(cleanup);
     }
 }
