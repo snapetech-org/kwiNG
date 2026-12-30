@@ -617,16 +617,23 @@ fn search_with_context(query: &str, context: ActionContext) -> Vec<WorkspaceActi
     let query = query.trim().to_lowercase();
     ACTIONS
         .iter()
-        .filter(|action| {
+        .map(|action| {
+            (
+                action,
+                crate::appearance::translate(action.label),
+                crate::appearance::translate(action.description),
+            )
+        })
+        .filter(|(action, label, description)| {
             query.is_empty()
                 || query.split_whitespace().all(|term| {
-                    action.label.to_lowercase().contains(term)
-                        || action.description.to_lowercase().contains(term)
+                    label.to_lowercase().contains(term)
+                        || description.to_lowercase().contains(term)
                         || action.id.contains(term)
                         || action.search_terms.contains(term)
                 })
         })
-        .map(|action| {
+        .map(|(action, label, description)| {
             let (enabled, reason) = context.availability(action.id);
             let shortcut = if action.id == "terminal.paste" && context.macos {
                 "⌘+V".to_owned()
@@ -645,11 +652,11 @@ fn search_with_context(query: &str, context: ActionContext) -> Vec<WorkspaceActi
             };
             WorkspaceAction {
                 id: action.id.into(),
-                label: action.label.into(),
-                description: action.description.into(),
+                label: label.into(),
+                description: description.into(),
                 shortcut: shortcut.into(),
                 enabled,
-                unavailable_reason: reason.into(),
+                unavailable_reason: crate::appearance::translate(reason).into(),
             }
         })
         .collect()

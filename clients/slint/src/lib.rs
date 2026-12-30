@@ -511,10 +511,7 @@ fn install_action_callbacks(window: &MainWindow) {
             "workspace.pane.shrink-vertical" => window.invoke_resize_workspace_pane(1, -0.05),
             "workspace.layout.manage" => window.set_settings_visible(true),
             "workspace.window.new" => window.invoke_new_workspace_window(),
-            "workspace.window-set.manage" => {
-                window.set_settings_focus_workspace_sets(true);
-                window.set_settings_visible(true);
-            }
+            "workspace.window-set.manage" => window.set_settings_visible(true),
             "workspace.tab.move-left" => window.invoke_move_workspace_tab(-1),
             "workspace.tab.move-right" => window.invoke_move_workspace_tab(1),
             _ => {}

@@ -278,6 +278,12 @@ pub fn locale_label(locale: &str) -> &'static str {
         .map_or("English", |(_, name)| name)
 }
 
+pub fn translate(message: &str) -> String {
+    let arguments: &[String] = &[];
+    i_slint_core::translations::translate(message, "", "kwing-slint-client", arguments, 1, "")
+        .to_string()
+}
+
 fn parse_locale(locale: &str) -> Option<&'static str> {
     (locale == "auto").then_some("auto").or_else(|| {
         LOCALES

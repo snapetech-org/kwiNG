@@ -440,7 +440,6 @@ export component MainWindow inherits Window {
     callback refresh-action-items(string);
     callback run-workspace-action(string);
     in-out property <bool> settings-visible: false;
-    in-out property <bool> settings-focus-workspace-sets: false;
     in-out property <bool> theme-save-failed: false;
     in-out property <string> settings-profile-json: "";
     in-out property <string> settings-profile-status: "";
@@ -562,19 +561,9 @@ export component MainWindow inherits Window {
     changed settings-visible => {
         if (self.settings-visible) {
             root.locale-index = root.load-locale();
-            if (root.settings-focus-workspace-sets) {
-                workspace-set-select.focus();
-                root.settings-focus-workspace-sets = false;
-            }
-            else { theme-choice.focus(); }
+            theme-choice.focus();
         }
         else { terminal-area.focus(); }
-    }
-    changed settings-focus-workspace-sets => {
-        if (root.settings-focus-workspace-sets && root.settings-visible) {
-            workspace-set-select.focus();
-            root.settings-focus-workspace-sets = false;
-        }
     }
     in-out property <string> ssh-host: "";
     in-out property <string> ssh-port: "22";
@@ -2982,8 +2971,7 @@ export component MainWindow inherits Window {
                             accessible-label: @tr("Saved window set name");
                             placeholder-text: @tr("Name this window set");
                         }
-                        workspace-set-select := ComboBox {
-                            visible: root.workspace-windows-supported;
+                        if root.workspace-windows-supported: ComboBox {
                             model: root.saved-workspace-sets;
                             current-value: root.selected-workspace-set;
                             accessible-id: "workspace-set-select";

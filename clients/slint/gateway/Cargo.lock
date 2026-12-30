@@ -3365,6 +3365,7 @@ dependencies = [
  "anyhow",
  "apple-native-keyring-store",
  "ghostty-vt",
+ "i-slint-core",
  "icy_sixel",
  "jni 0.21.1",
  "js-sys",
