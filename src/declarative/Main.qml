@@ -2120,11 +2120,23 @@ Kirigami.AbstractApplicationWindow {
         onLoaded: item.openWindow(pendingModule)
 
         sourceComponent: Settings.ConfigurationView {
+            property var cachedSettingsWindow: null
 
             function openWindow(defaultModule: string): void {
                 if (configViewItem) {
                     if (typeof configViewItem.requestActivate === "function")
                         Qt.callLater(configViewItem.requestActivate);
+                    return;
+                }
+
+                if (cachedSettingsWindow) {
+                    const module = cachedSettingsWindow.getModuleByName(defaultModule);
+                    if (module)
+                        cachedSettingsWindow.openModule(module);
+                    cachedSettingsWindow.show();
+                    configViewItem = cachedSettingsWindow;
+                    if (typeof cachedSettingsWindow.requestActivate === "function")
+                        Qt.callLater(() => cachedSettingsWindow.requestActivate());
                     return;
                 }
 
@@ -2157,7 +2169,8 @@ Kirigami.AbstractApplicationWindow {
                 settingsWindow.closing.connect(event => {
                     if (!event.accepted || configViewItem !== settingsWindow)
                         return;
-                    settingsWindow.destroy();
+                    // Keep Kirigami's page tree alive; destroying it from closing emits null-binding warnings.
+                    cachedSettingsWindow = settingsWindow;
                     configViewItem = null;
                 });
             }

@@ -167,11 +167,14 @@ void ApplicationTest::desktopWallpaperPreferences()
     auto *window = fixture.windows.launch(fixture.shell());
     QVERIFY(window);
     QVERIFY(QTest::qWaitForWindowExposed(window));
+    QSignalSpy qmlWarnings{qmlEngine(window), &QQmlEngine::warnings};
+    QVERIFY(qmlWarnings.isValid());
     QVERIFY(!window->findChild<QQuickItem *>(QStringLiteral("desktopWallpaper")));
     auto *settings = window->findChild<QObject *>(QStringLiteral("settingsView"));
     QVERIFY(settings);
     QVERIFY(QMetaObject::invokeMethod(settings, "openWindow", Q_ARG(QString, QStringLiteral("appearance"))));
     QTRY_VERIFY(window->findChild<QQuickItem *>(QStringLiteral("desktopWallpaper")));
+    QCOMPARE(qmlWarnings.size(), 0);
     QPointer<QQuickItem> wallpaper = window->findChild<QQuickItem *>(QStringLiteral("desktopWallpaper"));
     QVERIFY(!wallpaper->isVisible());
 
@@ -180,11 +183,19 @@ void ApplicationTest::desktopWallpaperPreferences()
     fixture.settings.setUseDesktopWallpaper(false);
     QTRY_VERIFY(!wallpaper->isVisible());
     QVERIFY(wallpaper);
+    QCOMPARE(qmlWarnings.size(), 0);
 
     auto *dialog = qobject_cast<QWindow *>(settings->property("configViewItem").value<QObject *>());
     QVERIFY(dialog);
     QVERIFY(dialog->close());
     QTRY_VERIFY(wallpaper.isNull());
+    QCOMPARE(qmlWarnings.size(), 0);
+
+    QVERIFY(QMetaObject::invokeMethod(settings, "openWindow", Q_ARG(QString, QStringLiteral("appearance"))));
+    QTRY_COMPARE(settings->property("configViewItem").value<QObject *>(), dialog);
+    QTRY_VERIFY(dialog->findChild<QQuickItem *>(QStringLiteral("desktopWallpaperSetting")));
+    QVERIFY(dialog->close());
+    QCOMPARE(qmlWarnings.size(), 0);
 }
 
 void ApplicationTest::desktopWallpaperFallback()
