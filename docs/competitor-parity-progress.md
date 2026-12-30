@@ -2190,3 +2190,32 @@ The stream fixture checks the new mark event separately from unchanged VT bytes.
   first usable prompt and physical presentation, multi-pane/idle budgets and
   native hardware qualification. The remaining cross-platform CI, accessibility
   runs and broader provider/platform evidence also remain release work.
+
+### December 30 deferred Kirigami settings import
+
+- The desktop settings host was already created on demand, but `Main.qml` still
+  statically imported Kirigami Addons' `ConfigurationView`; the profiler showed
+  its QML compiling during startup. The follow-up removes that import from the
+  main window and places the existing settings host and module definitions in
+  `SettingsViewHost.qml`. `Main.qml` sets that source on the first settings
+  request, then activates the loader. CMake includes the new QML file.
+- The existing `application-firstToolLatency` case still opens the Appearance
+  module and checks that it becomes visible. The headless Release CTest suite
+  passed **66/66** after regenerating the 127-action inventory, and the focused
+  `action-route-inventory` test passed. A Debug QML Profiler trace confirms
+  `ConfigurationView.qml` has no startup compile event; profiler timings are
+  not used as Release performance evidence.
+- The randomized local screening used 10 pairs for each of four startup
+  workloads. Launch-to-child changed **-2.62%** (95% CI
+  **[-3.97%, +1.71%]**) and app first frame changed **-0.70%**
+  (**[-5.86%, +3.71%]**). A separate 30-pair Appearance first-tool probe
+  changed **+2.23%** (95% bootstrap CI **[-1.57%, +9.66%]**). These results
+  show no 10% K01 performance win; the change remains an on-demand object and
+  dependency-lifetime improvement. K01 remains open.
+- Release build and full CTest logs, randomized screening, first-tool pairs,
+  and the QML trace are retained at:
+  `/home/keith/.codex/task-scratch/kwing-fullscope-20261224-f709952/k01-dynamic-settings-candidate-build-final.log`,
+  `/home/keith/.codex/task-scratch/kwing-fullscope-20261224-f709952/k01-dynamic-settings-candidate-ctest-final.log`,
+  `/home/keith/.codex/task-scratch/kwing-fullscope-20261224-f709952/k01-dynamic-settings-screen-10/paired-startup.json`,
+  `/home/keith/.codex/task-scratch/kwing-fullscope-20261224-f709952/k01-dynamic-settings-first-tool-paired-30.json`,
+  and `/home/keith/.codex/task-scratch/kwing-fullscope-20261224-f709952/kwing1-candidate-main-qml-profile.qzt`.

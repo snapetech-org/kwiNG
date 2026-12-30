@@ -18,7 +18,6 @@ import org.kde.kirigami as Kirigami
 import org.kde.kirigami.dialogs as KirigamiDialogs
 import org.kde.kirigami.actioncollection as AC
 import org.kde.kirigami.delegates as KirigamiDelegates
-import org.kde.kirigamiaddons.settings as Settings
 import io.github.snapetech_org.kwing
 import io.github.snapetech_org.kwing.terminal as TerminalComponents
 
@@ -2113,141 +2112,18 @@ Kirigami.AbstractApplicationWindow {
             pendingModule = defaultModule;
             if (item)
                 item.openWindow(defaultModule);
-            else
+            else {
+                if (source.toString().length === 0) {
+                    setSource(Qt.resolvedUrl("SettingsViewHost.qml"), {
+                        appWindow: root,
+                        wallpaperLoader: wallpaperLoader
+                    });
+                }
                 active = true;
+            }
         }
 
         onLoaded: item.openWindow(pendingModule)
-
-        sourceComponent: Settings.ConfigurationView {
-            property var cachedSettingsWindow: null
-
-            function openWindow(defaultModule: string): void {
-                if (configViewItem) {
-                    if (typeof configViewItem.requestActivate === "function")
-                        Qt.callLater(configViewItem.requestActivate);
-                    return;
-                }
-
-                if (cachedSettingsWindow) {
-                    const module = cachedSettingsWindow.getModuleByName(defaultModule);
-                    if (module)
-                        cachedSettingsWindow.openModule(module);
-                    cachedSettingsWindow.show();
-                    configViewItem = cachedSettingsWindow;
-                    if (typeof cachedSettingsWindow.requestActivate === "function")
-                        Qt.callLater(() => cachedSettingsWindow.requestActivate());
-                    return;
-                }
-
-                const component = Qt.createComponent("org.kde.kirigamiaddons.settings.private", "ConfigWindow");
-                if (component.status === Component.Failed) {
-                    console.error(component.errorString());
-                    return;
-                }
-
-                const options = {
-                    defaultModule: defaultModule,
-                    modules: modules,
-                    title: title
-                };
-                if (Kirigami.Settings.isMobile) {
-                    options.width = root.width;
-                    options.height = root.height;
-                } else {
-                    options.width = Kirigami.Units.gridUnit * 50;
-                    options.height = Kirigami.Units.gridUnit * 30;
-                    options.minimumWidth = Kirigami.Units.gridUnit * 50;
-                    options.minimumHeight = Kirigami.Units.gridUnit * 30;
-                }
-
-                const settingsWindow = component.createObject(root, options);
-                if (!settingsWindow)
-                    return;
-
-                configViewItem = settingsWindow;
-                settingsWindow.closing.connect(event => {
-                    if (!event.accepted || configViewItem !== settingsWindow)
-                        return;
-                    // Keep Kirigami's page tree alive; destroying it from closing emits null-binding warnings.
-                    cachedSettingsWindow = settingsWindow;
-                    configViewItem = null;
-                });
-            }
-
-            onConfigViewItemChanged: if (!configViewItem) {
-                root.settingsTarget = "";
-                if (!root.settingsInvoker) return;
-                const previous = root.settingsInvoker;
-                root.settingsInvoker = null;
-                Qt.callLater(() => {
-                    if (!root.terminalActionsEnabled) return;
-                    if (previous?.visible && previous.enabled && previous.Window.window === root && root.settingsSource === root.currentSession)
-                        previous.forceActiveFocus(Qt.PopupFocusReason);
-                    else root.focusTerminal();
-                });
-            }
-
-            // ConfigurationView's open() requires Kirigami.ApplicationWindow.pageStack.
-            // This window uses AbstractApplicationWindow, so its desktop settings dialog is created directly.
-            modules: [
-                Settings.ConfigurationModule {
-                    moduleId: "appearance"
-                    text: KI18n.i18nc("@title", "Appearance")
-                    icon.name: "preferences-desktop-theme-global"
-                    page: () => Qt.createComponent("io.github.snapetech_org.kwing", "AppearanceSettings")
-                    initialProperties: () => ({
-                        appSettings: root.appSettings,
-                        focusSetting: root.settingsPage === "appearance" ? root.settingsTarget : "",
-                        terminalPalettes: root.terminalPalettes,
-                        autoHideTabBarAction: root.windowActions?.autoHideTabBarAction ?? null,
-                        desktopWallpaperAvailable: Qt.binding(() => !!wallpaperLoader.item?.available),
-                        desktopWallpaperReady: Qt.binding(() => !!wallpaperLoader.item?.ready)
-                    })
-                },
-
-                Settings.ConfigurationModule {
-                    moduleId: "behavior"
-                    text: KI18n.i18nc("@title", "Behavior")
-                    icon.name: "preferences-system"
-                    page: () => Qt.createComponent("io.github.snapetech_org.kwing", "BehaviorSettings")
-                    initialProperties: () => ({
-                        appSettings: root.appSettings,
-                        windowManager: root.windowManager,
-                        focusSetting: root.settingsPage === "behavior" ? root.settingsTarget : "",
-                        currentGrid: Qt.binding(() => root.currentSession?.gridSize ?? Qt.size(0, 0))
-                    })
-                },
-
-                Settings.ConfigurationModule {
-                    moduleId: "terminal"
-                    text: KI18n.i18nc("@title", "Terminal")
-                    icon.name: "utilities-terminal"
-                    page: () => Qt.createComponent("io.github.snapetech_org.kwing", "TerminalSettings")
-                    initialProperties: () => ({ appSettings: root.appSettings, focusSetting: root.settingsPage === "terminal" ? root.settingsTarget : "" })
-                },
-
-                Settings.ConfigurationModule {
-                    moduleId: "presets"
-                    text: KI18n.i18nc("@title", "Presets")
-                    icon.name: "view-list-details"
-                    page: () => Qt.createComponent("io.github.snapetech_org.kwing", "PresetsSettings")
-                    initialProperties: () => {
-                        root.loadedPresetEditor = root.windowManager.presetEditorFor(root.sessionModel);
-                        return { appSettings: root.appSettings, terminalPresets: root.terminalPresets,
-                            terminalPalettes: root.terminalPalettes, editor: root.loadedPresetEditor };
-                    }
-                },
-
-                Settings.ConfigurationModule {
-                    moduleId: "keyboard"
-                    text: KI18n.i18nc("@title", "Keyboard")
-                    icon.name: "input-keyboard"
-                    page: () => Qt.createComponent("io.github.snapetech_org.kwing", "KeyboardSettings")
-                    initialProperties: () => ({ windowManager: root.windowManager })
-                }
-            ]
-        }
     }
 
     PaneDrag {
