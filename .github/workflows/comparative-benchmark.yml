@@ -114,6 +114,9 @@ jobs:
             python benchmarks/first-tool-qualification.py \
               --test-binary build/bin/applicationtest --repeats 30 --timeout 60 \
               --out evidence/k01-first-tool.json
+          python benchmarks/first-tool-qualification.py \
+            --test-binary build/bin/applicationtest --test-case keyToolBarFirstUseLatency \
+            --repeats 30 --timeout 60 --out evidence/k01-key-toolbar-first-use.json
       - name: Exercise ten actual tabs with nine concurrent writers and PNG frames
         run: |
           xvfb-run -a -s '-screen 0 1600x1000x24' env \
@@ -220,6 +223,23 @@ jobs:
               --test-harness-revision "$GITHUB_SHA" \
               --repeats 30 --out evidence/paired-first-search.json
           '
+      - name: Measure first key toolbar use in both revisions
+        run: |
+          mkdir -m 700 /tmp/kwing-key-toolbar-runtime
+          dbus-run-session -- xvfb-run -a -s '-screen 0 1600x1000x24' env \
+            XDG_RUNTIME_DIR=/tmp/kwing-key-toolbar-runtime LIBGL_ALWAYS_SOFTWARE=1 \
+            QT_QPA_PLATFORM=xcb QT_QPA_PLATFORMTHEME=generic QT_QUICK_BACKEND=software \
+            python benchmarks/first-tool-qualification.py \
+              --test-binary "$RUNNER_TEMP/kwing-before-build/bin/applicationtest" \
+              --test-case keyToolBarFirstUseLatency --repeats 30 --timeout 60 \
+              --out evidence/k01-key-toolbar-before.json
+          dbus-run-session -- xvfb-run -a -s '-screen 0 1600x1000x24' env \
+            XDG_RUNTIME_DIR=/tmp/kwing-key-toolbar-runtime LIBGL_ALWAYS_SOFTWARE=1 \
+            QT_QPA_PLATFORM=xcb QT_QPA_PLATFORMTHEME=generic QT_QUICK_BACKEND=software \
+            python benchmarks/first-tool-qualification.py \
+              --test-binary "$RUNNER_TEMP/kwing-after-build/bin/applicationtest" \
+              --test-case keyToolBarFirstUseLatency --repeats 30 --timeout 60 \
+              --out evidence/k01-key-toolbar-after.json
       - name: Run 30 randomized clean moved-row snapshot pairs
         run: |
           python benchmarks/terminal-snapshot-pair-qualification.py \

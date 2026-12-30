@@ -64,6 +64,7 @@ if(BUILD_APP)
             startupStartsShellBeforeQml startupStartsRequestedCommandBeforeQml actionPickerFirstInput
             firstInputLatency firstShortcutLatency firstToolLatency firstSearchLatency secondWindowLatency secondWindowFirstShortcutLatency
             secondWindowActionsOnDemand presetActionsLoadAfterFirstFrame windowActionsLoadOnFirstUse keyToolBarLazyInitialization
+            keyToolBarFirstUseLatency
             keyboardPanes closePaneButton detachPreservesSession pastePreview gettingStartedTour desktopWallpaperFallback
             desktopWallpaperPreferences desktopWallpaperReuse)
         add_test(NAME application-${workflow}

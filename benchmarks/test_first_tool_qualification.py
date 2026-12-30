@@ -14,6 +14,13 @@ spec.loader.exec_module(tool)
 class FirstToolQualificationTest(unittest.TestCase):
     def test_first_tool_timing_is_parsed_once(self):
         self.assertEqual(tool.first_tool_elapsed_ms("QINFO : ApplicationTest::firstToolLatency() kwing-first-tool latency_ms= 42.750\n"), 42.75)
+        self.assertEqual(
+            tool.first_tool_elapsed_ms(
+                "QINFO : ApplicationTest::keyToolBarFirstUseLatency() kwing-first-key-toolbar latency_ms= 18.250\n",
+                "kwing-first-key-toolbar",
+            ),
+            18.25,
+        )
 
     def test_first_tool_timing_rejects_missing_duplicate_and_nonpositive_values(self):
         with self.assertRaisesRegex(ValueError, "found 0"):

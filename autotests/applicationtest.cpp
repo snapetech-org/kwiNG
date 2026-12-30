@@ -120,6 +120,7 @@ private Q_SLOTS:
     void presetActionsLoadAfterFirstFrame();
     void windowActionsLoadOnFirstUse();
     void keyToolBarLazyInitialization();
+    void keyToolBarFirstUseLatency();
     void gettingStartedTour();
     void closePaneButton_data();
     void closePaneButton();
@@ -929,11 +930,68 @@ void ApplicationTest::keyToolBarLazyInitialization()
     QVERIFY(loader);
     QVERIFY(!loader->property("active").toBool());
     QVERIFY(!loader->property("item").value<QObject *>());
+    const bool dynamicallyLoaded = loader->property("sourceComponent").isNull();
+    if (dynamicallyLoaded)
+        QVERIFY(loader->property("source").toUrl().isEmpty());
+
+    fixture.settings.setShowKeyToolBar(true);
+    QTRY_VERIFY(loader->property("active").toBool());
+    if (dynamicallyLoaded)
+        QTRY_VERIFY(!loader->property("source").toUrl().isEmpty());
+    QTRY_VERIFY(loader->property("item").value<QObject *>());
+    QCOMPARE(loader->property("item").value<QObject *>()->objectName(), QStringLiteral("terminalKeyToolBar"));
+
+    fixture.settings.setShowKeyToolBar(false);
+    QTRY_VERIFY(!loader->property("active").toBool());
+    QTRY_VERIFY(!loader->property("item").value<QObject *>());
 
     fixture.settings.setShowKeyToolBar(true);
     QTRY_VERIFY(loader->property("active").toBool());
     QTRY_VERIFY(loader->property("item").value<QObject *>());
     QCOMPARE(loader->property("item").value<QObject *>()->objectName(), QStringLiteral("terminalKeyToolBar"));
+
+    fixture.settings.setShowKeyToolBar(false);
+    QTRY_VERIFY(!loader->property("active").toBool());
+    QTRY_VERIFY(!loader->property("item").value<QObject *>());
+}
+
+void ApplicationTest::keyToolBarFirstUseLatency()
+{
+    ApplicationFixture fixture;
+    fixture.settings.setShowKeyToolBar(false);
+    QVERIFY(fixture.prepareShell());
+    QPointer<QQuickWindow> window{fixture.windows.launch(fixture.shell())};
+    QVERIFY(window);
+    QVERIFY(QTest::qWaitForWindowExposed(window));
+
+    auto *loader = window->findChild<QObject *>(QStringLiteral("terminalKeyToolBarLoader"));
+    QVERIFY(loader);
+    QVERIFY(!loader->property("active").toBool());
+    QVERIFY(loader->property("source").toUrl().isEmpty());
+    QVERIFY(!loader->property("item").value<QObject *>());
+
+    bool toolbarFrameSwapped = false;
+    const auto frameConnection = connect(window, &QQuickWindow::frameSwapped, window, [&] {
+        auto *toolbar = qobject_cast<QQuickItem *>(loader->property("item").value<QObject *>());
+        if (toolbar && toolbar->isVisible())
+            toolbarFrameSwapped = true;
+    });
+
+    QElapsedTimer timer;
+    timer.start();
+    fixture.settings.setShowKeyToolBar(true);
+    QTRY_VERIFY(loader->property("active").toBool());
+    QTRY_VERIFY(loader->property("item").value<QObject *>());
+    auto *toolbar = qobject_cast<QQuickItem *>(loader->property("item").value<QObject *>());
+    QVERIFY(toolbar);
+    QCOMPARE(toolbar->objectName(), QStringLiteral("terminalKeyToolBar"));
+    QTRY_VERIFY(toolbar->isVisible());
+    QTRY_VERIFY(toolbarFrameSwapped);
+    if (qEnvironmentVariableIsSet("KWI_KEY_TOOLBAR_BENCHMARK")) {
+        qInfo().noquote() << QStringLiteral("kwing-first-key-toolbar latency_ms=%1")
+                                 .arg(timer.nsecsElapsed() / 1'000'000.0, 0, 'f', 3);
+    }
+    disconnect(frameConnection);
 
     fixture.settings.setShowKeyToolBar(false);
     QTRY_VERIFY(!loader->property("active").toBool());

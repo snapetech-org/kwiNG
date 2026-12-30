@@ -2935,11 +2935,19 @@ Kirigami.AbstractApplicationWindow {
         anchors.left: parent.left
         anchors.right: parent.right
         active: Kirigami.Settings.isMobile || Kirigami.Settings.tabletMode || root.appSettings.showKeyToolBar
-        sourceComponent: TerminalKeyToolBar {
-            objectName: "terminalKeyToolBar"
-            y: -1
-            terminal: root.terminal
+
+        function loadSourceIfActive(): void {
+            if (active && source.toString().length === 0) {
+                setSource(Qt.resolvedUrl("TerminalKeyToolBar.qml"), {
+                    objectName: "terminalKeyToolBar",
+                    y: -1,
+                    terminal: Qt.binding(() => root.terminal)
+                });
+            }
         }
+
+        onActiveChanged: loadSourceIfActive()
+        Component.onCompleted: loadSourceIfActive()
     }
 
 

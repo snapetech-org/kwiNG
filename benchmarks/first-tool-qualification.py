@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-only
-"""Measure first open of the Appearance settings tool in a fresh app process."""
+"""Measure first-use latency for on-demand UI tools in fresh app processes."""
 
 import argparse
 import hashlib
@@ -15,7 +15,10 @@ import sys
 import tempfile
 from pathlib import Path
 
-TOOL_PATTERN = re.compile(r"kwing-first-tool latency_ms=\s*([0-9]+(?:\.[0-9]+)?)")
+TEST_CASES = {
+    "firstToolLatency": ("KWI_FIRST_TOOL_BENCHMARK", "kwing-first-tool"),
+    "keyToolBarFirstUseLatency": ("KWI_KEY_TOOLBAR_BENCHMARK", "kwing-first-key-toolbar"),
+}
 
 
 def sha256(path: Path) -> str:
@@ -26,8 +29,9 @@ def sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
-def first_tool_elapsed_ms(output: str) -> float:
-    matches = TOOL_PATTERN.findall(output)
+def first_tool_elapsed_ms(output: str, marker: str = "kwing-first-tool") -> float:
+    pattern = re.compile(re.escape(marker) + r" latency_ms=\s*([0-9]+(?:\.[0-9]+)?)")
+    matches = pattern.findall(output)
     if len(matches) != 1:
         raise ValueError(f"expected one first-tool timing, found {len(matches)}")
     elapsed_ms = float(matches[0])
@@ -70,14 +74,17 @@ def profile_environment(root: Path) -> dict[str, str]:
     return {name: str(path) for name, path in paths.items()}
 
 
-def run_one(test_binary: Path, timeout: int) -> dict[str, object]:
+def run_one(test_binary: Path, timeout: int, test_case: str = "firstToolLatency") -> dict[str, object]:
+    if test_case not in TEST_CASES:
+        return {"status": "error", "reason": f"unsupported application test case: {test_case}"}
+    environment_variable, marker = TEST_CASES[test_case]
     with tempfile.TemporaryDirectory(prefix="kwing-first-tool-") as directory:
         environment = os.environ.copy()
         environment.update(profile_environment(Path(directory)))
-        environment["KWI_FIRST_TOOL_BENCHMARK"] = "1"
+        environment[environment_variable] = "1"
         try:
             completed = subprocess.run(
-                [str(test_binary), "firstToolLatency"],
+                [str(test_binary), test_case],
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
@@ -90,9 +97,9 @@ def run_one(test_binary: Path, timeout: int) -> dict[str, object]:
             return {"status": "error", "reason": str(error)}
         if completed.returncode:
             detail = "\n".join(completed.stdout.splitlines()[-40:])
-            return {"status": "error", "reason": f"firstToolLatency exited {completed.returncode}: {detail}"}
+            return {"status": "error", "reason": f"{test_case} exited {completed.returncode}: {detail}"}
         try:
-            elapsed_ms = first_tool_elapsed_ms(completed.stdout)
+            elapsed_ms = first_tool_elapsed_ms(completed.stdout, marker)
         except ValueError as error:
             detail = "\n".join(completed.stdout.splitlines()[-40:])
             return {"status": "invalid", "reason": f"{error}: {detail}"}
@@ -102,6 +109,7 @@ def run_one(test_binary: Path, timeout: int) -> dict[str, object]:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--test-binary", type=Path, required=True)
+    parser.add_argument("--test-case", choices=TEST_CASES, default="firstToolLatency")
     parser.add_argument("--repeats", type=int, default=30)
     parser.add_argument("--timeout", type=int, default=60)
     parser.add_argument("--out", type=Path, required=True)
@@ -114,7 +122,7 @@ def main() -> int:
 
     records: list[dict[str, object]] = []
     for iteration in range(1, options.repeats + 1):
-        measured = run_one(test_binary, options.timeout)
+        measured = run_one(test_binary, options.timeout, options.test_case)
         records.append({"iteration": iteration, **measured})
         print(json.dumps(records[-1]), flush=True)
         if measured.get("status") != "ok":
@@ -125,15 +133,22 @@ def main() -> int:
     except (KeyError, TypeError, ValueError):
         summary = None
     output = {
-        "protocol": (
-            "Each fresh application test process opens the Appearance settings module through the main window's "
-            "openSettings route. Timing starts at that user-action route and ends when the Appearance page is "
-            "visible in the settings window. Each trial uses fresh HOME and XDG config/data/cache/state directories."
-        ),
+        "protocol": {
+            "firstToolLatency": (
+                "Each fresh application test process opens the Appearance settings module through the main window's "
+                "openSettings route. Timing starts at that user-action route and ends when the Appearance page is "
+                "visible in the settings window."
+            ),
+            "keyToolBarFirstUseLatency": (
+                "Each fresh application test process enables the key toolbar while its loader is empty. Timing ends "
+                "after the toolbar is visible and a subsequent app frame has been swapped."
+            ),
+        }[options.test_case] + " Each trial uses fresh HOME and XDG config/data/cache/state directories.",
         "platform": platform.platform(),
         "machine": platform.machine(),
         "python": sys.version,
         "requested_repeats": options.repeats,
+        "test_case": options.test_case,
         "timeout_seconds": options.timeout,
         "test_binary": {"path": str(test_binary), "sha256": sha256(test_binary)},
         "records": records,
