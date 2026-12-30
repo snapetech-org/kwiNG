@@ -13,14 +13,36 @@ fn parse_size(text: &str) -> Option<f32> {
 }
 
 pub fn load() -> f32 {
-    store::read()
+    store::read("font-size-pt")
         .as_deref()
         .and_then(parse_size)
         .unwrap_or(INITIAL_POINTS)
 }
 
 pub fn save(points: f32) -> bool {
-    valid_size(points) && store::write(&points.to_string())
+    valid_size(points) && store::write("font-size-pt", &points.to_string())
+}
+
+fn parse_shortcut_mode(value: &str) -> Option<bool> {
+    match value {
+        "terminal" => Some(false),
+        "app" => Some(true),
+        _ => None,
+    }
+}
+
+pub fn load_app_shortcuts() -> bool {
+    store::read("keyboard-shortcuts")
+        .as_deref()
+        .and_then(parse_shortcut_mode)
+        .unwrap_or(false)
+}
+
+pub fn save_app_shortcuts(enabled: bool) -> bool {
+    store::write(
+        "keyboard-shortcuts",
+        if enabled { "app" } else { "terminal" },
+    )
 }
 
 #[cfg(target_os = "android")]
@@ -30,7 +52,7 @@ pub static DATA_DIR: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLo
 mod store {
     use std::{fs, path::PathBuf};
 
-    fn file() -> Option<PathBuf> {
+    fn file(name: &str) -> Option<PathBuf> {
         #[cfg(target_os = "android")]
         let base = super::DATA_DIR.get()?.clone();
         #[cfg(target_os = "windows")]
@@ -43,19 +65,19 @@ mod store {
             .filter(|path| path.is_absolute())
             .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".config")))?;
         base.is_absolute()
-            .then(|| base.join("kwing-slint/font-size-pt"))
+            .then(|| base.join("kwing-slint").join(name))
     }
 
-    pub fn read() -> Option<String> {
-        let path = file()?;
+    pub fn read(name: &str) -> Option<String> {
+        let path = file(name)?;
         if fs::metadata(&path).ok()?.len() > 32 {
             return None;
         }
         fs::read_to_string(path).ok()
     }
 
-    pub fn write(value: &str) -> bool {
-        let Some(path) = file() else { return false };
+    pub fn write(name: &str, value: &str) -> bool {
+        let Some(path) = file(name) else { return false };
         let Some(parent) = path.parent() else {
             return false;
         };
@@ -76,18 +98,18 @@ mod store {
     use wasm_bindgen::prelude::*;
 
     #[wasm_bindgen(inline_js = r#"
-        export function read() {
-            try { return localStorage.getItem("kwing-slint.font-size-pt"); }
+        export function read(name) {
+            try { return localStorage.getItem("kwing-slint." + name); }
             catch { return null; }
         }
-        export function write(value) {
-            try { localStorage.setItem("kwing-slint.font-size-pt", value); return true; }
+        export function write(name, value) {
+            try { localStorage.setItem("kwing-slint." + name, value); return true; }
             catch { return false; }
         }
     "#)]
     extern "C" {
-        pub fn read() -> Option<String>;
-        pub fn write(value: &str) -> bool;
+        pub fn read(name: &str) -> Option<String>;
+        pub fn write(name: &str, value: &str) -> bool;
     }
 }
 
@@ -110,6 +132,15 @@ mod tests {
         }
         for size in [6.0, INITIAL_POINTS, 16.5, 72.0] {
             assert_eq!(parse_size(&size.to_string()), Some(size));
+        }
+    }
+
+    #[test]
+    fn parses_persisted_shortcut_mode_strictly() {
+        assert_eq!(parse_shortcut_mode("app"), Some(true));
+        assert_eq!(parse_shortcut_mode("terminal"), Some(false));
+        for value in ["", "true", "false", "APP", "app ", "cli"] {
+            assert_eq!(parse_shortcut_mode(value), None);
         }
     }
 

@@ -32,6 +32,8 @@ pub fn run() {
     window.set_macos(cfg!(target_os = "macos"));
     window.set_default_font_pt(appearance::load());
     window.on_save_font(appearance::save);
+    window.set_app_shortcuts(appearance::load_app_shortcuts());
+    window.on_save_app_shortcuts(appearance::save_app_shortcuts);
     window.on_lookup_host_key(|host, port| {
         let Ok(port) = port.as_str().trim().parse::<u16>() else {
             return "".into();

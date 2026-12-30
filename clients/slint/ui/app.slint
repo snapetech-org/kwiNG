@@ -226,11 +226,14 @@ export component MainWindow inherits Window {
     in-out property <float> font-pt: root.default-font-pt;
     private property <length> terminal-font: root.font-pt * 96px / 72;
     private property <bool> save-failed: false;
+    in-out property <bool> app-shortcuts: false;
+    private property <bool> shortcut-save-failed: false;
     out property <length> viewport-width: terminal-view.visible-width;
     out property <length> viewport-height: terminal-view.visible-height;
     out property <length> cell-width: glyph-probe.preferred-width / 10;
     out property <length> cell-height: max(glyph-probe.preferred-height, root.terminal-font * 18 / 14);
     callback save-font(float) -> bool;
+    callback save-app-shortcuts(bool) -> bool;
     callback lookup-host-key(string, string) -> string;
     callback search-terminal(string, bool);
     in-out property <bool> review-visible: false;
@@ -342,7 +345,6 @@ export component MainWindow inherits Window {
     callback send-key-repeat(string, string, bool, bool, bool);
     callback send-key-release(string, string, bool, bool, bool);
     callback send-mouse(float, float, float, float, float, float, int, int, bool, bool, bool) -> bool;
-    private property <bool> app-shortcuts: false;
 
     pure function key-name(value: string) -> string {
         if (value == Key.Return) { return "enter"; }
@@ -717,12 +719,20 @@ export component MainWindow inherits Window {
                             }
                             Button {
                                 enabled: !root.modal-active;
-                                text: root.app-shortcuts ? "App" : "CLI";
-                                accessible-label: root.app-shortcuts
-                                    ? "App shortcuts active. Switch to terminal input"
-                                    : "Terminal input active. Enable zoom and scrollback shortcuts";
+                                text: root.shortcut-save-failed ? "Retry save" : root.app-shortcuts ? "App" : "CLI";
+                                accessible-label: root.shortcut-save-failed
+                                    ? "Shortcut mode was not saved. Retry saving the current mode"
+                                    : root.app-shortcuts
+                                        ? "App shortcuts active. Switch to terminal input"
+                                        : "Terminal input active. Enable zoom and scrollback shortcuts";
                                 clicked => {
-                                    root.app-shortcuts = !root.app-shortcuts;
+                                    if (root.shortcut-save-failed) {
+                                        root.shortcut-save-failed = !root.save-app-shortcuts(root.app-shortcuts);
+                                    } else {
+                                        let next = !root.app-shortcuts;
+                                        root.shortcut-save-failed = !root.save-app-shortcuts(next);
+                                        root.app-shortcuts = next;
+                                    }
                                     terminal-area.focus();
                                 }
                             }

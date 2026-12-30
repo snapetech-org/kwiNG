@@ -228,7 +228,8 @@ shortcuts are active. The review dialog's **Find exact text** searches its
 full snapshot across wrapped rows. The browser path uses the separately hosted
 SSH gateway described above. The shared Ghostty encoder follows terminal
 cursor, xterm modifyOtherKeys, and Kitty keyboard modes, including repeat and
-release actions. Native clients render static Kitty graphics with RGB, RGBA,
+release actions. App/terminal shortcut mode and terminal font size persist per
+device. Native clients render static Kitty graphics with RGB, RGBA,
 grayscale, and bounded PNG data in the protocol's z layers. Android and
 WebAssembly builds do not currently expose Kitty graphics. Animated Kitty
 frames, Sixel, terminal IME composition, physical-layout and platform-modifier
