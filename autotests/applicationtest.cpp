@@ -112,6 +112,7 @@ private Q_SLOTS:
     void automationSettingsCreateAndRevokeFocusGrant();
     void groupInputKeyboardBroadcastReview();
     void keyboardRouteInspectorLayers();
+    void livePaneHistorySearch();
     void windowsTerminalPresetImportReview();
     void windowsTerminalDesktopWallpaperSource();
     void windowsTerminalIntenseTextStyle();
@@ -1277,6 +1278,50 @@ void ApplicationTest::keyboardRouteInspectorLayers()
     QCoreApplication::sendEvent(window, &deactivated);
     QTest::keyRelease(window, Qt::Key_X);
     QCOMPARE(sessions->currentTab()->paneCount(), panesBeforeCancelledRelease);
+}
+
+void ApplicationTest::livePaneHistorySearch()
+{
+    ApplicationFixture fixture;
+    QVERIFY(fixture.prepareShell());
+    QPointer<QQuickWindow> window{fixture.windows.launch(fixture.shell())};
+    QVERIFY(window);
+    QVERIFY(QTest::qWaitForWindowExposed(window));
+    auto *session = fixture.windows.sessions(window)->currentSession();
+    QVERIFY(session);
+    session->feed("KwiNG-live-Needle\r\n");
+
+    auto *action = window->findChild<QObject *>(QStringLiteral("paneHistoryAction"));
+    QVERIFY(action);
+    QVERIFY(QMetaObject::invokeMethod(action, "trigger"));
+    auto *dialog = window->findChild<QObject *>(QStringLiteral("paneHistorySearch"));
+    QTRY_VERIFY(dialog);
+    auto *query = window->findChild<QObject *>(QStringLiteral("paneHistoryQuery"));
+    auto *smartCase = window->findChild<QObject *>(QStringLiteral("historySearchSmartCase"));
+    auto *search = window->findChild<QObject *>(QStringLiteral("workspaceHistorySearch"));
+    QVERIFY(query);
+    QVERIFY(smartCase);
+    QVERIFY(search);
+    smartCase->setProperty("checked", true);
+    QTRY_VERIFY(smartCase->property("checked").toBool());
+
+    // No Search-button click: typing alone starts a debounced live scan.
+    QTRY_VERIFY(query->property("activeFocus").toBool());
+    for (const char letter : QByteArrayLiteral("needle")) {
+        QTest::keyClick(window, static_cast<Qt::Key>(Qt::Key_A + letter - 'a'));
+    }
+    QTRY_COMPARE(query->property("text").toString(), QStringLiteral("needle"));
+    QTRY_VERIFY(search->property("started").toBool());
+    QTRY_VERIFY(!search->property("busy").toBool());
+    QTRY_COMPARE(dialog->property("matches").toList().size(), 1);
+
+    // Smart case treats lowercase input as insensitive and uppercase as exact.
+    query->setProperty("text", QStringLiteral("NEEDLE"));
+    QVERIFY(QMetaObject::invokeMethod(dialog, "scheduleRefresh"));
+    QTRY_VERIFY(search->property("started").toBool());
+    QTRY_VERIFY(!search->property("busy").toBool());
+    QTRY_COMPARE(dialog->property("matches").toList().size(), 0);
+    QVERIFY(QMetaObject::invokeMethod(dialog, "close"));
 }
 
 void ApplicationTest::windowsTerminalPresetImportReview()

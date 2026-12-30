@@ -175,7 +175,7 @@ See [Workspace tools](workspace-tools.md) for usage. The separate [desktop autom
 | K19 | Commands/results | OSC 133/633 command result timeline; elapsed time and status filters; label and command-text search; independently opt-in 4 KiB command text and 32 KiB output; copy or insert a captured command as an unsubmitted draft; reviewed setup for Bash/Zsh/Fish/PowerShell/Nushell/Elvish | Local PTY qualification passes Bash and PowerShell, including OSC 633 E escaping and native/error status attribution. Zsh/Fish need a host with those shells; Nushell/Elvish and multi-shell/OS coexistence are not qualified. Command ranges, cwd provenance and verified status provenance remain open. |
 | K20 | History/record/replay | Bounded recent extraction, consented local recording, quotas, pause/seek/play on isolated renderer, asciicast v2/v3 import and selectable v2/v3 export with output, resize, markers, v3 exit status and millisecond timing; imported input content is discarded | Long-recording indexed seek, consented redaction, recording rotation policy, cross-engine visual round trips and long-run tests. |
 | K21 | Marks/notes/highlights | Named tracked retained-grid bookmarks, in-memory notes, expiry and jump | Persistent logical-line marks across reflow, bounded pattern highlighting and renderer stress tests. |
-| K22 | Find | Literal recent cross-pane search | Full cancellable history search, regex budget, exact hit anchors, all windows and command filters. |
+| K22 | Find | Recent cross-pane and full retained-history search; debounced live query; regex, case-sensitive, smart-case and whole-word filters; current-window or all-window scope; marked command-output ranges; exact match preview and cell selection; cancellation, bounded per-pane work and private/alternate-screen exclusion | Large-history stress and native accessibility qualification. |
 | K23 | Selection/copy | Existing keyboard/mouse selection; quick-select labels for visible URLs, paths, file:line references, IPv4 addresses and hexadecimal IDs; individual-word picker; explicit single-target actions and ordered copy/insert batches of up to 64 with line, space, comma or JSON joining; opt-in per-window memory-only clipboard history, no implicit Enter | Build/runtime validation, wrapped-cell fidelity, batch limits/order, stale-frame handling, accessibility review, history privacy and richer copy formats. |
 | K24 | Links | Quick Select reviews local file:line references, including quoted/spaced paths and Python traceback lines, then opens them in VS Code, VSCodium, Kate or common JetBrains IDEs; launch rechecks the canonical file and rejects private, SSH and container sessions | Remote/container editor resolution, issue links, broader previews and trust cues; runtime qualification remains outstanding. |
 | K25 | Output export | Reviewed selected/retained plain and JSONL exports, case-sensitive literal redaction preview and export, selected-text print, and opt-in timestamped live logs with bounded rotation | Richer incident formats and printer pagination qualification. |
@@ -1645,3 +1645,20 @@ The stream fixture checks the new mark event separately from unchanged VT bytes.
   support press or matching-release triggers with repeat suppression and focus
   cancellation. Native platform qualification remains open in this area.
   [kitty keyboard protocol](https://sw.kovidgoyal.net/kitty/keyboard-protocol).
+
+## December 29 continuation: Live retained-history search
+
+- Search now starts after a short input debounce and refreshes as the query or
+  filters change. Smart case matches lowercase queries without case and makes
+  queries containing uppercase letters case-sensitive; explicit Match case
+  always wins.
+- The complete K22 route includes bounded regex and whole-word matching,
+  current-window and all-window retained history, marked command-output ranges,
+  per-pane cancellation, exact match previews and cell anchors, and immediate
+  removal of private or alternate-screen results.
+- Headless validation passed for typing-driven live search and smart case via
+  `application-livePaneHistorySearch`, and for multi-window search, regex,
+  command-range filtering, exact selection and privacy changes via
+  `windowmanager-fullWorkspaceHistorySearch`. Large-history stress and native
+  accessibility qualification remain open.
+  [WezTerm searchable scrollback](https://wezterm.org/scrollback.html).

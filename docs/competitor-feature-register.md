@@ -348,6 +348,25 @@ event-path qualification remains open.
 The terminal input layer already supports the kitty keyboard protocol's
 opt-in press/repeat/release reports. [kitty keyboard protocol](https://sw.kovidgoyal.net/kitty/keyboard-protocol).
 
+## Implementation slice: live cross-pane scrollback search
+
+WezTerm's search overlay updates while typing and offers case-sensitive,
+case-insensitive, smart-case and regular-expression modes. kitty also supports
+searching scrollback through a pager, preserving formatted history for deeper
+inspection. [WezTerm searchable scrollback](https://wezterm.org/scrollback.html),
+[kitty scrollback search](https://sw.kovidgoyal.net/kitty/conf/#scrollback).
+
+kwiNG searches recent output or full retained history across the current window
+or all windows. It supports literal, bounded regular-expression, whole-word,
+explicit-case and smart-case matching; command-output ranges; cancellation;
+per-pane work limits; exact-cell match previews and selection; and synchronous
+removal of private and alternate-screen results. A short input debounce updates
+results while typing. Lowercase smart-case queries ignore case, while uppercase
+queries match case. Search results stay in memory only while the dialog is open.
+Headless tests cover live typing, smart case, multi-window matches, command
+ranges, regex filters, cancellation, privacy changes and exact match anchors.
+Large-history stress and native accessibility qualification remain open.
+
 ## Implementation slice: clipboard history
 
 iTerm2 documents an opt-in disk-backed list of recent copied and pasted text.

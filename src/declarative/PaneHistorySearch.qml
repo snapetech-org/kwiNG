@@ -30,6 +30,12 @@ Controls.Dialog {
     title: KI18n.i18nc("@title:window", "Find Across Panes")
 
     WorkspaceHistorySearch { id: fullSearch; objectName: "workspaceHistorySearch" }
+    Timer {
+        id: liveSearchTimer
+        interval: 160
+        repeat: false
+        onTriggered: dialog.refresh()
+    }
 
     Connections {
         target: fullSearch
@@ -41,10 +47,19 @@ Controls.Dialog {
     }
 
     function clearResults(): void {
+        liveSearchTimer.stop();
         searchAnnouncementPending = false;
         fullSearch.cancel();
         results = ({});
         status = "";
+    }
+    function scheduleRefresh(): void {
+        clearResults();
+        if (queryField.text.length > 0)
+            liveSearchTimer.restart();
+    }
+    function effectiveCaseSensitive(): bool {
+        return caseSensitive.checked || (smartCase.checked && /[A-Z]/.test(queryField.text));
     }
     function announce(message: string): void {
         if (message.length > 0)
@@ -54,11 +69,11 @@ Controls.Dialog {
         if (recent) {
             return results.valid
                 ? KI18n.i18nc("@info", "%1 matching panes · %2 searched · %3 excluded", matches.length, results.searched, results.excluded) + (results.limited ? KI18n.i18nc("@info", " · Some output was not sampled") : "")
-                : KI18n.i18nc("@info", "Enter literal text and choose Search.");
+                : KI18n.i18nc("@info", "Type a query to search.");
         }
         return fullSearch.started
             ? KI18n.i18nc("@info", "%1 matching panes · %2 searched of %3 · %4 excluded · %5 unavailable", matches.length, fullSearch.completed, fullSearch.total, fullSearch.excluded, fullSearch.failed) + (fullSearch.limited ? KI18n.i18nc("@info", " · %1 panes reached search limits", fullSearch.limited) : "") + (fullSearch.busy ? KI18n.i18nc("@info", " · Searching…") : "")
-            : KI18n.i18nc("@info", "Enter literal text and choose Search.");
+            : KI18n.i18nc("@info", "Type a query to search.");
     }
     function announceSearchResults(): void {
         searchAnnouncementPending = false;
@@ -72,11 +87,11 @@ Controls.Dialog {
         clearResults();
         if (queryField.text.length === 0) return;
         if (recent) {
-            results = sessionModel.searchPaneHistory(queryField.text, caseSensitive.checked, wholeWord.checked);
+            results = sessionModel.searchPaneHistory(queryField.text, effectiveCaseSensitive(), wholeWord.checked);
             announce(resultSummary());
         } else if (!(commandOnly.checked
-            ? fullSearch.startCommandRangeFiltered(windowManager, sessionModel, scope.currentIndex === 0, queryField.text, regex.checked, caseSensitive.checked, wholeWord.checked, commandOrdinal.value)
-            : fullSearch.startFiltered(windowManager, sessionModel, scope.currentIndex === 0, queryField.text, regex.checked, caseSensitive.checked, wholeWord.checked))) {
+            ? fullSearch.startCommandRangeFiltered(windowManager, sessionModel, scope.currentIndex === 0, queryField.text, regex.checked, effectiveCaseSensitive(), wholeWord.checked, commandOrdinal.value)
+            : fullSearch.startFiltered(windowManager, sessionModel, scope.currentIndex === 0, queryField.text, regex.checked, effectiveCaseSensitive(), wholeWord.checked))) {
             status = fullSearch.error || KI18n.i18nc("@info", "Enter a nonempty search without control characters.");
             announce(status);
         } else {
@@ -124,12 +139,12 @@ Controls.Dialog {
                 KI18n.i18nc("@item", "This window · full retained history"),
                 KI18n.i18nc("@item", "This window · filtered recent output")]
             Accessible.name: KI18n.i18nc("@label", "Search scope")
-            onActivated: dialog.clearResults()
+            onActivated: dialog.scheduleRefresh()
         }
         Controls.Label {
             Layout.fillWidth: true
             text: dialog.recent
-                ? KI18n.i18nc("@info", "Case and whole-word filters use a recent snapshot (256 rows and 128 KiB per pane, up to 16 panes).")
+                ? KI18n.i18nc("@info", "Case, smart-case and whole-word filters use a recent snapshot (256 rows and 128 KiB per pane, up to 16 panes).")
                 : KI18n.i18nc("@info", "Find literal text or regular expressions in retained output, including soft-wrapped lines. Choose a numbered occurrence to preview and open its exact cells. Expressions match within logical lines.")
             wrapMode: Text.WordWrap
         }
@@ -149,7 +164,7 @@ Controls.Dialog {
                 maximumLength: 256
                 Accessible.name: KI18n.i18nc("@label:textbox", "Find across panes")
                 Accessible.searchEdit: true
-                onTextEdited: dialog.clearResults()
+                onTextEdited: dialog.scheduleRefresh()
                 onAccepted: dialog.refresh()
             }
             Controls.Button {
@@ -170,18 +185,25 @@ Controls.Dialog {
             Controls.CheckBox {
                 id: caseSensitive
                 text: KI18n.i18nc("@option:check", "Match case")
-                onToggled: dialog.clearResults()
+                onToggled: dialog.scheduleRefresh()
+            }
+            Controls.CheckBox {
+                id: smartCase
+                objectName: "historySearchSmartCase"
+                text: KI18n.i18nc("@option:check", "Smart case")
+                Accessible.description: KI18n.i18nc("@info", "Lowercase queries ignore case; uppercase letters make the search case-sensitive. Match case takes precedence when both options are selected.")
+                onToggled: dialog.scheduleRefresh()
             }
             Controls.CheckBox {
                 id: wholeWord
                 text: KI18n.i18nc("@option:check", "Whole word")
-                onToggled: dialog.clearResults()
+                onToggled: dialog.scheduleRefresh()
             }
             Controls.CheckBox {
                 id: regex
                 visible: !dialog.recent
                 text: KI18n.i18nc("@option:check", "Regular expression")
-                onToggled: dialog.clearResults()
+                onToggled: dialog.scheduleRefresh()
             }
         }
 
@@ -193,7 +215,7 @@ Controls.Dialog {
                 Layout.fillWidth: true
                 text: KI18n.i18nc("@option:check", "Marked command output only")
                 Accessible.description: KI18n.i18nc("@info", "Requires shell integration marks. Panes without the requested retained output range are unavailable.")
-                onToggled: dialog.clearResults()
+                onToggled: dialog.scheduleRefresh()
             }
             Controls.SpinBox {
                 id: commandOrdinal
@@ -202,7 +224,7 @@ Controls.Dialog {
                 to: 100
                 editable: true
                 Accessible.name: KI18n.i18nc("@label:spinbox", "Marked command number from newest")
-                onValueModified: dialog.clearResults()
+                onValueModified: dialog.scheduleRefresh()
             }
         }
         Controls.Label {
