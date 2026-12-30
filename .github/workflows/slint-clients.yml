@@ -1,7 +1,24 @@
+# ng-runner-policy: private-jit-only-v1
+# packer-windows-jit-v1
 # SPDX-FileCopyrightText: 2026 SnapeTech contributors
 # SPDX-License-Identifier: CC0-1.0
 name: Slint clients
+run-name: ${{ github.event_name == 'workflow_dispatch' && format('action:{0}:pool:{1}', inputs.action_tag, inputs.runner_pool_tag) || github.workflow }}
 on:
+  workflow_dispatch:
+    inputs:
+      action_tag:
+        description: Validate this workflow on the reviewed main revision
+        required: true
+        type: choice
+        options: [ci]
+        default: ci
+      runner_pool_tag:
+        description: Private ephemeral JIT runners only
+        required: true
+        type: choice
+        options: [private]
+        default: private
   pull_request:
     paths:
       - 'clients/slint/**'
@@ -25,8 +42,8 @@ jobs:
       max-parallel: 2
       matrix:
         # Keep the Linux package build on 24.04 for the Flatpak runtime ABI baseline.
-        os: [ubuntu-24.04, ubuntu-24.04-arm, windows-latest, windows-11-arm, macos-latest]
-    runs-on: ${{ matrix.os }}
+        os: [linux-x64, linux-arm64, windows-x64, windows-arm64, macos-arm64]
+    runs-on: ${{ github.event_name == 'pull_request' && (matrix.os == 'windows-arm64' && fromJSON(format('{{"group":"public-fork-jit","labels":["self-hosted","Windows","ARM64","public-pr-kwing","ng-public-run-{0}","gha-{0}-{1}-desktop"]}}', github.run_id, strategy.job-index)) || matrix.os == 'windows-x64' && fromJSON(format('{{"group":"public-fork-jit","labels":["self-hosted","Windows","X64","public-pr-kwing","ng-public-run-{0}","gha-{0}-{1}-desktop"]}}', github.run_id, strategy.job-index)) || matrix.os == 'macos-arm64' && fromJSON(format('{{"group":"public-fork-jit","labels":["self-hosted","macOS","ARM64","private-apple","public-pr-kwing","ng-public-run-{0}","gha-{0}-{1}-desktop"]}}', github.run_id, strategy.job-index)) || matrix.os == 'linux-arm64' && fromJSON(format('{{"group":"public-fork-jit","labels":["self-hosted","linux","arm64","public-pr-kwing","ng-public-run-{0}","gha-{0}-{1}-desktop"]}}', github.run_id, strategy.job-index)) || fromJSON(format('{{"group":"public-fork-jit","labels":["self-hosted","linux","x64","public-pr-kwing","ng-public-run-{0}","gha-{0}-{1}-desktop"]}}', github.run_id, strategy.job-index))) || (matrix.os == 'windows-arm64' && fromJSON(format('{{"group":"packer-windows","labels":["self-hosted","Windows","ARM64","on-demand","packer-windows","kwiNG","gha-{0}-{1}-desktop"]}}', github.run_id, strategy.job-index)) || matrix.os == 'windows-x64' && fromJSON(format('{{"group":"packer-windows","labels":["self-hosted","Windows","X64","on-demand","packer-windows","kwiNG","gha-{0}-{1}-desktop"]}}', github.run_id, strategy.job-index)) || matrix.os == 'macos-arm64' && fromJSON(format('{{"group":"private-apple-builds","labels":["self-hosted","macOS","ARM64","private-apple","ng-shared-main-kwing","ng-main-run-{0}","gha-{0}-{1}-desktop"]}}', github.run_id, strategy.job-index)) || matrix.os == 'linux-arm64' && fromJSON(format('{{"group":"ng-shared-main-jit","labels":["self-hosted","linux","arm64","ng-shared-main-kwing","ng-main-run-{0}","gha-{0}-{1}-desktop"]}}', github.run_id, strategy.job-index)) || fromJSON(format('{{"group":"ng-shared-main-jit","labels":["self-hosted","linux","x64","ng-shared-main-kwing","ng-main-run-{0}","gha-{0}-{1}-desktop"]}}', github.run_id, strategy.job-index))) }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
@@ -259,12 +276,12 @@ jobs:
       matrix:
         include:
           - architecture: x86_64
-            runner: ubuntu-24.04
+            runner: linux-x64
             artifact_architecture: X64
           - architecture: aarch64
-            runner: ubuntu-24.04-arm
+            runner: linux-arm64
             artifact_architecture: ARM64
-    runs-on: ${{ matrix.runner }}
+    runs-on: ${{ github.event_name == 'pull_request' && (matrix.runner == 'linux-arm64' && fromJSON(format('{{"group":"public-fork-jit","labels":["self-hosted","linux","arm64","public-pr-kwing","ng-public-run-{0}","gha-{0}-{1}-rpm"]}}', github.run_id, strategy.job-index)) || fromJSON(format('{{"group":"public-fork-jit","labels":["self-hosted","linux","x64","public-pr-kwing","ng-public-run-{0}","gha-{0}-{1}-rpm"]}}', github.run_id, strategy.job-index))) || (matrix.runner == 'linux-arm64' && fromJSON(format('{{"group":"ng-shared-main-jit","labels":["self-hosted","linux","arm64","ng-shared-main-kwing","ng-main-run-{0}","gha-{0}-{1}-rpm"]}}', github.run_id, strategy.job-index)) || fromJSON(format('{{"group":"ng-shared-main-jit","labels":["self-hosted","linux","x64","ng-shared-main-kwing","ng-main-run-{0}","gha-{0}-{1}-rpm"]}}', github.run_id, strategy.job-index))) }}
     container: fedora:rawhide
     timeout-minutes: 30
     steps:
@@ -300,7 +317,7 @@ jobs:
           retention-days: 14
 
   webassembly:
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event_name == 'pull_request' && (fromJSON(format('{{"group":"public-fork-jit","labels":["self-hosted","linux","x64","public-pr-kwing","ng-public-run-{0}","gha-{0}-webassembly"]}}', github.run_id))) || (fromJSON(format('{{"group":"ng-shared-main-jit","labels":["self-hosted","linux","x64","ng-shared-main-kwing","ng-main-run-{0}","gha-{0}-webassembly"]}}', github.run_id))) }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
@@ -361,7 +378,7 @@ jobs:
 
   webos:
     needs: webassembly
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event_name == 'pull_request' && (fromJSON(format('{{"group":"public-fork-jit","labels":["self-hosted","linux","x64","public-pr-kwing","ng-public-run-{0}","gha-{0}-webos"]}}', github.run_id))) || (fromJSON(format('{{"group":"ng-shared-main-jit","labels":["self-hosted","linux","x64","ng-shared-main-kwing","ng-main-run-{0}","gha-{0}-webos"]}}', github.run_id))) }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
@@ -385,7 +402,7 @@ jobs:
 
   vega:
     needs: webassembly
-    runs-on: macos-26
+    runs-on: ${{ github.event_name == 'pull_request' && (fromJSON(format('{{"group":"public-fork-jit","labels":["self-hosted","macOS","ARM64","private-apple","public-pr-kwing","ng-public-run-{0}","gha-{0}-vega"]}}', github.run_id))) || (fromJSON(format('{{"group":"private-apple-builds","labels":["self-hosted","macOS","ARM64","private-apple","ng-shared-main-kwing","ng-main-run-{0}","gha-{0}-vega"]}}', github.run_id))) }}
     timeout-minutes: 60
     steps:
       - name: Install Vega build prerequisites
@@ -430,7 +447,7 @@ jobs:
   gateway:
     env:
       AWS_LC_SYS_USE_SYSTEM: '0'
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event_name == 'pull_request' && (fromJSON(format('{{"group":"public-fork-jit","labels":["self-hosted","linux","x64","public-pr-kwing","ng-public-run-{0}","gha-{0}-gateway"]}}', github.run_id))) || (fromJSON(format('{{"group":"ng-shared-main-jit","labels":["self-hosted","linux","x64","ng-shared-main-kwing","ng-main-run-{0}","gha-{0}-gateway"]}}', github.run_id))) }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
@@ -457,7 +474,7 @@ jobs:
   android:
     env:
       AWS_LC_SYS_USE_SYSTEM: '0'
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event_name == 'pull_request' && (fromJSON(format('{{"group":"public-fork-jit","labels":["self-hosted","linux","x64","public-pr-kwing","ng-public-run-{0}","gha-{0}-android"]}}', github.run_id))) || (fromJSON(format('{{"group":"ng-shared-main-jit","labels":["self-hosted","linux","x64","ng-shared-main-kwing","ng-main-run-{0}","gha-{0}-android"]}}', github.run_id))) }}
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
@@ -551,7 +568,7 @@ jobs:
   ios:
     env:
       AWS_LC_SYS_USE_SYSTEM: '0'
-    runs-on: macos-latest
+    runs-on: ${{ github.event_name == 'pull_request' && (fromJSON(format('{{"group":"public-fork-jit","labels":["self-hosted","macOS","ARM64","private-apple","public-pr-kwing","ng-public-run-{0}","gha-{0}-ios"]}}', github.run_id))) || (fromJSON(format('{{"group":"private-apple-builds","labels":["self-hosted","macOS","ARM64","private-apple","ng-shared-main-kwing","ng-main-run-{0}","gha-{0}-ios"]}}', github.run_id))) }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
