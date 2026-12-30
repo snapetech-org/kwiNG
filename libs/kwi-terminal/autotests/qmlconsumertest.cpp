@@ -125,6 +125,7 @@ private Q_SLOTS:
     void cleanup();
 
     void declarativeLaunchAndBindings();
+    void terminalViewInitialConfiguration();
 
     void invalidLaunchConfiguration_data();
     void invalidLaunchConfiguration();
@@ -281,6 +282,45 @@ Item {
     QTRY_COMPARE(process->property("state").toInt(), stateValue(process, "Exited"));
     QVERIFY(!process->property("active").toBool());
     QCOMPARE(process->property("exitCode").toInt(), 0);
+}
+
+// QML applies all initial TerminalView properties before the terminal metrics and colors are finalized.
+void ConsumerTest::terminalViewInitialConfiguration()
+{
+    QQmlComponent component{m_engine.get()};
+    component.setData(R"QML(
+import QtQuick
+import io.github.snapetech_org.kwing.terminal
+Item {
+    width: 640
+    height: 400
+    property Session process: Session {}
+    TerminalView {
+        objectName: "terminalView"
+        anchors.fill: parent
+        session: parent.process
+        fontPointSize: 18
+        colorScheme: "dark"
+        boldFontEnabled: false
+        boldIsBright: true
+        padding: 8
+    }
+}
+)QML",
+                      QUrl{});
+    QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+    std::unique_ptr<QObject> host{component.create()};
+    QVERIFY2(host, qPrintable(component.errorString()));
+
+    auto *view = host->findChild<QObject *>(QStringLiteral("terminalView"));
+    QVERIFY(view);
+    QCOMPARE(objectProperty(view, "session"), objectProperty(host.get(), "process"));
+    QCOMPARE(view->property("fontPointSize").toReal(), 18.0);
+    QCOMPARE(view->property("effectiveFontPointSize").toReal(), 18.0);
+    QCOMPARE(view->property("colorScheme").toString(), QStringLiteral("dark"));
+    QCOMPARE(view->property("boldFontEnabled").toBool(), false);
+    QCOMPARE(view->property("boldIsBright").toBool(), true);
+    QCOMPARE(view->property("padding").toReal(), 8.0);
 }
 
 void ConsumerTest::invalidLaunchConfiguration_data()

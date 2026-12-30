@@ -589,6 +589,7 @@ Q_SIGNALS:
     void focusRequested();
 
 protected:
+    void componentComplete() override;
     void itemChange(ItemChange change, const ItemChangeData &data) override;
     bool event(QEvent *event) override;
     bool eventFilter(QObject *watched, QEvent *event) override;
@@ -621,6 +622,7 @@ private:
     static constexpr qreal MaximumPadding{64};
 
     void changeSession(Session *newSession);
+    bool isQmlInitializationPending() const;
     QPoint wheelSteps(QPoint pixelDelta, QPoint angleDelta, bool mouseReporting);
 
     friend class TerminalAccessible;
@@ -629,6 +631,7 @@ private:
 
     void refresh();
     void reloadColors();
+    void applyColorScheme();
     void applyColors(const TerminalColors &colors);
     void updateBoldRendering();
     void updateMetrics(bool force=false);

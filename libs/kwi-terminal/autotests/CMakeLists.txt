@@ -53,6 +53,8 @@ endforeach()
 
 set_tests_properties(accessibilitytest clipboardtest imetest terminalinputtest terminallinkstest terminalsearchtest qmlconsumertest
     PROPERTIES TIMEOUT 60 LABELS "integration;terminal;gui" RESOURCE_LOCK kwi_gui)
+# This suite injects keyboard and pointer events with QTest and does not need a native input backend.
+set_tests_properties(terminalinputtest PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
 get_property(terminal_tests DIRECTORY PROPERTY TESTS)
 set_tests_properties(${terminal_tests} PROPERTIES
     ENVIRONMENT_MODIFICATION

@@ -750,7 +750,7 @@ void TerminalView::installAccessibility()
 
 void TerminalView::updateAccessibility()
 {
-    if (!QAccessible::isActive()) {
+    if (isQmlInitializationPending() || !QAccessible::isActive()) {
         return;
     }
 

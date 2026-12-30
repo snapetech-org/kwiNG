@@ -270,9 +270,29 @@ TerminalView::~TerminalView()
     }
 }
 
+void TerminalView::componentComplete()
+{
+    QQuickItem::componentComplete();
+
+    // QML property bindings can assign session, font and colors in separate steps.
+    // Apply the terminal-facing configuration once those assignments are settled.
+    if (m_session) {
+        applyColorScheme();
+    }
+
+    updateMetrics(true);
+    updateInputMethod(Qt::ImQueryAll);
+    updateAccessibility();
+}
+
 Session *TerminalView::session() const
 {
     return m_session;
+}
+
+bool TerminalView::isQmlInitializationPending() const
+{
+    return qmlContext(this) && !isComponentComplete();
 }
 
 void TerminalView::itemChange(ItemChange change, const ItemChangeData &data)
@@ -490,7 +510,9 @@ void TerminalView::changeSession(Session *newSession)
         Q_EMIT scrollChanged();
     }
 
-    updateInputMethod(Qt::ImQueryAll);
+    if (!isQmlInitializationPending()) {
+        updateInputMethod(Qt::ImQueryAll);
+    }
     updateAccessibility();
 }
 
@@ -582,13 +604,22 @@ void TerminalView::setColorScheme(const QString &scheme)
 
     m_colorScheme = scheme;
 
+    if (!isQmlInitializationPending()) {
+        applyColorScheme();
+    }
+
+    Q_EMIT appearanceChanged();
+}
+
+void TerminalView::applyColorScheme()
+{
     if (m_paletteWatch && !m_palettePath.isEmpty()) {
         m_paletteWatch->removeFile(m_palettePath);
     }
 
     const QPalette applicationPalette{QGuiApplication::palette()};
-    const auto palette = loadTerminalPalette(scheme, applicationPalette);
-    m_palettePath = palette ? palette->path : ownedTerminalPalettePath(scheme);
+    const auto palette = loadTerminalPalette(m_colorScheme, applicationPalette);
+    m_palettePath = palette ? palette->path : ownedTerminalPalettePath(m_colorScheme);
 
     if (!m_palettePath.isEmpty()) {
         if(!m_paletteWatch){
@@ -604,8 +635,6 @@ void TerminalView::setColorScheme(const QString &scheme)
     }
 
     applyColors(palette ? palette->colors : terminalColors(u"system", applicationPalette));
-
-    Q_EMIT appearanceChanged();
 }
 
 bool TerminalView::boldFontEnabled() const
@@ -644,7 +673,7 @@ void TerminalView::setBoldIsBright(bool bright)
 
 void TerminalView::updateBoldRendering()
 {
-    if (m_session && m_session->terminal()) {
+    if (!isQmlInitializationPending() && m_session && m_session->terminal()) {
         m_session->terminal()->setBoldRendering(m_boldFontEnabled, m_boldIsBright);
     }
 }
@@ -888,6 +917,10 @@ void TerminalView::updatePolish()
 
 void TerminalView::updateMetrics(bool force)
 {
+    if (isQmlInitializationPending()) {
+        return;
+    }
+
     QFont font=m_fontFamily.isEmpty()?QFontDatabase::systemFont(QFontDatabase::FixedFont):QFont(m_fontFamily);
     font.setStyleHint(QFont::Monospace,font.styleStrategy());
     font.setPointSizeF(effectiveFontPointSize());
@@ -947,7 +980,7 @@ void TerminalView::geometryChange(const QRectF &next, const QRectF &previous)
 
 void TerminalView::reloadColors()
 {
-    if (!m_session || !m_session->terminal()) {
+    if (isQmlInitializationPending() || !m_session || !m_session->terminal()) {
         return;
     }
 
@@ -956,7 +989,7 @@ void TerminalView::reloadColors()
 
 void TerminalView::applyColors(const TerminalColors &colors)
 {
-    if (!m_session || !m_session->terminal()) {
+    if (isQmlInitializationPending() || !m_session || !m_session->terminal()) {
         return;
     }
 
