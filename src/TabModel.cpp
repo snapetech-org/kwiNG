@@ -163,6 +163,23 @@ QJsonObject exportPane(PaneNode *node, TerminalPresets *presets, int depth, int 
             {QStringLiteral("ratio"), node->ratio()}};
 }
 
+QJsonArray exportFloatingPanes(const TerminalTab *tab)
+{
+    QJsonArray floatingPanes;
+    if (!tab) return floatingPanes;
+    const auto sessions = tab->sessions();
+    for (qsizetype index = 0; index < sessions.size(); ++index) {
+        auto *session = sessions.at(index);
+        if (!tab->isPaneFloating(session)) continue;
+        const auto geometry = tab->floatingPaneGeometry(session);
+        floatingPanes.append(QJsonObject{{QStringLiteral("pane"), static_cast<int>(index)},
+            {QStringLiteral("x"), geometry.x()}, {QStringLiteral("y"), geometry.y()},
+            {QStringLiteral("width"), geometry.width()}, {QStringLiteral("height"), geometry.height()},
+            {QStringLiteral("pinned"), tab->floatingPanePinned(session)}});
+    }
+    return floatingPanes;
+}
+
 bool decodePane(const QJsonObject &node, QList<QJsonObject> &leaves, int depth, int &remaining)
 {
     if (node.isEmpty() || depth > MaxLayoutDepth) {
@@ -265,7 +282,7 @@ QVariantMap reviewLayout(const QByteArray &bytes, const QString &name, TerminalP
     const auto layout = QJsonDocument::fromJson(bytes).object();
     const auto entries = layout.value(QStringLiteral("tabs")).toArray();
     const int version = layout.value(QStringLiteral("version")).toInt();
-    if (bytes.isEmpty() || (version != 1 && version != 2) || entries.isEmpty()
+    if (bytes.isEmpty() || (version < 1 || version > 3) || entries.isEmpty()
         || entries.size() > MaxLayoutTabs || (!name.isEmpty() && layout.value(QStringLiteral("name")).toString() != name)) {
         return failure();
     }
@@ -279,9 +296,30 @@ QVariantMap reviewLayout(const QByteArray &bytes, const QString &name, TerminalP
         ++tabNumber;
         const auto entry = value.toObject();
         QList<QJsonObject> leaves;
-        if ((version == 2 && !entry.value(QStringLiteral("stacked")).isBool())
+        if ((version >= 2 && !entry.value(QStringLiteral("stacked")).isBool())
+            || (version >= 3 && (!entry.value(QStringLiteral("floatingPanes")).isArray()
+                || !entry.value(QStringLiteral("floatingPanesVisible")).isBool()))
             || !decodePane(entry.value(QStringLiteral("tree")).toObject(), leaves, 0, remaining)) {
             return failure();
+        }
+        if (version >= 3) {
+            QSet<int> floatingIndices;
+            for (const auto &floatingValue : entry.value(QStringLiteral("floatingPanes")).toArray()) {
+                const auto floating = floatingValue.toObject();
+                const auto paneValue = floating.value(QStringLiteral("pane"));
+                const double paneIndex = paneValue.toDouble(std::numeric_limits<double>::quiet_NaN());
+                const double x = floating.value(QStringLiteral("x")).toDouble(std::numeric_limits<double>::quiet_NaN());
+                const double y = floating.value(QStringLiteral("y")).toDouble(std::numeric_limits<double>::quiet_NaN());
+                const double width = floating.value(QStringLiteral("width")).toDouble(std::numeric_limits<double>::quiet_NaN());
+                const double height = floating.value(QStringLiteral("height")).toDouble(std::numeric_limits<double>::quiet_NaN());
+                if (!paneValue.isDouble() || !std::isfinite(paneIndex) || std::floor(paneIndex) != paneIndex
+                    || paneIndex < 0 || paneIndex >= leaves.size() || floatingIndices.contains(static_cast<int>(paneIndex))
+                    || !floating.value(QStringLiteral("pinned")).isBool() || !std::isfinite(x) || !std::isfinite(y)
+                    || !std::isfinite(width) || !std::isfinite(height) || width < 0.2 || height < 0.2
+                    || x < 0 || y < 0 || x + width > 1 || y + height > 1) return failure();
+                floatingIndices.insert(static_cast<int>(paneIndex));
+            }
+            if (floatingIndices.size() >= leaves.size()) return failure();
         }
         int paneNumber = 0;
         for (const auto &leaf : leaves) {
@@ -364,7 +402,7 @@ std::optional<QJsonObject> portableLayout(const QByteArray &bytes, const QString
     const auto layout = QJsonDocument::fromJson(bytes).object();
     const auto tabs = layout.value(QStringLiteral("tabs")).toArray();
     const int version = layout.value(QStringLiteral("version")).toInt();
-    if (bytes.isEmpty() || bytes.size() > MaxLayoutBytes || (version != 1 && version != 2)
+    if (bytes.isEmpty() || bytes.size() > MaxLayoutBytes || (version < 1 || version > 3)
         || tabs.isEmpty() || tabs.size() > MaxLayoutTabs || (!name.isEmpty() && !WorkflowStore::validName(name))) return std::nullopt;
     QJsonArray sanitized;
     int remaining = MaxLayoutPanes;
@@ -372,7 +410,9 @@ std::optional<QJsonObject> portableLayout(const QByteArray &bytes, const QString
         const auto entry = item.toObject();
         const auto title = entry.value(QStringLiteral("title")).toString();
         if (title.size() > 128 || !WorkflowStore::validText(title)) return std::nullopt;
-        if (version == 2 && !entry.value(QStringLiteral("stacked")).isBool()) return std::nullopt;
+        if (version >= 2 && !entry.value(QStringLiteral("stacked")).isBool()) return std::nullopt;
+        if (version >= 3 && (!entry.value(QStringLiteral("floatingPanes")).isArray()
+            || !entry.value(QStringLiteral("floatingPanesVisible")).isBool())) return std::nullopt;
         const int before = remaining;
         const auto tree = portablePane(entry.value(QStringLiteral("tree")).toObject(), 0, remaining);
         if (!tree) return std::nullopt;
@@ -384,7 +424,30 @@ std::optional<QJsonObject> portableLayout(const QByteArray &bytes, const QString
             || (!entry.value(QStringLiteral("pinned")).isUndefined() && !entry.value(QStringLiteral("pinned")).isBool())) return std::nullopt;
         QJsonObject clean{{QStringLiteral("title"), title}, {QStringLiteral("active"), active}, {QStringLiteral("tree"), *tree},
             {QStringLiteral("group"), group}, {QStringLiteral("pinned"), entry.value(QStringLiteral("pinned")).toBool()}};
-        if (version == 2) clean.insert(QStringLiteral("stacked"), entry.value(QStringLiteral("stacked")));
+        if (version >= 2) clean.insert(QStringLiteral("stacked"), entry.value(QStringLiteral("stacked")));
+        if (version >= 3) {
+            QJsonArray floatingPanes;
+            QSet<int> floatingIndices;
+            for (const auto &floatingValue : entry.value(QStringLiteral("floatingPanes")).toArray()) {
+                const auto floating = floatingValue.toObject();
+                const auto paneValue = floating.value(QStringLiteral("pane"));
+                const double paneIndex = paneValue.toDouble(std::numeric_limits<double>::quiet_NaN());
+                const double x = floating.value(QStringLiteral("x")).toDouble(std::numeric_limits<double>::quiet_NaN());
+                const double y = floating.value(QStringLiteral("y")).toDouble(std::numeric_limits<double>::quiet_NaN());
+                const double width = floating.value(QStringLiteral("width")).toDouble(std::numeric_limits<double>::quiet_NaN());
+                const double height = floating.value(QStringLiteral("height")).toDouble(std::numeric_limits<double>::quiet_NaN());
+                if (!paneValue.isDouble() || !std::isfinite(paneIndex) || std::floor(paneIndex) != paneIndex
+                    || paneIndex < 0 || paneIndex >= count || floatingIndices.contains(static_cast<int>(paneIndex))
+                    || !floating.value(QStringLiteral("pinned")).isBool() || !std::isfinite(x) || !std::isfinite(y)
+                    || !std::isfinite(width) || !std::isfinite(height) || width < 0.2 || height < 0.2
+                    || x < 0 || y < 0 || x + width > 1 || y + height > 1) return std::nullopt;
+                floatingIndices.insert(static_cast<int>(paneIndex));
+                floatingPanes.append(floating);
+            }
+            if (floatingIndices.size() >= count) return std::nullopt;
+            clean.insert(QStringLiteral("floatingPanes"), floatingPanes);
+            clean.insert(QStringLiteral("floatingPanesVisible"), entry.value(QStringLiteral("floatingPanesVisible")));
+        }
         sanitized.append(clean);
     }
     return QJsonObject{{QStringLiteral("version"), version}, {QStringLiteral("name"), name},
@@ -435,7 +498,7 @@ struct WorkspacePlan {
 };
 
 std::optional<QJsonObject> choosePane(QJsonObject tree, int tab, int &pane, int &kept, int oldActive, int &newActive,
-                                     QHash<QString, QVariantMap> &choices, TerminalPresets *presets)
+                                     QHash<int, int> &paneIndexRemap, QHash<QString, QVariantMap> &choices, TerminalPresets *presets)
 {
     if (tree.value(QStringLiteral("directory")).isString() && tree.value(QStringLiteral("preset")).isString()) {
         const int oldIndex = pane++;
@@ -469,11 +532,14 @@ std::optional<QJsonObject> choosePane(QJsonObject tree, int tab, int &pane, int 
             if (context == QLatin1String("tmux") || context == QLatin1String("zellij")) tree.insert(QStringLiteral("context"), QStringLiteral("local"));
         }
         if (oldIndex == oldActive) newActive = kept;
+        paneIndexRemap.insert(oldIndex, kept);
         ++kept;
         return tree;
     }
-    const auto first = choosePane(tree.value(QStringLiteral("first")).toObject(), tab, pane, kept, oldActive, newActive, choices, presets);
-    const auto second = choosePane(tree.value(QStringLiteral("second")).toObject(), tab, pane, kept, oldActive, newActive, choices, presets);
+    const auto first = choosePane(tree.value(QStringLiteral("first")).toObject(), tab, pane, kept, oldActive, newActive,
+                                  paneIndexRemap, choices, presets);
+    const auto second = choosePane(tree.value(QStringLiteral("second")).toObject(), tab, pane, kept, oldActive, newActive,
+                                   paneIndexRemap, choices, presets);
     if (!first || !second) return std::nullopt;
     if (first->isEmpty()) return second;
     if (second->isEmpty()) return first;
@@ -503,13 +569,25 @@ std::optional<WorkspacePlan> prepareWorkspacePlan(const QByteArray &source, cons
         int pane = 0;
         int kept = 0;
         int newPane = -1;
+        QHash<int, int> paneIndexRemap;
         const auto tree = choosePane(tab.value(QStringLiteral("tree")).toObject(), ++tabNumber, pane, kept,
-                                     tab.value(QStringLiteral("active")).toInt(), newPane, choices, presets);
+                                     tab.value(QStringLiteral("active")).toInt(), newPane, paneIndexRemap, choices, presets);
         if (!tree) return std::nullopt;
         if (tree->isEmpty()) continue;
         if (tabNumber - 1 == oldActive) newActive = static_cast<int>(tabs.size());
         tab.insert(QStringLiteral("tree"), *tree);
         tab.insert(QStringLiteral("active"), qBound(0, newPane >= 0 ? newPane : tab.value(QStringLiteral("active")).toInt(), kept - 1));
+        if (layout->value(QStringLiteral("version")).toInt() >= 3) {
+            QJsonArray floatingPanes;
+            for (const auto &floatingValue : tab.value(QStringLiteral("floatingPanes")).toArray()) {
+                auto floating = floatingValue.toObject();
+                const int originalIndex = floating.value(QStringLiteral("pane")).toInt(-1);
+                if (!paneIndexRemap.contains(originalIndex)) continue;
+                floating.insert(QStringLiteral("pane"), paneIndexRemap.value(originalIndex));
+                floatingPanes.append(floating);
+            }
+            tab.insert(QStringLiteral("floatingPanes"), floatingPanes);
+        }
         tabs.append(tab);
     }
     if (tabs.isEmpty() || !choices.isEmpty()) return std::nullopt;
@@ -691,9 +769,11 @@ void TabModel::writeRecoverySnapshot()
                                 {QStringLiteral("pinned"), tab->pinned()},
                                 {QStringLiteral("active"), tab->sessions().indexOf(tab->currentSession())},
                                 {QStringLiteral("stacked"), tab->stacked()},
+                                {QStringLiteral("floatingPanes"), exportFloatingPanes(tab)},
+                                {QStringLiteral("floatingPanesVisible"), tab->floatingPanesVisible()},
                                 {QStringLiteral("tree"), tree}});
     }
-    const auto bytes = QJsonDocument(QJsonObject{{QStringLiteral("version"), 2}, {QStringLiteral("name"), QString{}},
+    const auto bytes = QJsonDocument(QJsonObject{{QStringLiteral("version"), 3}, {QStringLiteral("name"), QString{}},
                                                 {QStringLiteral("active"), m_currentIndex}, {QStringLiteral("tabs"), tabs}})
                            .toJson(QJsonDocument::Compact);
     if (bytes.size() > MaxLayoutBytes || !writeLayoutFile(m_recoveryPath, bytes)) return;
@@ -1813,9 +1893,11 @@ QByteArray TabModel::workspaceDocument(const QString &name) const
                                 {QStringLiteral("group"), tab->group()}, {QStringLiteral("pinned"), tab->pinned()},
                                 {QStringLiteral("active"), tab->sessions().indexOf(tab->currentSession())},
                                 {QStringLiteral("stacked"), tab->stacked()},
+                                {QStringLiteral("floatingPanes"), exportFloatingPanes(tab)},
+                                {QStringLiteral("floatingPanesVisible"), tab->floatingPanesVisible()},
                                 {QStringLiteral("tree"), tree}});
     }
-    return QJsonDocument(QJsonObject{{QStringLiteral("version"), 2}, {QStringLiteral("name"), name},
+    return QJsonDocument(QJsonObject{{QStringLiteral("version"), 3}, {QStringLiteral("name"), name},
                                      {QStringLiteral("active"), m_currentIndex}, {QStringLiteral("tabs"), tabs}})
         .toJson(QJsonDocument::Compact);
 }
@@ -1992,8 +2074,22 @@ bool TabModel::restorePreparedWorkspace(const QByteArray &bytes, bool allowRepla
         const auto group = entry.value(QStringLiteral("group")).toString();
         if (group.size() <= 48 && (group.isEmpty() || WorkflowStore::validName(group))) tab->setGroup(group);
         tab->setPinned(entry.value(QStringLiteral("pinned")).toBool());
-        tab->setCurrentSession(handles.value(entry.value(QStringLiteral("active")).toInt(), handles.constFirst()));
         tab->setStacked(entry.value(QStringLiteral("stacked")).toBool());
+        for (const auto &floatingValue : entry.value(QStringLiteral("floatingPanes")).toArray()) {
+            const auto floating = floatingValue.toObject();
+            auto *session = handles.value(floating.value(QStringLiteral("pane")).toInt(-1), nullptr);
+            const QRectF geometry{floating.value(QStringLiteral("x")).toDouble(), floating.value(QStringLiteral("y")).toDouble(),
+                                  floating.value(QStringLiteral("width")).toDouble(), floating.value(QStringLiteral("height")).toDouble()};
+            if (!session || !tab->setPaneFloating(session, true) || !tab->setFloatingPaneGeometry(session, geometry)) return false;
+            if (floating.value(QStringLiteral("pinned")).toBool()) tab->setFloatingPanePinned(session, true);
+        }
+        tab->setFloatingPanesVisible(entry.value(QStringLiteral("floatingPanesVisible")).toBool(true));
+        auto *activeSession = handles.value(entry.value(QStringLiteral("active")).toInt(), handles.constFirst());
+        if (!tab->floatingPanesVisible() && tab->isPaneFloating(activeSession) && !tab->floatingPanePinned(activeSession)) {
+            const auto tiled = std::ranges::find_if(handles, [&tab](TerminalSession *session) { return !tab->isPaneFloating(session); });
+            if (tiled != handles.cend()) activeSession = *tiled;
+        }
+        tab->setCurrentSession(activeSession);
         tabs.push_back(std::move(tab));
     }
     auto *active = tabs.at(qBound(0, layout.value(QStringLiteral("active")).toInt(), static_cast<int>(tabs.size()) - 1)).get();
@@ -2390,9 +2486,11 @@ void TabModel::rememberClosedTab(TerminalTab *tab)
         return leaf;
     };
     if (tree.isEmpty()) return;
-    const auto bytes = QJsonDocument(QJsonObject{{QStringLiteral("version"), 2}, {QStringLiteral("active"), 0},
+    const auto bytes = QJsonDocument(QJsonObject{{QStringLiteral("version"), 3}, {QStringLiteral("active"), 0},
         {QStringLiteral("tabs"), QJsonArray{QJsonObject{{QStringLiteral("title"), tab->customTitle()}, {QStringLiteral("group"), tab->group()},
             {QStringLiteral("active"), tab->sessions().indexOf(tab->currentSession())}, {QStringLiteral("stacked"), tab->stacked()},
+            {QStringLiteral("floatingPanes"), exportFloatingPanes(tab)},
+            {QStringLiteral("floatingPanesVisible"), tab->floatingPanesVisible()},
             {QStringLiteral("tree"), clean(clean, tree)}}}}}
         ).toJson(QJsonDocument::Compact);
     if (!portableLayout(bytes, {})) return;

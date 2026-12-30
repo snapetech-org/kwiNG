@@ -17,6 +17,7 @@ Controls.ToolBar {
     required property TerminalTab tab
     property bool active: false
     readonly property bool dragGestureActive: paneDrag.active
+    property rect floatingMoveStart: Qt.rect(0, 0, 1, 1)
 
     signal focusRequested
     signal closeRequested
@@ -121,8 +122,24 @@ Controls.ToolBar {
                 onActiveChanged: {
                     if (active) {
                         root.focusRequested();
-                        root.dragRequested(root.mapFromItem(dragArea, centroid.pressPosition));
+                        if (root.tab && root.tab.isPaneFloating(root.session)) {
+                            root.floatingMoveStart = root.tab.floatingPaneGeometry(root.session);
+                            root.tab.beginPaneLayoutEdit();
+                        } else {
+                            root.dragRequested(root.mapFromItem(dragArea, centroid.pressPosition));
+                        }
+                    } else if (root.tab && root.tab.isPaneFloating(root.session)) {
+                        root.tab.endPaneLayoutEdit();
                     }
+                }
+
+                onTranslationChanged: {
+                    if (!active || !root.tab || !root.tab.isPaneFloating(root.session) || !root.parent || !root.parent.parent)
+                        return;
+                    root.tab.setFloatingPaneGeometry(root.session, Qt.rect(
+                        floatingMoveStart.x + translation.x / root.parent.parent.width,
+                        floatingMoveStart.y + translation.y / root.parent.parent.height,
+                        floatingMoveStart.width, floatingMoveStart.height));
                 }
             }
         }
@@ -154,6 +171,38 @@ Controls.ToolBar {
                 // Close before the tooltip can move with the pane.
                 exit: null
             }
+        }
+
+        Controls.ToolButton {
+            objectName: "paneFloatButton"
+            visible: root.tab && root.tab.paneCount > 1
+            text: root.tab && root.tab.floatingPaneCount >= 0 && root.tab.isPaneFloating(root.session)
+                ? KI18n.i18nc("@action:button", "Tile Pane") : KI18n.i18nc("@action:button", "Float Pane")
+            icon.name: root.tab && root.tab.floatingPaneCount >= 0 && root.tab.isPaneFloating(root.session) ? "view-restore" : "window-new"
+            icon.width: Kirigami.Units.iconSizes.small
+            icon.height: Kirigami.Units.iconSizes.small
+            display: Controls.AbstractButton.IconOnly
+            focusPolicy: Qt.TabFocus
+            onClicked: root.tab.setPaneFloating(root.session, !root.tab.isPaneFloating(root.session))
+            Controls.ToolTip.text: text
+            Controls.ToolTip.visible: hovered || activeFocus
+            Controls.ToolTip.delay: Kirigami.Units.toolTipDelay
+        }
+
+        Controls.ToolButton {
+            objectName: "pinFloatingPaneButton"
+            visible: root.tab && root.tab.floatingPaneCount > 0 && root.tab.isPaneFloating(root.session)
+            text: root.tab && root.tab.floatingPaneCount >= 0 && root.tab.floatingPanePinned(root.session)
+                ? KI18n.i18nc("@action:button", "Unpin Floating Pane") : KI18n.i18nc("@action:button", "Pin Floating Pane")
+            icon.name: root.tab && root.tab.floatingPaneCount >= 0 && root.tab.floatingPanePinned(root.session) ? "pin-down" : "pin"
+            icon.width: Kirigami.Units.iconSizes.small
+            icon.height: Kirigami.Units.iconSizes.small
+            display: Controls.AbstractButton.IconOnly
+            focusPolicy: Qt.TabFocus
+            onClicked: root.tab.setFloatingPanePinned(root.session, !root.tab.floatingPanePinned(root.session))
+            Controls.ToolTip.text: text
+            Controls.ToolTip.visible: hovered || activeFocus
+            Controls.ToolTip.delay: Kirigami.Units.toolTipDelay
         }
 
         Controls.ToolButton {

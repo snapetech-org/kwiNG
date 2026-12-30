@@ -37,6 +37,8 @@ FocusScope {
     function holderFor(pane: PaneNode): Item {
         if (!pane || !tab)
             return null;
+        if (tab.floatingPaneCount >= 0 && tab.isPaneFloating(pane.session))
+            return floatingHolder;
         if (tab.maximized && pane.session === tab.currentSession)
             return maximizedHolder;
         if (tab.stacked)
@@ -135,6 +137,15 @@ FocusScope {
 
         anchors.fill: parent
         visible: root.tab && root.tab.maximized
+    }
+
+    Item {
+        id: floatingHolder
+        objectName: "floatingPaneHolder"
+
+        anchors.fill: parent
+        visible: root.tab && root.tab.floatingPaneCount > 0
+        z: 10
     }
 
     Instantiator {

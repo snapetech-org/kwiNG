@@ -8,6 +8,7 @@
 #include <QHash>
 #include <QList>
 #include <QRectF>
+#include <QSet>
 #include <QString>
 #include <QVariant>
 #include <QtQmlIntegration/qqmlintegration.h>
@@ -30,6 +31,8 @@ class TerminalTab final : public QAbstractListModel
     Q_PROPERTY(int paneCount READ paneCount NOTIFY paneCountChanged)
     Q_PROPERTY(bool maximized READ maximized WRITE setMaximized NOTIFY maximizedChanged)
     Q_PROPERTY(bool stacked READ stacked WRITE setStacked NOTIFY stackedChanged)
+    Q_PROPERTY(int floatingPaneCount READ floatingPaneCount NOTIFY floatingPanesChanged)
+    Q_PROPERTY(bool floatingPanesVisible READ floatingPanesVisible WRITE setFloatingPanesVisible NOTIFY floatingPanesChanged)
     Q_PROPERTY(QString title READ title NOTIFY titleChanged)
     Q_PROPERTY(QString customTitle READ customTitle WRITE setCustomTitle NOTIFY titleChanged)
     Q_PROPERTY(bool pinned READ pinned NOTIFY organizationChanged)
@@ -59,6 +62,17 @@ public:
     void setMaximized(bool enabled);
     [[nodiscard]] bool stacked() const { return m_stacked; }
     Q_INVOKABLE void setStacked(bool enabled);
+    [[nodiscard]] int floatingPaneCount() const { return m_floatingPaneGeometry.size(); }
+    [[nodiscard]] bool floatingPanesVisible() const { return m_floatingPanesVisible; }
+    Q_INVOKABLE bool isPaneFloating(Kwi::TerminalSession *session) const;
+    [[nodiscard]] Q_INVOKABLE QRectF floatingPaneGeometry(Kwi::TerminalSession *session) const;
+    Q_INVOKABLE bool setPaneFloating(Kwi::TerminalSession *session, bool floating);
+    Q_INVOKABLE bool setFloatingPaneGeometry(Kwi::TerminalSession *session, const QRectF &geometry);
+    Q_INVOKABLE bool moveFloatingPane(Kwi::TerminalSession *session, Qt::Edge edge, qreal amount = 0.05);
+    Q_INVOKABLE bool resizeFloatingPane(Kwi::TerminalSession *session, Qt::Edge edge, qreal amount = 0.05);
+    [[nodiscard]] Q_INVOKABLE bool floatingPanePinned(Kwi::TerminalSession *session) const;
+    Q_INVOKABLE bool setFloatingPanePinned(Kwi::TerminalSession *session, bool pinned);
+    Q_INVOKABLE void setFloatingPanesVisible(bool visible);
     [[nodiscard]] QString title() const;
     [[nodiscard]] QString customTitle() const;
     void setCustomTitle(const QString &newTitle);
@@ -101,6 +115,7 @@ Q_SIGNALS:
     void paneCountChanged();
     void maximizedChanged();
     void stackedChanged();
+    void floatingPanesChanged();
     void titleChanged();
     void organizationChanged();
     void attentionChanged();
@@ -126,6 +141,9 @@ private:
     QString m_customTitle;
     bool m_maximized{false};
     bool m_stacked{false};
+    QHash<TerminalSession *, QRectF> m_floatingPaneGeometry;
+    QSet<TerminalSession *> m_pinnedFloatingPanes;
+    bool m_floatingPanesVisible{true};
     bool m_pinned{false};
     QString m_group;
     QList<QByteArray> m_undoPaneLayouts;

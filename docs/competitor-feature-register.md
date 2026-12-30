@@ -409,14 +409,24 @@ shells or runs commands. The manager can replace a named template or delete it.
 The **Stack Panes** action shows one live pane at a time with a horizontally
 scrollable, accessible title strip; selecting a title or cycling pane focus
 changes the visible session without restarting it. Stacked mode participates in
-undo/redo, version-2 pane templates, portable workspaces and crash recovery.
-Version-1 workspace files still restore as split layouts. Malformed trees,
-repeated pane indices, unsupported versions, and mismatched counts are rejected.
-Sources: [kitty layouts](https://sw.kovidgoyal.net/kitty/layouts/),
+undo/redo and version-3 templates, portable workspaces and crash recovery.
+**Float Pane** moves a live terminal view above its tiled slot, where it can be
+moved by its title bar and resized from its corner handle. Floating panes can
+be hidden and shown while their processes continue; a pinned pane remains
+visible while others are hidden, and **Tile Pane** returns it to the same slot.
+The selected floating pane receives a high-contrast outline, and its accessible
+description reports its position relative to the workspace so users can tell
+which overlapping pane is active.
+Version-3 templates and workspace files retain floating geometry and pinned
+state; version-1 and version-2 layouts still restore as split or stacked views.
+Malformed trees, repeated pane indices, unsupported versions, out-of-bounds
+float geometry, and mismatched counts are rejected.
+Sources: [Zellij floating panes](https://zellij.dev/features/),
+[kitty layouts](https://sw.kovidgoyal.net/kitty/layouts/),
 [kitty sessions](https://sw.kovidgoyal.net/kitty/sessions/),
 [Zellij layouts](https://zellij.dev/documentation/layouts.html). Current gaps
-include floating pane groups, spatially labeled focus cues, richer drag
-previews, and native platform and assistive-technology qualification.
+include multiple independent floating stacks, richer drag previews, and native
+platform and assistive-technology qualification.
 [kitty layouts](https://sw.kovidgoyal.net/kitty/layouts/),
 [Windows Terminal panes](https://learn.microsoft.com/en-us/windows/terminal/panes),
 [Zellij pane layouts](https://zellij.dev/features/)

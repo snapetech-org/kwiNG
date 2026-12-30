@@ -4,6 +4,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQml
+import org.kde.ki18n
 import org.kde.kirigami as Kirigami
 import org.kde.kirigami.actioncollection as AC
 import io.github.snapetech_org.kwing
@@ -218,6 +219,110 @@ QtObject {
             root.currentTab.setStacked(!root.currentTab.stacked);
             root.focusRequested();
         }
+    }
+
+    readonly property Kirigami.Action floatPane: Kirigami.Action {
+        objectName: "floatPaneAction"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.panes"
+        AC.ActionCollection.action: "float_pane"
+        enabled: root.multiplePanesEnabled && root.currentSession
+        checkable: true
+        checked: root.currentTab && root.currentSession && root.currentTab.floatingPaneCount >= 0
+            ? root.currentTab.isPaneFloating(root.currentSession) : false
+        text: checked ? KI18n.i18nc("@action", "Tile Pane") : KI18n.i18nc("@action", "Float Pane")
+
+        onTriggered: {
+            root.currentTab.setPaneFloating(root.currentSession, !root.currentTab.isPaneFloating(root.currentSession));
+            root.focusRequested();
+        }
+    }
+
+    readonly property Kirigami.Action toggleFloatingPanes: Kirigami.Action {
+        objectName: "toggleFloatingPanesAction"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.panes"
+        AC.ActionCollection.action: "toggle_floating_panes"
+        enabled: root.currentTab && root.currentTab.floatingPaneCount > 0
+        checkable: true
+        checked: root.currentTab ? root.currentTab.floatingPanesVisible : false
+
+        onTriggered: root.currentTab.setFloatingPanesVisible(!root.currentTab.floatingPanesVisible)
+    }
+
+    readonly property Kirigami.Action pinFloatingPane: Kirigami.Action {
+        objectName: "pinFloatingPaneAction"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.panes"
+        AC.ActionCollection.action: "pin_floating_pane"
+        enabled: root.currentTab && root.currentSession && root.currentTab.floatingPaneCount > 0
+            && root.currentTab.isPaneFloating(root.currentSession)
+        checkable: true
+        checked: root.currentTab && root.currentSession && root.currentTab.floatingPaneCount >= 0
+            && root.currentTab.floatingPanePinned(root.currentSession)
+
+        onTriggered: root.currentTab.setFloatingPanePinned(root.currentSession, !root.currentTab.floatingPanePinned(root.currentSession))
+    }
+
+    readonly property Kirigami.Action moveFloatingLeft: Kirigami.Action {
+        objectName: "moveFloatingPaneLeftAction"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.panes"
+        AC.ActionCollection.action: "move_floating_pane_left"
+        enabled: root.currentTab && root.currentSession && root.currentTab.floatingPaneCount > 0 && root.currentTab.isPaneFloating(root.currentSession)
+        onTriggered: root.currentTab.moveFloatingPane(root.currentSession, Qt.LeftEdge)
+    }
+
+    readonly property Kirigami.Action moveFloatingRight: Kirigami.Action {
+        objectName: "moveFloatingPaneRightAction"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.panes"
+        AC.ActionCollection.action: "move_floating_pane_right"
+        enabled: root.currentTab && root.currentSession && root.currentTab.floatingPaneCount > 0 && root.currentTab.isPaneFloating(root.currentSession)
+        onTriggered: root.currentTab.moveFloatingPane(root.currentSession, Qt.RightEdge)
+    }
+
+    readonly property Kirigami.Action moveFloatingUp: Kirigami.Action {
+        objectName: "moveFloatingPaneUpAction"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.panes"
+        AC.ActionCollection.action: "move_floating_pane_up"
+        enabled: root.currentTab && root.currentSession && root.currentTab.floatingPaneCount > 0 && root.currentTab.isPaneFloating(root.currentSession)
+        onTriggered: root.currentTab.moveFloatingPane(root.currentSession, Qt.TopEdge)
+    }
+
+    readonly property Kirigami.Action moveFloatingDown: Kirigami.Action {
+        objectName: "moveFloatingPaneDownAction"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.panes"
+        AC.ActionCollection.action: "move_floating_pane_down"
+        enabled: root.currentTab && root.currentSession && root.currentTab.floatingPaneCount > 0 && root.currentTab.isPaneFloating(root.currentSession)
+        onTriggered: root.currentTab.moveFloatingPane(root.currentSession, Qt.BottomEdge)
+    }
+
+    readonly property Kirigami.Action resizeFloatingLeft: Kirigami.Action {
+        objectName: "resizeFloatingPaneLeftAction"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.panes"
+        AC.ActionCollection.action: "resize_floating_pane_left"
+        enabled: root.currentTab && root.currentSession && root.currentTab.floatingPaneCount > 0 && root.currentTab.isPaneFloating(root.currentSession)
+        onTriggered: root.currentTab.resizeFloatingPane(root.currentSession, Qt.LeftEdge)
+    }
+
+    readonly property Kirigami.Action resizeFloatingRight: Kirigami.Action {
+        objectName: "resizeFloatingPaneRightAction"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.panes"
+        AC.ActionCollection.action: "resize_floating_pane_right"
+        enabled: root.currentTab && root.currentSession && root.currentTab.floatingPaneCount > 0 && root.currentTab.isPaneFloating(root.currentSession)
+        onTriggered: root.currentTab.resizeFloatingPane(root.currentSession, Qt.RightEdge)
+    }
+
+    readonly property Kirigami.Action resizeFloatingUp: Kirigami.Action {
+        objectName: "resizeFloatingPaneUpAction"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.panes"
+        AC.ActionCollection.action: "resize_floating_pane_up"
+        enabled: root.currentTab && root.currentSession && root.currentTab.floatingPaneCount > 0 && root.currentTab.isPaneFloating(root.currentSession)
+        onTriggered: root.currentTab.resizeFloatingPane(root.currentSession, Qt.TopEdge)
+    }
+
+    readonly property Kirigami.Action resizeFloatingDown: Kirigami.Action {
+        objectName: "resizeFloatingPaneDownAction"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.panes"
+        AC.ActionCollection.action: "resize_floating_pane_down"
+        enabled: root.currentTab && root.currentSession && root.currentTab.floatingPaneCount > 0 && root.currentTab.isPaneFloating(root.currentSession)
+        onTriggered: root.currentTab.resizeFloatingPane(root.currentSession, Qt.BottomEdge)
     }
 
     readonly property Kirigami.Action arrangeColumns: Kirigami.Action {

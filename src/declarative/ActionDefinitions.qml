@@ -89,6 +89,17 @@ AC.ActionCollectionManager {
         AC.ActionData { name: "redo_pane_layout"; text: KI18n.i18nc("@action", "Redo Pane Layout Change"); icon.name: "edit-redo" }
         AC.ActionData { name: "save_pane_layout_template"; text: KI18n.i18nc("@action", "Save Pane Layout as Template"); icon.name: "document-save" }
         AC.ActionData { name: "stack_panes"; text: KI18n.i18nc("@action", "Stack Panes"); icon.name: "view-list-details" }
+        AC.ActionData { name: "float_pane"; text: KI18n.i18nc("@action", "Float Pane"); icon.name: "window-new" }
+        AC.ActionData { name: "toggle_floating_panes"; text: KI18n.i18nc("@action", "Show or Hide Floating Panes"); icon.name: "view-visible" }
+        AC.ActionData { name: "pin_floating_pane"; text: KI18n.i18nc("@action", "Pin Floating Pane"); icon.name: "pin" }
+        AC.ActionData { name: "move_floating_pane_left"; text: KI18n.i18nc("@action", "Move Floating Pane Left"); icon.name: "go-previous" }
+        AC.ActionData { name: "move_floating_pane_right"; text: KI18n.i18nc("@action", "Move Floating Pane Right"); icon.name: "go-next" }
+        AC.ActionData { name: "move_floating_pane_up"; text: KI18n.i18nc("@action", "Move Floating Pane Up"); icon.name: "go-up" }
+        AC.ActionData { name: "move_floating_pane_down"; text: KI18n.i18nc("@action", "Move Floating Pane Down"); icon.name: "go-down" }
+        AC.ActionData { name: "resize_floating_pane_left"; text: KI18n.i18nc("@action", "Shrink Floating Pane from the Left"); icon.name: "arrow-left" }
+        AC.ActionData { name: "resize_floating_pane_right"; text: KI18n.i18nc("@action", "Expand Floating Pane to the Right"); icon.name: "arrow-right" }
+        AC.ActionData { name: "resize_floating_pane_up"; text: KI18n.i18nc("@action", "Shrink Floating Pane from the Top"); icon.name: "arrow-up" }
+        AC.ActionData { name: "resize_floating_pane_down"; text: KI18n.i18nc("@action", "Expand Floating Pane to the Bottom"); icon.name: "arrow-down" }
         AC.ActionData { name: "arrange_panes_columns"; text: KI18n.i18nc("@action", "Arrange Panes as Columns"); icon.name: "view-split-left-right" }
         AC.ActionData { name: "arrange_panes_rows"; text: KI18n.i18nc("@action", "Arrange Panes as Rows"); icon.name: "view-split-top-bottom" }
         AC.ActionData { name: "arrange_panes_grid"; text: KI18n.i18nc("@action", "Arrange Panes as Grid"); icon.name: "view-grid" }

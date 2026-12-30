@@ -18,6 +18,7 @@
 
 #include <KLocalizedString>
 #include <KirigamiAppDefaults>
+#include <QAccessible>
 #include <QApplication>
 #include <QByteArrayView>
 #include <QCoreApplication>
@@ -2141,6 +2142,7 @@ void ApplicationTest::keyboardPanes()
     auto *tab = model->currentTab();
     QPointer<TerminalSession> left{model->currentSession()};
     QTRY_COMPARE(left->state(), Session::State::Running);
+    const auto leftPid = left->processId();
     QTRY_VERIFY(qobject_cast<TerminalView *>(window->activeFocusItem()));
     QPointer<TerminalView> leftView{qobject_cast<TerminalView *>(window->activeFocusItem())};
     QCOMPARE(leftView->session(), left.data());
@@ -2227,6 +2229,54 @@ void ApplicationTest::keyboardPanes()
     QVERIFY(QMetaObject::invokeMethod(stackPanesAction, "trigger", Qt::DirectConnection));
     QTRY_VERIFY(!tab->stacked());
     QTRY_VERIFY(!stackedPaneHolder->property("visible").toBool());
+
+    auto *floatPaneAction = window->findChild<QObject *>(QStringLiteral("floatPaneAction"));
+    auto *toggleFloatingPanesAction = window->findChild<QObject *>(QStringLiteral("toggleFloatingPanesAction"));
+    auto *pinFloatingPaneAction = window->findChild<QObject *>(QStringLiteral("pinFloatingPaneAction"));
+    QVERIFY(floatPaneAction && floatPaneAction->property("enabled").toBool());
+    QVERIFY(toggleFloatingPanesAction && pinFloatingPaneAction);
+    QVERIFY(QMetaObject::invokeMethod(floatPaneAction, "trigger", Qt::DirectConnection));
+    QTRY_VERIFY(tab->isPaneFloating(left.data()));
+    auto *floatingPaneHolder = window->findChild<QObject *>(QStringLiteral("floatingPaneHolder"));
+    QVERIFY(floatingPaneHolder);
+    QTRY_VERIFY(floatingPaneHolder->property("visible").toBool());
+    QCOMPARE(left->processId(), leftPid);
+    QVERIFY(tab->setFloatingPaneGeometry(left.data(), QRectF{0.2, 0.15, 0.55, 0.6}));
+    auto *moveFloatingRightAction = window->findChild<QObject *>(QStringLiteral("moveFloatingPaneRightAction"));
+    auto *resizeFloatingDownAction = window->findChild<QObject *>(QStringLiteral("resizeFloatingPaneDownAction"));
+    QVERIFY(moveFloatingRightAction && moveFloatingRightAction->property("enabled").toBool());
+    QVERIFY(resizeFloatingDownAction && resizeFloatingDownAction->property("enabled").toBool());
+    QVERIFY(QMetaObject::invokeMethod(moveFloatingRightAction, "trigger", Qt::DirectConnection));
+    QVERIFY(QMetaObject::invokeMethod(resizeFloatingDownAction, "trigger", Qt::DirectConnection));
+    QCOMPARE(tab->floatingPaneGeometry(left.data()), QRectF(0.25, 0.15, 0.55, 0.65));
+    QVERIFY(pinFloatingPaneAction->property("enabled").toBool());
+    QVERIFY(QMetaObject::invokeMethod(pinFloatingPaneAction, "trigger", Qt::DirectConnection));
+    QVERIFY(tab->floatingPanePinned(left.data()));
+    QVERIFY(QMetaObject::invokeMethod(toggleFloatingPanesAction, "trigger", Qt::DirectConnection));
+    QVERIFY(!tab->floatingPanesVisible());
+    QVERIFY(tab->floatingPanePinned(left.data()));
+    QVERIFY(QMetaObject::invokeMethod(toggleFloatingPanesAction, "trigger", Qt::DirectConnection));
+    QVERIFY(tab->floatingPanesVisible());
+    tab->setCurrentSession(left.data());
+    auto *floatingContent = fixture.windows.paneContent(tab->paneForSession(left.data()));
+    QVERIFY(floatingContent);
+    auto *tilePaneButton = floatingContent->findChild<QQuickItem *>(QStringLiteral("paneFloatButton"));
+    auto *resizeFloatingPaneHandle = floatingContent->findChild<QQuickItem *>(QStringLiteral("floatingPaneResizeHandle"));
+    auto *floatingPaneFocusCue = floatingContent->findChild<QQuickItem *>(QStringLiteral("floatingPaneFocusCue"));
+    QVERIFY(tilePaneButton && resizeFloatingPaneHandle && floatingPaneFocusCue);
+    QTRY_VERIFY(tilePaneButton->isVisible() && resizeFloatingPaneHandle->isVisible());
+    QTRY_VERIFY(floatingPaneFocusCue->isVisible());
+    auto *floatingPaneAccessible = QAccessible::queryAccessibleInterface(floatingContent);
+    QVERIFY(floatingPaneAccessible);
+    QCOMPARE(floatingPaneAccessible->text(QAccessible::Name), left->title());
+    QVERIFY(floatingPaneAccessible->text(QAccessible::Description).contains(QStringLiteral("Active floating pane")));
+    QVERIFY(floatingPaneAccessible->text(QAccessible::Description).contains(QStringLiteral("Floating pane positioned")));
+    QVERIFY(floatingPaneAccessible->text(QAccessible::Description).contains(QStringLiteral("25 percent from the left")));
+    QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
+                      tilePaneButton->mapToScene(QPointF{tilePaneButton->width() / 2, tilePaneButton->height() / 2}).toPoint());
+    QTRY_VERIFY(!tab->isPaneFloating(left.data()));
+    QTRY_VERIFY(!floatingPaneFocusCue->isVisible());
+    QCOMPARE(tab->floatingPaneCount(), 0);
 
     auto *savePaneLayoutTemplateAction = window->findChild<QObject *>(QStringLiteral("savePaneLayoutTemplateAction"));
     QVERIFY(savePaneLayoutTemplateAction && savePaneLayoutTemplateAction->property("enabled").toBool());

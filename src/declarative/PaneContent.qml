@@ -20,11 +20,45 @@ FocusScope {
     readonly property TerminalTab tab: workspace ? workspace.tab : null
     readonly property alias terminalPane: terminalPane
     readonly property bool selected: content.tab && content.tab.currentSession === session
+    readonly property bool floating: content.tab && content.tab.floatingPaneCount >= 0 && content.tab.isPaneFloating(session)
+    readonly property rect floatingGeometry: floating && content.tab.floatingPaneCount > 0
+        ? content.tab.floatingPaneGeometry(session) : Qt.rect(0, 0, 1, 1)
+    readonly property string floatingPositionDescription: floating
+        ? KI18n.i18nc("@info:accessibility", "Floating pane positioned %1 percent from the left and %2 percent from the top.",
+            Math.round(floatingGeometry.x * 100), Math.round(floatingGeometry.y * 100))
+        : ""
+
+    Accessible.role: Accessible.Grouping
+    Accessible.name: session ? session.title : ""
+    Accessible.description: floating
+        ? KI18n.i18nc("@info:accessibility", "%1 %2", selected
+            ? KI18n.i18nc("@info:accessibility", "Active floating pane.")
+            : KI18n.i18nc("@info:accessibility", "Floating pane."), floatingPositionDescription)
+        : selected ? KI18n.i18nc("@info:accessibility", "Active pane.") : ""
 
     parent: workspace ? workspace.holderFor(pane) : null
-    anchors.fill: parent
-    visible: content.tab && (!content.tab.maximized || selected) && (!content.tab.stacked || selected)
+    anchors.fill: floating ? undefined : parent
+    x: floating ? floatingGeometry.x * workspace.width : 0
+    y: floating ? floatingGeometry.y * workspace.height : 0
+    width: floating ? floatingGeometry.width * workspace.width : parent ? parent.width : 0
+    height: floating ? floatingGeometry.height * workspace.height : parent ? parent.height : 0
+    z: floating ? (selected ? 200 : 100) : 0
+    visible: content.tab && (floating ? content.tab.floatingPanesVisible || content.tab.floatingPanePinned(session)
+        : (!content.tab.maximized || selected) && (!content.tab.stacked || selected))
     focus: selected
+
+    Rectangle {
+        objectName: "floatingPaneFocusCue"
+        anchors.fill: parent
+        z: 300
+        enabled: false
+        visible: content.floating
+        color: "transparent"
+        radius: Kirigami.Units.smallSpacing
+        border.width: content.selected ? Math.max(2, Kirigami.Units.smallSpacing / 2) : 1
+        border.color: content.selected ? Kirigami.Theme.highlightColor : Kirigami.Theme.disabledTextColor
+        Accessible.ignored: true
+    }
 
     onParentChanged: {
         if (parent && tab && tab.currentSession === session && workspace.activeFocus)
@@ -54,6 +88,46 @@ FocusScope {
         onCloseRequested: content.workspace.closePaneRequested(content.session)
         onMenuRequested: position => content.workspace.paneMenuRequested(header.mapToItem(content.workspace, position))
         onDragRequested: hotSpot => content.workspace.dragPaneRequested(content.session, header, hotSpot)
+    }
+
+    Rectangle {
+        id: floatingResizeHandle
+
+        objectName: "floatingPaneResizeHandle"
+        width: Kirigami.Units.gridUnit
+        height: Kirigami.Units.gridUnit
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        z: 200
+        visible: content.floating && content.visible
+        color: Kirigami.Theme.highlightColor
+        opacity: 0.65
+        Accessible.role: Accessible.Grip
+        Accessible.name: KI18n.i18nc("@info:accessibility", "Resize floating pane")
+
+        DragHandler {
+            id: floatingResize
+            target: null
+            property rect startGeometry: Qt.rect(0, 0, 1, 1)
+
+            onActiveChanged: {
+                if (!content.tab || !content.floating)
+                    return;
+                if (active) {
+                    startGeometry = content.tab.floatingPaneGeometry(content.session);
+                    content.tab.beginPaneLayoutEdit();
+                } else {
+                    content.tab.endPaneLayoutEdit();
+                }
+            }
+            onTranslationChanged: {
+                if (!active || !content.tab || !content.workspace)
+                    return;
+                content.tab.setFloatingPaneGeometry(content.session, Qt.rect(startGeometry.x, startGeometry.y,
+                    startGeometry.width + translation.x / content.workspace.width,
+                    startGeometry.height + translation.y / content.workspace.height));
+            }
+        }
     }
 
     ColumnLayout {

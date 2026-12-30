@@ -13,6 +13,7 @@
 #include <QFile>
 #include <QGuiApplication>
 #include <QJsonDocument>
+#include <QJsonArray>
 #include <QJsonObject>
 #include <QList>
 #include <QObject>
@@ -61,6 +62,7 @@ private Q_SLOTS:
     void paneLayoutUndoRedoTracksReversibleEdits();
     void paneLayoutTemplatesRestoreLivePaneTree();
     void stackedPaneLayoutsKeepLiveSessionsAndRestoreThroughUndo();
+    void floatingPanesKeepOneTiledSlotAfterPaneTransfer();
     void navigationAndResizing();
     void titlesStatusAndMaximization();
 };
@@ -409,9 +411,27 @@ void TerminalTabTest::paneLayoutTemplatesRestoreLivePaneTree()
     tab.paneForSession(second)->parentNode()->setRatio(0.35);
     tab.setCurrentSession(third);
     tab.setStacked(true);
+    QVERIFY(tab.setPaneFloating(first, true));
+    QVERIFY(tab.setPaneFloating(second, true));
+    QVERIFY(!tab.setPaneFloating(third, true));
+    QVERIFY(tab.setFloatingPaneGeometry(second, QRectF{0.2, 0.15, 0.55, 0.6}));
+    QVERIFY(tab.setFloatingPanePinned(second, true));
+    QVERIFY(tab.moveFloatingPane(second, Qt::RightEdge));
+    QVERIFY(tab.resizeFloatingPane(second, Qt::BottomEdge));
+    QVERIFY(tab.undoPaneLayout());
+    QCOMPARE(tab.floatingPaneGeometry(second), QRectF(0.25, 0.15, 0.55, 0.6));
+    QVERIFY(tab.redoPaneLayout());
+    tab.setCurrentSession(third);
+    tab.setFloatingPanesVisible(false);
+    QVERIFY(!tab.floatingPanesVisible());
+    tab.setCurrentSession(first);
+    QVERIFY(tab.floatingPanesVisible());
+    tab.setCurrentSession(third);
+    tab.setFloatingPanesVisible(false);
 
     const auto saved = tab.paneLayoutTemplate();
     QVERIFY(!saved.isEmpty());
+    QCOMPARE(QJsonDocument::fromJson(saved.toUtf8()).object().value(QStringLiteral("floatingPanes")).toArray().size(), 2);
     const QList<TerminalSession *> sessions{first, second, third};
     const QList<PaneNode *> panes{tab.paneForSession(first), tab.paneForSession(second), tab.paneForSession(third)};
 
@@ -421,11 +441,23 @@ void TerminalTabTest::paneLayoutTemplatesRestoreLivePaneTree()
     QVERIFY(tab.applyPaneLayoutTemplate(saved));
     QVERIFY(!tab.maximized());
     QVERIFY(tab.stacked());
+    QVERIFY(tab.isPaneFloating(second));
+    QVERIFY(tab.floatingPanePinned(second));
+    QVERIFY(!tab.floatingPanesVisible());
+    QCOMPARE(tab.floatingPaneGeometry(second), QRectF(0.25, 0.15, 0.55, 0.65));
     QCOMPARE(tab.paneLayoutTemplate(), saved);
     QCOMPARE(tab.root()->ratio(), 0.7);
     QCOMPARE(tab.paneForSession(second)->parentNode()->ratio(), 0.35);
     QCOMPARE(tab.currentSession(), third);
     QVERIFY(tab.canUndoPaneLayout());
+    auto malformedFloating = QJsonDocument::fromJson(saved.toUtf8()).object();
+    auto floatingEntries = malformedFloating.value(QStringLiteral("floatingPanes")).toArray();
+    auto floatingEntry = floatingEntries.first().toObject();
+    floatingEntry.insert(QStringLiteral("x"), 0.8);
+    floatingEntries[0] = floatingEntry;
+    malformedFloating.insert(QStringLiteral("floatingPanes"), floatingEntries);
+    QVERIFY(!tab.applyPaneLayoutTemplate(QString::fromUtf8(QJsonDocument(malformedFloating).toJson(QJsonDocument::Compact))));
+    QVERIFY(tab.isPaneFloating(second));
     for (int index = 0; index < sessions.size(); ++index) {
         QCOMPARE(tab.sessionAt(index), sessions.at(index));
         QCOMPARE(tab.paneForSession(sessions.at(index)), panes.at(index));
@@ -436,6 +468,7 @@ void TerminalTabTest::paneLayoutTemplatesRestoreLivePaneTree()
     QCOMPARE(tab.root()->ratio(), qreal(2.0 / 3.0));
     QVERIFY(tab.redoPaneLayout());
     QVERIFY(tab.stacked());
+    QVERIFY(tab.isPaneFloating(second));
     QCOMPARE(tab.root()->ratio(), 0.7);
     QCOMPARE(tab.paneLayoutTemplate(), saved);
 
@@ -476,13 +509,34 @@ void TerminalTabTest::stackedPaneLayoutsKeepLiveSessionsAndRestoreThroughUndo()
 
     const auto saved = tab.paneLayoutTemplate();
     const auto savedDocument = QJsonDocument::fromJson(saved.toUtf8());
-    QCOMPARE(savedDocument.object().value(QStringLiteral("version")).toInt(), 2);
+    QCOMPARE(savedDocument.object().value(QStringLiteral("version")).toInt(), 3);
     QVERIFY(savedDocument.object().value(QStringLiteral("stacked")).toBool());
 
     tab.setStacked(false);
     QVERIFY(tab.applyPaneLayoutTemplate(saved));
     QVERIFY(tab.stacked());
     QCOMPARE(tab.sessions(), panes);
+}
+
+void TerminalTabTest::floatingPanesKeepOneTiledSlotAfterPaneTransfer()
+{
+    Sessions factory;
+    auto *first = factory.create();
+    auto *second = factory.create();
+    auto *third = factory.create();
+    TerminalTab tab{first};
+    QVERIFY(tab.splitPane(first, second, Qt::RightEdge));
+    QVERIFY(tab.splitPane(second, third, Qt::BottomEdge));
+    QVERIFY(tab.setPaneFloating(first, true));
+    QVERIFY(tab.setPaneFloating(second, true));
+    QCOMPARE(tab.floatingPaneCount(), 2);
+    QVERIFY(tab.setPaneFloating(second, true));
+
+    std::unique_ptr<PaneNode> removed{tab.takePane(third)};
+    QVERIFY(removed);
+    QCOMPARE(tab.paneCount(), 2);
+    QCOMPARE(tab.floatingPaneCount(), 1);
+    QVERIFY(tab.isPaneFloating(first) != tab.isPaneFloating(second));
 }
 
 // Pane navigation and resizing follow the split layout.

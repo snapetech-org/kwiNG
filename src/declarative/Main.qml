@@ -419,6 +419,17 @@ Kirigami.ApplicationWindow {
             maximizePaneAction: paneActions.maximize,
             equalizePanesAction: paneActions.equalize,
             stackPanesAction: paneActions.stack,
+            floatPaneAction: paneActions.floatPane,
+            toggleFloatingPanesAction: paneActions.toggleFloatingPanes,
+            pinFloatingPaneAction: paneActions.pinFloatingPane,
+            moveFloatingPaneLeftAction: paneActions.moveFloatingLeft,
+            moveFloatingPaneRightAction: paneActions.moveFloatingRight,
+            moveFloatingPaneUpAction: paneActions.moveFloatingUp,
+            moveFloatingPaneDownAction: paneActions.moveFloatingDown,
+            resizeFloatingPaneLeftAction: paneActions.resizeFloatingLeft,
+            resizeFloatingPaneRightAction: paneActions.resizeFloatingRight,
+            resizeFloatingPaneUpAction: paneActions.resizeFloatingUp,
+            resizeFloatingPaneDownAction: paneActions.resizeFloatingDown,
             detachPaneAction: paneActions.detach,
             movePaneToTabAction: paneActions.moveToTab,
             nextPaneAction: paneActions.next,
@@ -1273,6 +1284,17 @@ Kirigami.ApplicationWindow {
             pane_layout_undo: paneActions.undoLayout,
             pane_layout_redo: paneActions.redoLayout,
             stack_panes: paneActions.stack,
+            float_pane: paneActions.floatPane,
+            toggle_floating_panes: paneActions.toggleFloatingPanes,
+            pin_floating_pane: paneActions.pinFloatingPane,
+            move_floating_pane_left: paneActions.moveFloatingLeft,
+            move_floating_pane_right: paneActions.moveFloatingRight,
+            move_floating_pane_up: paneActions.moveFloatingUp,
+            move_floating_pane_down: paneActions.moveFloatingDown,
+            resize_floating_pane_left: paneActions.resizeFloatingLeft,
+            resize_floating_pane_right: paneActions.resizeFloatingRight,
+            resize_floating_pane_up: paneActions.resizeFloatingUp,
+            resize_floating_pane_down: paneActions.resizeFloatingDown,
             save_pane_layout_template: paneActions.saveLayoutTemplate,
             tab_previous: previousTabAction,
             tab_next: nextTabAction,
@@ -1421,7 +1443,15 @@ Kirigami.ApplicationWindow {
             return KI18n.i18nc("@info:status", "No reversible pane layout change to undo");
         if (action === paneActions.redoLayout && !root.currentTab?.canRedoPaneLayout)
             return KI18n.i18nc("@info:status", "No pane layout change to redo");
-        if ([paneActions.maximize, paneActions.equalize, paneActions.stack, paneActions.arrangeColumns, paneActions.arrangeRows,
+        if (action === paneActions.toggleFloatingPanes && (root.currentTab?.floatingPaneCount ?? 0) === 0)
+            return KI18n.i18nc("@info:status", "No floating panes to show or hide");
+        if (action === paneActions.pinFloatingPane && (!root.currentTab || !root.currentSession || !root.currentTab.isPaneFloating(root.currentSession)))
+            return KI18n.i18nc("@info:status", "Focus a floating pane first");
+        if ([paneActions.moveFloatingLeft, paneActions.moveFloatingRight, paneActions.moveFloatingUp, paneActions.moveFloatingDown,
+             paneActions.resizeFloatingLeft, paneActions.resizeFloatingRight, paneActions.resizeFloatingUp, paneActions.resizeFloatingDown].includes(action)
+            && (!root.currentTab || !root.currentSession || !root.currentTab.isPaneFloating(root.currentSession)))
+            return KI18n.i18nc("@info:status", "Focus a floating pane first");
+        if ([paneActions.maximize, paneActions.equalize, paneActions.stack, paneActions.floatPane, paneActions.arrangeColumns, paneActions.arrangeRows,
              paneActions.arrangeGrid, paneActions.arrangeMainLeft, paneActions.arrangeMainTop,
              paneActions.detach, paneActions.moveToTab,
              paneActions.next, paneActions.previous, paneActions.focusLeft, paneActions.focusRight,
@@ -1520,6 +1550,11 @@ Kirigami.ApplicationWindow {
             [quickTerminalAction, KI18n.i18nc("@info", "On KDE Plasma, F12 summons or hides the dedicated quick terminal while kwiNG is running and its shortcut can be changed in System Settings. Behavior settings choose its display and size and can hide it when focus leaves. To launch kwiNG when closed, or on another desktop, assign kwing --summon through the desktop's global shortcut settings. X11 supports top placement; Wayland placement and activation depend on the compositor."), "workspace-tools.md#tabs-and-quick-terminal"],
             [paneActions.focusDivider, KI18n.i18nc("@info", "Move keyboard focus from the active terminal to its nearest pane divider. Use the indicated arrow keys to resize the panes; hold Shift for larger steps."), "workspace-tools.md#keyboard-and-accessibility"],
             [paneActions.stack, KI18n.i18nc("@info", "Stack the existing panes behind a title strip. Their processes keep running; select a title or use pane navigation to expand another pane. Apply a tiled arrangement to return to the split layout."), "workspace-tools.md#workspace-layouts"],
+            [paneActions.floatPane, KI18n.i18nc("@info", "Move the focused live pane into a movable, resizable overlay. Use its title bar to move it, its resize handle to size it, Pin to keep it visible when floating panes are hidden, or Tile Pane to return it."), "workspace-tools.md#workspace-layouts"],
+            [paneActions.toggleFloatingPanes, KI18n.i18nc("@info", "Hide floating panes temporarily while their processes continue running. Pinned panes stay visible."), "workspace-tools.md#workspace-layouts"],
+            [paneActions.pinFloatingPane, KI18n.i18nc("@info", "Keep the focused floating pane visible when floating panes are hidden."), "workspace-tools.md#workspace-layouts"],
+            [paneActions.moveFloatingLeft, KI18n.i18nc("@info", "Move the focused floating pane left in small bounded steps. Assign the matching direction actions to keyboard shortcuts for keyboard movement."), "workspace-tools.md#workspace-layouts"],
+            [paneActions.resizeFloatingRight, KI18n.i18nc("@info", "Expand the focused floating pane to the right in small bounded steps. Four direction actions support keyboard resizing."), "workspace-tools.md#workspace-layouts"],
             [paneActions.arrangeGrid, KI18n.i18nc("@info", "Rearrange the existing panes as columns, rows, a grid, or a main pane with supporting panes. Each running terminal keeps its process, history, profile and working directory."), "workspace-tools.md#workspace-layouts"],
             [paneActions.undoLayout, KI18n.i18nc("@info", "Undo or redo arrangements, equalization, divider resizing and same-tab pane moves while keeping the same running shells. Creating or closing a pane clears this bounded history."), "workspace-tools.md#workspace-layouts"],
             [paneActions.duplicate, KI18n.i18nc("@info", "Open a fresh pane with the current profile, working directory and container, then focus it. The running process and its environment are not cloned. Private panes cannot be duplicated into a regular pane."), "workspace-tools.md#workspace-layouts"],
@@ -1590,6 +1625,9 @@ Kirigami.ApplicationWindow {
                 paneActions.splitAutomatically, paneActions.duplicate, paneActions.close, paneActions.maximize, paneActions.equalize,
                 paneActions.undoLayout, paneActions.redoLayout,
                 paneActions.stack,
+                paneActions.floatPane, paneActions.toggleFloatingPanes, paneActions.pinFloatingPane,
+                paneActions.moveFloatingLeft, paneActions.moveFloatingRight, paneActions.moveFloatingUp, paneActions.moveFloatingDown,
+                paneActions.resizeFloatingLeft, paneActions.resizeFloatingRight, paneActions.resizeFloatingUp, paneActions.resizeFloatingDown,
                 paneActions.arrangeColumns, paneActions.arrangeRows, paneActions.arrangeGrid,
                 paneActions.arrangeMainLeft, paneActions.arrangeMainTop,
                 paneActions.detach, paneActions.moveToTab, paneActions.next, paneActions.previous,
@@ -3662,6 +3700,25 @@ Kirigami.ApplicationWindow {
         Controls.MenuItem { action: paneActions.undoLayout; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions.undoLayout) }
         Controls.MenuItem { action: paneActions.redoLayout; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions.redoLayout) }
         Controls.MenuItem { action: paneActions.stack; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions.stack) }
+        Controls.MenuItem { action: paneActions.floatPane; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions.floatPane) }
+        Controls.MenuItem { action: paneActions.toggleFloatingPanes; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions.toggleFloatingPanes) }
+        Controls.MenuItem { action: paneActions.pinFloatingPane; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions.pinFloatingPane) }
+        Controls.Menu {
+            title: KI18n.i18nc("@title:menu", "Move Floating Pane")
+            enabled: paneActions.moveFloatingLeft.enabled
+            Controls.MenuItem { action: paneActions.moveFloatingLeft }
+            Controls.MenuItem { action: paneActions.moveFloatingRight }
+            Controls.MenuItem { action: paneActions.moveFloatingUp }
+            Controls.MenuItem { action: paneActions.moveFloatingDown }
+        }
+        Controls.Menu {
+            title: KI18n.i18nc("@title:menu", "Resize Floating Pane")
+            enabled: paneActions.resizeFloatingLeft.enabled
+            Controls.MenuItem { action: paneActions.resizeFloatingLeft }
+            Controls.MenuItem { action: paneActions.resizeFloatingRight }
+            Controls.MenuItem { action: paneActions.resizeFloatingUp }
+            Controls.MenuItem { action: paneActions.resizeFloatingDown }
+        }
         Controls.Menu {
             title: KI18n.i18nc("@title:menu", "Arrange Panes")
             enabled: root.currentTab && root.currentTab.paneCount > 1
@@ -4100,6 +4157,17 @@ Kirigami.ApplicationWindow {
                 NativeMenuItem { action: paneActions.undoLayout; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions.undoLayout) }
                 NativeMenuItem { action: paneActions.redoLayout; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions.redoLayout) }
                 NativeMenuItem { action: paneActions.stack; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions.stack) }
+                NativeMenuItem { action: paneActions.floatPane; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions.floatPane) }
+                NativeMenuItem { action: paneActions.toggleFloatingPanes; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions.toggleFloatingPanes) }
+                NativeMenuItem { action: paneActions.pinFloatingPane; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions.pinFloatingPane) }
+                NativeMenuItem { action: paneActions.moveFloatingLeft; Accessible.description: root.actionUnavailableReason(paneActions.moveFloatingLeft) }
+                NativeMenuItem { action: paneActions.moveFloatingRight; Accessible.description: root.actionUnavailableReason(paneActions.moveFloatingRight) }
+                NativeMenuItem { action: paneActions.moveFloatingUp; Accessible.description: root.actionUnavailableReason(paneActions.moveFloatingUp) }
+                NativeMenuItem { action: paneActions.moveFloatingDown; Accessible.description: root.actionUnavailableReason(paneActions.moveFloatingDown) }
+                NativeMenuItem { action: paneActions.resizeFloatingLeft; Accessible.description: root.actionUnavailableReason(paneActions.resizeFloatingLeft) }
+                NativeMenuItem { action: paneActions.resizeFloatingRight; Accessible.description: root.actionUnavailableReason(paneActions.resizeFloatingRight) }
+                NativeMenuItem { action: paneActions.resizeFloatingUp; Accessible.description: root.actionUnavailableReason(paneActions.resizeFloatingUp) }
+                NativeMenuItem { action: paneActions.resizeFloatingDown; Accessible.description: root.actionUnavailableReason(paneActions.resizeFloatingDown) }
                 NativeMenuItem { action: paneActions.arrangeColumns; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions.arrangeColumns) }
                 NativeMenuItem { action: paneActions.arrangeRows; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions.arrangeRows) }
                 NativeMenuItem { action: paneActions.arrangeGrid; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions.arrangeGrid) }
@@ -4751,6 +4819,25 @@ Kirigami.ApplicationWindow {
                         Controls.MenuItem { action: paneActions.undoLayout; Accessible.description: root.actionUnavailableReason(paneActions.undoLayout) }
                         Controls.MenuItem { action: paneActions.redoLayout; Accessible.description: root.actionUnavailableReason(paneActions.redoLayout) }
                         Controls.MenuItem { action: paneActions.stack; Accessible.description: root.actionUnavailableReason(paneActions.stack) }
+                        Controls.MenuItem { action: paneActions.floatPane; Accessible.description: root.actionUnavailableReason(paneActions.floatPane) }
+                        Controls.MenuItem { action: paneActions.toggleFloatingPanes; Accessible.description: root.actionUnavailableReason(paneActions.toggleFloatingPanes) }
+                        Controls.MenuItem { action: paneActions.pinFloatingPane; Accessible.description: root.actionUnavailableReason(paneActions.pinFloatingPane) }
+                        Controls.Menu {
+                            title: KI18n.i18nc("@title:menu", "Move Floating Pane")
+                            enabled: paneActions.moveFloatingLeft.enabled
+                            Controls.MenuItem { action: paneActions.moveFloatingLeft }
+                            Controls.MenuItem { action: paneActions.moveFloatingRight }
+                            Controls.MenuItem { action: paneActions.moveFloatingUp }
+                            Controls.MenuItem { action: paneActions.moveFloatingDown }
+                        }
+                        Controls.Menu {
+                            title: KI18n.i18nc("@title:menu", "Resize Floating Pane")
+                            enabled: paneActions.resizeFloatingLeft.enabled
+                            Controls.MenuItem { action: paneActions.resizeFloatingLeft }
+                            Controls.MenuItem { action: paneActions.resizeFloatingRight }
+                            Controls.MenuItem { action: paneActions.resizeFloatingUp }
+                            Controls.MenuItem { action: paneActions.resizeFloatingDown }
+                        }
                         Controls.MenuSeparator {}
                         Controls.Menu {
                             title: KI18n.i18nc("@title:menu", "Arrange Panes")

@@ -578,11 +578,34 @@ void TerminalSettingsTest::paneLayoutTemplatesPersistAndValidate()
     savedTemplates = QJsonDocument::fromJson(settings.paneLayoutTemplates().toUtf8()).array();
     QCOMPARE(savedTemplates.first().toObject().value(QStringLiteral("layout")).toObject().value(QStringLiteral("stacked")).toBool(), true);
 
+    QJsonObject floatingLayout = stackedLayout;
+    floatingLayout.insert(QStringLiteral("version"), 3);
+    floatingLayout.insert(QStringLiteral("floatingPanesVisible"), true);
+    floatingLayout.insert(QStringLiteral("floatingPanes"), QJsonArray{QJsonObject{{QStringLiteral("pane"), 1},
+        {QStringLiteral("x"), 0.2}, {QStringLiteral("y"), 0.15}, {QStringLiteral("width"), 0.5},
+        {QStringLiteral("height"), 0.6}, {QStringLiteral("pinned"), true}}});
+    const QVariantList floatingTemplates{QVariantMap{{QStringLiteral("name"), QStringLiteral("Floating")},
+        {QStringLiteral("layout"), QVariant::fromValue(floatingLayout.toVariantMap())}}};
+    QVERIFY(settings.savePaneLayoutTemplates(floatingTemplates).isEmpty());
+    savedTemplates = QJsonDocument::fromJson(settings.paneLayoutTemplates().toUtf8()).array();
+    QCOMPARE(savedTemplates.first().toObject().value(QStringLiteral("layout")).toObject().value(QStringLiteral("floatingPanes")).toArray().size(), 1);
+
     const QString savedValue = settings.paneLayoutTemplates();
     QVariantList invalidTemplates = templates;
     QVariantMap invalid = invalidTemplates.first().toMap();
     invalid.insert(QStringLiteral("name"), QStringLiteral(" incident "));
     invalidTemplates.append(invalid);
+    QVERIFY(!settings.savePaneLayoutTemplates(invalidTemplates).isEmpty());
+    QCOMPARE(settings.paneLayoutTemplates(), savedValue);
+
+    invalidTemplates = floatingTemplates;
+    invalid = invalidTemplates.first().toMap();
+    auto invalidFloatingLayout = floatingLayout;
+    invalidFloatingLayout.insert(QStringLiteral("floatingPanes"), QJsonArray{QJsonObject{{QStringLiteral("pane"), 1},
+        {QStringLiteral("x"), 0.8}, {QStringLiteral("y"), 0.15}, {QStringLiteral("width"), 0.5},
+        {QStringLiteral("height"), 0.6}, {QStringLiteral("pinned"), false}}});
+    invalid.insert(QStringLiteral("layout"), QVariant::fromValue(invalidFloatingLayout.toVariantMap()));
+    invalidTemplates[0] = invalid;
     QVERIFY(!settings.savePaneLayoutTemplates(invalidTemplates).isEmpty());
     QCOMPARE(settings.paneLayoutTemplates(), savedValue);
 

@@ -46,6 +46,32 @@ Item {
         sourceComponent: BranchView {}
     }
 
+    Rectangle {
+        objectName: "floatingPanePlaceholder"
+        anchors.fill: parent
+        visible: root.node && root.node.session && root.tab && root.tab.floatingPaneCount >= 0 && root.tab.isPaneFloating(root.node.session)
+        color: Kirigami.Theme.alternateBackgroundColor
+        border.color: Kirigami.Theme.disabledTextColor
+
+        Column {
+            anchors.centerIn: parent
+            spacing: Kirigami.Units.smallSpacing
+
+            Controls.Label {
+                anchors.horizontalCenter: parent.horizontalCenter
+                text: root.node && root.node.session ? root.node.session.title : ""
+                elide: Text.ElideRight
+                Accessible.ignored: true
+            }
+
+            Controls.Button {
+                anchors.horizontalCenter: parent.horizontalCenter
+                text: KI18n.i18nc("@action:button", "Return to tiled panes")
+                onClicked: if (root.node && root.node.session) root.tab.setPaneFloating(root.node.session, false)
+            }
+        }
+    }
+
     component BranchView: Controls.SplitView {
         id: control
 

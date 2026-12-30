@@ -1489,11 +1489,19 @@ void TabModelTest::workspaceRestoresStackedPresentation()
     QCOMPARE(model.currentTab()->paneCount(), 2);
     QTRY_COMPARE(model.currentSession()->state(), Session::State::Running);
     model.currentTab()->setStacked(true);
+    auto *floatingSession = model.currentTab()->sessionAt(1);
+    QVERIFY(model.currentTab()->setPaneFloating(floatingSession, true));
+    QVERIFY(model.currentTab()->setFloatingPaneGeometry(floatingSession, QRectF{0.2, 0.15, 0.55, 0.6}));
+    QVERIFY(model.currentTab()->setFloatingPanePinned(floatingSession, true));
+    model.currentTab()->setCurrentSession(model.currentTab()->sessionAt(0));
+    model.currentTab()->setFloatingPanesVisible(false);
 
-    const auto name = QStringLiteral("Stacked presentation restore");
+    const auto name = QStringLiteral("Stacked and floating presentation restore");
     const auto document = QJsonDocument::fromJson(model.workspaceDocument(name));
-    QCOMPARE(document.object().value(QStringLiteral("version")).toInt(), 2);
+    QCOMPARE(document.object().value(QStringLiteral("version")).toInt(), 3);
     QCOMPARE(document.object().value(QStringLiteral("tabs")).toArray().first().toObject().value(QStringLiteral("stacked")).toBool(), true);
+    QCOMPARE(document.object().value(QStringLiteral("tabs")).toArray().first().toObject().value(QStringLiteral("floatingPanes")).toArray().size(), 1);
+    QVERIFY(!document.object().value(QStringLiteral("tabs")).toArray().first().toObject().value(QStringLiteral("floatingPanesVisible")).toBool());
     QVERIFY(model.saveWorkspace(name));
     const auto review = model.reviewWorkspace(name);
     QVERIFY(review.value(QStringLiteral("valid")).toBool());
@@ -1503,12 +1511,34 @@ void TabModelTest::workspaceRestoresStackedPresentation()
     QCOMPARE(model.count(), 2);
     QVERIFY(model.currentTab()->stacked());
     QCOMPARE(model.currentTab()->paneCount(), 2);
+    auto *restoredFloating = model.currentTab()->sessionAt(1);
+    QVERIFY(model.currentTab()->isPaneFloating(restoredFloating));
+    QVERIFY(model.currentTab()->floatingPanePinned(restoredFloating));
+    QVERIFY(!model.currentTab()->floatingPanesVisible());
+    QCOMPARE(model.currentTab()->floatingPaneGeometry(restoredFloating), QRectF(0.2, 0.15, 0.55, 0.6));
+
+    QTemporaryDir portable;
+    QVERIFY(portable.isValid());
+    const auto url = QUrl::fromLocalFile(portable.filePath(QStringLiteral("floating-layout.json")));
+    QVERIFY(model.exportWorkspace(name, revision, url));
+    const auto importedName = QStringLiteral("Imported floating presentation");
+    const auto importReview = model.reviewWorkspaceImport(importedName, url);
+    QVERIFY(importReview.value(QStringLiteral("valid")).toBool());
+    QVERIFY(model.importWorkspace(importedName, url, importReview.value(QStringLiteral("revision")).toString(), false));
+    const auto imported = model.reviewWorkspace(importedName);
+    QVERIFY(imported.value(QStringLiteral("valid")).toBool());
+    QVERIFY(model.restoreWorkspace(importedName, imported.value(QStringLiteral("revision")).toString(), false));
+    QVERIFY(model.currentTab()->stacked());
+    QVERIFY(model.currentTab()->isPaneFloating(model.currentTab()->sessionAt(1)));
+    QVERIFY(model.currentTab()->floatingPanePinned(model.currentTab()->sessionAt(1)));
+    QVERIFY(!model.currentTab()->floatingPanesVisible());
 
     auto legacy = document.object();
     legacy.insert(QStringLiteral("version"), 1);
     auto entries = legacy.value(QStringLiteral("tabs")).toArray();
     auto entry = entries.first().toObject();
     entry.remove(QStringLiteral("stacked"));
+    entry.remove(QStringLiteral("floatingPanes"));
     entries[0] = entry;
     legacy.insert(QStringLiteral("tabs"), entries);
     const auto legacyBytes = QJsonDocument(legacy).toJson(QJsonDocument::Compact);
@@ -1517,6 +1547,7 @@ void TabModelTest::workspaceRestoresStackedPresentation()
     QVERIFY(model.restoreWorkspaceDocument(legacyBytes, legacyReview.value(QStringLiteral("revision")).toString(), false));
     QVERIFY(!model.currentTab()->stacked());
     QVERIFY(model.removeWorkspace(name, revision));
+    QVERIFY(model.removeWorkspace(importedName, imported.value(QStringLiteral("revision")).toString()));
 }
 
 void TabModelTest::workspaceCrashRecovery()

@@ -103,6 +103,18 @@ cycling pane focus reveals that session; every other shell keeps running.
 Stacked presentation is included in saved workspaces and crash checkpoints.
 Older version-1 workspace files open in split view.
 
+Use **Float Pane** in a pane header, the pane menu or the action palette to
+lift the focused live pane above its tiled slot. Drag its title bar to move it
+and its lower-right handle to resize it. **Tile Pane** returns it to the same
+slot. **Show or Hide Floating Panes** hides unpinned floats while their shells
+keep running; **Pin Floating Pane** keeps the focused float visible during that
+hide. Saved templates and version-3 workspace and recovery files preserve
+floating geometry and pin state. Version-1 and version-2 workspace files remain
+readable. For keyboard control, find **Move Floating Pane** and **Resize
+Floating Pane** actions in the palette or assign their directional actions in a
+custom keyboard mode. Each move or resize changes the position or size by a
+bounded five percent step and participates in pane-layout undo and redo.
+
 Use **Switch Workspace** on a saved set to open its layout as a new running
 group and hide the currently visible group. **Open New Windows** remains
 available when you want both groups visible. Hidden groups keep their original
