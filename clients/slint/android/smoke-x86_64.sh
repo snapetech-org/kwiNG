@@ -43,7 +43,10 @@ avdmanager create avd --force --name "$avd_name" \
 emulator -avd "$avd_name" -no-window -no-audio -no-boot-anim \
     -gpu swiftshader_indirect -no-snapshot -wipe-data >"$emulator_log" 2>&1 &
 emulator_pid=$!
-adb wait-for-device
+if ! timeout 90s adb wait-for-device; then
+    echo "Android emulator did not connect to ADB within 90 seconds" >&2
+    exit 1
+fi
 
 boot_completed=
 for _ in $(seq 1 120); do
@@ -56,10 +59,10 @@ if [[ "$boot_completed" != 1 ]]; then
     exit 1
 fi
 
-adb install -r "$apk"
-adb shell am start -W -n io.github.snapetech_org.kwing/.MainActivity
+timeout 120s adb install -r "$apk"
+timeout 30s adb shell am start -W -n io.github.snapetech_org.kwing/.MainActivity
 sleep 3
-if ! adb shell pidof io.github.snapetech_org.kwing >/dev/null; then
+if ! timeout 10s adb shell pidof io.github.snapetech_org.kwing >/dev/null; then
     echo "kwiNG did not remain running after launch in the Android emulator" >&2
     exit 1
 fi
