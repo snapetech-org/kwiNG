@@ -318,6 +318,34 @@ def prompt_worker(marker):
     return 0
 
 
+def workload_failure_diagnostics(proc, marker, trace_file=None, psutil_module=None):
+    diagnostics = {
+        "launcher_returncode": proc.poll(),
+        "worker_started": (marker / "started").exists(),
+        "marker_files": sorted(path.name for path in marker.iterdir()),
+    }
+    error_path = marker / "error"
+    if error_path.is_file():
+        diagnostics["worker_error"] = error_path.read_text(errors="replace")
+
+    if psutil_module is not None and proc.poll() is None:
+        try:
+            launcher = psutil_module.Process(proc.pid)
+            processes = [launcher, *launcher.children(recursive=True)]
+            diagnostics["process_tree"] = [
+                {"pid": process.pid, "name": process.name(), "status": process.status()}
+                for process in processes
+            ]
+        except (psutil_module.NoSuchProcess, psutil_module.AccessDenied):
+            diagnostics["process_tree"] = []
+
+    if trace_file is not None:
+        trace_file.flush()
+        trace_file.seek(0)
+        diagnostics["stderr_tail"] = trace_file.read().splitlines()[-32:]
+    return diagnostics
+
+
 def run(
     adapter,
     template,
@@ -366,21 +394,22 @@ def run(
             if trace_file is not None:
                 trace_file.close()
             raise
-        maximum_rss=0; cpu_by_pid={}; touched=set(); start=None; completion=None; result=None
+        maximum_rss=0; cpu_by_pid={}; touched=set(); start=None; completion=None; result=None; worker_error=None
         phases = {"pre_output": [], "writing": [], "settled": []}
         deadline=time.monotonic()+timeout
         try:
             while time.monotonic()<deadline:
                 if (marker/"error").exists():
-                    if trace_file is not None:
-                        trace_file.close()
-                    return {"status":"invalid","reason":(marker/"error").read_text()}
+                    worker_error=(marker/"error").read_text(errors="replace")
+                    break
                 if (marker/"started").exists() and start is None:
                     try: start=int((marker/"started").read_text())
                     except ValueError: pass
                 if completion is None and (marker/"result.json").exists():
                     completion=time.monotonic()
                     result=json.loads((marker/"result.json").read_text())
+                if completion is None and proc.poll() is not None:
+                    break
                 if psutil and attributable:
                     try:
                         main=psutil.Process(proc.pid)
@@ -418,6 +447,11 @@ def run(
                     except (psutil.NoSuchProcess,psutil.AccessDenied): pass
                 if completion is not None and time.monotonic()-completion >= (2.4 if profile else 0.55): break
                 time.sleep(0.025)
+            failure_diagnostics = (
+                workload_failure_diagnostics(proc, marker, trace_file, psutil)
+                if worker_error is not None or result is None or start is None
+                else None
+            )
         finally:
             # Only stop a launcher process we created, never kill a preexisting
             # terminal server or someone else's sessions.
@@ -429,10 +463,21 @@ def run(
                     except subprocess.TimeoutExpired: proc.kill();proc.wait()
             if trace_file is not None:
                 trace_file.flush()
+        if worker_error is not None:
+            if trace_file is not None:
+                trace_file.close()
+            return {"status":"invalid","reason":worker_error,"diagnostics":failure_diagnostics}
         if result is None or start is None:
             if trace_file is not None:
                 trace_file.close()
-            return {"status":"timeout","reason":"no terminal workload completion"}
+            returncode = failure_diagnostics["launcher_returncode"]
+            if returncode is not None:
+                reason = f"launcher exited with code {returncode} before terminal workload completion"
+                status = "error"
+            else:
+                reason = "no terminal workload completion before timeout"
+                status = "timeout"
+            return {"status":status,"reason":reason,"diagnostics":failure_diagnostics}
         if result["writer_ns"]<=0: return {"status":"invalid","reason":"invalid monotonic interval"}
         row = {"status":"ok","startup_to_child_ms":(start-before)/1e6,"writer_ms":result["writer_ns"]/1e6,
                 "writer_mib_s":result["bytes"]/1048576/(result["writer_ns"]/1e9),

@@ -174,6 +174,43 @@ class Test(unittest.TestCase):
             self.assertEqual(measured["startup_phases"]["first-prompt-to-frame"],
                              {"kind": "duration", "ms": 15.625})
 
+    def test_launcher_exit_before_workload_is_reported_without_waiting_for_timeout(self):
+        import time
+
+        started = time.monotonic()
+        measured = q.run(
+            "exiting-launcher",
+            [sys.executable, "-c", "raise SystemExit(23)", "{child}"],
+            "plain",
+            1,
+            15,
+            False,
+            trace_startup=True,
+        )
+        self.assertEqual(measured["status"], "error")
+        self.assertEqual(measured["diagnostics"]["launcher_returncode"], 23)
+        self.assertFalse(measured["diagnostics"]["worker_started"])
+        self.assertLess(time.monotonic() - started, 3)
+
+    def test_timeout_keeps_marker_and_stderr_diagnostics(self):
+        measured = q.run(
+            "stalled-launcher",
+            [
+                sys.executable,
+                "-c",
+                "import time; print('fixture-stall', file=__import__('sys').stderr, flush=True); time.sleep(5)",
+                "{child}",
+            ],
+            "plain",
+            1,
+            0.1,
+            False,
+            trace_startup=True,
+        )
+        self.assertEqual(measured["status"], "timeout")
+        self.assertFalse(measured["diagnostics"]["worker_started"])
+        self.assertIn("fixture-stall", measured["diagnostics"]["stderr_tail"])
+
     def test_cli_trace_startup_is_limited_to_kwing_and_summarized(self):
         with tempfile.TemporaryDirectory() as folder:
             output = Path(folder) / "trace.json"
