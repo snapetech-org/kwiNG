@@ -29,8 +29,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: slint-bsd-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: false
+  group: check-slint-bsd-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'pull_request_target' || (github.event_name == 'push' && github.ref_type == 'branch') }}
 
 jobs:
   freebsd:

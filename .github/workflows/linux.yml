@@ -18,9 +18,14 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: check-linux-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || 'automatic' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'pull_request_target' || (github.event_name == 'push' && github.ref_type == 'branch') }}
+
 jobs:
   linux:
     if: ${{ !inputs.recovery_run && !inputs.recovery_tag }}
+    timeout-minutes: 120
     runs-on: ubuntu-latest
     container:
       image: archlinux:base-devel
@@ -141,6 +146,7 @@ jobs:
           if-no-files-found: error
 
   qmltc:
+    timeout-minutes: 120
     runs-on: ubuntu-latest
     container:
       image: archlinux:base-devel
@@ -183,6 +189,7 @@ jobs:
        (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' &&
         (inputs.recovery_run || inputs.recovery_tag)))
     needs: [linux, deb, appimage]
+    timeout-minutes: 120
     runs-on: ubuntu-latest
     permissions:
       actions: read
