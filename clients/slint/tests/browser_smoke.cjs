@@ -252,7 +252,14 @@ async function main() {
         await page.locator("#kwing-ssh-port").fill("22");
         await page.locator("#kwing-ssh-user").fill("browser-test");
         await page.locator("#kwing-ssh-fingerprint").fill(`SHA256:${"a".repeat(43)}`);
+        await page.locator("#kwing-ssh-password").fill("must-not-reach-the-gateway");
         await page.getByRole("checkbox", { name: "Use keyboard-interactive / MFA" }).check();
+        await page.getByRole("checkbox", { name: "Start this as a private session" }).check();
+        await page.waitForFunction(() => document.getElementById("kwing-save-profile")?.disabled === true);
+        await page.waitForFunction(() => {
+            const password = document.getElementById("kwing-ssh-password");
+            return password?.value === "" && password.closest("label")?.hidden === true;
+        });
         await page.getByRole("button", { name: "Connect", exact: true }).click();
         const authenticationDialog = page.getByRole("dialog", { name: "SSH authentication challenge" });
         await authenticationDialog.waitFor({ state: "visible" });
@@ -263,10 +270,22 @@ async function main() {
         await page.getByRole("button", { name: "Continue" }).click();
         await page.waitForFunction(() => window.__kwingGatewayAuthResponse?.response === "843921");
         await page.waitForFunction(() => window.__kwingGatewayConnectRequest?.authentication === "keyboard-interactive");
+        assert.equal(await page.evaluate(() => window.__kwingGatewayConnectRequest.password), "");
         assert.deepEqual(await page.evaluate(() => window.__kwingGatewayAuthResponse), {
             type: "auth-response",
             response: "843921",
         });
+        assert.match(await page.locator("#kwing-session-status").textContent(), /Private session/);
+        assert.equal(await page.evaluate(() => localStorage.getItem("kwing-slint.known-host-keys")), null);
+        const privateToggle = page.getByRole("button", { name: "Private session", exact: true });
+        await privateToggle.waitFor({ state: "visible" });
+        assert.equal(await privateToggle.getAttribute("aria-pressed"), "true");
+        await privateToggle.click();
+        const publicToggle = page.getByRole("button", { name: "Mark session private", exact: true });
+        await publicToggle.waitFor({ state: "visible" });
+        assert.equal(await publicToggle.getAttribute("aria-pressed"), "false");
+        await publicToggle.click();
+        await page.getByRole("button", { name: "Private session", exact: true }).waitFor({ state: "visible" });
         await authenticationDialog.waitFor({ state: "hidden" });
 
         const tvPage = await browser.newPage({

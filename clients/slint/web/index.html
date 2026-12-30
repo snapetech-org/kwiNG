@@ -249,6 +249,7 @@
       <button id="kwing-open-connection" type="button">Connect SSH</button>
       <button id="kwing-cancel-connection" type="button" hidden>Cancel connection</button>
       <button id="kwing-request-disconnect" type="button" hidden>Disconnect</button>
+      <button id="kwing-toggle-private-session" type="button" hidden aria-pressed="false">Mark session private</button>
       <button id="kwing-open-terminal-input" type="button" hidden>Type to terminal</button>
       <button id="kwing-history-older" type="button" aria-label="Show older terminal output">Older ↑</button>
       <button id="kwing-history-newer" type="button" aria-label="Show newer terminal output">Newer ↓</button>
@@ -322,6 +323,8 @@
         </label>
         <button id="kwing-load-host-key" type="button">Use saved host key</button>
         <label id="kwing-ssh-keyboard-interactive-label" for="kwing-ssh-keyboard-interactive"><input id="kwing-ssh-keyboard-interactive" type="checkbox" /> Use keyboard-interactive / MFA</label>
+        <label for="kwing-ssh-private-session"><input id="kwing-ssh-private-session" type="checkbox" /> Start this as a private session</label>
+        <p>Private sessions do not save their host key or connection details, and are omitted from workspace recovery. Existing saved data is unchanged.</p>
         <label for="kwing-ssh-password">SSH password
           <input id="kwing-ssh-password" type="password" autocomplete="current-password" />
         </label>

@@ -448,6 +448,11 @@ fn install_profile_callbacks(window: &MainWindow) {
             let Some(window) = save_window.upgrade() else {
                 return;
             };
+            if window.get_ssh_private_session() || window.get_active_session_private() {
+                window
+                    .set_status("Connection profiles are not saved for a private session.".into());
+                return;
+            }
             let Ok(port) = port.as_str().trim().parse::<u16>() else {
                 window.set_status("Enter a valid SSH port before saving the profile.".into());
                 return;
@@ -1097,6 +1102,32 @@ mod accessibility_tests {
         assert_eq!(
             profile_name.accessible_id().unwrap().as_str(),
             "ssh-profile-name"
+        );
+
+        let private_session =
+            ElementHandle::find_by_accessible_label(
+                &window,
+                "Do not save this session's host key, password, connection profile, or workspace recovery details",
+            )
+            .next()
+            .expect("private SSH session option");
+        assert_eq!(
+            private_session.accessible_role(),
+            Some(AccessibleRole::Checkbox)
+        );
+        assert_eq!(
+            private_session.accessible_id().unwrap().as_str(),
+            "ssh-private-session"
+        );
+
+        window.set_session_active(true);
+        let private_toggle =
+            ElementHandle::find_by_accessible_label(&window, "Mark this session private")
+                .next()
+                .expect("active session privacy control");
+        assert_eq!(
+            private_toggle.accessible_id().unwrap().as_str(),
+            "session-private-toggle"
         );
     }
 

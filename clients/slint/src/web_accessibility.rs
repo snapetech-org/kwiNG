@@ -340,6 +340,7 @@ use wasm_bindgen::{JsCast, closure::Closure, prelude::*};
             if (transcript) transcript.focus();
         });
         button("kwing-cancel-connection-panel", () => dispatch("cancel"));
+        button("kwing-toggle-private-session", () => dispatch("session-private-toggle"));
         button("kwing-load-host-key", () => dispatch("lookup-host-key", {
             host: value("kwing-ssh-host"),
             port: value("kwing-ssh-port"),
@@ -426,6 +427,11 @@ use wasm_bindgen::{JsCast, closure::Closure, prelude::*};
                 value: event.target.checked ? "true" : "false",
             });
         });
+        const privateSession = document.getElementById("kwing-ssh-private-session");
+        if (privateSession) privateSession.addEventListener("change", event => dispatch("field-update", {
+            field: "kwing-ssh-private-session",
+            value: event.target.checked ? "true" : "false",
+        }));
 
         installRemoteNavigation();
         panel.addEventListener("submit", event => {
@@ -439,6 +445,7 @@ use wasm_bindgen::{JsCast, closure::Closure, prelude::*};
                 fingerprint: value("kwing-ssh-fingerprint"),
                 password: value("kwing-ssh-password"),
                 keyboardInteractive: document.getElementById("kwing-ssh-keyboard-interactive")?.checked ? "true" : "false",
+                privateSession: document.getElementById("kwing-ssh-private-session")?.checked ? "true" : "false",
             });
             setValue("kwing-gateway-token", "");
             setValue("kwing-ssh-password", "");
@@ -469,12 +476,12 @@ use wasm_bindgen::{JsCast, closure::Closure, prelude::*};
     }
 
     export function installConnectionActionEvents(callback) {
-        for (const name of ["open", "cancel", "submit", "field-update", "lookup-host-key", "disconnect-request", "keep", "confirm-disconnect", "authentication-submit", "authentication-cancel", "history-page", "review-open", "search-open", "search-close", "search-query", "search-next", "zoom", "terminal-text", "terminal-paste", "terminal-key", "terminal-key-repeat", "terminal-key-release", "profile-load", "profile-save", "profile-remove", "profile-export", "profile-transfer-update", "profile-import"]) {
+        for (const name of ["open", "cancel", "submit", "field-update", "lookup-host-key", "disconnect-request", "session-private-toggle", "keep", "confirm-disconnect", "authentication-submit", "authentication-cancel", "history-page", "review-open", "search-open", "search-close", "search-query", "search-next", "zoom", "terminal-text", "terminal-paste", "terminal-key", "terminal-key-repeat", "terminal-key-release", "profile-load", "profile-save", "profile-remove", "profile-export", "profile-transfer-update", "profile-import"]) {
             window.addEventListener(`kwing-connection-${name}`, callback);
         }
     }
 
-    export function updateConnectionControls(panelVisible, connecting, sessionActive, disconnectReview, reviewVisible, status, portError, sessionTitle, host, port, username, fingerprint, gatewayUrl, keyboardInteractive, authenticationVisible, authenticationName, authenticationInstructions, authenticationPrompt, authenticationEcho, searchVisible, searchQuery, searchStatus, profilesJson = "[]", selectedProfile = "", profileTransferJson = "") {
+    export function updateConnectionControls(panelVisible, connecting, sessionActive, activeSessionPrivate, sshPrivateSession, disconnectReview, reviewVisible, status, portError, sessionTitle, host, port, username, fingerprint, gatewayUrl, keyboardInteractive, authenticationVisible, authenticationName, authenticationInstructions, authenticationPrompt, authenticationEcho, searchVisible, searchQuery, searchStatus, profilesJson = "[]", selectedProfile = "", profileTransferJson = "") {
         const panel = document.getElementById("kwing-connection-panel");
         const disconnectPanel = document.getElementById("kwing-disconnect-panel");
         const authenticationPanel = document.getElementById("kwing-authentication-panel");
@@ -484,14 +491,21 @@ use wasm_bindgen::{JsCast, closure::Closure, prelude::*};
         const open = document.getElementById("kwing-open-connection");
         const cancel = document.getElementById("kwing-cancel-connection");
         const disconnect = document.getElementById("kwing-request-disconnect");
+        const privateToggle = document.getElementById("kwing-toggle-private-session");
         const submit = document.getElementById("kwing-submit-connection");
         const keyboardInteractiveInput = document.getElementById("kwing-ssh-keyboard-interactive");
+        const privateSessionInput = document.getElementById("kwing-ssh-private-session");
+        const saveProfile = document.getElementById("kwing-save-profile");
         const passwordInput = document.getElementById("kwing-ssh-password");
         if (keyboardInteractiveInput && keyboardInteractiveInput.checked !== keyboardInteractive) {
             keyboardInteractiveInput.checked = keyboardInteractive;
         }
         const passwordLabel = passwordInput?.closest("label");
         if (passwordLabel) passwordLabel.hidden = keyboardInteractive;
+        if (privateSessionInput && privateSessionInput.checked !== sshPrivateSession) {
+            privateSessionInput.checked = sshPrivateSession;
+        }
+        if (saveProfile) saveProfile.disabled = sshPrivateSession || activeSessionPrivate;
         const modalVisible = panelVisible || disconnectReview || reviewVisible || authenticationVisible;
         const backdrop = document.getElementById("kwing-modal-backdrop");
         const controls = document.getElementById("kwing-browser-controls");
@@ -561,6 +575,11 @@ use wasm_bindgen::{JsCast, closure::Closure, prelude::*};
         if (openTerminalInput) openTerminalInput.hidden = !sessionActive;
         if (cancel) cancel.hidden = !connecting;
         if (disconnect) disconnect.hidden = !sessionActive;
+        if (privateToggle) {
+            privateToggle.hidden = !sessionActive;
+            privateToggle.textContent = activeSessionPrivate ? "Private session" : "Mark session private";
+            privateToggle.setAttribute("aria-pressed", String(activeSessionPrivate));
+        }
         if (submit) submit.disabled = connecting || sessionActive;
         if (sessionStatusElement) {
             const sessionStatus = connecting
@@ -568,7 +587,9 @@ use wasm_bindgen::{JsCast, closure::Closure, prelude::*};
                 : sessionActive
                     ? `Connected: ${sessionTitle}`
                     : status;
-            if (sessionStatusElement.textContent !== sessionStatus) sessionStatusElement.textContent = sessionStatus;
+            const privateStatus = activeSessionPrivate ? " · Private session; session-specific details are not saved" : "";
+            const announcedStatus = `${sessionStatus}${privateStatus}`;
+            if (sessionStatusElement.textContent !== announcedStatus) sessionStatusElement.textContent = announcedStatus;
         }
         if (panel) {
             panel.hidden = !panelVisible;
@@ -801,6 +822,8 @@ extern "C" {
         panel_visible: bool,
         connecting: bool,
         session_active: bool,
+        active_session_private: bool,
+        ssh_private_session: bool,
         disconnect_review: bool,
         review_visible: bool,
         status: &str,
@@ -1057,6 +1080,7 @@ pub fn install_connection_events(window: &super::MainWindow) {
                     "kwing-ssh-keyboard-interactive" => {
                         window.set_use_ssh_keyboard_interactive(value == "true")
                     }
+                    "kwing-ssh-private-session" => window.set_ssh_private_session(value == "true"),
                     _ => {}
                 }
             }
@@ -1077,6 +1101,7 @@ pub fn install_connection_events(window: &super::MainWindow) {
                 let username = field("username");
                 let fingerprint = field("fingerprint");
                 let keyboard_interactive = field("keyboardInteractive") == "true";
+                let private_session = field("privateSession") == "true";
                 let password = if keyboard_interactive {
                     String::new()
                 } else {
@@ -1089,6 +1114,7 @@ pub fn install_connection_events(window: &super::MainWindow) {
                 window.set_ssh_user(username.clone().into());
                 window.set_ssh_fingerprint(fingerprint.clone().into());
                 window.set_use_ssh_keyboard_interactive(keyboard_interactive);
+                window.set_ssh_private_session(private_session);
                 window.set_ssh_password(password.clone().into());
                 window.invoke_connect_ssh(
                     gateway_url.into(),
@@ -1103,6 +1129,7 @@ pub fn install_connection_events(window: &super::MainWindow) {
                     false,
                     "".into(),
                     false,
+                    private_session,
                 );
             }
             "kwing-connection-lookup-host-key" => {
@@ -1134,6 +1161,9 @@ pub fn install_connection_events(window: &super::MainWindow) {
                     window.invoke_open_disconnect_review();
                 }
             }
+            "kwing-connection-session-private-toggle" => {
+                window.invoke_set_active_session_private(!window.get_active_session_private());
+            }
             "kwing-connection-keep" => window.invoke_keep_session(),
             "kwing-connection-confirm-disconnect" => {
                 window.invoke_keep_session();
@@ -1153,6 +1183,8 @@ pub fn sync_connection_controls(window: &super::MainWindow) {
         window.get_connection_panel_visible(),
         window.get_connecting(),
         window.get_session_active(),
+        window.get_active_session_private(),
+        window.get_ssh_private_session(),
         window.get_disconnect_review(),
         window.get_review_visible(),
         window.get_status().as_str(),

@@ -37,7 +37,7 @@ fn register_window(window: &MainWindow, workspace: &Rc<RefCell<NativeWorkspace>>
     });
 }
 
-fn capture_windows() -> Vec<workspace_sets::WindowLayout> {
+fn capture_windows() -> (Vec<workspace_sets::WindowLayout>, usize) {
     NATIVE_WINDOWS.with(|windows| {
         let mut windows = windows.borrow_mut();
         windows.retain(|entry| {
@@ -47,7 +47,8 @@ fn capture_windows() -> Vec<workspace_sets::WindowLayout> {
                 .is_some_and(|window| window.window().is_visible())
                 && entry.workspace.upgrade().is_some()
         });
-        windows
+        let mut private_windows_excluded = 0;
+        let layouts = windows
             .iter()
             .filter_map(|entry| {
                 let window = entry.window.upgrade()?;
@@ -56,19 +57,31 @@ fn capture_windows() -> Vec<workspace_sets::WindowLayout> {
                 }
                 let workspace = entry.workspace.upgrade()?;
                 let workspace = workspace.borrow();
-                let pane_ids = workspace.pane_ids();
-                let (root, active_pane) = workspace.layout_template();
-                let local_shell_panes = pane_ids
-                    .iter()
-                    .map(|id| workspace.tab(*id).is_some_and(NativeTab::is_local_shell))
-                    .collect();
-                Some(workspace_sets::WindowLayout {
-                    root,
-                    active_pane,
-                    local_shell_panes,
-                })
+                if workspace.has_private_session() {
+                    private_windows_excluded += 1;
+                    return None;
+                }
+                capture_window_layout(&workspace)
             })
-            .collect()
+            .collect();
+        (layouts, private_windows_excluded)
+    })
+}
+
+fn capture_window_layout(workspace: &NativeWorkspace) -> Option<workspace_sets::WindowLayout> {
+    if workspace.has_private_session() {
+        return None;
+    }
+    let pane_ids = workspace.pane_ids();
+    let (root, active_pane) = workspace.layout_template();
+    let local_shell_panes = pane_ids
+        .iter()
+        .map(|id| workspace.tab(*id).is_some_and(NativeTab::is_local_shell))
+        .collect();
+    Some(workspace_sets::WindowLayout {
+        root,
+        active_pane,
+        local_shell_panes,
     })
 }
 
@@ -81,7 +94,7 @@ fn save_recovery_snapshot() {
             workspace_sets::clear_recovery();
             return;
         }
-        let windows = capture_windows();
+        let (windows, _) = capture_windows();
         if windows.is_empty() {
             workspace_sets::clear_recovery();
         } else {
@@ -120,6 +133,7 @@ pub struct NativeTab {
     pub previous_state: Option<TransportState>,
     pub previous_size: (u16, u16),
     pub search_query: String,
+    pub private_session: bool,
 }
 
 impl NativeTab {
@@ -138,6 +152,7 @@ impl NativeTab {
             previous_state: None,
             previous_size: size,
             search_query: String::new(),
+            private_session: false,
         }
     }
 
@@ -153,6 +168,14 @@ impl NativeTab {
         self.transport
             .as_ref()
             .is_some_and(|transport| transport.is_local_shell())
+    }
+
+    fn display_title(&self) -> String {
+        if self.private_session {
+            format!("{} · Private", self.title)
+        } else {
+            self.title.clone()
+        }
     }
 
     pub fn reset(
@@ -171,6 +194,7 @@ impl NativeTab {
         self.previous_state = None;
         self.previous_size = size;
         self.search_query.clear();
+        self.private_session = false;
     }
 
     fn stop_transport_preserving_output(&mut self) {
@@ -252,6 +276,19 @@ impl NativeWorkspace {
 
     pub fn tabs_mut(&mut self) -> &mut [NativeTab] {
         &mut self.tabs
+    }
+
+    pub fn has_private_session(&self) -> bool {
+        self.tabs.iter().any(|tab| tab.private_session)
+    }
+
+    pub fn set_active_private_session(&mut self, private: bool) -> bool {
+        let active = self.active_mut();
+        if active.transport.is_none() {
+            return false;
+        }
+        active.private_session = private;
+        true
     }
 
     fn needs_close_confirmation(&self) -> bool {
@@ -506,6 +543,8 @@ struct PendingSession {
     known_host_pin: Option<(String, u16, String)>,
     target: i32,
     remembered_password: Option<RememberedPassword>,
+    private_session: bool,
+    previous_private_session: bool,
 }
 
 pub fn run(window: &MainWindow) -> anyhow::Result<slint::Timer> {
@@ -521,7 +560,7 @@ fn run_with_layout(
     use crate::session::{AuthenticationMethod, spawn_ssh_session};
 
     let pending_recovery = if restore_layout.is_none()
-        && capture_windows().is_empty()
+        && capture_windows().0.is_empty()
         && crate::appearance::workspace_recovery_enabled()
     {
         workspace_sets::load_recovery()
@@ -599,15 +638,31 @@ fn run_with_layout(
         let Some(window) = save_set_window.upgrade() else {
             return;
         };
+        let (windows, private_windows_excluded) = capture_windows();
         let set = workspace_sets::WorkspaceSet {
             name: name.to_string(),
-            windows: capture_windows(),
+            windows,
         };
+        if set.windows.is_empty() {
+            window.set_workspace_set_status(
+                "No workspace windows were saved because private sessions are excluded.".into(),
+            );
+            return;
+        }
+        let saved_window_count = set.windows.len();
         match workspace_sets::save(set) {
             Ok(()) => {
                 refresh_saved_workspace_sets(&window);
                 window.set_selected_workspace_set(name.clone());
-                window.set_workspace_set_status("Saved the visible window layouts.".into());
+                let status = if private_windows_excluded == 0 {
+                    "Saved the visible window layouts.".to_string()
+                } else {
+                    format!(
+                        "Saved {} non-private window layout(s); excluded {} private window(s).",
+                        saved_window_count, private_windows_excluded
+                    )
+                };
+                window.set_workspace_set_status(status.into());
             }
             Err(error) => window.set_workspace_set_status(error.into()),
         }
@@ -1486,6 +1541,8 @@ fn run_with_layout(
                         known_host_pin: None,
                         target: id,
                         remembered_password: None,
+                        private_session: false,
+                        previous_private_session: false,
                     });
                     window.set_connecting(true);
                 }
@@ -1573,7 +1630,8 @@ fn run_with_layout(
               use_keyboard_interactive,
               use_private_key,
               private_key_passphrase,
-              remember_password| {
+              remember_password,
+              private_session| {
             let Some(window) = connect_window.upgrade() else {
                 return;
             };
@@ -1608,6 +1666,10 @@ fn run_with_layout(
             let label = format!("SSH · {username}@{host}:{port}");
             let (rows, cols) = terminal_grid(&window);
             let target = connect_workspace.borrow().active_id();
+            let previous_private_session = connect_workspace
+                .borrow()
+                .tab(target)
+                .is_some_and(|tab| tab.private_session);
             let private_key = connect_private_key.borrow_mut().take();
             window.set_ssh_private_key_selected(false);
             let private_key_passphrase = if use_private_key && !private_key_passphrase.is_empty() {
@@ -1616,6 +1678,7 @@ fn run_with_layout(
                 None
             };
             let remembered_password = (remember_password
+                && !private_session
                 && !password.is_empty()
                 && !use_agent
                 && !use_keyboard_interactive
@@ -1645,12 +1708,17 @@ fn run_with_layout(
                 cols,
             ) {
                 Ok(next) => {
+                    if let Some(tab) = connect_workspace.borrow_mut().tab_mut(target) {
+                        tab.private_session = private_session;
+                    }
                     *connect_pending.borrow_mut() = Some(PendingSession {
                         transport: next,
                         label,
                         known_host_pin: Some((host, port, expected_fingerprint)),
                         target,
                         remembered_password,
+                        private_session,
+                        previous_private_session,
                     });
                     window.set_connecting(true);
                     window.set_ssh_password("".into());
@@ -1705,9 +1773,13 @@ fn run_with_layout(
     window.on_disconnect_session(move || {
         if let Some(mut candidate) = disconnect_pending.borrow_mut().take() {
             candidate.transport.close();
+            if let Some(tab) = disconnect_workspace.borrow_mut().tab_mut(candidate.target) {
+                tab.private_session = candidate.previous_private_session;
+            }
             if let Some(window) = disconnect_window.upgrade() {
                 window.set_connecting(false);
                 window.set_input_error("Connection cancelled".into());
+                refresh_tabs(&window, &mut disconnect_workspace.borrow_mut());
             }
             return;
         }
@@ -1730,6 +1802,29 @@ fn run_with_layout(
         window.set_history_offset(0);
         window.set_status("Session disconnected".into());
         refresh_tabs(&window, &mut disconnect_workspace.borrow_mut());
+    });
+
+    let privacy_workspace = Rc::clone(&workspace);
+    let privacy_window = window.as_weak();
+    window.on_set_active_session_private(move |private| {
+        let Some(window) = privacy_window.upgrade() else {
+            return;
+        };
+        let mut workspace = privacy_workspace.borrow_mut();
+        if !workspace.set_active_private_session(private) {
+            window.set_status("Connect or start a session before changing its privacy.".into());
+            return;
+        }
+        window.set_active_session_private(private);
+        if private {
+            window.set_status(
+                "Private session enabled. New recovery details will not be saved; existing saved SSH details are unchanged.".into(),
+            );
+        } else {
+            window.set_status("Private session disabled.".into());
+        }
+        refresh_tabs(&window, &mut workspace);
+        save_recovery_snapshot();
     });
 
     let callback_search_request = Rc::clone(&search_request);
@@ -1798,6 +1893,8 @@ fn run_with_layout(
                     known_host_pin,
                     target,
                     remembered_password,
+                    private_session,
+                    previous_private_session,
                 }) = timer_pending.borrow_mut().take()
             {
                 window.set_connecting(false);
@@ -1806,9 +1903,15 @@ fn run_with_layout(
                         window.set_authentication_prompt_visible(false);
                         window.set_authentication_response("".into());
                         if known_host_pin.is_some() {
-                            window.set_status("SSH connection established.".into());
+                            window.set_status(if private_session {
+                                "Private SSH session established. Session details will not be saved.".into()
+                            } else {
+                                "SSH connection established.".into()
+                            });
                         }
-                        if let Some((host, port, fingerprint)) = known_host_pin {
+                        if !private_session
+                            && let Some((host, port, fingerprint)) = known_host_pin
+                        {
                             let _ = host_keys::remember(&host, port, &fingerprint);
                         }
                         if let Some(remembered) = remembered_password
@@ -1829,6 +1932,7 @@ fn run_with_layout(
                         let theme = window.get_theme_name();
                         if let Some(tab) = timer_workspace.borrow_mut().tab_mut(target) {
                             tab.reset(label, Some(transport), (rows, cols), theme.as_str());
+                            tab.private_session = private_session;
                             tabs_changed = true;
                             if target == previous_active_id {
                                 changed = true;
@@ -1837,12 +1941,18 @@ fn run_with_layout(
                     }
                     TransportState::Failed(error) => {
                         transport.close();
+                        if let Some(tab) = timer_workspace.borrow_mut().tab_mut(target) {
+                            tab.private_session = previous_private_session;
+                        }
                         window.set_authentication_prompt_visible(false);
                         window.set_authentication_response("".into());
                         window.set_input_error(error.into());
                     }
                     _ => {
                         transport.close();
+                        if let Some(tab) = timer_workspace.borrow_mut().tab_mut(target) {
+                            tab.private_session = previous_private_session;
+                        }
                         window.set_input_error("New session closed during startup".into());
                     }
                 }
@@ -2169,13 +2279,14 @@ fn refresh_tabs(window: &MainWindow, workspace: &mut NativeWorkspace) {
         .iter()
         .map(|tab| WorkspaceTab {
             id: tab.id,
-            title: tab.title.clone().into(),
+            title: tab.display_title().into(),
             active: tab.id == active_id,
             connected: tab.connected(),
         })
         .collect();
     window.set_workspace_tabs(Rc::new(slint::VecModel::from(tabs)).into());
     window.set_active_workspace_tab_id(active_id);
+    window.set_active_session_private(workspace.active().private_session);
     window.set_active_workspace_tab_index(workspace.active_index() as i32);
     window.set_workspace_can_move_left(workspace.active_index() > 0);
     window.set_workspace_can_move_right(workspace.active_index() + 1 < workspace.tabs().len());
@@ -2239,7 +2350,7 @@ fn refresh_workspace_panes(window: &MainWindow, workspace: &mut NativeWorkspace)
         };
         panes.push(WorkspacePane {
             id,
-            title: tab.title.clone().into(),
+            title: tab.display_title().into(),
             active: id == active_id,
             x: rect.x,
             y: rect.y,
@@ -2335,6 +2446,16 @@ mod tests {
             workspace_with_transport(Some(TransportState::Failed("lost".into())))
                 .needs_close_confirmation()
         );
+    }
+
+    #[test]
+    fn private_sessions_are_excluded_from_workspace_recovery() {
+        let mut workspace = workspace_with_transport(Some(TransportState::Running));
+        assert!(capture_window_layout(&workspace).is_some());
+        assert!(workspace.set_active_private_session(true));
+        assert!(capture_window_layout(&workspace).is_none());
+        assert!(workspace.set_active_private_session(false));
+        assert!(capture_window_layout(&workspace).is_some());
     }
 
     #[test]

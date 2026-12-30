@@ -85,6 +85,7 @@ struct BrowserTab {
     previous_state: BrowserState,
     reported_size: Option<(u16, u16)>,
     abort: Option<AbortController>,
+    private_session: bool,
 }
 
 impl BrowserTab {
@@ -103,6 +104,7 @@ impl BrowserTab {
             previous_state: BrowserState::Idle,
             reported_size: None,
             abort: None,
+            private_session: false,
         }
     }
 
@@ -134,6 +136,7 @@ impl BrowserTab {
         self.authentication = None;
         self.search_query.clear();
         self.reported_size = None;
+        self.private_session = false;
     }
 }
 
@@ -407,7 +410,11 @@ fn refresh_tabs(window: &MainWindow, workspace: &BrowserWorkspace) {
             let tab = tab.borrow();
             WorkspaceTab {
                 id: tab.id,
-                title: tab.title.clone().into(),
+                title: if tab.private_session {
+                    format!("{} · Private", tab.title).into()
+                } else {
+                    tab.title.clone().into()
+                },
                 active: tab.id == active_id,
                 connected: tab.state == BrowserState::Running,
             }
@@ -415,6 +422,7 @@ fn refresh_tabs(window: &MainWindow, workspace: &BrowserWorkspace) {
         .collect();
     window.set_workspace_tabs(Rc::new(slint::VecModel::from(tabs)).into());
     window.set_active_workspace_tab_id(active_id);
+    window.set_active_session_private(workspace.active().borrow().private_session);
     window.set_active_workspace_tab_index(workspace.active_index() as i32);
     window.set_workspace_can_move_left(workspace.active_index() > 0);
     window.set_workspace_can_move_right(workspace.active_index() + 1 < workspace.tabs.len());
@@ -473,7 +481,11 @@ fn refresh_workspace_panes(window: &MainWindow, workspace: &BrowserWorkspace) {
         };
         panes.push(WorkspacePane {
             id,
-            title: tab.title.clone().into(),
+            title: if tab.private_session {
+                format!("{} · Private", tab.title).into()
+            } else {
+                tab.title.clone().into()
+            },
             active: id == active_id,
             x: rect.x,
             y: rect.y,
@@ -488,6 +500,7 @@ fn refresh_workspace_panes(window: &MainWindow, workspace: &BrowserWorkspace) {
 
 fn show_active_tab(window: &MainWindow, tab: &mut BrowserTab) {
     window.set_session_title(tab.title.clone().into());
+    window.set_active_session_private(tab.private_session);
     window.set_connecting(tab.state == BrowserState::Connecting || tab.authentication.is_some());
     window.set_session_active(tab.state == BrowserState::Running);
     if let Some(prompt) = &tab.authentication {
@@ -1024,7 +1037,8 @@ pub fn run(window: &MainWindow) -> slint::Timer {
               use_keyboard_interactive,
               use_private_key,
               private_key_passphrase,
-              _remember_password| {
+              _remember_password,
+              private_session| {
             let Some(window) = connect_window.upgrade() else { return };
             window.set_ssh_password("".into());
             window.set_gateway_token("".into());
@@ -1087,6 +1101,7 @@ pub fn run(window: &MainWindow) -> slint::Timer {
                     (rows, columns),
                     theme.as_str(),
                 );
+            target.borrow_mut().private_session = private_session;
             target.borrow_mut().abort = Some(controller);
             window.set_session_title(label.into());
             window.set_connecting(true);
@@ -1159,6 +1174,7 @@ pub fn run(window: &MainWindow) -> slint::Timer {
                 let pin_host = host.clone();
                 let pin_port = port;
                 let pin_fingerprint = expected_fingerprint.clone();
+                let save_host_pin = !private_session;
                 let request = match serde_json::to_string(&serde_json::json!({
                     "host": host,
                     "port": port,
@@ -1201,7 +1217,9 @@ pub fn run(window: &MainWindow) -> slint::Timer {
                                     "running" => {
                                         tab.state = BrowserState::Running;
                                         tab.authentication = None;
-                                        let _ = host_keys::remember(&pin_host, pin_port, &pin_fingerprint);
+                                        if save_host_pin {
+                                            let _ = host_keys::remember(&pin_host, pin_port, &pin_fingerprint);
+                                        }
                                     }
                                     "authentication" => {
                                         tab.state = BrowserState::Connecting;
@@ -1315,6 +1333,29 @@ pub fn run(window: &MainWindow) -> slint::Timer {
         window.set_search_status("".into());
         window.invoke_dismiss_review();
         refresh_tabs(&window, &disconnect_workspace.borrow());
+    });
+
+    let privacy_workspace = Rc::clone(&workspace);
+    let privacy_window = window.as_weak();
+    window.on_set_active_session_private(move |private| {
+        let Some(window) = privacy_window.upgrade() else {
+            return;
+        };
+        let tab = privacy_workspace.borrow().active();
+        let mut tab = tab.borrow_mut();
+        if tab.state != BrowserState::Running {
+            window.set_status("Connect a session before changing its privacy.".into());
+            return;
+        }
+        tab.private_session = private;
+        window.set_active_session_private(private);
+        window.set_status(if private {
+            "Private session enabled. Existing saved host keys are unchanged.".into()
+        } else {
+            "Private session disabled.".into()
+        });
+        drop(tab);
+        refresh_tabs(&window, &privacy_workspace.borrow());
     });
 
     let weak_window = window.as_weak();
@@ -1445,6 +1486,7 @@ pub fn run(window: &MainWindow) -> slint::Timer {
             let mut active = active.borrow_mut();
             window.set_connecting(active.state == BrowserState::Connecting);
             window.set_session_active(active.state == BrowserState::Running);
+            window.set_active_session_private(active.private_session);
             if active_changed {
                 window.set_session_title(active.title.clone().into());
                 window.set_history_offset(
