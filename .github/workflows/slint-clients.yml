@@ -69,6 +69,7 @@ jobs:
           test -n "$bundle"
           flatpak install --user --assumeyes --noninteractive --bundle "$bundle"
           bash clients/slint/tests/smoke-linux-flatpak.sh org.snapetech.kwing
+          bash clients/slint/tests/smoke-linux-flatpak-wayland.sh org.snapetech.kwing
       - name: Upload Flatpak bundle
         if: runner.os == 'Linux'
         uses: actions/upload-artifact@v4
@@ -313,6 +314,9 @@ jobs:
       - name: Build browser client
         working-directory: clients/slint
         run: wasm-pack build --target web --release --out-dir web/pkg
+      - name: Test browser Kitty graphics and animation clock
+        working-directory: clients/slint
+        run: wasm-pack test --node
       - name: Install headless Slint input test packages
         run: npm install --prefix "$RUNNER_TEMP/kwing-slint-test" --no-save --no-package-lock --no-audit --no-fund slint-ui@1.19.1 slint-ui-dev@1.19.1 playwright@1.66.1
       - name: Install browser engines for browser smoke tests

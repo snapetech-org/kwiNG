@@ -15,8 +15,10 @@ architecture in its name.
   install the `.flatpak` bundle:
   `flatpak remote-add --user --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo`
   `flatpak install --user --bundle ./kwing-slint-VERSION-linux-ARCH.flatpak`
-  The bundle uses the Flathub Freedesktop runtime and requests Wayland or
-  fallback X11, network, SSH-agent, GPU, and Secret Service access.
+  The bundle uses Flathub’s Freedesktop 26.08 runtime and requests Wayland or
+  fallback X11, network, SSH-agent, GPU, and Secret Service access. CI
+  installs the bundle and launches it under both X11 and a headless Wayland
+  compositor.
 - Other Linux and BSD systems: extract the tarball and run `./install.sh`.
   It installs to `~/.local` by default; pass a different prefix as the first
   argument.
