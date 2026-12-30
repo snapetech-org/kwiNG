@@ -401,10 +401,22 @@ void TerminalSettingsTest::customKeyboardModesPersistAndValidate()
                                              {QStringLiteral("text"), QStringLiteral("literal text")}},
                                 QVariantMap{{QStringLiteral("shortcut"), QStringLiteral("K")},
                                              {QStringLiteral("actionId"), QStringLiteral("terminal_send_key")},
-                                             {QStringLiteral("forwardKey"), QStringLiteral("Ctrl+S, Ctrl+C")}}};
+                                             {QStringLiteral("forwardKey"), QStringLiteral("Ctrl+S, Ctrl+C")}},
+                                QVariantMap{{QStringLiteral("shortcut"), QStringLiteral("Ctrl+Alt+A, B")},
+                                             {QStringLiteral("matchMode"), QStringLiteral("physical")},
+                                             {QStringLiteral("physicalStrokes"), QVariantList{
+                                                  QVariantMap{{QStringLiteral("nativeScanCode"), 30},
+                                                              {QStringLiteral("modifiers"), static_cast<int>(Qt::ControlModifier | Qt::AltModifier)}},
+                                                  QVariantMap{{QStringLiteral("nativeScanCode"), 48}, {QStringLiteral("modifiers"), 0}}}},
+                                             {QStringLiteral("actionId"), QStringLiteral("pane_focus_right")}}};
     const QVariantList modes{QVariantMap{{QStringLiteral("id"), QStringLiteral("test-mode-1")},
                                          {QStringLiteral("name"), QStringLiteral("Test mode")},
-                                         {QStringLiteral("entryShortcut"), QStringLiteral("Ctrl+Alt+M")},
+                                         {QStringLiteral("entryShortcut"), QStringLiteral("Ctrl+Alt+M, C")},
+                                         {QStringLiteral("entryMatchMode"), QStringLiteral("physical")},
+                                         {QStringLiteral("entryPhysicalStrokes"), QVariantList{
+                                              QVariantMap{{QStringLiteral("nativeScanCode"), 50},
+                                                          {QStringLiteral("modifiers"), static_cast<int>(Qt::ControlModifier | Qt::AltModifier)}},
+                                              QVariantMap{{QStringLiteral("nativeScanCode"), 54}, {QStringLiteral("modifiers"), 0}}}},
                                          {QStringLiteral("timeoutMs"), 3250},
                                          {QStringLiteral("exitAfterAction"), false},
                                          {QStringLiteral("activationPolicy"), QStringLiteral("stack")},
@@ -419,16 +431,20 @@ void TerminalSettingsTest::customKeyboardModesPersistAndValidate()
     QCOMPARE(parsed.array().size(), 1);
     const auto savedMode = parsed.array().first().toObject();
     QCOMPARE(savedMode.value(QStringLiteral("name")).toString(), QStringLiteral("Test mode"));
-    QCOMPARE(savedMode.value(QStringLiteral("entryShortcut")).toString(), QStringLiteral("Ctrl+Alt+M"));
+    QCOMPARE(savedMode.value(QStringLiteral("entryShortcut")).toString(), QStringLiteral("Ctrl+Alt+M, C"));
+    QCOMPARE(savedMode.value(QStringLiteral("entryMatchMode")).toString(), QStringLiteral("physical"));
+    QCOMPARE(savedMode.value(QStringLiteral("entryPhysicalStrokes")).toArray().size(), 2);
     QCOMPARE(savedMode.value(QStringLiteral("timeoutMs")).toInt(), 3250);
     QCOMPARE(savedMode.value(QStringLiteral("activationPolicy")).toString(), QStringLiteral("stack"));
     QCOMPARE(savedMode.value(QStringLiteral("presetNames")).toArray().size(), 2);
     const auto savedBindings = savedMode.value(QStringLiteral("bindings")).toArray();
-    QCOMPARE(savedBindings.size(), 4);
+    QCOMPARE(savedBindings.size(), 5);
     QCOMPARE(savedBindings.at(1).toObject().value(QStringLiteral("actions")).toArray().size(), 2);
     QVERIFY(savedBindings.at(1).toObject().value(QStringLiteral("shared")).toBool());
     QCOMPARE(savedBindings.at(2).toObject().value(QStringLiteral("text")).toString(), QStringLiteral("literal text"));
     QCOMPARE(savedBindings.at(3).toObject().value(QStringLiteral("forwardKey")).toString(), QStringLiteral("Ctrl+S, Ctrl+C"));
+    QCOMPARE(savedBindings.at(4).toObject().value(QStringLiteral("matchMode")).toString(), QStringLiteral("physical"));
+    QCOMPARE(savedBindings.at(4).toObject().value(QStringLiteral("physicalStrokes")).toArray().size(), 2);
 
     const QString validSavedValue = settings.customKeyboardModes();
     QVariantList invalidModes = modes;
@@ -437,6 +453,27 @@ void TerminalSettingsTest::customKeyboardModesPersistAndValidate()
     QVariantMap invalidBinding = invalidBindings.first().toMap();
     invalidBinding.insert(QStringLiteral("actionId"), QStringLiteral("run_arbitrary_command"));
     invalidBindings[0] = invalidBinding;
+    invalidMode.insert(QStringLiteral("bindings"), invalidBindings);
+    invalidModes[0] = invalidMode;
+    QVERIFY(!settings.saveCustomKeyboardModes(invalidModes).isEmpty());
+    QCOMPARE(settings.customKeyboardModes(), validSavedValue);
+
+    invalidModes = modes;
+    invalidMode = invalidModes.first().toMap();
+    invalidMode.insert(QStringLiteral("entryPhysicalStrokes"), QVariantList{
+        QVariantMap{{QStringLiteral("nativeScanCode"), 0}, {QStringLiteral("modifiers"), static_cast<int>(Qt::ControlModifier | Qt::AltModifier)}},
+        QVariantMap{{QStringLiteral("nativeScanCode"), 54}, {QStringLiteral("modifiers"), 0}}});
+    invalidModes[0] = invalidMode;
+    QVERIFY(!settings.saveCustomKeyboardModes(invalidModes).isEmpty());
+    QCOMPARE(settings.customKeyboardModes(), validSavedValue);
+
+    invalidModes = modes;
+    invalidMode = invalidModes.first().toMap();
+    invalidBindings = invalidMode.value(QStringLiteral("bindings")).toList();
+    invalidBinding = invalidBindings.last().toMap();
+    invalidBinding.insert(QStringLiteral("physicalStrokes"), QVariantList{QVariantMap{
+        {QStringLiteral("nativeScanCode"), 0}, {QStringLiteral("modifiers"), 0}}});
+    invalidBindings.last() = invalidBinding;
     invalidMode.insert(QStringLiteral("bindings"), invalidBindings);
     invalidModes[0] = invalidMode;
     QVERIFY(!settings.saveCustomKeyboardModes(invalidModes).isEmpty());

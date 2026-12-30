@@ -162,7 +162,7 @@ See [Workspace tools](workspace-tools.md) for usage. The separate [desktop autom
 | K06 | Session diagnostics | Session Details, local resource/process snapshot, redacted summary; authenticated remote Linux snapshot | Deeper process tree, more remote operating systems, live qualification and richer provider diagnostics. |
 | K07 | Embedding/KPart | Existing project architecture | Embedded workflow tool APIs, host integration and KPart tests, no forced desktop UI. |
 | K08 | Action discovery | Real action palette, ranking, transient recency, synonyms, contextual disabled reasons | Persistent pins, richer shortcut conflict feedback, complete keyboard/AT qualification. |
-| K09 | Keys | App-wide sequence editor with primary/alternate bindings, exact and prefix conflict reports, stable pending edits across preset changes; typed route inspection checks the KDE global shortcut registry when available and flags common OS/window-manager, terminal, shell, tmux, Screen and Zellij routes as possibilities; configurable built-in Pane and Tab modes with editable action shortcuts, accessible mode status, Escape and context exits, unknown-key terminal pass-through, and a persisted 250–10,000 ms timeout; user-created stacked modes with multi-stroke entry and action routes, action chains, selected-profile scope, and all/selected/except-selected binding sharing; profile-specific terminal maps with text/key forwarding, ignored keys, sequence timeout, one-stroke physical-key capture/matching, and visible app/desktop conflict hints; one-shot window-level diagnostic reports Qt/native key codes and Unicode code points without literal text or persistence | Physical identity for named modes and multi-stroke maps, key-release inspection, portable profile-map export/sync, AltGr/IME/native platform qualification, and actual OS/compositor or arbitrary remote route discovery. External route hints are not proof. |
+| K09 | Keys | App-wide sequence editor with primary/alternate bindings, exact and prefix conflict reports, stable pending edits across preset changes; typed route inspection checks the KDE global shortcut registry when available and flags common OS/window-manager, terminal, shell, tmux, Screen and Zellij routes as possibilities; configurable built-in Pane and Tab modes with editable action shortcuts, accessible mode status, Escape and context exits, unknown-key terminal pass-through, and a persisted 250–10,000 ms timeout; user-created stacked modes with one-to-four-stroke logical or physical entry and action routes, action chains, selected-profile scope, and all/selected/except-selected binding sharing; profile-specific terminal maps with text/key forwarding, ignored keys, sequence timeout and one-stroke physical-key capture/matching; dead keys and IME preedit are preserved, while GroupSwitch remains distinct from Ctrl+Alt; visible app/desktop conflict hints; one-shot window-level diagnostic reports Qt/native key codes and Unicode code points without literal text or persistence | Key-release inspection/rules, portable profile-map export/sync, and native platform qualification remain open; actual OS/compositor or arbitrary remote route discovery remains unavailable. External route hints are not proof. |
 | K10 | Help | Searchable in-app workflow topics with direct tool actions; workspace guide | Onboarding, expanded terminal/key/protocol tutorials and translation QA. |
 | K11 | Tabs | Protected pins, named groups, title/group sorting, bounded fresh-local reopen; Duplicate Tab opens a fresh session with current preset, working-directory context and container; persistence in layouts | Keyboard/AT qualification, cross-window organization, richer drag/drop and runtime qualification. |
 | K12 | Panes | Existing split/move/resize; exact-pane chooser; Duplicate Pane opens a fresh pane with the current preset and working-directory context, disabled for private panes | Template layouts, spatial hints, richer drag/drop affordances, multi-window search and build/runtime qualification. |
@@ -722,7 +722,7 @@ gates. The full expanded capability backlog is not a claim of complete parity.
 | Area | Implemented code boundary | Still open |
 | --- | --- | --- |
 | K01 | Lazy services, incremental compression, attributable comparative and phase benchmark | Native hardware traces, idle/ten-pane and latency matrix, performance parity; headless CPU and startup remain slower |
-| K08/K09 | Exact/prefix action conflicts, stable edits, KDE desktop registry lookup, possible OS/window-manager and terminal/shell/multiplexer routes; timed editable Pane/Tab modes; user-created named action modes with multi-stroke per-window entry/binding routes, timeout, exit policy and terminal pass-through; one-shot native key diagnostics and headless interaction coverage | Profile keymaps, stacked/shared tables, ordered action chains, arbitrary key/text forwarding, non-KDE global shortcuts, arbitrary remote routes, key-release, physical-key/AltGr/IME behavior, and native key/AT lab |
+| K08/K09 | Exact/prefix action conflicts, stable edits, KDE desktop registry lookup, possible OS/window-manager and terminal/shell/multiplexer routes; timed editable Pane/Tab modes; user-created named action modes with logical or captured-physical multi-stroke entry/binding routes, timeout, exit policy, pass-through and ordered chains; profile-scoped text/key maps with one-stroke physical matching; dead-key and IME preedit pass-through plus AltGr GroupSwitch matching; one-shot native key diagnostics and headless interaction coverage | Profile-map export/sync, key-release inspection and binding semantics, non-KDE global shortcuts, arbitrary remote routes, native platform/AT lab |
 | K12/K22 | Exact indexed full-history literal/regex/word/case search and bounded marked-command ranges | Million-line multi-window responsiveness, native mixed-script/reflow qualification and latest revision CI |
 | K25 | Reviewed print, selected/retained structured and literal-redacted exports, and opt-in live UTC JSONL | Physical printer qualification, larger log rotation and richer formats |
 | K33 | Real tmux keyboard, SGR/UTF-8/classic mouse and copy-mode search/selection with reviewed paste-buffer copy | Older/newer tmux releases, graphics and other key protocols; native Attach compatibility path |
@@ -1555,3 +1555,42 @@ The stream fixture checks the new mark event separately from unchanged VT bytes.
   [Zellij shared bindings](https://zellij.dev/documentation/keybindings-shared),
   [Windows Terminal actions](https://learn.microsoft.com/en-us/windows/terminal/customize-settings/actions),
   and [iTerm2 profile key mappings](https://iterm2.com/documentation-preferences-profiles-keys.html).
+
+## December 29 continuation: Physical keyboard routes and composition safety
+
+- Custom named-mode bindings can now use logical sequences or capture one to
+  four physical strokes. Each physical stroke stores the native scan code and
+  exact Qt modifier mask; route matching ignores the layout-produced Qt key
+  identity. The editor captures and consumes each stroke, displays the captured
+  sequence, and validates duplicate identities, missing scan codes, modifiers,
+  and stroke counts before saving. Existing logical bindings keep their
+  previous JSON shape and continue to load.
+- Profile maps retain their existing one-stroke physical route. Named-mode
+  entry and active binding routes both support one-to-four physical strokes,
+  using the same captured scan-code and exact modifier representation.
+- Key presses identified by Qt as dead keys pass through without becoming a
+  shortcut stroke. If a mode prefix was pending, kwiNG replays it to the
+  original focused item before passing the dead key. Input-method preedit
+  events also flush a pending prefix and pass through. GroupSwitch remains part of exact modifier
+  matching, so an AltGr event does not match an ordinary Ctrl+Alt route unless
+  the route explicitly captured that modifier state.
+- The headless application test captures physical mode-entry and binding
+  sequences. It verifies the same visible entry chord at different scan codes
+  does not activate the mode, and that changed Qt key identities at the
+  captured scan codes do activate the physical entry and binding. It also
+  checks dead-key and IME prefix replay, input-method-event pass-through, and
+  that AltGr does not activate a Ctrl+Alt profile mapping. `terminalsettingstest`
+  checks persisted physical entry and binding strokes and rejects missing scan
+  codes. The focused build succeeded; seven headless tests passed, including
+  settings validation, the keyboard routing integration, built-in keyboard
+  modes, pane and tab shortcuts, action palette, and shortcut diagnostics.
+- WezTerm distinguishes `phys:` and `mapped:` key assignments and exposes raw
+  codes for diagnosis; kitty documents shifted/ASCII fallback policies for
+  non-Latin layouts. Ghostty 1.3 documents key tables, chained actions and
+  catch-all routing. kwiNG now offers explicit captured-physical bindings and
+  preserves composition input at the route boundary. [WezTerm keys](https://wezterm.org/config/keys.html),
+  [kitty layout fallback](https://sw.kovidgoyal.net/kitty/mapping/),
+  [Ghostty 1.3 key tables](https://ghostty.org/docs/install/release-notes/1-3-0).
+- Remaining K09 gaps include press/release mapping and diagnostic rules,
+  portable profile-map export/sync, and native keyboard-layout/compositor
+  qualification across supported platforms.

@@ -526,7 +526,9 @@ Kirigami.ApplicationWindow {
             objectName: "enterCustomKeyboardMode_" + modelData.id
             AC.ActionCollection.collection: "io.github.snapetech_org.kwing.keyboard_modes.custom"
             AC.ActionCollection.action: "enter_" + modelData.id
-            text: KI18n.i18nc("@action", "Enter %1 Mode (%2)", modelData.name, modelData.entryShortcut)
+            text: modelData.entryMatchMode === "physical"
+                ? KI18n.i18nc("@action", "Enter %1 Mode (physical %2)", modelData.name, modelData.entryShortcut)
+                : KI18n.i18nc("@action", "Enter %1 Mode (%2)", modelData.name, modelData.entryShortcut)
             icon.name: "input-keyboard"
             enabled: root.terminalActionsEnabled && root.customKeyboardModeAppliesToCurrentProfile(modelData)
             onTriggered: root.enterCustomKeyboardMode(modelData.id, String(modelData.activationPolicy ?? "replace"))
@@ -1347,7 +1349,8 @@ Kirigami.ApplicationWindow {
                 const action = root.keyboardModeAction(step.actionId);
                 return action ? action.text : step.actionId;
             });
-            return binding.shortcut + " " + labels.join(" → ");
+            const matchPrefix = binding.matchMode === "physical" ? KI18n.i18nc("@info", "physical ") : "";
+            return matchPrefix + binding.shortcut + " " + labels.join(" → ");
         });
         if (mode.bindings.length > 6)
             bindings.push("…");

@@ -617,7 +617,7 @@ QString TerminalSettings::saveCustomKeyboardModes(const QVariantList &modes)
     }
     QSet<QString> ids;
     QSet<QString> names;
-    QSet<QString> entryShortcuts;
+    QSet<QString> entryKeys;
     for (const QVariant &value : modes) {
         const QVariantMap mode = value.toMap();
         const QString id = mode.value(QStringLiteral("id")).toString().trimmed();
@@ -636,9 +636,39 @@ QString TerminalSettings::saveCustomKeyboardModes(const QVariantList &modes)
         }
         const QKeySequence entryShortcut = QKeySequence::fromString(entryShortcutText, QKeySequence::PortableText);
         const QString normalizedEntryShortcut = entryShortcut.toString(QKeySequence::PortableText);
+        const QString entryMatchMode = mode.value(QStringLiteral("entryMatchMode")).toString().isEmpty()
+            ? QStringLiteral("logical") : mode.value(QStringLiteral("entryMatchMode")).toString();
         if (entryShortcut.isEmpty() || entryShortcut.count() > 4 || normalizedEntryShortcut.isEmpty()
-            || entryShortcuts.contains(normalizedEntryShortcut)) {
+            || (entryMatchMode != QLatin1String("logical") && entryMatchMode != QLatin1String("physical"))) {
             return i18n("Each shortcut mode needs a unique entry sequence of one to four strokes.");
+        }
+        QString entryKey = QStringLiteral("logical:") + normalizedEntryShortcut;
+        QJsonArray normalizedEntryPhysicalStrokes;
+        if (entryMatchMode == QLatin1String("physical")) {
+            const QVariantList physicalStrokes = mode.value(QStringLiteral("entryPhysicalStrokes")).toList();
+            if (physicalStrokes.size() != entryShortcut.count()) {
+                return i18n("A physical mode entry needs one captured scan code for each stroke.");
+            }
+            QStringList physicalIdentity;
+            const int allowedModifiers = (Qt::ShiftModifier | Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier | Qt::KeypadModifier
+                                          | Qt::GroupSwitchModifier)
+                                             .toInt();
+            for (const QVariant &strokeValue : physicalStrokes) {
+                const QVariantMap stroke = strokeValue.toMap();
+                const quint64 nativeScanCode = stroke.value(QStringLiteral("nativeScanCode")).toULongLong();
+                const int modifiers = stroke.value(QStringLiteral("modifiers")).toInt();
+                if (nativeScanCode == 0 || nativeScanCode > std::numeric_limits<quint32>::max() || modifiers < 0
+                    || (modifiers & ~allowedModifiers) != 0) {
+                    return i18n("Every physical mode-entry stroke needs a captured scan code and supported modifiers.");
+                }
+                physicalIdentity.push_back(QStringLiteral("%1:%2").arg(nativeScanCode).arg(modifiers));
+                normalizedEntryPhysicalStrokes.append(QJsonObject{{QStringLiteral("nativeScanCode"), static_cast<qint64>(nativeScanCode)},
+                                                                  {QStringLiteral("modifiers"), modifiers}});
+            }
+            entryKey = QStringLiteral("physical:") + physicalIdentity.join(QLatin1Char(','));
+        }
+        if (entryKeys.contains(entryKey)) {
+            return i18n("Each shortcut mode needs a unique logical or captured physical entry sequence.");
         }
         if (timeoutMs < 250 || timeoutMs > 10000) {
             return i18n("Shortcut mode timeouts must be between 250 and 10,000 milliseconds.");
@@ -668,7 +698,7 @@ QString TerminalSettings::saveCustomKeyboardModes(const QVariantList &modes)
         }
 
         QJsonArray normalizedBindings;
-        QSet<QString> bindingShortcuts;
+        QSet<QString> bindingKeys;
         for (const QVariant &bindingValue : bindings) {
             const QVariantMap binding = bindingValue.toMap();
             const QString shortcutText = binding.value(QStringLiteral("shortcut")).toString().trimmed();
@@ -677,10 +707,41 @@ QString TerminalSettings::saveCustomKeyboardModes(const QVariantList &modes)
             }
             const QKeySequence shortcut = QKeySequence::fromString(shortcutText, QKeySequence::PortableText);
             const QString normalizedShortcut = shortcut.toString(QKeySequence::PortableText);
-            if (shortcut.isEmpty() || shortcut.count() > 4 || normalizedShortcut.isEmpty() || bindingShortcuts.contains(normalizedShortcut)) {
+            const QString matchMode = binding.value(QStringLiteral("matchMode")).toString().isEmpty()
+                ? QStringLiteral("logical") : binding.value(QStringLiteral("matchMode")).toString();
+            if (shortcut.isEmpty() || shortcut.count() > 4 || normalizedShortcut.isEmpty()
+                || (matchMode != QLatin1String("logical") && matchMode != QLatin1String("physical"))) {
                 return i18n("Mode bindings need unique key sequences of one to four strokes.");
             }
-            bindingShortcuts.insert(normalizedShortcut);
+            QString bindingKey = QStringLiteral("logical:") + normalizedShortcut;
+            QJsonArray normalizedPhysicalStrokes;
+            if (matchMode == QLatin1String("physical")) {
+                const QVariantList physicalStrokes = binding.value(QStringLiteral("physicalStrokes")).toList();
+                if (physicalStrokes.size() != shortcut.count()) {
+                    return i18n("A physical shortcut binding needs one captured scan code for each stroke.");
+                }
+                QStringList physicalIdentity;
+                const int allowedModifiers = (Qt::ShiftModifier | Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier | Qt::KeypadModifier
+                                              | Qt::GroupSwitchModifier)
+                                                 .toInt();
+                for (const QVariant &strokeValue : physicalStrokes) {
+                    const QVariantMap stroke = strokeValue.toMap();
+                    const quint64 nativeScanCode = stroke.value(QStringLiteral("nativeScanCode")).toULongLong();
+                    const int modifiers = stroke.value(QStringLiteral("modifiers")).toInt();
+                    if (nativeScanCode == 0 || nativeScanCode > std::numeric_limits<quint32>::max() || modifiers < 0
+                        || (modifiers & ~allowedModifiers) != 0) {
+                        return i18n("Every physical shortcut stroke needs a captured scan code and supported modifiers.");
+                    }
+                    physicalIdentity.push_back(QStringLiteral("%1:%2").arg(nativeScanCode).arg(modifiers));
+                    normalizedPhysicalStrokes.append(QJsonObject{{QStringLiteral("nativeScanCode"), static_cast<qint64>(nativeScanCode)},
+                                                                 {QStringLiteral("modifiers"), modifiers}});
+                }
+                bindingKey = QStringLiteral("physical:") + physicalIdentity.join(QLatin1Char(','));
+            }
+            if (bindingKeys.contains(bindingKey)) {
+                return i18n("Mode bindings need unique logical sequences or captured physical key sequences.");
+            }
+            bindingKeys.insert(bindingKey);
             QVariantList actions = binding.value(QStringLiteral("actions")).toList();
             if (actions.isEmpty()) {
                 QVariantMap action{{QStringLiteral("actionId"), binding.value(QStringLiteral("actionId")).toString()}};
@@ -724,7 +785,11 @@ QString TerminalSettings::saveCustomKeyboardModes(const QVariantList &modes)
             }
             QJsonObject normalizedBinding{{QStringLiteral("shortcut"), normalizedShortcut},
                                           {QStringLiteral("actions"), normalizedActions},
+                                          {QStringLiteral("matchMode"), matchMode},
                                           {QStringLiteral("shared"), binding.value(QStringLiteral("shared")).toBool()}};
+            if (matchMode == QLatin1String("physical")) {
+                normalizedBinding.insert(QStringLiteral("physicalStrokes"), normalizedPhysicalStrokes);
+            }
             QString sharingPolicy = binding.value(QStringLiteral("sharingPolicy")).toString();
             if (sharingPolicy.isEmpty()) {
                 sharingPolicy = binding.value(QStringLiteral("shared")).toBool() ? QStringLiteral("all") : QStringLiteral("none");
@@ -766,15 +831,20 @@ QString TerminalSettings::saveCustomKeyboardModes(const QVariantList &modes)
 
         ids.insert(id);
         names.insert(name.toCaseFolded());
-        entryShortcuts.insert(normalizedEntryShortcut);
-        normalizedModes.append(QJsonObject{{QStringLiteral("id"), id},
-                                           {QStringLiteral("name"), name},
-                                           {QStringLiteral("entryShortcut"), normalizedEntryShortcut},
-                                           {QStringLiteral("timeoutMs"), timeoutMs},
-                                           {QStringLiteral("exitAfterAction"), mode.value(QStringLiteral("exitAfterAction")).toBool()},
-                                           {QStringLiteral("activationPolicy"), activationPolicy},
-                                           {QStringLiteral("presetNames"), QJsonArray::fromStringList(presetNames)},
-                                           {QStringLiteral("bindings"), normalizedBindings}});
+        entryKeys.insert(entryKey);
+        QJsonObject normalizedMode{{QStringLiteral("id"), id},
+                                   {QStringLiteral("name"), name},
+                                   {QStringLiteral("entryShortcut"), normalizedEntryShortcut},
+                                   {QStringLiteral("entryMatchMode"), entryMatchMode},
+                                   {QStringLiteral("timeoutMs"), timeoutMs},
+                                   {QStringLiteral("exitAfterAction"), mode.value(QStringLiteral("exitAfterAction")).toBool()},
+                                   {QStringLiteral("activationPolicy"), activationPolicy},
+                                   {QStringLiteral("presetNames"), QJsonArray::fromStringList(presetNames)},
+                                   {QStringLiteral("bindings"), normalizedBindings}};
+        if (entryMatchMode == QLatin1String("physical")) {
+            normalizedMode.insert(QStringLiteral("entryPhysicalStrokes"), normalizedEntryPhysicalStrokes);
+        }
+        normalizedModes.append(normalizedMode);
     }
 
     const QString previous = customKeyboardModes();

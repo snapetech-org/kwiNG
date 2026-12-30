@@ -23,6 +23,10 @@ Kirigami.Page {
     property bool rebuilding: false
     property bool captureArmed: false
     property bool physicalMappingCaptureArmed: false
+    property bool customPhysicalCaptureArmed: false
+    property bool customEntryPhysicalCaptureArmed: false
+    property var customEntryPhysicalStrokes: []
+    property var customModePhysicalStrokes: []
     property int profileMappingNativeScanCode: 0
     property int profileMappingModifiers: 0
     property string lastKeyEventDetails: ""
@@ -171,6 +175,42 @@ Kirigami.Page {
         }
     }
 
+    function captureCustomPhysicalStroke(): void {
+        const captureWindow = root.Window.window;
+        if (root.customPhysicalCaptureArmed) {
+            root.windowManager.cancelKeyEventCapture(captureWindow);
+            root.customPhysicalCaptureArmed = false;
+            return;
+        }
+        if (root.customModePhysicalStrokes.length >= 4) {
+            root.customModeMessage = KI18n.i18nc("@info", "A physical binding can contain at most four captured strokes.");
+            return;
+        }
+        root.customPhysicalCaptureArmed = true;
+        if (!root.windowManager.captureNextKeyEvent(captureWindow)) {
+            root.customPhysicalCaptureArmed = false;
+            root.customModeMessage = KI18n.i18nc("@info", "Could not start physical key capture.");
+        }
+    }
+
+    function captureCustomEntryPhysicalStroke(): void {
+        const captureWindow = root.Window.window;
+        if (root.customEntryPhysicalCaptureArmed) {
+            root.windowManager.cancelKeyEventCapture(captureWindow);
+            root.customEntryPhysicalCaptureArmed = false;
+            return;
+        }
+        if (root.customEntryPhysicalStrokes.length >= 4) {
+            root.customModeMessage = KI18n.i18nc("@info", "A physical mode entry can contain at most four captured strokes.");
+            return;
+        }
+        root.customEntryPhysicalCaptureArmed = true;
+        if (!root.windowManager.captureNextKeyEvent(captureWindow)) {
+            root.customEntryPhysicalCaptureArmed = false;
+            root.customModeMessage = KI18n.i18nc("@info", "Could not start physical key capture.");
+        }
+    }
+
     function profileMappingConflictText(): string {
         const sequence = profileMappingShortcut.text.trim();
         if (!sequence || !root.editor)
@@ -188,6 +228,8 @@ Kirigami.Page {
         root.selectedCustomModeIndex = index;
         customModeChoice.currentIndex = index;
         customModeName.text = mode.name;
+        customModeEntryPhysicalMatch.checked = mode.entryMatchMode === "physical";
+        root.customEntryPhysicalStrokes = Array.isArray(mode.entryPhysicalStrokes) ? mode.entryPhysicalStrokes.slice() : [];
         customModeEntryShortcut.text = mode.entryShortcut;
         customModeTimeout.value = Number(mode.timeoutMs);
         customModeExitAfterAction.checked = mode.exitAfterAction !== false;
@@ -196,6 +238,8 @@ Kirigami.Page {
         customModePresetScope.currentIndex = root.selectedModePresetNames.length > 0 ? 1 : 0;
         root.editingBindings = mode.bindings.map(binding => ({
             shortcut: binding.shortcut,
+            matchMode: binding.matchMode || "logical",
+            physicalStrokes: Array.isArray(binding.physicalStrokes) ? binding.physicalStrokes.slice() : [],
             actions: Array.isArray(binding.actions) && binding.actions.length > 0 ? binding.actions.slice() : [{
                 actionId: binding.actionId,
                 text: binding.text,
@@ -206,6 +250,10 @@ Kirigami.Page {
             sharedModeIds: Array.isArray(binding.sharedModeIds) ? binding.sharedModeIds.slice() : []
         }));
         root.editingBindingActions = [];
+        root.customEntryPhysicalStrokes = [];
+        customModeEntryPhysicalMatch.checked = false;
+        root.customModePhysicalStrokes = [];
+        customModePhysicalMatch.checked = false;
         root.editingSharedModeIds = [];
         root.customModeMessage = "";
     }
@@ -215,6 +263,8 @@ Kirigami.Page {
         customModeChoice.currentIndex = -1;
         customModeName.text = "";
         customModeEntryShortcut.text = "";
+        customModeEntryPhysicalMatch.checked = false;
+        root.customEntryPhysicalStrokes = [];
         customModeTimeout.value = 2000;
         customModeExitAfterAction.checked = true;
         customModeActivationPolicy.currentIndex = 0;
@@ -222,6 +272,8 @@ Kirigami.Page {
         root.selectedModePresetNames = [];
         root.editingBindings = [];
         root.editingBindingActions = [];
+        root.customModePhysicalStrokes = [];
+        customModePhysicalMatch.checked = false;
         root.editingSharedModeIds = [];
         root.customModeMessage = "";
     }
@@ -245,7 +297,8 @@ Kirigami.Page {
         const sharingLabel = sharingPolicy === "all" ? KI18n.i18nc("@info", " · shared with all modes")
             : sharingPolicy === "selected" ? KI18n.i18nc("@info", " · shared with selected modes")
             : sharingPolicy === "except" ? KI18n.i18nc("@info", " · shared except selected modes") : "";
-        return binding.shortcut + " · " + labels.join(" → ") + sharingLabel;
+        const matchPrefix = binding.matchMode === "physical" ? KI18n.i18nc("@info", "Physical ") : "";
+        return matchPrefix + binding.shortcut + " · " + labels.join(" → ") + sharingLabel;
     }
 
     function toggleSharedMode(id: string, checked: bool): void {
@@ -305,7 +358,22 @@ Kirigami.Page {
             root.customModeMessage = KI18n.i18nc("@info", "Enter the key sequence for this binding.");
             return;
         }
-        if (root.editingBindings.some(binding => binding.shortcut.toUpperCase() === shortcut.toUpperCase())) {
+        const physical = customModePhysicalMatch.checked;
+        const physicalStrokes = root.customModePhysicalStrokes.slice();
+        const shortcutStrokeCount = shortcut.split(",").filter(stroke => stroke.trim().length > 0).length;
+        if (physical && (physicalStrokes.length === 0 || physicalStrokes.length !== shortcutStrokeCount)) {
+            root.customModeMessage = KI18n.i18nc("@info", "Capture each stroke before adding this physical binding.");
+            return;
+        }
+        const physicalIdentity = physicalStrokes.map(stroke => Number(stroke.nativeScanCode) + ":" + Number(stroke.modifiers)).join(",");
+        if (root.editingBindings.some(binding => {
+            if ((binding.matchMode === "physical") !== physical)
+                return false;
+            if (!physical)
+                return binding.shortcut.toUpperCase() === shortcut.toUpperCase();
+            return Array.isArray(binding.physicalStrokes)
+                && binding.physicalStrokes.map(stroke => Number(stroke.nativeScanCode) + ":" + Number(stroke.modifiers)).join(",") === physicalIdentity;
+        })) {
             root.customModeMessage = KI18n.i18nc("@info", "That key sequence is already used in this mode.");
             return;
         }
@@ -323,12 +391,16 @@ Kirigami.Page {
         }
         root.editingBindings = root.editingBindings.concat([{
             shortcut: shortcut,
+            matchMode: physical ? "physical" : "logical",
+            physicalStrokes: physical ? physicalStrokes : [],
             actions: actions,
             shared: sharingPolicy === "all",
             sharingPolicy: sharingPolicy,
             sharedModeIds: root.editingSharedModeIds.slice()
         }]);
         root.editingBindingActions = [];
+        root.customModePhysicalStrokes = [];
+        customModePhysicalMatch.checked = false;
         bindingShortcut.clear();
         bindingText.clear();
         bindingForwardKey.clear();
@@ -351,6 +423,8 @@ Kirigami.Page {
                 : String(Date.now()) + "-" + Math.random().toString(36).slice(2),
             name: customModeName.text.trim(),
             entryShortcut: customModeEntryShortcut.text.trim(),
+            entryMatchMode: customModeEntryPhysicalMatch.checked ? "physical" : "logical",
+            entryPhysicalStrokes: customModeEntryPhysicalMatch.checked ? root.customEntryPhysicalStrokes.slice() : [],
             timeoutMs: customModeTimeout.value,
             exitAfterAction: customModeExitAfterAction.checked,
             activationPolicy: customModeActivationPolicy.currentIndex === 1 ? "stack" : "replace",
@@ -429,8 +503,11 @@ Kirigami.Page {
         function onKeyboardEventCaptureStateChanged(window, armed): void {
             if (window === root.Window.window) {
                 root.captureArmed = armed;
-                if (!armed)
+                if (!armed) {
                     Qt.callLater(() => { root.physicalMappingCaptureArmed = false; });
+                    Qt.callLater(() => { root.customPhysicalCaptureArmed = false; });
+                    Qt.callLater(() => { root.customEntryPhysicalCaptureArmed = false; });
+                }
             }
         }
         function onKeyboardEventCaptured(window, event): void {
@@ -446,7 +523,35 @@ Kirigami.Page {
                 KI18n.i18nc("@info", "Text code points: %1", event.textCodePoints.length ? event.textCodePoints : KI18n.i18nc("@info", "none")),
                 KI18n.i18nc("@info", "Auto-repeat: %1 · count: %2 · timestamp: %3", event.autoRepeat ? KI18n.i18nc("@info", "yes") : KI18n.i18nc("@info", "no"), event.count, event.timestamp),
             ].join("\n");
-            if (root.physicalMappingCaptureArmed) {
+            if (root.customEntryPhysicalCaptureArmed) {
+                root.customEntryPhysicalCaptureArmed = false;
+                if (Number(event.nativeScanCode) <= 0 || !String(event.key ?? "").length) {
+                    root.customModeMessage = KI18n.i18nc("@info", "This platform did not provide a usable physical key identity.");
+                    return;
+                }
+                const stroke = {
+                    nativeScanCode: Number(event.nativeScanCode),
+                    modifiers: Number(event.modifiers),
+                    shortcut: String(event.key)
+                };
+                root.customEntryPhysicalStrokes = root.customEntryPhysicalStrokes.concat([stroke]);
+                customModeEntryShortcut.text = root.customEntryPhysicalStrokes.map(item => item.shortcut).join(", ");
+                root.customModeMessage = KI18n.i18nc("@info", "Captured physical entry stroke %1 of 4.", root.customEntryPhysicalStrokes.length);
+            } else if (root.customPhysicalCaptureArmed) {
+                root.customPhysicalCaptureArmed = false;
+                if (Number(event.nativeScanCode) <= 0 || !String(event.key ?? "").length) {
+                    root.customModeMessage = KI18n.i18nc("@info", "This platform did not provide a usable physical key identity.");
+                    return;
+                }
+                const stroke = {
+                    nativeScanCode: Number(event.nativeScanCode),
+                    modifiers: Number(event.modifiers),
+                    shortcut: String(event.key)
+                };
+                root.customModePhysicalStrokes = root.customModePhysicalStrokes.concat([stroke]);
+                bindingShortcut.text = root.customModePhysicalStrokes.map(item => item.shortcut).join(", ");
+                root.customModeMessage = KI18n.i18nc("@info", "Captured physical stroke %1 of 4.", root.customModePhysicalStrokes.length);
+            } else if (root.physicalMappingCaptureArmed) {
                 root.profileMappingNativeScanCode = Number(event.nativeScanCode);
                 root.profileMappingModifiers = Number(event.modifiers);
                 profileMappingShortcut.text = String(event.key ?? "");
@@ -673,6 +778,16 @@ Kirigami.Page {
                         placeholderText: KI18n.i18nc("@info:placeholder", "Entry sequence, e.g. Ctrl+K, Ctrl+M")
                         Accessible.name: KI18n.i18nc("@label:textbox", "Custom shortcut mode entry sequence")
                     }
+                    Controls.CheckBox {
+                        id: customModeEntryPhysicalMatch
+                        objectName: "customModeEntryPhysicalMatch"
+                        text: KI18n.i18nc("@option", "Physical entry")
+                        Accessible.description: KI18n.i18nc("@info:accessibility", "Match a captured sequence of native scan codes instead of the input layout.")
+                        onToggled: {
+                            root.customEntryPhysicalStrokes = [];
+                            customModeEntryShortcut.clear();
+                        }
+                    }
                     Controls.SpinBox {
                         id: customModeTimeout
                         objectName: "customModeTimeout"
@@ -684,6 +799,35 @@ Kirigami.Page {
                         textFromValue: value => KI18n.i18nc("@label", "%1 ms", value)
                         valueFromText: text => Number(text.replace(/[^0-9]/g, ""))
                         Accessible.name: KI18n.i18nc("@label:spinbox", "Custom mode timeout in milliseconds")
+                    }
+                }
+                RowLayout {
+                    Layout.fillWidth: true
+                    visible: customModeEntryPhysicalMatch.checked
+                    Controls.Button {
+                        objectName: "captureCustomModeEntryPhysicalStrokeButton"
+                        text: root.customEntryPhysicalCaptureArmed
+                            ? KI18n.i18nc("@action:button", "Cancel capture")
+                            : KI18n.i18nc("@action:button", "Capture next entry stroke")
+                        onClicked: root.captureCustomEntryPhysicalStroke()
+                        Accessible.description: KI18n.i18nc("@info:accessibility", "Capture and consume one key press. Repeat for each physical stroke that enters this mode.")
+                    }
+                    Controls.Button {
+                        text: KI18n.i18nc("@action:button", "Clear captured entry")
+                        enabled: root.customEntryPhysicalStrokes.length > 0
+                        onClicked: {
+                            root.customEntryPhysicalStrokes = [];
+                            customModeEntryShortcut.clear();
+                        }
+                    }
+                    Controls.Label {
+                        Layout.fillWidth: true
+                        text: root.customEntryPhysicalStrokes.length > 0
+                            ? KI18n.i18nc("@label", "%1 physical entry stroke(s) captured", root.customEntryPhysicalStrokes.length)
+                            : root.customEntryPhysicalCaptureArmed
+                                ? KI18n.i18nc("@info", "Press the first key to capture the mode entry.")
+                                : KI18n.i18nc("@info", "No physical entry strokes captured.")
+                        wrapMode: Text.Wrap
                     }
                 }
                 Controls.ComboBox {
@@ -743,6 +887,16 @@ Kirigami.Page {
                         placeholderText: KI18n.i18nc("@info:placeholder", "Key sequence")
                         Accessible.name: KI18n.i18nc("@label:textbox", "Shortcut for the selected mode action")
                     }
+                    Controls.CheckBox {
+                        id: customModePhysicalMatch
+                        objectName: "customModePhysicalMatch"
+                        text: KI18n.i18nc("@option", "Physical")
+                        Accessible.description: KI18n.i18nc("@info:accessibility", "Match captured native scan codes instead of the input layout. Capture one to four strokes below.")
+                        onToggled: {
+                            root.customModePhysicalStrokes = [];
+                            bindingShortcut.clear();
+                        }
+                    }
                     Controls.Button {
                         objectName: "addCustomModeActionStepButton"
                         text: KI18n.i18nc("@action:button", "Add chain step")
@@ -752,6 +906,35 @@ Kirigami.Page {
                         objectName: "addCustomModeBindingButton"
                         text: KI18n.i18nc("@action:button", "Add binding")
                         onClicked: root.addCustomModeBinding()
+                    }
+                }
+                RowLayout {
+                    Layout.fillWidth: true
+                    visible: customModePhysicalMatch.checked
+                    Controls.Button {
+                        objectName: "captureCustomModePhysicalStrokeButton"
+                        text: root.customPhysicalCaptureArmed
+                            ? KI18n.i18nc("@action:button", "Cancel capture")
+                            : KI18n.i18nc("@action:button", "Capture next physical stroke")
+                        onClicked: root.captureCustomPhysicalStroke()
+                        Accessible.description: KI18n.i18nc("@info:accessibility", "Capture and consume one key press. Repeat for each stroke in this binding.")
+                    }
+                    Controls.Button {
+                        text: KI18n.i18nc("@action:button", "Clear captured strokes")
+                        enabled: root.customModePhysicalStrokes.length > 0
+                        onClicked: {
+                            root.customModePhysicalStrokes = [];
+                            bindingShortcut.clear();
+                        }
+                    }
+                    Controls.Label {
+                        Layout.fillWidth: true
+                        text: root.customModePhysicalStrokes.length > 0
+                            ? KI18n.i18nc("@label", "%1 physical stroke(s) captured", root.customModePhysicalStrokes.length)
+                            : root.customPhysicalCaptureArmed
+                                ? KI18n.i18nc("@info", "Press the first key to capture its physical identity.")
+                                : KI18n.i18nc("@info", "No physical strokes captured.")
+                        wrapMode: Text.Wrap
                     }
                 }
                 RowLayout {

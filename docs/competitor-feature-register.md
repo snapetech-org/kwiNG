@@ -26,10 +26,13 @@ modes. Overlapping key prefixes wait one second for a longer match; exact
 prefixes run on timeout, and unmatched prefix keys are replayed to the
 terminal. Unassigned keys continue to the terminal. Named modes can be scoped
 to selected launch profiles, and the focused pane's profile can provide its own
-terminal text/key/ignore mappings outside named modes. One-stroke physical
-matching uses a captured native scan code in profile maps; physical identity in
-named modes, multi-stroke physical routes, key releases, and AltGr/IME routes
-remain open.
+terminal text/key/ignore mappings outside named modes. Physical profile maps
+and one-to-four-stroke named-mode entries/bindings match captured native scan
+codes and modifier masks. Dead-key presses replay pending prefixes; input-method
+preedit events also flush buffered prefixes before passing through, and
+GroupSwitch distinguishes AltGr from Ctrl+Alt.
+Key-release rules, portable profile-map export/sync, and native platform
+qualification remain open.
 Windows Terminal profile migration now maps direct focused and unfocused color
 overrides and stores unfocused light/dark schemes in presets and portable sync.
 Profile font weight, OpenType features and variable axes, focused/unfocused
@@ -249,8 +252,14 @@ change, dialogs that disable terminal actions, and timeout also leave it.
 Unmapped keys continue to the terminal. The defaults are H/J/K/L for pane
 focus, Shift+H/J/K/L for resize, R/D for split, M for maximize and X for close;
 Tab Mode uses [/] to switch, Shift+[/] to move, T to create, C to close, and E
-to rename. Key-release and physical-vs-mapped identity, AltGr/IME behavior, and
-native platform qualification remain open.
+to rename. Profile terminal maps and named-mode bindings now support explicit
+captured physical matching; named-mode physical routes support one-to-four
+strokes. Mode-entry sequences also support one-to-four captured physical
+strokes. Dead-key presses bypass route matching and replay any pending prefix;
+input-method preedit events flush buffered prefixes before passing through;
+AltGr's GroupSwitch modifier stays distinct from ordinary Ctrl+Alt. Key-release
+rules, portable profile-map
+export/sync, and native platform qualification remain open.
 [WezTerm key bindings](https://wezterm.org/config/keys.html),
 [kitty mappings](https://sw.kovidgoyal.net/kitty/mapping/),
 [Zellij modes](https://zellij.dev/documentation/keybindings-modes),
@@ -268,11 +277,18 @@ profile and refreshes when focus or profile changes. Matching custom-mode routes
 take precedence; profile routes are checked before app shortcuts and the
 keyboard editor reports matching app or registered desktop shortcuts. Unmapped
 keys continue to the terminal. Mappings are local app settings and are not yet
-included in profile export/sync. One-stroke physical matching uses a captured
-native scan code and Qt modifier mask; physical routing for named modes and
-multi-stroke sequences, key-release rules, AltGr/IME behavior, and native
-platform qualification remain open. [iTerm2 profile key mappings](https://iterm2.com/documentation-preferences-profiles-keys.html),
-[kitty keyboard mappings](https://sw.kovidgoyal.net/kitty/mapping/).
+included in profile export/sync. One-stroke profile physical matching and
+one-to-four-stroke named-mode physical matching use captured native scan codes
+and Qt modifier masks. Dead keys do not start or continue shortcut sequences;
+IME preedit events flush buffered prefixes before passing through, and
+GroupSwitch participates in exact modifier matching so AltGr does not
+accidentally activate a plain Ctrl+Alt route. Mode
+entries can also use captured one-to-four-stroke physical sequences. Key-release
+rules, portable profile-map export/sync, and native platform qualification
+remain open. [iTerm2 profile key mappings](https://iterm2.com/documentation-preferences-profiles-keys.html),
+[WezTerm physical and mapped keys](https://wezterm.org/config/keys.html),
+[kitty layout fallback and keyboard mappings](https://sw.kovidgoyal.net/kitty/mapping/),
+and [Ghostty key tables and chained bindings](https://ghostty.org/docs/install/release-notes/1-3-0).
 
 ## Implementation slice: one-shot key diagnostics
 

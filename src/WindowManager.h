@@ -157,6 +157,10 @@ Q_SIGNALS:
 
 private:
     bool eventFilter(QObject *watched, QEvent *event) override;
+    struct PhysicalKeyboardStroke {
+        quint32 nativeScanCode{};
+        quint32 modifiers{};
+    };
     struct CustomKeyboardRoute {
         QKeySequence sequence;
         QString modeId;
@@ -166,6 +170,7 @@ private:
         bool physical{false};
         quint32 nativeScanCode{};
         quint32 physicalModifiers{};
+        QList<PhysicalKeyboardStroke> physicalSequence;
     };
     struct PendingKeyboardKey {
         int key{};

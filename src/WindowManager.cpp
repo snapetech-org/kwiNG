@@ -666,7 +666,36 @@ void WindowManager::configureCustomKeyboardModeRoutes(QQuickWindow *window,
             if (sequence.isEmpty() || sequence.count() > 4) {
                 continue;
             }
-            const QString sequenceKey = sequence.toString(QKeySequence::PortableText);
+            const bool physical = binding.value(QStringLiteral("matchMode")).toString() == QLatin1String("physical");
+            QList<PhysicalKeyboardStroke> physicalSequence;
+            QString sequenceKey = sequence.toString(QKeySequence::PortableText);
+            if (physical) {
+                const QVariantList strokeValues = binding.value(QStringLiteral("physicalStrokes")).toList();
+                if (strokeValues.size() != sequence.count()) {
+                    continue;
+                }
+                QStringList physicalIdentity;
+                bool validPhysicalSequence = true;
+                for (const QVariant &strokeValue : strokeValues) {
+                    const QVariantMap stroke = strokeValue.toMap();
+                    bool scanCodeValid{false};
+                    const quint32 scanCode = stroke.value(QStringLiteral("nativeScanCode")).toUInt(&scanCodeValid);
+                    const int modifierMask = stroke.value(QStringLiteral("modifiers")).toInt();
+                    const quint32 allowedModifiers = static_cast<quint32>(Qt::ShiftModifier | Qt::ControlModifier | Qt::AltModifier
+                                                                          | Qt::MetaModifier | Qt::KeypadModifier | Qt::GroupSwitchModifier);
+                    if (!scanCodeValid || scanCode == 0 || modifierMask < 0 || (static_cast<quint32>(modifierMask) & ~allowedModifiers) != 0) {
+                        validPhysicalSequence = false;
+                        break;
+                    }
+                    const quint32 modifiers = static_cast<quint32>(modifierMask);
+                    physicalSequence.push_back({scanCode, modifiers});
+                    physicalIdentity.push_back(QStringLiteral("%1:%2").arg(scanCode).arg(modifiers));
+                }
+                if (!validPhysicalSequence) {
+                    continue;
+                }
+                sequenceKey = QStringLiteral("physical:") + physicalIdentity.join(QLatin1Char(','));
+            }
             if (resolvedSequences.contains(sequenceKey)) {
                 continue;
             }
@@ -725,7 +754,10 @@ void WindowManager::configureCustomKeyboardModeRoutes(QQuickWindow *window,
             }
             QVariantMap payload{{QStringLiteral("actions"), normalizedActions}};
             const QString actionId = normalizedActions.first().toMap().value(QStringLiteral("actionId")).toString();
-            state.routes.push_back({sequence, activeModeId, actionId, false, payload});
+            CustomKeyboardRoute route{sequence, activeModeId, actionId, false, payload, false, 0, 0, {}};
+            route.physical = physical;
+            route.physicalSequence = std::move(physicalSequence);
+            state.routes.push_back(std::move(route));
             resolvedSequences.insert(sequenceKey);
         }
     };
@@ -771,7 +803,34 @@ void WindowManager::configureCustomKeyboardModeRoutes(QQuickWindow *window,
         if (!entry.isEmpty() && entry.count() <= 4) {
             const QString policy = mode.value(QStringLiteral("activationPolicy")).toString() == QLatin1String("stack")
                 ? QStringLiteral("stack") : QStringLiteral("replace");
-            state.routes.push_back({entry, modeId, {}, true, {{QStringLiteral("activationPolicy"), policy}}});
+            const bool physical = mode.value(QStringLiteral("entryMatchMode")).toString() == QLatin1String("physical");
+            QList<PhysicalKeyboardStroke> physicalSequence;
+            if (physical) {
+                const QVariantList strokeValues = mode.value(QStringLiteral("entryPhysicalStrokes")).toList();
+                if (strokeValues.size() != entry.count()) {
+                    continue;
+                }
+                bool validPhysicalSequence = true;
+                for (const QVariant &strokeValue : strokeValues) {
+                    const QVariantMap stroke = strokeValue.toMap();
+                    bool scanCodeValid{false};
+                    const quint32 scanCode = stroke.value(QStringLiteral("nativeScanCode")).toUInt(&scanCodeValid);
+                    const int modifierMask = stroke.value(QStringLiteral("modifiers")).toInt();
+                    const quint32 allowedModifiers = static_cast<quint32>(Qt::ShiftModifier | Qt::ControlModifier | Qt::AltModifier
+                                                                          | Qt::MetaModifier | Qt::KeypadModifier | Qt::GroupSwitchModifier);
+                    if (!scanCodeValid || scanCode == 0 || modifierMask < 0 || (static_cast<quint32>(modifierMask) & ~allowedModifiers) != 0) {
+                        validPhysicalSequence = false;
+                        break;
+                    }
+                    physicalSequence.push_back({scanCode, static_cast<quint32>(modifierMask)});
+                }
+                if (!validPhysicalSequence) {
+                    continue;
+                }
+            }
+            CustomKeyboardRoute route{entry, modeId, {}, true, {{QStringLiteral("activationPolicy"), policy}}, physical, 0, 0, {}};
+            route.physicalSequence = std::move(physicalSequence);
+            state.routes.push_back(std::move(route));
         }
     }
 
@@ -797,8 +856,10 @@ void WindowManager::configureCustomKeyboardModeRoutes(QQuickWindow *window,
         }
         const quint32 physicalModifiers = static_cast<quint32>(modifierMask);
         if (std::ranges::any_of(state.routes, [&sequence, physical, nativeScanCode, physicalModifiers](const CustomKeyboardRoute &route) {
-                return route.physical == physical && (physical ? route.nativeScanCode == nativeScanCode && route.physicalModifiers == physicalModifiers
-                                                               : route.sequence == sequence);
+                return route.physical == physical
+                    && (physical ? route.physicalSequence.size() == 1 && route.physicalSequence.first().nativeScanCode == nativeScanCode
+                                      && route.physicalSequence.first().modifiers == physicalModifiers
+                                 : route.sequence == sequence);
             })) {
             continue;
         }
@@ -829,10 +890,17 @@ void WindowManager::configureCustomKeyboardModeRoutes(QQuickWindow *window,
                                   false,
                                   {{QStringLiteral("profileInputMapping"), true},
                                    {QStringLiteral("presetName"), activePresetName},
-                                   {QStringLiteral("actions"), QVariantList{action}}}};
+                                   {QStringLiteral("actions"), QVariantList{action}}},
+                                  false,
+                                  0,
+                                  0,
+                                  {}};
         route.physical = physical;
         route.nativeScanCode = nativeScanCode;
         route.physicalModifiers = physicalModifiers;
+        if (physical) {
+            route.physicalSequence.push_back({nativeScanCode, physicalModifiers});
+        }
         state.routes.push_back(std::move(route));
     }
 
@@ -918,6 +986,40 @@ bool WindowManager::eventFilter(QObject *watched, QEvent *event)
         }
         return QObject::eventFilter(watched, event);
     }
+    const auto replayPendingForComposition = [this, window] {
+        if (window == m_keyEventCaptureWindow) {
+            return;
+        }
+        auto routeState = m_customKeyboardRoutes.find(window);
+        if (routeState == m_customKeyboardRoutes.end() || routeState->pending.isEmpty()) {
+            return;
+        }
+        const QList<PendingKeyboardKey> pendingEvents = routeState->pendingEvents;
+        QPointer<QQuickItem> pendingTarget = routeState->pendingTarget;
+        if (routeState->sequenceTimer) {
+            routeState->sequenceTimer->stop();
+        }
+        routeState->pending.clear();
+        routeState->pendingEvents.clear();
+        routeState->pendingTarget.clear();
+        routeState->pendingExact = {};
+        routeState->hasPendingExact = false;
+        if (pendingTarget) {
+            for (const PendingKeyboardKey &pendingKey : pendingEvents) {
+                QKeyEvent replay{QEvent::KeyPress,
+                                 pendingKey.key,
+                                 pendingKey.modifiers,
+                                 pendingKey.text,
+                                 pendingKey.autoRepeat,
+                                 pendingKey.count};
+                QCoreApplication::sendEvent(pendingTarget, &replay);
+            }
+        }
+    };
+    if (event->type() == QEvent::InputMethod) {
+        replayPendingForComposition();
+        return QObject::eventFilter(watched, event);
+    }
     if (event->type() != QEvent::KeyPress) {
         return QObject::eventFilter(watched, event);
     }
@@ -936,6 +1038,12 @@ bool WindowManager::eventFilter(QObject *watched, QEvent *event)
         if (modifierKey) {
             return QObject::eventFilter(watched, event);
         }
+        const bool deadKey = (key->key() >= Qt::Key_Dead_Grave && key->key() <= Qt::Key_Dead_Currency)
+            || (key->key() >= Qt::Key_Dead_a && key->key() <= Qt::Key_Dead_Longsolidusoverlay);
+        if (deadKey) {
+            replayPendingForComposition();
+            return QObject::eventFilter(watched, event);
+        }
         const auto keyCombination = key->keyCombination();
         const auto matchSequence = [&routeState](const QList<QKeyCombination> &pressed,
                                                   const QList<PendingKeyboardKey> &pressedEvents,
@@ -950,9 +1058,13 @@ bool WindowManager::eventFilter(QObject *watched, QEvent *event)
                 bool matches = true;
                 for (qsizetype index = 0; index < pressed.size(); ++index) {
                     if (route.physical) {
-                        if (pressed.size() != 1 || pressedEvents.size() != 1 || route.sequence.count() != 1
-                            || pressedEvents.first().nativeScanCode != route.nativeScanCode
-                            || pressedEvents.first().modifiers.toInt() != route.physicalModifiers) {
+                        if (pressed.size() > route.physicalSequence.size() || pressedEvents.size() < pressed.size()) {
+                            matches = false;
+                            break;
+                        }
+                        const auto &stroke = route.physicalSequence.at(static_cast<qsizetype>(index));
+                        if (pressedEvents.at(static_cast<qsizetype>(index)).nativeScanCode != stroke.nativeScanCode
+                            || static_cast<quint32>(pressedEvents.at(static_cast<qsizetype>(index)).modifiers.toInt()) != stroke.modifiers) {
                             matches = false;
                             break;
                         }

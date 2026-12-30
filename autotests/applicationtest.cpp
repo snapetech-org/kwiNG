@@ -23,6 +23,7 @@
 #include <QFile>
 #include <QGuiApplication>
 #include <QImage>
+#include <QInputMethodEvent>
 #include <QKeyEvent>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -607,20 +608,28 @@ void ApplicationTest::keyboardRouteInspectorLayers()
     QVERIFY(newModeButton);
     auto *modeName = window->findChild<QObject *>(QStringLiteral("customModeName"));
     auto *modeEntryShortcut = window->findChild<QObject *>(QStringLiteral("customModeEntryShortcut"));
+    auto *modeEntryPhysicalMatch = window->findChild<QObject *>(QStringLiteral("customModeEntryPhysicalMatch"));
+    auto *captureModeEntryPhysicalStrokeButton = window->findChild<QObject *>(QStringLiteral("captureCustomModeEntryPhysicalStrokeButton"));
     auto *modeBindingShortcut = window->findChild<QObject *>(QStringLiteral("customModeBindingShortcut"));
     auto *modeBindingAction = window->findChild<QObject *>(QStringLiteral("customModeBindingAction"));
     auto *modeBindingText = window->findChild<QObject *>(QStringLiteral("customModeBindingText"));
     auto *modeBindingForwardKey = window->findChild<QObject *>(QStringLiteral("customModeBindingForwardKey"));
+    auto *modePhysicalMatch = window->findChild<QObject *>(QStringLiteral("customModePhysicalMatch"));
+    auto *captureModePhysicalStrokeButton = window->findChild<QObject *>(QStringLiteral("captureCustomModePhysicalStrokeButton"));
     auto *modeTimeout = window->findChild<QObject *>(QStringLiteral("customModeTimeout"));
     auto *modeExitAfterAction = window->findChild<QObject *>(QStringLiteral("customModeExitAfterAction"));
     auto *addActionStepButton = window->findChild<QObject *>(QStringLiteral("addCustomModeActionStepButton"));
     auto *shareBinding = window->findChild<QObject *>(QStringLiteral("customModeBindingSharing"));
     QVERIFY(modeName);
     QVERIFY(modeEntryShortcut);
+    QVERIFY(modeEntryPhysicalMatch);
+    QVERIFY(captureModeEntryPhysicalStrokeButton);
     QVERIFY(modeBindingShortcut);
     QVERIFY(modeBindingAction);
     QVERIFY(modeBindingText);
     QVERIFY(modeBindingForwardKey);
+    QVERIFY(modePhysicalMatch);
+    QVERIFY(captureModePhysicalStrokeButton);
     QVERIFY(modeTimeout);
     QVERIFY(modeExitAfterAction);
     QVERIFY(addActionStepButton);
@@ -629,6 +638,23 @@ void ApplicationTest::keyboardRouteInspectorLayers()
     QVERIFY(QMetaObject::invokeMethod(newModeButton, "clicked"));
     modeName->setProperty("text", QStringLiteral("Review"));
     modeEntryShortcut->setProperty("text", QStringLiteral("Ctrl+Alt+M, C"));
+    modeEntryPhysicalMatch->setProperty("checked", true);
+    QVERIFY(QMetaObject::invokeMethod(captureModeEntryPhysicalStrokeButton, "clicked"));
+    QTRY_VERIFY(page->property("customEntryPhysicalCaptureArmed").toBool());
+    QKeyEvent firstEntryPhysicalCapture{QEvent::KeyPress,
+                                        Qt::Key_M,
+                                        Qt::ControlModifier | Qt::AltModifier,
+                                        50,
+                                        0x4d,
+                                        0,
+                                        QStringLiteral("m")};
+    QCoreApplication::sendEvent(dialog, &firstEntryPhysicalCapture);
+    QTRY_COMPARE(page->property("customEntryPhysicalStrokes").toList().size(), 1);
+    QVERIFY(QMetaObject::invokeMethod(captureModeEntryPhysicalStrokeButton, "clicked"));
+    QTRY_VERIFY(page->property("customEntryPhysicalCaptureArmed").toBool());
+    QKeyEvent secondEntryPhysicalCapture{QEvent::KeyPress, Qt::Key_C, Qt::NoModifier, 54, 0x43, 0, QStringLiteral("c")};
+    QCoreApplication::sendEvent(dialog, &secondEntryPhysicalCapture);
+    QTRY_COMPARE(page->property("customEntryPhysicalStrokes").toList().size(), 2);
     modeTimeout->setProperty("value", 10000);
     modeBindingShortcut->setProperty("text", QStringLiteral("H"));
     modeBindingAction->setProperty("currentIndex", 10);
@@ -646,18 +672,42 @@ void ApplicationTest::keyboardRouteInspectorLayers()
     modeBindingForwardKey->setProperty("text", QStringLiteral("Return"));
     QVERIFY(QMetaObject::invokeMethod(addActionStepButton, "clicked"));
     QVERIFY(QMetaObject::invokeMethod(addBindingButton, "clicked"));
+    modeBindingAction->setProperty("currentIndex", 19);
+    modeBindingText->setProperty("text", QStringLiteral("printf 'physical-mode-map\\n'"));
+    modePhysicalMatch->setProperty("checked", true);
+    QVERIFY(QMetaObject::invokeMethod(captureModePhysicalStrokeButton, "clicked"));
+    QTRY_VERIFY(page->property("customPhysicalCaptureArmed").toBool());
+    QKeyEvent firstModePhysicalCapture{QEvent::KeyPress,
+                                       Qt::Key_Q,
+                                       Qt::ControlModifier | Qt::AltModifier,
+                                       30,
+                                       0x51,
+                                       0,
+                                       QStringLiteral("q")};
+    QCoreApplication::sendEvent(dialog, &firstModePhysicalCapture);
+    QTRY_COMPARE(page->property("customModePhysicalStrokes").toList().size(), 1);
+    QVERIFY(QMetaObject::invokeMethod(captureModePhysicalStrokeButton, "clicked"));
+    QTRY_VERIFY(page->property("customPhysicalCaptureArmed").toBool());
+    QKeyEvent secondModePhysicalCapture{QEvent::KeyPress, Qt::Key_X, Qt::NoModifier, 48, 0x58, 0, QStringLiteral("x")};
+    QCoreApplication::sendEvent(dialog, &secondModePhysicalCapture);
+    QTRY_COMPARE(page->property("customModePhysicalStrokes").toList().size(), 2);
+    QVERIFY(QMetaObject::invokeMethod(addBindingButton, "clicked"));
     modeExitAfterAction->setProperty("checked", false);
     QVERIFY(QMetaObject::invokeMethod(saveModeButton, "clicked"));
     QTRY_VERIFY(fixture.settings.customKeyboardModes().contains(QStringLiteral("Review")));
     const auto modes = QJsonDocument::fromJson(fixture.settings.customKeyboardModes().toUtf8()).array();
     QCOMPARE(modes.size(), 1);
     const auto savedBindings = modes.first().toObject().value(QStringLiteral("bindings")).toArray();
-    QCOMPARE(savedBindings.size(), 2);
+    QCOMPARE(modes.first().toObject().value(QStringLiteral("entryMatchMode")).toString(), QStringLiteral("physical"));
+    QCOMPARE(modes.first().toObject().value(QStringLiteral("entryPhysicalStrokes")).toArray().size(), 2);
+    QCOMPARE(savedBindings.size(), 3);
     QCOMPARE(savedBindings.first().toObject().value(QStringLiteral("actionId")).toString(), QStringLiteral("pane_maximize"));
     QCOMPARE(savedBindings.at(1).toObject().value(QStringLiteral("actionId")).toString(), QStringLiteral("terminal_send_text"));
     QCOMPARE(savedBindings.at(1).toObject().value(QStringLiteral("text")).toString(), QStringLiteral("printf 'literal text\\n'"));
     QCOMPARE(savedBindings.at(1).toObject().value(QStringLiteral("actions")).toArray().size(), 2);
     QVERIFY(savedBindings.at(1).toObject().value(QStringLiteral("shared")).toBool());
+    QCOMPARE(savedBindings.at(2).toObject().value(QStringLiteral("matchMode")).toString(), QStringLiteral("physical"));
+    QCOMPARE(savedBindings.at(2).toObject().value(QStringLiteral("physicalStrokes")).toArray().size(), 2);
     const QString customModeId = modes.first().toObject().value(QStringLiteral("id")).toString();
     QVERIFY(!customModeId.isEmpty());
     QVERIFY(dialog->close());
@@ -676,12 +726,92 @@ void ApplicationTest::keyboardRouteInspectorLayers()
     auto *enterCustomMode = window->findChild<QObject *>(QStringLiteral("enterCustomKeyboardMode_") + customModeId);
     QVERIFY(enterCustomMode);
     QVERIFY(enterCustomMode->property("enabled").toBool());
-    QVERIFY(QMetaObject::invokeMethod(enterCustomMode, "trigger"));
+    QSignalSpy physicalModeEntryActivated{&fixture.windows, &WindowManager::customKeyboardShortcutActivated};
+    QKeyEvent wrongPhysicalEntryFirst{QEvent::KeyPress,
+                                      Qt::Key_M,
+                                      Qt::ControlModifier | Qt::AltModifier,
+                                      31,
+                                      0x4d,
+                                      0,
+                                      QStringLiteral("m")};
+    QCoreApplication::sendEvent(window, &wrongPhysicalEntryFirst);
+    QKeyEvent wrongPhysicalEntrySecond{QEvent::KeyPress, Qt::Key_C, Qt::NoModifier, 55, 0x43, 0, QStringLiteral("c")};
+    QCoreApplication::sendEvent(window, &wrongPhysicalEntrySecond);
+    QCOMPARE(physicalModeEntryActivated.count(), 0);
+    QCOMPARE(window->property("activeKeyboardMode").toString(), QString{});
+    QKeyEvent physicalModeEntryFirst{QEvent::KeyPress,
+                                     Qt::Key_Q,
+                                     Qt::ControlModifier | Qt::AltModifier,
+                                     50,
+                                     0x51,
+                                     0,
+                                     QStringLiteral("q")};
+    QCoreApplication::sendEvent(window, &physicalModeEntryFirst);
+    QCOMPARE(physicalModeEntryActivated.count(), 0);
+    QKeyEvent physicalModeEntrySecond{QEvent::KeyPress, Qt::Key_X, Qt::NoModifier, 54, 0x58, 0, QStringLiteral("x")};
+    QCoreApplication::sendEvent(window, &physicalModeEntrySecond);
+    QTRY_COMPARE(physicalModeEntryActivated.count(), 1);
+    QVERIFY(physicalModeEntryActivated.first().at(3).toBool());
     QTRY_COMPARE(window->property("activeKeyboardMode").toString(), QStringLiteral("custom:") + customModeId);
+    QSignalSpy physicalModeBindingActivated{&fixture.windows, &WindowManager::customKeyboardShortcutActivated};
+    QKeyEvent firstModePhysicalPress{QEvent::KeyPress,
+                                     Qt::Key_Z,
+                                     Qt::ControlModifier | Qt::AltModifier,
+                                     30,
+                                     0x5a,
+                                     0,
+                                     QStringLiteral("z")};
+    QCoreApplication::sendEvent(window, &firstModePhysicalPress);
+    QCOMPARE(physicalModeBindingActivated.count(), 0);
+    QKeyEvent secondModePhysicalPress{QEvent::KeyPress, Qt::Key_C, Qt::NoModifier, 48, 0x43, 0, QStringLiteral("c")};
+    QCoreApplication::sendEvent(window, &secondModePhysicalPress);
+    QTRY_COMPARE(physicalModeBindingActivated.count(), 1);
+    QCOMPARE(physicalModeBindingActivated.first().at(1).toString(), customModeId);
+    QCOMPARE(physicalModeBindingActivated.first().at(2).toString(), QStringLiteral("terminal_send_text"));
+    const QVariantList physicalModeActions = physicalModeBindingActivated.first().at(4).toMap().value(QStringLiteral("actions")).toList();
+    QCOMPARE(physicalModeActions.size(), 1);
+    QCOMPARE(physicalModeActions.first().toMap().value(QStringLiteral("text")).toString(), QStringLiteral("printf 'physical-mode-map\\n'"));
+    QCOMPARE(window->property("activeKeyboardMode").toString(), QStringLiteral("custom:") + customModeId);
+    QSignalSpy deadKeyBindingActivated{&fixture.windows, &WindowManager::customKeyboardShortcutActivated};
+    QKeyEvent pendingPhysicalPrefix{QEvent::KeyPress,
+                                    Qt::Key_Z,
+                                    Qt::ControlModifier | Qt::AltModifier,
+                                    30,
+                                    0x5a,
+                                    0,
+                                    QStringLiteral("z")};
+    QCoreApplication::sendEvent(window, &pendingPhysicalPrefix);
+    QCOMPARE(deadKeyBindingActivated.count(), 0);
+    QKeyEvent deadKeyPress{QEvent::KeyPress, Qt::Key_Dead_Acute, Qt::NoModifier, 0, 0, 0, QString{}};
+    QCoreApplication::sendEvent(window, &deadKeyPress);
+    QCOMPARE(deadKeyBindingActivated.count(), 0);
+    QKeyEvent afterDeadKeyPress{QEvent::KeyPress, Qt::Key_C, Qt::NoModifier, 48, 0x43, 0, QStringLiteral("c")};
+    QCoreApplication::sendEvent(window, &afterDeadKeyPress);
+    QCOMPARE(deadKeyBindingActivated.count(), 0);
+    QKeyEvent pendingImePrefix{QEvent::KeyPress,
+                               Qt::Key_Z,
+                               Qt::ControlModifier | Qt::AltModifier,
+                               30,
+                               0x5a,
+                               0,
+                               QStringLiteral("z")};
+    QCoreApplication::sendEvent(window, &pendingImePrefix);
+    QInputMethodEvent composingText{QStringLiteral("e"), {}};
+    QCoreApplication::sendEvent(window, &composingText);
+    QCoreApplication::sendEvent(window, &afterDeadKeyPress);
+    QCOMPARE(deadKeyBindingActivated.count(), 0);
     QTest::keyClick(window, Qt::Key_Escape);
     QTRY_COMPARE(window->property("activeKeyboardMode").toString(), QString{});
-    QTest::keyClick(window, Qt::Key_M, Qt::ControlModifier | Qt::AltModifier);
-    QTest::keyClick(window, Qt::Key_C);
+    QKeyEvent reentryPhysicalFirst{QEvent::KeyPress,
+                                   Qt::Key_Z,
+                                   Qt::ControlModifier | Qt::AltModifier,
+                                   50,
+                                   0x5a,
+                                   0,
+                                   QStringLiteral("z")};
+    QCoreApplication::sendEvent(window, &reentryPhysicalFirst);
+    QKeyEvent reentryPhysicalSecond{QEvent::KeyPress, Qt::Key_X, Qt::NoModifier, 54, 0x58, 0, QStringLiteral("x")};
+    QCoreApplication::sendEvent(window, &reentryPhysicalSecond);
     QTRY_COMPARE(window->property("activeKeyboardMode").toString(), QStringLiteral("custom:") + customModeId);
     QTest::keyClick(window, Qt::Key_Q);
     QTRY_VERIFY(modePane->historyText().contains(QLatin1Char('q')));
@@ -876,6 +1006,16 @@ void ApplicationTest::keyboardRouteInspectorLayers()
              QStringLiteral("printf 'physical-profile-map\\n'"));
     QTest::keyClick(window, Qt::Key_Return);
     QTRY_VERIFY2(focusedPane->historyText().contains(QStringLiteral("physical-profile-map")), qPrintable(focusedPane->historyText()));
+    QSignalSpy altGrMappingActivated{&fixture.windows, &WindowManager::customKeyboardShortcutActivated};
+    QKeyEvent altGrText{QEvent::KeyPress,
+                        Qt::Key_G,
+                        Qt::ControlModifier | Qt::AltModifier | Qt::GroupSwitchModifier,
+                        30,
+                        0x47,
+                        0,
+                        QStringLiteral("@")};
+    QCoreApplication::sendEvent(window, &altGrText);
+    QCOMPARE(altGrMappingActivated.count(), 0);
 
     const QVariantList scopedMappings{
         QVariantMap{{QStringLiteral("presetName"), QStringLiteral("Test shell")},
