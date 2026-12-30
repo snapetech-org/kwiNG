@@ -850,8 +850,73 @@ fn download_failure(lock: &Lock, url: &str, error: &str) -> String {
     )
 }
 
+/// Enable the caller-clock Kitty animation API for browser WebAssembly.
+///
+/// Ghostty disables Kitty graphics on every freestanding target because it
+/// cannot read an OS clock. The Slint browser client already supplies a
+/// monotonic `web_time::Instant` to `ghostty_kitty_graphics_animation_tick`,
+/// so WebAssembly can safely use the same graphics storage and frame logic as
+/// native builds. Keep other freestanding targets disabled.
+fn replace_pinned_source(path: &Path, old: &str, new: &str) {
+    let original = fs::read_to_string(path)
+        .unwrap_or_else(|error| panic!("failed to read {}: {error}", path.display()));
+    let occurrences = original.matches(old).count();
+    if occurrences == 0 {
+        assert_eq!(
+            original.matches(new).count(),
+            1,
+            "pinned Ghostty source patch no longer matches {}",
+            path.display()
+        );
+        return;
+    }
+    assert_eq!(
+        occurrences,
+        1,
+        "pinned Ghostty source patch no longer matches {}",
+        path.display()
+    );
+    fs::write(path, original.replace(old, new))
+        .unwrap_or_else(|error| panic!("failed to patch {}: {error}", path.display()));
+}
+
+fn enable_wasm_kitty_graphics(src: &Path) {
+    replace_pinned_source(
+        &src.join("src/terminal/build_options.zig"),
+        "if (target.os.tag == .freestanding) return false;",
+        "if (target.os.tag == .freestanding and !target.cpu.arch.isWasm()) return false;",
+    );
+    replace_pinned_source(
+        &src.join("src/terminal/kitty/graphics_image.zig"),
+        r#"        // Depending on the medium, load the data from the path.
+        switch (t.medium) {
+            .direct => unreachable, // handled above
+            .file => try result.readFile(.file, io, alloc, t, cmd.data),
+            .temporary_file => try result.readFile(.temporary_file, io, alloc, t, cmd.data),
+            .shared_memory => try result.readSharedMemory(io, alloc, t, cmd.data),
+        }
+"#,
+        r#"        // Filesystem and shared-memory image loading is unavailable
+        // for freestanding targets such as WebAssembly.
+        if (comptime builtin.target.os.tag == .freestanding) {
+            return error.UnsupportedMedium;
+        } else {
+            switch (t.medium) {
+                .direct => unreachable, // handled above
+                .file => try result.readFile(.file, io, alloc, t, cmd.data),
+                .temporary_file => try result.readFile(.temporary_file, io, alloc, t, cmd.data),
+                .shared_memory => try result.readSharedMemory(io, alloc, t, cmd.data),
+            }
+        }
+"#,
+    );
+}
+
 /// Run `zig build` in `src` and emit the link lines.
 fn build_tree(src: &Path, lock: &Lock, target: &str) {
+    if target == "wasm32-unknown-unknown" {
+        enable_wasm_kitty_graphics(src);
+    }
     let out_dir = PathBuf::from(env::var("OUT_DIR").expect("OUT_DIR"));
     let zig = resolve_zig();
 

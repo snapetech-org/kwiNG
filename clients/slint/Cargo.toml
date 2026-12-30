@@ -40,6 +40,9 @@ js-sys = "0.3"
 web-sys = { version = "0.3", features = ["AbortController", "AbortSignal", "BinaryType", "CloseEvent", "ErrorEvent", "Event", "Headers", "MessageEvent", "Request", "RequestInit", "Response", "Url", "WebSocket", "Window"] }
 zeroize = "1"
 
+[target.'cfg(target_arch = "wasm32")'.dev-dependencies]
+wasm-bindgen-test = "0.3"
+
 [target.'cfg(target_os = "android")'.dependencies]
 slint = { version = "=1.19.1", default-features = false, features = ["backend-android-activity-06", "renderer-femtovg", "renderer-software", "accessibility", "compat-1-2"] }
 jni = "=0.21.1"

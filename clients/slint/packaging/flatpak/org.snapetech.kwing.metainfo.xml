@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 SnapeTech contributors -->
+<!-- SPDX-License-Identifier: CC0-1.0 -->
+<component type="desktop-application">
+  <id>org.snapetech.kwing</id>
+  <name>kwiNG</name>
+  <summary>Terminal workspaces and SSH sessions across platforms</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-only</project_license>
+  <description>
+    <p>kwiNG combines terminal workspaces, SSH connections, searchable session history, and portable layouts in a Slint application.</p>
+  </description>
+  <launchable type="desktop-id">org.snapetech.kwing.desktop</launchable>
+  <url type="homepage">https://github.com/snapetech-org/kwiNG</url>
+  <developer id="org.snapetech">
+    <name>SnapeTech</name>
+  </developer>
+</component>

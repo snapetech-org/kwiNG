@@ -253,7 +253,7 @@ cargo build --locked --release --manifest-path clients/slint/gateway/Cargo.toml
 ```
 
 Successful **Slint clients** workflow runs upload Linux x64 and arm64
-executables, Debian packages and Fedora RPMs, plus the Windows desktop
+executables, Debian packages, Fedora RPMs and x64/arm64 Flatpak bundles, plus the Windows desktop
 executable, macOS native executable plus an x86_64 build on Apple Silicon
 runners, the WebAssembly site, four Android ABI-split debug APKs and an
 unsigned Android App Bundle, unsigned iOS simulator and arm64 device apps,
@@ -275,7 +275,7 @@ and network errors.
 
 | Target | UI/build path | Session transport |
 | --- | --- | --- |
-| Linux desktop | Slint Winit, X11 or Wayland; hosted X11 launch smoke with and without Openbox; hosted Debian and Fedora packages; POSIX PTY shell output and resize regression; Secret Service credential-store round trip | Local PTY; pinned SSH password, imported private key, keyboard-interactive/MFA, and SSH agent through `SSH_AUTH_SOCK` |
+| Linux desktop | Slint Winit, X11 or Wayland; hosted X11 launch smoke with and without Openbox; hosted Debian, Fedora and x64/arm64 Flatpak packages with install and X11 launch checks; POSIX PTY shell output and resize regression; Secret Service credential-store round trip | Local PTY; pinned SSH password, imported private key, keyboard-interactive/MFA, and SSH agent through `SSH_AUTH_SOCK` |
 | Windows desktop | Slint Winit; hosted x64 and native Windows 11 ARM64 build and launch checks; portable ZIP supports per-user install, upgrade and uninstall; hosted Credential Manager round trip | ConPTY through `portable-pty`; pinned SSH password, imported private key, keyboard-interactive/MFA, and Windows OpenSSH agent pipe |
 | macOS desktop | Slint Winit; hosted Apple Silicon builds and launches arm64 and x86_64 app bundles from unsigned DMGs; POSIX PTY shell output and resize regression; hosted Keychain round trip | Local PTY; pinned SSH password, imported private key, keyboard-interactive/MFA, and SSH agent through `SSH_AUTH_SOCK` |
 | BSD desktop | Hosted release builds and unit tests run on FreeBSD 15.2, NetBSD 11.1 and OpenBSD 8.0; tests exercise POSIX PTY shell output and resize; the hosted workflow generates generic user-install tarballs | Local PTY; pinned SSH password, imported private key, keyboard-interactive/MFA, and SSH agent through `SSH_AUTH_SOCK`; interactive PTY, compositor, input, native package-manager format and device qualification pending |
@@ -354,12 +354,12 @@ full snapshot across wrapped rows. The browser path uses the separately hosted
 SSH gateway described above. The shared Ghostty encoder follows terminal
 cursor, xterm modifyOtherKeys, and Kitty keyboard modes, including repeat and
 release actions. App/terminal shortcut mode and terminal font size persist per
-device. Native desktop and Android clients render static and animated Kitty
-graphics with RGB, RGBA, grayscale, and bounded PNG data in the protocol's z
-layers. Ghostty disables Kitty graphics in its freestanding WebAssembly build
-because that target has no OS clock; the browser client currently supports
-Sixel graphics but not Kitty graphics. Android keeps Ghostty's Kitty graphics
-enabled by isolating its Wuffs symbols from the Android renderer at link time.
+device. Native desktop, Android, and WebAssembly clients render static and
+animated Kitty graphics with RGB, RGBA, grayscale, and bounded PNG data in the
+protocol's z layers. The browser client supplies Ghostty's animation clock
+from the WebAssembly monotonic clock; file and shared-memory image transmission
+remain unavailable there. Android keeps Ghostty's Kitty graphics enabled by
+isolating its Wuffs symbols from the Android renderer at link time.
 Browser and native mobile graphics still need device qualification. Terminal IME
 composition, physical-layout and platform-modifier handling, marks, and
 per-target input qualification remain incomplete.
