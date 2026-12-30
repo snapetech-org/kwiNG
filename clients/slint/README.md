@@ -179,8 +179,14 @@ profile, and choose whether matching names may be replaced.
 
 On desktop, use **↗** or search **Open a new workspace window** in **Actions**
 to open an independent terminal window. Each window has its own sessions and
-saved layout selector. Portable sets that capture several windows together
-are not implemented yet.
+saved layout selector. **Settings → Saved window sets** saves all visible
+desktop windows together, opens a saved set as fresh windows, or removes it.
+Set profiles can be exported, copied, reviewed and imported with an explicit
+choice to replace matching names. These files contain pane layouts and local
+shell markers only; they omit terminal output, SSH targets and credentials.
+The client also keeps a small local recovery snapshot of visible window layouts.
+On the next launch, it offers to restore fresh local shells and disconnected
+SSH slots, or start a new workspace. It never resumes a remote connection.
 
 To switch from a running native shell, check **Replace the current session**.
 The current shell continues running until the SSH server accepts both

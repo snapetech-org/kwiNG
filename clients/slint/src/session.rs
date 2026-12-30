@@ -40,6 +40,9 @@ pub trait SessionTransport: Send {
     fn resize(&mut self, rows: u16, columns: u16) -> Result<()>;
     fn drain_output(&mut self, max_bytes: usize) -> Vec<Vec<u8>>;
     fn state(&self) -> TransportState;
+    fn is_local_shell(&self) -> bool {
+        false
+    }
     fn respond_to_authentication(&mut self, _response: String) -> Result<()> {
         Err(anyhow::anyhow!(
             "session is not waiting for authentication input"
@@ -156,6 +159,10 @@ mod local_pty {
     }
 
     impl SessionTransport for LocalPtyTransport {
+        fn is_local_shell(&self) -> bool {
+            true
+        }
+
         fn write_input(&mut self, bytes: &[u8]) -> Result<()> {
             let writer = self
                 .writer

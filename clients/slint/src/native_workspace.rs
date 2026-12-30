@@ -6,17 +6,93 @@ use crate::{
     MainWindow, WorkspaceDivider, WorkspacePane, WorkspaceTab, host_keys, pane_layout::Direction,
     pane_layout::Orientation, pane_layout::PaneTemplate, private_key_import,
     terminal_core::TerminalCore, terminal_grid, update_history, update_review,
-    update_terminal_view, workspace_layouts, workspace_order,
+    update_terminal_view, workspace_layouts, workspace_order, workspace_sets,
 };
 use slint::ComponentHandle;
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
-use std::rc::Rc;
-use std::time::Duration;
+use std::rc::{Rc, Weak};
+use std::time::{Duration, Instant};
 use zeroize::Zeroizing;
 
 const MAX_RECENTLY_CLOSED_TABS: usize = 4;
 const MAX_CLOSE_OUTPUT_BYTES: usize = 1024 * 1024;
+
+struct RegisteredWindow {
+    window: slint::Weak<MainWindow>,
+    workspace: Weak<RefCell<NativeWorkspace>>,
+}
+
+thread_local! {
+    static NATIVE_WINDOWS: RefCell<Vec<RegisteredWindow>> = const { RefCell::new(Vec::new()) };
+    static RECOVERY_PENDING: Cell<bool> = const { Cell::new(false) };
+}
+
+fn register_window(window: &MainWindow, workspace: &Rc<RefCell<NativeWorkspace>>) {
+    NATIVE_WINDOWS.with(|windows| {
+        windows.borrow_mut().push(RegisteredWindow {
+            window: window.as_weak(),
+            workspace: Rc::downgrade(workspace),
+        });
+    });
+}
+
+fn capture_windows() -> Vec<workspace_sets::WindowLayout> {
+    NATIVE_WINDOWS.with(|windows| {
+        let mut windows = windows.borrow_mut();
+        windows.retain(|entry| {
+            entry
+                .window
+                .upgrade()
+                .is_some_and(|window| window.window().is_visible())
+                && entry.workspace.upgrade().is_some()
+        });
+        windows
+            .iter()
+            .filter_map(|entry| {
+                let window = entry.window.upgrade()?;
+                if !window.window().is_visible() {
+                    return None;
+                }
+                let workspace = entry.workspace.upgrade()?;
+                let workspace = workspace.borrow();
+                let pane_ids = workspace.pane_ids();
+                let (root, active_pane) = workspace.layout_template();
+                let local_shell_panes = pane_ids
+                    .iter()
+                    .map(|id| workspace.tab(*id).is_some_and(NativeTab::is_local_shell))
+                    .collect();
+                Some(workspace_sets::WindowLayout {
+                    root,
+                    active_pane,
+                    local_shell_panes,
+                })
+            })
+            .collect()
+    })
+}
+
+fn save_recovery_snapshot() {
+    RECOVERY_PENDING.with(|pending| {
+        if pending.get() {
+            return;
+        }
+        let windows = capture_windows();
+        if windows.is_empty() {
+            workspace_sets::clear_recovery();
+        } else {
+            let _ = workspace_sets::save_recovery(&windows);
+        }
+    });
+}
+
+fn refresh_saved_workspace_sets(window: &MainWindow) {
+    let names = workspace_sets::list()
+        .into_iter()
+        .map(|set| set.name.into())
+        .collect::<Vec<slint::SharedString>>();
+    window.set_saved_workspace_sets(Rc::new(slint::VecModel::from(names)).into());
+}
 
 pub struct NativeTab {
     pub id: i32,
@@ -53,6 +129,12 @@ impl NativeTab {
 
     pub fn connected(&self) -> bool {
         self.state() == Some(TransportState::Running)
+    }
+
+    pub fn is_local_shell(&self) -> bool {
+        self.transport
+            .as_ref()
+            .is_some_and(|transport| transport.is_local_shell())
     }
 
     pub fn reset(
@@ -262,6 +344,31 @@ impl NativeWorkspace {
         true
     }
 
+    pub fn replace_layout(
+        &mut self,
+        template: &PaneTemplate,
+        active_pane: usize,
+        sessions: Vec<(String, Option<Box<dyn SessionTransport>>)>,
+        size: (u16, u16),
+    ) -> bool {
+        for tab in &mut self.tabs {
+            if let Some(mut transport) = tab.transport.take() {
+                transport.close();
+            }
+        }
+        for tab in &mut self.recently_closed {
+            if let Some(mut transport) = tab.transport.take() {
+                transport.close();
+            }
+        }
+        self.tabs.clear();
+        self.recently_closed.clear();
+        self.next_id = 1;
+        self.active = 0;
+        self.pane_layout = crate::pane_layout::PaneLayout::new(1);
+        self.restore_layout(template, active_pane, sessions, size)
+    }
+
     pub fn split_active(
         &mut self,
         title: String,
@@ -384,10 +491,25 @@ struct PendingSession {
 }
 
 pub fn run(window: &MainWindow) -> anyhow::Result<slint::Timer> {
+    run_with_layout(window, None)
+}
+
+fn run_with_layout(
+    window: &MainWindow,
+    restore_layout: Option<workspace_sets::WindowLayout>,
+) -> anyhow::Result<slint::Timer> {
     #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
     use crate::session::spawn_local_shell;
     use crate::session::{AuthenticationMethod, spawn_ssh_session};
 
+    let pending_recovery = if restore_layout.is_none() && capture_windows().is_empty() {
+        workspace_sets::load_recovery()
+    } else {
+        None
+    };
+    if pending_recovery.is_some() {
+        RECOVERY_PENDING.with(|pending| pending.set(true));
+    }
     let initial_size = terminal_grid(window);
     let (private_key_sender, private_key_receiver) = std::sync::mpsc::sync_channel(1);
     let selected_private_key = Rc::new(RefCell::new(None::<Zeroizing<String>>));
@@ -397,6 +519,7 @@ pub fn run(window: &MainWindow) -> anyhow::Result<slint::Timer> {
         initial_size,
         window.get_theme_name().to_string(),
     )));
+    register_window(window, &workspace);
     let apply_theme_workspace = Rc::clone(&workspace);
     let apply_theme_window = window.as_weak();
     window.on_apply_terminal_theme(move |theme| {
@@ -416,51 +539,270 @@ pub fn run(window: &MainWindow) -> anyhow::Result<slint::Timer> {
     let pending = Rc::new(RefCell::new(None::<PendingSession>));
     let pending_close_tab = Rc::new(Cell::new(None::<i32>));
     let search_request = Rc::new(RefCell::new(None::<(String, bool)>));
+    let pending_recovery = Rc::new(RefCell::new(pending_recovery));
 
     window.set_workspace_tabs_supported(true);
     window.set_ssh_private_key_supported(true);
+    refresh_saved_workspace_sets(window);
+    #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
+    let child_windows = Rc::new(RefCell::new(
+        Vec::<(slint::Weak<MainWindow>, slint::Timer)>::new(),
+    ));
     #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
     {
         window.set_workspace_windows_supported(true);
-        let child_windows = Rc::new(RefCell::new(
-            Vec::<(slint::Weak<MainWindow>, slint::Timer)>::new(),
-        ));
         let child_windows_for_callback = Rc::clone(&child_windows);
         let parent_window = window.as_weak();
         window.on_new_workspace_window(move || {
             let Some(parent) = parent_window.upgrade() else {
                 return;
             };
-            child_windows_for_callback
-                .borrow_mut()
-                .retain(|(window, _)| window.upgrade().is_some());
-            let child = match MainWindow::new() {
-                Ok(child) => child,
-                Err(error) => {
-                    parent.set_status(format!("Could not open workspace window: {error}").into());
-                    return;
-                }
+            let _ = open_child_window(&parent, &child_windows_for_callback, None);
+        });
+    }
+    if pending_recovery.borrow().is_some() {
+        let message = if window.get_workspace_windows_supported() {
+            "A previous session ended with saved window layouts. Restoring creates fresh local shells and disconnected SSH slots; it never reconnects to remote hosts."
+        } else {
+            "A previous session ended with a saved pane layout. Restoring creates a fresh local shell or a disconnected SSH slot; it never reconnects to a remote host."
+        };
+        window.set_workspace_recovery_message(message.into());
+        window.set_workspace_recovery_visible(true);
+    }
+
+    let save_set_window = window.as_weak();
+    window.on_save_workspace_set(move |name| {
+        let Some(window) = save_set_window.upgrade() else {
+            return;
+        };
+        let set = workspace_sets::WorkspaceSet {
+            name: name.to_string(),
+            windows: capture_windows(),
+        };
+        match workspace_sets::save(set) {
+            Ok(()) => {
+                refresh_saved_workspace_sets(&window);
+                window.set_selected_workspace_set(name.clone());
+                window.set_workspace_set_status("Saved the visible window layouts.".into());
+            }
+            Err(error) => window.set_workspace_set_status(error.into()),
+        }
+    });
+
+    #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
+    {
+        let restore_set_window = window.as_weak();
+        let restore_set_children = Rc::clone(&child_windows);
+        window.on_restore_workspace_set(move |name| {
+            let Some(window) = restore_set_window.upgrade() else {
+                return;
             };
-            crate::initialize_window(&child);
-            let timer = match run(&child) {
-                Ok(timer) => timer,
-                Err(error) => {
-                    parent.set_status(
-                        format!("Could not start the new workspace window: {error}").into(),
+            let Some(set) = workspace_sets::find(name.as_str()) else {
+                window.set_workspace_set_status("Saved window set was not found.".into());
+                refresh_saved_workspace_sets(&window);
+                return;
+            };
+            let mut opened = 0;
+            for layout in set.windows {
+                if open_child_window(&window, &restore_set_children, Some(layout)).is_none() {
+                    window.set_workspace_set_status(
+                        format!("Opened {opened} of the saved windows; a later window could not be opened.")
+                            .into(),
                     );
                     return;
                 }
-            };
-            if let Err(error) = child.show() {
-                parent
-                    .set_status(format!("Could not show the new workspace window: {error}").into());
-                return;
+                opened += 1;
             }
-            child_windows_for_callback
-                .borrow_mut()
-                .push((child.as_weak(), timer));
+            window.set_settings_visible(false);
+            window.set_workspace_set_status(
+                format!("Opened {opened} fresh workspace windows. Remote sessions remain disconnected.")
+                    .into(),
+            );
+            save_recovery_snapshot();
         });
     }
+
+    let remove_set_window = window.as_weak();
+    window.on_remove_workspace_set(move |name| {
+        let Some(window) = remove_set_window.upgrade() else {
+            return;
+        };
+        match workspace_sets::remove(name.as_str()) {
+            Ok(true) => {
+                refresh_saved_workspace_sets(&window);
+                window.set_selected_workspace_set("".into());
+                window.set_workspace_set_status("Removed the saved window set.".into());
+            }
+            Ok(false) => window.set_workspace_set_status("Saved window set was not found.".into()),
+            Err(error) => window.set_workspace_set_status(error.into()),
+        }
+    });
+
+    let export_set_window = window.as_weak();
+    window.on_export_workspace_sets(move || {
+        let Some(window) = export_set_window.upgrade() else {
+            return "".into();
+        };
+        match workspace_sets::export_json() {
+            Ok(json) => {
+                window.set_workspace_set_profile_json(json.clone().into());
+                window.set_workspace_set_profile_status(
+                    "Exported window layouts without session data or credentials.".into(),
+                );
+                json.into()
+            }
+            Err(error) => {
+                window.set_workspace_set_profile_status(error.into());
+                window.get_workspace_set_profile_json()
+            }
+        }
+    });
+
+    let pending_set_import = Rc::new(RefCell::new(None::<String>));
+    let preview_set_window = window.as_weak();
+    let preview_set_import = Rc::clone(&pending_set_import);
+    window.on_preview_workspace_set_import(move |json| {
+        let Some(window) = preview_set_window.upgrade() else {
+            return;
+        };
+        match workspace_sets::parse_json(json.as_str()) {
+            Ok(incoming) if !incoming.is_empty() => {
+                let existing = workspace_sets::list();
+                let matching = incoming
+                    .iter()
+                    .filter(|set| existing.iter().any(|saved| saved.name == set.name))
+                    .count();
+                window.set_workspace_set_profile_status(
+                    format!(
+                        "Ready to import {} window sets; {matching} name matches may be replaced if selected.",
+                        incoming.len(),
+                    )
+                    .into(),
+                );
+                *preview_set_import.borrow_mut() = Some(json.to_string());
+                window.set_workspace_set_profile_ready(true);
+            }
+            Ok(_) => {
+                preview_set_import.borrow_mut().take();
+                window.set_workspace_set_profile_status("The import contains no saved window sets.".into());
+                window.set_workspace_set_profile_ready(false);
+            }
+            Err(error) => {
+                preview_set_import.borrow_mut().take();
+                window.set_workspace_set_profile_status(error.into());
+                window.set_workspace_set_profile_ready(false);
+            }
+        }
+    });
+
+    let apply_set_window = window.as_weak();
+    let apply_set_import = Rc::clone(&pending_set_import);
+    window.on_apply_workspace_set_import(move || {
+        let Some(window) = apply_set_window.upgrade() else {
+            return;
+        };
+        let Some(json) = apply_set_import.borrow_mut().take() else {
+            window.set_workspace_set_profile_status(
+                "Review a valid window set profile before applying it.".into(),
+            );
+            window.set_workspace_set_profile_ready(false);
+            return;
+        };
+        match workspace_sets::import_json(
+            json.as_str(),
+            window.get_workspace_set_replace_matching(),
+        ) {
+            Ok(count) => {
+                refresh_saved_workspace_sets(&window);
+                window.set_workspace_set_profile_status(
+                    format!("Imported {count} saved window sets on this device.").into(),
+                );
+                window.set_workspace_set_profile_ready(false);
+            }
+            Err(error) => {
+                *apply_set_import.borrow_mut() = Some(json);
+                window.set_workspace_set_profile_status(error.into());
+                window.set_workspace_set_profile_ready(true);
+            }
+        }
+    });
+
+    let restore_recovery_window = window.as_weak();
+    let restore_recovery_pending = Rc::clone(&pending_recovery);
+    #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
+    let restore_recovery_children = Rc::clone(&child_windows);
+    let restore_recovery_workspace = Rc::clone(&workspace);
+    window.on_restore_workspace_recovery(move || {
+        let Some(window) = restore_recovery_window.upgrade() else {
+            return;
+        };
+        let Some(layouts) = restore_recovery_pending.borrow_mut().take() else {
+            window.set_workspace_recovery_visible(false);
+            return;
+        };
+        #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
+        let mut layouts = layouts;
+        let Some(first) = layouts.first().cloned() else {
+            workspace_sets::clear_recovery();
+            RECOVERY_PENDING.with(|pending| pending.set(false));
+            window.set_workspace_recovery_visible(false);
+            return;
+        };
+        let size = terminal_grid(&window);
+        let sessions = restored_window_sessions(&window, &first, size);
+        if !restore_recovery_workspace.borrow_mut().replace_layout(
+            &first.root,
+            first.active_pane,
+            sessions,
+            size,
+        ) {
+            *restore_recovery_pending.borrow_mut() = Some(layouts);
+            window.set_status("The recovered workspace window is invalid; recovery was retained.".into());
+            return;
+        }
+        #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
+        {
+            for layout in layouts.drain(1..) {
+                if open_child_window(&window, &restore_recovery_children, Some(layout)).is_none() {
+                    window.set_status("Some recovered windows could not be opened; the open layouts were restored.".into());
+                    break;
+                }
+            }
+        }
+        window.set_workspace_recovery_visible(false);
+        window.set_settings_visible(false);
+        {
+            let mut workspace = restore_recovery_workspace.borrow_mut();
+            let active = workspace.active();
+            window.set_session_title(active.title.clone().into());
+            window.set_session_active(active.connected());
+            window.set_history_offset(0);
+            window.set_search_query(active.search_query.clone().into());
+            window.invoke_dismiss_review();
+            if let Err(error) = update_terminal_view(&window, &mut workspace.active_mut().terminal) {
+                window.set_status(format!("Terminal render failed: {error}").into());
+            }
+            refresh_tabs(&window, &mut workspace);
+        }
+        RECOVERY_PENDING.with(|pending| pending.set(false));
+        save_recovery_snapshot();
+        window.set_status(
+            "Recovered the workspace layout using fresh local shells and disconnected SSH slots."
+                .into(),
+        );
+    });
+
+    let discard_recovery_window = window.as_weak();
+    let discard_recovery_pending = Rc::clone(&pending_recovery);
+    window.on_discard_workspace_recovery(move || {
+        discard_recovery_pending.borrow_mut().take();
+        workspace_sets::clear_recovery();
+        RECOVERY_PENDING.with(|pending| pending.set(false));
+        if let Some(window) = discard_recovery_window.upgrade() {
+            window.set_workspace_recovery_visible(false);
+            save_recovery_snapshot();
+        }
+    });
     let private_key_sender = private_key_sender.clone();
     let import_window = window.as_weak();
     window.on_import_ssh_private_key(move || {
@@ -488,12 +830,17 @@ pub fn run(window: &MainWindow) -> anyhow::Result<slint::Timer> {
     let initial_transport: Option<Box<dyn SessionTransport>> = {
         #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
         {
-            match spawn_local_shell(initial_size.0, initial_size.1) {
-                Ok(transport) => Some(transport),
-                Err(error) => {
-                    window.set_input_error(format!("Could not start local shell: {error}").into());
-                    None
-                }
+            match restore_layout.as_ref() {
+                Some(_) => None,
+                None => match spawn_local_shell(initial_size.0, initial_size.1) {
+                    Ok(transport) => Some(transport),
+                    Err(error) => {
+                        window.set_input_error(
+                            format!("Could not start local shell: {error}").into(),
+                        );
+                        None
+                    }
+                },
             }
         }
         #[cfg(any(target_os = "android", target_os = "ios"))]
@@ -506,6 +853,16 @@ pub fn run(window: &MainWindow) -> anyhow::Result<slint::Timer> {
         let tab = state.active_mut();
         tab.title = "Local shell".to_owned();
         tab.transport = initial_transport;
+    }
+    if let Some(layout) = restore_layout {
+        let size = terminal_grid(window);
+        let sessions = restored_window_sessions(window, &layout, size);
+        if !workspace
+            .borrow_mut()
+            .replace_layout(&layout.root, layout.active_pane, sessions, size)
+        {
+            window.set_status("The saved workspace window is invalid.".into());
+        }
     }
     window.set_session_title(workspace.borrow().active().title.clone().into());
     window.set_session_active(workspace.borrow().active().connected());
@@ -633,6 +990,7 @@ pub fn run(window: &MainWindow) -> anyhow::Result<slint::Timer> {
             window.set_window_close_review_visible(true);
             return slint::CloseRequestResponse::KeepWindowShown;
         }
+        save_recovery_snapshot();
         close_sessions(&close_pending, &close_workspace);
         slint::CloseRequestResponse::HideWindow
     });
@@ -641,6 +999,7 @@ pub fn run(window: &MainWindow) -> anyhow::Result<slint::Timer> {
     let confirm_close_workspace = Rc::clone(&workspace);
     let confirm_close_window = window.as_weak();
     window.on_confirm_window_close(move || {
+        save_recovery_snapshot();
         close_sessions(&confirm_close_pending, &confirm_close_workspace);
         if let Some(window) = confirm_close_window.upgrade() {
             if let Err(error) = window.hide() {
@@ -1361,6 +1720,7 @@ pub fn run(window: &MainWindow) -> anyhow::Result<slint::Timer> {
     let timer_private_key = Rc::clone(&selected_private_key);
     let mut previous_active_id = workspace.borrow().active_id();
     let mut previous_panel_visible = false;
+    let mut previous_recovery_save = Instant::now();
     let timer = slint::Timer::default();
     timer.start(
         slint::TimerMode::Repeated,
@@ -1687,9 +2047,81 @@ pub fn run(window: &MainWindow) -> anyhow::Result<slint::Timer> {
             } else if pane_views_changed {
                 refresh_workspace_panes(&window, &mut timer_workspace.borrow_mut());
             }
+            if previous_recovery_save.elapsed() >= Duration::from_secs(2) {
+                save_recovery_snapshot();
+                previous_recovery_save = Instant::now();
+            }
         },
     );
     Ok(timer)
+}
+
+fn restored_window_sessions(
+    _window: &MainWindow,
+    layout: &workspace_sets::WindowLayout,
+    _size: (u16, u16),
+) -> Vec<(String, Option<Box<dyn SessionTransport>>)> {
+    layout
+        .local_shell_panes
+        .iter()
+        .map(|_is_local| {
+            #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
+            let transport: Option<Box<dyn SessionTransport>> = if *_is_local {
+                match crate::session::spawn_local_shell(_size.0, _size.1) {
+                    Ok(transport) => Some(transport),
+                    Err(error) => {
+                        _window.set_status(
+                            format!("Could not start a restored local shell: {error}").into(),
+                        );
+                        None
+                    }
+                }
+            } else {
+                None
+            };
+            #[cfg(any(target_os = "android", target_os = "ios"))]
+            let transport: Option<Box<dyn SessionTransport>> = None;
+            let title = if transport.is_some() {
+                "Local shell"
+            } else {
+                "New session"
+            };
+            (title.to_owned(), transport)
+        })
+        .collect()
+}
+
+#[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
+fn open_child_window(
+    parent: &MainWindow,
+    child_windows: &Rc<RefCell<Vec<(slint::Weak<MainWindow>, slint::Timer)>>>,
+    layout: Option<workspace_sets::WindowLayout>,
+) -> Option<()> {
+    child_windows
+        .borrow_mut()
+        .retain(|(window, _)| window.upgrade().is_some());
+    let child = match MainWindow::new() {
+        Ok(child) => child,
+        Err(error) => {
+            parent.set_status(format!("Could not open workspace window: {error}").into());
+            return None;
+        }
+    };
+    crate::initialize_window(&child);
+    let timer = match run_with_layout(&child, layout) {
+        Ok(timer) => timer,
+        Err(error) => {
+            parent.set_status(format!("Could not start the new workspace window: {error}").into());
+            return None;
+        }
+    };
+    if let Err(error) = child.show() {
+        parent.set_status(format!("Could not show the new workspace window: {error}").into());
+        return None;
+    }
+    child_windows.borrow_mut().push((child.as_weak(), timer));
+    save_recovery_snapshot();
+    Some(())
 }
 
 fn close_sessions(

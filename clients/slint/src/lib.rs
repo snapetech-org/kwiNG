@@ -24,6 +24,8 @@ mod web_accessibility;
 mod web_workspace;
 mod workspace_layouts;
 mod workspace_order;
+#[cfg(not(target_arch = "wasm32"))]
+mod workspace_sets;
 
 #[cfg(not(target_arch = "wasm32"))]
 pub mod session;

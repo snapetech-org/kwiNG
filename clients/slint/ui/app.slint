@@ -452,6 +452,16 @@ export component MainWindow inherits Window {
     in-out property <string> workspace-layout-profile-status: "";
     in-out property <bool> workspace-layout-profile-ready: false;
     in-out property <bool> workspace-layout-replace-matching: false;
+    in-out property <[string]> saved-workspace-sets: [];
+    in-out property <string> workspace-set-name: "";
+    in-out property <string> selected-workspace-set: "";
+    in-out property <string> workspace-set-status: "";
+    in-out property <string> workspace-set-profile-json: "";
+    in-out property <string> workspace-set-profile-status: "";
+    in-out property <bool> workspace-set-profile-ready: false;
+    in-out property <bool> workspace-set-replace-matching: false;
+    in-out property <bool> workspace-recovery-visible: false;
+    in-out property <string> workspace-recovery-message: "";
     callback save-theme(string) -> bool;
     callback load-locale() -> int;
     callback save-locale(int) -> bool;
@@ -525,6 +535,14 @@ export component MainWindow inherits Window {
     callback export-workspace-layouts() -> string;
     callback preview-workspace-layout-import(string);
     callback apply-workspace-layout-import();
+    callback save-workspace-set(string);
+    callback restore-workspace-set(string);
+    callback remove-workspace-set(string);
+    callback export-workspace-sets() -> string;
+    callback preview-workspace-set-import(string);
+    callback apply-workspace-set-import();
+    callback restore-workspace-recovery();
+    callback discard-workspace-recovery();
     in-out property <bool> close-tab-review-visible: false;
     in-out property <string> close-tab-title: "";
     in-out property <bool> window-close-review-visible: false;
@@ -978,7 +996,7 @@ export component MainWindow inherits Window {
     callback cancel-ssh-authentication();
     callback disconnect-session();
     out property <bool> disconnect-review: false;
-    private property <bool> modal-active: root.settings-visible || root.action-palette-visible || root.connection-panel-visible || root.disconnect-review || root.close-tab-review-visible || root.window-close-review-visible || root.terminal-paste-review-visible || root.review-visible || root.link-review-visible || root.authentication-prompt-visible;
+    private property <bool> modal-active: root.settings-visible || root.action-palette-visible || root.connection-panel-visible || root.disconnect-review || root.close-tab-review-visible || root.window-close-review-visible || root.terminal-paste-review-visible || root.workspace-recovery-visible || root.review-visible || root.link-review-visible || root.authentication-prompt-visible;
 
     public function open-action-palette() {
         if (!root.modal-active) { root.action-palette-visible = true; }
@@ -2201,6 +2219,58 @@ export component MainWindow inherits Window {
     }
 
     FocusScope {
+        visible: root.workspace-recovery-visible;
+        enabled: root.workspace-recovery-visible;
+        key-pressed(event) => {
+            if (event.text == Key.Escape) { root.discard-workspace-recovery(); accept }
+            else { reject }
+        }
+        Rectangle { background: root.modal-scrim; TouchArea {} }
+        Rectangle {
+            width: min(440px, root.width - 24px);
+            height: min(230px, root.height - 24px);
+            x: (root.width - self.width) / 2;
+            y: (root.height - self.height) / 2;
+            background: root.raised-background;
+            border-color: root.border-color;
+            border-width: 1px;
+            border-radius: 9px;
+            accessible-role: region;
+            accessible-label: @tr("Recover workspace layout");
+            VerticalLayout {
+                padding: 16px;
+                spacing: 10px;
+                Text {
+                    text: @tr("Recover workspace layout");
+                    color: root.primary-text;
+                    font-size: 18px;
+                    font-weight: 700;
+                }
+                Text {
+                    text: root.workspace-recovery-message;
+                    color: root.secondary-text;
+                    wrap: word-wrap;
+                    vertical-stretch: 1;
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    Rectangle { horizontal-stretch: 1; }
+                    Button {
+                        text: @tr("Start fresh");
+                        accessible-id: "workspace-recovery-dismiss";
+                        clicked => { root.discard-workspace-recovery(); }
+                    }
+                    Button {
+                        text: root.workspace-windows-supported ? @tr("Restore windows") : @tr("Restore layout");
+                        accessible-id: "workspace-recovery-restore";
+                        clicked => { root.restore-workspace-recovery(); }
+                    }
+                }
+            }
+        }
+    }
+
+    FocusScope {
         visible: root.authentication-prompt-visible;
         enabled: root.authentication-prompt-visible;
         width: root.width;
@@ -2876,6 +2946,130 @@ export component MainWindow inherits Window {
                             accessible-label: @tr("Layout profile review status");
                             text: root.workspace-layout-profile-status;
                             color: root.workspace-layout-profile-ready ? root.success-color : root.secondary-text;
+                            font-size: 11px;
+                            wrap: word-wrap;
+                        }
+                        if root.workspace-windows-supported: Rectangle { height: 1px; background: root.border-color; }
+                        if root.workspace-windows-supported: Text {
+                            text: @tr("Saved window sets");
+                            color: root.primary-text;
+                            font-size: 14px;
+                            font-weight: 700;
+                        }
+                        if root.workspace-windows-supported: Text {
+                            text: @tr("A window set stores each window's pane layout and which panes were local shells. Restoring creates fresh shells or disconnected SSH slots.");
+                            color: root.secondary-text;
+                            font-size: 12px;
+                            wrap: word-wrap;
+                        }
+                        if root.workspace-windows-supported: LineEdit {
+                            text <=> root.workspace-set-name;
+                            accessible-id: "workspace-set-name";
+                            accessible-label: @tr("Saved window set name");
+                            placeholder-text: @tr("Name this window set");
+                        }
+                        if root.workspace-windows-supported: ComboBox {
+                            model: root.saved-workspace-sets;
+                            current-value: root.selected-workspace-set;
+                            accessible-id: "workspace-set-select";
+                            accessible-label: @tr("Saved window sets");
+                            selected(value) => { root.selected-workspace-set = value; }
+                        }
+                        if root.workspace-windows-supported: HorizontalLayout {
+                            spacing: 6px;
+                            Button {
+                                text: @tr("Save current windows");
+                                accessible-id: "workspace-set-save";
+                                enabled: !root.workspace-set-name.is-empty;
+                                clicked => { root.save-workspace-set(root.workspace-set-name); }
+                            }
+                            Button {
+                                text: @tr("Open as new windows");
+                                accessible-id: "workspace-set-restore";
+                                enabled: !root.selected-workspace-set.is-empty && !root.connecting;
+                                clicked => { root.restore-workspace-set(root.selected-workspace-set); }
+                            }
+                            Button {
+                                text: @tr("Remove");
+                                accessible-id: "workspace-set-remove";
+                                enabled: !root.selected-workspace-set.is-empty;
+                                clicked => { root.remove-workspace-set(root.selected-workspace-set); }
+                            }
+                        }
+                        if root.workspace-windows-supported: Text {
+                            accessible-id: "workspace-set-status";
+                            accessible-label: @tr("Saved window set status");
+                            text: root.workspace-set-status;
+                            color: root.secondary-text;
+                            font-size: 11px;
+                            wrap: word-wrap;
+                        }
+                        if root.workspace-windows-supported: Text {
+                            text: @tr("Transfer saved window sets");
+                            color: root.primary-text;
+                            font-size: 13px;
+                            font-weight: 700;
+                        }
+                        workspace-set-profile-editor := TextEdit {
+                            visible: root.workspace-windows-supported;
+                            text <=> root.workspace-set-profile-json;
+                            accessible-id: "workspace-set-profile-json";
+                            accessible-label: @tr("Saved window sets profile JSON");
+                            height: 88px;
+                            edited => {
+                                root.workspace-set-profile-ready = false;
+                                root.workspace-set-profile-status = @tr("Review the edited window set profile before applying it.");
+                            }
+                        }
+                        if root.workspace-windows-supported: HorizontalLayout {
+                            spacing: 6px;
+                            Button {
+                                text: @tr("Export");
+                                accessible-id: "workspace-set-profile-export";
+                                clicked => {
+                                    root.workspace-set-profile-json = root.export-workspace-sets();
+                                    root.workspace-set-profile-ready = false;
+                                }
+                            }
+                            Button {
+                                text: @tr("Copy JSON");
+                                accessible-id: "workspace-set-profile-copy";
+                                enabled: !root.workspace-set-profile-json.is-empty;
+                                clicked => {
+                                    workspace-set-profile-editor.focus();
+                                    workspace-set-profile-editor.select-all();
+                                    workspace-set-profile-editor.copy();
+                                }
+                            }
+                            Button {
+                                text: @tr("Review import");
+                                accessible-id: "workspace-set-profile-review";
+                                enabled: !root.workspace-set-profile-json.is-empty;
+                                clicked => {
+                                    root.workspace-set-profile-ready = false;
+                                    root.preview-workspace-set-import(root.workspace-set-profile-json);
+                                }
+                            }
+                        }
+                        if root.workspace-windows-supported: HorizontalLayout {
+                            spacing: 6px;
+                            CheckBox {
+                                text: @tr("Replace matching window sets");
+                                accessible-id: "workspace-set-profile-replace";
+                                checked <=> root.workspace-set-replace-matching;
+                            }
+                            Button {
+                                text: @tr("Apply reviewed window sets");
+                                accessible-id: "workspace-set-profile-apply";
+                                enabled: root.workspace-set-profile-ready;
+                                clicked => { root.apply-workspace-set-import(); }
+                            }
+                        }
+                        if root.workspace-windows-supported: Text {
+                            accessible-id: "workspace-set-profile-status";
+                            accessible-label: @tr("Window set profile review status");
+                            text: root.workspace-set-profile-status;
+                            color: root.workspace-set-profile-ready ? root.success-color : root.secondary-text;
                             font-size: 11px;
                             wrap: word-wrap;
                         }
