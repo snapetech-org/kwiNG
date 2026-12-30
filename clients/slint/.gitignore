@@ -4,3 +4,7 @@
 # Generated platform build files
 /ios/kwiNG.xcodeproj/
 /web/pkg/
+/android/.gradle/
+/android/build/
+/android/app/build/
+/android/app/src/main/jniLibs/

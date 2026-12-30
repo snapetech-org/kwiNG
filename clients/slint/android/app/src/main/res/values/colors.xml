@@ -1,0 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 SnapeTech contributors -->
+<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<resources>
+    <color name="tv_icon_background">#202b30</color>
+</resources>
