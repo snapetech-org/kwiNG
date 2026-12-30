@@ -7,7 +7,9 @@ SPDX-License-Identifier: CC0-1.0
 
 kwiNG is SnapeTech’s public fork of [KDE Kwi](https://invent.kde.org/utilities/kwi), a Linux terminal based on libghostty-vt, Qt Quick and KDE Frameworks.
 
-![kwiNG with Chocula, the traditional menu and horizontal labels in the left sidebar](docs/kwing.png)
+<a href="docs/readme/split.webp"><img src="docs/readme/split.webp" width="100%" alt="kwiNG with sidebar tabs and two terminal panes for Git and a sample CMake build" /></a>
+
+[Single shell with the Chocula colour scheme](docs/kwing.png)
 
 [Downloads](https://github.com/snapetech-org/kwiNG/releases) · [Install or build](#install-or-build) · [Workspace tools](docs/workspace-tools.md) · [Keyboard and accessibility](docs/accessibility.md) · [Automation](docs/automation.md) · [Manual](docs/index.md) · [Contribute](#contributing)
 
