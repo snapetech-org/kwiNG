@@ -117,6 +117,7 @@ private Q_SLOTS:
     void keyboardRouteInspectorLayers();
     void livePaneHistorySearch();
     void windowsTerminalPresetImportReview();
+    void kittyPresetImportReview();
     void windowsTerminalDesktopWallpaperSource();
     void windowsTerminalIntenseTextStyle();
     void windowsTerminalBuiltInPaletteCatalog();
@@ -1346,6 +1347,139 @@ void ApplicationTest::livePaneHistorySearch()
     QTRY_VERIFY(!search->property("busy").toBool());
     QTRY_COMPARE(dialog->property("matches").toList().size(), 0);
     QVERIFY(QMetaObject::invokeMethod(dialog, "close"));
+}
+
+void ApplicationTest::kittyPresetImportReview()
+{
+    ApplicationFixture fixture;
+    QVERIFY(fixture.prepareShell());
+    QPointer<QQuickWindow> window{fixture.windows.launch(fixture.shell())};
+    QVERIFY(window);
+    QVERIFY(QTest::qWaitForWindowExposed(window));
+    auto *settings = window->findChild<QObject *>(QStringLiteral("settingsView"));
+    QVERIFY(settings);
+    QVERIFY(QMetaObject::invokeMethod(settings, "open", Q_ARG(QVariant, QVariant(QStringLiteral("presets")))));
+    auto *page = window->findChild<QObject *>(QStringLiteral("presetsSettings"));
+    QTRY_VERIFY(page);
+
+    QTemporaryDir source;
+    QVERIFY(source.isValid());
+    const QString marker{source.filePath(QStringLiteral("must-not-run"))};
+    const QString included{source.filePath(QStringLiteral("included.conf"))};
+    QFile includedFile{included};
+    QVERIFY(includedFile.open(QIODevice::WriteOnly));
+    QCOMPARE(includedFile.write("shell /usr/bin/false\n"), qint64(21));
+    includedFile.close();
+
+    QString config = QStringLiteral(
+        "shell /usr/bin/touch \n"
+        "\\ %1\n"
+        "font_family \"Fira Code\"\n"
+        "font_size 13.5\n"
+        "background_opacity 0.72\n"
+        "cursor_shape underline\n"
+        "scrollbar hovered\n"
+        "foreground #eeeeee\n"
+        "background #111111\n"
+        "selection_foreground #222222\n"
+        "selection_background #333333\n"
+        "cursor #dddddd\n"
+        "cursor_text_color #000000\n"
+        "color0 #000000\n"
+        "color1 #800000\n"
+        "color2 #008000\n"
+        "color3 #808000\n"
+        "color4 #000080\n"
+        "color5 #800080\n"
+        "color6 #008080\n"
+        "color7 #c0c0c0\n"
+        "color255 #123456\n"
+        "color256 #654321\n"
+        "include included.conf\n"
+        "env TOKEN=never-display-this\n"
+        "envinclude PRIVATE_*\n"
+        "geninclude generate.py\n"
+        "map ctrl+shift+f1 launch /usr/bin/true\n"
+        "working_directory /tmp/not-a-kitty-setting\n")
+                       .arg(marker);
+    const QString filePath{source.filePath(QStringLiteral("kitty.conf"))};
+    QFile file{filePath};
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    const QByteArray bytes{config.toUtf8()};
+    QCOMPARE(file.write(bytes), bytes.size());
+    file.close();
+
+    auto *review = page->findChild<QObject *>(QStringLiteral("presetTransferReview"));
+    QVERIFY(review);
+    const QUrl fileUrl{QUrl::fromLocalFile(filePath)};
+    QVERIFY(QMetaObject::invokeMethod(review, "openImport", Q_ARG(QUrl, fileUrl), Q_ARG(QString, QString{})));
+    const QVariantMap plan = review->property("review").toMap();
+    QVERIFY(plan.value(QStringLiteral("valid")).toBool());
+    QCOMPARE(plan.value(QStringLiteral("sourceFormat")).toString(), QStringLiteral("kitty"));
+    QCOMPARE(plan.value(QStringLiteral("command")).toStringList(), QStringList({QStringLiteral("/usr/bin/touch"), marker}));
+    QCOMPARE(plan.value(QStringLiteral("fontFamily")).toString(), QStringLiteral("Fira Code"));
+    QCOMPARE(plan.value(QStringLiteral("fontPointSize")).toDouble(), 13.5);
+    QCOMPARE(plan.value(QStringLiteral("backgroundOpacity")).toDouble(), 0.72);
+    QCOMPARE(plan.value(QStringLiteral("cursorShape")).toString(), QStringLiteral("underscore"));
+    QCOMPARE(plan.value(QStringLiteral("scrollbarState")).toString(), QStringLiteral("visible"));
+    QVERIFY(plan.value(QStringLiteral("kittyPaletteAvailable")).toBool());
+    QVERIFY(plan.value(QStringLiteral("hasAppearance")).toBool());
+    const QStringList omitted = plan.value(QStringLiteral("omittedFields")).toStringList();
+    QVERIFY(omitted.contains(QStringLiteral("include (not resolved or evaluated)")));
+    QVERIFY(omitted.contains(QStringLiteral("env (values are never imported)")));
+    QVERIFY(omitted.contains(QStringLiteral("envinclude (not resolved or evaluated)")));
+    QVERIFY(omitted.contains(QStringLiteral("geninclude (not resolved or evaluated)")));
+    QVERIFY(omitted.contains(QStringLiteral("map (not imported)")));
+    QVERIFY(omitted.contains(QStringLiteral("color256 (unsupported color format or value)")));
+    QVERIFY(omitted.contains(QStringLiteral("working_directory")));
+    QVERIFY(!omitted.join(QLatin1Char(' ')).contains(QStringLiteral("never-display-this")));
+    QVERIFY(!QFileInfo::exists(marker));
+
+    auto *nameField = page->findChild<QObject *>(QStringLiteral("presetTransferName"));
+    auto *command = page->findChild<QObject *>(QStringLiteral("presetImportCommand"));
+    auto *appearance = page->findChild<QObject *>(QStringLiteral("presetImportAppearance"));
+    auto *kittyAppearanceReview = page->findChild<QObject *>(QStringLiteral("kittyPresetAppearanceReview"));
+    QVERIFY(nameField && command && appearance && kittyAppearanceReview);
+    QCOMPARE(kittyAppearanceReview->property("visible").toBool(), true);
+    nameField->setProperty("text", QStringLiteral("Imported Kitty Profile"));
+    command->setProperty("checked", true);
+    appearance->setProperty("checked", true);
+    const QString oldGlobalPalette = fixture.settings.colorScheme();
+    QVERIFY(QMetaObject::invokeMethod(review, "commit"));
+    QTRY_VERIFY(fixture.presets.preset(QStringLiteral("Imported Kitty Profile")).has_value());
+    const auto imported = fixture.presets.preset(QStringLiteral("Imported Kitty Profile"));
+    QVERIFY(imported);
+    QCOMPARE(imported->launch.command, QStringList({QStringLiteral("/usr/bin/touch"), marker}));
+    QCOMPARE(imported->fontFamily, QStringLiteral("Fira Code"));
+    QCOMPARE(imported->fontPointSize, 13.5);
+    QCOMPARE(imported->backgroundOpacity, 0.72);
+    QCOMPARE(imported->cursorShape, QStringLiteral("underscore"));
+    QCOMPARE(imported->scrollbarState, QStringLiteral("visible"));
+    QVERIFY(imported->colorScheme.startsWith(QStringLiteral("user:")));
+    QCOMPARE(fixture.settings.colorScheme(), oldGlobalPalette);
+    QVERIFY(!QFileInfo::exists(marker));
+    const QVariantMap savedPalette = fixture.palettes.schemeData(imported->colorScheme);
+    QCOMPARE(savedPalette.value(QStringLiteral("foreground")).value<QColor>(), QColor{QStringLiteral("#eeeeee")});
+    QCOMPARE(savedPalette.value(QStringLiteral("ansi")).toList().at(255).value<QColor>(), QColor{QStringLiteral("#123456")});
+    QVERIFY(kittyAppearanceReview->property("text").toString().contains(QStringLiteral("#eeeeee")));
+
+    QFile changed{filePath};
+    QVERIFY(changed.open(QIODevice::Append));
+    QCOMPARE(changed.write("font_size 14\n"), qint64(13));
+    changed.close();
+    QVERIFY(!fixture.presets.importReviewedPreset(fileUrl,
+                                                  plan.value(QStringLiteral("revision")).toString(),
+                                                  QStringLiteral("Stale Kitty Profile"),
+                                                  true,
+                                                  false,
+                                                  false,
+                                                  true,
+                                                  false,
+                                                  imported->colorScheme));
+    QVERIFY(!fixture.presets.preset(QStringLiteral("Stale Kitty Profile")));
+    QVERIFY(!QFileInfo::exists(marker));
+    QVERIFY(fixture.presets.removePreset(QStringLiteral("Imported Kitty Profile")));
+    QVERIFY(fixture.palettes.removeScheme(imported->colorScheme));
 }
 
 void ApplicationTest::windowsTerminalPresetImportReview()

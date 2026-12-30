@@ -859,6 +859,95 @@ bool TerminalPaletteModel::importScheme(const QUrl &url)
     return true;
 }
 
+QString TerminalPaletteModel::importKittyPaletteForPreset(const QVariantMap &palette, const QUrl &sourceUrl)
+{
+    if (!sourceUrl.isLocalFile() || !sourceUrl.host().isEmpty()) {
+        setError(i18nc("@info", "Choose a local kitty configuration file."));
+        return {};
+    }
+    ImportedScheme imported;
+    const auto readColor = [&palette](const QString &key) {
+        const QString value{palette.value(key).toString()};
+        if (!QRegularExpression(QStringLiteral("^(#[0-9A-Fa-f]{6}|[A-Za-z]+)$")).match(value).hasMatch())
+            return QColor{};
+        const QColor color{value};
+        return color.isValid() && color.alpha() == 255 ? color : QColor{};
+    };
+    static const QRegularExpression ansiKey{QStringLiteral("^color([0-9]{1,3})$")};
+    for (auto it = palette.cbegin(); it != palette.cend(); ++it) {
+        const auto match = ansiKey.match(it.key());
+        if (!match.hasMatch()) {
+            if (it.key() != QLatin1String("foreground") && it.key() != QLatin1String("background")
+                && it.key() != QLatin1String("selection_foreground") && it.key() != QLatin1String("selection_background")
+                && it.key() != QLatin1String("cursor") && it.key() != QLatin1String("cursor_text_color")) {
+                setError(i18nc("@info", "The kitty palette contains an unsupported field."));
+                return {};
+            }
+            continue;
+        }
+        bool ok = false;
+        const int index = match.captured(1).toInt(&ok);
+        const QColor color = readColor(it.key());
+        if (!ok || index > 255 || !color.isValid()) {
+            setError(i18nc("@info", "The kitty palette contains an invalid ANSI color."));
+            return {};
+        }
+        imported.ansi[index] = color;
+        imported.hasAnsi[index] = true;
+    }
+    imported.foreground = readColor(QStringLiteral("foreground"));
+    imported.background = readColor(QStringLiteral("background"));
+    imported.selectionForeground = readColor(QStringLiteral("selection_foreground"));
+    imported.selectionBackground = readColor(QStringLiteral("selection_background"));
+    imported.cursor = readColor(QStringLiteral("cursor"));
+    imported.cursorText = readColor(QStringLiteral("cursor_text_color"));
+    if (!imported.foreground.isValid() || !imported.background.isValid()
+        || std::any_of(imported.hasAnsi.cbegin(), imported.hasAnsi.cbegin() + 8, [](bool present) { return !present; })) {
+        setError(i18nc("@info", "The kitty palette must define opaque foreground, background, and all eight standard colors."));
+        return {};
+    }
+
+    const auto defaults = terminalColors(QStringLiteral("system"), QGuiApplication::palette()).ansi;
+    for (int index = 0; index < 256; ++index) {
+        if (!imported.hasAnsi[index])
+            imported.ansi[index] = index < 16 ? imported.ansi[index % 8] : QColor::fromRgb(defaults.at(index));
+    }
+    const auto appPalette = QGuiApplication::palette();
+    const QColor selectionForeground = imported.selectionForeground.isValid()
+        ? imported.selectionForeground
+        : appPalette.color(QPalette::Active, QPalette::HighlightedText);
+    const QColor selectionBackground = imported.selectionBackground.isValid()
+        ? imported.selectionBackground
+        : appPalette.color(QPalette::Active, QPalette::Highlight);
+    const QFileInfo source{sourceUrl.toLocalFile()};
+    const QString sourceName = source.completeBaseName().isEmpty() ? QStringLiteral("Kitty Profile") : source.completeBaseName();
+    QString baseName{i18nc("@item color scheme", "kitty profile: %1", sourceName)};
+    baseName = baseName.left(80).trimmed();
+    QString name{baseName};
+    for (int suffix = 2; std::ranges::any_of(entries(), [&name](const QVariant &entry) {
+             return entry.toMap().value(QStringLiteral("name")).toString().compare(name, Qt::CaseInsensitive) == 0;
+         }); ++suffix) {
+        const QString postfix = QStringLiteral(" %1").arg(suffix);
+        name = baseName.left(80 - postfix.size()).trimmed() + postfix;
+    }
+    QVariantList ansi;
+    ansi.reserve(256);
+    for (const QColor &color : imported.ansi)
+        ansi.append(color);
+    if (!saveScheme({}, name, imported.foreground, imported.background, selectionForeground, selectionBackground, ansi,
+                    imported.boldForeground, false, {}, imported.cursor, imported.cursorText, false))
+        return {};
+    for (const auto &entry : entries()) {
+        const auto values = entry.toMap();
+        if (values.value(QStringLiteral("name")).toString() == name) {
+            clearError();
+            return values.value(QStringLiteral("id")).toString();
+        }
+    }
+    setError(i18nc("@info", "The kitty color scheme was saved but could not be found."));
+    return {};
+}
+
 QString TerminalPaletteModel::importWindowsTerminalScheme(const QVariantMap &scheme)
 {
     const auto sourceName = scheme.value(QStringLiteral("name")).toString().trimmed();

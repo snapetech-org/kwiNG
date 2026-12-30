@@ -38,6 +38,7 @@ public:
 
     void refresh();
     Q_INVOKABLE bool importScheme(const QUrl &url);
+    Q_INVOKABLE QString importKittyPaletteForPreset(const QVariantMap &palette, const QUrl &sourceUrl);
     Q_INVOKABLE QString importWindowsTerminalScheme(const QVariantMap &scheme);
     Q_INVOKABLE bool exportScheme(const QString &id, const QUrl &url);
     Q_INVOKABLE bool removeScheme(const QString &id);

@@ -24,6 +24,9 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QFont>
+#include <QMap>
+#include <QProcess>
+#include <QRegularExpression>
 #include <QSet>
 #include <QStandardPaths>
 #include <QStringView>
@@ -759,6 +762,8 @@ struct Import {
     QVariantMap windowsTerminalPalettes;
     QVariantMap windowsTerminalSchemeNames;
     QVariantMap windowsTerminalPaletteOverrides;
+    bool kittyPaletteAvailable{false};
+    QVariantMap kittyPalette;
 };
 
 QJsonArray profileKeyboardMappingsForPreset(const TerminalSettings &settings, const QString &presetName)
@@ -1814,6 +1819,219 @@ std::optional<Import> decodeWindowsTerminalProfile(const QByteArray &bytes, cons
         return result;
     }
 }
+std::optional<Import> decodeKittyImport(const QByteArray &bytes, const QString &sourcePath)
+{
+    if (bytes.isEmpty() || bytes.size() > MaxImportBytes)
+        return std::nullopt;
+    const QString text{QString::fromUtf8(bytes)};
+    if (text.toUtf8() != bytes)
+        return std::nullopt;
+
+    QStringList lines;
+    QString continuedLine;
+    bool hasContinuedLine = false;
+    qsizetype physicalLineCount = 0;
+    for (const QString &rawLine : text.split(QLatin1Char('\n'))) {
+        const QString trimmed{rawLine.trimmed()};
+        if (trimmed.isEmpty() || trimmed.startsWith(QLatin1Char('#')))
+            continue;
+        qsizetype firstNonWhitespace = 0;
+        while (firstNonWhitespace < rawLine.size() && rawLine.at(firstNonWhitespace).isSpace())
+            ++firstNonWhitespace;
+        if (hasContinuedLine && firstNonWhitespace < rawLine.size() && rawLine.at(firstNonWhitespace) == QLatin1Char('\\')) {
+            continuedLine.append(rawLine.sliced(firstNonWhitespace + 1));
+        } else {
+            if (hasContinuedLine)
+                lines.append(continuedLine);
+            continuedLine = rawLine.sliced(firstNonWhitespace);
+            hasContinuedLine = true;
+        }
+        if (++physicalLineCount > 8192)
+            return std::nullopt;
+    }
+    if (hasContinuedLine)
+        lines.append(continuedLine);
+
+    QMap<QString, QString> options;
+    int environmentCount = 0;
+    for (const QString &line : std::as_const(lines)) {
+        qsizetype separator = 0;
+        while (separator < line.size() && !line.at(separator).isSpace())
+            ++separator;
+        const QString key{line.first(separator).toLower()};
+        const QString value{separator < line.size() ? line.sliced(separator).trimmed() : QString{}};
+        if (!key.isEmpty()) {
+            options.insert(key, value);
+            if (key == QLatin1String("env"))
+                ++environmentCount;
+        }
+    }
+
+    static const QSet<QString> supported{
+        QStringLiteral("shell"), QStringLiteral("font_family"), QStringLiteral("font_size"),
+        QStringLiteral("background_opacity"), QStringLiteral("cursor_shape"), QStringLiteral("scrollbar"),
+        QStringLiteral("foreground"), QStringLiteral("background"), QStringLiteral("selection_foreground"),
+        QStringLiteral("selection_background"), QStringLiteral("cursor"), QStringLiteral("cursor_text_color"),
+    };
+    static const QSet<QString> recognizedKittyOnly{
+        QStringLiteral("include"), QStringLiteral("globinclude"), QStringLiteral("envinclude"),
+        QStringLiteral("geninclude"), QStringLiteral("env"), QStringLiteral("map"),
+    };
+    bool hasKittySetting = false;
+    for (auto it = options.cbegin(); it != options.cend(); ++it) {
+        if (supported.contains(it.key()) || recognizedKittyOnly.contains(it.key())
+            || QRegularExpression(QStringLiteral("^color[0-9]{1,3}$")).match(it.key()).hasMatch()) {
+            hasKittySetting = true;
+            break;
+        }
+    }
+    const QFileInfo sourceInfo{sourcePath};
+    if (!hasKittySetting && sourceInfo.fileName().compare(QLatin1String("kitty.conf"), Qt::CaseInsensitive) != 0)
+        return std::nullopt;
+
+    Import result;
+    result.sourceFormat = QStringLiteral("kitty");
+    result.environmentCount = environmentCount;
+    const QString baseName{sourceInfo.completeBaseName()};
+    result.name = (baseName.isEmpty() || baseName.compare(QLatin1String("kitty"), Qt::CaseInsensitive) == 0)
+        ? QStringLiteral("Kitty Profile")
+        : QStringLiteral("Kitty: %1").arg(baseName).left(80).trimmed();
+    if (!validName(result.name) || !WorkflowStore::validName(result.name) || result.name == TerminalPresets::builtinPresetName())
+        return std::nullopt;
+
+    const auto omit = [&result](const QString &field) { result.omittedFields.append(field); };
+    if (options.contains(QStringLiteral("shell"))) {
+        const QString shell = options.value(QStringLiteral("shell"));
+        if (shell == QLatin1String(".")) {
+            omit(QStringLiteral("shell (uses the host default)"));
+        } else if (shell.isEmpty() || shell.contains(QLatin1Char('$')) || shell.contains(QLatin1Char('`'))) {
+            omit(QStringLiteral("shell (environment or command expansion is not evaluated)"));
+        } else {
+            result.launch.command = QProcess::splitCommand(shell);
+            if (result.launch.command.isEmpty())
+                omit(QStringLiteral("shell (empty command)"));
+        }
+    }
+
+    QString family = options.value(QStringLiteral("font_family"));
+    if (family.size() >= 2 && ((family.startsWith(QLatin1Char('"')) && family.endsWith(QLatin1Char('"')))
+                               || (family.startsWith(QLatin1Char('\'')) && family.endsWith(QLatin1Char('\'')))))
+        family = family.sliced(1, family.size() - 2).trimmed();
+    if (options.contains(QStringLiteral("font_family"))) {
+        if (!family.isEmpty() && family == family.trimmed() && family.size() <= 80 && validName(family))
+            result.fontFamily = family;
+        else
+            omit(QStringLiteral("font_family (unsupported value)"));
+    }
+    if (options.contains(QStringLiteral("font_size"))) {
+        bool ok = false;
+        const double size = options.value(QStringLiteral("font_size")).toDouble(&ok);
+        if (ok && std::isfinite(size) && size >= 1 && size <= 200)
+            result.fontPointSize = size;
+        else
+            omit(QStringLiteral("font_size (expected 1 to 200 points)"));
+    }
+    if (options.contains(QStringLiteral("background_opacity"))) {
+        bool ok = false;
+        const double opacity = options.value(QStringLiteral("background_opacity")).toDouble(&ok);
+        if (ok && std::isfinite(opacity) && opacity >= 0 && opacity <= 1)
+            result.backgroundOpacity = opacity;
+        else
+            omit(QStringLiteral("background_opacity (expected 0 to 1)"));
+    }
+    if (options.contains(QStringLiteral("cursor_shape"))) {
+        const QString shape = options.value(QStringLiteral("cursor_shape")).toLower();
+        if (shape == QLatin1String("block"))
+            result.cursorShape = QStringLiteral("filledBox");
+        else if (shape == QLatin1String("beam"))
+            result.cursorShape = QStringLiteral("bar");
+        else if (shape == QLatin1String("underline"))
+            result.cursorShape = QStringLiteral("underscore");
+        else
+            omit(QStringLiteral("cursor_shape (unsupported value)"));
+    }
+    if (options.contains(QStringLiteral("scrollbar"))) {
+        const QString mode = options.value(QStringLiteral("scrollbar")).toLower();
+        if (mode == QLatin1String("never"))
+            result.scrollbarState = QStringLiteral("hidden");
+        else if (mode == QLatin1String("always"))
+            result.scrollbarState = QStringLiteral("always");
+        else if (mode == QLatin1String("scrolled") || mode == QLatin1String("hovered")
+                 || mode == QLatin1String("scrolled-and-hovered") || mode == QLatin1String("scrolled-or-hovered"))
+            result.scrollbarState = QStringLiteral("visible");
+        else
+            omit(QStringLiteral("scrollbar (unsupported value)"));
+    }
+
+    const auto validColor = [&options](const QString &key) {
+        if (!options.contains(key))
+            return false;
+        const auto indexMatch = QRegularExpression(QStringLiteral("^color([0-9]{1,3})$")).match(key);
+        if (indexMatch.hasMatch() && indexMatch.captured(1).toInt() > 255)
+            return false;
+        const QString value{options.value(key)};
+        if (!QRegularExpression(QStringLiteral("^(#[0-9A-Fa-f]{6}|[A-Za-z]+)$")).match(value).hasMatch())
+            return false;
+        const QColor color{value};
+        return color.isValid() && color.alpha() == 255;
+    };
+    bool completePalette = validColor(QStringLiteral("foreground")) && validColor(QStringLiteral("background"));
+    for (int index = 0; index < 8; ++index)
+        completePalette = completePalette && validColor(QStringLiteral("color%1").arg(index));
+    result.kittyPaletteAvailable = completePalette;
+    for (auto it = options.cbegin(); it != options.cend(); ++it) {
+        const bool colorKey = it.key() == QLatin1String("foreground") || it.key() == QLatin1String("background")
+            || it.key() == QLatin1String("selection_foreground") || it.key() == QLatin1String("selection_background")
+            || it.key() == QLatin1String("cursor") || it.key() == QLatin1String("cursor_text_color")
+            || QRegularExpression(QStringLiteral("^color[0-9]{1,3}$")).match(it.key()).hasMatch();
+        if (colorKey && validColor(it.key()))
+            result.kittyPalette.insert(it.key(), it.value());
+    }
+    bool anyColor = options.contains(QStringLiteral("foreground")) || options.contains(QStringLiteral("background"))
+        || options.contains(QStringLiteral("selection_foreground")) || options.contains(QStringLiteral("selection_background"))
+        || options.contains(QStringLiteral("cursor")) || options.contains(QStringLiteral("cursor_text_color"));
+    for (auto it = options.cbegin(); !anyColor && it != options.cend(); ++it)
+        anyColor = QRegularExpression(QStringLiteral("^color[0-9]{1,3}$")).match(it.key()).hasMatch();
+    if (anyColor && !completePalette)
+        omit(QStringLiteral("inline palette (requires foreground, background, and color0–color7)"));
+    for (auto it = options.cbegin(); it != options.cend(); ++it) {
+        const QString &key = it.key();
+        if (supported.contains(key)) {
+            if (key == QLatin1String("foreground") || key == QLatin1String("background") || key == QLatin1String("selection_foreground")
+                || key == QLatin1String("selection_background") || key == QLatin1String("cursor") || key == QLatin1String("cursor_text_color")) {
+                if (!validColor(key))
+                    omit(QStringLiteral("%1 (unsupported color format or value)").arg(key));
+            }
+            continue;
+        }
+        if (QRegularExpression(QStringLiteral("^color[0-9]{1,3}$")).match(key).hasMatch()) {
+            if (!validColor(key))
+                omit(QStringLiteral("%1 (unsupported color format or value)").arg(key));
+            continue;
+        }
+        if (key == QLatin1String("env")) {
+            omit(QStringLiteral("env (values are never imported)"));
+            continue;
+        }
+        if (recognizedKittyOnly.contains(key)) {
+            omit(key + (key == QLatin1String("include") || key == QLatin1String("globinclude") || key == QLatin1String("envinclude")
+                           || key == QLatin1String("geninclude")
+                       ? QStringLiteral(" (not resolved or evaluated)")
+                       : QStringLiteral(" (not imported)")));
+            continue;
+        }
+        const bool safeKey = key.size() <= 80 && std::all_of(key.cbegin(), key.cend(), [](QChar ch) {
+            return ch.isLetterOrNumber() || ch == QLatin1Char('_') || ch == QLatin1Char('-');
+        });
+        omit(safeKey ? key : QStringLiteral("unrecognized directive"));
+    }
+    result.omittedFields.removeDuplicates();
+    std::sort(result.omittedFields.begin(), result.omittedFields.end());
+    if (!validateLaunchSettings(result.launch))
+        return std::nullopt;
+    return result;
+}
+
 std::optional<Import> decodeImport(const QByteArray &bytes)
 {
     if (bytes.isEmpty()) return std::nullopt;
@@ -3307,7 +3525,9 @@ QVariantMap TerminalPresets::reviewPresetImport(const QUrl &url) const
                 {QStringLiteral("sourceFormat"), QStringLiteral("Windows Terminal")},
                 {QStringLiteral("profiles"), windowsTerminalProfileChoices(bytes)},
                 {QStringLiteral("revision"), hash(bytes)}};
-    const auto incoming = decodeImport(bytes);
+    const auto incoming = QFileInfo(url.toLocalFile()).suffix().compare(QLatin1String("conf"), Qt::CaseInsensitive) == 0
+        ? decodeKittyImport(bytes, url.toLocalFile())
+        : decodeImport(bytes);
     if (!incoming)
         return {{QStringLiteral("valid"), false}};
     auto review = summary(incoming->name,
@@ -3319,11 +3539,11 @@ QVariantMap TerminalPresets::reviewPresetImport(const QUrl &url) const
                           incoming->backgroundOpacity,
                           incoming->lightColorScheme,
                           incoming->darkColorScheme,
-                          QStringLiteral("kwiNG"),
-                          {},
-                          {},
-                          {},
-                          {},
+                          incoming->sourceFormat,
+                          incoming->sourceDirectory,
+                          incoming->omittedFields,
+                          incoming->windowsTerminalPalettes,
+                          incoming->windowsTerminalPaletteOverrides,
                           incoming->unfocusedColorScheme,
                           incoming->unfocusedLightColorScheme,
                           incoming->unfocusedDarkColorScheme,
@@ -3356,6 +3576,10 @@ QVariantMap TerminalPresets::reviewPresetImport(const QUrl &url) const
     review.insert(QStringLiteral("unfocusedRetroTerminalEffect"), incoming->unfocusedRetroTerminalEffect);
     review.insert(QStringLiteral("iconIsImage"), windowsTerminalIconUsesImage(incoming->icon));
     if (!incoming->icon.isEmpty())
+        review.insert(QStringLiteral("hasAppearance"), true);
+    review.insert(QStringLiteral("kittyPaletteAvailable"), incoming->kittyPaletteAvailable);
+    review.insert(QStringLiteral("kittyPalette"), incoming->kittyPalette);
+    if (incoming->kittyPaletteAvailable)
         review.insert(QStringLiteral("hasAppearance"), true);
     review.insert(QStringLiteral("profileKeyboardMappings"), incoming->profileKeyboardMappings.toVariantList());
     review.insert(QStringLiteral("profileKeyboardMappingCount"), incoming->profileKeyboardMappings.size());
@@ -4000,10 +4224,13 @@ bool TerminalPresets::importReviewedPreset(const QUrl &url,
                                            bool directory,
                                            bool container,
                                            bool appearance,
-                                           bool profileKeyboardMappings)
+                                           bool profileKeyboardMappings,
+                                           const QString &importedColorScheme)
 {
     const auto bytes = readImport(url);
-    const auto imported = decodeImport(bytes);
+    const auto imported = QFileInfo(url.toLocalFile()).suffix().compare(QLatin1String("conf"), Qt::CaseInsensitive) == 0
+        ? decodeKittyImport(bytes, url.toLocalFile())
+        : decodeImport(bytes);
     if (!imported || revision.isEmpty() || hash(bytes) != revision)
         return setError(i18n("The preset changed or cannot be read. Review the file again."));
     if (!validName(name) || !WorkflowStore::validName(name) || name == builtinPresetName())
@@ -4011,7 +4238,9 @@ bool TerminalPresets::importReviewedPreset(const QUrl &url,
     refresh();
     if (preset(name))
         return setError(i18n("A preset with this name exists. Choose another name; imports never replace a preset."));
-    const AppearanceSettings visual{appearance ? imported->colorScheme : QString{},
+    if (appearance && !importedColorScheme.isEmpty() && !validPaletteReference(importedColorScheme))
+        return setError(i18n("The imported color scheme reference is invalid."));
+    const AppearanceSettings visual{appearance ? (importedColorScheme.isEmpty() ? imported->colorScheme : importedColorScheme) : QString{},
                                     appearance ? imported->fontFamily : QString{},
                                     appearance ? imported->fontPointSize : 0,
                                     appearance ? imported->backgroundOpacity : -1,

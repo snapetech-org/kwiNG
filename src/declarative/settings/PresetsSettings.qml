@@ -1571,7 +1571,7 @@ SettingsPage {
         id: importDialog
 
         title: KI18n.i18nc("@title:window", "Import Terminal Preset")
-        nameFilters: [KI18n.i18nc("@item:inlistbox", "Terminal presets and settings (*.preset *.kwipreset.json *.json)")]
+        nameFilters: [KI18n.i18nc("@item:inlistbox", "Terminal presets, settings and kitty config (*.preset *.kwipreset.json *.json *.conf)")]
 
         onAccepted: transferReview.openImport(selectedFile, "")
     }
@@ -1851,6 +1851,18 @@ SettingsPage {
                 omittedFields: omitted
             });
         }
+        function kittyPaletteSummary(): string {
+            const palette = review.kittyPalette ?? ({});
+            const ansi = Array.from({length: 16}, (_, index) => palette["color" + index] ?? "").filter(Boolean).join(" ");
+            const extended = Object.keys(palette).filter(key => /^color([1-9][0-9]{1,2})$/.test(key) && Number(key.slice(5)) >= 16).length;
+            return [palette.foreground ? KI18n.i18nc("@info", "Foreground %1", palette.foreground) : "",
+                    palette.background ? KI18n.i18nc("@info", "Background %1", palette.background) : "",
+                    palette.selection_foreground ? KI18n.i18nc("@info", "Selection text %1", palette.selection_foreground) : "",
+                    palette.selection_background ? KI18n.i18nc("@info", "Selection background %1", palette.selection_background) : "",
+                    palette.cursor ? KI18n.i18nc("@info", "Cursor %1", palette.cursor) : "",
+                    ansi ? KI18n.i18nc("@info", "ANSI 0–15 %1", ansi) : "",
+                    extended ? KI18n.i18nc("@info", "%1 additional ANSI colors", extended) : ""].filter(Boolean).join(" · ");
+        }
         function colorString(value): string {
             if (typeof value === "string") return value;
             if (value && typeof value.name === "function") return value.name();
@@ -1946,6 +1958,11 @@ SettingsPage {
                 if (review.sourceFormat === "Windows Terminal" && includeAppearance.checked) {
                     paletteImport = createWindowsTerminalPalettes();
                     if (!paletteImport) { message = root.terminalPalettes.errorString; return; }
+                } else if (review.sourceFormat === "kitty" && review.kittyPaletteAvailable && includeAppearance.checked) {
+                    const id = root.terminalPalettes.importKittyPaletteForPreset(review.kittyPalette, sourceFile);
+                    if (!id) { message = root.terminalPalettes.errorString; return; }
+                    paletteImport.references.colorScheme = id;
+                    paletteImport.created.push(id);
                 }
                 const imported = review.sourceFormat === "Windows Terminal"
                     ? root.terminalPresets.importReviewedWindowsTerminalProfile(sourceFile, review.revision, sourceProfileId,
@@ -1955,7 +1972,7 @@ SettingsPage {
                         paletteImport.references.unfocusedLightColorScheme, paletteImport.references.unfocusedDarkColorScheme)
                     : root.terminalPresets.importReviewedPreset(sourceFile, review.revision, nameField.text.trim(),
                         includeCommand.checked, includeDirectory.checked, includeContainer.checked, includeAppearance.checked,
-                        includeKeyboardMappings.checked);
+                        includeKeyboardMappings.checked, paletteImport.references.colorScheme);
                 if (imported) {
                     if (includeWindowImage.checked || includeTabWidthMode.checked || includeNewTabPosition.checked || includeShowTabsFullscreen.checked || includeShowTerminalTitleInTitlebar.checked || includeUseAcrylicInTabRow.checked || includeAlwaysShowTabs.checked || includeConfirmCloseAllTabs.checked || includeAlwaysOnTop.checked) {
                         if (includeWindowImage.checked)
@@ -2073,6 +2090,7 @@ SettingsPage {
                 }
                 Controls.CheckBox {
                     id: includeCommand
+                    objectName: "presetImportCommand"
                     text: KI18n.i18nc("@option:check", "Include executable and arguments")
                     enabled: transferReview.review.valid && (transferReview.review.command?.length ?? 0) > 0
                     Accessible.description: !transferReview.review.valid
@@ -2093,6 +2111,7 @@ SettingsPage {
                 }
                 Controls.CheckBox {
                     id: includeDirectory
+                    objectName: "presetImportDirectory"
                     text: KI18n.i18nc("@option:check", "Include starting directory policy")
                     enabled: transferReview.review.valid
                     Accessible.description: !enabled ? KI18n.i18nc("@info:accessibility", "The source preset could not be read.") : ""
@@ -2343,8 +2362,22 @@ SettingsPage {
                         : KI18n.i18nc("@info", "Windows Terminal windows use normal stacking order")
                 }
                 Controls.Label {
+                    objectName: "kittyPresetAppearanceReview"
                     Layout.fillWidth: true
-                    visible: !!transferReview.review.hasAppearance
+                    visible: transferReview.review.sourceFormat === "kitty" && !!transferReview.review.hasAppearance
+                    text: [transferReview.review.kittyPaletteAvailable ? KI18n.i18nc("@info", "Inline kitty palette will be saved with the preset") : "",
+                           transferReview.kittyPaletteSummary(),
+                           transferReview.review.fontFamily || "",
+                           transferReview.review.fontPointSize > 0 ? KI18n.i18nc("@info", "%1 pt", transferReview.review.fontPointSize) : "",
+                           transferReview.review.backgroundOpacity >= 0 ? KI18n.i18nc("@info", "%1% opacity", Math.round(transferReview.review.backgroundOpacity * 100)) : "",
+                           transferReview.review.cursorShape ? KI18n.i18nc("@info", "Cursor: %1", transferReview.review.cursorShape) : "",
+                           transferReview.review.scrollbarState ? KI18n.i18nc("@info", "Scrollbar: %1", transferReview.review.scrollbarState) : ""].filter(Boolean).join(" · ")
+                    textFormat: Text.PlainText
+                    wrapMode: Text.WrapAnywhere
+                }
+                Controls.Label {
+                    Layout.fillWidth: true
+                    visible: !!transferReview.review.hasAppearance && transferReview.review.sourceFormat !== "kitty"
                     text: transferReview.review.sourceFormat === "Windows Terminal"
                         && (transferReview.review.windowsTerminalPaletteNames?.length ?? 0) > 0
                         ? [KI18n.i18nc("@info", "Color schemes: %1", transferReview.review.windowsTerminalPaletteNames.join(" · ")),

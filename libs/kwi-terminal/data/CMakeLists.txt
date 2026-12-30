@@ -21,6 +21,27 @@ set(kwi_stock_color_schemes
 install(FILES ${kwi_stock_color_schemes}
     DESTINATION ${KDE_INSTALL_DATADIR}/kwi/color-schemes/stock)
 
+# Windows Terminal's built-in palette catalog is distributed as native stock schemes.
+set(kwi_windows_terminal_color_schemes
+    color-schemes/WindowsTerminal-CGA.colorscheme
+    color-schemes/WindowsTerminal-Campbell-Powershell.colorscheme
+    color-schemes/WindowsTerminal-Campbell.colorscheme
+    color-schemes/WindowsTerminal-Dark.colorscheme
+    color-schemes/WindowsTerminal-Dimidium.colorscheme
+    color-schemes/WindowsTerminal-IBM-5153.colorscheme
+    color-schemes/WindowsTerminal-One-Half-Dark.colorscheme
+    color-schemes/WindowsTerminal-One-Half-Light.colorscheme
+    color-schemes/WindowsTerminal-Ottosson.colorscheme
+    color-schemes/WindowsTerminal-Solarized-Dark.colorscheme
+    color-schemes/WindowsTerminal-Solarized-Light.colorscheme
+    color-schemes/WindowsTerminal-Tango-Dark.colorscheme
+    color-schemes/WindowsTerminal-Tango-Light.colorscheme
+    color-schemes/WindowsTerminal-VSCode-Dark-Modern.colorscheme
+    color-schemes/WindowsTerminal-VSCode-Light-Modern.colorscheme
+    color-schemes/WindowsTerminal-Vintage.colorscheme)
+install(FILES ${kwi_windows_terminal_color_schemes}
+    DESTINATION ${KDE_INSTALL_DATADIR}/kwi/color-schemes/stock)
+
 # Install the named entry for applications that explicitly opt in to TERM=xterm-kwi.
 # Keep the normal launch environment compatible with hosts without this entry.
 find_program(KWI_TIC_EXECUTABLE NAMES tic)
