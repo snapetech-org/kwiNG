@@ -168,6 +168,28 @@ public:
             return nullptr;
         }
 
+        // These manager tests operate on named actions directly. Initialize them through
+        // the first terminal click without opening a dialog; startup deferral is covered by applicationtest.
+        window->requestActivate();
+        if (!QTest::qWaitForWindowActive(window)) {
+            return nullptr;
+        }
+        auto *terminal = qobject_cast<TerminalView *>(window->activeFocusItem());
+        if (!terminal) {
+            return nullptr;
+        }
+        QTest::mouseClick(window,
+                          Qt::LeftButton,
+                          Qt::NoModifier,
+                          terminal->mapToScene(terminal->boundingRect().center()).toPoint());
+        auto *windowActionsLoader = window->findChild<QObject *>(QStringLiteral("windowActionsLoader"));
+        if (!QTest::qWaitFor([windowActionsLoader] {
+                return windowActionsLoader && windowActionsLoader->property("item").value<QObject *>();
+            },
+            5000)) {
+            return nullptr;
+        }
+
         return window;
     }
 

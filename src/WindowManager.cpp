@@ -1163,15 +1163,18 @@ bool WindowManager::createWindowSurface(WindowContext *context)
             &QQuickWindow::frameSwapped,
             context,
             [this, context] {
+                const bool actionDefinitionsWereLoaded = m_actionDefinitionsLoaded;
                 if (!m_actionDefinitionsLoaded) {
                     initializeActionDefinitions();
                 }
                 QMetaObject::invokeMethod(context->window, "loadPresetActions");
-                QMetaObject::invokeMethod(context->window,
-                                          [window = context->window] {
-                                              QMetaObject::invokeMethod(window, "loadWindowActions");
-                                          },
-                                          Qt::QueuedConnection);
+                if (actionDefinitionsWereLoaded) {
+                    QMetaObject::invokeMethod(context->window,
+                                              [window = context->window] {
+                                                  QMetaObject::invokeMethod(window, "loadWindowActions");
+                                              },
+                                              Qt::QueuedConnection);
+                }
             },
             static_cast<Qt::ConnectionType>(Qt::QueuedConnection | Qt::SingleShotConnection));
 
