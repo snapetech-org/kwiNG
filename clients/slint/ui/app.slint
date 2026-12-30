@@ -152,6 +152,7 @@ export component MainWindow inherits Window {
     in-out property <bool> action-palette-visible: false;
     in-out property <string> action-query: "";
     in-out property <[WorkspaceAction]> workspace-actions: [];
+    in-out property <bool> workspace-actions-empty: true;
     callback refresh-action-items(string);
     callback run-workspace-action(string);
     in-out property <bool> settings-visible: false;
@@ -1970,6 +1971,12 @@ export component MainWindow inherits Window {
                     horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
                     VerticalLayout {
                         spacing: 5px;
+                        if root.workspace-actions-empty: Text {
+                            text: "No actions match this search.";
+                            accessible-label: "No actions match this search.";
+                            color: root.secondary-text;
+                            vertical-alignment: center;
+                        }
                         for action in root.workspace-actions: Rectangle {
                             height: 64px;
                             border-radius: 4px;

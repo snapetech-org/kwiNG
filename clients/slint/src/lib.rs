@@ -242,6 +242,7 @@ fn install_action_callbacks(window: &MainWindow) {
     window.on_refresh_action_items(move |query| {
         if let Some(window) = refresh_window.upgrade() {
             let actions = action_catalog::search(query.as_str(), &window);
+            window.set_workspace_actions_empty(actions.is_empty());
             window.set_workspace_actions(std::rc::Rc::new(slint::VecModel::from(actions)).into());
         }
     });
@@ -486,6 +487,7 @@ mod accessibility_tests {
             }]))
             .into(),
         );
+        window.set_workspace_actions_empty(false);
         window.set_action_palette_visible(true);
 
         let dialog = ElementHandle::find_by_accessible_label(&window, "Terminal actions")
@@ -572,5 +574,20 @@ mod accessibility_tests {
 
         window.invoke_run_workspace_action("workspace.tab.select-next".into());
         assert_eq!(selected.get(), 9);
+    }
+
+    #[test]
+    fn action_palette_explains_empty_search_results() {
+        i_slint_backend_testing::init_no_event_loop();
+
+        let window = MainWindow::new().expect("create Slint empty action palette test window");
+        window.set_workspace_actions_empty(true);
+        window.set_action_palette_visible(true);
+
+        let message =
+            ElementHandle::find_by_accessible_label(&window, "No actions match this search.")
+                .next()
+                .expect("empty search explanation in Slint accessibility tree");
+        assert_eq!(message.accessible_role(), Some(AccessibleRole::Text));
     }
 }
