@@ -620,6 +620,9 @@ void WindowManagerTest::workflowDialogs()
             QVERIFY(dialog->findChild<QObject *>(QStringLiteral("sshIdentityAgent")));
             QVERIFY(dialog->findChild<QObject *>(QStringLiteral("sshSaveGroupDefaults")));
             QVERIFY(dialog->findChild<QObject *>(QStringLiteral("sshInspectKnownHost")));
+            QVERIFY(dialog->findChild<QObject *>(QStringLiteral("sshKnownHostsPath")));
+            QVERIFY(dialog->findChild<QObject *>(QStringLiteral("sshChooseKnownHosts")));
+            QVERIFY(dialog->findChild<QObject *>(QStringLiteral("sshHostKeyAlias")));
             QVERIFY(dialog->findChild<QObject *>(QStringLiteral("sshKnownHostReview")));
             QVERIFY(dialog->findChild<QObject *>(QStringLiteral("sshRemoveKnownHost")));
             auto *routeReview = dialog->findChild<QObject *>(QStringLiteral("sshRouteReview"));

@@ -113,8 +113,10 @@ public:
     [[nodiscard]] Q_INVOKABLE QVariantMap sshHostGroupSettings(const QString &group) const;
     Q_INVOKABLE bool saveSshHostGroup(const QString &group, const QString &user, int port, const QString &jumpHost);
     Q_INVOKABLE bool connectSavedSshHost(const QString &name, bool reconnect);
-    [[nodiscard]] Q_INVOKABLE QVariantMap inspectKnownHost(const QString &destination, int port) const;
-    Q_INVOKABLE bool removeKnownHost(const QString &destination, int port, const QString &revision, bool confirmed);
+    [[nodiscard]] Q_INVOKABLE QVariantMap inspectKnownHost(const QString &destination, int port,
+                                                           const QString &knownHostsFile, const QString &hostKeyAlias) const;
+    Q_INVOKABLE bool removeKnownHost(const QString &destination, int port, const QString &revision, bool confirmed,
+                                     const QString &knownHostsFile, const QString &hostKeyAlias);
     Q_INVOKABLE bool connectSsh(const QString &destination);
     Q_INVOKABLE bool connectSshWithReconnect(const QString &destination);
     Q_INVOKABLE bool openAgentAction(const QString &mode, const QUrl &file, int lifetime, bool confirmEach, bool confirmed);

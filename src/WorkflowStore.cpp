@@ -1226,7 +1226,8 @@ QStringList savedSshCommand(const QString &name, bool reconnect)
     return command;
 }
 
-QVariantMap knownHostKeyReview(const QString &destination, int port, const QString &knownHostsFile)
+QVariantMap knownHostKeyReview(const QString &destination, int port, const QString &knownHostsFile,
+                               const QString &hostKeyAlias)
 {
     const auto invalid = [](const QString &error) {
         return QVariantMap{{QStringLiteral("valid"), false}, {QStringLiteral("error"), error},
@@ -1234,10 +1235,14 @@ QVariantMap knownHostKeyReview(const QString &destination, int port, const QStri
     };
     if (!validDestination(destination) || port < 1 || port > 65535)
         return invalid(i18n("Enter a valid SSH destination and port."));
+    const QString alias = hostKeyAlias.trimmed();
+    if (!alias.isEmpty() && (!validDestination(alias) || alias.contains(QLatin1Char('@'))))
+        return invalid(i18n("Enter a valid host-key alias without a user name."));
 
     QString hostname = destination;
     const auto at = hostname.lastIndexOf(QLatin1Char('@'));
     if (at >= 0) hostname = hostname.mid(at + 1);
+    if (!alias.isEmpty()) hostname = alias;
     const QString target = port == 22 ? hostname : QStringLiteral("[%1]:%2").arg(hostname).arg(port);
     const QString path = knownHostsFile.isEmpty()
         ? QDir(QDir::homePath()).filePath(QStringLiteral(".ssh/known_hosts"))
@@ -1267,6 +1272,7 @@ QVariantMap knownHostKeyReview(const QString &destination, int port, const QStri
                 {QStringLiteral("hasEntries"), false}, {QStringLiteral("destination"), destination},
                 {QStringLiteral("port"), port},
                 {QStringLiteral("target"), target}, {QStringLiteral("knownHostsFile"), path},
+                {QStringLiteral("hostKeyAlias"), alias},
                 {QStringLiteral("keys"), QVariantList{}}, {QStringLiteral("revision"), revision}};
     }
 
@@ -1321,14 +1327,15 @@ QVariantMap knownHostKeyReview(const QString &destination, int port, const QStri
             {QStringLiteral("hasEntries"), !keys.isEmpty()}, {QStringLiteral("destination"), destination},
             {QStringLiteral("port"), port},
             {QStringLiteral("target"), target}, {QStringLiteral("knownHostsFile"), path},
+            {QStringLiteral("hostKeyAlias"), alias},
             {QStringLiteral("keys"), keys}, {QStringLiteral("revision"), revision}};
 }
 
 bool removeKnownHostKeys(const QString &destination, int port, const QString &revision, bool confirmed,
-                         const QString &knownHostsFile)
+                         const QString &knownHostsFile, const QString &hostKeyAlias)
 {
     if (!confirmed || revision.isEmpty()) return false;
-    const auto review = knownHostKeyReview(destination, port, knownHostsFile);
+    const auto review = knownHostKeyReview(destination, port, knownHostsFile, hostKeyAlias);
     if (!review.value(QStringLiteral("valid")).toBool() || !review.value(QStringLiteral("hasEntries")).toBool()
         || review.value(QStringLiteral("revision")).toString() != revision) return false;
     const auto executable = QStandardPaths::findExecutable(QStringLiteral("ssh-keygen"));
@@ -1349,7 +1356,7 @@ bool removeKnownHostKeys(const QString &destination, int port, const QString &re
         return false;
     }
     if (process.exitStatus() != QProcess::NormalExit || process.exitCode() != 0) return false;
-    const auto after = knownHostKeyReview(destination, port, knownHostsFile);
+    const auto after = knownHostKeyReview(destination, port, knownHostsFile, hostKeyAlias);
     return after.value(QStringLiteral("valid")).toBool() && !after.value(QStringLiteral("hasEntries")).toBool();
 }
 

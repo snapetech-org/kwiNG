@@ -84,7 +84,8 @@ Controls.Dialog {
         const inheritedPort = effectiveGroupSettings.port;
         const port = inheritedPort > 0 ? inheritedPort : knownHostPort.value;
         knownHostPort.value = port;
-        trustReview = sessionModel.inspectKnownHost(destination.text.trim(), port);
+        trustReview = sessionModel.inspectKnownHost(destination.text.trim(), port,
+                                                    knownHostsPath.text.trim(), hostKeyAlias.text.trim());
         trustRemovalArmed = false;
     }
 
@@ -95,7 +96,8 @@ Controls.Dialog {
             return;
         }
         const removed = sessionModel.removeKnownHost(destination.text.trim(), knownHostPort.value,
-                                                     trustReview.revision ?? "", true);
+                                                     trustReview.revision ?? "", true,
+                                                     knownHostsPath.text.trim(), hostKeyAlias.text.trim());
         trustRemovalArmed = false;
         message = removed ? KI18n.i18nc("@info", "The matching known-host entries were removed. OpenSSH kept its known_hosts.old backup.")
                           : KI18n.i18nc("@info", "The known-host file changed or could not be updated. Inspect it again before retrying.");
@@ -130,6 +132,8 @@ Controls.Dialog {
         targetHost.text = "localhost";
         targetPort.value = 80;
         knownHostPort.value = 22;
+        knownHostsPath.clear();
+        hostKeyAlias.clear();
         routeReview = ({valid: false});
     }
     onOpened: destination.forceActiveFocus()
@@ -137,6 +141,8 @@ Controls.Dialog {
         nameField.clear();
         destination.clear();
         hostSearch.clear();
+        knownHostsPath.clear();
+        hostKeyAlias.clear();
         groupPath.clear();
         tagsField.clear();
         identityFileField.clear();
@@ -163,6 +169,12 @@ Controls.Dialog {
         title: KI18n.i18nc("@title:window", "Choose OpenSSH User Certificate")
         fileMode: Dialogs.FileDialog.OpenFile
         onAccepted: certificateFileField.text = selectedFile.toLocalFile()
+    }
+    Dialogs.FileDialog {
+        id: knownHostsChooser
+        title: KI18n.i18nc("@title:window", "Choose OpenSSH known-hosts File")
+        fileMode: Dialogs.FileDialog.OpenFile
+        onAccepted: knownHostsPath.text = selectedFile.toLocalFile()
     }
 
     contentItem: Controls.ScrollView {
@@ -350,9 +362,39 @@ Controls.Dialog {
                 onClicked: dialog.inspectKnownHost()
             }
         }
+        RowLayout {
+            Layout.fillWidth: true
+            Controls.TextField {
+                id: knownHostsPath
+                objectName: "sshKnownHostsPath"
+                Layout.fillWidth: true
+                placeholderText: KI18n.i18nc("@info:placeholder", "Default user ~/.ssh/known_hosts")
+                Accessible.name: KI18n.i18nc("@info:accessibility", "Optional custom OpenSSH known-hosts file")
+                onTextChanged: {
+                    dialog.trustReview = ({valid: false});
+                    dialog.trustRemovalArmed = false;
+                }
+            }
+            Controls.Button {
+                objectName: "sshChooseKnownHosts"
+                text: KI18n.i18nc("@action:button", "Choose file…")
+                onClicked: knownHostsChooser.open()
+            }
+        }
+        Controls.TextField {
+            id: hostKeyAlias
+            objectName: "sshHostKeyAlias"
+            Layout.fillWidth: true
+            placeholderText: KI18n.i18nc("@info:placeholder", "HostKeyAlias (optional)")
+            Accessible.name: KI18n.i18nc("@info:accessibility", "Explicit OpenSSH HostKeyAlias used for known-host lookup")
+            onTextChanged: {
+                dialog.trustReview = ({valid: false});
+                dialog.trustRemovalArmed = false;
+            }
+        }
         Controls.Label {
             Layout.fillWidth: true
-            text: KI18n.i18nc("@info", "Reviews only the shown default user known_hosts file. This view does not add keys; HostKeyAlias, custom UserKnownHostsFile and system-wide stores may use other entries.")
+            text: KI18n.i18nc("@info", "Blank file uses the default user known_hosts. Choose another user or system file and enter HostKeyAlias when your SSH configuration uses them. These values are explicit review inputs; kwiNG does not add or accept keys.")
             wrapMode: Text.WordWrap
         }
         ColumnLayout {

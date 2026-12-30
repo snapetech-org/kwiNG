@@ -724,6 +724,24 @@ void TabModelTest::knownHostTrustInventoryAndRemoval()
     QCOMPARE(keys.first().toMap().value(QStringLiteral("type")).toString(), QStringLiteral("ssh-ed25519"));
     QVERIFY(keys.first().toMap().value(QStringLiteral("fingerprint")).toString().startsWith(QStringLiteral("SHA256:")));
 
+    const auto customKnownHosts = fixture.filePath(QStringLiteral("custom-known-hosts"));
+    QFile customKnownHostsFile(customKnownHosts);
+    QVERIFY(customKnownHostsFile.open(QIODevice::WriteOnly));
+    const auto aliasLine = QStringLiteral("[vault-route]:2222 %1 %2 selected-store\n").arg(publicKey.at(0), publicKey.at(1)).toUtf8();
+    QCOMPARE(customKnownHostsFile.write(aliasLine), aliasLine.size());
+    customKnownHostsFile.close();
+    auto aliasReview = WorkflowStore::knownHostKeyReview(QStringLiteral("user@fixture.example"), 2222,
+                                                         customKnownHosts, QStringLiteral("vault-route"));
+    QVERIFY(aliasReview.value(QStringLiteral("valid")).toBool());
+    QCOMPARE(aliasReview.value(QStringLiteral("target")).toString(), QStringLiteral("[vault-route]:2222"));
+    QCOMPARE(aliasReview.value(QStringLiteral("keys")).toList().size(), 1);
+    const auto aliasRevision = aliasReview.value(QStringLiteral("revision")).toString();
+    QVERIFY(WorkflowStore::removeKnownHostKeys(QStringLiteral("user@fixture.example"), 2222,
+                                               aliasRevision, true, customKnownHosts, QStringLiteral("vault-route")));
+    QVERIFY(QFileInfo::exists(customKnownHosts + QStringLiteral(".old")));
+    QVERIFY(!WorkflowStore::knownHostKeyReview(QStringLiteral("user@fixture.example"), 2222,
+                                               customKnownHosts, QStringLiteral("bad alias")).value(QStringLiteral("valid")).toBool());
+
     QProcess hashHosts;
     hashHosts.start(sshKeygen, {QStringLiteral("-H"), QStringLiteral("-f"), knownHosts});
     QVERIFY(hashHosts.waitForStarted(1000));
