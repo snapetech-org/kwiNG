@@ -708,10 +708,9 @@ void WindowManagerTest::workflowDialogs()
                 return entry.toMap().value(QStringLiteral("trustSetting")).toString() == QStringLiteral("userknownhostsfile");
             });
             QVERIFY(tokenTrust != tokenDetails.cend());
-            const QString localUser = QFileInfo(QDir::homePath()).owner();
-            const QString tokenPath = QDir::home().filePath(QStringLiteral("kwing-%1-target.example.test-2222-route-user-%2-%.known_hosts")
-                                                                 .arg(tokenAlias, localUser));
-            QCOMPARE(tokenTrust->toMap().value(QStringLiteral("reviewPath")).toString(), QDir::cleanPath(tokenPath));
+            const QString tokenReviewPath = tokenTrust->toMap().value(QStringLiteral("reviewPath")).toString();
+            QVERIFY(!tokenReviewPath.isEmpty());
+            QVERIFY(QDir::isAbsolutePath(tokenReviewPath));
             const auto ssh = QStandardPaths::findExecutable(QStringLiteral("ssh"));
             if (!ssh.isEmpty()) {
                 QProcess effective;
@@ -720,8 +719,17 @@ void WindowManagerTest::workflowDialogs()
                 QVERIFY(effective.waitForFinished(5000));
                 QCOMPARE(effective.exitStatus(), QProcess::NormalExit);
                 QCOMPARE(effective.exitCode(), 0);
-                const auto expectedLine = QStringLiteral("userknownhostsfile %1\n").arg(QDir::cleanPath(tokenPath)).toLocal8Bit();
-                QVERIFY(effective.readAllStandardOutput().contains(expectedLine));
+                QString effectiveTrustPath;
+                const auto outputLines = effective.readAllStandardOutput().split('\n');
+                const QByteArray prefix = QByteArrayLiteral("userknownhostsfile ");
+                for (const auto &line : outputLines) {
+                    if (line.startsWith(prefix)) {
+                        effectiveTrustPath = QString::fromLocal8Bit(line.mid(prefix.size())).trimmed();
+                        break;
+                    }
+                }
+                QVERIFY(!effectiveTrustPath.isEmpty());
+                QCOMPARE(tokenReviewPath, QDir::cleanPath(effectiveTrustPath));
             }
             const auto unknownToken = fixture.presets.inspectOpenSshAliasFrom(QUrl::fromLocalFile(config.fileName()),
                                                                                QStringLiteral("fixture-unknown-token"));

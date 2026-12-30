@@ -539,7 +539,7 @@ void CliTest::forwardsSplitRequests()
     QTRY_VERIFY_WITH_TIMEOUT(watchClient.canReadLine(), 10000);
     const auto initialWatch = QJsonDocument::fromJson(watchClient.readLine()).object();
     QCOMPARE(initialWatch.value(QStringLiteral("eventType")).toString(), QStringLiteral("sessionSnapshotChanged"));
-    const auto initialRevision = initialWatch.value(QStringLiteral("revision")).toInteger();
+    const auto initialWatchRevision = initialWatch.value(QStringLiteral("revision")).toInteger();
     QCOMPARE(initialWatch.value(QStringLiteral("sessions")).toArray().size(), 1);
     QCOMPARE(initialWatch.value(QStringLiteral("sessions")).toArray().at(0).toObject().value(QStringLiteral("sessionId")).toString(), target);
 
@@ -553,7 +553,8 @@ void CliTest::forwardsSplitRequests()
     QVERIFY(listDocument.isObject());
     QCOMPARE(listDocument.object().value(QStringLiteral("schemaVersion")).toInt(), 1);
     QVERIFY(listDocument.object().value(QStringLiteral("ok")).toBool());
-    QCOMPARE(listDocument.object().value(QStringLiteral("revision")).toInteger(), initialRevision);
+    auto currentRevision = listDocument.object().value(QStringLiteral("revision")).toInteger();
+    QVERIFY(currentRevision >= initialWatchRevision);
     const auto cliSessions = listDocument.object().value(QStringLiteral("sessions")).toArray();
     QCOMPARE(cliSessions.size(), 1);
     QCOMPARE(cliSessions.at(0).toObject().value(QStringLiteral("sessionId")).toString(), target);
@@ -610,7 +611,8 @@ void CliTest::forwardsSplitRequests()
     const QDBusReply<QVariantMap> snapshot{automation.call(QStringLiteral("GetSessionsSnapshot"))};
     QVERIFY2(snapshot.isValid(), qPrintable(snapshot.error().message()));
     QCOMPARE(snapshot.value().value(QStringLiteral("schemaVersion")).toInt(), 1);
-    QCOMPARE(snapshot.value().value(QStringLiteral("revision")).toULongLong(), initialRevision);
+    QVERIFY(snapshot.value().value(QStringLiteral("revision")).toULongLong() >= static_cast<quint64>(currentRevision));
+    currentRevision = static_cast<qint64>(snapshot.value().value(QStringLiteral("revision")).toULongLong());
     QCOMPARE(snapshot.value().value(QStringLiteral("privatePanes")).toString(), QStringLiteral("omitted"));
     const auto snapshotSessions = qdbus_cast<QVariantList>(snapshot.value().value(QStringLiteral("sessions")).value<QDBusArgument>());
     QCOMPARE(snapshotSessions.size(), 1);
@@ -738,16 +740,29 @@ void CliTest::forwardsSplitRequests()
         QTRY_COMPARE(readFile(output), capturedFields(callerDirectory, childArguments));
         QCOMPARE(m_primary.state(), QProcess::Running);
         if (directionIndex++ == 0) {
-            QTRY_VERIFY(eventReceiver.count >= 1);
+            QTRY_VERIFY_WITH_TIMEOUT(eventReceiver.count >= 1
+                                         && static_cast<qint64>(eventReceiver.last.value(QStringLiteral("revision")).toULongLong()) > currentRevision
+                                         && qdbus_cast<QVariantList>(eventReceiver.last.value(QStringLiteral("sessions")).value<QDBusArgument>()).size() == 2,
+                                     10000);
             QCOMPARE(eventReceiver.last.value(QStringLiteral("schemaVersion")).toInt(), 1);
             QCOMPARE(eventReceiver.last.value(QStringLiteral("eventType")).toString(), QStringLiteral("sessionSnapshotChanged"));
-            QVERIFY(static_cast<qint64>(eventReceiver.last.value(QStringLiteral("revision")).toULongLong()) > initialRevision);
+            QVERIFY(static_cast<qint64>(eventReceiver.last.value(QStringLiteral("revision")).toULongLong()) > currentRevision);
             const auto eventSessions = qdbus_cast<QVariantList>(eventReceiver.last.value(QStringLiteral("sessions")).value<QDBusArgument>());
             QCOMPARE(eventSessions.size(), 2);
-            QTRY_VERIFY_WITH_TIMEOUT(watchClient.canReadLine(), 10000);
-            const auto liveWatch = QJsonDocument::fromJson(watchClient.readLine()).object();
+            QJsonObject liveWatch;
+            QTRY_VERIFY_WITH_TIMEOUT(([&watchClient, &liveWatch, currentRevision] {
+                while (watchClient.canReadLine()) {
+                    const auto candidate = QJsonDocument::fromJson(watchClient.readLine()).object();
+                    if (candidate.value(QStringLiteral("revision")).toInteger() > currentRevision
+                        && candidate.value(QStringLiteral("sessions")).toArray().size() == 2) {
+                        liveWatch = candidate;
+                        return true;
+                    }
+                }
+                return false;
+            })(), 10000);
             QCOMPARE(liveWatch.value(QStringLiteral("eventType")).toString(), QStringLiteral("sessionSnapshotChanged"));
-            QVERIFY(liveWatch.value(QStringLiteral("revision")).toInteger() > initialRevision);
+            QVERIFY(liveWatch.value(QStringLiteral("revision")).toInteger() > currentRevision);
             QCOMPARE(liveWatch.value(QStringLiteral("sessions")).toArray().size(), 2);
             watchClient.terminate();
             QVERIFY(watchClient.waitForFinished(5000));

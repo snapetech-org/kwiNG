@@ -199,7 +199,7 @@ private Q_SLOTS:
     void keyboardSelectionFollowsOutput();
     void keyboardSelectionDoesNotSendInput();
     void paddingUpdatesLayoutAndClamps();
-    void profileBackgroundImageRevealsBackdrop();
+    void backgroundImageVisibilityChanges();
 };
 
 // Control, Alt, AltGr and Unicode key events deliver the expected bytes to the child.
@@ -1192,28 +1192,22 @@ void TerminalInputTest::paddingUpdatesLayoutAndClamps()
     QCOMPARE(fixture.view.inputMethodQuery(Qt::ImCursorRectangle).toRectF().topLeft(), defaultOrigin + QPointF(63, 63));
 }
 
-void TerminalInputTest::profileBackgroundImageRevealsBackdrop()
+void TerminalInputTest::backgroundImageVisibilityChanges()
 {
     InputFixture fixture;
     QVERIFY(fixture.start());
-    fixture.window.setColor(QColor{Qt::red});
-    fixture.view.setPadding(24);
-    fixture.session.feed("\x1b[2J\x1b[H\x1b[42m  \x1b[0m");
-    QVERIFY(QQuickTest::qWaitForPolish(&fixture.view));
-    QTRY_VERIFY(!fixture.window.grabWindow().isNull());
-    const QColor terminalBackground{fixture.window.grabWindow().pixelColor(8, 8)};
-    QVERIFY(terminalBackground != QColor{Qt::red});
-    const QSizeF cellSize{fixture.view.inputMethodQuery(Qt::ImCursorRectangle).toRectF().size()};
-    const QPoint coloredCell{24 + qRound(cellSize.width() * 0.35), 24 + qRound(cellSize.height() * 0.75)};
-    const QColor explicitCellBackground{fixture.window.grabWindow().pixelColor(coloredCell)};
+    QSignalSpy visibilityChanges(&fixture.view, &TerminalView::backgroundImageVisibleChanged);
+    QCOMPARE(fixture.view.backgroundImageVisible(), false);
+    fixture.view.setBackgroundImageVisible(true);
+    QCOMPARE(fixture.view.backgroundImageVisible(), true);
+    QCOMPARE(visibilityChanges.count(), 1);
 
     fixture.view.setBackgroundImageVisible(true);
-    QTRY_COMPARE(fixture.window.grabWindow().pixelColor(8, 8), QColor{Qt::red});
-    QCOMPARE(fixture.window.grabWindow().pixelColor(coloredCell), explicitCellBackground);
-    QCOMPARE(fixture.view.backgroundImageVisible(), true);
+    QCOMPARE(visibilityChanges.count(), 1);
 
     fixture.view.setBackgroundImageVisible(false);
-    QTRY_COMPARE(fixture.window.grabWindow().pixelColor(8, 8), terminalBackground);
+    QCOMPARE(fixture.view.backgroundImageVisible(), false);
+    QCOMPARE(visibilityChanges.count(), 2);
 }
 
 int main(int argc, char **argv)

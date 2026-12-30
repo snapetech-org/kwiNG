@@ -6,6 +6,7 @@
 #include "LaunchSettings.h"
 
 #include <KLocalizedString>
+#include <KUser>
 #include <QByteArrayView>
 #include <QCryptographicHash>
 #include <QDir>
@@ -703,7 +704,7 @@ std::optional<QString> resolveKnownHostPath(const QString &value, const QString 
                                             const std::optional<qint64> &port, const QString &remoteUser)
 {
     if (!safeOptionValue(value) || value == QLatin1String("none") || value.contains(QLatin1Char('$'))) return std::nullopt;
-    const QString localUser = QFileInfo(QDir::homePath()).owner();
+    const QString localUser = KUser().loginName();
     QString expanded;
     expanded.reserve(value.size() + QDir::homePath().size());
     for (qsizetype index = 0; index < value.size(); ++index) {
