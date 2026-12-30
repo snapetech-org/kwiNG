@@ -2178,6 +2178,10 @@ The stream fixture checks the new mark event separately from unchanged VT bytes.
   `/home/keith/.codex/task-scratch/kwing-fullscope-20261224-f709952/kwing1-netbsd-ghostty-header-fallback-cargo-test-debug-info.log`
   and
   `/home/keith/.codex/task-scratch/kwing-fullscope-20261224-f709952/ghostty-header-fallback-tests.log`.
+- Both Slint workflow concurrency groups now keep active public hosted runner
+  jobs intact and queue the next main matrix. The selected OS and architecture
+  classes are unchanged; exact-head CI validation will cover the workflow
+  revision.
 - The first local Slint test attempt omitted `SLINT_EMIT_DEBUG_INFO=1` and
   failed five accessibility-tree assertions. The corrected environment passed
   all 55 tests; the initial failure log remains at
