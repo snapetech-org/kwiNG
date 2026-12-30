@@ -2119,9 +2119,9 @@ The stream fixture checks the new mark event separately from unchanged VT bytes.
 - Commit `1be4f8ca` exposes each visible Slint terminal row as accessible text,
   with viewport row IDs and explicit shell-prompt labels. Hyperlink controls
   remain individually actionable. The headless native Slint library suite
-  passed **36/36** on Rust 1.100.1 with the staged Zig 0.17.1 binary. The exact
-  log is retained at
-  `/home/keith/.codex/task-scratch/kwing-fullscope-20261224-f709952/slint-main-1be4f8ca-slint-lib-test.log`.
+  passed **36/36** on Rust 1.100.1 with the staged Zig 0.17.1 binary. Coverage
+  asserts both prompt and ordinary output rows. The exact log is retained at
+  `/home/keith/.codex/task-scratch/kwing-fullscope-20261224-f709952/slint-main-access-row-test.log`.
 - Hosted run `52678738988` on `5b6b4dfa` failed its iOS simulator smoke step
   after the app launched. The liveness probe spawned the simulator's `/bin/kill`,
   which aborted because that runtime could not load `/usr/lib/libSystem.B.dylib`.

@@ -1398,6 +1398,8 @@ mod tests {
         let (accessible_text, rows, _) = terminal.render().unwrap();
         assert_eq!(rows[0].accessible_label.as_str(), "Shell prompt");
         assert_eq!(rows[0].accessible_value.as_str(), "user@host$ whoami");
+        assert_eq!(rows[1].accessible_label.as_str(), "");
+        assert_eq!(rows[1].accessible_value.as_str(), "user");
         assert!(accessible_text.starts_with("Prompt: user@host$ whoami"));
         assert!(accessible_text.contains("\nuser"));
     }
