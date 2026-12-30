@@ -801,6 +801,29 @@ private Q_SLOTS:
         QCOMPARE(frame.images.first().image.pixelColor(1,0),QColor(Qt::green));
     }
 
+    // VT340 shared register definitions persist even when a DCS paints no pixels.
+    void legacySixelSharedPaletteUpdatesWithoutRaster()
+    {
+        Terminal terminal{4,3};
+        QVERIFY(terminal.resize(4,3,{10,20}));
+        QVERIFY(terminal.feed("\x1b[?1070l"));
+        // The omitted final RGB component defaults to zero, as do empty
+        // parameter fields in the DEC graphics string.
+        QVERIFY(terminal.feed("\x1bP7;1q#1;2;100;;\x1b\\"));
+        QVERIFY(terminal.feed("\x1bP7;1q#1~\x1b\\"));
+
+        Frame frame;
+        QVERIFY(terminal.snapshot(frame));
+        QCOMPARE(frame.images.size(),1);
+        QCOMPARE(frame.images.first().image.pixelColor(0,0),QColor(Qt::red));
+
+        terminal.reset();
+        QVERIFY(terminal.feed("\x1bP7;1q#1~\x1b\\"));
+        QVERIFY(terminal.snapshot(frame));
+        QCOMPARE(frame.images.size(),1);
+        QCOMPARE(frame.images.first().image.pixelColor(0,0),QColor(51,51,204));
+    }
+
     void legacySixelPreservesPendingWrap()
     {
         Terminal terminal{5, 3};
@@ -961,6 +984,24 @@ private Q_SLOTS:
         }
     }
 
+    // DEC HLS colors use a blue-zero hue wheel and map RGB primaries to 120-degree steps.
+    void legacySixelHlsUsesDecHueWheel()
+    {
+        Terminal terminal{2, 4};
+        QVERIFY(terminal.resize(2, 4, {1, 1}));
+        QVERIFY(terminal.feed("\x1b[?80h"));
+        QVERIFY(terminal.feed("\x1bP7;1q#1;1;0;50;100~\x1b\\"));
+        QVERIFY(terminal.feed("\x1bP7;1q#1;1;120;50;100~\x1b\\"));
+        QVERIFY(terminal.feed("\x1bP7;1q#1;1;240;50;100~\x1b\\"));
+
+        Frame frame;
+        QVERIFY(terminal.snapshot(frame));
+        QCOMPARE(frame.images.size(), 3);
+        QCOMPARE(frame.images.at(0).image.pixelColor(0, 0), QColor(Qt::blue));
+        QCOMPARE(frame.images.at(1).image.pixelColor(0, 0), QColor(Qt::red));
+        QCOMPARE(frame.images.at(2).image.pixelColor(0, 0), QColor(Qt::green));
+    }
+
     void iTermApplicationMarks()
     {
         Terminal terminal{20,5};
@@ -1068,6 +1109,25 @@ private Q_SLOTS:
         QCOMPARE(frame.rows.at(1).at(1).text,QStringLiteral("C"));
         QCOMPARE(frame.rows.at(2).at(1).text,QStringLiteral("D"));
         QCOMPARE(frame.rows.at(4).at(1).text,QStringLiteral("E"));
+    }
+
+    // Tall scrolling Sixel advances stay inside the configured vertical region.
+    void legacySixelScrollsTallImageWithinVerticalMargins()
+    {
+        Terminal terminal{8, 5};
+        QVERIFY(terminal.resize(8, 5, {1, 1}));
+        QVERIFY(terminal.feed("0AAAAAAA\r\n1BBBBBBB\r\n2CCCCCCC\r\n3DDDDDDD\r\n4EEEEEEE"));
+        QVERIFY(terminal.feed("\x1b[?69h\x1b[2;7s\x1b[2;3r\x1b[?6h\x1b[2;4H"));
+        QVERIFY(terminal.feed("\x1bP7;0;0q~-~-~\x1b\\"));
+
+        Frame frame;
+        QVERIFY(terminal.snapshot(frame));
+        QCOMPARE(frame.images.size(), 1);
+        QCOMPARE(frame.images.first().pixelSize, QSize(1, 18));
+        QCOMPARE(frame.cursor, QPoint(4, 2));
+        QCOMPARE(frame.rows.at(0).at(0).text, QStringLiteral("0"));
+        QCOMPARE(frame.rows.at(3).at(0).text, QStringLiteral("3"));
+        QCOMPARE(frame.rows.at(4).at(0).text, QStringLiteral("4"));
     }
 
     // Prompt markers support command output and history navigation, and clearing scrollback preserves modes until reset.

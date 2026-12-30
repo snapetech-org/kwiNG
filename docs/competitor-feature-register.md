@@ -548,9 +548,13 @@ XTerm/RLogin `?8452` cursor-to-right mode is tracked, queryable and applied
 after the image's last row. Its persisted `sixelScrollsRight` preference and
 `?8452` override wrap at the active right margin, resume at the active left
 margin, and scroll only the active horizontal and vertical region. Regression
-coverage checks all 16 documented VT340 default RGB registers and black
-extended registers. Cross-engine DEC/xterm fixtures for palette, margin, wrap,
-resize and image-height interactions remain open. tmux copy-mode can
+coverage checks all 16 documented VT340 default RGB registers, black extended
+registers and DEC's blue-zero HLS hue cycle. Missing HLS/RGB components default
+to zero, and a palette-only DCS updates shared registers without placing a
+zero-sized image. A tall-image fixture verifies that
+scrolling advances only inside configured vertical margins and preserves rows
+outside the region. Direct cross-engine DEC/xterm comparisons for palette,
+margin, wrap, resize and image-height interactions remain open. tmux copy-mode can
 reconstruct recent images only from output observed since control attach:
 documented `capture-pane` output contains cell text and optional text
 attributes, not historical image payloads, so older graphics need provider

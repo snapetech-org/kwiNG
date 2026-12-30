@@ -270,8 +270,10 @@ struct SixelNumbers {std::array<int,5> values{};int count{};};
 bool sixelNumbers(QByteArrayView input,qsizetype &i,SixelNumbers &numbers)
 {
     for(;;){
-        if(numbers.count>=int(numbers.values.size())||!readNumber(input,i,numbers.values[numbers.count],65535))return false;
-        ++numbers.count;
+        if(numbers.count>=int(numbers.values.size()))return false;
+        int value=0;
+        if(i<input.size()&&digit(input[i])&&!readNumber(input,i,value,65535))return false;
+        numbers.values[numbers.count++]=value;
         if(i==input.size()||input[i]!=';')return true;
         ++i;
     }
@@ -307,9 +309,9 @@ bool sixelPass(QByteArrayView body,SixelGeometry &geometry,std::array<QRgb,256> 
             if(!sixelNumbers(body,i,numbers))return false;
             const auto &n=numbers.values;
             if(c=='#'){
-                if((numbers.count!=1&&numbers.count!=5)||n[0]>=registers)return false;
+                if((numbers.count<1||numbers.count>5)||n[0]>=registers)return false;
                 color=n[0];
-                if(numbers.count==5){
+                if(numbers.count>1){
                     if(n[1]==2&&n[2]<=100&&n[3]<=100&&n[4]<=100)
                         palette[color]=qRgb(n[2]*255/100,n[3]*255/100,n[4]*255/100);
                     else if(n[1]==1&&n[2]<=360&&n[3]<=100&&n[4]<=100){
@@ -351,7 +353,7 @@ bool sixelPass(QByteArrayView body,SixelGeometry &geometry,std::array<QRgb,256> 
         x+=repeat;
         if(qint64(geometry.width)*geometry.height>MaxPixels)return false;
     }
-    return validDimensions(geometry.width,geometry.height);
+    return true;
 }
 bool sixelBitmap(QByteArray &out,QByteArrayView body,int mode,int aspect,QSize grid,QSize cell,QColor background,
                  std::array<QRgb,256> &palette,int registers,bool displayMode,bool cursorRight,bool preserveCursor,
@@ -361,6 +363,13 @@ bool sixelBitmap(QByteArray &out,QByteArrayView body,int mode,int aspect,QSize g
     SixelGeometry geometry;geometry.aspectV=aspect;
     auto finalPalette=palette;
     if(!sixelPass(body,geometry,finalPalette,registers))return false;
+    // A valid register-definition-only DCS updates VT340 shared registers
+    // without creating a zero-sized image. Private registers remain local to
+    // this DCS and are discarded by the caller as usual.
+    if(!validDimensions(geometry.width,geometry.height)){
+        palette=finalPalette;
+        return true;
+    }
     QImage registerPixels(geometry.width,geometry.height,QImage::Format_ARGB32);
     if(registerPixels.isNull())return false;
     registerPixels.fill(Qt::transparent);
