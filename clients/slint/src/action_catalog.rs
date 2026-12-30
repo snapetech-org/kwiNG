@@ -384,6 +384,7 @@ fn search_with_context(query: &str, context: ActionContext) -> Vec<WorkspaceActi
                 || query.split_whitespace().all(|term| {
                     action.label.to_lowercase().contains(term)
                         || action.description.to_lowercase().contains(term)
+                        || action.id.contains(term)
                         || action.search_terms.contains(term)
                 })
         })
@@ -418,6 +419,10 @@ mod tests {
         assert_eq!(matches.len(), 1);
         assert_eq!(matches[0].id.as_str(), "session.connect-ssh");
         assert_eq!(matches[0].label.as_str(), "Connect to an SSH host");
+
+        let by_id = search_with_context("TERMINAL.ZOOM.RESET", ActionContext::default());
+        assert_eq!(by_id.len(), 1);
+        assert_eq!(by_id[0].id.as_str(), "terminal.zoom.reset");
     }
 
     #[test]
