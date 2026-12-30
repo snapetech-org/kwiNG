@@ -105,12 +105,18 @@ jobs:
           copyback: false
           prepare: |
             set -eu
-            pkg_add rust pkgconf fontconfig freetype libX11 libXcursor libxkbcommon wayland
+            ftp -o /tmp/xbase80.tgz https://cdn.openbsd.org/pub/OpenBSD/8.0/amd64/xbase80.tgz
+            test "$(sha256 -q /tmp/xbase80.tgz)" = 'cc54be9708ec18e24276993c5fa33caef8c1d9d2cfe99cdfd1163a8e509d19d7'
+            tar -xzf /tmp/xbase80.tgz -C /
+            pkg_add rust libxkbcommon wayland xz
+            install -m 0755 clients/slint/tests/openbsd-pkg-config.sh /usr/local/bin/pkg-config
             ftp -o /tmp/zig.tar.xz https://ziglang.org/download/0.17.1/zig-x86_64-openbsd-0.17.1.tar.xz
             test "$(sha256 -q /tmp/zig.tar.xz)" = '282bd7041d25c4280d66626461c7e946d5553b5b31719de68aa1b27ddb39ed9f'
-            tar -xJf /tmp/zig.tar.xz -C /tmp
+            xz -dc /tmp/zig.tar.xz > /tmp/zig.tar
+            tar -xf /tmp/zig.tar -C /tmp
           run: |
             set -eu
+            export PKG_CONFIG=/usr/local/bin/pkg-config
             export ZIG=/tmp/zig-x86_64-openbsd-0.17.1/zig
             rustc --version
             cargo --version
