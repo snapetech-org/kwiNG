@@ -785,6 +785,9 @@ pub fn run(window: &MainWindow) -> slint::Timer {
                         changed = true;
                     }
                 }
+                if tab.terminal.advance_animations() && is_active {
+                    changed = true;
+                }
                 if tab.state != tab.previous_state {
                     tab.previous_state = tab.state.clone();
                     tabs_changed = true;

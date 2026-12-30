@@ -23,6 +23,7 @@ use ghostty_vt::{
 use slint::Color;
 use std::collections::{HashMap, VecDeque};
 use std::rc::Rc;
+use web_time::Instant;
 
 const MAX_SCROLLBACK_BYTES: usize = 10 * 1024 * 1024;
 const MAX_SCROLLBACK_LINES: usize = 10_000;
@@ -60,6 +61,9 @@ pub struct TerminalCore {
     search_query: String,
     pending_search_steps: VecDeque<bool>,
     selected_search_row: Option<usize>,
+    animation_clock: Instant,
+    next_animation_tick_ms: Option<u64>,
+    animation_needs_scan: bool,
 }
 
 impl TerminalCore {
@@ -109,11 +113,17 @@ impl TerminalCore {
             search_query: String::new(),
             pending_search_steps: VecDeque::new(),
             selected_search_row: None,
+            animation_clock: Instant::now(),
+            next_animation_tick_ms: None,
+            animation_needs_scan: true,
         }
     }
 
     pub fn process(&mut self, bytes: &[u8]) -> Vec<Event> {
         self.terminal.vt_write(bytes);
+        if !bytes.is_empty() {
+            self.animation_needs_scan = true;
+        }
         if !self.search_query.is_empty() {
             let _ = self.search.feed(&self.terminal);
         }
@@ -150,6 +160,39 @@ impl TerminalCore {
             self.terminal.rows().unwrap_or(0),
             self.terminal.cols().unwrap_or(0),
         )
+    }
+
+    /// Advance Kitty graphics to the current frame when one is due. The
+    /// workspace timer calls this even when the terminal has no new output,
+    /// then redraws only when an animation frame advances.
+    pub fn advance_animations(&mut self) -> bool {
+        let now_ms = self
+            .animation_clock
+            .elapsed()
+            .as_millis()
+            .min(u128::from(u64::MAX)) as u64;
+        if !self.animation_needs_scan
+            && self
+                .next_animation_tick_ms
+                .is_some_and(|next| now_ms < next)
+        {
+            return false;
+        }
+        if !self.animation_needs_scan && self.next_animation_tick_ms.is_none() {
+            return false;
+        }
+        match self.terminal.tick_kitty_animations(now_ms) {
+            Ok(Some(next)) => {
+                self.next_animation_tick_ms = Some(next);
+                self.animation_needs_scan = false;
+                true
+            }
+            Ok(None) | Err(_) => {
+                self.next_animation_tick_ms = None;
+                self.animation_needs_scan = false;
+                false
+            }
+        }
     }
 
     #[cfg(test)]
@@ -1286,6 +1329,7 @@ mod tests {
         assert_eq!(images.len(), 1);
         assert!(images[0].width > 0.0);
         assert!(images[0].height > 0.0);
+        assert!(!terminal.advance_animations());
     }
 
     #[test]

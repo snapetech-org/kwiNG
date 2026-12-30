@@ -958,6 +958,9 @@ pub fn run(window: &MainWindow) -> anyhow::Result<slint::Timer> {
                         }
                         state = Some(transport.state());
                     }
+                    if tab.terminal.advance_animations() && tab.id == active_id {
+                        changed = true;
+                    }
                     if state != previous_state {
                         tab.previous_state = state.clone();
                         tabs_changed = true;
