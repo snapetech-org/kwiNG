@@ -1074,18 +1074,25 @@ export component MainWindow inherits Window {
                             }
                             key-pressed(event) => {
                                 if (!root.input-ready) { return accept; }
-                                // Let the platform input method compose ordinary text in this field.
+                                let control = root.terminal-control(event.modifiers);
+                                if (root.app-shortcut-key(event.text, control, event.modifiers.alt, event.modifiers.shift)) {
+                                    root.route-key(event.text, control, event.modifiers.alt, event.modifiers.shift, event.repeat);
+                                    return accept;
+                                }
+                                // Let AltGr and Option-produced text reach the platform text editor.
+                                if (event.modifiers.alt && root.key-name(event.text).is-empty) { return reject; }
                                 if (root.macos && event.modifiers.control) { return reject; }
-                                if (root.terminal-control(event.modifiers) || event.modifiers.alt
+                                if (control || event.modifiers.alt
                                     || (event.text != Key.Return && !root.key-name(event.text).is-empty)
                                     || (event.text == Key.Return && event.modifiers.shift)) {
-                                    root.route-key(event.text, root.terminal-control(event.modifiers), event.modifiers.alt, event.modifiers.shift, event.repeat);
+                                    root.route-key(event.text, control, event.modifiers.alt, event.modifiers.shift, event.repeat);
                                     accept
                                 } else {
                                     reject
                                 }
                             }
                             key-released(event) => {
+                                if (event.modifiers.alt && root.key-name(event.text).is-empty) { return reject; }
                                 if (root.macos && event.modifiers.control) { return reject; }
                                 root.route-key-release(event.text, root.terminal-control(event.modifiers), event.modifiers.alt, event.modifiers.shift, true);
                                 accept

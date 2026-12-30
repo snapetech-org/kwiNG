@@ -78,6 +78,8 @@ try {
     assert.equal(window.terminal_text_input_visible, true);
     key("界");
     assert.deepEqual(events.splice(0), [["literal", "界"]]);
+    key("@");
+    assert.deepEqual(events.splice(0), [["literal", "@"]]);
     window.close_terminal_text_input();
     assert.equal(window.terminal_text_input_visible, false);
     key("a");
