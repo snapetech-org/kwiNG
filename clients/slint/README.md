@@ -280,13 +280,13 @@ full snapshot across wrapped rows. The browser path uses the separately hosted
 SSH gateway described above. The shared Ghostty encoder follows terminal
 cursor, xterm modifyOtherKeys, and Kitty keyboard modes, including repeat and
 release actions. App/terminal shortcut mode and terminal font size persist per
-device. Native desktop and WebAssembly clients render static and animated Kitty
-graphics with RGB, RGBA, grayscale, and bounded PNG data in the protocol's z
-layers. Android disables Ghostty's Kitty graphics backend because its embedded
-Wuffs symbols collide with the Android renderer; Kitty image support there
-needs a compatible backend. Browser graphics still need real-browser
-qualification. Terminal IME composition, physical-layout and platform-modifier
-handling, marks, and per-target input qualification remain incomplete.
+device. Native desktop, Android and WebAssembly clients render static and
+animated Kitty graphics with RGB, RGBA, grayscale, and bounded PNG data in the
+protocol's z layers. Android keeps Ghostty's Kitty graphics enabled by
+isolating its Wuffs symbols from the Android renderer at link time. Browser and
+native mobile graphics still need device qualification. Terminal IME
+composition, physical-layout and platform-modifier handling, marks, and
+per-target input qualification remain incomplete.
 
 The WebAssembly backend draws its main terminal surface into a canvas. The HTML
 host provides DOM-backed session controls, an SSH dialog, disconnect
