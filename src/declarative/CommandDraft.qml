@@ -27,6 +27,7 @@ Controls.Dialog {
     property bool rawAccepted: false
     property bool revealSecret: false
     property bool confirmSavedCredentials: false
+    property bool appActive: Qt.application.state === Qt.ApplicationActive
     property int vaultSecretLifetimeMs: 5 * 60 * 1000
     property var vaultSecretExpiryByIndex: ({})
     readonly property bool validDraft: sessionModel.validDraft(editor.text)
@@ -144,6 +145,15 @@ Controls.Dialog {
         message = KI18n.i18nc("@info", "Vault-loaded values were cleared from this draft.");
     }
 
+    function lockVaultValues(): void {
+        const hadVaultValues = Object.keys(vaultSecretExpiryByIndex).length > 0;
+        if (hadVaultValues) {
+            clearVaultValues();
+            message = KI18n.i18nc("@info", "Vault-loaded values were cleared because kwiNG became inactive.");
+        } else revealSecret = false;
+        templateVault.discardPaste();
+    }
+
     Timer {
         id: vaultSecretExpiryTimer
         repeat: false
@@ -151,6 +161,7 @@ Controls.Dialog {
     }
 
     objectName: "commandDraft"
+    onAppActiveChanged: if (!appActive) lockVaultValues()
     modal: true
     anchors.centerIn: parent
     width: Math.min(parent.width - Kirigami.Units.largeSpacing * 2, Kirigami.Units.gridUnit * 40)

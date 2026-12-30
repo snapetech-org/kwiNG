@@ -165,6 +165,7 @@ private Q_SLOTS:
     void attentionHistoryPrivacyAndNavigation();
     void commandDraftSnippetSearch();
     void commandDraftVaultSecretExpiry();
+    void credentialVaultInactiveLock();
     void fullWorkspaceHistorySearch();
     void shortcutRouteDiagnostics();
     void applicationShortcutReleasePhase();
@@ -2018,6 +2019,39 @@ void WindowManagerTest::commandDraftVaultSecretExpiry()
     QVERIFY(QMetaObject::invokeMethod(dialog, "clearVaultValues"));
     QVERIFY(dialog->property("parameterValues").toList().value(0).toString().isEmpty());
     QVERIFY(dialog->property("vaultSecretExpiryByIndex").toMap().isEmpty());
+
+    dialog->setProperty("parameterValues", QVariantList{QStringLiteral("inactive-value")});
+    QVERIFY(QMetaObject::invokeMethod(dialog, "leaseVaultParameter", Q_ARG(int, 0)));
+    QVERIFY(dialog->setProperty("appActive", true));
+    QVERIFY(dialog->setProperty("appActive", false));
+    QVERIFY(dialog->property("parameterValues").toList().value(0).toString().isEmpty());
+    QVERIFY(dialog->property("vaultSecretExpiryByIndex").toMap().isEmpty());
+    QVERIFY(dialog->property("message").toString().contains(QStringLiteral("inactive")));
+    QVERIFY(QMetaObject::invokeMethod(dialog, "reject"));
+}
+
+void WindowManagerTest::credentialVaultInactiveLock()
+{
+    Windows fixture;
+    auto *window = fixture.open();
+    QVERIFY(window);
+    auto *action = window->findChild<QObject *>(QStringLiteral("credentialVaultAction"));
+    QVERIFY(action);
+    QVERIFY(QMetaObject::invokeMethod(action, "trigger"));
+    QTRY_VERIFY(window->findChild<QObject *>(QStringLiteral("credentialVaultDialog")));
+    auto *dialog = window->findChild<QObject *>(QStringLiteral("credentialVaultDialog"));
+    QVERIFY(dialog);
+    QTRY_VERIFY(dialog->property("visible").toBool());
+    auto *secret = dialog->findChild<QObject *>(QStringLiteral("credentialSecretInput"));
+    auto *review = dialog->findChild<QObject *>(QStringLiteral("credentialVaultReview"));
+    QVERIFY(secret && review);
+    secret->setProperty("text", QStringLiteral("synthetic-unsaved-secret"));
+    review->setProperty("checked", true);
+    QVERIFY(dialog->setProperty("appActive", true));
+    QVERIFY(dialog->setProperty("appActive", false));
+    QVERIFY(secret->property("text").toString().isEmpty());
+    QVERIFY(!review->property("checked").toBool());
+    QVERIFY(dialog->property("message").toString().contains(QStringLiteral("inactive")));
     QVERIFY(QMetaObject::invokeMethod(dialog, "reject"));
 }
 

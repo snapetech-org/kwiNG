@@ -14,6 +14,7 @@ Controls.Dialog {
     required property TabModel sessionModel
     property string targetPane: ""
     property string message: ""
+    property bool appActive: Qt.application.state === Qt.ApplicationActive
     function actionUnavailableReason(): string {
         if (!vault.available) return KI18n.i18nc("@info:accessibility", "The native credential provider is unavailable.");
         if (vault.busy) return KI18n.i18nc("@info:accessibility", "Wait for the current credential operation to finish.");
@@ -22,8 +23,16 @@ Controls.Dialog {
         if (action.currentIndex === 0 && secret.text.length === 0) return KI18n.i18nc("@info:accessibility", "Enter a single-line secret to save.");
         return "";
     }
+    function lockSensitiveEntry(): void {
+        const hadUnsavedSecret = secret.text.length > 0;
+        secret.clear();
+        review.checked = false;
+        vault.discardPaste();
+        if (hadUnsavedSecret) message = KI18n.i18nc("@info", "Unsaved credential input was cleared because kwiNG became inactive.");
+    }
     CredentialVault { id: vault }
     modal: true
+    onAppActiveChanged: if (!appActive) lockSensitiveEntry()
     anchors.centerIn: parent
     width: Math.min(parent.width - Kirigami.Units.largeSpacing * 2, Kirigami.Units.gridUnit * 34)
     title: KI18n.i18nc("@title:window", "Credential Vault")
@@ -82,6 +91,7 @@ Controls.Dialog {
         }
         Controls.TextField {
             id: secret
+            objectName: "credentialSecretInput"
             Layout.fillWidth: true
             visible: action.currentIndex === 0
             enabled: !vault.busy
@@ -101,6 +111,7 @@ Controls.Dialog {
         }
         Controls.CheckBox {
             id: review
+            objectName: "credentialVaultReview"
             text: KI18n.i18nc("@option:check", "I reviewed the label and action")
             enabled: !vault.busy
         }
