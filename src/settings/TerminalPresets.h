@@ -7,6 +7,7 @@
 
 #include <QList>
 #include <QObject>
+#include <QPointer>
 #include <QString>
 #include <QStringList>
 #include <QUrl>
@@ -18,6 +19,7 @@
 namespace Kwi
 {
 class TerminalSettings;
+class TerminalPaletteModel;
 
 struct TerminalBackgroundImage {
     QString source{};
@@ -85,6 +87,7 @@ class TerminalPresets : public QObject
 
 public:
     explicit TerminalPresets(TerminalSettings *settings, QObject *parent = nullptr);
+    void setPaletteModel(TerminalPaletteModel *palettes);
 
     [[nodiscard]] static QString builtinPresetName();
     [[nodiscard]] QString defaultPresetName() const;
@@ -182,6 +185,7 @@ private:
 
     QList<TerminalPreset> m_presets{};
     TerminalSettings *m_settings;
+    QPointer<TerminalPaletteModel> m_paletteModel{};
     QString m_error{};
 };
 }

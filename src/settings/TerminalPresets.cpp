@@ -3,6 +3,7 @@
 
 #include "TerminalPresets.h"
 #include "ConfigSync_p.h"
+#include "TerminalPaletteModel.h"
 #include "TerminalSettings.h"
 #include "WorkflowStore.h"
 
@@ -764,6 +765,7 @@ struct Import {
     QVariantMap windowsTerminalPaletteOverrides;
     bool kittyPaletteAvailable{false};
     QVariantMap kittyPalette;
+    QVariantMap portablePalettes;
 };
 
 QJsonArray profileKeyboardMappingsForPreset(const TerminalSettings &settings, const QString &presetName)
@@ -1869,7 +1871,7 @@ std::optional<Import> decodeKittyImport(const QByteArray &bytes, const QString &
 
     static const QSet<QString> supported{
         QStringLiteral("shell"), QStringLiteral("font_family"), QStringLiteral("font_size"),
-        QStringLiteral("background_opacity"), QStringLiteral("cursor_shape"), QStringLiteral("scrollbar"),
+        QStringLiteral("background_opacity"), QStringLiteral("window_padding_width"), QStringLiteral("cursor_shape"), QStringLiteral("scrollbar"),
         QStringLiteral("foreground"), QStringLiteral("background"), QStringLiteral("selection_foreground"),
         QStringLiteral("selection_background"), QStringLiteral("cursor"), QStringLiteral("cursor_text_color"),
     };
@@ -1938,6 +1940,17 @@ std::optional<Import> decodeKittyImport(const QByteArray &bytes, const QString &
             result.backgroundOpacity = opacity;
         else
             omit(QStringLiteral("background_opacity (expected 0 to 1)"));
+    }
+    if (options.contains(QStringLiteral("window_padding_width"))) {
+        QString padding = options.value(QStringLiteral("window_padding_width"));
+        const auto parts = padding.split(QLatin1Char(','), Qt::KeepEmptyParts);
+        if (parts.size() == 3)
+            padding = QStringLiteral("%1, %2, %3, %2").arg(parts.at(0).trimmed(), parts.at(1).trimmed(), parts.at(2).trimmed());
+        const auto normalized = normalizedPadding(padding);
+        if (normalized)
+            result.padding = *normalized;
+        else
+            omit(QStringLiteral("window_padding_width (expected one to four whole-point values from 0 to 64)"));
     }
     if (options.contains(QStringLiteral("cursor_shape"))) {
         const QString shape = options.value(QStringLiteral("cursor_shape")).toLower();
@@ -2038,7 +2051,7 @@ std::optional<Import> decodeImport(const QByteArray &bytes)
     const auto object = QJsonDocument::fromJson(bytes).object();
     if (object.value(QStringLiteral("format")).toString() == QLatin1String("kwiNG-launch-preset")) {
         const int version{object.value(QStringLiteral("version")).toInt()};
-        if (version < 1 || version > 18) return std::nullopt;
+        if (version < 1 || version > 19) return std::nullopt;
         Import result;
         result.name = object.value(QStringLiteral("name")).toString();
         const auto launch = object.value(QStringLiteral("launch")).toObject();
@@ -2211,7 +2224,7 @@ std::optional<Import> decodeImport(const QByteArray &bytes)
                 result.retroTerminalEffect = retroValue.toInt();
                 result.unfocusedRetroTerminalEffect = unfocusedRetroValue.toInt();
             }
-            if (version >= 18) {
+            if (version >= 18 && object.contains(QStringLiteral("profileKeyboardMappings"))) {
                 const auto mappingsValue = object.value(QStringLiteral("profileKeyboardMappings"));
                 if (!mappingsValue.isArray() || mappingsValue.toArray().size() > 32) {
                     return std::nullopt;
@@ -2272,6 +2285,68 @@ std::optional<Import> decodeImport(const QByteArray &bytes)
                     result.profileKeyboardMappings.append(QJsonObject::fromVariantMap(mapping));
                 }
                 result.hasProfileKeyboardMappings = true;
+            } else if (version == 18) {
+                return std::nullopt;
+            }
+            if (version >= 19) {
+                const auto palettesValue = object.value(QStringLiteral("portablePalettes"));
+                if (!palettesValue.isObject() || palettesValue.toObject().size() > 6)
+                    return std::nullopt;
+                const QSet<QString> references{result.colorScheme, result.lightColorScheme, result.darkColorScheme,
+                                               result.unfocusedColorScheme, result.unfocusedLightColorScheme,
+                                               result.unfocusedDarkColorScheme};
+                static const QSet<QString> paletteFields{QStringLiteral("name"), QStringLiteral("foreground"),
+                                                          QStringLiteral("background"), QStringLiteral("selectionForeground"),
+                                                          QStringLiteral("selectionBackground"), QStringLiteral("boldForeground"),
+                                                          QStringLiteral("cursor"), QStringLiteral("cursorText"),
+                                                          QStringLiteral("ansi"), QStringLiteral("faintColors")};
+                const QRegularExpression customPaletteId{QStringLiteral("^(user|imported):[A-Za-z0-9_-]+\\.colorscheme$")};
+                const QRegularExpression colorValue{QStringLiteral("^#[0-9A-Fa-f]{6}$")};
+                const QJsonObject palettes = palettesValue.toObject();
+                for (auto it = palettes.begin(); it != palettes.end(); ++it) {
+                    if (!customPaletteId.match(it.key()).hasMatch() || !references.contains(it.key()) || !it.value().isObject())
+                        return std::nullopt;
+                    const QJsonObject palette = it.value().toObject();
+                    for (auto field = palette.begin(); field != palette.end(); ++field) {
+                        if (!paletteFields.contains(field.key()))
+                            return std::nullopt;
+                    }
+                    const auto requiredString = [&palette](const QString &key) {
+                        return palette.value(key).isString() && !palette.value(key).toString().isEmpty();
+                    };
+                    if (!requiredString(QStringLiteral("name")) || palette.value(QStringLiteral("name")).toString().size() > 80
+                        || !requiredString(QStringLiteral("foreground")) || !requiredString(QStringLiteral("background"))
+                        || !requiredString(QStringLiteral("selectionForeground")) || !requiredString(QStringLiteral("selectionBackground")))
+                        return std::nullopt;
+                    for (const QString &key : {QStringLiteral("foreground"), QStringLiteral("background"),
+                                               QStringLiteral("selectionForeground"), QStringLiteral("selectionBackground"),
+                                               QStringLiteral("boldForeground"), QStringLiteral("cursor"), QStringLiteral("cursorText")}) {
+                        if (palette.contains(key) && (!palette.value(key).isString() || !colorValue.match(palette.value(key).toString()).hasMatch()))
+                            return std::nullopt;
+                    }
+                    const auto ansiValue = palette.value(QStringLiteral("ansi"));
+                    if (!ansiValue.isArray() || ansiValue.toArray().size() != 256)
+                        return std::nullopt;
+                    for (const QJsonValue &color : ansiValue.toArray()) {
+                        if (!color.isString() || !colorValue.match(color.toString()).hasMatch())
+                            return std::nullopt;
+                    }
+                    const auto faintValue = palette.value(QStringLiteral("faintColors"));
+                    if (!faintValue.isUndefined() && !faintValue.isObject())
+                        return std::nullopt;
+                    if (faintValue.isObject()) {
+                        const QJsonObject faintColors = faintValue.toObject();
+                        const QSet<QString> faintFields{QStringLiteral("Foreground"), QStringLiteral("Background"),
+                                                        QStringLiteral("Color0"), QStringLiteral("Color1"), QStringLiteral("Color2"),
+                                                        QStringLiteral("Color3"), QStringLiteral("Color4"), QStringLiteral("Color5"),
+                                                        QStringLiteral("Color6"), QStringLiteral("Color7")};
+                        for (auto faint = faintColors.begin(); faint != faintColors.end(); ++faint) {
+                            if (!faintFields.contains(faint.key()) || !faint.value().isString() || !colorValue.match(faint.value().toString()).hasMatch())
+                                return std::nullopt;
+                        }
+                    }
+                    result.portablePalettes.insert(it.key(), palette.toVariantMap());
+                }
             }
             if (!validAppearance(result.colorScheme,
                                  result.fontFamily,
@@ -2650,6 +2725,11 @@ TerminalPresets::TerminalPresets(TerminalSettings *settings, QObject *parent)
     connect(settings, &TerminalSettings::defaultPresetChanged, this, &TerminalPresets::defaultPresetNameChanged);
 
     refresh();
+}
+
+void TerminalPresets::setPaletteModel(TerminalPaletteModel *palettes)
+{
+    m_paletteModel = palettes;
 }
 
 QString TerminalPresets::builtinPresetName()
@@ -3585,6 +3665,11 @@ QVariantMap TerminalPresets::reviewPresetImport(const QUrl &url) const
     review.insert(QStringLiteral("profileKeyboardMappingCount"), incoming->profileKeyboardMappings.size());
     review.insert(QStringLiteral("hasProfileKeyboardMappings"), incoming->hasProfileKeyboardMappings
                       && !incoming->profileKeyboardMappings.isEmpty());
+    QStringList portablePaletteNames;
+    for (auto it = incoming->portablePalettes.cbegin(); it != incoming->portablePalettes.cend(); ++it)
+        portablePaletteNames.append(it.value().toMap().value(QStringLiteral("name")).toString());
+    review.insert(QStringLiteral("portablePaletteNames"), portablePaletteNames);
+    review.insert(QStringLiteral("portablePaletteCount"), portablePaletteNames.size());
     review.insert(QStringLiteral("revision"), hash(bytes));
     review.insert(QStringLiteral("conflict"), preset(incoming->name).has_value());
     return review;
@@ -4439,48 +4524,29 @@ QVariantMap TerminalPresets::reviewPresetExport(const QString &name,
     review.insert(QStringLiteral("iconIsImage"), windowsTerminalIconUsesImage(visual.icon));
     if (!visual.icon.isEmpty())
         review.insert(QStringLiteral("hasAppearance"), true);
-    review.insert(QStringLiteral("revision"),
-                  hash(portable(name,
-                                launch,
-                                visual.colorScheme,
-                                visual.fontFamily,
-                                visual.fontPointSize,
-                                visual.backgroundOpacity,
-                                visual.lightColorScheme,
-                                visual.darkColorScheme,
-                                visual.unfocusedColorScheme,
-                                visual.unfocusedLightColorScheme,
-                                visual.unfocusedDarkColorScheme,
-                                visual.fontWeight,
-                                visual.fontFeatures,
-                                visual.fontAxes,
-                                visual.unfocusedBackgroundOpacity,
-                                visual.padding,
-                                visual.scrollbarState,
-                                visual.backgroundImage,
-                                visual.unfocusedBackgroundImageOverride,
-                                visual.unfocusedBackgroundImage,
-                                visual.intenseTextStyle,
-                                visual.cursorShape,
-                                visual.cursorHeight,
-                                visual.unfocusedCursorShape,
-                                visual.unfocusedCursorHeight,
-                                visual.tabColor,
-                                visual.tabTitle,
-                                visual.suppressApplicationTitle,
-                                visual.hidden,
-                                visual.icon,
-                                visual.useAcrylic,
-                                visual.unfocusedUseAcrylic,
-                                visual.retroTerminalEffect,
-                                visual.unfocusedRetroTerminalEffect)));
     const QJsonArray mappings = profileKeyboardMappingsForPreset(*m_settings, name);
     review.insert(QStringLiteral("profileKeyboardMappings"), mappings.toVariantList());
     review.insert(QStringLiteral("profileKeyboardMappingCount"), mappings.size());
     review.insert(QStringLiteral("hasProfileKeyboardMappings"), !mappings.isEmpty());
-    if (profileKeyboardMappings) {
-        review.insert(QStringLiteral("revision"), hash(portablePreset(name, command, directory, container, appearance, true)));
+    const QByteArray portableBytes = portablePreset(name, command, directory, container, appearance, profileKeyboardMappings);
+    review.insert(QStringLiteral("revision"), hash(portableBytes));
+    const QJsonObject portableObject = QJsonDocument::fromJson(portableBytes).object();
+    const QJsonObject portablePalettes = portableObject.value(QStringLiteral("portablePalettes")).toObject();
+    QStringList portablePaletteNames;
+    for (auto it = portablePalettes.begin(); it != portablePalettes.end(); ++it)
+        portablePaletteNames.append(it.value().toObject().value(QStringLiteral("name")).toString());
+    review.insert(QStringLiteral("portablePaletteNames"), portablePaletteNames);
+    review.insert(QStringLiteral("portablePaletteCount"), portablePaletteNames.size());
+    QStringList missingPortablePalettes;
+    if (appearance) {
+        for (const QString &id : {visual.colorScheme, visual.lightColorScheme, visual.darkColorScheme, visual.unfocusedColorScheme,
+                                  visual.unfocusedLightColorScheme, visual.unfocusedDarkColorScheme}) {
+            if ((id.startsWith(QLatin1String("user:")) || id.startsWith(QLatin1String("imported:"))) && !portablePalettes.contains(id))
+                missingPortablePalettes.append(id);
+        }
     }
+    missingPortablePalettes.removeDuplicates();
+    review.insert(QStringLiteral("missingPortablePaletteIds"), missingPortablePalettes);
     return review;
 }
 QByteArray TerminalPresets::portablePreset(const QString &name,
@@ -4494,7 +4560,7 @@ QByteArray TerminalPresets::portablePreset(const QString &name,
     if (!entry || name == builtinPresetName())
         return {};
     const auto visual = selectedAppearance(*entry, appearance);
-    const QByteArray bytes = portable(name,
+    QByteArray bytes = portable(name,
                                       selectedLaunch(entry->launch, command, directory, container),
                                       visual.colorScheme,
                                       visual.fontFamily,
@@ -4528,7 +4594,29 @@ QByteArray TerminalPresets::portablePreset(const QString &name,
                                       visual.unfocusedUseAcrylic,
                                       visual.retroTerminalEffect,
                                       visual.unfocusedRetroTerminalEffect);
-    return profileKeyboardMappings ? portableWithProfileKeyboardMappings(bytes, profileKeyboardMappingsForPreset(*m_settings, name)) : bytes;
+    if (profileKeyboardMappings)
+        bytes = portableWithProfileKeyboardMappings(bytes, profileKeyboardMappingsForPreset(*m_settings, name));
+    if (appearance && m_paletteModel) {
+        const auto document = QJsonDocument::fromJson(bytes);
+        if (!document.isObject())
+            return {};
+        auto object = document.object();
+        QJsonObject portablePalettes;
+        for (const QString &id : {visual.colorScheme, visual.lightColorScheme, visual.darkColorScheme, visual.unfocusedColorScheme,
+                                  visual.unfocusedLightColorScheme, visual.unfocusedDarkColorScheme}) {
+            if ((!id.startsWith(QLatin1String("user:")) && !id.startsWith(QLatin1String("imported:"))) || portablePalettes.contains(id))
+                continue;
+            const QVariantMap data = m_paletteModel->portableSchemeData(id);
+            if (!data.isEmpty())
+                portablePalettes.insert(id, QJsonObject::fromVariantMap(data));
+        }
+        if (!portablePalettes.isEmpty()) {
+            object.insert(QStringLiteral("version"), 19);
+            object.insert(QStringLiteral("portablePalettes"), portablePalettes);
+            bytes = QJsonDocument(object).toJson(QJsonDocument::Indented);
+        }
+    }
+    return bytes;
 }
 QVariantMap TerminalPresets::reviewPortablePreset(const QByteArray &bytes) const
 {
@@ -4590,6 +4678,11 @@ QVariantMap TerminalPresets::reviewPortablePreset(const QByteArray &bytes) const
     review.insert(QStringLiteral("profileKeyboardMappingCount"), incoming->profileKeyboardMappings.size());
     review.insert(QStringLiteral("hasProfileKeyboardMappings"), incoming->hasProfileKeyboardMappings
                       && !incoming->profileKeyboardMappings.isEmpty());
+    QStringList portablePaletteNames;
+    for (auto it = incoming->portablePalettes.cbegin(); it != incoming->portablePalettes.cend(); ++it)
+        portablePaletteNames.append(it.value().toMap().value(QStringLiteral("name")).toString());
+    review.insert(QStringLiteral("portablePaletteNames"), portablePaletteNames);
+    review.insert(QStringLiteral("portablePaletteCount"), portablePaletteNames.size());
     review.insert(QStringLiteral("revision"), hash(bytes));
     review.insert(QStringLiteral("conflict"), preset(incoming->name).has_value());
     return review;
@@ -4611,15 +4704,37 @@ bool TerminalPresets::importPortablePreset(const QByteArray &bytes,
     refresh();
     if (!imported || preset(name))
         return false;
-    const AppearanceSettings visual{appearance ? imported->colorScheme : QString{},
+    QMap<QString, QString> paletteReferences;
+    QSet<QString> createdPalettes;
+    if (appearance && !imported->portablePalettes.isEmpty()) {
+        if (!m_paletteModel) {
+            return setError(i18n("The portable preset includes palettes, but the palette catalog is unavailable."));
+        }
+        for (auto it = imported->portablePalettes.cbegin(); it != imported->portablePalettes.cend(); ++it) {
+            const bool existed = m_paletteModel->hasOwnedSchemeFile(it.key());
+            const QString id = m_paletteModel->importPortableSchemeForPreset(it.key(), it.value().toMap());
+            if (id.isEmpty()) {
+                for (const QString &createdId : std::as_const(createdPalettes))
+                    (void)m_paletteModel->removeScheme(createdId);
+                return setError(m_paletteModel->errorString());
+            }
+            paletteReferences.insert(it.key(), id);
+            if (!existed || id != it.key())
+                createdPalettes.insert(id);
+        }
+    }
+    const auto schemeReference = [&paletteReferences, appearance](const QString &id) {
+        return appearance ? paletteReferences.value(id, id) : QString{};
+    };
+    const AppearanceSettings visual{schemeReference(imported->colorScheme),
                                     appearance ? imported->fontFamily : QString{},
                                     appearance ? imported->fontPointSize : 0,
                                     appearance ? imported->backgroundOpacity : -1,
-                                    appearance ? imported->lightColorScheme : QString{},
-                                    appearance ? imported->darkColorScheme : QString{},
-                                    appearance ? imported->unfocusedColorScheme : QString{},
-                                    appearance ? imported->unfocusedLightColorScheme : QString{},
-                                    appearance ? imported->unfocusedDarkColorScheme : QString{},
+                                    schemeReference(imported->lightColorScheme),
+                                    schemeReference(imported->darkColorScheme),
+                                    schemeReference(imported->unfocusedColorScheme),
+                                    schemeReference(imported->unfocusedLightColorScheme),
+                                    schemeReference(imported->unfocusedDarkColorScheme),
                                     appearance ? imported->fontWeight : 0,
                                     appearance ? imported->fontFeatures : QVariantMap{},
                                     appearance ? imported->fontAxes : QVariantMap{},
@@ -4647,6 +4762,10 @@ bool TerminalPresets::importPortablePreset(const QByteArray &bytes,
     if (profileKeyboardMappings && imported->hasProfileKeyboardMappings) {
         normalizedMappings = replaceProfileKeyboardMappings(*m_settings, name, imported->profileKeyboardMappings);
         if (!normalizedMappings) {
+            if (m_paletteModel) {
+                for (const QString &createdId : std::as_const(createdPalettes))
+                    (void)m_paletteModel->removeScheme(createdId);
+            }
             return setError(i18n("The imported profile key mappings exceed local limits or are invalid."));
         }
     }
@@ -4685,12 +4804,20 @@ bool TerminalPresets::importPortablePreset(const QByteArray &bytes,
                       visual.unfocusedUseAcrylic,
                       visual.retroTerminalEffect,
                       visual.unfocusedRetroTerminalEffect)) {
+        if (m_paletteModel) {
+            for (const QString &createdId : std::as_const(createdPalettes))
+                (void)m_paletteModel->removeScheme(createdId);
+        }
         return false;
     }
     if (normalizedMappings) {
         const QString error = m_settings->saveProfileKeyboardMappings(*normalizedMappings);
         if (!error.isEmpty()) {
             (void)removePreset(name);
+            if (m_paletteModel) {
+                for (const QString &createdId : std::as_const(createdPalettes))
+                    (void)m_paletteModel->removeScheme(createdId);
+            }
             return setError(error);
         }
     }
@@ -4764,6 +4891,51 @@ bool TerminalPresets::applySyncedPreset(const QString &name, const QByteArray &e
         }
     }
 
+    QMap<QString, QVariantMap> previousPortablePalettes;
+    QSet<QString> createdPortablePalettes;
+    const auto rollbackPortablePalettes = [this, &previousPortablePalettes, &createdPortablePalettes] {
+        if (!m_paletteModel)
+            return;
+        for (auto it = previousPortablePalettes.cbegin(); it != previousPortablePalettes.cend(); ++it)
+            (void)m_paletteModel->importPortableSchemeForPreset(it.key(), it.value(), true);
+        for (const QString &id : std::as_const(createdPortablePalettes))
+            (void)m_paletteModel->removeScheme(id);
+    };
+    if (!decoded->portablePalettes.isEmpty()) {
+        if (!m_paletteModel) {
+            if (normalizedMappings) {
+                m_settings->setProfileKeyboardMappings(previousMappings);
+                (void)m_settings->save();
+            }
+            return false;
+        }
+        for (auto it = decoded->portablePalettes.cbegin(); it != decoded->portablePalettes.cend(); ++it) {
+            const bool existed = m_paletteModel->hasOwnedSchemeFile(it.key());
+            if (existed) {
+                const QVariantMap previous = m_paletteModel->portableSchemeData(it.key());
+                if (previous.isEmpty()) {
+                    rollbackPortablePalettes();
+                    if (normalizedMappings) {
+                        m_settings->setProfileKeyboardMappings(previousMappings);
+                        (void)m_settings->save();
+                    }
+                    return false;
+                }
+                previousPortablePalettes.insert(it.key(), previous);
+            } else {
+                createdPortablePalettes.insert(it.key());
+            }
+            if (m_paletteModel->importPortableSchemeForPreset(it.key(), it.value().toMap(), true) != it.key()) {
+                rollbackPortablePalettes();
+                if (normalizedMappings) {
+                    m_settings->setProfileKeyboardMappings(previousMappings);
+                    (void)m_settings->save();
+                }
+                return false;
+            }
+        }
+    }
+
     const bool written = writePreset(current->path,
                                      name,
                                      launch,
@@ -4800,6 +4972,7 @@ bool TerminalPresets::applySyncedPreset(const QString &name, const QByteArray &e
                                      decoded->retroTerminalEffect,
                                      decoded->unfocusedRetroTerminalEffect);
     if (!written) {
+        rollbackPortablePalettes();
         if (normalizedMappings) {
             m_settings->setProfileKeyboardMappings(previousMappings);
             (void)m_settings->save();

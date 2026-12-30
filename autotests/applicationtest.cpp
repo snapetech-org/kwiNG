@@ -46,6 +46,7 @@
 #include <QStringLiteral>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QUuid>
 #include <QWindow>
 #include <algorithm>
 #include <memory>
@@ -67,6 +68,7 @@ public:
     ApplicationFixture()
     {
         resetSettingsDefaults(settings);
+        presets.setPaletteModel(&palettes);
     }
 
     static LaunchOptions shell()
@@ -1377,6 +1379,8 @@ void ApplicationTest::kittyPresetImportReview()
         "font_family \"Fira Code\"\n"
         "font_size 13.5\n"
         "background_opacity 0.72\n"
+        "window_padding_width 4, 8, 12\n"
+        "single_window_padding_width 3\n"
         "cursor_shape underline\n"
         "scrollbar hovered\n"
         "foreground #eeeeee\n"
@@ -1420,6 +1424,7 @@ void ApplicationTest::kittyPresetImportReview()
     QCOMPARE(plan.value(QStringLiteral("fontFamily")).toString(), QStringLiteral("Fira Code"));
     QCOMPARE(plan.value(QStringLiteral("fontPointSize")).toDouble(), 13.5);
     QCOMPARE(plan.value(QStringLiteral("backgroundOpacity")).toDouble(), 0.72);
+    QCOMPARE(plan.value(QStringLiteral("padding")).toString(), QStringLiteral("4, 8, 12, 8"));
     QCOMPARE(plan.value(QStringLiteral("cursorShape")).toString(), QStringLiteral("underscore"));
     QCOMPARE(plan.value(QStringLiteral("scrollbarState")).toString(), QStringLiteral("visible"));
     QVERIFY(plan.value(QStringLiteral("kittyPaletteAvailable")).toBool());
@@ -1431,6 +1436,7 @@ void ApplicationTest::kittyPresetImportReview()
     QVERIFY(omitted.contains(QStringLiteral("geninclude (not resolved or evaluated)")));
     QVERIFY(omitted.contains(QStringLiteral("map (not imported)")));
     QVERIFY(omitted.contains(QStringLiteral("color256 (unsupported color format or value)")));
+    QVERIFY(omitted.contains(QStringLiteral("single_window_padding_width")));
     QVERIFY(omitted.contains(QStringLiteral("working_directory")));
     QVERIFY(!omitted.join(QLatin1Char(' ')).contains(QStringLiteral("never-display-this")));
     QVERIFY(!QFileInfo::exists(marker));
@@ -1453,6 +1459,7 @@ void ApplicationTest::kittyPresetImportReview()
     QCOMPARE(imported->fontFamily, QStringLiteral("Fira Code"));
     QCOMPARE(imported->fontPointSize, 13.5);
     QCOMPARE(imported->backgroundOpacity, 0.72);
+    QCOMPARE(imported->padding, QStringLiteral("4, 8, 12, 8"));
     QCOMPARE(imported->cursorShape, QStringLiteral("underscore"));
     QCOMPARE(imported->scrollbarState, QStringLiteral("visible"));
     QVERIFY(imported->colorScheme.startsWith(QStringLiteral("user:")));
@@ -1462,6 +1469,86 @@ void ApplicationTest::kittyPresetImportReview()
     QCOMPARE(savedPalette.value(QStringLiteral("foreground")).value<QColor>(), QColor{QStringLiteral("#eeeeee")});
     QCOMPARE(savedPalette.value(QStringLiteral("ansi")).toList().at(255).value<QColor>(), QColor{QStringLiteral("#123456")});
     QVERIFY(kittyAppearanceReview->property("text").toString().contains(QStringLiteral("#eeeeee")));
+
+    const QByteArray portableBytes = fixture.presets.portablePreset(QStringLiteral("Imported Kitty Profile"), true, true, true, true);
+    const QJsonObject portableObject = QJsonDocument::fromJson(portableBytes).object();
+    QCOMPARE(portableObject.value(QStringLiteral("version")).toInt(), 19);
+    QJsonObject portablePalettes = portableObject.value(QStringLiteral("portablePalettes")).toObject();
+    QVERIFY(portablePalettes.contains(imported->colorScheme));
+    const QJsonObject bundledPalette = portablePalettes.value(imported->colorScheme).toObject();
+    QCOMPARE(bundledPalette.value(QStringLiteral("ansi")).toArray().size(), 256);
+    QCOMPARE(bundledPalette.value(QStringLiteral("ansi")).toArray().at(255).toString(), QStringLiteral("#123456"));
+    const QVariantMap exportReview = fixture.presets.reviewPresetExport(QStringLiteral("Imported Kitty Profile"), true, true, true, true);
+    QVERIFY(exportReview.value(QStringLiteral("valid")).toBool());
+    QCOMPARE(exportReview.value(QStringLiteral("portablePaletteCount")).toInt(), 1);
+    QVERIFY(exportReview.value(QStringLiteral("missingPortablePaletteIds")).toStringList().isEmpty());
+
+    QVERIFY(QMetaObject::invokeMethod(review, "openExport", Q_ARG(QString, QStringLiteral("Imported Kitty Profile"))));
+    auto *portablePaletteReview = page->findChild<QObject *>(QStringLiteral("portablePresetPaletteReview"));
+    QVERIFY(portablePaletteReview);
+    QVERIFY(portablePaletteReview->property("visible").toBool());
+    QVERIFY(portablePaletteReview->property("text").toString().contains(savedPalette.value(QStringLiteral("name")).toString()));
+
+    const QString portablePaletteId = QStringLiteral("user:") + QUuid::createUuid().toString(QUuid::WithoutBraces) + QStringLiteral(".colorscheme");
+    portablePalettes.remove(imported->colorScheme);
+    portablePalettes.insert(portablePaletteId, bundledPalette);
+    QJsonObject portableAppearance = portableObject.value(QStringLiteral("appearance")).toObject();
+    portableAppearance.insert(QStringLiteral("colorScheme"), portablePaletteId);
+    QJsonObject portableImportObject = portableObject;
+    portableImportObject.insert(QStringLiteral("appearance"), portableAppearance);
+    portableImportObject.insert(QStringLiteral("portablePalettes"), portablePalettes);
+    const QByteArray portableImportBytes = QJsonDocument(portableImportObject).toJson(QJsonDocument::Indented);
+    const QVariantMap portableImportReview = fixture.presets.reviewPortablePreset(portableImportBytes);
+    QVERIFY(portableImportReview.value(QStringLiteral("valid")).toBool());
+    QCOMPARE(portableImportReview.value(QStringLiteral("portablePaletteCount")).toInt(), 1);
+    QVERIFY(fixture.palettes.saveScheme(portablePaletteId,
+                                        QStringLiteral("Existing local palette"),
+                                        QColor{QStringLiteral("#121212")},
+                                        QColor{QStringLiteral("#010101")},
+                                        QColor{QStringLiteral("#333333")},
+                                        QColor{QStringLiteral("#444444")},
+                                        savedPalette.value(QStringLiteral("ansi")).toList(),
+                                        {},
+                                        false,
+                                        {},
+                                        {},
+                                        {},
+                                        false));
+    QVERIFY(fixture.presets.importPortablePreset(portableImportBytes,
+                                                 portableImportReview.value(QStringLiteral("revision")).toString(),
+                                                 QStringLiteral("Portable Kitty Profile"),
+                                                 true,
+                                                 true,
+                                                 true,
+                                                 true));
+    const auto portableImported = fixture.presets.preset(QStringLiteral("Portable Kitty Profile"));
+    QVERIFY(portableImported);
+    QVERIFY(portableImported->colorScheme != portablePaletteId);
+    const QString restoredPaletteId = portableImported->colorScheme;
+    QCOMPARE(fixture.palettes.schemeData(restoredPaletteId).value(QStringLiteral("ansi")).toList().at(255).value<QColor>(),
+             QColor{QStringLiteral("#123456")});
+    QCOMPARE(fixture.settings.colorScheme(), oldGlobalPalette);
+
+    const QByteArray syncExpected = fixture.presets.portablePreset(QStringLiteral("Portable Kitty Profile"), true, true, true, true);
+    QJsonObject syncObject = QJsonDocument::fromJson(syncExpected).object();
+    QJsonObject syncPalettes = syncObject.value(QStringLiteral("portablePalettes")).toObject();
+    QJsonObject syncPalette = syncPalettes.value(restoredPaletteId).toObject();
+    syncPalette.insert(QStringLiteral("foreground"), QStringLiteral("#fafafa"));
+    QJsonArray syncAnsi = syncPalette.value(QStringLiteral("ansi")).toArray();
+    QCOMPARE(syncAnsi.size(), 256);
+    syncAnsi.replace(255, QJsonValue{QStringLiteral("#abcdef")});
+    syncPalette.insert(QStringLiteral("ansi"), syncAnsi);
+    syncPalettes.insert(restoredPaletteId, syncPalette);
+    syncObject.insert(QStringLiteral("portablePalettes"), syncPalettes);
+    QVERIFY(fixture.presets.applySyncedPreset(QStringLiteral("Portable Kitty Profile"),
+                                              syncExpected,
+                                              QJsonDocument(syncObject).toJson(QJsonDocument::Indented)));
+    const QVariantMap syncedPalette = fixture.palettes.schemeData(restoredPaletteId);
+    QCOMPARE(syncedPalette.value(QStringLiteral("foreground")).value<QColor>(), QColor{QStringLiteral("#fafafa")});
+    QCOMPARE(syncedPalette.value(QStringLiteral("ansi")).toList().at(255).value<QColor>(), QColor{QStringLiteral("#abcdef")});
+    QVERIFY(fixture.presets.removePreset(QStringLiteral("Portable Kitty Profile")));
+    QVERIFY(fixture.palettes.removeScheme(restoredPaletteId));
+    QVERIFY(fixture.palettes.removeScheme(portablePaletteId));
 
     QFile changed{filePath};
     QVERIFY(changed.open(QIODevice::Append));

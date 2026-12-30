@@ -44,6 +44,9 @@ public:
     Q_INVOKABLE bool removeScheme(const QString &id);
 
     [[nodiscard]] Q_INVOKABLE QVariantMap schemeData(const QString &id) const;
+    [[nodiscard]] QVariantMap portableSchemeData(const QString &id) const;
+    [[nodiscard]] bool hasOwnedSchemeFile(const QString &id) const;
+    [[nodiscard]] QString importPortableSchemeForPreset(const QString &id, const QVariantMap &data, bool replaceExisting = false);
     [[nodiscard]] Q_INVOKABLE QString editingName(const QString &id, bool createCopy) const;
     Q_INVOKABLE bool saveScheme(const QString &id,
                                 const QString &name,

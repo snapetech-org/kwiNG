@@ -2157,6 +2157,25 @@ SettingsPage {
                             ? KI18n.i18nc("@info:accessibility", "This preset follows the application appearance and has no overrides to include.")
                             : KI18n.i18nc("@info:accessibility", "Review the color scheme and font settings before including them.")
                 }
+                Controls.Label {
+                    objectName: "portablePresetPaletteReview"
+                    Layout.fillWidth: true
+                    visible: transferReview.review.valid
+                        && ((transferReview.review.portablePaletteCount ?? 0) > 0
+                            || (transferReview.review.missingPortablePaletteIds?.length ?? 0) > 0)
+                    text: {
+                        const names = transferReview.review.portablePaletteNames ?? [];
+                        const missing = transferReview.review.missingPortablePaletteIds ?? [];
+                        return [names.length
+                            ? KI18n.i18nc("@info", "Portable custom color schemes: %1", names.join(" · ") + " (" + names.length + ")") : "",
+                            missing.length
+                            ? KI18n.i18nc("@info", "Custom color schemes unavailable for export: %1", missing.join(" · ")) : ""]
+                            .filter(Boolean).join("\n");
+                    }
+                    textFormat: Text.PlainText
+                    wrapMode: Text.WrapAnywhere
+                    Accessible.name: text
+                }
                 Controls.CheckBox {
                     id: includeKeyboardMappings
                     objectName: "presetTransferKeyboardMappings"
@@ -2370,6 +2389,7 @@ SettingsPage {
                            transferReview.review.fontFamily || "",
                            transferReview.review.fontPointSize > 0 ? KI18n.i18nc("@info", "%1 pt", transferReview.review.fontPointSize) : "",
                            transferReview.review.backgroundOpacity >= 0 ? KI18n.i18nc("@info", "%1% opacity", Math.round(transferReview.review.backgroundOpacity * 100)) : "",
+                           transferReview.review.padding ? KI18n.i18nc("@info", "Padding: %1", transferReview.review.padding) : "",
                            transferReview.review.cursorShape ? KI18n.i18nc("@info", "Cursor: %1", transferReview.review.cursorShape) : "",
                            transferReview.review.scrollbarState ? KI18n.i18nc("@info", "Scrollbar: %1", transferReview.review.scrollbarState) : ""].filter(Boolean).join(" · ")
                     textFormat: Text.PlainText

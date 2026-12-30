@@ -648,6 +648,7 @@ int main(int argc, char **argv)
     Kwi::TerminalSettings settings{};
     Kwi::TerminalPresets presets{&settings};
     Kwi::TerminalPaletteModel palettes{&settings};
+    presets.setPaletteModel(&palettes);
     Kwi::AutomationGrantStore automationGrants{};
     Kwi::WindowManager windows{&settings, &presets, &palettes, nullptr, &automationGrants};
     traceStartup("window-manager-ready");

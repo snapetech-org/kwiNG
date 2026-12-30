@@ -44,6 +44,18 @@ QString userDirectory()
     return schemeDirectory() + QStringLiteral("/user");
 }
 
+QString writableCustomPalettePath(const QString &id)
+{
+    const bool user = id.startsWith(QLatin1String("user:"));
+    const bool imported = id.startsWith(QLatin1String("imported:"));
+    if (!user && !imported)
+        return {};
+    const QString filename = id.sliced(user ? 5 : 9);
+    if (!QRegularExpression(QStringLiteral("^[A-Za-z0-9_-]+\\.colorscheme$")).match(filename).hasMatch())
+        return {};
+    return (user ? userDirectory() : schemeDirectory()) + QLatin1Char('/') + filename;
+}
+
 struct ImportedScheme {
     QString format{};
     QColor foreground{};
@@ -1160,6 +1172,176 @@ QVariantMap TerminalPaletteModel::schemeData(const QString &id) const
             {QStringLiteral("faintColors"), faintColors}};
 }
 
+QVariantMap TerminalPaletteModel::portableSchemeData(const QString &id) const
+{
+    if (!id.startsWith(QLatin1String("user:")) && !id.startsWith(QLatin1String("imported:")))
+        return {};
+    const QVariantMap data = schemeData(id);
+    if (data.isEmpty() || !data.value(QStringLiteral("editable")).toBool())
+        return {};
+    const auto hex = [](const QVariant &value) {
+        const QColor color = value.value<QColor>();
+        return color.isValid() && color.alpha() == 255 ? color.name(QColor::HexRgb) : QString{};
+    };
+    QVariantMap result{{QStringLiteral("name"), data.value(QStringLiteral("name"))},
+                       {QStringLiteral("foreground"), hex(data.value(QStringLiteral("foreground")))},
+                       {QStringLiteral("background"), hex(data.value(QStringLiteral("background")))},
+                       {QStringLiteral("selectionForeground"), hex(data.value(QStringLiteral("selectionForeground")))},
+                       {QStringLiteral("selectionBackground"), hex(data.value(QStringLiteral("selectionBackground")))}};
+    for (const auto &[source, target] : {std::pair{QStringLiteral("boldForeground"), QStringLiteral("boldForeground")},
+                                        std::pair{QStringLiteral("cursor"), QStringLiteral("cursor")},
+                                        std::pair{QStringLiteral("cursorText"), QStringLiteral("cursorText")}}) {
+        const QString color = hex(data.value(source));
+        if (!color.isEmpty())
+            result.insert(target, color);
+    }
+    const QVariantList sourceAnsi = data.value(QStringLiteral("ansi")).toList();
+    if (result.value(QStringLiteral("foreground")).toString().isEmpty()
+        || result.value(QStringLiteral("background")).toString().isEmpty() || sourceAnsi.size() != 256)
+        return {};
+    QVariantList ansi;
+    ansi.reserve(256);
+    for (const QVariant &value : sourceAnsi) {
+        const QString color = hex(value);
+        if (color.isEmpty())
+            return {};
+        ansi.append(color);
+    }
+    result.insert(QStringLiteral("ansi"), ansi);
+    QVariantMap faintColors;
+    const QVariantMap sourceFaint = data.value(QStringLiteral("faintColors")).toMap();
+    for (auto it = sourceFaint.cbegin(); it != sourceFaint.cend(); ++it) {
+        const QString color = hex(it.value());
+        if (!color.isEmpty())
+            faintColors.insert(it.key(), color);
+    }
+    if (!faintColors.isEmpty())
+        result.insert(QStringLiteral("faintColors"), faintColors);
+    return result;
+}
+
+bool TerminalPaletteModel::hasOwnedSchemeFile(const QString &id) const
+{
+    return !ownedTerminalPalettePath(id).isEmpty();
+}
+
+QString TerminalPaletteModel::importPortableSchemeForPreset(const QString &id, const QVariantMap &data, bool replaceExisting)
+{
+    if (writableCustomPalettePath(id).isEmpty()) {
+        setError(i18nc("@info", "The portable color scheme has an invalid identity."));
+        return {};
+    }
+    static const QSet<QString> allowedFields{QStringLiteral("name"),
+                                             QStringLiteral("foreground"),
+                                             QStringLiteral("background"),
+                                             QStringLiteral("selectionForeground"),
+                                             QStringLiteral("selectionBackground"),
+                                             QStringLiteral("boldForeground"),
+                                             QStringLiteral("cursor"),
+                                             QStringLiteral("cursorText"),
+                                             QStringLiteral("ansi"),
+                                             QStringLiteral("faintColors")};
+    for (auto it = data.cbegin(); it != data.cend(); ++it) {
+        if (!allowedFields.contains(it.key())) {
+            setError(i18nc("@info", "The portable color scheme contains an unsupported field."));
+            return {};
+        }
+    }
+    const auto readColor = [&data](const QString &key) {
+        if (!data.contains(key))
+            return QColor{};
+        const QString value = data.value(key).toString();
+        if (!QRegularExpression(QStringLiteral("^#[0-9A-Fa-f]{6}$")).match(value).hasMatch())
+            return QColor{};
+        const QColor color{value};
+        return color.isValid() && color.alpha() == 255 ? color : QColor{};
+    };
+    const QString name = data.value(QStringLiteral("name")).toString().trimmed();
+    const QColor foreground = readColor(QStringLiteral("foreground"));
+    const QColor background = readColor(QStringLiteral("background"));
+    const QColor selectionForeground = readColor(QStringLiteral("selectionForeground"));
+    const QColor selectionBackground = readColor(QStringLiteral("selectionBackground"));
+    const QColor boldForeground = readColor(QStringLiteral("boldForeground"));
+    const QColor cursor = readColor(QStringLiteral("cursor"));
+    const QColor cursorText = readColor(QStringLiteral("cursorText"));
+    const QVariantList sourceAnsi = data.value(QStringLiteral("ansi")).toList();
+    if (name.isEmpty() || name.size() > 80 || !foreground.isValid() || !background.isValid() || !selectionForeground.isValid()
+        || !selectionBackground.isValid() || sourceAnsi.size() != 256 || (data.contains(QStringLiteral("boldForeground")) && !boldForeground.isValid())
+        || (data.contains(QStringLiteral("cursor")) && !cursor.isValid()) || (data.contains(QStringLiteral("cursorText")) && !cursorText.isValid())) {
+        setError(i18nc("@info", "The portable color scheme is incomplete or invalid."));
+        return {};
+    }
+    QVariantList ansi;
+    ansi.reserve(256);
+    for (const QVariant &value : sourceAnsi) {
+        const QString colorText = value.toString();
+        if (!QRegularExpression(QStringLiteral("^#[0-9A-Fa-f]{6}$")).match(colorText).hasMatch()) {
+            setError(i18nc("@info", "The portable color scheme has an invalid ANSI entry."));
+            return {};
+        }
+        ansi.append(QColor{colorText});
+    }
+    QVariantMap faintColors;
+    const QVariantMap sourceFaint = data.value(QStringLiteral("faintColors")).toMap();
+    static const QSet<QString> faintFields{QStringLiteral("Foreground"), QStringLiteral("Background"),
+                                           QStringLiteral("Color0"), QStringLiteral("Color1"), QStringLiteral("Color2"),
+                                           QStringLiteral("Color3"), QStringLiteral("Color4"), QStringLiteral("Color5"),
+                                           QStringLiteral("Color6"), QStringLiteral("Color7")};
+    for (auto it = sourceFaint.cbegin(); it != sourceFaint.cend(); ++it) {
+        const QString colorText = it.value().toString();
+        if (!faintFields.contains(it.key()) || !QRegularExpression(QStringLiteral("^#[0-9A-Fa-f]{6}$")).match(colorText).hasMatch()) {
+            setError(i18nc("@info", "The portable color scheme has invalid faint colors."));
+            return {};
+        }
+        faintColors.insert(it.key(), QColor{colorText});
+    }
+
+    const QString existingPath = ownedTerminalPalettePath(id);
+    if (!existingPath.isEmpty()) {
+        const QVariantMap current = portableSchemeData(id);
+        if (current == data)
+            return id;
+        if (replaceExisting) {
+            if (current.isEmpty()) {
+                setError(i18nc("@info", "The existing color scheme cannot be read safely and was left unchanged."));
+                return {};
+            }
+            if (!saveScheme(id, name, foreground, background, selectionForeground, selectionBackground, ansi, boldForeground, false,
+                            faintColors, cursor, cursorText, false))
+                return {};
+            clearError();
+            return id;
+        }
+    }
+
+    QString savedId = id;
+    if (!existingPath.isEmpty())
+        savedId.clear();
+    QString uniqueName = name;
+    for (int suffix = 2; std::ranges::any_of(entries(), [&uniqueName, &savedId](const QVariant &entry) {
+             const auto values = entry.toMap();
+             return values.value(QStringLiteral("id")).toString() != savedId
+                 && values.value(QStringLiteral("name")).toString().compare(uniqueName, Qt::CaseInsensitive) == 0;
+         }); ++suffix) {
+        const QString postfix = QStringLiteral(" %1").arg(suffix);
+        uniqueName = name.left(80 - postfix.size()).trimmed() + postfix;
+    }
+    const bool createCopy = savedId.isEmpty();
+    if (!saveScheme(savedId, uniqueName, foreground, background, selectionForeground, selectionBackground, ansi, boldForeground, false,
+                    faintColors, cursor, cursorText, false))
+        return {};
+    for (const QVariant &entry : entries()) {
+        const QVariantMap values = entry.toMap();
+        if ((createCopy || values.value(QStringLiteral("id")).toString() == savedId)
+            && values.value(QStringLiteral("name")).toString() == uniqueName) {
+            clearError();
+            return values.value(QStringLiteral("id")).toString();
+        }
+    }
+    setError(i18nc("@info", "The portable color scheme was saved but could not be found."));
+    return {};
+}
+
 QString TerminalPaletteModel::editingName(const QString &id, bool createCopy) const
 {
     const auto schemes = entries();
@@ -1246,6 +1428,11 @@ bool TerminalPaletteModel::saveScheme(const QString &id,
         destination = userDirectory() + QLatin1Char('/') + filename;
     } else {
         destination = ownedTerminalPalettePath(id);
+        if (destination.isEmpty()) {
+            const QString writablePath = writableCustomPalettePath(id);
+            if (!writablePath.isEmpty() && !QFileInfo::exists(writablePath))
+                destination = writablePath;
+        }
     }
 
     if (destination.isEmpty()) {
