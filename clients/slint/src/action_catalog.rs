@@ -27,6 +27,20 @@ const ACTIONS: &[ActionDefinition] = &[
         search_terms: "font text size typography default save",
     },
     ActionDefinition {
+        id: "profiles.export-json",
+        label: "Export SSH connection profiles",
+        description: "Prepare saved profiles as secret-free JSON in the connection panel.",
+        shortcut: "",
+        search_terms: "save backup share connection host remote",
+    },
+    ActionDefinition {
+        id: "profiles.import-json",
+        label: "Import SSH connection profiles",
+        description: "Open the profile JSON editor; review the data and confirm import there.",
+        shortcut: "",
+        search_terms: "load restore connection host remote",
+    },
+    ActionDefinition {
         id: "terminal.find",
         label: "Find in scrollback",
         description: "Search the current terminal history.",
@@ -111,6 +125,20 @@ const ACTIONS: &[ActionDefinition] = &[
         search_terms: "cancel stop close connection",
     },
     ActionDefinition {
+        id: "ssh.key.import",
+        label: "Choose an SSH private key",
+        description: "Select a key for one connection attempt. Key text is not saved.",
+        shortcut: "",
+        search_terms: "identity auth authenticate credentials key file",
+    },
+    ActionDefinition {
+        id: "ssh.key.clear",
+        label: "Clear the imported SSH private key",
+        description: "Remove the in-memory key selected for the next connection attempt.",
+        shortcut: "",
+        search_terms: "forget remove erase identity auth",
+    },
+    ActionDefinition {
         id: "workspace.tab.new",
         label: "Open a new terminal tab",
         description: "Create an independent terminal session tab.",
@@ -147,6 +175,8 @@ struct ActionContext {
     local_supported: bool,
     ssh_supported: bool,
     gateway_supported: bool,
+    ssh_private_key_supported: bool,
+    ssh_private_key_selected: bool,
     workspace_tabs_supported: bool,
     workspace_can_move_left: bool,
     workspace_can_move_right: bool,
@@ -167,6 +197,8 @@ impl ActionContext {
             local_supported: window.get_local_supported(),
             ssh_supported: window.get_ssh_supported(),
             gateway_supported: window.get_gateway_supported(),
+            ssh_private_key_supported: window.get_ssh_private_key_supported(),
+            ssh_private_key_selected: window.get_ssh_private_key_selected(),
             workspace_tabs_supported: window.get_workspace_tabs_supported(),
             workspace_can_move_left: window.get_workspace_can_move_left(),
             workspace_can_move_right: window.get_workspace_can_move_right(),
@@ -264,6 +296,28 @@ impl ActionContext {
                     "There is no active session or connection attempt."
                 },
             ),
+            "ssh.key.import" => (
+                self.ssh_private_key_supported && !self.connecting,
+                if !self.ssh_private_key_supported {
+                    "Private-key import is unavailable on this platform."
+                } else if self.connecting {
+                    "Wait for the current connection attempt to finish."
+                } else {
+                    ""
+                },
+            ),
+            "ssh.key.clear" => (
+                self.ssh_private_key_supported && self.ssh_private_key_selected && !self.connecting,
+                if !self.ssh_private_key_supported {
+                    "Private-key import is unavailable on this platform."
+                } else if self.connecting {
+                    "Wait for the current connection attempt to finish."
+                } else if !self.ssh_private_key_selected {
+                    "There is no imported private key to clear."
+                } else {
+                    ""
+                },
+            ),
             "workspace.tab.new" | "workspace.tab.close" => (
                 self.workspace_tabs_supported && !self.connecting,
                 if !self.workspace_tabs_supported {
@@ -342,7 +396,7 @@ mod tests {
 
     #[test]
     fn catalog_search_is_case_insensitive_and_keeps_stable_action_ids() {
-        let matches = search_with_context("  SSH REMOTE  ", ActionContext::default());
+        let matches = search_with_context("  SSH REMOTE LOGIN  ", ActionContext::default());
         assert_eq!(matches.len(), 1);
         assert_eq!(matches[0].id.as_str(), "session.connect-ssh");
         assert_eq!(matches[0].label.as_str(), "Connect to an SSH host");
@@ -412,7 +466,7 @@ mod tests {
     #[test]
     fn gateway_connections_require_an_idle_tab() {
         let connecting = search_with_context(
-            "connect ssh",
+            "connect ssh login",
             ActionContext {
                 ssh_supported: true,
                 gateway_supported: true,
@@ -427,7 +481,7 @@ mod tests {
         assert!(connecting.unavailable_reason.contains("new terminal tab"));
 
         let idle = search_with_context(
-            "connect ssh",
+            "connect ssh login",
             ActionContext {
                 ssh_supported: true,
                 gateway_supported: true,
@@ -468,5 +522,31 @@ mod tests {
         };
         assert!(!search_with_context("reset font", default)[0].enabled);
         assert!(!search_with_context("save current font default", default)[0].enabled);
+    }
+
+    #[test]
+    fn private_key_actions_follow_platform_and_selection_state() {
+        let unavailable = search_with_context("choose ssh private key", ActionContext::default())
+            .into_iter()
+            .next()
+            .expect("private key import action");
+        assert!(!unavailable.enabled);
+
+        let selected = ActionContext {
+            ssh_private_key_supported: true,
+            ssh_private_key_selected: true,
+            ..ActionContext::default()
+        };
+        let clear = search_with_context("clear imported private key", selected)
+            .into_iter()
+            .next()
+            .expect("private key clear action");
+        assert!(clear.enabled);
+
+        let connecting = ActionContext {
+            connecting: true,
+            ..selected
+        };
+        assert!(!search_with_context("clear imported private key", connecting)[0].enabled);
     }
 }

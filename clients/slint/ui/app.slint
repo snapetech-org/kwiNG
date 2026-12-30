@@ -358,6 +358,17 @@ export component MainWindow inherits Window {
         terminal-area.focus();
     }
 
+    public function open-profile-export() {
+        root.connection-panel-visible = true;
+        root.profile-transfer-json = root.export-profiles();
+        profile-transfer-editor.focus();
+    }
+
+    public function open-profile-import() {
+        root.connection-panel-visible = true;
+        profile-transfer-editor.focus();
+    }
+
     public function toggle-app-shortcuts() {
         if (root.shortcut-save-failed) {
             root.shortcut-save-failed = !root.save-app-shortcuts(root.app-shortcuts);

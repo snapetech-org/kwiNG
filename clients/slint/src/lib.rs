@@ -264,6 +264,8 @@ fn install_action_callbacks(window: &MainWindow) {
         match action_id.as_str() {
             "appearance.settings" => window.set_settings_visible(true),
             "appearance.font.set-default" => window.invoke_save_font_as_default(),
+            "profiles.export-json" => window.invoke_open_profile_export(),
+            "profiles.import-json" => window.invoke_open_profile_import(),
             "terminal.find" => window.invoke_open_search(),
             "terminal.review" => window.invoke_open_review(0, 0, 0, 0),
             "terminal.scroll.older" => window.invoke_page_history(1),
@@ -284,6 +286,8 @@ fn install_action_callbacks(window: &MainWindow) {
                     window.invoke_open_disconnect_review();
                 }
             }
+            "ssh.key.import" => window.invoke_import_ssh_private_key(),
+            "ssh.key.clear" => window.invoke_clear_ssh_private_key(),
             "workspace.tab.new" => window.invoke_new_workspace_tab(),
             "workspace.tab.close" => {
                 let active_id = window.get_active_workspace_tab_id();
@@ -504,5 +508,21 @@ mod accessibility_tests {
         window.set_font_pt(13.5);
         window.invoke_run_workspace_action("terminal.zoom.reset".into());
         assert_eq!(window.get_font_pt(), 15.0);
+    }
+
+    #[test]
+    fn action_palette_opens_secret_free_profile_transfer() {
+        i_slint_backend_testing::init_no_event_loop();
+
+        let window = MainWindow::new().expect("create Slint profile action test window");
+        window.on_export_profiles(|| "{\"version\":1,\"profiles\":[]}".into());
+        install_action_callbacks(&window);
+
+        window.invoke_run_workspace_action("profiles.export-json".into());
+        assert!(window.get_connection_panel_visible());
+        assert_eq!(
+            window.get_profile_transfer_json().as_str(),
+            "{\"version\":1,\"profiles\":[]}"
+        );
     }
 }

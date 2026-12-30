@@ -57,8 +57,10 @@ Use **Actions** in the terminal toolbar, or **Ctrl+Shift+P** in App shortcut
 mode, to search current client operations by name or task. On macOS, use
 **Command+Shift+P**. The list includes appearance, search and review, history,
 text size, shortcut mode, session, and tab actions. It can reset text size or
-save the current size as the device default. It shows why a platform or
-session-dependent action is unavailable before you select it.
+save the current size as the device default. Profile import/export opens the
+secret-free transfer editor; private-key actions are available only on
+supporting native platforms. It shows why a platform or session-dependent
+action is unavailable before you select it.
 
 Scroll the wheel over the terminal or use the history arrows in the status
 bar. **Latest** returns to the live prompt. These controls work in both
