@@ -481,7 +481,7 @@ use wasm_bindgen::{JsCast, closure::Closure, prelude::*};
         }
     }
 
-    export function updateConnectionControls(panelVisible, connecting, sessionActive, activeSessionPrivate, sshPrivateSession, disconnectReview, reviewVisible, status, portError, sessionTitle, host, port, username, fingerprint, gatewayUrl, keyboardInteractive, authenticationVisible, authenticationName, authenticationInstructions, authenticationPrompt, authenticationEcho, searchVisible, searchQuery, searchStatus, profilesJson = "[]", selectedProfile = "", profileTransferJson = "") {
+    export function updateConnectionControls(panelVisible, connecting, sessionActive, disconnectReview, reviewVisible, status, portError, sessionTitle, host, port, username, fingerprint, gatewayUrl, keyboardInteractive, authenticationVisible, authenticationName, authenticationInstructions, authenticationPrompt, authenticationEcho, searchVisible, searchQuery, searchStatus, profilesJson = "[]", selectedProfile = "", profileTransferJson = "", activeSessionPrivate = false, sshPrivateSession = false) {
         const panel = document.getElementById("kwing-connection-panel");
         const disconnectPanel = document.getElementById("kwing-disconnect-panel");
         const authenticationPanel = document.getElementById("kwing-authentication-panel");
@@ -822,8 +822,6 @@ extern "C" {
         panel_visible: bool,
         connecting: bool,
         session_active: bool,
-        active_session_private: bool,
-        ssh_private_session: bool,
         disconnect_review: bool,
         review_visible: bool,
         status: &str,
@@ -846,6 +844,8 @@ extern "C" {
         profiles_json: &str,
         selected_profile: &str,
         profile_transfer_json: &str,
+        active_session_private: bool,
+        ssh_private_session: bool,
     );
 
     #[wasm_bindgen(js_name = setSavedHostKey)]
@@ -1183,8 +1183,6 @@ pub fn sync_connection_controls(window: &super::MainWindow) {
         window.get_connection_panel_visible(),
         window.get_connecting(),
         window.get_session_active(),
-        window.get_active_session_private(),
-        window.get_ssh_private_session(),
         window.get_disconnect_review(),
         window.get_review_visible(),
         window.get_status().as_str(),
@@ -1207,5 +1205,7 @@ pub fn sync_connection_controls(window: &super::MainWindow) {
         window.get_saved_profile_json().as_str(),
         window.get_selected_profile().as_str(),
         window.get_profile_transfer_json().as_str(),
+        window.get_active_session_private(),
+        window.get_ssh_private_session(),
     );
 }
