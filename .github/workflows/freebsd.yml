@@ -70,7 +70,7 @@ jobs:
             mkdir -p /tmp/bundle
             export ZIG=/tmp/zig-x86_64-freebsd-0.17.1/zig
             cargo build --locked --release --manifest-path clients/slint/Cargo.toml --bin kwing-slint
-            cargo test --locked --release --lib --manifest-path clients/slint/Cargo.toml
+            SLINT_EMIT_DEBUG_INFO=1 cargo test --locked --release --lib --manifest-path clients/slint/Cargo.toml
             install -m 755 /tmp/target/release/kwing-slint /tmp/bundle/
             cp clients/slint/README.md LICENSES/GPL-3.0-only.txt /tmp/bundle/
             ldd /tmp/bundle/kwing-slint > /tmp/dependencies

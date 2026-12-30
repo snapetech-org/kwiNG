@@ -60,7 +60,7 @@ jobs:
             rustc --version
             cargo --version
             cargo build --locked --release --manifest-path clients/slint/Cargo.toml
-            cargo test --locked --release --lib --manifest-path clients/slint/Cargo.toml
+            SLINT_EMIT_DEBUG_INFO=1 cargo test --locked --release --lib --manifest-path clients/slint/Cargo.toml
             mkdir -p clients/slint/target/release
             cp "$CARGO_TARGET_DIR/release/kwing-slint" clients/slint/target/release/kwing-slint
       - name: Package FreeBSD desktop bundle
@@ -112,7 +112,7 @@ jobs:
             rustc --version
             cargo --version
             cargo build --locked --release --manifest-path clients/slint/Cargo.toml
-            cargo test --locked --release --lib --manifest-path clients/slint/Cargo.toml
+            SLINT_EMIT_DEBUG_INFO=1 cargo test --locked --release --lib --manifest-path clients/slint/Cargo.toml
       - name: Package NetBSD desktop bundle
         run: >-
           python3 clients/slint/packaging/package_desktop.py
@@ -165,7 +165,7 @@ jobs:
             rustc --version
             cargo --version
             cargo build --locked --release --manifest-path clients/slint/Cargo.toml
-            cargo test --locked --release --lib --manifest-path clients/slint/Cargo.toml
+            SLINT_EMIT_DEBUG_INFO=1 cargo test --locked --release --lib --manifest-path clients/slint/Cargo.toml
             mkdir -p clients/slint/target/release
             cp "$CARGO_TARGET_DIR/release/kwing-slint" clients/slint/target/release/kwing-slint
             rm -rf "$CARGO_TARGET_DIR"
