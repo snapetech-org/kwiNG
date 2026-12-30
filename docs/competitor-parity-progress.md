@@ -2133,3 +2133,40 @@ The stream fixture checks the new mark event separately from unchanged VT bytes.
   match the first launch. `bash -n` and task-local mocks passed for both a
   stable process and a changed PID. Hosted validation of this correction is
   still pending. Physical screen-reader qualification also remains open.
+
+### December 30 main integration and cumulative prompt accounting
+
+- The direct-main integration at `30aeda65` keeps K01's deferred action work
+  and fixes BSD Rust target storage: NetBSD and OpenBSD now put Cargo output in
+  the checked-out workspace backed by NFS, rather than filling the guest's
+  temporary filesystem. Local headless Release CTest passed **67/67**; the
+  pre-follow-up benchmark suite passed **63/63**. Linux, Fedora RPM, Flatpak,
+  embedded-console and comparative workflows passed at that head in runs
+  `52705001911`, `52705001878`, `52705001826`, `52705001870` and
+  `52705001914`. FreeBSD passed in BSD run `52705001942`; NetBSD and the
+  cross-client workflow were still active at this checkpoint.
+- The hosted paired comparison of `d53c6d0` to `30aeda65` in run
+  `52705542977` completed 120 startup pairs, 30 moved-row snapshot pairs and
+  30 headless Weston prompt pairs. Startup-to-child changed **+0.28%** (95%
+  CI **[-0.43%, +0.90%]**), app first frame **-0.05%** (**[-0.48%, +0.59%]**),
+  and second-window ready **-7.15%** (**[-8.71%, -6.63%]**). None reaches the
+  10% K01 bar.
+- Prompt receipt improved **2.95%** (95% CI **[-4.93%, -0.99%]**), while the
+  interval after prompt receipt to app `frameSwapped` increased **101.84%**
+  (**[+43.46%, +151.85%]**) and the prompt-to-Wayland-callback interval
+  increased **24.29%** (**[+9.88%, +33.48%]**). The paired qualifier now
+  reports per-trial cumulative sums as well: process start to the next app
+  frame changed **-1.35%** (95% CI **[-3.33%, +1.53%]**) and the composite
+  process-to-Wayland-callback estimate **-0.83%** (**[-3.06%, +1.51%]**).
+  Both cumulative intervals span zero. The raw post-prompt waits stay in the
+  report and the comparison does not qualify as a performance win.
+- The cumulative-reporting change and regression coverage passed all
+  **65/65** benchmark unit tests headlessly. Logs and original hosted records
+  are retained at
+  `/home/keith/.codex/task-scratch/kwing-fullscope-20261224-f709952/kwing1-prompt-cumulative-benchmark-tests.log`
+  and
+  `/home/keith/.codex/task-scratch/kwing-fullscope-20261224-f709952/hosted-paired-main-d53c6d0-to-30aeda65/`.
+- K01 remains open for a 10% paired win, named-reference cold and warm launch,
+  first usable prompt and physical presentation, multi-pane/idle budgets and
+  native hardware qualification. The remaining cross-platform CI, accessibility
+  runs and broader provider/platform evidence also remain release work.
