@@ -2209,6 +2209,41 @@ void ApplicationTest::keyboardPanes()
     QVERIFY(QMetaObject::invokeMethod(redoPaneLayoutAction, "trigger", Qt::DirectConnection));
     QCOMPARE(tab->root()->ratio(), 0.5);
 
+    auto *savePaneLayoutTemplateAction = window->findChild<QObject *>(QStringLiteral("savePaneLayoutTemplateAction"));
+    QVERIFY(savePaneLayoutTemplateAction && savePaneLayoutTemplateAction->property("enabled").toBool());
+    QVERIFY(QMetaObject::invokeMethod(savePaneLayoutTemplateAction, "trigger", Qt::DirectConnection));
+    auto *paneLayoutTemplatesDialog = window->findChild<QObject *>(QStringLiteral("paneLayoutTemplatesDialog"));
+    QTRY_VERIFY(paneLayoutTemplatesDialog && paneLayoutTemplatesDialog->property("visible").toBool());
+    auto *paneLayoutTemplateName = window->findChild<QObject *>(QStringLiteral("paneLayoutTemplateName"));
+    auto *savePaneLayoutTemplateButton = window->findChild<QObject *>(QStringLiteral("savePaneLayoutTemplate"));
+    QVERIFY(paneLayoutTemplateName && savePaneLayoutTemplateButton);
+    paneLayoutTemplateName->setProperty("text", QStringLiteral("Two pane review"));
+    QVERIFY(QMetaObject::invokeMethod(savePaneLayoutTemplateButton, "clicked"));
+    QTRY_VERIFY(fixture.settings.paneLayoutTemplates().contains(QStringLiteral("Two pane review")));
+    QTRY_VERIFY(window->findChild<QObject *>(QStringLiteral("applySavedPaneLayoutTemplate")));
+    auto *applySavedPaneLayoutTemplate = window->findChild<QObject *>(QStringLiteral("applySavedPaneLayoutTemplate"));
+    QVERIFY(applySavedPaneLayoutTemplate);
+    tab->root()->setRatio(0.4);
+    QVERIFY(QMetaObject::invokeMethod(applySavedPaneLayoutTemplate, "clicked"));
+    QTRY_COMPARE(tab->root()->ratio(), 0.5);
+    QTRY_VERIFY(!paneLayoutTemplatesDialog->property("visible").toBool());
+    QCOMPARE(tab->paneCount(), 2);
+    QCOMPARE(model->currentSession(), left.data());
+    QCOMPARE(right->processId(), rightPid);
+
+    QVERIFY(QMetaObject::invokeMethod(savePaneLayoutTemplateAction, "trigger", Qt::DirectConnection));
+    QTRY_VERIFY(paneLayoutTemplatesDialog->property("visible").toBool());
+    QVERIFY(QMetaObject::invokeMethod(savePaneLayoutTemplateButton, "clicked"));
+    auto *deleteSavedPaneLayoutTemplate = window->findChild<QObject *>(QStringLiteral("deleteSavedPaneLayoutTemplate"));
+    QVERIFY(deleteSavedPaneLayoutTemplate && deleteSavedPaneLayoutTemplate->property("enabled").toBool());
+    QVERIFY(QMetaObject::invokeMethod(deleteSavedPaneLayoutTemplate, "clicked"));
+    QTRY_COMPARE(fixture.settings.paneLayoutTemplates(), QStringLiteral("[]"));
+    auto *closePaneLayoutTemplatesDialog = window->findChild<QObject *>(QStringLiteral("closePaneLayoutTemplatesDialog"));
+    QVERIFY(closePaneLayoutTemplatesDialog);
+    QVERIFY(QMetaObject::invokeMethod(closePaneLayoutTemplatesDialog, "clicked"));
+    QTRY_VERIFY(!paneLayoutTemplatesDialog->property("visible").toBool());
+    QTRY_COMPARE(window->activeFocusItem(), leftView.data());
+
     QTest::keyClick(window, Qt::Key_W, Qt::ControlModifier | Qt::ShiftModifier);
     QTRY_VERIFY(left.isNull());
     QCOMPARE(model->count(), 1);

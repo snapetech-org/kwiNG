@@ -98,6 +98,7 @@ public:
     [[nodiscard]] Q_INVOKABLE QString quickSelectPatternsError(const QString &patterns) const;
     [[nodiscard]] Q_INVOKABLE QString previewTitleFormat(const QString &value, bool remote = false) const;
     [[nodiscard]] Q_INVOKABLE QString saveCustomKeyboardModes(const QVariantList &modes);
+    [[nodiscard]] Q_INVOKABLE QString savePaneLayoutTemplates(const QVariantList &templates);
     [[nodiscard]] Q_INVOKABLE QString saveProfileKeyboardMappings(const QVariantList &mappings);
     [[nodiscard]] static QString normalizeProfileKeyboardMappings(const QVariantList &mappings, QVariantList &normalizedMappings);
 

@@ -114,6 +114,7 @@ if(BUILD_APP)
         declarative/ConsoleTools.qml
         declarative/RecordingDialog.qml
         declarative/PaneMarksDialog.qml
+        declarative/PaneLayoutTemplatesDialog.qml
         declarative/LocalFilesDialog.qml
         declarative/OutputWatchesDialog.qml
         declarative/WorkflowTransferDialog.qml

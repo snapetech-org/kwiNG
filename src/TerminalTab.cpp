@@ -105,6 +105,18 @@ QJsonObject paneLayoutNodeDocument(const PaneNode *node)
             {QStringLiteral("first"), paneLayoutNodeDocument(node->first())},
             {QStringLiteral("second"), paneLayoutNodeDocument(node->second())}};
 }
+
+QJsonObject paneLayoutTemplateNodeDocument(const PaneNode *node, const QHash<const PaneNode *, int> &indices)
+{
+    if (node->session()) {
+        return {{QStringLiteral("pane"), indices.value(node, -1)}};
+    }
+
+    return {{QStringLiteral("orientation"), static_cast<int>(node->orientation())},
+            {QStringLiteral("ratio"), node->ratio()},
+            {QStringLiteral("first"), paneLayoutTemplateNodeDocument(node->first(), indices)},
+            {QStringLiteral("second"), paneLayoutTemplateNodeDocument(node->second(), indices)}};
+}
 }
 
 namespace Kwi
@@ -568,6 +580,122 @@ bool TerminalTab::arrangePanes(const QString &layout)
     }
 
     delete m_root;
+    m_root = newRoot;
+    m_root->setParent(this);
+    setMaximized(false);
+    endResetModel();
+    Q_EMIT rootChanged();
+    recordPaneLayoutChange(beforeLayout);
+    return true;
+}
+
+QString TerminalTab::paneLayoutTemplate() const
+{
+    if (paneCount() < 2 || paneCount() > 256) {
+        return {};
+    }
+
+    QHash<const PaneNode *, int> indices;
+    const auto currentSessions = sessions();
+    for (qsizetype index = 0; index < currentSessions.size(); ++index) {
+        if (auto *pane = paneForSession(currentSessions.at(index))) {
+            indices.insert(pane, static_cast<int>(index));
+        }
+    }
+    if (indices.size() != paneCount()) {
+        return {};
+    }
+
+    return QString::fromUtf8(QJsonDocument(QJsonObject{
+        {QStringLiteral("version"), 1},
+        {QStringLiteral("paneCount"), paneCount()},
+        {QStringLiteral("root"), paneLayoutTemplateNodeDocument(m_root, indices)},
+    }).toJson(QJsonDocument::Compact));
+}
+
+bool TerminalTab::applyPaneLayoutTemplate(const QString &layout)
+{
+    if (paneCount() < 2 || paneCount() > 256 || layout.isEmpty() || layout.size() > 64 * 1024) {
+        return false;
+    }
+
+    QJsonParseError error;
+    const auto document = QJsonDocument::fromJson(layout.toUtf8(), &error);
+    if (error.error != QJsonParseError::NoError || !document.isObject()) {
+        return false;
+    }
+    const auto templateObject = document.object();
+    if (templateObject.value(QStringLiteral("version")).toInt(-1) != 1
+        || templateObject.value(QStringLiteral("paneCount")).toInt(-1) != paneCount()) {
+        return false;
+    }
+    const auto rootValue = templateObject.value(QStringLiteral("root"));
+    if (!rootValue.isObject()) {
+        return false;
+    }
+
+    QList<PaneNode *> leaves;
+    leaves.reserve(paneCount());
+    for (auto *session : sessions()) {
+        auto *pane = paneForSession(session);
+        if (!pane) {
+            return false;
+        }
+        leaves.append(pane);
+    }
+
+    QSet<int> visited;
+    qsizetype visitedNodes = 0;
+    const qsizetype maxNodes{paneCount() * 2 - 1};
+    std::function<bool(const QJsonValue &, qsizetype)> validNode = [&](const QJsonValue &value, qsizetype depth) {
+        if (!value.isObject() || depth > paneCount() || ++visitedNodes > maxNodes) {
+            return false;
+        }
+        const auto object = value.toObject();
+        if (object.contains(QStringLiteral("pane"))) {
+            const auto paneValue = object.value(QStringLiteral("pane"));
+            if (!paneValue.isDouble()) {
+                return false;
+            }
+            const double paneIndex = paneValue.toDouble();
+            if (!std::isfinite(paneIndex) || std::floor(paneIndex) != paneIndex || paneIndex < 0 || paneIndex >= paneCount()) {
+                return false;
+            }
+            const int index = static_cast<int>(paneIndex);
+            if (visited.contains(index)) {
+                return false;
+            }
+            visited.insert(index);
+            return true;
+        }
+
+        const int axis{object.value(QStringLiteral("orientation")).toInt(-1)};
+        const double ratio{object.value(QStringLiteral("ratio")).toDouble(std::numeric_limits<double>::quiet_NaN())};
+        const auto first = object.value(QStringLiteral("first"));
+        const auto second = object.value(QStringLiteral("second"));
+        return (axis == static_cast<int>(Qt::Horizontal) || axis == static_cast<int>(Qt::Vertical)) && std::isfinite(ratio) && ratio > 0 && ratio < 1
+            && first.isObject() && second.isObject() && validNode(first, depth + 1) && validNode(second, depth + 1);
+    };
+
+    if (!validNode(rootValue, 0) || visited.size() != paneCount()) {
+        return false;
+    }
+
+    std::function<PaneNode *(const QJsonObject &)> restoreNode = [&](const QJsonObject &object) -> PaneNode * {
+        if (object.contains(QStringLiteral("pane"))) {
+            return leaves.at(object.value(QStringLiteral("pane")).toInt());
+        }
+        auto *first = restoreNode(object.value(QStringLiteral("first")).toObject());
+        auto *second = restoreNode(object.value(QStringLiteral("second")).toObject());
+        auto *node = new PaneNode(static_cast<Qt::Orientation>(object.value(QStringLiteral("orientation")).toInt()), first, second);
+        node->setRatio(object.value(QStringLiteral("ratio")).toDouble());
+        return node;
+    };
+
+    const auto beforeLayout = paneLayoutSnapshot();
+    beginResetModel();
+    auto *newRoot = restoreNode(rootValue.toObject());
+    delete std::exchange(m_root, nullptr);
     m_root = newRoot;
     m_root->setParent(this);
     setMaximized(false);

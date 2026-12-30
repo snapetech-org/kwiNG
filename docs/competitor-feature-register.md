@@ -398,9 +398,20 @@ panes evenly across the supporting region. Each arrangement can be assigned in
 the global action editor or a user-created keyboard mode. Bounded undo/redo also
 restores arrangements, equalization, keyboard or pointer divider edits, and
 same-tab moves using the same session objects. Creating, closing or transferring
-a pane clears history, so undo never kills or recreates a shell. Current gaps
-include saved user-defined live presets, floating and stacked pane windows,
-spatially labeled focus cues, and richer drag previews.
+a pane clears history, so undo never kills or recreates a shell.
+
+kitty supports arbitrary split trees and saved startup sessions; Zellij layouts
+are text files, and applying one inside a running session opens new tabs.
+kwiNG's **Save Pane Layout as Template** stores only the current split topology,
+pane order, and divider ratios. **Saved Pane Layouts** applies that tree to the
+current tab's existing panes only when the pane count matches. It never creates
+shells or runs commands. The manager can replace a named template or delete it.
+Malformed trees, repeated pane indices, unsupported versions, and mismatched
+counts are rejected. Sources: [kitty layouts](https://sw.kovidgoyal.net/kitty/layouts/),
+[kitty sessions](https://sw.kovidgoyal.net/kitty/sessions/),
+[Zellij layouts](https://zellij.dev/documentation/layouts.html). Current gaps
+include floating and stacked pane windows, spatially labeled focus cues, and
+richer drag previews.
 [kitty layouts](https://sw.kovidgoyal.net/kitty/layouts/),
 [Windows Terminal panes](https://learn.microsoft.com/en-us/windows/terminal/panes),
 [Zellij pane layouts](https://zellij.dev/features/)

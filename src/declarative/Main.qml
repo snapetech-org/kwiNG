@@ -173,6 +173,14 @@ Kirigami.ApplicationWindow {
     readonly property var activeCustomKeyboardMode: root.activeKeyboardMode.startsWith("custom:")
         ? root.customKeyboardModes.find(mode => mode.id === root.activeKeyboardMode.slice(7)) ?? null : null
     readonly property bool terminalActionsEnabled: root.terminal !== null && !root.desktopIntegration.windowBlocked && !closeLoader.showing && !pasteLoader.showing && !clipboardHistoryLoader.showing && !renameLoader.showing && !chooserLoader.showing && !quickSelectLoader.showing && !quickSelectFileLoader.showing && !actionPickerLoader.showing && !panePickerLoader.showing && !detailsDialog.showing && !draftDialog.showing && !sshDialog.showing && !workspacesDialog.showing && !paneHistoryDialog.showing && !groupInputDialog.showing && !redactedOutputDialog.showing && !consoleToolsDialog.showing && !recordingDialog.showing && !marksDialog.showing && !localFilesDialog.showing && !outputWatchesDialog.showing && !workflowTransferDialog.showing && !localSystemDialog.showing && !workflowHelpDialog.showing && !gettingStartedDialog.showing && !tabOrganizer.showing && !managedTunnelDialog.showing && !remoteFilesDialog.showing && !commandTimelineDialog.showing && !attentionHistoryDialog.showing && !remoteSystemDialog.showing && !sshAgentDialog.showing && !credentialVaultDialog.showing && !teamTransferDialog.showing && !projectToolsDialog.showing && !sessionShareDialog.showing && !root.saveDialog?.visible && !layoutErrorLoader.showing && !settingsView.configViewItem
+    readonly property var savedPaneLayoutTemplates: {
+        try {
+            const templates = JSON.parse(root.appSettings.paneLayoutTemplates || "[]");
+            return Array.isArray(templates) ? templates : [];
+        } catch (error) {
+            return [];
+        }
+    }
     readonly property bool historyScrollActionsEnabled: root.terminalActionsEnabled && root.currentSession && root.terminal.activeFocus && !root.currentSession.alternateScreen && !root.terminal.keyboardSelectionMode
     readonly property bool tabBarVisible: !root.focusMode
         && (root.visibility === Window.FullScreen
@@ -1263,6 +1271,7 @@ Kirigami.ApplicationWindow {
             pane_arrange_main_top: paneActions.arrangeMainTop,
             pane_layout_undo: paneActions.undoLayout,
             pane_layout_redo: paneActions.redoLayout,
+            save_pane_layout_template: paneActions.saveLayoutTemplate,
             tab_previous: previousTabAction,
             tab_next: nextTabAction,
             tab_move_left: moveTabLeftAction,
@@ -1648,6 +1657,17 @@ Kirigami.ApplicationWindow {
     function focusTerminal(): void {
         if (root.terminalActionsEnabled)
             workspace.focusCurrentPane();
+    }
+
+    function showPaneLayoutTemplates(targetTab = root.currentTab): void {
+        const dialog = paneLayoutTemplatesLoader.load() as Controls.Dialog;
+        dialog.targetTab = targetTab;
+        dialog.open();
+    }
+
+    function applySavedPaneLayoutTemplate(entry): void {
+        if (root.currentTab && root.currentTab.applyPaneLayoutTemplate(JSON.stringify(entry.layout)))
+            root.focusTerminal();
     }
 
     function showFind(): void {
@@ -2044,6 +2064,7 @@ Kirigami.ApplicationWindow {
 
         onFocusRequested: root.focusTerminal()
         onFocusDividerRequested: workspace.focusDividerForCurrentPane()
+        onSaveLayoutTemplateRequested: root.showPaneLayoutTemplates()
     }
 
     Kirigami.Action {
@@ -3645,6 +3666,8 @@ Kirigami.ApplicationWindow {
             Controls.MenuItem { action: paneActions.arrangeMainLeft }
             Controls.MenuItem { action: paneActions.arrangeMainTop }
         }
+        Controls.MenuItem { action: paneActions.saveLayoutTemplate }
+        SavedPaneLayoutMenu {}
         Controls.MenuSeparator {}
         Controls.MenuItem { action: paneActions.resizeLeft; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions.resizeLeft) }
         Controls.MenuItem { action: paneActions.resizeRight; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions.resizeRight) }
@@ -3658,6 +3681,38 @@ Kirigami.ApplicationWindow {
         Controls.MenuItem { action: paneActions.moveToTab; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions.moveToTab) }
         Controls.MenuItem { action: paneActions.detach; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions.detach) }
         Controls.MenuItem { action: paneActions.close; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions.close) }
+    }
+
+    component SavedPaneLayoutMenu: Controls.Menu {
+        id: savedPaneLayoutMenu
+
+        title: KI18n.i18nc("@title:menu", "Saved Pane Layouts")
+
+        Instantiator {
+            model: root.savedPaneLayoutTemplates
+
+            delegate: Controls.MenuItem {
+                required property int index
+                required property var modelData
+
+                objectName: "applyPaneLayoutTemplate_" + index
+                text: modelData.name
+                enabled: root.currentTab && root.currentTab.paneCount === modelData.layout.paneCount
+                Accessible.description: enabled ? ""
+                    : KI18n.i18nc("@info:accessibility", "This template requires %1 panes.", modelData.layout.paneCount)
+                onTriggered: root.applySavedPaneLayoutTemplate(modelData)
+            }
+
+            onObjectAdded: (index, object) => savedPaneLayoutMenu.insertItem(index, object)
+            onObjectRemoved: (index, object) => savedPaneLayoutMenu.removeItem(object)
+        }
+
+        Controls.MenuSeparator { visible: root.savedPaneLayoutTemplates.length > 0 }
+        Controls.MenuItem {
+            text: KI18n.i18nc("@action", "Manage Pane Layout Templates…")
+            icon.name: "document-properties"
+            onTriggered: root.showPaneLayoutTemplates()
+        }
     }
 
     component OutputCommands: CommandMenu {
@@ -4699,6 +4754,8 @@ Kirigami.ApplicationWindow {
                             Controls.MenuItem { action: paneActions.arrangeMainLeft }
                             Controls.MenuItem { action: paneActions.arrangeMainTop }
                         }
+                        Controls.MenuItem { action: paneActions.saveLayoutTemplate }
+                        SavedPaneLayoutMenu {}
                         Controls.MenuItem { action: paneActions.resizeLeft; Accessible.description: root.actionUnavailableReason(paneActions.resizeLeft) }
                         Controls.MenuItem { action: paneActions.resizeRight; Accessible.description: root.actionUnavailableReason(paneActions.resizeRight) }
                         Controls.MenuItem { action: paneActions.resizeUp; Accessible.description: root.actionUnavailableReason(paneActions.resizeUp) }
@@ -5226,6 +5283,13 @@ Kirigami.ApplicationWindow {
     DialogLoader {
         id: renameLoader
         sourceComponent: RenameDialog {}
+    }
+
+    DialogLoader {
+        id: paneLayoutTemplatesLoader
+        source: Qt.resolvedUrl("PaneLayoutTemplatesDialog.qml")
+        initialProperties: ({ appSettings: root.appSettings })
+        returnFocusOnClose: true
     }
 
     component RenameDialog: Kirigami.PromptDialog {

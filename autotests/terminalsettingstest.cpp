@@ -46,6 +46,7 @@ private Q_SLOTS:
     void sixelScrollsRightPersistsAndTracksDefaults();
     void keyModeTimeoutPersistsAndClamps();
     void customKeyboardModesPersistAndValidate();
+    void paneLayoutTemplatesPersistAndValidate();
     void profileKeyboardMappingsPersistAndValidate();
 };
 
@@ -550,6 +551,49 @@ void TerminalSettingsTest::customKeyboardModesPersistAndValidate()
 
     TerminalSettings reopened;
     QCOMPARE(reopened.customKeyboardModes(), scopedSettings.customKeyboardModes());
+}
+
+void TerminalSettingsTest::paneLayoutTemplatesPersistAndValidate()
+{
+    TerminalSettings settings;
+    const QString validLayout = QStringLiteral(
+        R"({"version":1,"paneCount":3,"root":{"orientation":1,"ratio":0.6,"first":{"pane":0},"second":{"orientation":2,"ratio":0.5,"first":{"pane":1},"second":{"pane":2}}}})");
+    const QVariantList templates{QVariantMap{{QStringLiteral("name"), QStringLiteral("Incident")},
+                                               {QStringLiteral("layout"), validLayout}}};
+    QSignalSpy changed{&settings, &TerminalPreferences::paneLayoutTemplatesChanged};
+    QVERIFY(settings.savePaneLayoutTemplates(templates).isEmpty());
+    QCOMPARE(changed.count(), 1);
+
+    auto savedTemplates = QJsonDocument::fromJson(settings.paneLayoutTemplates().toUtf8()).array();
+    QCOMPARE(savedTemplates.size(), 1);
+    QCOMPARE(savedTemplates.first().toObject().value(QStringLiteral("name")).toString(), QStringLiteral("Incident"));
+    QCOMPARE(savedTemplates.first().toObject().value(QStringLiteral("layout")).toObject().value(QStringLiteral("paneCount")).toInt(), 3);
+
+    const QString savedValue = settings.paneLayoutTemplates();
+    QVariantList invalidTemplates = templates;
+    QVariantMap invalid = invalidTemplates.first().toMap();
+    invalid.insert(QStringLiteral("name"), QStringLiteral(" incident "));
+    invalidTemplates.append(invalid);
+    QVERIFY(!settings.savePaneLayoutTemplates(invalidTemplates).isEmpty());
+    QCOMPARE(settings.paneLayoutTemplates(), savedValue);
+
+    invalidTemplates = templates;
+    invalid = invalidTemplates.first().toMap();
+    invalid.insert(QStringLiteral("layout"), QStringLiteral(
+        R"({"version":1,"paneCount":3,"root":{"orientation":1,"ratio":0.6,"first":{"pane":0},"second":{"orientation":2,"ratio":0.5,"first":{"pane":1},"second":{"pane":1}}}})"));
+    invalidTemplates[0] = invalid;
+    QVERIFY(!settings.savePaneLayoutTemplates(invalidTemplates).isEmpty());
+    QCOMPARE(settings.paneLayoutTemplates(), savedValue);
+
+    invalidTemplates = templates;
+    invalid = invalidTemplates.first().toMap();
+    invalid.insert(QStringLiteral("layout"), QStringLiteral("{}"));
+    invalidTemplates[0] = invalid;
+    QVERIFY(!settings.savePaneLayoutTemplates(invalidTemplates).isEmpty());
+    QCOMPARE(settings.paneLayoutTemplates(), savedValue);
+
+    TerminalSettings reopened;
+    QCOMPARE(reopened.paneLayoutTemplates(), savedValue);
 }
 
 void TerminalSettingsTest::profileKeyboardMappingsPersistAndValidate()

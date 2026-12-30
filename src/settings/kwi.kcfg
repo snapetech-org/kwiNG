@@ -161,6 +161,9 @@
         <entry name="customKeyboardModes" key="CustomKeyboardModes" type="String">
             <default>[]</default>
         </entry>
+        <entry name="paneLayoutTemplates" key="PaneLayoutTemplates" type="String">
+            <default>[]</default>
+        </entry>
         <entry name="profileKeyboardMappings" key="ProfileKeyboardMappings" type="String">
             <default>[]</default>
         </entry>

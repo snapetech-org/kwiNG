@@ -18,6 +18,8 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QJsonParseError>
+#include <QJsonValue>
 #include <QKeySequence>
 #include <QRegularExpression>
 #include <QSet>
@@ -26,6 +28,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
 #include <limits>
 
 namespace Kwi
@@ -118,6 +121,7 @@ TerminalSettings::TerminalSettings(QObject *parent)
                                 &TerminalPreferences::restoreLastLayoutOnStartupChanged,
                                 &TerminalPreferences::keyModeTimeoutMsChanged,
                                 &TerminalPreferences::customKeyboardModesChanged,
+                                &TerminalPreferences::paneLayoutTemplatesChanged,
                                 &TerminalPreferences::shortcutReleaseBindingsChanged,
                                 &TerminalPreferences::confirmCloseRunningChanged,
                                 &TerminalPreferences::confirmCloseAllTabsChanged,
@@ -856,6 +860,104 @@ QString TerminalSettings::saveCustomKeyboardModes(const QVariantList &modes)
     if (!save()) {
         setCustomKeyboardModes(previous);
         return i18n("Could not save custom shortcut modes.");
+    }
+    return {};
+}
+
+QString TerminalSettings::savePaneLayoutTemplates(const QVariantList &templates)
+{
+    if (templates.size() > 32) {
+        return i18n("Keep at most 32 saved pane layouts.");
+    }
+
+    QJsonArray normalizedTemplates;
+    QSet<QString> names;
+    for (const QVariant &value : templates) {
+        const QVariantMap entry = value.toMap();
+        const QString name = entry.value(QStringLiteral("name")).toString().trimmed();
+        const QVariant layoutValue = entry.value(QStringLiteral("layout"));
+        const QString layoutText = layoutValue.toString();
+        const QString foldedName = name.toCaseFolded();
+        if (name.isEmpty() || name.size() > 64 || name.contains(QLatin1Char('\n')) || name.contains(QLatin1Char('\r')) || name.contains(QChar::Null)) {
+            return i18n("Saved pane layouts need a name of 1 to 64 characters without line breaks.");
+        }
+        if (names.contains(foldedName)) {
+            return i18n("Saved pane layout names must be unique.");
+        }
+        if (layoutText.size() > 64 * 1024) {
+            return i18n("A saved pane layout is empty or too large.");
+        }
+
+        QJsonObject layout;
+        if (layoutValue.canConvert<QVariantMap>() && !layoutValue.toMap().isEmpty()) {
+            layout = QJsonObject::fromVariantMap(layoutValue.toMap());
+        } else {
+            if (layoutText.isEmpty()) {
+                return i18n("A saved pane layout is empty or too large.");
+            }
+            QJsonParseError parseError;
+            const auto layoutDocument = QJsonDocument::fromJson(layoutText.toUtf8(), &parseError);
+            if (parseError.error != QJsonParseError::NoError || !layoutDocument.isObject()) {
+                return i18n("A saved pane layout is not valid JSON.");
+            }
+            layout = layoutDocument.object();
+        }
+        if (QJsonDocument(layout).toJson(QJsonDocument::Compact).size() > 64 * 1024) {
+            return i18n("A saved pane layout is empty or too large.");
+        }
+        const int paneCount = layout.value(QStringLiteral("paneCount")).toInt(-1);
+        const auto root = layout.value(QStringLiteral("root"));
+        if (layout.value(QStringLiteral("version")).toInt(-1) != 1 || paneCount < 2 || paneCount > 256 || !root.isObject()) {
+            return i18n("A saved pane layout has an unsupported version or pane count.");
+        }
+
+        QSet<int> paneIndices;
+        qsizetype visitedNodes = 0;
+        const qsizetype maxNodes{paneCount * 2 - 1};
+        std::function<bool(const QJsonValue &, qsizetype)> validNode = [&](const QJsonValue &nodeValue, qsizetype depth) {
+            if (!nodeValue.isObject() || depth > paneCount || ++visitedNodes > maxNodes) {
+                return false;
+            }
+            const auto node = nodeValue.toObject();
+            if (node.contains(QStringLiteral("pane"))) {
+                const auto paneValue = node.value(QStringLiteral("pane"));
+                if (!paneValue.isDouble()) {
+                    return false;
+                }
+                const double paneIndex = paneValue.toDouble();
+                if (!std::isfinite(paneIndex) || std::floor(paneIndex) != paneIndex || paneIndex < 0 || paneIndex >= paneCount) {
+                    return false;
+                }
+                const int index = static_cast<int>(paneIndex);
+                if (paneIndices.contains(index)) {
+                    return false;
+                }
+                paneIndices.insert(index);
+                return true;
+            }
+
+            const int orientation = node.value(QStringLiteral("orientation")).toInt(-1);
+            const double ratio = node.value(QStringLiteral("ratio")).toDouble(std::numeric_limits<double>::quiet_NaN());
+            const auto first = node.value(QStringLiteral("first"));
+            const auto second = node.value(QStringLiteral("second"));
+            return (orientation == static_cast<int>(Qt::Horizontal) || orientation == static_cast<int>(Qt::Vertical))
+                && std::isfinite(ratio) && ratio > 0 && ratio < 1 && first.isObject() && second.isObject()
+                && validNode(first, depth + 1) && validNode(second, depth + 1);
+        };
+        if (!validNode(root, 0) || paneIndices.size() != paneCount) {
+            return i18n("A saved pane layout must use each pane exactly once in a valid split tree.");
+        }
+
+        names.insert(foldedName);
+        normalizedTemplates.append(QJsonObject{{QStringLiteral("name"), name},
+                                               {QStringLiteral("layout"), layout}});
+    }
+
+    const QString previous = paneLayoutTemplates();
+    setPaneLayoutTemplates(QString::fromUtf8(QJsonDocument{normalizedTemplates}.toJson(QJsonDocument::Compact)));
+    if (!save()) {
+        setPaneLayoutTemplates(previous);
+        return i18n("Could not save pane layout templates.");
     }
     return {};
 }

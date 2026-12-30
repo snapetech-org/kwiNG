@@ -21,6 +21,7 @@ QtObject {
 
     signal focusRequested
     signal focusDividerRequested
+    signal saveLayoutTemplateRequested
 
     function arrange(layout: string): void {
         if (root.currentTab && root.currentTab.arrangePanes(layout))
@@ -195,6 +196,14 @@ QtObject {
             if (root.currentTab.redoPaneLayout())
                 root.focusRequested();
         }
+    }
+
+    readonly property Kirigami.Action saveLayoutTemplate: Kirigami.Action {
+        objectName: "savePaneLayoutTemplateAction"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.panes"
+        AC.ActionCollection.action: "save_pane_layout_template"
+        enabled: root.multiplePanesEnabled
+        onTriggered: root.saveLayoutTemplateRequested()
     }
 
     readonly property Kirigami.Action arrangeColumns: Kirigami.Action {

@@ -57,6 +57,7 @@ private Q_SLOTS:
     void arrangementLayoutsPreserveRunningSessions();
     void arrangementGridBalancesRaggedRows();
     void paneLayoutUndoRedoTracksReversibleEdits();
+    void paneLayoutTemplatesRestoreLivePaneTree();
     void navigationAndResizing();
     void titlesStatusAndMaximization();
 };
@@ -388,6 +389,53 @@ void TerminalTabTest::paneLayoutUndoRedoTracksReversibleEdits()
     QVERIFY(!tab.canUndoPaneLayout());
     QVERIFY(!tab.canRedoPaneLayout());
     QVERIFY(!tab.undoPaneLayout());
+}
+
+// Saved layout templates restore the split tree onto the current live panes.
+void TerminalTabTest::paneLayoutTemplatesRestoreLivePaneTree()
+{
+    Sessions factory;
+    auto *first = factory.create();
+    auto *second = factory.create();
+    auto *third = factory.create();
+    TerminalTab tab{first};
+    QAbstractItemModelTester tester{&tab, QAbstractItemModelTester::FailureReportingMode::QtTest};
+    QVERIFY(tab.splitPane(first, second, Qt::RightEdge));
+    QVERIFY(tab.splitPane(second, third, Qt::BottomEdge));
+    tab.root()->setRatio(0.7);
+    tab.paneForSession(second)->parentNode()->setRatio(0.35);
+    tab.setCurrentSession(third);
+
+    const auto saved = tab.paneLayoutTemplate();
+    QVERIFY(!saved.isEmpty());
+    const QList<TerminalSession *> sessions{first, second, third};
+    const QList<PaneNode *> panes{tab.paneForSession(first), tab.paneForSession(second), tab.paneForSession(third)};
+
+    QVERIFY(tab.arrangePanes(QStringLiteral("grid")));
+    QVERIFY(tab.root()->ratio() != 0.7);
+    tab.setMaximized(true);
+    QVERIFY(tab.applyPaneLayoutTemplate(saved));
+    QVERIFY(!tab.maximized());
+    QCOMPARE(tab.paneLayoutTemplate(), saved);
+    QCOMPARE(tab.root()->ratio(), 0.7);
+    QCOMPARE(tab.paneForSession(second)->parentNode()->ratio(), 0.35);
+    QCOMPARE(tab.currentSession(), third);
+    QVERIFY(tab.canUndoPaneLayout());
+    for (int index = 0; index < sessions.size(); ++index) {
+        QCOMPARE(tab.sessionAt(index), sessions.at(index));
+        QCOMPARE(tab.paneForSession(sessions.at(index)), panes.at(index));
+    }
+
+    QVERIFY(tab.undoPaneLayout());
+    QCOMPARE(tab.root()->ratio(), qreal(2.0 / 3.0));
+    QVERIFY(tab.redoPaneLayout());
+    QCOMPARE(tab.root()->ratio(), 0.7);
+    QCOMPARE(tab.paneLayoutTemplate(), saved);
+
+    auto *fourth = factory.create();
+    QVERIFY(tab.splitPane(third, fourth, Qt::RightEdge));
+    QVERIFY(!tab.applyPaneLayoutTemplate(saved));
+    QVERIFY(!tab.applyPaneLayoutTemplate(QStringLiteral("not-json")));
 }
 
 // Pane navigation and resizing follow the split layout.

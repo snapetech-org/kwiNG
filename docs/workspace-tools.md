@@ -91,7 +91,11 @@ arrangements, equalize operations, divider edits and same-tab moves. They restor
 the same pane sessions. Creating or closing a pane, or transferring one to
 another tab or window, clears this history so undo never recreates or kills a
 shell. These actions can also be assigned in the action editor or a custom
-keyboard mode.
+keyboard mode. Choose **Save Pane Layout as Template** to save the current split
+tree and divider ratios under a name. **Saved Pane Layouts** applies a template
+to the current tab when its pane count matches; every live shell stays in place
+and only the layout changes. The template manager can overwrite or remove saved
+entries.
 
 Use **Switch Workspace** on a saved set to open its layout as a new running
 group and hide the currently visible group. **Open New Windows** remains

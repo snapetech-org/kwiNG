@@ -83,6 +83,8 @@ public:
     Q_INVOKABLE void resizePane(Qt::Edge edge, qreal amount = 0.05);
     Q_INVOKABLE void equalize();
     Q_INVOKABLE bool arrangePanes(const QString &layout);
+    Q_INVOKABLE QString paneLayoutTemplate() const;
+    Q_INVOKABLE bool applyPaneLayoutTemplate(const QString &layout);
     [[nodiscard]] bool canUndoPaneLayout() const { return !m_undoPaneLayouts.isEmpty(); }
     [[nodiscard]] bool canRedoPaneLayout() const { return !m_redoPaneLayouts.isEmpty(); }
     Q_INVOKABLE bool undoPaneLayout();

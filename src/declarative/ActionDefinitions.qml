@@ -87,6 +87,7 @@ AC.ActionCollectionManager {
         AC.ActionData { name: "equalize_panes"; text: KI18n.i18nc("@action", "Equalize Panes"); icon.name: "view-grid"; defaultShortcut: "Ctrl+Shift+\\" }
         AC.ActionData { name: "undo_pane_layout"; text: KI18n.i18nc("@action", "Undo Pane Layout Change"); icon.name: "edit-undo" }
         AC.ActionData { name: "redo_pane_layout"; text: KI18n.i18nc("@action", "Redo Pane Layout Change"); icon.name: "edit-redo" }
+        AC.ActionData { name: "save_pane_layout_template"; text: KI18n.i18nc("@action", "Save Pane Layout as Template"); icon.name: "document-save" }
         AC.ActionData { name: "arrange_panes_columns"; text: KI18n.i18nc("@action", "Arrange Panes as Columns"); icon.name: "view-split-left-right" }
         AC.ActionData { name: "arrange_panes_rows"; text: KI18n.i18nc("@action", "Arrange Panes as Rows"); icon.name: "view-split-top-bottom" }
         AC.ActionData { name: "arrange_panes_grid"; text: KI18n.i18nc("@action", "Arrange Panes as Grid"); icon.name: "view-grid" }
