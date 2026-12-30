@@ -10,6 +10,12 @@ import unittest
 spec=importlib.util.spec_from_file_location("qualification",Path(__file__).with_name("terminal-qualification.py"))
 q=importlib.util.module_from_spec(spec);spec.loader.exec_module(q)
 class Test(unittest.TestCase):
+    def test_prompt_worker_does_not_poll_a_reaped_child_again(self):
+        with patch.object(q.os, "waitpid", return_value=(31415, 0)) as waitpid:
+            self.assertTrue(q.poll_child_exit(31415))
+            self.assertTrue(q.poll_child_exit(31415, already_exited=True))
+            waitpid.assert_called_once_with(31415, q.os.WNOHANG)
+
     def test_nearest_rank_p95_uses_the_documented_rank(self):
         self.assertEqual(q.nearest_rank(list(range(1, 31)), 95), 29)
         self.assertEqual(q.nearest_rank([8.0], 95), 8.0)

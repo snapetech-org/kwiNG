@@ -222,6 +222,18 @@ def wayland_frame_callback_elapsed_ms(output):
     raise ValueError("no kwiNG Wayland frame with a committed buffer followed the prompt")
 
 
+def poll_child_exit(child, already_exited=False):
+    """Poll a PTY child once; never waitpid a child that was already reaped."""
+    if already_exited:
+        return True
+    try:
+        waited, _ = os.waitpid(child, os.WNOHANG)
+    except ChildProcessError:
+        # A concurrent cleanup path may already have reaped it.
+        return True
+    return waited == child
+
+
 def prompt_worker(marker):
     if os.name != "posix" or not sys.stdout.isatty():
         (marker / "error").write_text("interactive prompt worker requires a POSIX terminal")
@@ -292,11 +304,9 @@ def prompt_worker(marker):
                 os.write(terminal, b"exit\n")
                 exit_sent = True
 
-            waited, _ = os.waitpid(child, os.WNOHANG)
-            if waited == child:
-                child_exited = True
-                if not readable:
-                    break
+            child_exited = poll_child_exit(child, child_exited)
+            if child_exited and not readable:
+                break
     finally:
         if not child_exited:
             try:
