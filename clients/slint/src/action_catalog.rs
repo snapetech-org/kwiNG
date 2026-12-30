@@ -149,14 +149,14 @@ const ACTIONS: &[ActionDefinition] = &[
         id: "workspace.tab.select-previous",
         label: "Select previous terminal tab",
         description: "Activate the session tab immediately to the left.",
-        shortcut: "",
+        shortcut: "Ctrl+PageUp",
         search_terms: "switch activate choose left back",
     },
     ActionDefinition {
         id: "workspace.tab.select-next",
         label: "Select next terminal tab",
         description: "Activate the session tab immediately to the right.",
-        shortcut: "",
+        shortcut: "Ctrl+PageDown",
         search_terms: "switch activate choose right forward",
     },
     ActionDefinition {
@@ -484,6 +484,35 @@ mod tests {
         .next()
         .expect("find action");
         assert_eq!(macos.shortcut.as_str(), "⌘+F");
+
+        let previous_tab = search_with_context(
+            "select previous tab",
+            ActionContext {
+                app_shortcuts: true,
+                workspace_tabs_supported: true,
+                workspace_can_move_left: true,
+                ..ActionContext::default()
+            },
+        )
+        .into_iter()
+        .next()
+        .expect("previous tab action");
+        assert_eq!(previous_tab.shortcut.as_str(), "Ctrl+PageUp");
+
+        let next_tab = search_with_context(
+            "select next tab",
+            ActionContext {
+                app_shortcuts: true,
+                macos: true,
+                workspace_tabs_supported: true,
+                workspace_can_move_right: true,
+                ..ActionContext::default()
+            },
+        )
+        .into_iter()
+        .next()
+        .expect("next tab action");
+        assert_eq!(next_tab.shortcut.as_str(), "⌘+PageDown");
     }
 
     #[test]

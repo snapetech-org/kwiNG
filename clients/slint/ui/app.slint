@@ -190,6 +190,7 @@ export component MainWindow inherits Window {
     in-out property <int> active-workspace-tab-index: 0;
     in-out property <bool> workspace-can-move-left: false;
     in-out property <bool> workspace-can-move-right: false;
+    private property <string> handled-workspace-tab-shortcut: "";
     callback new-workspace-tab();
     callback select-workspace-tab(int);
     callback move-workspace-tab(int);
@@ -479,6 +480,12 @@ export component MainWindow inherits Window {
 
     pure function app-shortcut-key(value: string, control: bool, alt: bool, shift: bool) -> bool {
         if (root.app-shortcuts && control && !alt) {
+            if (value == Key.PageUp) {
+                return !shift && root.workspace-tabs-supported && root.workspace-can-move-left && !root.connecting;
+            }
+            if (value == Key.PageDown) {
+                return !shift && root.workspace-tabs-supported && root.workspace-can-move-right && !root.connecting;
+            }
             if (shift && (value == "c" || value == "C" || value == "p" || value == "P")) { return true; }
             if (value == "f" || value == "+" || value == "=" || value == "-" || value == "0") { return true; }
         }
@@ -499,6 +506,14 @@ export component MainWindow inherits Window {
             if (control && !alt && !repeated) {
                 if (shift && (value == "c" || value == "C")) { root.open-review(0, 0, 0, 0); }
                 else if (shift && (value == "p" || value == "P")) { root.open-action-palette(); }
+                else if (value == Key.PageUp) {
+                    root.handled-workspace-tab-shortcut = value;
+                    root.run-workspace-action("workspace.tab.select-previous");
+                }
+                else if (value == Key.PageDown) {
+                    root.handled-workspace-tab-shortcut = value;
+                    root.run-workspace-action("workspace.tab.select-next");
+                }
                 else if (value == "f") { root.open-search(); }
                 else if (value == "+" || value == "=") { root.zoom(1); }
                 else if (value == "-") { root.zoom(-1); }
@@ -522,6 +537,10 @@ export component MainWindow inherits Window {
     }
 
     function route-key-release(value: string, control: bool, alt: bool, shift: bool, mobile: bool) {
+        if (root.handled-workspace-tab-shortcut == value) {
+            root.handled-workspace-tab-shortcut = "";
+            return;
+        }
         if (root.modal-active || !root.input-ready || value.is-empty
             || value == Key.Control || value == Key.Shift || value == Key.Alt || value == Key.Meta
             || value == Key.AltGr || value == Key.CapsLock

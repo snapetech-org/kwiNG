@@ -32,10 +32,13 @@ const keyModule = slint.loadSource(`export component TestKeys inherits Window {
     out property <string> shift: Key.Shift;
     out property <string> left: Key.LeftArrow;
     out property <string> page: Key.PageUp;
+    out property <string> page_down: Key.PageDown;
     out property <string> f3: Key.F3;
     out property <string> tab: Key.Tab;
 }`, "test-keys.slint");
 const keys = new keyModule.TestKeys();
+const workspaceActionIds = [];
+window.run_workspace_action = id => workspaceActionIds.push(id);
 
 function chord(modifiers, text) {
     for (const modifier of modifiers)
@@ -154,6 +157,28 @@ try {
     key("\u001b");
     assert.equal(window.action_palette_visible, false);
     assert.equal(window.input_ready, true);
+    window.workspace_tabs_supported = true;
+    window.workspace_can_move_left = true;
+    window.workspace_can_move_right = true;
+    chord([keys.ctrl, keys.shift], keys.page);
+    assert.deepEqual(events.splice(0), [[keys.page, "page-up", true, false, true]]);
+    chord([keys.ctrl], keys.page);
+    chord([keys.ctrl], keys.page_down);
+    assert.deepEqual(workspaceActionIds.splice(0), [
+        "workspace.tab.select-previous",
+        "workspace.tab.select-next",
+    ]);
+    assert.deepEqual(events.splice(0), []);
+    window.macos = true;
+    chord([keys.meta], keys.page_down);
+    assert.deepEqual(workspaceActionIds.splice(0), ["workspace.tab.select-next"]);
+    assert.deepEqual(events.splice(0), []);
+    window.macos = false;
+    window.workspace_can_move_left = false;
+    chord([keys.ctrl], keys.page);
+    assert.deepEqual(events.splice(0), [[keys.page, "page-up", true, false, false]]);
+    window.workspace_tabs_supported = false;
+    window.workspace_can_move_right = false;
     click(927, 24);
     wheel(90);
     assert.equal(window.history_offset, 0);
