@@ -32,6 +32,8 @@ val buildRust by tasks.registering(Exec::class) {
     )
 }
 
-tasks.named("preBuild") {
-    dependsOn(buildRust)
+tasks.configureEach {
+    if (name == "mergeDebugNativeLibs" || name == "mergeReleaseNativeLibs") {
+        dependsOn(buildRust)
+    }
 }
