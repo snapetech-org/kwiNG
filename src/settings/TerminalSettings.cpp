@@ -651,6 +651,20 @@ QString TerminalSettings::saveCustomKeyboardModes(const QVariantList &modes)
         if (bindings.isEmpty() || bindings.size() > 32) {
             return i18n("Each custom shortcut mode needs between one and 32 bindings.");
         }
+        const QVariantList presetNameValues = mode.value(QStringLiteral("presetNames")).toList();
+        if (presetNameValues.size() > 16) {
+            return i18n("A shortcut mode can target at most 16 launch profiles.");
+        }
+        QStringList presetNames;
+        QSet<QString> uniquePresetNames;
+        for (const QVariant &presetNameValue : presetNameValues) {
+            const QString presetName = presetNameValue.toString().trimmed();
+            if (presetName.isEmpty() || presetName.size() > 128 || uniquePresetNames.contains(presetName.toCaseFolded())) {
+                return i18n("Shortcut mode profile names must be unique and contain at most 128 characters.");
+            }
+            presetNames.push_back(presetName);
+            uniquePresetNames.insert(presetName.toCaseFolded());
+        }
 
         QJsonArray normalizedBindings;
         QSet<QString> bindingShortcuts;
@@ -758,6 +772,7 @@ QString TerminalSettings::saveCustomKeyboardModes(const QVariantList &modes)
                                            {QStringLiteral("timeoutMs"), timeoutMs},
                                            {QStringLiteral("exitAfterAction"), mode.value(QStringLiteral("exitAfterAction")).toBool()},
                                            {QStringLiteral("activationPolicy"), activationPolicy},
+                                           {QStringLiteral("presetNames"), QJsonArray::fromStringList(presetNames)},
                                            {QStringLiteral("bindings"), normalizedBindings}});
     }
 

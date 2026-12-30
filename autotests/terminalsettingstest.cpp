@@ -407,6 +407,7 @@ void TerminalSettingsTest::customKeyboardModesPersistAndValidate()
                                          {QStringLiteral("timeoutMs"), 3250},
                                          {QStringLiteral("exitAfterAction"), false},
                                          {QStringLiteral("activationPolicy"), QStringLiteral("stack")},
+                                         {QStringLiteral("presetNames"), QVariantList{QStringLiteral("Work"), QStringLiteral("Incident")}},
                                          {QStringLiteral("bindings"), bindings}}};
     QSignalSpy changed{&settings, &TerminalPreferences::customKeyboardModesChanged};
     QVERIFY(settings.saveCustomKeyboardModes(modes).isEmpty());
@@ -420,6 +421,7 @@ void TerminalSettingsTest::customKeyboardModesPersistAndValidate()
     QCOMPARE(savedMode.value(QStringLiteral("entryShortcut")).toString(), QStringLiteral("Ctrl+Alt+M"));
     QCOMPARE(savedMode.value(QStringLiteral("timeoutMs")).toInt(), 3250);
     QCOMPARE(savedMode.value(QStringLiteral("activationPolicy")).toString(), QStringLiteral("stack"));
+    QCOMPARE(savedMode.value(QStringLiteral("presetNames")).toArray().size(), 2);
     const auto savedBindings = savedMode.value(QStringLiteral("bindings")).toArray();
     QCOMPARE(savedBindings.size(), 4);
     QCOMPARE(savedBindings.at(1).toObject().value(QStringLiteral("actions")).toArray().size(), 2);

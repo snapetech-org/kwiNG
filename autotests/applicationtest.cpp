@@ -749,6 +749,34 @@ void ApplicationTest::keyboardRouteInspectorLayers()
 
     QTest::keyClick(window, Qt::Key_Escape);
     QTRY_COMPARE(window->property("activeKeyboardMode").toString(), QString{});
+
+    const QString currentProfileName = modePane->currentPresetName();
+    QVERIFY(!currentProfileName.isEmpty());
+    modesWithStackedMode.push_back(QVariantMap{{QStringLiteral("id"), QStringLiteral("profile-only-mode")},
+                                               {QStringLiteral("name"), QStringLiteral("Profile Only")},
+                                               {QStringLiteral("entryShortcut"), QStringLiteral("Ctrl+Alt+V")},
+                                               {QStringLiteral("timeoutMs"), 10000},
+                                               {QStringLiteral("exitAfterAction"), true},
+                                               {QStringLiteral("presetNames"), QVariantList{currentProfileName}},
+                                               {QStringLiteral("bindings"), QVariantList{QVariantMap{
+                                                    {QStringLiteral("shortcut"), QStringLiteral("T")},
+                                                    {QStringLiteral("actionId"), QStringLiteral("pane_focus_left")}}}}});
+    modesWithStackedMode.push_back(QVariantMap{{QStringLiteral("id"), QStringLiteral("other-profile-mode")},
+                                               {QStringLiteral("name"), QStringLiteral("Other Profile")},
+                                               {QStringLiteral("entryShortcut"), QStringLiteral("Ctrl+Alt+P")},
+                                               {QStringLiteral("timeoutMs"), 10000},
+                                               {QStringLiteral("exitAfterAction"), true},
+                                               {QStringLiteral("presetNames"), QVariantList{QStringLiteral("Not the focused profile")}},
+                                               {QStringLiteral("bindings"), QVariantList{QVariantMap{
+                                                    {QStringLiteral("shortcut"), QStringLiteral("R")},
+                                                    {QStringLiteral("actionId"), QStringLiteral("pane_focus_right")}}}}});
+    QVERIFY(fixture.settings.saveCustomKeyboardModes(modesWithStackedMode).isEmpty());
+    QTest::keyClick(window, Qt::Key_P, Qt::ControlModifier | Qt::AltModifier);
+    QCOMPARE(window->property("activeKeyboardMode").toString(), QString{});
+    QTest::keyClick(window, Qt::Key_V, Qt::ControlModifier | Qt::AltModifier);
+    QTRY_COMPARE(window->property("activeKeyboardMode").toString(), QStringLiteral("custom:profile-only-mode"));
+    QTest::keyClick(window, Qt::Key_T);
+    QTRY_COMPARE(window->property("activeKeyboardMode").toString(), QString{});
 }
 
 void ApplicationTest::windowsTerminalPresetImportReview()

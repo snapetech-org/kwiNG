@@ -625,7 +625,10 @@ hardware, deployment or external-provider qualification.
   and does not append Enter; terminal text/key actions refuse read-only and
   inactive sessions. Modes can push onto a per-window stack and fall through
   to bindings in lower custom-mode layers. Binding sharing supports all modes,
-  selected modes, and all modes except selected ones. Unknown keys pass to the
+  selected modes, and all modes except selected ones. Named modes can be scoped
+  to selected launch profiles; entry and binding routes use the focused pane's
+  current profile and clear active mode state when the focused pane/profile
+  changes. Unknown keys pass to the
   terminal; overlapping route prefixes wait one second, preferring the longer
   route and dispatching a shorter exact match on timeout. A nonmatching or
   timed-out unbound prefix is replayed to the focused terminal. OS/compositor
@@ -1518,6 +1521,10 @@ The stream fixture checks the new mark event separately from unchanged VT bytes.
   selected modes, or every mode except selected modes. Duplicate shared
   sequences resolve to the active or highest layer first, then saved mode
   order.
+- Modes can run in every launch profile or only in selected profiles. Entry
+  and active binding routes are registered against the focused pane's current
+  profile; switching panes or changing the profile clears the active mode
+  stack before routing resumes.
 - The mode definition is JSON persisted in Behavior settings. C++ validates
   IDs, case-insensitive names, shortcut uniqueness and bounds, timeouts,
   binding counts and action IDs before saving. Settings reject unsupported
@@ -1526,8 +1533,10 @@ The stream fixture checks the new mark event separately from unchanged VT bytes.
   replace the current table; kitty documents keyboard-mode push/pop and
   ordered action mappings; Zellij distinguishes `shared`, `shared_except`,
   and `shared_among`. kwiNG now implements custom-mode stack fallthrough,
-  bounded ordered action chains, and those three sharing scopes. Profile maps
-  and physical/IME-qualified routing remain open.
+  bounded ordered action chains, and those three sharing scopes. iTerm2
+  documents key mappings in each profile's Keys pane; kwiNG now scopes named
+  mode routes to selected profiles. Profile-specific base input overrides
+  outside named modes and physical/IME-qualified routing remain open.
   Windows Terminal also supports ordered action chains and explicit unbinding
   to pass keys through.
 - Build passed for `kwing`, `terminalsettingstest`, and `applicationtest`.
@@ -1538,9 +1547,11 @@ The stream fixture checks the new mark event separately from unchanged VT bytes.
   Return action chain, shared route resolution from a mode outside the active
   stack, top-to-bottom parent-layer lookup, and multi-stroke terminal-key
   forwarding. The same integration checks the timeout choice for overlapping
-  chords and replay of an unmatched prefix. Settings validation checks action
-  counts, sharing targets, text, and forwarded-key sequence bounds.
+  chords, replay of an unmatched prefix, and selected-profile versus
+  nonmatching-profile activation. Settings validation checks action counts,
+  sharing targets, profile names, text, and forwarded-key sequence bounds.
 - The inspected upstream references are [WezTerm key tables](https://wezterm.org/config/key-tables.html),
   [kitty keyboard mappings](https://sw.kovidgoyal.net/kitty/mapping/),
   [Zellij shared bindings](https://zellij.dev/documentation/keybindings-shared),
-  and [Windows Terminal actions](https://learn.microsoft.com/en-us/windows/terminal/customize-settings/actions).
+  [Windows Terminal actions](https://learn.microsoft.com/en-us/windows/terminal/customize-settings/actions),
+  and [iTerm2 profile key mappings](https://iterm2.com/documentation-preferences-profiles-keys.html).

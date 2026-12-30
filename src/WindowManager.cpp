@@ -608,6 +608,7 @@ void WindowManager::configureCustomKeyboardModeRoutes(QQuickWindow *window,
                                                        const QVariantList &modes,
                                                        const QString &activeModeId,
                                                        const QVariantList &modeResolutionOrder,
+                                                       const QString &activePresetName,
                                                        bool enabled)
 {
     static const QSet<QString> supportedActions{
@@ -625,10 +626,19 @@ void WindowManager::configureCustomKeyboardModeRoutes(QQuickWindow *window,
     CustomKeyboardRouteState state;
     state.enabled = enabled;
     state.activeModeId = activeModeId;
+    const auto appliesToPreset = [&activePresetName](const QVariantMap &mode) {
+        const QVariantList presetNames = mode.value(QStringLiteral("presetNames")).toList();
+        if (presetNames.isEmpty()) {
+            return true;
+        }
+        return std::any_of(presetNames.cbegin(), presetNames.cend(), [&activePresetName](const QVariant &presetName) {
+            return presetName.toString() == activePresetName;
+        });
+    };
     QSet<QString> resolvedSequences;
     const auto addBindingRoutes = [&](const QVariantMap &mode, bool sharedOnly) {
         const QString modeId = mode.value(QStringLiteral("id")).toString();
-        if (modeId.isEmpty()) {
+        if (modeId.isEmpty() || !appliesToPreset(mode)) {
             return;
         }
         for (const QVariant &bindingValue : mode.value(QStringLiteral("bindings")).toList()) {
@@ -753,7 +763,7 @@ void WindowManager::configureCustomKeyboardModeRoutes(QQuickWindow *window,
     for (const QVariant &modeValue : modes) {
         const QVariantMap mode = modeValue.toMap();
         const QString modeId = mode.value(QStringLiteral("id")).toString();
-        if (modeId.isEmpty()) {
+        if (modeId.isEmpty() || !appliesToPreset(mode)) {
             continue;
         }
         const QKeySequence entry = QKeySequence::fromString(mode.value(QStringLiteral("entryShortcut")).toString(), QKeySequence::PortableText);

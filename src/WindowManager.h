@@ -122,6 +122,7 @@ public:
                                                        const QVariantList &modes,
                                                        const QString &activeModeId,
                                                        const QVariantList &modeResolutionOrder,
+                                                       const QString &activePresetName,
                                                        bool enabled);
 
     [[nodiscard]] int count() const;

@@ -16,6 +16,7 @@ Kirigami.Page {
 
     required property WindowManager windowManager
     required property AppSettings appSettings
+    required property PresetCatalog terminalPresets
     property AC.ShortcutsEditor editor: editorComponent.createObject(editorHost) as AC.ShortcutsEditor
     property var pendingEdits: ({})
     property var diagnostics: []
@@ -26,6 +27,7 @@ Kirigami.Page {
     property var editingBindings: []
     property var editingBindingActions: []
     property var editingSharedModeIds: []
+    property var selectedModePresetNames: []
     property int selectedCustomModeIndex: -1
     property string customModeMessage: ""
     readonly property var customModeActionOptions: [
@@ -87,6 +89,8 @@ Kirigami.Page {
         customModeTimeout.value = Number(mode.timeoutMs);
         customModeExitAfterAction.checked = mode.exitAfterAction !== false;
         customModeActivationPolicy.currentIndex = mode.activationPolicy === "stack" ? 1 : 0;
+        root.selectedModePresetNames = Array.isArray(mode.presetNames) ? mode.presetNames.slice() : [];
+        customModePresetScope.currentIndex = root.selectedModePresetNames.length > 0 ? 1 : 0;
         root.editingBindings = mode.bindings.map(binding => ({
             shortcut: binding.shortcut,
             actions: Array.isArray(binding.actions) && binding.actions.length > 0 ? binding.actions.slice() : [{
@@ -111,6 +115,8 @@ Kirigami.Page {
         customModeTimeout.value = 2000;
         customModeExitAfterAction.checked = true;
         customModeActivationPolicy.currentIndex = 0;
+        customModePresetScope.currentIndex = 0;
+        root.selectedModePresetNames = [];
         root.editingBindings = [];
         root.editingBindingActions = [];
         root.editingSharedModeIds = [];
@@ -145,6 +151,15 @@ Kirigami.Page {
                 root.editingSharedModeIds = root.editingSharedModeIds.concat([id]);
         } else {
             root.editingSharedModeIds = root.editingSharedModeIds.filter(modeId => modeId !== id);
+        }
+    }
+
+    function toggleModePreset(name: string, checked: bool): void {
+        if (checked) {
+            if (!root.selectedModePresetNames.includes(name))
+                root.selectedModePresetNames = root.selectedModePresetNames.concat([name]);
+        } else {
+            root.selectedModePresetNames = root.selectedModePresetNames.filter(presetName => presetName !== name);
         }
     }
 
@@ -224,6 +239,10 @@ Kirigami.Page {
     }
 
     function saveCustomMode(): void {
+        if (customModePresetScope.currentIndex === 1 && root.selectedModePresetNames.length === 0) {
+            root.customModeMessage = KI18n.i18nc("@info", "Choose at least one launch profile for a profile-scoped mode.");
+            return;
+        }
         const mode = {
             id: root.selectedCustomModeIndex >= 0 ? root.customModes[root.selectedCustomModeIndex].id
                 : String(Date.now()) + "-" + Math.random().toString(36).slice(2),
@@ -232,6 +251,7 @@ Kirigami.Page {
             timeoutMs: customModeTimeout.value,
             exitAfterAction: customModeExitAfterAction.checked,
             activationPolicy: customModeActivationPolicy.currentIndex === 1 ? "stack" : "replace",
+            presetNames: customModePresetScope.currentIndex === 1 ? root.selectedModePresetNames.slice() : [],
             bindings: root.editingBindings.slice()
         };
         const updatedModes = root.customModes.slice();
@@ -431,6 +451,30 @@ Kirigami.Page {
                     ]
                     Accessible.name: KI18n.i18nc("@label", "How this mode activates")
                     Accessible.description: KI18n.i18nc("@info:accessibility", "Stacked modes return to the previous mode when Escape or an exit-after-action binding fires.")
+                }
+                Controls.ComboBox {
+                    id: customModePresetScope
+                    objectName: "customModePresetScope"
+                    Layout.fillWidth: true
+                    model: [
+                        KI18n.i18nc("@option", "Available in every launch profile"),
+                        KI18n.i18nc("@option", "Available only in selected launch profiles")
+                    ]
+                    Accessible.name: KI18n.i18nc("@label", "Shortcut mode launch profile scope")
+                    Accessible.description: KI18n.i18nc("@info:accessibility", "Profile-scoped modes can be entered and route keys only while a pane using a selected launch profile is focused.")
+                }
+                Flow {
+                    Layout.fillWidth: true
+                    visible: customModePresetScope.currentIndex === 1
+                    Repeater {
+                        model: root.terminalPresets.names
+                        delegate: Controls.CheckBox {
+                            required property string modelData
+                            text: modelData
+                            checked: root.selectedModePresetNames.includes(modelData)
+                            onToggled: root.toggleModePreset(modelData, checked)
+                        }
+                    }
                 }
                 Controls.CheckBox {
                     id: customModeExitAfterAction

@@ -24,8 +24,9 @@ Nested modes can stack and resolve bindings from the active mode through earlier
 bindings can be shared with every mode, selected modes, or all except selected
 modes. Overlapping key prefixes wait one second for a longer match; exact
 prefixes run on timeout, and unmatched prefix keys are replayed to the
-terminal. Unassigned keys continue to the terminal. Profile-scoped input maps
-and physical-key/IME-qualified routes remain open.
+terminal. Unassigned keys continue to the terminal. Named modes can be
+scoped to selected launch profiles; profile-specific base input overrides
+outside named modes and physical-key/IME-qualified routes remain open.
 Windows Terminal profile migration now maps direct focused and unfocused color
 overrides and stores unfocused light/dark schemes in presets and portable sync.
 Profile font weight, OpenType features and variable axes, focused/unfocused

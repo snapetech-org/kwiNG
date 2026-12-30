@@ -187,7 +187,7 @@ Kirigami.ApplicationWindow {
         root.applyProfileBlurState();
         root.updateCustomKeyboardModeRoutes();
     }
-    Component.onDestruction: root.windowManager.configureCustomKeyboardModeRoutes(root, [], "", [], false)
+    Component.onDestruction: root.windowManager.configureCustomKeyboardModeRoutes(root, [], "", [], "", false)
 
     Connections {
         target: root.windowManager
@@ -223,6 +223,10 @@ Kirigami.ApplicationWindow {
     onActiveKeyboardModeChanged: updateCustomKeyboardModeRoutes()
     onCustomKeyboardModesChanged: updateCustomKeyboardModeRoutes()
     onCurrentTabChanged: clearKeyboardModeStack()
+    onCurrentSessionChanged: {
+        clearKeyboardModeStack();
+        updateCustomKeyboardModeRoutes();
+    }
     onUseLocalMenuBarChanged: {
         if (!useLocalMenuBar && menuBarRevealed)
             dismissTraditionalMenu();
@@ -233,6 +237,13 @@ Kirigami.ApplicationWindow {
         function onBareAltReleased(): void {
             // Finish delivering Alt to the current focus item before moving focus.
             Qt.callLater(root.toggleTraditionalMenu);
+        }
+    }
+    Connections {
+        target: root.currentSession
+        function onCurrentPresetChanged(): void {
+            root.clearKeyboardModeStack();
+            root.updateCustomKeyboardModeRoutes();
         }
     }
 
@@ -513,7 +524,7 @@ Kirigami.ApplicationWindow {
             AC.ActionCollection.action: "enter_" + modelData.id
             text: KI18n.i18nc("@action", "Enter %1 Mode (%2)", modelData.name, modelData.entryShortcut)
             icon.name: "input-keyboard"
-            enabled: root.terminalActionsEnabled
+            enabled: root.terminalActionsEnabled && root.customKeyboardModeAppliesToCurrentProfile(modelData)
             onTriggered: root.enterCustomKeyboardMode(modelData.id, String(modelData.activationPolicy ?? "replace"))
         }
     }
@@ -1195,6 +1206,7 @@ Kirigami.ApplicationWindow {
 
     function updateCustomKeyboardModeRoutes(): void {
         const activeModeId = root.activeKeyboardMode.startsWith("custom:") ? root.activeKeyboardMode.slice(7) : "";
+        const activePresetName = root.currentSession ? root.currentSession.currentPresetName : "";
         const modeResolutionOrder = activeModeId.length > 0 ? [activeModeId] : [];
         for (let index = root.keyboardModeStack.length - 1; index >= 0; --index) {
             const mode = String(root.keyboardModeStack[index]);
@@ -1205,7 +1217,13 @@ Kirigami.ApplicationWindow {
             root.customKeyboardModes,
             activeModeId,
             modeResolutionOrder,
+            activePresetName,
             root.terminalActionsEnabled);
+    }
+
+    function customKeyboardModeAppliesToCurrentProfile(mode): bool {
+        const presetNames = Array.isArray(mode.presetNames) ? mode.presetNames : [];
+        return presetNames.length === 0 || (root.currentSession && presetNames.includes(root.currentSession.currentPresetName));
     }
 
     function keyboardModeAction(actionId: string): var {
@@ -1235,7 +1253,7 @@ Kirigami.ApplicationWindow {
 
     function enterCustomKeyboardMode(modeId: string, activationPolicy: string): void {
         const mode = root.customKeyboardModes.find(candidate => candidate.id === modeId);
-        if (!mode || !root.terminalActionsEnabled)
+        if (!mode || !root.terminalActionsEnabled || !root.customKeyboardModeAppliesToCurrentProfile(mode))
             return;
         const policy = activationPolicy === "stack" ? "stack" : "replace";
         if (policy === "stack" && root.activeKeyboardMode.length > 0)
@@ -4084,7 +4102,7 @@ Kirigami.ApplicationWindow {
                 text: KI18n.i18nc("@title", "Keyboard")
                 icon.name: "input-keyboard"
                 page: () => Qt.createComponent("io.github.snapetech_org.kwing", "KeyboardSettings")
-                initialProperties: () => ({ windowManager: root.windowManager, appSettings: root.appSettings })
+                initialProperties: () => ({ windowManager: root.windowManager, appSettings: root.appSettings, terminalPresets: root.terminalPresets })
             }
         ]
     }
