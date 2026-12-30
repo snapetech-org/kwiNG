@@ -5,6 +5,22 @@ SPDX-License-Identifier: CC0-1.0
 -->
 # <img src="logo.png" width="42" alt="" /> kwiNG
 
+<p align="center">
+  <a href="https://github.com/snapetech-org/kwiNG/actions/workflows/linux.yml"><img src="https://github.com/snapetech-org/kwiNG/actions/workflows/linux.yml/badge.svg" alt="Linux build status"></a>
+  <a href="https://github.com/snapetech-org/kwiNG/releases/latest"><img src="https://img.shields.io/github/v/release/snapetech-org/kwiNG?sort=date&amp;label=version&amp;color=007ec6" alt="Latest release"></a>
+  <a href="https://aur.archlinux.org/packages/kwing-bin"><img src="https://img.shields.io/aur/version/kwing-bin?label=AUR&amp;logo=archlinux&amp;logoColor=white" alt="AUR kwing-bin version"></a>
+  <br>
+  <a href="https://github.com/snapetech-org/kwiNG/releases/latest"><img src="https://img.shields.io/badge/AppImage-x86--64-007ec6?logo=linux&amp;logoColor=white" alt="AppImage x86-64"></a>
+  <a href="https://github.com/snapetech-org/kwiNG/releases/latest"><img src="https://img.shields.io/badge/RPM-Fedora-007ec6?logo=fedora&amp;logoColor=white" alt="RPM Fedora"></a>
+  <a href="docs/distribution.md"><img src="https://img.shields.io/badge/DEB-Debian%20%2B%20Ubuntu-A80030?logo=debian&amp;logoColor=white" alt="DEB Debian + Ubuntu"></a>
+  <a href="https://github.com/snapetech-org/kwiNG/releases/latest"><img src="https://img.shields.io/badge/flatpak-bundle-286EBF?logo=flatpak&amp;logoColor=white" alt="flatpak bundle"></a>
+  <a href="packaging/snap/"><img src="https://img.shields.io/badge/snap-recipe-279783?logo=snapcraft&amp;logoColor=white" alt="snap recipe"></a>
+  <br>
+  <a href="https://invent.kde.org/utilities/kwi"><img src="https://img.shields.io/badge/base-Kwi-873aac" alt="base Kwi"></a>
+  <a href="LICENSES/"><img src="https://img.shields.io/badge/license-GPL%20%2B%20LGPL-de5a32" alt="license GPL + LGPL"></a>
+  <a href="https://github.com/snapetech-org/kwiNG/issues"><img src="https://img.shields.io/badge/support-issues-5865F2?logo=github&amp;logoColor=white" alt="support issues"></a>
+</p>
+
 kwiNG is SnapeTech’s public fork of [KDE Kwi](https://invent.kde.org/utilities/kwi), a Linux terminal based on libghostty-vt, Qt Quick and KDE Frameworks.
 
 ![kwiNG with Chocula, the traditional menu and horizontal labels in the left sidebar](docs/kwing.png)
