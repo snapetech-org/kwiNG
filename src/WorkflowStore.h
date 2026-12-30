@@ -15,7 +15,7 @@ namespace Kwi::WorkflowStore
 {
 // Store only user-authored text and explicit SSH destinations. No credentials,
 // input history or automatically captured terminal output enter this store.
-enum class Kind { Snippets, Hosts, SerialProfiles, OutputWatchRecipes, MacroRecipes };
+enum class Kind { Snippets, Hosts, SerialProfiles, OutputWatchRecipes, MacroRecipes, TunnelRecipes };
 constexpr qsizetype MaxText = 16384;
 [[nodiscard]] QVariantList entries(Kind kind);
 [[nodiscard]] bool save(Kind kind, const QString &name, const QString &value);
@@ -37,11 +37,16 @@ constexpr qsizetype MaxText = 16384;
 [[nodiscard]] bool saveComposedWatchRecipe(const QString &name, const QStringList &phrases, const QString &mode, bool repeat, const QString &revision);
 [[nodiscard]] QVariantList outputWatchRecipes();
 [[nodiscard]] QVariantList macroRecipes();
+[[nodiscard]] QVariantList tunnelRecipes();
 [[nodiscard]] QVariantList orderedMacroSteps(const QVariantList &steps);
 // Nullopt indicates incompatible or invalid declarations. Empty is a valid unparameterized recipe.
 [[nodiscard]] std::optional<QVariantMap> macroInputs(const QVariantList &steps);
 [[nodiscard]] bool saveMacroRecipe(const QString &name,const QVariantList &steps,const QString &revision);
 [[nodiscard]] bool removeMacroRecipe(const QString &name,const QString &revision);
+[[nodiscard]] bool saveTunnelRecipe(const QString &name, const QString &type, const QString &destination,
+                                    int listenPort, const QString &target, int targetPort, bool reconnect,
+                                    const QString &revision, const QString &sourcePath = {}, const QString &sourceRevision = {});
+[[nodiscard]] bool removeTunnelRecipe(const QString &name, const QString &revision);
 [[nodiscard]] bool saveOutputWatchRecipe(const QString &name, const QString &phrase, bool repeat, const QString &revision);
 [[nodiscard]] bool saveRegexWatchRecipe(const QString &name, const QString &pattern, bool repeat, const QString &revision);
 [[nodiscard]] bool removeOutputWatchRecipe(const QString &name, const QString &revision);

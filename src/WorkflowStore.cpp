@@ -46,6 +46,7 @@ QString path(Kind kind)
     case Kind::SerialProfiles: filename = QStringLiteral("serial-profiles-v1.json"); break;
     case Kind::OutputWatchRecipes: filename = QStringLiteral("output-watch-recipes-v1.json"); break;
     case Kind::MacroRecipes: filename = QStringLiteral("macro-recipes-v1.json"); break;
+    case Kind::TunnelRecipes: filename = QStringLiteral("tunnel-recipes-v1.json"); break;
     }
     return directory.isEmpty() ? QString{} : QDir(directory).filePath(filename);
 }
@@ -62,6 +63,58 @@ std::optional<QJsonObject> serialProfile(const QString &value)
             object.value(QStringLiteral("dataBits")).toInt(-1), object.value(QStringLiteral("stopBits")).toInt(-1),
             object.value(QStringLiteral("parity")).toString(), object.value(QStringLiteral("flow")).toString())) return std::nullopt;
     return object;
+}
+
+std::optional<QJsonObject> tunnelRecipe(const QString &value)
+{
+    if (value.size() > 4096) return std::nullopt;
+    const auto document = QJsonDocument::fromJson(value.toUtf8());
+    if (!document.isObject()) return std::nullopt;
+    const auto object = document.object();
+    const auto type = object.value(QStringLiteral("type")).toString();
+    const auto destination = object.value(QStringLiteral("destination")).toString();
+    const auto listenPort = object.value(QStringLiteral("listenPort")).toInt(-1);
+    const auto target = object.value(QStringLiteral("target")).toString();
+    const auto targetPort = object.value(QStringLiteral("targetPort")).toInt(-1);
+    const bool sourcePath = object.contains(QStringLiteral("sourcePath"));
+    const bool sourceRevision = object.contains(QStringLiteral("sourceRevision"));
+    if ((object.size() != 6 && object.size() != 8) || sourcePath != sourceRevision
+        || !object.value(QStringLiteral("type")).isString()
+        || !object.value(QStringLiteral("destination")).isString()
+        || !object.value(QStringLiteral("listenPort")).isDouble()
+        || !object.value(QStringLiteral("target")).isString()
+        || !object.value(QStringLiteral("targetPort")).isDouble()
+        || !object.value(QStringLiteral("reconnect")).isBool()
+        || (type != QLatin1String("local") && type != QLatin1String("socks") && type != QLatin1String("reverse"))
+        || !validDestination(destination) || listenPort < 1 || listenPort > 65535) return std::nullopt;
+    if (type == QLatin1String("socks")) {
+        if (!target.isEmpty() || targetPort != 0) return std::nullopt;
+    } else if (!validDestination(target) || target.contains(QLatin1Char('@')) || targetPort < 1 || targetPort > 65535) {
+        return std::nullopt;
+    }
+    if (sourcePath) {
+        static const QRegularExpression revisionPattern(QStringLiteral("\\A[a-f0-9]{64}\\z"));
+        if (!object.value(QStringLiteral("sourcePath")).isString()
+            || !QDir::isAbsolutePath(object.value(QStringLiteral("sourcePath")).toString())
+            || object.value(QStringLiteral("sourcePath")).toString().size() > 4096
+            || !object.value(QStringLiteral("sourceRevision")).isString()
+            || !revisionPattern.match(object.value(QStringLiteral("sourceRevision")).toString()).hasMatch()) return std::nullopt;
+    }
+    return object;
+}
+
+QJsonObject portableEntries(Kind kind, const QJsonObject &records)
+{
+    if (kind != Kind::TunnelRecipes) return records;
+    QJsonObject result = records;
+    for (auto it = result.begin(); it != result.end(); ++it) {
+        const auto recipe = QJsonDocument::fromJson(it.value().toString().toUtf8()).object();
+        auto portable = recipe;
+        portable.remove(QStringLiteral("sourcePath"));
+        portable.remove(QStringLiteral("sourceRevision"));
+        it.value() = QString::fromUtf8(QJsonDocument(portable).toJson(QJsonDocument::Compact));
+    }
+    return result;
 }
 
 std::optional<QJsonObject> watchRecipe(const QString &value)
@@ -150,6 +203,7 @@ bool validValue(Kind kind, const QString &value)
     case Kind::SerialProfiles: return serialProfile(value).has_value();
     case Kind::OutputWatchRecipes: return watchRecipe(value).has_value();
     case Kind::MacroRecipes: return macroRecipe(value).has_value();
+    case Kind::TunnelRecipes: return tunnelRecipe(value).has_value();
     }
     return false;
 }
@@ -254,6 +308,7 @@ QString kindName(Kind kind)
     case Kind::SerialProfiles: return QStringLiteral("serial-framing");
     case Kind::OutputWatchRecipes: return QStringLiteral("output-watch-recipes");
     case Kind::MacroRecipes: return QStringLiteral("macro-recipes");
+    case Kind::TunnelRecipes: return QStringLiteral("tunnel-recipes");
     }
     return {};
 }
@@ -269,7 +324,7 @@ QString portablePath(const QUrl &url)
     const QString canonicalParent = QFileInfo(info.absolutePath()).canonicalFilePath();
     if (canonicalParent.isEmpty()) return {};
     const QString resolved = QDir(canonicalParent).filePath(info.fileName());
-    for (const auto stored : {Kind::Snippets, Kind::Hosts, Kind::SerialProfiles, Kind::OutputWatchRecipes, Kind::MacroRecipes}) {
+    for (const auto stored : {Kind::Snippets, Kind::Hosts, Kind::SerialProfiles, Kind::OutputWatchRecipes, Kind::MacroRecipes, Kind::TunnelRecipes}) {
         const QFileInfo internal(path(stored));
         if (!internal.fileName().isEmpty()
             && (clean == internal.absoluteFilePath() || resolved == internal.canonicalFilePath()
@@ -636,7 +691,8 @@ bool exportFile(Kind kind, const QUrl &url)
     if (!records || name.isEmpty() || QFileInfo(name).isSymLink()
         || (QFileInfo::exists(name) && !QFileInfo(name).isFile())) return false;
     QJsonObject document{{QStringLiteral("format"), QStringLiteral("kwing-workflow")},
-        {QStringLiteral("version"), 1}, {QStringLiteral("kind"), kindName(kind)}, {QStringLiteral("entries"), *records}};
+        {QStringLiteral("version"), 1}, {QStringLiteral("kind"), kindName(kind)},
+        {QStringLiteral("entries"), portableEntries(kind, *records)}};
     if (kind == Kind::Snippets) {
         const auto metadata = readSnippetMetadata();
         if (!metadata.isEmpty()) document.insert(QStringLiteral("snippetMetadata"), metadata);
@@ -653,9 +709,10 @@ QByteArray portableEntry(Kind kind,const QString &name)
 {
     const auto entries=load(kind);
     if(!entries||!entries->contains(name))return {};
+    const auto portable = portableEntries(kind, QJsonObject{{name, entries->value(name)}});
     QJsonObject document{{QStringLiteral("format"),QStringLiteral("kwing-workflow")},
         {QStringLiteral("version"),1},{QStringLiteral("kind"),kindName(kind)},
-        {QStringLiteral("entries"),QJsonObject{{name,entries->value(name)}}}};
+        {QStringLiteral("entries"),portable}};
     if (kind == Kind::Snippets) {
         const auto metadata = readSnippetMetadata();
         if (metadata.contains(name)) document.insert(QStringLiteral("snippetMetadata"), QJsonObject{{name, metadata.value(name)}});
@@ -1050,7 +1107,10 @@ QVariantList namedRecipes(Kind kind)
     if (!records) return recipes;
     for (auto it = records->constBegin(); it != records->constEnd(); ++it) {
         const auto value = it.value().toString();
-        const auto decoded = kind == Kind::SerialProfiles ? serialProfile(value) : kind == Kind::MacroRecipes ? macroRecipe(value) : watchRecipe(value);
+        const auto decoded = kind == Kind::SerialProfiles ? serialProfile(value)
+            : kind == Kind::MacroRecipes ? macroRecipe(value)
+            : kind == Kind::TunnelRecipes ? tunnelRecipe(value)
+                                          : watchRecipe(value);
         if (!decoded) return {};
         auto recipe = decoded->toVariantMap();
         if(kind==Kind::MacroRecipes){
@@ -1171,6 +1231,7 @@ QVariantList orderedMacroSteps(const QVariantList &steps)
 }
 
 QVariantList macroRecipes(){return namedRecipes(Kind::MacroRecipes);}
+QVariantList tunnelRecipes() { return namedRecipes(Kind::TunnelRecipes); }
 bool saveMacroRecipe(const QString &name,const QVariantList &steps,const QString &revision)
 {
     return saveRecipe(Kind::MacroRecipes,name,{{QStringLiteral("steps"),QJsonArray::fromVariantList(steps)}},revision);
@@ -1178,6 +1239,25 @@ bool saveMacroRecipe(const QString &name,const QVariantList &steps,const QString
 bool removeMacroRecipe(const QString &name,const QString &revision)
 {
     return removeRecipe(Kind::MacroRecipes,name,revision);
+}
+
+bool saveTunnelRecipe(const QString &name, const QString &type, const QString &destination, int listenPort,
+                      const QString &target, int targetPort, bool reconnect, const QString &revision,
+                      const QString &sourcePath, const QString &sourceRevision)
+{
+    QJsonObject recipe{{QStringLiteral("type"), type}, {QStringLiteral("destination"), destination},
+        {QStringLiteral("listenPort"), listenPort}, {QStringLiteral("target"), target},
+        {QStringLiteral("targetPort"), targetPort}, {QStringLiteral("reconnect"), reconnect}};
+    if (!sourcePath.isEmpty() || !sourceRevision.isEmpty()) {
+        recipe.insert(QStringLiteral("sourcePath"), sourcePath);
+        recipe.insert(QStringLiteral("sourceRevision"), sourceRevision);
+    }
+    return saveRecipe(Kind::TunnelRecipes, name, recipe, revision);
+}
+
+bool removeTunnelRecipe(const QString &name, const QString &revision)
+{
+    return removeRecipe(Kind::TunnelRecipes, name, revision);
 }
 
 QVariantList outputWatchRecipes() { return namedRecipes(Kind::OutputWatchRecipes); }

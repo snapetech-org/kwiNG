@@ -1046,6 +1046,7 @@ std::optional<WorkflowStore::Kind> portableWorkflowKind(const QString &kind)
     if (kind == QLatin1String("serial")) return Kind::SerialProfiles;
     if (kind == QLatin1String("watches")) return Kind::OutputWatchRecipes;
     if (kind == QLatin1String("macros")) return Kind::MacroRecipes;
+    if (kind == QLatin1String("tunnels")) return Kind::TunnelRecipes;
     return {};
 }
 }

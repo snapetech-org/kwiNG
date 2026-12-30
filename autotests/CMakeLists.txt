@@ -26,6 +26,9 @@ add_test(NAME workflowfeatures COMMAND ${DBUS_RUN_SESSION_EXECUTABLE} -- $<TARGE
     paneLookupUsesStableIdentity tabOrganizationAndSafeReopen managedTunnelLifecycle remoteFileUrlAndQueuePolicy commandTimelineSemantics remoteSystemSnapshotPolicy sshAgentPolicy credentialVaultPolicy teamRelayPolicy continuousProfileSync savedAccountPolicy projectIntegrationPolicy tmuxControlPolicy sandboxExtensionPolicy sessionSharingPolicy workflowStoreAndDraftPolicy workspaceReviewAndRestore
     crossPaneSearchAndOneShotWatch groupInputPreflight groupInputSubmit groupInputKeyboardBroadcast recordingPrivacyAndReplay marksAndExitWatch localFileReviewAndConflict outputRulePrivacyAndCooldown workflowImportReview runbookExecutionRecovery runbookGraphRollback runbookParametersAndParallel localSystemSnapshot sixelPreferenceAppliesToExistingSessions)
 set_tests_properties(workflowfeatures PROPERTIES TIMEOUT 60 LABELS "integration;workflow" ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+add_test(NAME sessionmodel-managedTunnelRecipes COMMAND ${DBUS_RUN_SESSION_EXECUTABLE} --config-file=${private_bus_config}
+    -- $<TARGET_FILE:sessionmodeltest> managedTunnelRecipes)
+set_tests_properties(sessionmodel-managedTunnelRecipes PROPERTIES TIMEOUT 30 LABELS "integration;workflow;tunnels" ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 add_test(NAME sessionmodel-confirmMultipleTabsBeforeClose COMMAND ${DBUS_RUN_SESSION_EXECUTABLE} -- $<TARGET_FILE:sessionmodeltest> confirmsMultipleTabsBeforeClosingWindow)
 set_tests_properties(sessionmodel-confirmMultipleTabsBeforeClose PROPERTIES TIMEOUT 60 LABELS "integration;application" ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 add_test(NAME sessionmodel-batchClosePreservesPinnedTabs COMMAND ${DBUS_RUN_SESSION_EXECUTABLE} -- $<TARGET_FILE:sessionmodeltest> closesOtherAndFollowingTabsPreservingPins)

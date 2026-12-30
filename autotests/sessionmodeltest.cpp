@@ -86,6 +86,7 @@ private Q_SLOTS:
     void desktopWallpaperRequirementTracksPresets();
     void tabOrganizationAndSafeReopen();
     void managedTunnelLifecycle();
+    void managedTunnelRecipes();
     void remoteFileUrlAndQueuePolicy();
     void commandTimelineSemantics();
     void commandCompletionAttention();
@@ -3955,6 +3956,174 @@ exec /bin/sleep 60
     QVERIFY(!failed.value(QStringLiteral("reason")).toString().isEmpty());
     QVERIFY(manager.forget(failed.value(QStringLiteral("id")).toString()));
     QVERIFY(manager.entries().isEmpty());
+}
+
+void TabModelTest::managedTunnelRecipes()
+{
+    const QString localName = QStringLiteral("Tunnel recipe %1").arg(QUuid::createUuid().toString(QUuid::WithoutBraces));
+    ManagedTunnels manager;
+    QVERIFY(manager.saveRecipe(localName, QStringLiteral("local"), QStringLiteral("fixture"), 21888,
+                               QStringLiteral("localhost"), 80, true, {}));
+    auto recipes = manager.recipes();
+    auto local = std::find_if(recipes.cbegin(), recipes.cend(), [&localName](const QVariant &entry) {
+        return entry.toMap().value(QStringLiteral("name")).toString() == localName;
+    });
+    QVERIFY(local != recipes.cend());
+    auto saved = local->toMap();
+    QCOMPARE(saved.value(QStringLiteral("name")).toString(), localName);
+    QCOMPARE(saved.value(QStringLiteral("type")).toString(), QStringLiteral("local"));
+    QVERIFY(saved.value(QStringLiteral("reconnect")).toBool());
+    QVERIFY(!manager.saveRecipe(localName, QStringLiteral("reverse"), QStringLiteral("fixture"), 21888,
+                                QStringLiteral("localhost"), 80, false, {}));
+    const auto originalRevision = saved.value(QStringLiteral("revision")).toString();
+    QVERIFY(manager.saveRecipe(localName, QStringLiteral("local"), QStringLiteral("fixture"), 21888,
+                               QStringLiteral("localhost"), 81, true, originalRevision));
+    recipes = manager.recipes();
+    local = std::find_if(recipes.cbegin(), recipes.cend(), [&localName](const QVariant &entry) {
+        return entry.toMap().value(QStringLiteral("name")).toString() == localName;
+    });
+    QVERIFY(local != recipes.cend());
+    saved = local->toMap();
+    QCOMPARE(saved.value(QStringLiteral("targetPort")).toInt(), 81);
+    QVERIFY(!manager.removeRecipe(localName, originalRevision));
+    const auto portable = WorkflowStore::portableEntry(WorkflowStore::Kind::TunnelRecipes, localName);
+    QVERIFY(!portable.isEmpty());
+    auto portableReview = WorkflowStore::reviewImportBytes(WorkflowStore::Kind::TunnelRecipes, portable);
+    QVERIFY(portableReview.value(QStringLiteral("valid")).toBool());
+    QCOMPARE(portableReview.value(QStringLiteral("entries")).toList().first().toMap().value(QStringLiteral("status")).toString(),
+             QStringLiteral("same"));
+    QVERIFY(WorkflowStore::importBytes(WorkflowStore::Kind::TunnelRecipes, portable,
+                                       portableReview.value(QStringLiteral("revision")).toString(), {localName}, false));
+
+    QTemporaryDir source;
+    QVERIFY(source.isValid());
+    QFile root(source.filePath(QStringLiteral("config")));
+    QFile included(source.filePath(QStringLiteral("tunnels.conf")));
+    const auto markerPath = source.filePath(QStringLiteral("match-command-ran"));
+    const auto rootBytes = QByteArray("Host tunnel-box\nInclude ") + QFile::encodeName(included.fileName())
+        + QByteArray("\nMatch exec \"touch ")
+        + QFile::encodeName(markerPath) + QByteArray("\"\n");
+    QVERIFY(included.open(QIODevice::WriteOnly));
+    const QByteArray forwarding = "Host tunnel-box\n"
+        "LocalForward 18080 localhost:80\n"
+        "DynamicForward 11080\n"
+        "RemoteForward 19000 localhost:22\n"
+        "LocalForward 0.0.0.0:18888 localhost:80\n";
+    QCOMPARE(included.write(forwarding), forwarding.size());
+    included.close();
+    QVERIFY(root.open(QIODevice::WriteOnly));
+    QCOMPARE(root.write(rootBytes), rootBytes.size());
+    root.close();
+
+    const auto sourceUrl = QUrl::fromLocalFile(root.fileName());
+    const auto choices = manager.reviewOpenSshForwards(sourceUrl, {});
+    QVERIFY(!choices.value(QStringLiteral("valid")).toBool());
+    QCOMPARE(choices.value(QStringLiteral("profiles")).toList().size(), 1);
+    const auto alias = choices.value(QStringLiteral("profiles")).toList().first().toMap().value(QStringLiteral("id")).toString();
+    const auto review = manager.reviewOpenSshForwards(sourceUrl, alias);
+    QVERIFY(review.value(QStringLiteral("valid")).toBool());
+    const auto forwards = review.value(QStringLiteral("forwards")).toList();
+    QCOMPARE(forwards.size(), 3);
+    QCOMPARE(forwards.at(0).toMap().value(QStringLiteral("type")).toString(), QStringLiteral("local"));
+    QCOMPARE(forwards.at(1).toMap().value(QStringLiteral("type")).toString(), QStringLiteral("reverse"));
+    QCOMPARE(forwards.at(2).toMap().value(QStringLiteral("type")).toString(), QStringLiteral("socks"));
+    QVERIFY(review.value(QStringLiteral("omittedFields")).toStringList().join(QLatin1Char('\n')).contains(QStringLiteral("loopback TCP")));
+    const auto importedName = QStringLiteral("Imported forward %1").arg(QUuid::createUuid().toString(QUuid::WithoutBraces));
+    QVERIFY(manager.saveReviewedOpenSshForward(sourceUrl, review.value(QStringLiteral("revision")).toString(), alias,
+                                               forwards.first().toMap().value(QStringLiteral("id")).toString(), importedName));
+    recipes = manager.recipes();
+    const auto imported = std::find_if(recipes.cbegin(), recipes.cend(), [&importedName](const QVariant &entry) {
+        return entry.toMap().value(QStringLiteral("name")).toString() == importedName;
+    });
+    QVERIFY(imported != recipes.cend());
+    const auto importedRecipe = *imported;
+    QVERIFY(!importedRecipe.toMap().value(QStringLiteral("sourcePath")).toString().isEmpty());
+    const auto portableImported = QJsonDocument::fromJson(
+        WorkflowStore::portableEntry(WorkflowStore::Kind::TunnelRecipes, importedName)).object()
+                                       .value(QStringLiteral("entries")).toObject().value(importedName).toString();
+    const auto portableFields = QJsonDocument::fromJson(portableImported.toUtf8()).object();
+    QVERIFY(!portableFields.contains(QStringLiteral("sourcePath")));
+    QVERIFY(!portableFields.contains(QStringLiteral("sourceRevision")));
+    const auto reverseName = QStringLiteral("Imported reverse %1").arg(QUuid::createUuid().toString(QUuid::WithoutBraces));
+    QVERIFY(manager.saveReviewedOpenSshForward(sourceUrl, review.value(QStringLiteral("revision")).toString(), alias,
+                                               forwards.at(1).toMap().value(QStringLiteral("id")).toString(), reverseName));
+
+    QTemporaryDir executable;
+    QVERIFY(executable.isValid());
+    QFile script(executable.filePath(QStringLiteral("ssh")));
+    QVERIFY(script.open(QIODevice::WriteOnly));
+    const QByteArray provider = R"SH(#!/bin/sh
+socket=
+control=
+while [ "$#" -gt 0 ]; do
+    printf '%s\n' "$1" >> "$KWI_TUNNEL_ARGS"
+    case "$1" in
+        -S) shift; socket="$1"; printf '%s\n' "$1" >> "$KWI_TUNNEL_ARGS";;
+        -O) shift; control="$1"; printf '%s\n' "$1" >> "$KWI_TUNNEL_ARGS";;
+    esac
+    shift
+done
+[ -n "$socket" ] || exit 10
+if [ "$control" = forward ]; then
+    [ -f "$socket" ] || exit 11
+    exit 0
+fi
+: > "$socket"
+exec /bin/sleep 60
+)SH";
+    QCOMPARE(script.write(provider), provider.size());
+    script.close();
+    QVERIFY(script.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner));
+    const auto oldPath = qgetenv("PATH");
+    const auto oldArgs = qgetenv("KWI_TUNNEL_ARGS");
+    const auto restore = qScopeGuard([oldPath, oldArgs] { qputenv("PATH", oldPath); qputenv("KWI_TUNNEL_ARGS", oldArgs); });
+    QByteArray testPath = executable.path().toUtf8() + QByteArray(":");
+    testPath.append(oldPath);
+    qputenv("PATH", testPath);
+    const QString argumentLog = executable.filePath(QStringLiteral("args.log"));
+    qputenv("KWI_TUNNEL_ARGS", QFile::encodeName(argumentLog));
+    ManagedTunnels reloaded;
+    QVERIFY(reloaded.startRecipe(importedName, false));
+    QTRY_VERIFY_WITH_TIMEOUT(reloaded.entries().first().toMap().value(QStringLiteral("established")).toBool(), 5000);
+    QFile argumentFile(argumentLog);
+    QVERIFY(argumentFile.open(QIODevice::ReadOnly));
+    const auto launchArguments = argumentFile.readAll();
+    QVERIFY(launchArguments.contains(QFile::encodeName(QProcess::nullDevice())));
+    QVERIFY(!QFileInfo::exists(markerPath));
+    const auto activeId = reloaded.entries().first().toMap().value(QStringLiteral("id")).toString();
+    QVERIFY(reloaded.stop(activeId));
+    QTRY_COMPARE_WITH_TIMEOUT(reloaded.activeCount(), 0, 5000);
+    QVERIFY(reloaded.forget(activeId));
+    QVERIFY(!reloaded.startRecipe(reverseName, false));
+    QVERIFY(reloaded.error().contains(QStringLiteral("Review reverse"), Qt::CaseInsensitive));
+    QVERIFY(reloaded.startRecipe(reverseName, true));
+    QTRY_VERIFY_WITH_TIMEOUT(reloaded.entries().first().toMap().value(QStringLiteral("established")).toBool(), 5000);
+    const auto reverseId = reloaded.entries().first().toMap().value(QStringLiteral("id")).toString();
+    QVERIFY(reloaded.stop(reverseId));
+    QTRY_COMPARE_WITH_TIMEOUT(reloaded.activeCount(), 0, 5000);
+    QVERIFY(reloaded.forget(reverseId));
+
+    QFile changedIncluded(included.fileName());
+    QVERIFY(changedIncluded.open(QIODevice::WriteOnly | QIODevice::Truncate));
+    const QByteArray changedConfig = "Host tunnel-box\nLocalForward 18080 localhost:81\n";
+    QCOMPARE(changedIncluded.write(changedConfig), changedConfig.size());
+    changedIncluded.close();
+    QVERIFY(!reloaded.startRecipe(importedName, false));
+    QVERIFY(reloaded.error().contains(QStringLiteral("changed"), Qt::CaseInsensitive));
+    QVERIFY(!reloaded.startRecipe(reverseName, true));
+    QVERIFY(reloaded.removeRecipe(importedName, importedRecipe.toMap().value(QStringLiteral("revision")).toString()));
+    recipes = reloaded.recipes();
+    const auto reverseRecipe = std::find_if(recipes.cbegin(), recipes.cend(), [&reverseName](const QVariant &entry) {
+        return entry.toMap().value(QStringLiteral("name")).toString() == reverseName;
+    });
+    QVERIFY(reverseRecipe != recipes.cend());
+    QVERIFY(reloaded.removeRecipe(reverseName, reverseRecipe->toMap().value(QStringLiteral("revision")).toString()));
+    recipes = reloaded.recipes();
+    local = std::find_if(recipes.cbegin(), recipes.cend(), [&localName](const QVariant &entry) {
+        return entry.toMap().value(QStringLiteral("name")).toString() == localName;
+    });
+    QVERIFY(local != recipes.cend());
+    QVERIFY(reloaded.removeRecipe(localName, local->toMap().value(QStringLiteral("revision")).toString()));
 }
 
 void TabModelTest::tabOrganizationAndSafeReopen()
