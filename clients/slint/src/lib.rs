@@ -3,6 +3,13 @@
 slint::include_modules!();
 use slint::Model;
 
+#[cfg(target_os = "android")]
+thread_local! {
+    static ANDROID_MAIN_WINDOW: std::cell::RefCell<Option<slint::Weak<MainWindow>>> = const {
+        std::cell::RefCell::new(None)
+    };
+}
+
 mod action_catalog;
 mod appearance;
 #[cfg(not(target_arch = "wasm32"))]
@@ -34,6 +41,9 @@ pub fn run() {
     let window = MainWindow::new().expect("failed to create kwiNG window");
     initialize_window(&window);
 
+    #[cfg(target_os = "android")]
+    ANDROID_MAIN_WINDOW.with_borrow_mut(|main_window| *main_window = Some(window.as_weak()));
+
     #[cfg(not(target_arch = "wasm32"))]
     let _native_session_timer = match run_native_terminal(&window) {
         Ok(timer) => Some(timer),
@@ -46,9 +56,39 @@ pub fn run() {
     #[cfg(target_arch = "wasm32")]
     let _web_session_timer = run_web_terminal(&window);
 
-    if let Err(error) = window.run() {
+    let run_result = window.run();
+
+    #[cfg(target_os = "android")]
+    ANDROID_MAIN_WINDOW.with_borrow_mut(|main_window| main_window.take());
+
+    if let Err(error) = run_result {
         eprintln!("kwiNG Slint client stopped: {error}");
     }
+}
+
+#[cfg(target_os = "android")]
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_io_github_snapetech_1org_kwing_MainActivity_nativeBackPressed(
+    _env: *mut jni::sys::JNIEnv,
+    _class: jni::sys::jclass,
+) {
+    let _ = slint::invoke_from_event_loop(|| {
+        ANDROID_MAIN_WINDOW.with_borrow(|main_window| {
+            let Some(window) = main_window.as_ref().and_then(slint::Weak::upgrade) else {
+                return;
+            };
+            window
+                .window()
+                .dispatch_event(slint::platform::WindowEvent::KeyPressed {
+                    text: slint::platform::Key::Escape.into(),
+                });
+            window
+                .window()
+                .dispatch_event(slint::platform::WindowEvent::KeyReleased {
+                    text: slint::platform::Key::Escape.into(),
+                });
+        });
+    });
 }
 
 pub(crate) fn initialize_window(window: &MainWindow) {
