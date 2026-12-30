@@ -21,10 +21,13 @@ channels below follow [slskdN](https://github.com/snapetech-org/slskdN),
 | Debian and Ubuntu / PPA | The [Debian workflow](../.github/workflows/deb.yml) creates amd64 bundles for Debian forky and Ubuntu 26.10 (stonking). Each includes the Ghostty and Kirigami packages required at runtime. The [Launchpad PPA](https://launchpad.net/~keefshape/+archive/ubuntu/kwing) targets Ubuntu 26.10. Ubuntu 26.04 has an older Qt and KDE Frameworks stack. |
 | Snap Store | `kwing` is registered. The [Snap recipe](../packaging/snap/snap/snapcraft.yaml) needs a tested core24 AppDir, a Snap Store upload credential, and [classic confinement approval](https://documentation.ubuntu.com/security/security-features/privilege-restriction/snap-confinement/) to launch the host shell and its commands. |
 | AppImage | The [AppImage recipe](../packaging/appimage/) bundles Qt, KDE Frameworks, and Ghostty for x86_64 desktop hosts running glibc 2.43 or newer. CI tests the image in Debian forky and Ubuntu 26.10. |
+| Slint cross-platform test builds | The [Slint workflow](../.github/workflows/slint-clients.yml) builds Linux, Windows, macOS, Android, iOS, WebAssembly, LG webOS, and Amazon Vega outputs; the [BSD workflow](../.github/workflows/slint-bsd.yml) builds FreeBSD, NetBSD, and OpenBSD. CI artifacts are for validation and are not signed store releases. Samsung Tizen packaging still needs a configured TV certificate profile. |
 
 Container registries and server catalogs in the Snapetech projects target
-headless services. Windows, macOS, and mobile stores require separate ports
-and tested artifacts.
+headless services. The Slint ports exist across desktop, mobile, browser, and
+TV platforms; signed store packages, platform-specific install and upgrade
+checks, assistive-technology qualification, and physical-device evidence remain
+open as tracked in the [Slint port status](../clients/slint/PORTING.md).
 
 ## Tagged releases
 
