@@ -77,6 +77,10 @@ fn save_recovery_snapshot() {
         if pending.get() {
             return;
         }
+        if !crate::appearance::workspace_recovery_enabled() {
+            workspace_sets::clear_recovery();
+            return;
+        }
         let windows = capture_windows();
         if windows.is_empty() {
             workspace_sets::clear_recovery();
@@ -84,6 +88,20 @@ fn save_recovery_snapshot() {
             let _ = workspace_sets::save_recovery(&windows);
         }
     });
+}
+
+pub fn set_workspace_recovery_enabled(window: &MainWindow, enabled: bool) -> bool {
+    if !crate::appearance::save_workspace_recovery_enabled(enabled) {
+        return false;
+    }
+    if enabled {
+        save_recovery_snapshot();
+    } else {
+        RECOVERY_PENDING.with(|pending| pending.set(false));
+        workspace_sets::clear_recovery();
+        window.set_workspace_recovery_visible(false);
+    }
+    true
 }
 
 fn refresh_saved_workspace_sets(window: &MainWindow) {
@@ -502,9 +520,15 @@ fn run_with_layout(
     use crate::session::spawn_local_shell;
     use crate::session::{AuthenticationMethod, spawn_ssh_session};
 
-    let pending_recovery = if restore_layout.is_none() && capture_windows().is_empty() {
+    let pending_recovery = if restore_layout.is_none()
+        && capture_windows().is_empty()
+        && crate::appearance::workspace_recovery_enabled()
+    {
         workspace_sets::load_recovery()
     } else {
+        if !crate::appearance::workspace_recovery_enabled() {
+            workspace_sets::clear_recovery();
+        }
         None
     };
     if pending_recovery.is_some() {

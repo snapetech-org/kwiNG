@@ -73,6 +73,18 @@ pub(crate) fn initialize_window(window: &MainWindow) {
     window.on_save_font(appearance::save);
     window.set_app_shortcuts(appearance::load_app_shortcuts());
     window.on_save_app_shortcuts(appearance::save_app_shortcuts);
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        window.set_workspace_recovery_supported(true);
+        window.set_workspace_recovery_enabled(appearance::workspace_recovery_enabled());
+        let recovery_window = window.as_weak();
+        window.on_save_workspace_recovery_enabled(move |enabled| {
+            let Some(window) = recovery_window.upgrade() else {
+                return false;
+            };
+            native_workspace::set_workspace_recovery_enabled(&window, enabled)
+        });
+    }
     let save_named_profile_window = window.as_weak();
     window.on_save_named_settings_profile(move |name, replace| {
         let Some(window) = save_named_profile_window.upgrade() else {
@@ -831,6 +843,42 @@ mod accessibility_tests {
                 "{label} control in Slint accessibility tree"
             );
         }
+    }
+
+    #[test]
+    fn workspace_recovery_setting_is_searchable_and_accessible_on_native_clients() {
+        i_slint_backend_testing::init_no_event_loop();
+
+        let window = MainWindow::new().expect("create workspace recovery settings test window");
+        window.set_workspace_recovery_supported(true);
+        window.set_settings_visible(true);
+        window.set_settings_search_query("recovery privacy".into());
+
+        assert_eq!(
+            accessible_id_at_any_settings_scroll(
+                &window,
+                "Offer workspace recovery on next launch"
+            )
+            .as_deref(),
+            Some("settings-workspace-recovery")
+        );
+        let recovery = ElementHandle::find_by_accessible_label(
+            &window,
+            "Offer workspace recovery on next launch",
+        )
+        .next()
+        .expect("workspace recovery checkbox in the Slint accessibility tree");
+        assert_eq!(recovery.accessible_role(), Some(AccessibleRole::Checkbox));
+        assert_eq!(recovery.accessible_checked(), Some(true));
+        assert!(
+            ElementHandle::find_by_accessible_label(
+                &window,
+                "Application and terminal color theme"
+            )
+            .next()
+            .is_none(),
+            "recovery search should filter unrelated appearance settings"
+        );
     }
 
     #[test]

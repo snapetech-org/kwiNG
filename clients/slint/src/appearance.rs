@@ -60,6 +60,7 @@ const NAMED_SETTINGS_PROFILE_STORE_KEY: &str = "settings-profiles-v1";
 const NAMED_SETTINGS_PROFILE_VERSION: u8 = 1;
 const MAX_NAMED_SETTINGS_PROFILES: usize = 8;
 const MAX_SETTINGS_PROFILE_NAME_CHARS: usize = 48;
+const WORKSPACE_RECOVERY_STORE_KEY: &str = "workspace-recovery-enabled";
 
 #[derive(Clone, Debug, PartialEq, serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
@@ -321,6 +322,24 @@ pub fn save_settings_profile(profile: &SettingsProfile) -> bool {
         return false;
     };
     parse_settings_profile(&json).is_ok() && store::write("preferences-v2", &json)
+}
+
+pub fn workspace_recovery_enabled() -> bool {
+    parse_workspace_recovery_enabled(store::read(WORKSPACE_RECOVERY_STORE_KEY).as_deref())
+}
+
+fn parse_workspace_recovery_enabled(value: Option<&str>) -> bool {
+    match value {
+        None | Some("enabled") => true,
+        Some(_) => false,
+    }
+}
+
+pub fn save_workspace_recovery_enabled(enabled: bool) -> bool {
+    store::write(
+        WORKSPACE_RECOVERY_STORE_KEY,
+        if enabled { "enabled" } else { "disabled" },
+    )
 }
 
 fn valid_size(points: f32) -> bool {
@@ -618,6 +637,14 @@ mod tests {
         for size in [6.0, INITIAL_POINTS, 16.5, 72.0] {
             assert_eq!(parse_size(&size.to_string()), Some(size));
         }
+    }
+
+    #[test]
+    fn workspace_recovery_defaults_on_but_bad_values_fail_closed() {
+        assert!(parse_workspace_recovery_enabled(None));
+        assert!(parse_workspace_recovery_enabled(Some("enabled")));
+        assert!(!parse_workspace_recovery_enabled(Some("disabled")));
+        assert!(!parse_workspace_recovery_enabled(Some("unexpected")));
     }
 
     #[test]

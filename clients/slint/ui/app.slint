@@ -468,7 +468,11 @@ export component MainWindow inherits Window {
     in-out property <bool> workspace-set-replace-matching: false;
     in-out property <bool> workspace-recovery-visible: false;
     in-out property <string> workspace-recovery-message: "";
+    in-out property <bool> workspace-recovery-supported: false;
+    in-out property <bool> workspace-recovery-enabled: true;
+    in-out property <bool> workspace-recovery-save-failed: false;
     callback save-theme(string) -> bool;
+    callback save-workspace-recovery-enabled(bool) -> bool;
     callback load-locale() -> int;
     callback save-locale(int) -> bool;
     callback apply-terminal-theme(string);
@@ -481,10 +485,11 @@ export component MainWindow inherits Window {
     private property <bool> light-theme: root.theme-name == "Light";
     private property <bool> high-contrast-theme: root.theme-name == "High contrast";
     private property <bool> settings-appearance-matches: root.settings-query-matches(root.settings-search-query, @tr("Appearance") + " " + @tr("Application and terminal color theme") + " " + @tr("Application language") + " " + @tr("High contrast") + " appearance theme color dark light language locale contrast");
+    private property <bool> settings-recovery-matches: root.settings-query-matches(root.settings-search-query, @tr("Workspace recovery") + " " + @tr("Offer workspace recovery on next launch") + " workspace startup restore recovery privacy automatic snapshot");
     private property <bool> settings-profile-matches: root.settings-query-matches(root.settings-search-query, @tr("Appearance and keyboard settings profile JSON") + " " + @tr("Export") + " " + @tr("Copy JSON") + " " + @tr("Review import") + " " + @tr("Apply reviewed settings") + " settings appearance theme language profile preferences keyboard shortcut font size json transfer export copy review import apply named profile saved local replace");
     private property <bool> settings-layout-matches: root.settings-query-matches(root.settings-search-query, @tr("Saved pane layouts") + " " + @tr("Saved pane layout name") + " " + @tr("Transfer saved layouts") + " " + @tr("Name this layout") + " pane layout split workspace geometry tabs saved name select save open fresh remove export copy review import replace apply");
     private property <bool> settings-window-set-matches: root.settings-query-matches(root.settings-search-query, @tr("Saved window sets") + " " + @tr("Saved window set name") + " " + @tr("Transfer saved window sets") + " " + @tr("Name this window set") + " window set multi-window workspace layout name save open new remove export copy review import replace apply");
-    private property <bool> settings-search-has-results: root.settings-appearance-matches || root.settings-profile-matches || root.settings-layout-matches || (root.workspace-windows-supported && root.settings-window-set-matches);
+    private property <bool> settings-search-has-results: root.settings-appearance-matches || (root.workspace-recovery-supported && root.settings-recovery-matches) || root.settings-profile-matches || root.settings-layout-matches || (root.workspace-windows-supported && root.settings-window-set-matches);
     private property <color> app-background: root.high-contrast-theme ? #000000 : root.light-theme ? #f3f6f9 : #11151b;
     private property <color> terminal-background: root.high-contrast-theme ? #000000 : root.light-theme ? #f8fafc : #0d1117;
     private property <color> panel-background: root.high-contrast-theme ? #000000 : root.light-theme ? #ffffff : #171c24;
@@ -2797,6 +2802,43 @@ export component MainWindow inherits Window {
                             Text {
                                 visible: root.settings-appearance-matches && root.theme-save-failed;
                                 text: @tr("Theme is active but could not be saved on this device.");
+                                color: root.warning-color;
+                                wrap: word-wrap;
+                            }
+                        }
+                        if root.workspace-recovery-supported && root.settings-recovery-matches: VerticalLayout {
+                            spacing: 8px;
+                            Rectangle { height: 1px; background: root.border-color; }
+                            Text {
+                                text: @tr("Workspace recovery");
+                                color: root.primary-text;
+                                font-size: 14px;
+                                font-weight: 700;
+                            }
+                            Text {
+                                text: @tr("The app can save a small local snapshot of visible session layouts for the next launch. Disabling this clears the snapshot and stops future saves.");
+                                color: root.secondary-text;
+                                font-size: 12px;
+                                wrap: word-wrap;
+                            }
+                            CheckBox {
+                                text: @tr("Offer workspace recovery on next launch");
+                                accessible-id: "settings-workspace-recovery";
+                                accessible-label: @tr("Offer workspace recovery on next launch");
+                                checked <=> root.workspace-recovery-enabled;
+                                toggled => {
+                                    if (root.save-workspace-recovery-enabled(root.workspace-recovery-enabled)) {
+                                        root.workspace-recovery-save-failed = false;
+                                    } else {
+                                        root.workspace-recovery-enabled = !root.workspace-recovery-enabled;
+                                        root.workspace-recovery-save-failed = true;
+                                    }
+                                }
+                            }
+                            Text {
+                                visible: root.workspace-recovery-save-failed;
+                                accessible-id: "settings-workspace-recovery-error";
+                                text: @tr("Workspace recovery preference could not be saved on this device.");
                                 color: root.warning-color;
                                 wrap: word-wrap;
                             }

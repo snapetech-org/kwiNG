@@ -194,9 +194,13 @@ windows together, open a saved set as fresh windows, or remove it. Search for
 Set profiles can be exported, copied, reviewed and imported with an explicit
 choice to replace matching names. These files contain pane layouts and local
 shell markers only; they omit terminal output, SSH targets and credentials.
-The client also keeps a small local recovery snapshot of visible window layouts.
+The client keeps a small local recovery snapshot of visible session layouts.
 On the next launch, it offers to restore fresh local shells and disconnected
 SSH slots, or start a new workspace. It never resumes a remote connection.
+On native desktop, Android, and iOS builds, open **Settings → Workspace
+recovery** to turn this off; disabling it clears the current snapshot and
+stops future saves. This setting only controls automatic workspace recovery.
+Saved profiles and layouts keep their own explicit save and removal controls.
 
 To switch from a running native shell, check **Replace the current session**.
 The current shell continues running until the SSH server accepts both
