@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 SnapeTech contributors
 // SPDX-License-Identifier: GPL-3.0-only
 slint::include_modules!();
+use slint::Model;
 
 mod action_catalog;
 mod appearance;
@@ -289,6 +290,8 @@ fn install_action_callbacks(window: &MainWindow) {
             "ssh.key.import" => window.invoke_import_ssh_private_key(),
             "ssh.key.clear" => window.invoke_clear_ssh_private_key(),
             "workspace.tab.new" => window.invoke_new_workspace_tab(),
+            "workspace.tab.select-previous" => select_adjacent_workspace_tab(&window, -1),
+            "workspace.tab.select-next" => select_adjacent_workspace_tab(&window, 1),
             "workspace.tab.close" => {
                 let active_id = window.get_active_workspace_tab_id();
                 if active_id > 0 {
@@ -300,6 +303,17 @@ fn install_action_callbacks(window: &MainWindow) {
             _ => {}
         }
     });
+}
+
+fn select_adjacent_workspace_tab(window: &MainWindow, direction: i32) {
+    let next_index = window.get_active_workspace_tab_index() + direction;
+    if next_index < 0 {
+        return;
+    }
+    let tabs = window.get_workspace_tabs();
+    if let Some(tab) = tabs.row_data(next_index as usize) {
+        window.invoke_select_workspace_tab(tab.id);
+    }
 }
 
 fn update_review(window: &MainWindow, terminal: &terminal_core::TerminalCore) {
@@ -524,5 +538,39 @@ mod accessibility_tests {
             window.get_profile_transfer_json().as_str(),
             "{\"version\":1,\"profiles\":[]}"
         );
+    }
+
+    #[test]
+    fn action_palette_selects_the_adjacent_session_tab() {
+        i_slint_backend_testing::init_no_event_loop();
+
+        let window = MainWindow::new().expect("create Slint tab selection test window");
+        window.set_workspace_tabs_supported(true);
+        window.set_workspace_tabs(
+            std::rc::Rc::new(slint::VecModel::from(vec![
+                WorkspaceTab {
+                    id: 7,
+                    title: "First".into(),
+                    connected: true,
+                    active: true,
+                },
+                WorkspaceTab {
+                    id: 9,
+                    title: "Second".into(),
+                    connected: true,
+                    active: false,
+                },
+            ]))
+            .into(),
+        );
+        window.set_active_workspace_tab_index(0);
+        window.set_workspace_can_move_right(true);
+        let selected = std::rc::Rc::new(std::cell::Cell::new(0));
+        let selected_tab = std::rc::Rc::clone(&selected);
+        window.on_select_workspace_tab(move |id| selected_tab.set(id));
+        install_action_callbacks(&window);
+
+        window.invoke_run_workspace_action("workspace.tab.select-next".into());
+        assert_eq!(selected.get(), 9);
     }
 }

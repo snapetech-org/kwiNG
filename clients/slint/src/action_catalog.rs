@@ -146,6 +146,20 @@ const ACTIONS: &[ActionDefinition] = &[
         search_terms: "new session workspace terminal",
     },
     ActionDefinition {
+        id: "workspace.tab.select-previous",
+        label: "Select previous terminal tab",
+        description: "Activate the session tab immediately to the left.",
+        shortcut: "",
+        search_terms: "switch activate choose left back",
+    },
+    ActionDefinition {
+        id: "workspace.tab.select-next",
+        label: "Select next terminal tab",
+        description: "Activate the session tab immediately to the right.",
+        shortcut: "",
+        search_terms: "switch activate choose right forward",
+    },
+    ActionDefinition {
         id: "workspace.tab.close",
         label: "Close current terminal tab",
         description: "Review and confirm closing the current tab.",
@@ -328,24 +342,28 @@ impl ActionContext {
                     ""
                 },
             ),
-            "workspace.tab.move-left" => (
-                self.workspace_can_move_left && !self.connecting,
-                if self.connecting {
+            "workspace.tab.move-left" | "workspace.tab.select-previous" => (
+                self.workspace_tabs_supported && self.workspace_can_move_left && !self.connecting,
+                if !self.workspace_tabs_supported {
+                    "Session tabs are unavailable on this platform."
+                } else if self.connecting {
                     "Wait for the current connection attempt to finish."
                 } else if self.workspace_can_move_left {
                     ""
                 } else {
-                    "The current tab cannot move farther left right now."
+                    "There is no previous session tab."
                 },
             ),
-            "workspace.tab.move-right" => (
-                self.workspace_can_move_right && !self.connecting,
-                if self.connecting {
+            "workspace.tab.move-right" | "workspace.tab.select-next" => (
+                self.workspace_tabs_supported && self.workspace_can_move_right && !self.connecting,
+                if !self.workspace_tabs_supported {
+                    "Session tabs are unavailable on this platform."
+                } else if self.connecting {
                     "Wait for the current connection attempt to finish."
                 } else if self.workspace_can_move_right {
                     ""
                 } else {
-                    "The current tab cannot move farther right right now."
+                    "There is no next session tab."
                 },
             ),
             _ => (true, ""),
@@ -548,5 +566,33 @@ mod tests {
             ..selected
         };
         assert!(!search_with_context("clear imported private key", connecting)[0].enabled);
+    }
+
+    #[test]
+    fn tab_selection_actions_follow_workspace_edges() {
+        let context = ActionContext {
+            workspace_tabs_supported: true,
+            workspace_can_move_right: true,
+            ..ActionContext::default()
+        };
+        let previous = search_with_context("select previous tab", context)
+            .into_iter()
+            .next()
+            .expect("previous tab action");
+        assert_eq!(previous.id.as_str(), "workspace.tab.select-previous");
+        assert!(!previous.enabled);
+
+        let next = search_with_context("select next tab", context)
+            .into_iter()
+            .next()
+            .expect("next tab action");
+        assert_eq!(next.id.as_str(), "workspace.tab.select-next");
+        assert!(next.enabled);
+
+        let connecting = ActionContext {
+            connecting: true,
+            ..context
+        };
+        assert!(!search_with_context("select next tab", connecting)[0].enabled);
     }
 }

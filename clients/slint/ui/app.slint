@@ -186,6 +186,7 @@ export component MainWindow inherits Window {
     in property <bool> workspace-tabs-supported: false;
     in-out property <[WorkspaceTab]> workspace-tabs: [];
     in-out property <int> active-workspace-tab-id: 0;
+    in-out property <int> active-workspace-tab-index: 0;
     in-out property <bool> workspace-can-move-left: false;
     in-out property <bool> workspace-can-move-right: false;
     callback new-workspace-tab();
