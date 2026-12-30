@@ -85,6 +85,25 @@ fn capture_window_layout(workspace: &NativeWorkspace) -> Option<workspace_sets::
     })
 }
 
+fn workspace_set_save_status(saved_windows: usize, excluded_private_windows: usize) -> String {
+    if excluded_private_windows == 0 {
+        return "Saved the visible window layouts.".to_string();
+    }
+    let saved_noun = if saved_windows == 1 {
+        "window layout"
+    } else {
+        "window layouts"
+    };
+    let excluded_noun = if excluded_private_windows == 1 {
+        "private window"
+    } else {
+        "private windows"
+    };
+    format!(
+        "Saved {saved_windows} non-private {saved_noun}; excluded {excluded_private_windows} {excluded_noun}."
+    )
+}
+
 fn save_recovery_snapshot() {
     RECOVERY_PENDING.with(|pending| {
         if pending.get() {
@@ -654,14 +673,8 @@ fn run_with_layout(
             Ok(()) => {
                 refresh_saved_workspace_sets(&window);
                 window.set_selected_workspace_set(name.clone());
-                let status = if private_windows_excluded == 0 {
-                    "Saved the visible window layouts.".to_string()
-                } else {
-                    format!(
-                        "Saved {} non-private window layout(s); excluded {} private window(s).",
-                        saved_window_count, private_windows_excluded
-                    )
-                };
+                let status =
+                    workspace_set_save_status(saved_window_count, private_windows_excluded);
                 window.set_workspace_set_status(status.into());
             }
             Err(error) => window.set_workspace_set_status(error.into()),
@@ -2456,6 +2469,22 @@ mod tests {
         assert!(capture_window_layout(&workspace).is_none());
         assert!(workspace.set_active_private_session(false));
         assert!(capture_window_layout(&workspace).is_some());
+    }
+
+    #[test]
+    fn workspace_set_save_status_describes_private_window_exclusions() {
+        assert_eq!(
+            workspace_set_save_status(1, 0),
+            "Saved the visible window layouts."
+        );
+        assert_eq!(
+            workspace_set_save_status(1, 1),
+            "Saved 1 non-private window layout; excluded 1 private window."
+        );
+        assert_eq!(
+            workspace_set_save_status(2, 3),
+            "Saved 2 non-private window layouts; excluded 3 private windows."
+        );
     }
 
     #[test]
