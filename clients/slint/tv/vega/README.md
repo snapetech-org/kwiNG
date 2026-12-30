@@ -20,11 +20,12 @@ tv/vega/package.sh
 
 Set `VEGA_CLI` to use a CLI outside `PATH`, or set `KWING_WEB_SOURCE` to use a
 browser bundle in another directory. The packages are copied to
-`clients/slint/tv/vega/build/`. The hosted workflow installs the vendor SDK and
-uploads the generated architecture-specific packages. CI has verified package
-generation in an Ubuntu 20.04 build environment with the Python 3.8 development
-headers required by the SDK; simulator and physical-device installation and
-runtime checks are still required.
+`clients/slint/tv/vega/build/`. The hosted workflow runs on GitHub's native
+Apple Silicon macOS 26 runner, installs the Vega SDK's documented Homebrew
+prerequisites, skips the virtual device download, and uploads the generated
+architecture-specific packages.
+Package generation in CI does not qualify the simulator or a physical device;
+installation and runtime checks are still required.
 
 The app gives initial focus to an actionable browser control. The shared web
 client uses directional keys to move focus through visible controls, opens

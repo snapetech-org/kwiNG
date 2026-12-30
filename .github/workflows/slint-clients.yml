@@ -177,16 +177,16 @@ jobs:
 
   vega:
     needs: webassembly
-    runs-on: ubuntu-24.04
-    # Vega's documented Python 3.8 development dependency is available on Ubuntu 20.04.
-    container: ubuntu:20.04
+    runs-on: macos-26
     timeout-minutes: 60
     steps:
       - name: Install Vega build prerequisites
         run: |
-          apt-get update
-          DEBIAN_FRONTEND=noninteractive apt-get install --yes --no-install-recommends \
-            build-essential ca-certificates curl git jq libpython3.8-dev lz4 watchman
+          if [[ "$(arch)" == "arm64" ]]; then
+            softwareupdate --install-rosetta --agree-to-license
+          fi
+          brew update
+          brew install binutils coreutils gawk findutils grep jq lz4 gnu-sed watchman
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
