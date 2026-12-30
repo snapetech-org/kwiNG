@@ -522,15 +522,78 @@ QVariantList WindowManager::shortcutDiagnostics(QAbstractItemModel *model,const 
             bindings.append({row.id,slot ? i18n("%1 (alternate)",row.label) : row.label,row.pending[slot]});
     }
     QVariantList result;
-    const auto add=[&](const QString &kind,const QString &key,const QString &first,const QString &second,const QString &layer = QString()) {
-        if(result.size()<512)result.append(QVariantMap{{QStringLiteral("kind"),kind},{QStringLiteral("key"),key},
-            {QStringLiteral("first"),first},{QStringLiteral("second"),second},{QStringLiteral("layer"),layer}});
+    const auto add = [&result](const QString &kind, const QString &key, const QString &first, const QString &second, const QString &layer = QString()) {
+        QString severity = QStringLiteral("context");
+        QString confidence = QStringLiteral("possible");
+        QString recommendation;
+        if (kind == QLatin1String("exact")) {
+            severity = QStringLiteral("conflict");
+            confidence = QStringLiteral("certain");
+            recommendation = i18n("Choose another key sequence or remove one of the identical bindings.");
+        } else if (kind == QLatin1String("prefix")) {
+            severity = QStringLiteral("conflict");
+            confidence = QStringLiteral("certain");
+            recommendation = i18n("Change one sequence so a complete shortcut is not also another shortcut's chord prefix.");
+        } else if (kind == QLatin1String("global")) {
+            severity = QStringLiteral("warning");
+            confidence = QStringLiteral("registered");
+            recommendation = i18n("The desktop manager owns this shortcut; change this binding or edit the registered shortcut in its owning component.");
+        } else if (kind == QLatin1String("terminal")) {
+            severity = QStringLiteral("warning");
+            confidence = QStringLiteral("possible");
+            recommendation = i18n("Check whether kwiNG or the terminal program should receive this sequence, then keep or pass it through deliberately.");
+        } else if (kind == QLatin1String("multiplexer")) {
+            recommendation = i18n("Check the active tmux, Screen, or Zellij prefix and mode; these defaults can be changed by configuration.");
+        } else if (kind == QLatin1String("system")) {
+            recommendation = i18n("Verify this sequence in the current desktop or operating-system shortcut settings.");
+        } else if (kind == QLatin1String("shell")) {
+            recommendation = i18n("Check the current shell, line editor, and foreground program before assigning this sequence.");
+        } else if (kind == QLatin1String("invalid")) {
+            severity = QStringLiteral("invalid");
+            confidence = QStringLiteral("certain");
+            recommendation = i18n("Use plus signs between modifiers and a comma between shortcut strokes.");
+        }
+        if (result.size() < 512)
+            result.append(QVariantMap{{QStringLiteral("kind"), kind},
+                                      {QStringLiteral("key"), key},
+                                      {QStringLiteral("first"), first},
+                                      {QStringLiteral("second"), second},
+                                      {QStringLiteral("layer"), layer},
+                                      {QStringLiteral("severity"), severity},
+                                      {QStringLiteral("confidence"), confidence},
+                                      {QStringLiteral("recommendation"), recommendation}});
     };
     const auto inspect=QKeySequence::fromString(probe,QKeySequence::PortableText);
     if(!probe.trimmed().isEmpty() && inspect.isEmpty()){
         add(QStringLiteral("invalid"),probe,i18n("Unrecognized key sequence"),{});
         return result;
     }
+#ifdef KWI_HAVE_GLOBAL_ACCEL
+    QSet<QString> seenGlobal;
+    const auto inspectGlobal = [&add, &seenGlobal](const QKeySequence &candidate, const QString &localLabel) {
+        for (const auto match : {KGlobalAccel::Equal, KGlobalAccel::Shadows, KGlobalAccel::Shadowed}) {
+            for (const auto &shortcut : KGlobalAccel::globalShortcutsByKey(candidate, match)) {
+                const QString component = shortcut.componentFriendlyName();
+                const QString label = shortcut.friendlyName();
+                const QString action = component.isEmpty() ? label : label.isEmpty() ? component : component + QStringLiteral(" · ") + label;
+                for (const auto &registered : shortcut.keys()) {
+                    if (relation(candidate, registered).isEmpty())
+                        continue;
+                    const auto identity = shortcut.componentUniqueName() + QLatin1Char('/') + shortcut.uniqueName()
+                        + QLatin1Char('/') + registered.toString(QKeySequence::PortableText) + QLatin1Char('/') + localLabel;
+                    if (seenGlobal.contains(identity))
+                        continue;
+                    seenGlobal.insert(identity);
+                    add(QStringLiteral("global"),
+                        registered.toString(QKeySequence::NativeText),
+                        localLabel,
+                        action + i18n(" · registered desktop-wide shortcut; the desktop manager owns dispatch"),
+                        QStringLiteral("desktop"));
+                }
+            }
+        }
+    };
+#endif
     if(!inspect.isEmpty()){
         for(const auto &binding:bindings){
             const auto conflict=relation(inspect,binding.key);
@@ -540,24 +603,8 @@ QVariantList WindowManager::shortcutDiagnostics(QAbstractItemModel *model,const 
         if(!route.isEmpty())add(QStringLiteral("terminal"),inspect.toString(QKeySequence::NativeText),i18n("Terminal"),route,QStringLiteral("terminal"));
         for (const auto &external : commonExternalRoutes(inspect))
             add(external.first, inspect.toString(QKeySequence::NativeText), i18n("Possible external route"), external.second, external.first);
-#ifdef KWI_HAVE_GLOBAL_ACCEL
-        QSet<QString> seenGlobal;
-        for (const auto match : {KGlobalAccel::Equal, KGlobalAccel::Shadows, KGlobalAccel::Shadowed}) {
-            for (const auto &shortcut : KGlobalAccel::globalShortcutsByKey(inspect, match)) {
-                const auto component = shortcut.componentFriendlyName();
-                const auto label = shortcut.friendlyName();
-                const QString action = component.isEmpty() ? label : label.isEmpty() ? component : component + QStringLiteral(" · ") + label;
-                for (const auto &registered : shortcut.keys()) {
-                    if (relation(inspect, registered).isEmpty()) continue;
-                    const auto identity = shortcut.componentUniqueName() + QLatin1Char('/') + shortcut.uniqueName()
-                        + QLatin1Char('/') + registered.toString(QKeySequence::PortableText);
-                    if (seenGlobal.contains(identity)) continue;
-                    seenGlobal.insert(identity);
-                    add(QStringLiteral("global"), registered.toString(QKeySequence::NativeText), action,
-                        i18n("Registered desktop-wide shortcut; the desktop manager owns dispatch"), QStringLiteral("desktop"));
-                }
-            }
-        }
+        #ifdef KWI_HAVE_GLOBAL_ACCEL
+        inspectGlobal(inspect, i18n("Inspected sequence"));
 #endif
         return result;
     }
@@ -571,6 +618,11 @@ QVariantList WindowManager::shortcutDiagnostics(QAbstractItemModel *model,const 
         const auto route=terminalRoute(a.key);
         if(!route.isEmpty() && !(a.id.endsWith(QStringLiteral("/hamburger_menu")) && route==i18n("Terminal context menu")))
             add(QStringLiteral("terminal"),a.key.toString(QKeySequence::NativeText),a.label,route,QStringLiteral("terminal"));
+        for (const auto &external : commonExternalRoutes(a.key))
+            add(external.first, a.key.toString(QKeySequence::NativeText), a.label, external.second, external.first);
+#ifdef KWI_HAVE_GLOBAL_ACCEL
+        inspectGlobal(a.key, a.label);
+#endif
     }
     return result;
 }

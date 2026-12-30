@@ -1479,12 +1479,36 @@ void WindowManagerTest::shortcutRouteDiagnostics()
         for(const auto &row:rows)result.append(row.toMap().value(QStringLiteral("kind")).toString());
         return result;
     };
-    QVERIFY(kinds(fixture.manager.shortcutDiagnostics(&model)).contains(QStringLiteral("prefix")));
+    const auto savedBindingRoutes = fixture.manager.shortcutDiagnostics(&model);
+    QVERIFY(kinds(savedBindingRoutes).contains(QStringLiteral("prefix")));
     QVERIFY(kinds(fixture.manager.shortcutDiagnostics(&model)).contains(QStringLiteral("terminal")));
+    QVERIFY(kinds(savedBindingRoutes).contains(QStringLiteral("shell")));
     QVERIFY(kinds(fixture.manager.shortcutDiagnostics(&model,QStringLiteral("Ctrl+K, Ctrl+C"))).contains(QStringLiteral("exact")));
+    bool sawActionableExact = false;
+    for (const auto &entry : fixture.manager.shortcutDiagnostics(&model, QStringLiteral("Ctrl+K, Ctrl+C"))) {
+        const auto diagnostic = entry.toMap();
+        if (diagnostic.value(QStringLiteral("kind")).toString() == QLatin1String("exact")) {
+            QCOMPARE(diagnostic.value(QStringLiteral("severity")).toString(), QStringLiteral("conflict"));
+            QCOMPARE(diagnostic.value(QStringLiteral("confidence")).toString(), QStringLiteral("certain"));
+            QVERIFY(!diagnostic.value(QStringLiteral("recommendation")).toString().isEmpty());
+            sawActionableExact = true;
+        }
+    }
+    QVERIFY(sawActionableExact);
     const auto tmuxRoutes = fixture.manager.shortcutDiagnostics(&model, QStringLiteral("Ctrl+B, C"));
     QVERIFY(kinds(tmuxRoutes).contains(QStringLiteral("multiplexer")));
     QVERIFY(kinds(tmuxRoutes).contains(QStringLiteral("terminal")));
+    bool sawPossibleMultiplexer = false;
+    for (const auto &entry : tmuxRoutes) {
+        const auto diagnostic = entry.toMap();
+        if (diagnostic.value(QStringLiteral("kind")).toString() == QLatin1String("multiplexer")) {
+            QCOMPARE(diagnostic.value(QStringLiteral("severity")).toString(), QStringLiteral("context"));
+            QCOMPARE(diagnostic.value(QStringLiteral("confidence")).toString(), QStringLiteral("possible"));
+            QVERIFY(!diagnostic.value(QStringLiteral("recommendation")).toString().isEmpty());
+            sawPossibleMultiplexer = true;
+        }
+    }
+    QVERIFY(sawPossibleMultiplexer);
     const auto screenRoutes = fixture.manager.shortcutDiagnostics(&model, QStringLiteral("Ctrl+A, A"));
     QVERIFY(kinds(screenRoutes).contains(QStringLiteral("multiplexer")));
     QVERIFY(kinds(screenRoutes).contains(QStringLiteral("shell")));

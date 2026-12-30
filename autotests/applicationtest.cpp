@@ -646,8 +646,15 @@ void ApplicationTest::keyboardRouteInspectorLayers()
     QVERIFY(dialog);
     auto *probe = window->findChild<QObject *>(QStringLiteral("shortcutRouteProbe"));
     QVERIFY(probe);
+    auto *summary = window->findChild<QObject *>(QStringLiteral("shortcutDiagnosticSummary"));
+    QVERIFY(summary);
     probe->setProperty("text", QStringLiteral("Ctrl+B, C"));
     QTRY_VERIFY(!page->property("diagnostics").toList().isEmpty());
+    QTRY_VERIFY(summary->property("text").toString().contains(QStringLiteral("possible external routes")));
+    bool sawRecommendation = false;
+    for (const auto &entry : page->property("diagnostics").toList())
+        sawRecommendation = sawRecommendation || !entry.toMap().value(QStringLiteral("recommendation")).toString().isEmpty();
+    QVERIFY(sawRecommendation);
     bool sawMultiplexer = false;
     for (const auto &entry : page->property("diagnostics").toList())
         sawMultiplexer = sawMultiplexer || entry.toMap().value(QStringLiteral("kind")).toString() == QStringLiteral("multiplexer");

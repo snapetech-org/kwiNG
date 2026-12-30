@@ -80,6 +80,27 @@ Kirigami.Page {
         diagnostics = windowManager.shortcutDiagnostics(editor.model, probe.text);
     }
 
+    function diagnosticSeverityLabel(severity: string): string {
+        if (severity === "conflict") return KI18n.i18nc("@info", "Binding conflict");
+        if (severity === "warning") return KI18n.i18nc("@info", "Routing warning");
+        if (severity === "invalid") return KI18n.i18nc("@info", "Invalid sequence");
+        return KI18n.i18nc("@info", "Possible route");
+    }
+
+    function diagnosticConfidenceLabel(confidence: string): string {
+        if (confidence === "certain") return KI18n.i18nc("@info", "confirmed in kwiNG");
+        if (confidence === "registered") return KI18n.i18nc("@info", "registered with the desktop");
+        return KI18n.i18nc("@info", "possible from common defaults");
+    }
+
+    function diagnosticSummaryText(): string {
+        const conflicts = root.diagnostics.filter(entry => entry.severity === "conflict").length;
+        const registered = root.diagnostics.filter(entry => entry.confidence === "registered").length;
+        const possible = root.diagnostics.filter(entry => entry.confidence === "possible").length;
+        return KI18n.i18nc("@info", "%1 confirmed kwiNG conflicts · %2 registered desktop routes · %3 possible external routes",
+                           conflicts, registered, possible);
+    }
+
     function loadCustomModes(): void {
         try {
             const decoded = JSON.parse(root.appSettings.customKeyboardModes || "[]");
@@ -236,8 +257,8 @@ Kirigami.Page {
         if (!sequence || !root.editor)
             return "";
         return root.windowManager.shortcutDiagnostics(root.editor.model, sequence)
-            .filter(entry => entry.layer === "application" || entry.layer === "desktop")
-            .map(entry => entry.key + ": " + entry.first + " · " + entry.second)
+            .slice(0, 6)
+            .map(entry => entry.key + " · " + root.diagnosticSeverityLabel(entry.severity) + ": " + entry.recommendation)
             .join("; ");
     }
 
@@ -1182,6 +1203,8 @@ Kirigami.Page {
                             : modelData.kind === "system" ? KI18n.i18nc("@info", "Possible operating-system or window-manager route")
                             : modelData.kind === "shell" ? KI18n.i18nc("@info", "Possible shell route")
                             : KI18n.i18nc("@info", "Check the sequence"))
+                            + ". " + root.diagnosticSeverityLabel(modelData.severity) + ", " + root.diagnosticConfidenceLabel(modelData.confidence) + ". "
+                            + modelData.recommendation
                         contentItem: Controls.Label {
                             text: modelData.key + " · " + modelData.first + (modelData.second ? " / " + modelData.second : "") + "\n"
                                 + (modelData.kind === "exact" ? KI18n.i18nc("@info", "Identical binding")
@@ -1191,7 +1214,9 @@ Kirigami.Page {
                                 : modelData.kind === "multiplexer" ? KI18n.i18nc("@info", "Possible multiplexer route")
                                 : modelData.kind === "system" ? KI18n.i18nc("@info", "Possible operating-system or window-manager route")
                                 : modelData.kind === "shell" ? KI18n.i18nc("@info", "Possible shell route")
-                                : KI18n.i18nc("@info", "Check the sequence"))
+                                : KI18n.i18nc("@info", "Check the sequence")) + "\n"
+                                + root.diagnosticSeverityLabel(modelData.severity) + " · " + root.diagnosticConfidenceLabel(modelData.confidence) + "\n"
+                                + modelData.recommendation
                             textFormat: Text.PlainText
                             wrapMode: Text.WordWrap
                         }
@@ -1202,6 +1227,14 @@ Kirigami.Page {
                         text: KI18n.i18nc("@info", "No known matching routes.")
                     }
                 }
+            }
+            Controls.Label {
+                objectName: "shortcutDiagnosticSummary"
+                Layout.fillWidth: true
+                text: root.diagnosticSummaryText()
+                wrapMode: Text.WordWrap
+                Accessible.role: Accessible.StatusBar
+                Accessible.name: text
             }
         }
         Item {
