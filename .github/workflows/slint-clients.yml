@@ -182,6 +182,11 @@ jobs:
     container: ubuntu:20.04
     timeout-minutes: 60
     steps:
+      - name: Install Vega build prerequisites
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install --yes --no-install-recommends \
+            build-essential ca-certificates curl git jq libpython3.8-dev lz4 watchman
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
@@ -192,11 +197,6 @@ jobs:
         with:
           name: slint-browser-webassembly
           path: clients/slint/web
-      - name: Install Vega build prerequisites
-        run: |
-          apt-get update
-          DEBIAN_FRONTEND=noninteractive apt-get install --yes --no-install-recommends \
-            build-essential ca-certificates curl git jq libpython3.8-dev lz4 watchman
       - name: Install Vega Developer Tools and package the app
         env:
           NONINTERACTIVE: 'true'
