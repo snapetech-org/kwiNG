@@ -360,7 +360,7 @@ impl ActionContext {
         Self {
             session_active: window.get_session_active(),
             search_open: window.get_search_visible(),
-            search_query_empty: window.get_search_query().is_empty(),
+            search_query_empty: search_query_empty(window.get_search_query().as_str()),
             connecting: window.get_connecting(),
             local_supported: window.get_local_supported(),
             ssh_supported: window.get_ssh_supported(),
@@ -639,6 +639,10 @@ impl ActionContext {
     }
 }
 
+fn search_query_empty(query: &str) -> bool {
+    query.trim().is_empty()
+}
+
 pub fn search(query: &str, window: &MainWindow) -> Vec<WorkspaceAction> {
     search_with_context(query, ActionContext::from_window(window))
 }
@@ -767,6 +771,12 @@ mod tests {
         assert_eq!(available.id.as_str(), "terminal.search.next");
         assert!(available.enabled);
         assert_eq!(available.unavailable_reason.as_str(), "");
+    }
+
+    #[test]
+    fn whitespace_only_search_text_does_not_enable_match_navigation() {
+        assert!(search_query_empty(" \t\n"));
+        assert!(!search_query_empty("  prompt  "));
     }
 
     #[test]
