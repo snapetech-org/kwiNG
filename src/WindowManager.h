@@ -25,6 +25,7 @@
 class QAbstractItemModel;
 class QAction;
 class QEvent;
+class QKeyEvent;
 class QQuickItem;
 class QQmlApplicationEngine;
 class QLockFile;
@@ -117,6 +118,7 @@ public:
     Q_INVOKABLE QVariantMap pendingShortcutEdits(QAbstractItemModel *model) const;
     Q_INVOKABLE void restoreShortcutEdits(QAbstractItemModel *model, const QVariantMap &edits) const;
     Q_INVOKABLE bool captureNextKeyEvent(QQuickWindow *window);
+    Q_INVOKABLE bool captureKeyPressAndRelease(QQuickWindow *window);
     Q_INVOKABLE bool cancelKeyEventCapture(QQuickWindow *window);
     Q_INVOKABLE void configureCustomKeyboardModeRoutes(QQuickWindow *window,
                                                        const QVariantList &modes,
@@ -157,6 +159,8 @@ Q_SIGNALS:
 
 private:
     bool eventFilter(QObject *watched, QEvent *event) override;
+    bool startKeyEventCapture(QQuickWindow *window, bool waitForRelease);
+    QVariantMap keyEventDetails(const QKeyEvent &event, const QString &phase) const;
     struct PhysicalKeyboardStroke {
         quint32 nativeScanCode{};
         quint32 modifiers{};
@@ -226,6 +230,10 @@ private:
     QPointer<QQuickWindow> m_activeWindow{};
     QPointer<QQuickWindow> m_quickWindow{};
     QPointer<QQuickWindow> m_keyEventCaptureWindow{};
+    bool m_keyEventCaptureWaitForRelease{};
+    int m_keyEventCaptureKey{};
+    quint32 m_keyEventCaptureScanCode{};
+    quint32 m_keyEventCaptureVirtualKey{};
     QHash<QQuickWindow *, CustomKeyboardRouteState> m_customKeyboardRoutes{};
     QAction *m_quickTerminalShortcutAction{};
     QVariantMap m_lastProgress{};

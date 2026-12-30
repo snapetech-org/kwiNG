@@ -523,8 +523,10 @@ void ApplicationTest::keyboardRouteInspectorLayers()
         sawMultiplexer = sawMultiplexer || entry.toMap().value(QStringLiteral("kind")).toString() == QStringLiteral("multiplexer");
     QVERIFY(sawMultiplexer);
     auto *captureButton = window->findChild<QObject *>(QStringLiteral("captureKeyEventButton"));
+    auto *capturePressReleaseButton = window->findChild<QObject *>(QStringLiteral("captureKeyPressReleaseButton"));
     auto *captureStatus = window->findChild<QObject *>(QStringLiteral("keyEventCaptureStatus"));
     QVERIFY(captureButton);
+    QVERIFY(capturePressReleaseButton);
     QVERIFY(captureStatus);
     auto *sessions = fixture.windows.sessions(window);
     QVERIFY(sessions);
@@ -551,6 +553,46 @@ void ApplicationTest::keyboardRouteInspectorLayers()
     QTRY_VERIFY(!page->property("captureArmed").toBool());
     QTest::keyRelease(dialog, Qt::Key_Shift);
     QCOMPARE(captured.count(), 0);
+
+    QVERIFY(QMetaObject::invokeMethod(capturePressReleaseButton, "clicked"));
+    QTRY_VERIFY(page->property("captureArmed").toBool());
+    QKeyEvent capturedPress{QEvent::KeyPress,
+                            Qt::Key_T,
+                            Qt::ControlModifier | Qt::ShiftModifier,
+                            20,
+                            0x54,
+                            0,
+                            QStringLiteral("t")};
+    QCoreApplication::sendEvent(dialog, &capturedPress);
+    QTRY_COMPARE(captured.count(), 1);
+    QCOMPARE(captured.first().at(1).toMap().value(QStringLiteral("phase")).toString(), QStringLiteral("press"));
+    QVERIFY(page->property("captureArmed").toBool());
+    QCOMPARE(sessions->count(), 1);
+    QKeyEvent repeatedRelease{QEvent::KeyRelease,
+                              Qt::Key_T,
+                              Qt::ControlModifier | Qt::ShiftModifier,
+                              20,
+                              0x54,
+                              0,
+                              QString{},
+                              true,
+                              1};
+    QCoreApplication::sendEvent(dialog, &repeatedRelease);
+    QCOMPARE(captured.count(), 1);
+    QVERIFY(page->property("captureArmed").toBool());
+    QKeyEvent capturedRelease{QEvent::KeyRelease,
+                              Qt::Key_T,
+                              Qt::ControlModifier | Qt::ShiftModifier,
+                              20,
+                              0x54,
+                              0,
+                              QString{}};
+    QCoreApplication::sendEvent(dialog, &capturedRelease);
+    QTRY_COMPARE(captured.count(), 2);
+    QCOMPARE(captured.at(1).at(1).toMap().value(QStringLiteral("phase")).toString(), QStringLiteral("release"));
+    QTRY_VERIFY(!page->property("captureArmed").toBool());
+    QTRY_VERIFY(page->property("lastKeyEventDetails").toString().contains(QStringLiteral("Event phase: release")));
+    QCOMPARE(sessions->count(), 1); // Neither phase reaches the terminal shortcut.
 
     auto *profileMappingPreset = window->findChild<QObject *>(QStringLiteral("profileKeyboardMappingPreset"));
     auto *profileMappingShortcut = window->findChild<QObject *>(QStringLiteral("profileKeyboardMappingShortcut"));

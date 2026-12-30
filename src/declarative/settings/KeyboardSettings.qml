@@ -22,6 +22,7 @@ Kirigami.Page {
     property var diagnostics: []
     property bool rebuilding: false
     property bool captureArmed: false
+    property bool capturePressReleaseArmed: false
     property bool physicalMappingCaptureArmed: false
     property bool customPhysicalCaptureArmed: false
     property bool customEntryPhysicalCaptureArmed: false
@@ -208,6 +209,25 @@ Kirigami.Page {
         if (!root.windowManager.captureNextKeyEvent(captureWindow)) {
             root.customEntryPhysicalCaptureArmed = false;
             root.customModeMessage = KI18n.i18nc("@info", "Could not start physical key capture.");
+        }
+    }
+
+    function captureKeyPressRelease(): void {
+        const captureWindow = root.Window.window;
+        if (root.captureArmed && root.capturePressReleaseArmed) {
+            root.windowManager.cancelKeyEventCapture(captureWindow);
+            root.capturePressReleaseArmed = false;
+            return;
+        }
+        if (root.captureArmed)
+            root.windowManager.cancelKeyEventCapture(captureWindow);
+        root.physicalMappingCaptureArmed = false;
+        root.customPhysicalCaptureArmed = false;
+        root.customEntryPhysicalCaptureArmed = false;
+        root.capturePressReleaseArmed = true;
+        if (!root.windowManager.captureKeyPressAndRelease(captureWindow)) {
+            root.capturePressReleaseArmed = false;
+            root.lastKeyEventDetails = KI18n.i18nc("@info", "Could not start press-and-release capture.");
         }
     }
 
@@ -504,6 +524,7 @@ Kirigami.Page {
             if (window === root.Window.window) {
                 root.captureArmed = armed;
                 if (!armed) {
+                    root.capturePressReleaseArmed = false;
                     Qt.callLater(() => { root.physicalMappingCaptureArmed = false; });
                     Qt.callLater(() => { root.customPhysicalCaptureArmed = false; });
                     Qt.callLater(() => { root.customEntryPhysicalCaptureArmed = false; });
@@ -515,6 +536,7 @@ Kirigami.Page {
                 return;
             const hex = value => "0x" + Number(value).toString(16).toUpperCase();
             root.lastKeyEventDetails = [
+                KI18n.i18nc("@info", "Event phase: %1", event.phase),
                 KI18n.i18nc("@info", "Key: %1", event.key.length ? event.key : KI18n.i18nc("@info", "Unmapped")),
                 KI18n.i18nc("@info", "Qt key code: %1", hex(event.qtKey)),
                 KI18n.i18nc("@info", "Native scan code: %1", hex(event.nativeScanCode)),
@@ -1066,6 +1088,14 @@ Kirigami.Page {
                     }
                 }
                 Accessible.description: KI18n.i18nc("@info:accessibility", "Capture and consume one non-modifier key press, showing Qt and native key codes without sending the key to the terminal or triggering an application shortcut.")
+            }
+            Controls.Button {
+                objectName: "captureKeyPressReleaseButton"
+                text: root.captureArmed && root.capturePressReleaseArmed
+                    ? KI18n.i18nc("@action:button", "Cancel press/release capture")
+                    : KI18n.i18nc("@action:button", "Capture press and release")
+                onClicked: root.captureKeyPressRelease()
+                Accessible.description: KI18n.i18nc("@info:accessibility", "Capture and consume the next non-modifier key press and its matching release. Both phases report native and Qt key identity without retaining literal text.")
             }
             Controls.Label {
                 objectName: "keyEventCaptureStatus"

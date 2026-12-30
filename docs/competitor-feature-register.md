@@ -30,9 +30,10 @@ terminal text/key/ignore mappings outside named modes. Physical profile maps
 and one-to-four-stroke named-mode entries/bindings match captured native scan
 codes and modifier masks. Dead-key presses replay pending prefixes; input-method
 preedit events also flush buffered prefixes before passing through, and
-GroupSwitch distinguishes AltGr from Ctrl+Alt.
-Key-release rules, portable profile-map export/sync, and native platform
-qualification remain open.
+GroupSwitch distinguishes AltGr from Ctrl+Alt. The settings inspector can
+capture either a single press or a consumed press and its matching release.
+Release-triggered app bindings, terminal keyboard-protocol release support,
+portable profile-map export/sync, and native platform qualification remain open.
 Windows Terminal profile migration now maps direct focused and unfocused color
 overrides and stores unfocused light/dark schemes in presets and portable sync.
 Profile font weight, OpenType features and variable axes, focused/unfocused
@@ -257,9 +258,11 @@ captured physical matching; named-mode physical routes support one-to-four
 strokes. Mode-entry sequences also support one-to-four captured physical
 strokes. Dead-key presses bypass route matching and replay any pending prefix;
 input-method preedit events flush buffered prefixes before passing through;
-AltGr's GroupSwitch modifier stays distinct from ordinary Ctrl+Alt. Key-release
-rules, portable profile-map
-export/sync, and native platform qualification remain open.
+AltGr's GroupSwitch modifier stays distinct from ordinary Ctrl+Alt. The
+settings inspector reports a one-shot press or an opt-in matched press/release
+pair. Release-triggered app bindings, terminal keyboard-protocol release
+support, portable profile-map export/sync, and native platform qualification
+remain open.
 [WezTerm key bindings](https://wezterm.org/config/keys.html),
 [kitty mappings](https://sw.kovidgoyal.net/kitty/mapping/),
 [Zellij modes](https://zellij.dev/documentation/keybindings-modes),
@@ -283,25 +286,32 @@ and Qt modifier masks. Dead keys do not start or continue shortcut sequences;
 IME preedit events flush buffered prefixes before passing through, and
 GroupSwitch participates in exact modifier matching so AltGr does not
 accidentally activate a plain Ctrl+Alt route. Mode
-entries can also use captured one-to-four-stroke physical sequences. Key-release
-rules, portable profile-map export/sync, and native platform qualification
-remain open. [iTerm2 profile key mappings](https://iterm2.com/documentation-preferences-profiles-keys.html),
+entries can also use captured one-to-four-stroke physical sequences. The
+settings inspector can capture matched press/release phases, while
+release-triggered app mappings, terminal key-release protocol support, portable
+profile-map export/sync, and native platform qualification remain open.
+[iTerm2 profile key mappings](https://iterm2.com/documentation-preferences-profiles-keys.html),
 [WezTerm physical and mapped keys](https://wezterm.org/config/keys.html),
 [kitty layout fallback and keyboard mappings](https://sw.kovidgoyal.net/kitty/mapping/),
 and [Ghostty key tables and chained bindings](https://ghostty.org/docs/install/release-notes/1-3-0).
 
 ## Implementation slice: one-shot key diagnostics
 
-WezTerm's `debug_key_events` and kitty's `--debug-input` expose key identity to
-help explain mapping behavior. kwiNG's Keyboard settings can capture one
-non-modifier key press from the settings window and consume it before any
-application shortcut or terminal receives it. The temporary report shows the
-portable Qt key sequence, Qt key code, native scan code, native virtual key,
-native modifier mask, repeat/count/timestamp fields and Unicode code points;
-it never shows literal typed text and is not saved. This inspects the event at
-kwiNG's Qt window boundary. Key releases, raw platform-specific route ownership,
-compositor/global shortcut internals, and terminal protocol bytes remain outside
-this diagnostic. [WezTerm key bindings](https://wezterm.org/config/keys.html),
+WezTerm's `debug_key_events` logs key presses and explicitly reports
+`key_is_down: true` because its debug path only handles presses. kitty's
+keyboard protocol can opt in to press, repeat, and release events for terminal
+applications. kwiNG's Keyboard settings can capture one non-modifier press, or
+hold a one-shot capture until that key's matching release. Both phases are
+consumed before an application shortcut or terminal receives them. The
+temporary report shows the portable Qt key sequence, Qt key code, native scan
+code, native virtual key, native modifier mask, repeat/count/timestamp fields
+and Unicode code points; it never shows literal typed text and is not saved.
+Auto-repeat phases are consumed without ending the paired capture. This
+inspects events at kwiNG's Qt window boundary; it does not add release-triggered
+shortcut rules or terminal keyboard-protocol bytes. Raw platform-specific route
+ownership and compositor/global shortcut internals also remain outside this
+diagnostic. [WezTerm key event diagnostics](https://wezterm.org/config/lua/config/debug_key_events.html),
+[kitty keyboard protocol](https://sw.kovidgoyal.net/kitty/keyboard-protocol),
 [kitty mapping diagnostics](https://sw.kovidgoyal.net/kitty/mapping/).
 
 ## Implementation slice: clipboard history
