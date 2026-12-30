@@ -2143,8 +2143,10 @@ The stream fixture checks the new mark event separately from unchanged VT bytes.
   pre-follow-up benchmark suite passed **63/63**. Linux, Fedora RPM, Flatpak,
   embedded-console and comparative workflows passed at that head in runs
   `52705001911`, `52705001878`, `52705001826`, `52705001870` and
-  `52705001914`. FreeBSD passed in BSD run `52705001942`; NetBSD and the
-  cross-client workflow were still active at this checkpoint.
+  `52705001914`. FreeBSD passed in BSD run `52705001942`; its NetBSD job failed
+  after building the Ghostty static library because the expected public header
+  was absent from the NFS-backed output directory. The failure log is retained
+  at `/home/keith/.codex/task-scratch/kwing-fullscope-20261224-f709952/ci/slint-bsd-main-52705001942-netbsd-failure.log`.
 - The hosted paired comparison of `d53c6d0` to `30aeda65` in run
   `52705542977` completed 120 startup pairs, 30 moved-row snapshot pairs and
   30 headless Weston prompt pairs. Startup-to-child changed **+0.28%** (95%
@@ -2166,6 +2168,20 @@ The stream fixture checks the new mark event separately from unchanged VT bytes.
   `/home/keith/.codex/task-scratch/kwing-fullscope-20261224-f709952/kwing1-prompt-cumulative-benchmark-tests.log`
   and
   `/home/keith/.codex/task-scratch/kwing-fullscope-20261224-f709952/hosted-paired-main-d53c6d0-to-30aeda65/`.
+- The NetBSD failure did not reproduce the original temporary-filesystem
+  exhaustion: the library archive existed, but Zig had not installed
+  `include/ghostty/vt.h`. The vendored build now copies the complete public
+  header tree from the same pinned Ghostty source when the install directory
+  lacks `vt.h`, then continues to publish the include path. The fallback's
+  isolated filesystem tests passed **2/2**, and the headless Slint library
+  suite passed **55/55** with `SLINT_EMIT_DEBUG_INFO=1`. Logs are retained at
+  `/home/keith/.codex/task-scratch/kwing-fullscope-20261224-f709952/kwing1-netbsd-ghostty-header-fallback-cargo-test-debug-info.log`
+  and
+  `/home/keith/.codex/task-scratch/kwing-fullscope-20261224-f709952/ghostty-header-fallback-tests.log`.
+- The first local Slint test attempt omitted `SLINT_EMIT_DEBUG_INFO=1` and
+  failed five accessibility-tree assertions. The corrected environment passed
+  all 55 tests; the initial failure log remains at
+  `/home/keith/.codex/task-scratch/kwing-fullscope-20261224-f709952/kwing1-netbsd-ghostty-header-fallback-cargo-test.log`.
 - K01 remains open for a 10% paired win, named-reference cold and warm launch,
   first usable prompt and physical presentation, multi-pane/idle budgets and
   native hardware qualification. The remaining cross-platform CI, accessibility
