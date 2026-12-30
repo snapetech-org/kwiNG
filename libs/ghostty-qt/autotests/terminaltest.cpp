@@ -869,6 +869,68 @@ private Q_SLOTS:
         QCOMPARE(frame.images.first().image.pixelColor(0,0),QColor(51,51,204));
     }
 
+    void legacySixelSharedPaletteRecolorsEarlierPlacement()
+    {
+        Terminal terminal{4,3};
+        QVERIFY(terminal.resize(4,3,{10,20}));
+        QVERIFY(terminal.feed("\x1b[?1070l"));
+        QVERIFY(terminal.feed("\x1bP7;1q#1;2;100;0;0@\x1b\\"));
+
+        Frame before;
+        QVERIFY(terminal.snapshot(before));
+        QCOMPARE(before.images.size(),1);
+        QCOMPARE(before.images.first().image.pixelColor(0,0),QColor(Qt::red));
+
+        // A later image redefines the shared register, recoloring the first.
+        QVERIFY(terminal.feed("\x1bP7;1q#1;2;0;0;100@\x1b\\"));
+        // A register-only DCS then updates both existing placements.
+        QVERIFY(terminal.feed("\x1bP7;1q#1;2;0;100;0\x1b\\"));
+        Frame after;
+        QVERIFY(terminal.snapshot(after));
+        QCOMPARE(after.images.size(),2);
+        const auto first=std::find_if(after.images.cbegin(),after.images.cend(),[&before](const auto &image){
+            return image.imageId==before.images.first().imageId;
+        });
+        QVERIFY(first!=after.images.cend());
+        QCOMPARE(first->placementId,before.images.first().placementId);
+        QCOMPARE(first->cell,before.images.first().cell);
+        for(const auto &image:after.images)QCOMPARE(image.image.pixelColor(0,0),QColor(Qt::green));
+    }
+
+    void legacySixelSharedPaletteCheckpointRestoresEarlierPlacement()
+    {
+        Terminal original{4,3};
+        QVERIFY(original.resize(4,3,{10,20}));
+        QVERIFY(original.feed("\x1b[?1070l"));
+        QVERIFY(original.feed("\x1bP7;1q#1;2;100;0;0@\x1b\\"));
+        Frame before;
+        QVERIFY(original.snapshot(before));
+        QCOMPARE(before.images.size(),1);
+        const auto checkpoint=original.checkpoint();
+        QVERIFY(!checkpoint.isEmpty());
+
+        Terminal restored{4,3};
+        QVERIFY(restored.restoreCheckpoint(checkpoint));
+        QVERIFY(restored.feed("\x1bP7;1q#1;2;0;0;100\x1b\\"));
+        Frame after;
+        QVERIFY(restored.snapshot(after));
+        QCOMPARE(after.images.size(),1);
+        QCOMPARE(after.images.first().image.pixelColor(0,0),QColor(Qt::blue));
+    }
+
+    void legacySixelPrivatePaletteDoesNotRecolorEarlierPlacement()
+    {
+        Terminal terminal{4,3};
+        QVERIFY(terminal.resize(4,3,{10,20}));
+        QVERIFY(terminal.feed("\x1bP7;1q#1;2;100;0;0@\x1b\\"));
+        QVERIFY(terminal.feed("\x1b[?1070l"));
+        QVERIFY(terminal.feed("\x1bP7;1q#1;2;0;0;100\x1b\\"));
+        Frame frame;
+        QVERIFY(terminal.snapshot(frame));
+        QCOMPARE(frame.images.size(),1);
+        QCOMPARE(frame.images.first().image.pixelColor(0,0),QColor(Qt::red));
+    }
+
     void legacySixelPreservesPendingWrap()
     {
         Terminal terminal{5, 3};

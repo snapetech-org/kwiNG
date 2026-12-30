@@ -580,17 +580,21 @@ margin, and scroll only the active horizontal and vertical region. Regression
 coverage checks all 16 documented VT340 default RGB registers, black extended
 registers and DEC's blue-zero HLS hue cycle. Missing HLS/RGB components default
 to zero, and a palette-only DCS updates shared registers without placing a
-zero-sized image. A tall-image fixture verifies that
-scrolling advances only inside configured vertical margins and preserves rows
-outside the region. Direct cross-engine DEC/xterm comparisons for palette,
-margin, wrap, resize and image-height interactions remain open. tmux copy-mode can
-reconstruct recent images only from output observed since control attach:
+zero-sized image. Images created with shared registers retain their pixel
+indices and opacity mask; a later register-only DCS recolors their existing
+placements while preserving native placement identity. Indexed rasters survive
+terminal checkpoints and are retained under a 32 MiB per-terminal adapter
+budget. A tall-image fixture verifies that scrolling advances only inside
+configured vertical margins and preserves rows outside the region. Direct
+cross-engine DEC/xterm comparisons for palette, margin, wrap, resize and
+image-height interactions remain open. tmux copy-mode can reconstruct recent
+images only from output observed since control attach:
 documented `capture-pane` output contains cell text and optional text
 attributes, not historical image payloads, so older graphics need provider
 support or a durable stream captured before attachment. See [XTerm's
 `sixelScrollsRight` behavior](https://invisible-island.net/xterm/manpage/xterm.html),
 the [XTerm control-sequence reference](https://invisible-island.net/xterm/ctlseqs/ctlseqs.html),
-and DEC's [VT340 default color map](https://bitsavers.org/pdf/dec/terminal/vt340/EK-VT3XX-GP-001_VT330_VT340_Graphics_Programming_Mar87.pdf#page=49). Sixel pixels retain their register numbers through the complete DCS and resolve against its final palette, so a later in-band register definition recolors earlier pixels in the same image. This matches the indexed-pixel behavior described in [Windows Terminal issue 20588](https://github.com/microsoft/terminal/issues/20588); changing shared registers in a later DCS still does not recolor already placed images.
+and DEC's [VT340 default color map](https://bitsavers.org/pdf/dec/terminal/vt340/EK-VT3XX-GP-001_VT330_VT340_Graphics_Programming_Mar87.pdf#page=49). Sixel pixels retain their register numbers through the complete DCS and resolve against its final palette, so later shared-register changes recolor earlier images as xterm's `privateColorRegisters` behavior specifies. This matches the indexed-pixel behavior described in [Windows Terminal issue 20588](https://github.com/microsoft/Terminal/issues/20588). kwiNG keeps native image placements and cursor state, resolves the retained indexed raster when snapshots are built, and includes those maps in adapter checkpoints.
 
 ## Implementation slice: shell command timeline
 

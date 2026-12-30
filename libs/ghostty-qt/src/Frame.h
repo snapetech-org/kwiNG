@@ -82,6 +82,7 @@ struct Frame {
     QVector<ImagePlacement> images; // Paint order: layer, z, imageId, placementId.
     quint64 generation{0};
     quint64 imagesGeneration{0};
+    quint64 legacyImagesGeneration{0};
 
     int columns{0};
     QSize cellPixels{1, 1};

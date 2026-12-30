@@ -5,10 +5,12 @@
 #include <QByteArray>
 #include <QByteArrayView>
 #include <QColor>
+#include <QImage>
 #include <QSize>
 #include <QList>
 #include <array>
 #include <optional>
+#include <utility>
 
 namespace GhosttyQt
 {
@@ -19,6 +21,11 @@ class LegacyGraphics
 {
 public:
     struct Reply {
+        Reply()=default;
+        Reply(qsizetype byteOffset,QByteArray replyBytes,bool isMark=false,bool writesTerminalInput=false,
+              bool fixedPosition=false,int advanceLines=0,int advanceColumns=0)
+            :offset(byteOffset),bytes(std::move(replyBytes)),mark(isMark),terminalInput(writesTerminalInput),
+             fixedSixelPosition(fixedPosition),sixelAdvanceLines(advanceLines),sixelAdvanceColumns(advanceColumns){}
         qsizetype offset{};
         QByteArray bytes;
         bool mark{};
@@ -26,10 +33,20 @@ public:
         bool fixedSixelPosition{};
         int sixelAdvanceLines{};
         int sixelAdvanceColumns{};
+        QImage sixelRegisterPixels;
+        QColor sixelBackground;
+        std::array<QRgb,256> sixelPalette{};
+        bool sixelSharedPalette{};
     };
     std::optional<QByteArray> translate(QByteArrayView input,QSize grid,QSize cellPixels,QColor background,
                                         QList<Reply> *replies=nullptr,bool preserveCursor=false,qreal cellScale=1.0);
     void setSixelScrollsRight(bool enabled);
+    void registerSixelImage(quint32 imageId,QImage registerPixels,QColor background,
+                            std::array<QRgb,256> palette,bool sharedPalette);
+    [[nodiscard]] QImage recoloredSixelImage(quint32 imageId) const;
+    [[nodiscard]] QVector<quint32> indexedSixelImageIds() const;
+    void forgetSixelImage(quint32 imageId);
+    [[nodiscard]] quint64 imageGeneration() const;
     [[nodiscard]] QByteArray checkpoint() const;
     bool restoreCheckpoint(QByteArrayView data);
     void reset();
@@ -40,6 +57,7 @@ private:
     void finishGraphics(QByteArray &output,QSize grid,QSize cellPixels,QColor background,QList<Reply> *replies,bool preserveCursor,qreal cellScale);
     void finishCsi(QByteArray &output,QList<Reply> *replies,QSize grid,QSize cell);
     void cancelGraphics();
+    bool recolorSharedSixelImages(const std::array<QRgb,256> &palette);
     State m_state{State::Ground};
     Kind m_kind{Kind::File};
     bool m_osc{},m_discard{},m_multipart{};
@@ -48,6 +66,17 @@ private:
     bool m_privatePalette{true};
     quint32 m_nextImageNumber{1};
     std::optional<std::array<QRgb,256>> m_sharedPalette;
+    struct IndexedSixelImage {
+        quint32 imageId{};
+        QImage registerPixels;
+        QImage rendered;
+        QColor background;
+        std::array<QRgb,256> palette{};
+        bool sharedPalette{};
+    };
+    QVector<IndexedSixelImage> m_indexedSixelImages;
+    qsizetype m_indexedSixelBytes{};
+    quint64 m_imageGeneration{1};
     QByteArray m_probe,m_payload,m_multipartHeader,m_multipartData;
 };
 }

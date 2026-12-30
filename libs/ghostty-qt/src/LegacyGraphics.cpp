@@ -18,6 +18,8 @@ namespace GhosttyQt {
 namespace {
 constexpr qsizetype MaxEncoded=2*1024*1024,MaxBitmapBytes=1024*1024,MaxGenerated=12*1024*1024;
 constexpr qsizetype MaxAnimationDecodedBytes=8*1024*1024,MaxAnimationEncodedBytes=11*1024*1024;
+constexpr qsizetype MaxIndexedSixelBytes=32*1024*1024;
+constexpr qsizetype MaxIndexedSixelImages=1024;
 constexpr int MaxAnimationFrames=32;
 constexpr int MaxDimension=2048,MaxPixels=2*1024*1024,MaxSixelOperations=4*1024*1024;
 constexpr char Esc='\x1b',Bel='\x07',Can='\x18',Sub='\x1a';
@@ -378,7 +380,8 @@ bool sixelBitmap(QByteArray &out,QByteArrayView body,int mode,int aspect,QSize g
     if(!sixelPass(body,check,drawPalette,registers,&registerPixels))return false;
     QImage image(geometry.width,geometry.height,QImage::Format_ARGB32);
     if(image.isNull())return false;
-    image.fill(mode==1?QColor(Qt::transparent):(background.isValid()?background:QColor(Qt::black)));
+    const QColor rasterBackground=mode==1?QColor(0,0,0,0):(background.isValid()?background:QColor(Qt::black));
+    image.fill(rasterBackground);
     // Resolve the palette after decoding the complete graphic. VT340-style
     // registers are indexed storage: redefining a register later in a DCS
     // changes pixels already written with that register earlier in the DCS.
@@ -408,8 +411,13 @@ bool sixelBitmap(QByteArray &out,QByteArrayView body,int mode,int aspect,QSize g
         const int advanceLines=scrolling&&!preserveCursor?cells.height()-(cursorRight?1:0):0;
         const int advanceColumns=scrolling&&!preserveCursor&&cursorRight?cells.width():0;
         if(replies){
-            if(replies->size()<128)
+            if(replies->size()<128){
                 replies->append({out.size(),std::move(raster),false,true,displayMode&&!preserveCursor,advanceLines,advanceColumns});
+                auto &reply=replies->last();
+                reply.sixelRegisterPixels=registerPixels;
+                reply.sixelBackground=rasterBackground;
+                reply.sixelPalette=finalPalette;
+            }
         }else{
             out+=raster;
             if(advanceLines)out+=QByteArray("\x1b" "D").repeated(advanceLines);
@@ -431,6 +439,20 @@ int sixelAspect(int parameter)
     constexpr std::array<int,10> ratios{2,2,5,3,3,2,2,1,1,1};
     return parameter>=0&&parameter<int(ratios.size())?ratios[parameter]:2;
 }
+QImage renderIndexedSixel(const QImage &registerPixels,QColor background,const std::array<QRgb,256> &palette)
+{
+    if(registerPixels.isNull()||registerPixels.format()!=QImage::Format_ARGB32)return {};
+    QImage image(registerPixels.size(),QImage::Format_ARGB32);
+    if(image.isNull())return {};
+    image.fill(background.rgba());
+    for(int y=0;y<registerPixels.height();++y){
+        const auto *source=reinterpret_cast<const QRgb*>(registerPixels.constScanLine(y));
+        auto *destination=reinterpret_cast<QRgb*>(image.scanLine(y));
+        for(int x=0;x<registerPixels.width();++x)
+            if(qAlpha(source[x]))destination[x]=palette[size_t(qRed(source[x]))];
+    }
+    return image;
+}
 bool needsScan(QByteArrayView input)
 {
     for(qsizetype i=input.indexOf(Esc);i>=0;i=input.indexOf(Esc,i+1)){
@@ -445,6 +467,7 @@ bool needsScan(QByteArrayView input)
 void LegacyGraphics::reset()
 {
     m_state=State::Ground;m_osc=m_discard=m_multipart=false;m_sixelBackground=0;m_sixelAspect=2;m_registerCount=256;m_privatePalette=true;m_sixelDisplayMode=false;m_sixelCursorRight=m_sixelScrollsRight;m_sixelCursorRightOverridden=false;m_nextImageNumber=1;m_sharedPalette.reset();
+    m_indexedSixelImages.clear();m_indexedSixelBytes=0;++m_imageGeneration;
     m_probe.clear();m_payload.clear();m_multipartHeader.clear();m_multipartData.clear();
 }
 void LegacyGraphics::setSixelScrollsRight(bool enabled)
@@ -452,13 +475,68 @@ void LegacyGraphics::setSixelScrollsRight(bool enabled)
     m_sixelScrollsRight=enabled;
     if(!m_sixelCursorRightOverridden)m_sixelCursorRight=enabled;
 }
+void LegacyGraphics::registerSixelImage(quint32 imageId,QImage registerPixels,QColor background,
+                                        std::array<QRgb,256> palette,bool sharedPalette)
+{
+    if(!imageId||registerPixels.isNull()||registerPixels.format()!=QImage::Format_ARGB32)return;
+    forgetSixelImage(imageId);
+    const auto bytes=qsizetype(registerPixels.sizeInBytes());
+    if(bytes<=0||bytes>MaxIndexedSixelBytes)return;
+    while(!m_indexedSixelImages.isEmpty()
+          &&(m_indexedSixelBytes+bytes>MaxIndexedSixelBytes||m_indexedSixelImages.size()>=MaxIndexedSixelImages)){
+        m_indexedSixelBytes-=qsizetype(m_indexedSixelImages.first().registerPixels.sizeInBytes());
+        m_indexedSixelImages.removeFirst();
+        ++m_imageGeneration;
+    }
+    if(sharedPalette&&m_sharedPalette)palette=*m_sharedPalette;
+    auto rendered=renderIndexedSixel(registerPixels,background,palette);
+    if(rendered.isNull())return;
+    m_indexedSixelBytes+=bytes;
+    m_indexedSixelImages.append({imageId,std::move(registerPixels),std::move(rendered),background,palette,sharedPalette});
+    ++m_imageGeneration;
+}
+QImage LegacyGraphics::recoloredSixelImage(quint32 imageId) const
+{
+    const auto it=std::find_if(m_indexedSixelImages.cbegin(),m_indexedSixelImages.cend(),[imageId](const auto &image){return image.imageId==imageId;});
+    return it==m_indexedSixelImages.cend()?QImage{}:it->rendered;
+}
+QVector<quint32> LegacyGraphics::indexedSixelImageIds() const
+{
+    QVector<quint32> ids;
+    ids.reserve(m_indexedSixelImages.size());
+    for(const auto &image:m_indexedSixelImages)ids.append(image.imageId);
+    return ids;
+}
+void LegacyGraphics::forgetSixelImage(quint32 imageId)
+{
+    const auto it=std::find_if(m_indexedSixelImages.begin(),m_indexedSixelImages.end(),[imageId](const auto &image){return image.imageId==imageId;});
+    if(it==m_indexedSixelImages.end())return;
+    m_indexedSixelBytes-=qsizetype(it->registerPixels.sizeInBytes());
+    m_indexedSixelImages.erase(it);
+    ++m_imageGeneration;
+}
+quint64 LegacyGraphics::imageGeneration() const{return m_imageGeneration;}
+bool LegacyGraphics::recolorSharedSixelImages(const std::array<QRgb,256> &palette)
+{
+    bool changed=false;
+    for(auto &image:m_indexedSixelImages){
+        if(!image.sharedPalette||image.palette==palette)continue;
+        auto rendered=renderIndexedSixel(image.registerPixels,image.background,palette);
+        if(rendered.isNull())continue;
+        image.palette=palette;
+        image.rendered=std::move(rendered);
+        changed=true;
+    }
+    if(changed)++m_imageGeneration;
+    return changed;
+}
 QByteArray LegacyGraphics::checkpoint() const
 {
     // The adapter may hold an incomplete DCS or iTerm multipart file outside
     // libghostty-vt's parser. Such a state cannot be represented by a native
     // terminal snapshot, so let playback continue until the protocol is idle.
     if(m_state!=State::Ground||m_multipart||m_discard||!m_probe.isEmpty()||!m_payload.isEmpty())return {};
-    QByteArray data{"LGCP\x01",5};
+    QByteArray data{"LGCP\x02",5};
     const auto flag=[&data](bool value){data.append(value?char(1):char(0));};
     flag(m_privatePalette);
     flag(m_sixelDisplayMode);
@@ -481,15 +559,48 @@ QByteArray LegacyGraphics::checkpoint() const
             data.append(char(qBlue(color)));
         }
     }
+    append16(quint16(m_indexedSixelImages.size()));
+    for(const auto &image:m_indexedSixelImages){
+        if(image.registerPixels.isNull()||image.registerPixels.format()!=QImage::Format_ARGB32)return {};
+        const auto pixelCount=qsizetype(image.registerPixels.width())*image.registerPixels.height();
+        if(pixelCount<=0||pixelCount>MaxPixels)return {};
+        QByteArray raw(pixelCount+(pixelCount+7)/8,char(0));
+        auto *indices=raw.data();
+        auto *opacity=raw.data()+pixelCount;
+        for(int y=0;y<image.registerPixels.height();++y){
+            const auto *line=reinterpret_cast<const QRgb*>(image.registerPixels.constScanLine(y));
+            for(int x=0;x<image.registerPixels.width();++x){
+                const auto index=qsizetype(y)*image.registerPixels.width()+x;
+                if(qAlpha(line[x])){
+                    indices[index]=char(qRed(line[x]));
+                    opacity[index/8]=char(quint8(opacity[index/8])|(1u<<(index%8)));
+                }
+            }
+        }
+        const auto compressed=qCompress(raw,1);
+        append32(image.imageId);
+        append16(quint16(image.registerPixels.width()));
+        append16(quint16(image.registerPixels.height()));
+        flag(image.sharedPalette);
+        append32(image.background.rgba());
+        for(const auto color:image.palette){
+            data.append(char(qRed(color)));
+            data.append(char(qGreen(color)));
+            data.append(char(qBlue(color)));
+        }
+        append32(quint32(compressed.size()));
+        data+=compressed;
+    }
     return data;
 }
 bool LegacyGraphics::restoreCheckpoint(QByteArrayView data)
 {
     constexpr qsizetype headerSize=5+6+2+4;
-    if(data.size()<headerSize||data.first(5)!=QByteArrayView("LGCP\x01",5))return false;
+    if(data.size()<headerSize||data.first(4)!=QByteArrayView("LGCP",4)||(data[4]!=1&&data[4]!=2))return false;
+    const bool hasIndexedImages=data[4]==2;
     for(qsizetype i=5;i<11;++i)if(data[i]!=0&&data[i]!=1)return false;
     const bool hasSharedPalette=data[10]!=0;
-    if(data.size()!=headerSize+(hasSharedPalette?768:0))return false;
+    if(data.size()<headerSize+(hasSharedPalette?768:0))return false;
     const auto read16=[data](qsizetype offset){
         return quint16((quint16(quint8(data[offset]))<<8)|quint8(data[offset+1]));
     };
@@ -500,16 +611,68 @@ bool LegacyGraphics::restoreCheckpoint(QByteArrayView data)
     const int registerCount=read16(11);
     const quint32 imageNumber=read32(13);
     if(registerCount<1||registerCount>256||imageNumber==0)return false;
+    qsizetype offset=headerSize;
     std::optional<std::array<QRgb,256>> sharedPalette;
     if(hasSharedPalette){
         std::array<QRgb,256> colors{};
-        qsizetype offset=headerSize;
         for(auto &color:colors){
             color=qRgb(quint8(data[offset]),quint8(data[offset+1]),quint8(data[offset+2]));
             offset+=3;
         }
         sharedPalette=colors;
     }
+    QVector<IndexedSixelImage> indexedImages;
+    qsizetype indexedBytes=0;
+    if(hasIndexedImages){
+        if(data.size()-offset<2)return false;
+        const int imageCount=int((quint16(quint8(data[offset]))<<8)|quint8(data[offset+1]));
+        offset+=2;
+        if(imageCount>MaxIndexedSixelImages)return false;
+        indexedImages.reserve(imageCount);
+        for(int imageIndex=0;imageIndex<imageCount;++imageIndex){
+            constexpr qsizetype recordFixed=4+2+2+1+4+768+4;
+            if(data.size()-offset<recordFixed)return false;
+            const auto imageId=read32(offset);offset+=4;
+            const int width=read16(offset);offset+=2;
+            const int height=read16(offset);offset+=2;
+            if(data[offset]!=0&&data[offset]!=1)return false;
+            const bool shared=data[offset++]!=0;
+            const auto backgroundColor=QColor::fromRgba(read32(offset));offset+=4;
+            if(!imageId||!validDimensions(width,height))return false;
+            if(std::any_of(indexedImages.cbegin(),indexedImages.cend(),[imageId](const auto &image){return image.imageId==imageId;}))return false;
+            std::array<QRgb,256> imagePalette{};
+            for(auto &color:imagePalette){
+                color=qRgb(quint8(data[offset]),quint8(data[offset+1]),quint8(data[offset+2]));
+                offset+=3;
+            }
+            const auto compressedSize=read32(offset);offset+=4;
+            if(compressedSize==0||compressedSize>quint32(data.size()-offset))return false;
+            const auto compressed=data.sliced(offset,qsizetype(compressedSize)).toByteArray();
+            offset+=compressedSize;
+            const qsizetype pixelCount=qsizetype(width)*height;
+            const qsizetype opacitySize=(pixelCount+7)/8;
+            if(compressed.size()<4||qFromBigEndian<quint32>(reinterpret_cast<const uchar*>(compressed.constData()))
+                !=quint32(pixelCount+opacitySize))return false;
+            const auto raw=qUncompress(compressed);
+            if(raw.size()!=pixelCount+opacitySize||indexedBytes+pixelCount*4>MaxIndexedSixelBytes)return false;
+            QImage registerPixels(width,height,QImage::Format_ARGB32);
+            if(registerPixels.isNull())return false;
+            for(int y=0;y<height;++y){
+                auto *line=reinterpret_cast<QRgb*>(registerPixels.scanLine(y));
+                for(int x=0;x<width;++x){
+                    const auto index=qsizetype(y)*width+x;
+                    const bool opaque=(quint8(raw[pixelCount+index/8])&(1u<<(index%8)))!=0;
+                    line[x]=qRgba(quint8(raw[index]),0,0,opaque?255:0);
+                }
+            }
+            if(shared&&sharedPalette)imagePalette=*sharedPalette;
+            auto rendered=renderIndexedSixel(registerPixels,backgroundColor,imagePalette);
+            if(rendered.isNull())return false;
+            indexedBytes+=qsizetype(registerPixels.sizeInBytes());
+            indexedImages.append({imageId,std::move(registerPixels),std::move(rendered),backgroundColor,imagePalette,shared});
+        }
+    }else if(data.size()!=headerSize+(hasSharedPalette?768:0))return false;
+    if(offset!=data.size())return false;
     m_state=State::Ground;m_osc=m_discard=m_multipart=false;
     m_privatePalette=data[5]!=0;
     m_sixelDisplayMode=data[6]!=0;
@@ -519,6 +682,9 @@ bool LegacyGraphics::restoreCheckpoint(QByteArrayView data)
     m_registerCount=registerCount;
     m_nextImageNumber=imageNumber;
     m_sharedPalette=std::move(sharedPalette);
+    m_indexedSixelImages=std::move(indexedImages);
+    m_indexedSixelBytes=indexedBytes;
+    ++m_imageGeneration;
     m_sixelBackground=0;m_sixelAspect=2;
     m_probe.clear();m_payload.clear();m_multipartHeader.clear();m_multipartData.clear();
     return true;
@@ -538,9 +704,20 @@ void LegacyGraphics::finishGraphics(QByteArray &out,QSize grid,QSize cell,QColor
     switch(m_kind){
     case Kind::Sixel:{
         auto palette=!m_privatePalette&&m_sharedPalette?*m_sharedPalette:sixelPalette();
+        const bool sharedPalette=!m_privatePalette;
         if(sixelBitmap(out,m_payload,m_sixelBackground,m_sixelAspect,grid,cell,background,palette,m_registerCount,
-                       m_sixelDisplayMode,m_sixelCursorRight,preserveCursor,replies)&&!m_privatePalette)
+                       m_sixelDisplayMode,m_sixelCursorRight,preserveCursor,replies)&&sharedPalette){
+            const bool changed=!m_sharedPalette||*m_sharedPalette!=palette;
             m_sharedPalette=palette;
+            if(changed)recolorSharedSixelImages(palette);
+            if(replies)for(auto it=replies->rbegin();it!=replies->rend();++it){
+                if(it->terminalInput&&!it->sixelRegisterPixels.isNull()){
+                    it->sixelSharedPalette=true;
+                    it->sixelPalette=palette;
+                    break;
+                }
+            }
+        }
         break;
     }
     case Kind::Mark:

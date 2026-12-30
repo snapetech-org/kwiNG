@@ -951,12 +951,18 @@ public:
         }
 
         frame.hasBlinkingText=std::any_of(blinkingRows.cbegin(),blinkingRows.cend(),[](bool value){return value;});
+        const auto kittyGraphics=graphics();
+        for(const auto imageId:legacyGraphics.indexedSixelImageIds())
+            if(!ghostty_kitty_graphics_image(kittyGraphics,imageId))legacyGraphics.forgetSixelImage(imageId);
         quint64 placementsGeneration{0};
         ghostty_render_state_get(render, GHOSTTY_RENDER_STATE_DATA_IMAGE_PLACEMENTS_GENERATION, &placementsGeneration);
+        const quint64 legacyImagesGeneration=legacyGraphics.imageGeneration();
 
         // The generation includes image pixels and animation frames as well as placements.
-        if (frame.generation == 1 || frame.imagesGeneration != placementsGeneration) {
+        if (frame.generation == 1 || frame.imagesGeneration != placementsGeneration
+            || frame.legacyImagesGeneration != legacyImagesGeneration) {
             frame.imagesGeneration = placementsGeneration;
+            frame.legacyImagesGeneration = legacyImagesGeneration;
             frame.images.clear();
             QSet<quint32> visibleImages;
             auto imagesHandle = imageIterator.value;
@@ -1041,6 +1047,9 @@ public:
 
                 if (placement.image.isNull())
                     continue;
+
+                if (auto sixelImage=legacyGraphics.recoloredSixelImage(placement.imageId);!sixelImage.isNull())
+                    placement.image=std::move(sixelImage);
 
                 placement.generation = quint64(placement.image.cacheKey());
                 visibleImages.insert(placement.imageId);
@@ -1397,10 +1406,15 @@ bool Terminal::feedImpl(QByteArrayView bytes,bool preserveLegacyCursor)
     if (!isValid() || d->feeding)
         return false;
 
+    const auto previousLegacyImagesGeneration=d->legacyGraphics.imageGeneration();
     QList<LegacyGraphics::Reply> replies;
     const auto translated=d->legacyGraphics.translate(bytes,{d->columns,d->rows},d->cellPixels,d->frame.background,&replies,preserveLegacyCursor,d->cellScale);
     if(translated)bytes=QByteArrayView(*translated);
-    if(bytes.isEmpty()&&replies.isEmpty())return true;
+    const bool legacyImagesChanged=previousLegacyImagesGeneration!=d->legacyGraphics.imageGeneration();
+    if(bytes.isEmpty()&&replies.isEmpty()){
+        if(legacyImagesChanged)d->invalidateFrame();
+        return true;
+    }
     if(d->compressionEnabled)d->compressionDebt=qMin(qsizetype(256*1024),d->compressionDebt+qMin(bytes.size(),qsizetype(256*1024)));
     d->feeding = true;
     bool processingError{false};
@@ -1420,6 +1434,22 @@ bool Terminal::feedImpl(QByteArrayView bytes,bool preserveLegacyCursor)
         offset=reply.offset;
         if(reply.mark)Q_EMIT programMarkRequested();
         else if(reply.terminalInput){
+            QSet<quint32> previousImageIds;
+            const bool tracksSixelImage=reply.sixelSharedPalette&&!reply.sixelRegisterPixels.isNull();
+            if(tracksSixelImage&&d->capture())
+                for(const auto &placement:d->frame.images)previousImageIds.insert(placement.imageId);
+            const auto registerSixelImage=[&]{
+                if(!tracksSixelImage||!d->capture())return;
+                quint32 newImageId=0;
+                for(const auto &placement:d->frame.images){
+                    if(previousImageIds.contains(placement.imageId))continue;
+                    if(newImageId){newImageId=0;break;}
+                    newImageId=placement.imageId;
+                }
+                if(newImageId)
+                    d->legacyGraphics.registerSixelImage(newImageId,reply.sixelRegisterPixels,reply.sixelBackground,
+                                                         reply.sixelPalette,reply.sixelSharedPalette);
+            };
             if(reply.fixedSixelPosition){
                 uint16_t x{},y{};
                 if(ghostty_terminal_get(d->terminal,GHOSTTY_TERMINAL_DATA_CURSOR_X,&x)==GHOSTTY_SUCCESS
@@ -1434,6 +1464,7 @@ bool Terminal::feedImpl(QByteArrayView bytes,bool preserveLegacyCursor)
                     if(!pendingWrapKnown||(pendingWrap&&pendingRestore.isEmpty())){
                         write(reply.bytes);
                         wroteTerminalInput=true;
+                        registerSixelImage();
                         continue;
                     }
                     const bool originMode=d->mode(GHOSTTY_MODE_ORIGIN);
@@ -1473,6 +1504,7 @@ bool Terminal::feedImpl(QByteArrayView bytes,bool preserveLegacyCursor)
                         if(pendingWrap)write(pendingRestore);
                     }
                     wroteTerminalInput=true;
+                    registerSixelImage();
                 }
             }else{
                 write(reply.bytes);
@@ -1498,6 +1530,7 @@ bool Terminal::feedImpl(QByteArrayView bytes,bool preserveLegacyCursor)
                     write(QByteArray("\x1b" "D").repeated(reply.sixelAdvanceLines));
                 }
                 wroteTerminalInput=true;
+                registerSixelImage();
             }
         }
         else Q_EMIT writeRequested(reply.bytes);
