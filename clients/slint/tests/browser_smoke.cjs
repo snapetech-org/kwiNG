@@ -83,14 +83,35 @@ async function main() {
             launchOptions.executablePath = process.env.KWING_CHROMIUM_EXECUTABLE_PATH;
         }
         browser = await browserType.launch(launchOptions);
-        const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
-        await page.addInitScript(() => { Error.stackTraceLimit = 100; });
         const pageErrors = [];
         const browserErrors = [];
         const httpErrors = [];
         const failedRequests = [];
         const startupFailureMessage = "Using exceptions for control flow, don't mind me. This isn't actually an error!";
         const isExpectedWinitControlFlow = error => error.message === startupFailureMessage;
+        const unsupportedWebglPage = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+        const unsupportedWebglRequests = [];
+        await unsupportedWebglPage.addInitScript(() => {
+            const getContext = HTMLCanvasElement.prototype.getContext;
+            HTMLCanvasElement.prototype.getContext = function (type, ...options) {
+                if (String(type).toLowerCase() === "webgl2") return null;
+                return getContext.call(this, type, ...options);
+            };
+        });
+        unsupportedWebglPage.on("request", request => unsupportedWebglRequests.push(request.url()));
+        await unsupportedWebglPage.goto(url, { waitUntil: "commit" });
+        const unsupportedWebglAlert = unsupportedWebglPage.getByRole("alert", { name: "WebGL 2 is required" });
+        await unsupportedWebglAlert.waitFor({ state: "visible" });
+        assert.match(await unsupportedWebglAlert.textContent(), /WebGL 2 available/);
+        assert.equal(await unsupportedWebglPage.locator("#canvas").isHidden(), true);
+        assert.equal(await unsupportedWebglPage.locator("#kwing-browser-controls").isHidden(), true);
+        assert.equal(unsupportedWebglRequests.some(request => request.endsWith("kwing_slint_client.js")
+            || request.endsWith("kwing_slint_client_bg.wasm")), false,
+            "the unsupported browser must not download the Slint WebAssembly runtime");
+        await unsupportedWebglPage.close();
+
+        const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+        await page.addInitScript(() => { Error.stackTraceLimit = 100; });
         page.on("pageerror", error => {
             if (!isExpectedWinitControlFlow(error)) pageErrors.push(error.stack ?? error.message);
         });
@@ -111,6 +132,12 @@ async function main() {
                     const canvas = document.getElementById("canvas");
                     return canvas && canvas.width >= 640 && canvas.height >= 400;
                 }, null, { timeout: 45_000 }),
+                page.waitForFunction(() => {
+                    const alert = document.getElementById("kwing-webgl-error");
+                    return alert && !alert.hidden ? alert.textContent : false;
+                }, null, { timeout: 45_000 }).then(message => {
+                    throw new Error(`startup error panel shown: ${message}`);
+                }),
                 startupFailure.then(error => { throw error; }),
             ]);
         } catch (error) {
@@ -120,7 +147,11 @@ async function main() {
                 clientWidth: element.clientWidth,
                 clientHeight: element.clientHeight,
             })).catch(() => null);
-            throw new Error(`${browserName} startup: ${error.message}; canvas=${JSON.stringify(state)}; pageErrors=${JSON.stringify(pageErrors)}; browserErrors=${JSON.stringify(browserErrors)}; httpErrors=${JSON.stringify(httpErrors)}; failedRequests=${JSON.stringify(failedRequests)}`);
+            const startupAlert = await page.locator("#kwing-webgl-error").evaluate(element => ({
+                hidden: element.hidden,
+                text: element.textContent,
+            })).catch(() => null);
+            throw new Error(`${browserName} startup: ${error.message}; canvas=${JSON.stringify(state)}; startupAlert=${JSON.stringify(startupAlert)}; pageErrors=${JSON.stringify(pageErrors)}; browserErrors=${JSON.stringify(browserErrors)}; httpErrors=${JSON.stringify(httpErrors)}; failedRequests=${JSON.stringify(failedRequests)}`);
         }
 
         const canvas = page.getByRole("application", { name: "kwiNG terminal" });
@@ -334,6 +365,17 @@ async function main() {
         assert.equal(backPrevented, true, "TV Back dismisses the connection dialog");
         await tvDialog.waitFor({ state: "hidden" });
         await tvPage.close();
+
+        const failedStartupPage = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+        const startupErrors = [];
+        await failedStartupPage.route("**/pkg/kwing_slint_client.js", route => route.abort());
+        failedStartupPage.on("pageerror", error => startupErrors.push(error.stack ?? error.message));
+        await failedStartupPage.goto(url, { waitUntil: "commit" });
+        const startupAlert = failedStartupPage.getByRole("alert", { name: "kwiNG could not start" });
+        await startupAlert.waitFor({ state: "visible" });
+        assert.match(await startupAlert.textContent(), /client failed to load/);
+        assert.equal(startupErrors.length, 1, `startup error remains visible to browser diagnostics: ${startupErrors}`);
+        await failedStartupPage.close();
 
         assert.deepEqual(pageErrors, [], `browser page errors: ${pageErrors.join("; ")}`);
         assert.deepEqual(browserErrors, [], `browser console errors: ${browserErrors.join("; ")}`);

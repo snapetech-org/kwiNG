@@ -376,8 +376,10 @@ Browser and native mobile graphics still need device qualification. Terminal IME
 composition, physical-layout and platform-modifier handling, marks, and
 per-target input qualification remain incomplete.
 
-The WebAssembly backend draws its main terminal surface into a canvas. The HTML
-host provides DOM-backed session controls, an SSH dialog, disconnect
+The WebAssembly backend draws its main terminal surface into a canvas and
+requires WebGL 2. The HTML host checks that capability before downloading the
+Slint runtime and shows a focused, accessible explanation when it is unavailable.
+The HTML host also provides DOM-backed session controls, an SSH dialog, disconnect
 confirmation, scrollback search, a transcript region, and a review dialog for
 selection, search and copy. The browser SSH form uses the same gateway ticket
 flow as the Slint canvas dialog; its password and gateway token fields are
