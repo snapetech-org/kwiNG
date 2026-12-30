@@ -173,11 +173,45 @@ async function main() {
         await page.keyboard.press("Escape");
         await dialog.waitFor({ state: "hidden" });
 
+        const tvPage = await browser.newPage({
+            viewport: { width: 1280, height: 800 },
+            userAgent: "Mozilla/5.0 (SMART-TV; Tizen 8.0)",
+        });
+        tvPage.on("pageerror", error => {
+            if (!isExpectedWinitControlFlow(error)) pageErrors.push(error.stack ?? error.message);
+        });
+        tvPage.on("console", message => {
+            if (message.type() === "error") browserErrors.push(message.text());
+        });
+        tvPage.on("response", response => {
+            if (response.status() >= 400) httpErrors.push(`${response.status()} ${response.url()}`);
+        });
+        tvPage.on("requestfailed", request => failedRequests.push(`${request.url()}: ${request.failure()?.errorText}`));
+        await tvPage.addInitScript(() => { Error.stackTraceLimit = 100; });
+        await tvPage.goto(url, { waitUntil: "commit" });
+        await tvPage.getByRole("application", { name: "kwiNG terminal" }).waitFor({ state: "visible" });
+        await tvPage.waitForFunction(() => document.activeElement?.id === "kwing-open-connection");
+        await tvPage.keyboard.press("ArrowRight");
+        await tvPage.waitForFunction(() => document.activeElement?.id === "kwing-history-older");
+        await tvPage.keyboard.press("ArrowLeft");
+        await tvPage.waitForFunction(() => document.activeElement?.id === "kwing-open-connection");
+        await tvPage.keyboard.press("Enter");
+        const tvDialog = tvPage.getByRole("dialog", { name: "Connect to SSH" });
+        await tvDialog.waitFor({ state: "visible" });
+        const backPrevented = await tvPage.evaluate(() => {
+            const event = new KeyboardEvent("keydown", { key: "Back", keyCode: 10009, bubbles: true, cancelable: true });
+            window.dispatchEvent(event);
+            return event.defaultPrevented;
+        });
+        assert.equal(backPrevented, true, "TV Back dismisses the connection dialog");
+        await tvDialog.waitFor({ state: "hidden" });
+        await tvPage.close();
+
         assert.deepEqual(pageErrors, [], `browser page errors: ${pageErrors.join("; ")}`);
         assert.deepEqual(browserErrors, [], `browser console errors: ${browserErrors.join("; ")}`);
         assert.deepEqual(httpErrors, [], `browser HTTP errors: ${httpErrors.join("; ")}`);
         assert.deepEqual(failedRequests, [], `failed browser requests: ${failedRequests.join("; ")}`);
-        process.stdout.write(`${browserName} Slint browser smoke passed: WebAssembly canvas resize, modal focus and Escape, narrow viewport.\n`);
+        process.stdout.write(`${browserName} Slint browser smoke passed: WebAssembly canvas resize, modal focus and Escape, narrow viewport, TV D-pad and Back.\n`);
     } finally {
         if (browser) await browser.close();
         await new Promise(resolve => server.close(resolve));
