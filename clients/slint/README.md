@@ -179,8 +179,10 @@ profile, and choose whether matching names may be replaced.
 
 On desktop, use **↗** or search **Open a new workspace window** in **Actions**
 to open an independent terminal window. Each window has its own sessions and
-saved layout selector. **Settings → Saved window sets** saves all visible
-desktop windows together, opens a saved set as fresh windows, or removes it.
+saved layout selector. Use **Settings → Saved window sets**, or search for
+**Manage saved workspace sets** in **Actions**, to save all visible desktop
+windows together, open a saved set as fresh windows, or remove it. The Actions
+entry opens Settings with the saved window set selector focused.
 Set profiles can be exported, copied, reviewed and imported with an explicit
 choice to replace matching names. These files contain pane layouts and local
 shell markers only; they omit terminal output, SSH targets and credentials.

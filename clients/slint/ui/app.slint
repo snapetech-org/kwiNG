@@ -440,6 +440,7 @@ export component MainWindow inherits Window {
     callback refresh-action-items(string);
     callback run-workspace-action(string);
     in-out property <bool> settings-visible: false;
+    in-out property <bool> settings-focus-workspace-sets: false;
     in-out property <bool> theme-save-failed: false;
     in-out property <string> settings-profile-json: "";
     in-out property <string> settings-profile-status: "";
@@ -561,9 +562,19 @@ export component MainWindow inherits Window {
     changed settings-visible => {
         if (self.settings-visible) {
             root.locale-index = root.load-locale();
-            theme-choice.focus();
+            if (root.settings-focus-workspace-sets) {
+                workspace-set-select.focus();
+                root.settings-focus-workspace-sets = false;
+            }
+            else { theme-choice.focus(); }
         }
         else { terminal-area.focus(); }
+    }
+    changed settings-focus-workspace-sets => {
+        if (root.settings-focus-workspace-sets && root.settings-visible) {
+            workspace-set-select.focus();
+            root.settings-focus-workspace-sets = false;
+        }
     }
     in-out property <string> ssh-host: "";
     in-out property <string> ssh-port: "22";
@@ -2221,6 +2232,9 @@ export component MainWindow inherits Window {
     FocusScope {
         visible: root.workspace-recovery-visible;
         enabled: root.workspace-recovery-visible;
+        changed visible => {
+            if (self.visible) { workspace-recovery-restore-button.focus(); }
+        }
         key-pressed(event) => {
             if (event.text == Key.Escape) { root.discard-workspace-recovery(); accept }
             else { reject }
@@ -2260,7 +2274,7 @@ export component MainWindow inherits Window {
                         accessible-id: "workspace-recovery-dismiss";
                         clicked => { root.discard-workspace-recovery(); }
                     }
-                    Button {
+                    workspace-recovery-restore-button := Button {
                         text: root.workspace-windows-supported ? @tr("Restore windows") : @tr("Restore layout");
                         accessible-id: "workspace-recovery-restore";
                         clicked => { root.restore-workspace-recovery(); }
@@ -2968,7 +2982,8 @@ export component MainWindow inherits Window {
                             accessible-label: @tr("Saved window set name");
                             placeholder-text: @tr("Name this window set");
                         }
-                        if root.workspace-windows-supported: ComboBox {
+                        workspace-set-select := ComboBox {
+                            visible: root.workspace-windows-supported;
                             model: root.saved-workspace-sets;
                             current-value: root.selected-workspace-set;
                             accessible-id: "workspace-set-select";

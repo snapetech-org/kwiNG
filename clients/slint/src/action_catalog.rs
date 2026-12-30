@@ -291,6 +291,13 @@ const ACTIONS: &[ActionDefinition] = &[
         search_terms: "new window workspace detach session terminal",
     },
     ActionDefinition {
+        id: "workspace.window-set.manage",
+        label: "Manage saved workspace sets",
+        description: "Save, open, remove, or transfer a group of desktop workspace windows.",
+        shortcut: "",
+        search_terms: "save restore import export copy profile multi window group layout recovery",
+    },
+    ActionDefinition {
         id: "workspace.tab.move-left",
         label: "Move current tab left",
         description: "Move the current session one position earlier.",
@@ -563,6 +570,14 @@ impl ActionContext {
                     ""
                 } else {
                     "Separate workspace windows are unavailable on this platform."
+                },
+            ),
+            "workspace.window-set.manage" => (
+                self.workspace_windows_supported,
+                if self.workspace_windows_supported {
+                    ""
+                } else {
+                    "Saved multi-window workspaces are unavailable on this platform."
                 },
             ),
             "workspace.tab.move-left" | "workspace.tab.select-previous" => (
