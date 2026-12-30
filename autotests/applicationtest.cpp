@@ -1403,7 +1403,13 @@ void ApplicationTest::kittyPresetImportReview()
         "env TOKEN=never-display-this\n"
         "envinclude PRIVATE_*\n"
         "geninclude generate.py\n"
-        "map ctrl+shift+f1 launch /usr/bin/true\n"
+        "map f1 send_key ctrl+s\n"
+        "map ctrl+alt+e send_text normal,application echo build\n"
+        "map ctrl+x>ctrl+y send_key ctrl+c alt+y\n"
+        "map ctrl+shift+space discard_event\n"
+        "map ctrl+alt+r send_text normal,application echo unsafe\\r\n"
+        "map --mode=kitty-app ctrl+alt+f launch /usr/bin/true\n"
+        "map ctrl+shift+f1 launch /usr/bin/touch %1\n"
         "working_directory /tmp/not-a-kitty-setting\n")
                        .arg(marker);
     const QString filePath{source.filePath(QStringLiteral("kitty.conf"))};
@@ -1429,27 +1435,50 @@ void ApplicationTest::kittyPresetImportReview()
     QCOMPARE(plan.value(QStringLiteral("scrollbarState")).toString(), QStringLiteral("visible"));
     QVERIFY(plan.value(QStringLiteral("kittyPaletteAvailable")).toBool());
     QVERIFY(plan.value(QStringLiteral("hasAppearance")).toBool());
+    QCOMPARE(plan.value(QStringLiteral("profileKeyboardMappingCount")).toInt(), 4);
+    QVERIFY(plan.value(QStringLiteral("hasProfileKeyboardMappings")).toBool());
+    const QVariantList reviewedMappings = plan.value(QStringLiteral("profileKeyboardMappings")).toList();
+    const auto mappingFor = [&reviewedMappings](const QString &shortcut) -> QVariantMap {
+        for (const QVariant &value : reviewedMappings) {
+            const QVariantMap mapping = value.toMap();
+            if (mapping.value(QStringLiteral("shortcut")).toString() == shortcut)
+                return mapping;
+        }
+        return {};
+    };
+    QCOMPARE(mappingFor(QStringLiteral("F1")).value(QStringLiteral("forwardKey")).toString(), QStringLiteral("Ctrl+S"));
+    QCOMPARE(mappingFor(QStringLiteral("Ctrl+Alt+E")).value(QStringLiteral("text")).toString(), QStringLiteral("echo build"));
+    QCOMPARE(mappingFor(QStringLiteral("Ctrl+X, Ctrl+Y")).value(QStringLiteral("forwardKey")).toString(), QStringLiteral("Ctrl+C, Alt+Y"));
+    QCOMPARE(mappingFor(QStringLiteral("Ctrl+Shift+Space")).value(QStringLiteral("actionId")).toString(), QStringLiteral("terminal_ignore"));
     const QStringList omitted = plan.value(QStringLiteral("omittedFields")).toStringList();
     QVERIFY(omitted.contains(QStringLiteral("include (not resolved or evaluated)")));
     QVERIFY(omitted.contains(QStringLiteral("env (values are never imported)")));
     QVERIFY(omitted.contains(QStringLiteral("envinclude (not resolved or evaluated)")));
     QVERIFY(omitted.contains(QStringLiteral("geninclude (not resolved or evaluated)")));
-    QVERIFY(omitted.contains(QStringLiteral("map (not imported)")));
+    QVERIFY(std::any_of(omitted.cbegin(), omitted.cend(), [](const QString &field) {
+        return field.startsWith(QStringLiteral("map (not imported"));
+    }));
     QVERIFY(omitted.contains(QStringLiteral("color256 (unsupported color format or value)")));
     QVERIFY(omitted.contains(QStringLiteral("single_window_padding_width")));
     QVERIFY(omitted.contains(QStringLiteral("working_directory")));
+    QVERIFY(std::any_of(omitted.cbegin(), omitted.cend(), [](const QString &field) {
+        return field.contains(QStringLiteral("send_text needs plain text"));
+    }));
     QVERIFY(!omitted.join(QLatin1Char(' ')).contains(QStringLiteral("never-display-this")));
     QVERIFY(!QFileInfo::exists(marker));
 
     auto *nameField = page->findChild<QObject *>(QStringLiteral("presetTransferName"));
     auto *command = page->findChild<QObject *>(QStringLiteral("presetImportCommand"));
     auto *appearance = page->findChild<QObject *>(QStringLiteral("presetImportAppearance"));
+    auto *keyboardMappings = page->findChild<QObject *>(QStringLiteral("presetTransferKeyboardMappings"));
     auto *kittyAppearanceReview = page->findChild<QObject *>(QStringLiteral("kittyPresetAppearanceReview"));
-    QVERIFY(nameField && command && appearance && kittyAppearanceReview);
+    QVERIFY(nameField && command && appearance && keyboardMappings && kittyAppearanceReview);
     QCOMPARE(kittyAppearanceReview->property("visible").toBool(), true);
+    QCOMPARE(keyboardMappings->property("visible").toBool(), true);
     nameField->setProperty("text", QStringLiteral("Imported Kitty Profile"));
     command->setProperty("checked", true);
     appearance->setProperty("checked", true);
+    keyboardMappings->setProperty("checked", true);
     const QString oldGlobalPalette = fixture.settings.colorScheme();
     QVERIFY(QMetaObject::invokeMethod(review, "commit"));
     QTRY_VERIFY(fixture.presets.preset(QStringLiteral("Imported Kitty Profile")).has_value());
@@ -1463,6 +1492,11 @@ void ApplicationTest::kittyPresetImportReview()
     QCOMPARE(imported->cursorShape, QStringLiteral("underscore"));
     QCOMPARE(imported->scrollbarState, QStringLiteral("visible"));
     QVERIFY(imported->colorScheme.startsWith(QStringLiteral("user:")));
+    const QJsonArray savedKeyboardMappings = QJsonDocument::fromJson(fixture.settings.profileKeyboardMappings().toUtf8()).array();
+    const int importedMappingCount = std::count_if(savedKeyboardMappings.cbegin(), savedKeyboardMappings.cend(), [](const QJsonValue &value) {
+        return value.toObject().value(QStringLiteral("presetName")).toString() == QLatin1String("Imported Kitty Profile");
+    });
+    QCOMPARE(importedMappingCount, 4);
     QCOMPARE(fixture.settings.colorScheme(), oldGlobalPalette);
     QVERIFY(!QFileInfo::exists(marker));
     const QVariantMap savedPalette = fixture.palettes.schemeData(imported->colorScheme);

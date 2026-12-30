@@ -19,6 +19,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QJsonParseError>
+#include <QKeySequence>
 #include <QSaveFile>
 #include <QLockFile>
 #include <QTemporaryFile>
@@ -1855,6 +1856,7 @@ std::optional<Import> decodeKittyImport(const QByteArray &bytes, const QString &
         lines.append(continuedLine);
 
     QMap<QString, QString> options;
+    QStringList mapDirectives;
     int environmentCount = 0;
     for (const QString &line : std::as_const(lines)) {
         qsizetype separator = 0;
@@ -1862,6 +1864,11 @@ std::optional<Import> decodeKittyImport(const QByteArray &bytes, const QString &
             ++separator;
         const QString key{line.first(separator).toLower()};
         const QString value{separator < line.size() ? line.sliced(separator).trimmed() : QString{}};
+        if (key == QLatin1String("map")) {
+            if (!value.isEmpty())
+                mapDirectives.append(value);
+            continue;
+        }
         if (!key.isEmpty()) {
             options.insert(key, value);
             if (key == QLatin1String("env"))
@@ -1877,9 +1884,10 @@ std::optional<Import> decodeKittyImport(const QByteArray &bytes, const QString &
     };
     static const QSet<QString> recognizedKittyOnly{
         QStringLiteral("include"), QStringLiteral("globinclude"), QStringLiteral("envinclude"),
-        QStringLiteral("geninclude"), QStringLiteral("env"), QStringLiteral("map"),
+        QStringLiteral("geninclude"), QStringLiteral("env"), QStringLiteral("map_timeout"),
+        QStringLiteral("clear_all_shortcuts"),
     };
-    bool hasKittySetting = false;
+    bool hasKittySetting = !mapDirectives.isEmpty();
     for (auto it = options.cbegin(); it != options.cend(); ++it) {
         if (supported.contains(it.key()) || recognizedKittyOnly.contains(it.key())
             || QRegularExpression(QStringLiteral("^color[0-9]{1,3}$")).match(it.key()).hasMatch()) {
@@ -1902,6 +1910,146 @@ std::optional<Import> decodeKittyImport(const QByteArray &bytes, const QString &
         return std::nullopt;
 
     const auto omit = [&result](const QString &field) { result.omittedFields.append(field); };
+    const auto kittyKeySequence = [](const QString &value) -> QString {
+        if (value.isEmpty())
+            return {};
+        const QStringList strokes = value.split(QLatin1Char('>'), Qt::KeepEmptyParts);
+        if (strokes.isEmpty() || strokes.size() > 4)
+            return {};
+        QStringList normalizedStrokes;
+        for (QString stroke : strokes) {
+            stroke = stroke.trimmed().toLower();
+            const QStringList parts = stroke.split(QLatin1Char('+'), Qt::KeepEmptyParts);
+            if (parts.isEmpty() || std::any_of(parts.cbegin(), parts.cend(), [](const QString &part) { return part.isEmpty(); }))
+                return {};
+            QStringList qtParts;
+            QSet<QString> seenModifiers;
+            for (qsizetype index = 0; index + 1 < parts.size(); ++index) {
+                QString modifier;
+                const QString sourceModifier = parts.at(index);
+                if (sourceModifier == QLatin1String("ctrl") || sourceModifier == QLatin1String("control"))
+                    modifier = QStringLiteral("Ctrl");
+                else if (sourceModifier == QLatin1String("shift"))
+                    modifier = QStringLiteral("Shift");
+                else if (sourceModifier == QLatin1String("alt") || sourceModifier == QLatin1String("opt")
+                         || sourceModifier == QLatin1String("option"))
+                    modifier = QStringLiteral("Alt");
+                else if (sourceModifier == QLatin1String("super") || sourceModifier == QLatin1String("cmd")
+                         || sourceModifier == QLatin1String("command"))
+                    modifier = QStringLiteral("Meta");
+                if (modifier.isEmpty() || seenModifiers.contains(modifier))
+                    return {};
+                seenModifiers.insert(modifier);
+                qtParts.append(modifier);
+            }
+            QString key = parts.constLast();
+            static const QMap<QString, QString> keyAliases{
+                {QStringLiteral("enter"), QStringLiteral("Return")},
+                {QStringLiteral("escape"), QStringLiteral("Esc")},
+                {QStringLiteral("esc"), QStringLiteral("Esc")},
+                {QStringLiteral("page_up"), QStringLiteral("PgUp")},
+                {QStringLiteral("page_down"), QStringLiteral("PgDown")},
+                {QStringLiteral("delete"), QStringLiteral("Del")},
+            };
+            key = keyAliases.value(key, key);
+            if (key.size() == 1)
+                key = key.toUpper();
+            else if (QRegularExpression(QStringLiteral("^f[0-9]{1,2}$")).match(key).hasMatch())
+                key = key.toUpper();
+            else if (key.contains(QLatin1Char('_')))
+                key.remove(QLatin1Char('_'));
+            if (key.isEmpty())
+                return {};
+            qtParts.append(key);
+            const QKeySequence parsed = QKeySequence::fromString(qtParts.join(QLatin1Char('+')), QKeySequence::PortableText);
+            if (parsed.isEmpty() || parsed.count() != 1)
+                return {};
+            normalizedStrokes.append(parsed.toString(QKeySequence::PortableText));
+        }
+        const QKeySequence sequence = QKeySequence::fromString(normalizedStrokes.join(QStringLiteral(", ")),
+                                                               QKeySequence::PortableText);
+        return sequence.count() == normalizedStrokes.size() ? sequence.toString(QKeySequence::PortableText) : QString{};
+    };
+    QMap<QString, QJsonObject> importedMaps;
+    QSet<QString> conflictingMaps;
+    const QRegularExpression sendTextMapping{QStringLiteral("^(\\S+)\\s+send_text\\s+(\\S+)\\s+(.+)$"),
+                                             QRegularExpression::CaseInsensitiveOption};
+    for (const QString &directive : std::as_const(mapDirectives)) {
+        const QStringList parts = directive.split(QRegularExpression(QStringLiteral("\\s+")), Qt::SkipEmptyParts);
+        const QString omissionPrefix = QStringLiteral("map (not imported");
+        if (parts.size() < 2 || parts.first().startsWith(QLatin1String("--"))) {
+            omit(omissionPrefix + QStringLiteral(": optioned or incomplete mapping)"));
+            continue;
+        }
+        const QString sourceKey = parts.at(0);
+        const QString shortcut = kittyKeySequence(sourceKey);
+        if (shortcut.isEmpty()) {
+            omit(omissionPrefix + QStringLiteral(": unsupported key or sequence)"));
+            continue;
+        }
+        const QString action = parts.at(1).toLower();
+        QJsonObject mapping{{QStringLiteral("shortcut"), shortcut}, {QStringLiteral("actionId"), QStringLiteral("terminal_ignore")}};
+        if (action == QLatin1String("send_key")) {
+            QStringList forwardedKeys;
+            bool valid = parts.size() >= 3 && parts.size() <= 6;
+            for (qsizetype index = 2; valid && index < parts.size(); ++index) {
+                const QString forward = kittyKeySequence(parts.at(index));
+                if (forward.isEmpty() || forward.contains(QLatin1Char(','))) {
+                    valid = false;
+                    break;
+                }
+                forwardedKeys.append(forward);
+            }
+            if (valid) {
+                mapping.insert(QStringLiteral("actionId"), QStringLiteral("terminal_send_key"));
+                mapping.insert(QStringLiteral("forwardKey"), forwardedKeys.join(QStringLiteral(", ")));
+            } else {
+                omit(omissionPrefix + QStringLiteral(": send_key requires one to four supported keys)"));
+                continue;
+            }
+        } else if (action == QLatin1String("send_text")) {
+            const auto match = sendTextMapping.match(directive);
+            if (!match.hasMatch()) {
+                omit(omissionPrefix + QStringLiteral(": invalid send_text syntax)"));
+                continue;
+            }
+            const QString mode = match.captured(2).toLower();
+            const QString text = match.captured(3);
+            const bool supportedMode = mode == QLatin1String("normal") || mode == QLatin1String("application")
+                || mode == QLatin1String("normal,application") || mode == QLatin1String("application,normal");
+            const bool safeText = !text.isEmpty() && text.size() <= 512 && !text.contains(QLatin1Char('\\'))
+                && std::none_of(text.cbegin(), text.cend(), [](QChar character) {
+                       return character.isNull() || character.category() == QChar::Other_Control || character.isNonCharacter();
+                   });
+            if (!supportedMode || !safeText) {
+                omit(omissionPrefix + QStringLiteral(": send_text needs plain text in normal/application mode)"));
+                continue;
+            }
+            mapping.insert(QStringLiteral("actionId"), QStringLiteral("terminal_send_text"));
+            mapping.insert(QStringLiteral("text"), text);
+        } else if (action == QLatin1String("discard_event") && parts.size() == 2) {
+            // kwiNG's terminal_ignore consumes the event without forwarding it, matching discard_event.
+        } else {
+            omit(omissionPrefix + QStringLiteral(": unsupported action or pass-through semantics)"));
+            continue;
+        }
+        if (conflictingMaps.contains(shortcut)) {
+            omit(omissionPrefix + QStringLiteral(": duplicate shortcut conflict)"));
+            continue;
+        }
+        if (importedMaps.contains(shortcut)) {
+            importedMaps.remove(shortcut);
+            conflictingMaps.insert(shortcut);
+            omit(omissionPrefix + QStringLiteral(": duplicate shortcut conflict)"));
+            continue;
+        }
+        importedMaps.insert(shortcut, mapping);
+    }
+    for (auto it = importedMaps.cbegin(); it != importedMaps.cend() && result.profileKeyboardMappings.size() < 32; ++it)
+        result.profileKeyboardMappings.append(it.value());
+    if (importedMaps.size() > 32)
+        omit(QStringLiteral("map (more than 32 profile mappings; excess entries not imported)"));
+    result.hasProfileKeyboardMappings = !result.profileKeyboardMappings.isEmpty();
     if (options.contains(QStringLiteral("shell"))) {
         const QString shell = options.value(QStringLiteral("shell"));
         if (shell == QLatin1String(".")) {
