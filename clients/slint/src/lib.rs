@@ -875,6 +875,24 @@ mod accessibility_tests {
             .is_none()
         );
 
+        window.set_settings_search_query("named profile".into());
+        assert!(
+            ElementHandle::find_by_accessible_label(
+                &window,
+                "Named appearance and keyboard profile name"
+            )
+            .next()
+            .is_some()
+        );
+        assert!(
+            ElementHandle::find_by_accessible_label(
+                &window,
+                "Application and terminal color theme"
+            )
+            .next()
+            .is_none()
+        );
+
         window.set_settings_search_query("not-in-settings".into());
         assert!(
             ElementHandle::find_by_accessible_label(&window, "No settings match your search")

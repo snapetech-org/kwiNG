@@ -34,7 +34,7 @@ const ACTIONS: &[ActionDefinition] = &[
         label: "Appearance settings",
         description: "Choose the application and terminal theme, and transfer portable preferences.",
         shortcut: "",
-        search_terms: "theme color dark light contrast settings preferences profile import export keyboard font",
+        search_terms: "theme color dark light contrast settings preferences named saved local replace profile import export keyboard font",
     },
     ActionDefinition {
         id: "appearance.font.set-default",
@@ -714,6 +714,11 @@ mod tests {
         let settings = search_with_context("portable settings profile", ActionContext::default());
         assert_eq!(settings.len(), 1);
         assert_eq!(settings[0].id.as_str(), "appearance.settings");
+
+        let named_settings =
+            search_with_context("named settings profile", ActionContext::default());
+        assert_eq!(named_settings.len(), 1);
+        assert_eq!(named_settings[0].id.as_str(), "appearance.settings");
     }
 
     #[test]
