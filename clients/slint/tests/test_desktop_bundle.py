@@ -20,7 +20,7 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(REPO_ROOT / "clients/slint/packaging"))
 
-from package_deb import package_deb  # noqa: E402
+from package_deb import normalize_architecture, package_deb  # noqa: E402
 from package_desktop import package_desktop, unix_archive_mode  # noqa: E402
 from package_rpm import package_rpm  # noqa: E402
 
@@ -157,7 +157,7 @@ class DesktopBundleTests(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which("dpkg-deb"), "dpkg-deb is required")
     def test_debian_package_has_installable_desktop_files_and_metadata(self) -> None:
-        package = package_deb(self.binary, "x86_64", self.output, version="0.0.0")
+        package = package_deb(self.binary, "amd64", self.output, version="0.0.0")
         self.assertEqual(package.name, "kwing-slint_0.0.0_amd64.deb")
 
         fields = subprocess.run(
@@ -187,6 +187,14 @@ class DesktopBundleTests(unittest.TestCase):
         subprocess.run(["dpkg-deb", "--extract", str(package), str(extracted)], check=True)
         desktop_entry = extracted / "usr/share/applications/io.github.snapetech_org.kwing.desktop"
         self.assertIn("Exec=/usr/bin/kwing-slint", desktop_entry.read_text(encoding="utf-8"))
+
+    def test_debian_architecture_accepts_native_and_rust_names(self) -> None:
+        for value in ("amd64", "x64", "x86_64"):
+            with self.subTest(value=value):
+                self.assertEqual(normalize_architecture(value), "amd64")
+        for value in ("arm64", "aarch64"):
+            with self.subTest(value=value):
+                self.assertEqual(normalize_architecture(value), "arm64")
 
     @unittest.skipUnless(
         shutil.which("rpmbuild") and shutil.which("rpm"),

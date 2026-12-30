@@ -75,7 +75,13 @@ def package_deb(binary: Path, architecture: str, output_dir: Path, version: str 
 
 def normalize_architecture(value: str) -> str:
     normalized = value.strip().lower()
-    aliases = {"x64": "amd64", "x86_64": "amd64", "arm64": "arm64", "aarch64": "arm64"}
+    aliases = {
+        "amd64": "amd64",
+        "x64": "amd64",
+        "x86_64": "amd64",
+        "arm64": "arm64",
+        "aarch64": "arm64",
+    }
     try:
         return aliases[normalized]
     except KeyError as error:
