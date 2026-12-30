@@ -1860,6 +1860,20 @@ QVariantMap TerminalView::transformPasteText(const QString &text, const QString 
             return {{QStringLiteral("ok"), false}, {QStringLiteral("error"), i18nd("kwi-terminal", "Enter a valid JSON object or array to format.")}};
         }
         transformed = QString::fromUtf8(document.toJson(QJsonDocument::Indented));
+    } else if (operation == QLatin1String("tabs_to_spaces")) {
+        bool widthIsValid{false};
+        const int spacesPerTab{pattern.toInt(&widthIsValid)};
+        if (!widthIsValid || spacesPerTab < 1 || spacesPerTab > 16) {
+            return {{QStringLiteral("ok"), false}, {QStringLiteral("error"), i18nd("kwi-terminal", "Choose between 1 and 16 spaces for each tab.")}};
+        }
+        transformed.reserve(text.size());
+        for (const QChar character : text) {
+            if (character == QLatin1Char('\t')) {
+                transformed.append(QString(spacesPerTab, QLatin1Char(' ')));
+            } else {
+                transformed.append(character);
+            }
+        }
     } else if (operation == QLatin1String("regex_replace")) {
         if (pattern.isEmpty() || pattern.size() > 256 || replacement.size() > 4096) {
             return {{QStringLiteral("ok"), false}, {QStringLiteral("error"), i18nd("kwi-terminal", "Enter a pattern up to 256 characters and replacement text up to 4,096 characters.")}};

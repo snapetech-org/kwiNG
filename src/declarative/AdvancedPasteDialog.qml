@@ -42,7 +42,8 @@ Kirigami.PromptDialog {
     function applyTransform(operation: string): void {
         if (!terminalView)
             return;
-        const result = terminalView.transformPasteText(pasteEditor.text, operation, regexPattern.text, regexReplacement.text);
+        const pattern = operation === "tabs_to_spaces" ? String(tabSpaces.value) : regexPattern.text;
+        const result = terminalView.transformPasteText(pasteEditor.text, operation, pattern, regexReplacement.text);
         if (!result.ok) {
             transformError = result.error;
             return;
@@ -132,6 +133,25 @@ Kirigami.PromptDialog {
             Controls.Button {
                 text: KI18n.i18nc("@action", "Pretty-print JSON")
                 onClicked: dialog.applyTransform("pretty_json")
+            }
+        }
+
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: Kirigami.Units.smallSpacing
+
+            Controls.Label { text: KI18n.i18nc("@label", "Spaces per tab") }
+            Controls.SpinBox {
+                id: tabSpaces
+                objectName: "advancedPasteTabSpaces"
+                from: 1
+                to: 16
+                value: 4
+                Accessible.name: KI18n.i18nc("@label", "Spaces to replace each tab")
+            }
+            Controls.Button {
+                text: KI18n.i18nc("@action", "Convert Tabs to Spaces")
+                onClicked: dialog.applyTransform("tabs_to_spaces")
             }
         }
 

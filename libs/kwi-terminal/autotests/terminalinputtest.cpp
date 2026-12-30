@@ -441,6 +441,11 @@ void TerminalInputTest::advancedPasteTransformsAreBounded()
     QCOMPARE(formattedJson.value(QStringLiteral("text")).toString(), QStringLiteral("{\n    \"items\": [\n        1,\n        2\n    ],\n    \"name\": \"kwiNG\",\n    \"ok\": true\n}\n"));
     QVERIFY(!fixture.view.transformPasteText(QStringLiteral("{invalid}"), QStringLiteral("pretty_json")).value(QStringLiteral("ok")).toBool());
 
+    const auto tabsToSpaces{fixture.view.transformPasteText(QStringLiteral("a\tb\n\tend"), QStringLiteral("tabs_to_spaces"), QStringLiteral("4"))};
+    QVERIFY(tabsToSpaces.value(QStringLiteral("ok")).toBool());
+    QCOMPARE(tabsToSpaces.value(QStringLiteral("text")).toString(), QStringLiteral("a    b\n    end"));
+    QVERIFY(!fixture.view.transformPasteText(QStringLiteral("a\tb"), QStringLiteral("tabs_to_spaces"), QStringLiteral("17")).value(QStringLiteral("ok")).toBool());
+
     const auto replaced{fixture.view.transformPasteText(QStringLiteral("name=alpha"), QStringLiteral("regex_replace"), QStringLiteral("name=(.+)"), QStringLiteral("user=\\1"))};
     QVERIFY(replaced.value(QStringLiteral("ok")).toBool());
     QCOMPARE(replaced.value(QStringLiteral("text")).toString(), QStringLiteral("user=alpha"));
