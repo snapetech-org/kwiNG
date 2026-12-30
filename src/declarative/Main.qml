@@ -1728,7 +1728,7 @@ Kirigami.ApplicationWindow {
             [copyWithStylesAction, KI18n.i18nc("@info", "Copy the current selection with its terminal colors and styles as rich HTML, while keeping the same plain-text clipboard value for applications that do not accept rich text."), "workspace-tools.md#output-local-files-and-portability"],
             [copyWithControlSequencesAction, KI18n.i18nc("@info", "Copy generated VT control sequences with the selected text so another terminal can reproduce its cell styles. These are generated from the visible selection; they are not the original bytes sent by the program."), "workspace-tools.md#output-local-files-and-portability"],
             [pasteSlowAction, KI18n.i18nc("@info", "Review multiline clipboard text through the normal confirmation, then send the sanitized and bracketed paste at this session's slow-paste rate. The default is 16-byte chunks spaced 125 ms apart. A slow paste stays with its originating session and can be cancelled from Edit."), "workspace-tools.md#output-local-files-and-portability"],
-            [advancedPasteAction, KI18n.i18nc("@info", "Edit clipboard text before it enters the terminal. Apply bounded regex replacement, escape spaces and backslashes, encode or decode UTF-8 Base64, or edit the text directly. Multiline text still goes through the normal paste confirmation."), "workspace-tools.md#output-local-files-and-portability"],
+            [advancedPasteAction, KI18n.i18nc("@info", "Choose plain text, HTML rendered as text, or a file and link list when available. Edit the result before it enters the terminal, apply bounded regex replacement, escape spaces and backslashes, or encode or decode UTF-8 Base64. Multiline text still goes through the normal paste confirmation."), "workspace-tools.md#output-local-files-and-portability"],
             [pasteEscapeSpecialAction, KI18n.i18nc("@info", "Paste clipboard text after prefixing spaces and backslashes with a backslash. Multiline text still goes through the normal paste confirmation."), "workspace-tools.md#output-local-files-and-portability"],
             [pasteFileBase64Action, KI18n.i18nc("@info", "Read one local file from the clipboard and paste its Base64-encoded contents through the normal paste policy. Files larger than 4 MiB are refused."), "workspace-tools.md#output-local-files-and-portability"],
             [pasteFasterAction, KI18n.i18nc("@info", "Increase this session's regular paste rate. The default sends 1,024-byte chunks every 10 ms; paste rates can be adjusted in bounded steps."), "workspace-tools.md#output-local-files-and-portability"],
@@ -3042,7 +3042,8 @@ Kirigami.ApplicationWindow {
             const dialog = advancedPasteLoader.load() as AdvancedPasteDialog;
             dialog.terminalView = root.terminal;
             dialog.targetSession = root.currentSession;
-            dialog.pasteContent = root.terminal.clipboardText();
+            const representations = root.terminal.clipboardTextRepresentations();
+            dialog.pasteContent = representations.length > 0 ? representations[0].text : "";
             dialog.open();
         }
     }

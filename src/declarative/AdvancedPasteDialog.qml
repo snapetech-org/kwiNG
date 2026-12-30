@@ -17,6 +17,7 @@ Kirigami.PromptDialog {
     property var targetSession: null
     property string pasteContent: ""
     property string transformError: ""
+    property var clipboardRepresentations: []
     signal pasteHistoryRequested()
 
     parent: Controls.Overlay.overlay
@@ -56,13 +57,26 @@ Kirigami.PromptDialog {
         pasteEditor.forceActiveFocus();
     }
 
+    function loadClipboardRepresentation(index: int): void {
+        if (index < 0 || index >= clipboardRepresentations.length)
+            return;
+        setClipboardSource(clipboardRepresentations[index].text);
+    }
+
     ColumnLayout {
         Layout.fillWidth: true
         spacing: Kirigami.Units.smallSpacing
 
         Controls.Label {
             Layout.fillWidth: true
-            text: KI18n.i18nc("@info", "Review and edit clipboard text before it enters the terminal. Multiline input still uses the normal paste confirmation.")
+            text: KI18n.i18nc("@info", "Review and edit clipboard text before it enters the terminal. Choose another text representation when available. Multiline input still uses the normal paste confirmation.")
+            wrapMode: Text.WordWrap
+        }
+
+        Controls.Label {
+            Layout.fillWidth: true
+            visible: dialog.clipboardRepresentations.length === 0
+            text: KI18n.i18nc("@info", "The clipboard has no supported text representation within the 4 MiB review limit.")
             wrapMode: Text.WordWrap
         }
 
@@ -73,6 +87,30 @@ Kirigami.PromptDialog {
             text: KI18n.i18nc("@action", "Choose from Paste History…")
             icon.name: "edit-paste"
             onClicked: dialog.pasteHistoryRequested()
+        }
+
+        RowLayout {
+            Layout.fillWidth: true
+            visible: dialog.clipboardRepresentations.length > 1
+                || (dialog.clipboardRepresentations.length === 1
+                    && dialog.clipboardRepresentations[0].mimeType !== "text/plain")
+            spacing: Kirigami.Units.smallSpacing
+
+            Controls.ComboBox {
+                id: clipboardRepresentationCombo
+                objectName: "advancedPasteRepresentationCombo"
+                Layout.fillWidth: true
+                model: dialog.clipboardRepresentations
+                textRole: "label"
+                Accessible.name: KI18n.i18nc("@label", "Clipboard text representation")
+            }
+
+            Controls.Button {
+                objectName: "advancedPasteLoadRepresentationButton"
+                text: KI18n.i18nc("@action", "Load Representation")
+                icon.name: "document-import"
+                onClicked: dialog.loadClipboardRepresentation(clipboardRepresentationCombo.currentIndex)
+            }
         }
 
         Flow {
@@ -149,12 +187,15 @@ Kirigami.PromptDialog {
     onOpened: {
         pasteEditor.text = pasteContent;
         transformError = "";
+        clipboardRepresentations = terminalView ? terminalView.clipboardTextRepresentations() : [];
+        clipboardRepresentationCombo.currentIndex = 0;
         regexPattern.clear();
         regexReplacement.clear();
         pasteEditor.forceActiveFocus();
     }
     onClosed: {
         pasteContent = "";
+        clipboardRepresentations = [];
         targetSession = null;
         terminalView = null;
     }

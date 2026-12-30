@@ -40,6 +40,7 @@
 #include <QScopedValueRollback>
 #include <QStyleHints>
 #include <QStringDecoder>
+#include <QTextDocument>
 #include <QVector>
 #include <QWheelEvent>
 #include <algorithm>
@@ -1751,6 +1752,73 @@ void TerminalView::paste()
 QString TerminalView::clipboardText() const
 {
     return QGuiApplication::clipboard()->text();
+}
+
+QVariantList TerminalView::clipboardTextRepresentations() const
+{
+    return textRepresentationsForMimeData(QGuiApplication::clipboard()->mimeData());
+}
+
+QVariantList TerminalView::textRepresentationsForMimeData(const QMimeData *mime)
+{
+    constexpr qsizetype maximumBytes{4 * 1024 * 1024};
+    if (!mime) {
+        return {};
+    }
+
+    QVariantList representations;
+    const auto append = [&representations](QString label, QString mimeType, QString text) {
+        if (text.isEmpty() || text.toUtf8().size() > 4 * 1024 * 1024) {
+            return;
+        }
+        QVariantMap representation;
+        representation.insert(QStringLiteral("label"), std::move(label));
+        representation.insert(QStringLiteral("mimeType"), std::move(mimeType));
+        representation.insert(QStringLiteral("text"), std::move(text));
+        representations.append(QVariant::fromValue(representation));
+    };
+
+    if (mime->hasText()) {
+        append(i18nd("kwi-terminal", "Plain text"), QStringLiteral("text/plain"), mime->text());
+    }
+    if (mime->hasHtml()) {
+        const QString html{mime->html()};
+        if (html.toUtf8().size() <= maximumBytes) {
+            QTextDocument document;
+            document.setHtml(html);
+            append(i18nd("kwi-terminal", "Formatted text as plain text"), QStringLiteral("text/html"), document.toPlainText());
+        }
+    }
+    if (mime->hasUrls()) {
+        QStringList lines;
+        const QList<QUrl> urls{mime->urls()};
+        if (urls.size() > 4096) {
+            return representations;
+        }
+        lines.reserve(urls.size());
+        qsizetype totalBytes{0};
+        for (const QUrl &url : urls) {
+            QString line;
+            if (url.isLocalFile()) {
+                line = url.toLocalFile();
+            } else if (url.isValid() && !url.isEmpty()) {
+                line = url.toString(QUrl::FullyEncoded);
+            }
+            if (line.isEmpty()) {
+                continue;
+            }
+            const qsizetype lineBytes{line.toUtf8().size()};
+            const qsizetype separatorBytes{lines.isEmpty() ? 0 : 1};
+            if (lineBytes + separatorBytes > maximumBytes - totalBytes) {
+                lines.clear();
+                break;
+            }
+            totalBytes += lineBytes + separatorBytes;
+            lines.append(std::move(line));
+        }
+        append(i18nd("kwi-terminal", "File and link list"), QStringLiteral("text/uri-list"), lines.join(QLatin1Char('\n')));
+    }
+    return representations;
 }
 
 QVariantMap TerminalView::transformPasteText(const QString &text, const QString &operation, const QString &pattern, const QString &replacement) const

@@ -169,6 +169,7 @@ private Q_SLOTS:
     void selectionKeepsShiftArrows();
     void confirmsAndSanitizesPaste();
     void advancedPasteTransformsAreBounded();
+    void clipboardTextRepresentationsAreEditableAndBounded();
     void pasteFileBase64UsesOneLocalClipboardFile();
     void quickPasteUsesDefaultPacedChunks();
     void pasteRateControlsChangeChunkingAndClamp();
@@ -441,6 +442,42 @@ void TerminalInputTest::advancedPasteTransformsAreBounded()
     QVERIFY(!fixture.view.transformPasteText(QStringLiteral("text"), QStringLiteral("regex_replace"), QStringLiteral("("), QString{}).value(QStringLiteral("ok")).toBool());
     QVERIFY(!fixture.view.transformPasteText(QStringLiteral("text"), QStringLiteral("regex_replace"), QStringLiteral("a").repeated(257), QString{}).value(QStringLiteral("ok")).toBool());
     QVERIFY(!fixture.view.transformPasteText(QStringLiteral("x").repeated(4 * 1024 * 1024 + 1), QStringLiteral("escape_special")).value(QStringLiteral("ok")).toBool());
+}
+
+// Advanced Paste exposes only bounded text forms of clipboard representations.
+void TerminalInputTest::clipboardTextRepresentationsAreEditableAndBounded()
+{
+    InputFixture fixture;
+    QMimeData plain;
+    plain.setText(QStringLiteral("plain text"));
+    const QVariantList plainRepresentations = TerminalView::textRepresentationsForMimeData(&plain);
+    QCOMPARE(plainRepresentations.size(), 1);
+    QCOMPARE(plainRepresentations.first().metaType(), QMetaType::fromType<QVariantMap>());
+    QCOMPARE(plainRepresentations.first().toMap().value(QStringLiteral("mimeType")).toString(), QStringLiteral("text/plain"));
+    QCOMPARE(plainRepresentations.first().toMap().value(QStringLiteral("text")).toString(), QStringLiteral("plain text"));
+
+    QMimeData html;
+    html.setHtml(QStringLiteral("<p>formatted <b>text</b></p>"));
+    const QVariantList htmlRepresentations = TerminalView::textRepresentationsForMimeData(&html);
+    QCOMPARE(htmlRepresentations.size(), 1);
+    QCOMPARE(htmlRepresentations.first().toMap().value(QStringLiteral("mimeType")).toString(), QStringLiteral("text/html"));
+    QVERIFY(htmlRepresentations.first().toMap().value(QStringLiteral("text")).toString().contains(QStringLiteral("formatted text")));
+    QVERIFY(!htmlRepresentations.first().toMap().value(QStringLiteral("text")).toString().contains(QStringLiteral("<b>")));
+
+    QMimeData urls;
+    urls.setUrls({QUrl::fromLocalFile(QStringLiteral("/tmp/a file.txt")), QUrl(QStringLiteral("https://example.test/a%20b"))});
+    const QVariantList urlRepresentations = TerminalView::textRepresentationsForMimeData(&urls);
+    QCOMPARE(urlRepresentations.size(), 2);
+    QCOMPARE(urlRepresentations.at(1).toMap().value(QStringLiteral("mimeType")).toString(), QStringLiteral("text/uri-list"));
+    QCOMPARE(urlRepresentations.at(1).toMap().value(QStringLiteral("text")).toString(), QStringLiteral("/tmp/a file.txt\nhttps://example.test/a%20b"));
+
+    QMimeData oversized;
+    oversized.setHtml(QStringLiteral("<p>") + QString(4 * 1024 * 1024, QLatin1Char('x')) + QStringLiteral("</p>"));
+    QVERIFY(TerminalView::textRepresentationsForMimeData(&oversized).isEmpty());
+
+    QMimeData binaryOnly;
+    binaryOnly.setData(QStringLiteral("image/png"), QByteArrayLiteral("fake-png"));
+    QVERIFY(TerminalView::textRepresentationsForMimeData(&binaryOnly).isEmpty());
 }
 
 // File Base64 paste reads exactly one bounded local file from the clipboard.

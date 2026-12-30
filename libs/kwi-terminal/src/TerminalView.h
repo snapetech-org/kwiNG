@@ -29,6 +29,7 @@
 
 class KDirWatch;
 class KModifierKeyInfo;
+class QMimeData;
 
 namespace Kwi
 {
@@ -481,6 +482,10 @@ public:
      */
     Q_INVOKABLE void paste();
     Q_INVOKABLE QString clipboardText() const;
+    /*! Returns bounded, editable text sources exposed by the current clipboard. */
+    Q_INVOKABLE QVariantList clipboardTextRepresentations() const;
+    /*! Converts supported MIME text forms into bounded plain-text representations. */
+    static QVariantList textRepresentationsForMimeData(const QMimeData *mime);
     /*! \qmlmethod bool TerminalView::pasteSlow()
      * Pastes the clipboard text through the normal review policy, then sends it
      * in bounded, paced chunks when approved.

@@ -34,6 +34,7 @@
 #include <QImage>
 #include <QJSValue>
 #include <QLatin1StringView>
+#include <QMimeData>
 #include <QObject>
 #include <QPersistentModelIndex>
 #include <QPointer>
@@ -607,6 +608,10 @@ void WindowManagerTest::workflowDialogs()
     QVERIFY(!savedMacro.isEmpty());
     const auto paletteId=savedMacro.value(QStringLiteral("paletteId")).toString();
     const auto macroRevision=savedMacro.value(QStringLiteral("revision")).toString();
+    auto *clipboardMime = new QMimeData;
+    clipboardMime->setText(QStringLiteral("plain representation"));
+    clipboardMime->setHtml(QStringLiteral("<p>formatted <b>representation</b></p>"));
+    QGuiApplication::clipboard()->setMimeData(clipboardMime);
     for (const auto &item : dialogs) {
         auto *action = window->findChild<QObject *>(item.first);
         QVERIFY2(action, qPrintable(item.first));
@@ -626,7 +631,18 @@ void WindowManagerTest::workflowDialogs()
         QTRY_VERIFY(dialog->property("visible").toBool());
         if (item.first == QLatin1String("advancedPasteAction")) {
             auto *editor = dialog->findChild<QObject *>(QStringLiteral("advancedPasteText"));
+            auto *representationCombo = dialog->findChild<QObject *>(QStringLiteral("advancedPasteRepresentationCombo"));
+            auto *loadRepresentationButton = dialog->findChild<QObject *>(QStringLiteral("advancedPasteLoadRepresentationButton"));
             QVERIFY(editor);
+            QVERIFY(representationCombo && loadRepresentationButton);
+            dialog->setProperty("clipboardRepresentations", QVariantList{
+                QVariantMap{{QStringLiteral("label"), QStringLiteral("Plain text")}, {QStringLiteral("mimeType"), QStringLiteral("text/plain")}, {QStringLiteral("text"), QStringLiteral("plain representation")}},
+                QVariantMap{{QStringLiteral("label"), QStringLiteral("Formatted text as plain text")}, {QStringLiteral("mimeType"), QStringLiteral("text/html")}, {QStringLiteral("text"), QStringLiteral("formatted representation")}},
+            });
+            QVERIFY(representationCombo->property("visible").toBool());
+            QVERIFY(loadRepresentationButton->property("visible").toBool());
+            QVERIFY(QMetaObject::invokeMethod(dialog, "loadClipboardRepresentation", Q_ARG(int, 1)));
+            QVERIFY(editor->property("text").toString().contains(QStringLiteral("formatted representation")));
             editor->setProperty("text", QStringLiteral("review this"));
             QVERIFY(QMetaObject::invokeMethod(dialog, "applyTransform", Q_ARG(QString, QStringLiteral("base64_encode"))));
             QCOMPARE(editor->property("text").toString(), QString::fromLatin1(QByteArrayLiteral("review this").toBase64()));
