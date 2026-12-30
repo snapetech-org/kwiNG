@@ -696,7 +696,7 @@ int main(int argc, char **argv)
                 bool frameLogged{false};
             };
             const auto promptState{std::make_shared<PromptTraceState>()};
-            QObject::connect(session, &Kwi::Session::outputChunkReceived, &app, [promptState, &traceStartup](const QByteArray &bytes) {
+            QObject::connect(session, &Kwi::Session::outputChunkReceived, &app, [promptState, &traceStartup, initialWindow](const QByteArray &bytes) {
                 if (promptState->observed) {
                     return;
                 }
@@ -708,6 +708,8 @@ int main(int argc, char **argv)
                     const auto promptWallTimeUs{
                         std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::system_clock::now().time_since_epoch()).count()};
                     Kwi::StartupTrace::timestamp("first-prompt", static_cast<qint64>(promptWallTimeUs));
+                    // Make the next-frame measurement independent of unrelated future invalidations.
+                    initialWindow->update();
                 } else if (promptState->pendingOutput.size() >= promptState->marker.size()) {
                     promptState->pendingOutput.remove(0, promptState->pendingOutput.size() - promptState->marker.size() + 1);
                 }
