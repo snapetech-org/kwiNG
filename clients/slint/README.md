@@ -137,6 +137,15 @@ the SSH form. The browser clears each response after submission. Browser SSH
 agent and private-key authentication remain unavailable, so private keys are
 never sent to the gateway.
 
+Select **Start this as a private session** before connecting, or choose
+**Mark private** during an active session. A private connection does not add a
+host-key pin or remember a native SSH password, and saving its connection
+profile is disabled. Marking an active session private omits its containing
+native window from automatic and named workspace recovery. Turning privacy off
+allows that window to appear in later recovery snapshots again. Private mode
+does not delete profiles, host keys or passwords saved earlier; remove those
+through their regular controls.
+
 Open **Settings** to save up to eight named appearance and keyboard profiles on
 this device. A profile includes the app theme, language, default terminal font
 size and shortcut mode; it contains no connection details or credentials.
