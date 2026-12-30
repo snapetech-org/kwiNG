@@ -655,10 +655,14 @@ void WindowManagerTest::workflowDialogs()
             QFile globalTrustFile(globalTrustFilePath);
             QVERIFY(globalTrustFile.open(QIODevice::WriteOnly));
             globalTrustFile.close();
-            const QByteArray routeConfig = QStringLiteral(
+            const QString routeConfigText = QStringLiteral(
                 "Host fixture-route\n  HostName target.example.test\n  User route-user\n  Port 2222\n"
-                "  UserKnownHostsFile %1\n  GlobalKnownHostsFile %2\n  HostKeyAlias route-trust\n")
-                    .arg(trustFilePath, globalTrustFilePath).toUtf8();
+                "  UserKnownHostsFile %1\n  GlobalKnownHostsFile %2\n  HostKeyAlias route-trust\n\n")
+                    .arg(trustFilePath, globalTrustFilePath)
+                + QStringLiteral("Host fixture-token-route\n  HostName target.example.test\n  User route-user\n  Port 2222\n"
+                                 "  UserKnownHostsFile %d/kwing-%n-%h-%p-%r-%u-%%.known_hosts\n\n"
+                                 "Host fixture-unknown-token\n  UserKnownHostsFile %d/kwing-%X.known_hosts\n");
+            const QByteArray routeConfig = routeConfigText.toUtf8();
             QCOMPARE(config.write(routeConfig), routeConfig.size());
             config.close();
             const auto inspected = fixture.presets.inspectOpenSshAliasFrom(QUrl::fromLocalFile(config.fileName()),
@@ -687,6 +691,41 @@ void WindowManagerTest::workflowDialogs()
             });
             QVERIFY(configuredGlobalTrust != trustDetails.cend());
             QCOMPARE(configuredGlobalTrust->toMap().value(QStringLiteral("reviewPath")).toString(), globalTrustFilePath);
+
+            const QString tokenAlias = QStringLiteral("fixture-token-route");
+            const auto tokenInspected = fixture.presets.inspectOpenSshAliasFrom(QUrl::fromLocalFile(config.fileName()), tokenAlias);
+            QVERIFY(tokenInspected.value(QStringLiteral("valid")).toBool());
+            const auto tokenDetails = tokenInspected.value(QStringLiteral("routeDetails")).toList();
+            const auto tokenTrust = std::find_if(tokenDetails.cbegin(), tokenDetails.cend(), [](const QVariant &entry) {
+                return entry.toMap().value(QStringLiteral("trustSetting")).toString() == QStringLiteral("userknownhostsfile");
+            });
+            QVERIFY(tokenTrust != tokenDetails.cend());
+            const QString localUser = QFileInfo(QDir::homePath()).owner();
+            const QString tokenPath = QDir::home().filePath(QStringLiteral("kwing-%1-target.example.test-2222-route-user-%2-%.known_hosts")
+                                                                 .arg(tokenAlias, localUser));
+            QCOMPARE(tokenTrust->toMap().value(QStringLiteral("reviewPath")).toString(), QDir::cleanPath(tokenPath));
+            const auto ssh = QStandardPaths::findExecutable(QStringLiteral("ssh"));
+            if (!ssh.isEmpty()) {
+                QProcess effective;
+                effective.start(ssh, {QStringLiteral("-G"), QStringLiteral("-F"), config.fileName(), tokenAlias});
+                QVERIFY(effective.waitForStarted(1000));
+                QVERIFY(effective.waitForFinished(5000));
+                QCOMPARE(effective.exitStatus(), QProcess::NormalExit);
+                QCOMPARE(effective.exitCode(), 0);
+                const auto expectedLine = QStringLiteral("userknownhostsfile %1\n").arg(QDir::cleanPath(tokenPath)).toLocal8Bit();
+                QVERIFY(effective.readAllStandardOutput().contains(expectedLine));
+            }
+            const auto unknownToken = fixture.presets.inspectOpenSshAliasFrom(QUrl::fromLocalFile(config.fileName()),
+                                                                               QStringLiteral("fixture-unknown-token"));
+            QVERIFY(unknownToken.value(QStringLiteral("valid")).toBool());
+            const auto unknownDetails = unknownToken.value(QStringLiteral("routeDetails")).toList();
+            const auto unknownTrust = std::find_if(unknownDetails.cbegin(), unknownDetails.cend(), [](const QVariant &entry) {
+                return entry.toMap().value(QStringLiteral("trustSetting")).toString() == QStringLiteral("userknownhostsfile");
+            });
+            QVERIFY(unknownTrust != unknownDetails.cend());
+            QVERIFY(unknownTrust->toMap().value(QStringLiteral("reviewPath")).toString().isEmpty());
+            QCOMPARE(unknownTrust->toMap().value(QStringLiteral("value")).toString(),
+                     QStringLiteral("Configured value omitted from preview"));
         }
         if (item.first == QLatin1String("groupInputAction")) {
             QVERIFY(dialog->findChild<QObject *>(QStringLiteral("groupSubmitButton")));

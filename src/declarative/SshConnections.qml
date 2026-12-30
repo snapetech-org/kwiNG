@@ -363,7 +363,7 @@ Controls.Dialog {
                     Controls.Button {
                         visible: (modelData.reviewPath ?? "").length > 0
                         enabled: dialog.routeReview.portResolved !== false
-                        text: KI18n.i18nc("@action:button", "Inspect this configured trust file")
+                        text: KI18n.i18nc("@action:button", "Inspect resolved trust file: %1", modelData.reviewPath ?? "")
                         onClicked: dialog.inspectRouteTrustFile(modelData.reviewPath)
                     }
                 }

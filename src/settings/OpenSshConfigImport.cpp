@@ -699,6 +699,36 @@ const SourceLocation *singleSource(const EffectiveHost &host, const QString &key
     return it == host.singleSources.cend() ? nullptr : &it.value();
 }
 
+std::optional<QString> resolveKnownHostPath(const QString &value, const QString &alias, const QString &hostname,
+                                            const std::optional<qint64> &port, const QString &remoteUser)
+{
+    if (!safeOptionValue(value) || value == QLatin1String("none") || value.contains(QLatin1Char('$'))) return std::nullopt;
+    const QString localUser = QFileInfo(QDir::homePath()).owner();
+    QString expanded;
+    expanded.reserve(value.size() + QDir::homePath().size());
+    for (qsizetype index = 0; index < value.size(); ++index) {
+        const QChar current = value.at(index);
+        if (current != QLatin1Char('%')) {
+            expanded.append(current);
+            continue;
+        }
+        if (++index >= value.size()) return std::nullopt;
+        const QChar token = value.at(index);
+        if (token == QLatin1Char('%')) expanded.append(QLatin1Char('%'));
+        else if (token == QLatin1Char('d')) expanded.append(QDir::homePath());
+        else if (token == QLatin1Char('h')) expanded.append(hostname);
+        else if (token == QLatin1Char('n')) expanded.append(alias);
+        else if (token == QLatin1Char('p') && port) expanded.append(QString::number(*port));
+        else if (token == QLatin1Char('r') && !remoteUser.isEmpty()) expanded.append(remoteUser);
+        else if (token == QLatin1Char('u') && !localUser.isEmpty()) expanded.append(localUser);
+        else return std::nullopt;
+    }
+    if (expanded == QLatin1String("~")) expanded = QDir::homePath();
+    else if (expanded.startsWith(QStringLiteral("~/"))) expanded = QDir::home().filePath(expanded.mid(2));
+    if (!QDir::isAbsolutePath(expanded)) return std::nullopt;
+    return QDir::cleanPath(expanded);
+}
+
 void appendRepeatedRouteDetails(OpenSshConfigImport &result, const EffectiveHost &host, const QString &key,
                                 const QString &label)
 {
@@ -713,28 +743,20 @@ void appendRepeatedRouteDetails(OpenSshConfigImport &result, const EffectiveHost
 }
 
 void appendKnownHostFileDetails(OpenSshConfigImport &result, const EffectiveHost &host, const QString &key,
-                                const QString &label)
+                                const QString &label, const QString &alias, const QString &hostname,
+                                const std::optional<qint64> &port, const QString &remoteUser)
 {
     const auto values = optionValues(host, key);
     const auto sources = host.multipleSources.value(key);
     for (qsizetype index = 0; index < values.size(); ++index) {
         const QString value = values.at(index);
-        const bool safeLiteral = safeOptionValue(value) && !value.contains(QLatin1Char('$'))
-            && !value.contains(QLatin1Char('%'));
-        QString reviewPath;
-        if (safeLiteral && value == QLatin1String("~")) {
-            reviewPath = QDir::homePath();
-        } else if (safeLiteral && value.startsWith(QStringLiteral("~/"))) {
-            reviewPath = QDir::cleanPath(QDir::home().filePath(value.mid(2)));
-        } else if (safeLiteral && QFileInfo(value).isAbsolute()) {
-            reviewPath = QDir::cleanPath(value);
-        }
-        const bool disabled = safeLiteral && value == QLatin1String("none");
-        const bool displayable = disabled || !reviewPath.isEmpty();
+        const auto reviewPath = resolveKnownHostPath(value, alias, hostname, port, remoteUser);
+        const bool disabled = safeOptionValue(value) && value == QLatin1String("none");
+        const bool displayable = disabled || reviewPath.has_value();
         appendRouteDetail(result, label, displayable ? value : i18n("Configured value omitted from preview"),
                           index < sources.size() ? &sources.at(index) : nullptr);
         auto detail = result.routeDetails.takeLast().toMap();
-        if (!reviewPath.isEmpty()) detail.insert(QStringLiteral("reviewPath"), reviewPath);
+        if (reviewPath) detail.insert(QStringLiteral("reviewPath"), *reviewPath);
         detail.insert(QStringLiteral("trustSetting"), key);
         result.routeDetails.append(detail);
     }
@@ -813,8 +835,12 @@ std::optional<OpenSshConfigImport> buildHost(const QString &alias, const QMap<QS
         appendRouteDetail(result, i18n("Host key alias"), safeHostToken(hostKeyAlias) ? hostKeyAlias
                           : i18n("Configured value omitted from preview"),
                           singleSource(effective, QStringLiteral("hostkeyalias")));
-    appendKnownHostFileDetails(result, effective, QStringLiteral("userknownhostsfile"), i18n("User known-hosts file"));
-    appendKnownHostFileDetails(result, effective, QStringLiteral("globalknownhostsfile"), i18n("Global known-hosts file"));
+    const QString localUser = QFileInfo(QDir::homePath()).owner();
+    const QString remoteUser = validUser ? (user.isEmpty() ? localUser : user) : QString{};
+    appendKnownHostFileDetails(result, effective, QStringLiteral("userknownhostsfile"), i18n("User known-hosts file"),
+                               alias, hostname, effectivePort, remoteUser);
+    appendKnownHostFileDetails(result, effective, QStringLiteral("globalknownhostsfile"), i18n("Global known-hosts file"),
+                               alias, hostname, effectivePort, remoteUser);
     appendRepeatedRouteDetails(result, effective, QStringLiteral("identityfile"), i18n("Identity file"));
     appendRepeatedRouteDetails(result, effective, QStringLiteral("certificatefile"), i18n("Certificate file"));
     appendRepeatedRouteDetails(result, effective, QStringLiteral("localforward"), i18n("Local forward"));
@@ -832,7 +858,7 @@ std::optional<OpenSshConfigImport> buildHost(const QString &alias, const QMap<QS
     }
     result.routeLimitations = {
         i18n("This review resolves the selected user config and supported static Include files."),
-        i18n("System-wide config, dynamic tokens and includes, hostname canonicalization, and Match conditions are not evaluated."),
+        i18n("Only known-host path tokens resolved from the reviewed alias, host, port, username, and local home are expanded. Other tokens, environment variables, system-wide config, hostname canonicalization, and Match conditions are not evaluated."),
         i18n("Known-host paths and HostKeyAlias are shown for manual review but are not transferred into imported sessions.")
     };
     result.launch.command = {QStringLiteral("ssh"), QStringLiteral("-F"), QProcess::nullDevice()};
