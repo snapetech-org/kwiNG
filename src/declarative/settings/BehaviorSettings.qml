@@ -284,6 +284,94 @@ SettingsPage {
         }
 
         Forms.FormGroup {
+            title: KI18n.i18nc("@title:group", "Paste pacing")
+
+            Forms.FormEntry {
+                title: KI18n.i18nc("@label:spinbox", "Regular paste chunk size (bytes)")
+                subtitle: KI18n.i18nc("@info", "Default: 1,024 bytes. Applies to existing and new sessions.")
+
+                contentItem: Controls.SpinBox {
+                    objectName: "quickPasteChunkBytesSetting"
+                    Layout.fillWidth: true
+                    enabled: !root.appSettings.isQuickPasteChunkBytesImmutable
+                    Accessible.description: root.lockedSettingDescription(root.appSettings.isQuickPasteChunkBytesImmutable)
+                    from: 64
+                    to: 16384
+                    editable: true
+                    value: root.appSettings.quickPasteChunkBytes
+
+                    onValueModified: {
+                        root.appSettings.quickPasteChunkBytes = value;
+                        root.appSettings.save();
+                    }
+                }
+            }
+
+            Forms.FormEntry {
+                title: KI18n.i18nc("@label:spinbox", "Regular paste delay (milliseconds)")
+                subtitle: KI18n.i18nc("@info", "Default: 10 ms. Applies between chunks.")
+
+                contentItem: Controls.SpinBox {
+                    objectName: "quickPasteDelayMsSetting"
+                    Layout.fillWidth: true
+                    enabled: !root.appSettings.isQuickPasteDelayMsImmutable
+                    Accessible.description: root.lockedSettingDescription(root.appSettings.isQuickPasteDelayMsImmutable)
+                    from: 1
+                    to: 250
+                    editable: true
+                    value: root.appSettings.quickPasteDelayMs
+
+                    onValueModified: {
+                        root.appSettings.quickPasteDelayMs = value;
+                        root.appSettings.save();
+                    }
+                }
+            }
+
+            Forms.FormEntry {
+                title: KI18n.i18nc("@label:spinbox", "Slow paste chunk size (bytes)")
+                subtitle: KI18n.i18nc("@info", "Default: 16 bytes. Use slower chunks for fragile or slow-reading programs.")
+
+                contentItem: Controls.SpinBox {
+                    objectName: "slowPasteChunkBytesSetting"
+                    Layout.fillWidth: true
+                    enabled: !root.appSettings.isSlowPasteChunkBytesImmutable
+                    Accessible.description: root.lockedSettingDescription(root.appSettings.isSlowPasteChunkBytesImmutable)
+                    from: 1
+                    to: 256
+                    editable: true
+                    value: root.appSettings.slowPasteChunkBytes
+
+                    onValueModified: {
+                        root.appSettings.slowPasteChunkBytes = value;
+                        root.appSettings.save();
+                    }
+                }
+            }
+
+            Forms.FormEntry {
+                title: KI18n.i18nc("@label:spinbox", "Slow paste delay (milliseconds)")
+                subtitle: KI18n.i18nc("@info", "Default: 125 ms. Applies between chunks.")
+
+                contentItem: Controls.SpinBox {
+                    objectName: "slowPasteDelayMsSetting"
+                    Layout.fillWidth: true
+                    enabled: !root.appSettings.isSlowPasteDelayMsImmutable
+                    Accessible.description: root.lockedSettingDescription(root.appSettings.isSlowPasteDelayMsImmutable)
+                    from: 1
+                    to: 1000
+                    editable: true
+                    value: root.appSettings.slowPasteDelayMs
+
+                    onValueModified: {
+                        root.appSettings.slowPasteDelayMs = value;
+                        root.appSettings.save();
+                    }
+                }
+            }
+        }
+
+        Forms.FormGroup {
             title: KI18n.i18nc("@title:group", "Action palette")
             visible: root.showWindowSettings
 

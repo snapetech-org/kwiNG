@@ -1561,13 +1561,13 @@ Kirigami.ApplicationWindow {
             return KI18n.i18nc("@info:status", "Enter Tab Mode first");
         if (action === pasteHistoryAction && root.currentSession.privatePane)
             return KI18n.i18nc("@info:status", "Paste history is cleared in a private pane");
-        if (action === pasteFasterAction && root.currentSession.quickPasteChunkBytes >= 16384)
+        if (action === pasteFasterAction && root.currentSession.quickPasteChunkBytes >= 16384 && root.currentSession.quickPasteDelayMs <= 1)
             return KI18n.i18nc("@info:status", "Quick paste is already at its fastest rate");
-        if (action === pasteSlowerAction && root.currentSession.quickPasteChunkBytes <= 64)
+        if (action === pasteSlowerAction && root.currentSession.quickPasteChunkBytes <= 64 && root.currentSession.quickPasteDelayMs >= 250)
             return KI18n.i18nc("@info:status", "Quick paste is already at its slowest rate");
-        if (action === pasteSlowFasterAction && root.currentSession.slowPasteChunkBytes >= 256)
+        if (action === pasteSlowFasterAction && root.currentSession.slowPasteChunkBytes >= 256 && root.currentSession.slowPasteDelayMs <= 1)
             return KI18n.i18nc("@info:status", "Slow paste is already at its fastest rate");
-        if (action === pasteSlowSlowerAction && root.currentSession.slowPasteChunkBytes <= 1)
+        if (action === pasteSlowSlowerAction && root.currentSession.slowPasteChunkBytes <= 1 && root.currentSession.slowPasteDelayMs >= 1000)
             return KI18n.i18nc("@info:status", "Slow paste is already at its slowest rate");
         if (action === cancelSlowPasteAction && !root.slowPasteSession)
             return KI18n.i18nc("@info:status", "No slow paste is in progress");
@@ -3081,7 +3081,8 @@ Kirigami.ApplicationWindow {
         objectName: "pasteFasterAction"
         AC.ActionCollection.collection: "io.github.snapetech_org.kwing.terminal"
         AC.ActionCollection.action: "paste_faster"
-        enabled: root.terminalActionsEnabled && root.currentSession && root.currentSession.quickPasteChunkBytes < 16384
+        enabled: root.terminalActionsEnabled && root.currentSession
+            && (root.currentSession.quickPasteChunkBytes < 16384 || root.currentSession.quickPasteDelayMs > 1)
         onTriggered: root.adjustPasteRate(false, 1)
     }
 
@@ -3090,7 +3091,8 @@ Kirigami.ApplicationWindow {
         objectName: "pasteSlowerAction"
         AC.ActionCollection.collection: "io.github.snapetech_org.kwing.terminal"
         AC.ActionCollection.action: "paste_slower"
-        enabled: root.terminalActionsEnabled && root.currentSession && root.currentSession.quickPasteChunkBytes > 64
+        enabled: root.terminalActionsEnabled && root.currentSession
+            && (root.currentSession.quickPasteChunkBytes > 64 || root.currentSession.quickPasteDelayMs < 250)
         onTriggered: root.adjustPasteRate(false, -1)
     }
 
@@ -3099,7 +3101,8 @@ Kirigami.ApplicationWindow {
         objectName: "pasteSlowFasterAction"
         AC.ActionCollection.collection: "io.github.snapetech_org.kwing.terminal"
         AC.ActionCollection.action: "paste_slow_faster"
-        enabled: root.terminalActionsEnabled && root.currentSession && root.currentSession.slowPasteChunkBytes < 256
+        enabled: root.terminalActionsEnabled && root.currentSession
+            && (root.currentSession.slowPasteChunkBytes < 256 || root.currentSession.slowPasteDelayMs > 1)
         onTriggered: root.adjustPasteRate(true, 1)
     }
 
@@ -3108,7 +3111,8 @@ Kirigami.ApplicationWindow {
         objectName: "pasteSlowSlowerAction"
         AC.ActionCollection.collection: "io.github.snapetech_org.kwing.terminal"
         AC.ActionCollection.action: "paste_slow_slower"
-        enabled: root.terminalActionsEnabled && root.currentSession && root.currentSession.slowPasteChunkBytes > 1
+        enabled: root.terminalActionsEnabled && root.currentSession
+            && (root.currentSession.slowPasteChunkBytes > 1 || root.currentSession.slowPasteDelayMs < 1000)
         onTriggered: root.adjustPasteRate(true, -1)
     }
 

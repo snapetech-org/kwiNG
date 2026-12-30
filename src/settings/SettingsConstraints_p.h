@@ -15,6 +15,14 @@ inline constexpr int MaximumPadding{64};
 inline constexpr int MaximumScrollbackLines{100000};
 inline constexpr int MinimumSilenceSeconds{1};
 inline constexpr int MaximumSilenceSeconds{3600};
+inline constexpr int MinimumQuickPasteChunkBytes{64};
+inline constexpr int MaximumQuickPasteChunkBytes{16384};
+inline constexpr int MinimumQuickPasteDelayMs{1};
+inline constexpr int MaximumQuickPasteDelayMs{250};
+inline constexpr int MinimumSlowPasteChunkBytes{1};
+inline constexpr int MaximumSlowPasteChunkBytes{256};
+inline constexpr int MinimumSlowPasteDelayMs{1};
+inline constexpr int MaximumSlowPasteDelayMs{1000};
 
 [[nodiscard]] inline bool isValidCursorStyle(QStringView style)
 {

@@ -318,6 +318,35 @@ void TerminalSettings::usrRead()
     if (TerminalPreferences::scrollbackLines() < -1) {
         TerminalPreferences::setScrollbackLines(0);
     }
+
+    const int quickPasteChunkBytes{TerminalPreferences::quickPasteChunkBytes()};
+    if (quickPasteChunkBytes < SettingsConstraints::MinimumQuickPasteChunkBytes
+        || quickPasteChunkBytes > SettingsConstraints::MaximumQuickPasteChunkBytes) {
+        TerminalPreferences::setQuickPasteChunkBytes(std::clamp(quickPasteChunkBytes,
+                                                                SettingsConstraints::MinimumQuickPasteChunkBytes,
+                                                                SettingsConstraints::MaximumQuickPasteChunkBytes));
+    }
+    const int quickPasteDelayMs{TerminalPreferences::quickPasteDelayMs()};
+    if (quickPasteDelayMs < SettingsConstraints::MinimumQuickPasteDelayMs
+        || quickPasteDelayMs > SettingsConstraints::MaximumQuickPasteDelayMs) {
+        TerminalPreferences::setQuickPasteDelayMs(std::clamp(quickPasteDelayMs,
+                                                             SettingsConstraints::MinimumQuickPasteDelayMs,
+                                                             SettingsConstraints::MaximumQuickPasteDelayMs));
+    }
+    const int slowPasteChunkBytes{TerminalPreferences::slowPasteChunkBytes()};
+    if (slowPasteChunkBytes < SettingsConstraints::MinimumSlowPasteChunkBytes
+        || slowPasteChunkBytes > SettingsConstraints::MaximumSlowPasteChunkBytes) {
+        TerminalPreferences::setSlowPasteChunkBytes(std::clamp(slowPasteChunkBytes,
+                                                               SettingsConstraints::MinimumSlowPasteChunkBytes,
+                                                               SettingsConstraints::MaximumSlowPasteChunkBytes));
+    }
+    const int slowPasteDelayMs{TerminalPreferences::slowPasteDelayMs()};
+    if (slowPasteDelayMs < SettingsConstraints::MinimumSlowPasteDelayMs
+        || slowPasteDelayMs > SettingsConstraints::MaximumSlowPasteDelayMs) {
+        TerminalPreferences::setSlowPasteDelayMs(std::clamp(slowPasteDelayMs,
+                                                            SettingsConstraints::MinimumSlowPasteDelayMs,
+                                                            SettingsConstraints::MaximumSlowPasteDelayMs));
+    }
 }
 
 QString TerminalSettings::fontFamily() const

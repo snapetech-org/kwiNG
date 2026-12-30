@@ -214,6 +214,26 @@
         <entry name="confirmMultilinePaste" key="ConfirmMultilinePaste" type="Bool">
             <default>true</default>
         </entry>
+        <entry name="quickPasteChunkBytes" key="QuickPasteChunkBytes" type="Int">
+            <default>1024</default>
+            <min>SettingsConstraints::MinimumQuickPasteChunkBytes</min>
+            <max>SettingsConstraints::MaximumQuickPasteChunkBytes</max>
+        </entry>
+        <entry name="quickPasteDelayMs" key="QuickPasteDelayMs" type="Int">
+            <default>10</default>
+            <min>SettingsConstraints::MinimumQuickPasteDelayMs</min>
+            <max>SettingsConstraints::MaximumQuickPasteDelayMs</max>
+        </entry>
+        <entry name="slowPasteChunkBytes" key="SlowPasteChunkBytes" type="Int">
+            <default>16</default>
+            <min>SettingsConstraints::MinimumSlowPasteChunkBytes</min>
+            <max>SettingsConstraints::MaximumSlowPasteChunkBytes</max>
+        </entry>
+        <entry name="slowPasteDelayMs" key="SlowPasteDelayMs" type="Int">
+            <default>125</default>
+            <min>SettingsConstraints::MinimumSlowPasteDelayMs</min>
+            <max>SettingsConstraints::MaximumSlowPasteDelayMs</max>
+        </entry>
         <entry name="copyOnSelect" key="CopyOnSelect" type="Bool">
             <default>false</default>
         </entry>

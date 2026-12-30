@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
 
 #include "settings/TerminalSettings.h"
+#include "settings/TerminalPresets.h"
+#include "TerminalSession.h"
 #include "settings/ConfigSync_p.h"
 
 #include <KConfig>
@@ -45,6 +47,8 @@ private Q_SLOTS:
     void alwaysOnTopPersistsAndTracksDefaults();
     void sixelScrollsRightPersistsAndTracksDefaults();
     void keyModeTimeoutPersistsAndClamps();
+    void pasteRatesPersistAndUpdateSessions();
+    void pasteRatesClampInvalidConfig();
     void customKeyboardModesPersistAndValidate();
     void paneLayoutTemplatesPersistAndValidate();
     void profileKeyboardMappingsPersistAndValidate();
@@ -384,6 +388,67 @@ void TerminalSettingsTest::keyModeTimeoutPersistsAndClamps()
     QVERIFY(config->syncNow());
     TerminalSettings invalidHigh;
     QCOMPARE(invalidHigh.keyModeTimeoutMs(), 10000);
+}
+
+void TerminalSettingsTest::pasteRatesPersistAndUpdateSessions()
+{
+    TerminalSettings settings;
+    TerminalPresets presets{&settings};
+    TerminalSession session{&settings, &presets};
+    QCOMPARE(settings.quickPasteChunkBytes(), 1024);
+    QCOMPARE(settings.quickPasteDelayMs(), 10);
+    QCOMPARE(settings.slowPasteChunkBytes(), 16);
+    QCOMPARE(settings.slowPasteDelayMs(), 125);
+    QCOMPARE(session.quickPasteChunkBytes(), 1024);
+    QCOMPARE(session.quickPasteDelayMs(), 10);
+    QCOMPARE(session.slowPasteChunkBytes(), 16);
+    QCOMPARE(session.slowPasteDelayMs(), 125);
+
+    settings.setQuickPasteChunkBytes(1536);
+    settings.setQuickPasteDelayMs(7);
+    settings.setSlowPasteChunkBytes(24);
+    settings.setSlowPasteDelayMs(175);
+    QCOMPARE(session.quickPasteChunkBytes(), 1536);
+    QCOMPARE(session.quickPasteDelayMs(), 7);
+    QCOMPARE(session.slowPasteChunkBytes(), 24);
+    QCOMPARE(session.slowPasteDelayMs(), 175);
+    QVERIFY(settings.canResetBehavior());
+    QVERIFY(settings.save());
+
+    const KConfig file{QStringLiteral("kwingterminalrc"), KConfig::NoGlobals};
+    const auto behavior = file.group(QStringLiteral("Behavior"));
+    QCOMPARE(behavior.readEntry("QuickPasteChunkBytes", 0), 1536);
+    QCOMPARE(behavior.readEntry("QuickPasteDelayMs", 0), 7);
+    QCOMPARE(behavior.readEntry("SlowPasteChunkBytes", 0), 24);
+    QCOMPARE(behavior.readEntry("SlowPasteDelayMs", 0), 175);
+
+    TerminalSettings reopened;
+    QCOMPARE(reopened.quickPasteChunkBytes(), 1536);
+    QCOMPARE(reopened.quickPasteDelayMs(), 7);
+    QCOMPARE(reopened.slowPasteChunkBytes(), 24);
+    QCOMPARE(reopened.slowPasteDelayMs(), 175);
+    reopened.resetBehaviorDefaults();
+    QCOMPARE(reopened.quickPasteChunkBytes(), 1024);
+    QCOMPARE(reopened.quickPasteDelayMs(), 10);
+    QCOMPARE(reopened.slowPasteChunkBytes(), 16);
+    QCOMPARE(reopened.slowPasteDelayMs(), 125);
+}
+
+void TerminalSettingsTest::pasteRatesClampInvalidConfig()
+{
+    auto config = KSharedConfig::openConfig(QStringLiteral("kwingterminalrc"), KConfig::NoGlobals);
+    auto behavior = config->group(QStringLiteral("Behavior"));
+    behavior.writeEntry("QuickPasteChunkBytes", 40000);
+    behavior.writeEntry("QuickPasteDelayMs", -5);
+    behavior.writeEntry("SlowPasteChunkBytes", 0);
+    behavior.writeEntry("SlowPasteDelayMs", 5000);
+    QVERIFY(config->syncNow());
+
+    TerminalSettings settings;
+    QCOMPARE(settings.quickPasteChunkBytes(), 16384);
+    QCOMPARE(settings.quickPasteDelayMs(), 1);
+    QCOMPARE(settings.slowPasteChunkBytes(), 1);
+    QCOMPARE(settings.slowPasteDelayMs(), 1000);
 }
 
 void TerminalSettingsTest::customKeyboardModesPersistAndValidate()

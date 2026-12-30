@@ -21,6 +21,8 @@ TerminalSession::TerminalSession(TerminalSettings *settings, TerminalPresets *pr
     refreshPreset();
     setScrollbackLines(settings->scrollbackLines());
     setSilenceSeconds(settings->silenceSeconds());
+    setQuickPasteRate(settings->quickPasteChunkBytes(), settings->quickPasteDelayMs());
+    setSlowPasteRate(settings->slowPasteChunkBytes(), settings->slowPasteDelayMs());
     Session::setSixelScrollsRight(settings->sixelScrollsRight());
 
     connect(settings, &TerminalSettings::scrollbackLinesChanged, this, [this] {
@@ -31,6 +33,18 @@ TerminalSession::TerminalSession(TerminalSettings *settings, TerminalPresets *pr
     });
     connect(settings, &TerminalSettings::silenceSecondsChanged, this, [this] {
         setSilenceSeconds(m_settings->silenceSeconds());
+    });
+    connect(settings, &TerminalPreferences::quickPasteChunkBytesChanged, this, [this] {
+        setQuickPasteRate(m_settings->quickPasteChunkBytes(), m_settings->quickPasteDelayMs());
+    });
+    connect(settings, &TerminalPreferences::quickPasteDelayMsChanged, this, [this] {
+        setQuickPasteRate(m_settings->quickPasteChunkBytes(), m_settings->quickPasteDelayMs());
+    });
+    connect(settings, &TerminalPreferences::slowPasteChunkBytesChanged, this, [this] {
+        setSlowPasteRate(m_settings->slowPasteChunkBytes(), m_settings->slowPasteDelayMs());
+    });
+    connect(settings, &TerminalPreferences::slowPasteDelayMsChanged, this, [this] {
+        setSlowPasteRate(m_settings->slowPasteChunkBytes(), m_settings->slowPasteDelayMs());
     });
     connect(settings, &TerminalSettings::titleFormatChanged, this, &TerminalSession::updateTitleFormat);
     connect(settings, &TerminalSettings::remoteTitleFormatChanged, this, &TerminalSession::updateTitleFormat);

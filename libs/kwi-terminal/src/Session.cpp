@@ -20,6 +20,7 @@
 #include <array>
 #include <cstddef>
 #include <cmath>
+#include <iterator>
 #include <utility>
 
 namespace Kwi
@@ -39,6 +40,15 @@ constexpr std::array slowPasteRates{
     PasteRate{1, 1000}, PasteRate{2, 500}, PasteRate{4, 250}, PasteRate{8, 200}, PasteRate{16, 125},
     PasteRate{32, 80}, PasteRate{64, 40}, PasteRate{128, 20}, PasteRate{256, 10},
 };
+
+template<std::size_t Size>
+int pasteRateLevel(const std::array<PasteRate, Size> &rates, int chunkBytes, int delayMs)
+{
+    const auto rate = std::find_if(rates.cbegin(), rates.cend(), [chunkBytes, delayMs](const PasteRate &entry) {
+        return entry.chunkBytes == chunkBytes && entry.delayMs == delayMs;
+    });
+    return rate == rates.cend() ? -1 : static_cast<int>(std::distance(rates.cbegin(), rate));
+}
 
 QString terminalErrorMessage(GhosttyQt::Terminal::Error error)
 {
@@ -705,11 +715,24 @@ bool Session::adjustQuickPasteSpeed(int direction)
     if (direction == 0) {
         return false;
     }
-    const int next{std::clamp(m_quickPasteSpeedLevel + (direction > 0 ? 1 : -1), 0, static_cast<int>(quickPasteRates.size()) - 1)};
-    if (next == m_quickPasteSpeedLevel) {
-        return false;
+    if (m_quickPasteSpeedLevel >= 0) {
+        const int next{std::clamp(m_quickPasteSpeedLevel + (direction > 0 ? 1 : -1), 0, static_cast<int>(quickPasteRates.size()) - 1)};
+        if (next == m_quickPasteSpeedLevel) {
+            return false;
+        }
+        m_quickPasteSpeedLevel = next;
+        m_quickPasteChunkBytes = quickPasteRates.at(static_cast<std::size_t>(next)).chunkBytes;
+        m_quickPasteDelayMs = quickPasteRates.at(static_cast<std::size_t>(next)).delayMs;
+    } else {
+        const int nextChunkBytes = direction > 0 ? std::min(m_quickPasteChunkBytes * 2, 16384) : std::max(m_quickPasteChunkBytes / 2, 64);
+        const int nextDelayMs = direction > 0 ? std::max((m_quickPasteDelayMs + 1) / 2, 1) : std::min(m_quickPasteDelayMs * 2, 250);
+        if (nextChunkBytes == m_quickPasteChunkBytes && nextDelayMs == m_quickPasteDelayMs) {
+            return false;
+        }
+        m_quickPasteChunkBytes = nextChunkBytes;
+        m_quickPasteDelayMs = nextDelayMs;
+        m_quickPasteSpeedLevel = pasteRateLevel(quickPasteRates, nextChunkBytes, nextDelayMs);
     }
-    m_quickPasteSpeedLevel = next;
     Q_EMIT pasteRatesChanged();
     if (pasteInProgress() && !m_pacedPasteIsSlow) {
         m_pasteTimer.setInterval(quickPasteDelayMs());
@@ -722,11 +745,58 @@ bool Session::adjustSlowPasteSpeed(int direction)
     if (direction == 0) {
         return false;
     }
-    const int next{std::clamp(m_slowPasteSpeedLevel + (direction > 0 ? 1 : -1), 0, static_cast<int>(slowPasteRates.size()) - 1)};
-    if (next == m_slowPasteSpeedLevel) {
+    if (m_slowPasteSpeedLevel >= 0) {
+        const int next{std::clamp(m_slowPasteSpeedLevel + (direction > 0 ? 1 : -1), 0, static_cast<int>(slowPasteRates.size()) - 1)};
+        if (next == m_slowPasteSpeedLevel) {
+            return false;
+        }
+        m_slowPasteSpeedLevel = next;
+        m_slowPasteChunkBytes = slowPasteRates.at(static_cast<std::size_t>(next)).chunkBytes;
+        m_slowPasteDelayMs = slowPasteRates.at(static_cast<std::size_t>(next)).delayMs;
+    } else {
+        const int nextChunkBytes = direction > 0 ? std::min(m_slowPasteChunkBytes * 2, 256) : std::max(m_slowPasteChunkBytes / 2, 1);
+        const int nextDelayMs = direction > 0 ? std::max((m_slowPasteDelayMs + 1) / 2, 1) : std::min(m_slowPasteDelayMs * 2, 1000);
+        if (nextChunkBytes == m_slowPasteChunkBytes && nextDelayMs == m_slowPasteDelayMs) {
+            return false;
+        }
+        m_slowPasteChunkBytes = nextChunkBytes;
+        m_slowPasteDelayMs = nextDelayMs;
+        m_slowPasteSpeedLevel = pasteRateLevel(slowPasteRates, nextChunkBytes, nextDelayMs);
+    }
+    Q_EMIT pasteRatesChanged();
+    if (slowPasteInProgress()) {
+        m_pasteTimer.setInterval(slowPasteDelayMs());
+    }
+    return true;
+}
+
+bool Session::setQuickPasteRate(int chunkBytes, int delayMs)
+{
+    const int boundedChunkBytes{std::clamp(chunkBytes, 64, 16384)};
+    const int boundedDelayMs{std::clamp(delayMs, 1, 250)};
+    if (m_quickPasteChunkBytes == boundedChunkBytes && m_quickPasteDelayMs == boundedDelayMs) {
         return false;
     }
-    m_slowPasteSpeedLevel = next;
+    m_quickPasteChunkBytes = boundedChunkBytes;
+    m_quickPasteDelayMs = boundedDelayMs;
+    m_quickPasteSpeedLevel = pasteRateLevel(quickPasteRates, boundedChunkBytes, boundedDelayMs);
+    Q_EMIT pasteRatesChanged();
+    if (pasteInProgress() && !m_pacedPasteIsSlow) {
+        m_pasteTimer.setInterval(quickPasteDelayMs());
+    }
+    return true;
+}
+
+bool Session::setSlowPasteRate(int chunkBytes, int delayMs)
+{
+    const int boundedChunkBytes{std::clamp(chunkBytes, 1, 256)};
+    const int boundedDelayMs{std::clamp(delayMs, 1, 1000)};
+    if (m_slowPasteChunkBytes == boundedChunkBytes && m_slowPasteDelayMs == boundedDelayMs) {
+        return false;
+    }
+    m_slowPasteChunkBytes = boundedChunkBytes;
+    m_slowPasteDelayMs = boundedDelayMs;
+    m_slowPasteSpeedLevel = pasteRateLevel(slowPasteRates, boundedChunkBytes, boundedDelayMs);
     Q_EMIT pasteRatesChanged();
     if (slowPasteInProgress()) {
         m_pasteTimer.setInterval(slowPasteDelayMs());
@@ -736,22 +806,22 @@ bool Session::adjustSlowPasteSpeed(int direction)
 
 int Session::quickPasteChunkBytes() const
 {
-    return quickPasteRates.at(static_cast<std::size_t>(m_quickPasteSpeedLevel)).chunkBytes;
+    return m_quickPasteChunkBytes;
 }
 
 int Session::quickPasteDelayMs() const
 {
-    return quickPasteRates.at(static_cast<std::size_t>(m_quickPasteSpeedLevel)).delayMs;
+    return m_quickPasteDelayMs;
 }
 
 int Session::slowPasteChunkBytes() const
 {
-    return slowPasteRates.at(static_cast<std::size_t>(m_slowPasteSpeedLevel)).chunkBytes;
+    return m_slowPasteChunkBytes;
 }
 
 int Session::slowPasteDelayMs() const
 {
-    return slowPasteRates.at(static_cast<std::size_t>(m_slowPasteSpeedLevel)).delayMs;
+    return m_slowPasteDelayMs;
 }
 
 bool Session::startPacedPaste(const QByteArray &bytes, bool slow)

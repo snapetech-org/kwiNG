@@ -495,6 +495,8 @@ public:
     Q_INVOKABLE void cancelSlowPaste();
     Q_INVOKABLE bool adjustQuickPasteSpeed(int direction);
     Q_INVOKABLE bool adjustSlowPasteSpeed(int direction);
+    bool setQuickPasteRate(int chunkBytes, int delayMs);
+    bool setSlowPasteRate(int chunkBytes, int delayMs);
     [[nodiscard]] int quickPasteChunkBytes() const;
     [[nodiscard]] int quickPasteDelayMs() const;
     [[nodiscard]] int slowPasteChunkBytes() const;
@@ -681,6 +683,10 @@ private:
     qsizetype m_pasteOffset{0};
     int m_quickPasteSpeedLevel{4};
     int m_slowPasteSpeedLevel{4};
+    int m_quickPasteChunkBytes{1024};
+    int m_quickPasteDelayMs{10};
+    int m_slowPasteChunkBytes{16};
+    int m_slowPasteDelayMs{125};
     bool m_pacedPasteIsSlow{false};
     QElapsedTimer m_lastActivity;
     bool m_monitorActivity{false};

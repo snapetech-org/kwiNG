@@ -418,15 +418,24 @@ behavior when there is no selection.
 iTerm2 documents separate quick and slow paste rates, with defaults of 1,024
 bytes every 10 ms and 16 bytes every 125 ms, plus faster/slower controls for
 each mode. kwiNG applies each rate to a session-owned timer and bounds both
-controls to nine steps; the actions are searchable and appear in the Edit menu,
+controls use bounded faster/slower steps; the actions are searchable and appear in the Edit menu,
 native menu, terminal context menu, and palette. The adjusted rate changes
 chunk size and delay during an active transfer. Multiline clipboard data keeps
 the existing review, sanitizes and bracket-encodes once, and slow paste stays
 cancellable across pane switches. Cancellation closes an already-open
 bracketed-paste frame when the PTY is still writable; read-only transition
 closes it before input is blocked, and session exit stops further chunks. Slow
-paste input is capped at 64 KiB of encoded bytes. Exact custom values and rate
-persistence across sessions remain gaps.
+paste input is capped at 64 KiB of encoded bytes. **Settings → Behavior →
+Paste pacing** stores exact quick and slow chunk sizes and delays, applies
+changes to existing sessions and active transfers, and clamps saved values to
+bounds (quick: 64–16,384 bytes and 1–250 ms; slow: 1–256 bytes and
+1–1,000 ms). Faster/slower actions continue from custom rates by doubling or
+halving both dimensions within those bounds. Headless tests cover defaults,
+exact persistence, session updates, malformed config, active rate bounds, and
+ladder adjustment. Source-representation selection, historical tmux graphics
+reconstruction, and richer transforms remain separate Advanced Paste gaps.
+[iTerm2 hidden settings](https://iterm2.com/documentation-hidden-settings.html)
+documents the matching default values.
 
 ## Implementation slice: advanced paste conversions
 

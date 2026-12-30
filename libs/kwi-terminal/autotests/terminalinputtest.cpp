@@ -172,6 +172,7 @@ private Q_SLOTS:
     void pasteFileBase64UsesOneLocalClipboardFile();
     void quickPasteUsesDefaultPacedChunks();
     void pasteRateControlsChangeChunkingAndClamp();
+    void customPasteRatesStayBoundedAndAdjust();
     void slowPasteUsesPacedBracketedChunks();
     void slowPasteRequiresReviewAndCanBeCancelled();
     void slowPasteStopsWhenReadOnlyOrClosed();
@@ -545,6 +546,41 @@ void TerminalInputTest::pasteRateControlsChangeChunkingAndClamp()
     while (fixture.session.adjustSlowPasteSpeed(1)) {
     }
     QCOMPARE(fixture.session.slowPasteChunkBytes(), 256);
+    QVERIFY(!fixture.session.adjustSlowPasteSpeed(1));
+}
+
+void TerminalInputTest::customPasteRatesStayBoundedAndAdjust()
+{
+    InputFixture fixture;
+    QVERIFY(fixture.session.setQuickPasteRate(1536, 7));
+    QCOMPARE(fixture.session.quickPasteChunkBytes(), 1536);
+    QCOMPARE(fixture.session.quickPasteDelayMs(), 7);
+    QVERIFY(fixture.session.adjustQuickPasteSpeed(1));
+    QCOMPARE(fixture.session.quickPasteChunkBytes(), 3072);
+    QCOMPARE(fixture.session.quickPasteDelayMs(), 4);
+
+    QVERIFY(fixture.session.setQuickPasteRate(1, 0));
+    QCOMPARE(fixture.session.quickPasteChunkBytes(), 64);
+    QCOMPARE(fixture.session.quickPasteDelayMs(), 1);
+    QVERIFY(fixture.session.adjustQuickPasteSpeed(-1));
+    QCOMPARE(fixture.session.quickPasteChunkBytes(), 64);
+    QCOMPARE(fixture.session.quickPasteDelayMs(), 2);
+    QVERIFY(fixture.session.setQuickPasteRate(64, 250));
+    QVERIFY(!fixture.session.adjustQuickPasteSpeed(-1));
+    QVERIFY(fixture.session.setQuickPasteRate(16384, 1));
+    QVERIFY(!fixture.session.adjustQuickPasteSpeed(1));
+
+    QVERIFY(fixture.session.setSlowPasteRate(23, 175));
+    QCOMPARE(fixture.session.slowPasteChunkBytes(), 23);
+    QCOMPARE(fixture.session.slowPasteDelayMs(), 175);
+    QVERIFY(fixture.session.adjustSlowPasteSpeed(-1));
+    QCOMPARE(fixture.session.slowPasteChunkBytes(), 11);
+    QCOMPARE(fixture.session.slowPasteDelayMs(), 350);
+    QVERIFY(fixture.session.setSlowPasteRate(0, 5000));
+    QCOMPARE(fixture.session.slowPasteChunkBytes(), 1);
+    QCOMPARE(fixture.session.slowPasteDelayMs(), 1000);
+    QVERIFY(!fixture.session.adjustSlowPasteSpeed(-1));
+    QVERIFY(fixture.session.setSlowPasteRate(256, 1));
     QVERIFY(!fixture.session.adjustSlowPasteSpeed(1));
 }
 
