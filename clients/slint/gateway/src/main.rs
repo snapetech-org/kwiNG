@@ -8,7 +8,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use kwing_slint_client::session::{
-    AuthenticationMethod, SessionTransport, TransportState, spawn_ssh_session,
+    AuthenticationMethod, AuthenticationPrompt, SessionTransport, TransportState, spawn_ssh_session,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
@@ -52,6 +52,8 @@ struct ConnectRequest {
     username: String,
     expected_fingerprint: String,
     password: String,
+    #[serde(default)]
+    authentication: Option<String>,
     rows: u16,
     columns: u16,
 }
@@ -62,6 +64,7 @@ struct ControlRequest {
     kind: String,
     rows: Option<u16>,
     columns: Option<u16>,
+    response: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -70,6 +73,14 @@ struct StatusMessage<'a> {
     kind: &'static str,
     state: &'a str,
     message: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    name: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    instructions: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    prompt: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    echo: Option<bool>,
 }
 
 #[tokio::main]
@@ -246,13 +257,37 @@ async fn handle_socket(mut socket: WebSocket, state: GatewayState, _permit: Owne
         return;
     }
 
+    let authentication = match request.authentication.as_deref() {
+        None => AuthenticationMethod::PasswordOnly,
+        Some("password") => AuthenticationMethod::Password,
+        Some("keyboard-interactive") => AuthenticationMethod::KeyboardInteractive,
+        Some(_) => {
+            let _ = send_status(
+                &mut socket,
+                "failed",
+                "unsupported SSH authentication method",
+            )
+            .await;
+            return;
+        }
+    };
+    if authentication == AuthenticationMethod::KeyboardInteractive && !request.password.is_empty() {
+        let _ = send_status(
+            &mut socket,
+            "failed",
+            "keyboard-interactive requests cannot include a password",
+        )
+        .await;
+        return;
+    }
+
     let mut transport: Box<dyn SessionTransport> = match spawn_ssh_session(
         request.host,
         request.port,
         request.username,
         request.expected_fingerprint,
         request.password,
-        AuthenticationMethod::PasswordOnly,
+        authentication,
         None,
         None,
         request.rows.clamp(1, 100),
@@ -295,6 +330,16 @@ async fn handle_socket(mut socket: WebSocket, state: GatewayState, _permit: Owne
                                 }
                             }
                             Ok(control) if control.kind == "close" => break 'session,
+                            Ok(control) if control.kind == "auth-response" => {
+                                let Some(response) = control.response else {
+                                    let _ = send_status(&mut socket, "failed", "SSH authentication response is missing").await;
+                                    break 'session;
+                                };
+                                if transport.respond_to_authentication(response).is_err() {
+                                    let _ = send_status(&mut socket, "failed", "SSH authentication response was rejected").await;
+                                    break 'session;
+                                }
+                            }
                             _ => {
                                 let _ = send_status(&mut socket, "failed", "unsupported gateway control message").await;
                                 break 'session;
@@ -322,9 +367,10 @@ async fn handle_socket(mut socket: WebSocket, state: GatewayState, _permit: Owne
                             let _ = send_status(&mut socket, "failed", "SSH connection or authentication failed").await;
                             break 'session;
                         }
-                        TransportState::AwaitingAuthentication(_) => {
-                            let _ = send_status(&mut socket, "failed", "keyboard-interactive authentication is not supported by the browser gateway").await;
-                            break 'session;
+                        TransportState::AwaitingAuthentication(prompt) => {
+                            if send_authentication_prompt(&mut socket, &prompt).await.is_err() {
+                                break 'session;
+                            }
                         }
                         TransportState::Connecting => {}
                     }
@@ -350,6 +396,30 @@ async fn send_status(
         kind: "status",
         state,
         message,
+        name: None,
+        instructions: None,
+        prompt: None,
+        echo: None,
+    })
+    .unwrap_or_else(|_| {
+        "{\"type\":\"status\",\"state\":\"failed\",\"message\":\"status encoding failed\"}"
+            .to_owned()
+    });
+    socket.send(Message::Text(payload.into())).await
+}
+
+async fn send_authentication_prompt(
+    socket: &mut WebSocket,
+    prompt: &AuthenticationPrompt,
+) -> Result<(), axum::Error> {
+    let payload = serde_json::to_string(&StatusMessage {
+        kind: "status",
+        state: "authentication",
+        message: "SSH requires an additional authentication response",
+        name: Some(&prompt.name),
+        instructions: Some(&prompt.instructions),
+        prompt: Some(&prompt.prompt),
+        echo: Some(prompt.echo),
     })
     .unwrap_or_else(|_| {
         "{\"type\":\"status\",\"state\":\"failed\",\"message\":\"status encoding failed\"}"
@@ -395,9 +465,12 @@ mod tests {
     const TEST_TOKEN: &str = "test-gateway-token-with-at-least-32-characters";
     const TEST_SSH_USERNAME: &str = "kwing-gateway-test";
     const TEST_SSH_PASSWORD: &str = "gateway-test-password";
+    const TEST_SSH_MFA_RESPONSE: &str = "843921";
 
-    #[derive(Clone)]
-    struct TestSshServer;
+    #[derive(Clone, Default)]
+    struct TestSshServer {
+        password_requires_mfa: bool,
+    }
 
     impl server::Server for TestSshServer {
         type Handler = Self;
@@ -415,13 +488,45 @@ mod tests {
             username: &str,
             password: &str,
         ) -> Result<server::Auth, Self::Error> {
-            Ok(
-                if username == TEST_SSH_USERNAME && password == TEST_SSH_PASSWORD {
-                    server::Auth::Accept
-                } else {
-                    server::Auth::reject()
-                },
-            )
+            if username != TEST_SSH_USERNAME || password != TEST_SSH_PASSWORD {
+                return Ok(server::Auth::reject());
+            }
+            if self.password_requires_mfa {
+                return Ok(server::Auth::Reject {
+                    proceed_with_methods: Some(russh::MethodSet::from(
+                        &[russh::MethodKind::KeyboardInteractive][..],
+                    )),
+                    partial_success: true,
+                });
+            }
+            Ok(server::Auth::Accept)
+        }
+
+        async fn auth_keyboard_interactive(
+            &mut self,
+            username: &str,
+            _submethods: &str,
+            response: Option<server::Response<'_>>,
+        ) -> Result<server::Auth, Self::Error> {
+            if username != TEST_SSH_USERNAME {
+                return Ok(server::Auth::reject());
+            }
+            let Some(mut response) = response else {
+                return Ok(server::Auth::Partial {
+                    name: "Multi-factor authentication".into(),
+                    instructions: "Enter the one-time code from your authenticator.".into(),
+                    prompts: vec![("Verification code:".into(), false)].into(),
+                });
+            };
+            let accepted = response
+                .next()
+                .is_some_and(|answer| answer.as_ref() == TEST_SSH_MFA_RESPONSE.as_bytes())
+                && response.next().is_none();
+            Ok(if accepted {
+                server::Auth::Accept
+            } else {
+                server::Auth::reject()
+            })
         }
 
         async fn channel_open_session(
@@ -701,7 +806,7 @@ mod tests {
         let mut ssh_config = server::Config::default();
         ssh_config.keys.push(host_key);
         let ssh = tokio::spawn(async move {
-            let mut server = TestSshServer;
+            let mut server = TestSshServer::default();
             server
                 .run_on_socket(Arc::new(ssh_config), &ssh_listener)
                 .await
@@ -746,6 +851,147 @@ mod tests {
                 .expect("gateway did not send SSH startup output in time")
                 .expect("gateway closed before SSH startup completed")
                 .expect("gateway WebSocket failed during SSH startup");
+            match message {
+                WsMessage::Text(text) => {
+                    let status: serde_json::Value = serde_json::from_str(&text).unwrap();
+                    assert_ne!(status["state"], "failed", "{}", status["message"]);
+                    reached_running |= status["state"] == "running";
+                }
+                WsMessage::Binary(bytes) => initial_output.extend_from_slice(&bytes),
+                _ => {}
+            }
+        }
+
+        socket
+            .send(WsMessage::Binary(b"browser-input".to_vec().into()))
+            .await
+            .unwrap();
+        let echo = tokio::time::timeout(Duration::from_secs(5), socket.next())
+            .await
+            .expect("gateway did not echo browser terminal input in time")
+            .expect("gateway closed before echoing terminal input")
+            .expect("gateway WebSocket failed while echoing terminal input");
+        assert!(matches!(echo, WsMessage::Binary(bytes) if bytes.as_ref() == b"browser-input"));
+
+        socket
+            .send(WsMessage::Text(r#"{"type":"close"}"#.into()))
+            .await
+            .unwrap();
+        gateway.abort();
+        ssh.abort();
+    }
+
+    #[tokio::test]
+    async fn browser_gateway_completes_keyboard_interactive_ssh_authentication() {
+        run_browser_gateway_mfa("keyboard-interactive", "", false).await;
+    }
+
+    #[tokio::test]
+    async fn browser_gateway_completes_password_then_ssh_mfa() {
+        run_browser_gateway_mfa("password", TEST_SSH_PASSWORD, true).await;
+    }
+
+    async fn run_browser_gateway_mfa(
+        authentication: &str,
+        password: &str,
+        password_requires_mfa: bool,
+    ) {
+        let ssh_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let ssh_address = ssh_listener.local_addr().unwrap();
+        let host_key = PrivateKey::random(&mut rand::rng(), Algorithm::Ed25519).unwrap();
+        let fingerprint = host_key
+            .public_key()
+            .fingerprint(HashAlg::Sha256)
+            .to_string();
+        let mut ssh_config = server::Config::default();
+        ssh_config.keys.push(host_key);
+        let ssh = tokio::spawn(async move {
+            let mut server = TestSshServer {
+                password_requires_mfa,
+            };
+            server
+                .run_on_socket(Arc::new(ssh_config), &ssh_listener)
+                .await
+                .unwrap();
+        });
+
+        let mut state = test_state();
+        state.targets = Arc::new(HashSet::from([format!("127.0.0.1:{}", ssh_address.port())]));
+        let (gateway_address, gateway) = start_test_server(state.clone()).await;
+        let (ticket_status, _, ticket_body) = request_ticket(test_app(state)).await;
+        assert_eq!(ticket_status, StatusCode::OK);
+        let ticket: TicketResponse = serde_json::from_slice(&ticket_body).unwrap();
+        let mut socket = connect_with_ticket(gateway_address, &ticket.ticket, TEST_ORIGIN)
+            .await
+            .unwrap();
+        socket
+            .send(WsMessage::Text(
+                serde_json::json!({
+                    "host": "127.0.0.1",
+                    "port": ssh_address.port(),
+                    "username": TEST_SSH_USERNAME,
+                    "expected_fingerprint": fingerprint,
+                    "password": password,
+                    "authentication": authentication,
+                    "rows": 28,
+                    "columns": 96
+                })
+                .to_string()
+                .into(),
+            ))
+            .await
+            .unwrap();
+
+        let prompt = tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                let message = socket
+                    .next()
+                    .await
+                    .expect("gateway closed before requesting MFA")
+                    .expect("gateway WebSocket failed before requesting MFA");
+                if let WsMessage::Text(text) = message {
+                    let status: serde_json::Value = serde_json::from_str(&text).unwrap();
+                    assert_ne!(status["state"], "failed", "{}", status["message"]);
+                    if status["state"] == "authentication" {
+                        break status;
+                    }
+                }
+            }
+        })
+        .await
+        .expect("gateway did not request keyboard-interactive MFA in time");
+        assert_eq!(prompt["name"], "Multi-factor authentication");
+        assert_eq!(
+            prompt["instructions"],
+            "Enter the one-time code from your authenticator."
+        );
+        assert_eq!(prompt["prompt"], "Verification code:");
+        assert_eq!(prompt["echo"], false);
+
+        socket
+            .send(WsMessage::Text(
+                serde_json::json!({
+                    "type": "auth-response",
+                    "response": TEST_SSH_MFA_RESPONSE
+                })
+                .to_string()
+                .into(),
+            ))
+            .await
+            .unwrap();
+
+        let mut initial_output = Vec::new();
+        let mut reached_running = false;
+        while !reached_running
+            || !initial_output
+                .windows(b"gateway-e2e-ready".len())
+                .any(|part| part == b"gateway-e2e-ready")
+        {
+            let message = tokio::time::timeout(Duration::from_secs(5), socket.next())
+                .await
+                .expect("gateway did not complete SSH MFA in time")
+                .expect("gateway closed before SSH MFA completed")
+                .expect("gateway WebSocket failed during SSH MFA");
             match message {
                 WsMessage::Text(text) => {
                     let status: serde_json::Value = serde_json::from_str(&text).unwrap();

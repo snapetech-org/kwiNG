@@ -458,6 +458,10 @@ impl TerminalCore {
             .elapsed()
             .as_millis()
             .min(u128::from(u64::MAX)) as u64;
+        self.advance_animations_at_ms(now_ms)
+    }
+
+    fn advance_animations_at_ms(&mut self, now_ms: u64) -> bool {
         if !self.animation_needs_scan
             && self
                 .next_animation_tick_ms
@@ -1853,8 +1857,6 @@ pub mod tests {
 
     #[test]
     fn advances_kitty_animation_without_new_terminal_output() {
-        use std::time::Duration;
-
         let mut terminal = TerminalCore::new(2, 8);
         terminal.set_cell_pixel_size(8, 16).unwrap();
         terminal.process(b"\x1b_Ga=t,f=24,s=1,v=1,i=33;AQID\x1b\\");
@@ -1876,8 +1878,7 @@ pub mod tests {
             .to_vec();
         assert_eq!(first_frame, [1, 2, 3, 255]);
 
-        terminal.animation_clock = web_time::Instant::now() - Duration::from_millis(200);
-        assert!(terminal.advance_animations());
+        assert!(terminal.advance_animations_at_ms(200));
         let next_frame = terminal
             .terminal
             .kitty_graphics()
@@ -1893,8 +1894,6 @@ pub mod tests {
     #[cfg(target_arch = "wasm32")]
     #[wasm_bindgen_test::wasm_bindgen_test]
     fn browser_build_uses_its_monotonic_clock_for_kitty_animation() {
-        use std::time::Duration;
-
         assert!(ghostty_vt::build_info::supports_kitty_graphics().unwrap());
         let mut terminal = TerminalCore::new(2, 8);
         terminal.set_cell_pixel_size(8, 16).unwrap();
@@ -1917,8 +1916,7 @@ pub mod tests {
             .to_vec();
         assert_eq!(first_frame, [1, 2, 3, 255]);
 
-        terminal.animation_clock = web_time::Instant::now() - Duration::from_millis(200);
-        assert!(terminal.advance_animations());
+        assert!(terminal.advance_animations_at_ms(200));
         let next_frame = terminal
             .terminal
             .kitty_graphics()

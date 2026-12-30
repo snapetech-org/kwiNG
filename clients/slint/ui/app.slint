@@ -604,6 +604,10 @@ export component MainWindow inherits Window {
     in-out property <string> ssh-fingerprint: "";
     in-out property <string> ssh-password: "";
     in-out property <bool> remember-ssh-password: false;
+    in-out property <bool> ssh-private-session: false;
+    changed ssh-private-session => {
+        if (root.ssh-private-session) { root.remember-ssh-password = false; }
+    }
     callback load-ssh-password(string, string, string);
     callback forget-ssh-password(string, string, string);
     in property <bool> ssh-agent-supported: false;
@@ -819,6 +823,8 @@ export component MainWindow inherits Window {
     }
 
     in-out property <bool> session-active: false;
+    in-out property <bool> active-session-private: false;
+    callback set-active-session-private(bool);
     out property <bool> input-ready: root.session-active && !root.connecting && !root.modal-active;
     changed input-ready => {
         if (!root.input-ready) { mobile-input.text = ""; }
@@ -1019,7 +1025,7 @@ export component MainWindow inherits Window {
         );
     }
 
-    callback connect-ssh(string, string, string, string, string, string, string, bool, bool, bool, string, bool);
+    callback connect-ssh(string, string, string, string, string, string, string, bool, bool, bool, string, bool, bool);
     callback submit-ssh-authentication(string);
     callback cancel-ssh-authentication();
     callback disconnect-session();
@@ -1079,6 +1085,7 @@ export component MainWindow inherits Window {
 
     public function open-panel() {
         root.port-error = false;
+        root.ssh-private-session = false;
         root.use-ssh-agent = false;
         root.use-ssh-keyboard-interactive = false;
         root.use-ssh-private-key = false;
@@ -1092,6 +1099,7 @@ export component MainWindow inherits Window {
 
     public function cancel-panel() {
         root.port-error = false;
+        root.ssh-private-session = false;
         root.ssh-password = "";
         root.ssh-private-key-passphrase = "";
         root.gateway-token = "";
@@ -1133,6 +1141,13 @@ export component MainWindow inherits Window {
                     accessible-label: @tr("Open appearance settings");
                     enabled: !root.modal-active;
                     clicked => { root.settings-visible = true; }
+                }
+                if root.session-active: Button {
+                    enabled: !root.modal-active;
+                    text: root.active-session-private ? @tr("Private") : @tr("Mark private");
+                    accessible-id: "session-private-toggle";
+                    accessible-label: root.active-session-private ? @tr("Private session is enabled") : @tr("Mark this session private");
+                    clicked => { root.set-active-session-private(!root.active-session-private); }
                 }
                 if root.width >= 720px: Text {
                     text: @tr("Cross-platform client · Slint");
@@ -2457,7 +2472,7 @@ export component MainWindow inherits Window {
                         Button {
                             text: @tr("Save profile");
                         accessible-id: "ssh-profile-save";
-                            enabled: !root.ssh-host.is-empty && !root.ssh-user.is-empty && !root.ssh-fingerprint.is-empty;
+                            enabled: !root.ssh-private-session && !root.active-session-private && !root.ssh-host.is-empty && !root.ssh-user.is-empty && !root.ssh-fingerprint.is-empty;
                             clicked => {
                                 root.save-profile(root.profile-name, root.ssh-host, root.ssh-port, root.ssh-user, root.ssh-fingerprint, root.gateway-url);
                             }
@@ -2468,6 +2483,19 @@ export component MainWindow inherits Window {
                             enabled: !root.selected-profile.is-empty;
                             clicked => { root.remove-profile(root.selected-profile); }
                         }
+                    }
+                    CheckBox {
+                        text: @tr("Start this as a private session");
+                        accessible-id: "ssh-private-session";
+                        accessible-label: @tr("Do not save this session's host key, password, connection profile, or workspace recovery details");
+                        checked <=> root.ssh-private-session;
+                    }
+                    Text {
+                        text: @tr("Private sessions keep session-specific details on this device in memory. Existing saved profiles, host keys, and passwords are unchanged.");
+                        color: root.secondary-text;
+                        font-size: 12px;
+                        wrap: word-wrap;
+                        max-height: 42px;
                     }
                     Text {
                         text: @tr("Profiles and exported JSON never contain passwords or tokens. Remembered SSH passwords use the device credential store.");
@@ -2705,7 +2733,7 @@ export component MainWindow inherits Window {
                             accessible-id: "ssh-connect-submit";
                             enabled: !root.connecting && (!root.session-active || replace-session.checked) && (!root.use-ssh-private-key || root.ssh-private-key-selected);
                             clicked => {
-                                root.connect-ssh(root.gateway-url, root.gateway-token, root.ssh-host, root.ssh-port, root.ssh-user, root.ssh-fingerprint, root.ssh-password, root.use-ssh-agent, root.use-ssh-keyboard-interactive, root.use-ssh-private-key, root.ssh-private-key-passphrase, root.remember-ssh-password);
+                                root.connect-ssh(root.gateway-url, root.gateway-token, root.ssh-host, root.ssh-port, root.ssh-user, root.ssh-fingerprint, root.ssh-password, root.use-ssh-agent, root.use-ssh-keyboard-interactive, root.use-ssh-private-key, root.ssh-private-key-passphrase, root.remember-ssh-password, root.ssh-private-session);
                                 root.ssh-private-key-passphrase = "";
                                 root.use-ssh-private-key = false;
                                 root.ssh-private-key-selected = false;

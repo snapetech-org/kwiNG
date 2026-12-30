@@ -25,9 +25,10 @@ cargo test --locked --manifest-path clients/slint/gateway/Cargo.toml
 
 These tests cover token and origin rejection, bounded ticket issuance, the
 no-store ticket response, ticket expiry and single-use behavior, SSH target
-allowlisting, and a complete password-authenticated SSH session through the
-WebSocket gateway. The session test uses an in-process SSH server and verifies
-terminal output and input forwarding without external services.
+allowlisting, and complete password and keyboard-interactive SSH sessions
+through the WebSocket gateway. The session tests use in-process SSH servers and
+verify terminal output, input forwarding, and an MFA challenge response without
+external services.
 
 Set a strong token, the exact origins allowed to request tickets, and the
 exact SSH `host:port` targets the gateway may contact:
@@ -65,8 +66,10 @@ gateway itself does not provide user accounts or a persistent identity store.
 ## Current scope
 
 This gateway supports the browser client's independent terminal tabs, with one
-gateway session per tab. It does not provide key-based SSH authentication,
-account management, durable host-key records, audit storage, or multi-user
-policy. A browser deployment still needs its own CSP, accessible interaction
-surface, reconnect behavior, and real-browser qualification. Do not expose the
-service without TLS.
+gateway session per tab. Browser clients can use password authentication with
+server-requested MFA, or keyboard-interactive authentication; MFA responses
+remain in memory and are not logged or stored. The gateway does not provide
+key-based SSH authentication, account management, durable host-key records,
+audit storage, or multi-user policy. A browser deployment still needs its own
+CSP, accessible interaction surface, reconnect behavior, and real-browser
+qualification. Do not expose the service without TLS.
