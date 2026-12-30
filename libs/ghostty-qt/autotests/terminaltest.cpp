@@ -14,6 +14,8 @@
 #include <QEvent>
 #include <QIODevice>
 #include <QImage>
+#include <QImageReader>
+#include <QImageWriter>
 #include <QKeyEvent>
 #include <QObject>
 #include <QPoint>
@@ -33,6 +35,36 @@ using namespace GhosttyQt;
 
 namespace
 {
+QByteArray tinyPdf()
+{
+    QByteArray pdf{"%PDF-1.4\n"};
+    QList<qint64> offsets{0};
+    const auto appendObject=[&](QByteArray object){offsets.append(pdf.size());pdf+=object;};
+    appendObject("1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n");
+    appendObject("2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n");
+    appendObject("3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 20 20] /Contents 4 0 R >>\nendobj\n");
+    const QByteArray stream{"1 0 0 rg 0 0 20 20 re f"};
+    appendObject("4 0 obj\n<< /Length "+QByteArray::number(stream.size())+" >>\nstream\n"+stream+"\nendstream\nendobj\n");
+    const auto xref=pdf.size();
+    pdf+="xref\n0 5\n0000000000 65535 f \n";
+    for(qsizetype i=1;i<offsets.size();++i)pdf+=QByteArray::number(offsets[i]).rightJustified(10,'0')+" 00000 n \n";
+    pdf+="trailer\n<< /Size 5 /Root 1 0 R >>\nstartxref\n"+QByteArray::number(xref)+"\n%%EOF\n";
+    return pdf;
+}
+
+QByteArray tinyIcns(const QImage &image)
+{
+    QByteArray png;QBuffer pngBuffer(&png);
+    if(!pngBuffer.open(QIODevice::WriteOnly)||!image.save(&pngBuffer,"PNG"))return {};
+    QByteArray contents("icp5");
+    const auto appendBigEndian32=[](QByteArray &bytes,quint32 value){
+        bytes+=char(value>>24);bytes+=char(value>>16);bytes+=char(value>>8);bytes+=char(value);
+    };
+    appendBigEndian32(contents,quint32(png.size()+8));contents+=png;
+    QByteArray icns("icns");appendBigEndian32(icns,quint32(contents.size()+8));icns+=contents;
+    return icns;
+}
+
 bool gesture(Terminal &terminal, SelectionEvent::Type type, QPoint cell, bool rectangle = false)
 {
     static quint64 timestamp{1};
@@ -749,6 +781,56 @@ private Q_SLOTS:
         QVERIFY(replies.isEmpty());
         // The following valid image still renders after the rejected packet.
         QVERIFY(terminal.feed(inlinePacket));QVERIFY(terminal.snapshot(frame));QCOMPARE(frame.images.size(),1);
+    }
+
+    void legacyInlineBitmapFormatCoverage()
+    {
+        Terminal terminal{20,12};
+        QVERIFY(terminal.resize(20,12,{10,20}));
+        QImage source{32,32,QImage::Format_RGB32};
+        source.fill(Qt::white);
+        const auto checkImage=[&](const QByteArray &bytes,QColor expected,const QByteArray &format){
+            terminal.reset();
+            QByteArray packet("\x1b]1337;File=inline=1;doNotMoveCursor=1:");packet+=bytes.toBase64();packet+='\x07';
+            QVERIFY(terminal.feed(packet));
+            Frame frame;QVERIFY(terminal.snapshot(frame));
+            QVERIFY2(frame.images.size()==1,format.constData());
+            const auto pixel=frame.images.first().image.pixelColor(0,0);
+            QVERIFY(qAbs(pixel.red()-expected.red())<=4);
+            QVERIFY(qAbs(pixel.green()-expected.green())<=4);
+            QVERIFY(qAbs(pixel.blue()-expected.blue())<=4);
+            QCOMPARE(frame.cursor,QPoint(0,0));
+        };
+        for(const auto &format:{QByteArray("BMP"),QByteArray("PPM")}){
+            QByteArray bytes;QBuffer buffer(&bytes);QVERIFY(buffer.open(QIODevice::WriteOnly));
+            QVERIFY2(source.save(&buffer,format.constData()),format.constData());
+            checkImage(bytes,Qt::white,format);
+        }
+
+        // Optional Qt format plugins add these handlers without changing the
+        // protocol adapter or application dependency set.
+        const auto readers=QImageReader::supportedImageFormats();
+        const auto writers=QImageWriter::supportedImageFormats();
+        for(const auto &format:{QByteArray("tiff"),QByteArray("qoi"),QByteArray("jp2"),QByteArray("avif"),
+                                QByteArray("heif"),QByteArray("ico"),QByteArray("dds"),
+                                QByteArray("psd"),QByteArray("pcx"),QByteArray("sgi"),QByteArray("ras"),
+                                QByteArray("exr"),QByteArray("hdr"),QByteArray("jxl")}){
+            if(!readers.contains(format)||!writers.contains(format))continue;
+            QByteArray bytes;QBuffer buffer(&bytes);QVERIFY(buffer.open(QIODevice::WriteOnly));
+            QVERIFY2(source.save(&buffer,format.constData()),format.constData());
+            checkImage(bytes,Qt::white,format);
+        }
+
+        if(readers.contains(QByteArray("icns")))checkImage(tinyIcns(source),Qt::white,QByteArray("icns"));
+        QImage oversizedIcon{2049,1,QImage::Format_RGB32};oversizedIcon.fill(Qt::white);
+        const auto oversizedBytes=tinyIcns(oversizedIcon);QVERIFY(!oversizedBytes.isEmpty());
+        terminal.reset();
+        QByteArray oversizedPacket("\x1b]1337;File=inline=1;doNotMoveCursor=1:");
+        oversizedPacket+=oversizedBytes.toBase64();oversizedPacket+='\x07';
+        QVERIFY(terminal.feed(oversizedPacket));
+        Frame rejected;QVERIFY(terminal.snapshot(rejected));QVERIFY(rejected.images.isEmpty());
+        if(!readers.contains(QByteArray("pdf")))QSKIP("Qt PDF image plugin is not installed");
+        checkImage(tinyPdf(),QColor(Qt::red),QByteArray("pdf"));
     }
 
     void terminalCheckpointRestoresHistoryAndGraphics()

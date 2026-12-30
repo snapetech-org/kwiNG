@@ -159,6 +159,87 @@ bool sendRaster(QByteArray &out,const QImage &image,QSize cells,bool stay,qsizet
     if(rgba.isNull()||rgba.bytesPerLine()!=rgba.width()*4)return false;
     return sendKitty(out,QByteArrayView(reinterpret_cast<const char *>(rgba.constBits()),rgba.sizeInBytes()),32,rgba.size(),cells,stay,priorOutput,imageNumber);
 }
+QByteArray imageReaderFormat(QByteArrayView data)
+{
+    if(data.startsWith(QByteArrayView("\xff\xd8\xff",3)))return "jpeg";
+    if(data.startsWith("GIF87a")||data.startsWith("GIF89a"))return "gif";
+    if(data.size()>=12&&data.startsWith("RIFF")&&data.sliced(8,4)=="WEBP")return "webp";
+    if(data.size()>=12&&data.startsWith("RIFF")&&data.sliced(8,4)=="ACON")return "ani";
+    if(data.startsWith("BM"))return "bmp";
+    if(data.startsWith(QByteArrayView("II*\0",4))||data.startsWith(QByteArrayView("MM\0*",4)))return "tiff";
+    if(data.size()>=4&&data[0]=='\0'&&data[1]=='\0'&&data[3]=='\0'&&(data[2]==1||data[2]==2))
+        return data[2]==1?QByteArray("ico"):QByteArray("cur");
+    if(data.startsWith("icns"))return "icns";
+    if(data.startsWith("qoif"))return "qoi";
+    if(data.size()>=4&&data.startsWith("DDS "))return "dds";
+    if(data.size()>=6&&data.startsWith("8BPS")&&data[4]==0&&(data[5]==1||data[5]==2))return "psd";
+    if(data.size()>=128&&quint8(data[0])==0x0a&&quint8(data[2])==1
+        &&(data[3]==1||data[3]==2||data[3]==4||data[3]==8))return "pcx";
+    if(data.size()>=4&&quint8(data[0])==0x01&&quint8(data[1])==0xda)return "sgi";
+    if(data.startsWith(QByteArrayView("\x59\xa6\x6a\x95",4)))return "ras";
+    if(data.startsWith(QByteArrayView("\x76\x2f\x31\x01",4)))return "exr";
+    if(data.startsWith("#?RADIANCE")||data.startsWith("#?RGBE"))return "hdr";
+    if(data.startsWith(QByteArrayView("\xff\x4f\xff\x51",4)))return "j2k";
+    if(data.size()>=12&&data.startsWith(QByteArrayView("\0\0\0\x0cjP  \r\n\x87\n",12)))return "jp2";
+    if(data.startsWith(QByteArrayView("\xff\x0a",2))
+        ||(data.size()>=12&&data.startsWith(QByteArrayView("\0\0\0\x0cJXL \r\n\x87\n",12))))return "jxl";
+    if(data.startsWith("%PDF-"))return "pdf";
+    if(data.size()>=3&&data[0]=='P'&&data[1]>='1'&&data[1]<='6'
+        &&(data[2]==' '||data[2]=='\t'||data[2]=='\r'||data[2]=='\n'))
+        return data[1]=='1'||data[1]=='4'?QByteArray("pbm"):data[1]=='2'||data[1]=='5'?QByteArray("pgm"):QByteArray("ppm");
+    if(data.startsWith("/* XPM */")||data.startsWith("! XPM2"))return "xpm";
+
+    // ISO-BMFF image containers share a header. Accept only still-image
+    // brands and look at the bounded brand table, never an arbitrary suffix.
+    if(data.size()>=16&&data.sliced(4,4)=="ftyp"){
+        bool avif=false,heif=false;
+        const auto inspectBrand=[&](QByteArrayView brand){
+            avif|=brand=="avif"||brand=="avis";
+            heif|=brand=="heic"||brand=="heix"||brand=="hevc"||brand=="hevx"||brand=="mif1"||brand=="msf1";
+        };
+        inspectBrand(data.sliced(8,4));
+        const auto end=std::min(data.size(),qsizetype(128));
+        for(qsizetype offset=16;offset+4<=end;offset+=4)inspectBrand(data.sliced(offset,4));
+        if(avif)return "avif";
+        if(heif)return "heif";
+    }
+    return {};
+}
+QSize icnsImageSize(QByteArrayView data)
+{
+    if(data.size()<8||!data.startsWith("icns"))return {};
+    const auto declared=qFromBigEndian<quint32>(data.data()+4);
+    if(declared<8||declared>quint32(data.size()))return {};
+    QSize largest;
+    for(quint32 offset=8;offset+8<=declared;){
+        const auto length=qFromBigEndian<quint32>(data.data()+offset+4);
+        if(length<8||length>declared-offset)return {};
+        const auto type=data.sliced(offset,4);
+        int dimension=0;
+        if(type=="ics#"||type=="ics4"||type=="ics8"||type=="icp4"||type=="is32")dimension=16;
+        else if(type=="icl4"||type=="icl8"||type=="icp5"||type=="il32")dimension=32;
+        else if(type=="ich4"||type=="ich8"||type=="icp6"||type=="ih32")dimension=48;
+        else if(type=="it32")dimension=128;
+        else if(type=="ic07")dimension=128;
+        else if(type=="ic08"||type=="ic13")dimension=256;
+        else if(type=="ic09"||type=="ic14")dimension=512;
+        else if(type=="ic10")dimension=1024;
+        else if(type=="ic11")dimension=32;
+        else if(type=="ic12")dimension=64;
+        QSize chunkSize{dimension,dimension};
+        const auto payload=data.sliced(offset+8,length-8);
+        if(dimension&&payload.startsWith(QByteArrayView("\x89PNG\r\n\x1a\n",8))){
+            if(payload.size()<24||payload.sliced(12,4)!=QByteArrayView("IHDR",4))return {};
+            const auto width=qFromBigEndian<quint32>(payload.data()+16);
+            const auto height=qFromBigEndian<quint32>(payload.data()+20);
+            if(width>quint32(dimension)||height>quint32(dimension)||!validDimensions(int(width),int(height)))return {};
+            chunkSize=QSize(int(width),int(height));
+        }
+        if(chunkSize.width()>largest.width())largest=chunkSize;
+        offset+=length;
+    }
+    return largest;
+}
 struct AnimatedRaster {QVector<QImage> frames;QVector<int> delays;int loopCount{-1};};
 std::optional<AnimatedRaster> readAnimation(QImageReader &reader,const QImage &first)
 {
@@ -241,22 +322,24 @@ void inlineBitmap(QByteArray &out,QByteArrayView header,const QByteArray &encode
         sendKitty(out,data,100,size,placement(size,*options,grid,cell),options->stay||preserveCursor);
         return;
     }
-    // Only common raster decoders, never arbitrary Qt image handlers (SVG,
-    // PDF, linked files, plugins selected by an untrusted filename, etc.).
-    QByteArray format;
-    if(data.startsWith(QByteArrayView("\xff\xd8\xff",3)))format="jpeg";
-    else if(data.startsWith("GIF87a")||data.startsWith("GIF89a"))format="gif";
-    else if(data.size()>=12&&data.startsWith("RIFF")&&data.sliced(8,4)=="WEBP")format="webp";
-    else return;
+    // Select a bounded set of known raster/document handlers from content
+    // signatures only. User supplied filenames never choose a Qt plugin.
+    const auto format=imageReaderFormat(data);
+    if(format.isEmpty())return;
     QByteArray content=bytes;
     QBuffer device(&content);
     if(!device.open(QIODevice::ReadOnly))return;
     QImageReader reader(&device,format);
     reader.setAutoTransform(false);
-    const auto size=reader.size();
+    auto size=reader.size();
+    const bool iconSizeFallback=!size.isValid()&&format=="icns";
+    if(iconSizeFallback)size=icnsImageSize(data);
     if(!validDimensions(size.width(),size.height()))return;
     const auto image=reader.read();
-    if(image.isNull()||image.size()!=size)return;
+    if(image.isNull()||!validDimensions(image.width(),image.height()))return;
+    if(iconSizeFallback){
+        if(image.width()>size.width()||image.height()>size.height())return;
+    }else if(image.size()!=size)return;
     const auto cells=placement(size,*options,grid,cell);
     if((format=="gif"||format=="webp")&&reader.supportsAnimation()){
         if(const auto animation=readAnimation(reader,image)){

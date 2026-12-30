@@ -11,7 +11,8 @@ depends=('kconfig' 'kcoreaddons' 'kcolorscheme' 'kdbusaddons' 'kguiaddons' 'ki18
          'kio' 'kirigami' 'kirigami-addons' 'kirigami-app-components'
          'kitemmodels' 'knotifications' 'kpty' 'kwindowsystem' 'libghostty-vt>=1.1.0'
          'openssl' 'libx11' 'ncurses' 'qqc2-desktop-style' 'qt6-base' 'qt6-declarative' 'yaml-cpp')
-optdepends=('libsecret: Secret Service credential vault' 'tmux: persistent terminal multiplexer' 'git: worktree discovery')
+optdepends=('libsecret: Secret Service credential vault' 'tmux: persistent terminal multiplexer' 'git: worktree discovery'
+            'qt6-webengine: Qt PDF image plugin for inline PDF images')
 makedepends=('cmake' 'extra-cmake-modules' 'git' 'ninja' 'python')
 provides=('kwing')
 conflicts=('kwing' 'kwi' 'kwi-git')

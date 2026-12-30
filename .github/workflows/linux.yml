@@ -29,7 +29,7 @@ jobs:
       - name: Install dependencies
         run: |
           pacman -Syu --needed --noconfirm git cmake ninja python extra-cmake-modules yaml-cpp \
-            qt6-base qt6-declarative kconfig kcoreaddons kcolorscheme kdbusaddons \
+            qt6-base qt6-declarative qt6-webengine kconfig kcoreaddons kcolorscheme kdbusaddons \
             kguiaddons ki18n kio kirigami kirigami-addons kirigami-app-components \
             kitemmodels knotifications kpty kwindowsystem libghostty-vt libx11 ncurses \
             qqc2-desktop-style appstream desktop-file-utils openssh kio-extras curl openssl gnome-keyring libsecret wasmtime wabt tmux screen zellij zsh fish

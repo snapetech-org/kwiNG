@@ -40,6 +40,7 @@ BuildRequires:  cmake(KF6Pty)
 BuildRequires:  cmake(KF6WindowSystem)
 BuildRequires:  cmake(ghostty-vt) >= 1.1.0
 BuildRequires:  pkgconfig(x11)
+Suggests:       qt6-qtpdf
 Requires:       hicolor-icon-theme
 Requires:       libghostty-vt%{?_isa} >= 1.1.0
 Requires:       qt6qml(org.kde.coreaddons)
