@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
 
 #include "RecordingStore.h"
+#include "OutputSaveJob.h"
 #include "ShareFrame.h"
 #include <Frame.h>
 
@@ -10,6 +11,8 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QCryptographicHash>
+#include <QDataStream>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -463,85 +466,15 @@ bool RecordingPlayback::exportLogSegments(const QStringList &ids,const QUrl &des
     return true;
 }
 
+namespace
+{
+bool exportPortableRecordingFile(const QString &id, const QUrl &destination, bool confirmed, int version,
+                                 const QStringList &redactions, const QString &expectedRevision);
+}
+
 bool RecordingPlayback::exportPortableRecording(const QString &id,const QUrl &destination,bool confirmed,int version)
 {
-    const auto filename=destination.toLocalFile();
-    const QFileInfo info(filename);
-    RecordingStore::Recording recording;
-    const auto validGrid=[](QSize grid){return grid.width()>=2&&grid.width()<=1000&&grid.height()>=1&&grid.height()<=500;};
-    if(!confirmed||(version!=2&&version!=3)||!destination.isLocalFile()||filename.isEmpty()||info.exists()||info.isSymLink()
-       ||!info.dir().exists()||!RecordingStore::read(id,recording)||recording.wallClock)return false;
-    QTemporaryFile file(info.dir().filePath(QStringLiteral(".kwing-cast-XXXXXX")));
-    if(!file.open()||!file.setPermissions(QFileDevice::ReadOwner|QFileDevice::WriteOwner))return false;
-    qint64 exportedBytes=0;
-    const auto write=[&](const QJsonDocument &document){
-        const QByteArray line=document.toJson(QJsonDocument::Compact)+'\n';
-        if(exportedBytes+line.size()>RecordingStore::MaxFileBytes)return false;
-        exportedBytes+=line.size();
-        return file.write(line)==line.size();
-    };
-    qint64 portableLastTime=0;
-    const auto writeEvent=[&](qint64 time,const QString &type,const QJsonValue &data){
-        if(time<portableLastTime)return false;
-        const double eventTime=version==2?double(time)/1000.0:double(time-portableLastTime)/1000.0;
-        if(!write(QJsonDocument(QJsonArray{eventTime,type,data})))return false;
-        portableLastTime=time;
-        return true;
-    };
-    const auto writeOutput=[&](qint64 time,const QByteArray &bytes){
-        if(::utf8Status(bytes)!=::Utf8Status::Valid)return false;
-        QStringDecoder decoder(QStringDecoder::Utf8);
-        const QString output=decoder.decode(bytes);
-        return !decoder.hasError()&&output.toUtf8()==bytes
-            &&writeEvent(time,QStringLiteral("o"),output);
-    };
-    QJsonObject header{{QStringLiteral("version"),version}};
-    if(version==2){
-        header.insert(QStringLiteral("width"),recording.initialGrid.width());
-        header.insert(QStringLiteral("height"),recording.initialGrid.height());
-    }else{
-        header.insert(QStringLiteral("term"),QJsonObject{{QStringLiteral("cols"),recording.initialGrid.width()},
-                                                          {QStringLiteral("rows"),recording.initialGrid.height()}});
-    }
-    if(!write(QJsonDocument(header)))return false;
-    QByteArray pendingOutput;
-    for(const auto &event:recording.events){
-        if(!event.output.isEmpty()){
-            pendingOutput+=event.output;
-            const auto status=::utf8Status(pendingOutput);
-            if(status==::Utf8Status::Invalid)return false;
-            if(status==::Utf8Status::Valid){
-                if(!writeOutput(event.time,pendingOutput))return false;
-                pendingOutput.clear();
-            }
-            continue;
-        }
-        if(!pendingOutput.isEmpty())return false;
-        if(event.exitStatus.size()>0){
-            if(version!=3||!writeEvent(event.time,QStringLiteral("x"),event.exitStatus))return false;
-        }else if(event.marker){
-            if(!writeEvent(event.time,QStringLiteral("m"),event.markerLabel))return false;
-        }else if(event.noOp){
-            if(!writeEvent(event.time,QStringLiteral("m"),QString{}))return false;
-        }else if(event.reset){
-            if(!writeEvent(event.time,QStringLiteral("o"),QStringLiteral("\u001b[2J\u001b[H")))return false;
-            if(validGrid(event.grid)){
-                const QString dimensions=QString::number(event.grid.width())+u'x'+QString::number(event.grid.height());
-                if(!writeEvent(event.time,QStringLiteral("r"),dimensions))return false;
-            }
-        }else if(validGrid(event.grid)){
-            const QString dimensions=QString::number(event.grid.width())+u'x'+QString::number(event.grid.height());
-            if(!writeEvent(event.time,QStringLiteral("r"),dimensions))return false;
-        }else{
-            return false;
-        }
-    }
-    if(!pendingOutput.isEmpty())return false;
-    if(!file.flush())return false;
-    file.close();
-    if(!file.rename(filename))return false;
-    file.setAutoRemove(false);
-    return true;
+    return exportPortableRecordingFile(id, destination, confirmed, version, {}, {});
 }
 
 bool RecordingPlayback::importPortableRecording(const QUrl &source,bool confirmed)
@@ -751,6 +684,379 @@ void RecordingPlayback::setSpeed(qreal speed)
     if(m_speed==speed)return;
     if(m_playing){m_playStart=m_position;m_clock.restart();}
     m_speed=speed;Q_EMIT changed();
+}
+
+namespace
+{
+struct RedactedOutputPiece {
+    qint64 time{};
+    QByteArray bytes;
+};
+
+class RecordingRedactor final
+{
+public:
+    explicit RecordingRedactor(const QStringList &terms)
+    {
+        for (const auto &term : terms) {
+            const QByteArray bytes = term.toUtf8();
+            m_holdBytes = qMax(m_holdBytes, qsizetype(bytes.size() - 1));
+            m_terms.append(bytes);
+        }
+    }
+
+    QVector<RedactedOutputPiece> process(qint64 time, const QByteArray &bytes, bool last)
+    {
+        if (!bytes.isEmpty()) {
+            m_pending += bytes;
+            m_boundaries.append({m_pending.size(), time});
+        }
+
+        QVector<RedactedOutputPiece> output;
+        const qsizetype stableEnd = last ? m_pending.size() : qMax(qsizetype(0), m_pending.size() - m_holdBytes);
+        qsizetype cursor{};
+        while (cursor < stableEnd) {
+            qsizetype bestPosition{-1};
+            qsizetype bestLength{};
+            for (const auto &term : m_terms) {
+                const qsizetype position = m_pending.indexOf(term, cursor);
+                if (position >= 0 && position < stableEnd
+                    && (bestPosition < 0 || position < bestPosition || (position == bestPosition && term.size() > bestLength))) {
+                    bestPosition = position;
+                    bestLength = term.size();
+                }
+            }
+            if (bestPosition < 0) {
+                appendOriginal(cursor, stableEnd, output);
+                cursor = stableEnd;
+                break;
+            }
+
+            appendOriginal(cursor, bestPosition, output);
+            const qsizetype matchEnd = bestPosition + bestLength;
+            appendPiece(output, timeAt(matchEnd - 1), QByteArrayLiteral("[REDACTED]"));
+            cursor = matchEnd;
+            ++m_replacements;
+        }
+
+        const qsizetype consumed = qMax(stableEnd, cursor);
+        if (consumed > 0) {
+            m_pending.remove(0, consumed);
+            while (!m_boundaries.isEmpty() && m_boundaries.first().end <= consumed)
+                m_boundaries.removeFirst();
+            for (auto &boundary : m_boundaries)
+                boundary.end -= consumed;
+        }
+        return output;
+    }
+
+    [[nodiscard]] int replacements() const { return m_replacements; }
+
+private:
+    struct Boundary {
+        qsizetype end{};
+        qint64 time{};
+    };
+
+    qint64 timeAt(qsizetype offset) const
+    {
+        const auto it = std::upper_bound(m_boundaries.cbegin(), m_boundaries.cend(), offset,
+                                         [](qsizetype position, const Boundary &boundary) { return position < boundary.end; });
+        return it == m_boundaries.cend() ? m_boundaries.constLast().time : it->time;
+    }
+
+    static void appendPiece(QVector<RedactedOutputPiece> &output, qint64 time, const QByteArray &bytes)
+    {
+        if (bytes.isEmpty())
+            return;
+        if (!output.isEmpty() && output.constLast().time == time)
+            output.last().bytes += bytes;
+        else
+            output.append({time, bytes});
+    }
+
+    void appendOriginal(qsizetype first, qsizetype last, QVector<RedactedOutputPiece> &output) const
+    {
+        if (first >= last)
+            return;
+        auto boundary = std::upper_bound(m_boundaries.cbegin(), m_boundaries.cend(), first,
+                                         [](qsizetype position, const Boundary &candidate) { return position < candidate.end; });
+        while (first < last && boundary != m_boundaries.cend()) {
+            const qsizetype end = qMin(last, boundary->end);
+            appendPiece(output, boundary->time, m_pending.mid(first, end - first));
+            first = end;
+            ++boundary;
+        }
+    }
+
+    QList<QByteArray> m_terms;
+    QByteArray m_pending;
+    QVector<Boundary> m_boundaries;
+    qsizetype m_holdBytes{};
+    int m_replacements{};
+};
+
+QString reviewRevision(const RecordingStore::Recording &recording, const QStringList &terms)
+{
+    QByteArray bytes;
+    QDataStream stream(&bytes, QIODevice::WriteOnly);
+    stream.setVersion(QDataStream::Qt_6_0);
+    stream << qint32(recording.initialGrid.width()) << qint32(recording.initialGrid.height()) << recording.wallClock
+           << recording.group << qint32(recording.segment) << recording.duration << quint32(recording.events.size());
+    for (const auto &term : terms)
+        stream << term;
+    for (const auto &event : recording.events) {
+        stream << event.time << event.output << event.receivedUtc << qint32(event.grid.width()) << qint32(event.grid.height())
+               << event.markerLabel << event.exitStatus << event.reset << event.noOp << event.marker;
+    }
+    if (stream.status() != QDataStream::Ok)
+        return {};
+    return QString::fromLatin1(QCryptographicHash::hash(bytes, QCryptographicHash::Sha256).toHex());
+}
+
+bool redactRecording(const RecordingStore::Recording &source, const QStringList &terms, RecordingStore::Recording *redacted, int *replacements)
+{
+    if (!redacted || !replacements || terms.isEmpty() || !OutputSaveJob::validRedactionTerms(terms))
+        return false;
+
+    *redacted = source;
+    redacted->events.clear();
+    RecordingRedactor redactor{terms};
+    qint64 outputBytes{};
+    const auto appendOutput = [&](const RedactedOutputPiece &piece) {
+        if (piece.bytes.isEmpty())
+            return true;
+        outputBytes += piece.bytes.size();
+        if (outputBytes > RecordingStore::MaxFileBytes)
+            return false;
+        if (!redacted->events.isEmpty() && !redacted->events.constLast().output.isEmpty()
+            && redacted->events.constLast().time == piece.time)
+            redacted->events.last().output += piece.bytes;
+        else {
+            RecordingStore::Event event;
+            event.time = piece.time;
+            event.output = piece.bytes;
+            redacted->events.append(std::move(event));
+        }
+        return redacted->events.size() <= RecordingStore::MaxEvents;
+    };
+
+    for (const auto &event : source.events) {
+        if (!event.output.isEmpty()) {
+            const auto pieces = redactor.process(event.time, event.output, false);
+            for (const auto &piece : pieces) {
+                if (!appendOutput(piece))
+                    return false;
+            }
+            continue;
+        }
+        const auto pending = redactor.process(event.time, {}, true);
+        for (const auto &piece : pending) {
+            if (!appendOutput(piece))
+                return false;
+        }
+        redacted->events.append(event);
+    }
+    const auto pending = redactor.process(source.duration, {}, true);
+    for (const auto &piece : pending) {
+        if (!appendOutput(piece))
+            return false;
+    }
+    if (redacted->events.size() > RecordingStore::MaxEvents)
+        return false;
+    QByteArray utf8Pending;
+    for (const auto &event : redacted->events) {
+        if (event.output.isEmpty()) {
+            if (!utf8Pending.isEmpty())
+                return false;
+            continue;
+        }
+        utf8Pending += event.output;
+        const auto status = ::utf8Status(utf8Pending);
+        if (status == ::Utf8Status::Invalid)
+            return false;
+        if (status == ::Utf8Status::Valid)
+            utf8Pending.clear();
+    }
+    if (!utf8Pending.isEmpty())
+        return false;
+    *replacements = redactor.replacements();
+    return true;
+}
+
+bool exportPortableRecordingFile(const QString &id, const QUrl &destination, bool confirmed, int version,
+                                 const QStringList &redactions, const QString &expectedRevision)
+{
+    const auto filename = destination.toLocalFile();
+    const QFileInfo info(filename);
+    RecordingStore::Recording recording;
+    const auto validGrid = [](QSize grid) { return grid.width() >= 2 && grid.width() <= 1000 && grid.height() >= 1 && grid.height() <= 500; };
+    if (!confirmed || (version != 2 && version != 3) || !destination.isLocalFile() || filename.isEmpty() || info.exists() || info.isSymLink()
+        || !info.dir().exists() || !RecordingStore::read(id, recording) || recording.wallClock)
+        return false;
+    if (!redactions.isEmpty()) {
+        if (expectedRevision.isEmpty() || reviewRevision(recording, redactions) != expectedRevision)
+            return false;
+        RecordingStore::Recording redacted;
+        int replacements{};
+        if (!redactRecording(recording, redactions, &redacted, &replacements))
+            return false;
+        recording = std::move(redacted);
+    } else if (!expectedRevision.isEmpty()) {
+        return false;
+    }
+
+    QTemporaryFile file(info.dir().filePath(QStringLiteral(".kwing-cast-XXXXXX")));
+    if (!file.open() || !file.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner))
+        return false;
+    qint64 exportedBytes = 0;
+    const auto write = [&](const QJsonDocument &document) {
+        const QByteArray line = document.toJson(QJsonDocument::Compact) + '\n';
+        if (exportedBytes + line.size() > RecordingStore::MaxFileBytes)
+            return false;
+        exportedBytes += line.size();
+        return file.write(line) == line.size();
+    };
+    qint64 portableLastTime = 0;
+    const auto writeEvent = [&](qint64 time, const QString &type, const QJsonValue &data) {
+        if (time < portableLastTime)
+            return false;
+        const double eventTime = version == 2 ? double(time) / 1000.0 : double(time - portableLastTime) / 1000.0;
+        if (!write(QJsonDocument(QJsonArray{eventTime, type, data})))
+            return false;
+        portableLastTime = time;
+        return true;
+    };
+    const auto writeOutput = [&](qint64 time, const QByteArray &bytes) {
+        if (::utf8Status(bytes) != ::Utf8Status::Valid)
+            return false;
+        QStringDecoder decoder(QStringDecoder::Utf8);
+        const QString output = decoder.decode(bytes);
+        return !decoder.hasError() && output.toUtf8() == bytes && writeEvent(time, QStringLiteral("o"), output);
+    };
+    QJsonObject header{{QStringLiteral("version"), version}};
+    if (version == 2) {
+        header.insert(QStringLiteral("width"), recording.initialGrid.width());
+        header.insert(QStringLiteral("height"), recording.initialGrid.height());
+    } else {
+        header.insert(QStringLiteral("term"), QJsonObject{{QStringLiteral("cols"), recording.initialGrid.width()},
+                                                          {QStringLiteral("rows"), recording.initialGrid.height()}});
+    }
+    if (!write(QJsonDocument(header)))
+        return false;
+    QByteArray pendingOutput;
+    for (const auto &event : recording.events) {
+        if (!event.output.isEmpty()) {
+            pendingOutput += event.output;
+            const auto status = ::utf8Status(pendingOutput);
+            if (status == ::Utf8Status::Invalid)
+                return false;
+            if (status == ::Utf8Status::Valid) {
+                if (!writeOutput(event.time, pendingOutput))
+                    return false;
+                pendingOutput.clear();
+            }
+            continue;
+        }
+        if (!pendingOutput.isEmpty())
+            return false;
+        if (event.exitStatus.size() > 0) {
+            if (version != 3 || !writeEvent(event.time, QStringLiteral("x"), event.exitStatus))
+                return false;
+        } else if (event.marker) {
+            if (!writeEvent(event.time, QStringLiteral("m"), event.markerLabel))
+                return false;
+        } else if (event.noOp) {
+            if (!writeEvent(event.time, QStringLiteral("m"), QString{}))
+                return false;
+        } else if (event.reset) {
+            if (!writeEvent(event.time, QStringLiteral("o"), QStringLiteral("\u001b[2J\u001b[H")))
+                return false;
+            if (validGrid(event.grid)) {
+                const QString dimensions = QString::number(event.grid.width()) + u'x' + QString::number(event.grid.height());
+                if (!writeEvent(event.time, QStringLiteral("r"), dimensions))
+                    return false;
+            }
+        } else if (validGrid(event.grid)) {
+            const QString dimensions = QString::number(event.grid.width()) + u'x' + QString::number(event.grid.height());
+            if (!writeEvent(event.time, QStringLiteral("r"), dimensions))
+                return false;
+        } else {
+            return false;
+        }
+    }
+    if (!pendingOutput.isEmpty() || !file.flush())
+        return false;
+    file.close();
+    if (!file.rename(filename))
+        return false;
+    file.setAutoRemove(false);
+    return true;
+}
+}
+
+QVariantMap RecordingPlayback::previewRedactedPortableRecording(const QString &id, const QStringList &terms) const
+{
+    const auto reject = [](const QString &error) {
+        return QVariantMap{{QStringLiteral("valid"), false}, {QStringLiteral("error"), error}};
+    };
+    RecordingStore::Recording recording;
+    if (!RecordingStore::read(id, recording) || recording.wallClock)
+        return reject(i18n("This portable visual recording is unavailable."));
+    if (terms.isEmpty() || !OutputSaveJob::validRedactionTerms(terms))
+        return reject(i18n("Enter up to 16 unique literal terms, each at most 256 characters."));
+
+    RecordingStore::Recording redacted;
+    int replacements{};
+    if (!redactRecording(recording, terms, &redacted, &replacements))
+        return reject(i18n("The redacted recording exceeds export limits or could not be processed."));
+    const QString revision = reviewRevision(recording, terms);
+    if (revision.isEmpty())
+        return reject(i18n("The recording changed while the redaction preview was prepared."));
+
+    constexpr qsizetype previewLimit = 8 * 1024;
+    QByteArray sample;
+    qint64 totalOutput{};
+    for (const auto &event : redacted.events) {
+        if (event.output.isEmpty())
+            continue;
+        totalOutput += event.output.size();
+        const qsizetype remaining = previewLimit - sample.size();
+        if (remaining > 0)
+            sample += event.output.first(qMin(remaining, event.output.size()));
+    }
+    if (::utf8Status(sample) == ::Utf8Status::Incomplete) {
+        while (!sample.isEmpty() && ::utf8Status(sample) == ::Utf8Status::Incomplete)
+            sample.chop(1);
+    }
+    if (::utf8Status(sample) == ::Utf8Status::Invalid)
+        return reject(i18n("The preview contains output that is not valid UTF-8."));
+
+    QString visible;
+    visible.reserve(sample.size());
+    for (const QChar character : QString::fromUtf8(sample)) {
+        const ushort code = character.unicode();
+        if (character == u'\r') {
+            visible.append(u'\n');
+        } else if (code == '\n' || code == '\t' || !(code < 0x20 || (code >= 0x7f && code <= 0x9f)
+                                                        || code == 0x061c || code == 0x200e || code == 0x200f
+                                                        || (code >= 0x202a && code <= 0x202e) || (code >= 0x2066 && code <= 0x2069))) {
+            visible.append(character);
+        }
+    }
+    return {{QStringLiteral("valid"), true},
+            {QStringLiteral("preview"), visible},
+            {QStringLiteral("replacements"), replacements},
+            {QStringLiteral("truncated"), totalOutput > previewLimit},
+            {QStringLiteral("revision"), revision}};
+}
+
+bool RecordingPlayback::exportRedactedPortableRecording(const QString &id, const QUrl &destination, bool confirmed, int version,
+                                                         const QStringList &terms, const QString &reviewRevisionValue)
+{
+    if (terms.isEmpty() || reviewRevisionValue.isEmpty())
+        return false;
+    return exportPortableRecordingFile(id, destination, confirmed, version, terms, reviewRevisionValue);
 }
 
 void RecordingPlayback::tick()

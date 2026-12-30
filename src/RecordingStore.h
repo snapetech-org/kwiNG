@@ -130,6 +130,9 @@ public:
     Q_INVOKABLE bool exportLiveLog(const QString &id, const QUrl &destination, bool confirmed);
     Q_INVOKABLE bool exportLogSegments(const QStringList &ids,const QUrl &destination,bool confirmed);
     Q_INVOKABLE bool exportPortableRecording(const QString &id, const QUrl &destination, bool confirmed, int version = 3);
+    Q_INVOKABLE QVariantMap previewRedactedPortableRecording(const QString &id, const QStringList &terms) const;
+    Q_INVOKABLE bool exportRedactedPortableRecording(const QString &id, const QUrl &destination, bool confirmed, int version,
+                                                      const QStringList &terms, const QString &reviewRevision);
     Q_INVOKABLE bool importPortableRecording(const QUrl &source, bool confirmed);
     Q_INVOKABLE bool load(const QString &id);
     Q_INVOKABLE void seek(qint64 target);

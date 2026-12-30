@@ -126,6 +126,7 @@ if(BUILD_APP)
         declarative/GroupInputDialog.qml
         declarative/ConsoleTools.qml
         declarative/RecordingDialog.qml
+        declarative/RecordingRedactionDialog.qml
         declarative/PaneMarksDialog.qml
         declarative/PaneLayoutTemplatesDialog.qml
         declarative/LocalFilesDialog.qml

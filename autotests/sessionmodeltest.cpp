@@ -122,6 +122,7 @@ private Q_SLOTS:
     void groupInputRemoteKeyboardBroadcast();
     void recordingPrivacyAndReplay();
     void indexedReplayCheckpoints();
+    void recordingRedactionExport();
     void marksAndExitWatch();
     void outputRulePrivacyAndCooldown();
     void workflowImportReview();
@@ -567,6 +568,71 @@ void TabModelTest::indexedReplayCheckpoints()
     QTRY_VERIFY_WITH_TIMEOUT(!cleanReplay.busy(), 5000);
     QCOMPARE(indexed.text(), cleanReplay.text());
     QVERIFY(indexed.screen() == cleanReplay.screen());
+}
+
+void TabModelTest::recordingRedactionExport()
+{
+    RecordingStore::Writer writer;
+    QVERIFY(writer.start(QSize(80, 24)));
+    QVERIFY(writer.appendAt(1000, QByteArray("token=sec")));
+    QVERIFY(writer.appendAt(1010, QByteArray("ret-123\r\n")));
+    QVERIFY(writer.markerAt(1050, QStringLiteral("reviewed checkpoint")));
+    QVERIFY(writer.resizeAt(1100, QSize(90, 30)));
+    QVERIFY(writer.appendAt(1200, QByteArray("safe output\r\n")));
+    QVERIFY(writer.finish());
+    const QString id = writer.id();
+    const auto cleanup = qScopeGuard([&] { (void)RecordingStore::remove(id); });
+
+    RecordingStore::Recording original;
+    QVERIFY(RecordingStore::read(id, original));
+    const QStringList terms{QStringLiteral("secret-123")};
+    RecordingPlayback player;
+    const auto preview = player.previewRedactedPortableRecording(id, terms);
+    QVERIFY(preview.value(QStringLiteral("valid")).toBool());
+    QCOMPARE(preview.value(QStringLiteral("replacements")).toInt(), 1);
+    QVERIFY(!preview.value(QStringLiteral("preview")).toString().contains(QStringLiteral("secret-123")));
+    QVERIFY(preview.value(QStringLiteral("preview")).toString().contains(QStringLiteral("[REDACTED]")));
+    const QString revision = preview.value(QStringLiteral("revision")).toString();
+    QVERIFY(!revision.isEmpty());
+
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const auto staleUrl = QUrl::fromLocalFile(dir.filePath(QStringLiteral("stale.cast")));
+    QVERIFY(!player.exportRedactedPortableRecording(id, staleUrl, true, 3, {QStringLiteral("different")}, revision));
+    QVERIFY(!QFileInfo::exists(staleUrl.toLocalFile()));
+
+    const auto destination = QUrl::fromLocalFile(dir.filePath(QStringLiteral("redacted.cast")));
+    QVERIFY(player.exportRedactedPortableRecording(id, destination, true, 3, terms, revision));
+    QFile file(destination.toLocalFile());
+    QVERIFY(file.open(QIODevice::ReadOnly));
+    const auto header = QJsonDocument::fromJson(file.readLine()).object();
+    QCOMPARE(header.value(QStringLiteral("version")).toInt(), 3);
+    QByteArray exportedOutput;
+    bool markerPreserved{};
+    bool resizePreserved{};
+    while (!file.atEnd()) {
+        const auto event = QJsonDocument::fromJson(file.readLine()).array();
+        if (event.size() != 3)
+            continue;
+        const auto code = event.at(1).toString();
+        if (code == QStringLiteral("o"))
+            exportedOutput += event.at(2).toString().toUtf8();
+        else if (code == QStringLiteral("m"))
+            markerPreserved = event.at(2).toString() == QStringLiteral("reviewed checkpoint");
+        else if (code == QStringLiteral("r"))
+            resizePreserved = event.at(2).toString() == QStringLiteral("90x30");
+    }
+    QVERIFY(exportedOutput.contains("[REDACTED]"));
+    QVERIFY(!exportedOutput.contains("secret-123"));
+    QVERIFY(exportedOutput.contains("safe output"));
+    QVERIFY(markerPreserved);
+    QVERIFY(resizePreserved);
+
+    RecordingStore::Recording after;
+    QVERIFY(RecordingStore::read(id, after));
+    QCOMPARE(after.events.size(), original.events.size());
+    for (qsizetype index = 0; index < original.events.size(); ++index)
+        QCOMPARE(after.events[index].output, original.events[index].output);
 }
 
 void TabModelTest::workflowImportReview()

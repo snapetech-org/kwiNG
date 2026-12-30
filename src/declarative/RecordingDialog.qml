@@ -74,6 +74,15 @@ Controls.Dialog {
         }
         onRejected: reviewedId = ""
     }
+    RecordingRedactionDialog {
+        id: redactedCastDestination
+        playback: player
+        onExported: success => {
+            dialog.message = success
+                ? KI18n.i18nc("@info", "Reviewed redacted portable recording exported. Unmatched secrets may remain.")
+                : KI18n.i18nc("@info", "Redacted export failed. The recording or review changed, or the output exceeded export limits.")
+        }
+    }
 
     function refresh(): void {
         player.clear();
@@ -106,7 +115,7 @@ Controls.Dialog {
         player.clear();
         records = [];
         logDestination.close(); logDestination.reviewedIds = [];
-        castSource.close(); castDestination.close(); castDestination.reviewedId = "";
+        castSource.close(); castDestination.close(); castDestination.reviewedId = ""; redactedCastDestination.close();
         targetSession = null;
     }
 
@@ -256,6 +265,18 @@ Controls.Dialog {
                     castDestination.reviewedVersion = castFormat.currentIndex === 1 ? 2 : 3;
                     castDestination.open();
                 }
+            }
+            Controls.Button {
+                objectName: "reviewRedactedRecordingExportButton"
+                text: KI18n.i18nc("@action:button", "Review redacted export…")
+                enabled: listBox.currentIndex >= 0 && !dialog.records[listBox.currentIndex]?.wallClock
+                onClicked: {
+                    redactedCastDestination.recordingId = dialog.selectedId;
+                    redactedCastDestination.version = castFormat.currentIndex === 1 ? 2 : 3;
+                    redactedCastDestination.open();
+                }
+                Controls.ToolTip.visible: hovered || activeFocus
+                Controls.ToolTip.text: KI18n.i18nc("@info", "Preview temporary literal replacements before saving a redacted v2 or v3 copy. The saved recording is not changed.")
             }
             Controls.Button {
                 text: KI18n.i18nc("@action:button", "Export Log…")

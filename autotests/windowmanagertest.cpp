@@ -608,6 +608,12 @@ void WindowManagerTest::workflowDialogs()
         QVERIFY(QMetaObject::invokeMethod(action, "trigger"));
         auto *dialog = window->findChild<QObject *>(item.second);
         QVERIFY2(dialog, qPrintable(item.second));
+        if (item.first == QLatin1String("recordingsAction")) {
+            auto *redactionDialog = dialog->findChild<QObject *>(QStringLiteral("recordingRedactionDialog"));
+            QVERIFY(redactionDialog);
+            QVERIFY(!redactionDialog->property("visible").toBool());
+            QVERIFY(dialog->findChild<QObject *>(QStringLiteral("reviewRedactedRecordingExportButton")));
+        }
         if(item.first==QLatin1String("remoteFilesAction")) QVERIFY(window->findChild<QObject *>(QStringLiteral("remoteFilesService")));
         if(item.first==QLatin1String("sessionShareAction")) QVERIFY(window->findChild<QObject *>(QStringLiteral("sessionSharingService")));
         if(item.first==QLatin1String("managedTunnelAction")) QVERIFY(window->findChild<QObject *>(QStringLiteral("managedTunnelService")));
