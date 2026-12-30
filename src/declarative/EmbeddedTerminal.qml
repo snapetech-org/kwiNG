@@ -12,40 +12,64 @@ FocusScope {
     property TerminalSession session: null
     property string hostError
     property bool findVisible: false
-    readonly property bool canFindNext: findVisible && findBar.activeFocus && findBar.text.length > 0
+    readonly property var findBar: findBarLoader.item
+    readonly property bool canFindNext: findVisible && !!findBar?.activeFocus && (findBar?.text?.length ?? 0) > 0
     readonly property alias terminalView: pane.view
+
+    function ensureFindBarLoaded(): void {
+        if (findBarLoader.source.toString().length === 0) {
+            findBarLoader.setSource(Qt.resolvedUrl("TerminalSearchBar.qml"), {
+                terminal: Qt.binding(() => pane.terminal),
+                visible: Qt.binding(() => root.findVisible),
+                tabBarAtTop: Qt.binding(() => root.session && root.session.settings.tabBarPosition === AppSettings.Top)
+            });
+        }
+        findBarLoader.active = true;
+    }
 
     function showFind(): void {
         findVisible = true;
-        findBar.focusSearch();
+        ensureFindBarLoaded();
+        if (findBar)
+            findBar.focusSearch();
     }
 
     function hideFind(): void {
         findVisible = false;
-        findBar.cancelPendingSearch();
+        if (findBar)
+            findBar.cancelPendingSearch();
         pane.terminal.clearSearch();
         pane.terminal.forceActiveFocus();
     }
 
     function findNext(forward: bool): void {
-        if (findVisible)
+        if (findVisible && findBar)
             findBar.search(forward);
     }
+
+    onFindVisibleChanged: if (findVisible) ensureFindBarLoaded()
 
     ColumnLayout {
         anchors.fill: parent
         spacing: 0
 
-        TerminalSearchBar {
-            id: findBar
-
+        Loader {
+            id: findBarLoader
             Layout.fillWidth: true
-            visible: root.findVisible
-            terminal: pane.terminal
-            tabBarAtTop: root.session && root.session.settings.tabBarPosition === AppSettings.Top
+            asynchronous: false
+        }
 
-            onFiltersEdited: options => filters = options
-            onCloseRequested: root.hideFind()
+        Connections {
+            target: root.findBar
+
+            function onFiltersEdited(options): void {
+                if (target)
+                    target.filters = options;
+            }
+
+            function onCloseRequested(): void {
+                root.hideFind();
+            }
         }
 
         Kirigami.InlineMessage {

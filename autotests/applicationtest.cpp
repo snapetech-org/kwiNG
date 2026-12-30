@@ -848,6 +848,8 @@ void ApplicationTest::windowActionsLoadOnFirstUse()
 
     QSignalSpy frameSpy{window, &QQuickWindow::frameSwapped};
     QVERIFY(QTest::qWaitForWindowExposed(window));
+    window->requestActivate();
+    QVERIFY(QTest::qWaitForWindowActive(window));
     QTRY_VERIFY_WITH_TIMEOUT(frameSpy.count() > 0, 5000);
     QTRY_VERIFY(window->property("terminalActionsEnabled").toBool());
     QTRY_VERIFY(qobject_cast<TerminalView *>(window->activeFocusItem()));
@@ -870,10 +872,10 @@ void ApplicationTest::windowActionsLoadOnFirstUse()
 
     QTest::keyClick(window, Qt::Key_P, Qt::ControlModifier | Qt::ShiftModifier);
     QObject *picker{};
-    QTRY_VERIFY([&] {
+    QTRY_VERIFY_WITH_TIMEOUT([&] {
         picker = window->findChild<QObject *>(QStringLiteral("actionPicker"));
         return picker && picker->property("opened").toBool();
-    }());
+    }(), 5000);
     QTRY_VERIFY(windowActionsLoader->property("active").toBool());
     QTRY_VERIFY(windowActionsLoader->property("item").value<QObject *>());
     QVERIFY(windowActionsLoader->property("item").value<QObject *>()->findChild<QObject *>(QStringLiteral("newTabAction")));

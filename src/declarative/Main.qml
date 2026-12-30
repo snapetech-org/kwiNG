@@ -310,7 +310,7 @@ Kirigami.AbstractApplicationWindow {
     }
 
     function search(forward: bool): void {
-        const bar = findBarLoader.item as TerminalSearchBar;
+        const bar = findBarLoader.item;
         if (bar)
             bar.search(forward);
     }
@@ -949,12 +949,22 @@ Kirigami.AbstractApplicationWindow {
 
     function showFind(): void {
         if (workspace.activeContent) {
-            findBarLoader.active = true;
-            const bar = findBarLoader.item as TerminalSearchBar;
-            if (!bar)
-                return;
             workspace.activeContent.searchVisible = true;
-            bar.focusSearch();
+            if (findBarLoader.source.toString().length === 0) {
+                findBarLoader.setSource(Qt.resolvedUrl("TerminalSearchBar.qml"), {
+                    terminal: Qt.binding(() => root.terminal),
+                    visible: Qt.binding(() => root.findVisible),
+                    width: Qt.binding(() => findBarLoader.width),
+                    text: Qt.binding(() => workspace.activeContent ? workspace.activeContent.searchText : ""),
+                    filters: Qt.binding(() => workspace.activeContent?.searchFilters ?? ({})),
+                    tabBarAtTop: Qt.binding(() => root.appSettings.tabBarPosition !== AppSettings.Bottom),
+                    allowWorkspaceSearch: true
+                });
+            }
+            findBarLoader.active = true;
+            const bar = findBarLoader.item;
+            if (bar)
+                bar.focusSearch();
         }
     }
 
@@ -962,7 +972,7 @@ Kirigami.AbstractApplicationWindow {
         if (workspace.activeContent)
             workspace.activeContent.searchVisible = false;
 
-        const bar = findBarLoader.item as TerminalSearchBar;
+        const bar = findBarLoader.item;
         if (bar)
             bar.cancelPendingSearch();
         if (terminal)
@@ -2649,34 +2659,33 @@ Kirigami.AbstractApplicationWindow {
                     active: false
                     asynchronous: false
                     Layout.fillWidth: true
-                    sourceComponent: Component {
-                        TerminalSearchBar {
-                            objectName: "terminalSearchBar"
+                }
 
-                            visible: root.findVisible
-                            width: parent.width
-                            terminal: root.terminal
-                            text: workspace.activeContent ? workspace.activeContent.searchText : ""
-                            filters: workspace.activeContent?.searchFilters ?? ({})
-                            onFiltersEdited: options => {
-                                if (workspace.activeContent)
-                                    workspace.activeContent.searchFilters = options;
-                            }
-                            tabBarAtTop: root.appSettings.tabBarPosition !== AppSettings.Bottom
+                Connections {
+                    target: findBarLoader.item
 
-                            onQueryEdited: query => {
-                                if (workspace.activeContent)
-                                    workspace.activeContent.searchText = query;
-                            }
-                            allowWorkspaceSearch: true
-                            onWorkspaceSearchRequested: {
-                                const historyDialog = paneHistoryDialog.load();
-                                historyDialog.initialQuery = text;
-                                historyDialog.initialFilters = filters;
-                                historyDialog.open();
-                            }
-                            onCloseRequested: root.hideFind()
-                        }
+                    function onFiltersEdited(options): void {
+                        if (workspace.activeContent)
+                            workspace.activeContent.searchFilters = options;
+                    }
+
+                    function onQueryEdited(query): void {
+                        if (workspace.activeContent)
+                            workspace.activeContent.searchText = query;
+                    }
+
+                    function onWorkspaceSearchRequested(): void {
+                        const bar = findBarLoader.item;
+                        if (!bar)
+                            return;
+                        const historyDialog = paneHistoryDialog.load();
+                        historyDialog.initialQuery = bar.text;
+                        historyDialog.initialFilters = bar.filters;
+                        historyDialog.open();
+                    }
+
+                    function onCloseRequested(): void {
+                        root.hideFind();
                     }
                 }
 

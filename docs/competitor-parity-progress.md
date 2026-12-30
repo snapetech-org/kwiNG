@@ -2219,3 +2219,29 @@ The stream fixture checks the new mark event separately from unchanged VT bytes.
   `/home/keith/.codex/task-scratch/kwing-fullscope-20261224-f709952/k01-dynamic-settings-screen-10/paired-startup.json`,
   `/home/keith/.codex/task-scratch/kwing-fullscope-20261224-f709952/k01-dynamic-settings-first-tool-paired-30.json`,
   and `/home/keith/.codex/task-scratch/kwing-fullscope-20261224-f709952/kwing1-candidate-main-qml-profile.qzt`.
+
+### December 30 deferred terminal search bars
+
+- `Main.qml` and `EmbeddedTerminal.qml` no longer statically instantiate the
+  `TerminalSearchBar` type. Each view sets its loader source on the first Find
+  request and retains the loaded bar for later searches. Existing keyboard,
+  filter, next/previous, and workspace-history search paths remain covered;
+  the generated action-route inventory was refreshed for the QML line shifts.
+- `windowActionsLoadOnFirstUse` now activates its window before sending the
+  first shortcut. A plain Xvfb run without a window manager left that window
+  inactive and failed activation checks in three `terminalinputtest` cases;
+  those checks passed with task-owned Openbox. The full Release build completed
+  and CTest passed **67/67** with Xvfb, Openbox and the project's private D-Bus
+  config. No host desktop was used.
+- A randomized local Release comparison against `ec76fe8` completed **40/40**
+  pairs, 10 per workload. Launch-to-child changed **-0.77%** (95% CI
+  **[-3.54%, +2.78%]**), app `frameSwapped` changed **+0.38%**
+  (**[-5.54%, +4.49%]**), and first input changed **+6.65%**
+  (**[-5.75%, +33.28%]**). First shortcut was **-0.76%**
+  (**[-9.42%, +0.86%]**). These local results do not establish a 10% K01
+  improvement; the change remains an on-demand search object-lifetime change.
+  K01 remains open. Full records are at
+  `/home/keith/.codex/task-scratch/kwing-fullscope-20261224-f709952/k01-lazy-search-local-screen-10-20261230.json`.
+- The focused first-use shortcut log, initial no-window-manager failure,
+  corrected full CTest run, complete build, and benchmark output are retained
+  under `/home/keith/.codex/task-scratch/kwing-fullscope-20261224-f709952/`.
