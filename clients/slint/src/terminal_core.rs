@@ -1,17 +1,19 @@
 // SPDX-FileCopyrightText: 2026 SnapeTech contributors
 // SPDX-License-Identifier: GPL-3.0-only
 
-use crate::{TerminalRow, TerminalSegment, terminal_search::SearchMatch};
+use crate::{TerminalImage, TerminalRow, TerminalSegment, terminal_search::SearchMatch};
 use anyhow::{Context, Result};
 use ghostty_vt::{
     Event, Terminal, TerminalOptions,
+    alloc::{Allocator, Bytes},
     fmt::{Format, Formatter, FormatterOptions},
     key::{Action, Encoder as KeyEncoder, Event as KeyEvent, Key, Mods},
+    kitty::graphics::{DecodePng, DecodedImage, ImageFormat, set_png_decoder},
     mouse::{
         Action as MouseAction, Button as MouseButton, Encoder as MouseEncoder, EncoderSize,
         Event as MouseEvent, Position as MousePosition,
     },
-    render::{CellIterator, RenderState, RowIterator},
+    render::{CellIterator, ImageIterator, ImageLayer, RenderState, RowIterator},
     screen::{CellWide, RowSemanticPrompt},
     search::{Search, Status as SearchStatus},
     selection::Selection,
@@ -19,7 +21,7 @@ use ghostty_vt::{
     terminal::{Point, PointCoordinate, PointSpace, ScrollViewport},
 };
 use slint::Color;
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::rc::Rc;
 
 const MAX_SCROLLBACK_BYTES: usize = 10 * 1024 * 1024;
@@ -27,6 +29,9 @@ const MAX_SCROLLBACK_LINES: usize = 10_000;
 const SEARCH_STEPS_PER_CALL: usize = 4;
 const MAX_QUEUED_SEARCH_STEPS: usize = 128;
 const MAX_HYPERLINK_URI_BYTES: usize = 4096;
+const MAX_RENDERED_IMAGE_PIXELS: usize = 4_000_000;
+const MAX_RENDERED_IMAGE_CACHE_BYTES: usize = 32 * 1024 * 1024;
+const MAX_RENDERED_IMAGE_FRAME_BYTES: usize = 32 * 1024 * 1024;
 const DEFAULT_FOREGROUND: RgbColor = RgbColor {
     r: 216,
     g: 222,
@@ -48,6 +53,9 @@ pub struct TerminalCore {
     render_state: RenderState,
     row_iterator: RowIterator,
     cell_iterator: CellIterator,
+    image_iterator: ImageIterator,
+    image_cache: HashMap<u32, CachedImage>,
+    cell_pixel_size: (u32, u32),
     search: Search,
     search_query: String,
     pending_search_steps: VecDeque<bool>,
@@ -56,6 +64,8 @@ pub struct TerminalCore {
 
 impl TerminalCore {
     pub fn new(rows: u16, columns: u16) -> Self {
+        set_png_decoder(Some(Box::new(BoundedPngDecoder::default())))
+            .expect("libghostty-vt rejected the PNG decoder");
         let mut terminal = Terminal::new(TerminalOptions {
             rows,
             cols: columns,
@@ -75,6 +85,9 @@ impl TerminalCore {
         terminal
             .set_clipboard_write_max_bytes(Some(1024 * 1024))
             .expect("libghostty-vt rejected the clipboard limit");
+        terminal
+            .set_kitty_image_storage_limit(10_000_000)
+            .expect("libghostty-vt rejected the Kitty image storage limit");
         let search = Search::new(&terminal).expect("libghostty-vt search allocation failed");
         let key_encoder = KeyEncoder::new().expect("libghostty-vt key encoder allocation failed");
         let mouse_encoder =
@@ -88,6 +101,10 @@ impl TerminalCore {
             row_iterator: RowIterator::new().expect("libghostty-vt row iterator allocation failed"),
             cell_iterator: CellIterator::new()
                 .expect("libghostty-vt cell iterator allocation failed"),
+            image_iterator: ImageIterator::new()
+                .expect("libghostty-vt image iterator allocation failed"),
+            image_cache: HashMap::new(),
+            cell_pixel_size: (0, 0),
             search,
             search_query: String::new(),
             pending_search_steps: VecDeque::new(),
@@ -116,6 +133,18 @@ impl TerminalCore {
         Ok(())
     }
 
+    pub fn set_cell_pixel_size(&mut self, width: u32, height: u32) -> Result<()> {
+        if width == 0 || height == 0 || self.cell_pixel_size == (width, height) {
+            return Ok(());
+        }
+        let (rows, columns) = self.size();
+        self.terminal
+            .resize(columns, rows, width, height)
+            .context("update terminal cell pixel size")?;
+        self.cell_pixel_size = (width, height);
+        Ok(())
+    }
+
     pub fn size(&self) -> (u16, u16) {
         (
             self.terminal.rows().unwrap_or(0),
@@ -123,6 +152,7 @@ impl TerminalCore {
         )
     }
 
+    #[cfg(test)]
     pub fn application_cursor(&self) -> bool {
         self.terminal
             .mode(ghostty_vt::terminal::Mode::DECCKM)
@@ -470,7 +500,7 @@ impl TerminalCore {
         })
     }
 
-    pub fn render(&mut self) -> Result<(String, Vec<TerminalRow>)> {
+    pub fn render(&mut self) -> Result<(String, Vec<TerminalRow>, Vec<TerminalImage>)> {
         let selected_search_row = self.selected_search_row;
         let viewport_top = self
             .terminal
@@ -570,6 +600,7 @@ impl TerminalCore {
                         } else {
                             segments.push(TerminalSegment {
                                 text: text.into(),
+                                column: i32::from(column),
                                 columns: width,
                                 foreground: style.foreground,
                                 background: style.background,
@@ -612,12 +643,308 @@ impl TerminalCore {
                 accessible_rows.push(accessible_line);
             }
         }
+        let images = render_kitty_images(
+            &self.terminal,
+            &mut self.image_iterator,
+            &mut self.image_cache,
+            self.cell_pixel_size,
+            &snapshot,
+        )?;
         snapshot
             .clean()
             .context("clear terminal render dirtiness")?;
-        Ok((accessible_rows.join("\n"), rendered_rows))
+        Ok((accessible_rows.join("\n"), rendered_rows, images))
     }
+}
 
+struct CachedImage {
+    generation: u64,
+    width: u32,
+    height: u32,
+    pixels: slint::SharedPixelBuffer<slint::Rgba8Pixel>,
+}
+
+#[derive(Default)]
+struct BoundedPngDecoder {
+    buffer: Vec<u8>,
+}
+
+impl DecodePng for BoundedPngDecoder {
+    fn decode_png(&mut self, alloc: &Allocator, data: &[u8]) -> Option<DecodedImage> {
+        use png::{Decoder, Transformations};
+        use std::io::Cursor;
+
+        let mut decoder = Decoder::new(Cursor::new(data));
+        decoder.set_transformations(Transformations::ALPHA | Transformations::STRIP_16);
+        let mut reader = decoder.read_info().ok()?;
+        let width = reader.info().width;
+        let height = reader.info().height;
+        let pixel_count = usize::try_from(width)
+            .ok()?
+            .checked_mul(usize::try_from(height).ok()?)?;
+        if width == 0 || height == 0 || pixel_count > MAX_RENDERED_IMAGE_PIXELS {
+            return None;
+        }
+        let buffer_size = reader.output_buffer_size()?;
+        if buffer_size > MAX_RENDERED_IMAGE_PIXELS * 4 {
+            return None;
+        }
+        self.buffer.resize(buffer_size, 0);
+        let frame = reader.next_frame(&mut self.buffer).ok()?;
+        let mut pixels = Bytes::new_with_alloc(alloc, frame.buffer_size()).ok()?;
+        pixels.copy_from_slice(&self.buffer[..frame.buffer_size()]);
+        reader.finish().ok()?;
+        Some(DecodedImage {
+            width: frame.width,
+            height: frame.height,
+            data: pixels,
+        })
+    }
+}
+
+fn render_kitty_images(
+    terminal: &Terminal,
+    iterator: &mut ImageIterator,
+    cache: &mut HashMap<u32, CachedImage>,
+    cell_pixel_size: (u32, u32),
+    snapshot: &ghostty_vt::render::Snapshot<'_>,
+) -> Result<Vec<TerminalImage>> {
+    let mut output = Vec::<(i32, i32, TerminalImage)>::new();
+    if cell_pixel_size.0 == 0 || cell_pixel_size.1 == 0 {
+        cache.clear();
+        return Ok(Vec::new());
+    }
+    let Ok(graphics) = terminal.kitty_graphics() else {
+        cache.clear();
+        return Ok(Vec::new());
+    };
+    let mut placements = Vec::new();
+    {
+        let mut iterator = iterator
+            .update(snapshot)
+            .context("update terminal image placements")?;
+        while let Some(placement) = iterator.next() {
+            placements.push(placement.context("read terminal image placement")?);
+        }
+    }
+    let visible_images = placements
+        .iter()
+        .map(|placement| placement.image_id)
+        .collect::<std::collections::HashSet<_>>();
+    cache.retain(|image_id, _| visible_images.contains(image_id));
+    let mut cached_pixel_bytes = cache
+        .values()
+        .map(|cached| cached.pixels.as_slice().len().saturating_mul(4))
+        .sum::<usize>();
+    let mut rendered_pixel_bytes = 0_usize;
+    for placement in placements {
+        let image_id = placement.image_id;
+        let Some(image) = graphics.image(image_id) else {
+            continue;
+        };
+        let image_generation = placement.image_generation;
+        let cached_matches = cache
+            .get(&image_id)
+            .is_some_and(|cached| cached.generation == image_generation);
+        if !cached_matches {
+            let Some(decoded) = decode_kitty_image(&image, image_generation) else {
+                cache.remove(&image_id);
+                continue;
+            };
+            let old_bytes = cache
+                .get(&image_id)
+                .map_or(0, |cached| cached.pixels.as_slice().len().saturating_mul(4));
+            let new_bytes = decoded.pixels.as_slice().len().saturating_mul(4);
+            if cached_pixel_bytes
+                .saturating_sub(old_bytes)
+                .saturating_add(new_bytes)
+                > MAX_RENDERED_IMAGE_CACHE_BYTES
+            {
+                cache.remove(&image_id);
+                cached_pixel_bytes = cached_pixel_bytes.saturating_sub(old_bytes);
+                continue;
+            }
+            cached_pixel_bytes = cached_pixel_bytes
+                .saturating_sub(old_bytes)
+                .saturating_add(new_bytes);
+            cache.insert(image_id, decoded);
+        }
+        let Some(cached) = cache.get(&image_id) else {
+            continue;
+        };
+
+        let source_x = placement.source_x.min(cached.width);
+        let source_y = placement.source_y.min(cached.height);
+        let source_width = if placement.source_width == 0 {
+            cached.width.saturating_sub(source_x)
+        } else {
+            placement
+                .source_width
+                .min(cached.width.saturating_sub(source_x))
+        };
+        let source_height = if placement.source_height == 0 {
+            cached.height.saturating_sub(source_y)
+        } else {
+            placement
+                .source_height
+                .min(cached.height.saturating_sub(source_y))
+        };
+        if source_width == 0 || source_height == 0 {
+            continue;
+        }
+        let full_image = source_x == 0
+            && source_y == 0
+            && source_width == cached.width
+            && source_height == cached.height;
+        let source = if full_image {
+            slint::Image::from_rgba8(cached.pixels.clone())
+        } else {
+            let placement_pixel_bytes = usize::try_from(source_width)
+                .ok()
+                .and_then(|width| {
+                    usize::try_from(source_height)
+                        .ok()
+                        .and_then(|height| width.checked_mul(height))
+                })
+                .and_then(|pixels| pixels.checked_mul(4));
+            let Some(placement_pixel_bytes) = placement_pixel_bytes else {
+                continue;
+            };
+            if rendered_pixel_bytes.saturating_add(placement_pixel_bytes)
+                > MAX_RENDERED_IMAGE_FRAME_BYTES
+            {
+                continue;
+            }
+            let Some(cropped) =
+                crop_image_pixels(cached, source_x, source_y, source_width, source_height)
+            else {
+                continue;
+            };
+            rendered_pixel_bytes = rendered_pixel_bytes.saturating_add(placement_pixel_bytes);
+            slint::Image::from_rgba8(cropped)
+        };
+        let scale_x = placement.pixel_width as f32 / cached.width as f32;
+        let scale_y = placement.pixel_height as f32 / cached.height as f32;
+        let x = placement.viewport_col as f32 * cell_pixel_size.0 as f32
+            + placement.cell_offset_x as f32
+            + source_x as f32 * scale_x;
+        let y = placement.viewport_row as f32 * cell_pixel_size.1 as f32
+            + placement.cell_offset_y as f32
+            + source_y as f32 * scale_y;
+        let layer = match placement.layer {
+            ImageLayer::BelowBackground => 0,
+            ImageLayer::BelowText => 1,
+            ImageLayer::AboveText => 2,
+        };
+        output.push((
+            layer,
+            placement.z,
+            TerminalImage {
+                source,
+                x,
+                y,
+                width: source_width as f32 * scale_x,
+                height: source_height as f32 * scale_y,
+                layer,
+            },
+        ));
+    }
+    output.sort_by_key(|(layer, z, _)| (*layer, *z));
+    Ok(output.into_iter().map(|(_, _, image)| image).collect())
+}
+
+fn decode_kitty_image(
+    image: &ghostty_vt::kitty::graphics::Image<'_>,
+    generation: u64,
+) -> Option<CachedImage> {
+    let width = image.width().ok()?;
+    let height = image.height().ok()?;
+    let pixel_count = usize::try_from(width)
+        .ok()?
+        .checked_mul(usize::try_from(height).ok()?)?;
+    if width == 0 || height == 0 || pixel_count > MAX_RENDERED_IMAGE_PIXELS {
+        return None;
+    }
+    let bytes = image.data().ok()?;
+    if bytes.is_empty() {
+        return None;
+    }
+    let format = image.format().ok()?;
+    let bytes_per_pixel = match format {
+        ImageFormat::Rgb => 3,
+        ImageFormat::Rgba => 4,
+        ImageFormat::GrayAlpha => 2,
+        ImageFormat::Gray => 1,
+        _ => return None,
+    };
+    if bytes.len() != pixel_count.checked_mul(bytes_per_pixel)? {
+        return None;
+    }
+    let mut pixels = Vec::with_capacity(pixel_count);
+    match format {
+        ImageFormat::Rgb => {
+            for pixel in bytes.chunks_exact(3) {
+                pixels.push(slint::Rgba8Pixel::new(pixel[0], pixel[1], pixel[2], 255));
+            }
+        }
+        ImageFormat::Rgba => {
+            for pixel in bytes.chunks_exact(4) {
+                pixels.push(slint::Rgba8Pixel::new(
+                    pixel[0], pixel[1], pixel[2], pixel[3],
+                ));
+            }
+        }
+        ImageFormat::GrayAlpha => {
+            for pixel in bytes.chunks_exact(2) {
+                pixels.push(slint::Rgba8Pixel::new(
+                    pixel[0], pixel[0], pixel[0], pixel[1],
+                ));
+            }
+        }
+        ImageFormat::Gray => {
+            for gray in bytes {
+                pixels.push(slint::Rgba8Pixel::new(*gray, *gray, *gray, 255));
+            }
+        }
+        _ => return None,
+    }
+    let mut shared_pixels = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::new(width, height);
+    shared_pixels.make_mut_slice().copy_from_slice(&pixels);
+    Some(CachedImage {
+        generation,
+        width,
+        height,
+        pixels: shared_pixels,
+    })
+}
+
+fn crop_image_pixels(
+    image: &CachedImage,
+    x: u32,
+    y: u32,
+    width: u32,
+    height: u32,
+) -> Option<slint::SharedPixelBuffer<slint::Rgba8Pixel>> {
+    let width_usize = usize::try_from(width).ok()?;
+    let x_usize = usize::try_from(x).ok()?;
+    let y_usize = usize::try_from(y).ok()?;
+    let height_usize = usize::try_from(height).ok()?;
+    let image_width = usize::try_from(image.width).ok()?;
+    let mut cropped = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::new(width, height);
+    let output = cropped.make_mut_slice();
+    for (target_row, row) in (y_usize..y_usize.checked_add(height_usize)?).enumerate() {
+        let start = row.checked_mul(image_width)?.checked_add(x_usize)?;
+        let end = start.checked_add(width_usize)?;
+        let target_start = target_row.checked_mul(width_usize)?;
+        let target_end = target_start.checked_add(width_usize)?;
+        output
+            .get_mut(target_start..target_end)?
+            .copy_from_slice(image.pixels.as_slice().get(start..end)?);
+    }
+    Some(cropped)
+}
+
+impl TerminalCore {
     /// Return a safe OSC 8 target at a visible viewport cell. Hyperlink URIs
     /// are untrusted terminal output, so only ordinary web, mail, and local
     /// file URLs are exposed to the host opener.
@@ -950,11 +1277,35 @@ mod tests {
     }
 
     #[test]
+    fn renders_kitty_graphics_placements() {
+        let mut terminal = TerminalCore::new(2, 8);
+        terminal.set_cell_pixel_size(8, 16).unwrap();
+        terminal.process(b"\x1b_Ga=t,f=24,s=1,v=1,i=31;AQID\x1b\\\x1b_Ga=p,i=31,c=1,r=1;\x1b\\");
+
+        let (_, _, images) = terminal.render().unwrap();
+        assert_eq!(images.len(), 1);
+        assert!(images[0].width > 0.0);
+        assert!(images[0].height > 0.0);
+    }
+
+    #[test]
+    fn renders_bounded_png_kitty_graphics() {
+        let mut terminal = TerminalCore::new(2, 8);
+        terminal.set_cell_pixel_size(8, 16).unwrap();
+        terminal.process(
+            b"\x1b_Ga=t,f=100,i=32;iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==\x1b\\\x1b_Ga=p,i=32,c=1,r=1;\x1b\\",
+        );
+
+        let (_, _, images) = terminal.render().unwrap();
+        assert_eq!(images.len(), 1);
+    }
+
+    #[test]
     fn accessible_text_announces_semantic_prompt_rows() {
         let mut terminal = TerminalCore::new(2, 32);
         terminal.process(b"\x1b]133;A\x07user@host$ \x1b]133;B\x07whoami\x1b]133;C\x07\r\nuser");
 
-        let (accessible_text, _) = terminal.render().unwrap();
+        let (accessible_text, _, _) = terminal.render().unwrap();
         assert!(accessible_text.starts_with("Prompt: user@host$ whoami"));
         assert!(accessible_text.contains("\nuser"));
     }
@@ -964,7 +1315,7 @@ mod tests {
         let mut terminal = TerminalCore::new(2, 32);
         terminal.process(b"\x1b]8;;https://example.com/docs\x1b\\docs\x1b]8;;\x1b\\ javascript");
 
-        let (_, rows) = terminal.render().unwrap();
+        let (_, rows, _) = terminal.render().unwrap();
         use slint::Model;
         let segment = (0..rows[0].segments.row_count())
             .filter_map(|index| rows[0].segments.row_data(index))
@@ -974,7 +1325,7 @@ mod tests {
         assert!(segment.underline);
 
         terminal.process(b"\r\n\x1b]8;;javascript:alert(1)\x1b\\blocked\x1b]8;;\x1b\\");
-        let (_, rows) = terminal.render().unwrap();
+        let (_, rows, _) = terminal.render().unwrap();
         assert!(
             (0..rows[1].segments.row_count())
                 .filter_map(|index| rows[1].segments.row_data(index))
@@ -1138,7 +1489,7 @@ mod tests {
         assert_eq!(first.index, 1);
         assert_eq!(first.total, 2);
         assert_eq!(terminal.history_state().0, first.scrollback_offset);
-        let (_, rows) = terminal.render().unwrap();
+        let (_, rows, _) = terminal.render().unwrap();
         assert!(rows.iter().any(|row| row.search_highlight));
 
         let second = finish_search(&mut terminal, "needle", true).unwrap();

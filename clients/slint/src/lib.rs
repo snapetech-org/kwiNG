@@ -279,9 +279,14 @@ pub(crate) fn update_terminal_view(
     window: &MainWindow,
     terminal: &mut terminal_core::TerminalCore,
 ) -> anyhow::Result<()> {
-    let (text, rows) = terminal.render()?;
+    terminal.set_cell_pixel_size(
+        window.get_cell_width().ceil().max(1.0) as u32,
+        window.get_cell_height().ceil().max(1.0) as u32,
+    )?;
+    let (text, rows, images) = terminal.render()?;
     window.set_terminal_accessible_text(text.into());
     window.set_terminal_rows(std::rc::Rc::new(slint::VecModel::from(rows)).into());
+    window.set_terminal_images(std::rc::Rc::new(slint::VecModel::from(images)).into());
     Ok(())
 }
 

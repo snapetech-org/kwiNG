@@ -37,7 +37,7 @@ fn ensure_store() -> Result<()> {
         let store = apple_native_keyring_store::protected::Store::new();
 
         store
-            .map(keyring_core::set_default_store)
+            .map(|store| keyring_core::set_default_store(store))
             .map_err(|error| error.to_string())
     });
     result.clone().map_err(anyhow::Error::msg)

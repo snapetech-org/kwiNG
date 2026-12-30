@@ -105,7 +105,7 @@ pub unsafe extern "system" fn Java_io_github_snapetech_1org_kwing_MainActivity_n
     _class: jni::sys::jclass,
     contents: jni::sys::jbyteArray,
 ) {
-    let Ok(mut env) = (unsafe { jni::JNIEnv::from_raw(env) }) else {
+    let Ok(env) = (unsafe { jni::JNIEnv::from_raw(env) }) else {
         return;
     };
     let contents = unsafe { jni::objects::JByteArray::from_raw(contents) };
