@@ -2187,7 +2187,7 @@ Kirigami.AbstractApplicationWindow {
                         appSettings: root.appSettings,
                         focusSetting: root.settingsPage === "appearance" ? root.settingsTarget : "",
                         terminalPalettes: root.terminalPalettes,
-                        autoHideTabBarAction: root.windowActions?.autoHideTabBarAction,
+                        autoHideTabBarAction: root.windowActions?.autoHideTabBarAction ?? null,
                         desktopWallpaperAvailable: Qt.binding(() => !!wallpaperLoader.item?.available),
                         desktopWallpaperReady: Qt.binding(() => !!wallpaperLoader.item?.ready)
                     })

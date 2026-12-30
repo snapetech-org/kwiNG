@@ -110,6 +110,7 @@ private Q_SLOTS:
     void actionPickerFirstInput();
     void firstInputLatency();
     void firstShortcutLatency();
+    void firstToolLatency();
     void secondWindowLatency();
     void secondWindowFirstShortcutLatency();
     void secondWindowActionsOnDemand();
@@ -535,6 +536,43 @@ void ApplicationTest::firstShortcutLatency()
     if (qEnvironmentVariableIsSet("KWI_FIRST_SHORTCUT_BENCHMARK")) {
         qInfo().noquote() << QStringLiteral("kwing-first-shortcut-ready latency_ms=%1").arg(actionsReadyMs, 0, 'f', 3);
     }
+}
+
+// Measure the first on-demand settings module becoming visible after startup.
+void ApplicationTest::firstToolLatency()
+{
+    ApplicationFixture fixture;
+    QVERIFY(fixture.prepareShell());
+    QPointer<QQuickWindow> window{fixture.windows.launch(fixture.shell())};
+    QVERIFY(window);
+    QVERIFY(QTest::qWaitForWindowExposed(window));
+    window->requestActivate();
+    QVERIFY(QTest::qWaitForWindowActive(window));
+    QTRY_VERIFY(qobject_cast<TerminalView *>(window->activeFocusItem()));
+
+    auto *settings = window->findChild<QObject *>(QStringLiteral("settingsView"));
+    QVERIFY(settings);
+    QVERIFY(!settings->property("active").toBool());
+    QVERIFY(!settings->property("configViewItem").value<QObject *>());
+
+    QElapsedTimer timer;
+    timer.start();
+    QVERIFY(QMetaObject::invokeMethod(window, "openSettings", Q_ARG(QString, QStringLiteral("appearance"))));
+
+    QTRY_VERIFY(settings->property("active").toBool());
+    QTRY_VERIFY(settings->property("configViewItem").value<QObject *>());
+    auto *toolWindow = qobject_cast<QQuickWindow *>(settings->property("configViewItem").value<QObject *>());
+    QVERIFY(toolWindow);
+    QTRY_VERIFY(toolWindow->isVisible());
+    QTRY_VERIFY(toolWindow->findChild<QQuickItem *>(QStringLiteral("appearanceSettings")));
+    auto *appearancePage = toolWindow->findChild<QQuickItem *>(QStringLiteral("appearanceSettings"));
+    QTRY_VERIFY(appearancePage->isVisible());
+
+    if (qEnvironmentVariableIsSet("KWI_FIRST_TOOL_BENCHMARK")) {
+        qInfo().noquote() << QStringLiteral("kwing-first-tool latency_ms=%1").arg(timer.nsecsElapsed() / 1'000'000.0, 0, 'f', 3);
+    }
+    QVERIFY(toolWindow->close());
+    QTRY_VERIFY(!settings->property("configViewItem").value<QObject *>());
 }
 
 // Measure a second window's app-internal first frame after the shared manager is warm.
