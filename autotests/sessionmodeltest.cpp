@@ -1488,19 +1488,25 @@ void TabModelTest::workspaceRestoresStackedPresentation()
     QVERIFY(model.splitPane(Qt::RightEdge));
     QCOMPARE(model.currentTab()->paneCount(), 2);
     QTRY_COMPARE(model.currentSession()->state(), Session::State::Running);
+    QVERIFY(model.splitPane(Qt::BottomEdge));
+    QCOMPARE(model.currentTab()->paneCount(), 3);
+    QTRY_COMPARE(model.currentSession()->state(), Session::State::Running);
     model.currentTab()->setStacked(true);
     auto *floatingSession = model.currentTab()->sessionAt(1);
+    auto *secondFloatingSession = model.currentTab()->sessionAt(2);
     QVERIFY(model.currentTab()->setPaneFloating(floatingSession, true));
+    QVERIFY(model.currentTab()->setPaneFloating(secondFloatingSession, true));
     QVERIFY(model.currentTab()->setFloatingPaneGeometry(floatingSession, QRectF{0.2, 0.15, 0.55, 0.6}));
+    QVERIFY(model.currentTab()->stackFloatingPane(floatingSession, secondFloatingSession));
     QVERIFY(model.currentTab()->setFloatingPanePinned(floatingSession, true));
     model.currentTab()->setCurrentSession(model.currentTab()->sessionAt(0));
     model.currentTab()->setFloatingPanesVisible(false);
 
     const auto name = QStringLiteral("Stacked and floating presentation restore");
     const auto document = QJsonDocument::fromJson(model.workspaceDocument(name));
-    QCOMPARE(document.object().value(QStringLiteral("version")).toInt(), 3);
+    QCOMPARE(document.object().value(QStringLiteral("version")).toInt(), 4);
     QCOMPARE(document.object().value(QStringLiteral("tabs")).toArray().first().toObject().value(QStringLiteral("stacked")).toBool(), true);
-    QCOMPARE(document.object().value(QStringLiteral("tabs")).toArray().first().toObject().value(QStringLiteral("floatingPanes")).toArray().size(), 1);
+    QCOMPARE(document.object().value(QStringLiteral("tabs")).toArray().first().toObject().value(QStringLiteral("floatingPanes")).toArray().size(), 2);
     QVERIFY(!document.object().value(QStringLiteral("tabs")).toArray().first().toObject().value(QStringLiteral("floatingPanesVisible")).toBool());
     QVERIFY(model.saveWorkspace(name));
     const auto review = model.reviewWorkspace(name);
@@ -1510,9 +1516,13 @@ void TabModelTest::workspaceRestoresStackedPresentation()
     QVERIFY(model.restoreWorkspace(name, revision, false));
     QCOMPARE(model.count(), 2);
     QVERIFY(model.currentTab()->stacked());
-    QCOMPARE(model.currentTab()->paneCount(), 2);
+    QCOMPARE(model.currentTab()->paneCount(), 3);
     auto *restoredFloating = model.currentTab()->sessionAt(1);
+    auto *restoredSecondFloating = model.currentTab()->sessionAt(2);
     QVERIFY(model.currentTab()->isPaneFloating(restoredFloating));
+    QVERIFY(model.currentTab()->isPaneFloating(restoredSecondFloating));
+    QVERIFY(model.currentTab()->isPaneInFloatingStack(restoredFloating));
+    QCOMPARE(model.currentTab()->floatingPaneStackId(restoredFloating), model.currentTab()->floatingPaneStackId(restoredSecondFloating));
     QVERIFY(model.currentTab()->floatingPanePinned(restoredFloating));
     QVERIFY(!model.currentTab()->floatingPanesVisible());
     QCOMPARE(model.currentTab()->floatingPaneGeometry(restoredFloating), QRectF(0.2, 0.15, 0.55, 0.6));
@@ -1530,6 +1540,9 @@ void TabModelTest::workspaceRestoresStackedPresentation()
     QVERIFY(model.restoreWorkspace(importedName, imported.value(QStringLiteral("revision")).toString(), false));
     QVERIFY(model.currentTab()->stacked());
     QVERIFY(model.currentTab()->isPaneFloating(model.currentTab()->sessionAt(1)));
+    QVERIFY(model.currentTab()->isPaneFloating(model.currentTab()->sessionAt(2)));
+    QVERIFY(model.currentTab()->isPaneInFloatingStack(model.currentTab()->sessionAt(1)));
+    QCOMPARE(model.currentTab()->floatingPaneStackId(model.currentTab()->sessionAt(1)), model.currentTab()->floatingPaneStackId(model.currentTab()->sessionAt(2)));
     QVERIFY(model.currentTab()->floatingPanePinned(model.currentTab()->sessionAt(1)));
     QVERIFY(!model.currentTab()->floatingPanesVisible());
 

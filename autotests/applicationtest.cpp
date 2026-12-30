@@ -100,6 +100,7 @@ public:
 private Q_SLOTS:
     void keyboardTabsAndSearch();
     void keyboardPanes();
+    void floatingPaneStackControls();
     void keyboardShortcutModes();
     void actionPicker();
     void gettingStartedTour();
@@ -2341,6 +2342,55 @@ void ApplicationTest::keyboardPanes()
     model->closeAll(true);
     QTRY_COMPARE(fixture.windows.count(), 0);
     QTRY_VERIFY(right.isNull());
+}
+
+void ApplicationTest::floatingPaneStackControls()
+{
+    ApplicationFixture fixture;
+    QVERIFY(fixture.prepareShell());
+    fixture.settings.setConfirmCloseRunning(false);
+    QPointer<QQuickWindow> window{fixture.windows.launch(fixture.shell())};
+    QVERIFY(window);
+    QVERIFY(QTest::qWaitForWindowExposed(window));
+    window->requestActivate();
+    QVERIFY(QTest::qWaitForWindowActive(window));
+    auto *model = fixture.windows.sessions(window);
+    QVERIFY(model);
+    auto *tab = model->currentTab();
+    QPointer<TerminalSession> first{model->currentSession()};
+    QTRY_COMPARE(first->state(), Session::State::Running);
+    QTRY_VERIFY(qobject_cast<TerminalView *>(window->activeFocusItem()));
+
+    auto *splitRightAction = window->findChild<QObject *>(QStringLiteral("splitRightAction"));
+    QVERIFY(splitRightAction && splitRightAction->property("enabled").toBool());
+    QVERIFY(QMetaObject::invokeMethod(splitRightAction, "trigger", Qt::DirectConnection));
+    QTRY_COMPARE(tab->paneCount(), 2);
+    QPointer<TerminalSession> second{model->currentSession()};
+    QTRY_COMPARE(second->state(), Session::State::Running);
+    QVERIFY(QMetaObject::invokeMethod(splitRightAction, "trigger", Qt::DirectConnection));
+    QTRY_COMPARE(tab->paneCount(), 3);
+    QPointer<TerminalSession> tiled{model->currentSession()};
+    QTRY_COMPARE(tiled->state(), Session::State::Running);
+
+    QVERIFY(tab->setPaneFloating(first.data(), true));
+    QVERIFY(tab->setPaneFloating(second.data(), true));
+    QVERIFY(tab->stackFloatingPane(first.data(), second.data()));
+    tab->setCurrentSession(first.data());
+    auto *content = fixture.windows.paneContent(tab->paneForSession(first.data()));
+    QVERIFY(content);
+    auto *stackButton = content->findChild<QQuickItem *>(QStringLiteral("floatingPaneStackButton"));
+    QVERIFY(stackButton);
+    QTRY_VERIFY(stackButton->isVisible());
+    QVERIFY(QMetaObject::invokeMethod(stackButton, "clicked"));
+    auto *stackMenu = content->findChild<QObject *>(QStringLiteral("floatingPaneStackMenu"));
+    QTRY_VERIFY(stackMenu && stackMenu->property("visible").toBool());
+    auto *unstackItem = stackMenu->findChild<QObject *>(QStringLiteral("unstackFloatingPaneMenuItem"));
+    QVERIFY(unstackItem);
+    QTRY_VERIFY(unstackItem->property("visible").toBool());
+    QVERIFY(tab->unstackFloatingPane(first.data()));
+    QVERIFY(!tab->isPaneInFloatingStack(first.data()));
+    QVERIFY(!tab->isPaneInFloatingStack(second.data()));
+    QVERIFY(!tab->isPaneFloating(tiled.data()));
 }
 
 // Shortcut modes route their mapped actions, exit after an action or Escape, and honor the saved timeout.

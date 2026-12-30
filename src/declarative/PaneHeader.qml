@@ -206,6 +206,66 @@ Controls.ToolBar {
         }
 
         Controls.ToolButton {
+            id: floatingStackButton
+
+            objectName: "floatingPaneStackButton"
+            visible: root.tab && root.tab.floatingPaneCount > 1 && root.tab.isPaneFloating(root.session)
+            text: root.tab && root.tab.floatingPaneCount >= 0 && root.tab.isPaneInFloatingStack(root.session)
+                ? KI18n.i18nc("@action:button", "Manage Floating Stack")
+                : KI18n.i18nc("@action:button", "Stack Floating Pane")
+            icon.name: "view-list-details"
+            icon.width: Kirigami.Units.iconSizes.small
+            icon.height: Kirigami.Units.iconSizes.small
+            display: Controls.AbstractButton.IconOnly
+            focusPolicy: Qt.TabFocus
+            onClicked: floatingStackMenu.open()
+            Controls.ToolTip.text: text
+            Controls.ToolTip.visible: hovered || activeFocus
+            Controls.ToolTip.delay: Kirigami.Units.toolTipDelay
+
+            Controls.Menu {
+                id: floatingStackMenu
+                objectName: "floatingPaneStackMenu"
+
+                title: KI18n.i18nc("@title:menu", "Floating Stack")
+
+                Controls.MenuItem {
+                    objectName: "unstackFloatingPaneMenuItem"
+                    visible: root.tab && root.tab.floatingPaneCount >= 0 && root.tab.isPaneInFloatingStack(root.session)
+                    text: KI18n.i18nc("@action:inmenu", "Remove Current Pane from Stack")
+                    onTriggered: root.tab.unstackFloatingPane(root.session)
+                }
+
+                Controls.MenuSeparator {
+                    visible: root.tab && root.tab.floatingPaneCount >= 0 && root.tab.isPaneInFloatingStack(root.session)
+                }
+
+                Repeater {
+                    model: root.tab
+
+                    delegate: Controls.MenuItem {
+                        required property TerminalSession session
+
+                        visible: root.tab && session && session !== root.session && root.tab.isPaneFloating(session)
+                        text: session && root.tab && root.tab.floatingPaneCount >= 0 && root.tab.isPaneInFloatingStack(root.session)
+                                && root.tab.floatingPaneStackId(root.session) === root.tab.floatingPaneStackId(session)
+                            ? KI18n.i18nc("@action:inmenu", "Bring %1 to Front", session.title)
+                            : session ? KI18n.i18nc("@action:inmenu", "Stack with %1", session.title) : ""
+                        onTriggered: {
+                            if (!root.tab || !session) return;
+                            if (root.tab.isPaneInFloatingStack(root.session)
+                                && root.tab.floatingPaneStackId(root.session) === root.tab.floatingPaneStackId(session)) {
+                                root.tab.currentSession = session;
+                            } else {
+                                root.tab.stackFloatingPane(root.session, session);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        Controls.ToolButton {
             id: menuButton
 
             objectName: "paneMenuButton"

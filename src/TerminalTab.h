@@ -10,6 +10,7 @@
 #include <QRectF>
 #include <QSet>
 #include <QString>
+#include <QUuid>
 #include <QVariant>
 #include <QtQmlIntegration/qqmlintegration.h>
 
@@ -66,7 +67,11 @@ public:
     [[nodiscard]] bool floatingPanesVisible() const { return m_floatingPanesVisible; }
     Q_INVOKABLE bool isPaneFloating(Kwi::TerminalSession *session) const;
     [[nodiscard]] Q_INVOKABLE QRectF floatingPaneGeometry(Kwi::TerminalSession *session) const;
+    [[nodiscard]] Q_INVOKABLE QString floatingPaneStackId(Kwi::TerminalSession *session) const;
+    [[nodiscard]] Q_INVOKABLE bool isPaneInFloatingStack(Kwi::TerminalSession *session) const;
     Q_INVOKABLE bool setPaneFloating(Kwi::TerminalSession *session, bool floating);
+    Q_INVOKABLE bool stackFloatingPane(Kwi::TerminalSession *session, Kwi::TerminalSession *target);
+    Q_INVOKABLE bool unstackFloatingPane(Kwi::TerminalSession *session);
     Q_INVOKABLE bool setFloatingPaneGeometry(Kwi::TerminalSession *session, const QRectF &geometry);
     Q_INVOKABLE bool moveFloatingPane(Kwi::TerminalSession *session, Qt::Edge edge, qreal amount = 0.05);
     Q_INVOKABLE bool resizeFloatingPane(Kwi::TerminalSession *session, Qt::Edge edge, qreal amount = 0.05);
@@ -130,6 +135,7 @@ private:
     bool restorePaneLayoutSnapshot(const QByteArray &snapshot);
     void recordPaneLayoutChange(const QByteArray &before);
     void clearPaneLayoutHistory();
+    void removePaneFromFloatingStack(TerminalSession *session);
     void replaceNode(const PaneNode *node, PaneNode *replacement, PaneNode *parent);
     void detachNode(PaneNode *node);
     void splitNode(PaneNode *target, PaneNode *subtree, Qt::Edge edge);
@@ -142,6 +148,7 @@ private:
     bool m_maximized{false};
     bool m_stacked{false};
     QHash<TerminalSession *, QRectF> m_floatingPaneGeometry;
+    QHash<TerminalSession *, QUuid> m_floatingPaneStacks;
     QSet<TerminalSession *> m_pinnedFloatingPanes;
     bool m_floatingPanesVisible{true};
     bool m_pinned{false};

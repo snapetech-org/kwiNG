@@ -62,6 +62,7 @@ private Q_SLOTS:
     void paneLayoutUndoRedoTracksReversibleEdits();
     void paneLayoutTemplatesRestoreLivePaneTree();
     void stackedPaneLayoutsKeepLiveSessionsAndRestoreThroughUndo();
+    void floatingPaneStacksMoveAndRestoreIndependently();
     void floatingPanesKeepOneTiledSlotAfterPaneTransfer();
     void navigationAndResizing();
     void titlesStatusAndMaximization();
@@ -418,6 +419,7 @@ void TerminalTabTest::paneLayoutTemplatesRestoreLivePaneTree()
     QVERIFY(tab.setFloatingPanePinned(second, true));
     QVERIFY(tab.moveFloatingPane(second, Qt::RightEdge));
     QVERIFY(tab.resizeFloatingPane(second, Qt::BottomEdge));
+    QVERIFY(tab.canUndoPaneLayout());
     QVERIFY(tab.undoPaneLayout());
     QCOMPARE(tab.floatingPaneGeometry(second), QRectF(0.25, 0.15, 0.55, 0.6));
     QVERIFY(tab.redoPaneLayout());
@@ -509,13 +511,87 @@ void TerminalTabTest::stackedPaneLayoutsKeepLiveSessionsAndRestoreThroughUndo()
 
     const auto saved = tab.paneLayoutTemplate();
     const auto savedDocument = QJsonDocument::fromJson(saved.toUtf8());
-    QCOMPARE(savedDocument.object().value(QStringLiteral("version")).toInt(), 3);
+    QCOMPARE(savedDocument.object().value(QStringLiteral("version")).toInt(), 4);
     QVERIFY(savedDocument.object().value(QStringLiteral("stacked")).toBool());
 
     tab.setStacked(false);
     QVERIFY(tab.applyPaneLayoutTemplate(saved));
     QVERIFY(tab.stacked());
     QCOMPARE(tab.sessions(), panes);
+}
+
+void TerminalTabTest::floatingPaneStacksMoveAndRestoreIndependently()
+{
+    Sessions factory;
+    auto *first = factory.create();
+    auto *second = factory.create();
+    auto *third = factory.create();
+    auto *fourth = factory.create();
+    auto *fifth = factory.create();
+    TerminalTab tab{first};
+    QVERIFY(tab.splitPane(first, second, Qt::RightEdge));
+    QVERIFY(tab.splitPane(second, third, Qt::BottomEdge));
+    QVERIFY(tab.splitPane(third, fourth, Qt::LeftEdge));
+    QVERIFY(tab.splitPane(fourth, fifth, Qt::TopEdge));
+    QVERIFY(tab.setPaneFloating(first, true));
+    QVERIFY(tab.setPaneFloating(second, true));
+    QVERIFY(tab.setPaneFloating(third, true));
+    QVERIFY(tab.setPaneFloating(fourth, true));
+
+    QVERIFY(tab.setFloatingPaneGeometry(first, QRectF{0.08, 0.12, 0.55, 0.6}));
+    QVERIFY(tab.setFloatingPaneGeometry(third, QRectF{0.38, 0.2, 0.5, 0.55}));
+    QVERIFY(tab.stackFloatingPane(first, second));
+    QVERIFY(tab.stackFloatingPane(third, fourth));
+    const auto firstStack = tab.floatingPaneStackId(first);
+    const auto secondStack = tab.floatingPaneStackId(third);
+    QVERIFY(!firstStack.isEmpty());
+    QVERIFY(!secondStack.isEmpty());
+    QVERIFY(firstStack != secondStack);
+    QCOMPARE(tab.floatingPaneStackId(second), firstStack);
+    QCOMPARE(tab.floatingPaneStackId(fourth), secondStack);
+    QCOMPARE(tab.floatingPaneGeometry(first), tab.floatingPaneGeometry(second));
+    QCOMPARE(tab.floatingPaneGeometry(third), tab.floatingPaneGeometry(fourth));
+
+    QVERIFY(tab.moveFloatingPane(first, Qt::RightEdge, 0.1));
+    QCOMPARE(tab.floatingPaneGeometry(first), tab.floatingPaneGeometry(second));
+    QVERIFY(qAbs(tab.floatingPaneGeometry(first).x() - 0.18) < 1e-9);
+    QCOMPARE(tab.floatingPaneGeometry(third), QRectF(0.38, 0.2, 0.5, 0.55));
+    QVERIFY(tab.resizeFloatingPane(first, Qt::BottomEdge, 0.05));
+    QCOMPARE(tab.floatingPaneGeometry(first), tab.floatingPaneGeometry(second));
+    QVERIFY(qAbs(tab.floatingPaneGeometry(first).height() - 0.65) < 1e-9);
+
+    const auto saved = tab.paneLayoutTemplate();
+    QVERIFY(!saved.isEmpty());
+    auto malformedStack = QJsonDocument::fromJson(saved.toUtf8()).object();
+    auto malformedStackEntries = malformedStack.value(QStringLiteral("floatingPanes")).toArray();
+    auto malformedStackMember = malformedStackEntries.last().toObject();
+    malformedStackMember.insert(QStringLiteral("x"), 0.3);
+    malformedStackEntries[malformedStackEntries.size() - 1] = malformedStackMember;
+    malformedStack.insert(QStringLiteral("floatingPanes"), malformedStackEntries);
+    QVERIFY(!tab.applyPaneLayoutTemplate(QString::fromUtf8(QJsonDocument(malformedStack).toJson(QJsonDocument::Compact))));
+    QCOMPARE(tab.floatingPaneStackId(first), firstStack);
+    QVERIFY(tab.unstackFloatingPane(first));
+    QVERIFY(!tab.isPaneInFloatingStack(first));
+    QVERIFY(!tab.isPaneInFloatingStack(second));
+    QVERIFY(tab.undoPaneLayout());
+    QVERIFY(tab.isPaneInFloatingStack(first));
+    QCOMPARE(tab.floatingPaneStackId(first), tab.floatingPaneStackId(second));
+    QVERIFY(tab.redoPaneLayout());
+    QVERIFY(!tab.isPaneInFloatingStack(first));
+    QVERIFY(tab.applyPaneLayoutTemplate(saved));
+    QCOMPARE(tab.floatingPaneStackId(first), firstStack);
+    QCOMPARE(tab.floatingPaneStackId(second), firstStack);
+    QCOMPARE(tab.floatingPaneStackId(third), secondStack);
+    QCOMPARE(tab.floatingPaneStackId(fourth), secondStack);
+
+    QVERIFY(tab.stackFloatingPane(first, third));
+    QCOMPARE(tab.floatingPaneStackId(first), tab.floatingPaneStackId(second));
+    QCOMPARE(tab.floatingPaneStackId(first), tab.floatingPaneStackId(third));
+    QCOMPARE(tab.floatingPaneStackId(first), tab.floatingPaneStackId(fourth));
+    QVERIFY(tab.unstackFloatingPane(second));
+    QVERIFY(tab.isPaneInFloatingStack(first));
+    QVERIFY(!tab.isPaneInFloatingStack(second));
+    QCOMPARE(tab.floatingPaneStackId(third), tab.floatingPaneStackId(fourth));
 }
 
 void TerminalTabTest::floatingPanesKeepOneTiledSlotAfterPaneTransfer()

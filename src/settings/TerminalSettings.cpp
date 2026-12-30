@@ -11,6 +11,7 @@
 #include <KSharedConfig>
 #include <KConfigGroup>
 #include <QEvent>
+#include <QHash>
 #include <QFont>
 #include <QFontDatabase>
 #include <QFontInfo>
@@ -21,10 +22,12 @@
 #include <QJsonParseError>
 #include <QJsonValue>
 #include <QKeySequence>
+#include <QRectF>
 #include <QRegularExpression>
 #include <QSet>
 #include <QStyleHints>
 #include <QStringView>
+#include <QUuid>
 
 #include <algorithm>
 #include <cmath>
@@ -908,7 +911,7 @@ QString TerminalSettings::savePaneLayoutTemplates(const QVariantList &templates)
         const int paneCount = layout.value(QStringLiteral("paneCount")).toInt(-1);
         const int version = layout.value(QStringLiteral("version")).toInt(-1);
         const auto root = layout.value(QStringLiteral("root"));
-        if (version < 1 || version > 3 || (version >= 2 && !layout.value(QStringLiteral("stacked")).isBool())
+        if (version < 1 || version > 4 || (version >= 2 && !layout.value(QStringLiteral("stacked")).isBool())
             || (version >= 3 && (!layout.value(QStringLiteral("floatingPanesVisible")).isBool()
                 || !layout.value(QStringLiteral("floatingPanes")).isArray()))
             || paneCount < 2 || paneCount > 256 || !root.isObject()) {
@@ -953,6 +956,8 @@ QString TerminalSettings::savePaneLayoutTemplates(const QVariantList &templates)
         }
         if (version >= 3) {
             QSet<int> floatingIndices;
+            QHash<QString, int> stackMembers;
+            QHash<QString, QRectF> stackGeometry;
             for (const auto &floatingValue : layout.value(QStringLiteral("floatingPanes")).toArray()) {
                 const auto floating = floatingValue.toObject();
                 const auto paneValue = floating.value(QStringLiteral("pane"));
@@ -961,16 +966,26 @@ QString TerminalSettings::savePaneLayoutTemplates(const QVariantList &templates)
                 const double y = floating.value(QStringLiteral("y")).toDouble(std::numeric_limits<double>::quiet_NaN());
                 const double width = floating.value(QStringLiteral("width")).toDouble(std::numeric_limits<double>::quiet_NaN());
                 const double height = floating.value(QStringLiteral("height")).toDouble(std::numeric_limits<double>::quiet_NaN());
+                const auto stack = floating.value(QStringLiteral("stack")).toString();
                 if (!paneValue.isDouble() || !std::isfinite(paneIndex) || std::floor(paneIndex) != paneIndex
                     || paneIndex < 0 || paneIndex >= paneCount || floatingIndices.contains(static_cast<int>(paneIndex))
                     || !floating.value(QStringLiteral("pinned")).isBool() || !std::isfinite(x) || !std::isfinite(y)
                     || !std::isfinite(width) || !std::isfinite(height) || width < 0.2 || height < 0.2
-                    || x < 0 || y < 0 || x + width > 1 || y + height > 1) {
+                    || x < 0 || y < 0 || x + width > 1 || y + height > 1
+                    || (version >= 4 && !floating.value(QStringLiteral("stack")).isString())
+                    || (!stack.isEmpty() && QUuid(stack).isNull())
+                    || (!stack.isEmpty() && stackGeometry.contains(stack)
+                        && stackGeometry.value(stack) != QRectF{x, y, width, height})) {
                     return i18n("A saved floating pane needs a unique pane index and bounded position and size.");
+                }
+                if (!stack.isEmpty()) {
+                    ++stackMembers[stack];
+                    stackGeometry.insert(stack, QRectF{x, y, width, height});
                 }
                 floatingIndices.insert(static_cast<int>(paneIndex));
             }
-            if (floatingIndices.size() >= paneCount) {
+            if (floatingIndices.size() >= paneCount
+                || std::ranges::any_of(stackMembers, [](int count) { return count < 2; })) {
                 return i18n("A saved pane layout must keep at least one pane tiled.");
             }
         }

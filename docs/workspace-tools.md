@@ -108,9 +108,13 @@ lift the focused live pane above its tiled slot. Drag its title bar to move it
 and its lower-right handle to resize it. **Tile Pane** returns it to the same
 slot. **Show or Hide Floating Panes** hides unpinned floats while their shells
 keep running; **Pin Floating Pane** keeps the focused float visible during that
-hide. Saved templates and version-3 workspace and recovery files preserve
-floating geometry and pin state. Version-1 and version-2 workspace files remain
-readable. For keyboard control, find **Move Floating Pane** and **Resize
+hide. Use the **Floating Stack** button in a floating pane header to stack it
+with another live floating pane, merge stacks, bring a member forward, or remove
+the current pane from its stack. Stack members share their position and size;
+independent stacks can move separately. Saved templates and version-4 workspace
+and recovery files preserve floating geometry, pin state, and stack membership.
+Version-1 through version-3 workspace files remain readable. For keyboard
+control, find **Move Floating Pane** and **Resize
 Floating Pane** actions in the palette or assign their directional actions in a
 custom keyboard mode. Each move or resize changes the position or size by a
 bounded five percent step and participates in pane-layout undo and redo.

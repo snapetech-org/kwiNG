@@ -239,6 +239,32 @@ QRectF TerminalTab::floatingPaneGeometry(TerminalSession *session) const
     return m_floatingPaneGeometry.value(session, QRectF{0.12, 0.12, 0.72, 0.68});
 }
 
+QString TerminalTab::floatingPaneStackId(TerminalSession *session) const
+{
+    const auto stack = m_floatingPaneStacks.value(session);
+    return stack.isNull() ? QString{} : stack.toString(QUuid::WithoutBraces);
+}
+
+bool TerminalTab::isPaneInFloatingStack(TerminalSession *session) const
+{
+    return isPaneFloating(session) && !m_floatingPaneStacks.value(session).isNull();
+}
+
+void TerminalTab::removePaneFromFloatingStack(TerminalSession *session)
+{
+    const auto stack = m_floatingPaneStacks.take(session);
+    if (stack.isNull()) return;
+    TerminalSession *remainingMember = nullptr;
+    int remainingCount = 0;
+    for (auto *member : sessions()) {
+        if (m_floatingPaneStacks.value(member) == stack) {
+            remainingMember = member;
+            ++remainingCount;
+        }
+    }
+    if (remainingCount == 1) m_floatingPaneStacks.remove(remainingMember);
+}
+
 bool TerminalTab::setPaneFloating(TerminalSession *session, bool floating)
 {
     if (!session || !paneForSession(session)) {
@@ -261,9 +287,43 @@ bool TerminalTab::setPaneFloating(TerminalSession *session, bool floating)
         setCurrentSession(session);
         setMaximized(false);
     } else {
+        removePaneFromFloatingStack(session);
         m_floatingPaneGeometry.remove(session);
         m_pinnedFloatingPanes.remove(session);
     }
+    Q_EMIT floatingPanesChanged();
+    recordPaneLayoutChange(beforeLayout);
+    return true;
+}
+
+bool TerminalTab::stackFloatingPane(TerminalSession *session, TerminalSession *target)
+{
+    if (!isPaneFloating(session) || !isPaneFloating(target) || session == target) return false;
+    const auto sessionStack = m_floatingPaneStacks.value(session);
+    const auto targetStack = m_floatingPaneStacks.value(target);
+    if (!sessionStack.isNull() && sessionStack == targetStack) return true;
+
+    const auto beforeLayout = paneLayoutSnapshot();
+    const auto stack = !sessionStack.isNull() ? sessionStack : !targetStack.isNull() ? targetStack : QUuid::createUuid();
+    const auto geometry = floatingPaneGeometry(session);
+    for (auto *member : sessions()) {
+        const auto memberStack = m_floatingPaneStacks.value(member);
+        if (member == session || member == target || (!sessionStack.isNull() && memberStack == sessionStack)
+            || (!targetStack.isNull() && memberStack == targetStack)) {
+            m_floatingPaneStacks.insert(member, stack);
+            m_floatingPaneGeometry.insert(member, geometry);
+        }
+    }
+    Q_EMIT floatingPanesChanged();
+    recordPaneLayoutChange(beforeLayout);
+    return true;
+}
+
+bool TerminalTab::unstackFloatingPane(TerminalSession *session)
+{
+    if (!isPaneInFloatingStack(session)) return false;
+    const auto beforeLayout = paneLayoutSnapshot();
+    removePaneFromFloatingStack(session);
     Q_EMIT floatingPanesChanged();
     recordPaneLayoutChange(beforeLayout);
     return true;
@@ -283,7 +343,14 @@ bool TerminalTab::setFloatingPaneGeometry(TerminalSession *session, const QRectF
         return true;
     }
     const auto beforeLayout = m_pendingPaneLayoutEdit.isEmpty() ? paneLayoutSnapshot() : QByteArray{};
-    m_floatingPaneGeometry.insert(session, bounded);
+    const auto stack = m_floatingPaneStacks.value(session);
+    if (stack.isNull()) {
+        m_floatingPaneGeometry.insert(session, bounded);
+    } else {
+        for (auto *member : sessions()) {
+            if (m_floatingPaneStacks.value(member) == stack) m_floatingPaneGeometry.insert(member, bounded);
+        }
+    }
     Q_EMIT floatingPanesChanged();
     if (!beforeLayout.isEmpty()) {
         recordPaneLayoutChange(beforeLayout);
@@ -502,6 +569,7 @@ PaneNode *TerminalTab::takePane(TerminalSession *session)
     }
 
     clearPaneLayoutHistory();
+    removePaneFromFloatingStack(session);
     m_floatingPaneGeometry.remove(session);
     m_pinnedFloatingPanes.remove(session);
     beginRemoveRows({}, row, row);
@@ -537,6 +605,11 @@ PaneNode *TerminalTab::takeRoot()
     auto *subtree = std::exchange(m_root, nullptr);
     subtree->setParent(nullptr);
     endRemoveRows();
+    m_floatingPaneGeometry.clear();
+    m_floatingPaneStacks.clear();
+    m_pinnedFloatingPanes.clear();
+    m_floatingPanesVisible = true;
+    Q_EMIT floatingPanesChanged();
 
     for (const auto *session : entries) {
         disconnect(session, nullptr, this, nullptr);
@@ -789,11 +862,12 @@ QString TerminalTab::paneLayoutTemplate() const
         floatingPanes.append(QJsonObject{{QStringLiteral("pane"), indices.value(paneForSession(session), -1)},
             {QStringLiteral("x"), geometry.x()}, {QStringLiteral("y"), geometry.y()},
             {QStringLiteral("width"), geometry.width()}, {QStringLiteral("height"), geometry.height()},
-            {QStringLiteral("pinned"), m_pinnedFloatingPanes.contains(session)}});
+            {QStringLiteral("pinned"), m_pinnedFloatingPanes.contains(session)},
+            {QStringLiteral("stack"), floatingPaneStackId(session)}});
     }
 
     return QString::fromUtf8(QJsonDocument(QJsonObject{
-        {QStringLiteral("version"), 3},
+        {QStringLiteral("version"), 4},
         {QStringLiteral("paneCount"), paneCount()},
         {QStringLiteral("stacked"), m_stacked},
         {QStringLiteral("floatingPanesVisible"), m_floatingPanesVisible},
@@ -815,7 +889,7 @@ bool TerminalTab::applyPaneLayoutTemplate(const QString &layout)
     }
     const auto templateObject = document.object();
     const int version = templateObject.value(QStringLiteral("version")).toInt(-1);
-    if ((version < 1 || version > 3) || (version >= 2 && !templateObject.value(QStringLiteral("stacked")).isBool())
+    if ((version < 1 || version > 4) || (version >= 2 && !templateObject.value(QStringLiteral("stacked")).isBool())
         || (version >= 3 && (!templateObject.value(QStringLiteral("floatingPanesVisible")).isBool()
             || !templateObject.value(QStringLiteral("floatingPanes")).isArray()))
         || templateObject.value(QStringLiteral("paneCount")).toInt(-1) != paneCount()) {
@@ -874,6 +948,9 @@ bool TerminalTab::applyPaneLayoutTemplate(const QString &layout)
     }
 
     QHash<TerminalSession *, QRectF> floatingGeometry;
+    QHash<TerminalSession *, QUuid> floatingStacks;
+    QHash<QString, int> stackMemberCounts;
+    QHash<QString, QRectF> stackGeometry;
     QSet<TerminalSession *> pinnedFloatingPanes;
     if (version >= 3) {
         QSet<int> floatingIndices;
@@ -886,20 +963,32 @@ bool TerminalTab::applyPaneLayoutTemplate(const QString &layout)
             const double y = entry.value(QStringLiteral("y")).toDouble(std::numeric_limits<double>::quiet_NaN());
             const double width = entry.value(QStringLiteral("width")).toDouble(std::numeric_limits<double>::quiet_NaN());
             const double height = entry.value(QStringLiteral("height")).toDouble(std::numeric_limits<double>::quiet_NaN());
+            const auto stackString = entry.value(QStringLiteral("stack")).toString();
+            const QUuid stackId{stackString};
             if (!paneValue.isDouble() || !std::isfinite(paneIndexValue) || std::floor(paneIndexValue) != paneIndexValue
                 || paneIndexValue < 0 || paneIndexValue >= paneCount() || floatingIndices.contains(static_cast<int>(paneIndexValue))
                 || !entry.value(QStringLiteral("pinned")).isBool() || !std::isfinite(x) || !std::isfinite(y)
                 || !std::isfinite(width) || !std::isfinite(height) || width < 0.2 || height < 0.2
-                || x < 0 || y < 0 || x + width > 1 || y + height > 1) {
+                || x < 0 || y < 0 || x + width > 1 || y + height > 1
+                || (version >= 4 && !entry.value(QStringLiteral("stack")).isString())
+                || (!stackString.isEmpty() && stackId.isNull())
+                || (!stackString.isEmpty() && stackGeometry.contains(stackString)
+                    && stackGeometry.value(stackString) != QRectF{x, y, width, height})) {
                 return false;
             }
             const int index = static_cast<int>(paneIndexValue);
             auto *session = leaves.at(index)->session();
             floatingIndices.insert(index);
             floatingGeometry.insert(session, QRectF{x, y, width, height});
+            if (!stackId.isNull()) {
+                floatingStacks.insert(session, stackId);
+                ++stackMemberCounts[stackString];
+                stackGeometry.insert(stackString, QRectF{x, y, width, height});
+            }
             if (entry.value(QStringLiteral("pinned")).toBool()) pinnedFloatingPanes.insert(session);
         }
-        if (floatingIndices.size() >= paneCount()) return false;
+        if (floatingIndices.size() >= paneCount()
+            || std::ranges::any_of(stackMemberCounts, [](int count) { return count < 2; })) return false;
     }
 
     std::function<PaneNode *(const QJsonObject &)> restoreNode = [&](const QJsonObject &object) -> PaneNode * {
@@ -926,6 +1015,7 @@ bool TerminalTab::applyPaneLayoutTemplate(const QString &layout)
         Q_EMIT stackedChanged();
     }
     m_floatingPaneGeometry = std::move(floatingGeometry);
+    m_floatingPaneStacks = std::move(floatingStacks);
     m_pinnedFloatingPanes = std::move(pinnedFloatingPanes);
     m_floatingPanesVisible = version >= 3 ? templateObject.value(QStringLiteral("floatingPanesVisible")).toBool() : true;
     Q_EMIT floatingPanesChanged();
@@ -1000,7 +1090,8 @@ QByteArray TerminalTab::paneLayoutSnapshot() const
         floatingPanes.append(QJsonObject{{QStringLiteral("session"), session->id().toString(QUuid::WithoutBraces)},
             {QStringLiteral("x"), geometry.x()}, {QStringLiteral("y"), geometry.y()},
             {QStringLiteral("width"), geometry.width()}, {QStringLiteral("height"), geometry.height()},
-            {QStringLiteral("pinned"), m_pinnedFloatingPanes.contains(session)}});
+            {QStringLiteral("pinned"), m_pinnedFloatingPanes.contains(session)},
+            {QStringLiteral("stack"), floatingPaneStackId(session)}});
     }
     return QJsonDocument(QJsonObject{{QStringLiteral("root"), paneLayoutNodeDocument(m_root)},
                                      {QStringLiteral("current"), m_currentSession ? m_currentSession->id().toString(QUuid::WithoutBraces) : QString{}},
@@ -1043,6 +1134,9 @@ bool TerminalTab::restorePaneLayoutSnapshot(const QByteArray &snapshot)
 
     QSet<QString> visited;
     QHash<TerminalSession *, QRectF> floatingGeometry;
+    QHash<TerminalSession *, QUuid> floatingStacks;
+    QHash<QString, int> stackMemberCounts;
+    QHash<QString, QRectF> stackGeometry;
     QSet<TerminalSession *> pinnedFloatingPanes;
     const auto floatingValues = rootObject.value(QStringLiteral("floatingPanes"));
     if (!floatingValues.isUndefined() && !floatingValues.isArray()) {
@@ -1056,17 +1150,28 @@ bool TerminalTab::restorePaneLayoutSnapshot(const QByteArray &snapshot)
         const double y = entry.value(QStringLiteral("y")).toDouble(std::numeric_limits<double>::quiet_NaN());
         const double width = entry.value(QStringLiteral("width")).toDouble(std::numeric_limits<double>::quiet_NaN());
         const double height = entry.value(QStringLiteral("height")).toDouble(std::numeric_limits<double>::quiet_NaN());
+        const auto stackString = entry.value(QStringLiteral("stack")).toString();
+        const QUuid stackId{stackString};
         if (id.isEmpty() || !currentSessionsById.contains(id) || floatingIds.contains(id) || !entry.value(QStringLiteral("pinned")).isBool()
             || !std::isfinite(x) || !std::isfinite(y) || !std::isfinite(width) || !std::isfinite(height)
-            || width < 0.2 || height < 0.2 || x < 0 || y < 0 || x + width > 1 || y + height > 1) {
+            || width < 0.2 || height < 0.2 || x < 0 || y < 0 || x + width > 1 || y + height > 1
+            || (!stackString.isEmpty() && stackId.isNull())
+            || (!stackString.isEmpty() && stackGeometry.contains(stackString)
+                && stackGeometry.value(stackString) != QRectF{x, y, width, height})) {
             return false;
         }
         auto *session = currentSessionsById.value(id);
         floatingIds.insert(id);
         floatingGeometry.insert(session, QRectF{x, y, width, height});
+        if (!stackId.isNull()) {
+            floatingStacks.insert(session, stackId);
+            ++stackMemberCounts[stackString];
+            stackGeometry.insert(stackString, QRectF{x, y, width, height});
+        }
         if (entry.value(QStringLiteral("pinned")).toBool()) pinnedFloatingPanes.insert(session);
     }
-    if (floatingGeometry.size() >= currentSessionsById.size()) return false;
+    if (floatingGeometry.size() >= currentSessionsById.size()
+        || std::ranges::any_of(stackMemberCounts, [](int count) { return count < 2; })) return false;
     qsizetype visitedNodes = 0;
     const qsizetype maxNodes{paneCount() * 2 - 1};
     std::function<bool(const QJsonValue &, qsizetype)> validNode = [&](const QJsonValue &value, qsizetype depth) {
@@ -1123,6 +1228,7 @@ bool TerminalTab::restorePaneLayoutSnapshot(const QByteArray &snapshot)
         Q_EMIT stackedChanged();
     }
     m_floatingPaneGeometry = std::move(floatingGeometry);
+    m_floatingPaneStacks = std::move(floatingStacks);
     m_pinnedFloatingPanes = std::move(pinnedFloatingPanes);
     m_floatingPanesVisible = floatingVisible;
     Q_EMIT floatingPanesChanged();
