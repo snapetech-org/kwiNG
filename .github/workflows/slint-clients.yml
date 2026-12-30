@@ -50,6 +50,9 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: ./clients/slint/tests/smoke-windows.ps1 -Executable ./clients/slint/target/release/kwing-slint.exe
+      - name: Launch native client on macOS
+        if: runner.os == 'macOS'
+        run: bash clients/slint/tests/smoke-macos.sh clients/slint/target/release/kwing-slint
       - name: Build Intel macOS client
         if: runner.os == 'macOS' && runner.arch == 'ARM64'
         run: |
