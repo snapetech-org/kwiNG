@@ -1796,6 +1796,7 @@ SettingsPage {
             includeContainer.checked = false;
             includeAppearance.checked = false;
             includeKeyboardMappings.checked = false;
+            includeKittyModes.checked = false;
             includeWindowImage.checked = false;
             includeTabWidthMode.checked = false;
             includeNewTabPosition.checked = false;
@@ -1996,7 +1997,7 @@ SettingsPage {
                         nameField.text.trim(), includeCommand.checked)
                     : root.terminalPresets.importReviewedPreset(sourceFile, review.revision, nameField.text.trim(),
                         includeCommand.checked, includeDirectory.checked, includeContainer.checked, includeAppearance.checked,
-                        includeKeyboardMappings.checked, paletteImport.references.colorScheme);
+                        includeKeyboardMappings.checked, paletteImport.references.colorScheme, includeKittyModes.checked);
                 if (imported) {
                     if (includeWindowImage.checked || includeTabWidthMode.checked || includeNewTabPosition.checked || includeShowTabsFullscreen.checked || includeShowTerminalTitleInTitlebar.checked || includeUseAcrylicInTabRow.checked || includeAlwaysShowTabs.checked || includeConfirmCloseAllTabs.checked || includeAlwaysOnTop.checked) {
                         if (includeWindowImage.checked)
@@ -2311,7 +2312,39 @@ SettingsPage {
                         const identity = mapping.matchMode === "physical"
                             ? KI18n.i18nc("@info", "%1, physical scan code 0x%2", mapping.shortcut ?? "", Number(mapping.nativeScanCode).toString(16).toUpperCase())
                             : mapping.shortcut ?? "";
-                        return identity + " → " + action;
+                        const timeout = mapping.timeoutMs === undefined || !String(mapping.shortcut ?? "").includes(",") ? ""
+                            : Number(mapping.timeoutMs) === 0 ? KI18n.i18nc("@info", " · multi-key timeout disabled")
+                            : KI18n.i18nc("@info", " · %1 ms multi-key timeout", mapping.timeoutMs);
+                        return identity + timeout + " → " + action;
+                    }).join("\n")
+                    textFormat: Text.PlainText
+                    wrapMode: Text.WrapAnywhere
+                    Accessible.name: text
+                }
+                Controls.CheckBox {
+                    id: includeKittyModes
+                    objectName: "presetTransferKittyModes"
+                    visible: transferReview.review.valid && transferReview.review.sourceFormat === "kitty"
+                        && Number(transferReview.review.kittyCustomModeCount ?? 0) > 0
+                    text: KI18n.i18nc("@option:check", "Include kitty keyboard modes (%1)", transferReview.review.kittyCustomModeCount ?? 0)
+                    Accessible.description: KI18n.i18nc("@info:accessibility", "Imports supported named modes, entry shortcuts, safe terminal and pane actions, and timeout rules. Modes apply only to the new preset.")
+                }
+                Controls.Label {
+                    objectName: "presetTransferKittyModesReview"
+                    Layout.fillWidth: true
+                    visible: includeKittyModes.checked
+                    text: (transferReview.review.kittyCustomModes ?? []).map(mode => {
+                        const timeout = Number(mode.timeoutMs) === 0
+                            ? KI18n.i18nc("@info", "timeout disabled")
+                            : KI18n.i18nc("@info", "%1 ms timeout", mode.timeoutMs);
+                        const unknown = mode.unknownKeyPolicy === "beep" ? KI18n.i18nc("@info", "unknown keys beep")
+                            : mode.unknownKeyPolicy === "ignore" ? KI18n.i18nc("@info", "unknown keys are ignored")
+                            : mode.unknownKeyPolicy === "end" ? KI18n.i18nc("@info", "unknown keys beep and exit")
+                            : mode.unknownKeyPolicy === "passthrough_and_end" ? KI18n.i18nc("@info", "unknown keys pass through and exit")
+                            : KI18n.i18nc("@info", "unknown keys pass through");
+                        return mode.name + " · " + mode.entryShortcut + " · " + timeout + " · " + (mode.bindings ?? []).length + " "
+                            + KI18n.i18nc("@info", "bindings") + " · " + unknown
+                            + (mode.exitAfterAction ? " · " + KI18n.i18nc("@info", "exit after action") : "");
                     }).join("\n")
                     textFormat: Text.PlainText
                     wrapMode: Text.WrapAnywhere

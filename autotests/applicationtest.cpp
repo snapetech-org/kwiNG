@@ -1408,11 +1408,18 @@ void ApplicationTest::kittyPresetImportReview()
         "env TOKEN=never-display-this\n"
         "envinclude PRIVATE_*\n"
         "geninclude generate.py\n"
+        "map_timeout 1.25\n"
         "map f1 send_key ctrl+s\n"
         "map ctrl+alt+e send_text normal,application echo build\n"
         "map ctrl+x>ctrl+y send_key ctrl+c alt+y\n"
         "map ctrl+shift+space discard_event\n"
         "map ctrl+alt+r send_text normal,application echo unsafe\\r\n"
+        "map --new-mode build --timeout 12.5 --on-action end --on-unknown ignore ctrl+k\n"
+        "map --mode build h neighboring_window left\n"
+        "map --mode=build ctrl+alt+e send_text normal,application echo mode\n"
+        "map --mode build ctrl+shift+space discard_event\n"
+        "map --new-mode inherited ctrl+j\n"
+        "map --mode inherited escape pop_keyboard_mode\n"
         "map --mode=kitty-app ctrl+alt+f launch /usr/bin/true\n"
         "map ctrl+shift+f1 launch /usr/bin/touch %1\n"
         "working_directory /tmp/not-a-kitty-setting\n")
@@ -1442,6 +1449,23 @@ void ApplicationTest::kittyPresetImportReview()
     QVERIFY(plan.value(QStringLiteral("hasAppearance")).toBool());
     QCOMPARE(plan.value(QStringLiteral("profileKeyboardMappingCount")).toInt(), 4);
     QVERIFY(plan.value(QStringLiteral("hasProfileKeyboardMappings")).toBool());
+    QCOMPARE(plan.value(QStringLiteral("kittyCustomModeCount")).toInt(), 2);
+    const QVariantList reviewedModes = plan.value(QStringLiteral("kittyCustomModes")).toList();
+    QCOMPARE(reviewedModes.size(), 2);
+    const auto reviewedModeNamed = [&reviewedModes](const QString &name) {
+        const auto it = std::find_if(reviewedModes.cbegin(), reviewedModes.cend(), [&name](const QVariant &value) {
+            return value.toMap().value(QStringLiteral("name")).toString() == name;
+        });
+        return it == reviewedModes.cend() ? QVariantMap{} : it->toMap();
+    };
+    const QVariantMap reviewedMode = reviewedModeNamed(QStringLiteral("build"));
+    QCOMPARE(reviewedMode.value(QStringLiteral("entryShortcut")).toString(), QStringLiteral("Ctrl+K"));
+    QCOMPARE(reviewedMode.value(QStringLiteral("timeoutMs")).toInt(), 12500);
+    QVERIFY(reviewedMode.value(QStringLiteral("exitAfterAction")).toBool());
+    QCOMPARE(reviewedMode.value(QStringLiteral("unknownKeyPolicy")).toString(), QStringLiteral("ignore"));
+    QCOMPARE(reviewedMode.value(QStringLiteral("bindings")).toList().size(), 3);
+    QCOMPARE(reviewedModeNamed(QStringLiteral("inherited")).value(QStringLiteral("timeoutMs")).toInt(), 1250);
+    QCOMPARE(reviewedModeNamed(QStringLiteral("inherited")).value(QStringLiteral("unknownKeyPolicy")).toString(), QStringLiteral("beep"));
     const QVariantList reviewedMappings = plan.value(QStringLiteral("profileKeyboardMappings")).toList();
     const auto mappingFor = [&reviewedMappings](const QString &shortcut) -> QVariantMap {
         for (const QVariant &value : reviewedMappings) {
@@ -1476,14 +1500,17 @@ void ApplicationTest::kittyPresetImportReview()
     auto *command = page->findChild<QObject *>(QStringLiteral("presetImportCommand"));
     auto *appearance = page->findChild<QObject *>(QStringLiteral("presetImportAppearance"));
     auto *keyboardMappings = page->findChild<QObject *>(QStringLiteral("presetTransferKeyboardMappings"));
+    auto *kittyModes = page->findChild<QObject *>(QStringLiteral("presetTransferKittyModes"));
     auto *kittyAppearanceReview = page->findChild<QObject *>(QStringLiteral("kittyPresetAppearanceReview"));
-    QVERIFY(nameField && command && appearance && keyboardMappings && kittyAppearanceReview);
+    QVERIFY(nameField && command && appearance && keyboardMappings && kittyModes && kittyAppearanceReview);
     QCOMPARE(kittyAppearanceReview->property("visible").toBool(), true);
     QCOMPARE(keyboardMappings->property("visible").toBool(), true);
+    QCOMPARE(kittyModes->property("visible").toBool(), true);
     nameField->setProperty("text", QStringLiteral("Imported Kitty Profile"));
     command->setProperty("checked", true);
     appearance->setProperty("checked", true);
     keyboardMappings->setProperty("checked", true);
+    kittyModes->setProperty("checked", true);
     const QString oldGlobalPalette = fixture.settings.colorScheme();
     QVERIFY(QMetaObject::invokeMethod(review, "commit"));
     QTRY_VERIFY(fixture.presets.preset(QStringLiteral("Imported Kitty Profile")).has_value());
@@ -1502,6 +1529,44 @@ void ApplicationTest::kittyPresetImportReview()
         return value.toObject().value(QStringLiteral("presetName")).toString() == QLatin1String("Imported Kitty Profile");
     });
     QCOMPARE(importedMappingCount, 4);
+    const auto importedSequenceMapping = std::find_if(savedKeyboardMappings.cbegin(), savedKeyboardMappings.cend(), [](const QJsonValue &value) {
+        const QJsonObject mapping = value.toObject();
+        return mapping.value(QStringLiteral("presetName")).toString() == QLatin1String("Imported Kitty Profile")
+            && mapping.value(QStringLiteral("shortcut")).toString() == QLatin1String("Ctrl+X, Ctrl+Y");
+    });
+    QVERIFY(importedSequenceMapping != savedKeyboardMappings.cend());
+    QCOMPARE(importedSequenceMapping->toObject().value(QStringLiteral("timeoutMs")).toInt(), 1250);
+    const QJsonArray importedModes = QJsonDocument::fromJson(fixture.settings.customKeyboardModes().toUtf8()).array();
+    QCOMPARE(importedModes.size(), 2);
+    const auto importedModeNamed = [&importedModes](const QString &name) {
+        const auto it = std::find_if(importedModes.cbegin(), importedModes.cend(), [&name](const QJsonValue &value) {
+            return value.toObject().value(QStringLiteral("name")).toString() == name;
+        });
+        return it == importedModes.cend() ? QJsonObject{} : it->toObject();
+    };
+    const QJsonObject importedMode = importedModeNamed(QStringLiteral("Kitty Imported Kitty Profile · build"));
+    QCOMPARE(importedMode.value(QStringLiteral("entryShortcut")).toString(), QStringLiteral("Ctrl+K"));
+    QCOMPARE(importedMode.value(QStringLiteral("timeoutMs")).toInt(), 12500);
+    QCOMPARE(importedMode.value(QStringLiteral("unknownKeyPolicy")).toString(), QStringLiteral("ignore"));
+    QCOMPARE(importedMode.value(QStringLiteral("presetNames")).toArray(), QJsonArray{QStringLiteral("Imported Kitty Profile")});
+    QCOMPARE(importedModeNamed(QStringLiteral("Kitty Imported Kitty Profile · inherited")).value(QStringLiteral("timeoutMs")).toInt(), 1250);
+    QCOMPARE(importedModeNamed(QStringLiteral("Kitty Imported Kitty Profile · inherited")).value(QStringLiteral("unknownKeyPolicy")).toString(), QStringLiteral("beep"));
+    const QString savedCustomModes = fixture.settings.customKeyboardModes();
+    const QString savedProfileMappings = fixture.settings.profileKeyboardMappings();
+    fixture.settings.setCustomKeyboardModes(QStringLiteral("{"));
+    QVERIFY(!fixture.presets.importReviewedPreset(fileUrl,
+                                                  plan.value(QStringLiteral("revision")).toString(),
+                                                  QStringLiteral("Rejected Kitty Profile"),
+                                                  true,
+                                                  false,
+                                                  false,
+                                                  false,
+                                                  true,
+                                                  {},
+                                                  true));
+    QVERIFY(!fixture.presets.preset(QStringLiteral("Rejected Kitty Profile")).has_value());
+    QCOMPARE(fixture.settings.profileKeyboardMappings(), savedProfileMappings);
+    fixture.settings.setCustomKeyboardModes(savedCustomModes);
     QCOMPARE(fixture.settings.colorScheme(), oldGlobalPalette);
     QVERIFY(!QFileInfo::exists(marker));
     const QVariantMap savedPalette = fixture.palettes.schemeData(imported->colorScheme);
@@ -3266,6 +3331,71 @@ void ApplicationTest::keyboardShortcutModes()
     QVERIFY(QMetaObject::invokeMethod(enterPane, "trigger"));
     QTRY_COMPARE(window->property("activeKeyboardMode").toString(), QStringLiteral("pane"));
     QTRY_COMPARE(window->property("activeKeyboardMode").toString(), QString{});
+
+    const QVariantList indefiniteModes{QVariantMap{{QStringLiteral("id"), QStringLiteral("never-timeout")},
+                                                    {QStringLiteral("name"), QStringLiteral("Never timeout")},
+                                                    {QStringLiteral("entryShortcut"), QStringLiteral("Ctrl+Shift+K")},
+                                                    {QStringLiteral("timeoutMs"), 0},
+                                                    {QStringLiteral("exitAfterAction"), false},
+                                                    {QStringLiteral("activationPolicy"), QStringLiteral("replace")},
+                                                    {QStringLiteral("bindings"), QVariantList{QVariantMap{{QStringLiteral("shortcut"), QStringLiteral("X, Y")},
+                                                                                                         {QStringLiteral("actionId"), QStringLiteral("terminal_ignore")}}}}}};
+    QCOMPARE(fixture.settings.saveCustomKeyboardModes(indefiniteModes), QString{});
+    QVERIFY(QMetaObject::invokeMethod(window, "enterCustomKeyboardMode", Q_ARG(QString, QStringLiteral("never-timeout")),
+                                      Q_ARG(QString, QStringLiteral("replace"))));
+    QTRY_COMPARE(window->property("activeKeyboardMode").toString(), QStringLiteral("custom:never-timeout"));
+    const QString historyBeforeIndefiniteSequence = left->historyText();
+    QTest::keyClick(window, Qt::Key_X);
+    QTest::qWait(1150);
+    QCOMPARE(left->historyText(), historyBeforeIndefiniteSequence);
+    QTest::keyClick(window, Qt::Key_Y);
+    QTest::qWait(100);
+    QCOMPARE(left->historyText(), historyBeforeIndefiniteSequence);
+    QCOMPARE(window->property("activeKeyboardMode").toString(), QStringLiteral("custom:never-timeout"));
+    QVERIFY(QMetaObject::invokeMethod(window, "leaveKeyboardMode"));
+    QTRY_COMPARE(window->property("activeKeyboardMode").toString(), QString{});
+
+    const auto makeUnknownPolicyMode = [](const QString &id, const QString &name, const QString &entry, const QString &policy) {
+        return QVariantMap{{QStringLiteral("id"), id},
+                           {QStringLiteral("name"), name},
+                           {QStringLiteral("entryShortcut"), entry},
+                           {QStringLiteral("timeoutMs"), 0},
+                           {QStringLiteral("exitAfterAction"), false},
+                           {QStringLiteral("activationPolicy"), QStringLiteral("replace")},
+                           {QStringLiteral("unknownKeyPolicy"), policy},
+                           {QStringLiteral("bindings"), QVariantList{QVariantMap{{QStringLiteral("shortcut"), QStringLiteral("X, Y")},
+                                                                                {QStringLiteral("actionId"), QStringLiteral("terminal_ignore")}}}}};
+    };
+    const QVariantList unknownPolicyModes{QVariant{makeUnknownPolicyMode(QStringLiteral("unknown-beep"), QStringLiteral("Unknown Beep"), QStringLiteral("Ctrl+Alt+F5"), QStringLiteral("beep"))},
+                                          QVariant{makeUnknownPolicyMode(QStringLiteral("unknown-ignore"), QStringLiteral("Unknown Ignore"), QStringLiteral("Ctrl+Alt+F6"), QStringLiteral("ignore"))},
+                                          QVariant{makeUnknownPolicyMode(QStringLiteral("unknown-end"), QStringLiteral("Unknown End"), QStringLiteral("Ctrl+Alt+F7"), QStringLiteral("end"))},
+                                          QVariant{makeUnknownPolicyMode(QStringLiteral("unknown-pass"), QStringLiteral("Unknown Pass"), QStringLiteral("Ctrl+Alt+F8"), QStringLiteral("passthrough"))},
+                                          QVariant{makeUnknownPolicyMode(QStringLiteral("unknown-pass-end"), QStringLiteral("Unknown Pass and End"), QStringLiteral("Ctrl+Alt+F9"), QStringLiteral("passthrough_and_end"))}};
+    QCOMPARE(fixture.settings.saveCustomKeyboardModes(unknownPolicyModes), QString{});
+    const auto verifyUnknownPolicy = [&](const QString &id, bool passesToTerminal, bool exitsMode) {
+        QVERIFY(QMetaObject::invokeMethod(window, "enterCustomKeyboardMode", Q_ARG(QString, id), Q_ARG(QString, QStringLiteral("replace"))));
+        QTRY_COMPARE(window->property("activeKeyboardMode").toString(), QStringLiteral("custom:") + id);
+        const QString before = left->historyText();
+        QTest::keyClick(window, Qt::Key_Z);
+        if (passesToTerminal)
+            QTRY_VERIFY(left->historyText().size() > before.size());
+        else
+            QTest::qWait(50);
+        QCOMPARE(left->historyText().size() > before.size(), passesToTerminal);
+        if (exitsMode)
+            QTRY_COMPARE(window->property("activeKeyboardMode").toString(), QString{});
+        else
+            QCOMPARE(window->property("activeKeyboardMode").toString(), QStringLiteral("custom:") + id);
+        if (!exitsMode) {
+            QVERIFY(QMetaObject::invokeMethod(window, "leaveKeyboardMode"));
+            QTRY_COMPARE(window->property("activeKeyboardMode").toString(), QString{});
+        }
+    };
+    verifyUnknownPolicy(QStringLiteral("unknown-beep"), false, false);
+    verifyUnknownPolicy(QStringLiteral("unknown-ignore"), false, false);
+    verifyUnknownPolicy(QStringLiteral("unknown-end"), false, true);
+    verifyUnknownPolicy(QStringLiteral("unknown-pass"), true, false);
+    verifyUnknownPolicy(QStringLiteral("unknown-pass-end"), true, true);
     model->closeAll(true);
     QTRY_COMPARE(fixture.windows.count(), 0);
 }

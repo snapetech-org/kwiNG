@@ -609,9 +609,14 @@ QString TerminalSettings::saveCustomKeyboardModes(const QVariantList &modes)
         QStringLiteral("pane_split_right"), QStringLiteral("pane_split_below"), QStringLiteral("pane_maximize"), QStringLiteral("pane_close"),
         QStringLiteral("tab_previous"), QStringLiteral("tab_next"), QStringLiteral("tab_move_left"), QStringLiteral("tab_move_right"),
         QStringLiteral("tab_new"), QStringLiteral("tab_close"), QStringLiteral("tab_rename"), QStringLiteral("terminal_send_text"),
-        QStringLiteral("terminal_send_key"), QStringLiteral("pane_arrange_columns"), QStringLiteral("pane_arrange_rows"),
+        QStringLiteral("terminal_send_key"), QStringLiteral("terminal_ignore"), QStringLiteral("keyboard_mode_exit"),
+        QStringLiteral("pane_arrange_columns"), QStringLiteral("pane_arrange_rows"),
         QStringLiteral("pane_arrange_grid"), QStringLiteral("pane_arrange_main_left"), QStringLiteral("pane_arrange_main_top"),
         QStringLiteral("pane_layout_undo"), QStringLiteral("pane_layout_redo"),
+    };
+    static const QSet<QString> supportedUnknownKeyPolicies{
+        QStringLiteral("beep"), QStringLiteral("ignore"), QStringLiteral("end"),
+        QStringLiteral("passthrough"), QStringLiteral("passthrough_and_end"),
     };
     if (modes.size() > 16) {
         return i18n("Keep at most 16 custom shortcut modes.");
@@ -680,13 +685,18 @@ QString TerminalSettings::saveCustomKeyboardModes(const QVariantList &modes)
         if (entryKeys.contains(entryKey)) {
             return i18n("Each shortcut mode needs a unique logical or captured physical entry sequence.");
         }
-        if (timeoutMs < 250 || timeoutMs > 10000) {
-            return i18n("Shortcut mode timeouts must be between 250 and 10,000 milliseconds.");
+        if (timeoutMs < 0) {
+            return i18n("Shortcut mode timeouts must be disabled or a positive number of milliseconds.");
         }
         const QString activationPolicy = mode.value(QStringLiteral("activationPolicy")).toString().isEmpty()
             ? QStringLiteral("replace") : mode.value(QStringLiteral("activationPolicy")).toString();
         if (activationPolicy != QLatin1String("replace") && activationPolicy != QLatin1String("stack")) {
             return i18n("Shortcut mode activation must replace the current mode or stack on it.");
+        }
+        const QString unknownKeyPolicy = mode.value(QStringLiteral("unknownKeyPolicy")).toString().isEmpty()
+            ? QStringLiteral("passthrough") : mode.value(QStringLiteral("unknownKeyPolicy")).toString();
+        if (!supportedUnknownKeyPolicies.contains(unknownKeyPolicy)) {
+            return i18n("Shortcut mode unknown-key behavior must beep, ignore, end, pass through, or pass through and end.");
         }
         const QVariantList bindings = mode.value(QStringLiteral("bindings")).toList();
         if (bindings.isEmpty() || bindings.size() > 32) {
@@ -850,6 +860,7 @@ QString TerminalSettings::saveCustomKeyboardModes(const QVariantList &modes)
                                    {QStringLiteral("timeoutMs"), timeoutMs},
                                    {QStringLiteral("exitAfterAction"), mode.value(QStringLiteral("exitAfterAction")).toBool()},
                                    {QStringLiteral("activationPolicy"), activationPolicy},
+                                   {QStringLiteral("unknownKeyPolicy"), unknownKeyPolicy},
                                    {QStringLiteral("presetNames"), QJsonArray::fromStringList(presetNames)},
                                    {QStringLiteral("bindings"), normalizedBindings}};
         if (entryMatchMode == QLatin1String("physical")) {
@@ -1065,6 +1076,14 @@ QString TerminalSettings::normalizeProfileKeyboardMappings(const QVariantList &m
         if (matchMode == QLatin1String("physical")) {
             normalizedMapping.insert(QStringLiteral("nativeScanCode"), static_cast<qulonglong>(nativeScanCode));
             normalizedMapping.insert(QStringLiteral("modifiers"), modifiers);
+        }
+        if (mapping.contains(QStringLiteral("timeoutMs"))) {
+            bool timeoutValid = false;
+            const int timeoutMs = mapping.value(QStringLiteral("timeoutMs")).toInt(&timeoutValid);
+            if (!timeoutValid || timeoutMs < 0) {
+                return i18n("Profile key mapping timeout must be disabled or a positive number of milliseconds.");
+            }
+            normalizedMapping.insert(QStringLiteral("timeoutMs"), timeoutMs);
         }
         if (actionId == QLatin1String("terminal_send_text")) {
             const QString text = mapping.value(QStringLiteral("text")).toString();

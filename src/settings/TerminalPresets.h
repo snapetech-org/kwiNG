@@ -161,7 +161,8 @@ public:
     Q_INVOKABLE bool clearImportedWindowsTerminalMenu();
     Q_INVOKABLE bool importReviewedPreset(const QUrl &url, const QString &revision, const QString &name,
                                          bool command, bool directory, bool container, bool appearance,
-                                         bool profileKeyboardMappings = false, const QString &importedColorScheme = {});
+                                         bool profileKeyboardMappings = false, const QString &importedColorScheme = {},
+                                         bool kittyCustomModes = false);
     Q_INVOKABLE bool importReviewedWindowsTerminalProfile(const QUrl &url, const QString &revision, const QString &profileId,
                                                           const QString &name, bool command, bool directory, bool appearance,
                                                           const QString &colorScheme, const QString &lightColorScheme,

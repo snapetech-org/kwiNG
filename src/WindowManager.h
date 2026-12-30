@@ -179,6 +179,7 @@ private:
         quint32 physicalModifiers{};
         QList<PhysicalKeyboardStroke> physicalSequence;
         bool triggerOnRelease{false};
+        int sequenceTimeoutMs{1000};
     };
     struct PendingKeyboardKey {
         int key{};
@@ -211,6 +212,7 @@ private:
         CustomKeyboardRoute pendingExact;
         QList<PendingKeyboardRelease> pendingReleases;
         QPointer<QTimer> sequenceTimer;
+        QString unknownKeyPolicy{QStringLiteral("passthrough")};
         bool hasPendingExact{false};
         bool enabled{false};
     };

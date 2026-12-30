@@ -1223,7 +1223,7 @@ Kirigami.ApplicationWindow {
                 return [];
             return modes.filter(mode => mode && typeof mode.id === "string" && mode.id.length > 0
                 && typeof mode.name === "string" && mode.name.length > 0 && typeof mode.entryShortcut === "string"
-                && Number(mode.timeoutMs) >= 250 && Number(mode.timeoutMs) <= 10000 && Array.isArray(mode.bindings)
+                && Number(mode.timeoutMs) >= 0 && Number.isFinite(Number(mode.timeoutMs)) && Array.isArray(mode.bindings)
                 && mode.bindings.length > 0 && mode.bindings.length <= 32);
         } catch (error) {
             return [];
@@ -1317,8 +1317,12 @@ Kirigami.ApplicationWindow {
         else if (policy !== "stack")
             root.keyboardModeStack = [];
         root.activeKeyboardMode = "custom:" + mode.id;
-        keyboardModeTimer.interval = Number(mode.timeoutMs);
-        keyboardModeTimer.restart();
+        if (Number(mode.timeoutMs) > 0) {
+            keyboardModeTimer.interval = Number(mode.timeoutMs);
+            keyboardModeTimer.restart();
+        } else {
+            keyboardModeTimer.stop();
+        }
         root.focusTerminal();
     }
 
@@ -1326,12 +1330,17 @@ Kirigami.ApplicationWindow {
         const mode = root.activeCustomKeyboardMode;
         if (!mode)
             return;
-        if (mode.exitAfterAction !== false)
-            root.leaveKeyboardMode();
+        const exitAfterAction = mode.exitAfterAction !== false;
         const actions = payload.actions && payload.actions.length > 0
             ? payload.actions : [{ actionId: actionId, text: payload.text, key: payload.key, modifiers: payload.modifiers }];
         for (const step of actions) {
             const stepId = String(step.actionId ?? "");
+            if (stepId === "keyboard_mode_exit") {
+                root.leaveKeyboardMode();
+                return;
+            }
+            if (stepId === "terminal_ignore")
+                continue;
             if (stepId === "terminal_send_text" || stepId === "terminal_send_key") {
                 const session = root.currentSession;
                 if (!session || session.readOnly || !session.active)
@@ -1351,6 +1360,8 @@ Kirigami.ApplicationWindow {
                 break;
             action.trigger();
         }
+        if (exitAfterAction)
+            root.leaveKeyboardMode();
     }
 
     function dispatchProfileKeyboardMapping(payload: var): void {
@@ -1386,6 +1397,10 @@ Kirigami.ApplicationWindow {
                     return KI18n.i18nc("@info", "insert text");
                 if (step.actionId === "terminal_send_key")
                     return KI18n.i18nc("@info", "send %1", step.forwardKey);
+                if (step.actionId === "terminal_ignore")
+                    return KI18n.i18nc("@info", "ignore key");
+                if (step.actionId === "keyboard_mode_exit")
+                    return KI18n.i18nc("@info", "exit mode");
                 const action = root.keyboardModeAction(step.actionId);
                 return action ? action.text : step.actionId;
             });
@@ -1396,9 +1411,15 @@ Kirigami.ApplicationWindow {
             bindings.push("…");
         const exitText = mode.exitAfterAction === false
             ? KI18n.i18nc("@info", "actions stay in mode") : KI18n.i18nc("@info", "actions exit mode");
+        const unknownPolicy = String(mode.unknownKeyPolicy ?? "passthrough");
+        const unknownText = unknownPolicy === "beep" ? KI18n.i18nc("@info", "unknown keys beep")
+            : unknownPolicy === "ignore" ? KI18n.i18nc("@info", "unknown keys are ignored")
+            : unknownPolicy === "end" ? KI18n.i18nc("@info", "unknown keys beep and exit")
+            : unknownPolicy === "passthrough_and_end" ? KI18n.i18nc("@info", "unknown keys pass through and exit")
+            : KI18n.i18nc("@info", "unknown keys pass through");
         const stackText = root.keyboardModeStack.length > 0
             ? KI18n.i18nc("@info", "stacked over %1 mode(s)", root.keyboardModeStack.length) : "";
-        return bindings.join(" · ") + " · " + exitText + (stackText.length > 0 ? " · " + stackText : "");
+        return bindings.join(" · ") + " · " + exitText + " · " + unknownText + (stackText.length > 0 ? " · " + stackText : "");
     }
 
     function actionUnavailableReason(action): string {
@@ -1528,7 +1549,10 @@ Kirigami.ApplicationWindow {
             const previousMode = previous.startsWith("custom:")
                 ? root.customKeyboardModes.find(mode => mode.id === previous.slice(7)) : null;
             keyboardModeTimer.interval = previousMode ? Number(previousMode.timeoutMs) : root.appSettings.keyModeTimeoutMs;
-            keyboardModeTimer.restart();
+            if (keyboardModeTimer.interval > 0)
+                keyboardModeTimer.restart();
+            else
+                keyboardModeTimer.stop();
         } else {
             root.activeKeyboardMode = "";
         }

@@ -42,6 +42,7 @@
 #include <cmath>
 #include <functional>
 #include <iterator>
+#include <limits>
 #include <utility>
 
 namespace Kwi
@@ -758,6 +759,8 @@ struct Import {
     TerminalBackgroundImage unfocusedBackgroundImage;
     bool hasProfileKeyboardMappings{false};
     QJsonArray profileKeyboardMappings;
+    bool hasKittyCustomModes{false};
+    QJsonArray kittyCustomModes;
     int environmentCount{};
     QString sourceFormat{QStringLiteral("kwiNG")};
     QString profileId;
@@ -2847,12 +2850,278 @@ std::optional<Import> decodeKittyImport(const QByteArray &bytes, const QString &
                                                                QKeySequence::PortableText);
         return sequence.count() == normalizedStrokes.size() ? sequence.toString(QKeySequence::PortableText) : QString{};
     };
+
+    int globalModeTimeoutMs = 0;
+    if (options.contains(QStringLiteral("map_timeout"))) {
+        bool ok = false;
+        const double seconds = options.value(QStringLiteral("map_timeout")).toDouble(&ok);
+        if (!ok || !std::isfinite(seconds) || seconds < 0) {
+            omit(QStringLiteral("map_timeout (expected a non-negative number of seconds)"));
+        } else {
+            const double milliseconds = seconds * 1000.0;
+            globalModeTimeoutMs = milliseconds >= std::numeric_limits<int>::max()
+                ? std::numeric_limits<int>::max() : qRound(milliseconds);
+            if (milliseconds > std::numeric_limits<int>::max())
+                omit(QStringLiteral("map_timeout (mode timeout capped at kwiNG's timer limit)"));
+        }
+    }
+
+    struct KittyModeImport {
+        QString name;
+        QString entryShortcut;
+        int timeoutMs{};
+        bool exitAfterAction{false};
+        QString unknownKeyPolicy{QStringLiteral("beep")};
+        QMap<QString, QJsonObject> bindings;
+        QSet<QString> conflictingShortcuts;
+    };
+    QMap<QString, KittyModeImport> declaredModes;
+    QSet<QString> conflictingModeNames;
+    const auto modeKey = [](const QString &name) { return name.toCaseFolded(); };
+    for (const QString &directive : std::as_const(mapDirectives)) {
+        const QStringList parts = directive.split(QRegularExpression(QStringLiteral("\\s+")), Qt::SkipEmptyParts);
+        if (parts.isEmpty() || parts.first().toLower() != QLatin1String("--new-mode"))
+            continue;
+        if (parts.size() < 3) {
+            omit(QStringLiteral("map --new-mode (incomplete mode declaration)"));
+            continue;
+        }
+        KittyModeImport mode;
+        mode.name = parts.at(1);
+        mode.timeoutMs = globalModeTimeoutMs;
+        if (mode.name.size() > 64 || mode.name.contains(QRegularExpression(QStringLiteral("[\\x00-\\x1f\\x7f]")))) {
+            omit(QStringLiteral("map --new-mode (invalid or overlong mode name)"));
+            continue;
+        }
+        bool valid = true;
+        qsizetype cursor = 2;
+        while (cursor < parts.size() && parts.at(cursor).startsWith(QLatin1Char('-'))) {
+            const QString option = parts.at(cursor++).toLower();
+            QString value;
+            const qsizetype equals = option.indexOf(QLatin1Char('='));
+            const QString optionName = equals >= 0 ? option.first(equals) : option;
+            if (equals >= 0)
+                value = option.sliced(equals + 1);
+            else if (cursor < parts.size())
+                value = parts.at(cursor++);
+            else {
+                valid = false;
+                break;
+            }
+            if (optionName == QLatin1String("--timeout")) {
+                bool ok = false;
+                const double seconds = value.toDouble(&ok);
+                if (!ok || !std::isfinite(seconds) || seconds < 0) {
+                    valid = false;
+                    break;
+                }
+                const double milliseconds = seconds * 1000.0;
+                mode.timeoutMs = milliseconds >= std::numeric_limits<int>::max()
+                    ? std::numeric_limits<int>::max() : qRound(milliseconds);
+                if (milliseconds > std::numeric_limits<int>::max())
+                    omit(QStringLiteral("map --new-mode %1 (timeout capped at kwiNG's timer limit)").arg(mode.name));
+            } else if (optionName == QLatin1String("--on-action")) {
+                if (value == QLatin1String("end"))
+                    mode.exitAfterAction = true;
+                else if (value == QLatin1String("stay"))
+                    mode.exitAfterAction = false;
+                else {
+                    valid = false;
+                    break;
+                }
+            } else if (optionName == QLatin1String("--on-unknown")) {
+                static const QSet<QString> policies{QStringLiteral("beep"), QStringLiteral("ignore"), QStringLiteral("end"),
+                                                     QStringLiteral("passthrough"), QStringLiteral("passthrough_and_end")};
+                mode.unknownKeyPolicy = value.toLower();
+                if (!policies.contains(mode.unknownKeyPolicy)) {
+                    valid = false;
+                    break;
+                }
+            } else {
+                valid = false;
+                break;
+            }
+        }
+        if (!valid || cursor + 1 != parts.size()) {
+            omit(QStringLiteral("map --new-mode %1 (unsupported declaration options or entry sequence)").arg(mode.name));
+            continue;
+        }
+        mode.entryShortcut = kittyKeySequence(parts.constLast());
+        if (mode.entryShortcut.isEmpty()) {
+            omit(QStringLiteral("map --new-mode %1 (unsupported entry sequence)").arg(mode.name));
+            continue;
+        }
+        const QString key = modeKey(mode.name);
+        if (conflictingModeNames.contains(key))
+            continue;
+        if (declaredModes.contains(key)) {
+            declaredModes.remove(key);
+            conflictingModeNames.insert(key);
+            omit(QStringLiteral("map --new-mode %1 (duplicate mode declaration) ").arg(mode.name).trimmed());
+            continue;
+        }
+        declaredModes.insert(key, mode);
+    }
+
+    const auto parseModeAction = [&kittyKeySequence](const QStringList &parts, qsizetype actionIndex) -> std::optional<QJsonObject> {
+        if (actionIndex >= parts.size())
+            return std::nullopt;
+        const QString action = parts.at(actionIndex).toLower();
+        if (action == QLatin1String("send_key")) {
+            if (parts.size() <= actionIndex + 1 || parts.size() > actionIndex + 5)
+                return std::nullopt;
+            QStringList keys;
+            for (qsizetype index = actionIndex + 1; index < parts.size(); ++index) {
+                const QString key = kittyKeySequence(parts.at(index));
+                if (key.isEmpty() || key.contains(QLatin1Char(',')))
+                    return std::nullopt;
+                keys.append(key);
+            }
+            return QJsonObject{{QStringLiteral("actionId"), QStringLiteral("terminal_send_key")},
+                               {QStringLiteral("forwardKey"), keys.join(QStringLiteral(", "))}};
+        }
+        if (action == QLatin1String("send_text")) {
+            if (parts.size() <= actionIndex + 2)
+                return std::nullopt;
+            const QString mode = parts.at(actionIndex + 1).toLower();
+            const QString text = parts.mid(actionIndex + 2).join(QLatin1Char(' '));
+            const bool supportedMode = mode == QLatin1String("normal") || mode == QLatin1String("application")
+                || mode == QLatin1String("normal,application") || mode == QLatin1String("application,normal");
+            const bool safeText = !text.isEmpty() && text.size() <= 512 && !text.contains(QLatin1Char('\\'))
+                && std::none_of(text.cbegin(), text.cend(), [](QChar character) {
+                       return character.isNull() || character.category() == QChar::Other_Control || character.isNonCharacter();
+                   });
+            if (!supportedMode || !safeText)
+                return std::nullopt;
+            return QJsonObject{{QStringLiteral("actionId"), QStringLiteral("terminal_send_text")},
+                               {QStringLiteral("text"), text}};
+        }
+        if (action == QLatin1String("discard_event") && parts.size() == actionIndex + 1)
+            return QJsonObject{{QStringLiteral("actionId"), QStringLiteral("terminal_ignore")}};
+
+        const QStringList arguments = parts.mid(actionIndex + 1);
+        QString actionId;
+        if (action == QLatin1String("neighboring_window") && arguments.size() == 1) {
+            static const QMap<QString, QString> directions{{QStringLiteral("left"), QStringLiteral("pane_focus_left")},
+                                                           {QStringLiteral("right"), QStringLiteral("pane_focus_right")},
+                                                           {QStringLiteral("up"), QStringLiteral("pane_focus_up")},
+                                                           {QStringLiteral("down"), QStringLiteral("pane_focus_down")}};
+            actionId = directions.value(arguments.constFirst().toLower());
+        } else if (action == QLatin1String("resize_window") && arguments.size() == 1) {
+            static const QMap<QString, QString> directions{{QStringLiteral("narrower"), QStringLiteral("pane_resize_left")},
+                                                           {QStringLiteral("wider"), QStringLiteral("pane_resize_right")},
+                                                           {QStringLiteral("shorter"), QStringLiteral("pane_resize_up")},
+                                                           {QStringLiteral("taller"), QStringLiteral("pane_resize_down")}};
+            actionId = directions.value(arguments.constFirst().toLower());
+        } else if (arguments.isEmpty()) {
+            static const QMap<QString, QString> actions{{QStringLiteral("toggle_maximized"), QStringLiteral("pane_maximize")},
+                                                        {QStringLiteral("next_tab"), QStringLiteral("tab_next")},
+                                                        {QStringLiteral("previous_tab"), QStringLiteral("tab_previous")},
+                                                        {QStringLiteral("new_tab"), QStringLiteral("tab_new")},
+                                                        {QStringLiteral("close_tab"), QStringLiteral("tab_close")},
+                                                        {QStringLiteral("move_tab_forward"), QStringLiteral("tab_move_right")},
+                                                        {QStringLiteral("move_tab_backward"), QStringLiteral("tab_move_left")},
+                                                        {QStringLiteral("pop_keyboard_mode"), QStringLiteral("keyboard_mode_exit")}};
+            actionId = actions.value(action);
+        }
+        return actionId.isEmpty() ? std::nullopt
+                                  : std::optional<QJsonObject>{QJsonObject{{QStringLiteral("actionId"), actionId}}};
+    };
+
+    for (const QString &directive : std::as_const(mapDirectives)) {
+        const QStringList parts = directive.split(QRegularExpression(QStringLiteral("\\s+")), Qt::SkipEmptyParts);
+        if (parts.isEmpty())
+            continue;
+        const QString first = parts.first().toLower();
+        QString modeName;
+        qsizetype shortcutIndex = 0;
+        if (first == QLatin1String("--mode")) {
+            if (parts.size() < 4) {
+                omit(QStringLiteral("map --mode (incomplete mode mapping)"));
+                continue;
+            }
+            modeName = parts.at(1);
+            shortcutIndex = 2;
+        } else if (first.startsWith(QLatin1String("--mode="))) {
+            if (parts.size() < 3) {
+                omit(QStringLiteral("map --mode (incomplete mode mapping)"));
+                continue;
+            }
+            modeName = parts.first().sliced(7);
+            shortcutIndex = 1;
+        } else {
+            continue;
+        }
+        const QString key = modeKey(modeName);
+        if (!declaredModes.contains(key)) {
+            omit(QStringLiteral("map --mode %1 (mode was not imported) ").arg(modeName).trimmed());
+            continue;
+        }
+        const QString shortcut = kittyKeySequence(parts.at(shortcutIndex));
+        const auto action = shortcut.isEmpty() ? std::nullopt : parseModeAction(parts, shortcutIndex + 1);
+        if (!action) {
+            omit(QStringLiteral("map --mode %1 (unsupported key or action) ").arg(modeName).trimmed());
+            continue;
+        }
+        KittyModeImport mode = declaredModes.value(key);
+        if (mode.conflictingShortcuts.contains(shortcut)) {
+            omit(QStringLiteral("map --mode %1 (duplicate shortcut conflict) ").arg(modeName).trimmed());
+            continue;
+        }
+        if (mode.bindings.contains(shortcut)) {
+            mode.bindings.remove(shortcut);
+            mode.conflictingShortcuts.insert(shortcut);
+            omit(QStringLiteral("map --mode %1 (duplicate shortcut conflict) ").arg(modeName).trimmed());
+            declaredModes.insert(key, mode);
+            continue;
+        }
+        if (mode.bindings.size() >= 32) {
+            omit(QStringLiteral("map --mode %1 (more than 32 mode bindings; excess entries not imported) ").arg(modeName).trimmed());
+            continue;
+        }
+        mode.bindings.insert(shortcut, QJsonObject{{QStringLiteral("shortcut"), shortcut},
+                                                   {QStringLiteral("actions"), QJsonArray{*action}},
+                                                   {QStringLiteral("matchMode"), QStringLiteral("logical")},
+                                                   {QStringLiteral("triggerOnRelease"), false},
+                                                   {QStringLiteral("shared"), false},
+                                                   {QStringLiteral("sharingPolicy"), QStringLiteral("none")},
+                                                   {QStringLiteral("sharedModeIds"), QJsonArray{}}});
+        declaredModes.insert(key, mode);
+    }
+
+    int importableModeCount = 0;
+    for (auto it = declaredModes.cbegin(); it != declaredModes.cend(); ++it) {
+        if (it->bindings.isEmpty()) {
+            omit(QStringLiteral("map --new-mode %1 (no supported bindings) ").arg(it->name).trimmed());
+            continue;
+        }
+        ++importableModeCount;
+        if (result.kittyCustomModes.size() >= 16)
+            continue;
+        QJsonArray bindings;
+        for (auto binding = it->bindings.cbegin(); binding != it->bindings.cend(); ++binding)
+            bindings.append(binding.value());
+        result.kittyCustomModes.append(QJsonObject{{QStringLiteral("name"), it->name},
+                                                   {QStringLiteral("entryShortcut"), it->entryShortcut},
+                                                   {QStringLiteral("timeoutMs"), it->timeoutMs},
+                                                   {QStringLiteral("exitAfterAction"), it->exitAfterAction},
+                                                   {QStringLiteral("unknownKeyPolicy"), it->unknownKeyPolicy},
+                                                   {QStringLiteral("bindings"), bindings}});
+    }
+    if (importableModeCount > result.kittyCustomModes.size())
+        omit(QStringLiteral("map --new-mode (only the first 16 custom modes can be imported)"));
+    result.hasKittyCustomModes = !result.kittyCustomModes.isEmpty();
+
     QMap<QString, QJsonObject> importedMaps;
     QSet<QString> conflictingMaps;
     const QRegularExpression sendTextMapping{QStringLiteral("^(\\S+)\\s+send_text\\s+(\\S+)\\s+(.+)$"),
                                              QRegularExpression::CaseInsensitiveOption};
     for (const QString &directive : std::as_const(mapDirectives)) {
         const QStringList parts = directive.split(QRegularExpression(QStringLiteral("\\s+")), Qt::SkipEmptyParts);
+        if (!parts.isEmpty() && (parts.first().compare(QLatin1String("--new-mode"), Qt::CaseInsensitive) == 0
+                                 || parts.first().compare(QLatin1String("--mode"), Qt::CaseInsensitive) == 0
+                                 || parts.first().startsWith(QLatin1String("--mode="), Qt::CaseInsensitive)))
+            continue;
         const QString omissionPrefix = QStringLiteral("map (not imported");
         if (parts.size() < 2 || parts.first().startsWith(QLatin1String("--"))) {
             omit(omissionPrefix + QStringLiteral(": optioned or incomplete mapping)"));
@@ -2866,6 +3135,7 @@ std::optional<Import> decodeKittyImport(const QByteArray &bytes, const QString &
         }
         const QString action = parts.at(1).toLower();
         QJsonObject mapping{{QStringLiteral("shortcut"), shortcut}, {QStringLiteral("actionId"), QStringLiteral("terminal_ignore")}};
+        mapping.insert(QStringLiteral("timeoutMs"), globalModeTimeoutMs);
         if (action == QLatin1String("send_key")) {
             QStringList forwardedKeys;
             bool valid = parts.size() >= 3 && parts.size() <= 6;
@@ -4711,6 +4981,9 @@ QVariantMap TerminalPresets::reviewPresetImport(const QUrl &url) const
     review.insert(QStringLiteral("profileKeyboardMappingCount"), incoming->profileKeyboardMappings.size());
     review.insert(QStringLiteral("hasProfileKeyboardMappings"), incoming->hasProfileKeyboardMappings
                       && !incoming->profileKeyboardMappings.isEmpty());
+    review.insert(QStringLiteral("kittyCustomModes"), incoming->kittyCustomModes.toVariantList());
+    review.insert(QStringLiteral("kittyCustomModeCount"), incoming->kittyCustomModes.size());
+    review.insert(QStringLiteral("hasKittyCustomModes"), incoming->hasKittyCustomModes && !incoming->kittyCustomModes.isEmpty());
     QStringList portablePaletteNames;
     for (auto it = incoming->portablePalettes.cbegin(); it != incoming->portablePalettes.cend(); ++it)
         portablePaletteNames.append(it.value().toMap().value(QStringLiteral("name")).toString());
@@ -5442,7 +5715,8 @@ bool TerminalPresets::importReviewedPreset(const QUrl &url,
                                            bool container,
                                            bool appearance,
                                            bool profileKeyboardMappings,
-                                           const QString &importedColorScheme)
+                                           const QString &importedColorScheme,
+                                           bool kittyCustomModes)
 {
     const auto bytes = readImport(url);
     const auto imported = QFileInfo(url.toLocalFile()).suffix().compare(QLatin1String("conf"), Qt::CaseInsensitive) == 0
@@ -5496,6 +5770,7 @@ bool TerminalPresets::importReviewedPreset(const QUrl &url,
             return setError(i18n("The imported profile key mappings exceed local limits or are invalid."));
         }
     }
+    const QString previousProfileMappings = m_settings->profileKeyboardMappings();
     if (!savePreset(name,
                       selectedLaunch(imported->launch, command, directory, container),
                       false,
@@ -5538,6 +5813,53 @@ bool TerminalPresets::importReviewedPreset(const QUrl &url,
         if (!error.isEmpty()) {
             (void)removePreset(name);
             return setError(error);
+        }
+    }
+    if (kittyCustomModes && imported->hasKittyCustomModes) {
+        const QJsonDocument currentModesDocument = QJsonDocument::fromJson(m_settings->customKeyboardModes().toUtf8());
+        if (!currentModesDocument.isArray()) {
+            if (normalizedMappings) {
+                const QJsonDocument previousDocument = QJsonDocument::fromJson(previousProfileMappings.toUtf8());
+                if (previousDocument.isArray())
+                    (void)m_settings->saveProfileKeyboardMappings(previousDocument.array().toVariantList());
+            }
+            (void)removePreset(name);
+            return setError(i18n("Existing custom shortcut modes cannot be read. Review and repair them before importing kitty modes."));
+        }
+        QVariantList mergedModes = currentModesDocument.array().toVariantList();
+        QSet<QString> existingNames;
+        for (const QVariant &value : std::as_const(mergedModes))
+            existingNames.insert(value.toMap().value(QStringLiteral("name")).toString().toCaseFolded());
+        for (const QJsonValue &value : imported->kittyCustomModes) {
+            QVariantMap mode = value.toObject().toVariantMap();
+            const QString sourceModeName = mode.value(QStringLiteral("name")).toString();
+            QString modeName = QStringLiteral("Kitty %1 · %2").arg(name, sourceModeName);
+            if (modeName.size() > 64)
+                modeName = modeName.left(64).trimmed();
+            const QString baseName = modeName;
+            int suffix = 2;
+            while (existingNames.contains(modeName.toCaseFolded())) {
+                const QString suffixText = QStringLiteral(" (%1)").arg(suffix++);
+                modeName = baseName.left(64 - suffixText.size()).trimmed() + suffixText;
+            }
+            existingNames.insert(modeName.toCaseFolded());
+            QString modeId{QStringLiteral("kitty.")};
+            modeId.append(QUuid::createUuid().toString(QUuid::WithoutBraces).remove(QLatin1Char('-')));
+            mode.insert(QStringLiteral("id"), modeId);
+            mode.insert(QStringLiteral("name"), modeName);
+            mode.insert(QStringLiteral("activationPolicy"), QStringLiteral("replace"));
+            mode.insert(QStringLiteral("presetNames"), QVariantList{name});
+            mergedModes.append(mode);
+        }
+        const QString modeError = m_settings->saveCustomKeyboardModes(mergedModes);
+        if (!modeError.isEmpty()) {
+            if (normalizedMappings) {
+                const QJsonDocument previousDocument = QJsonDocument::fromJson(previousProfileMappings.toUtf8());
+                if (previousDocument.isArray())
+                    (void)m_settings->saveProfileKeyboardMappings(previousDocument.array().toVariantList());
+            }
+            (void)removePreset(name);
+            return setError(modeError);
         }
     }
     return true;

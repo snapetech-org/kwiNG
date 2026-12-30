@@ -48,6 +48,8 @@ Kirigami.Page {
         { id: "terminal_ignore", text: KI18n.i18nc("@action", "Ignore key") }
     ]
     readonly property var customModeActionOptions: [
+        { id: "terminal_ignore", text: KI18n.i18nc("@action", "Ignore Key") },
+        { id: "keyboard_mode_exit", text: KI18n.i18nc("@action", "Exit Keyboard Mode") },
         { id: "pane_focus_left", text: KI18n.i18nc("@action", "Focus Pane Left") },
         { id: "pane_focus_right", text: KI18n.i18nc("@action", "Focus Pane Right") },
         { id: "pane_focus_up", text: KI18n.i18nc("@action", "Focus Pane Up") },
@@ -76,6 +78,13 @@ Kirigami.Page {
         { id: "pane_arrange_main_top", text: KI18n.i18nc("@action", "Arrange Panes with Main on Top") },
         { id: "pane_layout_undo", text: KI18n.i18nc("@action", "Undo Pane Layout Change") },
         { id: "pane_layout_redo", text: KI18n.i18nc("@action", "Redo Pane Layout Change") }
+    ]
+    readonly property var customModeUnknownKeyOptions: [
+        { id: "passthrough", text: KI18n.i18nc("@option", "Pass through to terminal") },
+        { id: "beep", text: KI18n.i18nc("@option", "Beep and stay in mode") },
+        { id: "ignore", text: KI18n.i18nc("@option", "Ignore and stay in mode") },
+        { id: "end", text: KI18n.i18nc("@option", "Beep and exit mode") },
+        { id: "passthrough_and_end", text: KI18n.i18nc("@option", "Pass through and exit mode") }
     ]
 
     objectName: "keyboardSettings"
@@ -212,11 +221,14 @@ Kirigami.Page {
 
     function profileMappingLabel(mapping): string {
         const prefix = mapping.matchMode === "physical" ? KI18n.i18nc("@info", "Physical ") : "";
+        const timeout = mapping.timeoutMs === undefined || !String(mapping.shortcut ?? "").includes(",") ? ""
+            : Number(mapping.timeoutMs) === 0 ? KI18n.i18nc("@info", " · sequence timeout disabled")
+            : KI18n.i18nc("@info", " · %1 ms sequence timeout", mapping.timeoutMs);
         if (mapping.actionId === "terminal_send_text")
-            return prefix + mapping.shortcut + " → " + KI18n.i18nc("@info", "text (%1 characters)", String(mapping.text ?? "").length);
+            return prefix + mapping.shortcut + timeout + " → " + KI18n.i18nc("@info", "text (%1 characters)", String(mapping.text ?? "").length);
         if (mapping.actionId === "terminal_send_key")
-            return prefix + mapping.shortcut + " → " + String(mapping.forwardKey ?? "");
-        return prefix + mapping.shortcut + " → " + KI18n.i18nc("@info", "ignore");
+            return prefix + mapping.shortcut + timeout + " → " + String(mapping.forwardKey ?? "");
+        return prefix + mapping.shortcut + timeout + " → " + KI18n.i18nc("@info", "ignore");
     }
 
     function capturePhysicalProfileKey(): void {
@@ -310,6 +322,8 @@ Kirigami.Page {
         root.customEntryPhysicalStrokes = Array.isArray(mode.entryPhysicalStrokes) ? mode.entryPhysicalStrokes.slice() : [];
         customModeEntryShortcut.text = mode.entryShortcut;
         customModeTimeout.value = Number(mode.timeoutMs);
+        const unknownPolicyIndex = root.customModeUnknownKeyOptions.findIndex(option => option.id === (mode.unknownKeyPolicy || "passthrough"));
+        customModeUnknownKeyPolicy.currentIndex = unknownPolicyIndex >= 0 ? unknownPolicyIndex : 0;
         customModeExitAfterAction.checked = mode.exitAfterAction !== false;
         customModeActivationPolicy.currentIndex = mode.activationPolicy === "stack" ? 1 : 0;
         root.selectedModePresetNames = Array.isArray(mode.presetNames) ? mode.presetNames.slice() : [];
@@ -346,6 +360,7 @@ Kirigami.Page {
         customModeEntryPhysicalMatch.checked = false;
         root.customEntryPhysicalStrokes = [];
         customModeTimeout.value = 2000;
+        customModeUnknownKeyPolicy.currentIndex = 0;
         customModeExitAfterAction.checked = true;
         customModeActivationPolicy.currentIndex = 0;
         customModePresetScope.currentIndex = 0;
@@ -510,6 +525,7 @@ Kirigami.Page {
             entryMatchMode: customModeEntryPhysicalMatch.checked ? "physical" : "logical",
             entryPhysicalStrokes: customModeEntryPhysicalMatch.checked ? root.customEntryPhysicalStrokes.slice() : [],
             timeoutMs: customModeTimeout.value,
+            unknownKeyPolicy: root.customModeUnknownKeyOptions[customModeUnknownKeyPolicy.currentIndex]?.id || "passthrough",
             exitAfterAction: customModeExitAfterAction.checked,
             activationPolicy: customModeActivationPolicy.currentIndex === 1 ? "stack" : "replace",
             presetNames: customModePresetScope.currentIndex === 1 ? root.selectedModePresetNames.slice() : [],
@@ -878,14 +894,30 @@ Kirigami.Page {
                     Controls.SpinBox {
                         id: customModeTimeout
                         objectName: "customModeTimeout"
-                        from: 250
-                        to: 10000
+                        from: 0
+                        to: 2147483647
                         stepSize: 250
                         editable: true
                         value: 2000
-                        textFromValue: value => KI18n.i18nc("@label", "%1 ms", value)
+                        textFromValue: value => value === 0 ? KI18n.i18nc("@label", "Disabled") : KI18n.i18nc("@label", "%1 ms", value)
                         valueFromText: text => Number(text.replace(/[^0-9]/g, ""))
                         Accessible.name: KI18n.i18nc("@label:spinbox", "Custom mode timeout in milliseconds")
+                        Accessible.description: KI18n.i18nc("@info:accessibility", "Set to zero to keep the mode active until a binding, Escape, or focus change exits it.")
+                    }
+                }
+                RowLayout {
+                    Layout.fillWidth: true
+                    Controls.Label {
+                        text: KI18n.i18nc("@label", "When a key has no binding:")
+                    }
+                    Controls.ComboBox {
+                        id: customModeUnknownKeyPolicy
+                        objectName: "customModeUnknownKeyPolicy"
+                        Layout.fillWidth: true
+                        model: root.customModeUnknownKeyOptions
+                        textRole: "text"
+                        Accessible.name: KI18n.i18nc("@label:combobox", "Custom mode unknown-key behavior")
+                        Accessible.description: KI18n.i18nc("@info:accessibility", "Choose whether an unmatched key beeps, is ignored, exits the mode, or passes to the terminal.")
                     }
                 }
                 RowLayout {
