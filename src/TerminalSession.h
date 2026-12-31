@@ -96,6 +96,9 @@ class TerminalSession final : public Session
     Q_PROPERTY(bool programMarksEnabled READ programMarksEnabled WRITE setProgramMarksEnabled NOTIFY marksChanged)
     Q_PROPERTY(QVariantList capturedOutput READ capturedOutput NOTIFY capturedOutputChanged)
     Q_PROPERTY(QVariantList outputWatchHighlightRules READ outputWatchHighlightRules NOTIFY outputRulesChanged)
+    Q_PROPERTY(QString outputWatchStatusText READ outputWatchStatusText NOTIFY outputWatchStatusChanged)
+    Q_PROPERTY(QString outputWatchStatusIndicatorColor READ outputWatchStatusIndicatorColor NOTIFY outputWatchStatusChanged)
+    Q_PROPERTY(QString outputWatchStatusTextColor READ outputWatchStatusTextColor NOTIFY outputWatchStatusChanged)
     Q_PROPERTY(bool recording READ recording NOTIFY recordingChanged)
     Q_PROPERTY(bool recordingPaused READ recordingPaused NOTIFY recordingChanged)
     Q_PROPERTY(QString recordingStatus READ recordingStatus NOTIFY recordingChanged)
@@ -142,7 +145,9 @@ public:
     Q_INVOKABLE bool saveEventWatchRecipeWithJobFilter(const QString &name, const QString &eventType,
         const QString &filter, bool repeat, const QString &revision, const QString &jobFilter,
         const QString &notificationTemplate = {}, bool markOnMatch = false,
-        const QString &sendTextTemplate = {}, const QString &titleTemplate = {});
+        const QString &sendTextTemplate = {}, const QString &titleTemplate = {},
+        const QString &statusTemplate = {}, const QString &statusIndicatorColor = {},
+        const QString &statusTextColor = {});
     Q_INVOKABLE bool removeOutputWatchRecipe(const QString &name, const QString &revision);
     Q_INVOKABLE bool addComposedOutputRule(const QString &name, const QStringList &terms, const QString &mode, bool repeat);
     Q_INVOKABLE bool addComposedOutputRuleWithJobFilter(const QString &name, const QStringList &terms,
@@ -162,7 +167,8 @@ public:
         bool instant, const QString &jobFilter, bool captureOutput = false, bool markOnMatch = false,
         const QString &sendTextTemplate = {}, const QString &highlightMode = {},
         const QString &highlightForegroundColor = {}, const QString &highlightBackgroundColor = {},
-        const QString &titleTemplate = {});
+        const QString &titleTemplate = {}, const QString &statusTemplate = {},
+        const QString &statusIndicatorColor = {}, const QString &statusTextColor = {});
     Q_INVOKABLE bool validEventOutputFilter(const QString &eventType, const QString &filter) const;
     Q_INVOKABLE bool validOutputWatchJobFilter(const QString &filter) const;
     Q_INVOKABLE bool validOutputWatchNotificationTemplate(const QString &text) const;
@@ -170,20 +176,28 @@ public:
     Q_INVOKABLE bool validOutputWatchHighlightMode(const QString &mode) const;
     Q_INVOKABLE bool validOutputWatchHighlightColor(const QString &color) const;
     Q_INVOKABLE bool validOutputWatchTitleTemplate(const QString &text) const;
+    Q_INVOKABLE bool validOutputWatchStatusColor(const QString &color) const;
     Q_INVOKABLE bool testEventOutputRule(const QString &eventType, const QString &filter, const QString &sample) const;
     Q_INVOKABLE bool addEventOutputRule(const QString &name, const QString &eventType, const QString &filter, bool repeat);
     Q_INVOKABLE bool addEventOutputRuleWithJobFilter(const QString &name, const QString &eventType,
         const QString &filter, bool repeat, const QString &jobFilter, const QString &notificationTemplate = {},
-        bool markOnMatch = false, const QString &sendTextTemplate = {}, const QString &titleTemplate = {});
+        bool markOnMatch = false, const QString &sendTextTemplate = {}, const QString &titleTemplate = {},
+        const QString &statusTemplate = {}, const QString &statusIndicatorColor = {},
+        const QString &statusTextColor = {});
     Q_INVOKABLE bool saveRegexWatchRecipeWithJobFilter(const QString &name, const QString &pattern, bool repeat,
         bool instant, const QString &revision, const QString &jobFilter, bool captureOutput = false,
         bool markOnMatch = false, const QString &sendTextTemplate = {}, const QString &highlightMode = {},
         const QString &highlightForegroundColor = {}, const QString &highlightBackgroundColor = {},
-        const QString &titleTemplate = {});
+        const QString &titleTemplate = {}, const QString &statusTemplate = {},
+        const QString &statusIndicatorColor = {}, const QString &statusTextColor = {});
     bool programMarksEnabled() const {return m_programMarksEnabled;}
     void setProgramMarksEnabled(bool enabled);
     Q_INVOKABLE QVariantList marks() const;
     Q_INVOKABLE QVariantList capturedOutput() const;
+    [[nodiscard]] QString outputWatchStatusText() const { return m_outputWatchStatusText; }
+    [[nodiscard]] QString outputWatchStatusIndicatorColor() const { return m_outputWatchStatusIndicatorColor; }
+    [[nodiscard]] QString outputWatchStatusTextColor() const { return m_outputWatchStatusTextColor; }
+    Q_INVOKABLE bool clearOutputWatchStatus();
     Q_INVOKABLE bool jumpToCapturedOutput(const QString &id);
     Q_INVOKABLE bool setCapturedOutputReviewed(const QString &id, bool reviewed);
     Q_INVOKABLE bool sendCapturedOutputText(const QString &id);
@@ -278,6 +292,7 @@ Q_SIGNALS:
     void recordingChanged();
     void marksChanged();
     void capturedOutputChanged();
+    void outputWatchStatusChanged();
     void reconnectChanged();
     void commandTimelineChanged();
     void attentionNotificationRequested(const QString &kind, const QString &title, const QString &body);
@@ -310,6 +325,7 @@ private:
     void clearOutputRules();
     void setOutputWatchTitle(const QString &title);
     void clearOutputWatchTitle();
+    void setOutputWatchStatus(const QString &status, const QString &indicatorColor, const QString &textColor);
     void resetWatchProgress();
     [[nodiscard]] bool hasArmedOutputRule() const;
 
@@ -320,6 +336,9 @@ private:
     SessionTitleFormatter m_titleFormatter;
     QString m_customTitle;
     std::optional<QString> m_outputWatchTitle;
+    QString m_outputWatchStatusText;
+    QString m_outputWatchStatusIndicatorColor;
+    QString m_outputWatchStatusTextColor;
     std::optional<QString> m_pendingTitle;
     std::optional<bool> m_suppressApplicationTitleOverride;
     QString m_launchContainerId;
@@ -383,6 +402,9 @@ private:
         QString highlightForegroundColor;
         QString highlightBackgroundColor;
         QString titleTemplate;
+        QString statusTemplate;
+        QString statusIndicatorColor;
+        QString statusTextColor;
         QList<qint64> starts{}, ends{};
         bool repeat{};
         bool regex{};

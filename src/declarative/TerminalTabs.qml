@@ -232,8 +232,16 @@ GridLayout {
             root.view.highlightRangeMode: ListView.NoHighlightRange
         }
 
-        // Guard the desktop style's height calculation while the Repeater is empty.
-        contentItem.implicitHeight: tabBar.count > 0 && tabBar.itemAt(0) ? tabBar.itemAt(0).implicitHeight : 0
+        // Keep every tab row tall enough for the tallest status subtitle.
+        contentItem.implicitHeight: {
+            let height = 0;
+            for (let i = 0; i < tabBar.count; ++i) {
+                const item = tabBar.itemAt(i);
+                if (item)
+                    height = Math.max(height, item.implicitHeight);
+            }
+            return height;
+        }
 
         // Fill the toolbar height without making implicitHeight depend on actual height.
         implicitHeight: Math.max(implicitBackgroundHeight + topInset + bottomInset, contentItem.implicitHeight + topPadding + bottomPadding)

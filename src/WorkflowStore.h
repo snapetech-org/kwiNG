@@ -43,6 +43,7 @@ constexpr qsizetype MaxText = 16384;
 [[nodiscard]] bool validWatchNotificationTemplate(const QString &text);
 [[nodiscard]] bool validWatchSendTextTemplate(const QString &text);
 [[nodiscard]] bool validWatchTitleTemplate(const QString &text);
+[[nodiscard]] bool validWatchStatusColor(const QString &color);
 [[nodiscard]] bool validWatchHighlightMode(const QString &mode);
 [[nodiscard]] bool validWatchHighlightColor(const QString &color);
 [[nodiscard]] bool validEventWatch(const QString &eventType, const QString &filter);
@@ -66,11 +67,15 @@ constexpr qsizetype MaxText = 16384;
                                         bool captureOutput = false, bool markOnMatch = false,
                                         const QString &sendTextTemplate = {}, const QString &highlightMode = {},
                                         const QString &highlightForegroundColor = {},
-                                        const QString &highlightBackgroundColor = {}, const QString &titleTemplate = {});
+                                        const QString &highlightBackgroundColor = {}, const QString &titleTemplate = {},
+                                        const QString &statusTemplate = {}, const QString &statusIndicatorColor = {},
+                                        const QString &statusTextColor = {});
 [[nodiscard]] bool saveEventWatchRecipe(const QString &name, const QString &eventType, const QString &filter,
                                         bool repeat, const QString &revision, const QString &jobFilter = {},
                                         const QString &notificationTemplate = {}, bool markOnMatch = false,
-                                        const QString &sendTextTemplate = {}, const QString &titleTemplate = {});
+                                        const QString &sendTextTemplate = {}, const QString &titleTemplate = {},
+                                        const QString &statusTemplate = {}, const QString &statusIndicatorColor = {},
+                                        const QString &statusTextColor = {});
 [[nodiscard]] bool removeOutputWatchRecipe(const QString &name, const QString &revision);
 // Inspect and expand explicitly typed command parameters.
 [[nodiscard]] QVariantMap templateInfo(const QString &text);

@@ -1831,3 +1831,17 @@ The stream fixture checks the new mark event separately from unchanged VT bytes.
   iTerm2 documents Set Title as a trigger action and applies capture-value
   substitutions to free-form action parameters.
   [iTerm2 triggers and substitutions](https://iterm2.com/documentation-triggers.html).
+
+## December 31 continuation: output-watch Set Tab Status action
+
+- Regex and event watch recipes can save a bounded tab-status template. Regex
+  matches expand `{0}` to the full match and `{1}`–`{9}` to capture groups;
+  event actions expand `{1}`–`{9}` to available event values. The rendered
+  subtitle is sanitized and capped at 128 characters.
+- The active tab displays the status below its title with a theme link-color
+  dot by default. Optional dot and text colors persist with the recipe. A clear action
+  removes the watch-set status; private mode clears it as well.
+- Recipe load stays inert. Model and dialog coverage checks regex/event
+  expansion, custom colors, persistence, and private-mode clearing.
+  [iTerm2 trigger actions](https://iterm2.com/documentation-triggers.html) and
+  [iTerm2 Session Status](https://iterm2.com/documentation-session-status.html).

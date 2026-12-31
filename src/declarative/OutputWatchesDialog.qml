@@ -22,6 +22,8 @@ Controls.Dialog {
     property string selectedId: ""
     property string selectedHighlightForegroundColor: ""
     property string selectedHighlightBackgroundColor: ""
+    property string selectedStatusIndicatorColor: ""
+    property string selectedStatusTextColor: ""
     property string highlightColorTarget: ""
     readonly property bool regexMode: watchType.currentIndex === 1
     readonly property bool eventMode: watchType.currentIndex === 2
@@ -52,6 +54,9 @@ Controls.Dialog {
     function titleTemplate(): string {
         return regexMode || eventMode ? titleTemplateField.text.trim() : "";
     }
+    function statusTemplate(): string {
+        return regexMode || eventMode ? statusTemplateField.text.trim() : "";
+    }
     function highlightMode(): string {
         return !regexMode ? "" : highlightModeField.currentIndex === 1 ? "text" : highlightModeField.currentIndex === 2 ? "line" : "";
     }
@@ -61,11 +66,19 @@ Controls.Dialog {
     function highlightBackgroundColorValue(): string {
         return highlightMode().length > 0 ? selectedHighlightBackgroundColor : "";
     }
+    function statusIndicatorColorValue(): string {
+        return statusTemplate().length > 0 ? selectedStatusIndicatorColor : "";
+    }
+    function statusTextColorValue(): string {
+        return statusTemplate().length > 0 ? selectedStatusTextColor : "";
+    }
     function openHighlightColorPicker(targetColor: string): void {
         highlightColorTarget = targetColor;
-        const currentColor = targetColor === "foreground" ? selectedHighlightForegroundColor : selectedHighlightBackgroundColor;
+        const currentColor = targetColor === "foreground" ? selectedHighlightForegroundColor
+            : targetColor === "background" ? selectedHighlightBackgroundColor
+            : targetColor === "status-indicator" ? selectedStatusIndicatorColor : selectedStatusTextColor;
         highlightColorPicker.selectedColor = currentColor.length > 0 ? currentColor
-            : targetColor === "foreground" ? Kirigami.Theme.textColor : Kirigami.Theme.linkColor;
+            : targetColor === "foreground" || targetColor === "status-text" ? Kirigami.Theme.textColor : Kirigami.Theme.linkColor;
         highlightColorPicker.open();
     }
     function eventType(): string {
@@ -93,6 +106,11 @@ Controls.Dialog {
             return KI18n.i18nc("@info:accessibility", "Keep the text action template within 256 characters and free of control characters.");
         if (titleTemplate().length > 0 && !target.validOutputWatchTitleTemplate(titleTemplate()))
             return KI18n.i18nc("@info:accessibility", "Keep the title template within 128 characters and free of control characters.");
+        if (statusTemplate().length > 0 && !target.validOutputWatchTitleTemplate(statusTemplate()))
+            return KI18n.i18nc("@info:accessibility", "Keep the tab status template within 128 characters and free of control characters.");
+        if (!target.validOutputWatchStatusColor(statusIndicatorColorValue())
+                || !target.validOutputWatchStatusColor(statusTextColorValue()))
+            return KI18n.i18nc("@info:accessibility", "Choose a valid six-digit tab status color.");
         if (!target.validOutputWatchHighlightMode(highlightMode()))
             return KI18n.i18nc("@info:accessibility", "Choose a supported screen highlight mode.");
         if (!target.validOutputWatchHighlightColor(highlightForegroundColorValue())
@@ -138,6 +156,9 @@ Controls.Dialog {
         captureOutputOption.checked = recipe.captureOutput ?? false;
         sendTextTemplateField.text = recipe.sendTextTemplate ?? "";
         titleTemplateField.text = recipe.titleTemplate ?? "";
+        statusTemplateField.text = recipe.statusTemplate ?? "";
+        selectedStatusIndicatorColor = recipe.statusIndicatorColor ?? "";
+        selectedStatusTextColor = recipe.statusTextColor ?? "";
         highlightModeField.currentIndex = recipe.highlightMode === "text" ? 1 : recipe.highlightMode === "line" ? 2 : 0;
         selectedHighlightForegroundColor = recipe.highlightForegroundColor ?? "";
         selectedHighlightBackgroundColor = recipe.highlightBackgroundColor ?? "";
@@ -151,12 +172,12 @@ Controls.Dialog {
         const ok = eventMode
             ? target.saveEventWatchRecipeWithJobFilter(name, eventType(), phraseField.text, repeatWatch.checked,
                 revision, jobFilter(), notificationTemplate(), markOnMatchOption.checked, sendTextTemplateField.text,
-                titleTemplate())
+                titleTemplate(), statusTemplate(), statusIndicatorColorValue(), statusTextColorValue())
             : regexMode
                 ? target.saveRegexWatchRecipeWithJobFilter(name, phraseField.text, repeatWatch.checked, instantWatch.checked,
                     revision, jobFilter(), captureOutputOption.checked, markOnMatchOption.checked,
                     sendTextTemplateField.text, highlightMode(), highlightForegroundColorValue(), highlightBackgroundColorValue(),
-                    titleTemplate())
+                    titleTemplate(), statusTemplate(), statusIndicatorColorValue(), statusTextColorValue())
                 : target.saveComposedOutputWatchRecipeWithJobFilter(name, selectedTerms(), condition(), repeatWatch.checked, revision, jobFilter());
         if (ok) refreshRecipes();
         message = ok ? KI18n.i18nc("@info", "Recipe saved locally. No watch was armed.")
@@ -179,6 +200,9 @@ Controls.Dialog {
         captureOutputOption.checked = false;
         sendTextTemplateField.clear();
         titleTemplateField.clear();
+        statusTemplateField.clear();
+        selectedStatusIndicatorColor = "";
+        selectedStatusTextColor = "";
         highlightModeField.currentIndex = 0;
         selectedHighlightForegroundColor = "";
         selectedHighlightBackgroundColor = "";
@@ -207,6 +231,9 @@ Controls.Dialog {
         captureOutputOption.checked = false;
         sendTextTemplateField.clear();
         titleTemplateField.clear();
+        statusTemplateField.clear();
+        selectedStatusIndicatorColor = "";
+        selectedStatusTextColor = "";
         highlightModeField.currentIndex = 0;
         selectedHighlightForegroundColor = "";
         selectedHighlightBackgroundColor = "";
@@ -265,6 +292,7 @@ Controls.Dialog {
                                 + (ruleItem.modelData.captureOutput ? " · " + KI18n.i18nc("@info", "Captured output") : "")
                                 + (ruleItem.modelData.sendTextTemplate ? " · " + KI18n.i18nc("@info", "Reviewable text action") : "")
                                 + (ruleItem.modelData.titleTemplate ? " · " + KI18n.i18nc("@info", "Set title action") : "")
+                                + (ruleItem.modelData.statusTemplate ? " · " + KI18n.i18nc("@info", "Set tab status action") : "")
                                 + (ruleItem.modelData.highlightMode === "text" ? " · " + KI18n.i18nc("@info", "Screen text highlight") : "")
                                 + (ruleItem.modelData.highlightMode === "line" ? " · " + KI18n.i18nc("@info", "Screen line highlight") : "")
                                 + (ruleItem.modelData.highlightForegroundColor ? " · " + ruleItem.modelData.highlightForegroundColor : "")
@@ -334,6 +362,15 @@ Controls.Dialog {
             textFormat: Text.PlainText
             text: visible
                 ? KI18n.i18nc("@info", "Set Title template: %1", dialog.selectedRule.titleTemplate)
+                : ""
+        }
+        Controls.Label {
+            Layout.fillWidth: true
+            visible: !!dialog.selectedRule?.statusTemplate
+            wrapMode: Text.Wrap
+            textFormat: Text.PlainText
+            text: visible
+                ? KI18n.i18nc("@info", "Set Tab Status template: %1", dialog.selectedRule.statusTemplate)
                 : ""
         }
         Controls.Label {
@@ -426,6 +463,12 @@ Controls.Dialog {
                 if (dialog.target && dialog.target.clearCapturedOutput()) dialog.refreshCapturedOutput();
             }
         }
+        Controls.Button {
+            visible: !!dialog.target?.outputWatchStatusText
+            text: KI18n.i18nc("@action:button", "Clear watch-set tab status")
+            Accessible.description: KI18n.i18nc("@info:accessibility", "Clears the status set by an output watch. Program-reported status can still appear.")
+            onClicked: if (dialog.target) dialog.target.clearOutputWatchStatus()
+        }
         RowLayout {
             Layout.fillWidth: true
             Controls.ComboBox {
@@ -483,6 +526,10 @@ Controls.Dialog {
                     && dialog.target.validOutputWatchSendTextTemplate(sendTextTemplateField.text)
                     && (titleTemplateField.text.trim().length === 0
                         || dialog.target.validOutputWatchTitleTemplate(titleTemplateField.text.trim()))
+                    && (statusTemplateField.text.trim().length === 0
+                        || dialog.target.validOutputWatchTitleTemplate(statusTemplateField.text.trim()))
+                    && dialog.target.validOutputWatchStatusColor(dialog.statusIndicatorColorValue())
+                    && dialog.target.validOutputWatchStatusColor(dialog.statusTextColorValue())
                     && dialog.target.validOutputWatchHighlightMode(dialog.highlightMode())
                     && dialog.target.validOutputWatchHighlightColor(dialog.highlightForegroundColorValue())
                     && dialog.target.validOutputWatchHighlightColor(dialog.highlightBackgroundColorValue())
@@ -659,12 +706,16 @@ Controls.Dialog {
         }
         Dialogs.ColorDialog {
             id: highlightColorPicker
-            title: KI18n.i18nc("@title:window", "Output watch highlight color")
+            title: KI18n.i18nc("@title:window", "Output watch action color")
             onAccepted: {
                 if (dialog.highlightColorTarget === "foreground")
                     dialog.selectedHighlightForegroundColor = selectedColor.toString().toLowerCase();
-                else
+                else if (dialog.highlightColorTarget === "background")
                     dialog.selectedHighlightBackgroundColor = selectedColor.toString().toLowerCase();
+                else if (dialog.highlightColorTarget === "status-indicator")
+                    dialog.selectedStatusIndicatorColor = selectedColor.toString().toLowerCase();
+                else
+                    dialog.selectedStatusTextColor = selectedColor.toString().toLowerCase();
             }
         }
         Controls.Label {
@@ -692,6 +743,54 @@ Controls.Dialog {
             placeholderText: KI18n.i18nc("@info:placeholder", "Optional title; regex: {0} full match, {1}–{9} groups; events: {1}–{9} values")
             Accessible.name: KI18n.i18nc("@label", "Set Title action template")
             Accessible.description: KI18n.i18nc("@info:accessibility", "A regex or event match sets this pane and tab title using bounded match substitutions. Editing the title manually replaces the watch title. Private mode clears it.")
+        }
+        Controls.TextField {
+            id: statusTemplateField
+            objectName: "outputWatchSetTabStatusTemplate"
+            visible: dialog.regexMode || dialog.eventMode
+            Layout.fillWidth: true
+            maximumLength: 128
+            placeholderText: KI18n.i18nc("@info:placeholder", "Optional tab status; regex: {0} full match, {1}–{9} groups; events: {1}–{9} values")
+            Accessible.name: KI18n.i18nc("@label", "Set Tab Status action template")
+            Accessible.description: KI18n.i18nc("@info:accessibility", "A regex or event match sets a visible status subtitle and colored dot on this tab. Status stays until another status is set or cleared and is removed in private mode.")
+        }
+        RowLayout {
+            Layout.fillWidth: true
+            visible: dialog.statusTemplate().length > 0
+            Controls.Button {
+                objectName: "outputWatchStatusIndicatorColor"
+                Layout.fillWidth: true
+                text: dialog.selectedStatusIndicatorColor.length > 0
+                    ? KI18n.i18nc("@action", "Status dot: %1", dialog.selectedStatusIndicatorColor)
+                    : KI18n.i18nc("@action", "Set status dot color")
+                Accessible.name: KI18n.i18nc("@label", "Tab status dot color")
+                onClicked: dialog.openHighlightColorPicker("status-indicator")
+            }
+            Controls.Button {
+                objectName: "outputWatchStatusTextColor"
+                Layout.fillWidth: true
+                text: dialog.selectedStatusTextColor.length > 0
+                    ? KI18n.i18nc("@action", "Status text: %1", dialog.selectedStatusTextColor)
+                    : KI18n.i18nc("@action", "Set status text color")
+                Accessible.name: KI18n.i18nc("@label", "Tab status text color")
+                onClicked: dialog.openHighlightColorPicker("status-text")
+            }
+        }
+        RowLayout {
+            Layout.fillWidth: true
+            visible: dialog.statusTemplate().length > 0
+            Controls.Button {
+                objectName: "outputWatchResetStatusIndicatorColor"
+                text: KI18n.i18nc("@action", "Automatic dot")
+                enabled: dialog.selectedStatusIndicatorColor.length > 0
+                onClicked: dialog.selectedStatusIndicatorColor = ""
+            }
+            Controls.Button {
+                objectName: "outputWatchResetStatusTextColor"
+                text: KI18n.i18nc("@action", "Theme text")
+                enabled: dialog.selectedStatusTextColor.length > 0
+                onClicked: dialog.selectedStatusTextColor = ""
+            }
         }
         Controls.Label {
             Layout.fillWidth: true
@@ -799,6 +898,10 @@ Controls.Dialog {
                     && dialog.target.validOutputWatchSendTextTemplate(sendTextTemplateField.text)
                     && (titleTemplateField.text.trim().length === 0
                         || dialog.target.validOutputWatchTitleTemplate(titleTemplateField.text.trim()))
+                    && (statusTemplateField.text.trim().length === 0
+                        || dialog.target.validOutputWatchTitleTemplate(statusTemplateField.text.trim()))
+                    && dialog.target.validOutputWatchStatusColor(dialog.statusIndicatorColorValue())
+                    && dialog.target.validOutputWatchStatusColor(dialog.statusTextColorValue())
                     && (dialog.eventMode ? dialog.target.validEventOutputFilter(dialog.eventType(), phraseField.text)
                         : phraseField.text.length > 0 && (!dialog.regexMode || dialog.target.validRegexOutputPattern(phraseField.text)))
                     && !(dialog.eventMode && ["command-finished", "prompt-detected", "command-started", "long-running-command"].includes(dialog.eventType()) && !dialog.target.commandTracking)
@@ -807,13 +910,14 @@ Controls.Dialog {
                     const ok = dialog.eventMode
                         ? dialog.target.addEventOutputRuleWithJobFilter(nameField.text.trim(), dialog.eventType(),
                             phraseField.text, repeatWatch.checked, dialog.jobFilter(), dialog.notificationTemplate(),
-                            markOnMatchOption.checked, sendTextTemplateField.text, dialog.titleTemplate())
+                            markOnMatchOption.checked, sendTextTemplateField.text, dialog.titleTemplate(),
+                            dialog.statusTemplate(), dialog.statusIndicatorColorValue(), dialog.statusTextColorValue())
                         : dialog.regexMode
                             ? dialog.target.addRegexOutputRuleWithJobFilter(nameField.text.trim(), phraseField.text,
                                 repeatWatch.checked, instantWatch.checked, dialog.jobFilter(), captureOutputOption.checked,
                                 markOnMatchOption.checked, sendTextTemplateField.text,
                                 dialog.highlightMode(), dialog.highlightForegroundColorValue(), dialog.highlightBackgroundColorValue(),
-                                dialog.titleTemplate())
+                                dialog.titleTemplate(), dialog.statusTemplate(), dialog.statusIndicatorColorValue(), dialog.statusTextColorValue())
                             : dialog.target.addComposedOutputRuleWithJobFilter(nameField.text.trim(), dialog.selectedTerms(), dialog.condition(), repeatWatch.checked, dialog.jobFilter());
                     dialog.message = ok ? KI18n.i18nc("@info", "Watch armed and waiting for its event.") : KI18n.i18nc("@info", "Unable to arm watch. Check the pane, event filter, watch limit and shell integration state.");
                     if (ok) {
@@ -829,6 +933,9 @@ Controls.Dialog {
                         captureOutputOption.checked = false;
                         sendTextTemplateField.clear();
                         titleTemplateField.clear();
+                        statusTemplateField.clear();
+                        dialog.selectedStatusIndicatorColor = "";
+                        dialog.selectedStatusTextColor = "";
                         highlightModeField.currentIndex = 0;
                         dialog.selectedHighlightForegroundColor = "";
                         dialog.selectedHighlightBackgroundColor = "";

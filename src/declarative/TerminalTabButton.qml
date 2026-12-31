@@ -23,6 +23,11 @@ Controls.TabButton {
     readonly property string programStatusIcon: session?.programStatusIcon ?? ""
     readonly property string programStatusDescription: showStatusIcons ? (session?.programStatusDescription ?? "") : ""
     readonly property string statusIcon: programStatusIcon.length > 0 ? programStatusIcon : (tab?.attention ? "notifications" : (session?.iconName ?? ""))
+    readonly property string watchStatusText: session?.outputWatchStatusText ?? ""
+    readonly property color watchStatusIndicatorColor: session?.outputWatchStatusIndicatorColor?.length > 0
+        ? session.outputWatchStatusIndicatorColor : Kirigami.Theme.linkColor
+    readonly property color watchStatusTextColor: session?.outputWatchStatusTextColor?.length > 0
+        ? session.outputWatchStatusTextColor : Kirigami.Theme.textColor
     readonly property bool hasPresetIcon: (session?.presetIcon?.length ?? 0) > 0
     property bool sidebar: false
     property bool compact: false
@@ -59,10 +64,10 @@ Controls.TabButton {
     background.anchors.bottomMargin: bottomInset
     implicitWidth: Math.max(implicitBackgroundWidth + leftInset + rightInset, implicitContentWidth + leftPadding + rightPadding)
     // Reserve progress space even when hidden to keep the tab height stable.
-    implicitHeight: Math.max(implicitBackgroundHeight, implicitContentHeight + topPadding + bottomPadding, titleLabel.implicitHeight + 2 * (progress.height + progress.frameMargin) + Kirigami.Units.smallSpacing / 2) + outerPadding
+    implicitHeight: Math.max(implicitBackgroundHeight, implicitContentHeight + topPadding + bottomPadding, tabTextColumn.implicitHeight + 2 * (progress.height + progress.frameMargin) + Kirigami.Units.smallSpacing / 2) + outerPadding
     Accessible.role: Accessible.PageTab
     Accessible.name: tab?.attention ? KI18n.i18nc("@info:accessibility", "%1, needs attention", title) : tab?.hasUnreadOutput ? KI18n.i18nc("@info:accessibility", "%1, new output", title) : title
-    Accessible.description: [programStatusDescription, progressDescription, pinDescription, monitoringDescription, contextMenuHint].filter(text => text.length > 0).join("\n")
+    Accessible.description: [watchStatusText, programStatusDescription, progressDescription, pinDescription, monitoringDescription, contextMenuHint].filter(text => text.length > 0).join("\n")
     Accessible.selected: checked
 
     Keys.onPressed: event => {
@@ -167,29 +172,57 @@ Controls.TabButton {
                 Accessible.ignored: true
             }
 
-            Controls.Label {
-                id: titleLabel
-
-                objectName: "terminalTabLabel" + control.index
-                visible: !control.compact
-                Layout.fillWidth: true
-                text: control.title
-                font: control.font
-                textFormat: Text.PlainText
-                elide: Text.ElideLeft
+            Rectangle {
+                objectName: "terminalTabStatusDot" + control.index
+                visible: control.watchStatusText.length > 0
+                Layout.preferredWidth: Kirigami.Units.smallSpacing
+                Layout.preferredHeight: Kirigami.Units.smallSpacing
+                radius: width / 2
+                color: control.watchStatusIndicatorColor
                 Accessible.ignored: true
+            }
 
-                states: State {
-                    when: control.tab?.hasUnreadOutput ?? false
-                    PropertyChanges {
-                        // HACK: Use a 50/50 blend of normal and active text colors. This works
-                        // around many (especially light) color schemes not providing pleasing
-                        // contrast between `activeTextColor` and the background. It's not great
-                        // to let the color schemes get away with this, but it's pragmatic for
-                        // now. On the back of Union theming, we may revisit tab button theming
-                        // later on and perhaps move toward background effects.
-                        titleLabel.color: Qt.tint(titleLabel.Kirigami.Theme.textColor, Qt.alpha(titleLabel.Kirigami.Theme.activeTextColor, 0.5))
+            ColumnLayout {
+                id: tabTextColumn
+                Layout.fillWidth: true
+                spacing: 0
+
+                Controls.Label {
+                    id: titleLabel
+
+                    objectName: "terminalTabLabel" + control.index
+                    visible: !control.compact
+                    Layout.fillWidth: true
+                    text: control.title
+                    font: control.font
+                    textFormat: Text.PlainText
+                    elide: Text.ElideLeft
+                    Accessible.ignored: true
+
+                    states: State {
+                        when: control.tab?.hasUnreadOutput ?? false
+                        PropertyChanges {
+                            // HACK: Use a 50/50 blend of normal and active text colors. This works
+                            // around many (especially light) color schemes not providing pleasing
+                            // contrast between `activeTextColor` and the background. It's not great
+                            // to let the color schemes get away with this, but it's pragmatic for
+                            // now. On the back of Union theming, we may revisit tab button theming
+                            // later on and perhaps move toward background effects.
+                            titleLabel.color: Qt.tint(titleLabel.Kirigami.Theme.textColor, Qt.alpha(titleLabel.Kirigami.Theme.activeTextColor, 0.5))
+                        }
                     }
+                }
+
+                Controls.Label {
+                    objectName: "terminalTabStatusLabel" + control.index
+                    visible: !control.compact && control.watchStatusText.length > 0
+                    Layout.fillWidth: true
+                    text: control.watchStatusText
+                    color: control.watchStatusTextColor
+                    font: control.font
+                    textFormat: Text.PlainText
+                    elide: Text.ElideRight
+                    Accessible.ignored: true
                 }
             }
 
@@ -284,8 +317,8 @@ Controls.TabButton {
 
     Controls.ToolTip {
         objectName: "terminalTabToolTip" + control.index
-        text: TextFormatting.plainTextToHtml(control.title + "\n" + control.contextMenuHint + (control.pinDescription.length ? "\n" + control.pinDescription : "") + (control.programStatusDescription.length > 0 ? "\n" + control.programStatusDescription : "") + (control.progressDescription.length > 0 ? "\n" + control.progressDescription : "") + (control.monitoringDescription.length > 0 ? "\n" + control.monitoringDescription : ""))
-        visible: (control.hovered || control.activeFocus) && !closeButton.hovered && !closeButton.activeFocus && (titleLabel.truncated || control.pinDescription.length > 0 || control.programStatusDescription.length > 0 || control.progressDescription.length > 0 || control.monitoringDescription.length > 0)
+        text: TextFormatting.plainTextToHtml(control.title + "\n" + control.contextMenuHint + (control.pinDescription.length ? "\n" + control.pinDescription : "") + (control.watchStatusText.length > 0 ? "\n" + control.watchStatusText : "") + (control.programStatusDescription.length > 0 ? "\n" + control.programStatusDescription : "") + (control.progressDescription.length > 0 ? "\n" + control.progressDescription : "") + (control.monitoringDescription.length > 0 ? "\n" + control.monitoringDescription : ""))
+        visible: (control.hovered || control.activeFocus) && !closeButton.hovered && !closeButton.activeFocus && (titleLabel.truncated || control.watchStatusText.length > 0 || control.pinDescription.length > 0 || control.programStatusDescription.length > 0 || control.progressDescription.length > 0 || control.monitoringDescription.length > 0)
         delay: Kirigami.Units.toolTipDelay
     }
 }
