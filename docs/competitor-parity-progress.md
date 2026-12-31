@@ -81,14 +81,18 @@ See the [full-scope engineering plan](full-scope-plan.md) and [capability backlo
 ## December 30 reviewed clipboard image representation
 
 iTerm2 Advanced Paste supports choosing among clipboard representations and
-applying text conversions. kwiNG now exposes a clipboard image as an explicit
+applying text conversions. kwiNG exposes a clipboard image as an explicit
 **Image as PNG Base64** representation. It serializes the raster to editable
 text, with limits of 2,048 pixels per side, 2,097,152 pixels, 16 MiB decoded
-image memory, 3 MiB PNG bytes and 4 MiB review text. The resulting text still
-uses the existing paste review and target checks. Headless tests verify PNG
-round-trip pixels, dimension/pixel limits, decoded memory, PNG and review-size
-limits, and rejection of unsupported binary clipboard data. Arbitrary binary MIME formats and
-historical tmux graphics reconstruction remain open.
+image memory, 3 MiB PNG bytes and 4 MiB review text. The dialog also has URL
+component encode/decode. The decoder rejects incomplete or invalid percent
+escapes and invalid UTF-8. iTerm2 documents built-in modifiers such as Base64
+but does not specify this exact URL-component pair; kwiNG treats it as an
+additional conversion. Every result uses the existing paste review and target
+checks. Headless tests verify PNG round-trip pixels, dimension/pixel limits,
+decoded memory, PNG and review-size limits, unsupported binary refusal, URL
+Unicode round trips, malformed escapes and invalid UTF-8. Arbitrary binary MIME
+formats and historical tmux graphics reconstruction remain open.
 
 ## December 29 appearance parity continuation
 

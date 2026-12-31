@@ -471,6 +471,17 @@ void TerminalInputTest::advancedPasteTransformsAreBounded()
     QVERIFY(!fixture.view.transformPasteText(QStringLiteral("not base64!"), QStringLiteral("base64_decode")).value(QStringLiteral("ok")).toBool());
     QVERIFY(!fixture.view.transformPasteText(QStringLiteral("/w=="), QStringLiteral("base64_decode")).value(QStringLiteral("ok")).toBool());
 
+    const QString urlSource{QStringLiteral("hello world/שלום?")};
+    const auto urlEncoded{fixture.view.transformPasteText(urlSource, QStringLiteral("url_component_encode"))};
+    QVERIFY(urlEncoded.value(QStringLiteral("ok")).toBool());
+    QCOMPARE(urlEncoded.value(QStringLiteral("text")).toString(), QStringLiteral("hello%20world%2F%D7%A9%D7%9C%D7%95%D7%9D%3F"));
+    const auto urlDecoded{fixture.view.transformPasteText(urlEncoded.value(QStringLiteral("text")).toString(), QStringLiteral("url_component_decode"))};
+    QVERIFY(urlDecoded.value(QStringLiteral("ok")).toBool());
+    QCOMPARE(urlDecoded.value(QStringLiteral("text")).toString(), urlSource);
+    QVERIFY(!fixture.view.transformPasteText(QStringLiteral("broken%2"), QStringLiteral("url_component_decode")).value(QStringLiteral("ok")).toBool());
+    QVERIFY(!fixture.view.transformPasteText(QStringLiteral("broken%XZ"), QStringLiteral("url_component_decode")).value(QStringLiteral("ok")).toBool());
+    QVERIFY(!fixture.view.transformPasteText(QStringLiteral("%FF"), QStringLiteral("url_component_decode")).value(QStringLiteral("ok")).toBool());
+
     const auto formattedJson{fixture.view.transformPasteText(QStringLiteral("{\"name\":\"kwiNG\",\"ok\":true,\"items\":[1,2]}"), QStringLiteral("pretty_json"))};
     QVERIFY(formattedJson.value(QStringLiteral("ok")).toBool());
     QCOMPARE(formattedJson.value(QStringLiteral("text")).toString(), QStringLiteral("{\n    \"items\": [\n        1,\n        2\n    ],\n    \"name\": \"kwiNG\",\n    \"ok\": true\n}\n"));

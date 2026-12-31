@@ -131,6 +131,14 @@ Kirigami.PromptDialog {
                 onClicked: dialog.applyTransform("base64_decode")
             }
             Controls.Button {
+                text: KI18n.i18nc("@action", "URL Component Encode")
+                onClicked: dialog.applyTransform("url_component_encode")
+            }
+            Controls.Button {
+                text: KI18n.i18nc("@action", "URL Component Decode")
+                onClicked: dialog.applyTransform("url_component_decode")
+            }
+            Controls.Button {
                 text: KI18n.i18nc("@action", "Pretty-print JSON")
                 onClicked: dialog.applyTransform("pretty_json")
             }

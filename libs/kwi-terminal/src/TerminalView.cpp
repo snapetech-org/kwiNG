@@ -45,6 +45,7 @@
 #include <QStyleHints>
 #include <QStringDecoder>
 #include <QTextDocument>
+#include <QUrl>
 #include <QVector>
 #include <QWheelEvent>
 #include <algorithm>
@@ -1899,6 +1900,38 @@ QVariantMap TerminalView::transformPasteText(const QString &text, const QString 
         transformed = decoder(decoded.decoded);
         if (decoder.hasError() || transformed.toUtf8() != decoded.decoded) {
             return {{QStringLiteral("ok"), false}, {QStringLiteral("error"), i18nd("kwi-terminal", "The decoded bytes are not valid UTF-8 text.")}};
+        }
+    } else if (operation == QLatin1String("url_component_encode")) {
+        transformed = QString::fromLatin1(QUrl::toPercentEncoding(text));
+    } else if (operation == QLatin1String("url_component_decode")) {
+        QByteArray decoded;
+        decoded.reserve(inputBytes.size());
+        const auto hexValue = [](char value) -> int {
+            if (value >= '0' && value <= '9') return value - '0';
+            if (value >= 'a' && value <= 'f') return value - 'a' + 10;
+            if (value >= 'A' && value <= 'F') return value - 'A' + 10;
+            return -1;
+        };
+        for (qsizetype i = 0; i < inputBytes.size(); ++i) {
+            if (inputBytes.at(i) != '%') {
+                decoded.append(inputBytes.at(i));
+                continue;
+            }
+            if (i + 2 >= inputBytes.size()) {
+                return {{QStringLiteral("ok"), false}, {QStringLiteral("error"), i18nd("kwi-terminal", "The URL component has an incomplete percent escape.")}};
+            }
+            const int high{hexValue(inputBytes.at(i + 1))};
+            const int low{hexValue(inputBytes.at(i + 2))};
+            if (high < 0 || low < 0) {
+                return {{QStringLiteral("ok"), false}, {QStringLiteral("error"), i18nd("kwi-terminal", "The URL component contains an invalid percent escape.")}};
+            }
+            decoded.append(char(high * 16 + low));
+            i += 2;
+        }
+        QStringDecoder decoder{QStringDecoder::Utf8};
+        transformed = decoder(decoded);
+        if (decoder.hasError() || transformed.toUtf8() != decoded) {
+            return {{QStringLiteral("ok"), false}, {QStringLiteral("error"), i18nd("kwi-terminal", "The decoded URL component is not valid UTF-8 text.")}};
         }
     } else if (operation == QLatin1String("pretty_json")) {
         QJsonParseError parseError;
