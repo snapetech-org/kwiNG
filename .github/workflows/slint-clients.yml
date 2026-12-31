@@ -66,6 +66,15 @@ jobs:
         if: matrix.os == 'windows-arm64'
         run: python -c "import sysconfig; assert sysconfig.get_platform() == 'win-arm64', sysconfig.get_platform()"
       - uses: dtolnay/rust-toolchain@stable
+      - name: Verify the native Windows Rust host
+        if: matrix.os == 'windows-arm64'
+        shell: pwsh
+        run: |
+          $version = rustc -vV
+          $version
+          if ($LASTEXITCODE -ne 0 -or $version -notcontains 'host: aarch64-pc-windows-msvc') {
+            throw 'Expected the native Windows ARM64 MSVC Rust toolchain'
+          }
       - uses: mlugg/setup-zig@v2
         if: runner.os == 'Linux' || runner.os == 'Windows'
         with:
