@@ -864,6 +864,12 @@ fn run_with_layout(
     window.set_remote_file_transfers_supported(false);
     window.set_remote_files_mobile_staging(cfg!(any(target_os = "android", target_os = "ios")));
     window.set_remote_files_visible(false);
+    #[cfg(all(
+        not(target_arch = "wasm32"),
+        not(target_os = "android"),
+        not(target_os = "ios")
+    ))]
+    window.set_telnet_supported(crate::session::local_telnet_available());
     window.set_remote_files_entries(
         Rc::new(slint::VecModel::from(Vec::<crate::RemoteFileEntry>::new())).into(),
     );
@@ -2903,6 +2909,7 @@ fn run_with_layout(
             let active = workspace.active();
             window.set_session_title(active.title.clone().into());
             window.set_session_active(true);
+            window.set_ssh_reconnect_available(false);
             window.set_history_offset(0);
             window.set_search_query("".into());
             window.invoke_dismiss_review();
@@ -2916,6 +2923,89 @@ fn run_with_layout(
                 "Attached to the local multiplexer. The new terminal tab is private.".into(),
             );
             save_recovery_snapshot();
+        });
+    }
+
+    #[cfg(all(
+        not(target_arch = "wasm32"),
+        not(target_os = "android"),
+        not(target_os = "ios")
+    ))]
+    {
+        let telnet_workspace = Rc::clone(&workspace);
+        let telnet_window = window.as_weak();
+        window.on_connect_telnet(move |host, port, confirmed_plaintext| {
+            let Some(window) = telnet_window.upgrade() else {
+                return false;
+            };
+            if !window.get_telnet_supported() {
+                window.set_telnet_panel_status(
+                    crate::appearance::translate(
+                        "The Telnet provider is no longer available in PATH.",
+                    )
+                    .into(),
+                );
+                return false;
+            }
+            if window.get_connecting() {
+                window.set_telnet_panel_status(
+                    crate::appearance::translate(
+                        "Wait for the current connection attempt to finish.",
+                    )
+                    .into(),
+                );
+                return false;
+            }
+            let host = host.to_string();
+            let port = port.to_string();
+            let (rows, columns) = terminal_grid(&window);
+            let transport = match crate::session::spawn_local_telnet(
+                rows,
+                columns,
+                host.as_str(),
+                port.as_str(),
+                confirmed_plaintext,
+            ) {
+                Ok(transport) => transport,
+                Err(error) => {
+                    window.set_telnet_panel_status(
+                        crate::appearance::translate(&format!(
+                            "Could not start the Telnet provider: {error}"
+                        ))
+                        .into(),
+                    );
+                    return false;
+                }
+            };
+            let host = host.trim();
+            let port = port.trim();
+            let title = format!("Telnet · {host}:{port}");
+            let mut workspace = telnet_workspace.borrow_mut();
+            workspace.create_tab(title, Some(transport), (rows, columns));
+            workspace.active_mut().private_session = true;
+            let active = workspace.active();
+            window.set_session_title(active.title.clone().into());
+            window.set_session_active(true);
+            window.set_ssh_reconnect_available(false);
+            window.set_history_offset(0);
+            window.set_search_query("".into());
+            window.set_search_status("".into());
+            window.invoke_dismiss_review();
+            window.set_status(
+                crate::appearance::translate(
+                    "Opened a private Telnet tab. Telnet is unencrypted; use SSH for sensitive data.",
+                )
+                .into(),
+            );
+            if let Err(error) = update_terminal_view(&window, &mut workspace.active_mut().terminal)
+            {
+                window.set_status(format!("Terminal render failed: {error}").into());
+            }
+            crate::set_active_session_privacy(&window, true);
+            refresh_tabs(&window, &mut workspace);
+            drop(workspace);
+            save_recovery_snapshot();
+            true
         });
     }
 

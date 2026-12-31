@@ -755,11 +755,17 @@ export component MainWindow inherits Window {
     callback cancel-terminal-paste();
     in-out property <bool> ssh-supported: false;
     in-out property <bool> gateway-supported: false;
+    in-out property <bool> telnet-supported: false;
     in-out property <bool> ssh-reconnect-available: false;
     in property <bool> macos: false;
     in-out property <bool> mobile-input-supported: false;
     in-out property <bool> terminal-text-input-visible: false;
     in-out property <bool> connection-panel-visible: false;
+    in-out property <bool> telnet-panel-visible: false;
+    in-out property <string> telnet-host: "";
+    in-out property <string> telnet-port: "23";
+    in-out property <bool> telnet-plaintext-accepted: false;
+    in-out property <string> telnet-panel-status: "";
     changed settings-visible => {
         if (self.settings-visible) {
             root.locale-index = root.load-locale();
@@ -1216,7 +1222,7 @@ export component MainWindow inherits Window {
     callback cancel-ssh-authentication();
     callback disconnect-session();
     out property <bool> disconnect-review: false;
-    private property <bool> modal-active: root.elevation-visible || root.local-multiplexer-visible || root.settings-visible || root.action-palette-visible || root.command-draft-visible || root.connection-panel-visible || root.remote-files-visible || root.remote-files-delete-review-visible || root.remote-files-transfer-review-visible || root.remote-files-transfer-queue-visible || root.remote-files-transfer-queue-discard-review-visible || root.disconnect-review || root.close-tab-review-visible || root.window-close-review-visible || root.terminal-paste-review-visible || root.workspace-recovery-visible || root.review-visible || root.link-review-visible || root.authentication-prompt-visible;
+    private property <bool> modal-active: root.elevation-visible || root.local-multiplexer-visible || root.settings-visible || root.action-palette-visible || root.command-draft-visible || root.connection-panel-visible || root.telnet-panel-visible || root.remote-files-visible || root.remote-files-delete-review-visible || root.remote-files-transfer-review-visible || root.remote-files-transfer-queue-visible || root.remote-files-transfer-queue-discard-review-visible || root.disconnect-review || root.close-tab-review-visible || root.window-close-review-visible || root.terminal-paste-review-visible || root.workspace-recovery-visible || root.review-visible || root.link-review-visible || root.authentication-prompt-visible;
 
     changed command-draft-text => {
         if (root.command-draft-visible) { root.review-command-draft(); }
@@ -1292,6 +1298,34 @@ export component MainWindow inherits Window {
         root.connection-panel-visible = true;
         host-input.focus();
     }
+
+    callback connect-telnet(string, string, bool) -> bool;
+
+    public function open-telnet-panel() {
+        if (!root.telnet-supported || root.connecting || root.modal-active) { return; }
+        root.telnet-host = "";
+        root.telnet-port = "23";
+        root.telnet-plaintext-accepted = false;
+        root.telnet-panel-status = "";
+        root.telnet-panel-visible = true;
+        telnet-host-input.focus();
+    }
+
+    public function cancel-telnet-panel() {
+        root.telnet-panel-visible = false;
+        root.telnet-host = "";
+        root.telnet-port = "23";
+        root.telnet-plaintext-accepted = false;
+        root.telnet-panel-status = "";
+        terminal-area.focus();
+    }
+
+    changed telnet-panel-visible => {
+        if (self.telnet-panel-visible) { telnet-host-input.focus(); }
+        else { terminal-area.focus(); }
+    }
+    changed telnet-host => { root.telnet-panel-status = ""; }
+    changed telnet-port => { root.telnet-panel-status = ""; }
 
     public function open-reconnect-panel(private-session: bool) {
         root.port-error = false;
@@ -1410,6 +1444,12 @@ export component MainWindow inherits Window {
                         accessible-id: "session-connect-ssh";
                         clicked => { root.open-panel(); }
                     }
+                    if root.telnet-supported: Button {
+                        enabled: !root.modal-active && !root.connecting;
+                        text: @tr("Connect Telnet");
+                        accessible-id: "session-connect-telnet";
+                        clicked => { root.open-telnet-panel(); }
+                    }
                     if root.ssh-supported: Button {
                         enabled: !root.modal-active && (root.connecting || root.session-active);
                         text: root.connecting ? @tr("Cancel") : @tr("Disconnect");
@@ -1482,6 +1522,13 @@ export component MainWindow inherits Window {
                         accessible-id: "session-connect-ssh-sidebar";
                         visible: root.ssh-supported;
                         clicked => { root.open-panel(); }
+                    }
+                    Button {
+                        enabled: !root.modal-active && !root.connecting;
+                        text: @tr("Connect to Telnet host");
+                        accessible-id: "session-connect-telnet-sidebar";
+                        visible: root.telnet-supported;
+                        clicked => { root.open-telnet-panel(); }
                     }
                 }
             }
@@ -3587,6 +3634,99 @@ export component MainWindow inherits Window {
                                 root.ssh-private-key-passphrase = "";
                                 root.use-ssh-private-key = false;
                                 root.ssh-private-key-selected = false;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    telnet-panel := FocusScope {
+        visible: root.telnet-panel-visible;
+        enabled: root.telnet-panel-visible;
+        width: root.width;
+        height: root.height;
+        key-pressed(event) => {
+            if (event.text == Key.Escape) { root.cancel-telnet-panel(); accept }
+            else { reject }
+        }
+        Rectangle { background: root.modal-scrim; TouchArea {} }
+        Rectangle {
+            x: (root.width - self.width) / 2;
+            y: (root.height - self.height) / 2;
+            width: min(440px, root.width - 24px);
+            height: min(390px, root.height - 24px);
+            background: root.raised-background;
+            border-color: root.border-color;
+            border-width: 1px;
+            border-radius: 9px;
+            accessible-role: region;
+            accessible-label: @tr("Connect to a Telnet host");
+
+            VerticalLayout {
+                padding: 18px;
+                spacing: 10px;
+                Text {
+                    text: @tr("Connect to Telnet");
+                    color: root.primary-text;
+                    font-size: 18px;
+                    font-weight: 700;
+                }
+                Text {
+                    text: @tr("Telnet sends data without encryption. Other people on the network may read or change it. Use SSH whenever possible, and never send passwords or sensitive data over an untrusted network.");
+                    accessible-role: text;
+                    accessible-id: "telnet-plaintext-warning";
+                    color: root.warning-color;
+                    font-size: 13px;
+                    wrap: word-wrap;
+                    max-height: 96px;
+                }
+                telnet-host-input := LineEdit {
+                    text <=> root.telnet-host;
+                    placeholder-text: @tr("Host name or IP address");
+                    accessible-id: "telnet-host";
+                    accessible-label: @tr("Telnet host name or IP address");
+                    height: 42px;
+                }
+                LineEdit {
+                    text <=> root.telnet-port;
+                    placeholder-text: @tr("Port");
+                    accessible-id: "telnet-port";
+                    accessible-label: @tr("Telnet port, from 1 to 65535");
+                    height: 42px;
+                }
+                CheckBox {
+                    text: @tr("I understand this connection is plaintext");
+                    accessible-id: "telnet-plaintext-consent";
+                    accessible-label: @tr("Confirm that Telnet sends data without encryption and can be read or changed in transit");
+                    checked <=> root.telnet-plaintext-accepted;
+                }
+                Text {
+                    visible: !root.telnet-panel-status.is-empty;
+                    text: root.telnet-panel-status;
+                    accessible-role: text;
+                    accessible-id: "telnet-panel-status";
+                    color: root.warning-color;
+                    wrap: word-wrap;
+                    font-size: 12px;
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    Rectangle { horizontal-stretch: 1; }
+                    Button {
+                        text: @tr("Cancel");
+                        accessible-id: "telnet-connect-cancel";
+                        clicked => { root.cancel-telnet-panel(); }
+                    }
+                    Button {
+                        text: @tr("Connect");
+                        accessible-id: "telnet-connect-submit";
+                        enabled: !root.connecting && !root.telnet-host.is-empty
+                            && root.telnet-plaintext-accepted;
+                        clicked => {
+                            if (root.connect-telnet(root.telnet-host, root.telnet-port, root.telnet-plaintext-accepted)) {
+                                root.cancel-telnet-panel();
                             }
                         }
                     }

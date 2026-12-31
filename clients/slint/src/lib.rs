@@ -1420,6 +1420,7 @@ fn install_action_callbacks(window: &MainWindow) {
             "session.local" => window.invoke_open_local(),
             "session.attach-multiplexer" => window.invoke_review_local_multiplexer(),
             "session.connect-ssh" => window.invoke_open_panel(),
+            "session.connect-telnet" => window.invoke_open_telnet_panel(),
             "session.reconnect-ssh" => window.invoke_request_ssh_reconnect(),
             "files.remote-browse" => window.invoke_open_remote_files(),
             "session.disconnect" => {
@@ -1995,6 +1996,49 @@ mod accessibility_tests {
             private_toggle.accessible_id().unwrap().as_str(),
             "session-private-toggle"
         );
+    }
+
+    #[test]
+    fn telnet_panel_exposes_host_port_and_plaintext_confirmation_accessibly() {
+        i_slint_backend_testing::init_no_event_loop();
+
+        let window = MainWindow::new().expect("create Slint Telnet accessibility test window");
+        window.set_telnet_supported(true);
+        window.set_telnet_panel_visible(true);
+
+        let panel = ElementHandle::find_by_accessible_label(&window, "Connect to a Telnet host")
+            .next()
+            .expect("Telnet connection panel");
+        assert_eq!(panel.accessible_role(), Some(AccessibleRole::Region));
+
+        for (label, accessible_id, role) in [
+            (
+                "Telnet host name or IP address",
+                "telnet-host",
+                AccessibleRole::TextInput,
+            ),
+            (
+                "Telnet port, from 1 to 65535",
+                "telnet-port",
+                AccessibleRole::TextInput,
+            ),
+            (
+                "Telnet sends data without encryption. Other people on the network may read or change it. Use SSH whenever possible, and never send passwords or sensitive data over an untrusted network.",
+                "telnet-plaintext-warning",
+                AccessibleRole::Text,
+            ),
+            (
+                "Confirm that Telnet sends data without encryption and can be read or changed in transit",
+                "telnet-plaintext-consent",
+                AccessibleRole::Checkbox,
+            ),
+        ] {
+            let control = ElementHandle::find_by_accessible_label(&window, label)
+                .next()
+                .unwrap_or_else(|| panic!("Telnet control {label}"));
+            assert_eq!(control.accessible_role(), Some(role));
+            assert_eq!(control.accessible_id().unwrap().as_str(), accessible_id);
+        }
     }
 
     #[test]

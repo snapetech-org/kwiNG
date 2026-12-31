@@ -243,6 +243,7 @@ mod local_pty {
         output: Option<mpsc::Receiver<Vec<u8>>>,
         killer: Box<dyn ChildKiller + Send + Sync>,
         running: Arc<AtomicBool>,
+        local_shell: bool,
         closed: bool,
     }
 
@@ -252,6 +253,7 @@ mod local_pty {
         }
 
         pub(super) fn spawn_with(rows: u16, columns: u16, argv: Option<&[String]>) -> Result<Self> {
+            let local_shell = argv.is_none();
             let system = native_pty_system();
             let pair = system.openpty(PtySize {
                 rows,
@@ -279,15 +281,18 @@ mod local_pty {
                         "sh".to_owned()
                     }
                 });
-            let mut command = if let Some((program, args)) = argv.and_then(|a| a.split_first()) {
-                let mut command = CommandBuilder::new(program.as_str());
-                for argument in args {
-                    command.arg(argument.as_str());
+            let mut command = match argv {
+                Some([program, args @ ..]) => {
+                    let mut command = CommandBuilder::new(program.as_str());
+                    for argument in args {
+                        command.arg(argument.as_str());
+                    }
+                    #[cfg(unix)]
+                    command.cwd("/");
+                    command
                 }
-                command.cwd("/");
-                command
-            } else {
-                CommandBuilder::new(shell)
+                Some(_) => anyhow::bail!("Missing PTY command"),
+                None => CommandBuilder::new(shell),
             };
             command.env("TERM", "xterm-256color");
             command.env("COLORTERM", "truecolor");
@@ -336,6 +341,7 @@ mod local_pty {
                 output: Some(output),
                 killer,
                 running,
+                local_shell,
                 closed: false,
             })
         }
@@ -359,7 +365,7 @@ mod local_pty {
         }
 
         fn is_local_shell(&self) -> bool {
-            true
+            self.local_shell
         }
 
         fn write_input(&mut self, bytes: &[u8]) -> Result<()> {
@@ -518,6 +524,171 @@ use self::local_pty::LocalPtyTransport;
 ))]
 pub fn spawn_local_shell(rows: u16, columns: u16) -> Result<Box<dyn SessionTransport>> {
     Ok(Box::new(LocalPtyTransport::spawn(rows, columns)?))
+}
+
+#[cfg(all(
+    not(target_arch = "wasm32"),
+    not(target_os = "android"),
+    not(target_os = "ios")
+))]
+pub fn local_telnet_command(
+    host: &str,
+    port: &str,
+    confirmed_plaintext: bool,
+) -> Option<Vec<String>> {
+    if !confirmed_plaintext {
+        return None;
+    }
+    let host = host.trim();
+    let port = port.trim();
+    if !valid_telnet_host(host)
+        || port.is_empty()
+        || !port.bytes().all(|byte| byte.is_ascii_digit())
+    {
+        return None;
+    }
+    let port = port.parse::<u16>().ok().filter(|port| *port != 0)?;
+    Some(vec!["telnet".to_owned(), host.to_owned(), port.to_string()])
+}
+
+#[cfg(all(
+    not(target_arch = "wasm32"),
+    not(target_os = "android"),
+    not(target_os = "ios")
+))]
+fn valid_telnet_host(host: &str) -> bool {
+    if host.is_empty() || host.len() > 255 || host.contains('@') {
+        return false;
+    }
+    if host
+        .chars()
+        .next()
+        .is_some_and(|character| character.is_ascii_alphanumeric() || character == '_')
+        && host
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'.' | b'-'))
+    {
+        return true;
+    }
+    host.parse::<std::net::Ipv6Addr>().is_ok()
+}
+
+#[cfg(all(
+    not(target_arch = "wasm32"),
+    not(target_os = "android"),
+    not(target_os = "ios")
+))]
+pub fn local_telnet_available() -> bool {
+    let Some(path) = std::env::var_os("PATH") else {
+        return false;
+    };
+    let executable = if cfg!(windows) {
+        "telnet.exe"
+    } else {
+        "telnet"
+    };
+    std::env::split_paths(&path).any(|directory| {
+        let candidate = directory.join(executable);
+        let Ok(metadata) = std::fs::metadata(candidate) else {
+            return false;
+        };
+        if !metadata.is_file() {
+            return false;
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            metadata.permissions().mode() & 0o111 != 0
+        }
+        #[cfg(not(unix))]
+        {
+            true
+        }
+    })
+}
+
+#[cfg(all(
+    not(target_arch = "wasm32"),
+    not(target_os = "android"),
+    not(target_os = "ios")
+))]
+pub fn spawn_local_telnet(
+    rows: u16,
+    columns: u16,
+    host: &str,
+    port: &str,
+    confirmed_plaintext: bool,
+) -> Result<Box<dyn SessionTransport>> {
+    let argv = local_telnet_command(host, port, confirmed_plaintext).ok_or_else(|| {
+        anyhow::anyhow!("Review a valid Telnet host and confirm the plaintext warning.")
+    })?;
+    Ok(Box::new(LocalPtyTransport::spawn_with(
+        rows,
+        columns,
+        Some(&argv),
+    )?))
+}
+
+#[cfg(all(
+    test,
+    not(target_arch = "wasm32"),
+    not(target_os = "android"),
+    not(target_os = "ios")
+))]
+mod local_telnet_tests {
+    use super::local_telnet_command;
+
+    #[test]
+    fn telnet_requires_plaintext_confirmation_and_uses_fixed_arguments() {
+        assert_eq!(local_telnet_command("example.org", "23", false), None);
+        assert_eq!(
+            local_telnet_command(" example.org ", " 23 ", true),
+            Some(vec!["telnet".into(), "example.org".into(), "23".into()])
+        );
+        for port in ["1", "65535"] {
+            assert_eq!(
+                local_telnet_command("192.0.2.1", port, true),
+                Some(vec!["telnet".into(), "192.0.2.1".into(), port.into()])
+            );
+        }
+        assert_eq!(
+            local_telnet_command("2001:db8::10", "23", true),
+            Some(vec!["telnet".into(), "2001:db8::10".into(), "23".into()])
+        );
+    }
+
+    #[test]
+    fn telnet_rejects_ambiguous_hosts_and_invalid_ports() {
+        for host in [
+            "",
+            "-option",
+            "user@host",
+            "two words",
+            "host;command",
+            "host|command",
+            "host\nname",
+            "https://host",
+            "host:23",
+            ":",
+            "2001:db8:zz",
+            ":::",
+        ] {
+            assert_eq!(local_telnet_command(host, "23", true), None, "{host:?}");
+        }
+        assert_eq!(local_telnet_command(&"a".repeat(256), "23", true), None);
+        for port in ["", "0", "65536", "+23", "23;command", "23 45"] {
+            assert_eq!(
+                local_telnet_command("example.org", port, true),
+                None,
+                "{port:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn telnet_spawn_requires_review_before_starting_a_child() {
+        assert!(super::spawn_local_telnet(24, 80, "example.org", "23", false).is_err());
+    }
 }
 
 #[cfg(all(
