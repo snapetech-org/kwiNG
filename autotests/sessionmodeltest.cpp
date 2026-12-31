@@ -1073,6 +1073,51 @@ void TabModelTest::outputRulePrivacyAndCooldown()
     activeRegex=std::find_if(activeRules.cbegin(),activeRules.cend(),[](const QVariant &entry){return entry.toMap().value(QStringLiteral("name")).toString()==QStringLiteral("Batch limited");});
     QVERIFY(activeRegex!=activeRules.cend());
     QCOMPARE(activeRegex->toMap().value(QStringLiteral("alerts")).toInt(),1);
+    QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Instant partial line"),QStringLiteral("ready"),false,
+        QStringLiteral("set-status"),QStringLiteral("Ready {0}"),{},true,true));
+    session->feed("rea");
+    activeRules=session->outputRules();
+    activeRegex=std::find_if(activeRules.cbegin(),activeRules.cend(),[](const QVariant &entry){return entry.toMap().value(QStringLiteral("name")).toString()==QStringLiteral("Instant partial line");});
+    QVERIFY(activeRegex!=activeRules.cend());
+    QCOMPARE(activeRegex->toMap().value(QStringLiteral("alerts")).toInt(),0);
+    session->feed("dy");
+    activeRules=session->outputRules();
+    activeRegex=std::find_if(activeRules.cbegin(),activeRules.cend(),[](const QVariant &entry){return entry.toMap().value(QStringLiteral("name")).toString()==QStringLiteral("Instant partial line");});
+    QVERIFY(activeRegex!=activeRules.cend());
+    QCOMPARE(activeRegex->toMap().value(QStringLiteral("alerts")).toInt(),1);
+    QVERIFY(activeRegex->toMap().value(QStringLiteral("instant")).toBool());
+    QCOMPARE(session->outputWatchStatus(),QStringLiteral("Ready ready"));
+    QTest::qWait(5100);
+    session->feed("\n");
+    activeRules=session->outputRules();
+    activeRegex=std::find_if(activeRules.cbegin(),activeRules.cend(),[](const QVariant &entry){return entry.toMap().value(QStringLiteral("name")).toString()==QStringLiteral("Instant partial line");});
+    QVERIFY(activeRegex!=activeRules.cend());
+    QCOMPARE(activeRegex->toMap().value(QStringLiteral("alerts")).toInt(),1);
+    session->feed("ready");
+    activeRules=session->outputRules();
+    activeRegex=std::find_if(activeRules.cbegin(),activeRules.cend(),[](const QVariant &entry){return entry.toMap().value(QStringLiteral("name")).toString()==QStringLiteral("Instant partial line");});
+    QVERIFY(activeRegex!=activeRules.cend());
+    QCOMPARE(activeRegex->toMap().value(QStringLiteral("alerts")).toInt(),2);
+
+    QTRY_VERIFY_WITH_TIMEOUT(!session->foregroundCommandName().isEmpty(),5000);
+    const auto foregroundJob=session->foregroundCommandName();
+    QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Foreground job gate"),QStringLiteral("job-ready"),false,
+        QStringLiteral("notify"),{}, {},false,true,foregroundJob.toUpper()));
+    QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Different job gate"),QStringLiteral("job-ready"),false,
+        QStringLiteral("notify"),{}, {},false,true,foregroundJob+QStringLiteral("-other")));
+    QVERIFY(!session->addConfiguredRegexOutputRule(QStringLiteral("Invalid job gate"),QStringLiteral("job-ready"),false,
+        QStringLiteral("notify"),{}, {},false,true,QStringLiteral("bad\nname")));
+    session->feed("job-ready");
+    activeRules=session->outputRules();
+    const auto gatedRule=[&](const QString &name){return std::find_if(activeRules.cbegin(),activeRules.cend(),[&](const QVariant &entry){return entry.toMap().value(QStringLiteral("name")).toString()==name;});};
+    auto gated=gatedRule(QStringLiteral("Foreground job gate"));
+    QVERIFY(gated!=activeRules.cend());
+    QCOMPARE(gated->toMap().value(QStringLiteral("alerts")).toInt(),1);
+    QCOMPARE(gated->toMap().value(QStringLiteral("jobFilter")).toString(),foregroundJob.toUpper());
+    gated=gatedRule(QStringLiteral("Different job gate"));
+    QVERIFY(gated!=activeRules.cend());
+    QCOMPARE(gated->toMap().value(QStringLiteral("alerts")).toInt(),0);
+
     for(const auto &entry:session->outputRules())session->removeOutputRule(entry.toMap().value(QStringLiteral("id")).toString());
     const auto actionPattern=QStringLiteral(R"(build error: (\d{3}))");
     QVERIFY(session->validOutputWatchAction(QStringLiteral("highlight-text"),QStringLiteral("#ffd166"),{}));
@@ -1136,6 +1181,18 @@ void TabModelTest::outputRulePrivacyAndCooldown()
     QCOMPARE(highlightRecipe->toMap().value(QStringLiteral("action")).toMap().value(QStringLiteral("type")).toString(),QStringLiteral("highlight-text"));
     QVERIFY(session->removeOutputWatchRecipe(QStringLiteral("Highlight build match"),
         highlightRecipe->toMap().value(QStringLiteral("revision")).toString()));
+    QVERIFY(session->saveConfiguredRegexWatchRecipe(QStringLiteral("Instant job recipe"),actionPattern,true,
+        QStringLiteral("notify"),{}, {},false,{},true,QStringLiteral("cmake")));
+    const auto instantRecipes=session->outputWatchRecipes();
+    const auto instantRecipe=std::find_if(instantRecipes.cbegin(),instantRecipes.cend(),
+        [](const QVariant &entry){return entry.toMap().value(QStringLiteral("name")).toString()==QStringLiteral("Instant job recipe");});
+    QVERIFY(instantRecipe!=instantRecipes.cend());
+    QVERIFY(instantRecipe->toMap().value(QStringLiteral("instant")).toBool());
+    QCOMPARE(instantRecipe->toMap().value(QStringLiteral("jobFilter")).toString(),QStringLiteral("cmake"));
+    QVERIFY(session->removeOutputWatchRecipe(QStringLiteral("Instant job recipe"),
+        instantRecipe->toMap().value(QStringLiteral("revision")).toString()));
+    QVERIFY(!session->saveConfiguredRegexWatchRecipe(QStringLiteral("Invalid job recipe"),actionPattern,false,
+        QStringLiteral("notify"),{}, {},false,{},false,QStringLiteral("bad\nname")));
     QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Title from capture"),actionPattern,false,
         QStringLiteral("set-title"),QStringLiteral("Build {1}"),{},false));
     QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Status from capture"),actionPattern,false,

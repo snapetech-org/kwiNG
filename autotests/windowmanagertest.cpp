@@ -1309,6 +1309,8 @@ void WindowManagerTest::workflowDialogs()
             QVERIFY(dialog->findChild<QObject *>(QStringLiteral("outputWatchActionTemplate")));
             QVERIFY(dialog->findChild<QObject *>(QStringLiteral("outputWatchVariableName")));
             QVERIFY(dialog->findChild<QObject *>(QStringLiteral("outputWatchStopProcessing")));
+            QVERIFY(dialog->findChild<QObject *>(QStringLiteral("outputWatchInstant")));
+            QVERIFY(dialog->findChild<QObject *>(QStringLiteral("outputWatchJobFilter")));
             QVERIFY(dialog->findChild<QObject *>(QStringLiteral("outputWatchCapturesView")));
             QVERIFY(dialog->findChild<QObject *>(QStringLiteral("outputWatchPreparedTextView")));
             QVERIFY(dialog->findChild<QObject *>(QStringLiteral("outputWatchReviewedText")));

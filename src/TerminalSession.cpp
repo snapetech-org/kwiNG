@@ -635,9 +635,11 @@ bool TerminalSession::saveRegexWatchRecipe(const QString &name,const QString &pa
 }
 
 bool TerminalSession::saveConfiguredRegexWatchRecipe(const QString &name,const QString &pattern,bool repeat,
-    const QString &action,const QString &valueTemplate,const QString &variableName,bool stopProcessing,const QString &revision)
+    const QString &action,const QString &valueTemplate,const QString &variableName,bool stopProcessing,const QString &revision,
+    bool instant,const QString &jobFilter)
 {
-    return !privatePane()&&WorkflowStore::saveRegexWatchRecipe(name,pattern,repeat,action,valueTemplate,variableName,stopProcessing,revision);
+    return !privatePane()&&WorkflowStore::saveRegexWatchRecipe(name,pattern,repeat,action,valueTemplate,variableName,
+        stopProcessing,revision,instant,jobFilter);
 }
 
 bool TerminalSession::removeOutputWatchRecipe(const QString &name, const QString &revision)
@@ -775,6 +777,7 @@ QVariantList TerminalSession::outputRules() const
             {QStringLiteral("phrase"), rule.regex?rule.pattern:terms.value(0)}, {QStringLiteral("terms"),terms},
             {QStringLiteral("matchType"),!rule.eventType.isEmpty()?QStringLiteral("event"):rule.regex?QStringLiteral("regex"):QStringLiteral("literal")},
             {QStringLiteral("eventType"),rule.eventType},{QStringLiteral("eventFilter"),rule.eventFilter},
+            {QStringLiteral("instant"),rule.instant},{QStringLiteral("jobFilter"),rule.jobFilter},
             {QStringLiteral("mode"),rule.mode}, {QStringLiteral("repeat"), rule.repeat},
             {QStringLiteral("action"),rule.action},{QStringLiteral("valueTemplate"),rule.valueTemplate},
             {QStringLiteral("variableName"),rule.variableName},{QStringLiteral("stopProcessing"),rule.stopProcessing},
@@ -799,6 +802,10 @@ bool TerminalSession::validRegexOutputPattern(const QString &pattern) const
 {
     return !privatePane()&&WorkflowStore::validWatchPattern(pattern);
 }
+bool TerminalSession::validRegexOutputJobFilter(const QString &jobName) const
+{
+    return !privatePane()&&WorkflowStore::validWatchJobFilter(jobName);
+}
 bool TerminalSession::testRegexOutputRule(const QString &pattern,const QString &sample) const
 {
     if(privatePane()||!WorkflowStore::validWatchPattern(pattern)||sample.toUtf8().size()>MaxRegexWatchLine)return false;
@@ -816,16 +823,18 @@ bool TerminalSession::addRegexOutputRule(const QString &name,const QString &patt
 }
 
 bool TerminalSession::addConfiguredRegexOutputRule(const QString &name,const QString &pattern,bool repeat,
-    const QString &action,const QString &valueTemplate,const QString &variableName,bool stopProcessing)
+    const QString &action,const QString &valueTemplate,const QString &variableName,bool stopProcessing,
+    bool instant,const QString &jobFilter)
 {
     if(privatePane()||state()!=State::Running||m_outputRules.size()>=8||!WorkflowStore::validName(name)
-       ||!WorkflowStore::validWatchPattern(pattern)||!WorkflowStore::validWatchAction(action,valueTemplate,variableName))return false;
+       ||!WorkflowStore::validWatchPattern(pattern)||!WorkflowStore::validWatchJobFilter(jobFilter)
+       ||!WorkflowStore::validWatchAction(action,valueTemplate,variableName))return false;
     auto expression=regexWatchExpression(pattern);
     if(!expression.isValid())return false;
     m_outputRules.append(OutputRule{.id=QUuid::createUuid().toString(QUuid::WithoutBraces),.name=name,
         .terms={},.pattern=pattern,.expression=std::move(expression),.mode=QStringLiteral("any"),
         .action=action,.valueTemplate=valueTemplate,.variableName=variableName,.stopProcessing=stopProcessing,
-        .repeat=repeat,.regex=true});
+        .repeat=repeat,.regex=true,.instant=instant,.jobFilter=jobFilter});
     resetWatchProgress();
     if(!m_ruleClock.isValid())m_ruleClock.start();
     refreshOutputWatchSilence();
@@ -969,6 +978,7 @@ void TerminalSession::resetWatchProgress()
     for(auto &rule:m_outputRules){
         rule.starts=QList<qint64>(rule.terms.size(),-1);
         rule.ends=QList<qint64>(rule.terms.size(),-1);
+        rule.instantFiredLine=false;
     }
 }
 
@@ -1023,6 +1033,10 @@ void TerminalSession::matchOutputRules(const QByteArray &bytes)
     if (privatePane() || state() != State::Running || !textRuleArmed || bytes.isEmpty()) return;
     constexpr qsizetype maxChunk=65536;
     const qint64 now=m_ruleClock.elapsed();
+    const bool needsForegroundName=std::any_of(m_outputRules.cbegin(),m_outputRules.cend(),[](const OutputRule &rule){
+        return rule.regex&&rule.armed&&!rule.jobFilter.isEmpty();
+    });
+    const QString foregroundName=needsForegroundName?foregroundCommandName():QString{};
     struct Match { bool matched{}; QStringList captures; QString line; };
     QVector<Match> matches(m_outputRules.size());
     QList<int> regexChecks(m_outputRules.size(),0);
@@ -1030,7 +1044,8 @@ void TerminalSession::matchOutputRules(const QByteArray &bytes)
     bool notificationRequested=false;
     QString notificationBody;
     const auto eligible=[&](const OutputRule &rule){
-        return rule.armed&&!(rule.lastAlert>=0&&now-rule.lastAlert<5000);
+        return rule.armed&&!(rule.lastAlert>=0&&now-rule.lastAlert<5000)
+            &&(rule.jobFilter.isEmpty()||QString::compare(rule.jobFilter,foregroundName,Qt::CaseInsensitive)==0);
     };
     // Keep matching bounded while collecting one decision per rule. Actions
     // are applied afterward in the user's visible priority order.
@@ -1055,17 +1070,36 @@ void TerminalSession::matchOutputRules(const QByteArray &bytes)
             if(byte=='\n'){
                 for(qsizetype index=0;index<m_outputRules.size();++index){
                     const auto &rule=m_outputRules[index];
-                    if(!rule.regex||matches[index].matched||!eligible(rule))continue;
+                    if(!rule.regex||matches[index].matched||!eligible(rule)
+                        ||(rule.instant&&rule.instantFiredLine))continue;
                     if(m_ruleLineOverflowed||regexChecks[index]>=MaxRegexWatchLinesPerFeed){++m_outputRules[index].skipped;continue;}
                     ++regexChecks[index];
                     const auto captures=regexWatchCaptures(rule.expression,m_ruleLine);
-                    if(!captures.isEmpty())matches[index]={true,captures,
-                        rule.action==QStringLiteral("capture-output")?QString::fromUtf8(m_ruleLine):QString{}};
+                    if(!captures.isEmpty()){
+                        matches[index]={true,captures,
+                            rule.action==QStringLiteral("capture-output")?QString::fromUtf8(m_ruleLine):QString{}};
+                        if(rule.instant)m_outputRules[index].instantFiredLine=true;
+                    }
                 }
                 m_ruleLine.clear();m_ruleLineOverflowed=false;
+                for(auto &rule:m_outputRules)rule.instantFiredLine=false;
             }else if(!m_ruleLineOverflowed){
                 if(m_ruleLine.size()<MaxRegexWatchLine)m_ruleLine.append(byte);
                 else {m_ruleLine.clear();m_ruleLineOverflowed=true;}
+            }
+        }
+        if(!m_ruleLineOverflowed){
+            for(qsizetype index=0;index<m_outputRules.size();++index){
+                auto &rule=m_outputRules[index];
+                if(!rule.regex||!rule.instant||rule.instantFiredLine||matches[index].matched||!eligible(rule))continue;
+                if(regexChecks[index]>=MaxRegexWatchLinesPerFeed){++rule.skipped;continue;}
+                ++regexChecks[index];
+                const auto captures=regexWatchCaptures(rule.expression,m_ruleLine);
+                if(!captures.isEmpty()){
+                    matches[index]={true,captures,
+                        rule.action==QStringLiteral("capture-output")?QString::fromUtf8(m_ruleLine):QString{}};
+                    rule.instantFiredLine=true;
+                }
             }
         }
     }

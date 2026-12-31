@@ -114,7 +114,8 @@ public:
     Q_INVOKABLE bool saveOutputWatchRecipe(const QString &name, const QString &phrase, bool repeat, const QString &revision);
     Q_INVOKABLE bool saveRegexWatchRecipe(const QString &name, const QString &pattern, bool repeat, const QString &revision);
     Q_INVOKABLE bool saveConfiguredRegexWatchRecipe(const QString &name, const QString &pattern, bool repeat,
-        const QString &action, const QString &valueTemplate, const QString &variableName, bool stopProcessing, const QString &revision);
+        const QString &action, const QString &valueTemplate, const QString &variableName, bool stopProcessing, const QString &revision,
+        bool instant = false, const QString &jobFilter = {});
     Q_INVOKABLE bool removeOutputWatchRecipe(const QString &name, const QString &revision);
     Q_INVOKABLE bool addComposedOutputRule(const QString &name, const QStringList &terms, const QString &mode, bool repeat);
     Q_INVOKABLE bool testComposedOutputRule(const QStringList &terms, const QString &mode, const QString &sample) const;
@@ -128,10 +129,12 @@ public:
     Q_INVOKABLE bool armOutputRule(const QString &id, bool enabled);
     Q_INVOKABLE bool testOutputRule(const QString &phrase, const QString &sample) const;
     Q_INVOKABLE bool validRegexOutputPattern(const QString &pattern) const;
+    Q_INVOKABLE bool validRegexOutputJobFilter(const QString &jobName) const;
     Q_INVOKABLE bool testRegexOutputRule(const QString &pattern, const QString &sample) const;
     Q_INVOKABLE bool addRegexOutputRule(const QString &name, const QString &pattern, bool repeat);
     Q_INVOKABLE bool addConfiguredRegexOutputRule(const QString &name, const QString &pattern, bool repeat,
-        const QString &action, const QString &valueTemplate, const QString &variableName, bool stopProcessing);
+        const QString &action, const QString &valueTemplate, const QString &variableName, bool stopProcessing,
+        bool instant = false, const QString &jobFilter = {});
     Q_INVOKABLE bool addConfiguredComposedOutputRule(const QString &name, const QStringList &terms, const QString &mode, bool repeat,
         const QString &action, const QString &valueTemplate, const QString &variableName, bool stopProcessing);
     Q_INVOKABLE bool addConfiguredEventOutputRule(const QString &name,const QString &eventType,const QString &eventFilter,bool repeat,
@@ -322,6 +325,9 @@ private:
         QList<qint64> starts{}, ends{};
         bool repeat{};
         bool regex{};
+        bool instant{};
+        bool instantFiredLine{};
+        QString jobFilter;
         bool armed{true};
         quint64 alerts{};
         quint64 skipped{};

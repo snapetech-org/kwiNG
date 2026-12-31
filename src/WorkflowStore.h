@@ -33,6 +33,7 @@ constexpr qsizetype MaxText = 16384;
 [[nodiscard]] bool validText(const QString &text);
 [[nodiscard]] bool validWatchPhrase(const QString &phrase);
 [[nodiscard]] bool validWatchPattern(const QString &pattern);
+[[nodiscard]] bool validWatchJobFilter(const QString &jobName);
 [[nodiscard]] bool validWatchConditions(const QStringList &phrases, const QString &mode);
 [[nodiscard]] bool validWatchAction(const QString &action, const QString &valueTemplate, const QString &variableName);
 [[nodiscard]] bool validWatchEvent(const QString &eventType, const QString &eventFilter);
@@ -49,7 +50,8 @@ constexpr qsizetype MaxText = 16384;
 [[nodiscard]] bool saveOutputWatchRecipe(const QString &name, const QString &phrase, bool repeat, const QString &revision);
 [[nodiscard]] bool saveRegexWatchRecipe(const QString &name, const QString &pattern, bool repeat, const QString &revision);
 [[nodiscard]] bool saveRegexWatchRecipe(const QString &name, const QString &pattern, bool repeat, const QString &action,
-    const QString &valueTemplate, const QString &variableName, bool stopProcessing, const QString &revision);
+    const QString &valueTemplate, const QString &variableName, bool stopProcessing, const QString &revision,
+    bool instant = false, const QString &jobFilter = {});
 [[nodiscard]] bool saveEventWatchRecipe(const QString &name,const QString &eventType,const QString &eventFilter,bool repeat,
     const QString &action,const QString &valueTemplate,const QString &variableName,bool stopProcessing,const QString &revision);
 [[nodiscard]] bool removeOutputWatchRecipe(const QString &name, const QString &revision);

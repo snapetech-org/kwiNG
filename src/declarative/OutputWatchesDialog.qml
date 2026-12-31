@@ -90,7 +90,8 @@ Controls.Dialog {
         if (!target) return false;
         if (eventMode) return target.validOutputWatchEvent(eventTypeField.currentValue, eventFilterField.text);
         if (phraseField.text.length === 0) return false;
-        return !regexMode || target.validRegexOutputPattern(phraseField.text);
+        return !regexMode || (target.validRegexOutputPattern(phraseField.text)
+            && target.validRegexOutputJobFilter(jobFilterField.text.trim()));
     }
     function validActionDefinition(): bool {
         if (!target || !target.validOutputWatchAction(actionMode.currentValue, actionValue.text, variableNameField.text)) return false;
@@ -190,6 +191,8 @@ Controls.Dialog {
         actionValue.text = action.valueTemplate ?? "";
         variableNameField.text = action.variableName ?? "";
         stopProcessing.checked = action.stopProcessing ?? false;
+        instantWatch.checked = recipe.instant ?? false;
+        jobFilterField.text = recipe.jobFilter ?? "";
         testField.clear();
         message = KI18n.i18nc("@info", "Recipe loaded for review. It is not armed.");
     }
@@ -201,7 +204,7 @@ Controls.Dialog {
             ? target.saveConfiguredEventWatchRecipe(name,eventTypeField.currentValue,eventFilterField.text,repeatWatch.checked,
                 actionMode.currentValue,actionValue.text,variableNameField.text,stopProcessing.checked,revision)
             : regexMode ? target.saveConfiguredRegexWatchRecipe(name, phraseField.text, repeatWatch.checked, actionMode.currentValue,
-                actionValue.text, variableNameField.text, stopProcessing.checked, revision)
+                actionValue.text, variableNameField.text, stopProcessing.checked, revision, instantWatch.checked, jobFilterField.text.trim())
             : target.saveConfiguredComposedOutputWatchRecipe(name, selectedTerms(), condition(), repeatWatch.checked,
                 actionMode.currentValue, actionValue.text, variableNameField.text, stopProcessing.checked, revision);
         if (ok) refreshRecipes();
@@ -228,6 +231,8 @@ Controls.Dialog {
         actionValue.clear();
         variableNameField.clear();
         stopProcessing.checked = false;
+        instantWatch.checked = false;
+        jobFilterField.clear();
         refresh();
         refreshRecipes();
     }
@@ -257,6 +262,8 @@ Controls.Dialog {
         actionValue.clear();
         variableNameField.clear();
         stopProcessing.checked = false;
+        instantWatch.checked = false;
+        jobFilterField.clear();
         message = "";
     }
     Connections {
@@ -350,7 +357,7 @@ Controls.Dialog {
         Controls.Label {
             Layout.fillWidth: true
             wrapMode: Text.WordWrap
-            text: KI18n.i18nc("@info", "Watch literal phrases in new incoming bytes, use a bounded regular expression at line end, or react to session events: prompts, tracked command completion or failure, custom OSC identifiers and DCS/APC/PM/SOS strings, directory and SSH identity changes, foreground jobs, long-running commands, idle and resumed activity, bells, notifications, progress, kwiNG session variables, iTerm OSC 1337 SetUserVar updates, and session end. Event data can be filtered with a bounded regular expression; custom OSC filters match the identifier and expose payload as {1}. Control-string filters match a family-prefixed sequence such as DCS:q;item and expose family as {0} and payload as {1}. Long-running filters use seconds and can add a command-name regex after a semicolon. Idle and command thresholds use seconds. Adding a prompt, command or long-running-command watch starts metadata-only command tracking; shell marks must still be available. Session-ended watches can notify only. Rules can notify, ring the terminal bell, set a pane title, tab status or color, create a named mark, highlight matched text or its visible line from regex watches, set a session variable, capture output, or prepare text for review. Prepared text stays in this pane until you inspect it and explicitly insert it into the current terminal input without sending Enter. Captures, highlights and pending text are bounded and clear on private mode or session end. Recipes store definitions only, never sampled output.")
+            text: KI18n.i18nc("@info", "Watch literal phrases in new incoming bytes, use a bounded regular expression at line end or immediately as it matches, or react to session events: prompts, tracked command completion or failure, custom OSC identifiers and DCS/APC/PM/SOS strings, directory and SSH identity changes, foreground jobs, long-running commands, idle and resumed activity, bells, notifications, progress, kwiNG session variables, iTerm OSC 1337 SetUserVar updates, and session end. Regex watches can be gated to an exact foreground job name, matched without case sensitivity. Event data can be filtered with a bounded regular expression; custom OSC filters match the identifier and expose payload as {1}. Control-string filters match a family-prefixed sequence such as DCS:q;item and expose family as {0} and payload as {1}. Long-running filters use seconds and can add a command-name regex after a semicolon. Idle and command thresholds use seconds. Adding a prompt, command or long-running-command watch starts metadata-only command tracking; shell marks must still be available. Session-ended watches can notify only. Rules can notify, ring the terminal bell, set a pane title, tab status or color, create a named mark, highlight matched text or its visible line from regex watches, set a session variable, capture output, or prepare text for review. Prepared text stays in this pane until you inspect it and explicitly insert it into the current terminal input without sending Enter. Captures, highlights and pending text are bounded and clear on private mode or session end. Recipes store definitions only, never sampled output.")
         }
         Controls.ScrollView {
             Layout.fillWidth: true
@@ -403,6 +410,8 @@ Controls.Dialog {
                                 + " · " + (ruleItem.modelData.armed ? KI18n.i18nc("@info", "Armed") : KI18n.i18nc("@info", "Disarmed"))
                                 + " · " + KI18n.i18nc("@info", "%1 alert(s)", ruleItem.modelData.alerts)
                                 + (ruleItem.modelData.skipped > 0 ? " · " + KI18n.i18nc("@info", "%1 line(s) skipped by bounds", ruleItem.modelData.skipped) : "")
+                                + (ruleItem.modelData.instant ? " · " + KI18n.i18nc("@info", "Instant") : "")
+                                + (ruleItem.modelData.jobFilter ? " · " + KI18n.i18nc("@info", "Job: %1", ruleItem.modelData.jobFilter) : "")
                                 + (ruleItem.modelData.lastMatched ? " · " + ruleItem.modelData.lastMatched : "")
                         }
                     }
@@ -750,6 +759,21 @@ Controls.Dialog {
                 : KI18n.i18nc("@info:placeholder", "Literal phrase to find")
             Accessible.name: placeholderText
         }
+        Controls.CheckBox {
+            id: instantWatch
+            objectName: "outputWatchInstant"
+            visible: dialog.regexMode
+            text: KI18n.i18nc("@option:check", "Instant (match before newline)")
+        }
+        Controls.TextField {
+            id: jobFilterField
+            objectName: "outputWatchJobFilter"
+            visible: dialog.regexMode
+            Layout.fillWidth: true
+            maximumLength: 128
+            placeholderText: KI18n.i18nc("@info:placeholder", "Optional exact foreground job name, case-insensitive")
+            Accessible.name: placeholderText
+        }
         Controls.ComboBox {
             id: conditionMode
             objectName: "watchCondition"
@@ -863,7 +887,8 @@ Controls.Dialog {
                         ? dialog.target.addConfiguredEventOutputRule(nameField.text.trim(), eventTypeField.currentValue, eventFilterField.text,
                             repeatWatch.checked, actionMode.currentValue, actionValue.text, variableNameField.text, stopProcessing.checked)
                         : dialog.regexMode ? dialog.target.addConfiguredRegexOutputRule(nameField.text.trim(), phraseField.text, repeatWatch.checked,
-                            actionMode.currentValue, actionValue.text, variableNameField.text, stopProcessing.checked)
+                            actionMode.currentValue, actionValue.text, variableNameField.text, stopProcessing.checked,
+                            instantWatch.checked, jobFilterField.text.trim())
                         : dialog.target.addConfiguredComposedOutputRule(nameField.text.trim(), dialog.selectedTerms(), dialog.condition(), repeatWatch.checked,
                             actionMode.currentValue, actionValue.text, variableNameField.text, stopProcessing.checked);
                     dialog.message = ok ? (dialog.eventMode ? KI18n.i18nc("@info", "Armed and waiting for the selected session event.")
@@ -883,6 +908,8 @@ Controls.Dialog {
                         actionValue.clear();
                         variableNameField.clear();
                         stopProcessing.checked = false;
+                        instantWatch.checked = false;
+                        jobFilterField.clear();
                         dialog.reviewedRecipe = null;
                         recipeBox.currentIndex = -1;
                     }
