@@ -267,19 +267,37 @@ notification-delivery qualification remains open.
 
 ## Implementation slice: ordered output-watch actions
 
-iTerm2 triggers combine a match or session event with an action, optional
-capture substitutions, and a Stop Processing Triggers action. kwiNG now lets a
-user order up to eight bounded literal or regex watches and choose an attention
-notification, pane title, visible tab status, named session-local variable, or
-session-local captured line for a bounded regex match. Regex templates expand
-the full match and capture groups with bounded, single-line output. Stop Processing suppresses lower-priority actions for matches found in the
-same incoming output batch; rule matches are still evaluated within the batch
-budget. Recipes store action definitions but not matched output or runtime
-values. The in-memory capture list holds at most 32 lines and clears with other
-watch effects on private mode and session end. Event-trigger parity, capture
-export and follow-up actions, reviewed Send Text, local command/coprocess
-actions, and parity with iTerm2's full action catalog remain open. [iTerm2 Triggers](https://iterm2.com/documentation-triggers.html)
-documents the action and capture model.
+iTerm2 triggers combine text matches or session events with actions and capture
+substitutions. kwiNG now lets a user order up to eight bounded output or event
+watches. Event sources cover prompt marks, command completion/failure, bounded
+OSC identifier/payload events, directory and SSH identity changes, foreground
+jobs, long-running commands, idle/activity, bell, terminal notifications,
+progress-bar appearance/disappearance, kwiNG session variables, and iTerm2
+OSC 1337 `SetUserVar` updates. OSC event filters match the identifier and
+expose the payload as an action substitution; non-OSC APC/DCS escape families
+remain outside this slice.
+Command and prompt events rely on shell integration marks; long-running command
+thresholds use tracked command duration. Actions include templated attention
+notification, pane title, tab status, named mark with an optional note, named
+session-local variable, and session-local captured output or event data. Regex filters and substitutions are bounded; Stop
+Processing suppresses lower-priority actions for the same event or incoming
+output batch. Recipes save definitions only. Runtime values and the 32-entry
+capture list clear on private mode and session end. Remaining gaps include
+non-OSC custom escape triggers, command-name filters for long-running events,
+other shell-variable protocols, prompt-boundary reporting from a text trigger,
+captured-output export/follow-up, reviewed Send Text,
+safe command/coprocess actions, and the full competitor action catalog. The
+currently implemented action subset is templated notification, capture into
+kwiNG's local bounded list, set title, set tab status, create a named mark, set
+session variable, and stop processing. iTerm2 also lists annotate, dock-icon bounce, input buffering,
+style/highlight changes, prompt-boundary reporting from text, workgroup
+entry/exit, mark folding and naming,
+hyperlink creation, password-manager opening, directory/user/host reporting,
+bell, command/coprocess/silent-coprocess execution, Send Text, profile-setting
+changes, and modal alerts. These remain explicit K41 gaps until kwiNG has a reviewed
+equivalent or the register documents why a capability is intentionally outside
+the product. [iTerm2 Triggers](https://iterm2.com/documentation-triggers.html)
+documents the competitor's event and action catalog.
 
 ## Implementation slice: saved snippet search and choices
 

@@ -4,6 +4,7 @@
 #include "TerminalContext.h"
 #include <QByteArray>
 #include <QElapsedTimer>
+#include <QList>
 #include <QSize>
 #include <QVariantList>
 
@@ -14,6 +15,12 @@ namespace Kwi
 class CommandTimeline
 {
 public:
+    struct CustomEscape {
+        QByteArray identifier;
+        QByteArray payload;
+    };
+    using CustomEscapes = QList<CustomEscape>;
+
     static constexpr qsizetype MaxOutputBytes = 32768;
     static constexpr qsizetype MaxCommandBytes = 4096;
     static constexpr int MaxResults = 32;
@@ -33,7 +40,8 @@ public:
         m_results.first().boundary = true;
         return true;
     }
-    bool feed(const QByteArray &bytes, QSize grid, bool &failed);
+    bool feed(const QByteArray &bytes, QSize grid, bool &failed, bool *promptDetected = nullptr,
+        CustomEscapes *customEscapes = nullptr);
     [[nodiscard]] QVariantList entries() const;
     [[nodiscard]] QVariantMap preview(const QString &id) const;
     bool rename(const QString &id, const QString &label);
@@ -50,7 +58,8 @@ private:
         bool boundary{}, running{true}, captured{}, truncated{}, commandCaptured{}, commandTruncated{};
     };
     void resetParser();
-    bool marker(const QByteArray &token, qsizetype length, QSize grid, bool &failed);
+    bool marker(const QByteArray &token, qsizetype length, QSize grid, bool &failed, bool *promptDetected,
+        CustomEscapes *customEscapes);
     void finish(int status);
     void append(char byte);
     void removeMarker(qsizetype length);

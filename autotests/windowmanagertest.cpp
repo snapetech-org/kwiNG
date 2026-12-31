@@ -1298,7 +1298,14 @@ void WindowManagerTest::workflowDialogs()
         if(item.first==QLatin1String("outputWatchesAction")){
             auto *watchAction=dialog->findChild<QObject *>(QStringLiteral("outputWatchAction"));
             QVERIFY(watchAction);
-            QCOMPARE(watchAction->property("count").toInt(),5);
+            QCOMPARE(watchAction->property("count").toInt(),6);
+            auto *watchType=dialog->findChild<QObject *>(QStringLiteral("outputWatchType"));
+            QVERIFY(watchType);
+            QCOMPARE(watchType->property("count").toInt(),3);
+            auto *eventType=dialog->findChild<QObject *>(QStringLiteral("outputWatchEventType"));
+            QVERIFY(eventType);
+            QCOMPARE(eventType->property("count").toInt(),17);
+            QVERIFY(dialog->findChild<QObject *>(QStringLiteral("outputWatchEventFilter")));
             QVERIFY(dialog->findChild<QObject *>(QStringLiteral("outputWatchActionTemplate")));
             QVERIFY(dialog->findChild<QObject *>(QStringLiteral("outputWatchVariableName")));
             QVERIFY(dialog->findChild<QObject *>(QStringLiteral("outputWatchStopProcessing")));
@@ -1422,6 +1429,28 @@ void WindowManagerTest::workflowDialogs()
             const auto regexRow=std::find_if(savedRows.cbegin(),savedRows.cend(),[&](const QVariant &row){return row.toMap().value(QStringLiteral("name")).toString()==regexName;});
             QVERIFY(regexRow!=savedRows.cend());
             QVERIFY(session->removeOutputWatchRecipe(regexName,regexRow->toMap().value(QStringLiteral("revision")).toString()));
+            const auto eventName=QStringLiteral("Saved directory event");
+            const auto eventFilter=QStringLiteral(R"(^/srv/(.+)$)");
+            QVERIFY(session->saveConfiguredEventWatchRecipe(eventName,QStringLiteral("directory-changed"),eventFilter,false,
+                QStringLiteral("notify"),{}, {},false,{}));
+            QVERIFY(QMetaObject::invokeMethod(dialog,"refreshRecipes"));
+            const auto eventRows=dialog->property("recipes").toList();
+            auto eventIndex=-1;
+            for(qsizetype i=0;i<eventRows.size();++i)if(eventRows.at(i).toMap().value(QStringLiteral("name")).toString()==eventName)eventIndex=int(i);
+            QVERIFY(eventIndex>=0);
+            QVERIFY(QMetaObject::invokeMethod(dialog,"loadRecipe",Q_ARG(int,eventIndex)));
+            QCOMPARE(watchType->property("currentIndex").toInt(),2);
+            auto *eventType=dialog->findChild<QObject *>(QStringLiteral("outputWatchEventType"));
+            auto *eventFilterEditor=dialog->findChild<QObject *>(QStringLiteral("outputWatchEventFilter"));
+            QVERIFY(eventType && eventFilterEditor);
+            QCOMPARE(eventType->property("currentValue").toString(),QStringLiteral("directory-changed"));
+            QCOMPARE(eventFilterEditor->property("text").toString(),eventFilter);
+            const auto updatedRows=session->outputWatchRecipes();
+            const auto eventRow=std::find_if(updatedRows.cbegin(),updatedRows.cend(),[&](const QVariant &row){
+                return row.toMap().value(QStringLiteral("name")).toString()==eventName;
+            });
+            QVERIFY(eventRow!=updatedRows.cend());
+            QVERIFY(session->removeOutputWatchRecipe(eventName,eventRow->toMap().value(QStringLiteral("revision")).toString()));
         }
         if (item.first == QLatin1String("consoleToolsAction")) {
             const auto name=QStringLiteral("Test framing");

@@ -119,6 +119,8 @@ public:
     Q_INVOKABLE bool saveComposedOutputWatchRecipe(const QString &name, const QStringList &terms, const QString &mode, bool repeat, const QString &revision);
     Q_INVOKABLE bool saveConfiguredComposedOutputWatchRecipe(const QString &name, const QStringList &terms, const QString &mode,
         bool repeat, const QString &action, const QString &valueTemplate, const QString &variableName, bool stopProcessing, const QString &revision);
+    Q_INVOKABLE bool saveConfiguredEventWatchRecipe(const QString &name,const QString &eventType,const QString &eventFilter,bool repeat,
+        const QString &action,const QString &valueTemplate,const QString &variableName,bool stopProcessing,const QString &revision);
     Q_INVOKABLE bool addOutputRule(const QString &name, const QString &phrase, bool repeat);
     Q_INVOKABLE bool removeOutputRule(const QString &id);
     Q_INVOKABLE bool armOutputRule(const QString &id, bool enabled);
@@ -130,8 +132,11 @@ public:
         const QString &action, const QString &valueTemplate, const QString &variableName, bool stopProcessing);
     Q_INVOKABLE bool addConfiguredComposedOutputRule(const QString &name, const QStringList &terms, const QString &mode, bool repeat,
         const QString &action, const QString &valueTemplate, const QString &variableName, bool stopProcessing);
+    Q_INVOKABLE bool addConfiguredEventOutputRule(const QString &name,const QString &eventType,const QString &eventFilter,bool repeat,
+        const QString &action,const QString &valueTemplate,const QString &variableName,bool stopProcessing);
     Q_INVOKABLE bool moveOutputRule(const QString &id, int direction);
     Q_INVOKABLE bool validOutputWatchAction(const QString &action, const QString &valueTemplate, const QString &variableName) const;
+    Q_INVOKABLE bool validOutputWatchEvent(const QString &eventType,const QString &eventFilter) const;
     [[nodiscard]] QString outputWatchStatus() const { return m_outputWatchStatus; }
     [[nodiscard]] QVariantMap outputWatchUserVariables() const { return privatePane() ? QVariantMap{} : m_outputWatchUserVariables; }
     [[nodiscard]] QVariantList outputWatchCaptures() const { return privatePane() ? QVariantList{} : m_outputWatchCaptures; }
@@ -222,6 +227,9 @@ private:
     bool beginRecording(bool wallClock,int segments=1);
     void finishRecording(bool limited);
     void matchOutputRules(const QByteArray &bytes);
+    void matchEventOutputRules(const QString &eventType,const QString &value,const QString &secondaryValue = {});
+    void handleCustomEscapeSequence(const CommandTimeline::CustomEscape &escape);
+    void refreshOutputWatchSilence();
     void setOutputWatchTitle(const QString &title);
     void setOutputWatchStatus(const QString &status);
     void setOutputWatchUserVariable(const QString &name, const QString &value);
@@ -244,6 +252,11 @@ private:
     QString m_outputWatchStatus;
     QVariantMap m_outputWatchUserVariables;
     QVariantList m_outputWatchCaptures;
+    QString m_lastForegroundCommandName;
+    QString m_lastSshHostName;
+    QString m_lastSshUserName;
+    bool m_progressBarWasVisible{};
+    int m_eventDispatchDepth{};
     std::optional<QString> m_pendingTitle;
     QString m_launchContainerId;
     enum class Attention { Idle, General, Bell };
@@ -282,6 +295,9 @@ private:
         QString pattern;
         QRegularExpression expression;
         QString mode;
+        QString eventType;
+        QString eventFilter;
+        QRegularExpression eventExpression;
         QString action{QStringLiteral("notify")};
         QString valueTemplate;
         QString variableName;
@@ -302,5 +318,7 @@ private:
     qint64 m_ruleBytes{};
     QElapsedTimer m_ruleClock;
     qint64 m_lastRuleNotification{-1};
+    QElapsedTimer m_outputWatchSilenceClock;
+    QTimer m_outputWatchSilenceTimer;
 };
 }

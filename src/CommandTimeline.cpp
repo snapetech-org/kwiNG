@@ -142,8 +142,22 @@ void CommandTimeline::removeMarker(qsizetype length)
     result.streamBytes = actual;
     result.truncated = actual > MaxOutputBytes;
 }
-bool CommandTimeline::marker(const QByteArray &token, qsizetype length, QSize grid, bool &failed)
+bool CommandTimeline::marker(const QByteArray &token, qsizetype length, QSize grid, bool &failed, bool *promptDetected,
+    CustomEscapes *customEscapes)
 {
+    // Surface bounded OSC identifier/payload pairs to event watches. Keep the
+    // parser's existing shell-integration behavior independent of this feed.
+    constexpr qsizetype MaxCustomEscapesPerFeed = 64;
+    if (customEscapes && customEscapes->size() < MaxCustomEscapesPerFeed) {
+        const auto separator = token.indexOf(';');
+        if (separator > 0 && separator <= 64) {
+            const auto identifier = token.first(separator);
+            const bool validIdentifier = std::all_of(identifier.cbegin(), identifier.cend(), [](char ch) {
+                return ch >= 0x21 && ch <= 0x7e && ch != ';';
+            });
+            if (validIdentifier) customEscapes->append(CustomEscape{identifier, token.mid(separator + 1)});
+        }
+    }
     if (token.startsWith("3008;")) {
         const auto event = m_context.consume(std::string_view(token.constData(), token.size()));
         if (!m_enabled) return false;
@@ -179,6 +193,7 @@ bool CommandTimeline::marker(const QByteArray &token, qsizetype length, QSize gr
     if ((!token.startsWith("133;") && !token.startsWith("633;")) || token.size() < 5 || (token.size() > 5 && token.at(5) != ';')) return false;
     const char kind = token.at(4);
     if (kind == 'A') {
+        if (promptDetected) *promptDetected = true;
         m_hasShellMarks = true;
         m_contextCommand.clear();
         const bool active = !m_results.isEmpty() && m_results.first().running;
@@ -260,9 +275,11 @@ bool CommandTimeline::marker(const QByteArray &token, qsizetype length, QSize gr
     }
     return false;
 }
-bool CommandTimeline::feed(const QByteArray &bytes, QSize grid, bool &failed)
+bool CommandTimeline::feed(const QByteArray &bytes, QSize grid, bool &failed, bool *promptDetected,
+    CustomEscapes *customEscapes)
 {
     failed = false;
+    if (promptDetected) *promptDetected = false;
     if (bytes.isEmpty()) return false;
     if (!m_enabled && m_parse == Parse::Ground && !bytes.contains('\x1b')) return false;
     // Preserve bounded memory even for exceptional bulk feeds. A discontinuity is
@@ -290,18 +307,18 @@ bool CommandTimeline::feed(const QByteArray &bytes, QSize grid, bool &failed)
             if (m_oscLength < MaxOscPayloadBytes) ++m_oscLength;
             else m_overflow = true;
             if (ch == '\a') {
-                if (!m_overflow) changed |= marker(m_token, m_oscLength, grid, failed);
+                if (!m_overflow) changed |= marker(m_token, m_oscLength, grid, failed, promptDetected, customEscapes);
                 m_token.clear();
                 m_parse = Parse::Ground;
             } else if (ch == '\x1b') m_parse = Parse::OscEscape;
             else if (ch == '\x18' || ch == '\x1a') m_parse = Parse::Ground;
-            else if (!m_enabled && m_token.size() >= 5 && !m_token.startsWith("3008;")) m_overflow = true;
+            else if (!m_enabled && !customEscapes && m_token.size() >= 5 && !m_token.startsWith("3008;")) m_overflow = true;
             else if (m_token.size() < MaxOscPayloadBytes) m_token.append(ch);
             else m_overflow = true;
             break;
         case Parse::OscEscape:
             if (ch == '\\') {
-                if (!m_overflow) changed |= marker(m_token, m_oscLength + 1, grid, failed);
+                if (!m_overflow) changed |= marker(m_token, m_oscLength + 1, grid, failed, promptDetected, customEscapes);
                 m_token.clear();
                 m_parse = Parse::Ground;
             } else {

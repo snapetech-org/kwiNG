@@ -84,12 +84,27 @@ std::optional<QJsonObject> watchRecipe(const QString &value)
             return std::nullopt;
         }
         if (action.value(QStringLiteral("type")).toString() == QStringLiteral("capture-output")
-            && object.value(QStringLiteral("matchType")).toString() != QStringLiteral("regex")) return std::nullopt;
+            && object.value(QStringLiteral("matchType")).toString() != QStringLiteral("regex")
+            && object.value(QStringLiteral("matchType")).toString() != QStringLiteral("event")) return std::nullopt;
     }
     if(object.contains(QStringLiteral("matchType"))){
-        if(object.size()!=3+(hasAction?1:0)||object.value(QStringLiteral("matchType")).toString()!=QStringLiteral("regex")
-           ||!object.value(QStringLiteral("phrase")).isString()||!validWatchPattern(object.value(QStringLiteral("phrase")).toString()))return std::nullopt;
-        return object;
+        const auto matchType=object.value(QStringLiteral("matchType")).toString();
+        if(matchType==QStringLiteral("regex")){
+            if(object.size()!=3+(hasAction?1:0)||!object.value(QStringLiteral("phrase")).isString()
+               ||!validWatchPattern(object.value(QStringLiteral("phrase")).toString()))return std::nullopt;
+            return object;
+        }
+        if(matchType==QStringLiteral("event")){
+            const auto eventType=object.value(QStringLiteral("eventType")).toString();
+            const auto eventFilter=object.value(QStringLiteral("eventFilter")).toString();
+            if(!hasAction||object.size()!=5||!object.value(QStringLiteral("eventType")).isString()
+               ||!object.value(QStringLiteral("eventFilter")).isString()||!validWatchEvent(eventType,eventFilter)
+               ||(eventType==QStringLiteral("session-ended")
+                   && object.value(QStringLiteral("action")).toObject().value(QStringLiteral("type")).toString()!=QStringLiteral("notify")))
+                return std::nullopt;
+            return object;
+        }
+        return std::nullopt;
     }
     if(!validWatchPhrase(object.value(QStringLiteral("phrase")).toString()))return std::nullopt;
     if(object.size()==2+(hasAction?1:0))return object;
@@ -1211,13 +1226,39 @@ bool validWatchAction(const QString &action,const QString &valueTemplate,const Q
 {
     if(valueTemplate.size()>1024||!validText(valueTemplate)
        ||valueTemplate.contains(QLatin1Char('\n'))||valueTemplate.contains(QLatin1Char('\r')))return false;
-    if(action==QStringLiteral("notify"))return valueTemplate.isEmpty()&&variableName.isEmpty();
+    if(action==QStringLiteral("notify")||action==QStringLiteral("set-mark"))return variableName.isEmpty();
     if(action==QStringLiteral("set-title")||action==QStringLiteral("set-status"))
         return !valueTemplate.isEmpty()&&variableName.isEmpty();
     if(action==QStringLiteral("capture-output"))return valueTemplate.isEmpty()&&variableName.isEmpty();
     if(action!=QStringLiteral("set-variable")||variableName.size()>64)return false;
     static const QRegularExpression namePattern(QStringLiteral(R"(^[A-Za-z_][A-Za-z0-9_.-]{0,63}$)"));
     return namePattern.match(variableName).hasMatch();
+}
+bool validWatchEvent(const QString &eventType,const QString &eventFilter)
+{
+    static const QSet<QString> eventTypes{
+        QStringLiteral("activity-after-idle"),QStringLiteral("bell"),QStringLiteral("command-finished"),QStringLiteral("command-failed"),
+        QStringLiteral("directory-changed"),QStringLiteral("foreground-job-started"),
+        QStringLiteral("foreground-job-ended"),QStringLiteral("host-changed"),QStringLiteral("long-running-command"),
+        QStringLiteral("notification-posted"),QStringLiteral("progress-changed"),QStringLiteral("prompt-detected"),
+        QStringLiteral("custom-escape-sequence"),
+        QStringLiteral("session-ended"),QStringLiteral("silence"),QStringLiteral("user-changed"),QStringLiteral("variable-changed")};
+    if(!eventTypes.contains(eventType))return false;
+    if(eventType==QStringLiteral("activity-after-idle")||eventType==QStringLiteral("silence")){
+        if(eventFilter.isEmpty())return true;
+        bool valid=false;
+        const int seconds=eventFilter.toInt(&valid);
+        return valid&&seconds>=1&&seconds<=3600;
+    }
+    if(eventType==QStringLiteral("long-running-command")){
+        if(eventFilter.isEmpty())return true;
+        bool valid=false;
+        const int seconds=eventFilter.toInt(&valid);
+        return valid&&seconds>=1&&seconds<=3600;
+    }
+    if(eventType==QStringLiteral("bell")||eventType==QStringLiteral("prompt-detected")||eventType==QStringLiteral("session-ended"))
+        return eventFilter.isEmpty();
+    return eventFilter.isEmpty()||validWatchPattern(eventFilter);
 }
 bool saveComposedWatchRecipe(const QString &name,const QStringList &phrases,const QString &mode,bool repeat,const QString &revision)
 {
@@ -1259,6 +1300,18 @@ bool saveRegexWatchRecipe(const QString &name,const QString &pattern,bool repeat
         {QStringLiteral("variableName"),variableName},{QStringLiteral("stopProcessing"),stopProcessing}};
     return saveRecipe(Kind::OutputWatchRecipes,name,{{QStringLiteral("matchType"),QStringLiteral("regex")},
         {QStringLiteral("phrase"),pattern},{QStringLiteral("repeat"),repeat},{QStringLiteral("action"),actionObject}},revision);
+}
+
+bool saveEventWatchRecipe(const QString &name,const QString &eventType,const QString &eventFilter,bool repeat,
+    const QString &action,const QString &valueTemplate,const QString &variableName,bool stopProcessing,const QString &revision)
+{
+    if(!validWatchEvent(eventType,eventFilter)||!validWatchAction(action,valueTemplate,variableName)
+       ||(eventType==QStringLiteral("session-ended")&&action!=QStringLiteral("notify")))return false;
+    const QJsonObject actionObject{{QStringLiteral("type"),action},{QStringLiteral("valueTemplate"),valueTemplate},
+        {QStringLiteral("variableName"),variableName},{QStringLiteral("stopProcessing"),stopProcessing}};
+    return saveRecipe(Kind::OutputWatchRecipes,name,{{QStringLiteral("matchType"),QStringLiteral("event")},
+        {QStringLiteral("eventType"),eventType},{QStringLiteral("eventFilter"),eventFilter},{QStringLiteral("repeat"),repeat},
+        {QStringLiteral("action"),actionObject}},revision);
 }
 
 bool removeOutputWatchRecipe(const QString &name, const QString &revision)

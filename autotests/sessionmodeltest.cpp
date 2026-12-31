@@ -971,7 +971,8 @@ void TabModelTest::outputRulePrivacyAndCooldown()
     QVERIFY(!session->removeOutputWatchRecipe(recipeName, revision));
     QVERIFY(session->testOutputRule(QStringLiteral("MATCH"), QStringLiteral("xMATCHy")));
     QVERIFY(!session->testOutputRule(QStringLiteral("MATCH"), QStringLiteral("match")));
-    QVERIFY(session->addOutputRule(QStringLiteral("once"), QStringLiteral("KWI_RULE_MATCH"), false));
+    QVERIFY(session->addConfiguredComposedOutputRule(QStringLiteral("once"),{QStringLiteral("KWI_RULE_MATCH")},
+        QStringLiteral("any"),false,QStringLiteral("notify"),QStringLiteral("Matched {0}"),{},false));
     QVERIFY(session->addOutputRule(QStringLiteral("repeat"), QStringLiteral("KWI_RULE_MATCH"), true));
     QSignalSpy notifications(session, &Session::notificationRequested);
     session->feed("KWI_RULE_");
@@ -982,6 +983,7 @@ void TabModelTest::outputRulePrivacyAndCooldown()
     QVERIFY(!rules.at(0).toMap().value(QStringLiteral("armed")).toBool());
     QVERIFY(rules.at(1).toMap().value(QStringLiteral("armed")).toBool());
     QCOMPARE(notifications.size(), 1);
+    QCOMPARE(notifications.last().at(1).toString(),QStringLiteral("Matched KWI_RULE_MATCH"));
     session->feed("KWI_RULE_MATCH");
     QCOMPARE(session->outputRules().at(1).toMap().value(QStringLiteral("alerts")).toULongLong(), 1ULL);
     session->setPrivatePane(true);
@@ -1110,6 +1112,110 @@ void TabModelTest::outputRulePrivacyAndCooldown()
     QVERIFY(!capturedLine.contains(QChar(0x1b)));
     QCOMPARE(capturedLine,QStringLiteral("build error: 503 [31m"));
     QCOMPARE(session->outputRules().at(0).toMap().value(QStringLiteral("alerts")).toInt(),1);
+    for(const auto &entry:session->outputRules())session->removeOutputRule(entry.toMap().value(QStringLiteral("id")).toString());
+
+    const auto directoryPattern=QStringLiteral(R"(^/srv/(.+)$)");
+    QVERIFY(session->validOutputWatchEvent(QStringLiteral("directory-changed"),directoryPattern));
+    QVERIFY(session->validOutputWatchEvent(QStringLiteral("silence"),QStringLiteral("30")));
+    QVERIFY(!session->validOutputWatchEvent(QStringLiteral("silence"),QStringLiteral("0")));
+    QVERIFY(!session->validOutputWatchEvent(QStringLiteral("unknown-event"),{}));
+    QVERIFY(session->saveConfiguredEventWatchRecipe(QStringLiteral("Directory recipe"),QStringLiteral("directory-changed"),
+        directoryPattern,false,QStringLiteral("set-variable"),QStringLiteral("cwd-{1}"),QStringLiteral("event.cwd"),false,{}));
+    const auto eventRecipes=session->outputWatchRecipes();
+    const auto eventRecipe=std::find_if(eventRecipes.cbegin(),eventRecipes.cend(),[](const QVariant &entry){
+        return entry.toMap().value(QStringLiteral("name")).toString()==QStringLiteral("Directory recipe");
+    });
+    QVERIFY(eventRecipe!=eventRecipes.cend());
+    QCOMPARE(eventRecipe->toMap().value(QStringLiteral("matchType")).toString(),QStringLiteral("event"));
+    QCOMPARE(eventRecipe->toMap().value(QStringLiteral("eventType")).toString(),QStringLiteral("directory-changed"));
+    QVERIFY(!session->saveConfiguredEventWatchRecipe(QStringLiteral("Invalid end action"),QStringLiteral("session-ended"),{},false,
+        QStringLiteral("set-title"),QStringLiteral("Ended"),{},false,{}));
+    QVERIFY(session->addConfiguredEventOutputRule(QStringLiteral("Directory variable"),QStringLiteral("directory-changed"),
+        directoryPattern,false,QStringLiteral("set-variable"),QStringLiteral("cwd-{1}"),QStringLiteral("event.cwd"),false));
+    QVERIFY(session->addConfiguredEventOutputRule(QStringLiteral("Directory capture"),QStringLiteral("directory-changed"),
+        directoryPattern,false,QStringLiteral("capture-output"),{}, {},false));
+    Q_EMIT session->workingDirectoryChanged(QStringLiteral("/srv/build"));
+    QCOMPARE(session->outputWatchUserVariables().value(QStringLiteral("event.cwd")).toString(),QStringLiteral("cwd-build"));
+    QCOMPARE(session->outputWatchCaptures().first().toMap().value(QStringLiteral("line")).toString(),QStringLiteral("/srv/build"));
+    QVERIFY(session->addConfiguredEventOutputRule(QStringLiteral("Bell mark"),QStringLiteral("bell"),{},false,
+        QStringLiteral("set-mark"),QStringLiteral("Bell note {0}"),{},true));
+    QVERIFY(session->addConfiguredEventOutputRule(QStringLiteral("Suppressed bell action"),QStringLiteral("bell"),{},false,
+        QStringLiteral("set-variable"),QStringLiteral("should-not-run"),QStringLiteral("event.bell.suppressed"),false));
+    Q_EMIT session->bell();
+    QCOMPARE(session->marks().last().toMap().value(QStringLiteral("name")).toString(),QStringLiteral("Bell mark"));
+    QCOMPARE(session->marks().last().toMap().value(QStringLiteral("note")).toString(),QStringLiteral("Bell note bell"));
+    QVERIFY(!session->outputWatchUserVariables().contains(QStringLiteral("event.bell.suppressed")));
+    QVERIFY(session->addConfiguredEventOutputRule(QStringLiteral("Prompt detected"),QStringLiteral("prompt-detected"),{},false,
+        QStringLiteral("set-variable"),QStringLiteral("seen"),QStringLiteral("event.prompt"),false));
+    QVERIFY(session->commandTracking());
+    session->feed(QByteArray("\x1b]133;A\a"));
+    QCOMPARE(session->outputWatchUserVariables().value(QStringLiteral("event.prompt")).toString(),QStringLiteral("seen"));
+    session->stopCommandTracking();
+    QVERIFY(!session->commandTracking());
+    QVERIFY(session->validOutputWatchEvent(QStringLiteral("custom-escape-sequence"),QStringLiteral("^1337$")));
+    QVERIFY(!session->validOutputWatchEvent(QStringLiteral("custom-escape-sequence"),QStringLiteral("(")));
+    QVERIFY(session->addConfiguredEventOutputRule(QStringLiteral("Custom OSC"),QStringLiteral("custom-escape-sequence"),
+        QStringLiteral("^1337$"),false,QStringLiteral("set-variable"),QStringLiteral("id-{0}-payload-{1}"),
+        QStringLiteral("event.custom-osc"),false));
+    QVERIFY(session->addConfiguredEventOutputRule(QStringLiteral("Capture custom OSC"),QStringLiteral("custom-escape-sequence"),
+        QStringLiteral("^1337$"),false,QStringLiteral("capture-output"),{}, {},false));
+    session->feed(QByteArray("\x1b]1337;CustomThing=hello\a"));
+    QCOMPARE(session->outputWatchUserVariables().value(QStringLiteral("event.custom-osc")).toString(),
+        QStringLiteral("id-1337-payload-CustomThing=hello"));
+    QCOMPARE(session->outputWatchCaptures().first().toMap().value(QStringLiteral("line")).toString(),
+        QStringLiteral("1337;CustomThing=hello"));
+    QVERIFY(session->addConfiguredEventOutputRule(QStringLiteral("Custom OSC split ST"),QStringLiteral("custom-escape-sequence"),
+        QStringLiteral("^1337$"),false,QStringLiteral("set-variable"),QStringLiteral("payload-{1}"),
+        QStringLiteral("event.custom-osc.st"),false));
+    session->feed(QByteArray("\x1b]1337;split payload"));
+    QVERIFY(!session->outputWatchUserVariables().contains(QStringLiteral("event.custom-osc.st")));
+    session->feed(QByteArray("\x1b\\"));
+    QCOMPARE(session->outputWatchUserVariables().value(QStringLiteral("event.custom-osc.st")).toString(),
+        QStringLiteral("payload-split payload"));
+    for(const auto &entry:session->outputRules())session->removeOutputRule(entry.toMap().value(QStringLiteral("id")).toString());
+    QVERIFY(session->addConfiguredEventOutputRule(QStringLiteral("Shell variable changed"),QStringLiteral("variable-changed"),
+        QStringLiteral(R"(^remote\.token\n(decoded)$)"),false,QStringLiteral("set-variable"),QStringLiteral("seen-{1}"),
+        QStringLiteral("event.shell-variable"),false));
+    session->feed(QByteArray("\x1b]1337;SetUserVar=remote.token=not-base64?\a"));
+    QVERIFY(!session->outputWatchUserVariables().contains(QStringLiteral("event.shell-variable")));
+    session->feed(QByteArray("\x1b]1337;SetUserVar=remote.token=ZGVjb2RlZA==\x1b\\"));
+    QCOMPARE(session->outputWatchUserVariables().value(QStringLiteral("event.shell-variable")).toString(),QStringLiteral("seen-decoded"));
+    for(const auto &entry:session->outputRules())session->removeOutputRule(entry.toMap().value(QStringLiteral("id")).toString());
+    QVERIFY(session->addConfiguredEventOutputRule(QStringLiteral("Command finished"),QStringLiteral("command-finished"),
+        QStringLiteral("^0$"),false,QStringLiteral("set-variable"),QStringLiteral("status-{0}"),QStringLiteral("event.command"),false));
+    session->feed(QByteArray("\x1b]133;C\a\x1b]133;D;0\a"));
+    QCOMPARE(session->outputWatchUserVariables().value(QStringLiteral("event.command")).toString(),QStringLiteral("status-0"));
+    QVERIFY(session->addConfiguredEventOutputRule(QStringLiteral("Command failed"),QStringLiteral("command-failed"),
+        QStringLiteral("^3$"),false,QStringLiteral("set-variable"),QStringLiteral("status-{0}"),QStringLiteral("event.failure"),false));
+    session->feed(QByteArray("\x1b]133;A\a\x1b]133;C\a\x1b]133;D;3\a"));
+    QCOMPARE(session->outputWatchUserVariables().value(QStringLiteral("event.failure")).toString(),QStringLiteral("status-3"));
+    QVERIFY(session->addConfiguredEventOutputRule(QStringLiteral("Long command"),QStringLiteral("long-running-command"),
+        QStringLiteral("1"),false,QStringLiteral("set-variable"),QStringLiteral("long-{0}"),QStringLiteral("event.long"),false));
+    session->feed(QByteArray("\x1b]133;A\a\x1b]133;C\a"));
+    QTRY_VERIFY(session->outputWatchUserVariables().value(QStringLiteral("event.long")).toString().startsWith(QStringLiteral("long-")));
+    for(const auto &entry:session->outputRules())session->removeOutputRule(entry.toMap().value(QStringLiteral("id")).toString());
+    QVERIFY(session->addConfiguredEventOutputRule(QStringLiteral("Progress appeared"),QStringLiteral("progress-changed"),
+        QStringLiteral("^appeared$"),false,QStringLiteral("set-variable"),QStringLiteral("seen"),
+        QStringLiteral("event.progress.appeared"),false));
+    QVERIFY(session->addConfiguredEventOutputRule(QStringLiteral("Progress disappeared"),QStringLiteral("progress-changed"),
+        QStringLiteral("^disappeared$"),false,QStringLiteral("set-variable"),QStringLiteral("seen"),
+        QStringLiteral("event.progress.disappeared"),false));
+    session->feed(QByteArray("\x1b]9;4;1;25\x1b\\"));
+    QCOMPARE(session->outputWatchUserVariables().value(QStringLiteral("event.progress.appeared")).toString(),QStringLiteral("seen"));
+    QVERIFY(!session->outputWatchUserVariables().contains(QStringLiteral("event.progress.disappeared")));
+    session->feed(QByteArray("\x1b]9;4;1;75\x1b\\")); // a percentage change is not an appear/disappear event
+    QCOMPARE(session->outputWatchUserVariables().value(QStringLiteral("event.progress.appeared")).toString(),QStringLiteral("seen"));
+    session->feed(QByteArray("\x1b]9;4;0;0\x1b\\"));
+    QCOMPARE(session->outputWatchUserVariables().value(QStringLiteral("event.progress.disappeared")).toString(),QStringLiteral("seen"));
+    for(const auto &entry:session->outputRules())session->removeOutputRule(entry.toMap().value(QStringLiteral("id")).toString());
+    QVERIFY(session->addConfiguredEventOutputRule(QStringLiteral("Variable changed"),QStringLiteral("variable-changed"),
+        QStringLiteral(R"(^watch\.source\n(.+)$)"),false,QStringLiteral("set-variable"),QStringLiteral("seen-{1}"),
+        QStringLiteral("event.variable"),false));
+    QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Set source variable"),QStringLiteral("SOURCE_VALUE"),false,
+        QStringLiteral("set-variable"),QStringLiteral("input-value"),QStringLiteral("watch.source"),false));
+    session->feed(QByteArray("SOURCE_VALUE\r\n"));
+    QCOMPARE(session->outputWatchUserVariables().value(QStringLiteral("event.variable")).toString(),QStringLiteral("seen-input-value"));
+    QVERIFY(session->removeOutputWatchRecipe(QStringLiteral("Directory recipe"),eventRecipe->toMap().value(QStringLiteral("revision")).toString()));
     session->setPrivatePane(true);
     QVERIFY(session->outputWatchStatus().isEmpty());
     QVERIFY(session->outputWatchUserVariables().isEmpty());
@@ -1209,6 +1315,8 @@ void TabModelTest::marksAndExitWatch()
     QVERIFY(session->marks().isEmpty());
     session->setExitWatch(3);
     QCOMPARE(session->exitWatch(), 3);
+    QVERIFY(session->addConfiguredEventOutputRule(QStringLiteral("Session end"),QStringLiteral("session-ended"),{},false,
+        QStringLiteral("notify"),{}, {},false));
     QSignalSpy notice(session, &Session::notificationRequested);
     QVERIFY(session->sendInput(QStringLiteral("exit 7\n")));
     QTRY_VERIFY(session->isFinished());
@@ -1216,7 +1324,11 @@ void TabModelTest::marksAndExitWatch()
     QCOMPARE(session->exitWatch(), 0);
     QVERIFY(session->holdOpen());
     QVERIFY(session->attention());
-    QCOMPARE(notice.size(), 1);
+    QCOMPARE(notice.size(), 2);
+    const auto endedRules=session->outputRules();
+    QVERIFY(std::none_of(endedRules.cbegin(),endedRules.cend(),[](const QVariant &row){
+        return row.toMap().value(QStringLiteral("armed")).toBool();
+    }));
     QCOMPARE(model.currentSession(), session);
 }
 

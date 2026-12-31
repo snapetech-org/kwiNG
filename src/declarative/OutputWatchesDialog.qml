@@ -19,14 +19,35 @@ Controls.Dialog {
     property string message: ""
     property string selectedId: ""
     readonly property bool regexMode: watchType.currentIndex === 1
+    readonly property bool eventMode: watchType.currentIndex === 2
     readonly property var selectedRule: rules.find(rule => rule.id === selectedId)
     readonly property int selectedIndex: rules.findIndex(rule => rule.id === selectedId)
+    readonly property var eventOptions: [
+        { label: KI18n.i18nc("@item", "Bell received"), value: "bell" },
+        { label: KI18n.i18nc("@item", "Command finished"), value: "command-finished" },
+        { label: KI18n.i18nc("@item", "Command failed"), value: "command-failed" },
+        { label: KI18n.i18nc("@item", "Custom OSC escape sequence"), value: "custom-escape-sequence" },
+        { label: KI18n.i18nc("@item", "Directory changed"), value: "directory-changed" },
+        { label: KI18n.i18nc("@item", "Foreground job started"), value: "foreground-job-started" },
+        { label: KI18n.i18nc("@item", "Foreground job ended"), value: "foreground-job-ended" },
+        { label: KI18n.i18nc("@item", "Host changed"), value: "host-changed" },
+        { label: KI18n.i18nc("@item", "Long-running command"), value: "long-running-command" },
+        { label: KI18n.i18nc("@item", "Idle (silence)"), value: "silence" },
+        { label: KI18n.i18nc("@item", "Activity after idle"), value: "activity-after-idle" },
+        { label: KI18n.i18nc("@item", "Notification posted"), value: "notification-posted" },
+        { label: KI18n.i18nc("@item", "Progress changed"), value: "progress-changed" },
+        { label: KI18n.i18nc("@item", "Prompt detected"), value: "prompt-detected" },
+        { label: KI18n.i18nc("@item", "Session ended"), value: "session-ended" },
+        { label: KI18n.i18nc("@item", "User changed"), value: "user-changed" },
+        { label: KI18n.i18nc("@item", "Session variable changed"), value: "variable-changed" }
+    ]
     readonly property var actionOptions: [
         { label: KI18n.i18nc("@item", "Post attention notification"), value: "notify" },
         { label: KI18n.i18nc("@item", "Set pane title"), value: "set-title" },
         { label: KI18n.i18nc("@item", "Set tab status"), value: "set-status" },
+        { label: KI18n.i18nc("@item", "Set named mark"), value: "set-mark" },
         { label: KI18n.i18nc("@item", "Set session variable"), value: "set-variable" },
-        { label: KI18n.i18nc("@item", "Capture matching line (regex only)"), value: "capture-output" }
+        { label: KI18n.i18nc("@item", "Capture matching output or event data"), value: "capture-output" }
     ]
     modal: true
     anchors.centerIn: parent
@@ -44,6 +65,20 @@ Controls.Dialog {
     function condition(): string {
         return ["any", "any", "all", "ordered"][conditionMode.currentIndex];
     }
+    function eventLabel(type: string): string {
+        const event = eventOptions.find(option => option.value === type);
+        return event ? event.label : type;
+    }
+    function validMatchDefinition(): bool {
+        if (!target) return false;
+        if (eventMode) return target.validOutputWatchEvent(eventTypeField.currentValue, eventFilterField.text);
+        if (phraseField.text.length === 0) return false;
+        return !regexMode || target.validRegexOutputPattern(phraseField.text);
+    }
+    function validActionDefinition(): bool {
+        if (!target || !target.validOutputWatchAction(actionMode.currentValue, actionValue.text, variableNameField.text)) return false;
+        return !eventMode || eventTypeField.currentValue !== "session-ended" || actionMode.currentValue === "notify";
+    }
     function paneActionReason(): string {
         if (!target) return KI18n.i18nc("@info:accessibility", "Open a terminal pane first.");
         if (target.privatePane) return KI18n.i18nc("@info:accessibility", "Output watches are unavailable in a private pane.");
@@ -54,11 +89,14 @@ Controls.Dialog {
         const paneReason = paneActionReason();
         if (paneReason.length > 0) return paneReason;
         if (nameField.text.trim().length === 0) return KI18n.i18nc("@info:accessibility", "Enter a name for the watch.");
-        if (phraseField.text.length === 0) return KI18n.i18nc("@info:accessibility", "Enter a phrase to watch for.");
-        if (regexMode && !target.validRegexOutputPattern(phraseField.text)) return KI18n.i18nc("@info:accessibility", "Enter a valid bounded regular expression pattern.");
-        if (actionMode.currentValue === "capture-output" && !regexMode) return KI18n.i18nc("@info:accessibility", "Choose bounded regular expression matching to capture a complete line.");
-        if (!target.validOutputWatchAction(actionMode.currentValue, actionValue.text, variableNameField.text))
+        if (!validMatchDefinition()) return eventMode
+            ? KI18n.i18nc("@info:accessibility", "Choose a supported event and valid filter.")
+            : regexMode ? KI18n.i18nc("@info:accessibility", "Enter a valid bounded regular expression pattern.")
+                : KI18n.i18nc("@info:accessibility", "Enter a phrase to watch for.");
+        if (!validActionDefinition())
             return KI18n.i18nc("@info:accessibility", "Check the action template and variable name.");
+        if (actionMode.currentValue === "capture-output" && !eventMode && !regexMode)
+            return KI18n.i18nc("@info:accessibility", "Capture requires a regular expression or session event watch.");
         if (rules.length >= 8) return KI18n.i18nc("@info:accessibility", "This pane already has the maximum of eight watches.");
         return "";
     }
@@ -79,7 +117,10 @@ Controls.Dialog {
         if (!recipe || !target || target.privatePane) return;
         reviewedRecipe = recipe;
         nameField.text = recipe.name;
-        watchType.currentIndex = recipe.matchType === "regex" ? 1 : 0;
+        watchType.currentIndex = recipe.matchType === "regex" ? 1 : recipe.matchType === "event" ? 2 : 0;
+        const eventIndex = dialog.eventOptions.findIndex(option => option.value === recipe.eventType);
+        eventTypeField.currentIndex = eventIndex >= 0 ? eventIndex : 0;
+        eventFilterField.text = recipe.eventFilter ?? "";
         phraseField.text = recipe.phrase;
         const terms = recipe.terms ?? [recipe.phrase];
         conditionMode.currentIndex = terms.length <= 1 ? 0 : recipe.mode === "all" ? 2 : recipe.mode === "ordered" ? 3 : 1;
@@ -98,8 +139,10 @@ Controls.Dialog {
         if (!target || target.privatePane) return;
         const name = nameField.text.trim();
         const revision = reviewedRecipe?.name === name ? reviewedRecipe.revision : "";
-        const ok = regexMode
-            ? target.saveConfiguredRegexWatchRecipe(name, phraseField.text, repeatWatch.checked, actionMode.currentValue,
+        const ok = eventMode
+            ? target.saveConfiguredEventWatchRecipe(name,eventTypeField.currentValue,eventFilterField.text,repeatWatch.checked,
+                actionMode.currentValue,actionValue.text,variableNameField.text,stopProcessing.checked,revision)
+            : regexMode ? target.saveConfiguredRegexWatchRecipe(name, phraseField.text, repeatWatch.checked, actionMode.currentValue,
                 actionValue.text, variableNameField.text, stopProcessing.checked, revision)
             : target.saveConfiguredComposedOutputWatchRecipe(name, selectedTerms(), condition(), repeatWatch.checked,
                 actionMode.currentValue, actionValue.text, variableNameField.text, stopProcessing.checked, revision);
@@ -114,6 +157,8 @@ Controls.Dialog {
         nameField.clear();
         watchType.currentIndex = 0;
         phraseField.clear();
+        eventTypeField.currentIndex = 0;
+        eventFilterField.clear();
         conditionMode.currentIndex = 0;
         extraTerms.clear();
         testField.clear();
@@ -135,6 +180,8 @@ Controls.Dialog {
         nameField.clear();
         watchType.currentIndex = 0;
         phraseField.clear();
+        eventTypeField.currentIndex = 0;
+        eventFilterField.clear();
         conditionMode.currentIndex = 0;
         extraTerms.clear();
         testField.clear();
@@ -160,7 +207,7 @@ Controls.Dialog {
         Controls.Label {
             Layout.fillWidth: true
             wrapMode: Text.WordWrap
-            text: KI18n.i18nc("@info", "Watch literal phrases in new incoming bytes, including echoed input, or use a bounded regular expression matched at line end (maximum 4 KiB per line, bounded engine steps, 64 checked lines per incoming batch). Rules can post an attention notification, set a pane title, set tab status, set a session-local variable, or capture a matching regex line. Templates use {0} for the complete regex match and {1}–{9} for capture groups. Stop Processing suppresses lower-priority actions in the same incoming batch. Variables appear in Session Details, and captured lines appear below; captured lines are bounded to 32 entries and clear on private mode or session end. Recipes store patterns and action text only, never sampled output.")
+            text: KI18n.i18nc("@info", "Watch literal phrases in new incoming bytes, use a bounded regular expression at line end, or react to session events: prompts, tracked command completion or failure, custom OSC identifier/payload pairs, directory and SSH identity changes, foreground jobs, long-running commands, idle and resumed activity, bells, notifications, progress, kwiNG session variables, iTerm OSC 1337 SetUserVar updates, and session end. Event data can be filtered with a bounded regular expression; custom OSC filters match the identifier and expose payload as {1}. Idle and command thresholds use seconds. Adding a prompt, command or long-running-command watch starts metadata-only command tracking; shell marks must still be available. Session-ended watches can notify only. Rules can post an attention notification, set a pane title, set tab status, create a named mark with an optional note, set a session-local variable, or capture a matching regex line or event data. Notification and mark-note templates use {0} for the full match and {1}–{9} for regex captures. Stop Processing suppresses lower-priority actions for the same event or incoming batch. Variables appear in Session Details, and captures appear below; captures are bounded to 32 entries and clear on private mode or session end. Recipes store patterns and action text only, never sampled output.")
         }
         Controls.ScrollView {
             Layout.fillWidth: true
@@ -174,7 +221,7 @@ Controls.Dialog {
                     id: ruleItem
                     Accessible.name: modelData.name
                     Accessible.description: (modelData.armed ? KI18n.i18nc("@info", "Armed") : KI18n.i18nc("@info", "Disarmed"))
-                        + (modelData.stopProcessing ? " · " + KI18n.i18nc("@info", "Stops lower-priority actions in this batch") : "")
+                        + (modelData.stopProcessing ? " · " + KI18n.i18nc("@info", "Stops lower-priority actions for this match") : "")
                     required property var modelData
                     width: ListView.view.width
                     highlighted: dialog.selectedId === modelData.id
@@ -192,15 +239,20 @@ Controls.Dialog {
                             elide: Text.ElideRight
                             text: ruleItem.modelData.action === "set-title" ? KI18n.i18nc("@info", "Set pane title")
                                 : ruleItem.modelData.action === "set-status" ? KI18n.i18nc("@info", "Set tab status")
+                                : ruleItem.modelData.action === "set-mark" ? KI18n.i18nc("@info", "Set named mark")
                                 : ruleItem.modelData.action === "set-variable" ? KI18n.i18nc("@info", "Set variable %1", ruleItem.modelData.variableName)
-                                : ruleItem.modelData.action === "capture-output" ? KI18n.i18nc("@info", "Capture matching line")
+                                : ruleItem.modelData.action === "capture-output" ? KI18n.i18nc("@info", "Capture matching line or event data")
                                 : KI18n.i18nc("@info", "Post attention notification")
                         }
                         Controls.Label {
                             Layout.fillWidth: true
                             textFormat: Text.PlainText
                             elide: Text.ElideRight
-                            text: (ruleItem.modelData.armed ? KI18n.i18nc("@info", "Armed") : KI18n.i18nc("@info", "Disarmed"))
+                            text: (ruleItem.modelData.matchType === "event"
+                                ? dialog.eventLabel(ruleItem.modelData.eventType)
+                                    + (ruleItem.modelData.eventFilter.length > 0 ? " · " + ruleItem.modelData.eventFilter : "")
+                                : (ruleItem.modelData.terms ?? [ruleItem.modelData.phrase]).join(" · "))
+                                + " · " + (ruleItem.modelData.armed ? KI18n.i18nc("@info", "Armed") : KI18n.i18nc("@info", "Disarmed"))
                                 + " · " + KI18n.i18nc("@info", "%1 alert(s)", ruleItem.modelData.alerts)
                                 + (ruleItem.modelData.skipped > 0 ? " · " + KI18n.i18nc("@info", "%1 line(s) skipped by bounds", ruleItem.modelData.skipped) : "")
                                 + (ruleItem.modelData.lastMatched ? " · " + ruleItem.modelData.lastMatched : "")
@@ -252,7 +304,10 @@ Controls.Dialog {
                 Layout.fillWidth: true
                 textFormat: Text.PlainText
                 elide: Text.ElideRight
-                text: dialog.selectedRule ? (dialog.selectedRule.terms ?? [dialog.selectedRule.phrase]).join(" · ") : ""
+                text: !dialog.selectedRule ? "" : dialog.selectedRule.matchType === "event"
+                    ? dialog.eventLabel(dialog.selectedRule.eventType)
+                        + (dialog.selectedRule.eventFilter.length > 0 ? " · " + dialog.selectedRule.eventFilter : "")
+                    : (dialog.selectedRule.terms ?? [dialog.selectedRule.phrase]).join(" · ")
             }
         }
         RowLayout {
@@ -345,16 +400,17 @@ Controls.Dialog {
             Controls.Button {
                 text: dialog.reviewedRecipe?.name === nameField.text.trim()
                     ? KI18n.i18nc("@action:button", "Update Recipe") : KI18n.i18nc("@action:button", "Save New Recipe")
-                enabled: !!dialog.target && !dialog.target.privatePane && nameField.text.trim().length > 0 && phraseField.text.length > 0
-                    && (!dialog.regexMode || dialog.target.validRegexOutputPattern(phraseField.text))
-                    && dialog.target.validOutputWatchAction(actionMode.currentValue, actionValue.text, variableNameField.text)
-                    && (actionMode.currentValue !== "capture-output" || dialog.regexMode)
+                enabled: !!dialog.target && !dialog.target.privatePane && nameField.text.trim().length > 0
+                    && dialog.validMatchDefinition() && dialog.validActionDefinition()
+                    && (actionMode.currentValue !== "capture-output" || dialog.regexMode || dialog.eventMode)
                 Accessible.description: enabled ? "" : !dialog.target
                     ? KI18n.i18nc("@info:accessibility", "Open a terminal pane first.")
                     : dialog.target.privatePane ? KI18n.i18nc("@info:accessibility", "Recipes cannot be saved from a private pane.")
                     : nameField.text.trim().length === 0 ? KI18n.i18nc("@info:accessibility", "Enter a recipe name.")
-                    : phraseField.text.length === 0 ? KI18n.i18nc("@info:accessibility", "Enter a phrase to watch for.")
-                    : KI18n.i18nc("@info:accessibility", "Enter a valid bounded regular expression pattern.")
+                    : !dialog.validMatchDefinition() ? dialog.eventMode
+                        ? KI18n.i18nc("@info:accessibility", "Choose a supported event and valid filter.")
+                        : KI18n.i18nc("@info:accessibility", "Enter a valid phrase or bounded regular expression.")
+                    : KI18n.i18nc("@info:accessibility", "Check the action template and variable name.")
                 onClicked: dialog.saveRecipe()
             }
         }
@@ -362,7 +418,7 @@ Controls.Dialog {
             id: watchType
             objectName: "outputWatchType"
             Layout.fillWidth: true
-            model: [KI18n.i18nc("@item", "Literal phrase or composed terms"), KI18n.i18nc("@item", "Bounded regular expression")]
+            model: [KI18n.i18nc("@item", "Literal phrase or composed terms"), KI18n.i18nc("@item", "Bounded regular expression"), KI18n.i18nc("@item", "Session event")]
             Accessible.name: KI18n.i18nc("@label", "Output watch match type")
             onActivated: {
                 conditionMode.currentIndex = 0;
@@ -370,9 +426,40 @@ Controls.Dialog {
                 dialog.reviewedRecipe = null;
             }
         }
+        Controls.ComboBox {
+            id: eventTypeField
+            objectName: "outputWatchEventType"
+            visible: dialog.eventMode
+            Layout.fillWidth: true
+            model: dialog.eventOptions
+            textRole: "label"
+            valueRole: "value"
+            Accessible.name: KI18n.i18nc("@label", "Session event")
+            onActivated: {
+                eventFilterField.clear();
+                dialog.reviewedRecipe = null;
+            }
+        }
+        Controls.TextField {
+            id: eventFilterField
+            objectName: "outputWatchEventFilter"
+            visible: dialog.eventMode && eventTypeField.currentValue !== "bell"
+                && eventTypeField.currentValue !== "prompt-detected" && eventTypeField.currentValue !== "session-ended"
+            Layout.fillWidth: true
+            maximumLength: 256
+            placeholderText: eventTypeField.currentValue === "silence" || eventTypeField.currentValue === "activity-after-idle"
+                ? KI18n.i18nc("@info:placeholder", "Idle threshold in seconds (default 30; maximum 3600)")
+                : eventTypeField.currentValue === "long-running-command"
+                    ? KI18n.i18nc("@info:placeholder", "Duration threshold in seconds (default 60; maximum 3600)")
+                : eventTypeField.currentValue === "custom-escape-sequence"
+                    ? KI18n.i18nc("@info:placeholder", "Optional bounded regular expression for OSC identifier")
+                : KI18n.i18nc("@info:placeholder", "Optional bounded regular expression for event data")
+            Accessible.name: placeholderText
+        }
         Controls.TextField {
             id: phraseField
             objectName: "outputRecipePhrase"
+            visible: !dialog.eventMode
             Layout.fillWidth: true
             maximumLength: 256
             placeholderText: dialog.regexMode ? KI18n.i18nc("@info:placeholder", "Regular expression matched within one output line")
@@ -382,6 +469,7 @@ Controls.Dialog {
         Controls.ComboBox {
             id: conditionMode
             objectName: "watchCondition"
+            visible: !dialog.eventMode
             Layout.fillWidth: true
             enabled: !dialog.regexMode
             model: [KI18n.i18nc("@item", "Single phrase"), KI18n.i18nc("@item", "Any term (OR)"),
@@ -390,7 +478,7 @@ Controls.Dialog {
         }
         WorkspaceTextArea {
             id: extraTerms
-            visible: conditionMode.currentIndex > 0 && !dialog.regexMode
+            visible: conditionMode.currentIndex > 0 && !dialog.regexMode && !dialog.eventMode
             Layout.fillWidth: true
             Layout.preferredHeight: Kirigami.Units.gridUnit * 3
             placeholderText: KI18n.i18nc("@info:placeholder", "Up to three additional literal terms, one per line")
@@ -426,10 +514,12 @@ Controls.Dialog {
         Controls.TextField {
             id: actionValue
             objectName: "outputWatchActionTemplate"
-            visible: actionMode.currentValue !== "notify" && actionMode.currentValue !== "capture-output"
+            visible: actionMode.currentValue !== "capture-output"
             Layout.fillWidth: true
             maximumLength: 1024
-            placeholderText: actionMode.currentValue === "set-title" ? KI18n.i18nc("@info:placeholder", "Title template, such as Build {1}")
+            placeholderText: actionMode.currentValue === "notify" ? KI18n.i18nc("@info:placeholder", "Optional notification body template")
+                : actionMode.currentValue === "set-mark" ? KI18n.i18nc("@info:placeholder", "Optional mark note template")
+                : actionMode.currentValue === "set-title" ? KI18n.i18nc("@info:placeholder", "Title template, such as Build {1}")
                 : actionMode.currentValue === "set-status" ? KI18n.i18nc("@info:placeholder", "Tab status template")
                 : KI18n.i18nc("@info:placeholder", "Variable value template")
             Accessible.name: placeholderText
@@ -437,10 +527,11 @@ Controls.Dialog {
         Controls.CheckBox {
             id: stopProcessing
             objectName: "outputWatchStopProcessing"
-            text: KI18n.i18nc("@option:check", "Stop lower-priority actions in this incoming batch")
+            text: KI18n.i18nc("@option:check", "Stop lower-priority actions for this match or event")
         }
         RowLayout {
             Layout.fillWidth: true
+            visible: !dialog.eventMode
             Controls.TextField {
                 id: testField
                 Layout.fillWidth: true
@@ -471,21 +562,26 @@ Controls.Dialog {
             Controls.Button {
                 text: KI18n.i18nc("@action:button", "Add and Arm Watch")
                 enabled: !!dialog.target && dialog.target.active && !dialog.target.privatePane
-                    && nameField.text.trim().length > 0 && phraseField.text.length > 0 && dialog.rules.length < 8
-                    && (!dialog.regexMode || dialog.target.validRegexOutputPattern(phraseField.text))
-                    && dialog.target.validOutputWatchAction(actionMode.currentValue, actionValue.text, variableNameField.text)
-                    && (actionMode.currentValue !== "capture-output" || dialog.regexMode)
+                    && nameField.text.trim().length > 0 && dialog.validMatchDefinition() && dialog.rules.length < 8
+                    && dialog.validActionDefinition()
+                    && (actionMode.currentValue !== "capture-output" || dialog.regexMode || dialog.eventMode)
                 Accessible.description: enabled ? "" : dialog.addWatchReason()
                 onClicked: {
-                    const ok = dialog.regexMode
-                        ? dialog.target.addConfiguredRegexOutputRule(nameField.text.trim(), phraseField.text, repeatWatch.checked,
+                    const ok = dialog.eventMode
+                        ? dialog.target.addConfiguredEventOutputRule(nameField.text.trim(), eventTypeField.currentValue, eventFilterField.text,
+                            repeatWatch.checked, actionMode.currentValue, actionValue.text, variableNameField.text, stopProcessing.checked)
+                        : dialog.regexMode ? dialog.target.addConfiguredRegexOutputRule(nameField.text.trim(), phraseField.text, repeatWatch.checked,
                             actionMode.currentValue, actionValue.text, variableNameField.text, stopProcessing.checked)
                         : dialog.target.addConfiguredComposedOutputRule(nameField.text.trim(), dialog.selectedTerms(), dialog.condition(), repeatWatch.checked,
                             actionMode.currentValue, actionValue.text, variableNameField.text, stopProcessing.checked);
-                    dialog.message = ok ? KI18n.i18nc("@info", "Waiting for new output.") : KI18n.i18nc("@info", "Unable to arm watch. Check the pane, watch limit and phrase length (256 UTF-8 bytes).");
+                    dialog.message = ok ? (dialog.eventMode ? KI18n.i18nc("@info", "Armed and waiting for the selected session event.")
+                        : KI18n.i18nc("@info", "Waiting for new output."))
+                        : KI18n.i18nc("@info", "Unable to arm watch. Check the pane, watch limit and match definition.");
                     if (ok) {
                         nameField.clear();
                         phraseField.clear();
+                        eventTypeField.currentIndex = 0;
+                        eventFilterField.clear();
                         conditionMode.currentIndex = 0;
                         watchType.currentIndex = 0;
                         extraTerms.clear();
