@@ -4807,23 +4807,26 @@ void TabModelTest::eventOutputWatches()
     QVERIFY(templateSession->marks().isEmpty());
     QSignalSpy captureNotifications(templateSession,&TerminalSession::notificationRequested);
     const auto eventSendTemplate=QStringLiteral("respond {1}: {2}");
+    const auto eventTitleTemplate=QStringLiteral("OSC {1}");
     QVERIFY(templateSession->saveEventWatchRecipeWithJobFilter(QStringLiteral("Custom escape response"),
-        QStringLiteral("custom-escape-sequence"),QStringLiteral("^watch-secret$"),false,{}, {},{},false,eventSendTemplate));
+        QStringLiteral("custom-escape-sequence"),QStringLiteral("^watch-secret$"),false,{}, {},{},false,eventSendTemplate,eventTitleTemplate));
     const auto eventRecipes=templateSession->outputWatchRecipes();
     const auto eventRecipe=std::find_if(eventRecipes.cbegin(),eventRecipes.cend(),[](const QVariant &entry){
         return entry.toMap().value(QStringLiteral("name")).toString()==QStringLiteral("Custom escape response");
     });
     QVERIFY(eventRecipe!=eventRecipes.cend());
     QCOMPARE(eventRecipe->toMap().value(QStringLiteral("sendTextTemplate")).toString(),eventSendTemplate);
+    QCOMPARE(eventRecipe->toMap().value(QStringLiteral("titleTemplate")).toString(),eventTitleTemplate);
     QVERIFY(templateSession->addEventOutputRuleWithJobFilter(QStringLiteral("Custom escape event"),
         QStringLiteral("custom-escape-sequence"),QStringLiteral("^watch-secret$"),false,{},
-        QStringLiteral("Received {2} from {1}"),true,eventSendTemplate));
+        QStringLiteral("Received {2} from {1}"),true,eventSendTemplate,eventTitleTemplate));
     templateSession->feed(QByteArray("\x1b]1337;Custom=id=other-secret:ignored\a"));
     QCOMPARE(captureNotifications.size(),0);
     QVERIFY(templateSession->marks().isEmpty());
     templateSession->feed(QByteArray("\x1b]1337;Custom=id=watch-secret:split:payload\a"));
     QCOMPARE(captureNotifications.size(),1);
     QCOMPARE(captureNotifications.first().at(1).toString(),QStringLiteral("Received split:payload from watch-secret"));
+    QCOMPARE(templateSession->title(),QStringLiteral("OSC watch-secret"));
     QTRY_COMPARE(templateSession->capturedOutput().size(),1);
     const auto eventCapture=templateSession->capturedOutput().first().toMap();
     QCOMPARE(eventCapture.value(QStringLiteral("eventType")).toString(),QStringLiteral("custom-escape-sequence"));
@@ -4844,8 +4847,9 @@ void TabModelTest::eventOutputWatches()
     QVERIFY(templateSession->removeOutputRule(eventRuleId));
     const auto capturePattern=QStringLiteral("error: (.+)");
     const auto sendTextTemplate=QStringLiteral("inspect {1} (match {0})");
+    const auto titleTemplate=QStringLiteral("Build {1}");
     QVERIFY(templateSession->saveRegexWatchRecipeWithJobFilter(QStringLiteral("Compiler errors"),capturePattern,
-        false,false,{}, {},true,true,sendTextTemplate,QStringLiteral("text"),QStringLiteral("#3a91e8"),QStringLiteral("#102030")));
+        false,false,{}, {},true,true,sendTextTemplate,QStringLiteral("text"),QStringLiteral("#3a91e8"),QStringLiteral("#102030"),titleTemplate));
     const auto captureRecipes=templateSession->outputWatchRecipes();
     const auto captureRecipe=std::find_if(captureRecipes.cbegin(),captureRecipes.cend(),[](const QVariant &entry){
         return entry.toMap().value(QStringLiteral("name")).toString()==QStringLiteral("Compiler errors");
@@ -4857,14 +4861,18 @@ void TabModelTest::eventOutputWatches()
     QCOMPARE(captureRecipe->toMap().value(QStringLiteral("highlightMode")).toString(),QStringLiteral("text"));
     QCOMPARE(captureRecipe->toMap().value(QStringLiteral("highlightForegroundColor")).toString(),QStringLiteral("#3a91e8"));
     QCOMPARE(captureRecipe->toMap().value(QStringLiteral("highlightBackgroundColor")).toString(),QStringLiteral("#102030"));
+    QCOMPARE(captureRecipe->toMap().value(QStringLiteral("titleTemplate")).toString(),titleTemplate);
     QVERIFY(templateSession->addRegexOutputRuleWithJobFilter(QStringLiteral("Compiler errors"),capturePattern,
-        false,false,{},true,true,sendTextTemplate,QStringLiteral("text"),QStringLiteral("#3a91e8"),QStringLiteral("#102030")));
+        false,false,{},true,true,sendTextTemplate,QStringLiteral("text"),QStringLiteral("#3a91e8"),QStringLiteral("#102030"),titleTemplate));
     templateSession->feed(QByteArray("compiler.cpp:42: \x1b[31merror: missing symbol\x1b[0m\n"));
     QTRY_COMPARE(templateSession->capturedOutput().size(),1);
     const auto capturedLine=templateSession->capturedOutput().first().toMap();
     QCOMPARE(capturedLine.value(QStringLiteral("text")).toString(),QStringLiteral("compiler.cpp:42: error: missing symbol"));
     QCOMPARE(capturedLine.value(QStringLiteral("proposedText")).toString(),
         QStringLiteral("inspect missing symbol (match error: missing symbol)"));
+    QCOMPARE(templateSession->title(),QStringLiteral("Build missing symbol"));
+    templateSession->setCustomTitle(QStringLiteral("Manual title"));
+    QCOMPARE(templateSession->title(),QStringLiteral("Manual title"));
     QVERIFY(capturedLine.value(QStringLiteral("available")).toBool());
     QCOMPARE(templateSession->outputWatchHighlightRules().size(),1);
     QCOMPARE(templateSession->outputWatchHighlightRules().first().toMap().value(QStringLiteral("pattern")).toString(),capturePattern);
@@ -4905,7 +4913,12 @@ void TabModelTest::eventOutputWatches()
     QTRY_COMPARE(templateSession->marks().size(),2);
     const auto markOnlyMarks=templateSession->marks();
     QCOMPARE(markOnlyMarks.last().toMap().value(QStringLiteral("name")).toString(),QStringLiteral("Watch: Mark only"));
+    QVERIFY(templateSession->addRegexOutputRuleWithJobFilter(QStringLiteral("Private title"),
+        QStringLiteral("^private title: (.+)$"),false,false,{},false,false,{}, {},{}, {},QStringLiteral("Private {1}")));
+    templateSession->feed(QByteArray("private title: temporary\n"));
+    QCOMPARE(templateSession->title(),QStringLiteral("Private temporary"));
     templateSession->setPrivatePane(true);
+    QCOMPARE(templateSession->title(),QStringLiteral("Manual title"));
     QVERIFY(templateSession->marks().isEmpty());
     QVERIFY(templateSession->capturedOutput().isEmpty());
     model.closeAll(true);

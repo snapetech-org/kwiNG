@@ -142,7 +142,7 @@ public:
     Q_INVOKABLE bool saveEventWatchRecipeWithJobFilter(const QString &name, const QString &eventType,
         const QString &filter, bool repeat, const QString &revision, const QString &jobFilter,
         const QString &notificationTemplate = {}, bool markOnMatch = false,
-        const QString &sendTextTemplate = {});
+        const QString &sendTextTemplate = {}, const QString &titleTemplate = {});
     Q_INVOKABLE bool removeOutputWatchRecipe(const QString &name, const QString &revision);
     Q_INVOKABLE bool addComposedOutputRule(const QString &name, const QStringList &terms, const QString &mode, bool repeat);
     Q_INVOKABLE bool addComposedOutputRuleWithJobFilter(const QString &name, const QStringList &terms,
@@ -161,22 +161,25 @@ public:
     Q_INVOKABLE bool addRegexOutputRuleWithJobFilter(const QString &name, const QString &pattern, bool repeat,
         bool instant, const QString &jobFilter, bool captureOutput = false, bool markOnMatch = false,
         const QString &sendTextTemplate = {}, const QString &highlightMode = {},
-        const QString &highlightForegroundColor = {}, const QString &highlightBackgroundColor = {});
+        const QString &highlightForegroundColor = {}, const QString &highlightBackgroundColor = {},
+        const QString &titleTemplate = {});
     Q_INVOKABLE bool validEventOutputFilter(const QString &eventType, const QString &filter) const;
     Q_INVOKABLE bool validOutputWatchJobFilter(const QString &filter) const;
     Q_INVOKABLE bool validOutputWatchNotificationTemplate(const QString &text) const;
     Q_INVOKABLE bool validOutputWatchSendTextTemplate(const QString &text) const;
     Q_INVOKABLE bool validOutputWatchHighlightMode(const QString &mode) const;
     Q_INVOKABLE bool validOutputWatchHighlightColor(const QString &color) const;
+    Q_INVOKABLE bool validOutputWatchTitleTemplate(const QString &text) const;
     Q_INVOKABLE bool testEventOutputRule(const QString &eventType, const QString &filter, const QString &sample) const;
     Q_INVOKABLE bool addEventOutputRule(const QString &name, const QString &eventType, const QString &filter, bool repeat);
     Q_INVOKABLE bool addEventOutputRuleWithJobFilter(const QString &name, const QString &eventType,
         const QString &filter, bool repeat, const QString &jobFilter, const QString &notificationTemplate = {},
-        bool markOnMatch = false, const QString &sendTextTemplate = {});
+        bool markOnMatch = false, const QString &sendTextTemplate = {}, const QString &titleTemplate = {});
     Q_INVOKABLE bool saveRegexWatchRecipeWithJobFilter(const QString &name, const QString &pattern, bool repeat,
         bool instant, const QString &revision, const QString &jobFilter, bool captureOutput = false,
         bool markOnMatch = false, const QString &sendTextTemplate = {}, const QString &highlightMode = {},
-        const QString &highlightForegroundColor = {}, const QString &highlightBackgroundColor = {});
+        const QString &highlightForegroundColor = {}, const QString &highlightBackgroundColor = {},
+        const QString &titleTemplate = {});
     bool programMarksEnabled() const {return m_programMarksEnabled;}
     void setProgramMarksEnabled(bool enabled);
     Q_INVOKABLE QVariantList marks() const;
@@ -305,6 +308,8 @@ private:
     void updateForegroundJobWatchTimer();
     void updateCommandCompletionWatch(const QString &previousLatestId);
     void clearOutputRules();
+    void setOutputWatchTitle(const QString &title);
+    void clearOutputWatchTitle();
     void resetWatchProgress();
     [[nodiscard]] bool hasArmedOutputRule() const;
 
@@ -314,6 +319,7 @@ private:
     TerminalPreset m_preset{};
     SessionTitleFormatter m_titleFormatter;
     QString m_customTitle;
+    std::optional<QString> m_outputWatchTitle;
     std::optional<QString> m_pendingTitle;
     std::optional<bool> m_suppressApplicationTitleOverride;
     QString m_launchContainerId;
@@ -376,6 +382,7 @@ private:
         QString highlightMode;
         QString highlightForegroundColor;
         QString highlightBackgroundColor;
+        QString titleTemplate;
         QList<qint64> starts{}, ends{};
         bool repeat{};
         bool regex{};

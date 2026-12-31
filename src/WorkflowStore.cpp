@@ -138,6 +138,9 @@ std::optional<QJsonObject> watchRecipe(const QString &value)
     const bool hasSendTextTemplate=object.contains(QStringLiteral("sendTextTemplate"));
     if(hasSendTextTemplate&&(!object.value(QStringLiteral("sendTextTemplate")).isString()
        ||!validWatchSendTextTemplate(object.value(QStringLiteral("sendTextTemplate")).toString())))return std::nullopt;
+    const bool hasTitleTemplate=object.contains(QStringLiteral("titleTemplate"));
+    if(hasTitleTemplate&&(!object.value(QStringLiteral("titleTemplate")).isString()
+       ||!validWatchTitleTemplate(object.value(QStringLiteral("titleTemplate")).toString())))return std::nullopt;
     const bool hasHighlightMode=object.contains(QStringLiteral("highlightMode"));
     if(hasHighlightMode&&(!object.value(QStringLiteral("highlightMode")).isString()
        ||!validWatchHighlightMode(object.value(QStringLiteral("highlightMode")).toString())
@@ -157,19 +160,20 @@ std::optional<QJsonObject> watchRecipe(const QString &value)
             const bool hasInstant=object.contains(QStringLiteral("instant"));
             if(hasNotificationTemplate
                ||object.size()!=3+int(hasInstant)+int(hasJobFilter)+int(hasCaptureOutput)+int(hasMarkOnMatch)
-                    +int(hasSendTextTemplate)+int(hasHighlightMode)+int(hasHighlightForegroundColor)+int(hasHighlightBackgroundColor)
+                    +int(hasSendTextTemplate)+int(hasTitleTemplate)+int(hasHighlightMode)
+                    +int(hasHighlightForegroundColor)+int(hasHighlightBackgroundColor)
                ||(hasInstant&&!object.value(QStringLiteral("instant")).isBool())
                ||!object.value(QStringLiteral("phrase")).isString()||!validWatchPattern(object.value(QStringLiteral("phrase")).toString()))return std::nullopt;
             return object;
         }
         if(type==QStringLiteral("event")&&!hasCaptureOutput&&!hasHighlightMode&&!hasHighlightForegroundColor&&!hasHighlightBackgroundColor
-           &&object.size()==4+int(hasJobFilter)+int(hasNotificationTemplate)+int(hasMarkOnMatch)+int(hasSendTextTemplate)
+            &&object.size()==4+int(hasJobFilter)+int(hasNotificationTemplate)+int(hasMarkOnMatch)+int(hasSendTextTemplate)+int(hasTitleTemplate)
            &&object.value(QStringLiteral("eventType")).isString()&&object.value(QStringLiteral("filter")).isString()
            &&validEventWatch(object.value(QStringLiteral("eventType")).toString(),object.value(QStringLiteral("filter")).toString()))return object;
         return std::nullopt;
     }
     if(hasNotificationTemplate||hasMarkOnMatch||hasCaptureOutput||hasSendTextTemplate||hasHighlightMode
-       ||hasHighlightForegroundColor||hasHighlightBackgroundColor)return std::nullopt;
+       ||hasHighlightForegroundColor||hasHighlightBackgroundColor||hasTitleTemplate)return std::nullopt;
     if(!validWatchPhrase(object.value(QStringLiteral("phrase")).toString()))return std::nullopt;
     if(!object.contains(QStringLiteral("terms"))&&object.size()==2+int(hasJobFilter))return object;
     if(object.size()!=4+int(hasJobFilter) || !object.value(QStringLiteral("terms")).isArray())return std::nullopt;
@@ -692,6 +696,12 @@ bool validWatchSendTextTemplate(const QString &text)
 {
     return text.isEmpty()||(text.size()<=256&&validText(text)
         &&std::none_of(text.cbegin(),text.cend(),[](QChar c){return c.category()==QChar::Other_Control;}));
+}
+
+bool validWatchTitleTemplate(const QString &text)
+{
+    return !text.isEmpty()&&text.size()<=128&&validText(text)
+        &&std::none_of(text.cbegin(),text.cend(),[](QChar c){return c.category()==QChar::Other_Control;});
 }
 
 bool validWatchHighlightMode(const QString &mode)
@@ -2075,11 +2085,12 @@ bool saveOutputWatchRecipe(const QString &name,const QString &phrase,bool repeat
 
 bool saveRegexWatchRecipe(const QString &name,const QString &pattern,bool repeat,bool instant,const QString &revision,
     const QString &jobFilter,bool captureOutput,bool markOnMatch,const QString &sendTextTemplate,const QString &highlightMode,
-    const QString &highlightForegroundColor,const QString &highlightBackgroundColor)
+    const QString &highlightForegroundColor,const QString &highlightBackgroundColor,const QString &titleTemplate)
 {
     if(!validWatchPattern(pattern)||!validWatchJobFilter(jobFilter)||!validWatchSendTextTemplate(sendTextTemplate)
        ||!validWatchHighlightMode(highlightMode)||!validWatchHighlightColor(highlightForegroundColor)
        ||!validWatchHighlightColor(highlightBackgroundColor)
+       ||(!titleTemplate.isEmpty()&&!validWatchTitleTemplate(titleTemplate))
        ||((!highlightForegroundColor.isEmpty()||!highlightBackgroundColor.isEmpty())&&highlightMode.isEmpty()))return false;
     QJsonObject recipe{{QStringLiteral("matchType"),QStringLiteral("regex")},
         {QStringLiteral("phrase"),pattern},{QStringLiteral("repeat"),repeat},{QStringLiteral("instant"),instant}};
@@ -2090,21 +2101,24 @@ bool saveRegexWatchRecipe(const QString &name,const QString &pattern,bool repeat
     if(!highlightMode.isEmpty())recipe.insert(QStringLiteral("highlightMode"),highlightMode);
     if(!highlightForegroundColor.isEmpty())recipe.insert(QStringLiteral("highlightForegroundColor"),highlightForegroundColor.toLower());
     if(!highlightBackgroundColor.isEmpty())recipe.insert(QStringLiteral("highlightBackgroundColor"),highlightBackgroundColor.toLower());
+    if(!titleTemplate.isEmpty())recipe.insert(QStringLiteral("titleTemplate"),titleTemplate);
     return saveRecipe(Kind::OutputWatchRecipes,name,recipe,revision);
 }
 
 bool saveEventWatchRecipe(const QString &name,const QString &eventType,const QString &filter,bool repeat,
     const QString &revision,const QString &jobFilter,const QString &notificationTemplate,bool markOnMatch,
-    const QString &sendTextTemplate)
+    const QString &sendTextTemplate,const QString &titleTemplate)
 {
     if(!validEventWatch(eventType,filter)||!validWatchJobFilter(jobFilter)
-       ||!validWatchNotificationTemplate(notificationTemplate)||!validWatchSendTextTemplate(sendTextTemplate))return false;
+       ||!validWatchNotificationTemplate(notificationTemplate)||!validWatchSendTextTemplate(sendTextTemplate)
+       ||(!titleTemplate.isEmpty()&&!validWatchTitleTemplate(titleTemplate)))return false;
     QJsonObject recipe{{QStringLiteral("matchType"),QStringLiteral("event")},
         {QStringLiteral("eventType"),eventType},{QStringLiteral("filter"),filter},{QStringLiteral("repeat"),repeat}};
     if(!jobFilter.isEmpty())recipe.insert(QStringLiteral("jobFilter"),jobFilter);
     if(!notificationTemplate.isEmpty())recipe.insert(QStringLiteral("notificationTemplate"),notificationTemplate);
     if(markOnMatch)recipe.insert(QStringLiteral("markOnMatch"),true);
     if(!sendTextTemplate.isEmpty())recipe.insert(QStringLiteral("sendTextTemplate"),sendTextTemplate);
+    if(!titleTemplate.isEmpty())recipe.insert(QStringLiteral("titleTemplate"),titleTemplate);
     return saveRecipe(Kind::OutputWatchRecipes,name,recipe,revision);
 }
 

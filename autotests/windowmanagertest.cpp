@@ -853,8 +853,9 @@ void WindowManagerTest::workflowDialogs()
             const auto regexName=QStringLiteral("Saved regex alert");
             const auto pattern=QStringLiteral(R"(failed:\s+\d{3})");
             const auto sendTextTemplate=QStringLiteral("inspect {0}");
+            const auto titleTemplate=QStringLiteral("Failure {0}");
             QVERIFY(session->saveRegexWatchRecipeWithJobFilter(regexName,pattern,false,true,{}, {},true,true,
-                sendTextTemplate,QStringLiteral("line"),QStringLiteral("#e08020"),QStringLiteral("#201010")));
+                sendTextTemplate,QStringLiteral("line"),QStringLiteral("#e08020"),QStringLiteral("#201010"),titleTemplate));
             QVERIFY(QMetaObject::invokeMethod(dialog,"refreshRecipes"));
             const auto rows=dialog->property("recipes").toList();
             auto regexIndex=-1;
@@ -882,6 +883,10 @@ void WindowManagerTest::workflowDialogs()
             QVERIFY(sendText);
             QVERIFY(sendText->property("visible").toBool());
             QCOMPARE(sendText->property("text").toString(),sendTextTemplate);
+            auto *setTitle=dialog->findChild<QObject *>(QStringLiteral("outputWatchSetTitleTemplate"));
+            QVERIFY(setTitle);
+            QVERIFY(setTitle->property("visible").toBool());
+            QCOMPARE(setTitle->property("text").toString(),titleTemplate);
             auto *highlightMode=dialog->findChild<QObject *>(QStringLiteral("outputWatchHighlightMode"));
             QVERIFY(highlightMode);
             QVERIFY(highlightMode->property("visible").toBool());
@@ -894,6 +899,7 @@ void WindowManagerTest::workflowDialogs()
             QVERIFY(highlightBackgroundColor);
             QVERIFY(highlightBackgroundColor->property("visible").toBool());
             QVERIFY(highlightBackgroundColor->property("text").toString().contains(QStringLiteral("#201010")));
+            QVERIFY(QMetaObject::invokeMethod(dialog,"saveRecipe"));
             const auto savedRows=session->outputWatchRecipes();
             const auto regexRow=std::find_if(savedRows.cbegin(),savedRows.cend(),[&](const QVariant &row){return row.toMap().value(QStringLiteral("name")).toString()==regexName;});
             QVERIFY(regexRow!=savedRows.cend());
@@ -903,14 +909,16 @@ void WindowManagerTest::workflowDialogs()
             QCOMPARE(regexRow->toMap().value(QStringLiteral("highlightMode")).toString(),QStringLiteral("line"));
             QCOMPARE(regexRow->toMap().value(QStringLiteral("highlightForegroundColor")).toString(),QStringLiteral("#e08020"));
             QCOMPARE(regexRow->toMap().value(QStringLiteral("highlightBackgroundColor")).toString(),QStringLiteral("#201010"));
+            QCOMPARE(regexRow->toMap().value(QStringLiteral("titleTemplate")).toString(),titleTemplate);
             QVERIFY(session->removeOutputWatchRecipe(regexName,regexRow->toMap().value(QStringLiteral("revision")).toString()));
 
             const auto eventName=QStringLiteral("Saved custom escape event");
             const auto eventFilter=QStringLiteral("^private-shared$");
             const auto notificationTemplate=QStringLiteral("Received {2} from {1}");
             const auto eventSendTextTemplate=QStringLiteral("respond to {1}");
+            const auto eventTitleTemplate=QStringLiteral("Event {1}");
             QVERIFY(session->saveEventWatchRecipeWithJobFilter(eventName,QStringLiteral("custom-escape-sequence"),
-                eventFilter,false,{}, {},notificationTemplate,true,eventSendTextTemplate));
+                eventFilter,false,{}, {},notificationTemplate,true,eventSendTextTemplate,eventTitleTemplate));
             QVERIFY(QMetaObject::invokeMethod(dialog,"refreshRecipes"));
             const auto eventRows=dialog->property("recipes").toList();
             auto eventIndex=-1;
@@ -932,11 +940,15 @@ void WindowManagerTest::workflowDialogs()
             QVERIFY(markOnMatch->property("checked").toBool());
             QCOMPARE(sendText->property("visible").toBool(),true);
             QCOMPARE(sendText->property("text").toString(),eventSendTextTemplate);
+            QCOMPARE(setTitle->property("visible").toBool(),true);
+            QCOMPARE(setTitle->property("text").toString(),eventTitleTemplate);
             QVERIFY(session->outputRules().isEmpty()); // Loading a saved event never arms it.
+            QVERIFY(QMetaObject::invokeMethod(dialog,"saveRecipe"));
             const auto currentRows=session->outputWatchRecipes();
             const auto eventRow=std::find_if(currentRows.cbegin(),currentRows.cend(),[&](const QVariant &row){return row.toMap().value(QStringLiteral("name")).toString()==eventName;});
             QVERIFY(eventRow!=currentRows.cend());
             QCOMPARE(eventRow->toMap().value(QStringLiteral("sendTextTemplate")).toString(),eventSendTextTemplate);
+            QCOMPARE(eventRow->toMap().value(QStringLiteral("titleTemplate")).toString(),eventTitleTemplate);
             QVERIFY(session->removeOutputWatchRecipe(eventName,eventRow->toMap().value(QStringLiteral("revision")).toString()));
 
             const auto longName=QStringLiteral("Saved long-running event");

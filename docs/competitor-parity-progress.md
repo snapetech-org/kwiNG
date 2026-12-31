@@ -1815,3 +1815,19 @@ The stream fixture checks the new mark event separately from unchanged VT bytes.
   expansion, inert recipe loading, the review gate and send completion. The
   full `sessionmodeltest` suite passed.
   [iTerm2 trigger substitutions and Send Text](https://iterm2.com/documentation-triggers.html).
+
+## December 31 continuation: output-watch Set Title action
+
+- Regex and event watch recipes can now save a bounded title template. Regex
+  matches expand `{0}` to the full match and `{1}`–`{9}` to capture groups;
+  event actions expand `{1}`–`{9}` to available event values. The rendered title
+  is sanitized and capped at 128 characters.
+- A watch title takes precedence over application and preset titles. A manual
+  title edit replaces the watch override, and private mode clears it before
+  captured values are discarded. Recipe loading stays inert; matching remains
+  explicitly armed and scoped to the originating pane.
+- Model and dialog tests cover regex/event recipe persistence, substitutions,
+  manual title replacement, private-mode clearing and editor round trips.
+  iTerm2 documents Set Title as a trigger action and applies capture-value
+  substitutions to free-form action parameters.
+  [iTerm2 triggers and substitutions](https://iterm2.com/documentation-triggers.html).

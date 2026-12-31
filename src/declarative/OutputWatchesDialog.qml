@@ -49,6 +49,9 @@ Controls.Dialog {
     function notificationTemplate(): string {
         return eventMode ? notificationTemplateField.text.trim() : "";
     }
+    function titleTemplate(): string {
+        return regexMode || eventMode ? titleTemplateField.text.trim() : "";
+    }
     function highlightMode(): string {
         return !regexMode ? "" : highlightModeField.currentIndex === 1 ? "text" : highlightModeField.currentIndex === 2 ? "line" : "";
     }
@@ -88,6 +91,8 @@ Controls.Dialog {
             return KI18n.i18nc("@info:accessibility", "Keep the notification template within 256 characters and free of control characters.");
         if (!target.validOutputWatchSendTextTemplate(sendTextTemplateField.text))
             return KI18n.i18nc("@info:accessibility", "Keep the text action template within 256 characters and free of control characters.");
+        if (titleTemplate().length > 0 && !target.validOutputWatchTitleTemplate(titleTemplate()))
+            return KI18n.i18nc("@info:accessibility", "Keep the title template within 128 characters and free of control characters.");
         if (!target.validOutputWatchHighlightMode(highlightMode()))
             return KI18n.i18nc("@info:accessibility", "Choose a supported screen highlight mode.");
         if (!target.validOutputWatchHighlightColor(highlightForegroundColorValue())
@@ -132,6 +137,7 @@ Controls.Dialog {
         markOnMatchOption.checked = recipe.markOnMatch ?? false;
         captureOutputOption.checked = recipe.captureOutput ?? false;
         sendTextTemplateField.text = recipe.sendTextTemplate ?? "";
+        titleTemplateField.text = recipe.titleTemplate ?? "";
         highlightModeField.currentIndex = recipe.highlightMode === "text" ? 1 : recipe.highlightMode === "line" ? 2 : 0;
         selectedHighlightForegroundColor = recipe.highlightForegroundColor ?? "";
         selectedHighlightBackgroundColor = recipe.highlightBackgroundColor ?? "";
@@ -144,11 +150,13 @@ Controls.Dialog {
         const revision = reviewedRecipe?.name === name ? reviewedRecipe.revision : "";
         const ok = eventMode
             ? target.saveEventWatchRecipeWithJobFilter(name, eventType(), phraseField.text, repeatWatch.checked,
-                revision, jobFilter(), notificationTemplate(), markOnMatchOption.checked, sendTextTemplateField.text)
+                revision, jobFilter(), notificationTemplate(), markOnMatchOption.checked, sendTextTemplateField.text,
+                titleTemplate())
             : regexMode
                 ? target.saveRegexWatchRecipeWithJobFilter(name, phraseField.text, repeatWatch.checked, instantWatch.checked,
                     revision, jobFilter(), captureOutputOption.checked, markOnMatchOption.checked,
-                    sendTextTemplateField.text, highlightMode(), highlightForegroundColorValue(), highlightBackgroundColorValue())
+                    sendTextTemplateField.text, highlightMode(), highlightForegroundColorValue(), highlightBackgroundColorValue(),
+                    titleTemplate())
                 : target.saveComposedOutputWatchRecipeWithJobFilter(name, selectedTerms(), condition(), repeatWatch.checked, revision, jobFilter());
         if (ok) refreshRecipes();
         message = ok ? KI18n.i18nc("@info", "Recipe saved locally. No watch was armed.")
@@ -170,6 +178,7 @@ Controls.Dialog {
         markOnMatchOption.checked = false;
         captureOutputOption.checked = false;
         sendTextTemplateField.clear();
+        titleTemplateField.clear();
         highlightModeField.currentIndex = 0;
         selectedHighlightForegroundColor = "";
         selectedHighlightBackgroundColor = "";
@@ -197,6 +206,7 @@ Controls.Dialog {
         markOnMatchOption.checked = false;
         captureOutputOption.checked = false;
         sendTextTemplateField.clear();
+        titleTemplateField.clear();
         highlightModeField.currentIndex = 0;
         selectedHighlightForegroundColor = "";
         selectedHighlightBackgroundColor = "";
@@ -254,6 +264,7 @@ Controls.Dialog {
                                 + (ruleItem.modelData.instant ? " · " + KI18n.i18nc("@info", "Instant per-line") : "")
                                 + (ruleItem.modelData.captureOutput ? " · " + KI18n.i18nc("@info", "Captured output") : "")
                                 + (ruleItem.modelData.sendTextTemplate ? " · " + KI18n.i18nc("@info", "Reviewable text action") : "")
+                                + (ruleItem.modelData.titleTemplate ? " · " + KI18n.i18nc("@info", "Set title action") : "")
                                 + (ruleItem.modelData.highlightMode === "text" ? " · " + KI18n.i18nc("@info", "Screen text highlight") : "")
                                 + (ruleItem.modelData.highlightMode === "line" ? " · " + KI18n.i18nc("@info", "Screen line highlight") : "")
                                 + (ruleItem.modelData.highlightForegroundColor ? " · " + ruleItem.modelData.highlightForegroundColor : "")
@@ -315,6 +326,15 @@ Controls.Dialog {
             Layout.fillWidth: true
             visible: !!dialog.selectedRule?.markOnMatch
             text: visible ? KI18n.i18nc("@info", "This watch creates a labeled scrollback mark when it matches.") : ""
+        }
+        Controls.Label {
+            Layout.fillWidth: true
+            visible: !!dialog.selectedRule?.titleTemplate
+            wrapMode: Text.Wrap
+            textFormat: Text.PlainText
+            text: visible
+                ? KI18n.i18nc("@info", "Set Title template: %1", dialog.selectedRule.titleTemplate)
+                : ""
         }
         Controls.Label {
             Layout.fillWidth: true
@@ -460,10 +480,19 @@ Controls.Dialog {
                         : phraseField.text.length > 0 && (!dialog.regexMode || dialog.target.validRegexOutputPattern(phraseField.text)))
                     && dialog.target.validOutputWatchJobFilter(dialog.jobFilter())
                     && dialog.target.validOutputWatchNotificationTemplate(dialog.notificationTemplate())
+                    && dialog.target.validOutputWatchSendTextTemplate(sendTextTemplateField.text)
+                    && (titleTemplateField.text.trim().length === 0
+                        || dialog.target.validOutputWatchTitleTemplate(titleTemplateField.text.trim()))
+                    && dialog.target.validOutputWatchHighlightMode(dialog.highlightMode())
+                    && dialog.target.validOutputWatchHighlightColor(dialog.highlightForegroundColorValue())
+                    && dialog.target.validOutputWatchHighlightColor(dialog.highlightBackgroundColorValue())
                 Accessible.description: enabled ? "" : !dialog.target
                     ? KI18n.i18nc("@info:accessibility", "Open a terminal pane first.")
                     : dialog.target.privatePane ? KI18n.i18nc("@info:accessibility", "Recipes cannot be saved from a private pane.")
                     : nameField.text.trim().length === 0 ? KI18n.i18nc("@info:accessibility", "Enter a recipe name.")
+                    : titleTemplateField.text.trim().length > 0
+                        && !dialog.target.validOutputWatchTitleTemplate(titleTemplateField.text.trim())
+                        ? KI18n.i18nc("@info:accessibility", "Keep the title template within 128 characters and free of control characters.")
                     : dialog.eventMode ? KI18n.i18nc("@info:accessibility", "Enter a valid event filter for the selected event.")
                     : phraseField.text.length === 0 ? KI18n.i18nc("@info:accessibility", "Enter a phrase to watch for.")
                     : KI18n.i18nc("@info:accessibility", "Enter a valid bounded regular expression pattern.")
@@ -654,6 +683,16 @@ Controls.Dialog {
             Accessible.name: KI18n.i18nc("@label", "Reviewed text action template")
             Accessible.description: KI18n.i18nc("@info:accessibility", "A regex or event match creates an in-memory proposal. Nothing is sent until you review the exact text and click its send button. The action never appends Enter.")
         }
+        Controls.TextField {
+            id: titleTemplateField
+            objectName: "outputWatchSetTitleTemplate"
+            visible: dialog.regexMode || dialog.eventMode
+            Layout.fillWidth: true
+            maximumLength: 128
+            placeholderText: KI18n.i18nc("@info:placeholder", "Optional title; regex: {0} full match, {1}–{9} groups; events: {1}–{9} values")
+            Accessible.name: KI18n.i18nc("@label", "Set Title action template")
+            Accessible.description: KI18n.i18nc("@info:accessibility", "A regex or event match sets this pane and tab title using bounded match substitutions. Editing the title manually replaces the watch title. Private mode clears it.")
+        }
         Controls.Label {
             Layout.fillWidth: true
             visible: (dialog.regexMode || dialog.eventMode) && sendTextTemplateField.text.length > 0
@@ -758,6 +797,8 @@ Controls.Dialog {
                     && dialog.target.validOutputWatchJobFilter(dialog.jobFilter())
                     && dialog.target.validOutputWatchNotificationTemplate(dialog.notificationTemplate())
                     && dialog.target.validOutputWatchSendTextTemplate(sendTextTemplateField.text)
+                    && (titleTemplateField.text.trim().length === 0
+                        || dialog.target.validOutputWatchTitleTemplate(titleTemplateField.text.trim()))
                     && (dialog.eventMode ? dialog.target.validEventOutputFilter(dialog.eventType(), phraseField.text)
                         : phraseField.text.length > 0 && (!dialog.regexMode || dialog.target.validRegexOutputPattern(phraseField.text)))
                     && !(dialog.eventMode && ["command-finished", "prompt-detected", "command-started", "long-running-command"].includes(dialog.eventType()) && !dialog.target.commandTracking)
@@ -766,12 +807,13 @@ Controls.Dialog {
                     const ok = dialog.eventMode
                         ? dialog.target.addEventOutputRuleWithJobFilter(nameField.text.trim(), dialog.eventType(),
                             phraseField.text, repeatWatch.checked, dialog.jobFilter(), dialog.notificationTemplate(),
-                            markOnMatchOption.checked, sendTextTemplateField.text)
+                            markOnMatchOption.checked, sendTextTemplateField.text, dialog.titleTemplate())
                         : dialog.regexMode
                             ? dialog.target.addRegexOutputRuleWithJobFilter(nameField.text.trim(), phraseField.text,
                                 repeatWatch.checked, instantWatch.checked, dialog.jobFilter(), captureOutputOption.checked,
                                 markOnMatchOption.checked, sendTextTemplateField.text,
-                                dialog.highlightMode(), dialog.highlightForegroundColorValue(), dialog.highlightBackgroundColorValue())
+                                dialog.highlightMode(), dialog.highlightForegroundColorValue(), dialog.highlightBackgroundColorValue(),
+                                dialog.titleTemplate())
                             : dialog.target.addComposedOutputRuleWithJobFilter(nameField.text.trim(), dialog.selectedTerms(), dialog.condition(), repeatWatch.checked, dialog.jobFilter());
                     dialog.message = ok ? KI18n.i18nc("@info", "Watch armed and waiting for its event.") : KI18n.i18nc("@info", "Unable to arm watch. Check the pane, event filter, watch limit and shell integration state.");
                     if (ok) {
@@ -786,6 +828,7 @@ Controls.Dialog {
                         markOnMatchOption.checked = false;
                         captureOutputOption.checked = false;
                         sendTextTemplateField.clear();
+                        titleTemplateField.clear();
                         highlightModeField.currentIndex = 0;
                         dialog.selectedHighlightForegroundColor = "";
                         dialog.selectedHighlightBackgroundColor = "";
