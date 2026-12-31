@@ -226,6 +226,7 @@ private Q_SLOTS:
     void terminalTabIcons();
     void missingTabIconTheme();
     void workflowDialogs();
+    void quickSelectBatchJoiners();
     void workspaceSetRoundTrip();
     void workspaceSetPortableTemplate();
     void workspacePlanMultiplexerReattach();
@@ -1602,6 +1603,47 @@ void WindowManagerTest::workflowDialogs()
     QCOMPARE(fixture.manager.launch({.quickTerminal = true}), quick);
     QCOMPARE(fixture.manager.sessions(quick)->currentSession(), quickSession);
     QCOMPARE(fixture.manager.count(), 2);
+}
+
+void WindowManagerTest::quickSelectBatchJoiners()
+{
+    Windows fixture;
+    auto *window = fixture.open();
+    QVERIFY(window);
+    const auto joinerOptions = window->property("quickSelectJoinerOptions").toList();
+    QCOMPARE(joinerOptions.size(), 7);
+    QStringList joiners;
+    for (const auto &option : joinerOptions) {
+        joiners.append(option.toMap().value(QStringLiteral("value")).toString());
+    }
+    for (const auto &joiner : {QStringLiteral("newline"), QStringLiteral("space"), QStringLiteral("comma"), QStringLiteral("empty"),
+                               QStringLiteral("json"), QStringLiteral("auto"), QStringLiteral("index")}) {
+        QVERIFY(joiners.contains(joiner));
+    }
+
+    const QVariantList outOfOrder{
+        QVariantMap{{QStringLiteral("startRow"), 9}, {QStringLiteral("startColumn"), 4}, {QStringLiteral("text"), QStringLiteral("second")}, {QStringLiteral("kind"), QStringLiteral("word")}},
+        QVariantMap{{QStringLiteral("startRow"), 3}, {QStringLiteral("startColumn"), 8}, {QStringLiteral("text"), QStringLiteral("first")}, {QStringLiteral("kind"), QStringLiteral("word")}}
+    };
+    const auto batchText = [window](const QVariantList &entries, const QString &joiner, int index) {
+        QString result;
+        const bool invoked = QMetaObject::invokeMethod(window, "quickSelectBatchText", Q_RETURN_ARG(QString, result),
+                                                       Q_ARG(QVariant, QVariant::fromValue(entries)), Q_ARG(QString, joiner), Q_ARG(int, index));
+        return invoked ? result : QStringLiteral("<invoke-failed>");
+    };
+    QCOMPARE(batchText(outOfOrder, QStringLiteral("newline"), 1), QStringLiteral("first\nsecond"));
+    QCOMPARE(batchText(outOfOrder, QStringLiteral("space"), 1), QStringLiteral("first second"));
+    QCOMPARE(batchText(outOfOrder, QStringLiteral("comma"), 1), QStringLiteral("first, second"));
+    QCOMPARE(batchText(outOfOrder, QStringLiteral("empty"), 1), QStringLiteral("firstsecond"));
+    QCOMPARE(batchText(outOfOrder, QStringLiteral("json"), 1), QStringLiteral("[\"first\",\"second\"]"));
+    QCOMPARE(batchText(outOfOrder, QStringLiteral("index"), 2), QStringLiteral("second"));
+    QCOMPARE(batchText(outOfOrder, QStringLiteral("index"), 3), QString{});
+    QCOMPARE(batchText(outOfOrder, QStringLiteral("auto"), 1), QStringLiteral("first second"));
+    const QVariantList pathEntries{
+        QVariantMap{{QStringLiteral("startRow"), 2}, {QStringLiteral("startColumn"), 0}, {QStringLiteral("text"), QStringLiteral("src/main.cpp:5")}, {QStringLiteral("kind"), QStringLiteral("path-line")}},
+        QVariantMap{{QStringLiteral("startRow"), 2}, {QStringLiteral("startColumn"), 20}, {QStringLiteral("text"), QStringLiteral("src/test.cpp:8")}, {QStringLiteral("kind"), QStringLiteral("path-line")}}
+    };
+    QCOMPARE(batchText(pathEntries, QStringLiteral("auto"), 1), QStringLiteral("src/main.cpp:5\nsrc/test.cpp:8"));
 }
 
 void WindowManagerTest::workspaceSetRoundTrip()

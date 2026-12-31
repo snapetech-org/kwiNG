@@ -103,7 +103,7 @@ See [Workspace tools](workspace-tools.md) for usage. The separate [desktop autom
 | K20 | History/record/replay | Bounded recent extraction, consented local recording, quotas, pause/seek/play on isolated renderer, asciicast v2/v3 import and selectable v2/v3 export with output, resize, markers, v3 exit status and millisecond timing; imported input content is discarded | Long-recording indexed seek, consented redaction, recording rotation policy, cross-engine visual round trips and long-run tests. |
 | K21 | Marks/notes/highlights | Named tracked retained-grid bookmarks, in-memory notes, expiry and jump | Persistent logical-line marks across reflow, bounded pattern highlighting and renderer stress tests. |
 | K22 | Find | Literal recent cross-pane search | Full cancellable history search, regex budget, exact hit anchors, all windows and command filters. |
-| K23 | Selection/copy | Existing keyboard/mouse selection; quick-select labels for visible URLs, paths, file:line references, IPv4 addresses and hexadecimal IDs; individual-word picker; explicit single-target actions and ordered copy/insert batches of up to 64 with line, space, comma or JSON joining; opt-in per-window memory-only clipboard history, no implicit Enter | Build/runtime validation, wrapped-cell fidelity, batch limits/order, stale-frame handling, accessibility review, history privacy and richer copy formats. |
+| K23 | Selection/copy | Existing keyboard/mouse selection; quick-select labels for visible URLs, paths, file:line references, IPv4 addresses and hexadecimal IDs; individual-word picker; explicit single-target actions and ordered copy/insert batches of up to 64 with line, space, comma, empty, JSON, automatic-by-kind and indexed single-target joining; opt-in per-window memory-only clipboard history, no implicit Enter | Build/runtime validation, wrapped-cell fidelity, batch limits/order, stale-frame handling, accessibility review, history privacy and richer copy formats. |
 | K24 | Links | Quick Select reviews local file:line references, including quoted/spaced paths and Python traceback lines, then opens them in VS Code, VSCodium, Kate or common JetBrains IDEs; launch rechecks the canonical file and rejects private, SSH and container sessions | Remote/container editor resolution, issue links, broader previews and trust cues; runtime qualification remains outstanding. |
 | K25 | Output export | Reviewed selected/retained plain and JSONL exports, case-sensitive literal redaction preview and export, selected-text print, and opt-in timestamped live logs with bounded rotation | Richer incident formats and printer pagination qualification. |
 | K26 | Media | Bounded Kitty placements, iTerm inline images and static Sixel; all 16 documented VT340 default RGB registers plus opaque black extended registers, private/shared palettes, DECSDM, pending-wrap replay with ordinary and DEC origin/horizontal/vertical margins, unchanged fixed-screen cursor, natural-height scrolling through active margins, and XTerm/RLogin `?8452` cursor-to-right mode with DECRQM; persisted XTerm-style `sixelScrollsRight` setting with live application, active horizontal/vertical margin wrap and scroll | Cross-engine palette/margin/wrap/resize fixtures; broader iTerm image compatibility, diagnostics and accessibility. tmux cannot reconstruct pre-attach graphics from `capture-pane` text/attributes; a provider image-payload API or pre-attach retained stream is required. |
@@ -2362,3 +2362,16 @@ The stream fixture checks the new mark event separately from unchanged VT bytes.
   the two monitors. The private-pane and session-ended restrictions still
   apply. Broader settings without a pane-local runtime contract remain open.
 - Validation will use the private JIT workflow; no local test or build was run.
+
+### December 31 Quick Select batch joiners
+
+- Extended the existing 64-target Quick Select batches with no-separator and
+  automatic-by-target-type joining. Added **Use one target** with a one-based
+  screen-order position, alongside the existing line-break, space, comma-space
+  and JSON modes.
+- Automatic joins words, URLs, IP addresses and hashes with spaces; it uses
+  line breaks when paths, file-and-line references or custom matches appear.
+  Copy remains bounded at 1 MiB; insertion remains bounded at 256 KiB and uses
+  the normal paste review without Enter.
+- Added headless coverage for every join mode, screen-order indexing and the
+  editor choices. No local test or build was run; private JIT CI is queued.
