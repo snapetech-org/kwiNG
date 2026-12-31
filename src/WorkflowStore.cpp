@@ -52,6 +52,12 @@ QString path(Kind kind)
     return directory.isEmpty() ? QString{} : QDir(directory).filePath(filename);
 }
 
+QString workgroupReviewSystemPromptPath()
+{
+    const auto directory = QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation);
+    return directory.isEmpty() ? QString{} : QDir(directory).filePath(QStringLiteral("workgroup-review-system-prompt.md"));
+}
+
 std::optional<QJsonObject> serialProfile(const QString &value)
 {
     if (value.size() > 512) return std::nullopt;
@@ -1022,24 +1028,28 @@ QString workgroupWaitForChangesCommand(const QString &command)
                           "exec /bin/sh -lc ") + quote(command);
 }
 
-QString workgroupReviewCommand(const QString &command, const QString &prompt, const QString &model)
+QString workgroupReviewCommand(const QString &command, const QString &prompt, const QString &model,
+                               const QString &systemPromptFile)
 {
     if (command.trimmed().isEmpty() || command.toUtf8().size() > 1024 || !validText(command)
         || prompt.trimmed().isEmpty() || prompt.toUtf8().size() > 4096 || !validText(prompt)) return {};
     static const QRegularExpression modelPattern(QStringLiteral(R"(\A[A-Za-z0-9._:/-]{1,128}\z)"));
     if (!model.isEmpty() && !modelPattern.match(model).hasMatch()) return {};
-    QString quotedPrompt = prompt;
-    quotedPrompt.replace(QLatin1Char('\''), QStringLiteral("'\\''"));
-    quotedPrompt = QLatin1Char('\'') + quotedPrompt + QLatin1Char('\'');
+    const QString systemPromptToken = QStringLiteral("\\(codeReviewSystemPromptFile)");
+    if (command.contains(systemPromptToken)
+        && (systemPromptFile.isEmpty() || systemPromptFile.toUtf8().size() > 4096 || !validText(systemPromptFile))) return {};
+    const auto quote = [](QString text) {
+        text.replace(QLatin1Char('\''), QStringLiteral("'\\''"));
+        return QLatin1Char('\'') + text + QLatin1Char('\'');
+    };
     auto expanded = command;
-    expanded.replace(QStringLiteral("\\(codeReviewPrompt)"), quotedPrompt);
+    expanded.replace(QStringLiteral("\\(codeReviewPrompt)"), quote(prompt));
     QString modelFlag;
     if (!model.isEmpty()) {
-        QString quotedModel = model;
-        quotedModel.replace(QLatin1Char('\''), QStringLiteral("'\\''"));
-        modelFlag = QStringLiteral("--model '") + quotedModel + QLatin1Char('\'');
+        modelFlag = QStringLiteral("--model ") + quote(model);
     }
     expanded.replace(QStringLiteral("\\(codeReviewModelFlag)"), modelFlag);
+    expanded.replace(systemPromptToken, systemPromptFile.isEmpty() ? QString{} : quote(systemPromptFile));
     return expanded.toUtf8().size() <= 8192 ? expanded : QString{};
 }
 
@@ -1529,6 +1539,40 @@ QVariantList workgroupReviewPrompts()
         prompts.append(QVariantMap{{QStringLiteral("name"), name}, {QStringLiteral("text"), text}});
     }
     return prompts;
+}
+
+QString workgroupReviewSystemPromptFile()
+{
+    const auto name = workgroupReviewSystemPromptPath();
+    if (name.isEmpty()) return {};
+    const QFileInfo info{name};
+    if (info.isSymLink() || (info.exists() && (!info.isFile() || info.size() > MaxText))) return {};
+    if (!info.exists() && !saveWorkgroupReviewSystemPrompt({})) return {};
+    const QFileInfo saved{name};
+    return saved.isFile() && !saved.isSymLink() && saved.size() <= MaxText ? name : QString{};
+}
+
+QString workgroupReviewSystemPrompt()
+{
+    const auto name = workgroupReviewSystemPromptFile();
+    if (name.isEmpty()) return {};
+    QFile file{name};
+    if (!file.open(QIODevice::ReadOnly) || file.size() > MaxText) return {};
+    const auto bytes = file.readAll();
+    const auto text = QString::fromUtf8(bytes);
+    return bytes.size() <= MaxText && text.toUtf8() == bytes && validText(text) ? text : QString{};
+}
+
+bool saveWorkgroupReviewSystemPrompt(const QString &text)
+{
+    const auto bytes = text.toUtf8();
+    const auto name = workgroupReviewSystemPromptPath();
+    if (name.isEmpty() || bytes.size() > MaxText || !validText(text)
+        || QFileInfo(name).isSymLink() || !QDir().mkpath(QFileInfo(name).absolutePath())) return false;
+    QSaveFile file{name};
+    file.setDirectWriteFallback(false);
+    return file.open(QIODevice::WriteOnly) && file.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner)
+        && file.write(bytes) == bytes.size() && file.commit();
 }
 
 bool saveWorkgroupReviewPrompt(const QString &name, const QString &text)

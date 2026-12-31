@@ -122,8 +122,12 @@ public:
     [[nodiscard]] Q_INVOKABLE QVariantList workgroupReviewPrompts() const;
     Q_INVOKABLE bool saveWorkgroupReviewPrompt(const QString &name, const QString &text);
     Q_INVOKABLE bool removeWorkgroupReviewPrompt(const QString &name);
+    [[nodiscard]] Q_INVOKABLE QString workgroupReviewSystemPrompt() const;
+    Q_INVOKABLE bool saveWorkgroupReviewSystemPrompt(const QString &text, Kwi::TerminalSession *contextSession = nullptr);
     [[nodiscard]] Q_INVOKABLE QString workgroupReviewModel() const;
-    [[nodiscard]] Q_INVOKABLE QVariantList previewWorkgroupReviewCommands(const QString &name, const QString &prompt, const QString &model) const;
+    [[nodiscard]] Q_INVOKABLE QVariantList previewWorkgroupReviewCommands(const QString &name, const QString &prompt,
+                                                                          const QString &model,
+                                                                          Kwi::TerminalSession *contextSession = nullptr) const;
     Q_INVOKABLE void requestWorkgroupGitNavigator(Kwi::TerminalSession *session);
     [[nodiscard]] Q_INVOKABLE bool workgroupGitSupported(Kwi::TerminalSession *session) const;
     Q_INVOKABLE void requestWorkgroupGitNavigatorAction(Kwi::TerminalSession *session, const QString &action);

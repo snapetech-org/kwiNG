@@ -16,7 +16,7 @@ Kirigami.PromptDialog {
     property string workgroupName: ""
     property string errorText: ""
     property var savedPrompts: []
-    readonly property var commandPreviews: sessionModel.previewWorkgroupReviewCommands(workgroupName, promptField.text, modelField.text)
+    readonly property var commandPreviews: sessionModel.previewWorkgroupReviewCommands(workgroupName, promptField.text, modelField.text, targetSession)
     readonly property string reviewedRevision: commandPreviews.length > 0 ? commandPreviews[0].revision : ""
     readonly property bool validPrompt: promptField.text.trim().length > 0 && promptField.text.length <= 4096
         && sessionModel.validDraft(promptField.text)
@@ -49,6 +49,7 @@ Kirigami.PromptDialog {
         targetSession = session
         workgroupName = name
         savedPrompts = sessionModel.workgroupReviewPrompts()
+        systemPromptField.text = sessionModel.workgroupReviewSystemPrompt()
         modelField.text = sessionModel.workgroupReviewModel()
         promptField.clear()
         savedPrompt.currentIndex = -1
@@ -86,9 +87,18 @@ Kirigami.PromptDialog {
         errorText = ""
     }
 
+    function saveSystemPrompt(): void {
+        if (!sessionModel.saveWorkgroupReviewSystemPrompt(systemPromptField.text, targetSession)) {
+            errorText = KI18n.i18nc("@info", "The system prompt could not be saved. Check its size and privacy state.")
+            return
+        }
+        errorText = KI18n.i18nc("@info", "The Code Review system prompt was saved locally.")
+    }
+
     onOpened: promptField.forceActiveFocus(Qt.PopupFocusReason)
     onClosed: {
         promptField.clear()
+        systemPromptField.clear()
         savedPrompts = []
         modelField.clear()
         targetSession = null
@@ -170,6 +180,38 @@ Kirigami.PromptDialog {
             text: KI18n.i18nc("@info", "Use only letters, numbers, period, underscore, colon, slash or hyphen in a model name.")
             wrapMode: Text.WordWrap
             Accessible.role: Accessible.StatusBar
+        }
+        RowLayout {
+            Layout.fillWidth: true
+            Controls.Label {
+                Layout.fillWidth: true
+                text: KI18n.i18nc("@label", "Code Review system guidance")
+            }
+            Controls.Button {
+                objectName: "saveWorkgroupReviewSystemPrompt"
+                text: KI18n.i18nc("@action:button", "Save System Prompt")
+                enabled: systemPromptField.text.length <= 16384 && dialog.targetSession
+                    && dialog.sessionModel.indexOf(dialog.targetSession) >= 0
+                    && !dialog.targetSession.privatePane
+                onClicked: dialog.saveSystemPrompt()
+            }
+        }
+        Controls.Label {
+            Layout.fillWidth: true
+            wrapMode: Text.WordWrap
+            text: KI18n.i18nc("@info", "Saved locally. Local review commands can use \\(codeReviewSystemPromptFile) without extra quotes; kwiNG shell-quotes the path. Remote delivery is not available yet.")
+        }
+        WorkspaceTextArea {
+            id: systemPromptField
+            objectName: "workgroupReviewSystemPrompt"
+            Layout.fillWidth: true
+            Layout.preferredHeight: Kirigami.Units.gridUnit * 6
+            maximumLength: 16384
+            textFormat: TextEdit.PlainText
+            wrapMode: TextEdit.Wrap
+            placeholderText: KI18n.i18nc("@info:placeholder", "Optional reusable guidance for every Workgroup code review")
+            Accessible.name: KI18n.i18nc("@label:textbox", "Reusable Code Review system guidance")
+            onTextChanged: dialog.errorText = ""
         }
         Controls.Label {
             Layout.fillWidth: true

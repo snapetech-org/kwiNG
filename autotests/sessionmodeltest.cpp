@@ -745,7 +745,7 @@ void TabModelTest::workgroupLifecycle()
             {QStringLiteral("ratio"), 0.35}},
         QVariantMap{{QStringLiteral("kind"), QStringLiteral("tab")}, {QStringLiteral("id"), QStringLiteral("monitor")},
             {QStringLiteral("name"), QStringLiteral("Code Review")},
-            {QStringLiteral("command"), QStringLiteral("printf 'REVIEW_PROMPT:'; printf %s \\(codeReviewModelFlag) \\(codeReviewPrompt); sleep 30")},
+            {QStringLiteral("command"), QStringLiteral("printf 'REVIEW_PROMPT:'; printf %s \\(codeReviewModelFlag) \\(codeReviewPrompt) \\(codeReviewSystemPromptFile); sleep 30")},
             {QStringLiteral("mode"), QStringLiteral("code-review")}}};
     auto invalidEntries = entries;
     invalidEntries[1] = QVariantMap{{QStringLiteral("kind"), QStringLiteral("split")}, {QStringLiteral("id"), QStringLiteral("diff")},
@@ -792,6 +792,12 @@ void TabModelTest::workgroupLifecycle()
     QCOMPARE(promptPreview.size(), 1);
     QVERIFY(promptPreview.first().toMap().value(QStringLiteral("command")).toString().contains(QStringLiteral("Review the current change")));
     QVERIFY(promptPreview.first().toMap().value(QStringLiteral("command")).toString().contains(QStringLiteral("--model 'sonnet'")));
+    const auto systemPromptFile = WorkflowStore::workgroupReviewSystemPromptFile();
+    QVERIFY(!systemPromptFile.isEmpty());
+    QVERIFY(promptPreview.first().toMap().value(QStringLiteral("command")).toString().contains(KShell::quoteArg(systemPromptFile)));
+    main->setPrivatePane(true);
+    QVERIFY(!model.saveWorkgroupReviewSystemPrompt(QStringLiteral("private context"), main));
+    main->setPrivatePane(false);
     QVERIFY(!model.enterWorkgroupWithReviewPrompt(main, name, QStringLiteral("Review the current change"), QStringLiteral("sonnet"),
                                                    QStringLiteral("stale revision")));
     QCOMPARE(model.sessionSnapshot().size(), 1);
@@ -1051,6 +1057,24 @@ void TabModelTest::workgroupCodeReviewPromptIsShellQuoted()
     }));
     QVERIFY(WorkflowStore::removeWorkgroupReviewPrompt(promptName));
     QVERIFY(!WorkflowStore::removeWorkgroupReviewPrompt(promptName));
+    const auto previousSystemPrompt = WorkflowStore::workgroupReviewSystemPrompt();
+    const auto restoreSystemPrompt = qScopeGuard([previousSystemPrompt] {
+        (void)WorkflowStore::saveWorkgroupReviewSystemPrompt(previousSystemPrompt);
+    });
+    const auto systemPrompt = QStringLiteral("Prioritize concrete regressions.\nCheck whether every changed path has focused coverage.");
+    QVERIFY(WorkflowStore::saveWorkgroupReviewSystemPrompt(systemPrompt));
+    QCOMPARE(WorkflowStore::workgroupReviewSystemPrompt(), systemPrompt);
+    QFile systemPromptFile{WorkflowStore::workgroupReviewSystemPromptFile()};
+    QVERIFY(systemPromptFile.open(QIODevice::ReadOnly));
+    QCOMPARE(QString::fromUtf8(systemPromptFile.readAll()), systemPrompt);
+    QVERIFY(!WorkflowStore::saveWorkgroupReviewSystemPrompt(QString(WorkflowStore::MaxText + 1, QLatin1Char('x'))));
+    const auto systemPromptCommand = WorkflowStore::workgroupReviewCommand(
+        QStringLiteral("review-tool --append-system-prompt-file \\(codeReviewSystemPromptFile) \\(codeReviewPrompt)"),
+        QStringLiteral("review this"), {}, QStringLiteral("/tmp/system' prompt.md"));
+    QCOMPARE(systemPromptCommand,
+        QStringLiteral("review-tool --append-system-prompt-file '/tmp/system'\\'' prompt.md' 'review this'"));
+    QVERIFY(WorkflowStore::workgroupReviewCommand(
+        QStringLiteral("review-tool \\(codeReviewSystemPromptFile) \\(codeReviewPrompt)"), QStringLiteral("review this"), {}, {}).isEmpty());
     const auto previousModel = WorkflowStore::workgroupReviewModel();
     const auto restoreModel = qScopeGuard([previousModel] { (void)WorkflowStore::saveWorkgroupReviewModel(previousModel); });
     QVERIFY(WorkflowStore::saveWorkgroupReviewModel(QStringLiteral("opus")));

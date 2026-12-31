@@ -184,7 +184,7 @@ the Workgroup is already active, submitting a new request sends its previewed
 command to each configured Code Review companion. Auto-Request Review toggles
 on the main session, while Auto-Send Clippings toggles on the Code Review
 session. Changes update the saved recipe only when its active revision still
-matches. The provider-specific AI usage gauge remains open.
+matches. Saved Code Review system guidance is stored in an owner-only local file and is available to local command templates through the shell-quoted `\(codeReviewSystemPromptFile)` path. SSH prompt-file delivery and the provider-specific AI usage gauge remain open.
 
 Entering a Workgroup starts companions in the main session's current directory.
 For an SSH main session, kwiNG reuses its reported host route and remote working
@@ -203,8 +203,7 @@ shell-quoted command before sending it to that session. The navigator does not
 run commands for private, read-only, SSH or container sessions.
 
 Saved review prompts and the last selected model live in application settings;
-unsaved prompt text is transient and is not stored with the recipe. System/settings
-prompt files, SSH/container idle detection, the provider-specific AI usage gauge,
+unsaved prompt text is transient and is not stored with the recipe. Provider-specific Code Review settings JSON, SSH Code Review prompt-file delivery, SSH/container idle detection, the provider-specific AI usage gauge,
 SSH/container Git navigation, SSH/tmux clipping delivery and auto-send remain
 open. Container main sessions and crash recovery of active
 Workgroup membership are not supported yet. SSH peers open new SSH connections
