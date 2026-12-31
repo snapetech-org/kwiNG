@@ -1138,6 +1138,12 @@ void TabModelTest::outputRulePrivacyAndCooldown()
     QVERIFY(!session->validOutputWatchAction(QStringLiteral("make-hyperlink"),QStringLiteral("file:///tmp/{1}"),{}));
     QVERIFY(!session->validOutputWatchAction(QStringLiteral("make-hyperlink"),QStringLiteral("https://errors.example/{10}"),{}));
     QVERIFY(!session->validOutputWatchAction(QStringLiteral("make-hyperlink"),QStringLiteral("https://user:secret@errors.example/{1}"),{}));
+    QVERIFY(session->validOutputWatchAction(QStringLiteral("annotate"),QStringLiteral("Review {0}"),{}));
+    QVERIFY(!session->validOutputWatchAction(QStringLiteral("annotate"),{},{}));
+    QVERIFY(!session->addConfiguredComposedOutputRule(QStringLiteral("Invalid composed annotation"),{QStringLiteral("build")},
+        QStringLiteral("any"),false,QStringLiteral("annotate"),QStringLiteral("Review {0}"),{},false));
+    QVERIFY(!session->addConfiguredEventOutputRule(QStringLiteral("Invalid event annotation"),QStringLiteral("bell"),{},false,
+        QStringLiteral("annotate"),QStringLiteral("Review {0}"),{},false));
     QVERIFY(!session->addConfiguredComposedOutputRule(QStringLiteral("Invalid composed hyperlink"),{QStringLiteral("build")},
         QStringLiteral("any"),false,QStringLiteral("make-hyperlink"),QStringLiteral("https://errors.example/{0}"),{},false));
     QVERIFY(!session->addConfiguredEventOutputRule(QStringLiteral("Invalid event hyperlink"),QStringLiteral("bell"),{},false,
@@ -1199,6 +1205,16 @@ void TabModelTest::outputRulePrivacyAndCooldown()
         QStringLiteral("make-hyperlink"));
     QVERIFY(session->removeOutputWatchRecipe(QStringLiteral("Link build match"),
         hyperlinkRecipe->toMap().value(QStringLiteral("revision")).toString()));
+    QVERIFY(session->saveConfiguredRegexWatchRecipe(QStringLiteral("Annotate build match"),actionPattern,false,
+        QStringLiteral("annotate"),QStringLiteral("Review issue {1}"),{},false,{}));
+    const auto annotationRecipes=session->outputWatchRecipes();
+    const auto annotationRecipe=std::find_if(annotationRecipes.cbegin(),annotationRecipes.cend(),
+        [](const QVariant &entry){return entry.toMap().value(QStringLiteral("name")).toString()==QStringLiteral("Annotate build match");});
+    QVERIFY(annotationRecipe!=annotationRecipes.cend());
+    QCOMPARE(annotationRecipe->toMap().value(QStringLiteral("action")).toMap().value(QStringLiteral("type")).toString(),
+        QStringLiteral("annotate"));
+    QVERIFY(session->removeOutputWatchRecipe(QStringLiteral("Annotate build match"),
+        annotationRecipe->toMap().value(QStringLiteral("revision")).toString()));
     QVERIFY(session->saveConfiguredRegexWatchRecipe(QStringLiteral("Instant job recipe"),actionPattern,true,
         QStringLiteral("notify"),{}, {},false,{},true,QStringLiteral("cmake")));
     const auto instantRecipes=session->outputWatchRecipes();
@@ -1217,6 +1233,8 @@ void TabModelTest::outputRulePrivacyAndCooldown()
         QStringLiteral("set-status"),QStringLiteral("Result {1}"),{},false));
     QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Variable from capture"),actionPattern,false,
         QStringLiteral("set-variable"),QStringLiteral("exit-{1}"),QStringLiteral("build.result"),false));
+    QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Annotate matched line"),actionPattern,false,
+        QStringLiteral("annotate"),QStringLiteral("Review issue {1}"),{},false));
     QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Capture matched line"),actionPattern,false,
         QStringLiteral("capture-output"),{}, {},false));
     QSignalSpy tabColorSpy(session,&TerminalSession::outputWatchTabColorRequested);
@@ -1235,8 +1253,11 @@ void TabModelTest::outputRulePrivacyAndCooldown()
     QCOMPARE(session->outputWatchTitle(),QStringLiteral("Build 503"));
     QCOMPARE(session->outputWatchStatus(),QStringLiteral("Result 503"));
     QCOMPARE(session->outputWatchUserVariables().value(QStringLiteral("build.result")).toString(),QStringLiteral("exit-503"));
-    QCOMPARE(session->outputWatchCaptures().size(),1);
+    QCOMPARE(session->outputWatchCaptures().size(),2);
     QCOMPARE(session->outputWatchCaptures().first().toMap().value(QStringLiteral("ruleName")).toString(),QStringLiteral("Capture matched line"));
+    QCOMPARE(session->outputWatchCaptures().at(1).toMap().value(QStringLiteral("ruleName")).toString(),QStringLiteral("Annotate matched line"));
+    QCOMPARE(session->outputWatchCaptures().at(1).toMap().value(QStringLiteral("annotation")).toString(),QStringLiteral("Review issue 503"));
+    QCOMPARE(session->outputWatchCaptures().at(1).toMap().value(QStringLiteral("match")).toString(),QStringLiteral("build error: 503"));
     QCOMPARE(tabColorSpy.count(),1);
     QCOMPARE(tabColorSpy.takeFirst().at(0).toString(),QStringLiteral("#2a7fff"));
     QCOMPARE(tab->tabColor(),QStringLiteral("#2a7fff"));
@@ -1280,7 +1301,7 @@ void TabModelTest::outputRulePrivacyAndCooldown()
     };
     QCOMPARE(regionArea(wrappedHighlights.at(0).cells),16);
     QCOMPARE(regionArea(wrappedHighlights.at(1).cells),wrappedLine.size());
-    QCOMPARE(regionArea(wrappedLinks.first().cells),QStringLiteral("build error: 503").size());
+    QCOMPARE(regionArea(wrappedLinks.first().cells),int(QStringLiteral("build error: 503").size()));
     QVERIFY(session->removeOutputWatchDraft(session->outputWatchDrafts().first().toMap().value(QStringLiteral("id")).toString()));
     QVERIFY(session->outputWatchDrafts().isEmpty());
     tab->setTabColor(QStringLiteral("#667788"));

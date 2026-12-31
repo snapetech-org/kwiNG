@@ -80,8 +80,12 @@ QByteArray outputWatchCaptureSnapshot(const TerminalSession *session)
         const auto ruleName = capture.value(QStringLiteral("ruleName")).toString().simplified().left(128);
         const auto capturedAt = capture.value(QStringLiteral("capturedAt")).toString().simplified().left(64);
         const auto text = capture.value(QStringLiteral("line")).toString().simplified().left(2048);
+        const auto annotation = capture.value(QStringLiteral("annotation")).toString().simplified().left(1024);
+        const auto matchedText = capture.value(QStringLiteral("match")).toString().simplified().left(512);
         if (ruleName.isEmpty() || text.isEmpty()) continue;
-        lines.append(QStringLiteral("[%1] ").arg(capturedAt) + ruleName + QStringLiteral(": ") + text);
+        const auto note = annotation.isEmpty() ? QString{} : QStringLiteral(" — ") + annotation
+            + (matchedText.isEmpty() ? QString{} : QStringLiteral(" [") + matchedText + QLatin1Char(']'));
+        lines.append(QStringLiteral("[%1] ").arg(capturedAt) + ruleName + QStringLiteral(": ") + text + note);
     }
     if (lines.size() < 2) return {};
     const auto bytes = (lines.join(QLatin1Char('\n')) + QLatin1Char('\n')).toUtf8();

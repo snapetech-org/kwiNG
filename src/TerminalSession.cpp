@@ -854,7 +854,7 @@ bool TerminalSession::addConfiguredComposedOutputRule(const QString &name,const 
     if(privatePane() || state()!=State::Running || m_outputRules.size()>=8 ||
        !WorkflowStore::validName(name) || !WorkflowStore::validWatchConditions(terms,mode)
        ||!WorkflowStore::validWatchAction(action,valueTemplate,variableName)||action==QStringLiteral("capture-output")
-       ||action==QStringLiteral("make-hyperlink")
+       ||action==QStringLiteral("make-hyperlink")||action==QStringLiteral("annotate")
        ||action==QStringLiteral("highlight-text")||action==QStringLiteral("highlight-line"))return false;
     m_outputRules.append(OutputRule{.id=QUuid::createUuid().toString(QUuid::WithoutBraces),.name=name,
         .terms=watchBytes(terms),.pattern={},.expression={},.mode=mode,.action=action,.valueTemplate=valueTemplate,
@@ -874,6 +874,7 @@ bool TerminalSession::addConfiguredEventOutputRule(const QString &name, const QS
         || !WorkflowStore::validWatchEvent(eventType, eventFilter)
         || !WorkflowStore::validWatchAction(action, valueTemplate, variableName)
         || action == QStringLiteral("make-hyperlink")
+        || action == QStringLiteral("annotate")
         || action == QStringLiteral("highlight-text") || action == QStringLiteral("highlight-line")
         || (eventType == QStringLiteral("session-ended") && action != QStringLiteral("notify"))) {
         return false;
@@ -1122,6 +1123,9 @@ void TerminalSession::matchOutputRules(const QByteArray &bytes)
             addMark(rule.name,expandOutputWatchTemplate(rule.valueTemplate,captures,1024));
         }else if(rule.action==QStringLiteral("capture-output")){
             captureOutputWatchLine(rule.name,line.toUtf8());
+        }else if(rule.action==QStringLiteral("annotate")){
+            captureOutputWatchLine(rule.name,line.toUtf8(),
+                expandOutputWatchTemplate(rule.valueTemplate,captures,1024),captures.value(0));
         }else if(rule.action==QStringLiteral("ring-bell")){
             ringOutputWatchBell();
         }else if(rule.action==QStringLiteral("set-tab-color")){
@@ -1252,9 +1256,6 @@ void TerminalSession::matchEventOutputRules(const QString &eventType, const QStr
         } else if (rule.action == QStringLiteral("highlight-text") || rule.action == QStringLiteral("highlight-line")) {
             addOutputWatchHighlight(matches[index].captures.value(0), QColor(rule.valueTemplate),
                 rule.action == QStringLiteral("highlight-line"));
-        } else if (rule.action == QStringLiteral("make-hyperlink")) {
-            const QUrl url(expandOutputWatchTemplate(rule.valueTemplate, matches[index].captures, 2048), QUrl::StrictMode);
-            addOutputWatchLink(matches[index].captures.value(0), url);
         } else {
             notificationRequested = true;
             if (notificationBody.isEmpty() && !rule.valueTemplate.isEmpty()) {
@@ -1367,14 +1368,17 @@ void TerminalSession::clearOutputWatchUserVariables()
     Q_EMIT outputWatchUserVariablesChanged();
 }
 
-void TerminalSession::captureOutputWatchLine(const QString &ruleName,const QByteArray &line)
+void TerminalSession::captureOutputWatchLine(const QString &ruleName,const QByteArray &line,
+    const QString &annotation,const QString &matchedText)
 {
     if(privatePane())return;
     QVariantList captures;
     captures.reserve(32);
     captures.append(QVariantMap{{QStringLiteral("ruleName"),ruleName},
         {QStringLiteral("capturedAt"),QDateTime::currentDateTime().toString(Qt::ISODate)},
-        {QStringLiteral("line"),safeOutputWatchCapture(line)}});
+        {QStringLiteral("line"),safeOutputWatchCapture(line)},
+        {QStringLiteral("annotation"),safeOutputWatchCapture(annotation.toUtf8()).left(1024)},
+        {QStringLiteral("match"),safeOutputWatchCapture(matchedText.toUtf8()).left(512)}});
     for(qsizetype index=0;index<m_outputWatchCaptures.size()&&captures.size()<32;++index)
         captures.append(m_outputWatchCaptures[index]);
     m_outputWatchCaptures=std::move(captures);

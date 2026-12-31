@@ -284,9 +284,11 @@ name or explicitly captured command text. Actions include templated attention
 notification, pane title, tab status and tab color; terminal bell; named mark;
 session-local variable; session-local captured output or event data; text
 prepared for a visible review before it can be inserted into the current
-terminal input without Enter; and regex hyperlinks that bind visible matched
-text to a bounded HTTP(S) URL template. Hyperlinks follow current screen rows,
-reuse explicit link activation and clear with private mode or session end.
+terminal input without Enter; regex hyperlinks that bind visible matched text
+to a bounded HTTP(S) URL template; and regex annotations that attach a bounded
+note and exact match to the captured output line. Annotations appear in the
+watch review list and revision-bound export. Hyperlinks follow current screen
+rows, reuse explicit link activation and clear with private mode or session end.
 Regex text watches can highlight only the match or its visible logical line in
 a selected color; overlays follow current screen rows and clear with private
 mode or session end. Captures can be copied, sent through the same
@@ -296,7 +298,7 @@ Processing suppresses lower-priority actions for the same event or incoming
 output batch. Recipes save definitions only. Runtime values, pending reviewed
 text and the 32-entry capture list clear on private mode and session end.
 Remaining gaps include other shell-variable protocols, prompt-boundary
-reporting from text triggers, and the rest of the iTerm action catalog. iTerm2 also lists annotate,
+reporting from text triggers, and the rest of the iTerm action catalog. iTerm2 also lists
 dock-icon bounce, input buffering, style changes, workgroup
 entry/exit, mark folding and naming, password-manager
 opening, directory/user/host reporting, command/coprocess/silent-coprocess

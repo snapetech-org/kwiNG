@@ -1298,7 +1298,7 @@ void WindowManagerTest::workflowDialogs()
         if(item.first==QLatin1String("outputWatchesAction")){
             auto *watchAction=dialog->findChild<QObject *>(QStringLiteral("outputWatchAction"));
             QVERIFY(watchAction);
-            QCOMPARE(watchAction->property("count").toInt(),12);
+            QCOMPARE(watchAction->property("count").toInt(),13);
             auto *watchType=dialog->findChild<QObject *>(QStringLiteral("outputWatchType"));
             QVERIFY(watchType);
             QCOMPARE(watchType->property("count").toInt(),3);
@@ -2463,15 +2463,21 @@ void WindowManagerTest::fullWorkspaceHistorySearch()
     QVERIFY(a->addConfiguredRegexOutputRule(QStringLiteral("Capture for export"),QStringLiteral("CAPTURE_EXPORT"),false,
         QStringLiteral("capture-output"),{}, {},false));
     a->feed("CAPTURE_EXPORT reviewed line\r\n");
+    QVERIFY(a->addConfiguredRegexOutputRule(QStringLiteral("Annotate for export"),QStringLiteral("CAPTURE_ANNOTATE (.+)"),false,
+        QStringLiteral("annotate"),QStringLiteral("Review deployment {1}"),{},false));
+    a->feed("CAPTURE_ANNOTATE production\r\n");
     const auto captureReview=desktop->reviewOutputWatchCaptures(a);
     QVERIFY(captureReview.value(QStringLiteral("valid")).toBool());
     QVERIFY(captureReview.value(QStringLiteral("preview")).toString().contains(QStringLiteral("CAPTURE_EXPORT reviewed line")));
+    QVERIFY(captureReview.value(QStringLiteral("preview")).toString().contains(QStringLiteral("Review deployment production")));
     const auto capturesPath=exportDir.filePath(QStringLiteral("watch-captures.txt"));
     desktop->exportOutputWatchCaptures(QUrl::fromLocalFile(capturesPath),a,captureReview.value(QStringLiteral("revision")).toString());
     QTRY_VERIFY(QFile::exists(capturesPath));
     QFile capturesFile{capturesPath};
     QVERIFY(capturesFile.open(QIODevice::ReadOnly));
-    QVERIFY(capturesFile.readAll().contains("CAPTURE_EXPORT reviewed line"));
+    const auto captureBytes=capturesFile.readAll();
+    QVERIFY(captureBytes.contains("CAPTURE_EXPORT reviewed line"));
+    QVERIFY(captureBytes.contains("Review deployment production"));
     const auto staleCaptureReview=desktop->reviewOutputWatchCaptures(a);
     QVERIFY(staleCaptureReview.value(QStringLiteral("valid")).toBool());
     a->feed("CAPTURE_EXPORT changed after review\r\n");
