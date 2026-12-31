@@ -138,7 +138,7 @@ public:
                                           bool repeat, const QString &revision);
     Q_INVOKABLE bool saveEventWatchRecipeWithJobFilter(const QString &name, const QString &eventType,
         const QString &filter, bool repeat, const QString &revision, const QString &jobFilter,
-        const QString &notificationTemplate = {});
+        const QString &notificationTemplate = {}, bool markOnMatch = false);
     Q_INVOKABLE bool removeOutputWatchRecipe(const QString &name, const QString &revision);
     Q_INVOKABLE bool addComposedOutputRule(const QString &name, const QStringList &terms, const QString &mode, bool repeat);
     Q_INVOKABLE bool addComposedOutputRuleWithJobFilter(const QString &name, const QStringList &terms,
@@ -162,7 +162,8 @@ public:
     Q_INVOKABLE bool testEventOutputRule(const QString &eventType, const QString &filter, const QString &sample) const;
     Q_INVOKABLE bool addEventOutputRule(const QString &name, const QString &eventType, const QString &filter, bool repeat);
     Q_INVOKABLE bool addEventOutputRuleWithJobFilter(const QString &name, const QString &eventType,
-        const QString &filter, bool repeat, const QString &jobFilter, const QString &notificationTemplate = {});
+        const QString &filter, bool repeat, const QString &jobFilter, const QString &notificationTemplate = {},
+        bool markOnMatch = false);
     Q_INVOKABLE bool saveRegexWatchRecipeWithJobFilter(const QString &name, const QString &pattern, bool repeat,
         bool instant, const QString &revision, const QString &jobFilter);
     bool programMarksEnabled() const {return m_programMarksEnabled;}
@@ -273,6 +274,7 @@ private:
     void matchOutputRules(const QByteArray &bytes);
     void matchEventOutputRules(const QString &eventType, const QString &value = {}, int status = -1,
         const QStringList &captures = {});
+    bool addGeneratedProgramMark(const QString &name);
     void matchOscEvents(const QByteArray &bytes);
     void resetOscEventSequence();
     void observeReportedTerminalIdentity(const QString &user, const QString &host);
@@ -346,6 +348,7 @@ private:
         QString jobFilter;
         QString notificationTemplate;
         QStringList lastCaptures;
+        bool markOnMatch{};
         QList<qint64> starts{}, ends{};
         bool repeat{};
         bool regex{};

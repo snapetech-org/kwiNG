@@ -4736,12 +4736,13 @@ void TabModelTest::eventOutputWatches()
     QVERIFY(session->saveEventWatchRecipe(QStringLiteral("Custom OSC recipe"),QStringLiteral("custom-osc-sequence"),QStringLiteral("^1337$"),false,{}));
     QVERIFY(session->saveEventWatchRecipeWithJobFilter(QStringLiteral("Custom escape recipe"),
         QStringLiteral("custom-escape-sequence"),QStringLiteral("^watch-secret$"),false,{}, {},
-        QStringLiteral("Received {2} from {1}")));
+        QStringLiteral("Received {2} from {1}"),true));
     const auto recipesWithAction=session->outputWatchRecipes();
     const auto actionRecipe=std::find_if(recipesWithAction.cbegin(),recipesWithAction.cend(),
         [](const QVariant &entry){return entry.toMap().value(QStringLiteral("name")).toString()==QStringLiteral("Custom escape recipe");});
     QVERIFY(actionRecipe!=recipesWithAction.cend());
     QCOMPARE(actionRecipe->toMap().value(QStringLiteral("notificationTemplate")).toString(),QStringLiteral("Received {2} from {1}"));
+    QVERIFY(actionRecipe->toMap().value(QStringLiteral("markOnMatch")).toBool());
     QVERIFY(session->saveEventWatchRecipe(QStringLiteral("Variable event recipe"),QStringLiteral("variable-changed"),QStringLiteral("user.branch"),false,{}));
     QVERIFY(session->addEventOutputRule(QStringLiteral("Custom OSC event"),QStringLiteral("custom-osc-sequence"),QStringLiteral("^1337$"),false));
     session->feed(QByteArray("\x1b]1337;ReportCellSize"));
@@ -4793,13 +4794,25 @@ void TabModelTest::eventOutputWatches()
     QVERIFY(model.launchTab({.directory=QDir::tempPath()}));
     auto *templateSession=model.currentSession();
     QTRY_COMPARE(templateSession->state(),Session::State::Running);
+    templateSession->feed(QByteArray("before-watch\n"));
+    QVERIFY(templateSession->marks().isEmpty());
     QSignalSpy captureNotifications(templateSession,&TerminalSession::notificationRequested);
     QVERIFY(templateSession->addEventOutputRuleWithJobFilter(QStringLiteral("Custom escape event"),
         QStringLiteral("custom-escape-sequence"),QStringLiteral("^watch-secret$"),false,{},
-        QStringLiteral("Received {2} from {1}")));
+        QStringLiteral("Received {2} from {1}"),true));
+    templateSession->feed(QByteArray("\x1b]1337;Custom=id=other-secret:ignored\a"));
+    QCOMPARE(captureNotifications.size(),0);
+    QVERIFY(templateSession->marks().isEmpty());
     templateSession->feed(QByteArray("\x1b]1337;Custom=id=watch-secret:split:payload\a"));
     QCOMPARE(captureNotifications.size(),1);
     QCOMPARE(captureNotifications.first().at(1).toString(),QStringLiteral("Received split:payload from watch-secret"));
+    QTRY_COMPARE(templateSession->marks().size(),1);
+    const auto generatedMarks=templateSession->marks();
+    QCOMPARE(generatedMarks.size(),1);
+    QCOMPARE(generatedMarks.first().toMap().value(QStringLiteral("name")).toString(),QStringLiteral("Watch: Custom escape event"));
+    QVERIFY(generatedMarks.first().toMap().value(QStringLiteral("program")).toBool());
+    templateSession->setPrivatePane(true);
+    QVERIFY(templateSession->marks().isEmpty());
     model.closeAll(true);
 }
 

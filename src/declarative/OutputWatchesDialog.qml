@@ -96,6 +96,7 @@ Controls.Dialog {
         instantWatch.checked = recipe.instant ?? false;
         jobGateField.text = recipe.jobFilter ?? "";
         notificationTemplateField.text = recipe.notificationTemplate ?? "";
+        markOnMatchOption.checked = recipe.markOnMatch ?? false;
         testField.clear();
         message = KI18n.i18nc("@info", "Recipe loaded for review. It is not armed.");
     }
@@ -105,7 +106,7 @@ Controls.Dialog {
         const revision = reviewedRecipe?.name === name ? reviewedRecipe.revision : "";
         const ok = eventMode
             ? target.saveEventWatchRecipeWithJobFilter(name, eventType(), phraseField.text, repeatWatch.checked,
-                revision, jobFilter(), notificationTemplate())
+                revision, jobFilter(), notificationTemplate(), markOnMatchOption.checked)
             : regexMode
                 ? target.saveRegexWatchRecipeWithJobFilter(name, phraseField.text, repeatWatch.checked, instantWatch.checked, revision, jobFilter())
                 : target.saveComposedOutputWatchRecipeWithJobFilter(name, selectedTerms(), condition(), repeatWatch.checked, revision, jobFilter());
@@ -126,6 +127,7 @@ Controls.Dialog {
         testField.clear();
         jobGateField.clear();
         notificationTemplateField.clear();
+        markOnMatchOption.checked = false;
         repeatWatch.checked = false;
         instantWatch.checked = false;
         refresh();
@@ -147,6 +149,7 @@ Controls.Dialog {
         testField.clear();
         jobGateField.clear();
         notificationTemplateField.clear();
+        markOnMatchOption.checked = false;
         repeatWatch.checked = false;
         instantWatch.checked = false;
         message = "";
@@ -167,7 +170,7 @@ Controls.Dialog {
         Controls.Label {
             Layout.fillWidth: true
             wrapMode: Text.WordWrap
-            text: KI18n.i18nc("@info", "Watch literal phrases and bounded regular expressions in incoming bytes, or watch shell prompts, command starts and completion, long-running commands, idle and activity-after-idle periods, working-directory changes, terminal bells, posted notifications, progress indicator changes, custom OSC sequence identifiers, local foreground-job changes, user-defined OSC variable changes, and shell-reported host or user changes. Shell prompt and command events require Command Timeline shell integration; local job events use process tracking and report the SSH client rather than jobs inside a remote shell; user-variable events match OSC 1337 variable keys and discard their encoded values; host and user events use OSC 1337 RemoteHost or OSC 7 file URLs and describe shell-reported identity only; directory changes use OSC 7. Regex watches can optionally fire once per physical line before newline. Text matching is limited to 4 KiB lines and 64 checked lines per incoming batch. Every watch can be gated by an exact case-insensitive local foreground process name; process polling runs only while a gated watch or job event is armed, and SSH gates see the local client. Watches only call attention and never execute a command. Saved recipes stay inert until explicitly added and armed. Keep saved custom-control identities private; custom escape recipes store that shared identity filter locally. Private mode removes active rules.")
+            text: KI18n.i18nc("@info", "Watch literal phrases and bounded regular expressions in incoming bytes, or watch shell prompts, command starts and completion, long-running commands, idle and activity-after-idle periods, working-directory changes, terminal bells, posted notifications, progress indicator changes, custom OSC sequence identifiers, local foreground-job changes, user-defined OSC variable changes, and shell-reported host or user changes. Shell prompt and command events require Command Timeline shell integration; local job events use process tracking and report the SSH client rather than jobs inside a remote shell; user-variable events match OSC 1337 variable keys and discard their encoded values; host and user events use OSC 1337 RemoteHost or OSC 7 file URLs and describe shell-reported identity only; directory changes use OSC 7. Regex watches can optionally fire once per physical line before newline. Text matching is limited to 4 KiB lines and 64 checked lines per incoming batch. Every watch can be gated by an exact case-insensitive local foreground process name; process polling runs only while a gated watch or job event is armed, and SSH gates see the local client. Watches can request a desktop notification and an optional labeled scrollback mark; they never execute a command. Saved recipes stay inert until explicitly added and armed. Keep saved custom-control identities private; custom escape recipes store that shared identity filter locally. Private mode removes active rules.")
         }
         Controls.ScrollView {
             Layout.fillWidth: true
@@ -250,6 +253,11 @@ Controls.Dialog {
             text: visible
                 ? KI18n.i18nc("@info", "Desktop notification template: %1", dialog.selectedRule.notificationTemplate)
                 : ""
+        }
+        Controls.Label {
+            Layout.fillWidth: true
+            visible: !!dialog.selectedRule?.markOnMatch
+            text: visible ? KI18n.i18nc("@info", "This watch creates a labeled scrollback mark when it matches.") : ""
         }
         RowLayout {
             Layout.fillWidth: true
@@ -404,6 +412,13 @@ Controls.Dialog {
             wrapMode: Text.Wrap
             text: KI18n.i18nc("@info", "Opting in can surface captured terminal values in system notifications. Leave blank to keep the generic notice.")
         }
+        Controls.CheckBox {
+            id: markOnMatchOption
+            objectName: "outputWatchMarkOnMatch"
+            visible: dialog.eventMode
+            text: KI18n.i18nc("@option:check", "Place a scrollback mark when this event matches")
+            Accessible.description: KI18n.i18nc("@info:accessibility", "Adds a labeled mark at the current terminal location. It does not include captured event values.")
+        }
         Controls.ComboBox {
             id: conditionMode
             objectName: "watchCondition"
@@ -506,7 +521,8 @@ Controls.Dialog {
                 onClicked: {
                     const ok = dialog.eventMode
                         ? dialog.target.addEventOutputRuleWithJobFilter(nameField.text.trim(), dialog.eventType(),
-                            phraseField.text, repeatWatch.checked, dialog.jobFilter(), dialog.notificationTemplate())
+                            phraseField.text, repeatWatch.checked, dialog.jobFilter(), dialog.notificationTemplate(),
+                            markOnMatchOption.checked)
                         : dialog.regexMode
                             ? dialog.target.addRegexOutputRuleWithJobFilter(nameField.text.trim(), phraseField.text, repeatWatch.checked, instantWatch.checked, dialog.jobFilter())
                             : dialog.target.addComposedOutputRuleWithJobFilter(nameField.text.trim(), dialog.selectedTerms(), dialog.condition(), repeatWatch.checked, dialog.jobFilter());
@@ -520,6 +536,7 @@ Controls.Dialog {
                         testField.clear();
                         jobGateField.clear();
                         notificationTemplateField.clear();
+                        markOnMatchOption.checked = false;
                         repeatWatch.checked = false;
                         instantWatch.checked = false;
                         dialog.reviewedRecipe = null;

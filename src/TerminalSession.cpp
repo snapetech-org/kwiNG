@@ -172,24 +172,7 @@ TerminalSession::TerminalSession(TerminalSettings *settings, TerminalPresets *pr
     connect(this, &Session::outputReceived, this, &TerminalSession::finishPendingTitle);
     connect(this,&Session::programMarkRequested,this,[this]{
         if(!m_programMarksEnabled||privatePane()||alternateScreen()||!terminal())return;
-        int programMarks=0;QString oldest;
-        for(const auto &entry:std::as_const(m_marks)){
-            const auto mark=entry.toMap();
-            if(!mark.value(QStringLiteral("program")).toBool())continue;
-            if(oldest.isEmpty())oldest=mark.value(QStringLiteral("id")).toString();
-            ++programMarks;
-        }
-        if(programMarks>=16||m_marks.size()>=64){
-            if(oldest.isEmpty())return; // no application mark may displace a user mark
-            removeMark(oldest);
-        }
-        const auto id=createProgramMark();
-        if(!id)return;
-        m_marks.append(QVariantMap{{QStringLiteral("id"),QString::number(id)},
-            {QStringLiteral("name"),i18n("Application bookmark %1",++m_programMarkSequence)},
-            {QStringLiteral("note"),QString{}},{QStringLiteral("program"),true},
-            {QStringLiteral("created"),QDateTime::currentDateTime().toString(Qt::ISODate)}});
-        Q_EMIT marksChanged();
+        addGeneratedProgramMark(i18n("Application bookmark %1",++m_programMarkSequence));
     });
     connect(this, &Session::stateChanged, this, [this] {
         if (isFinished()) {
@@ -591,9 +574,11 @@ bool TerminalSession::saveRegexWatchRecipeWithJobFilter(const QString &name,cons
 }
 
 bool TerminalSession::saveEventWatchRecipeWithJobFilter(const QString &name,const QString &eventType,
-    const QString &filter,bool repeat,const QString &revision,const QString &jobFilter,const QString &notificationTemplate)
+    const QString &filter,bool repeat,const QString &revision,const QString &jobFilter,
+    const QString &notificationTemplate,bool markOnMatch)
 {
-    return !privatePane()&&WorkflowStore::saveEventWatchRecipe(name,eventType,filter,repeat,revision,jobFilter,notificationTemplate);
+    return !privatePane()&&WorkflowStore::saveEventWatchRecipe(name,eventType,filter,repeat,revision,
+        jobFilter,notificationTemplate,markOnMatch);
 }
 
 bool TerminalSession::removeOutputWatchRecipe(const QString &name, const QString &revision)
@@ -772,6 +757,7 @@ QVariantList TerminalSession::outputRules() const
             {QStringLiteral("eventType"),rule.eventType},{QStringLiteral("filter"),rule.eventFilter},
             {QStringLiteral("jobFilter"),rule.jobFilter},
             {QStringLiteral("notificationTemplate"),rule.notificationTemplate},
+            {QStringLiteral("markOnMatch"),rule.markOnMatch},
             {QStringLiteral("lastCaptures"),rule.lastCaptures},
             {QStringLiteral("mode"),rule.mode}, {QStringLiteral("repeat"), rule.repeat},
             {QStringLiteral("instant"),rule.instant},
@@ -888,7 +874,7 @@ bool TerminalSession::addRegexOutputRuleWithJobFilter(const QString &name,const 
     if(!expression.isValid())return false;
     m_outputRules.append(OutputRule{.id=QUuid::createUuid().toString(QUuid::WithoutBraces),.name=name,
         .terms={},.pattern=pattern,.expression=std::move(expression),.mode=QStringLiteral("any"),
-        .eventType={},.eventFilter={},.jobFilter=jobFilter,.notificationTemplate={},.lastCaptures={},
+        .eventType={},.eventFilter={},.jobFilter=jobFilter,.notificationTemplate={},.lastCaptures={},.markOnMatch=false,
         .repeat=repeat,.regex=true,.instant=instant});
     resetWatchProgress();
     if(!m_ruleClock.isValid())m_ruleClock.start();
@@ -899,10 +885,10 @@ bool TerminalSession::addRegexOutputRuleWithJobFilter(const QString &name,const 
 }
 bool TerminalSession::addEventOutputRule(const QString &name,const QString &eventType,const QString &filter,bool repeat)
 {
-    return addEventOutputRuleWithJobFilter(name,eventType,filter,repeat,{},{});
+    return addEventOutputRuleWithJobFilter(name,eventType,filter,repeat,{},{},false);
 }
 bool TerminalSession::addEventOutputRuleWithJobFilter(const QString &name,const QString &eventType,const QString &filter,
-    bool repeat,const QString &jobFilter,const QString &notificationTemplate)
+    bool repeat,const QString &jobFilter,const QString &notificationTemplate,bool markOnMatch)
 {
     if(privatePane()||state()!=State::Running||m_outputRules.size()>=8||!WorkflowStore::validName(name)
        ||!WorkflowStore::validEventWatch(eventType,filter)||!WorkflowStore::validWatchJobFilter(jobFilter)
@@ -924,7 +910,7 @@ bool TerminalSession::addEventOutputRuleWithJobFilter(const QString &name,const 
     m_outputRules.append(OutputRule{.id=QUuid::createUuid().toString(QUuid::WithoutBraces),.name=name,
         .terms={},.pattern=filter,.expression=std::move(expression),.mode=QStringLiteral("any"),
         .eventType=eventType,.eventFilter=filter,.jobFilter=jobFilter,.notificationTemplate=notificationTemplate,
-        .lastCaptures={},.repeat=repeat,.event=true});
+        .lastCaptures={},.markOnMatch=markOnMatch,.repeat=repeat,.event=true});
     resetOscEventSequence();
     resetWatchProgress();
     if(!m_ruleClock.isValid())m_ruleClock.start();
@@ -947,7 +933,7 @@ bool TerminalSession::addComposedOutputRuleWithJobFilter(const QString &name,con
        ||!WorkflowStore::validWatchJobFilter(jobFilter))return false;
     m_outputRules.append(OutputRule{.id=QUuid::createUuid().toString(QUuid::WithoutBraces),.name=name,
         .terms=watchBytes(terms),.pattern={},.expression={},.mode=mode,.eventType={},.eventFilter={},.jobFilter=jobFilter,
-        .notificationTemplate={},.lastCaptures={},.repeat=repeat,.regex=false});
+        .notificationTemplate={},.lastCaptures={},.markOnMatch=false,.repeat=repeat,.regex=false});
     resetWatchProgress();
     if(!m_ruleClock.isValid())m_ruleClock.start();
     updateForegroundJobWatchTimer();
@@ -1134,6 +1120,14 @@ void TerminalSession::matchEventOutputRules(const QString &eventType,const QStri
             ?captures:QStringList{};
         if(notificationBody.isEmpty()&&!rule.notificationTemplate.isEmpty())
             notificationBody=expandWatchNotificationTemplate(rule.notificationTemplate,captures);
+        if(rule.markOnMatch){
+            QString markName=i18n("Watch: %1",rule.name);
+            if(markName.size()>100){
+                markName.truncate(100);
+                if(markName.back().isHighSurrogate())markName.chop(1);
+            }
+            QTimer::singleShot(0,this,[this,markName]{addGeneratedProgramMark(markName);});
+        }
         ++rule.alerts;
         rule.lastAlert=now;
         rule.lastMatched=QDateTime::currentDateTime().toString(Qt::ISODate);
@@ -1379,6 +1373,31 @@ void TerminalSession::setProgramMarksEnabled(bool enabled)
     enabled=enabled&&!privatePane();
     if(m_programMarksEnabled==enabled)return;
     m_programMarksEnabled=enabled;Q_EMIT marksChanged();
+}
+
+bool TerminalSession::addGeneratedProgramMark(const QString &name)
+{
+    if(privatePane()||alternateScreen()||!terminal()||name.isEmpty()||name.size()>100
+       ||!WorkflowStore::validText(name))return false;
+    int programMarks=0;
+    QString oldest;
+    for(const auto &entry:std::as_const(m_marks)){
+        const auto mark=entry.toMap();
+        if(!mark.value(QStringLiteral("program")).toBool())continue;
+        if(oldest.isEmpty())oldest=mark.value(QStringLiteral("id")).toString();
+        ++programMarks;
+    }
+    if(programMarks>=16||m_marks.size()>=64){
+        if(oldest.isEmpty())return false; // application marks never evict user marks
+        removeMark(oldest);
+    }
+    const auto id=createProgramMark();
+    if(!id)return false;
+    m_marks.append(QVariantMap{{QStringLiteral("id"),QString::number(id)},
+        {QStringLiteral("name"),name},{QStringLiteral("note"),QString{}},
+        {QStringLiteral("program"),true},{QStringLiteral("created"),QDateTime::currentDateTime().toString(Qt::ISODate)}});
+    Q_EMIT marksChanged();
+    return true;
 }
 
 QVariantList TerminalSession::marks() const
