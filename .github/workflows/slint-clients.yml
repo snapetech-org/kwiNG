@@ -550,13 +550,18 @@ jobs:
     runs-on: ${{ github.event_name == 'pull_request' && (fromJSON(format('{{"group":"public-fork-jit","labels":["self-hosted","macOS","ARM64","private-apple","public-pr-kwing","ng-public-run-{0}","gha-{0}-vega"]}}', github.run_id))) || (fromJSON(format('{{"group":"private-apple-builds","labels":["self-hosted","macOS","ARM64","private-apple","ng-shared-main-kwing","ng-main-run-{0}","gha-{0}-vega"]}}', github.run_id))) }}
     timeout-minutes: 60
     steps:
-      - name: Install Vega build prerequisites
+      - name: Verify Vega build prerequisites on the private runner
         run: |
+          set -euo pipefail
           if [[ "$(arch)" == "arm64" ]]; then
-            softwareupdate --install-rosetta --agree-to-license
+            /usr/bin/arch -x86_64 /usr/bin/true
           fi
-          brew update
-          brew install binutils coreutils gawk findutils grep jq lz4 gnu-sed watchman
+          for formula in binutils coreutils gawk findutils grep jq lz4 gnu-sed watchman; do
+            test -d "/opt/homebrew/opt/$formula" || {
+              echo "::error::Missing runner prerequisite $formula"
+              exit 1
+            }
+          done
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
@@ -728,8 +733,8 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-apple-ios aarch64-apple-ios-sim
-      - name: Install XcodeGen
-        run: brew install xcodegen
+      - name: Verify preinstalled XcodeGen
+        run: xcodegen --version
       - name: Generate iOS project
         working-directory: clients/slint/ios
         run: xcodegen generate
