@@ -1298,7 +1298,8 @@ void WindowManagerTest::workflowDialogs()
         if(item.first==QLatin1String("outputWatchesAction")){
             auto *watchAction=dialog->findChild<QObject *>(QStringLiteral("outputWatchAction"));
             QVERIFY(watchAction);
-            QCOMPARE(watchAction->property("count").toInt(),15);
+            QCOMPARE(watchAction->property("count").toInt(),16);
+            QVERIFY(window->findChild<QObject *>(QStringLiteral("outputWatchAlertDialogLoader")));
             auto *watchType=dialog->findChild<QObject *>(QStringLiteral("outputWatchType"));
             QVERIFY(watchType);
             QCOMPARE(watchType->property("count").toInt(),3);
@@ -1553,6 +1554,30 @@ void WindowManagerTest::workflowDialogs()
         QTRY_VERIFY(!review->property("visible").toBool());
         QCOMPARE(model->currentSession()->privatePane(), originalPrivacy);
     }
+    auto *alertSession = model->currentSession();
+    QVERIFY(alertSession);
+    Q_EMIT model->outputWatchAlertRequested(alertSession, QStringLiteral("First watch"), QStringLiteral("First alert body"));
+    Q_EMIT model->outputWatchAlertRequested(alertSession, QStringLiteral("Second watch"), QStringLiteral("Second alert body"));
+    auto *alertDialog = window->findChild<QObject *>(QStringLiteral("outputWatchAlertDialog"));
+    QTRY_VERIFY(alertDialog && alertDialog->property("visible").toBool());
+    auto *alertMessage = alertDialog->findChild<QObject *>(QStringLiteral("outputWatchAlertMessage"));
+    QVERIFY(alertMessage);
+    QCOMPARE(alertMessage->property("text").toString(), QStringLiteral("First alert body"));
+    QVERIFY(QMetaObject::invokeMethod(alertDialog, "accept"));
+    QTRY_COMPARE(alertMessage->property("text").toString(), QStringLiteral("Second alert body"));
+    QVERIFY(alertDialog->property("visible").toBool());
+    QVERIFY(QMetaObject::invokeMethod(alertDialog, "accept"));
+    QTRY_VERIFY(!alertDialog->property("visible").toBool());
+    Q_EMIT model->outputWatchAlertRequested(alertSession, QStringLiteral("Private watch"), QStringLiteral("Private alert body"));
+    QTRY_VERIFY(alertDialog->property("visible").toBool());
+    alertSession->setPrivatePane(true);
+    QTRY_VERIFY(!alertDialog->property("visible").toBool());
+    alertSession->setPrivatePane(false);
+    Q_EMIT model->outputWatchAlertRequested(nullptr, QStringLiteral("Ended session"), QStringLiteral("This alert survives pane closure"));
+    QTRY_VERIFY(alertDialog->property("visible").toBool());
+    QCOMPARE(alertMessage->property("text").toString(), QStringLiteral("This alert survives pane closure"));
+    QVERIFY(QMetaObject::invokeMethod(alertDialog, "accept"));
+    QTRY_VERIFY(!alertDialog->property("visible").toBool());
     // A dedicated quick terminal must reuse its session, even when minimized.
     auto *quick = fixture.manager.launch({.quickTerminal = true});
     QVERIFY(quick && quick != window);

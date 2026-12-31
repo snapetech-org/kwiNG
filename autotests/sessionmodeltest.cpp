@@ -1140,6 +1140,8 @@ void TabModelTest::outputRulePrivacyAndCooldown()
     QVERIFY(!session->validOutputWatchAction(QStringLiteral("make-hyperlink"),QStringLiteral("https://user:secret@errors.example/{1}"),{}));
     QVERIFY(session->validOutputWatchAction(QStringLiteral("annotate"),QStringLiteral("Review {0}"),{}));
     QVERIFY(!session->validOutputWatchAction(QStringLiteral("annotate"),{},{}));
+    QVERIFY(session->validOutputWatchAction(QStringLiteral("show-alert"),QStringLiteral("Build {1} failed"),{}));
+    QVERIFY(!session->validOutputWatchAction(QStringLiteral("show-alert"),{},{}));
     QVERIFY(session->validOutputWatchAction(QStringLiteral("change-style"),QStringLiteral("fg=#ffbf69;bold=on;underline=off"),{}));
     QVERIFY(!session->validOutputWatchAction(QStringLiteral("change-style"),{},{}));
     QVERIFY(!session->validOutputWatchAction(QStringLiteral("change-style"),QStringLiteral("fg=#ffbf69;fg=#20252b"),{}));
@@ -1294,12 +1296,19 @@ void TabModelTest::outputRulePrivacyAndCooldown()
         QStringLiteral("make-hyperlink"),QStringLiteral("https://errors.example/build/{1}"),{},false));
     QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Restyle matched text"),actionPattern,false,
         QStringLiteral("change-style"),QStringLiteral("fg=#ffbf69;bg=#20252b;bold=on;italic=off;underline=on;strike=off"),{},false));
+    QSignalSpy alertRequests(&model,&TabModel::outputWatchAlertRequested);
+    QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Show build alert"),actionPattern,false,
+        QStringLiteral("show-alert"),QStringLiteral("Build {1} failed"),{},false));
     QSignalSpy vaultRequests(&model,&TabModel::outputWatchCredentialVaultRequested);
     QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Open credential vault"),actionPattern,false,
         QStringLiteral("open-credential-vault"),QStringLiteral("Build account"),{},false));
     session->feed("build error: 504\r\n");
     QCOMPARE(session->outputWatchHighlightCount(),3);
     QCOMPARE(session->outputWatchLinkCount(),1);
+    QCOMPARE(alertRequests.size(),1);
+    QCOMPARE(alertRequests.first().at(0).value<TerminalSession *>(),session);
+    QCOMPARE(alertRequests.first().at(1).toString(),QStringLiteral("Show build alert"));
+    QCOMPARE(alertRequests.first().at(2).toString(),QStringLiteral("Build 504 failed"));
     QCOMPARE(vaultRequests.size(),1);
     QCOMPARE(vaultRequests.first().at(0).value<TerminalSession *>(),session);
     QCOMPARE(vaultRequests.first().at(1).toString(),QStringLiteral("Build account"));
@@ -1384,6 +1393,8 @@ void TabModelTest::outputRulePrivacyAndCooldown()
     QCOMPARE(eventRecipe->toMap().value(QStringLiteral("eventType")).toString(),QStringLiteral("directory-changed"));
     QVERIFY(!session->saveConfiguredEventWatchRecipe(QStringLiteral("Invalid end action"),QStringLiteral("session-ended"),{},false,
         QStringLiteral("set-title"),QStringLiteral("Ended"),{},false,{}));
+    QVERIFY(session->saveConfiguredEventWatchRecipe(QStringLiteral("Session end alert"),QStringLiteral("session-ended"),{},false,
+        QStringLiteral("show-alert"),QStringLiteral("Session ended"),{},false,{}));
     QVERIFY(session->addConfiguredEventOutputRule(QStringLiteral("Directory variable"),QStringLiteral("directory-changed"),
         directoryPattern,false,QStringLiteral("set-variable"),QStringLiteral("cwd-{1}"),QStringLiteral("event.cwd"),false));
     QVERIFY(session->addConfiguredEventOutputRule(QStringLiteral("Directory capture"),QStringLiteral("directory-changed"),
@@ -1394,10 +1405,13 @@ void TabModelTest::outputRulePrivacyAndCooldown()
     QSignalSpy bellSpy(session,&Session::bell);
     QSignalSpy eventTabColorSpy(session,&TerminalSession::outputWatchTabColorRequested);
     QSignalSpy tabColorResetSpy(session,&TerminalSession::outputWatchTabColorResetRequested);
+    QSignalSpy eventAlertRequests(&model,&TabModel::outputWatchAlertRequested);
     QVERIFY(session->addConfiguredEventOutputRule(QStringLiteral("Ring on bell"),QStringLiteral("bell"),{},false,
         QStringLiteral("ring-bell"),{}, {},false));
     QVERIFY(session->addConfiguredEventOutputRule(QStringLiteral("Set event tab color"),QStringLiteral("bell"),{},false,
         QStringLiteral("set-tab-color"),QStringLiteral("#d04444"),{},false));
+    QVERIFY(session->addConfiguredEventOutputRule(QStringLiteral("Show bell alert"),QStringLiteral("bell"),{},false,
+        QStringLiteral("show-alert"),QStringLiteral("Bell from {0}"),{},false));
     QVERIFY(session->addConfiguredEventOutputRule(QStringLiteral("Bell mark"),QStringLiteral("bell"),{},false,
         QStringLiteral("set-mark"),QStringLiteral("Bell note {0}"),{},true));
     QVERIFY(session->addConfiguredEventOutputRule(QStringLiteral("Suppressed bell action"),QStringLiteral("bell"),{},false,
@@ -1406,6 +1420,10 @@ void TabModelTest::outputRulePrivacyAndCooldown()
     QCOMPARE(bellSpy.count(),2);
     QCOMPARE(eventTabColorSpy.count(),1);
     QCOMPARE(eventTabColorSpy.takeFirst().at(0).toString(),QStringLiteral("#d04444"));
+    QCOMPARE(eventAlertRequests.size(),1);
+    QCOMPARE(eventAlertRequests.first().at(0).value<TerminalSession *>(),session);
+    QCOMPARE(eventAlertRequests.first().at(1).toString(),QStringLiteral("Show bell alert"));
+    QCOMPARE(eventAlertRequests.first().at(2).toString(),QStringLiteral("Bell from bell"));
     QCOMPARE(tab->tabColor(),QStringLiteral("#d04444"));
     QCOMPARE(session->marks().last().toMap().value(QStringLiteral("name")).toString(),QStringLiteral("Bell mark"));
     QCOMPARE(session->marks().last().toMap().value(QStringLiteral("note")).toString(),QStringLiteral("Bell note bell"));
@@ -1667,10 +1685,17 @@ void TabModelTest::marksAndExitWatch()
     QCOMPARE(session->exitWatch(), 3);
     QVERIFY(session->addConfiguredEventOutputRule(QStringLiteral("Session end"),QStringLiteral("session-ended"),{},false,
         QStringLiteral("notify"),{}, {},false));
+    QSignalSpy endAlerts(&model, &TabModel::outputWatchAlertRequested);
+    QVERIFY(session->addConfiguredEventOutputRule(QStringLiteral("Session end alert"),QStringLiteral("session-ended"),{},false,
+        QStringLiteral("show-alert"),QStringLiteral("Session ended cleanly"),{},false));
     QSignalSpy notice(session, &Session::notificationRequested);
     QVERIFY(session->sendInput(QStringLiteral("exit 7\n")));
     QTRY_VERIFY(session->isFinished());
     QCOMPARE(session->exitCode(), 7);
+    QCOMPARE(endAlerts.size(), 1);
+    QCOMPARE(endAlerts.first().at(0).value<TerminalSession *>(), nullptr);
+    QCOMPARE(endAlerts.first().at(1).toString(), QStringLiteral("Session end alert"));
+    QCOMPARE(endAlerts.first().at(2).toString(), QStringLiteral("Session ended cleanly"));
     QCOMPARE(session->exitWatch(), 0);
     QVERIFY(session->holdOpen());
     QVERIFY(session->attention());

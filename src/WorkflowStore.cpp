@@ -113,7 +113,8 @@ std::optional<QJsonObject> watchRecipe(const QString &value)
             if(!hasAction||object.size()!=5||!object.value(QStringLiteral("eventType")).isString()
                ||!object.value(QStringLiteral("eventFilter")).isString()||!validWatchEvent(eventType,eventFilter)
                ||(eventType==QStringLiteral("session-ended")
-                   && object.value(QStringLiteral("action")).toObject().value(QStringLiteral("type")).toString()!=QStringLiteral("notify")))
+                   && object.value(QStringLiteral("action")).toObject().value(QStringLiteral("type")).toString()!=QStringLiteral("notify")
+                   && object.value(QStringLiteral("action")).toObject().value(QStringLiteral("type")).toString()!=QStringLiteral("show-alert")))
                 return std::nullopt;
             return object;
         }
@@ -1303,6 +1304,7 @@ bool validWatchAction(const QString &action,const QString &valueTemplate,const Q
     }
     if(action==QStringLiteral("annotate"))return !valueTemplate.isEmpty()&&variableName.isEmpty();
     if(action==QStringLiteral("change-style"))return variableName.isEmpty()&&parseOutputWatchStyle(valueTemplate).has_value();
+    if(action==QStringLiteral("show-alert"))return !valueTemplate.isEmpty()&&variableName.isEmpty();
     if(action==QStringLiteral("open-credential-vault"))return variableName.isEmpty()
         &&(valueTemplate.isEmpty()||(valueTemplate.size()<=80&&validName(valueTemplate)
             &&!valueTemplate.contains(QLatin1Char('{'))&&!valueTemplate.contains(QLatin1Char('}'))));
@@ -1401,7 +1403,8 @@ bool saveEventWatchRecipe(const QString &name,const QString &eventType,const QSt
        ||action==QStringLiteral("highlight-text")||action==QStringLiteral("highlight-line")
        ||action==QStringLiteral("make-hyperlink")||action==QStringLiteral("annotate")||action==QStringLiteral("change-style")
        ||action==QStringLiteral("open-credential-vault")
-       ||(eventType==QStringLiteral("session-ended")&&action!=QStringLiteral("notify")))return false;
+       ||(eventType==QStringLiteral("session-ended")&&action!=QStringLiteral("notify")
+          &&action!=QStringLiteral("show-alert")))return false;
     const QJsonObject actionObject{{QStringLiteral("type"),action},{QStringLiteral("valueTemplate"),valueTemplate},
         {QStringLiteral("variableName"),variableName},{QStringLiteral("stopProcessing"),stopProcessing}};
     return saveRecipe(Kind::OutputWatchRecipes,name,{{QStringLiteral("matchType"),QStringLiteral("event")},

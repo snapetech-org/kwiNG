@@ -879,7 +879,8 @@ bool TerminalSession::addConfiguredEventOutputRule(const QString &name, const QS
         || action == QStringLiteral("change-style")
         || action == QStringLiteral("open-credential-vault")
         || action == QStringLiteral("highlight-text") || action == QStringLiteral("highlight-line")
-        || (eventType == QStringLiteral("session-ended") && action != QStringLiteral("notify"))) {
+        || (eventType == QStringLiteral("session-ended") && action != QStringLiteral("notify")
+            && action != QStringLiteral("show-alert"))) {
         return false;
     }
 
@@ -1159,6 +1160,9 @@ void TerminalSession::matchOutputRules(const QByteArray &bytes)
             addOutputWatchLink(captures.value(0),url);
         }else if(rule.action==QStringLiteral("open-credential-vault")){
             Q_EMIT outputWatchCredentialVaultRequested(rule.valueTemplate);
+        }else if(rule.action==QStringLiteral("show-alert")){
+            Q_EMIT outputWatchAlertRequested(rule.name,
+                expandOutputWatchTemplate(rule.valueTemplate,captures,1024),false);
         }else{
             notificationRequested=true;
             if(notificationBody.isEmpty()&&!rule.valueTemplate.isEmpty())
@@ -1275,6 +1279,10 @@ void TerminalSession::matchEventOutputRules(const QString &eventType, const QStr
             setOutputWatchTabColor(rule.valueTemplate);
         } else if (rule.action == QStringLiteral("review-send-text")) {
             queueOutputWatchDraft(rule.name, expandOutputWatchTemplate(rule.valueTemplate, matches[index].captures, 1024));
+        } else if (rule.action == QStringLiteral("show-alert")) {
+            Q_EMIT outputWatchAlertRequested(rule.name,
+                expandOutputWatchTemplate(rule.valueTemplate, matches[index].captures, 1024),
+                eventType == QStringLiteral("session-ended"));
         } else if (rule.action == QStringLiteral("highlight-text") || rule.action == QStringLiteral("highlight-line")) {
             addOutputWatchHighlight(matches[index].captures.value(0), QColor(rule.valueTemplate),
                 rule.action == QStringLiteral("highlight-line"));

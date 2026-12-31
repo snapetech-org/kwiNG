@@ -1985,6 +1985,10 @@ void TabModel::watchSession(TerminalSession &session)
 {
     connect(&session, &TerminalSession::outputWatchCredentialVaultRequested, this,
         [this, &session](const QString &label) { Q_EMIT outputWatchCredentialVaultRequested(&session, label); });
+    connect(&session, &TerminalSession::outputWatchAlertRequested, this,
+        [this, &session](const QString &title, const QString &message, bool sessionEnded) {
+            Q_EMIT outputWatchAlertRequested(sessionEnded ? nullptr : &session, title, message);
+        });
     connect(&session, &Session::workingDirectoryChanged, this, [this] { scheduleRecoverySnapshot(); });
     connect(&session, &TerminalSession::privatePaneChanged, this, &TabModel::scheduleRecoverySnapshot);
     connect(&session, &TerminalSession::titleChanged, this, &TabModel::scheduleRecoverySnapshot);

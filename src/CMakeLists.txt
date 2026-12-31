@@ -144,6 +144,7 @@ if(BUILD_APP)
         declarative/RemoteFilesDialog.qml
         declarative/CommandTimelineDialog.qml
         declarative/AttentionHistoryDialog.qml
+        declarative/OutputWatchAlertDialog.qml
         declarative/RedactedOutputDialog.qml
         declarative/RemoteSystemDialog.qml
         declarative/SshAgentDialog.qml
