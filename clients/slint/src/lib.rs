@@ -22,6 +22,8 @@ mod paste;
 #[cfg(not(target_arch = "wasm32"))]
 mod private_key_import;
 mod profiles;
+#[cfg(any(target_os = "android", target_os = "ios"))]
+mod remote_file_picker;
 #[cfg(not(target_arch = "wasm32"))]
 mod remote_files;
 mod sixel;

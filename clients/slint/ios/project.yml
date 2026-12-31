@@ -33,6 +33,7 @@ targets:
                 UISceneDelegateClassName: SlintWindowSceneDelegate
     sources:
       - PrivateKeyPicker.swift
+      - RemoteFilePicker.swift
     preBuildScripts:
       - script: ./build-for-ios.sh
         name: Build Slint Rust static library

@@ -25,12 +25,77 @@ enum PendingRemoteFileTransfer {
         name: String,
         local_path: std::path::PathBuf,
         overwrite: bool,
+        cleanup_local: bool,
     },
     Download {
         remote_path: String,
         local_path: std::path::PathBuf,
         overwrite: bool,
+        platform_export: bool,
     },
+}
+
+fn discard_pending_remote_file_transfer(transfer: PendingRemoteFileTransfer) {
+    match transfer {
+        PendingRemoteFileTransfer::Upload {
+            local_path,
+            cleanup_local: true,
+            ..
+        } => {
+            #[cfg(any(target_os = "android", target_os = "ios"))]
+            crate::remote_file_picker::cleanup_upload(&local_path);
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
+            let _ = std::fs::remove_file(local_path);
+        }
+        PendingRemoteFileTransfer::Download {
+            local_path,
+            platform_export: true,
+            ..
+        } => {
+            #[cfg(any(target_os = "android", target_os = "ios"))]
+            crate::remote_file_picker::cancel_download(Some(&local_path));
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
+            let _ = std::fs::remove_file(local_path);
+        }
+        _ => {}
+    }
+}
+
+#[cfg(any(target_os = "android", target_os = "ios"))]
+enum MobileRemotePickerPurpose {
+    Upload { parent: String },
+    Download { remote_path: String, name: String },
+}
+
+#[cfg(any(target_os = "android", target_os = "ios"))]
+struct PendingMobileRemotePicker {
+    receiver: std::sync::mpsc::Receiver<Result<std::path::PathBuf, String>>,
+    purpose: MobileRemotePickerPurpose,
+}
+
+#[cfg(any(target_os = "android", target_os = "ios"))]
+fn discard_pending_mobile_remote_picker(pending: PendingMobileRemotePicker) {
+    let is_download = matches!(&pending.purpose, MobileRemotePickerPurpose::Download { .. });
+    match pending.receiver.try_recv() {
+        Ok(Ok(path)) => match pending.purpose {
+            MobileRemotePickerPurpose::Upload { .. } => {
+                crate::remote_file_picker::cleanup_upload(&path)
+            }
+            MobileRemotePickerPurpose::Download { .. } => {
+                crate::remote_file_picker::cancel_download(Some(&path))
+            }
+        },
+        Ok(Err(_)) | Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+            if is_download {
+                crate::remote_file_picker::cancel_download(None);
+            }
+        }
+        Err(std::sync::mpsc::TryRecvError::Empty) => {
+            if is_download {
+                crate::remote_file_picker::cancel_download(None);
+            }
+        }
+    }
 }
 
 struct RegisteredWindow {
@@ -624,7 +689,11 @@ fn run_with_layout(
         Rc::new(slint::VecModel::from(Vec::<crate::RemoteFileEntry>::new())).into(),
     );
     let pending_remote_transfer = Rc::new(RefCell::new(None::<PendingRemoteFileTransfer>));
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    let pending_mobile_remote_picker = Rc::new(RefCell::new(None::<PendingMobileRemotePicker>));
     let remote_files_open_pending = Rc::clone(&pending_remote_transfer);
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    let remote_files_open_mobile_picker = Rc::clone(&pending_mobile_remote_picker);
     let remote_files_open_window = window.as_weak();
     let remote_files_open_workspace = Rc::clone(&workspace);
     window.on_open_remote_files(move || {
@@ -644,7 +713,13 @@ fn run_with_layout(
             window.set_status("Remote file browsing is available on native SSH sessions.".into());
             return;
         }
-        let _ = remote_files_open_pending.borrow_mut().take();
+        if let Some(transfer) = remote_files_open_pending.borrow_mut().take() {
+            discard_pending_remote_file_transfer(transfer);
+        }
+        #[cfg(any(target_os = "android", target_os = "ios"))]
+        if let Some(picker) = remote_files_open_mobile_picker.borrow_mut().take() {
+            discard_pending_mobile_remote_picker(picker);
+        }
         match transport.request_remote_directory(".".to_owned()) {
             Ok(()) => {
                 window.set_remote_files_operation_pending(false);
@@ -784,6 +859,8 @@ fn run_with_layout(
     let remote_upload_window = window.as_weak();
     #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
     let remote_upload_pending = Rc::clone(&pending_remote_transfer);
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    let remote_upload_mobile_picker = Rc::clone(&pending_mobile_remote_picker);
     window.on_request_remote_file_upload(move || {
         let Some(window) = remote_upload_window.upgrade() else {
             return;
@@ -839,6 +916,7 @@ fn run_with_layout(
                     name,
                     local_path: local_path.clone(),
                     overwrite: true,
+                    cleanup_local: false,
                 });
                 if let Some(window) = task_window.upgrade() {
                     window.set_remote_files_transfer_kind("upload".into());
@@ -858,16 +936,28 @@ fn run_with_layout(
         }
         #[cfg(any(target_os = "android", target_os = "ios"))]
         {
-            window.set_remote_files_operation_pending(false);
-            window.set_remote_files_status(
-                "File transfer pickers are not available on this mobile build yet.".into(),
-            );
+            let (sender, receiver) = std::sync::mpsc::sync_channel(1);
+            *remote_upload_mobile_picker.borrow_mut() = Some(PendingMobileRemotePicker {
+                receiver,
+                purpose: MobileRemotePickerPurpose::Upload {
+                    parent: window.get_remote_files_path().to_string(),
+                },
+            });
+            if let Err(error) = crate::remote_file_picker::request_upload(sender) {
+                remote_upload_mobile_picker.borrow_mut().take();
+                window.set_remote_files_operation_pending(false);
+                window.set_remote_files_status(
+                    format!("Could not open the file picker: {error}").into(),
+                );
+            }
         }
     });
     let remote_download_window = window.as_weak();
     #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
     let remote_download_pending = Rc::clone(&pending_remote_transfer);
-    window.on_request_remote_file_download(move |_remote_path, _name| {
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    let remote_download_mobile_picker = Rc::clone(&pending_mobile_remote_picker);
+    window.on_request_remote_file_download(move |remote_path, name| {
         let Some(window) = remote_download_window.upgrade() else {
             return;
         };
@@ -877,12 +967,12 @@ fn run_with_layout(
         {
             return;
         }
+        let remote_path = remote_path.to_string();
+        let name = name.to_string();
         window.set_remote_files_operation_pending(true);
         window.set_remote_files_status("Choose where to save the remote file…".into());
         #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
         {
-            let remote_path = _remote_path.to_string();
-            let name = _name.to_string();
             let pending = Rc::clone(&remote_download_pending);
             let task_window = window.as_weak();
             if let Err(error) = slint::spawn_local(async move {
@@ -904,6 +994,7 @@ fn run_with_layout(
                     remote_path: remote_path.clone(),
                     local_path: local_path.clone(),
                     overwrite,
+                    platform_export: false,
                 });
                 if let Some(window) = task_window.upgrade() {
                     window.set_remote_files_transfer_kind("download".into());
@@ -923,10 +1014,21 @@ fn run_with_layout(
         }
         #[cfg(any(target_os = "android", target_os = "ios"))]
         {
-            window.set_remote_files_operation_pending(false);
-            window.set_remote_files_status(
-                "File transfer pickers are not available on this mobile build yet.".into(),
-            );
+            let (sender, receiver) = std::sync::mpsc::sync_channel(1);
+            *remote_download_mobile_picker.borrow_mut() = Some(PendingMobileRemotePicker {
+                receiver,
+                purpose: MobileRemotePickerPurpose::Download {
+                    remote_path: remote_path.to_string(),
+                    name: name.to_string(),
+                },
+            });
+            if let Err(error) = crate::remote_file_picker::request_download(name.as_str(), sender) {
+                remote_download_mobile_picker.borrow_mut().take();
+                window.set_remote_files_operation_pending(false);
+                window.set_remote_files_status(
+                    format!("Could not open the file picker: {error}").into(),
+                );
+            }
         }
     });
     let remote_transfer_confirm_window = window.as_weak();
@@ -947,6 +1049,7 @@ fn run_with_layout(
         let result = {
             let mut workspace = remote_transfer_confirm_workspace.borrow_mut();
             let Some(transport) = workspace.active_mut().transport.as_mut() else {
+                discard_pending_remote_file_transfer(transfer);
                 window.set_remote_files_operation_pending(false);
                 window.set_remote_files_transfer_review_visible(false);
                 window.set_remote_files_status("The active SSH session is unavailable.".into());
@@ -958,16 +1061,19 @@ fn run_with_layout(
                     name,
                     local_path,
                     overwrite,
+                    cleanup_local,
                 } => transport.upload_remote_file(
                     parent.clone(),
                     name.clone(),
                     local_path.clone(),
                     *overwrite,
+                    *cleanup_local,
                 ),
                 PendingRemoteFileTransfer::Download {
                     remote_path,
                     local_path,
                     overwrite,
+                    ..
                 } => transport.download_remote_file(
                     remote_path.clone(),
                     local_path.clone(),
@@ -976,14 +1082,18 @@ fn run_with_layout(
             }
         };
         window.set_remote_files_transfer_review_visible(false);
-        match (transfer, result) {
-            (PendingRemoteFileTransfer::Upload { .. }, Ok(())) => {
-                window.set_remote_files_status("Uploading remote file…".into());
+        match result {
+            Ok(()) => {
+                window.set_remote_files_status(
+                    if matches!(transfer, PendingRemoteFileTransfer::Upload { .. }) {
+                        "Uploading remote file…".into()
+                    } else {
+                        "Downloading remote file…".into()
+                    },
+                );
             }
-            (PendingRemoteFileTransfer::Download { .. }, Ok(())) => {
-                window.set_remote_files_status("Downloading remote file…".into());
-            }
-            (_, Err(error)) => {
+            Err(error) => {
+                discard_pending_remote_file_transfer(transfer);
                 window.set_remote_files_operation_pending(false);
                 window.set_remote_files_status(
                     format!("Could not start file transfer: {error}").into(),
@@ -994,7 +1104,9 @@ fn run_with_layout(
     let remote_transfer_cancel_window = window.as_weak();
     let remote_transfer_cancel_pending = Rc::clone(&pending_remote_transfer);
     window.on_cancel_remote_file_transfer(move || {
-        let _ = remote_transfer_cancel_pending.borrow_mut().take();
+        if let Some(transfer) = remote_transfer_cancel_pending.borrow_mut().take() {
+            discard_pending_remote_file_transfer(transfer);
+        }
         if let Some(window) = remote_transfer_cancel_window.upgrade() {
             window.set_remote_files_transfer_review_visible(false);
             window.set_remote_files_operation_pending(false);
@@ -1002,9 +1114,17 @@ fn run_with_layout(
         }
     });
     let remote_files_close_pending = Rc::clone(&pending_remote_transfer);
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    let remote_files_close_mobile_picker = Rc::clone(&pending_mobile_remote_picker);
     let remote_files_close_window = window.as_weak();
     window.on_close_remote_files(move || {
-        let _ = remote_files_close_pending.borrow_mut().take();
+        if let Some(transfer) = remote_files_close_pending.borrow_mut().take() {
+            discard_pending_remote_file_transfer(transfer);
+        }
+        #[cfg(any(target_os = "android", target_os = "ios"))]
+        if let Some(picker) = remote_files_close_mobile_picker.borrow_mut().take() {
+            discard_pending_mobile_remote_picker(picker);
+        }
         if let Some(window) = remote_files_close_window.upgrade() {
             window.set_remote_files_visible(false);
             window.set_remote_files_delete_review_visible(false);
@@ -2261,6 +2381,14 @@ fn run_with_layout(
     let timer_pending = Rc::clone(&pending);
     let timer_search_request = Rc::clone(&search_request);
     let timer_private_key = Rc::clone(&selected_private_key);
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    let timer_mobile_remote_picker = Rc::clone(&pending_mobile_remote_picker);
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    let timer_mobile_remote_export = Rc::new(RefCell::new(
+        None::<std::sync::mpsc::Receiver<Result<(), String>>>,
+    ));
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    let timer_mobile_remote_export_result = Rc::clone(&timer_mobile_remote_export);
     let mut previous_active_id = workspace.borrow().active_id();
     let mut previous_panel_visible = false;
     let mut previous_recovery_save = Instant::now();
@@ -2296,6 +2424,120 @@ fn run_with_layout(
                         }
                     }
                     Err(error) => window.set_status(error.into()),
+                }
+            }
+
+            #[cfg(any(target_os = "android", target_os = "ios"))]
+            {
+                let export_result = {
+                    let mut export = timer_mobile_remote_export_result.borrow_mut();
+                    let result = export.as_ref().and_then(|receiver| match receiver.try_recv() {
+                        Ok(result) => Some(result),
+                        Err(std::sync::mpsc::TryRecvError::Disconnected) => Some(Err(
+                            "The native file exporter closed before reporting its result.".to_owned(),
+                        )),
+                        Err(std::sync::mpsc::TryRecvError::Empty) => None,
+                    });
+                    result.map(|result| {
+                        export.take();
+                        result
+                    })
+                };
+                if let Some(result) = export_result {
+                    window.set_remote_files_status(match result {
+                        Ok(()) => "The downloaded file was exported successfully.".to_owned(),
+                        Err(error) => format!("The download finished, but export failed: {error}"),
+                    }.into());
+                }
+
+                let mobile_picker_result = {
+                    let mut picker = timer_mobile_remote_picker.borrow_mut();
+                    let result = picker.as_ref().and_then(|pending| {
+                        match pending.receiver.try_recv() {
+                            Ok(result) => Some(result),
+                            Err(std::sync::mpsc::TryRecvError::Disconnected) => Some(Err(
+                                "The native file picker closed before returning a file.".to_owned(),
+                            )),
+                            Err(std::sync::mpsc::TryRecvError::Empty) => None,
+                        }
+                    });
+                    result.and_then(|result| picker.take().map(|pending| (pending.purpose, result)))
+                };
+                if let Some((purpose, result)) = mobile_picker_result {
+                    match (purpose, result) {
+                        (MobileRemotePickerPurpose::Upload { parent }, Ok(local_path)) => {
+                            let name = local_path
+                                .file_name()
+                                .and_then(|name| name.to_str())
+                                .unwrap_or_default()
+                                .to_owned();
+                            let name_validation =
+                                crate::remote_files::validate_new_directory_name(&name);
+                            let entry = crate::remote_files::entry_from_wire(
+                                &parent,
+                                &name,
+                                false,
+                                None,
+                            );
+                            if name_validation.is_err() || entry.is_none() {
+                                crate::remote_file_picker::cleanup_upload(&local_path);
+                                window.set_remote_files_operation_pending(false);
+                                window.set_remote_files_status(
+                                    "The selected file name or remote path is invalid or too long."
+                                        .into(),
+                                );
+                            } else if let Some(entry) = entry {
+                                *pending_remote_transfer.borrow_mut() =
+                                    Some(PendingRemoteFileTransfer::Upload {
+                                        parent,
+                                        name,
+                                        local_path: local_path.clone(),
+                                        overwrite: true,
+                                        cleanup_local: true,
+                                    });
+                                window.set_remote_files_transfer_kind("upload".into());
+                                window.set_remote_files_transfer_remote_path(entry.path.into());
+                                window.set_remote_files_transfer_local_path(
+                                    "Selected through the device file picker".into(),
+                                );
+                                window.set_remote_files_transfer_overwrite(true);
+                                window.set_remote_files_transfer_review_visible(true);
+                            }
+                        }
+                        (
+                            MobileRemotePickerPurpose::Download { remote_path, name },
+                            Ok(local_path),
+                        ) => {
+                            *pending_remote_transfer.borrow_mut() =
+                                Some(PendingRemoteFileTransfer::Download {
+                                    remote_path: remote_path.clone(),
+                                    local_path,
+                                    overwrite: cfg!(target_os = "android"),
+                                    platform_export: true,
+                                });
+                            window.set_remote_files_transfer_kind("download".into());
+                            window.set_remote_files_transfer_remote_path(remote_path.into());
+                            window.set_remote_files_transfer_local_path(
+                                if cfg!(target_os = "android") {
+                                    "Selected through the Android document provider".into()
+                                } else {
+                                    "Choose an export location after download".into()
+                                },
+                            );
+                            window.set_remote_files_transfer_overwrite(false);
+                            window.set_remote_files_transfer_review_visible(true);
+                            window.set_remote_files_status(
+                                format!("Review the download of {name}.").into(),
+                            );
+                        }
+                        (purpose, Err(error)) => {
+                            if matches!(purpose, MobileRemotePickerPurpose::Download { .. }) {
+                                crate::remote_file_picker::cancel_download(None);
+                            }
+                            window.set_remote_files_operation_pending(false);
+                            window.set_remote_files_status(error.into());
+                        }
+                    }
                 }
             }
 
@@ -2449,18 +2691,50 @@ fn run_with_layout(
                     let mut state = None;
                     if let Some(transport) = tab.transport.as_mut() {
                         for update in transport.drain_remote_directory_updates() {
-                            if tab.id == active_id && window.get_remote_files_visible() {
-                                match update {
-                                    Ok(listing) => {
-                                        let count = listing.entries.len();
-                                        let notice = listing.notice;
+                            match update {
+                                Ok(listing) => {
+                                    let count = listing.entries.len();
+                                    let notice = listing.notice;
+                                    #[cfg(any(target_os = "android", target_os = "ios"))]
+                                    let platform_export_status = if let Some(path) =
+                                        listing.completed_download.as_ref()
+                                    {
+                                        match crate::remote_file_picker::finish_download(path) {
+                                            Ok(receiver) => {
+                                                timer_mobile_remote_export_result
+                                                    .borrow_mut()
+                                                    .replace(receiver);
+                                                Some(if cfg!(target_os = "android") {
+                                                    "Saving the downloaded file through the Android document provider.".to_owned()
+                                                } else {
+                                                    "Choose an export location for the downloaded file.".to_owned()
+                                                })
+                                            }
+                                            Err(error) => {
+                                                crate::remote_file_picker::cancel_download(Some(path));
+                                                Some(format!("The download finished, but export could not start: {error}"))
+                                            }
+                                        }
+                                    } else {
+                                        None
+                                    };
+                                    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+                                    let platform_export_status: Option<String> = None;
+                                    if tab.id == active_id && platform_export_status.is_some() {
+                                        window.set_remote_files_operation_pending(false);
+                                        window.set_remote_files_transfer_kind("".into());
+                                    }
+                                    if tab.id == active_id && window.get_remote_files_visible() {
                                         window.set_remote_files_path(listing.path.into());
                                         window.set_remote_files_entries(
                                             Rc::new(slint::VecModel::from(listing.entries)).into(),
                                         );
                                         window.set_remote_files_operation_pending(false);
+                                        window.set_remote_files_transfer_kind("".into());
                                         window.set_remote_files_status(
-                                            if let Some(notice) = notice {
+                                            if let Some(status) = platform_export_status {
+                                                status
+                                            } else if let Some(notice) = notice {
                                                 if listing.truncated {
                                                     format!("{notice} Showing the first {count} entries. Narrow the directory for more results.")
                                                 } else {
@@ -2473,8 +2747,17 @@ fn run_with_layout(
                                             }
                                             .into(),
                                         );
+                                    } else if let Some(status) = platform_export_status {
+                                        window.set_remote_files_status(status.into());
                                     }
-                                    Err(error) => {
+                                }
+                                Err(error) => {
+                                    #[cfg(any(target_os = "android", target_os = "ios"))]
+                                    if window.get_remote_files_transfer_kind() == "download" {
+                                        crate::remote_file_picker::cancel_download(None);
+                                        window.set_remote_files_transfer_kind("".into());
+                                    }
+                                    if tab.id == active_id && window.get_remote_files_visible() {
                                         window.set_remote_files_operation_pending(false);
                                         window.set_remote_files_entries(
                                             Rc::new(slint::VecModel::from(
@@ -2760,9 +3043,7 @@ fn refresh_tabs(window: &MainWindow, workspace: &mut NativeWorkspace) {
         .as_ref()
         .is_some_and(|transport| transport.supports_remote_files());
     window.set_remote_files_supported(remote_files_supported);
-    window.set_remote_file_transfers_supported(
-        remote_files_supported && cfg!(all(not(target_os = "android"), not(target_os = "ios"))),
-    );
+    window.set_remote_file_transfers_supported(remote_files_supported);
     if !remote_files_supported {
         window.set_remote_files_visible(false);
     }

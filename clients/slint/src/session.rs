@@ -27,6 +27,7 @@ pub struct RemoteDirectoryListing {
     pub entries: Vec<crate::RemoteFileEntry>,
     pub truncated: bool,
     pub notice: Option<String>,
+    pub completed_download: Option<std::path::PathBuf>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -75,6 +76,7 @@ pub trait SessionTransport: Send {
         _name: String,
         _local_path: std::path::PathBuf,
         _overwrite: bool,
+        _cleanup_local: bool,
     ) -> Result<()> {
         Err(anyhow::anyhow!(
             "remote file upload is unavailable for this session"
@@ -420,6 +422,7 @@ mod ssh {
             name: String,
             local_path: PathBuf,
             overwrite: bool,
+            cleanup_local: bool,
         },
         DownloadRemoteFile {
             remote_path: String,
@@ -444,6 +447,7 @@ mod ssh {
             name: String,
             local_path: PathBuf,
             overwrite: bool,
+            cleanup_local: bool,
         },
         DownloadFile {
             remote_path: String,
@@ -690,6 +694,7 @@ mod ssh {
             name: String,
             local_path: PathBuf,
             overwrite: bool,
+            cleanup_local: bool,
         ) -> Result<()> {
             if self.state() != TransportState::Running {
                 bail!("SSH session is not ready for remote file transfer");
@@ -700,6 +705,7 @@ mod ssh {
                     name,
                     local_path,
                     overwrite,
+                    cleanup_local,
                 })
                 .map_err(|error| {
                     anyhow::anyhow!("remote file request queue is unavailable: {error}")
@@ -979,11 +985,11 @@ mod ssh {
                                 Err(error) => { let _ = remote_output.try_send(Err(error.to_string())); }
                             }
                         }
-                        Some(Command::UploadRemoteFile { parent, name, local_path, overwrite }) => {
+                        Some(Command::UploadRemoteFile { parent, name, local_path, overwrite, cleanup_local }) => {
                             match ensure_sftp_browser(&session, &mut sftp_commands, remote_output.clone()).await {
                                 Ok(()) => {
                                     if let Some(sender) = &sftp_commands
-                                        && let Err(error) = sender.try_send(SftpCommand::UploadFile { parent, name, local_path, overwrite })
+                                        && let Err(error) = sender.try_send(SftpCommand::UploadFile { parent, name, local_path, overwrite, cleanup_local })
                                     {
                                         let _ = remote_output.try_send(Err(format!("Remote file request was not queued: {error}")));
                                     }
@@ -1111,7 +1117,11 @@ mod ssh {
                     name,
                     local_path,
                     overwrite,
-                } => upload_remote_file(&sftp, &parent, &name, &local_path, overwrite).await,
+                    cleanup_local,
+                } => {
+                    upload_remote_file(&sftp, &parent, &name, &local_path, overwrite, cleanup_local)
+                        .await
+                }
                 SftpCommand::DownloadFile {
                     remote_path,
                     local_path,
@@ -1195,6 +1205,7 @@ mod ssh {
             entries,
             truncated,
             notice: None,
+            completed_download: None,
         })
     }
 
@@ -1267,13 +1278,36 @@ mod ssh {
         )
     }
 
+    struct RemoveLocalFileOnDrop(Option<PathBuf>);
+
+    impl Drop for RemoveLocalFileOnDrop {
+        fn drop(&mut self) {
+            let Some(path) = self.0.take() else { return };
+            let parent = path
+                .parent()
+                .filter(|parent| {
+                    parent
+                        .file_name()
+                        .and_then(|name| name.to_str())
+                        .is_some_and(|name| name.starts_with("kwing-remote-upload-"))
+                })
+                .map(PathBuf::from);
+            let _ = std::fs::remove_file(path);
+            if let Some(parent) = parent {
+                let _ = std::fs::remove_dir(parent);
+            }
+        }
+    }
+
     async fn upload_remote_file(
         sftp: &SftpSession,
         parent: &str,
         name: &str,
         local_path: &PathBuf,
         overwrite: bool,
+        cleanup_local: bool,
     ) -> Result<RemoteDirectoryListing, String> {
+        let _cleanup = RemoveLocalFileOnDrop(cleanup_local.then(|| local_path.clone()));
         let parent = crate::remote_files::validate_requested_path(parent).map_err(str::to_owned)?;
         let name = crate::remote_files::validate_new_directory_name(name).map_err(str::to_owned)?;
         let parent = sftp
@@ -1540,6 +1574,7 @@ mod ssh {
             "Downloaded {} locally.",
             local_name.to_string_lossy()
         ));
+        listing.completed_download = Some(local_path.clone());
         Ok(listing)
     }
 
