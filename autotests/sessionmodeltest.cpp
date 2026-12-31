@@ -1160,12 +1160,17 @@ void TabModelTest::outputWatchInteractiveAppSetting()
     QVERIFY(session->addConfiguredEventOutputRule(QStringLiteral("Keep event watch active"),
         QStringLiteral("bell"), {}, false, QStringLiteral("set-variable"), QStringLiteral("seen"),
         QStringLiteral("test.alt.event"), false));
+    QVERIFY(session->addConfiguredComposedOutputRule(QStringLiteral("Do not join text across alternate screen"),
+        {QStringLiteral("CROSS_BOUNDARY")}, QStringLiteral("any"), false, QStringLiteral("set-variable"),
+        QStringLiteral("seen"), QStringLiteral("test.alt.cross-boundary"), false));
 
     session->feed(QByteArrayLiteral("NO_ALT_WATCHES\r\n"));
     QVERIFY(!session->outputWatchesInInteractiveApps());
+    session->feed(QByteArrayLiteral("CROSS_"));
     session->feed(QByteArrayLiteral("\x1b[?1049h"));
-    session->feed(QByteArrayLiteral("ALT_WATCH\r\n\a"));
+    session->feed(QByteArrayLiteral("BOUNDARYALT_WATCH\r\n\a"));
     QVERIFY(!session->outputWatchUserVariables().contains(QStringLiteral("test.alt.output")));
+    QVERIFY(!session->outputWatchUserVariables().contains(QStringLiteral("test.alt.cross-boundary")));
     QCOMPARE(session->outputWatchUserVariables().value(QStringLiteral("test.alt.event")).toString(), QStringLiteral("seen"));
     session->feed(QByteArrayLiteral("\x1b[?1049l"));
     session->feed(QByteArrayLiteral("ALT_WATCH\r\n"));
