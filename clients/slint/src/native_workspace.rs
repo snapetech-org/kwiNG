@@ -3658,7 +3658,7 @@ fn run_with_layout(
                 window.set_status("Quick Select target is stale. Open Quick Select again.".into());
                 return false;
             };
-            {
+            let working_directory = {
                 let workspace = review_workspace.borrow();
                 let active = workspace.active();
                 if active.id != session_id
@@ -3676,8 +3676,9 @@ fn run_with_layout(
                     window.set_status("Opening a file from a private terminal is disabled.".into());
                     return false;
                 }
-            }
-            match crate::quick_select_file::review(text.as_str()) {
+                active.terminal.local_working_directory()
+            };
+            match crate::quick_select_file::review(text.as_str(), working_directory.as_deref()) {
                 Ok(review) => {
                     window.set_quick_select_file_review_path(
                         review.path.to_string_lossy().to_string().into(),
@@ -3730,7 +3731,7 @@ fn run_with_layout(
                     );
                     return false;
                 };
-                {
+                let working_directory = {
                     let workspace = open_workspace.borrow();
                     let active = workspace.active();
                     if active.id != session_id
@@ -3752,9 +3753,11 @@ fn run_with_layout(
                         );
                         return false;
                     }
-                }
+                    active.terminal.local_working_directory()
+                };
                 match crate::quick_select_file::open(
                     text.as_str(),
+                    working_directory.as_deref(),
                     std::path::Path::new(expected_path.as_str()),
                     editor_id.as_str(),
                 ) {

@@ -140,7 +140,7 @@ fn home_directory() -> Option<PathBuf> {
     home.map(PathBuf::from)
 }
 
-fn resolve_path(path: &str) -> Result<PathBuf, String> {
+fn resolve_path(path: &str, working_directory: Option<&Path>) -> Result<PathBuf, String> {
     let path = strip_quotes(path);
     let mut path = PathBuf::from(path);
     if let Some(value) = path.to_str() {
@@ -155,9 +155,12 @@ fn resolve_path(path: &str) -> Result<PathBuf, String> {
         }
     }
     if !path.is_absolute() {
-        return Err(
-            "Relative paths cannot be resolved because this shell's current folder is unavailable. Use an absolute path.".to_owned(),
-        );
+        let working_directory = working_directory
+            .filter(|directory| directory.is_absolute() && directory.is_dir())
+            .ok_or_else(|| {
+                "Relative paths cannot be resolved because this shell has not reported a verified current folder. Use an absolute path.".to_owned()
+            })?;
+        path = working_directory.join(path);
     }
     let canonical = fs::canonicalize(&path).map_err(|_| {
         "The selected local file is missing, unreadable, or not a regular file.".to_owned()
@@ -173,13 +176,13 @@ fn resolve_path(path: &str) -> Result<PathBuf, String> {
     Ok(canonical)
 }
 
-pub(crate) fn review(candidate: &str) -> Result<Review, String> {
+pub(crate) fn review(candidate: &str, working_directory: Option<&Path>) -> Result<Review, String> {
     let candidate = candidate.trim();
     if candidate.is_empty() || candidate.len() > MAX_CANDIDATE_BYTES || candidate.contains('\0') {
         return Err("The selected path is empty or too long.".to_owned());
     }
     let (path, line, column) = parse_location(candidate);
-    let path = resolve_path(&path)?;
+    let path = resolve_path(&path, working_directory)?;
     let editors = available_editors();
     if editors.is_empty() {
         return Err(
@@ -194,8 +197,13 @@ pub(crate) fn review(candidate: &str) -> Result<Review, String> {
     })
 }
 
-pub(crate) fn open(candidate: &str, expected_path: &Path, editor_id: &str) -> Result<(), String> {
-    let review = review(candidate)?;
+pub(crate) fn open(
+    candidate: &str,
+    working_directory: Option<&Path>,
+    expected_path: &Path,
+    editor_id: &str,
+) -> Result<(), String> {
+    let review = review(candidate, working_directory)?;
     if review.path != expected_path {
         return Err(
             "The resolved file changed after review. Review the target again before opening it."

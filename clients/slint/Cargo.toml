@@ -76,6 +76,9 @@ url = "=2.5.9"
 webbrowser = "=1.2.9"
 web-time = "=1.1.0"
 
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
 [patch.crates-io]
 ghostty-vt-sys = { path = "vendor/ghostty-vt-sys" }
 

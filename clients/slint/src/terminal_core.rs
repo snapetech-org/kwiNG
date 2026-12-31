@@ -40,6 +40,73 @@ const MAX_RENDERED_IMAGE_FRAME_BYTES: usize = 32 * 1024 * 1024;
 const MAX_SIXEL_IMAGE_COUNT: usize = 64;
 const MAX_SIXEL_IMAGE_BYTES: usize = 32 * 1024 * 1024;
 
+#[cfg(all(
+    not(target_arch = "wasm32"),
+    not(any(target_os = "android", target_os = "ios"))
+))]
+fn local_cwd_host_matches(host: &str) -> bool {
+    let host = host.trim_end_matches('.');
+    if host.is_empty() || host.eq_ignore_ascii_case("localhost") {
+        return true;
+    }
+    let matches = |name: &str| {
+        let name = name.trim().trim_end_matches('.');
+        !name.is_empty() && host.eq_ignore_ascii_case(name)
+    };
+    if ["HOSTNAME", "COMPUTERNAME", "HOST"]
+        .into_iter()
+        .filter_map(std::env::var_os)
+        .filter_map(|value| value.into_string().ok())
+        .any(|name| matches(&name))
+    {
+        return true;
+    }
+    #[cfg(unix)]
+    {
+        let mut buffer = [0_u8; 256];
+        let result =
+            unsafe { libc::gethostname(buffer.as_mut_ptr().cast::<libc::c_char>(), buffer.len()) };
+        if result == 0 {
+            buffer[buffer.len() - 1] = 0;
+            let name = unsafe { std::ffi::CStr::from_ptr(buffer.as_ptr().cast()) };
+            if name.to_str().is_ok_and(matches) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+#[cfg(all(
+    not(target_arch = "wasm32"),
+    not(any(target_os = "android", target_os = "ios"))
+))]
+fn path_from_reported_cwd(value: &str) -> Option<std::path::PathBuf> {
+    use std::path::{Path, PathBuf};
+    let path = if Path::new(value).is_absolute() {
+        PathBuf::from(value)
+    } else {
+        let url = url::Url::parse(value).ok()?;
+        if !matches!(url.scheme(), "file" | "kitty-shell-cwd")
+            || !local_cwd_host_matches(url.host_str().unwrap_or_default())
+            || !url.username().is_empty()
+            || url.password().is_some()
+            || url.port().is_some()
+            || url.query().is_some()
+            || url.fragment().is_some()
+        {
+            return None;
+        }
+        url::Url::parse(&format!("file://localhost{}", url.path()))
+            .ok()?
+            .to_file_path()
+            .ok()?
+    };
+    path.is_absolute()
+        .then_some(path)
+        .filter(|path| std::fs::metadata(path).is_ok_and(|metadata| metadata.is_dir()))
+}
+
 struct SixelPlacement {
     origin: TrackedGridRef,
     screen: Screen,
@@ -1096,6 +1163,14 @@ impl TerminalCore {
             custom_patterns,
             self.frame_revision,
         )
+    }
+
+    #[cfg(all(
+        not(target_arch = "wasm32"),
+        not(any(target_os = "android", target_os = "ios"))
+    ))]
+    pub(crate) fn local_working_directory(&self) -> Option<std::path::PathBuf> {
+        path_from_reported_cwd(self.terminal.pwd().ok()?)
     }
 
     pub fn quick_select_revision_is_current(&self, revision: u64) -> bool {
