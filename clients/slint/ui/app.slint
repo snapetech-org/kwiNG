@@ -530,6 +530,7 @@ export component MainWindow inherits Window {
     callback close-command-draft();
     in-out property <bool> runbook-visible: false;
     in-out property <int> runbook-count: 0;
+    in-out property <[string]> runbook-names: [];
     in-out property <string> runbook-transfer-json: "";
     in-out property <string> runbook-status: "";
     in-out property <string> runbook-review-token: "";
@@ -537,6 +538,7 @@ export component MainWindow inherits Window {
     in-out property <bool> runbook-import-ready: false;
     callback refresh-runbook-count() -> int;
     callback export-runbooks() -> string;
+    callback load-runbook(string) -> string;
     callback review-runbook-import(string, bool);
     callback apply-runbook-import(string, bool, string);
     callback close-runbooks();
@@ -3372,6 +3374,11 @@ export component MainWindow inherits Window {
                         horizontal-stretch: 1;
                     }
                     Button {
+                        text: @tr("Refresh");
+                        accessible-id: "runbooks-refresh";
+                        clicked => { root.runbook-count = root.refresh-runbook-count(); }
+                    }
+                    Button {
                         text: root.command-draft-transfer-visible ? @tr("Hide JSON") : @tr("Transfer JSON");
                         accessible-id: "command-snippet-transfer-toggle";
                         accessible-label: root.command-draft-transfer-visible
@@ -3731,6 +3738,32 @@ export component MainWindow inherits Window {
                     font-size: 12px;
                     wrap: word-wrap;
                     max-height: 48px;
+                }
+                ScrollView {
+                    height: 76px;
+                    vertical-scrollbar-policy: ScrollBarPolicy.as-needed;
+                    horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+                    VerticalLayout {
+                        spacing: 4px;
+                        if root.runbook-names.length == 0: Text {
+                            text: @tr("No saved runbooks on this device.");
+                            color: root.secondary-text;
+                            vertical-alignment: center;
+                        }
+                        for name in root.runbook-names: Button {
+                            text: name;
+                            accessible-id: "runbooks-load-" + name;
+                            accessible-label: @tr("Load runbook {} into the portable editor", name);
+                            clicked => {
+                                root.runbook-transfer-json = root.load-runbook(name);
+                                root.runbook-replace-matching = false;
+                                root.runbook-import-ready = false;
+                                root.runbook-review-token = "";
+                                root.runbook-status = @tr("Loaded {} for editing. Review the change, then enable replacement for its saved name.", name);
+                                runbook-transfer-editor.focus();
+                            }
+                        }
+                    }
                 }
                 runbook-transfer-editor := TextEdit {
                     text <=> root.runbook-transfer-json;

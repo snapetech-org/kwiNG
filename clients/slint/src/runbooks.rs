@@ -383,8 +383,7 @@ pub fn list() -> Result<Vec<Runbook>, &'static str> {
     load().map(|runbooks| runbooks.into_values().collect())
 }
 
-pub fn export_json() -> Result<String, &'static str> {
-    let runbooks = load()?;
+fn portable_json(runbooks: &BTreeMap<String, Runbook>) -> Result<String, &'static str> {
     let mut entries = BTreeMap::new();
     for runbook in runbooks.values() {
         let value = serde_json::to_string(&RecipeRef {
@@ -403,6 +402,19 @@ pub fn export_json() -> Result<String, &'static str> {
     (encoded.len() <= MAX_FILE_BYTES)
         .then_some(encoded)
         .ok_or("The saved runbook file would be too large.")
+}
+
+pub fn export_json() -> Result<String, &'static str> {
+    portable_json(&load()?)
+}
+
+pub fn portable_entry(name: &str) -> Result<Option<String>, &'static str> {
+    let runbooks = load()?;
+    let Some(runbook) = runbooks.get(name) else {
+        return Ok(None);
+    };
+    let single = BTreeMap::from([(runbook.name.clone(), runbook.clone())]);
+    portable_json(&single).map(Some)
 }
 
 pub fn save(runbook: Runbook, expected_revision: Option<&str>) -> Result<String, &'static str> {

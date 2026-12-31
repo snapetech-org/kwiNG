@@ -1351,8 +1351,19 @@ fn install_runbook_callbacks(window: &MainWindow) {
             return 0;
         };
         match runbooks::list() {
-            Ok(items) => items.len().min(i32::MAX as usize) as i32,
+            Ok(items) => {
+                let names = items
+                    .iter()
+                    .map(|runbook| slint::SharedString::from(runbook.name.as_str()))
+                    .collect::<Vec<_>>();
+                window.set_runbook_names(std::rc::Rc::new(slint::VecModel::from(names)).into());
+                items.len().min(i32::MAX as usize) as i32
+            }
             Err(error) => {
+                window.set_runbook_names(
+                    std::rc::Rc::new(slint::VecModel::from(Vec::<slint::SharedString>::new()))
+                        .into(),
+                );
                 window.set_runbook_status(error.into());
                 0
             }
@@ -1379,6 +1390,14 @@ fn install_runbook_callbacks(window: &MainWindow) {
                 "".into()
             }
         }
+    });
+
+    window.on_load_runbook(|name| {
+        runbooks::portable_entry(name.as_str())
+            .ok()
+            .flatten()
+            .unwrap_or_default()
+            .into()
     });
 
     let review_window = window.as_weak();
@@ -1432,7 +1451,7 @@ fn install_runbook_callbacks(window: &MainWindow) {
         match runbooks::apply_import(json.as_str(), replace_matching, token.as_str()) {
             Ok(count) => {
                 window.set_runbook_review_token("".into());
-                window.set_runbook_count(runbooks::list().map_or(0, |items| items.len() as i32));
+                window.set_runbook_count(window.invoke_refresh_runbook_count());
                 window.set_runbook_status(
                     format!("Imported {count} reviewed runbook(s). No step was executed.").into(),
                 );

@@ -221,7 +221,8 @@ validates recipe names, step count and size, dependency graph, typed
 command-input declarations, timeouts and accepted exit codes before saving.
 Existing names require the separate replacement option. Apply is bound to the
 exact JSON and local saved revision that were reviewed. This screen stores and
-transfers definitions; it does not execute steps yet.
+transfers definitions; choose a saved name to load one recipe for editing. It
+does not execute steps yet.
 
 ## Session tabs
 
