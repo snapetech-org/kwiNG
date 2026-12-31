@@ -27,7 +27,6 @@ slint = { version = "=1.19.1", default-features = false, features = ["backend-wi
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 russh = { version = "=0.67.1", default-features = false, features = ["aws-lc-rs", "cipher-aes-cbc", "cipher-aes-ctr", "cipher-aes-gcm", "hash-sha1", "kex-dh", "kex-ecdh", "key-ecdsa", "key-encryption", "key-rsa"] }
 russh-sftp = "=4.0.0"
-sha2 = "=0.10.9"
 tokio = { version = "1", features = ["fs", "io-util", "macros", "net", "rt", "sync", "time"] }
 zeroize = "1"
 
@@ -69,6 +68,7 @@ i-slint-core = { version = "=1.19.1", default-features = false }
 icy_sixel = "=0.7.0"
 png = "=0.18.1"
 fancy-regex = "=0.22.0"
+sha2 = "=0.10.9"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sys-locale = "=0.3.2"

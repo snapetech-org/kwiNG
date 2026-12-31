@@ -41,6 +41,7 @@ mod reconnect;
 #[cfg(any(target_os = "android", target_os = "ios"))]
 mod remote_file_picker;
 mod remote_files;
+pub mod runbooks;
 mod sixel;
 mod snippets;
 mod terminal_context;
@@ -204,6 +205,7 @@ pub(crate) fn initialize_window(window: &MainWindow) {
     #[cfg(not(target_arch = "wasm32"))]
     window.set_command_draft_vault_supported(true);
     install_snippet_callbacks(window);
+    install_runbook_callbacks(window);
     refresh_saved_settings_profiles(window);
     window.set_locale_names(
         std::rc::Rc::new(slint::VecModel::from(appearance::locale_names())).into(),
@@ -1342,6 +1344,116 @@ pub(crate) fn set_active_session_privacy(window: &MainWindow, private: bool) {
     }
 }
 
+fn install_runbook_callbacks(window: &MainWindow) {
+    let refresh_window = window.as_weak();
+    window.on_refresh_runbook_count(move || {
+        let Some(window) = refresh_window.upgrade() else {
+            return 0;
+        };
+        match runbooks::list() {
+            Ok(items) => items.len().min(i32::MAX as usize) as i32,
+            Err(error) => {
+                window.set_runbook_status(error.into());
+                0
+            }
+        }
+    });
+
+    let export_window = window.as_weak();
+    window.on_export_runbooks(move || {
+        let Some(window) = export_window.upgrade() else {
+            return "".into();
+        };
+        match runbooks::export_json() {
+            Ok(json) => {
+                window.set_runbook_import_ready(false);
+                window.set_runbook_review_token("".into());
+                window.set_runbook_status(
+                    "Exported saved runbooks. The document contains definitions and no execution history."
+                        .into(),
+                );
+                json.into()
+            }
+            Err(error) => {
+                window.set_runbook_status(error.into());
+                "".into()
+            }
+        }
+    });
+
+    let review_window = window.as_weak();
+    window.on_review_runbook_import(move |json, replace_matching| {
+        let Some(window) = review_window.upgrade() else {
+            return;
+        };
+        match runbooks::review_import(json.as_str(), replace_matching) {
+            Ok(review) => {
+                let status = if review.conflicts.is_empty() {
+                    format!(
+                        "Reviewed {} runbook(s). Apply this exact import to save them.",
+                        review.count
+                    )
+                } else {
+                    format!(
+                        "Reviewed {} runbook(s); matching names to replace: {}.",
+                        review.count,
+                        review.conflicts.join(", ")
+                    )
+                };
+                window.set_runbook_review_token(review.token.into());
+                window.set_runbook_import_ready(true);
+                window.set_runbook_status(status.into());
+            }
+            Err(error) => {
+                window.set_runbook_review_token("".into());
+                window.set_runbook_import_ready(false);
+                window.set_runbook_status(error.into());
+            }
+        }
+    });
+
+    let apply_window = window.as_weak();
+    window.on_apply_runbook_import(move |json, replace_matching, token| {
+        let Some(window) = apply_window.upgrade() else {
+            return;
+        };
+        let current_token = window.get_runbook_review_token();
+        if !window.get_runbook_import_ready()
+            || token.as_str() != current_token.as_str()
+            || token.is_empty()
+        {
+            window.set_runbook_import_ready(false);
+            window.set_runbook_review_token("".into());
+            window
+                .set_runbook_status("Review this exact runbook import before applying it.".into());
+            return;
+        }
+        window.set_runbook_import_ready(false);
+        match runbooks::apply_import(json.as_str(), replace_matching, token.as_str()) {
+            Ok(count) => {
+                window.set_runbook_review_token("".into());
+                window.set_runbook_count(runbooks::list().map_or(0, |items| items.len() as i32));
+                window.set_runbook_status(
+                    format!("Imported {count} reviewed runbook(s). No step was executed.").into(),
+                );
+            }
+            Err(error) => {
+                window.set_runbook_review_token("".into());
+                window.set_runbook_status(error.into());
+            }
+        }
+    });
+
+    let close_window = window.as_weak();
+    window.on_close_runbooks(move || {
+        if let Some(window) = close_window.upgrade() {
+            window.set_runbook_visible(false);
+            window.set_runbook_import_ready(false);
+            window.set_runbook_review_token("".into());
+        }
+    });
+}
+
 fn refresh_snippet_model(window: &MainWindow, query: &str) {
     let normalized = query.trim().to_lowercase();
     match snippets::list() {
@@ -1564,6 +1676,7 @@ fn install_action_callbacks(window: &MainWindow) {
                 window.invoke_refresh_command_snippets(window.get_command_draft_query());
                 window.set_command_draft_visible(true);
             }
+            "workflow.runbooks" => window.invoke_open_runbooks(),
             "appearance.settings" => window.set_settings_visible(true),
             "appearance.font.set-default" => window.invoke_save_font_as_default(),
             "profiles.export-json" => window.invoke_open_profile_export(),

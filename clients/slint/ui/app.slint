@@ -528,6 +528,28 @@ export component MainWindow inherits Window {
     callback update-command-parameter(int, string);
     callback paste-command-draft();
     callback close-command-draft();
+    in-out property <bool> runbook-visible: false;
+    in-out property <int> runbook-count: 0;
+    in-out property <string> runbook-transfer-json: "";
+    in-out property <string> runbook-status: "";
+    in-out property <string> runbook-review-token: "";
+    in-out property <bool> runbook-replace-matching: false;
+    in-out property <bool> runbook-import-ready: false;
+    callback refresh-runbook-count() -> int;
+    callback export-runbooks() -> string;
+    callback review-runbook-import(string, bool);
+    callback apply-runbook-import(string, bool, string);
+    callback close-runbooks();
+    public function open-runbooks() {
+        if (!root.modal-active) {
+            root.runbook-transfer-json = "";
+            root.runbook-status = "";
+            root.runbook-import-ready = false;
+            root.runbook-review-token = "";
+            root.runbook-count = root.refresh-runbook-count();
+            root.runbook-visible = true;
+        }
+    }
     public function open-command-draft() {
         if (!root.modal-active) {
             root.command-draft-visible = true;
@@ -1335,7 +1357,7 @@ export component MainWindow inherits Window {
     callback cancel-ssh-authentication();
     callback disconnect-session();
     out property <bool> disconnect-review: false;
-    private property <bool> modal-active: root.elevation-visible || root.local-multiplexer-visible || root.settings-visible || root.action-palette-visible || root.command-draft-visible || root.quick-select-visible || root.quick-select-file-review-visible || root.connection-panel-visible || root.telnet-panel-visible || root.mosh-panel-visible || root.sftp-console-panel-visible || root.remote-files-visible || root.remote-files-rename-review-visible || root.remote-files-delete-review-visible || root.remote-files-transfer-review-visible || root.remote-files-transfer-queue-visible || root.remote-files-transfer-queue-discard-review-visible || root.disconnect-review || root.close-tab-review-visible || root.window-close-review-visible || root.terminal-paste-review-visible || root.workspace-recovery-visible || root.review-visible || root.link-review-visible || root.authentication-prompt-visible;
+    private property <bool> modal-active: root.elevation-visible || root.local-multiplexer-visible || root.settings-visible || root.action-palette-visible || root.command-draft-visible || root.runbook-visible || root.quick-select-visible || root.quick-select-file-review-visible || root.connection-panel-visible || root.telnet-panel-visible || root.mosh-panel-visible || root.sftp-console-panel-visible || root.remote-files-visible || root.remote-files-rename-review-visible || root.remote-files-delete-review-visible || root.remote-files-transfer-review-visible || root.remote-files-transfer-queue-visible || root.remote-files-transfer-queue-discard-review-visible || root.disconnect-review || root.close-tab-review-visible || root.window-close-review-visible || root.terminal-paste-review-visible || root.workspace-recovery-visible || root.review-visible || root.link-review-visible || root.authentication-prompt-visible;
 
     changed command-draft-text => {
         if (root.command-draft-visible) { root.review-command-draft(); }
@@ -1579,6 +1601,13 @@ export component MainWindow inherits Window {
                         accessible-label: @tr("Open saved command snippets and reviewed draft");
                         enabled: !root.modal-active;
                         clicked => { root.open-command-draft(); }
+                    }
+                    Button {
+                        text: @tr("Runbooks");
+                        accessible-id: "runbooks-open";
+                        accessible-label: @tr("Open portable runbook review");
+                        enabled: !root.modal-active;
+                        clicked => { root.open-runbooks(); }
                     }
                     if root.session-active: Button {
                         enabled: !root.modal-active && !root.elevation-private;
@@ -3642,6 +3671,145 @@ export component MainWindow inherits Window {
                         enabled: root.command-draft-preview-valid && root.session-active;
                         accessible-id: "command-draft-paste";
                         clicked => { root.paste-command-draft(); }
+                    }
+                }
+            }
+        }
+    }
+
+    FocusScope {
+        visible: root.runbook-visible;
+        enabled: root.runbook-visible;
+        changed visible => {
+            if (self.visible) { runbook-transfer-editor.focus(); }
+        }
+        key-pressed(event) => {
+            if (event.text == Key.Escape) { root.close-runbooks(); accept }
+            else { reject }
+        }
+        Rectangle {
+            background: root.modal-scrim;
+            TouchArea { clicked => { root.close-runbooks(); } }
+        }
+        Rectangle {
+            width: min(760px, root.width - 24px);
+            height: min(540px, root.height - 24px);
+            x: (root.width - self.width) / 2;
+            y: (root.height - self.height) / 2;
+            background: root.raised-background;
+            border-color: root.border-color;
+            border-width: 1px;
+            border-radius: 9px;
+            accessible-role: region;
+            accessible-label: @tr("Portable runbook review");
+            VerticalLayout {
+                padding: 16px;
+                spacing: 9px;
+                HorizontalLayout {
+                    Text {
+                        text: @tr("Runbooks");
+                        color: root.primary-text;
+                        font-size: 18px;
+                        font-weight: 700;
+                        horizontal-stretch: 1;
+                    }
+                    Button {
+                        text: @tr("Close");
+                        accessible-id: "runbooks-close";
+                        clicked => { root.close-runbooks(); }
+                    }
+                }
+                Text {
+                    text: @tr("{} saved runbook(s). Import is reviewed against the current device before saving. This screen does not run steps.", root.runbook-count);
+                    color: root.secondary-text;
+                    wrap: word-wrap;
+                    max-height: 42px;
+                }
+                Text {
+                    text: @tr("A runbook document has a version and named recipes. Each recipe contains one to sixteen ordered draft, copy, note, command or wait steps, with optional dependencies and typed command inputs.");
+                    color: root.secondary-text;
+                    font-size: 12px;
+                    wrap: word-wrap;
+                    max-height: 48px;
+                }
+                runbook-transfer-editor := TextEdit {
+                    text <=> root.runbook-transfer-json;
+                    vertical-stretch: 1;
+                    accessible-id: "runbooks-transfer-json";
+                    accessible-label: @tr("Versioned runbook JSON for export or reviewed import");
+                    changed text => {
+                        root.runbook-import-ready = false;
+                        root.runbook-review-token = "";
+                        root.runbook-status = "";
+                    }
+                }
+                CheckBox {
+                    text: @tr("Replace runbooks with matching names during import");
+                    checked <=> root.runbook-replace-matching;
+                    accessible-id: "runbooks-replace-matching";
+                    changed checked => {
+                        root.runbook-import-ready = false;
+                        root.runbook-review-token = "";
+                        root.runbook-status = "";
+                    }
+                }
+                Text {
+                    text: root.runbook-status;
+                    color: root.secondary-text;
+                    wrap: word-wrap;
+                    max-height: 48px;
+                    accessible-role: text;
+                    accessible-label: root.runbook-status;
+                }
+                HorizontalLayout {
+                    spacing: 7px;
+                    Button {
+                        text: @tr("New template");
+                        accessible-id: "runbooks-new-template";
+                        clicked => {
+                            root.runbook-transfer-json = "{\"format\":\"kwing-workflow\",\"version\":1,\"kind\":\"macro-recipes\",\"entries\":{\"New runbook\":\"{\\\"steps\\\":[{\\\"label\\\":\\\"First step\\\",\\\"kind\\\":\\\"command\\\",\\\"text\\\":\\\"pwd\\\"}]}\"}}";
+                            root.runbook-import-ready = false;
+                            root.runbook-review-token = "";
+                            root.runbook-status = @tr("Edit the example, then review and apply it to save the definition.");
+                        }
+                    }
+                    Button {
+                        text: @tr("Export saved JSON");
+                        accessible-id: "runbooks-export";
+                        clicked => { root.runbook-transfer-json = root.export-runbooks(); }
+                    }
+                    Button {
+                        text: @tr("Copy JSON");
+                        enabled: !root.runbook-transfer-json.is-empty;
+                        accessible-id: "runbooks-copy-json";
+                        clicked => {
+                            runbook-transfer-editor.focus();
+                            runbook-transfer-editor.select-all();
+                            runbook-transfer-editor.copy();
+                        }
+                    }
+                    Button {
+                        text: @tr("Review import");
+                        enabled: !root.runbook-transfer-json.is-empty;
+                        accessible-id: "runbooks-review-import";
+                        clicked => {
+                            root.review-runbook-import(
+                                root.runbook-transfer-json,
+                                root.runbook-replace-matching,
+                            );
+                        }
+                    }
+                    Button {
+                        text: @tr("Apply reviewed import");
+                        enabled: root.runbook-import-ready;
+                        accessible-id: "runbooks-apply-import";
+                        clicked => {
+                            root.apply-runbook-import(
+                                root.runbook-transfer-json,
+                                root.runbook-replace-matching,
+                                root.runbook-review-token,
+                            );
+                        }
                     }
                 }
             }

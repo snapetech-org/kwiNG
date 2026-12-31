@@ -213,6 +213,16 @@ snippets. The 1 MiB transfer contains templates, groups and tags, never entered
 placeholder values or credential-store secrets. Template format version 1 is
 supported.
 
+## Runbooks
+
+The **Runbooks** toolbar opens portable, versioned `kwing-workflow` JSON with
+the `macro-recipes` kind, which can also be exchanged with the Qt client. Import
+validates recipe names, step count and size, dependency graph, typed
+command-input declarations, timeouts and accepted exit codes before saving.
+Existing names require the separate replacement option. Apply is bound to the
+exact JSON and local saved revision that were reviewed. This screen stores and
+transfers definitions; it does not execute steps yet.
+
 ## Session tabs
 
 Native desktop, Android and iOS builds can keep several local or SSH sessions

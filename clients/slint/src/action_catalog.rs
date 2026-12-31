@@ -86,6 +86,13 @@ const ACTIONS: &[ActionDefinition] = &[
         search_terms: "snippet template draft command recipe reusable saved fill parameters paste",
     },
     ActionDefinition {
+        id: "workflow.runbooks",
+        label: "Review portable runbooks",
+        description: "Edit, export and review versioned runbook definitions before importing them on this device.",
+        shortcut: "",
+        search_terms: "runbook workflow recipe steps dependencies export import review portable",
+    },
+    ActionDefinition {
         id: "terminal.search.previous",
         label: "Previous search match",
         description: "Move to the previous match in terminal history.",
