@@ -39,7 +39,8 @@ jobs:
       AWS_LC_SYS_USE_SYSTEM: '0'
     strategy:
       fail-fast: true
-      max-parallel: 2
+      # Let the private broker serialize guests sharing the Mac. A two-job cap
+      # leaves Windows ARM64 waiting for Linux ARM64 while holding its only slot.
       matrix:
         # Keep the Linux package build on 24.04 for the Flatpak runtime ABI baseline.
         os: [linux-x64, linux-arm64, windows-x64, windows-arm64, macos-arm64]
