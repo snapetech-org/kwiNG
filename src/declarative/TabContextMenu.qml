@@ -98,6 +98,28 @@ TabPopupMenu {
         function onSshInfoChanged(): void { tabMenu.refresh(); }
     }
 
+    readonly property bool agentAvailable: hasPane() && !pane.privatePane && !pane.hasSshInfo
+        && pane.processId > 0 && desktop.hasAgentDashboard()
+
+    function showBrowser(take: bool): void {
+        if (agentAvailable)
+            desktop.openUrl("http://127.0.0.1:18445/#pid=" + pane.processId + (take ? "&take=1" : ""));
+    }
+
+    Controls.MenuItem {
+        objectName: "tabContextViewAgent"
+        visible: tabMenu.agentAvailable
+        text: KI18n.i18nc("@action:inmenu", "View Agent Browser")
+        icon.name: "internet-web-browser"
+        onTriggered: tabMenu.showBrowser(false)
+    }
+    Controls.MenuItem {
+        objectName: "tabContextTakeAgent"
+        visible: tabMenu.agentAvailable
+        text: KI18n.i18nc("@action:inmenu", "Take Control of Agent Browser…")
+        icon.name: "input-mouse"
+        onTriggered: tabMenu.showBrowser(true)
+    }
     Controls.MenuItem {
         objectName: "tabContextRename"
         text: KI18n.i18nc("@action", "Rename Tab…")
