@@ -522,6 +522,13 @@ async function main() {
         await tvPage.getByRole("button", { name: "Snippets" }).click();
         const tvDraft = tvPage.getByRole("dialog", { name: "Command snippets" });
         await tvDraft.waitFor({ state: "visible" });
+        const tvSnippetTransfer = tvPage.locator("#kwing-command-snippet-transfer");
+        await tvSnippetTransfer.locator("summary").click();
+        await tvSnippetTransfer.getByRole("button", { name: "Export snippet JSON" }).click();
+        await tvPage.waitForFunction(() => document.getElementById("kwing-command-snippet-transfer-json")?.value
+            .includes('"template_version":1'));
+        const tvExport = JSON.parse(await tvPage.locator("#kwing-command-snippet-transfer-json").inputValue());
+        assert.equal(tvExport.snippets.length, 0, "TV snippet export uses the portable versioned format");
         const draftBackPrevented = await tvPage.evaluate(() => {
             const event = new KeyboardEvent("keydown", { key: "Back", keyCode: 10009, bubbles: true, cancelable: true });
             window.dispatchEvent(event);
