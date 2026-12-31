@@ -296,6 +296,7 @@ bool CommandTimeline::marker(const QByteArray &token, qsizetype length, QSize gr
             .promptKind = m_pendingPromptKind.isEmpty() ? QStringLiteral("i") : m_pendingPromptKind,
             .shellId = shellId.isEmpty() ? m_pendingShellId : shellId,
             .promptKinds = m_pendingPromptKinds.isEmpty() ? QStringList{QStringLiteral("i")} : m_pendingPromptKinds,
+            .directory = directory, .sshUser = sshUser, .sshHost = sshHost,
             .captured = m_capture,
             .commandCaptured = m_pendingCommandCaptured, .commandTruncated = m_pendingCommandTruncated};
         result.boundary = m_localBoundary || m_context.sensitive();
@@ -370,7 +371,8 @@ bool CommandTimeline::marker(const QByteArray &token, qsizetype length, QSize gr
     return false;
 }
 bool CommandTimeline::feed(const QByteArray &bytes, QSize grid, bool &failed, bool *promptDetected,
-    CustomEscapes *customEscapes, bool captureOscEscapes, bool captureControlStrings)
+    CustomEscapes *customEscapes, bool captureOscEscapes, bool captureControlStrings,
+    const QString &directory, const QString &sshUser, const QString &sshHost)
 {
     failed = false;
     if (promptDetected) *promptDetected = false;
@@ -469,7 +471,8 @@ QVariantList CommandTimeline::entries() const
             {QStringLiteral("captured"), entry.captured}, {QStringLiteral("bytes"), entry.output.size()}, {QStringLiteral("truncated"), entry.truncated},
             {QStringLiteral("command"), entry.command}, {QStringLiteral("commandCaptured"), entry.commandCaptured}, {QStringLiteral("commandTruncated"), entry.commandTruncated},
             {QStringLiteral("promptKind"), entry.promptKind}, {QStringLiteral("promptKinds"), entry.promptKinds},
-            {QStringLiteral("shellId"), entry.shellId}});
+            {QStringLiteral("shellId"), entry.shellId}, {QStringLiteral("directory"), entry.directory},
+            {QStringLiteral("sshUser"), entry.sshUser}, {QStringLiteral("sshHost"), entry.sshHost}});
     }
     return result;
 }

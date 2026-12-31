@@ -7,8 +7,10 @@
 
 #include <KConfigWatcher>
 #include <QFont>
+#include <QList>
 #include <QString>
 #include <QStringList>
+#include <QVariantList>
 #include <QtQmlIntegration/qqmlintegration.h>
 
 class QEvent;
@@ -48,6 +50,7 @@ class TerminalSettings : public TerminalPreferences
     Q_PROPERTY(bool canResetBehavior READ canResetBehavior NOTIFY defaultsStateChanged)
     Q_PROPERTY(QStringList clipboardHistory READ clipboardHistory NOTIFY clipboardHistoryChanged)
     Q_PROPERTY(QStringList commandHistory READ commandHistory NOTIFY commandHistoryChanged)
+    Q_PROPERTY(QVariantList commandHistoryEntries READ commandHistoryEntries NOTIFY commandHistoryChanged)
 
 public:
     explicit TerminalSettings(QObject *parent = nullptr);
@@ -100,8 +103,10 @@ public:
     [[nodiscard]] QStringList clipboardHistory() const { return m_clipboardHistory; }
     Q_INVOKABLE void rememberClipboardHistory(const QString &text);
     Q_INVOKABLE void clearClipboardHistory();
-    [[nodiscard]] QStringList commandHistory() const { return m_commandHistory; }
-    Q_INVOKABLE void rememberCommandHistory(const QString &text);
+    [[nodiscard]] QStringList commandHistory() const;
+    [[nodiscard]] QVariantList commandHistoryEntries() const;
+    Q_INVOKABLE void rememberCommandHistory(const QString &text, const QString &directory = {},
+        const QString &sshUser = {}, const QString &sshHost = {});
     Q_INVOKABLE void clearCommandHistory();
     Q_INVOKABLE bool setPalettePinned(const QString &actionId, bool pinned);
     Q_INVOKABLE bool clearPalettePins();
@@ -130,13 +135,16 @@ protected:
     void usrRead() override;
 
 private:
+    struct CommandHistoryRecord {
+        QString command, directory, sshUser, sshHost;
+    };
     void invalidateFixedWidthFonts();
     void readPalettePins();
     void readRecentColorSchemes();
     void readClipboardHistoryFromDisk();
     void writeClipboardHistoryToDisk();
     void eraseClipboardHistoryFromDisk();
-    void readCommandHistoryFromDisk();
+    void readCommandHistoryFromDisk(bool includeMemory = false);
     void writeCommandHistoryToDisk();
     void eraseCommandHistoryFromDisk();
     bool writePalettePins(const QStringList &pins);
@@ -146,7 +154,7 @@ private:
     bool m_saveFailed{false};
     QStringList m_palettePins;
     QStringList m_clipboardHistory;
-    QStringList m_commandHistory;
+    QList<CommandHistoryRecord> m_commandHistoryEntries;
     QStringList m_recentColorSchemes;
     QString m_previewColorScheme;
     KConfigWatcher::Ptr m_watcher{};

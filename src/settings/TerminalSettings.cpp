@@ -10,17 +10,21 @@
 #include <KLocalizedString>
 #include <KSharedConfig>
 #include <KConfigGroup>
+#include <QByteArray>
 #include <QEvent>
 #include <QFont>
 #include <QFontDatabase>
 #include <QFontInfo>
 #include <QGuiApplication>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QRegularExpression>
 #include <QStyleHints>
 #include <QStringView>
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 namespace Kwi
 {
@@ -151,7 +155,7 @@ TerminalSettings::TerminalSettings(QObject *parent)
     });
     connect(this, &TerminalPreferences::persistCommandHistoryChanged, this, [this] {
         if (persistCommandHistory()) {
-            readCommandHistoryFromDisk();
+            readCommandHistoryFromDisk(true);
             writeCommandHistoryToDisk();
         } else {
             clearCommandHistory();
@@ -176,6 +180,7 @@ TerminalSettings::TerminalSettings(QObject *parent)
         read();
         readPalettePins();
         readRecentColorSchemes();
+        if (persistCommandHistory()) readCommandHistoryFromDisk();
         Q_EMIT defaultsStateChanged();
     });
 }
@@ -187,6 +192,22 @@ constexpr qsizetype MaxClipboardHistoryEntries = 20;
 constexpr qsizetype MaxClipboardHistoryCharacters = 32768;
 constexpr qsizetype MaxCommandHistoryEntries = 200;
 constexpr qsizetype MaxCommandHistoryCharacters = 4096;
+constexpr qsizetype MaxCommandHistoryDirectoryCharacters = 4096;
+constexpr qsizetype MaxCommandHistoryUserCharacters = 256;
+constexpr qsizetype MaxCommandHistoryHostCharacters = 512;
+constexpr qsizetype MaxEncodedCommandHistoryCharacters = 65536;
+const QString CommandHistoryRecordPrefix = QStringLiteral("kwing-history-v1:");
+
+QString safeHistoryScope(QString value, qsizetype maximum)
+{
+    if (value.size() > maximum) return {};
+    for (const QChar character : value) {
+        const auto category = character.category();
+        if (character.isNull() || category == QChar::Other_Control || category == QChar::Other_Format) return {};
+    }
+    return value;
+}
+
 bool validPaletteId(const QString &id)
 {
     // Persist identities only: built-in action object names and stable
@@ -282,17 +303,40 @@ void TerminalSettings::clearClipboardHistory()
     eraseClipboardHistoryFromDisk();
 }
 
-void TerminalSettings::readCommandHistoryFromDisk()
+void TerminalSettings::readCommandHistoryFromDisk(bool includeMemory)
 {
     const KConfigGroup group(sharedConfig(), QStringLiteral("CommandHistory"));
-    QStringList history = m_commandHistory;
+    QList<CommandHistoryRecord> history = includeMemory ? m_commandHistoryEntries : QList<CommandHistoryRecord>{};
     if (history.size() > MaxCommandHistoryEntries) history = history.mid(0, MaxCommandHistoryEntries);
-    for (const auto &entry : group.readEntry("Entries", QStringList{})) {
+    for (const auto &encoded : group.readEntry("Entries", QStringList{})) {
         if (history.size() >= MaxCommandHistoryEntries) break;
-        if (!entry.isEmpty() && entry.size() <= MaxCommandHistoryCharacters) history.append(entry);
+        CommandHistoryRecord record;
+        bool decoded = false;
+        if (encoded.startsWith(CommandHistoryRecordPrefix) && encoded.size() <= MaxEncodedCommandHistoryCharacters) {
+            const auto payload = QByteArray::fromBase64(encoded.mid(CommandHistoryRecordPrefix.size()).toLatin1(), QByteArray::Base64UrlEncoding);
+            QJsonParseError error;
+            const auto document = QJsonDocument::fromJson(payload, &error);
+            if (error.error == QJsonParseError::NoError && document.isObject()) {
+                const auto object = document.object();
+                const auto command = object.value(QStringLiteral("command"));
+                if (object.value(QStringLiteral("version")).toInt() == 1 && command.isString()) {
+                    record.command = command.toString();
+                    record.directory = safeHistoryScope(object.value(QStringLiteral("directory")).toString(), MaxCommandHistoryDirectoryCharacters);
+                    record.sshUser = safeHistoryScope(object.value(QStringLiteral("sshUser")).toString(), MaxCommandHistoryUserCharacters);
+                    record.sshHost = safeHistoryScope(object.value(QStringLiteral("sshHost")).toString(), MaxCommandHistoryHostCharacters);
+                    decoded = true;
+                }
+            }
+        }
+        if (!decoded) record.command = encoded; // Read the former string-only format.
+        if (!record.command.isEmpty() && record.command.size() <= MaxCommandHistoryCharacters) history.append(std::move(record));
     }
-    if (history == m_commandHistory) return;
-    m_commandHistory = history;
+    if (history.size() == m_commandHistoryEntries.size()
+        && std::equal(history.cbegin(), history.cend(), m_commandHistoryEntries.cbegin(), [](const auto &left, const auto &right) {
+            return left.command == right.command && left.directory == right.directory
+                && left.sshUser == right.sshUser && left.sshHost == right.sshHost;
+        })) return;
+    m_commandHistoryEntries = std::move(history);
     Q_EMIT commandHistoryChanged();
 }
 
@@ -301,7 +345,16 @@ void TerminalSettings::writeCommandHistoryToDisk()
     if (!persistCommandHistory()) return;
     KConfigGroup group(sharedConfig(), QStringLiteral("CommandHistory"));
     if (group.isEntryImmutable(QStringLiteral("Entries"))) return;
-    group.writeEntry("Entries", m_commandHistory, KConfig::Persistent | KConfig::Notify);
+    QStringList encoded;
+    encoded.reserve(m_commandHistoryEntries.size());
+    for (const auto &entry : m_commandHistoryEntries) {
+        const QJsonObject object{{QStringLiteral("version"), 1}, {QStringLiteral("command"), entry.command},
+            {QStringLiteral("directory"), entry.directory}, {QStringLiteral("sshUser"), entry.sshUser},
+            {QStringLiteral("sshHost"), entry.sshHost}};
+        encoded.append(CommandHistoryRecordPrefix + QString::fromLatin1(
+            QJsonDocument(object).toJson(QJsonDocument::Compact).toBase64(QByteArray::Base64UrlEncoding | QByteArray::OmitTrailingEquals)));
+    }
+    group.writeEntry("Entries", encoded, KConfig::Persistent | KConfig::Notify);
     syncConfig(*sharedConfig());
 }
 
@@ -313,19 +366,41 @@ void TerminalSettings::eraseCommandHistoryFromDisk()
     syncConfig(*sharedConfig());
 }
 
-void TerminalSettings::rememberCommandHistory(const QString &text)
+QStringList TerminalSettings::commandHistory() const
+{
+    QStringList result;
+    result.reserve(m_commandHistoryEntries.size());
+    for (const auto &entry : m_commandHistoryEntries) result.append(entry.command);
+    return result;
+}
+
+QVariantList TerminalSettings::commandHistoryEntries() const
+{
+    QVariantList result;
+    result.reserve(m_commandHistoryEntries.size());
+    for (const auto &entry : m_commandHistoryEntries) {
+        result.append(QVariantMap{{QStringLiteral("command"), entry.command}, {QStringLiteral("directory"), entry.directory},
+            {QStringLiteral("sshUser"), entry.sshUser}, {QStringLiteral("sshHost"), entry.sshHost}});
+    }
+    return result;
+}
+
+void TerminalSettings::rememberCommandHistory(const QString &text, const QString &directory,
+    const QString &sshUser, const QString &sshHost)
 {
     if (text.isEmpty() || text.size() > MaxCommandHistoryCharacters) return;
-    m_commandHistory.prepend(text);
-    while (m_commandHistory.size() > MaxCommandHistoryEntries) m_commandHistory.removeLast();
+    if (persistCommandHistory()) readCommandHistoryFromDisk();
+    m_commandHistoryEntries.prepend({text, safeHistoryScope(directory, MaxCommandHistoryDirectoryCharacters),
+        safeHistoryScope(sshUser, MaxCommandHistoryUserCharacters), safeHistoryScope(sshHost, MaxCommandHistoryHostCharacters)});
+    while (m_commandHistoryEntries.size() > MaxCommandHistoryEntries) m_commandHistoryEntries.removeLast();
     Q_EMIT commandHistoryChanged();
     writeCommandHistoryToDisk();
 }
 
 void TerminalSettings::clearCommandHistory()
 {
-    if (!m_commandHistory.isEmpty()) {
-        m_commandHistory.clear();
+    if (!m_commandHistoryEntries.isEmpty()) {
+        m_commandHistoryEntries.clear();
         Q_EMIT commandHistoryChanged();
     }
     eraseCommandHistoryFromDisk();

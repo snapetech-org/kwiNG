@@ -2488,15 +2488,21 @@ The stream fixture checks the new mark event separately from unchanged VT bytes.
 
 - Added a separate off-by-default Command Timeline setting that keeps up to
   200 captured shell command lines of at most 4 KiB each in local settings.
-  Tracking and command-text capture remain independent explicit choices.
+  Tracking and command-text capture remain independent explicit choices. Each
+  command stores the available local working directory and SSH user/host
+  context observed at its OSC 133 command-output boundary; history filters can
+  scope by local directory, SSH user, SSH host or user/host pair.
 - New completed command results are saved only when command-text capture is
   enabled. Private-pane results and results marked at a privilege boundary are
   excluded. Saved commands appear in the timeline after restart and can be
   copied or inserted as an unsubmitted draft; clearing or disabling persistence
-  erases the saved list.
-- Added settings coverage for opt-in persistence, bounds, restoration and
-  erase-on-disable, plus session coverage for capture and privilege-boundary
-  exclusion. Private-runner validation remains pending; no local build or test
-  was run.
-- Per-user/host and directory-scoped histories, automatic shell integration
-  setup and cross-platform behavior remain open parity work.
+  erases the saved list. Legacy string-only records migrate when next saved,
+  and each new write reloads disk state so another settings instance's recent
+  commands are retained.
+- Added settings coverage for opt-in persistence, bounds, restoration,
+  erase-on-disable, legacy migration and two settings writers, plus session
+  coverage for command context and privilege-boundary exclusion. Private-runner
+  validation remains pending; no local build or test was run.
+- Remote working-directory reports, nested SSH identity fidelity, automatic
+  shell integration setup, cross-platform behavior and runtime qualification
+  remain open parity work.

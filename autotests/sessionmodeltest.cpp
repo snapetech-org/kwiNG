@@ -4798,6 +4798,10 @@ void TabModelTest::commandTimelineSemantics()
     QVERIFY(session->startCommandTracking(false, true));
     session->feed(QByteArray("\x1b]133;A\a\x1b]633;E;echo\\x20hello\a\x1b]133;C\a\x1b]133;D;0\a"));
     QCOMPARE(settings.commandHistory(), QStringList{QStringLiteral("echo hello")});
+    const auto savedContext = settings.commandHistoryEntries().first().toMap();
+    QCOMPARE(savedContext.value(QStringLiteral("directory")).toString(), session->workingDirectory());
+    QVERIFY(savedContext.value(QStringLiteral("sshUser")).toString().isEmpty());
+    QVERIFY(savedContext.value(QStringLiteral("sshHost")).toString().isEmpty());
     session->feed(QByteArray("\x1b]3008;start=priv;type=elevate\a\x1b]133;A\a\x1b]633;E;sudo\\x20id\a\x1b]133;C\a\x1b]133;D;0\a"));
     QCOMPARE(settings.commandHistory(), QStringList{QStringLiteral("echo hello")});
     session->setPrivatePane(true);

@@ -63,7 +63,7 @@ observable behavior before marking a category matched.
 | Family | Behaviors to enumerate | kwiNG parent areas | Initial evidence |
 | --- | --- | --- | --- |
 | Global summon and transient drop-down | Hotkey registration and conflicts; app-not-running launch; toggle/minimize behavior; monitor/workspace choice; top/side geometry, animation and resize; keyboard focus return; compositor/portal availability and fallback. KDE Plasma kwiNG registers F12 only while its process is running; the CLI command can be bound separately to launch it when closed. New windows can target the active window, pointer or primary display, set width/height percentages and optionally hide on focus loss; Wayland controls placement. | K11, K12, K18, K40 | [Yakuake](https://apps.kde.org/yakuake/), [Guake](https://guake.readthedocs.io/en/stable/), [KGlobalAccel](https://api.kde.org/kglobalaccel.html), [XDG Global Shortcuts portal](https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.GlobalShortcuts.html) |
-| Shell prompt and command lifecycle | Prompt/command/output zones; OSC 133 and OSC 633 command lifecycle, command text and status; semantic OSC 133 A/N/P prompt kinds and `aid` shell association; command-output selection/navigation; OSC 7 working-directory propagation; shell coverage and version floors; prompt preservation; nested/remote shell behavior; injection vs explicit setup and rollback. | K17, K19, K20, K23, K29 | [Ghostty shell integration](https://ghostty.org/docs/features/shell-integration), [VS Code shell integration](https://code.visualstudio.com/docs/terminal/shell-integration), [Windows Terminal shell integration](https://learn.microsoft.com/windows/terminal/tutorials/shell-integration), [WezTerm shell integration](https://wezterm.org/shell-integration.html), [Nushell integration](https://www.nushell.sh/book/line_editor.html#terminal-integration), [Elvish hooks](https://elv.sh/ref/edit.html#hooks), [iTerm2 semantic prompt sequence reference](https://iterm2.com/documentation-escape-codes.html) |
+| Shell prompt and command lifecycle | Prompt/command/output zones; OSC 133 and OSC 633 command lifecycle, command text and status; semantic OSC 133 A/N/P prompt kinds and `aid` shell association; command-output selection/navigation; OSC 7 working-directory propagation; command-time directory and reported SSH identity; context-scoped persistent history; shell coverage and version floors; prompt preservation; nested/remote shell behavior; injection vs explicit setup and rollback. | K17, K19, K20, K23, K29 | [Ghostty shell integration](https://ghostty.org/docs/features/shell-integration), [VS Code shell integration](https://code.visualstudio.com/docs/terminal/shell-integration), [Windows Terminal shell integration](https://learn.microsoft.com/windows/terminal/tutorials/shell-integration), [WezTerm shell integration](https://wezterm.org/shell-integration.html), [Nushell integration](https://www.nushell.sh/book/line_editor.html#terminal-integration), [Elvish hooks](https://elv.sh/ref/edit.html#hooks), [iTerm2 semantic prompt sequence reference](https://iterm2.com/documentation-escape-codes.html), [iTerm2 shell integration and history](https://iterm2.com/documentation-shell-integration.html), [iTerm2 history persistence](https://iterm2.com/documentation-preferences-general.html) |
 | Notifications and attention | Bell presentation; activity, silence, process-exit, command-completion and long-running alerts; user-generated terminal notifications; per-profile filtering; focus-based suppression; event grouping, recency and return-to-source navigation. | K17, K19, K41 | [iTerm2 alerts and event triggers](https://iterm2.com/documentation-one-page.html), [WezTerm notification policy](https://wezterm.org/config/lua/config/notification_handling.html) and [bell events](https://wezterm.org/config/lua/window-events/bell.html), [Windows Terminal bell settings](https://learn.microsoft.com/en-us/windows/terminal/customize-settings/profile-advanced) |
 | Quick selection and command context | Regex hints; URL/path/hash/IP and file:line targets; keyboard labels; single and multi-target copy/insert/open actions and batch joiners; prompt and command boundaries; command status navigation. | K17, K20, K22, K23, K24 | [WezTerm Quick Select](https://wezterm.org/quickselect.html), [kitty hints](https://sw.kovidgoyal.net/kitty/kittens/hints/), [Alacritty features](https://github.com/alacritty/alacritty/blob/master/docs/features.md), [VS Code shell integration](https://code.visualstudio.com/docs/terminal/shell-integration), [Ghostty shell integration](https://ghostty.org/docs/features/shell-integration) |
 | Search, history, and replay | Current viewport vs full history; literal/regex; search scope; command/output grouping; persistent history; paste history; replay formats; redaction and retention. | K20, K22, K23, K45 | [iTerm2 history and instant replay](https://iterm2.com/3.7/documentation-preferences-general.html), [asciicast v3 format](https://docs.asciinema.org/manual/asciicast/v3/), [asciicast v2 format](https://docs.asciinema.org/manual/asciicast/v2/), [Warp command search](https://docs.warp.dev/terminal/entry/), [Atuin manual](https://man.atuin.sh/) |
@@ -150,15 +150,20 @@ directory and host history remain outside this feature.
 
 ## Implementation slice: shell command history
 
-iTerm2's shell integration records command text and exposes command history;
-its general preference can keep up to 200 commands per user/hostname across
-restarts. kwiNG's Command Timeline now has a separate off-by-default setting
-for keeping captured command text in the local settings file, capped at 200
-commands of up to 4 KiB each. Tracking and command-text capture still require
-their own explicit choices. Private panes and results marked at a privilege
-boundary are not added. History is not yet separated by remote user/host or
-working directory, and setup remains explicit rather than automatic. [iTerm2
-Shell Integration](https://iterm2.com/documentation-shell-integration.html)
+iTerm2 shell integration tracks command history, current working directory and
+remote user/host; its general preference can persist those histories and erase
+them when disabled. kwiNG's Command Timeline has a separate off-by-default
+setting for keeping captured command text in local settings, capped at 200
+commands of up to 4 KiB each. A saved command carries the local directory and
+available SSH user/host context observed when its command output begins. The
+timeline can scope history by local directory, SSH user, SSH host, or their
+pair. Tracking, command-text capture and persistence still require separate
+explicit choices. Private panes and results marked at a privilege boundary are
+not added, and legacy string-only records migrate when next saved. Remote
+working-directory reports, shell-reported identity changes and full nested
+SSH/container context remain open; setup remains explicit rather than
+automatic. [iTerm2 Shell Integration](https://iterm2.com/documentation-shell-integration.html),
+[iTerm2 history persistence](https://iterm2.com/documentation-preferences-general.html)
 
 ## Implementation slice: duplicate pane
 

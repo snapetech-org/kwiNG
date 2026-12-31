@@ -31,10 +31,10 @@ Controls.Dialog {
     readonly property var selected: displayResults.find(row => row.id === selectedId) ?? null
     function refresh(): void {
         results = session?.commandResults() ?? [];
-        savedResults = (session && !session.privatePane ? session.settings.commandHistory : []).map((command, index) => ({
+        savedResults = (session && !session.privatePane ? session.settings.commandHistoryEntries : []).map((entry, index) => ({
             id: "saved-" + index, created: "", label: "", running: false, status: -1, duration: 0,
-            privilegeBoundary: false, captured: false, command: command, commandCaptured: true,
-            commandTruncated: false, persisted: true
+            privilegeBoundary: false, captured: false, command: entry.command, commandCaptured: true,
+            commandTruncated: false, directory: entry.directory, sshUser: entry.sshUser, sshHost: entry.sshHost, persisted: true
         }));
         if (!selected) {
             selectedId = "";
@@ -56,6 +56,7 @@ Controls.Dialog {
         persistHistory.checked = session?.settings?.persistCommandHistory ?? false;
         showHook = false;
         filter.currentIndex = 0;
+        historyScope.currentIndex = 0;
         search.clear();
         refresh();
     }
@@ -101,6 +102,14 @@ Controls.Dialog {
         const parts = [];
         if (kindText) parts.push(KI18n.i18nc("@info", "Prompt kinds: %1", kindText));
         if (row.shellId) parts.push(KI18n.i18nc("@info", "Shell: %1", row.shellId));
+        return parts.join(" · ");
+    }
+    function historyContext(row): string {
+        if (!row) return "";
+        const parts = [];
+        if (row.directory) parts.push(KI18n.i18nc("@info", "Directory: %1", row.directory));
+        if (row.sshUser || row.sshHost) parts.push(KI18n.i18nc("@info", "SSH: %1%2",
+            row.sshUser ?? "", row.sshHost ? "@" + row.sshHost : ""));
         return parts.join(" · ");
     }
     contentItem: ColumnLayout {
@@ -185,7 +194,7 @@ Controls.Dialog {
                 enabled: !!dialog.session && !dialog.session.privatePane && !dialog.session.settings.isPersistCommandHistoryImmutable
                 checked: dialog.session?.settings?.persistCommandHistory ?? false
                 text: KI18n.i18nc("@option:check", "Keep captured commands on this device after restart")
-                Accessible.description: KI18n.i18nc("@info:accessibility", "Stores up to 200 shell-reported command lines in the local settings file. It does not start command tracking. Turning it off erases saved command history.")
+                Accessible.description: KI18n.i18nc("@info:accessibility", "Stores up to 200 shell-reported command lines with their available local directory and reported SSH user/host context in the local settings file. It does not start command tracking. Turning it off erases saved command history and context.")
                 onToggled: {
                     if (!dialog.session) return;
                     dialog.session.settings.persistCommandHistory = checked;
@@ -256,6 +265,15 @@ Controls.Dialog {
                 model: [KI18n.i18nc("@item", "All results"), KI18n.i18nc("@item", "Failures"), KI18n.i18nc("@item", "Successful"), KI18n.i18nc("@item", "Unknown")]
                 Accessible.name: KI18n.i18nc("@info:accessibility", "Filter command results")
             }
+            Controls.ComboBox {
+                id: historyScope
+                Layout.fillWidth: true
+                model: [KI18n.i18nc("@item", "All contexts"), KI18n.i18nc("@item", "Current local directory"),
+                    KI18n.i18nc("@item", "Current SSH user"), KI18n.i18nc("@item", "Current SSH host"),
+                    KI18n.i18nc("@item", "Current SSH user and host")]
+                Accessible.name: KI18n.i18nc("@info:accessibility", "Scope command history")
+                Accessible.description: KI18n.i18nc("@info:accessibility", "Directory scope uses local working directories. Reported remote working directories are not stored yet.")
+            }
             Controls.Button {
                 text: KI18n.i18nc("@action:button", "Clear timeline")
                 enabled: dialog.results.length > 0
@@ -283,8 +301,18 @@ Controls.Dialog {
                             : filter.currentIndex === 0 || (filter.currentIndex === 1 && !row.running && row.status > 0)
                                 || (filter.currentIndex === 2 && !row.running && row.status === 0) || (filter.currentIndex === 3 && !row.running && row.status < 0);
                         const query = search.text.trim().toLowerCase();
-                        const searchable = (row.command + " " + row.label).toLowerCase();
-                        return stateMatches && (!query || searchable.includes(query));
+                        const searchable = (row.command + " " + row.label + " " + (row.directory ?? "") + " "
+                            + (row.sshUser ?? "") + " " + (row.sshHost ?? "")).toLowerCase();
+                        const currentDirectory = dialog.session?.workingDirectory ?? "";
+                        const currentUser = dialog.session?.sshUserName ?? "";
+                        const currentHost = dialog.session?.sshHostName ?? "";
+                        let scopeMatches = true;
+                        if (historyScope.currentIndex === 1) scopeMatches = !!currentDirectory && row.directory === currentDirectory;
+                        else if (historyScope.currentIndex === 2) scopeMatches = !!currentUser && row.sshUser === currentUser;
+                        else if (historyScope.currentIndex === 3) scopeMatches = !!currentHost && row.sshHost === currentHost;
+                        else if (historyScope.currentIndex === 4)
+                            scopeMatches = !!currentUser && !!currentHost && row.sshUser === currentUser && row.sshHost === currentHost;
+                        return stateMatches && scopeMatches && (!query || searchable.includes(query));
                     })
                     delegate: Controls.ItemDelegate {
                         id: result
@@ -357,6 +385,15 @@ Controls.Dialog {
                     textFormat: Text.PlainText
                     wrapMode: Text.WordWrap
                     Accessible.name: KI18n.i18nc("@info:accessibility", "Shell prompt metadata")
+                }
+                Controls.Label {
+                    Layout.fillWidth: true
+                    objectName: "commandHistoryContextDetails"
+                    visible: !!dialog.selected?.persisted && dialog.historyContext(dialog.selected).length > 0
+                    text: dialog.historyContext(dialog.selected)
+                    textFormat: Text.PlainText
+                    wrapMode: Text.WordWrap
+                    Accessible.name: KI18n.i18nc("@info:accessibility", "Saved command context")
                 }
                 Controls.ScrollView {
                     Layout.fillWidth: true

@@ -40,6 +40,7 @@ private Q_SLOTS:
     void quickSelectAlphabetPersistsAndValidates();
     void persistentClipboardHistoryIsOptInBoundedAndErased();
     void persistentCommandHistoryIsOptInBoundedAndErased();
+    void commandHistoryScopesAndLegacyMigration();
     void sixelScrollsRightPersistsAndTracksDefaults();
 };
 
@@ -322,6 +323,45 @@ void TerminalSettingsTest::persistentCommandHistoryIsOptInBoundedAndErased()
 
     TerminalSettings restored;
     QCOMPARE(restored.commandHistory(), settings.commandHistory());
+    restored.setPersistCommandHistory(false);
+    QVERIFY(restored.saveChanges());
+    TerminalSettings erased;
+    QVERIFY(erased.commandHistory().isEmpty());
+}
+
+void TerminalSettingsTest::commandHistoryScopesAndLegacyMigration()
+{
+    const auto config = KSharedConfig::openConfig(QStringLiteral("kwingterminalrc"), KConfig::NoGlobals);
+    KConfigGroup historyGroup(config, QStringLiteral("CommandHistory"));
+    historyGroup.writeEntry("Entries", QStringList{QStringLiteral("legacy command")});
+    KConfigGroup behaviorGroup(config, QStringLiteral("Behavior"));
+    behaviorGroup.writeEntry("PersistCommandHistory", true);
+    QVERIFY(Kwi::syncConfig(*config));
+
+    TerminalSettings settings;
+    TerminalSettings secondWriter;
+    QCOMPARE(settings.commandHistory(), QStringList{QStringLiteral("legacy command")});
+    QCOMPARE(settings.commandHistoryEntries().first().toMap().value(QStringLiteral("command")).toString(),
+        QStringLiteral("legacy command"));
+    settings.rememberCommandHistory(QStringLiteral("git status"), QStringLiteral("/srv/project"),
+        QStringLiteral("ops"), QStringLiteral("build.example"));
+    const auto current = settings.commandHistoryEntries().first().toMap();
+    QCOMPARE(current.value(QStringLiteral("directory")).toString(), QStringLiteral("/srv/project"));
+    QCOMPARE(current.value(QStringLiteral("sshUser")).toString(), QStringLiteral("ops"));
+    QCOMPARE(current.value(QStringLiteral("sshHost")).toString(), QStringLiteral("build.example"));
+    secondWriter.rememberCommandHistory(QStringLiteral("git log"), QStringLiteral("/srv/project"),
+        QStringLiteral("ops"), QStringLiteral("build.example"));
+    QCOMPARE(secondWriter.commandHistory(), QStringList{QStringLiteral("git log"), QStringLiteral("git status"),
+        QStringLiteral("legacy command")});
+
+    const auto stored = historyGroup.readEntry("Entries", QStringList{});
+    QCOMPARE(stored.size(), 3);
+    QVERIFY(stored.at(0).startsWith(QStringLiteral("kwing-history-v1:")));
+    QVERIFY(stored.at(1).startsWith(QStringLiteral("kwing-history-v1:")));
+    QVERIFY(stored.at(2).startsWith(QStringLiteral("kwing-history-v1:"))); // Legacy rows are migrated on next save.
+    TerminalSettings restored;
+    QCOMPARE(restored.commandHistory(), secondWriter.commandHistory());
+    QCOMPARE(restored.commandHistoryEntries(), secondWriter.commandHistoryEntries());
     restored.setPersistCommandHistory(false);
     QVERIFY(restored.saveChanges());
     TerminalSettings erased;

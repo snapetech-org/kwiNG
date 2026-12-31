@@ -283,9 +283,11 @@ TerminalSession::TerminalSession(TerminalSettings *settings, TerminalPresets *pr
             && std::any_of(m_outputRules.cbegin(), m_outputRules.cend(), [](const OutputRule &rule) {
                 return rule.armed && rule.eventType == QStringLiteral("custom-control-string");
             });
+        const bool remoteSsh = hasSshInfo();
         const bool changed = m_commands.feed(bytes, gridSize(), failed, &promptDetected,
             observesCustomOsc || observesControlStrings ? &customEscapes : nullptr,
-            observesCustomOsc, observesControlStrings);
+            observesCustomOsc, observesControlStrings,
+            remoteSsh ? QString{} : workingDirectory(), remoteSsh ? sshUserName() : QString{}, remoteSsh ? sshHostName() : QString{});
         if(promptDetected&&!privatePane())matchEventOutputRules(QStringLiteral("prompt-detected"),{});
         if (!privatePane()) {
             for (const auto &escape : customEscapes) handleCustomEscapeSequence(escape);
@@ -310,7 +312,9 @@ TerminalSession::TerminalSession(TerminalSettings *settings, TerminalPresets *pr
                     if (m_settings->persistCommandHistory()
                         && completed.value(QStringLiteral("commandCaptured")).toBool()
                         && !completed.value(QStringLiteral("privilegeBoundary")).toBool()) {
-                        m_settings->rememberCommandHistory(completed.value(QStringLiteral("command")).toString());
+                        m_settings->rememberCommandHistory(completed.value(QStringLiteral("command")).toString(),
+                            completed.value(QStringLiteral("directory")).toString(), completed.value(QStringLiteral("sshUser")).toString(),
+                            completed.value(QStringLiteral("sshHost")).toString());
                     }
                     const int status=completed.value(QStringLiteral("status")).toInt(-1);
                     const auto value=status<0?QStringLiteral("unknown"):QString::number(status);

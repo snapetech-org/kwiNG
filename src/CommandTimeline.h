@@ -43,7 +43,8 @@ public:
         return true;
     }
     bool feed(const QByteArray &bytes, QSize grid, bool &failed, bool *promptDetected = nullptr,
-        CustomEscapes *customEscapes = nullptr, bool captureOscEscapes = true, bool captureControlStrings = true);
+        CustomEscapes *customEscapes = nullptr, bool captureOscEscapes = true, bool captureControlStrings = true,
+        const QString &directory = {}, const QString &sshUser = {}, const QString &sshHost = {});
     [[nodiscard]] QVariantList entries() const;
     [[nodiscard]] QVariantMap preview(const QString &id) const;
     bool rename(const QString &id, const QString &label);
@@ -55,6 +56,7 @@ private:
         QSize grid;
         QString promptKind{}, shellId{};
         QStringList promptKinds;
+        QString directory{}, sshUser{}, sshHost{};
         QByteArray output{};
         qint64 duration{-1};
         qsizetype streamBytes{};
