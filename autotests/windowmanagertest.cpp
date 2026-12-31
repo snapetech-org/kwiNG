@@ -857,7 +857,8 @@ void WindowManagerTest::workflowDialogs()
             const auto statusTemplate=QStringLiteral("Failed {0}");
             QVERIFY(session->saveRegexWatchRecipeWithJobFilter(regexName,pattern,false,true,{}, {},true,true,
                 sendTextTemplate,QStringLiteral("line"),QStringLiteral("#e08020"),QStringLiteral("#201010"),titleTemplate,
-                statusTemplate,QStringLiteral("#d21f3c"),QStringLiteral("#ffffff"),true));
+                statusTemplate,QStringLiteral("#d21f3c"),QStringLiteral("#ffffff"),true,
+                QStringLiteral("build.state"),QStringLiteral("Failed {2}")));
             QVERIFY(QMetaObject::invokeMethod(dialog,"refreshRecipes"));
             const auto rows=dialog->property("recipes").toList();
             auto regexIndex=-1;
@@ -897,6 +898,14 @@ void WindowManagerTest::workflowDialogs()
             QVERIFY(stopProcessing);
             QVERIFY(stopProcessing->property("visible").toBool());
             QVERIFY(stopProcessing->property("checked").toBool());
+            auto *userVariableName=dialog->findChild<QObject *>(QStringLiteral("outputWatchSetUserVariableName"));
+            QVERIFY(userVariableName);
+            QVERIFY(userVariableName->property("visible").toBool());
+            QCOMPARE(userVariableName->property("text").toString(),QStringLiteral("build.state"));
+            auto *userVariableTemplate=dialog->findChild<QObject *>(QStringLiteral("outputWatchSetUserVariableTemplate"));
+            QVERIFY(userVariableTemplate);
+            QVERIFY(userVariableTemplate->property("visible").toBool());
+            QCOMPARE(userVariableTemplate->property("text").toString(),QStringLiteral("Failed {2}"));
             auto *statusDotColor=dialog->findChild<QObject *>(QStringLiteral("outputWatchStatusIndicatorColor"));
             QVERIFY(statusDotColor);
             QVERIFY(statusDotColor->property("visible").toBool());
@@ -923,6 +932,8 @@ void WindowManagerTest::workflowDialogs()
             QCOMPARE(regexRow->toMap().value(QStringLiteral("highlightMode")).toString(),QStringLiteral("line"));
             QCOMPARE(regexRow->toMap().value(QStringLiteral("highlightForegroundColor")).toString(),QStringLiteral("#e08020"));
             QCOMPARE(regexRow->toMap().value(QStringLiteral("highlightBackgroundColor")).toString(),QStringLiteral("#201010"));
+            QCOMPARE(regexRow->toMap().value(QStringLiteral("userVariableName")).toString(),QStringLiteral("build.state"));
+            QCOMPARE(regexRow->toMap().value(QStringLiteral("userVariableTemplate")).toString(),QStringLiteral("Failed {2}"));
             QCOMPARE(regexRow->toMap().value(QStringLiteral("titleTemplate")).toString(),titleTemplate);
             QCOMPARE(regexRow->toMap().value(QStringLiteral("statusTemplate")).toString(),statusTemplate);
             QVERIFY(regexRow->toMap().value(QStringLiteral("stopProcessing")).toBool());

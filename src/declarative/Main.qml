@@ -6506,7 +6506,7 @@ Kirigami.ApplicationWindow {
                         const session = root.currentSession;
                         if (!session)
                             return KI18n.i18nc("@info", "Session closed.");
-                        return [
+                        const details = [
                             KI18n.i18nc("@info", "Title: %1", session.title),
                             KI18n.i18nc("@info", "Preset: %1", session.currentPresetName),
                             KI18n.i18nc("@info", "Local account: %1", session.localUserName + "@" + session.localHostName),
@@ -6519,7 +6519,13 @@ Kirigami.ApplicationWindow {
                             KI18n.i18nc("@info", "Scrollback limit: %1 lines", session.scrollbackLines),
                             KI18n.i18nc("@info", "Input: %1", session.readOnly ? KI18n.i18nc("@info", "Read-only") : KI18n.i18nc("@info", "Enabled")),
                             KI18n.i18nc("@info", "SSH metadata describes the local client process, not verified remote identity.")
-                        ].join("\n");
+                        ];
+                        const variables = session.userVariables;
+                        const variableNames = Object.keys(variables).sort();
+                        details.push(KI18n.i18nc("@info", "Session user variables: %1", variableNames.length));
+                        for (const name of variableNames)
+                            details.push(KI18n.i18nc("@info", "%1 = %2", name, variables[name]));
+                        return details.join("\n");
                     }
                 }
             }

@@ -76,6 +76,17 @@ Controls.Dialog {
     function stopProcessing(): bool {
         return (regexMode || eventMode) && stopProcessingField.checked;
     }
+    function userVariableName(): string {
+        return regexMode || eventMode ? userVariableNameField.text.trim() : "";
+    }
+    function userVariableTemplate(): string {
+        return userVariableName().length > 0 ? userVariableTemplateField.text : "";
+    }
+    function validUserVariableAction(): bool {
+        if (userVariableName().length === 0) return userVariableTemplateField.text.length === 0;
+        return !!target && target.validOutputWatchUserVariableName(userVariableName())
+            && target.validOutputWatchSendTextTemplate(userVariableTemplate());
+    }
     function openHighlightColorPicker(targetColor: string): void {
         highlightColorTarget = targetColor;
         const currentColor = targetColor === "foreground" ? selectedHighlightForegroundColor
@@ -112,6 +123,8 @@ Controls.Dialog {
             return KI18n.i18nc("@info:accessibility", "Keep the title template within 128 characters and free of control characters.");
         if (statusTemplate().length > 0 && !target.validOutputWatchTitleTemplate(statusTemplate()))
             return KI18n.i18nc("@info:accessibility", "Keep the tab status template within 128 characters and free of control characters.");
+        if (!validUserVariableAction())
+            return KI18n.i18nc("@info:accessibility", "Choose a valid user variable name and keep its value template within 256 characters.");
         if (!target.validOutputWatchStatusColor(statusIndicatorColorValue())
                 || !target.validOutputWatchStatusColor(statusTextColorValue()))
             return KI18n.i18nc("@info:accessibility", "Choose a valid six-digit tab status color.");
@@ -161,6 +174,8 @@ Controls.Dialog {
         sendTextTemplateField.text = recipe.sendTextTemplate ?? "";
         titleTemplateField.text = recipe.titleTemplate ?? "";
         statusTemplateField.text = recipe.statusTemplate ?? "";
+        userVariableNameField.text = recipe.userVariableName ?? "";
+        userVariableTemplateField.text = recipe.userVariableTemplate ?? "";
         selectedStatusIndicatorColor = recipe.statusIndicatorColor ?? "";
         selectedStatusTextColor = recipe.statusTextColor ?? "";
         stopProcessingField.checked = recipe.stopProcessing ?? false;
@@ -171,18 +186,20 @@ Controls.Dialog {
         message = KI18n.i18nc("@info", "Recipe loaded for review. It is not armed.");
     }
     function saveRecipe(): void {
-        if (!target || target.privatePane) return;
+        if (!target || target.privatePane || !validUserVariableAction()) return;
         const name = nameField.text.trim();
         const revision = reviewedRecipe?.name === name ? reviewedRecipe.revision : "";
         const ok = eventMode
             ? target.saveEventWatchRecipeWithJobFilter(name, eventType(), phraseField.text, repeatWatch.checked,
                 revision, jobFilter(), notificationTemplate(), markOnMatchOption.checked, sendTextTemplateField.text,
-                titleTemplate(), statusTemplate(), statusIndicatorColorValue(), statusTextColorValue(), stopProcessing())
+                titleTemplate(), statusTemplate(), statusIndicatorColorValue(), statusTextColorValue(), stopProcessing(),
+                userVariableName(), userVariableTemplate())
             : regexMode
                 ? target.saveRegexWatchRecipeWithJobFilter(name, phraseField.text, repeatWatch.checked, instantWatch.checked,
                     revision, jobFilter(), captureOutputOption.checked, markOnMatchOption.checked,
                     sendTextTemplateField.text, highlightMode(), highlightForegroundColorValue(), highlightBackgroundColorValue(),
-                    titleTemplate(), statusTemplate(), statusIndicatorColorValue(), statusTextColorValue(), stopProcessing())
+                    titleTemplate(), statusTemplate(), statusIndicatorColorValue(), statusTextColorValue(), stopProcessing(),
+                    userVariableName(), userVariableTemplate())
                 : target.saveComposedOutputWatchRecipeWithJobFilter(name, selectedTerms(), condition(), repeatWatch.checked, revision, jobFilter());
         if (ok) refreshRecipes();
         message = ok ? KI18n.i18nc("@info", "Recipe saved locally. No watch was armed.")
@@ -206,6 +223,8 @@ Controls.Dialog {
         sendTextTemplateField.clear();
         titleTemplateField.clear();
         statusTemplateField.clear();
+        userVariableNameField.clear();
+        userVariableTemplateField.clear();
         selectedStatusIndicatorColor = "";
         selectedStatusTextColor = "";
         stopProcessingField.checked = false;
@@ -238,6 +257,8 @@ Controls.Dialog {
         sendTextTemplateField.clear();
         titleTemplateField.clear();
         statusTemplateField.clear();
+        userVariableNameField.clear();
+        userVariableTemplateField.clear();
         selectedStatusIndicatorColor = "";
         selectedStatusTextColor = "";
         stopProcessingField.checked = false;
@@ -300,6 +321,7 @@ Controls.Dialog {
                                 + (ruleItem.modelData.sendTextTemplate ? " · " + KI18n.i18nc("@info", "Reviewable text action") : "")
                                 + (ruleItem.modelData.titleTemplate ? " · " + KI18n.i18nc("@info", "Set title action") : "")
                                 + (ruleItem.modelData.statusTemplate ? " · " + KI18n.i18nc("@info", "Set tab status action") : "")
+                                + (ruleItem.modelData.userVariableName ? " · " + KI18n.i18nc("@info", "Set user variable action") : "")
                                 + (ruleItem.modelData.stopProcessing ? " · " + KI18n.i18nc("@info", "Stops lower-priority watches") : "")
                                 + (ruleItem.modelData.highlightMode === "text" ? " · " + KI18n.i18nc("@info", "Screen text highlight") : "")
                                 + (ruleItem.modelData.highlightMode === "line" ? " · " + KI18n.i18nc("@info", "Screen line highlight") : "")
@@ -394,6 +416,15 @@ Controls.Dialog {
             textFormat: Text.PlainText
             text: visible
                 ? KI18n.i18nc("@info", "Set Tab Status template: %1", dialog.selectedRule.statusTemplate)
+                : ""
+        }
+        Controls.Label {
+            Layout.fillWidth: true
+            visible: !!dialog.selectedRule?.userVariableName
+            wrapMode: Text.Wrap
+            textFormat: Text.PlainText
+            text: visible
+                ? KI18n.i18nc("@info", "Set user variable %1 from a bounded match template.", dialog.selectedRule.userVariableName)
                 : ""
         }
         Controls.Label {
@@ -551,6 +582,7 @@ Controls.Dialog {
                         || dialog.target.validOutputWatchTitleTemplate(titleTemplateField.text.trim()))
                     && (statusTemplateField.text.trim().length === 0
                         || dialog.target.validOutputWatchTitleTemplate(statusTemplateField.text.trim()))
+                    && dialog.validUserVariableAction()
                     && dialog.target.validOutputWatchStatusColor(dialog.statusIndicatorColorValue())
                     && dialog.target.validOutputWatchStatusColor(dialog.statusTextColorValue())
                     && dialog.target.validOutputWatchHighlightMode(dialog.highlightMode())
@@ -777,6 +809,26 @@ Controls.Dialog {
             Accessible.name: KI18n.i18nc("@label", "Set Tab Status action template")
             Accessible.description: KI18n.i18nc("@info:accessibility", "A regex or event match sets a visible status subtitle and colored dot on this tab. Status stays until another status is set or cleared and is removed in private mode.")
         }
+        Controls.TextField {
+            id: userVariableNameField
+            objectName: "outputWatchSetUserVariableName"
+            visible: dialog.regexMode || dialog.eventMode
+            Layout.fillWidth: true
+            maximumLength: 128
+            placeholderText: KI18n.i18nc("@info:placeholder", "Optional user variable name (for example build.state)")
+            Accessible.name: KI18n.i18nc("@label", "Set user variable name")
+            Accessible.description: KI18n.i18nc("@info:accessibility", "A matching watch stores a bounded value in this pane's in-memory session variables. Names use ASCII letters, digits, period, underscore, or hyphen. Values clear in private mode and when the session ends.")
+        }
+        Controls.TextField {
+            id: userVariableTemplateField
+            objectName: "outputWatchSetUserVariableTemplate"
+            visible: dialog.regexMode || dialog.eventMode
+            Layout.fillWidth: true
+            maximumLength: 256
+            placeholderText: KI18n.i18nc("@info:placeholder", "Value template; regex: {0} full match, {1}–{9} groups; events: {1}–{9} values")
+            Accessible.name: KI18n.i18nc("@label", "Set user variable value template")
+            Accessible.description: KI18n.i18nc("@info:accessibility", "The expanded value is stored in memory for this pane and appears in Session Details. Incoming OSC values are not stored unless this action is configured. Private mode and session end clear all values.")
+        }
         Controls.CheckBox {
             id: stopProcessingField
             objectName: "outputWatchStopProcessing"
@@ -930,6 +982,7 @@ Controls.Dialog {
                         || dialog.target.validOutputWatchTitleTemplate(titleTemplateField.text.trim()))
                     && (statusTemplateField.text.trim().length === 0
                         || dialog.target.validOutputWatchTitleTemplate(statusTemplateField.text.trim()))
+                    && dialog.validUserVariableAction()
                     && dialog.target.validOutputWatchStatusColor(dialog.statusIndicatorColorValue())
                     && dialog.target.validOutputWatchStatusColor(dialog.statusTextColorValue())
                     && (dialog.eventMode ? dialog.target.validEventOutputFilter(dialog.eventType(), phraseField.text)
@@ -941,14 +994,15 @@ Controls.Dialog {
                         ? dialog.target.addEventOutputRuleWithJobFilter(nameField.text.trim(), dialog.eventType(),
                             phraseField.text, repeatWatch.checked, dialog.jobFilter(), dialog.notificationTemplate(),
                             markOnMatchOption.checked, sendTextTemplateField.text, dialog.titleTemplate(),
-                            dialog.statusTemplate(), dialog.statusIndicatorColorValue(), dialog.statusTextColorValue(), dialog.stopProcessing())
+                            dialog.statusTemplate(), dialog.statusIndicatorColorValue(), dialog.statusTextColorValue(), dialog.stopProcessing(),
+                            dialog.userVariableName(), dialog.userVariableTemplate())
                         : dialog.regexMode
                             ? dialog.target.addRegexOutputRuleWithJobFilter(nameField.text.trim(), phraseField.text,
                                 repeatWatch.checked, instantWatch.checked, dialog.jobFilter(), captureOutputOption.checked,
                                 markOnMatchOption.checked, sendTextTemplateField.text,
                                 dialog.highlightMode(), dialog.highlightForegroundColorValue(), dialog.highlightBackgroundColorValue(),
                                 dialog.titleTemplate(), dialog.statusTemplate(), dialog.statusIndicatorColorValue(), dialog.statusTextColorValue(),
-                                dialog.stopProcessing())
+                                dialog.stopProcessing(), dialog.userVariableName(), dialog.userVariableTemplate())
                             : dialog.target.addComposedOutputRuleWithJobFilter(nameField.text.trim(), dialog.selectedTerms(), dialog.condition(), repeatWatch.checked, dialog.jobFilter());
                     dialog.message = ok ? KI18n.i18nc("@info", "Watch armed and waiting for its event.") : KI18n.i18nc("@info", "Unable to arm watch. Check the pane, event filter, watch limit and shell integration state.");
                     if (ok) {
@@ -965,6 +1019,8 @@ Controls.Dialog {
                         sendTextTemplateField.clear();
                         titleTemplateField.clear();
                         statusTemplateField.clear();
+                        userVariableNameField.clear();
+                        userVariableTemplateField.clear();
                         dialog.selectedStatusIndicatorColor = "";
                         dialog.selectedStatusTextColor = "";
                         stopProcessingField.checked = false;

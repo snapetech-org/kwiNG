@@ -1859,3 +1859,23 @@ The stream fixture checks the new mark event separately from unchanged VT bytes.
   recipe round trips. iTerm2 documents Stop Processing Triggers as an action
   that prevents later triggers from running for the current text.
   [iTerm2 trigger actions](https://iterm2.com/documentation-triggers.html).
+
+
+## December 31 continuation: output-watch Set User Variable action
+
+- Regex and event watch recipes can set a named session-local user variable
+  using the existing bounded capture substitutions. Regex {0} is the full
+  match and {1}–{9} are groups; event {1}–{9} are the selected event values.
+  The output-watch editor validates, saves, and reloads the action without
+  arming it.
+- Values are limited to 128 names and 2,048 characters per value and appear in
+  Session Details. Incoming OSC 1337 user-variable values are decoded only when
+  a matching watch has a configured action that needs captures; source values
+  are never copied into the map automatically. Private mode and session end
+  clear the map.
+- Headless model and workflow-dialog coverage checks regex expansion, OSC event
+  expansion, inert recipe round trips, rejected malformed names, explicit
+  clearing, privacy revocation and session lifetime. This closes the Set User
+  Variable action slice while cross-feature variable interpolation, scripting/session-context access, broader K41 event sources, Run Command/Coprocess,
+  scheduling and durable recovery remain open.
+  [iTerm2 trigger actions](https://iterm2.com/documentation-triggers.html).

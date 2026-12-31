@@ -621,6 +621,18 @@ from the diagnostic result alone; no model, network, or persistent transcript
 is involved.
 
 
+### Output-watch user variables
+
+A regex or event watch can set a named user variable from its bounded capture
+template. Regex {0} is the full match and {1}–{9} are capture groups; event
+{1}–{9} are the matched event values. Values stay in the originating pane's
+memory, are visible in Session Details, and are limited to 128 names and 2,048
+characters per value. An incoming OSC user-variable value is decoded only when
+a matching watch has an explicit capture-using action; kwiNG does not retain
+the source value automatically. Private mode and session end clear all user
+variables. Saved recipes keep the reviewed name and template, never the
+runtime value.
+
 ### Portable reviewed workflows
 
 From **Import and Export Workflows**, choose command snippets, saved SSH hosts,

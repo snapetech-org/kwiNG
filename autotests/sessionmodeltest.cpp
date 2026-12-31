@@ -92,6 +92,7 @@ private Q_SLOTS:
     void commandCompletionAttention();
     void eventOutputWatches();
     void outputWatchStopProcessing();
+    void outputWatchUserVariables();
     void foregroundJobEventWatches();
     void sessionEndedOutputWatch();
     void remoteSystemSnapshotPolicy();
@@ -4989,6 +4990,104 @@ void TabModelTest::outputWatchStopProcessing()
     QCOMPARE(session->outputRules().at(1).toMap().value(QStringLiteral("alerts")).toULongLong(),quint64(0));
     QCOMPARE(session->outputRules().at(0).toMap().value(QStringLiteral("id")).toString(),stopEventId);
     QCOMPARE(session->outputRules().at(1).toMap().value(QStringLiteral("id")).toString(),lowerEventId);
+    model.closeAll(true);
+}
+
+void TabModelTest::outputWatchUserVariables()
+{
+    TerminalSettings settings;
+    settings.setDefaultPreset(m_shellPreset);
+    TerminalPresets presets{&settings};
+    TabModel model{&settings,&presets};
+    QVERIFY(model.launchTab({.directory=QDir::tempPath()}));
+    auto *session=model.currentSession();
+    QTRY_COMPARE(session->state(),Session::State::Running);
+
+    QVERIFY(session->validOutputWatchUserVariableName(QStringLiteral("build.state")));
+    QVERIFY(session->validOutputWatchUserVariableName(QStringLiteral("user_branch-2")));
+    QVERIFY(!session->validOutputWatchUserVariableName(QStringLiteral("bad name")));
+    QVERIFY(!session->validOutputWatchUserVariableName(QStringLiteral("../secret")));
+    QVERIFY(!session->validOutputWatchUserVariableName(QStringLiteral("café")));
+
+    const auto recipeName=QStringLiteral("Build state variable recipe");
+    const auto eventRecipeName=QStringLiteral("Source variable event recipe");
+    const auto removeTestRecipe=[&](const QString &name){
+        const auto existing=session->outputWatchRecipes();
+        const auto found=std::find_if(existing.cbegin(),existing.cend(),[&](const QVariant &entry){
+            return entry.toMap().value(QStringLiteral("name")).toString()==name;
+        });
+        if(found!=existing.cend())QVERIFY(session->removeOutputWatchRecipe(name,found->toMap().value(QStringLiteral("revision")).toString()));
+    };
+    removeTestRecipe(recipeName);
+    removeTestRecipe(eventRecipeName);
+    QVERIFY(session->saveRegexWatchRecipeWithJobFilter(recipeName,QStringLiteral(R"(^error: (.+)$)"),false,false,
+        {},{},false,false,{}, {},{}, {},{}, {},{}, {},false,QStringLiteral("build.state"),QStringLiteral("Failed {1}")));
+    QVERIFY(!session->saveRegexWatchRecipeWithJobFilter(QStringLiteral("Invalid variable recipe"),
+        QStringLiteral("error"),false,false,{}, {},false,false,{}, {},{}, {},{}, {},{}, {},false,{},QStringLiteral("value")));
+    auto recipes=session->outputWatchRecipes();
+    const auto savedRecipe=std::find_if(recipes.cbegin(),recipes.cend(),
+        [&](const QVariant &entry){return entry.toMap().value(QStringLiteral("name")).toString()==recipeName;});
+    QVERIFY(savedRecipe!=recipes.cend());
+    QCOMPARE(savedRecipe->toMap().value(QStringLiteral("userVariableName")).toString(),QStringLiteral("build.state"));
+    QCOMPARE(savedRecipe->toMap().value(QStringLiteral("userVariableTemplate")).toString(),QStringLiteral("Failed {1}"));
+    QVERIFY(session->saveEventWatchRecipeWithJobFilter(eventRecipeName,QStringLiteral("variable-changed"),
+        QStringLiteral("source"),false,{}, {}, {},false,{}, {}, {}, {}, {},false,
+        QStringLiteral("user.source"),QStringLiteral("Captured {1} from {2}")));
+    recipes=session->outputWatchRecipes();
+    const auto eventRecipe=std::find_if(recipes.cbegin(),recipes.cend(),[&](const QVariant &entry){
+        return entry.toMap().value(QStringLiteral("name")).toString()==eventRecipeName;
+    });
+    QVERIFY(eventRecipe!=recipes.cend());
+    QCOMPARE(eventRecipe->toMap().value(QStringLiteral("userVariableName")).toString(),QStringLiteral("user.source"));
+    QCOMPARE(eventRecipe->toMap().value(QStringLiteral("userVariableTemplate")).toString(),
+        QStringLiteral("Captured {1} from {2}"));
+
+    QVERIFY(session->addRegexOutputRuleWithJobFilter(QStringLiteral("Compiler error variable"),
+        QStringLiteral(R"(^error: (.+)$)"),false,false,{},false,false,{}, {},{}, {},{}, {},{}, {},false,
+        QStringLiteral("build.state"),QStringLiteral("Failed {1}")));
+    QSignalSpy variablesChanged(session,&TerminalSession::userVariablesChanged);
+    session->feed(QByteArray("error: compiler stopped\n"));
+    QTRY_COMPARE(session->userVariables().value(QStringLiteral("build.state")).toString(),QStringLiteral("Failed compiler stopped"));
+    QVERIFY(variablesChanged.size()>0);
+
+    QVERIFY(session->addEventOutputRuleWithJobFilter(QStringLiteral("Source variable event"),
+        QStringLiteral("variable-changed"),QStringLiteral("source"),false,{}, {},false,{}, {}, {}, {}, {},false,
+        QStringLiteral("user.source"),QStringLiteral("Captured {1} from {2}")));
+    const auto sourceValue=QStringLiteral("refs/heads/main").toUtf8().toBase64();
+    session->feed(QByteArray("\x1b]1337;SetUserVar=source=")+sourceValue+QByteArray("\x1b\\"));
+    QTRY_COMPARE(session->userVariables().value(QStringLiteral("user.source")).toString(),
+        QStringLiteral("Captured refs/heads/main from source"));
+    const auto uncapturedValue=QStringLiteral("must not be retained").toUtf8().toBase64();
+    session->feed(QByteArray("\x1b]1337;SetUserVar=raw.only=")+uncapturedValue+QByteArray("\x1b\\"));
+    QVERIFY(!session->userVariables().contains(QStringLiteral("raw.only")));
+
+    QVERIFY(session->clearUserVariables());
+    QVERIFY(session->userVariables().isEmpty());
+    QVERIFY(session->addRegexOutputRuleWithJobFilter(QStringLiteral("Repopulate before privacy"),
+        QStringLiteral(R"(^repopulate variable$)"),false,false,{},false,false,{}, {},{}, {},{}, {},{}, {},false,
+        QStringLiteral("privacy.check"),QStringLiteral("retained")));
+    session->feed(QByteArray("repopulate variable\n"));
+    QTRY_COMPARE(session->userVariables().value(QStringLiteral("privacy.check")).toString(),QStringLiteral("retained"));
+    removeTestRecipe(recipeName);
+    removeTestRecipe(eventRecipeName);
+    session->setPrivatePane(true);
+    QVERIFY(session->userVariables().isEmpty());
+    QVERIFY(!session->clearUserVariables());
+    model.closeAll(true);
+
+    QVERIFY(model.launchTab({.directory=QDir::tempPath()},{},true));
+    auto *endingSession=model.currentSession();
+    QTRY_COMPARE(endingSession->state(),Session::State::Running);
+    QVERIFY(endingSession->addRegexOutputRuleWithJobFilter(QStringLiteral("Session-end variable"),
+        QStringLiteral(R"(^finish and exit$)"),false,false,{},false,false,{}, {},{}, {},{}, {},{}, {},false,
+        QStringLiteral("session.end"),QStringLiteral("done")));
+    endingSession->feed(QByteArray("finish and exit\n"));
+    QTRY_COMPARE(endingSession->userVariables().value(QStringLiteral("session.end")).toString(),QStringLiteral("done"));
+    QSignalSpy endingVariablesChanged(endingSession,&TerminalSession::userVariablesChanged);
+    QVERIFY(endingSession->send(QByteArray("exit\n")));
+    QTRY_COMPARE_WITH_TIMEOUT(endingSession->state(),Session::State::Exited,5000);
+    QCOMPARE(endingVariablesChanged.size(),1);
+    QVERIFY(endingSession->userVariables().isEmpty());
     model.closeAll(true);
 }
 
