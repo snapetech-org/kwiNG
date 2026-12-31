@@ -1350,6 +1350,59 @@ mod accessibility_tests {
                 "touch scrolling should reveal {action_id} inside its viewport",
             );
         }
+
+        let mobile_window = MainWindow::new().expect("create narrow mobile-key test window");
+        mobile_window
+            .window()
+            .set_size(slint::PhysicalSize::new(480, 640));
+        mobile_window.set_session_active(true);
+        mobile_window.set_mobile_input_supported(true);
+
+        let right_key = ElementHandle::find_by_accessible_label(&mobile_window, "Right arrow")
+            .next()
+            .expect("right-arrow terminal key control");
+        assert_eq!(
+            right_key.accessible_id().unwrap().as_str(),
+            "mobile-key-right"
+        );
+        let initial_x = right_key.absolute_position().x;
+
+        mobile_window
+            .window()
+            .set_size(slint::PhysicalSize::new(320, 640));
+        let scroll_id = "MainWindow::mobile-key-strip-scroll";
+        let scroll = ElementHandle::find_by_element_id(&mobile_window, scroll_id)
+            .next()
+            .expect("mobile special-key strip scroll view");
+        assert_eq!(
+            scroll.size().width,
+            320.0,
+            "mobile-key strip viewport width"
+        );
+        let scroll_origin = scroll.absolute_position();
+        let scroll_size = scroll.size();
+        for _ in 0..8 {
+            scroll.mock_drag(
+                slint::LogicalPosition::new(
+                    scroll_origin.x + 12.0,
+                    scroll_origin.y + scroll_size.height / 2.0,
+                ),
+                PointerEventButton::Left,
+            );
+        }
+        let right_key = ElementHandle::find_by_accessible_label(&mobile_window, "Right arrow")
+            .next()
+            .expect("right-arrow terminal key remains available");
+        assert!(
+            right_key.absolute_position().x < initial_x,
+            "touch scrolling should move the right-arrow key into the narrow viewport",
+        );
+        assert!(
+            right_key.absolute_position().x >= scroll_origin.x
+                && right_key.absolute_position().x + right_key.size().width
+                    <= scroll_origin.x + scroll_size.width,
+            "touch scrolling should reveal the right-arrow key inside its viewport",
+        );
     }
 
     #[test]
