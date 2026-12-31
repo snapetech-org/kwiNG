@@ -59,7 +59,7 @@ See the [full-scope engineering plan](full-scope-plan.md) and [capability backlo
 - **Pane bookmarks and process-exit watch:** named retained-grid positions with optional in-memory notes, jump/edit/remove, expiry on history clear/reset/reflow, and removal when private mode is enabled. One-shot any/success/failure process-exit watches keep a matching exited pane open for review. These are terminal-process exit statuses, not status for every interactive shell command.
 - **Typed command templates:** prompt once per unique parameter; POSIX argument/path quoting; strict host and 1–65535 port validation; integer validation; masked ephemeral secret values and explicit raw-text acknowledgement. Separate template and exact expanded-text review; no automatic Enter or persistence of entered values.
 - **Local files:** bounded directory browsing and filtering, local/remote context cues, hidden entries, path copy and fresh local shells. Preview regular UTF-8 files up to 128 KiB; explicit edit/replace with byte-revision checks, atomic save and preservation of BOM and uniform CRLF. Symlink files, special files, binary files and unsupported encodings are not previewed/edited.
-- **Output watches:** up to eight bounded literal or regex rules per pane, sample dry run, one-shot or five-second repeat cooldown, ordered priority, and batch-scoped Stop Processing. A rule can post an attention notification, set a pane title or visible tab status, or set a named session-local variable from regex captures. Recipe definitions are revision-checked and persist patterns and action text only; runtime counters and variables stay in memory. Private mode and session end clear watch effects. Event matching, captured-output actions, reviewed send-text and local command/coprocess actions remain open.
+- **Output watches:** up to eight bounded literal or regex rules per pane, sample dry run, one-shot or five-second repeat cooldown, ordered priority, and batch-scoped Stop Processing. A rule can post an attention notification, set a pane title or visible tab status, set a named session-local variable from regex captures, or capture a matching regex line in a 32-entry session-local list. Recipe definitions are revision-checked and persist patterns and action text only; runtime counters, variables and captured lines stay in memory. Private mode and session end clear watch effects. Event matching, captured-output export and follow-up actions, reviewed send-text and local command/coprocess actions remain open.
 - **Workflow transfer:** versioned portable snippet and SSH destination documents, explicit destination, reviewed incoming/existing values, no default selections, conflict consent and source/destination revision checking. No automatic launch or cloud sync. Portable named layouts are also importable/exportable with a review and explicit replacement, with unknown fields omitted from the imported layout.
 - **Workspace customization:** choose a different existing directory or preset, or skip individual panes. Empty split branches collapse; the planned layout and current substitutions are previewed and revision-checked before any fresh shell is launched.
 - **Local system overview:** explicit local memory, volume, load and architecture snapshot, bounded current-user Linux process list with parent PID, memory and pane relevance, and copyable summary omitting host name, paths, process names, command lines and environment. This is not a remote dashboard or live sampling.
@@ -121,7 +121,7 @@ See [Workspace tools](workspace-tools.md) for usage. The separate [desktop autom
 | K38 | Legacy consoles | Explicitly confirmed unencrypted Telnet via installed client | Legacy character encodings, other protocols and client interoperability tests. |
 | K39 | Group input | Reviewed local idle-shell one-line paste without Enter; second-confirmation command submission with fresh recipient revisions and per-target rechecks | Explicit remote allowlist and isolated live keyboard broadcast with pause, exclusions and emergency stop. |
 | K40 | Automation/API | Stable pane IDs and CLI launch; versioned D-Bus capability discovery and revisioned session snapshots; typed focus outcomes; versioned JSON CLI list/focus/watch over D-Bus and per-user native activation; subscribable revisioned snapshot-change events over both transports with disconnect-to-unsubscribe; private-pane omission; headless transport fixtures | Per-operation grants, request cancellation, embedding parity and Windows/macOS platform qualification. |
-| K41 | Rules/macros | Bounded literal/regex output rules, dry run, repeat cooldown, reviewed persistent recipes, priority ordering, batch-scoped Stop Processing, and notification/title/tab-status/session-variable actions with bounded capture templates | Event watches, richer audited actions including captured output and reviewed send-text, safe command/coprocess integration, platform qualification and explicit macro consent. |
+| K41 | Rules/macros | Bounded literal/regex output rules, dry run, repeat cooldown, reviewed persistent recipes, priority ordering, batch-scoped Stop Processing, notification/title/tab-status/session-variable actions with bounded capture templates, and session-local captured regex lines | Event watches, captured-output export/follow-up, reviewed send-text, safe command/coprocess integration, platform qualification and explicit macro consent. |
 | K42 | Server tools | Local overview and authenticated read-only remote Linux system snapshot with opt-in periodic refresh/process names | Remote OS/platform coverage, process/log/container provider views and reviewed actionable handoffs. |
 | K43 | Dev/project tools | Git worktree discovery, exact worktree shell/file manager and installed IDE handoff; read-only GitHub issues/PR and GitLab issue discovery via authenticated CLI | IDE extension bridge, richer task/resource adapters and real account qualification. |
 | K44 | Extensions | Version 1 declarative JSON actions; reviewed install/update/remove, revision-bound copy-only draft or HTTPS handoff | General extension SDK, signed distribution and sandboxed capability expansion. |
@@ -441,16 +441,16 @@ Actual serial hardware qualification remains separate.
 ### Persistent reviewed output-watch recipes
 
 The output-watch editor saves revision-checked definitions for literal or bounded
-regex matching, one-shot or repeating cooldown, and notification, pane-title,
-tab-status or session-variable actions. Recipe values include only the pattern,
+regex matching, one-shot or repeating cooldown, and notification, pane-title, tab-status, session-variable or captured-line
+actions for bounded regex matches. Recipe values include only the pattern,
 action template and settings; sample streams, alert counts, last matches, session
 identity and runtime variable values are not stored. Loading a recipe does not
 arm it. Active watches can be reordered; a Stop Processing setting suppresses lower-priority actions for matches
 found in the same incoming output batch; matching still runs within its bounds. Regex substitutions expose
 the full match and up to nine captures, then bound and flatten the resulting
 value. Private mode and session end clear runtime variables and watch-set title
-or status. Event watches, captured output, reviewed Send Text, and local
-command/coprocess actions remain open.
+or status. Event watches, captured-output export and follow-up handling, reviewed
+Send Text, and local command/coprocess actions remain open.
 
 ### Structured retained-output and selection export
 
@@ -488,7 +488,7 @@ feature.
 | K25 | Selected text and retained history export, redacted literal preview/export, versioned structured records and export-time UTC timestamp | Printing and separately consented timestamped live logging; historical emission times cannot be reconstructed from a retained grid |
 | K33 | Live tmux control-mode authoritative styled snapshots and reviewed literal input/keys, qualified on tmux 3.8a | Continuous raw VT delivery, complete direct keyboard/mouse and graphics/copy-mode integration, other server versions |
 | K37 | Named validated serial framing profiles and explicit device selection; Linux workflow and UI tests passed | Physical serial devices, adapters and native provider interoperability |
-| K41 | Persistent reviewed literal/regex recipes, explicit arm, privacy and revision checks; ordered notification/title/tab-status/session-variable actions and batch-scoped Stop Processing | Event watches, captured output, reviewed send-text, safe command/coprocess integration and broader capability-reviewed macros |
+| K41 | Persistent reviewed literal/regex recipes, explicit arm, privacy and revision checks; ordered notification/title/tab-status/session-variable/captured-line actions and batch-scoped Stop Processing | Event watches, captured-output export and follow-up handling, reviewed send-text, safe command/coprocess integration and broader capability-reviewed macros |
 
 The remaining rows from the earlier checklist still apply wherever a later
 entry does not supersede them. In particular, headless comparison is not a
@@ -556,8 +556,8 @@ hardware, deployment or external-provider qualification.
   case-sensitive literal conditions (any/all/ordered within 4 KiB of incoming
   bytes). Matching is streamed across packet boundaries by bounded overlap and
   byte positions, with dry run, repeat cooldown, priority order, and
-  notification/title/tab-status/session-variable actions. Regex capture
-  templates are bounded; Stop Processing suppresses lower-priority actions for matches found in the
+  notification/title/tab-status/session-variable/captured-line actions. Regex
+  capture templates are bounded; Stop Processing suppresses lower-priority actions for matches found in the
   same incoming batch; matching still runs within its bounds. Private mode and session end clear runtime
   effects. Event triggers and the broader native trigger action catalog remain
   open.

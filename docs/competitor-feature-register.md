@@ -270,14 +270,15 @@ notification-delivery qualification remains open.
 iTerm2 triggers combine a match or session event with an action, optional
 capture substitutions, and a Stop Processing Triggers action. kwiNG now lets a
 user order up to eight bounded literal or regex watches and choose an attention
-notification, pane title, visible tab status, or named session-local variable.
-Regex templates expand the full match and capture groups with bounded,
-single-line output. Stop Processing suppresses lower-priority actions for matches found in the
-same incoming output batch; rule matches are still evaluated within the batch budget. Recipes store their reviewed action definition but
-not matched output or runtime variable values; variables and watch-set titles
-and status clear on private mode and session end. Event-trigger parity, captured
-output, reviewed Send Text, local command/coprocess actions, and parity with
-iTerm2's full action catalog remain open. [iTerm2 Triggers](https://iterm2.com/documentation-triggers.html)
+notification, pane title, visible tab status, named session-local variable, or
+session-local captured line for a bounded regex match. Regex templates expand
+the full match and capture groups with bounded, single-line output. Stop Processing suppresses lower-priority actions for matches found in the
+same incoming output batch; rule matches are still evaluated within the batch
+budget. Recipes store action definitions but not matched output or runtime
+values. The in-memory capture list holds at most 32 lines and clears with other
+watch effects on private mode and session end. Event-trigger parity, capture
+export and follow-up actions, reviewed Send Text, local command/coprocess
+actions, and parity with iTerm2's full action catalog remain open. [iTerm2 Triggers](https://iterm2.com/documentation-triggers.html)
 documents the action and capture model.
 
 ## Implementation slice: saved snippet search and choices

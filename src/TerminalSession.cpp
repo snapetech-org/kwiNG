@@ -551,6 +551,17 @@ QString expandOutputWatchTemplate(const QString &valueTemplate,const QStringList
     }
     return expanded.left(limit);
 }
+QString safeOutputWatchCapture(const QByteArray &line)
+{
+    auto text=QString::fromUtf8(line);
+    for(QChar &character:text){
+        const auto category=character.category();
+        if(character.isNull()||category==QChar::Other_Control||category==QChar::Other_Format
+           ||category==QChar::Separator_Line||category==QChar::Separator_Paragraph||character.isNonCharacter())
+            character=QLatin1Char(' ');
+    }
+    return text.simplified().left(2048);
+}
 bool matchConditions(const QList<QByteArray> &terms,const QString &mode,QList<qint64> &starts,QList<qint64> &ends,
     const QByteArray &data,qsizetype overlap,qint64 base)
 {
@@ -677,7 +688,7 @@ bool TerminalSession::addConfiguredComposedOutputRule(const QString &name,const 
 {
     if(privatePane() || state()!=State::Running || m_outputRules.size()>=8 ||
        !WorkflowStore::validName(name) || !WorkflowStore::validWatchConditions(terms,mode)
-       ||!WorkflowStore::validWatchAction(action,valueTemplate,variableName))return false;
+       ||!WorkflowStore::validWatchAction(action,valueTemplate,variableName)||action==QStringLiteral("capture-output"))return false;
     m_outputRules.append(OutputRule{.id=QUuid::createUuid().toString(QUuid::WithoutBraces),.name=name,
         .terms=watchBytes(terms),.pattern={},.expression={},.mode=mode,.action=action,.valueTemplate=valueTemplate,
         .variableName=variableName,.stopProcessing=stopProcessing,.repeat=repeat,.regex=false});
@@ -755,7 +766,7 @@ void TerminalSession::matchOutputRules(const QByteArray &bytes)
     if (privatePane() || state() != State::Running || !hasArmedOutputRule() || bytes.isEmpty()) return;
     constexpr qsizetype maxChunk=65536;
     const qint64 now=m_ruleClock.elapsed();
-    struct Match { bool matched{}; QStringList captures; };
+    struct Match { bool matched{}; QStringList captures; QString line; };
     QVector<Match> matches(m_outputRules.size());
     QList<int> regexChecks(m_outputRules.size(),0);
     bool changed=false;
@@ -790,7 +801,8 @@ void TerminalSession::matchOutputRules(const QByteArray &bytes)
                     if(m_ruleLineOverflowed||regexChecks[index]>=MaxRegexWatchLinesPerFeed){++m_outputRules[index].skipped;continue;}
                     ++regexChecks[index];
                     const auto captures=regexWatchCaptures(rule.expression,m_ruleLine);
-                    if(!captures.isEmpty())matches[index]={true,captures};
+                    if(!captures.isEmpty())matches[index]={true,captures,
+                        rule.action==QStringLiteral("capture-output")?QString::fromUtf8(m_ruleLine):QString{}};
                 }
                 m_ruleLine.clear();m_ruleLineOverflowed=false;
             }else if(!m_ruleLineOverflowed){
@@ -799,7 +811,7 @@ void TerminalSession::matchOutputRules(const QByteArray &bytes)
             }
         }
     }
-    const auto fire=[&](OutputRule &rule,const QStringList &captures){
+    const auto fire=[&](OutputRule &rule,const QStringList &captures,const QString &line){
         ++rule.alerts;rule.lastAlert=now;
         rule.lastMatched=QDateTime::currentDateTime().toString(Qt::ISODate);
         rule.starts.fill(-1);rule.ends.fill(-1);
@@ -811,6 +823,8 @@ void TerminalSession::matchOutputRules(const QByteArray &bytes)
             setOutputWatchStatus(expandOutputWatchTemplate(rule.valueTemplate,captures,128));
         }else if(rule.action==QStringLiteral("set-variable")){
             setOutputWatchUserVariable(rule.variableName,expandOutputWatchTemplate(rule.valueTemplate,captures,2048));
+        }else if(rule.action==QStringLiteral("capture-output")){
+            captureOutputWatchLine(rule.name,line.toUtf8());
         }else{
             notificationRequested=true;
         }
@@ -820,7 +834,7 @@ void TerminalSession::matchOutputRules(const QByteArray &bytes)
         auto &rule=m_outputRules[index];
         if(stopped){rule.starts.fill(-1);rule.ends.fill(-1);continue;}
         if(!matches[index].matched)continue;
-        fire(rule,matches[index].captures);
+        fire(rule,matches[index].captures,matches[index].line);
         stopped=rule.stopProcessing;
     }
     if(!hasArmedOutputRule())resetWatchProgress();
@@ -880,6 +894,27 @@ void TerminalSession::clearOutputWatchUserVariables()
     Q_EMIT outputWatchUserVariablesChanged();
 }
 
+void TerminalSession::captureOutputWatchLine(const QString &ruleName,const QByteArray &line)
+{
+    if(privatePane())return;
+    QVariantList captures;
+    captures.reserve(32);
+    captures.append(QVariantMap{{QStringLiteral("ruleName"),ruleName},
+        {QStringLiteral("capturedAt"),QDateTime::currentDateTime().toString(Qt::ISODate)},
+        {QStringLiteral("line"),safeOutputWatchCapture(line)}});
+    for(qsizetype index=0;index<m_outputWatchCaptures.size()&&captures.size()<32;++index)
+        captures.append(m_outputWatchCaptures[index]);
+    m_outputWatchCaptures=std::move(captures);
+    Q_EMIT outputWatchCapturesChanged();
+}
+
+void TerminalSession::clearOutputWatchCaptures()
+{
+    if(m_outputWatchCaptures.isEmpty())return;
+    m_outputWatchCaptures.clear();
+    Q_EMIT outputWatchCapturesChanged();
+}
+
 void TerminalSession::clearOutputWatchEffects()
 {
     if(!m_outputWatchTitle.isEmpty()){
@@ -888,6 +923,7 @@ void TerminalSession::clearOutputWatchEffects()
     }
     clearOutputWatchStatus();
     clearOutputWatchUserVariables();
+    clearOutputWatchCaptures();
 }
 
 void TerminalSession::setProgramMarksEnabled(bool enabled)

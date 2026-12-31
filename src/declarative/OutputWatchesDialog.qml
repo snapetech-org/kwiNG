@@ -25,7 +25,8 @@ Controls.Dialog {
         { label: KI18n.i18nc("@item", "Post attention notification"), value: "notify" },
         { label: KI18n.i18nc("@item", "Set pane title"), value: "set-title" },
         { label: KI18n.i18nc("@item", "Set tab status"), value: "set-status" },
-        { label: KI18n.i18nc("@item", "Set session variable"), value: "set-variable" }
+        { label: KI18n.i18nc("@item", "Set session variable"), value: "set-variable" },
+        { label: KI18n.i18nc("@item", "Capture matching line (regex only)"), value: "capture-output" }
     ]
     modal: true
     anchors.centerIn: parent
@@ -55,6 +56,7 @@ Controls.Dialog {
         if (nameField.text.trim().length === 0) return KI18n.i18nc("@info:accessibility", "Enter a name for the watch.");
         if (phraseField.text.length === 0) return KI18n.i18nc("@info:accessibility", "Enter a phrase to watch for.");
         if (regexMode && !target.validRegexOutputPattern(phraseField.text)) return KI18n.i18nc("@info:accessibility", "Enter a valid bounded regular expression pattern.");
+        if (actionMode.currentValue === "capture-output" && !regexMode) return KI18n.i18nc("@info:accessibility", "Choose bounded regular expression matching to capture a complete line.");
         if (!target.validOutputWatchAction(actionMode.currentValue, actionValue.text, variableNameField.text))
             return KI18n.i18nc("@info:accessibility", "Check the action template and variable name.");
         if (rules.length >= 8) return KI18n.i18nc("@info:accessibility", "This pane already has the maximum of eight watches.");
@@ -158,7 +160,7 @@ Controls.Dialog {
         Controls.Label {
             Layout.fillWidth: true
             wrapMode: Text.WordWrap
-            text: KI18n.i18nc("@info", "Watch literal phrases in new incoming bytes, including echoed input, or use a bounded regular expression matched at line end (maximum 4 KiB per line, bounded engine steps, 64 checked lines per incoming batch). Rules can post an attention notification, set a pane title, set tab status, or set a session-local variable. Templates use {0} for the complete regex match and {1}–{9} for capture groups. Stop Processing skips lower-priority matches in the same incoming batch. Variables are visible in Session Details and clear on private mode or session end. Recipes store patterns and action text only, never sampled output.")
+            text: KI18n.i18nc("@info", "Watch literal phrases in new incoming bytes, including echoed input, or use a bounded regular expression matched at line end (maximum 4 KiB per line, bounded engine steps, 64 checked lines per incoming batch). Rules can post an attention notification, set a pane title, set tab status, set a session-local variable, or capture a matching regex line. Templates use {0} for the complete regex match and {1}–{9} for capture groups. Stop Processing suppresses lower-priority actions in the same incoming batch. Variables appear in Session Details, and captured lines appear below; captured lines are bounded to 32 entries and clear on private mode or session end. Recipes store patterns and action text only, never sampled output.")
         }
         Controls.ScrollView {
             Layout.fillWidth: true
@@ -191,6 +193,7 @@ Controls.Dialog {
                             text: ruleItem.modelData.action === "set-title" ? KI18n.i18nc("@info", "Set pane title")
                                 : ruleItem.modelData.action === "set-status" ? KI18n.i18nc("@info", "Set tab status")
                                 : ruleItem.modelData.action === "set-variable" ? KI18n.i18nc("@info", "Set variable %1", ruleItem.modelData.variableName)
+                                : ruleItem.modelData.action === "capture-output" ? KI18n.i18nc("@info", "Capture matching line")
                                 : KI18n.i18nc("@info", "Post attention notification")
                         }
                         Controls.Label {
@@ -269,6 +272,29 @@ Controls.Dialog {
                 enabled: !!dialog.target && Object.keys(dialog.target.outputWatchUserVariables).length > 0
                 onClicked: dialog.target.clearOutputWatchUserVariables()
             }
+            Controls.Button {
+                text: KI18n.i18nc("@action:button", "Clear captured lines")
+                enabled: !!dialog.target && dialog.target.outputWatchCaptures.length > 0
+                onClicked: dialog.target.clearOutputWatchCaptures()
+            }
+        }
+        ListView {
+            id: capturedOutputList
+            objectName: "outputWatchCapturesView"
+            visible: !!dialog.target && dialog.target.outputWatchCaptures.length > 0
+            Layout.fillWidth: true
+            Layout.preferredHeight: visible ? Kirigami.Units.gridUnit * 5 : 0
+            clip: true
+            model: dialog.target?.outputWatchCaptures ?? []
+            Accessible.name: KI18n.i18nc("@label", "Captured output watch lines")
+            delegate: Controls.Label {
+                required property var modelData
+                width: ListView.view.width
+                textFormat: Text.PlainText
+                wrapMode: Text.Wrap
+                text: modelData.ruleName + " · " + modelData.line
+                Accessible.description: modelData.capturedAt
+            }
         }
         RowLayout {
             Layout.fillWidth: true
@@ -322,6 +348,7 @@ Controls.Dialog {
                 enabled: !!dialog.target && !dialog.target.privatePane && nameField.text.trim().length > 0 && phraseField.text.length > 0
                     && (!dialog.regexMode || dialog.target.validRegexOutputPattern(phraseField.text))
                     && dialog.target.validOutputWatchAction(actionMode.currentValue, actionValue.text, variableNameField.text)
+                    && (actionMode.currentValue !== "capture-output" || dialog.regexMode)
                 Accessible.description: enabled ? "" : !dialog.target
                     ? KI18n.i18nc("@info:accessibility", "Open a terminal pane first.")
                     : dialog.target.privatePane ? KI18n.i18nc("@info:accessibility", "Recipes cannot be saved from a private pane.")
@@ -379,7 +406,7 @@ Controls.Dialog {
             valueRole: "value"
             Accessible.name: KI18n.i18nc("@label", "Action for a matching watch")
             onActivated: {
-                if (currentValue === "notify") {
+                if (currentValue === "notify" || currentValue === "capture-output") {
                     actionValue.clear();
                     variableNameField.clear();
                 } else if (currentValue !== "set-variable") {
@@ -399,7 +426,7 @@ Controls.Dialog {
         Controls.TextField {
             id: actionValue
             objectName: "outputWatchActionTemplate"
-            visible: actionMode.currentValue !== "notify"
+            visible: actionMode.currentValue !== "notify" && actionMode.currentValue !== "capture-output"
             Layout.fillWidth: true
             maximumLength: 1024
             placeholderText: actionMode.currentValue === "set-title" ? KI18n.i18nc("@info:placeholder", "Title template, such as Build {1}")
@@ -447,6 +474,7 @@ Controls.Dialog {
                     && nameField.text.trim().length > 0 && phraseField.text.length > 0 && dialog.rules.length < 8
                     && (!dialog.regexMode || dialog.target.validRegexOutputPattern(phraseField.text))
                     && dialog.target.validOutputWatchAction(actionMode.currentValue, actionValue.text, variableNameField.text)
+                    && (actionMode.currentValue !== "capture-output" || dialog.regexMode)
                 Accessible.description: enabled ? "" : dialog.addWatchReason()
                 onClicked: {
                     const ok = dialog.regexMode

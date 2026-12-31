@@ -83,6 +83,8 @@ std::optional<QJsonObject> watchRecipe(const QString &value)
                 action.value(QStringLiteral("valueTemplate")).toString(), action.value(QStringLiteral("variableName")).toString())) {
             return std::nullopt;
         }
+        if (action.value(QStringLiteral("type")).toString() == QStringLiteral("capture-output")
+            && object.value(QStringLiteral("matchType")).toString() != QStringLiteral("regex")) return std::nullopt;
     }
     if(object.contains(QStringLiteral("matchType"))){
         if(object.size()!=3+(hasAction?1:0)||object.value(QStringLiteral("matchType")).toString()!=QStringLiteral("regex")
@@ -1212,6 +1214,7 @@ bool validWatchAction(const QString &action,const QString &valueTemplate,const Q
     if(action==QStringLiteral("notify"))return valueTemplate.isEmpty()&&variableName.isEmpty();
     if(action==QStringLiteral("set-title")||action==QStringLiteral("set-status"))
         return !valueTemplate.isEmpty()&&variableName.isEmpty();
+    if(action==QStringLiteral("capture-output"))return valueTemplate.isEmpty()&&variableName.isEmpty();
     if(action!=QStringLiteral("set-variable")||variableName.size()>64)return false;
     static const QRegularExpression namePattern(QStringLiteral(R"(^[A-Za-z_][A-Za-z0-9_.-]{0,63}$)"));
     return namePattern.match(variableName).hasMatch();
@@ -1224,7 +1227,7 @@ bool saveComposedWatchRecipe(const QString &name,const QStringList &phrases,cons
 bool saveComposedWatchRecipe(const QString &name,const QStringList &phrases,const QString &mode,bool repeat,
     const QString &action,const QString &valueTemplate,const QString &variableName,bool stopProcessing,const QString &revision)
 {
-    if(!validWatchConditions(phrases,mode))return false;
+    if(!validWatchConditions(phrases,mode)||action==QStringLiteral("capture-output"))return false;
     if(!validWatchAction(action,valueTemplate,variableName))return false;
     const QJsonObject actionObject{{QStringLiteral("type"),action},{QStringLiteral("valueTemplate"),valueTemplate},
         {QStringLiteral("variableName"),variableName},{QStringLiteral("stopProcessing"),stopProcessing}};

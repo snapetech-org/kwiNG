@@ -1083,21 +1083,37 @@ void TabModelTest::outputRulePrivacyAndCooldown()
     QCOMPARE(actionRecipe->toMap().value(QStringLiteral("action")).toMap().value(QStringLiteral("type")).toString(),QStringLiteral("set-status"));
     QVERIFY(actionRecipe->toMap().value(QStringLiteral("action")).toMap().value(QStringLiteral("stopProcessing")).toBool());
     QVERIFY(session->removeOutputWatchRecipe(QStringLiteral("Build status"),actionRecipe->toMap().value(QStringLiteral("revision")).toString()));
+    QVERIFY(session->saveConfiguredRegexWatchRecipe(QStringLiteral("Capture build line"),actionPattern,false,
+        QStringLiteral("capture-output"),{}, {},false,{}));
+    const auto captureRecipes=session->outputWatchRecipes();
+    const auto captureRecipe=std::find_if(captureRecipes.cbegin(),captureRecipes.cend(),
+        [](const QVariant &entry){return entry.toMap().value(QStringLiteral("name")).toString()==QStringLiteral("Capture build line");});
+    QVERIFY(captureRecipe!=captureRecipes.cend());
+    QCOMPARE(captureRecipe->toMap().value(QStringLiteral("action")).toMap().value(QStringLiteral("type")).toString(),QStringLiteral("capture-output"));
+    QVERIFY(session->removeOutputWatchRecipe(QStringLiteral("Capture build line"),captureRecipe->toMap().value(QStringLiteral("revision")).toString()));
     QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Title from capture"),actionPattern,false,
         QStringLiteral("set-title"),QStringLiteral("Build {1}"),{},false));
     QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Status from capture"),actionPattern,false,
         QStringLiteral("set-status"),QStringLiteral("Result {1}"),{},false));
     QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Variable from capture"),actionPattern,false,
         QStringLiteral("set-variable"),QStringLiteral("exit-{1}"),QStringLiteral("build.result"),false));
-    session->feed("build error: 503\r\n");
+    QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Capture matched line"),actionPattern,false,
+        QStringLiteral("capture-output"),{}, {},false));
+    session->feed("build error: 503\x1b[31m\r\n");
     QCOMPARE(session->title(),QStringLiteral("Build 503"));
     QCOMPARE(session->outputWatchTitle(),QStringLiteral("Build 503"));
     QCOMPARE(session->outputWatchStatus(),QStringLiteral("Result 503"));
     QCOMPARE(session->outputWatchUserVariables().value(QStringLiteral("build.result")).toString(),QStringLiteral("exit-503"));
+    QCOMPARE(session->outputWatchCaptures().size(),1);
+    QCOMPARE(session->outputWatchCaptures().first().toMap().value(QStringLiteral("ruleName")).toString(),QStringLiteral("Capture matched line"));
+    const auto capturedLine=session->outputWatchCaptures().first().toMap().value(QStringLiteral("line")).toString();
+    QVERIFY(!capturedLine.contains(QChar(0x1b)));
+    QCOMPARE(capturedLine,QStringLiteral("build error: 503 [31m"));
     QCOMPARE(session->outputRules().at(0).toMap().value(QStringLiteral("alerts")).toInt(),1);
     session->setPrivatePane(true);
     QVERIFY(session->outputWatchStatus().isEmpty());
     QVERIFY(session->outputWatchUserVariables().isEmpty());
+    QVERIFY(session->outputWatchCaptures().isEmpty());
     session->setPrivatePane(false);
     for(const auto &entry:session->outputRules())session->removeOutputRule(entry.toMap().value(QStringLiteral("id")).toString());
     QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Lower priority variable"),QStringLiteral("HALT"),false,

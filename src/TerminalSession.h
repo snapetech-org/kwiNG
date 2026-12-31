@@ -46,6 +46,7 @@ class TerminalSession final : public Session
     Q_PROPERTY(QString outputWatchTitle READ outputWatchTitle NOTIFY titleChanged)
     Q_PROPERTY(QString outputWatchStatus READ outputWatchStatus NOTIFY outputWatchStatusChanged)
     Q_PROPERTY(QVariantMap outputWatchUserVariables READ outputWatchUserVariables NOTIFY outputWatchUserVariablesChanged)
+    Q_PROPERTY(QVariantList outputWatchCaptures READ outputWatchCaptures NOTIFY outputWatchCapturesChanged)
     Q_PROPERTY(bool attention READ attention WRITE setAttention NOTIFY attentionChanged)
     Q_PROPERTY(bool bellPending READ bellPending NOTIFY attentionChanged)
     Q_PROPERTY(bool hasUnreadOutput READ hasUnreadOutput NOTIFY unreadOutputChanged)
@@ -133,9 +134,11 @@ public:
     Q_INVOKABLE bool validOutputWatchAction(const QString &action, const QString &valueTemplate, const QString &variableName) const;
     [[nodiscard]] QString outputWatchStatus() const { return m_outputWatchStatus; }
     [[nodiscard]] QVariantMap outputWatchUserVariables() const { return privatePane() ? QVariantMap{} : m_outputWatchUserVariables; }
+    [[nodiscard]] QVariantList outputWatchCaptures() const { return privatePane() ? QVariantList{} : m_outputWatchCaptures; }
     Q_INVOKABLE void clearOutputWatchTitle();
     Q_INVOKABLE void clearOutputWatchStatus();
     Q_INVOKABLE void clearOutputWatchUserVariables();
+    Q_INVOKABLE void clearOutputWatchCaptures();
     bool programMarksEnabled() const {return m_programMarksEnabled;}
     void setProgramMarksEnabled(bool enabled);
     Q_INVOKABLE QVariantList marks() const;
@@ -209,6 +212,7 @@ Q_SIGNALS:
     void outputRulesChanged();
     void outputWatchStatusChanged();
     void outputWatchUserVariablesChanged();
+    void outputWatchCapturesChanged();
 
 private:
     void refreshPreset();
@@ -221,6 +225,7 @@ private:
     void setOutputWatchTitle(const QString &title);
     void setOutputWatchStatus(const QString &status);
     void setOutputWatchUserVariable(const QString &name, const QString &value);
+    void captureOutputWatchLine(const QString &ruleName, const QByteArray &line);
     void clearOutputWatchEffects();
     void restartSsh();
     void updateReconnectCountdown();
@@ -238,6 +243,7 @@ private:
     QString m_outputWatchTitle;
     QString m_outputWatchStatus;
     QVariantMap m_outputWatchUserVariables;
+    QVariantList m_outputWatchCaptures;
     std::optional<QString> m_pendingTitle;
     QString m_launchContainerId;
     enum class Attention { Idle, General, Bell };
