@@ -3388,10 +3388,20 @@ pub fn run(window: &MainWindow) -> slint::Timer {
               use_private_key,
               private_key_passphrase,
               _remember_password,
-              private_session| {
+              private_session,
+              startup_command| {
             let Some(window) = connect_window.upgrade() else { return };
             window.set_ssh_password("".into());
             window.set_gateway_token("".into());
+            let startup_command = startup_command.to_string();
+            if !startup_command.is_empty()
+                && !crate::multiplexer::is_reviewed_attach_command(&startup_command)
+            {
+                window.set_status("Review a supported multiplexer and session name.".into());
+                return;
+            }
+            let private_session = private_session || !startup_command.is_empty();
+            window.set_ssh_private_session(private_session);
             if use_agent || use_private_key || !private_key_passphrase.is_empty() {
                 window.set_status(
                     "Native SSH agents and private keys are not available through the browser gateway.".into(),
@@ -3564,11 +3574,36 @@ pub fn run(window: &MainWindow) -> slint::Timer {
                 let message_window = ticket_window.clone();
                 let message_workspace = Rc::clone(&ticket_workspace);
                 let message_socket = ws.clone();
+                let startup_command = Rc::new(RefCell::new(
+                    (!startup_command.is_empty()).then_some(startup_command),
+                ));
+                let message_startup_command = Rc::clone(&startup_command);
                 let onmessage = Closure::<dyn FnMut(MessageEvent)>::new(move |event: MessageEvent| {
                     if let Some(text) = event.data().as_string() {
                         if let Ok(status) = serde_json::from_str::<GatewayStatus>(&text)
                             && status.kind == "status"
                         {
+                            if status.state == "running"
+                                && let Some(command) = message_startup_command.borrow_mut().take()
+                            {
+                                let mut bytes = command.into_bytes();
+                                bytes.push(b'\r');
+                                if message_socket.send_with_u8_array(&bytes).is_err() {
+                                    message_tab.borrow_mut().state = BrowserState::Failed(
+                                        "the reviewed multiplexer command was not sent".to_owned(),
+                                    );
+                                    let _ = message_socket.close();
+                                    if message_workspace.borrow().active_id() == tab_id
+                                        && let Some(window) = message_window.upgrade()
+                                    {
+                                        window.set_connecting(false);
+                                        window.set_status(
+                                            "SSH connected, but the reviewed multiplexer command was not sent.".into(),
+                                        );
+                                    }
+                                    return;
+                                }
+                            }
                             {
                                 let mut tab = message_tab.borrow_mut();
                                 if let Some(remote_files) = status.remote_files {

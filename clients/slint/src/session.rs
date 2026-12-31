@@ -525,24 +525,7 @@ pub fn spawn_local_shell(rows: u16, columns: u16) -> Result<Box<dyn SessionTrans
     not(any(target_arch = "wasm32", target_os = "android", target_os = "ios"))
 ))]
 pub fn local_multiplexer_command(provider: &str, name: &str) -> Option<Vec<String>> {
-    let mut characters = name.chars();
-    let first = characters.next()?;
-    if name.len() > 128
-        || !first.is_ascii_alphanumeric()
-        || !characters.all(|character| {
-            character.is_ascii_alphanumeric() || matches!(character, '.' | '_' | '-')
-        })
-    {
-        return None;
-    }
-
-    let argv = match provider {
-        "tmux" => vec!["tmux", "attach-session", "-t", name],
-        "zellij" => vec!["zellij", "attach", name],
-        "screen" => vec!["screen", "-r", name],
-        _ => return None,
-    };
-    Some(argv.into_iter().map(str::to_owned).collect())
+    crate::multiplexer::local_argv(provider, name)
 }
 
 #[cfg(all(

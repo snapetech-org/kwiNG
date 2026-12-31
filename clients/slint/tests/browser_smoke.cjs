@@ -253,7 +253,16 @@ async function main() {
                 }
 
                 send(value) {
-                    if (typeof value !== "string") return;
+                    if (typeof value !== "string") {
+                        const bytes = value instanceof ArrayBuffer
+                            ? new Uint8Array(value)
+                            : ArrayBuffer.isView(value) ? new Uint8Array(value.buffer, value.byteOffset, value.byteLength) : null;
+                        if (bytes) {
+                            window.__kwingGatewayInput ??= [];
+                            window.__kwingGatewayInput.push(new TextDecoder().decode(bytes));
+                        }
+                        return;
+                    }
                     const request = JSON.parse(value);
                     if (request.host) {
                         window.__kwingGatewayConnectRequest = request;
@@ -298,7 +307,17 @@ async function main() {
         await page.locator("#kwing-ssh-fingerprint").fill(`SHA256:${"a".repeat(43)}`);
         await page.locator("#kwing-ssh-password").fill("must-not-reach-the-gateway");
         await page.getByRole("checkbox", { name: "Use keyboard-interactive / MFA" }).check();
-        await page.getByRole("checkbox", { name: "Start this as a private session" }).check();
+        await page.getByRole("checkbox", { name: "Attach to an existing multiplexer session after SSH login" }).check();
+        await page.locator("#kwing-ssh-multiplexer-provider").selectOption("tmux");
+        await page.locator("#kwing-ssh-multiplexer-session").fill("browser-restore");
+        await page.waitForFunction(() => {
+            const command = document.getElementById("kwing-ssh-multiplexer-command");
+            const privateSession = document.getElementById("kwing-ssh-private-session");
+            return command?.value === "tmux attach-session -t browser-restore"
+                && privateSession?.checked === true
+                && privateSession?.disabled === true;
+        });
+        assert.match(await page.locator("#kwing-ssh-multiplexer-status").textContent(), /send this command once/);
         await page.waitForFunction(() => document.getElementById("kwing-save-profile")?.disabled === true);
         await page.waitForFunction(() => {
             const password = document.getElementById("kwing-ssh-password");
@@ -319,6 +338,9 @@ async function main() {
             type: "auth-response",
             response: "843921",
         });
+        await page.waitForFunction(() => window.__kwingGatewayInput?.length === 1);
+        assert.deepEqual(await page.evaluate(() => window.__kwingGatewayInput), ["tmux attach-session -t browser-restore\r"]);
+        assert.equal(Object.hasOwn(await page.evaluate(() => window.__kwingGatewayConnectRequest), "multiplexerCommand"), false);
         await authenticationDialog.waitFor({ state: "hidden" });
         assert.match(await page.locator("#kwing-session-status").textContent(), /Private session/);
         assert.equal(await page.evaluate(() => localStorage.getItem("kwing-slint.known-host-keys")), null);

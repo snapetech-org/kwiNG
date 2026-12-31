@@ -21,6 +21,7 @@ mod credentials;
 ))]
 mod elevation;
 mod host_keys;
+mod multiplexer;
 #[cfg(not(target_arch = "wasm32"))]
 mod native_workspace;
 mod pane_layout;
@@ -108,6 +109,11 @@ pub extern "system" fn Java_io_github_snapetech_1org_kwing_MainActivity_nativeBa
 
 pub(crate) fn initialize_window(window: &MainWindow) {
     appearance::select_initial_locale();
+    window.on_multiplexer_attach_command(|provider, name| {
+        multiplexer::attach_command(provider.as_str(), name.as_str())
+            .unwrap_or_default()
+            .into()
+    });
     #[cfg(not(target_arch = "wasm32"))]
     window.set_command_draft_vault_supported(true);
     install_snippet_callbacks(window);

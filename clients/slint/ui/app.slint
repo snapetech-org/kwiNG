@@ -604,9 +604,9 @@ export component MainWindow inherits Window {
     private property <int> elevation-origin: 0;
     pure callback elevation-preview(string, string, string) -> string;
     callback open-elevation(string, string, string, int, string, bool);
+    pure callback multiplexer-attach-command(string, string) -> string;
     in property <bool> local-multiplexer-supported: false;
     private property <bool> local-multiplexer-visible: false;
-    pure callback local-multiplexer-preview(string, string) -> string;
     callback attach-local-multiplexer(string, string, string);
     public function review-local-multiplexer() {
         if (!root.local-multiplexer-supported || root.connecting || root.local-multiplexer-visible) { return; }
@@ -776,6 +776,14 @@ export component MainWindow inherits Window {
     in-out property <string> ssh-password: "";
     in-out property <bool> remember-ssh-password: false;
     in-out property <bool> ssh-private-session: false;
+    in-out property <bool> ssh-multiplexer-enabled: false;
+    in-out property <string> ssh-multiplexer-provider-value: "tmux";
+    in-out property <string> ssh-multiplexer-session-name: "";
+    out property <string> ssh-multiplexer-command: root.ssh-multiplexer-enabled
+        ? root.multiplexer-attach-command(root.ssh-multiplexer-provider-value, root.ssh-multiplexer-session-name) : "";
+    changed ssh-multiplexer-enabled => {
+        if (root.ssh-multiplexer-enabled) { root.ssh-private-session = true; }
+    }
     changed ssh-private-session => {
         if (root.ssh-private-session) { root.remember-ssh-password = false; }
     }
@@ -1196,7 +1204,7 @@ export component MainWindow inherits Window {
         );
     }
 
-    callback connect-ssh(string, string, string, string, string, string, string, bool, bool, bool, string, bool, bool);
+    callback connect-ssh(string, string, string, string, string, string, string, bool, bool, bool, string, bool, bool, string);
     callback submit-ssh-authentication(string);
     callback cancel-ssh-authentication();
     callback disconnect-session();
@@ -1262,6 +1270,9 @@ export component MainWindow inherits Window {
     public function open-panel() {
         root.port-error = false;
         root.ssh-private-session = false;
+        root.ssh-multiplexer-enabled = false;
+        root.ssh-multiplexer-provider-value = "tmux";
+        root.ssh-multiplexer-session-name = "";
         root.use-ssh-agent = false;
         root.use-ssh-keyboard-interactive = false;
         root.use-ssh-private-key = false;
@@ -1276,6 +1287,8 @@ export component MainWindow inherits Window {
     public function cancel-panel() {
         root.port-error = false;
         root.ssh-private-session = false;
+        root.ssh-multiplexer-enabled = false;
+        root.ssh-multiplexer-session-name = "";
         root.ssh-password = "";
         root.ssh-private-key-passphrase = "";
         root.gateway-token = "";
@@ -2463,7 +2476,7 @@ export component MainWindow inherits Window {
             accessible-role: region;
             accessible-label: @tr("Review multiplexer reattachment");
             private property <string> reviewed: root.local-multiplexer-visible
-                ? root.local-multiplexer-preview(multiplexer-provider.current-value, multiplexer-session.text) : "";
+                ? root.multiplexer-attach-command(multiplexer-provider.current-value, multiplexer-session.text) : "";
             VerticalLayout {
                 padding: 18px;
                 spacing: 9px;
@@ -3214,6 +3227,7 @@ export component MainWindow inherits Window {
                         text: @tr("Start this as a private session");
                         accessible-id: "ssh-private-session";
                         accessible-label: @tr("Do not save this session's host key, password, connection profile, or workspace recovery details");
+                        enabled: !root.ssh-multiplexer-enabled;
                         checked <=> root.ssh-private-session;
                     }
                     Text {
@@ -3346,6 +3360,44 @@ export component MainWindow inherits Window {
                         }
                     }
                     CheckBox {
+                        visible: root.ssh-supported || root.gateway-supported;
+                        text: @tr("Attach to an existing multiplexer session after SSH login");
+                        accessible-id: "ssh-multiplexer-enable";
+                        checked <=> root.ssh-multiplexer-enabled;
+                    }
+                    if root.ssh-multiplexer-enabled: Text {
+                        text: root.ssh-multiplexer-command.is-empty
+                            ? @tr("Use a session name with letters, numbers, dots, underscores or hyphens; maximum 128 characters.")
+                            : @tr("After login, send this command once: {}", root.ssh-multiplexer-command);
+                        accessible-role: text;
+                        color: root.warning-color;
+                        wrap: word-wrap;
+                    }
+                    if root.ssh-multiplexer-enabled: HorizontalLayout {
+                        spacing: 8px;
+                        ssh-multiplexer-provider := ComboBox {
+                            model: ["tmux", "zellij", "screen"];
+                            current-value <=> root.ssh-multiplexer-provider-value;
+                            accessible-id: "ssh-multiplexer-provider";
+                            accessible-label: @tr("SSH multiplexer provider");
+                        }
+                        ssh-multiplexer-session := LineEdit {
+                            text <=> root.ssh-multiplexer-session-name;
+                            placeholder-text: @tr("Existing session name");
+                            accessible-id: "ssh-multiplexer-session";
+                            accessible-label: @tr("SSH multiplexer session name");
+                            horizontal-stretch: 1;
+                            height: 42px;
+                        }
+                    }
+                    Text {
+                        visible: root.ssh-multiplexer-enabled;
+                        text: @tr("Multiplexer sessions always start private. The attach command runs once after the interactive shell is ready and is never replayed automatically.");
+                        color: root.secondary-text;
+                        font-size: 12px;
+                        wrap: word-wrap;
+                    }
+                    CheckBox {
                         visible: root.ssh-agent-supported;
                         text: @tr("Use desktop SSH agent");
                         accessible-id: "ssh-auth-use-agent";
@@ -3457,9 +3509,9 @@ export component MainWindow inherits Window {
                         Button {
                             text: @tr("Connect");
                             accessible-id: "ssh-connect-submit";
-                            enabled: !root.connecting && (!root.session-active || replace-session.checked) && (!root.use-ssh-private-key || root.ssh-private-key-selected);
+                            enabled: !root.connecting && (!root.session-active || replace-session.checked) && (!root.use-ssh-private-key || root.ssh-private-key-selected) && (!root.ssh-multiplexer-enabled || !root.ssh-multiplexer-command.is-empty);
                             clicked => {
-                                root.connect-ssh(root.gateway-url, root.gateway-token, root.ssh-host, root.ssh-port, root.ssh-user, root.ssh-fingerprint, root.ssh-password, root.use-ssh-agent, root.use-ssh-keyboard-interactive, root.use-ssh-private-key, root.ssh-private-key-passphrase, root.remember-ssh-password, root.ssh-private-session);
+                                root.connect-ssh(root.gateway-url, root.gateway-token, root.ssh-host, root.ssh-port, root.ssh-user, root.ssh-fingerprint, root.ssh-password, root.use-ssh-agent, root.use-ssh-keyboard-interactive, root.use-ssh-private-key, root.ssh-private-key-passphrase, root.remember-ssh-password, root.ssh-private-session, root.ssh-multiplexer-command);
                                 root.ssh-private-key-passphrase = "";
                                 root.use-ssh-private-key = false;
                                 root.ssh-private-key-selected = false;

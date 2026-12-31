@@ -419,13 +419,22 @@ use wasm_bindgen::{JsCast, closure::Closure, prelude::*};
                 replace: Boolean(replace && replace.checked),
             });
         });
-        for (const id of ["kwing-gateway-url", "kwing-ssh-host", "kwing-ssh-port", "kwing-ssh-user", "kwing-ssh-fingerprint"]) {
+        for (const id of ["kwing-gateway-url", "kwing-ssh-host", "kwing-ssh-port", "kwing-ssh-user", "kwing-ssh-fingerprint", "kwing-ssh-multiplexer-provider", "kwing-ssh-multiplexer-session"]) {
             const input = document.getElementById(id);
-            if (input) input.addEventListener("input", event => dispatch("field-update", {
+            if (input && input.tagName !== "SELECT") input.addEventListener("input", event => dispatch("field-update", {
+                field: id,
+                value: event.target.value,
+            }));
+            if (input && input.tagName === "SELECT") input.addEventListener("change", event => dispatch("field-update", {
                 field: id,
                 value: event.target.value,
             }));
         }
+        const multiplexerEnabled = document.getElementById("kwing-ssh-multiplexer-enabled");
+        if (multiplexerEnabled) multiplexerEnabled.addEventListener("change", event => dispatch("field-update", {
+            field: "kwing-ssh-multiplexer-enabled",
+            value: event.target.checked ? "true" : "false",
+        }));
         const keyboardInteractive = document.getElementById("kwing-ssh-keyboard-interactive");
         if (keyboardInteractive) keyboardInteractive.addEventListener("change", event => {
             if (event.target.checked) setValue("kwing-ssh-password", "");
@@ -453,6 +462,7 @@ use wasm_bindgen::{JsCast, closure::Closure, prelude::*};
                 password: value("kwing-ssh-password"),
                 keyboardInteractive: document.getElementById("kwing-ssh-keyboard-interactive")?.checked ? "true" : "false",
                 privateSession: document.getElementById("kwing-ssh-private-session")?.checked ? "true" : "false",
+                multiplexerCommand: value("kwing-ssh-multiplexer-command"),
             });
             setValue("kwing-gateway-token", "");
             setValue("kwing-ssh-password", "");
@@ -744,7 +754,7 @@ use wasm_bindgen::{JsCast, closure::Closure, prelude::*};
         }
     }
 
-    export function updateConnectionControls(panelVisible, connecting, sessionActive, disconnectReview, reviewVisible, status, portError, sessionTitle, host, port, username, fingerprint, gatewayUrl, keyboardInteractive, authenticationVisible, authenticationName, authenticationInstructions, authenticationPrompt, authenticationEcho, searchVisible, searchQuery, searchStatus, profilesJson = "[]", selectedProfile = "", profileTransferJson = "", activeSessionPrivate = false, sshPrivateSession = false, commandDraftVisible = false) {
+    export function updateConnectionControls(panelVisible, connecting, sessionActive, disconnectReview, reviewVisible, status, portError, sessionTitle, host, port, username, fingerprint, gatewayUrl, keyboardInteractive, authenticationVisible, authenticationName, authenticationInstructions, authenticationPrompt, authenticationEcho, searchVisible, searchQuery, searchStatus, profilesJson = "[]", selectedProfile = "", profileTransferJson = "", activeSessionPrivate = false, sshPrivateSession = false, commandDraftVisible = false, multiplexerEnabled = false, multiplexerProvider = "tmux", multiplexerSession = "", multiplexerCommand = "") {
         const panel = document.getElementById("kwing-connection-panel");
         const disconnectPanel = document.getElementById("kwing-disconnect-panel");
         const authenticationPanel = document.getElementById("kwing-authentication-panel");
@@ -760,15 +770,34 @@ use wasm_bindgen::{JsCast, closure::Closure, prelude::*};
         const privateSessionInput = document.getElementById("kwing-ssh-private-session");
         const saveProfile = document.getElementById("kwing-save-profile");
         const passwordInput = document.getElementById("kwing-ssh-password");
+        const multiplexerToggle = document.getElementById("kwing-ssh-multiplexer-enabled");
+        const multiplexerProviderInput = document.getElementById("kwing-ssh-multiplexer-provider");
+        const multiplexerSessionInput = document.getElementById("kwing-ssh-multiplexer-session");
+        const multiplexerCommandInput = document.getElementById("kwing-ssh-multiplexer-command");
+        const multiplexerStatus = document.getElementById("kwing-ssh-multiplexer-status");
+        const privateSessionLabel = document.getElementById("kwing-ssh-private-session");
+        const muxProviderLabel = document.getElementById("kwing-ssh-multiplexer-provider-label");
+        const muxSessionLabel = document.getElementById("kwing-ssh-multiplexer-session-label");
+        const effectiveSshPrivateSession = sshPrivateSession || multiplexerEnabled;
+        if (multiplexerToggle && multiplexerToggle.checked !== multiplexerEnabled) multiplexerToggle.checked = multiplexerEnabled;
+        if (multiplexerProviderInput && multiplexerProviderInput.value !== multiplexerProvider) multiplexerProviderInput.value = multiplexerProvider;
+        if (multiplexerSessionInput && multiplexerSessionInput.value !== multiplexerSession && document.activeElement !== multiplexerSessionInput) multiplexerSessionInput.value = multiplexerSession;
+        if (multiplexerCommandInput) multiplexerCommandInput.value = multiplexerCommand;
+        if (muxProviderLabel) muxProviderLabel.hidden = !multiplexerEnabled;
+        if (muxSessionLabel) muxSessionLabel.hidden = !multiplexerEnabled;
+        if (privateSessionLabel) privateSessionLabel.disabled = multiplexerEnabled;
+        if (multiplexerStatus) multiplexerStatus.textContent = multiplexerEnabled
+            ? (multiplexerCommand ? `After login, send this command once: ${multiplexerCommand}` : "Use a valid session name with letters, numbers, dots, underscores or hyphens.")
+            : "";
         if (keyboardInteractiveInput && keyboardInteractiveInput.checked !== keyboardInteractive) {
             keyboardInteractiveInput.checked = keyboardInteractive;
         }
         const passwordLabel = passwordInput?.closest("label");
         if (passwordLabel) passwordLabel.hidden = keyboardInteractive;
-        if (privateSessionInput && privateSessionInput.checked !== sshPrivateSession) {
-            privateSessionInput.checked = sshPrivateSession;
+        if (privateSessionInput && privateSessionInput.checked !== effectiveSshPrivateSession) {
+            privateSessionInput.checked = effectiveSshPrivateSession;
         }
-        if (saveProfile) saveProfile.disabled = sshPrivateSession || activeSessionPrivate;
+        if (saveProfile) saveProfile.disabled = effectiveSshPrivateSession || activeSessionPrivate;
         const modalVisible = panelVisible || disconnectReview || reviewVisible || authenticationVisible || commandDraftVisible;
         const backdrop = document.getElementById("kwing-modal-backdrop");
         const controls = document.getElementById("kwing-browser-controls");
@@ -843,7 +872,8 @@ use wasm_bindgen::{JsCast, closure::Closure, prelude::*};
             privateToggle.textContent = activeSessionPrivate ? "Private session" : "Mark session private";
             privateToggle.setAttribute("aria-pressed", String(activeSessionPrivate));
         }
-        if (submit) submit.disabled = connecting || sessionActive;
+        const replaceSession = document.getElementById("kwing-ssh-session-replace");
+        if (submit) submit.disabled = connecting || (sessionActive && !replaceSession?.checked) || (multiplexerEnabled && !multiplexerCommand);
         if (sessionStatusElement) {
             const sessionStatus = connecting
                 ? "Connecting through secure gateway…"
@@ -1113,6 +1143,10 @@ extern "C" {
         active_session_private: bool,
         ssh_private_session: bool,
         command_draft_visible: bool,
+        multiplexer_enabled: bool,
+        multiplexer_provider: &str,
+        multiplexer_session: &str,
+        multiplexer_command: &str,
     );
 
     #[wasm_bindgen(js_name = updateCommandDraftControls)]
@@ -1369,6 +1403,15 @@ pub fn install_connection_events(window: &super::MainWindow) {
                     "kwing-ssh-port" => window.set_ssh_port(value.into()),
                     "kwing-ssh-user" => window.set_ssh_user(value.into()),
                     "kwing-ssh-fingerprint" => window.set_ssh_fingerprint(value.into()),
+                    "kwing-ssh-multiplexer-enabled" => {
+                        window.set_ssh_multiplexer_enabled(value == "true")
+                    }
+                    "kwing-ssh-multiplexer-provider" => {
+                        window.set_ssh_multiplexer_provider_value(value.into())
+                    }
+                    "kwing-ssh-multiplexer-session" => {
+                        window.set_ssh_multiplexer_session_name(value.into())
+                    }
                     "kwing-ssh-keyboard-interactive" => {
                         window.set_use_ssh_keyboard_interactive(value == "true")
                     }
@@ -1394,6 +1437,7 @@ pub fn install_connection_events(window: &super::MainWindow) {
                 let fingerprint = field("fingerprint");
                 let keyboard_interactive = field("keyboardInteractive") == "true";
                 let private_session = field("privateSession") == "true";
+                let multiplexer_command = field("multiplexerCommand");
                 let password = if keyboard_interactive {
                     String::new()
                 } else {
@@ -1422,6 +1466,7 @@ pub fn install_connection_events(window: &super::MainWindow) {
                     "".into(),
                     false,
                     private_session,
+                    multiplexer_command.into(),
                 );
             }
             "kwing-connection-lookup-host-key" => {
@@ -1640,6 +1685,10 @@ pub fn sync_connection_controls(window: &super::MainWindow) {
         window.get_active_session_private(),
         window.get_ssh_private_session(),
         window.get_command_draft_visible(),
+        window.get_ssh_multiplexer_enabled(),
+        window.get_ssh_multiplexer_provider_value().as_str(),
+        window.get_ssh_multiplexer_session_name().as_str(),
+        window.get_ssh_multiplexer_command().as_str(),
     );
     let snippets = window.get_command_snippets();
     let snippets_json = serde_json::to_string(

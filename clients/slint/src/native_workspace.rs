@@ -724,6 +724,7 @@ struct RememberedPassword {
 struct PendingSession {
     transport: Box<dyn SessionTransport>,
     label: String,
+    startup_command: Option<String>,
     known_host_pin: Option<(String, u16, String)>,
     target: i32,
     remembered_password: Option<RememberedPassword>,
@@ -2636,6 +2637,7 @@ fn run_with_layout(
                     *local_pending.borrow_mut() = Some(PendingSession {
                         transport: shell,
                         label: "Local shell".to_owned(),
+                        startup_command: None,
                         known_host_pin: None,
                         target: id,
                         remembered_password: None,
@@ -2656,12 +2658,6 @@ fn run_with_layout(
         not(any(target_arch = "wasm32", target_os = "android", target_os = "ios"))
     ))]
     {
-        window.on_local_multiplexer_preview(|provider, name| {
-            crate::session::local_multiplexer_command(provider.as_str(), name.as_str())
-                .map(|argv| argv.join(" "))
-                .unwrap_or_default()
-                .into()
-        });
         let attach_workspace = Rc::clone(&workspace);
         let attach_window = window.as_weak();
         window.on_attach_local_multiplexer(move |provider, name, reviewed| {
@@ -2788,7 +2784,8 @@ fn run_with_layout(
               use_private_key,
               private_key_passphrase,
               remember_password,
-              private_session| {
+              private_session,
+              startup_command| {
             let Some(window) = connect_window.upgrade() else {
                 return;
             };
@@ -2808,6 +2805,15 @@ fn run_with_layout(
                 window.set_status("Choose an SSH private-key file before connecting.".into());
                 return;
             }
+            let startup_command = startup_command.to_string();
+            if !startup_command.is_empty()
+                && !crate::multiplexer::is_reviewed_attach_command(&startup_command)
+            {
+                window.set_status("Review a supported multiplexer and session name.".into());
+                return;
+            }
+            let private_session = private_session || !startup_command.is_empty();
+            window.set_ssh_private_session(private_session);
             window.set_input_error("".into());
             let _ = (gateway_url, gateway_token);
             let port = match port.as_str().trim().parse::<u16>() {
@@ -2872,6 +2878,7 @@ fn run_with_layout(
                     *connect_pending.borrow_mut() = Some(PendingSession {
                         transport: next,
                         label,
+                        startup_command: (!startup_command.is_empty()).then_some(startup_command),
                         known_host_pin: Some((host, port, expected_fingerprint)),
                         target,
                         remembered_password,
@@ -3222,6 +3229,7 @@ fn run_with_layout(
                 && let Some(PendingSession {
                     mut transport,
                     label,
+                    startup_command,
                     known_host_pin,
                     target,
                     remembered_password,
@@ -3234,7 +3242,16 @@ fn run_with_layout(
                     TransportState::Running => {
                         window.set_authentication_prompt_visible(false);
                         window.set_authentication_response("".into());
-                        if known_host_pin.is_some() {
+                        let startup_error = startup_command.and_then(|command| {
+                            let mut bytes = command.into_bytes();
+                            bytes.push(b'\r');
+                            transport.write_input(&bytes).err()
+                        });
+                        if let Some(error) = startup_error {
+                            window.set_status(
+                                format!("Connected, but the reviewed multiplexer command was not sent: {error}").into(),
+                            );
+                        } else if known_host_pin.is_some() {
                             window.set_status(if private_session {
                                 "Private SSH session established. Session details will not be saved.".into()
                             } else {
