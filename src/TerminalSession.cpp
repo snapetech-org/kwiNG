@@ -1163,6 +1163,8 @@ void TerminalSession::matchOutputRules(const QByteArray &bytes)
         }else if(rule.action==QStringLiteral("show-alert")){
             Q_EMIT outputWatchAlertRequested(rule.name,
                 expandOutputWatchTemplate(rule.valueTemplate,captures,1024),false);
+        }else if(rule.action==QStringLiteral("set-profile-setting")){
+            applyOutputWatchProfileSetting(rule.variableName, rule.valueTemplate == QLatin1String("on"));
         }else{
             notificationRequested=true;
             if(notificationBody.isEmpty()&&!rule.valueTemplate.isEmpty())
@@ -1283,6 +1285,8 @@ void TerminalSession::matchEventOutputRules(const QString &eventType, const QStr
             Q_EMIT outputWatchAlertRequested(rule.name,
                 expandOutputWatchTemplate(rule.valueTemplate, matches[index].captures, 1024),
                 eventType == QStringLiteral("session-ended"));
+        } else if (rule.action == QStringLiteral("set-profile-setting")) {
+            applyOutputWatchProfileSetting(rule.variableName, rule.valueTemplate == QLatin1String("on"));
         } else if (rule.action == QStringLiteral("highlight-text") || rule.action == QStringLiteral("highlight-line")) {
             addOutputWatchHighlight(matches[index].captures.value(0), QColor(rule.valueTemplate),
                 rule.action == QStringLiteral("highlight-line"));
@@ -1478,6 +1482,26 @@ void TerminalSession::setProgramMarksEnabled(bool enabled)
     enabled=enabled&&!privatePane();
     if(m_programMarksEnabled==enabled)return;
     m_programMarksEnabled=enabled;Q_EMIT marksChanged();
+}
+
+bool TerminalSession::applyOutputWatchProfileSetting(const QString &setting, bool enabled)
+{
+    if (privatePane() || state() != State::Running) return false;
+    if (setting == QLatin1String("program-marks")) {
+        setProgramMarksEnabled(enabled);
+        return m_programMarksEnabled == enabled;
+    }
+    if (setting == QLatin1String("command-failure-watch")) {
+        if (enabled && !commandTracking() && !startCommandTracking(false, false)) return false;
+        setCommandFailureWatch(enabled);
+        return m_commandFailureWatch == enabled;
+    }
+    if (setting == QLatin1String("command-completion-watch")) {
+        if (enabled && !commandTracking() && !startCommandTracking(false, false)) return false;
+        setCommandCompletionWatch(enabled);
+        return m_commandCompletionWatch == enabled;
+    }
+    return false;
 }
 
 QVariantList TerminalSession::marks() const

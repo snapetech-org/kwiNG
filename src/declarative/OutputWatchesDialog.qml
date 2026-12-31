@@ -69,7 +69,17 @@ Controls.Dialog {
         { label: KI18n.i18nc("@item", "Annotate matched output"), value: "annotate" },
         { label: KI18n.i18nc("@item", "Change matched text style"), value: "change-style" },
         { label: KI18n.i18nc("@item", "Open credential vault"), value: "open-credential-vault" },
-        { label: KI18n.i18nc("@item", "Show alert"), value: "show-alert" }
+        { label: KI18n.i18nc("@item", "Show alert"), value: "show-alert" },
+        { label: KI18n.i18nc("@item", "Set pane setting"), value: "set-profile-setting" }
+    ]
+    readonly property var paneSettingOptions: [
+        { label: KI18n.i18nc("@item", "Program marks"), value: "program-marks" },
+        { label: KI18n.i18nc("@item", "Command failure alerts"), value: "command-failure-watch" },
+        { label: KI18n.i18nc("@item", "Command completion alerts"), value: "command-completion-watch" }
+    ]
+    readonly property var paneSettingStateOptions: [
+        { label: KI18n.i18nc("@item", "On"), value: "on" },
+        { label: KI18n.i18nc("@item", "Off"), value: "off" }
     ]
     modal: true
     anchors.centerIn: parent
@@ -91,6 +101,16 @@ Controls.Dialog {
         const event = eventOptions.find(option => option.value === type);
         return event ? event.label : type;
     }
+    function actionValueTemplate(): string {
+        return actionMode.currentValue === "set-profile-setting" ? paneSettingStateField.currentValue : actionValue.text;
+    }
+    function actionVariableName(): string {
+        return actionMode.currentValue === "set-profile-setting" ? paneSettingField.currentValue : variableNameField.text;
+    }
+    function paneSettingLabel(setting: string): string {
+        const option = dialog.paneSettingOptions.find(entry => entry.value === setting);
+        return option ? option.label : setting;
+    }
     function validMatchDefinition(): bool {
         if (!target) return false;
         if (eventMode) return target.validOutputWatchEvent(eventTypeField.currentValue, eventFilterField.text);
@@ -99,7 +119,7 @@ Controls.Dialog {
             && target.validRegexOutputJobFilter(jobFilterField.text.trim()));
     }
     function validActionDefinition(): bool {
-        if (!target || !target.validOutputWatchAction(actionMode.currentValue, actionValue.text, variableNameField.text)) return false;
+        if (!target || !target.validOutputWatchAction(actionMode.currentValue, actionValueTemplate(), actionVariableName())) return false;
         if ((actionMode.currentValue === "highlight-text" || actionMode.currentValue === "highlight-line"
                 || actionMode.currentValue === "make-hyperlink" || actionMode.currentValue === "annotate"
                 || actionMode.currentValue === "open-credential-vault" || actionMode.currentValue === "change-style")
@@ -201,6 +221,9 @@ Controls.Dialog {
         actionMode.currentIndex = actionIndex >= 0 ? actionIndex : 0;
         actionValue.text = action.valueTemplate ?? "";
         variableNameField.text = action.variableName ?? "";
+        const settingIndex = dialog.paneSettingOptions.findIndex(option => option.value === action.variableName);
+        paneSettingField.currentIndex = settingIndex >= 0 ? settingIndex : 0;
+        paneSettingStateField.currentIndex = action.valueTemplate === "off" ? 1 : 0;
         stopProcessing.checked = action.stopProcessing ?? false;
         instantWatch.checked = recipe.instant ?? false;
         jobFilterField.text = recipe.jobFilter ?? "";
@@ -213,11 +236,11 @@ Controls.Dialog {
         const revision = reviewedRecipe?.name === name ? reviewedRecipe.revision : "";
         const ok = eventMode
             ? target.saveConfiguredEventWatchRecipe(name,eventTypeField.currentValue,eventFilterField.text,repeatWatch.checked,
-                actionMode.currentValue,actionValue.text,variableNameField.text,stopProcessing.checked,revision)
+                actionMode.currentValue,actionValueTemplate(),actionVariableName(),stopProcessing.checked,revision)
             : regexMode ? target.saveConfiguredRegexWatchRecipe(name, phraseField.text, repeatWatch.checked, actionMode.currentValue,
-                actionValue.text, variableNameField.text, stopProcessing.checked, revision, instantWatch.checked, jobFilterField.text.trim())
+                actionValueTemplate(), actionVariableName(), stopProcessing.checked, revision, instantWatch.checked, jobFilterField.text.trim())
             : target.saveConfiguredComposedOutputWatchRecipe(name, selectedTerms(), condition(), repeatWatch.checked,
-                actionMode.currentValue, actionValue.text, variableNameField.text, stopProcessing.checked, revision);
+                actionMode.currentValue, actionValueTemplate(), actionVariableName(), stopProcessing.checked, revision);
         if (ok) refreshRecipes();
         message = ok ? KI18n.i18nc("@info", "Recipe saved locally. No watch was armed.")
             : KI18n.i18nc("@info", "Could not save. Check the phrase and name; refresh and review any existing recipe before updating it.");
@@ -368,7 +391,7 @@ Controls.Dialog {
         Controls.Label {
             Layout.fillWidth: true
             wrapMode: Text.WordWrap
-            text: KI18n.i18nc("@info", "Watch literal phrases in new incoming bytes, use a bounded regular expression at line end or immediately as it matches, or react to session events: prompts, tracked command completion or failure, custom OSC identifiers and DCS/APC/PM/SOS strings, directory and SSH identity changes, foreground jobs, long-running commands, idle and resumed activity, bells, notifications, progress, kwiNG session variables, iTerm OSC 1337 SetUserVar updates, and session end. Regex watches can be gated to an exact foreground job name, matched without case sensitivity. Event data can be filtered with a bounded regular expression; custom OSC filters match the identifier and expose payload as {1}. Control-string filters match a family-prefixed sequence such as DCS:q;item and expose family as {0} and payload as {1}. Long-running filters use seconds and can add a command-name regex after a semicolon. Idle and command thresholds use seconds. Adding a prompt, command or long-running-command watch starts metadata-only command tracking; shell marks must still be available. Session-ended watches can notify or show an alert. Rules can notify, show an in-app alert, ring the terminal bell, set a pane title, tab status or color, create a named mark, highlight matched text or its visible line, change matched text foreground/background and bold/italic/underline/strike style with a bounded `fg=#rrggbb;bg=#rrggbb;bold=on;italic=off` definition, make matched text a safe HTTP or HTTPS link, annotate a matched line with a note, open the credential vault with an optional static saved label, set a session variable, capture output, or prepare text for review. Alert text is a user-authored template shown in this window and queued in memory. The vault action opens the pane that matched and fixes the target; the pane must be private and the user still confirms the authenticated paste. Prepared text stays in this pane until you inspect it and explicitly insert it into the current terminal input without sending Enter. Captures, annotations, highlights, text styles, links and pending text are bounded and clear on private mode or session end. Recipes store definitions only, never sampled output.")
+            text: KI18n.i18nc("@info", "Watch literal phrases in new incoming bytes, use a bounded regular expression at line end or immediately as it matches, or react to session events: prompts, tracked command completion or failure, custom OSC identifiers and DCS/APC/PM/SOS strings, directory and SSH identity changes, foreground jobs, long-running commands, idle and resumed activity, bells, notifications, progress, kwiNG session variables, iTerm OSC 1337 SetUserVar updates, and session end. Regex watches can be gated to an exact foreground job name, matched without case sensitivity. Event data can be filtered with a bounded regular expression; custom OSC filters match the identifier and expose payload as {1}. Control-string filters match a family-prefixed sequence such as DCS:q;item and expose family as {0} and payload as {1}. Long-running filters use seconds and can add a command-name regex after a semicolon. Idle and command thresholds use seconds. Adding a prompt, command or long-running-command watch starts metadata-only command tracking; shell marks must still be available. Session-ended watches can notify or show an alert; they cannot change pane settings. Rules can notify, show an in-app alert, set program marks or command failure/completion alerts on or off for the matched pane, ring the terminal bell, set a pane title, tab status or color, create a named mark, highlight matched text or its visible line, change matched text foreground/background and bold/italic/underline/strike style with a bounded `fg=#rrggbb;bg=#rrggbb;bold=on;italic=off` definition, make matched text a safe HTTP or HTTPS link, annotate a matched line with a note, open the credential vault with an optional static saved label, set a session variable, capture output, or prepare text for review. Alert text is a user-authored template shown in this window and queued in memory. The vault action opens the pane that matched and fixes the target; the pane must be private and the user still confirms the authenticated paste. Prepared text stays in this pane until you inspect it and explicitly insert it into the current terminal input without sending Enter. Captures, annotations, highlights, text styles, links and pending text are bounded and clear on private mode or session end. Recipes store definitions only, never sampled output.")
         }
         Controls.ScrollView {
             Layout.fillWidth: true
@@ -408,6 +431,9 @@ Controls.Dialog {
                                 : ruleItem.modelData.action === "change-style" ? KI18n.i18nc("@info", "Change matched text style")
                                 : ruleItem.modelData.action === "open-credential-vault" ? KI18n.i18nc("@info", "Open credential vault")
                                 : ruleItem.modelData.action === "show-alert" ? KI18n.i18nc("@info", "Show alert")
+                                : ruleItem.modelData.action === "set-profile-setting" ? KI18n.i18nc("@info", "%1: %2",
+                                    dialog.paneSettingLabel(ruleItem.modelData.variableName),
+                                    ruleItem.modelData.valueTemplate === "on" ? KI18n.i18nc("@item", "On") : KI18n.i18nc("@item", "Off"))
                                 : ruleItem.modelData.action === "set-variable" ? KI18n.i18nc("@info", "Set variable %1", ruleItem.modelData.variableName)
                                 : ruleItem.modelData.action === "capture-output" ? KI18n.i18nc("@info", "Capture matching line or event data")
                                 : ruleItem.modelData.action === "ring-bell" ? KI18n.i18nc("@info", "Ring terminal bell")
@@ -850,6 +876,11 @@ Controls.Dialog {
                 } else if (currentValue === "show-alert") {
                     actionValue.text = "Watch matched: {0}";
                     variableNameField.clear();
+                } else if (currentValue === "set-profile-setting") {
+                    actionValue.clear();
+                    variableNameField.clear();
+                    paneSettingField.currentIndex = 0;
+                    paneSettingStateField.currentIndex = 0;
                 } else if (currentValue !== "set-variable") {
                     variableNameField.clear();
                 }
@@ -864,10 +895,33 @@ Controls.Dialog {
             placeholderText: KI18n.i18nc("@info:placeholder", "Session variable name")
             Accessible.name: placeholderText
         }
+        Controls.ComboBox {
+            id: paneSettingField
+            objectName: "outputWatchPaneSetting"
+            visible: actionMode.currentValue === "set-profile-setting"
+            Layout.fillWidth: true
+            currentIndex: 0
+            model: dialog.paneSettingOptions
+            textRole: "label"
+            valueRole: "value"
+            Accessible.name: KI18n.i18nc("@label", "Pane setting")
+        }
+        Controls.ComboBox {
+            id: paneSettingStateField
+            objectName: "outputWatchPaneSettingState"
+            visible: actionMode.currentValue === "set-profile-setting"
+            Layout.fillWidth: true
+            currentIndex: 0
+            model: dialog.paneSettingStateOptions
+            textRole: "label"
+            valueRole: "value"
+            Accessible.name: KI18n.i18nc("@label", "Set pane setting")
+        }
         Controls.TextField {
             id: actionValue
             objectName: "outputWatchActionTemplate"
             visible: actionMode.currentValue !== "capture-output" && actionMode.currentValue !== "ring-bell"
+                && actionMode.currentValue !== "set-profile-setting"
             Layout.fillWidth: true
             maximumLength: actionMode.currentValue === "change-style" ? 256 : 1024
             placeholderText: actionMode.currentValue === "notify" ? KI18n.i18nc("@info:placeholder", "Optional notification body template")
@@ -931,12 +985,12 @@ Controls.Dialog {
                 onClicked: {
                     const ok = dialog.eventMode
                         ? dialog.target.addConfiguredEventOutputRule(nameField.text.trim(), eventTypeField.currentValue, eventFilterField.text,
-                            repeatWatch.checked, actionMode.currentValue, actionValue.text, variableNameField.text, stopProcessing.checked)
+                            repeatWatch.checked, actionMode.currentValue, dialog.actionValueTemplate(), dialog.actionVariableName(), stopProcessing.checked)
                         : dialog.regexMode ? dialog.target.addConfiguredRegexOutputRule(nameField.text.trim(), phraseField.text, repeatWatch.checked,
-                            actionMode.currentValue, actionValue.text, variableNameField.text, stopProcessing.checked,
+                            actionMode.currentValue, dialog.actionValueTemplate(), dialog.actionVariableName(), stopProcessing.checked,
                             instantWatch.checked, jobFilterField.text.trim())
                         : dialog.target.addConfiguredComposedOutputRule(nameField.text.trim(), dialog.selectedTerms(), dialog.condition(), repeatWatch.checked,
-                            actionMode.currentValue, actionValue.text, variableNameField.text, stopProcessing.checked);
+                            actionMode.currentValue, dialog.actionValueTemplate(), dialog.actionVariableName(), stopProcessing.checked);
                     dialog.message = ok ? (dialog.eventMode ? KI18n.i18nc("@info", "Armed and waiting for the selected session event.")
                         : KI18n.i18nc("@info", "Waiting for new output."))
                         : KI18n.i18nc("@info", "Unable to arm watch. Check the pane, watch limit and match definition.");
@@ -953,6 +1007,8 @@ Controls.Dialog {
                         actionMode.currentIndex = 0;
                         actionValue.clear();
                         variableNameField.clear();
+                        paneSettingField.currentIndex = 0;
+                        paneSettingStateField.currentIndex = 0;
                         stopProcessing.checked = false;
                         instantWatch.checked = false;
                         jobFilterField.clear();

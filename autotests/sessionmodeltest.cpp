@@ -1142,6 +1142,10 @@ void TabModelTest::outputRulePrivacyAndCooldown()
     QVERIFY(!session->validOutputWatchAction(QStringLiteral("annotate"),{},{}));
     QVERIFY(session->validOutputWatchAction(QStringLiteral("show-alert"),QStringLiteral("Build {1} failed"),{}));
     QVERIFY(!session->validOutputWatchAction(QStringLiteral("show-alert"),{},{}));
+    QVERIFY(session->validOutputWatchAction(QStringLiteral("set-profile-setting"),QStringLiteral("on"),QStringLiteral("program-marks")));
+    QVERIFY(session->validOutputWatchAction(QStringLiteral("set-profile-setting"),QStringLiteral("off"),QStringLiteral("command-failure-watch")));
+    QVERIFY(!session->validOutputWatchAction(QStringLiteral("set-profile-setting"),QStringLiteral("true"),QStringLiteral("program-marks")));
+    QVERIFY(!session->validOutputWatchAction(QStringLiteral("set-profile-setting"),QStringLiteral("on"),QStringLiteral("title-format")));
     QVERIFY(session->validOutputWatchAction(QStringLiteral("change-style"),QStringLiteral("fg=#ffbf69;bold=on;underline=off"),{}));
     QVERIFY(!session->validOutputWatchAction(QStringLiteral("change-style"),{},{}));
     QVERIFY(!session->validOutputWatchAction(QStringLiteral("change-style"),QStringLiteral("fg=#ffbf69;fg=#20252b"),{}));
@@ -1244,6 +1248,18 @@ void TabModelTest::outputRulePrivacyAndCooldown()
         QStringLiteral("open-credential-vault"));
     QVERIFY(session->removeOutputWatchRecipe(QStringLiteral("Open build credential"),
         vaultRecipe->toMap().value(QStringLiteral("revision")).toString()));
+    QVERIFY(session->saveConfiguredRegexWatchRecipe(QStringLiteral("Enable program marks"),actionPattern,false,
+        QStringLiteral("set-profile-setting"),QStringLiteral("on"),QStringLiteral("program-marks"),false,{}));
+    const auto settingRecipes=session->outputWatchRecipes();
+    const auto settingRecipe=std::find_if(settingRecipes.cbegin(),settingRecipes.cend(),
+        [](const QVariant &entry){return entry.toMap().value(QStringLiteral("name")).toString()==QStringLiteral("Enable program marks");});
+    QVERIFY(settingRecipe!=settingRecipes.cend());
+    QCOMPARE(settingRecipe->toMap().value(QStringLiteral("action")).toMap().value(QStringLiteral("variableName")).toString(),
+        QStringLiteral("program-marks"));
+    QVERIFY(session->removeOutputWatchRecipe(QStringLiteral("Enable program marks"),
+        settingRecipe->toMap().value(QStringLiteral("revision")).toString()));
+    QVERIFY(!session->saveConfiguredEventWatchRecipe(QStringLiteral("Session end setting"),QStringLiteral("session-ended"),{},false,
+        QStringLiteral("set-profile-setting"),QStringLiteral("on"),QStringLiteral("program-marks"),false,{}));
     QVERIFY(session->saveConfiguredRegexWatchRecipe(QStringLiteral("Instant job recipe"),actionPattern,true,
         QStringLiteral("notify"),{}, {},false,{},true,QStringLiteral("cmake")));
     const auto instantRecipes=session->outputWatchRecipes();
@@ -1296,6 +1312,8 @@ void TabModelTest::outputRulePrivacyAndCooldown()
         QStringLiteral("make-hyperlink"),QStringLiteral("https://errors.example/build/{1}"),{},false));
     QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Restyle matched text"),actionPattern,false,
         QStringLiteral("change-style"),QStringLiteral("fg=#ffbf69;bg=#20252b;bold=on;italic=off;underline=on;strike=off"),{},false));
+    QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Enable program marks"),actionPattern,false,
+        QStringLiteral("set-profile-setting"),QStringLiteral("on"),QStringLiteral("program-marks"),false));
     QSignalSpy alertRequests(&model,&TabModel::outputWatchAlertRequested);
     QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Show build alert"),actionPattern,false,
         QStringLiteral("show-alert"),QStringLiteral("Build {1} failed"),{},false));
@@ -1305,6 +1323,8 @@ void TabModelTest::outputRulePrivacyAndCooldown()
     session->feed("build error: 504\r\n");
     QCOMPARE(session->outputWatchHighlightCount(),3);
     QCOMPARE(session->outputWatchLinkCount(),1);
+    QVERIFY(session->programMarksEnabled());
+    session->setProgramMarksEnabled(false);
     QCOMPARE(alertRequests.size(),1);
     QCOMPARE(alertRequests.first().at(0).value<TerminalSession *>(),session);
     QCOMPARE(alertRequests.first().at(1).toString(),QStringLiteral("Show build alert"));
@@ -1410,6 +1430,8 @@ void TabModelTest::outputRulePrivacyAndCooldown()
         QStringLiteral("ring-bell"),{}, {},false));
     QVERIFY(session->addConfiguredEventOutputRule(QStringLiteral("Set event tab color"),QStringLiteral("bell"),{},false,
         QStringLiteral("set-tab-color"),QStringLiteral("#d04444"),{},false));
+    QVERIFY(session->addConfiguredEventOutputRule(QStringLiteral("Enable command failure alerts"),QStringLiteral("bell"),{},false,
+        QStringLiteral("set-profile-setting"),QStringLiteral("on"),QStringLiteral("command-failure-watch"),false));
     QVERIFY(session->addConfiguredEventOutputRule(QStringLiteral("Show bell alert"),QStringLiteral("bell"),{},false,
         QStringLiteral("show-alert"),QStringLiteral("Bell from {0}"),{},false));
     QVERIFY(session->addConfiguredEventOutputRule(QStringLiteral("Bell mark"),QStringLiteral("bell"),{},false,
@@ -1420,6 +1442,8 @@ void TabModelTest::outputRulePrivacyAndCooldown()
     QCOMPARE(bellSpy.count(),2);
     QCOMPARE(eventTabColorSpy.count(),1);
     QCOMPARE(eventTabColorSpy.takeFirst().at(0).toString(),QStringLiteral("#d04444"));
+    QVERIFY(session->commandTracking());
+    QVERIFY(session->commandFailureWatch());
     QCOMPARE(eventAlertRequests.size(),1);
     QCOMPARE(eventAlertRequests.first().at(0).value<TerminalSession *>(),session);
     QCOMPARE(eventAlertRequests.first().at(1).toString(),QStringLiteral("Show bell alert"));
