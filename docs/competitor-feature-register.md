@@ -148,6 +148,18 @@ history and stops collection in that window. Selecting an entry uses kwiNG's
 existing read-only and multiline-paste policy. Shell-integrated command,
 directory and host history remain outside this feature.
 
+## Implementation slice: shell command history
+
+iTerm2's shell integration records command text and exposes command history;
+its general preference can keep up to 200 commands per user/hostname across
+restarts. kwiNG's Command Timeline now has a separate off-by-default setting
+for keeping captured command text in the local settings file, capped at 200
+commands of up to 4 KiB each. Tracking and command-text capture still require
+their own explicit choices. Private panes and results marked at a privilege
+boundary are not added. History is not yet separated by remote user/host or
+working directory, and setup remains explicit rather than automatic. [iTerm2
+Shell Integration](https://iterm2.com/documentation-shell-integration.html)
+
 ## Implementation slice: duplicate pane
 
 Windows Terminal exposes a pane split mode that uses the focused pane's profile

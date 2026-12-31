@@ -2483,3 +2483,20 @@ The stream fixture checks the new mark event separately from unchanged VT bytes.
   and remains in progress. K01 still requires its completed 24-hour result, a
   72-hour candidate soak, native GPU/compositor measurements, and the broader
   supported-hardware matrix.
+
+### December 31 Persistent local shell command history
+
+- Added a separate off-by-default Command Timeline setting that keeps up to
+  200 captured shell command lines of at most 4 KiB each in local settings.
+  Tracking and command-text capture remain independent explicit choices.
+- New completed command results are saved only when command-text capture is
+  enabled. Private-pane results and results marked at a privilege boundary are
+  excluded. Saved commands appear in the timeline after restart and can be
+  copied or inserted as an unsubmitted draft; clearing or disabling persistence
+  erases the saved list.
+- Added settings coverage for opt-in persistence, bounds, restoration and
+  erase-on-disable, plus session coverage for capture and privilege-boundary
+  exclusion. Private-runner validation remains pending; no local build or test
+  was run.
+- Per-user/host and directory-scoped histories, automatic shell integration
+  setup and cross-platform behavior remain open parity work.

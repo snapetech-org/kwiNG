@@ -47,6 +47,7 @@ class TerminalSettings : public TerminalPreferences
     Q_PROPERTY(bool canResetTerminal READ canResetTerminal NOTIFY defaultsStateChanged)
     Q_PROPERTY(bool canResetBehavior READ canResetBehavior NOTIFY defaultsStateChanged)
     Q_PROPERTY(QStringList clipboardHistory READ clipboardHistory NOTIFY clipboardHistoryChanged)
+    Q_PROPERTY(QStringList commandHistory READ commandHistory NOTIFY commandHistoryChanged)
 
 public:
     explicit TerminalSettings(QObject *parent = nullptr);
@@ -99,6 +100,9 @@ public:
     [[nodiscard]] QStringList clipboardHistory() const { return m_clipboardHistory; }
     Q_INVOKABLE void rememberClipboardHistory(const QString &text);
     Q_INVOKABLE void clearClipboardHistory();
+    [[nodiscard]] QStringList commandHistory() const { return m_commandHistory; }
+    Q_INVOKABLE void rememberCommandHistory(const QString &text);
+    Q_INVOKABLE void clearCommandHistory();
     Q_INVOKABLE bool setPalettePinned(const QString &actionId, bool pinned);
     Q_INVOKABLE bool clearPalettePins();
     Q_INVOKABLE bool applyColorSchemePreview();
@@ -118,6 +122,7 @@ Q_SIGNALS:
     void saveFailedChanged();
     void palettePinsChanged();
     void clipboardHistoryChanged();
+    void commandHistoryChanged();
     void recentColorSchemesChanged();
 
 protected:
@@ -131,6 +136,9 @@ private:
     void readClipboardHistoryFromDisk();
     void writeClipboardHistoryToDisk();
     void eraseClipboardHistoryFromDisk();
+    void readCommandHistoryFromDisk();
+    void writeCommandHistoryToDisk();
+    void eraseCommandHistoryFromDisk();
     bool writePalettePins(const QStringList &pins);
     [[nodiscard]] bool canResetGroup(const QString &name) const;
     void resetGroupDefaults(const QString &name);
@@ -138,6 +146,7 @@ private:
     bool m_saveFailed{false};
     QStringList m_palettePins;
     QStringList m_clipboardHistory;
+    QStringList m_commandHistory;
     QStringList m_recentColorSchemes;
     QString m_previewColorScheme;
     KConfigWatcher::Ptr m_watcher{};

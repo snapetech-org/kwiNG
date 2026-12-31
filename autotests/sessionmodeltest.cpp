@@ -4749,6 +4749,14 @@ void TabModelTest::commandTimelineSemantics()
     QVERIFY(session->commandResults().isEmpty());
     session->feed(QByteArray("\x1b]133;A\a\x1b]133;C\atest\x1b]133;D;0\a"));
     QCOMPARE(session->commandResults().size(), 1);
+    session->stopCommandTracking();
+    settings.setPersistCommandHistory(true);
+    QVERIFY(settings.saveChanges());
+    QVERIFY(session->startCommandTracking(false, true));
+    session->feed(QByteArray("\x1b]133;A\a\x1b]633;E;echo\\x20hello\a\x1b]133;C\a\x1b]133;D;0\a"));
+    QCOMPARE(settings.commandHistory(), QStringList{QStringLiteral("echo hello")});
+    session->feed(QByteArray("\x1b]3008;start=priv;type=elevate\a\x1b]133;A\a\x1b]633;E;sudo\\x20id\a\x1b]133;C\a\x1b]133;D;0\a"));
+    QCOMPARE(settings.commandHistory(), QStringList{QStringLiteral("echo hello")});
     session->setPrivatePane(true);
     QVERIFY(!session->commandTracking());
     QVERIFY(session->commandResults().isEmpty());

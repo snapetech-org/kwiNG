@@ -113,6 +113,7 @@ TerminalSettings::TerminalSettings(QObject *parent)
                                 &TerminalPreferences::confirmMultilinePasteChanged,
                                 &TerminalPreferences::copyOnSelectChanged,
                                 &TerminalPreferences::persistClipboardHistoryChanged,
+                                &TerminalPreferences::persistCommandHistoryChanged,
                                 &TerminalPreferences::visualBellChanged,
                                 &TerminalPreferences::notifyOnBellChanged,
                                 &TerminalPreferences::notifyOnActivityChanged,
@@ -148,6 +149,14 @@ TerminalSettings::TerminalSettings(QObject *parent)
             eraseClipboardHistoryFromDisk();
         }
     });
+    connect(this, &TerminalPreferences::persistCommandHistoryChanged, this, [this] {
+        if (persistCommandHistory()) {
+            readCommandHistoryFromDisk();
+            writeCommandHistoryToDisk();
+        } else {
+            clearCommandHistory();
+        }
+    });
 
     read();
     readPalettePins();
@@ -156,6 +165,11 @@ TerminalSettings::TerminalSettings(QObject *parent)
         readClipboardHistoryFromDisk();
     } else {
         eraseClipboardHistoryFromDisk();
+    }
+    if (persistCommandHistory()) {
+        readCommandHistoryFromDisk();
+    } else {
+        eraseCommandHistoryFromDisk();
     }
     m_watcher = KConfigWatcher::create(sharedConfig());
     connect(m_watcher.data(), &KConfigWatcher::configChanged, this, [this] {
@@ -171,6 +185,8 @@ constexpr qsizetype MaxPalettePins = 32;
 constexpr qsizetype MaxRecentColorSchemes = 8;
 constexpr qsizetype MaxClipboardHistoryEntries = 20;
 constexpr qsizetype MaxClipboardHistoryCharacters = 32768;
+constexpr qsizetype MaxCommandHistoryEntries = 200;
+constexpr qsizetype MaxCommandHistoryCharacters = 4096;
 bool validPaletteId(const QString &id)
 {
     // Persist identities only: built-in action object names and stable
@@ -264,6 +280,55 @@ void TerminalSettings::clearClipboardHistory()
         Q_EMIT clipboardHistoryChanged();
     }
     eraseClipboardHistoryFromDisk();
+}
+
+void TerminalSettings::readCommandHistoryFromDisk()
+{
+    const KConfigGroup group(sharedConfig(), QStringLiteral("CommandHistory"));
+    QStringList history = m_commandHistory;
+    if (history.size() > MaxCommandHistoryEntries) history = history.mid(0, MaxCommandHistoryEntries);
+    for (const auto &entry : group.readEntry("Entries", QStringList{})) {
+        if (history.size() >= MaxCommandHistoryEntries) break;
+        if (!entry.isEmpty() && entry.size() <= MaxCommandHistoryCharacters) history.append(entry);
+    }
+    if (history == m_commandHistory) return;
+    m_commandHistory = history;
+    Q_EMIT commandHistoryChanged();
+}
+
+void TerminalSettings::writeCommandHistoryToDisk()
+{
+    if (!persistCommandHistory()) return;
+    KConfigGroup group(sharedConfig(), QStringLiteral("CommandHistory"));
+    if (group.isEntryImmutable(QStringLiteral("Entries"))) return;
+    group.writeEntry("Entries", m_commandHistory, KConfig::Persistent | KConfig::Notify);
+    syncConfig(*sharedConfig());
+}
+
+void TerminalSettings::eraseCommandHistoryFromDisk()
+{
+    KConfigGroup group(sharedConfig(), QStringLiteral("CommandHistory"));
+    if (!group.hasKey(QStringLiteral("Entries")) || group.isEntryImmutable(QStringLiteral("Entries"))) return;
+    group.deleteEntry(QStringLiteral("Entries"));
+    syncConfig(*sharedConfig());
+}
+
+void TerminalSettings::rememberCommandHistory(const QString &text)
+{
+    if (text.isEmpty() || text.size() > MaxCommandHistoryCharacters) return;
+    m_commandHistory.prepend(text);
+    while (m_commandHistory.size() > MaxCommandHistoryEntries) m_commandHistory.removeLast();
+    Q_EMIT commandHistoryChanged();
+    writeCommandHistoryToDisk();
+}
+
+void TerminalSettings::clearCommandHistory()
+{
+    if (!m_commandHistory.isEmpty()) {
+        m_commandHistory.clear();
+        Q_EMIT commandHistoryChanged();
+    }
+    eraseCommandHistoryFromDisk();
 }
 
 bool TerminalSettings::rememberColorScheme(const QString &id)

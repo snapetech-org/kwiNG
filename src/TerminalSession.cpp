@@ -307,6 +307,11 @@ TerminalSession::TerminalSession(TerminalSettings *settings, TerminalPresets *pr
                         return candidate.toMap().value(QStringLiteral("id")).toString()==id;
                     });
                     if(previous!=before.cend()&&!previous->toMap().value(QStringLiteral("running")).toBool())continue;
+                    if (m_settings->persistCommandHistory()
+                        && completed.value(QStringLiteral("commandCaptured")).toBool()
+                        && !completed.value(QStringLiteral("privilegeBoundary")).toBool()) {
+                        m_settings->rememberCommandHistory(completed.value(QStringLiteral("command")).toString());
+                    }
                     const int status=completed.value(QStringLiteral("status")).toInt(-1);
                     const auto value=status<0?QStringLiteral("unknown"):QString::number(status);
                     matchEventOutputRules(QStringLiteral("command-finished"),value);

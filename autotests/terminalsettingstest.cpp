@@ -39,6 +39,7 @@ private Q_SLOTS:
     void palettePinsPersistAndValidate();
     void quickSelectAlphabetPersistsAndValidates();
     void persistentClipboardHistoryIsOptInBoundedAndErased();
+    void persistentCommandHistoryIsOptInBoundedAndErased();
     void sixelScrollsRightPersistsAndTracksDefaults();
 };
 
@@ -298,6 +299,33 @@ void TerminalSettingsTest::persistentClipboardHistoryIsOptInBoundedAndErased()
 
     restored.clearClipboardHistory();
     QVERIFY(restored.clipboardHistory().isEmpty());
+}
+
+void TerminalSettingsTest::persistentCommandHistoryIsOptInBoundedAndErased()
+{
+    TerminalSettings settings;
+    QVERIFY(!settings.persistCommandHistory());
+    settings.rememberCommandHistory(QStringLiteral("memory only"));
+    QCOMPARE(settings.commandHistory(), QStringList{QStringLiteral("memory only")});
+    TerminalSettings memoryOnly;
+    QVERIFY(memoryOnly.commandHistory().isEmpty());
+
+    settings.setPersistCommandHistory(true);
+    QVERIFY(settings.saveChanges());
+    for (int index = 0; index < 201; ++index) {
+        settings.rememberCommandHistory(QStringLiteral("command-%1").arg(index));
+    }
+    QCOMPARE(settings.commandHistory().size(), 200);
+    QCOMPARE(settings.commandHistory().first(), QStringLiteral("command-200"));
+    settings.rememberCommandHistory(QString(4097, QLatin1Char('x')));
+    QCOMPARE(settings.commandHistory().size(), 200);
+
+    TerminalSettings restored;
+    QCOMPARE(restored.commandHistory(), settings.commandHistory());
+    restored.setPersistCommandHistory(false);
+    QVERIFY(restored.saveChanges());
+    TerminalSettings erased;
+    QVERIFY(erased.commandHistory().isEmpty());
 }
 
 void TerminalSettingsTest::sixelScrollsRightPersistsAndTracksDefaults()
