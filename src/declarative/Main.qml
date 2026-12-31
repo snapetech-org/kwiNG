@@ -1461,6 +1461,16 @@ Kirigami.AbstractApplicationWindow {
         returnFocusOnClose: true
     }
 
+    Connections {
+        target: root.sessionModel
+        function onOutputWatchCredentialVaultRequested(session, label): void {
+            if (!session || root.sessionModel.indexOf(session) < 0) return;
+            root.sessionModel.activateSession(session);
+            const vaultDialog = credentialVaultDialog.load();
+            if (vaultDialog) vaultDialog.openForWatch(label);
+        }
+    }
+
     required property ProfileSync continuousProfileSync
     required property AccountProfileSync accountProfileSync
     DialogLoader {

@@ -1983,6 +1983,8 @@ void TabModel::adoptTab(TerminalTab *tab, int index)
 
 void TabModel::watchSession(TerminalSession &session)
 {
+    connect(&session, &TerminalSession::outputWatchCredentialVaultRequested, this,
+        [this, &session](const QString &label) { Q_EMIT outputWatchCredentialVaultRequested(&session, label); });
     connect(&session, &Session::workingDirectoryChanged, this, [this] { scheduleRecoverySnapshot(); });
     connect(&session, &TerminalSession::privatePaneChanged, this, &TabModel::scheduleRecoverySnapshot);
     connect(&session, &TerminalSession::titleChanged, this, &TabModel::scheduleRecoverySnapshot);

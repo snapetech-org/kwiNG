@@ -15,11 +15,15 @@ Controls.Dialog {
     required property TabModel sessionModel
     property string targetPane: ""
     property TerminalSession targetSession: null
+    property string requestedWatchLabel: ""
+    property bool openedByWatch: false
+    readonly property bool targetIsCurrent: !!targetSession && sessionModel.currentSession === targetSession
+        && sessionModel.currentPaneId() === targetPane
     readonly property string pasteBlocker: {
         const pane = sessionModel.currentSession;
-        if (!pane || pane !== targetSession || sessionModel.currentPaneId() !== targetPane)
+        if (!targetIsCurrent)
             return KI18n.i18nc("@info", "The target changed. Close the vault and reopen it on the intended pane.");
-        if (!pane.privatePane) return KI18n.i18nc("@info", "Make this pane private in the Panes menu, then reopen the vault.");
+        if (!pane.privatePane) return KI18n.i18nc("@info", "Make this pane private to continue with the reviewed paste.");
         if (pane.state !== Terminal.Session.Running) return KI18n.i18nc("@info", "Start a running terminal process first.");
         if (pane.readOnly) return KI18n.i18nc("@info", "Turn off read-only mode on the target pane.");
         if (pane.alternateScreen) return KI18n.i18nc("@info", "Exit the full-screen program first.");
@@ -36,6 +40,15 @@ Controls.Dialog {
         if (action.currentIndex === 0 && secret.text.length === 0) return KI18n.i18nc("@info:accessibility", "Enter a single-line secret to save.");
         return "";
     }
+    function openForWatch(label: string): void {
+        if (visible) {
+            message = KI18n.i18nc("@info", "The credential vault is already open. Review its current target before continuing.");
+            return;
+        }
+        requestedWatchLabel = label;
+        openedByWatch = true;
+        open();
+    }
     CredentialVault { id: vault }
     modal: true
     anchors.centerIn: parent
@@ -43,15 +56,29 @@ Controls.Dialog {
     title: KI18n.i18nc("@title:window", "Credential Vault")
     standardButtons: Controls.Dialog.Close
     onAboutToShow: {
+        const watchLabel = requestedWatchLabel;
+        const fromWatch = openedByWatch;
         targetPane = sessionModel.currentPaneId();
         targetSession = sessionModel.currentSession;
         labelField.clear(); secret.clear(); selection.currentIndex = -1;
-        action.currentIndex = 0; review.checked = false; message = "";
+        action.currentIndex = fromWatch ? 1 : 0; review.checked = false; message = "";
+        if (fromWatch && watchLabel.length > 0) {
+            const labelIndex = vault.labels.indexOf(watchLabel);
+            if (labelIndex >= 0) {
+                selection.currentIndex = labelIndex;
+                labelField.text = watchLabel;
+            } else {
+                message = KI18n.i18nc("@info", "No saved credential matches this watch label. Choose a saved credential to continue.");
+            }
+        }
+        openedByWatch = false;
+        requestedWatchLabel = "";
     }
     onClosed: {
         vault.discardPaste();
         targetSession = null;
         secret.clear(); labelField.clear(); targetPane = ""; review.checked = false;
+        requestedWatchLabel = ""; openedByWatch = false;
     }
     contentItem: ColumnLayout {
         Controls.Label {
@@ -77,7 +104,7 @@ Controls.Dialog {
             enabled: !vault.busy
             displayText: currentIndex < 0 ? KI18n.i18nc("@info:placeholder", "Saved credential labels…") : currentText
             Accessible.name: displayText
-            onActivated: { labelField.text = currentText; review.checked = false; }
+            onActivated: { labelField.text = currentText; review.checked = false; message = ""; }
         }
         Controls.TextField {
             id: labelField
@@ -112,8 +139,20 @@ Controls.Dialog {
             Layout.fillWidth: true
             wrapMode: Text.WordWrap
             text: action.currentIndex === 0 ? KI18n.i18nc("@info", "Saving under an existing label replaces that credential in the OS vault.")
-                : action.currentIndex === 1 ? KI18n.i18nc("@info", "Make the target pane private before opening this dialog. The target is fixed at open and rechecked after authentication. The receiving program can still echo or log the value. No Enter is sent.")
+                : action.currentIndex === 1 ? KI18n.i18nc("@info", "Pasting requires a private target pane. The target is fixed at open and rechecked after authentication. The receiving program can still echo or log the value. No Enter is sent.")
                 : KI18n.i18nc("@info", "Remove this credential from the OS vault. This does not change any remote account password.")
+        }
+        Controls.Button {
+            visible: action.currentIndex === 1 && !!dialog.targetSession && !dialog.targetSession.privatePane
+            enabled: visible && dialog.targetIsCurrent && dialog.targetSession.state === Terminal.Session.Running
+                && !dialog.targetSession.readOnly && !dialog.targetSession.alternateScreen
+            text: KI18n.i18nc("@action:button", "Make this pane private")
+            Accessible.description: enabled ? KI18n.i18nc("@info:accessibility", "Turn on private mode for the fixed target pane so the reviewed vault paste can continue.")
+                : dialog.pasteBlocker
+            onClicked: {
+                dialog.targetSession.privatePane = true;
+                review.checked = false;
+            }
         }
         Controls.Label {
             Layout.fillWidth: true

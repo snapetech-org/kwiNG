@@ -87,7 +87,8 @@ std::optional<QJsonObject> watchRecipe(const QString &value)
         }
         const auto actionType = action.value(QStringLiteral("type")).toString();
         if ((actionType == QStringLiteral("highlight-text") || actionType == QStringLiteral("highlight-line")
-                || actionType == QStringLiteral("make-hyperlink") || actionType == QStringLiteral("annotate"))
+                || actionType == QStringLiteral("make-hyperlink") || actionType == QStringLiteral("annotate")
+                || actionType == QStringLiteral("open-credential-vault"))
             && object.value(QStringLiteral("matchType")).toString() != QStringLiteral("regex")) return std::nullopt;
         if (actionType == QStringLiteral("capture-output")
             && object.value(QStringLiteral("matchType")).toString() != QStringLiteral("regex")
@@ -1267,6 +1268,9 @@ bool validWatchAction(const QString &action,const QString &valueTemplate,const Q
             &&!url.host().isEmpty()&&url.userInfo().isEmpty();
     }
     if(action==QStringLiteral("annotate"))return !valueTemplate.isEmpty()&&variableName.isEmpty();
+    if(action==QStringLiteral("open-credential-vault"))return variableName.isEmpty()
+        &&(valueTemplate.isEmpty()||(valueTemplate.size()<=80&&validName(valueTemplate)
+            &&!valueTemplate.contains(QLatin1Char('{'))&&!valueTemplate.contains(QLatin1Char('}'))));
     if(action==QStringLiteral("review-send-text"))return !valueTemplate.isEmpty()&&variableName.isEmpty();
     if(action==QStringLiteral("set-title")||action==QStringLiteral("set-status"))
         return !valueTemplate.isEmpty()&&variableName.isEmpty();
@@ -1316,6 +1320,7 @@ bool saveComposedWatchRecipe(const QString &name,const QStringList &phrases,cons
 {
     if(!validWatchConditions(phrases,mode)||action==QStringLiteral("capture-output")
        ||action==QStringLiteral("make-hyperlink")||action==QStringLiteral("annotate")
+       ||action==QStringLiteral("open-credential-vault")
        ||action==QStringLiteral("highlight-text")||action==QStringLiteral("highlight-line"))return false;
     if(!validWatchAction(action,valueTemplate,variableName))return false;
     const QJsonObject actionObject{{QStringLiteral("type"),action},{QStringLiteral("valueTemplate"),valueTemplate},
@@ -1360,6 +1365,7 @@ bool saveEventWatchRecipe(const QString &name,const QString &eventType,const QSt
     if(!validWatchEvent(eventType,eventFilter)||!validWatchAction(action,valueTemplate,variableName)
        ||action==QStringLiteral("highlight-text")||action==QStringLiteral("highlight-line")
        ||action==QStringLiteral("make-hyperlink")||action==QStringLiteral("annotate")
+       ||action==QStringLiteral("open-credential-vault")
        ||(eventType==QStringLiteral("session-ended")&&action!=QStringLiteral("notify")))return false;
     const QJsonObject actionObject{{QStringLiteral("type"),action},{QStringLiteral("valueTemplate"),valueTemplate},
         {QStringLiteral("variableName"),variableName},{QStringLiteral("stopProcessing"),stopProcessing}};

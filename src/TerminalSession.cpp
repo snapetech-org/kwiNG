@@ -855,6 +855,7 @@ bool TerminalSession::addConfiguredComposedOutputRule(const QString &name,const 
        !WorkflowStore::validName(name) || !WorkflowStore::validWatchConditions(terms,mode)
        ||!WorkflowStore::validWatchAction(action,valueTemplate,variableName)||action==QStringLiteral("capture-output")
        ||action==QStringLiteral("make-hyperlink")||action==QStringLiteral("annotate")
+       ||action==QStringLiteral("open-credential-vault")
        ||action==QStringLiteral("highlight-text")||action==QStringLiteral("highlight-line"))return false;
     m_outputRules.append(OutputRule{.id=QUuid::createUuid().toString(QUuid::WithoutBraces),.name=name,
         .terms=watchBytes(terms),.pattern={},.expression={},.mode=mode,.action=action,.valueTemplate=valueTemplate,
@@ -875,6 +876,7 @@ bool TerminalSession::addConfiguredEventOutputRule(const QString &name, const QS
         || !WorkflowStore::validWatchAction(action, valueTemplate, variableName)
         || action == QStringLiteral("make-hyperlink")
         || action == QStringLiteral("annotate")
+        || action == QStringLiteral("open-credential-vault")
         || action == QStringLiteral("highlight-text") || action == QStringLiteral("highlight-line")
         || (eventType == QStringLiteral("session-ended") && action != QStringLiteral("notify"))) {
         return false;
@@ -1137,6 +1139,8 @@ void TerminalSession::matchOutputRules(const QByteArray &bytes)
         }else if(rule.action==QStringLiteral("make-hyperlink")){
             const QUrl url(expandOutputWatchTemplate(rule.valueTemplate,captures,2048),QUrl::StrictMode);
             addOutputWatchLink(captures.value(0),url);
+        }else if(rule.action==QStringLiteral("open-credential-vault")){
+            Q_EMIT outputWatchCredentialVaultRequested(rule.valueTemplate);
         }else{
             notificationRequested=true;
             if(notificationBody.isEmpty()&&!rule.valueTemplate.isEmpty())

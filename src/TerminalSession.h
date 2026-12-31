@@ -232,6 +232,7 @@ Q_SIGNALS:
     void outputWatchDraftsChanged();
     void outputWatchTabColorRequested(const QString &color);
     void outputWatchTabColorResetRequested();
+    void outputWatchCredentialVaultRequested(const QString &label);
 
 private:
     void refreshPreset();
