@@ -122,6 +122,7 @@ private Q_SLOTS:
     void outputWatchRunCommand();
     void outputWatchNamedMarks();
     void outputWatchInteractiveAppSetting();
+    void outputWatchNotificationProfileSettings();
     void workflowImportReview();
     void runbookExecutionRecovery();
     void runbookGraphRollback();
@@ -1183,6 +1184,67 @@ void TabModelTest::outputWatchInteractiveAppSetting()
         QStringLiteral("seen"), QStringLiteral("test.alt.enabled"), false));
     session->feed(QByteArrayLiteral("\x1b[?1049hALT_ENABLED\r\n"));
     QCOMPARE(session->outputWatchUserVariables().value(QStringLiteral("test.alt.enabled")).toString(), QStringLiteral("seen"));
+}
+
+void TabModelTest::outputWatchNotificationProfileSettings()
+{
+    TerminalSettings settings;
+    settings.setDefaultPreset(m_shellPreset);
+    const bool originalBell = settings.notifyOnBell();
+    const bool originalFocused = settings.notifyWhileFocused();
+    settings.setNotifyOnBell(false);
+    settings.setNotifyWhileFocused(false);
+    TerminalPresets presets{&settings};
+    TabModel model{&settings, &presets};
+    QVERIFY(model.launchTab({.directory = QDir::tempPath()}));
+    auto *session = model.currentSession();
+    QVERIFY(session);
+    QTRY_COMPARE(session->state(), Session::State::Running);
+
+    QVERIFY(!session->desktopNotificationEnabled(QStringLiteral("bell")));
+    QVERIFY(session->validOutputWatchAction(QStringLiteral("set-profile-setting"), QStringLiteral("on"),
+        QStringLiteral("notify-bell")));
+    QVERIFY(session->applyOutputWatchProfileSetting(QStringLiteral("notify-bell"), true));
+    QVERIFY(session->desktopNotificationEnabled(QStringLiteral("bell")));
+    QVERIFY(!settings.notifyOnBell());
+    TerminalSession otherSession{&settings, &presets};
+    QVERIFY(!otherSession.desktopNotificationEnabled(QStringLiteral("bell")));
+
+    settings.setNotifyOnBell(true);
+    QVERIFY(session->desktopNotificationEnabled(QStringLiteral("bell")));
+    QVERIFY(otherSession.desktopNotificationEnabled(QStringLiteral("bell")));
+    QVERIFY(session->applyOutputWatchProfileSetting(QStringLiteral("notify-bell"), false));
+    QVERIFY(!session->desktopNotificationEnabled(QStringLiteral("bell")));
+    QVERIFY(settings.notifyOnBell());
+
+    const QList<QPair<QString, QString>> notificationSettings{
+        {QStringLiteral("notify-activity"), QStringLiteral("activity")},
+        {QStringLiteral("notify-silence"), QStringLiteral("silence")},
+        {QStringLiteral("notify-output-watch"), QStringLiteral("output-watch")},
+        {QStringLiteral("notify-process-exit"), QStringLiteral("process-exit")},
+        {QStringLiteral("notify-command-failure"), QStringLiteral("command-failure")},
+        {QStringLiteral("notify-command-completion"), QStringLiteral("command-complete")},
+    };
+    for (const auto &[setting, event] : notificationSettings) {
+        QVERIFY(session->validOutputWatchAction(QStringLiteral("set-profile-setting"), QStringLiteral("off"), setting));
+        QVERIFY(session->applyOutputWatchProfileSetting(setting, false));
+        QVERIFY(!session->desktopNotificationEnabled(event));
+    }
+
+    QVERIFY(!session->notifyWhileFocused());
+    QVERIFY(session->validOutputWatchAction(QStringLiteral("set-profile-setting"), QStringLiteral("on"),
+        QStringLiteral("notify-while-focused")));
+    QVERIFY(session->applyOutputWatchProfileSetting(QStringLiteral("notify-while-focused"), true));
+    QVERIFY(session->notifyWhileFocused());
+    QVERIFY(!settings.notifyWhileFocused());
+
+    session->setPrivatePane(true);
+    session->setPrivatePane(false);
+    QVERIFY(!session->desktopNotificationEnabled(QStringLiteral("bell")));
+    QVERIFY(!session->notifyWhileFocused());
+    QVERIFY(!session->applyOutputWatchProfileSetting(QStringLiteral("notify-bell"), true));
+    settings.setNotifyOnBell(originalBell);
+    settings.setNotifyWhileFocused(originalFocused);
 }
 
 void TabModelTest::outputRulePrivacyAndCooldown()

@@ -113,6 +113,12 @@ jobs:
           QT_QPA_PLATFORM: offscreen
           QT_QUICK_BACKEND: software
         run: dbus-run-session -- env QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software "$PWD/build/bin/sessionmodeltest" outputRulePrivacyAndCooldown
+      - name: Qualify pane-scoped notification profile settings
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        env:
+          QT_QPA_PLATFORM: offscreen
+          QT_QUICK_BACKEND: software
+        run: dbus-run-session -- env QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software "$PWD/build/bin/sessionmodeltest" outputWatchNotificationProfileSettings
       - name: Verify live loopback SSH and graphical SFTP workflows
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: bash autotests/fixtures/remote-workflows.sh build

@@ -1378,7 +1378,11 @@ bool validWatchAction(const QString &action,const QString &valueTemplate,const Q
     if(action==QStringLiteral("set-profile-setting")){
         static const QSet<QString> settings{QStringLiteral("program-marks"),QStringLiteral("command-failure-watch"),
             QStringLiteral("command-completion-watch"),QStringLiteral("monitor-activity"),QStringLiteral("monitor-silence"),
-            QStringLiteral("read-only"),QStringLiteral("interactive-app-output-watches")};
+            QStringLiteral("read-only"),QStringLiteral("interactive-app-output-watches"),
+            QStringLiteral("notify-bell"),QStringLiteral("notify-activity"),QStringLiteral("notify-silence"),
+            QStringLiteral("notify-output-watch"),QStringLiteral("notify-process-exit"),
+            QStringLiteral("notify-command-failure"),QStringLiteral("notify-command-completion"),
+            QStringLiteral("notify-while-focused")};
         return settings.contains(variableName)&&(valueTemplate==QLatin1String("on")||valueTemplate==QLatin1String("off"));
     }
     if(action==QStringLiteral("open-credential-vault"))return variableName.isEmpty()

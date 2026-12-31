@@ -8,9 +8,10 @@
 #include "settings/LaunchSettings.h"
 #include "settings/TerminalPresets.h"
 
-#include <QString>
 #include <QElapsedTimer>
+#include <QHash>
 #include <QRegularExpression>
+#include <QString>
 #include <QTimer>
 #include <QVariantMap>
 #include <ProcessLaunch.h>
@@ -155,6 +156,8 @@ public:
     Q_INVOKABLE bool validOutputWatchEvent(const QString &eventType,const QString &eventFilter) const;
     Q_INVOKABLE bool setInputBuffering(bool enabled) override;
     bool applyOutputWatchProfileSetting(const QString &setting, bool enabled);
+    [[nodiscard]] bool desktopNotificationEnabled(const QString &event) const;
+    [[nodiscard]] bool notifyWhileFocused() const;
     [[nodiscard]] QString outputWatchStatus() const { return m_outputWatchStatus; }
     [[nodiscard]] QString outputWatchTabColor() const { return privatePane() ? QString{} : m_outputWatchTabColor; }
     [[nodiscard]] QVariantMap outputWatchUserVariables() const { return privatePane() ? QVariantMap{} : m_outputWatchUserVariables; }
@@ -337,6 +340,7 @@ private:
     QString m_recordingStatus;
     QVariantList m_marks;
     bool m_programMarksEnabled{};
+    QHash<QString, bool> m_outputWatchNotificationOverrides;
     quint64 m_programMarkSequence{};
     CommandTimeline m_commands;
     bool m_commandFailureWatch{};

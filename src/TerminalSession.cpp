@@ -1860,7 +1860,39 @@ bool TerminalSession::applyOutputWatchProfileSetting(const QString &setting, boo
         setReadOnly(enabled);
         return isReadOnly() == enabled;
     }
+    static const QHash<QString, QString> notificationSettings{
+        {QStringLiteral("notify-bell"), QStringLiteral("bell")},
+        {QStringLiteral("notify-activity"), QStringLiteral("activity")},
+        {QStringLiteral("notify-silence"), QStringLiteral("silence")},
+        {QStringLiteral("notify-output-watch"), QStringLiteral("output-watch")},
+        {QStringLiteral("notify-process-exit"), QStringLiteral("process-exit")},
+        {QStringLiteral("notify-command-failure"), QStringLiteral("command-failure")},
+        {QStringLiteral("notify-command-completion"), QStringLiteral("command-complete")},
+    };
+    if (notificationSettings.contains(setting)) {
+        m_outputWatchNotificationOverrides.insert(setting, enabled);
+        return true;
+    }
+    if (setting == QLatin1String("notify-while-focused")) {
+        m_outputWatchNotificationOverrides.insert(setting, enabled);
+        return true;
+    }
     return false;
+}
+
+bool TerminalSession::desktopNotificationEnabled(const QString &event) const
+{
+    const auto setting = event == QLatin1String("command-complete")
+        ? QStringLiteral("notify-command-completion") : QStringLiteral("notify-") + event;
+    const auto override = m_outputWatchNotificationOverrides.constFind(setting);
+    return override == m_outputWatchNotificationOverrides.cend()
+        ? m_settings->desktopNotificationEnabled(event) : override.value();
+}
+
+bool TerminalSession::notifyWhileFocused() const
+{
+    const auto override = m_outputWatchNotificationOverrides.constFind(QStringLiteral("notify-while-focused"));
+    return override == m_outputWatchNotificationOverrides.cend() ? m_settings->notifyWhileFocused() : override.value();
 }
 
 QVariantList TerminalSession::marks() const
@@ -2321,6 +2353,7 @@ void TerminalSession::setPrivatePane(bool enabled)
         Q_EMIT privilegeChanged();
         if (enabled) {
             discardInputBuffer();
+            m_outputWatchNotificationOverrides.clear();
             if (m_recording) {
                 finishRecording(false);
             }

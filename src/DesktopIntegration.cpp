@@ -819,7 +819,7 @@ void DesktopIntegration::notify(TerminalSession *session, const QString &event, 
 {
     if (!m_window || m_sessions->indexOf(session) < 0) return;
     const bool focused = m_sessionFocused && m_window->isActive() && m_sessions->currentSession() == session;
-    if (focused && !session->settings()->notifyWhileFocused()) return;
+    if (focused && !session->notifyWhileFocused()) return;
 
     recordAttention(session, event);
     if (event == QStringLiteral("bell")) {
@@ -827,7 +827,7 @@ void DesktopIntegration::notify(TerminalSession *session, const QString &event, 
     } else {
         session->setAttention(true);
     }
-    if (!session->settings()->desktopNotificationEnabled(event)) return;
+    if (!session->desktopNotificationEnabled(event)) return;
     const bool monitoring{event == QStringLiteral("activity") || event == QStringLiteral("silence")};
 
     if (auto previous = m_notifications.value(session)) {
