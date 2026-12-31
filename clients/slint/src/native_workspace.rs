@@ -4524,6 +4524,20 @@ mod tests {
             (saved_template.clone(), saved_active)
         );
         assert!(workspace.can_split_pane());
+        let invalid_template = PaneTemplate::Split {
+            orientation: Orientation::Horizontal,
+            ratio: 1.25,
+            first: Box::new(PaneTemplate::Pane),
+            second: Box::new(PaneTemplate::Pane),
+        };
+        assert!(!workspace.restore_layout(
+            &invalid_template,
+            0,
+            vec![("Invalid 1".into(), None), ("Invalid 2".into(), None)],
+            (24, 80),
+        ));
+        assert!(workspace.is_pane_maximized());
+        assert_eq!(workspace.pane_ids(), vec![second]);
 
         assert!(workspace.toggle_pane_maximize());
         assert!(!workspace.is_pane_maximized());
