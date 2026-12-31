@@ -97,6 +97,9 @@ pub trait SessionTransport: Send {
     fn is_local_shell(&self) -> bool {
         false
     }
+    fn local_working_directory(&self) -> Option<std::path::PathBuf> {
+        None
+    }
     fn supports_remote_files(&self) -> bool {
         false
     }
@@ -253,6 +256,8 @@ mod local_pty {
         output: Option<mpsc::Receiver<Vec<u8>>>,
         killer: Box<dyn ChildKiller + Send + Sync>,
         running: Arc<AtomicBool>,
+        #[cfg(target_os = "linux")]
+        process_id: Option<u32>,
         local_shell: bool,
         closed: bool,
     }
@@ -307,6 +312,8 @@ mod local_pty {
             command.env("TERM", "xterm-256color");
             command.env("COLORTERM", "truecolor");
             let mut child = pair.slave.spawn_command(command)?;
+            #[cfg(target_os = "linux")]
+            let process_id = child.process_id();
             let killer = child.clone_killer();
             let running = Arc::new(AtomicBool::new(true));
             let waiter_running = Arc::clone(&running);
@@ -351,6 +358,8 @@ mod local_pty {
                 output: Some(output),
                 killer,
                 running,
+                #[cfg(target_os = "linux")]
+                process_id,
                 local_shell,
                 closed: false,
             })
@@ -376,6 +385,16 @@ mod local_pty {
 
         fn is_local_shell(&self) -> bool {
             self.local_shell
+        }
+
+        #[cfg(target_os = "linux")]
+        fn local_working_directory(&self) -> Option<std::path::PathBuf> {
+            let process_id = self.process_id?;
+            let path = std::fs::canonicalize(format!("/proc/{process_id}/cwd")).ok()?;
+            std::fs::metadata(&path)
+                .ok()
+                .filter(|metadata| metadata.is_dir())?;
+            Some(path)
         }
 
         fn write_input(&mut self, bytes: &[u8]) -> Result<()> {

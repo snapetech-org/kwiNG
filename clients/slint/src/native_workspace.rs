@@ -381,6 +381,17 @@ impl NativeTab {
             .is_some_and(|transport| transport.is_local_shell())
     }
 
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    pub fn local_working_directory(&self) -> Option<std::path::PathBuf> {
+        if !self.is_local_shell() {
+            return None;
+        }
+        self.transport
+            .as_ref()
+            .and_then(|transport| transport.local_working_directory())
+            .or_else(|| self.terminal.local_working_directory())
+    }
+
     fn display_title(&self) -> String {
         let mut title = self.title.clone();
         if self.connected() && self.terminal.context.boundary() {
@@ -3676,7 +3687,7 @@ fn run_with_layout(
                     window.set_status("Opening a file from a private terminal is disabled.".into());
                     return false;
                 }
-                active.terminal.local_working_directory()
+                active.local_working_directory()
             };
             match crate::quick_select_file::review(text.as_str(), working_directory.as_deref()) {
                 Ok(review) => {
@@ -3753,7 +3764,7 @@ fn run_with_layout(
                         );
                         return false;
                     }
-                    active.terminal.local_working_directory()
+                    active.local_working_directory()
                 };
                 match crate::quick_select_file::open(
                     text.as_str(),
