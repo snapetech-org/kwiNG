@@ -12,6 +12,7 @@
 #include <QByteArray>
 #include <QChar>
 #include <QClipboard>
+#include <QBuffer>
 #include <QCoreApplication>
 #include <QDragEnterEvent>
 #include <QDropEvent>
@@ -20,6 +21,7 @@
 #include <QFile>
 #include <QGuiApplication>
 #include <QHoverEvent>
+#include <QImage>
 #include <QIODevice>
 #include <QInputMethodEvent>
 #include <QKeyEvent>
@@ -521,6 +523,53 @@ void TerminalInputTest::clipboardTextRepresentationsAreEditableAndBounded()
     QMimeData binaryOnly;
     binaryOnly.setData(QStringLiteral("image/png"), QByteArrayLiteral("fake-png"));
     QVERIFY(TerminalView::textRepresentationsForMimeData(&binaryOnly).isEmpty());
+
+    QMimeData imageClipboard;
+    QImage sourceImage{8, 6, QImage::Format_ARGB32};
+    sourceImage.fill(QColor(220, 35, 70, 180));
+    imageClipboard.setImageData(sourceImage);
+    const QVariantList imageRepresentations = TerminalView::textRepresentationsForMimeData(&imageClipboard);
+    QCOMPARE(imageRepresentations.size(), 1);
+    const QVariantMap imageRepresentation{imageRepresentations.first().toMap()};
+    QCOMPARE(imageRepresentation.value(QStringLiteral("mimeType")).toString(), QStringLiteral("image/png"));
+    const QByteArray encodedImage{imageRepresentation.value(QStringLiteral("text")).toString().toLatin1()};
+    const auto decodedPng{QByteArray::fromBase64Encoding(encodedImage, QByteArray::AbortOnBase64DecodingErrors)};
+    QVERIFY(decodedPng);
+    QCOMPARE(decodedPng.decoded.toBase64(), encodedImage);
+    QImage decodedImage;
+    QVERIFY(decodedImage.loadFromData(decodedPng.decoded, "PNG"));
+    QCOMPARE(decodedImage.size(), sourceImage.size());
+    QCOMPARE(decodedImage.pixelColor(2, 3), sourceImage.pixelColor(2, 3));
+    QVERIFY(imageRepresentation.value(QStringLiteral("text")).toString().toUtf8().size() <= 4 * 1024 * 1024);
+
+    QMimeData oversizedImage;
+    oversizedImage.setImageData(QImage{2049, 1, QImage::Format_ARGB32});
+    QVERIFY(TerminalView::textRepresentationsForMimeData(&oversizedImage).isEmpty());
+    QMimeData tooManyPixels;
+    tooManyPixels.setImageData(QImage{2048, 1025, QImage::Format_ARGB32});
+    QVERIFY(TerminalView::textRepresentationsForMimeData(&tooManyPixels).isEmpty());
+    QImage overMemoryBudget{1500, 1000, QImage::Format_RGBA32FPx4};
+    QVERIFY(overMemoryBudget.sizeInBytes() > 16 * 1024 * 1024);
+    QMimeData oversizedMemory;
+    oversizedMemory.setImageData(overMemoryBudget);
+    QVERIFY(TerminalView::textRepresentationsForMimeData(&oversizedMemory).isEmpty());
+
+    QImage noisyImage{1024, 1024, QImage::Format_ARGB32};
+    for (int y = 0; y < noisyImage.height(); ++y) {
+        auto *row{reinterpret_cast<QRgb *>(noisyImage.scanLine(y))};
+        for (int x = 0; x < noisyImage.width(); ++x) {
+            const quint32 value{quint32(x) * 2654435761u ^ quint32(y) * 2246822519u ^ quint32(x + y * 1024) * 1664525u};
+            row[x] = qRgba(int(value >> 24), int(value >> 16), int(value >> 8), 255);
+        }
+    }
+    QByteArray noisyPng;
+    QBuffer noisyBuffer{&noisyPng};
+    QVERIFY(noisyBuffer.open(QIODevice::WriteOnly));
+    QVERIFY(noisyImage.save(&noisyBuffer, "PNG"));
+    QVERIFY(noisyPng.size() > 3 * 1024 * 1024);
+    QMimeData oversizedEncoding;
+    oversizedEncoding.setImageData(noisyImage);
+    QVERIFY(TerminalView::textRepresentationsForMimeData(&oversizedEncoding).isEmpty());
 }
 
 // File Base64 paste reads exactly one bounded local file from the clipboard.

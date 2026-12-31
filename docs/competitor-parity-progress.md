@@ -8,6 +8,7 @@ See the [full-scope engineering plan](full-scope-plan.md) and [capability backlo
 ## Contents
 
 - [Implemented in this series](#implemented-in-this-series)
+- [December 30 reviewed clipboard image representation](#december-30-reviewed-clipboard-image-representation)
 - [December 29 appearance parity continuation](#december-29-appearance-parity-continuation)
 - [December 29 preset menu folders and ordering](#december-29-preset-menu-folders-and-ordering)
 - [49-area checklist (original implementation snapshot; continued below)](#49-area-checklist-original-implementation-snapshot-continued-below)
@@ -76,6 +77,18 @@ See the [full-scope engineering plan](full-scope-plan.md) and [capability backlo
 - **Remote Linux System:** authenticated read-only OpenSSH query for bounded memory, root-volume, load, uptime, architecture/kernel data and, if opted in, current remote user's process names. Explicit 15-second refresh while the dialog is open; a failed query stops periodic refresh. No arbitrary process commands, logs or privileged actions.
 - **Quick terminal:** reusable compact terminal accessible by an action or standalone `--summon` invocation. While kwiNG is running on KDE Plasma, a saved F12 global shortcut is configurable in System Settings; other desktops can bind the CLI action, which can also launch kwiNG when closed. New windows can target the active window's display, pointer display or primary display, with configurable width and height percentages plus optional hide-on-focus-loss. Repeated summon preserves the existing PTYs and toggles activation/minimization. X11 initial placement is screen-top; Wayland initial placement and activation remain compositor-controlled.
 - **SSH key agent:** public fingerprint listing via installed `ssh-add` and explicitly reviewed add/remove, optional lifetime/per-use confirmation and shared-agent lock/unlock in a private terminal. No passphrase, private key or vault record is stored by kwiNG. Agent support varies; this is not an application lock or keychain.
+
+## December 30 reviewed clipboard image representation
+
+iTerm2 Advanced Paste supports choosing among clipboard representations and
+applying text conversions. kwiNG now exposes a clipboard image as an explicit
+**Image as PNG Base64** representation. It serializes the raster to editable
+text, with limits of 2,048 pixels per side, 2,097,152 pixels, 16 MiB decoded
+image memory, 3 MiB PNG bytes and 4 MiB review text. The resulting text still
+uses the existing paste review and target checks. Headless tests verify PNG
+round-trip pixels, dimension/pixel limits, decoded memory, PNG and review-size
+limits, and rejection of unsupported binary clipboard data. Arbitrary binary MIME formats and
+historical tmux graphics reconstruction remain open.
 
 ## December 29 appearance parity continuation
 

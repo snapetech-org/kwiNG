@@ -70,14 +70,14 @@ Kirigami.PromptDialog {
 
         Controls.Label {
             Layout.fillWidth: true
-            text: KI18n.i18nc("@info", "Review and edit clipboard text before it enters the terminal. Choose another text representation when available. Multiline input still uses the normal paste confirmation.")
+            text: KI18n.i18nc("@info", "Review and edit clipboard text before it enters the terminal. A clipboard image can be loaded as PNG Base64 text. Choose another representation when available. Multiline input still uses the normal paste confirmation.")
             wrapMode: Text.WordWrap
         }
 
         Controls.Label {
             Layout.fillWidth: true
             visible: dialog.clipboardRepresentations.length === 0
-            text: KI18n.i18nc("@info", "The clipboard has no supported text representation within the 4 MiB review limit.")
+            text: KI18n.i18nc("@info", "The clipboard has no supported text or bounded image representation within the 4 MiB review limit.")
             wrapMode: Text.WordWrap
         }
 
@@ -103,7 +103,7 @@ Kirigami.PromptDialog {
                 Layout.fillWidth: true
                 model: dialog.clipboardRepresentations
                 textRole: "label"
-                Accessible.name: KI18n.i18nc("@label", "Clipboard text representation")
+                Accessible.name: KI18n.i18nc("@label", "Clipboard representation")
             }
 
             Controls.Button {

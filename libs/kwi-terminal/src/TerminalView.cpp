@@ -16,6 +16,7 @@
 #include <KShell>
 #include <KUrlMimeData>
 #include <QClipboard>
+#include <QBuffer>
 #include <QCursor>
 #include <QDir>
 #include <QDrag>
@@ -28,6 +29,7 @@
 #include <QFontInfo>
 #include <QGuiApplication>
 #include <QHoverEvent>
+#include <QImage>
 #include <QInputMethod>
 #include <QInputMethodEvent>
 #include <QJsonDocument>
@@ -1791,6 +1793,10 @@ QVariantList TerminalView::clipboardTextRepresentations() const
 QVariantList TerminalView::textRepresentationsForMimeData(const QMimeData *mime)
 {
     constexpr qsizetype maximumBytes{4 * 1024 * 1024};
+    constexpr qsizetype maximumPngBytes{3 * 1024 * 1024};
+    constexpr qsizetype maximumImageMemoryBytes{16 * 1024 * 1024};
+    constexpr qsizetype maximumImagePixels{2 * 1024 * 1024};
+    constexpr int maximumImageDimension{2048};
     if (!mime) {
         return {};
     }
@@ -1846,6 +1852,20 @@ QVariantList TerminalView::textRepresentationsForMimeData(const QMimeData *mime)
             lines.append(std::move(line));
         }
         append(i18nd("kwi-terminal", "File and link list"), QStringLiteral("text/uri-list"), lines.join(QLatin1Char('\n')));
+    }
+    if (mime->hasImage()) {
+        const QImage image{qvariant_cast<QImage>(mime->imageData())};
+        if (!image.isNull() && image.width() > 0 && image.height() > 0 && image.width() <= maximumImageDimension
+            && image.height() <= maximumImageDimension
+            && qsizetype(image.width()) * qsizetype(image.height()) <= maximumImagePixels
+            && image.sizeInBytes() <= maximumImageMemoryBytes) {
+            QByteArray png;
+            QBuffer buffer{&png};
+            if (buffer.open(QIODevice::WriteOnly) && image.save(&buffer, "PNG") && png.size() <= maximumPngBytes) {
+                append(i18nd("kwi-terminal", "Image as PNG Base64"),
+                       QStringLiteral("image/png"), QString::fromLatin1(png.toBase64()));
+            }
+        }
     }
     return representations;
 }
