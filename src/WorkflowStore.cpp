@@ -1338,6 +1338,14 @@ bool validWatchAction(const QString &action,const QString &valueTemplate,const Q
        ||valueTemplate.contains(QLatin1Char('\n'))||valueTemplate.contains(QLatin1Char('\r')))return false;
     if(action==QStringLiteral("notify")||action==QStringLiteral("set-mark")
        ||action==QStringLiteral("set-mark-stop-scroll"))return variableName.isEmpty();
+    if(action==QStringLiteral("set-named-mark")){
+        if(valueTemplate.isEmpty()||!variableName.isEmpty())return false;
+        auto sample=valueTemplate;
+        static const QRegularExpression captureToken(QStringLiteral(R"(\{[0-9]\})"));
+        sample.replace(captureToken,QStringLiteral("capture"));
+        return !sample.contains(QLatin1Char('{'))&&!sample.contains(QLatin1Char('}'))
+            &&validName(sample);
+    }
     if(action==QStringLiteral("ring-bell"))return valueTemplate.isEmpty()&&variableName.isEmpty();
     if(action==QStringLiteral("request-attention"))return valueTemplate.isEmpty()&&variableName.isEmpty();
     if(action==QStringLiteral("buffer-input"))return variableName.isEmpty()

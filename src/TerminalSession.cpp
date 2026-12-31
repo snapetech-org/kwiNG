@@ -1176,6 +1176,9 @@ void TerminalSession::matchOutputRules(const QByteArray &bytes)
         }else if(rule.action==QStringLiteral("set-mark")||rule.action==QStringLiteral("set-mark-stop-scroll")){
             addOutputWatchMark(rule.name,expandOutputWatchTemplate(rule.valueTemplate,captures,1024),
                 rule.action==QStringLiteral("set-mark-stop-scroll"));
+        }else if(rule.action==QStringLiteral("set-named-mark")){
+            const auto markName=expandOutputWatchTemplate(rule.valueTemplate,captures,100);
+            if(WorkflowStore::validName(markName))addOutputWatchMark(markName,{},false);
         }else if(rule.action==QStringLiteral("capture-output")){
             captureOutputWatchLine(rule.name,line.toUtf8());
         }else if(rule.action==QStringLiteral("annotate")){
@@ -1366,6 +1369,9 @@ void TerminalSession::matchEventOutputRules(const QString &eventType, const QStr
         } else if (rule.action == QStringLiteral("set-mark") || rule.action == QStringLiteral("set-mark-stop-scroll")) {
             addOutputWatchMark(rule.name, expandOutputWatchTemplate(rule.valueTemplate, matches[index].captures, 1024),
                 rule.action == QStringLiteral("set-mark-stop-scroll"));
+        } else if (rule.action == QStringLiteral("set-named-mark")) {
+            const auto markName = expandOutputWatchTemplate(rule.valueTemplate, matches[index].captures, 100);
+            if (WorkflowStore::validName(markName)) addOutputWatchMark(markName, {}, false);
         } else if (rule.action == QStringLiteral("capture-output")) {
             const auto captureValue = eventType == QStringLiteral("custom-escape-sequence")
                 ? value + QLatin1Char(';') + secondaryValue

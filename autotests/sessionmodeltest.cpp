@@ -120,6 +120,7 @@ private Q_SLOTS:
     void inputBuffering();
     void outputWatchInjectedData();
     void outputWatchRunCommand();
+    void outputWatchNamedMarks();
     void workflowImportReview();
     void runbookExecutionRecovery();
     void runbookGraphRollback();
@@ -1104,6 +1105,30 @@ void TabModelTest::outputWatchRunCommand()
         for (const auto &arguments : output) received += arguments.first().toByteArray();
         return received.contains("KWI_RUN_COMMAND_READY") && received.contains("KWI_RUN_EVENT");
     }());
+}
+
+void TabModelTest::outputWatchNamedMarks()
+{
+    QVERIFY(WorkflowStore::validWatchAction(QStringLiteral("set-named-mark"), QStringLiteral("Build {1}"), {}));
+    QVERIFY(!WorkflowStore::validWatchAction(QStringLiteral("set-named-mark"), QStringLiteral("Build {x}"), {}));
+    QVERIFY(!WorkflowStore::validWatchAction(QStringLiteral("set-named-mark"), QStringLiteral("Build {1}"), QStringLiteral("unexpected")));
+    QVERIFY(!WorkflowStore::validWatchAction(QStringLiteral("set-named-mark"), QString(101, QLatin1Char('x')), {}));
+
+    TerminalSettings settings;
+    settings.setDefaultPreset(m_shellPreset);
+    TerminalPresets presets{&settings};
+    TabModel model{&settings, &presets};
+    QVERIFY(model.launchTab({.directory = QDir::tempPath()}));
+    auto *session = model.currentSession();
+    QVERIFY(session);
+    QTRY_COMPARE(session->state(), Session::State::Running);
+    const auto pattern = QStringLiteral(R"(^BUILD_MARK: ([A-Z0-9_-]+)\r?$)");
+    QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Mark build output"), pattern, false,
+        QStringLiteral("set-named-mark"), QStringLiteral("Build {1}"), {}, false));
+    session->feed(QByteArrayLiteral("BUILD_MARK: RELEASE_42\r\n"));
+    const auto marks = session->marks();
+    QVERIFY(!marks.isEmpty());
+    QCOMPARE(marks.constLast().toMap().value(QStringLiteral("name")).toString(), QStringLiteral("Build RELEASE_42"));
 }
 
 void TabModelTest::outputRulePrivacyAndCooldown()

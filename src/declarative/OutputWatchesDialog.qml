@@ -68,6 +68,7 @@ Controls.Dialog {
         { label: KI18n.i18nc("@item", "Set tab color"), value: "set-tab-color" },
         { label: KI18n.i18nc("@item", "Set named mark"), value: "set-mark" },
         { label: KI18n.i18nc("@item", "Set named mark and stop scrolling"), value: "set-mark-stop-scroll" },
+        { label: KI18n.i18nc("@item", "Set named mark from template"), value: "set-named-mark" },
         { label: KI18n.i18nc("@item", "Highlight matched text"), value: "highlight-text" },
         { label: KI18n.i18nc("@item", "Highlight matched line"), value: "highlight-line" },
         { label: KI18n.i18nc("@item", "Set session variable"), value: "set-variable" },
@@ -905,6 +906,9 @@ Controls.Dialog {
                 } else if (currentValue === "set-mark" || currentValue === "set-mark-stop-scroll") {
                     actionValue.clear();
                     variableNameField.clear();
+                } else if (currentValue === "set-named-mark") {
+                    actionValue.text = "{1}";
+                    variableNameField.clear();
                 } else if (currentValue === "enter-tab-group") {
                     actionValue.text = "Build {1}";
                     variableNameField.clear();
@@ -1009,6 +1013,7 @@ Controls.Dialog {
             maximumLength: actionMode.currentValue === "change-style" ? 256 : 1024
             placeholderText: actionMode.currentValue === "notify" ? KI18n.i18nc("@info:placeholder", "Optional notification body template")
                 : actionMode.currentValue === "set-mark" ? KI18n.i18nc("@info:placeholder", "Optional mark note template")
+                : actionMode.currentValue === "set-named-mark" ? KI18n.i18nc("@info:placeholder", "Mark name template, such as Build {1}")
                 : actionMode.currentValue === "set-title" ? KI18n.i18nc("@info:placeholder", "Title template, such as Build {1}")
                 : actionMode.currentValue === "set-status" ? KI18n.i18nc("@info:placeholder", "Tab status template")
                 : actionMode.currentValue === "set-tab-color" ? KI18n.i18nc("@info:placeholder", "Hex color such as #2a7fff; empty clears tab color")
@@ -1028,6 +1033,12 @@ Controls.Dialog {
                 : actionMode.currentValue === "inject-data" ? KI18n.i18nc("@info:placeholder", "Byte template with escapes, such as \\x1b[31m\\x1b[0m\\n")
                 : KI18n.i18nc("@info:placeholder", "Variable value template")
             Accessible.name: placeholderText
+        }
+        Controls.Label {
+            Layout.fillWidth: true
+            visible: actionMode.currentValue === "set-named-mark"
+            wrapMode: Text.WordWrap
+            text: KI18n.i18nc("@info", "Creates a pane-local bookmark at the active terminal position. Capture substitutions form the mark name, which must be a valid name of at most 100 characters.")
         }
         Controls.Label {
             Layout.fillWidth: true
