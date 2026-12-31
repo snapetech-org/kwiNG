@@ -756,6 +756,7 @@ export component MainWindow inherits Window {
     in-out property <bool> ssh-supported: false;
     in-out property <bool> gateway-supported: false;
     in-out property <bool> telnet-supported: false;
+    in-out property <bool> mosh-supported: false;
     in-out property <bool> ssh-reconnect-available: false;
     in property <bool> macos: false;
     in-out property <bool> mobile-input-supported: false;
@@ -766,6 +767,11 @@ export component MainWindow inherits Window {
     in-out property <string> telnet-port: "23";
     in-out property <bool> telnet-plaintext-accepted: false;
     in-out property <string> telnet-panel-status: "";
+    in-out property <bool> mosh-panel-visible: false;
+    in-out property <string> mosh-host: "";
+    in-out property <string> mosh-username: "";
+    in-out property <string> mosh-ssh-port: "22";
+    in-out property <string> mosh-panel-status: "";
     changed settings-visible => {
         if (self.settings-visible) {
             root.locale-index = root.load-locale();
@@ -1222,7 +1228,7 @@ export component MainWindow inherits Window {
     callback cancel-ssh-authentication();
     callback disconnect-session();
     out property <bool> disconnect-review: false;
-    private property <bool> modal-active: root.elevation-visible || root.local-multiplexer-visible || root.settings-visible || root.action-palette-visible || root.command-draft-visible || root.connection-panel-visible || root.telnet-panel-visible || root.remote-files-visible || root.remote-files-delete-review-visible || root.remote-files-transfer-review-visible || root.remote-files-transfer-queue-visible || root.remote-files-transfer-queue-discard-review-visible || root.disconnect-review || root.close-tab-review-visible || root.window-close-review-visible || root.terminal-paste-review-visible || root.workspace-recovery-visible || root.review-visible || root.link-review-visible || root.authentication-prompt-visible;
+    private property <bool> modal-active: root.elevation-visible || root.local-multiplexer-visible || root.settings-visible || root.action-palette-visible || root.command-draft-visible || root.connection-panel-visible || root.telnet-panel-visible || root.mosh-panel-visible || root.remote-files-visible || root.remote-files-delete-review-visible || root.remote-files-transfer-review-visible || root.remote-files-transfer-queue-visible || root.remote-files-transfer-queue-discard-review-visible || root.disconnect-review || root.close-tab-review-visible || root.window-close-review-visible || root.terminal-paste-review-visible || root.workspace-recovery-visible || root.review-visible || root.link-review-visible || root.authentication-prompt-visible;
 
     changed command-draft-text => {
         if (root.command-draft-visible) { root.review-command-draft(); }
@@ -1300,6 +1306,7 @@ export component MainWindow inherits Window {
     }
 
     callback connect-telnet(string, string, bool) -> bool;
+    callback connect-mosh(string, string, string) -> bool;
 
     public function open-telnet-panel() {
         if (!root.telnet-supported || root.connecting || root.modal-active) { return; }
@@ -1326,6 +1333,33 @@ export component MainWindow inherits Window {
     }
     changed telnet-host => { root.telnet-panel-status = ""; }
     changed telnet-port => { root.telnet-panel-status = ""; }
+
+    public function open-mosh-panel() {
+        if (!root.mosh-supported || root.connecting || root.modal-active) { return; }
+        root.mosh-host = "";
+        root.mosh-username = "";
+        root.mosh-ssh-port = "22";
+        root.mosh-panel-status = "";
+        root.mosh-panel-visible = true;
+        mosh-host-input.focus();
+    }
+
+    public function cancel-mosh-panel() {
+        root.mosh-panel-visible = false;
+        root.mosh-host = "";
+        root.mosh-username = "";
+        root.mosh-ssh-port = "22";
+        root.mosh-panel-status = "";
+        terminal-area.focus();
+    }
+
+    changed mosh-panel-visible => {
+        if (self.mosh-panel-visible) { mosh-host-input.focus(); }
+        else { terminal-area.focus(); }
+    }
+    changed mosh-host => { root.mosh-panel-status = ""; }
+    changed mosh-username => { root.mosh-panel-status = ""; }
+    changed mosh-ssh-port => { root.mosh-panel-status = ""; }
 
     public function open-reconnect-panel(private-session: bool) {
         root.port-error = false;
@@ -1450,6 +1484,12 @@ export component MainWindow inherits Window {
                         accessible-id: "session-connect-telnet";
                         clicked => { root.open-telnet-panel(); }
                     }
+                    if root.mosh-supported: Button {
+                        enabled: !root.modal-active && !root.connecting;
+                        text: @tr("Connect Mosh");
+                        accessible-id: "session-connect-mosh";
+                        clicked => { root.open-mosh-panel(); }
+                    }
                     if root.ssh-supported: Button {
                         enabled: !root.modal-active && (root.connecting || root.session-active);
                         text: root.connecting ? @tr("Cancel") : @tr("Disconnect");
@@ -1522,6 +1562,13 @@ export component MainWindow inherits Window {
                         accessible-id: "session-connect-ssh-sidebar";
                         visible: root.ssh-supported;
                         clicked => { root.open-panel(); }
+                    }
+                    Button {
+                        enabled: !root.modal-active && !root.connecting;
+                        text: @tr("Connect to Mosh host");
+                        accessible-id: "session-connect-mosh-sidebar";
+                        visible: root.mosh-supported;
+                        clicked => { root.open-mosh-panel(); }
                     }
                     Button {
                         enabled: !root.modal-active && !root.connecting;
@@ -3727,6 +3774,108 @@ export component MainWindow inherits Window {
                         clicked => {
                             if (root.connect-telnet(root.telnet-host, root.telnet-port, root.telnet-plaintext-accepted)) {
                                 root.cancel-telnet-panel();
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    mosh-panel := FocusScope {
+        visible: root.mosh-panel-visible;
+        enabled: root.mosh-panel-visible;
+        width: root.width;
+        height: root.height;
+        key-pressed(event) => {
+            if (event.text == Key.Escape) { root.cancel-mosh-panel(); accept }
+            else { reject }
+        }
+        Rectangle { background: root.modal-scrim; TouchArea {} }
+        Rectangle {
+            x: (root.width - self.width) / 2;
+            y: (root.height - self.height) / 2;
+            width: min(480px, root.width - 24px);
+            height: min(430px, root.height - 24px);
+            background: root.raised-background;
+            border-color: root.border-color;
+            border-width: 1px;
+            border-radius: 9px;
+            accessible-role: region;
+            accessible-label: @tr("Connect to a Mosh host");
+
+            VerticalLayout {
+                padding: 18px;
+                spacing: 9px;
+                Text {
+                    text: @tr("Connect to Mosh");
+                    color: root.primary-text;
+                    font-size: 18px;
+                    font-weight: 700;
+                }
+                Text {
+                    text: @tr("Mosh uses the system OpenSSH client, SSH configuration and known_hosts file. kwiNG's saved SSH fingerprints and credentials are not used; authenticate through OpenSSH in the terminal.");
+                    accessible-role: text;
+                    accessible-id: "mosh-ssh-warning";
+                    color: root.warning-color;
+                    font-size: 12px;
+                    wrap: word-wrap;
+                    max-height: 86px;
+                }
+                Text {
+                    text: @tr("Mosh requires UDP. The default remote port range is 60000–61000. It does not send complete historical scrollback after reconnect; use tmux or screen to retain command history.");
+                    accessible-role: text;
+                    accessible-id: "mosh-network-warning";
+                    color: root.secondary-text;
+                    font-size: 12px;
+                    wrap: word-wrap;
+                    max-height: 76px;
+                }
+                mosh-host-input := LineEdit {
+                    text <=> root.mosh-host;
+                    placeholder-text: @tr("Host name or IP address");
+                    accessible-id: "mosh-host";
+                    accessible-label: @tr("Mosh host name or IPv4 address");
+                    height: 42px;
+                }
+                LineEdit {
+                    text <=> root.mosh-username;
+                    placeholder-text: @tr("Username (optional)");
+                    accessible-id: "mosh-username";
+                    accessible-label: @tr("Optional Mosh username");
+                    height: 42px;
+                }
+                LineEdit {
+                    text <=> root.mosh-ssh-port;
+                    placeholder-text: @tr("SSH port");
+                    accessible-id: "mosh-ssh-port";
+                    accessible-label: @tr("Mosh SSH port, from 1 to 65535");
+                    height: 42px;
+                }
+                Text {
+                    visible: !root.mosh-panel-status.is-empty;
+                    text: root.mosh-panel-status;
+                    accessible-role: text;
+                    accessible-id: "mosh-panel-status";
+                    color: root.warning-color;
+                    wrap: word-wrap;
+                    font-size: 12px;
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    Rectangle { horizontal-stretch: 1; }
+                    Button {
+                        text: @tr("Cancel");
+                        accessible-id: "mosh-connect-cancel";
+                        clicked => { root.cancel-mosh-panel(); }
+                    }
+                    Button {
+                        text: @tr("Connect");
+                        accessible-id: "mosh-connect-submit";
+                        enabled: !root.connecting && !root.mosh-host.is-empty;
+                        clicked => {
+                            if (root.connect-mosh(root.mosh-host, root.mosh-username, root.mosh-ssh-port)) {
+                                root.cancel-mosh-panel();
                             }
                         }
                     }

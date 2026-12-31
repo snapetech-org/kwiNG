@@ -630,6 +630,110 @@ pub fn spawn_local_telnet(
 }
 
 #[cfg(all(
+    unix,
+    not(any(target_arch = "wasm32", target_os = "android", target_os = "ios"))
+))]
+pub fn local_mosh_command(host: &str, username: &str, ssh_port: &str) -> Option<Vec<String>> {
+    let host = host.trim();
+    let username = username.trim();
+    let ssh_port = ssh_port.trim();
+    if !valid_mosh_host(host)
+        || (!username.is_empty() && !valid_mosh_username(username))
+        || ssh_port.is_empty()
+        || !ssh_port.bytes().all(|byte| byte.is_ascii_digit())
+    {
+        return None;
+    }
+    let ssh_port = ssh_port.parse::<u16>().ok().filter(|port| *port != 0)?;
+    let mut argv = vec!["mosh".to_owned()];
+    if ssh_port != 22 {
+        // Mosh accepts one OpenSSH command string. It contains only a fixed
+        // executable, a fixed option, and the validated decimal port.
+        argv.push(format!("--ssh=ssh -p {ssh_port}"));
+    }
+    argv.push(if username.is_empty() {
+        host.to_owned()
+    } else {
+        format!("{username}@{host}")
+    });
+    Some(argv)
+}
+
+#[cfg(all(
+    unix,
+    not(any(target_arch = "wasm32", target_os = "android", target_os = "ios"))
+))]
+fn valid_mosh_host(host: &str) -> bool {
+    !host.is_empty()
+        && host.len() <= 255
+        && host
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'))
+        && host
+            .bytes()
+            .next()
+            .is_some_and(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+}
+
+#[cfg(all(
+    unix,
+    not(any(target_arch = "wasm32", target_os = "android", target_os = "ios"))
+))]
+fn valid_mosh_username(username: &str) -> bool {
+    username.len() <= 64
+        && username
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'))
+        && username
+            .bytes()
+            .next()
+            .is_some_and(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+}
+
+#[cfg(all(
+    unix,
+    not(any(target_arch = "wasm32", target_os = "android", target_os = "ios"))
+))]
+pub fn local_mosh_available() -> bool {
+    let Some(path) = std::env::var_os("PATH") else {
+        return false;
+    };
+    let directories = std::env::split_paths(&path).collect::<Vec<_>>();
+    ["mosh", "ssh"].into_iter().all(|executable| {
+        directories.iter().any(|directory| {
+            let Ok(metadata) = std::fs::metadata(directory.join(executable)) else {
+                return false;
+            };
+            if !metadata.is_file() {
+                return false;
+            }
+            use std::os::unix::fs::PermissionsExt;
+            metadata.permissions().mode() & 0o111 != 0
+        })
+    })
+}
+
+#[cfg(all(
+    unix,
+    not(any(target_arch = "wasm32", target_os = "android", target_os = "ios"))
+))]
+pub fn spawn_local_mosh(
+    rows: u16,
+    columns: u16,
+    host: &str,
+    username: &str,
+    ssh_port: &str,
+) -> Result<Box<dyn SessionTransport>> {
+    let argv = local_mosh_command(host, username, ssh_port)
+        .ok_or_else(|| anyhow::anyhow!("Review a valid Mosh host, username, and SSH port."))?;
+    Ok(Box::new(LocalPtyTransport::spawn_with(
+        rows,
+        columns,
+        Some(&argv),
+    )?))
+}
+
+#[cfg(all(
     test,
     not(target_arch = "wasm32"),
     not(target_os = "android"),
@@ -688,6 +792,71 @@ mod local_telnet_tests {
     #[test]
     fn telnet_spawn_requires_review_before_starting_a_child() {
         assert!(super::spawn_local_telnet(24, 80, "example.org", "23", false).is_err());
+    }
+}
+
+#[cfg(all(
+    test,
+    unix,
+    not(any(target_arch = "wasm32", target_os = "android", target_os = "ios"))
+))]
+mod local_mosh_tests {
+    use super::local_mosh_command;
+
+    #[test]
+    fn mosh_uses_system_ssh_configuration_and_fixed_arguments() {
+        assert_eq!(
+            local_mosh_command(" example.org ", " alice ", "22"),
+            Some(vec!["mosh".into(), "alice@example.org".into()])
+        );
+        assert_eq!(
+            local_mosh_command("example.org", "", "2222"),
+            Some(vec![
+                "mosh".into(),
+                "--ssh=ssh -p 2222".into(),
+                "example.org".into()
+            ])
+        );
+    }
+
+    #[test]
+    fn mosh_rejects_command_syntax_and_invalid_ports() {
+        let long_username = "a".repeat(65);
+        for host in [
+            "",
+            "-oProxyCommand=bad",
+            "user@host",
+            "host;command",
+            "a b",
+            "https://host",
+        ] {
+            assert_eq!(local_mosh_command(host, "alice", "22"), None, "{host:?}");
+        }
+        for username in [
+            "-oProxyCommand=bad",
+            "two words",
+            "name;command",
+            "x@y",
+            long_username.as_str(),
+        ] {
+            assert_eq!(
+                local_mosh_command("example.org", username, "22"),
+                None,
+                "{username:?}"
+            );
+        }
+        for port in ["", "0", "65536", "+22", "22;command", "22 23"] {
+            assert_eq!(
+                local_mosh_command("example.org", "alice", port),
+                None,
+                "{port:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn mosh_spawn_rejects_invalid_routes_before_starting_a_child() {
+        assert!(super::spawn_local_mosh(24, 80, "example.org", "", "22;command").is_err());
     }
 }
 

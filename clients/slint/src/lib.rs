@@ -1421,6 +1421,7 @@ fn install_action_callbacks(window: &MainWindow) {
             "session.attach-multiplexer" => window.invoke_review_local_multiplexer(),
             "session.connect-ssh" => window.invoke_open_panel(),
             "session.connect-telnet" => window.invoke_open_telnet_panel(),
+            "session.connect-mosh" => window.invoke_open_mosh_panel(),
             "session.reconnect-ssh" => window.invoke_request_ssh_reconnect(),
             "files.remote-browse" => window.invoke_open_remote_files(),
             "session.disconnect" => {
@@ -2036,6 +2037,54 @@ mod accessibility_tests {
             let control = ElementHandle::find_by_accessible_label(&window, label)
                 .next()
                 .unwrap_or_else(|| panic!("Telnet control {label}"));
+            assert_eq!(control.accessible_role(), Some(role));
+            assert_eq!(control.accessible_id().unwrap().as_str(), accessible_id);
+        }
+    }
+
+    #[test]
+    fn mosh_panel_exposes_route_and_system_openssh_limitations_accessibly() {
+        i_slint_backend_testing::init_no_event_loop();
+
+        let window = MainWindow::new().expect("create Slint Mosh accessibility test window");
+        window.set_mosh_supported(true);
+        window.set_mosh_panel_visible(true);
+
+        let panel = ElementHandle::find_by_accessible_label(&window, "Connect to a Mosh host")
+            .next()
+            .expect("Mosh connection panel");
+        assert_eq!(panel.accessible_role(), Some(AccessibleRole::Region));
+
+        for (label, accessible_id, role) in [
+            (
+                "Mosh host name or IPv4 address",
+                "mosh-host",
+                AccessibleRole::TextInput,
+            ),
+            (
+                "Optional Mosh username",
+                "mosh-username",
+                AccessibleRole::TextInput,
+            ),
+            (
+                "Mosh SSH port, from 1 to 65535",
+                "mosh-ssh-port",
+                AccessibleRole::TextInput,
+            ),
+            (
+                "Mosh uses the system OpenSSH client, SSH configuration and known_hosts file. kwiNG's saved SSH fingerprints and credentials are not used; authenticate through OpenSSH in the terminal.",
+                "mosh-ssh-warning",
+                AccessibleRole::Text,
+            ),
+            (
+                "Mosh requires UDP. The default remote port range is 60000–61000. It does not send complete historical scrollback after reconnect; use tmux or screen to retain command history.",
+                "mosh-network-warning",
+                AccessibleRole::Text,
+            ),
+        ] {
+            let control = ElementHandle::find_by_accessible_label(&window, label)
+                .next()
+                .unwrap_or_else(|| panic!("Mosh control {label}"));
             assert_eq!(control.accessible_role(), Some(role));
             assert_eq!(control.accessible_id().unwrap().as_str(), accessible_id);
         }

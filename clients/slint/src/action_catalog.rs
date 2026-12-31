@@ -177,6 +177,13 @@ const ACTIONS: &[ActionDefinition] = &[
         search_terms: "remote server console legacy plaintext unencrypted connect login",
     },
     ActionDefinition {
+        id: "session.connect-mosh",
+        label: "Connect to a Mosh host",
+        description: "Open a private roaming terminal through the installed Mosh provider.",
+        shortcut: "",
+        search_terms: "remote server console mobile shell roaming udp connect login",
+    },
+    ActionDefinition {
         id: "session.reconnect-ssh",
         label: "Reconnect current SSH session",
         description: "Open a new tab with this disconnected session's non-secret route; credentials and any attach command must be reviewed again.",
@@ -415,6 +422,7 @@ struct ActionContext {
     elevation_supported: bool,
     ssh_supported: bool,
     telnet_supported: bool,
+    mosh_supported: bool,
     ssh_reconnect_available: bool,
     gateway_supported: bool,
     remote_files_supported: bool,
@@ -450,6 +458,7 @@ impl ActionContext {
             local_multiplexer_supported: window.get_local_multiplexer_supported(),
             ssh_supported: window.get_ssh_supported(),
             telnet_supported: window.get_telnet_supported(),
+            mosh_supported: window.get_mosh_supported(),
             ssh_reconnect_available: window.get_ssh_reconnect_available(),
             gateway_supported: window.get_gateway_supported(),
             remote_files_supported: window.get_remote_files_supported(),
@@ -606,6 +615,16 @@ impl ActionContext {
                 self.telnet_supported && !self.connecting,
                 if !self.telnet_supported {
                     "The Telnet provider is unavailable on this platform or not installed."
+                } else if self.connecting {
+                    "Wait for the current connection attempt to finish."
+                } else {
+                    ""
+                },
+            ),
+            "session.connect-mosh" => (
+                self.mosh_supported && !self.connecting,
+                if !self.mosh_supported {
+                    "The Mosh provider is unavailable on this platform or not installed."
                 } else if self.connecting {
                     "Wait for the current connection attempt to finish."
                 } else {
@@ -963,6 +982,49 @@ mod tests {
         .into_iter()
         .next()
         .expect("connecting Telnet action");
+        assert!(!connecting.enabled);
+        assert_eq!(
+            connecting.unavailable_reason.as_str(),
+            "Wait for the current connection attempt to finish."
+        );
+    }
+
+    #[test]
+    fn mosh_action_requires_an_installed_unix_desktop_provider_and_idle_workspace() {
+        let unavailable = search_with_context("connect mosh", ActionContext::default())
+            .into_iter()
+            .next()
+            .expect("Mosh action");
+        assert_eq!(unavailable.id.as_str(), "session.connect-mosh");
+        assert!(!unavailable.enabled);
+        assert_eq!(
+            unavailable.unavailable_reason.as_str(),
+            "The Mosh provider is unavailable on this platform or not installed."
+        );
+
+        let available = search_with_context(
+            "connect mosh",
+            ActionContext {
+                mosh_supported: true,
+                ..ActionContext::default()
+            },
+        )
+        .into_iter()
+        .next()
+        .expect("available Mosh action");
+        assert!(available.enabled);
+
+        let connecting = search_with_context(
+            "connect mosh",
+            ActionContext {
+                mosh_supported: true,
+                connecting: true,
+                ..ActionContext::default()
+            },
+        )
+        .into_iter()
+        .next()
+        .expect("connecting Mosh action");
         assert!(!connecting.enabled);
         assert_eq!(
             connecting.unavailable_reason.as_str(),

@@ -870,6 +870,11 @@ fn run_with_layout(
         not(target_os = "ios")
     ))]
     window.set_telnet_supported(crate::session::local_telnet_available());
+    #[cfg(all(
+        unix,
+        not(any(target_arch = "wasm32", target_os = "android", target_os = "ios"))
+    ))]
+    window.set_mosh_supported(crate::session::local_mosh_available());
     window.set_remote_files_entries(
         Rc::new(slint::VecModel::from(Vec::<crate::RemoteFileEntry>::new())).into(),
     );
@@ -2994,6 +2999,91 @@ fn run_with_layout(
             window.set_status(
                 crate::appearance::translate(
                     "Opened a private Telnet tab. Telnet is unencrypted; use SSH for sensitive data.",
+                )
+                .into(),
+            );
+            if let Err(error) = update_terminal_view(&window, &mut workspace.active_mut().terminal)
+            {
+                window.set_status(format!("Terminal render failed: {error}").into());
+            }
+            crate::set_active_session_privacy(&window, true);
+            refresh_tabs(&window, &mut workspace);
+            drop(workspace);
+            save_recovery_snapshot();
+            true
+        });
+    }
+
+    #[cfg(all(
+        unix,
+        not(any(target_arch = "wasm32", target_os = "android", target_os = "ios"))
+    ))]
+    {
+        let mosh_workspace = Rc::clone(&workspace);
+        let mosh_window = window.as_weak();
+        window.on_connect_mosh(move |host, username, ssh_port| {
+            let Some(window) = mosh_window.upgrade() else {
+                return false;
+            };
+            if !window.get_mosh_supported() {
+                window.set_mosh_panel_status(
+                    crate::appearance::translate(
+                        "The Mosh provider is no longer available in PATH.",
+                    )
+                    .into(),
+                );
+                return false;
+            }
+            if window.get_connecting() {
+                window.set_mosh_panel_status(
+                    crate::appearance::translate(
+                        "Wait for the current connection attempt to finish.",
+                    )
+                    .into(),
+                );
+                return false;
+            }
+            let host = host.to_string();
+            let username = username.to_string();
+            let ssh_port = ssh_port.to_string();
+            let (rows, columns) = terminal_grid(&window);
+            let transport = match crate::session::spawn_local_mosh(
+                rows,
+                columns,
+                host.as_str(),
+                username.as_str(),
+                ssh_port.as_str(),
+            ) {
+                Ok(transport) => transport,
+                Err(error) => {
+                    window.set_mosh_panel_status(
+                        crate::appearance::translate(&format!(
+                            "Could not start the Mosh provider: {error}"
+                        ))
+                        .into(),
+                    );
+                    return false;
+                }
+            };
+            let title = if username.trim().is_empty() {
+                format!("Mosh · {}", host.trim())
+            } else {
+                format!("Mosh · {}@{}", username.trim(), host.trim())
+            };
+            let mut workspace = mosh_workspace.borrow_mut();
+            workspace.create_tab(title, Some(transport), (rows, columns));
+            workspace.active_mut().private_session = true;
+            let active = workspace.active();
+            window.set_session_title(active.title.clone().into());
+            window.set_session_active(true);
+            window.set_ssh_reconnect_available(false);
+            window.set_history_offset(0);
+            window.set_search_query("".into());
+            window.set_search_status("".into());
+            window.invoke_dismiss_review();
+            window.set_status(
+                crate::appearance::translate(
+                    "Opened a private Mosh tab. Authentication and host-key checks use system OpenSSH.",
                 )
                 .into(),
             );
