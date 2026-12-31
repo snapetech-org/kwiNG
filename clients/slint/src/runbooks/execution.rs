@@ -3,8 +3,8 @@
 
 //! Native desktop runbook checkpoint and command execution primitives.
 //!
-//! A checkpoint contains only recipe identity, execution binding, and progress.
-//! It never stores commands, entered input values, or process output.
+//! A checkpoint contains recipe identity, execution binding, and step or
+//! rollback progress. It never stores commands, entered input values, or output.
 
 use super::{InputKind, Runbook, Step, StepKind, ordered_steps, revision};
 use serde::{Deserialize, Serialize};
@@ -18,7 +18,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const FORMAT: &str = "kwing-runbook-progress";
-const VERSION: u8 = 1;
+const VERSION: u8 = 2;
 const MAX_JOURNAL_BYTES: usize = 64 * 1024;
 const MAX_OUTPUT_BYTES: usize = 64 * 1024;
 static RUN_COUNTER: AtomicU64 = AtomicU64::new(0);
@@ -41,12 +41,49 @@ impl StepState {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum RollbackState {
+    #[default]
+    NotStarted,
+    Pending,
+    Running,
+    Done,
+    Failed,
+    Uncertain,
+    Skipped,
+}
+
+impl RollbackState {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::NotStarted => "not started",
+            Self::Pending => "pending",
+            Self::Running => "running",
+            Self::Done => "done",
+            Self::Failed => "failed",
+            Self::Uncertain => "uncertain",
+            Self::Skipped => "skipped",
+        }
+    }
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct ProgressRow {
     state: StepState,
     attempts: u16,
     exit_code: i32,
+    #[serde(default)]
+    rollback_state: RollbackState,
+    #[serde(default)]
+    rollback_attempts: u16,
+    #[serde(default = "no_exit_code")]
+    rollback_exit_code: i32,
+}
+
+fn no_exit_code() -> i32 {
+    -1
 }
 
 impl ProgressRow {
@@ -55,6 +92,9 @@ impl ProgressRow {
             state: StepState::Pending,
             attempts: 0,
             exit_code: -1,
+            rollback_state: RollbackState::NotStarted,
+            rollback_attempts: 0,
+            rollback_exit_code: -1,
         }
     }
 }
@@ -83,6 +123,10 @@ pub struct StepProgress {
     pub attempts: u16,
     pub exit_code: i32,
     pub blocked_by: Vec<String>,
+    pub has_rollback: bool,
+    pub rollback_state: RollbackState,
+    pub rollback_attempts: u16,
+    pub rollback_exit_code: i32,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -94,6 +138,7 @@ pub struct CheckpointPreview {
     pub directory: String,
     pub shell: String,
     pub states: Vec<StepState>,
+    pub rollback_states: Vec<RollbackState>,
     /// Hash of the exact saved bytes. A discard must present this value again.
     pub token: String,
 }
@@ -319,7 +364,7 @@ fn read_journal(path: &Path, name: &str) -> Result<(Journal, Vec<u8>), &'static 
     let journal: Journal = serde_json::from_slice(&bytes)
         .map_err(|_| "The runbook checkpoint is invalid or unsupported.")?;
     if journal.format != FORMAT
-        || journal.version != VERSION
+        || !matches!(journal.version, 1 | VERSION)
         || journal.name != name
         || journal.revision.len() != 64
         || !journal
@@ -334,10 +379,12 @@ fn read_journal(path: &Path, name: &str) -> Result<(Journal, Vec<u8>), &'static 
         || !Path::new(&journal.shell).is_absolute()
         || journal.states.is_empty()
         || journal.states.len() > super::MAX_STEPS
-        || journal
-            .states
-            .iter()
-            .any(|state| state.attempts > 1000 || state.exit_code < -1)
+        || journal.states.iter().any(|state| {
+            state.attempts > 1000
+                || state.exit_code < -1
+                || state.rollback_attempts > 1000
+                || state.rollback_exit_code < -1
+        })
         || (!journal.input_digest.is_empty()
             && (journal.input_digest.len() != 64
                 || !journal
@@ -482,10 +529,12 @@ impl Execution {
         let lock = acquire_lock(&path)?;
 
         let mut recovered = false;
+        let mut needs_migration = false;
         let mut checkpoint_digest = String::new();
         let (run_id, states, saved_input_digest) = if path.exists() || path.is_symlink() {
             let (journal, bytes) = read_journal(&path, &runbook.name)?;
             checkpoint_digest = digest(&bytes);
+            needs_migration = journal.version < VERSION;
             if journal.revision != revision
                 || journal.directory != directory.to_string_lossy()
                 || journal.shell != shell.to_string_lossy()
@@ -507,6 +556,10 @@ impl Execution {
             for row in &mut states {
                 if matches!(row.state, StepState::Running | StepState::Awaiting) {
                     row.state = StepState::Uncertain;
+                    recovered = true;
+                }
+                if row.rollback_state == RollbackState::Running {
+                    row.rollback_state = RollbackState::Uncertain;
                     recovered = true;
                 }
             }
@@ -545,7 +598,7 @@ impl Execution {
         };
         // Saving on open durably records recovery as uncertain before any UI
         // action can offer retry or completion.
-        if recovered || !execution.journal_path.exists() {
+        if recovered || needs_migration || !execution.journal_path.exists() {
             execution.persist_with_input_digest(&saved_input_digest)?;
         }
         Ok((execution, recovered))
@@ -636,6 +689,10 @@ impl Execution {
                     attempts: row.attempts,
                     exit_code: row.exit_code,
                     blocked_by,
+                    has_rollback: step.rollback.is_some(),
+                    rollback_state: row.rollback_state,
+                    rollback_attempts: row.rollback_attempts,
+                    rollback_exit_code: row.rollback_exit_code,
                 }
             })
             .collect()
@@ -730,6 +787,142 @@ impl Execution {
         self.set_state(index, StepState::Uncertain, -1)
     }
 
+    /// Save a rollback intent before launching its command.
+    pub fn begin_rollback(&mut self, index: usize) -> Result<(), &'static str> {
+        let step = self
+            .runbook
+            .steps
+            .get(index)
+            .ok_or("The selected runbook step no longer exists.")?;
+        if step.kind != StepKind::Command || step.rollback.is_none() {
+            return Err("The selected command step has no rollback command.");
+        }
+        let row = self
+            .states
+            .get(index)
+            .ok_or("The selected runbook step no longer exists.")?;
+        if !self.healthy
+            || !matches!(
+                row.state,
+                StepState::Done | StepState::Failed | StepState::Uncertain | StepState::Awaiting
+            )
+            || !matches!(
+                row.rollback_state,
+                RollbackState::NotStarted | RollbackState::Pending
+            )
+        {
+            return Err("Review the command and rollback state before starting compensation.");
+        }
+        if row.rollback_attempts >= 1000 {
+            return Err("Runbook rollback attempt limit reached.");
+        }
+        let old = self.states[index].clone();
+        self.states[index].rollback_state = RollbackState::Running;
+        self.states[index].rollback_attempts += 1;
+        self.states[index].rollback_exit_code = -1;
+        if let Err(error) = self.persist() {
+            self.states[index] = old;
+            return Err(error);
+        }
+        Ok(())
+    }
+
+    pub fn finish_rollback(&mut self, index: usize, exit_code: i32) -> Result<(), &'static str> {
+        if self
+            .states
+            .get(index)
+            .is_none_or(|row| row.rollback_state != RollbackState::Running)
+        {
+            return Err("The selected rollback is not running.");
+        }
+        self.set_rollback_state(
+            index,
+            if exit_code == 0 {
+                RollbackState::Done
+            } else {
+                RollbackState::Failed
+            },
+            exit_code.max(-1),
+        )
+    }
+
+    pub fn fail_rollback(&mut self, index: usize) -> Result<(), &'static str> {
+        if self
+            .states
+            .get(index)
+            .is_none_or(|row| row.rollback_state != RollbackState::Running)
+        {
+            return Err("The selected rollback is not running.");
+        }
+        self.set_rollback_state(index, RollbackState::Failed, -1)
+    }
+
+    pub fn mark_rollback_uncertain(&mut self, index: usize) -> Result<(), &'static str> {
+        if self
+            .states
+            .get(index)
+            .is_none_or(|row| row.rollback_state != RollbackState::Running)
+        {
+            return Err("The selected rollback is not running.");
+        }
+        self.set_rollback_state(index, RollbackState::Uncertain, -1)
+    }
+
+    pub fn resolve_rollback(&mut self, index: usize, decision: &str) -> Result<(), &'static str> {
+        let row = self
+            .states
+            .get(index)
+            .ok_or("The selected runbook step no longer exists.")?;
+        let next = match decision {
+            "retry"
+                if matches!(
+                    row.rollback_state,
+                    RollbackState::Failed | RollbackState::Uncertain
+                ) =>
+            {
+                RollbackState::Pending
+            }
+            "done"
+                if matches!(
+                    row.rollback_state,
+                    RollbackState::Failed | RollbackState::Uncertain
+                ) =>
+            {
+                RollbackState::Done
+            }
+            "skip"
+                if matches!(
+                    row.rollback_state,
+                    RollbackState::Failed | RollbackState::Uncertain
+                ) =>
+            {
+                RollbackState::Skipped
+            }
+            _ => return Err("Review the current rollback state before resolving it."),
+        };
+        self.set_rollback_state(index, next, row.rollback_exit_code)
+    }
+
+    fn set_rollback_state(
+        &mut self,
+        index: usize,
+        state: RollbackState,
+        exit_code: i32,
+    ) -> Result<(), &'static str> {
+        let row = self
+            .states
+            .get_mut(index)
+            .ok_or("The selected runbook step no longer exists.")?;
+        let old = row.clone();
+        row.rollback_state = state;
+        row.rollback_exit_code = exit_code;
+        if let Err(error) = self.persist() {
+            self.states[index] = old;
+            return Err(error);
+        }
+        Ok(())
+    }
+
     pub fn resolve(&mut self, index: usize, decision: &str) -> Result<(), &'static str> {
         let row = self
             .states
@@ -804,6 +997,39 @@ impl Execution {
         if step.kind != StepKind::Command || index >= self.states.len() {
             return Err("Select a command step to execute.");
         }
+        self.invocation_for_text(step, &step.text, step.timeout_seconds)
+    }
+
+    pub fn rollback_command(&self, index: usize) -> Result<&str, &'static str> {
+        let step = self
+            .runbook
+            .steps
+            .get(index)
+            .ok_or("The selected runbook step no longer exists.")?;
+        if step.kind != StepKind::Command {
+            return Err("Rollback is available only for command steps.");
+        }
+        step.rollback
+            .as_deref()
+            .ok_or("The selected command step has no rollback command.")
+    }
+
+    pub fn rollback_invocation(&self, index: usize) -> Result<CommandInvocation, &'static str> {
+        let step = self
+            .runbook
+            .steps
+            .get(index)
+            .ok_or("The selected runbook step no longer exists.")?;
+        let rollback = self.rollback_command(index)?;
+        self.invocation_for_text(step, rollback, step.rollback_timeout_seconds)
+    }
+
+    fn invocation_for_text(
+        &self,
+        step: &Step,
+        text: &str,
+        timeout_seconds: Option<u16>,
+    ) -> Result<CommandInvocation, &'static str> {
         if canonical_directory(&self.directory)? != self.directory
             || fs::canonicalize(&self.shell)
                 .map_err(|_| "The reviewed shell is no longer available.")?
@@ -823,12 +1049,10 @@ impl Execution {
         }
         Ok(CommandInvocation {
             program: self.shell.clone(),
-            args: shell_args(&self.shell, &step.text),
+            args: shell_args(&self.shell, text),
             directory: self.directory.clone(),
             environment: env,
-            timeout: step
-                .timeout_seconds
-                .map(|seconds| Duration::from_secs(seconds as u64)),
+            timeout: timeout_seconds.map(|seconds| Duration::from_secs(seconds as u64)),
         })
     }
 
@@ -851,6 +1075,7 @@ impl Execution {
                 directory: String::new(),
                 shell: String::new(),
                 states: Vec::new(),
+                rollback_states: Vec::new(),
                 token: String::new(),
             }));
         }
@@ -864,6 +1089,7 @@ impl Execution {
                 directory: String::new(),
                 shell: String::new(),
                 states: Vec::new(),
+                rollback_states: Vec::new(),
                 token: digest(&bytes),
             }));
         }
@@ -875,7 +1101,12 @@ impl Execution {
                 revision: journal.revision,
                 directory: journal.directory,
                 shell: journal.shell,
-                states: journal.states.into_iter().map(|row| row.state).collect(),
+                states: journal.states.iter().map(|row| row.state).collect(),
+                rollback_states: journal
+                    .states
+                    .into_iter()
+                    .map(|row| row.rollback_state)
+                    .collect(),
                 token: digest(&bytes),
             })),
             Err(_) => Ok(Some(CheckpointPreview {
@@ -886,6 +1117,7 @@ impl Execution {
                 directory: String::new(),
                 shell: String::new(),
                 states: Vec::new(),
+                rollback_states: Vec::new(),
                 token: digest(&bytes),
             })),
         }

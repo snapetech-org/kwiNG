@@ -4656,6 +4656,7 @@ fn native_transfer_progress_status(progress: RemoteTransferProgress) -> String {
 #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
 struct NativeRunbookWorker {
     index: usize,
+    rollback: bool,
     cancel: std::sync::Arc<std::sync::atomic::AtomicBool>,
     receiver: std::sync::mpsc::Receiver<NativeRunbookWorkerResult>,
 }
@@ -4733,6 +4734,8 @@ fn refresh_native_runbook_ui(window: &MainWindow, state: &Rc<RefCell<NativeRunbo
         );
         window.set_runbook_execution_selected_step(-1);
         window.set_runbook_execution_selected_kind(-1);
+        window.set_runbook_execution_has_rollback(false);
+        window.set_runbook_execution_rollback_reviewed(false);
         window.set_runbook_execution_command("".into());
         return;
     };
@@ -4746,6 +4749,8 @@ fn refresh_native_runbook_ui(window: &MainWindow, state: &Rc<RefCell<NativeRunbo
             state: format!("{:?}", row.state).to_lowercase().into(),
             exit_code: row.exit_code,
             blocked_by: row.blocked_by.join(", ").into(),
+            has_rollback: row.has_rollback,
+            rollback_state: row.rollback_state.label().into(),
         })
         .collect::<Vec<_>>();
     window.set_runbook_execution_step_rows(Rc::new(slint::VecModel::from(rows)).into());
@@ -4757,12 +4762,15 @@ fn refresh_native_runbook_ui(window: &MainWindow, state: &Rc<RefCell<NativeRunbo
     let Some(index) = selected else {
         window.set_runbook_execution_selected_step(-1);
         window.set_runbook_execution_selected_kind(-1);
+        window.set_runbook_execution_has_rollback(false);
+        window.set_runbook_execution_rollback_reviewed(false);
         window.set_runbook_execution_command("".into());
         return;
     };
     let step = &execution.runbook().steps[index];
     window.set_runbook_execution_selected_step(index.min(i32::MAX as usize) as i32);
     window.set_runbook_execution_selected_kind(crate::runbooks::kind_index(step.kind));
+    window.set_runbook_execution_has_rollback(step.rollback.is_some());
     window.set_runbook_execution_command(step.text.clone().into());
 }
 
@@ -4903,8 +4911,15 @@ fn install_native_runbook_execution_callbacks(
                         .iter()
                         .filter(|state| **state == StepState::Uncertain)
                         .count();
+                    let uncertain_rollbacks = record
+                        .rollback_states
+                        .iter()
+                        .filter(|state| {
+                            **state == crate::runbooks::execution::RollbackState::Uncertain
+                        })
+                        .count();
                     format!(
-                        "Saved binding: recipe revision {} · directory {} · shell {} · {} step(s), {uncertain} uncertain",
+                        "Saved binding: recipe revision {} · directory {} · shell {} · {} step(s), {uncertain} uncertain step(s), {uncertain_rollbacks} uncertain rollback(s)",
                         &record.revision[..12],
                         record.directory,
                         record.shell,
@@ -5024,7 +5039,21 @@ fn install_native_runbook_execution_callbacks(
                 window.set_runbook_execution_checkpoint_exists(true);
                 window.set_runbook_execution_checkpoint_valid(record.valid);
                 window.set_runbook_execution_checkpoint_summary(if record.valid {
-                    format!("Existing checkpoint: {} step(s)", record.states.len()).into()
+                    let uncertain = record
+                        .states
+                        .iter()
+                        .filter(|state| **state == StepState::Uncertain)
+                        .count();
+                    let uncertain_rollbacks = record
+                        .rollback_states
+                        .iter()
+                        .filter(|state| **state == crate::runbooks::execution::RollbackState::Uncertain)
+                        .count();
+                    format!(
+                        "Existing checkpoint: {} step(s), {uncertain} uncertain step(s), {uncertain_rollbacks} uncertain rollback(s)",
+                        record.states.len()
+                    )
+                    .into()
                 } else {
                     "Existing checkpoint is unreadable and must be archived.".into()
                 });
@@ -5050,13 +5079,74 @@ fn install_native_runbook_execution_callbacks(
         let mut state = select_state.borrow_mut();
         state.selected_index = Some(index);
         state.output.clear();
-        if let Some(execution) = state.execution.as_ref()
-            && let Some(step) = execution.runbook().steps.get(index)
-            && let Some(window) = select_window.upgrade()
-        {
-            window.set_runbook_execution_command(step.text.clone().into());
-            window.set_runbook_execution_selected_kind(crate::runbooks::kind_index(step.kind));
+        if let Some(window) = select_window.upgrade() {
             window.set_runbook_execution_output("".into());
+            window.set_runbook_execution_rollback_reviewed(false);
+            if let Some(execution) = state.execution.as_ref()
+                && let Some(step) = execution.runbook().steps.get(index)
+            {
+                window.set_runbook_execution_command(step.text.clone().into());
+                window.set_runbook_execution_selected_kind(crate::runbooks::kind_index(step.kind));
+                window.set_runbook_execution_has_rollback(step.rollback.is_some());
+            } else {
+                window.set_runbook_execution_has_rollback(false);
+            }
+        }
+    });
+
+    let rollback_review_state = Rc::clone(&state);
+    let rollback_review_workspace = Rc::clone(workspace);
+    let rollback_review_window = window.as_weak();
+    window.on_review_runbook_rollback(move |index| {
+        let Ok(index) = usize::try_from(index) else {
+            return "".into();
+        };
+        let workspace = rollback_review_workspace.borrow();
+        if !native_runbook_context(&workspace) {
+            set_native_runbook_status(
+                &rollback_review_window,
+                &rollback_review_state,
+                "Rollback review requires the same eligible local shell context.",
+            );
+            return "".into();
+        }
+        let result = {
+            let state = rollback_review_state.borrow();
+            if let Some(execution) = state.execution.as_ref() {
+                let current = state.session_id == Some(workspace.active_id())
+                    && crate::runbooks::list().ok().is_some_and(|items| {
+                        items.iter().any(|item| {
+                            item.name == execution.runbook().name
+                                && crate::runbooks::revision(item).as_deref()
+                                    == Some(execution.revision())
+                        })
+                    });
+                if current {
+                    execution.rollback_command(index).map(str::to_owned)
+                } else {
+                    Err("The active shell or saved recipe revision changed. Review it again.")
+                }
+            } else {
+                Err("Open a reviewed checkpoint before reviewing a rollback.")
+            }
+        };
+        match result {
+            Ok(command) => {
+                rollback_review_state.borrow_mut().output.clear();
+                if let Some(window) = rollback_review_window.upgrade() {
+                    window.set_runbook_execution_output("".into());
+                }
+                set_native_runbook_status(
+                    &rollback_review_window,
+                    &rollback_review_state,
+                    "Review this rollback command. It runs only after a separate confirmation.",
+                );
+                command.into()
+            }
+            Err(error) => {
+                set_native_runbook_status(&rollback_review_window, &rollback_review_state, error);
+                "".into()
+            }
         }
     });
 
@@ -5140,7 +5230,12 @@ fn install_native_runbook_execution_callbacks(
                         });
                     }) {
                         Ok(_) => {
-                            state.worker = Some(NativeRunbookWorker { index, cancel, receiver });
+                            state.worker = Some(NativeRunbookWorker {
+                                index,
+                                rollback: false,
+                                cancel,
+                                receiver,
+                            });
                             state.status = format!("Wait step running for {seconds} seconds.");
                         }
                         Err(_) => {
@@ -5167,7 +5262,12 @@ fn install_native_runbook_execution_callbacks(
                         let _ = sender.send(NativeRunbookWorkerResult::Command(result));
                     }) {
                         Ok(_) => {
-                            state.worker = Some(NativeRunbookWorker { index, cancel, receiver });
+                            state.worker = Some(NativeRunbookWorker {
+                                index,
+                                rollback: false,
+                                cancel,
+                                receiver,
+                            });
                             state.status = "Command launched in a separate local process. Inspect output and effects before resolving failures.".into();
                             state.output.clear();
                         }
@@ -5180,6 +5280,116 @@ fn install_native_runbook_execution_callbacks(
             }
         }
         if let Some(window) = run_window.upgrade() { refresh_native_runbook_ui(&window, &run_state); }
+    });
+
+    let rollback_state = Rc::clone(&state);
+    let rollback_workspace = Rc::clone(workspace);
+    let rollback_window = window.as_weak();
+    window.on_run_runbook_rollback(move |index, reviewed_text| {
+        let Ok(index) = usize::try_from(index) else {
+            return;
+        };
+        if reviewed_text.is_empty() {
+            set_native_runbook_status(
+                &rollback_window,
+                &rollback_state,
+                "Review the rollback command before running it.",
+            );
+            return;
+        }
+        if rollback_state.borrow().worker.is_some() {
+            set_native_runbook_status(
+                &rollback_window,
+                &rollback_state,
+                "Wait for the active step before starting a rollback.",
+            );
+            return;
+        }
+        let workspace_snapshot = rollback_workspace.borrow();
+        if !native_runbook_context(&workspace_snapshot) {
+            drop(workspace_snapshot);
+            set_native_runbook_status(
+                &rollback_window,
+                &rollback_state,
+                "Rollback execution requires the same eligible local shell context.",
+            );
+            return;
+        }
+        let active_id = workspace_snapshot.active_id();
+        drop(workspace_snapshot);
+        let result = {
+            let mut state = rollback_state.borrow_mut();
+            let session_matches = state.session_id == Some(active_id);
+            if let Some(execution) = state.execution.as_mut() {
+                let current = session_matches
+                    && crate::runbooks::list().ok().is_some_and(|items| {
+                        items.iter().any(|item| {
+                            item.name == execution.runbook().name
+                                && crate::runbooks::revision(item).as_deref()
+                                    == Some(execution.revision())
+                        })
+                    });
+                if !current {
+                    Err("The active shell or saved recipe revision changed. Review it again.")
+                } else {
+                    (|| {
+                        if execution.rollback_command(index)? != reviewed_text.as_str() {
+                            return Err("The rollback command changed after review.");
+                        }
+                        let invocation = execution.rollback_invocation(index)?;
+                        execution.begin_rollback(index)?;
+                        Ok(invocation)
+                    })()
+                }
+            } else {
+                Err("Open a reviewed checkpoint before running a rollback.")
+            }
+        };
+        let invocation = match result {
+            Ok(invocation) => invocation,
+            Err(error) => {
+                set_native_runbook_status(&rollback_window, &rollback_state, error);
+                return;
+            }
+        };
+        let cancel = Arc::new(AtomicBool::new(false));
+        let worker_cancel = Arc::clone(&cancel);
+        let (sender, receiver) = mpsc::channel();
+        match std::thread::Builder::new()
+            .name("kwing-runbook-rollback".into())
+            .spawn(move || {
+                let result = invocation.run(&worker_cancel).map_err(str::to_owned);
+                let _ = sender.send(NativeRunbookWorkerResult::Command(result));
+            })
+        {
+            Ok(_) => {
+                let mut state = rollback_state.borrow_mut();
+                state.selected_index = Some(index);
+                state.output.clear();
+                state.status = "Reviewed rollback command launched. Inspect output and effects before resolving it.".into();
+                state.worker = Some(NativeRunbookWorker {
+                    index,
+                    rollback: true,
+                    cancel,
+                    receiver,
+                });
+            }
+            Err(_) => {
+                if let Some(execution) = rollback_state.borrow_mut().execution.as_mut() {
+                    let _ = execution.fail_rollback(index);
+                }
+                set_native_runbook_status(
+                    &rollback_window,
+                    &rollback_state,
+                    "Could not start the rollback worker.",
+                );
+            }
+        }
+        if let Some(window) = rollback_window.upgrade() {
+            refresh_native_runbook_ui(&window, &rollback_state);
+            window.set_runbook_execution_command(reviewed_text);
+            window.set_runbook_execution_rollback_reviewed(false);
+        }
     });
 
     let resolve_state = Rc::clone(&state);
@@ -5200,6 +5410,28 @@ fn install_native_runbook_execution_callbacks(
         drop(state);
         if let Some(window) = resolve_window.upgrade() {
             refresh_native_runbook_ui(&window, &resolve_state);
+        }
+    });
+
+    let rollback_resolve_state = Rc::clone(&state);
+    let rollback_resolve_window = window.as_weak();
+    window.on_resolve_runbook_rollback(move |index, decision| {
+        let Ok(index) = usize::try_from(index) else {
+            return;
+        };
+        let mut state = rollback_resolve_state.borrow_mut();
+        if state.worker.is_some() {
+            state.status = "Wait for the rollback to stop before resolving it.".into();
+        } else if let Some(execution) = state.execution.as_mut() {
+            state.status = match execution.resolve_rollback(index, decision.as_str()) {
+                Ok(()) => "Rollback resolution recorded. No additional command ran.".into(),
+                Err(error) => error.into(),
+            };
+        }
+        drop(state);
+        if let Some(window) = rollback_resolve_window.upgrade() {
+            window.set_runbook_execution_rollback_reviewed(false);
+            refresh_native_runbook_ui(&window, &rollback_resolve_state);
         }
     });
 
@@ -5312,9 +5544,10 @@ fn poll_native_runbook_execution(
             .worker
             .as_ref()
             .and_then(|worker| match worker.receiver.try_recv() {
-                Ok(result) => Some((worker.index, result)),
+                Ok(result) => Some((worker.index, worker.rollback, result)),
                 Err(std::sync::mpsc::TryRecvError::Disconnected) => Some((
                     worker.index,
+                    worker.rollback,
                     NativeRunbookWorkerResult::Command(Err(
                         "The runbook worker stopped unexpectedly.".into(),
                     )),
@@ -5322,7 +5555,7 @@ fn poll_native_runbook_execution(
                 Err(std::sync::mpsc::TryRecvError::Empty) => None,
             })
     };
-    let Some((index, result)) = completed else {
+    let Some((index, rollback, result)) = completed else {
         return;
     };
     let mut state = controller.borrow_mut();
@@ -5346,24 +5579,46 @@ fn poll_native_runbook_execution(
                     },
                     outcome.stderr,
                 );
-                let finish = if outcome.output_incomplete {
-                    execution.mark_uncertain(index)
-                } else if outcome.timed_out || outcome.cancelled {
-                    execution.fail_step(index)
+                if rollback {
+                    let finish = if outcome.output_incomplete {
+                        execution.mark_rollback_uncertain(index)
+                    } else if outcome.timed_out || outcome.cancelled {
+                        execution.fail_rollback(index)
+                    } else {
+                        execution.finish_rollback(index, outcome.exit_code)
+                    };
+                    *status = match finish {
+                        Ok(()) if outcome.output_incomplete => "Rollback output remained open after its owned process group ended. Rollback state is uncertain; inspect detached descendants and effects.".into(),
+                        Ok(()) if outcome.timed_out => "Rollback reached its reviewed timeout. Inspect effects before retrying or resolving.".into(),
+                        Ok(()) if outcome.cancelled => "Rollback was stopped. Its side effects may be partial; inspect before resolving.".into(),
+                        Ok(()) if outcome.exit_code == 0 => "Rollback finished with exit code 0.".into(),
+                        Ok(()) => format!("Rollback finished with exit code {}. Inspect effects before retrying or resolving.", outcome.exit_code),
+                        Err(error) => error.into(),
+                    };
                 } else {
-                    execution.finish_step(index, outcome.exit_code)
-                };
-                *status = match finish {
-                    Ok(()) if outcome.output_incomplete => "Command output remained open after its owned process group ended. The step is uncertain; inspect for detached descendants before resolving it.".into(),
-                    Ok(()) if outcome.timed_out => "Command reached its reviewed timeout. Inspect effects before retrying or resolving.".into(),
-                    Ok(()) if outcome.cancelled => "Command was stopped. Its side effects may be partial; inspect before resolving.".into(),
-                    Ok(()) if outcome.exit_code == 0 => "Command finished with exit code 0.".into(),
-                    Ok(()) => format!("Command finished with exit code {}. Inspect effects before retrying or resolving.", outcome.exit_code),
-                    Err(error) => error.into(),
-                };
+                    let finish = if outcome.output_incomplete {
+                        execution.mark_uncertain(index)
+                    } else if outcome.timed_out || outcome.cancelled {
+                        execution.fail_step(index)
+                    } else {
+                        execution.finish_step(index, outcome.exit_code)
+                    };
+                    *status = match finish {
+                        Ok(()) if outcome.output_incomplete => "Command output remained open after its owned process group ended. The step is uncertain; inspect for detached descendants before resolving it.".into(),
+                        Ok(()) if outcome.timed_out => "Command reached its reviewed timeout. Inspect effects before retrying or resolving.".into(),
+                        Ok(()) if outcome.cancelled => "Command was stopped. Its side effects may be partial; inspect before resolving.".into(),
+                        Ok(()) if outcome.exit_code == 0 => "Command finished with exit code 0.".into(),
+                        Ok(()) => format!("Command finished with exit code {}. Inspect effects before retrying or resolving.", outcome.exit_code),
+                        Err(error) => error.into(),
+                    };
+                }
             }
             NativeRunbookWorkerResult::Command(Err(error)) => {
-                let _ = execution.fail_step(index);
+                if rollback {
+                    let _ = execution.fail_rollback(index);
+                } else {
+                    let _ = execution.fail_step(index);
+                }
                 *status = error;
                 output.clear();
             }

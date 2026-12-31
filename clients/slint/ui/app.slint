@@ -164,6 +164,8 @@ export struct RunbookExecutionStepRow {
     state: string,
     exit-code: int,
     blocked-by: string,
+    has-rollback: bool,
+    rollback-state: string,
 }
 
 export struct WorkspaceDivider {
@@ -570,6 +572,8 @@ export component MainWindow inherits Window {
     in-out property <string> runbook-execution-command: "";
     in-out property <string> runbook-execution-output: "";
     in-out property <int> runbook-execution-selected-kind: -1;
+    in-out property <bool> runbook-execution-has-rollback: false;
+    in-out property <bool> runbook-execution-rollback-reviewed: false;
     in-out property <[RunbookExecutionStepRow]> runbook-execution-step-rows: [];
     in-out property <int> runbook-execution-selected-step: -1;
     in-out property <string> runbook-execution-review-token: "";
@@ -597,6 +601,9 @@ export component MainWindow inherits Window {
     callback refresh-runbook-execution(string);
     callback select-runbook-execution-step(int);
     callback run-runbook-step(int);
+    callback review-runbook-rollback(int) -> string;
+    callback run-runbook-rollback(int, string);
+    callback resolve-runbook-rollback(int, string);
     callback resolve-runbook-step(int, string);
     callback cancel-runbook-step();
     callback release-runbook-execution();
@@ -630,6 +637,7 @@ export component MainWindow inherits Window {
             root.runbook-remove-token = "";
             root.runbook-execution-input-json = "{}";
             root.runbook-execution-review-token = "";
+            root.runbook-execution-rollback-reviewed = false;
             root.runbook-execution-discard-ready = false;
             root.runbook-count = root.refresh-runbook-count();
             root.refresh-runbook-execution(root.runbook-author-name);
@@ -3828,7 +3836,7 @@ export component MainWindow inherits Window {
                     max-height: 30px;
                 }
                 Rectangle {
-                    height: root.runbook-execution-open ? 185px : 142px;
+                    height: root.runbook-execution-open ? 230px : 142px;
                     background: root.raised-background;
                     border-color: root.border-color;
                     border-width: 1px;
@@ -3952,11 +3960,16 @@ export component MainWindow inherits Window {
                                 VerticalLayout {
                                     spacing: 2px;
                                     for step in root.runbook-execution-step-rows: Button {
-                                        text: @tr("{}. {} · {}", step.index + 1, step.label, step.state);
+                                        text: step.has-rollback
+                                            ? @tr("{}. {} · {} · rollback {}", step.index + 1, step.label, step.state, step.rollback-state)
+                                            : @tr("{}. {} · {}", step.index + 1, step.label, step.state);
                                         accessible-id: "runbooks-execution-step-" + step.index;
-                                        accessible-label: @tr("Step {}: {}, state {}", step.index + 1, step.label, step.state);
+                                        accessible-label: step.has-rollback
+                                            ? @tr("Step {}: {}, state {}, rollback state {}", step.index + 1, step.label, step.state, step.rollback-state)
+                                            : @tr("Step {}: {}, state {}", step.index + 1, step.label, step.state);
                                         clicked => {
                                             root.runbook-execution-selected-step = step.index;
+                                            root.runbook-execution-rollback-reviewed = false;
                                             root.select-runbook-execution-step(step.index);
                                         }
                                     }
@@ -4000,17 +4013,80 @@ export component MainWindow inherits Window {
                                     }
                                 }
                             }
-                            Text {
-                                text: root.runbook-execution-command.is-empty
-                                    ? root.runbook-execution-status
-                                    : root.runbook-execution-command;
-                                color: root.secondary-text;
-                                font-family: "monospace";
-                                font-size: 11px;
-                                wrap: word-wrap;
-                                max-height: 24px;
-                                accessible-role: text;
-                                accessible-label: @tr("Selected runbook step text");
+                            HorizontalLayout {
+                                spacing: 3px;
+                                Button {
+                                    text: @tr("Review rollback");
+                                    visible: root.runbook-execution-has-rollback;
+                                    enabled: !root.runbook-execution-busy;
+                                    accessible-id: "runbooks-execution-review-rollback";
+                                    clicked => {
+                                        let command = root.review-runbook-rollback(root.runbook-execution-selected-step);
+                                        if !command.is-empty {
+                                            root.runbook-execution-command = command;
+                                            root.runbook-execution-rollback-reviewed = true;
+                                        }
+                                    }
+                                }
+                                Button {
+                                    text: @tr("Run reviewed rollback");
+                                    visible: root.runbook-execution-has-rollback;
+                                    enabled: root.runbook-execution-rollback-reviewed && !root.runbook-execution-busy;
+                                    accessible-id: "runbooks-execution-run-rollback";
+                                    clicked => {
+                                        root.run-runbook-rollback(
+                                            root.runbook-execution-selected-step,
+                                            root.runbook-execution-command,
+                                        );
+                                        root.runbook-execution-rollback-reviewed = false;
+                                    }
+                                }
+                                Button {
+                                    text: @tr("Mark rollback done");
+                                    visible: root.runbook-execution-has-rollback;
+                                    enabled: !root.runbook-execution-busy;
+                                    accessible-id: "runbooks-execution-rollback-done";
+                                    clicked => {
+                                        root.runbook-execution-rollback-reviewed = false;
+                                        root.resolve-runbook-rollback(root.runbook-execution-selected-step, "done");
+                                    }
+                                }
+                                Button {
+                                    text: @tr("Retry rollback");
+                                    visible: root.runbook-execution-has-rollback;
+                                    enabled: !root.runbook-execution-busy;
+                                    accessible-id: "runbooks-execution-rollback-retry";
+                                    clicked => {
+                                        root.runbook-execution-rollback-reviewed = false;
+                                        root.resolve-runbook-rollback(root.runbook-execution-selected-step, "retry");
+                                    }
+                                }
+                                Button {
+                                    text: @tr("Skip rollback");
+                                    visible: root.runbook-execution-has-rollback;
+                                    enabled: !root.runbook-execution-busy;
+                                    accessible-id: "runbooks-execution-rollback-skip";
+                                    clicked => {
+                                        root.runbook-execution-rollback-reviewed = false;
+                                        root.resolve-runbook-rollback(root.runbook-execution-selected-step, "skip");
+                                    }
+                                }
+                            }
+                            ScrollView {
+                                height: 36px;
+                                vertical-scrollbar-policy: ScrollBarPolicy.as-needed;
+                                horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+                                Text {
+                                    text: root.runbook-execution-command.is-empty
+                                        ? root.runbook-execution-status
+                                        : root.runbook-execution-command;
+                                    color: root.secondary-text;
+                                    font-family: "monospace";
+                                    font-size: 11px;
+                                    wrap: word-wrap;
+                                    accessible-role: text;
+                                    accessible-label: @tr("Selected runbook step or reviewed rollback text");
+                                }
                             }
                             runbook-execution-output-editor := TextEdit {
                                 text <=> root.runbook-execution-output;

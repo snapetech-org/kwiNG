@@ -253,7 +253,10 @@ and cancelled steps also require an explicit resolution. Releasing a
 checkpoint leaves its progress on the device; discarding it requires reviewing
 the exact checkpoint first. Browser, TV and mobile clients continue to author
 and transfer definitions but do not execute them. Automatic sequences,
-parallel execution and rollback are not available in the Slint executor yet.
+parallel execution are not available in the Slint executor yet. A command
+step's rollback can be reviewed and started separately after the main step has
+finished or needs manual resolution. Rollback attempts have their own saved
+state; interrupted rollback work becomes uncertain and never retries itself.
 Cancellation terminates the runner-owned Unix process group or Windows job.
 If a Unix command deliberately detaches a descendant that keeps an output pipe
 open, the executor stops waiting after a bounded drain period and marks the
