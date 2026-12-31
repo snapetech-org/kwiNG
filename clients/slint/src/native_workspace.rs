@@ -336,6 +336,7 @@ fn refresh_saved_workspace_sets(window: &MainWindow) {
 
 pub struct NativeTab {
     pub id: i32,
+    pub session_generation: u64,
     pub title: String,
     pub transport: Option<Box<dyn SessionTransport>>,
     pub terminal: TerminalCore,
@@ -356,6 +357,7 @@ impl NativeTab {
     ) -> Self {
         Self {
             id,
+            session_generation: 0,
             title,
             transport,
             terminal: TerminalCore::new_with_theme(size.0, size.1, theme),
@@ -415,6 +417,7 @@ impl NativeTab {
         size: (u16, u16),
         theme: &str,
     ) {
+        self.session_generation = self.session_generation.wrapping_add(1);
         if let Some(mut old) = self.transport.take() {
             old.close();
         }
@@ -2635,12 +2638,12 @@ fn run_with_layout(
     let key_workspace = Rc::clone(&workspace);
     let encode_workspace = Rc::clone(&workspace);
     let input_window = window.as_weak();
-    let send = Rc::new(move |bytes: &[u8]| {
+    let send_result = Rc::new(move |bytes: &[u8]| {
         let Some(window) = input_window.upgrade() else {
-            return;
+            return false;
         };
         if bytes.is_empty() || window.get_connection_panel_visible() || window.get_connecting() {
-            return;
+            return false;
         }
         let sent = key_workspace
             .borrow_mut()
@@ -2658,9 +2661,52 @@ fn run_with_layout(
         } else {
             "Input not sent · check the connection and retry".into()
         });
+        sent
     });
+    let send_result_for_input = Rc::clone(&send_result);
+    let send = Rc::new(move |bytes: &[u8]| {
+        let _ = send_result_for_input(bytes);
+    });
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    let terminal_runbook_context = {
+        let route_workspace = Rc::clone(&workspace);
+        Rc::new(move || {
+            let workspace = route_workspace.borrow();
+            let tab = workspace.active();
+            if !tab.connected()
+                || tab.private_session
+                || tab.terminal.is_alternate_screen()
+                || tab.terminal.context.boundary()
+                || tab.terminal.context.requested()
+            {
+                return None;
+            }
+            let details = tab.ssh_reconnect.as_ref()?;
+            if details.private_session {
+                return None;
+            }
+            Some((
+                format!(
+                    "{}\n{}\n{}\n{}\n{}",
+                    details.gateway_url.as_deref().unwrap_or(""),
+                    details.host,
+                    details.port,
+                    details.username,
+                    details.expected_fingerprint
+                ),
+                format!("native:{}:{}", tab.id, tab.session_generation),
+            ))
+        })
+    };
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    let terminal_runbook_state = {
+        let context: Rc<dyn Fn() -> Option<(String, String)>> = terminal_runbook_context.clone();
+        crate::runbooks::terminal_execution::install_callbacks(window, context)
+    };
     let literal = send.clone();
-    window.on_send_text(move |text| literal(text.as_str().as_bytes()));
+    window.on_send_text(move |text| {
+        literal(text.as_str().as_bytes());
+    });
     let image_window = window.as_weak();
     let image_workspace = Rc::clone(&workspace);
     #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
@@ -2772,6 +2818,8 @@ fn run_with_layout(
     let request_paste_pending = Rc::clone(&pending_paste);
     let request_paste_send = Rc::clone(&send);
     let request_paste_window = window.as_weak();
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    let request_runbook_state = Rc::clone(&terminal_runbook_state);
     window.on_request_terminal_paste(move |text| {
         let Some(window) = request_paste_window.upgrade() else {
             return;
@@ -2780,15 +2828,20 @@ fn run_with_layout(
             return;
         }
         let pasted = Zeroizing::new(text.to_string());
+        #[cfg(any(target_os = "android", target_os = "ios"))]
+        let force_review =
+            crate::runbooks::terminal_execution::has_pending_send(&request_runbook_state);
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        let force_review = false;
         match crate::paste::assess(&pasted) {
             crate::paste::PasteAssessment::Empty => {}
-            crate::paste::PasteAssessment::Send => {
+            crate::paste::PasteAssessment::Send if !force_review => {
                 let target = request_target();
                 if let Some(bytes) = crate::paste::Review::new(target, pasted).encode(target) {
                     request_paste_send(&bytes);
                 }
             }
-            crate::paste::PasteAssessment::Review => {
+            crate::paste::PasteAssessment::Send | crate::paste::PasteAssessment::Review => {
                 let mut pending = request_paste_pending.borrow_mut();
                 if pending.is_some() {
                     return;
@@ -2803,8 +2856,14 @@ fn run_with_layout(
         }
     });
     let confirm_paste_pending = Rc::clone(&pending_paste);
-    let confirm_paste_send = Rc::clone(&send);
+    let confirm_paste_send = Rc::clone(&send_result);
     let confirm_paste_window = window.as_weak();
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    let confirm_runbook_state = Rc::clone(&terminal_runbook_state);
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    let confirm_runbook_context = Rc::clone(&terminal_runbook_context);
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    let confirm_runbook_workspace = Rc::clone(&workspace);
     window.on_confirm_terminal_paste(move || {
         let Some(window) = confirm_paste_window.upgrade() else {
             confirm_paste_pending.borrow_mut().take();
@@ -2814,14 +2873,58 @@ fn run_with_layout(
             return;
         };
         window.set_terminal_paste_text("".into());
-        if window.get_input_ready() && let Some(bytes) = text.encode(paste_target()) {
-            confirm_paste_send(&bytes);
+        #[cfg(any(target_os = "android", target_os = "ios"))]
+        let current_context = confirm_runbook_context();
+        #[cfg(any(target_os = "android", target_os = "ios"))]
+        let current_route = current_context.as_ref().map(|(route, _)| route.as_str());
+        #[cfg(any(target_os = "android", target_os = "ios"))]
+        let current_session = current_context.as_ref().map(|(_, session)| session.as_str());
+        #[cfg(any(target_os = "android", target_os = "ios"))]
+        let session_matches = crate::runbooks::terminal_execution::pending_send_matches_context(
+            &confirm_runbook_state, current_route, current_session,
+        );
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        let session_matches = true;
+        let send_result = if window.get_input_ready() && session_matches && let Some(bytes) = text.encode(paste_target()) {
+            #[cfg(any(target_os = "android", target_os = "ios"))]
+            {
+                let mut send_bytes = bytes;
+                if crate::runbooks::terminal_execution::has_pending_send(&confirm_runbook_state) {
+                    let enter = confirm_runbook_workspace.borrow_mut().active_mut().terminal.encode_key("", "enter", false, false, false);
+                    send_bytes.extend_from_slice(&enter);
+                }
+                confirm_paste_send(&send_bytes)
+            }
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
+            { confirm_paste_send(&bytes) }
         } else {
             window.set_status("Paste canceled. The session, privileges or paste mode changed, or no safe text remains.".into());
-        }
+            false
+        };
+        #[cfg(any(target_os = "android", target_os = "ios"))]
+        crate::runbooks::terminal_execution::finish_pending_send(
+            &window, &confirm_runbook_state, send_result, current_route, current_session,
+        );
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        let _ = send_result;
         window.invoke_dismiss_terminal_paste_review();
     });
     let cancel_paste_pending = Rc::clone(&pending_paste);
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    let cancel_runbook_state = Rc::clone(&terminal_runbook_state);
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    let cancel_runbook_window = window.as_weak();
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    window.on_cancel_terminal_paste(move || {
+        cancel_paste_pending.borrow_mut().take();
+        if let Some(window) = cancel_runbook_window.upgrade() {
+            crate::runbooks::terminal_execution::cancel_pending_send(
+                &window,
+                &cancel_runbook_state,
+            );
+        }
+    });
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     window.on_cancel_terminal_paste(move || {
         cancel_paste_pending.borrow_mut().take();
     });

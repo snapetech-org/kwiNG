@@ -249,14 +249,27 @@ passed as `KWI_INPUT_NAME` environment variables and never interpolated into
 command text. Input values are not saved; a digest binds a checkpoint to the
 values entered when it was opened.
 
-The private checkpoint stores the recipe revision, directory, shell, run ID,
-and per-step states only. A running step recovered after interruption becomes
-**uncertain** and must be inspected before retry, completion, or skip. Failed
-and cancelled steps also require an explicit resolution. Releasing a
+The native private checkpoint stores the recipe revision, directory, shell,
+run ID and input digest, plus per-step state, attempt count, exit status,
+rollback state, rollback attempt count and rollback exit status. A running
+step recovered after interruption becomes **uncertain** and must be inspected
+before retry, completion, or skip. Failed and cancelled steps also require an
+explicit resolution. Releasing a
 checkpoint leaves its progress on the device; discarding it requires reviewing
-the exact checkpoint first. Browser, TV and mobile clients continue to author
-and transfer definitions but do not execute them. On native desktop, **Run
-ready commands in parallel** starts up to four unblocked command steps from an
+the exact checkpoint first. Browser, TV and mobile clients can open a separate
+terminal-assisted checkpoint for an active, authenticated, non-private SSH
+session outside alternate-screen or elevated contexts. This journal stores the
+recipe revision, SSH-route digest, per-step and rollback states, and attempt
+counts; it does not store command text, targets, typed values or output. A
+selected command is checkpointed before the existing paste review shows it; confirmation pastes the
+text and sends the terminal's encoded Enter key. The terminal session generation
+and SSH route are rechecked before confirmation. A sent command stays awaiting
+manual resolution because the terminal cannot provide a trustworthy process
+exit status. Reconnects and tab switches invalidate pending paste review, and
+saved progress never causes a command to be resent. Terminal-assisted runs do
+not accept typed environment inputs, which remain available to the native
+desktop process runner. On native desktop, **Run ready commands in parallel**
+starts up to four unblocked command steps from an
 explicitly declared dependency graph as one batch; it does not schedule a
 later batch automatically. A command
 step's rollback can be reviewed and started separately after the main step has

@@ -564,6 +564,7 @@ export component MainWindow inherits Window {
     in-out property <bool> runbook-replace-matching: false;
     in-out property <bool> runbook-import-ready: false;
     in-out property <bool> runbook-execution-supported: false;
+    in-out property <bool> runbook-terminal-mode: false;
     in-out property <bool> runbook-execution-open: false;
     in-out property <bool> runbook-execution-busy: false;
     in-out property <bool> runbook-execution-sequence-active: false;
@@ -3851,7 +3852,7 @@ export component MainWindow inherits Window {
                         padding: 5px;
                         spacing: 3px;
                         if !root.runbook-execution-supported: Text {
-                            text: @tr("Execution is available on native desktop only. Browser, TV and mobile clients can still author and transfer definitions.");
+                            text: @tr("Runbook execution is unavailable on this target. You can still author and transfer definitions.");
                             color: root.secondary-text;
                             wrap: word-wrap;
                             vertical-stretch: 1;
@@ -3859,7 +3860,9 @@ export component MainWindow inherits Window {
                         if root.runbook-execution-supported && !root.runbook-execution-open: VerticalLayout {
                             spacing: 3px;
                             Text {
-                                text: @tr("Execution stays on this device. Each command needs an explicit step action; interrupted work is marked uncertain.");
+                                text: root.runbook-terminal-mode
+                                    ? @tr("Connect an authenticated SSH terminal. Each command needs a selected step and paste review; completion is manual, and reconnect never replays commands.")
+                                    : @tr("Execution stays on this device. Each command needs an explicit step action; interrupted work is marked uncertain.");
                                 color: root.secondary-text;
                                 font-size: 11px;
                                 wrap: word-wrap;
@@ -3868,6 +3871,7 @@ export component MainWindow inherits Window {
                                 spacing: 4px;
                                 LineEdit {
                                     horizontal-stretch: 1;
+                                    visible: !root.runbook-terminal-mode;
                                     text <=> root.runbook-execution-directory;
                                     placeholder-text: @tr("Absolute working directory");
                                     accessible-id: "runbooks-execution-directory";
@@ -3876,6 +3880,7 @@ export component MainWindow inherits Window {
                                 }
                                 Button {
                                     text: @tr("Choose…");
+                                    visible: !root.runbook-terminal-mode;
                                     accessible-id: "runbooks-execution-choose-directory";
                                     accessible-label: @tr("Choose the local working directory for runbook commands");
                                     clicked => { root.choose-runbook-execution-directory(); }
@@ -3914,6 +3919,7 @@ export component MainWindow inherits Window {
                             TextEdit {
                                 text <=> root.runbook-execution-input-json;
                                 height: 32px;
+                                visible: !root.runbook-terminal-mode;
                                 accessible-id: "runbooks-execution-inputs";
                                 accessible-label: @tr("Transient typed input values as a JSON string map; values are not saved to the checkpoint");
                                 changed text => { root.runbook-execution-review-token = ""; }
@@ -3946,6 +3952,7 @@ export component MainWindow inherits Window {
                                 }
                                 Button {
                                     text: @tr("Cancel active step");
+                                    visible: !root.runbook-terminal-mode;
                                     enabled: root.runbook-execution-busy;
                                     accessible-id: "runbooks-execution-cancel";
                                     clicked => { root.cancel-runbook-step(); }
@@ -3959,6 +3966,7 @@ export component MainWindow inherits Window {
                             }
                             HorizontalLayout {
                                 spacing: 3px;
+                                visible: !root.runbook-terminal-mode;
                                 Button {
                                     text: @tr("Run next commands");
                                     enabled: !root.runbook-execution-busy;
@@ -3976,6 +3984,7 @@ export component MainWindow inherits Window {
                             }
                             HorizontalLayout {
                                 spacing: 3px;
+                                visible: !root.runbook-terminal-mode;
                                 Button {
                                     text: @tr("Run ready commands in parallel");
                                     enabled: !root.runbook-execution-busy;
@@ -4009,7 +4018,9 @@ export component MainWindow inherits Window {
                             HorizontalLayout {
                                 spacing: 3px;
                                 Button {
-                                    text: @tr("Run selected step");
+                                    text: root.runbook-terminal-mode
+                                        ? (root.runbook-execution-selected-kind == 3 ? @tr("Send selected command") : @tr("Start selected manual step"))
+                                        : @tr("Run selected step");
                                     enabled: root.runbook-execution-selected-step >= 0 && !root.runbook-execution-busy;
                                     accessible-id: "runbooks-execution-run-step";
                                     clicked => { root.run-runbook-step(root.runbook-execution-selected-step); }

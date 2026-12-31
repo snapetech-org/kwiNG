@@ -20,6 +20,8 @@ const MAX_STEP_TEXT_UNITS: usize = 4096;
 ))]
 pub mod execution;
 
+pub mod terminal_execution;
+
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Runbook {

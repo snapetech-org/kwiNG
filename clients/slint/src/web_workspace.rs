@@ -145,6 +145,7 @@ struct WebSocketHandlers {
 
 struct BrowserTab {
     id: i32,
+    session_generation: u64,
     title: String,
     state: BrowserState,
     socket: Option<WebSocket>,
@@ -207,6 +208,7 @@ impl BrowserTab {
     fn new(id: i32, title: String, size: (u16, u16), theme: &str) -> Self {
         Self {
             id,
+            session_generation: 0,
             title,
             state: BrowserState::Idle,
             socket: None,
@@ -294,6 +296,7 @@ impl BrowserTab {
     }
 
     fn reset(&mut self, title: String, state: BrowserState, size: (u16, u16), theme: &str) {
+        self.session_generation = self.session_generation.wrapping_add(1);
         self.shutdown();
         self.title = title;
         self.state = state.clone();
@@ -3372,12 +3375,12 @@ pub fn run(window: &MainWindow) -> slint::Timer {
     let send_workspace = Rc::clone(&workspace);
     let key_workspace = Rc::clone(&workspace);
     let send_window = window.as_weak();
-    let send = Rc::new(move |bytes: &[u8]| {
+    let send_result = Rc::new(move |bytes: &[u8]| {
         let Some(window) = send_window.upgrade() else {
-            return;
+            return false;
         };
         if bytes.is_empty() || window.get_connection_panel_visible() || window.get_connecting() {
-            return;
+            return false;
         }
         let tab = send_workspace.borrow().active();
         let tab = tab.borrow();
@@ -3396,9 +3399,51 @@ pub fn run(window: &MainWindow) -> slint::Timer {
         } else {
             "Input not sent · check the gateway and retry".into()
         });
+        sent
     });
+    let send_result_for_input = Rc::clone(&send_result);
+    let send = Rc::new(move |bytes: &[u8]| {
+        let _ = send_result_for_input(bytes);
+    });
+    let terminal_runbook_context = {
+        let route_workspace = Rc::clone(&workspace);
+        Rc::new(move || {
+            let workspace = route_workspace.borrow();
+            let tab = workspace.active();
+            let tab = tab.borrow();
+            if tab.state != BrowserState::Running
+                || tab.private_session
+                || tab.terminal.is_alternate_screen()
+                || tab.terminal.context.boundary()
+                || tab.terminal.context.requested()
+            {
+                return None;
+            }
+            let details = tab.reconnect_details.as_ref()?;
+            if details.private_session {
+                return None;
+            }
+            Some((
+                format!(
+                    "{}\n{}\n{}\n{}\n{}",
+                    details.gateway_url.as_deref().unwrap_or(""),
+                    details.host,
+                    details.port,
+                    details.username,
+                    details.expected_fingerprint
+                ),
+                format!("web:{}:{}", tab.id, tab.session_generation),
+            ))
+        })
+    };
+    let terminal_runbook_state = {
+        let context: Rc<dyn Fn() -> Option<(String, String)>> = terminal_runbook_context.clone();
+        crate::runbooks::terminal_execution::install_callbacks(window, context)
+    };
     let literal = Rc::clone(&send);
-    window.on_send_text(move |text| literal(text.as_str().as_bytes()));
+    window.on_send_text(move |text| {
+        literal(text.as_str().as_bytes());
+    });
     let paste_workspace = Rc::clone(&workspace);
     let paste_target = Rc::new(move || {
         paste_workspace
@@ -3413,6 +3458,7 @@ pub fn run(window: &MainWindow) -> slint::Timer {
     let request_paste_pending = Rc::clone(&pending_paste);
     let request_paste_send = Rc::clone(&send);
     let request_paste_window = window.as_weak();
+    let request_runbook_state = Rc::clone(&terminal_runbook_state);
     window.on_request_terminal_paste(move |text| {
         let Some(window) = request_paste_window.upgrade() else {
             return;
@@ -3421,15 +3467,17 @@ pub fn run(window: &MainWindow) -> slint::Timer {
             return;
         }
         let pasted = Zeroizing::new(text.to_string());
+        let force_review =
+            crate::runbooks::terminal_execution::has_pending_send(&request_runbook_state);
         match crate::paste::assess(&pasted) {
             crate::paste::PasteAssessment::Empty => {}
-            crate::paste::PasteAssessment::Send => {
+            crate::paste::PasteAssessment::Send if !force_review => {
                 let target = request_target();
                 if let Some(bytes) = crate::paste::Review::new(target, pasted).encode(target) {
                     request_paste_send(&bytes);
                 }
             }
-            crate::paste::PasteAssessment::Review => {
+            crate::paste::PasteAssessment::Send | crate::paste::PasteAssessment::Review => {
                 let mut pending = request_paste_pending.borrow_mut();
                 if pending.is_some() {
                     return;
@@ -3444,8 +3492,11 @@ pub fn run(window: &MainWindow) -> slint::Timer {
         }
     });
     let confirm_paste_pending = Rc::clone(&pending_paste);
-    let confirm_paste_send = Rc::clone(&send);
+    let confirm_paste_send = Rc::clone(&send_result);
     let confirm_paste_window = window.as_weak();
+    let confirm_runbook_state = Rc::clone(&terminal_runbook_state);
+    let confirm_runbook_context = Rc::clone(&terminal_runbook_context);
+    let confirm_runbook_workspace = Rc::clone(&workspace);
     window.on_confirm_terminal_paste(move || {
         let Some(window) = confirm_paste_window.upgrade() else {
             confirm_paste_pending.borrow_mut().take();
@@ -3455,16 +3506,39 @@ pub fn run(window: &MainWindow) -> slint::Timer {
             return;
         };
         window.set_terminal_paste_text("".into());
-        if window.get_input_ready() && let Some(bytes) = text.encode(paste_target()) {
-            confirm_paste_send(&bytes);
+        let current_context = confirm_runbook_context();
+        let current_route = current_context.as_ref().map(|(route, _)| route.as_str());
+        let current_session = current_context.as_ref().map(|(_, session)| session.as_str());
+        let session_matches = crate::runbooks::terminal_execution::pending_send_matches_context(
+            &confirm_runbook_state, current_route, current_session,
+        );
+        let sent = if window.get_input_ready() && session_matches && let Some(mut bytes) = text.encode(paste_target()) {
+            if crate::runbooks::terminal_execution::has_pending_send(&confirm_runbook_state) {
+                let active = confirm_runbook_workspace.borrow().active();
+                let enter = active.borrow_mut().terminal.encode_key("", "enter", false, false, false);
+                bytes.extend_from_slice(&enter);
+            }
+            confirm_paste_send(&bytes)
         } else {
             window.set_status("Paste canceled. The session, privileges or paste mode changed, or no safe text remains.".into());
-        }
+            false
+        };
+        crate::runbooks::terminal_execution::finish_pending_send(
+            &window, &confirm_runbook_state, sent, current_route, current_session,
+        );
         window.invoke_dismiss_terminal_paste_review();
     });
     let cancel_paste_pending = Rc::clone(&pending_paste);
+    let cancel_runbook_state = Rc::clone(&terminal_runbook_state);
+    let cancel_runbook_window = window.as_weak();
     window.on_cancel_terminal_paste(move || {
         cancel_paste_pending.borrow_mut().take();
+        if let Some(window) = cancel_runbook_window.upgrade() {
+            crate::runbooks::terminal_execution::cancel_pending_send(
+                &window,
+                &cancel_runbook_state,
+            );
+        }
     });
     let pressed_workspace = Rc::clone(&key_workspace);
     let pressed_send = Rc::clone(&send);
