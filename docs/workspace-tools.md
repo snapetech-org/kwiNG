@@ -134,10 +134,12 @@ shortcut uses one chord with at least two modifiers; a conflict reports
 instead of choosing a peer arbitrarily. Splits let you choose an earlier split
 or tab as parent, a side and a size.
 Each companion can select its own terminal preset, launch command and mode.
-Regular mode starts the command immediately. Diff mode shows a waiting message in
-Git repositories and starts the command when staged, unstaged or untracked changes
-appear; it starts immediately outside a Git repository. Save definitions separately or
-transfer them through the workflow import/export dialog.
+Regular starts immediately. Diff shows a waiting message in Git repositories and
+starts when staged, unstaged or untracked changes appear; outside Git it starts
+immediately. Code Review asks for a multiline prompt, shows the exact resulting
+commands, then starts them after you choose Start Review. A command can include
+`\(codeReviewPrompt)` to receive the prompt as one shell-quoted argument. Save
+definitions separately or transfer them through the workflow import/export dialog.
 
 Entering a Workgroup starts companions in the main session's current directory.
 For an SSH main session, kwiNG reuses its reported host route and remote working
@@ -147,9 +149,11 @@ the original main session. Closing the main session also closes its companions;
 closing a companion removes only that member. Output watches can enter a named
 saved Workgroup or exit the active one.
 
-Container main sessions and crash recovery of active Workgroup membership are
-not supported yet. SSH peers open new SSH connections using the host's existing
-OpenSSH configuration and authentication path.
+Code Review prompts and commands are transient and are not stored with the recipe.
+Model selection, saved prompt menus, per-session toolbars and review clipping
+integration remain open. Container main sessions and crash recovery of active
+Workgroup membership are not supported yet. SSH peers open new SSH connections
+using the host's existing OpenSSH configuration and authentication path.
 
 On the next normal launch, choose **Review recovery** to inspect an interrupted
 workspace. **Later** leaves the checkpoint in Workspaces. Under **Settings →

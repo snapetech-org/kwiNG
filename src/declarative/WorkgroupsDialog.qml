@@ -98,8 +98,17 @@ Controls.Dialog {
     function modeChoices(): var {
         return [
             { value: "regular", label: KI18n.i18nc("@item:inlistbox", "Regular — start immediately") },
-            { value: "diff", label: KI18n.i18nc("@item:inlistbox", "Diff — wait for repository changes") }
+            { value: "diff", label: KI18n.i18nc("@item:inlistbox", "Diff — wait for repository changes") },
+            { value: "code-review", label: KI18n.i18nc("@item:inlistbox", "Code Review — ask for a review prompt") }
         ]
+    }
+
+    function selectedNeedsReviewPrompt(): bool {
+        for (const recipe of recipeRows) {
+            if (recipe.name === selectedName)
+                return recipe.sessions.some(item => item.mode === "code-review")
+        }
+        return false
     }
 
     function saveRecipe(): void {
@@ -122,9 +131,13 @@ Controls.Dialog {
                 statusText = KI18n.i18nc("@info", "Diff mode needs a command to run after the repository changes.")
                 return
             }
+            if (item.mode === "code-review" && item.command.trim().length === 0) {
+                statusText = KI18n.i18nc("@info", "Code Review mode needs a command to run after you enter a review prompt.")
+                return
+            }
             const entry = { kind: item.kind, id: item.sessionId, name: item.name, command: item.command, presetName: item.presetName }
             if (item.kind === "peer" && item.shortcut.length > 0) entry.shortcut = item.shortcut
-            if (item.mode === "diff") entry.mode = item.mode
+            if (item.mode !== "regular") entry.mode = item.mode
             if (item.kind === "split") {
                 entry.parentId = item.parentId
                 entry.side = item.side
@@ -165,7 +178,11 @@ Controls.Dialog {
         target: dialog.sessionModel
         function onWorkgroupsChanged(): void { dialog.refreshRecipes() }
         function onWorkgroupChanged(): void {
-            if (dialog.visible) dialog.statusText = ""
+            if (!dialog.visible) return
+            if (dialog.sessionModel.activeWorkgroup(dialog.sessionModel.currentSession).length > 0)
+                dialog.accept()
+            else
+                dialog.statusText = ""
         }
     }
 
@@ -217,7 +234,7 @@ Controls.Dialog {
                 Controls.Label {
                     Layout.fillWidth: true
                     wrapMode: Text.WordWrap
-                    text: KI18n.i18nc("@info", "Commands saved here run when you enter the Workgroup. Review each command before saving the definition.")
+                    text: KI18n.i18nc("@info", "Regular commands start on entry. Diff commands wait for Git changes. Code Review peers ask for a prompt and show the exact command before starting.")
                 }
                 Controls.Label { text: KI18n.i18nc("@label", "Workgroup name") }
                 Controls.TextField {
@@ -281,7 +298,9 @@ Controls.Dialog {
                                 text: sessionFrame.command
                                 placeholderText: sessionFrame.mode === "diff"
                                     ? KI18n.i18nc("@label", "Command to run after repository changes")
-                                    : KI18n.i18nc("@label", "Command (leave blank for the preset shell)")
+                                    : sessionFrame.mode === "code-review"
+                                        ? KI18n.i18nc("@label", "Command; use \\(codeReviewPrompt) for the prompt")
+                                        : KI18n.i18nc("@label", "Command (leave blank for the preset shell)")
                                 onEditingFinished: sessions.setProperty(sessionFrame.index, "command", text)
                             }
                             Controls.ComboBox {
@@ -363,10 +382,13 @@ Controls.Dialog {
                         enabled: dialog.selectedName.length > 0 && dialog.sessionModel.currentSession
                             && dialog.sessionModel.activeWorkgroup(dialog.sessionModel.currentSession).length === 0
                         onClicked: {
-                            if (dialog.sessionModel.enterWorkgroup(dialog.sessionModel.currentSession, dialog.selectedName))
+                            if (dialog.selectedNeedsReviewPrompt()) {
+                                dialog.sessionModel.enterWorkgroup(dialog.sessionModel.currentSession, dialog.selectedName)
+                            } else if (dialog.sessionModel.enterWorkgroup(dialog.sessionModel.currentSession, dialog.selectedName)) {
                                 dialog.accept()
-                            else
+                            } else {
                                 dialog.statusText = KI18n.i18nc("@info", "The Workgroup could not start. Check its definition and the current remote directory.")
+                            }
                         }
                     }
                     Controls.Button {

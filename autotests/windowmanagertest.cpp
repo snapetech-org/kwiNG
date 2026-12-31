@@ -1582,6 +1582,28 @@ void WindowManagerTest::workflowDialogs()
     QVERIFY(alertDialog->property("visible").toBool());
     QVERIFY(QMetaObject::invokeMethod(alertDialog, "accept"));
     QTRY_VERIFY(!alertDialog->property("visible").toBool());
+    const auto reviewWorkgroup = QStringLiteral("Review prompt UI ") + QUuid::createUuid().toString(QUuid::WithoutBraces);
+    QVERIFY(model->saveWorkgroupRecipe(reviewWorkgroup, {QVariantMap{
+        {QStringLiteral("kind"), QStringLiteral("peer")}, {QStringLiteral("id"), QStringLiteral("review")},
+        {QStringLiteral("name"), QStringLiteral("Review")},
+        {QStringLiteral("command"), QStringLiteral("printf %s \\(codeReviewPrompt)")},
+        {QStringLiteral("mode"), QStringLiteral("code-review")}}}, {}));
+    QVERIFY(!model->enterWorkgroup(model->currentSession(), reviewWorkgroup));
+    auto *reviewPrompt = window->findChild<QObject *>(QStringLiteral("workgroupReviewPromptDialog"));
+    QTRY_VERIFY(reviewPrompt && reviewPrompt->property("visible").toBool());
+    auto *reviewText = reviewPrompt->findChild<QObject *>(QStringLiteral("workgroupReviewPrompt"));
+    auto *reviewCommand = reviewPrompt->findChild<QObject *>(QStringLiteral("workgroupReviewCommandPreview"));
+    QVERIFY(reviewText && reviewCommand);
+    QVERIFY(reviewText->setProperty("text", QStringLiteral("Review this change")));
+    QTRY_VERIFY(reviewCommand->property("text").toString().contains(QStringLiteral("Review this change")));
+    QVERIFY(QMetaObject::invokeMethod(reviewPrompt, "reject"));
+    QTRY_VERIFY(!reviewPrompt->property("visible").toBool());
+    const auto savedReviewRecipes = model->workgroupRecipes();
+    const auto savedReview = std::find_if(savedReviewRecipes.cbegin(), savedReviewRecipes.cend(), [&](const QVariant &row) {
+        return row.toMap().value(QStringLiteral("name")).toString() == reviewWorkgroup;
+    });
+    QVERIFY(savedReview != savedReviewRecipes.cend());
+    QVERIFY(model->removeWorkgroupRecipe(reviewWorkgroup, savedReview->toMap().value(QStringLiteral("revision")).toString()));
     Q_EMIT model->outputWatchAlertRequested(alertSession, QStringLiteral("Private watch"), QStringLiteral("Private alert body"));
     QTRY_VERIFY(alertDialog->property("visible").toBool());
     alertSession->setPrivatePane(true);

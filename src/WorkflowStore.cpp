@@ -222,8 +222,10 @@ std::optional<QJsonObject> workgroupRecipe(const QString &value)
             || !entry.value(QStringLiteral("command")).isString() || command.toUtf8().size() > 1024
             || !validText(command)
             || (entry.contains(QStringLiteral("mode"))
-                && (!mode.isString() || (mode.toString() != QLatin1String("regular") && mode.toString() != QLatin1String("diff"))))
+                && (!mode.isString() || (mode.toString() != QLatin1String("regular") && mode.toString() != QLatin1String("diff")
+                    && mode.toString() != QLatin1String("code-review"))))
             || (mode.toString() == QLatin1String("diff") && command.trimmed().isEmpty())
+            || (mode.toString() == QLatin1String("code-review") && command.trimmed().isEmpty())
             || (entry.contains(QStringLiteral("presetName"))
                 && (!presetName.isString() || presetName.toString().size() > 128 || !validText(presetName.toString())))
             || (entry.contains(QStringLiteral("shortcut"))
@@ -938,11 +940,23 @@ QString workgroupWaitForChangesCommand(const QString &command)
                           "exec /bin/sh -lc ") + quote(command);
 }
 
+QString workgroupReviewCommand(const QString &command, const QString &prompt)
+{
+    if (command.trimmed().isEmpty() || command.toUtf8().size() > 1024 || !validText(command)
+        || prompt.trimmed().isEmpty() || prompt.toUtf8().size() > 4096 || !validText(prompt)) return {};
+    QString quotedPrompt = prompt;
+    quotedPrompt.replace(QLatin1Char('\''), QStringLiteral("'\\''"));
+    quotedPrompt = QLatin1Char('\'') + quotedPrompt + QLatin1Char('\'');
+    auto expanded = command;
+    expanded.replace(QStringLiteral("\\(codeReviewPrompt)"), quotedPrompt);
+    return expanded.toUtf8().size() <= 8192 ? expanded : QString{};
+}
+
 QStringList workgroupSshCommand(const QString &destination, int port, const QString &directory, const QString &command,
                                 bool waitForChanges)
 {
     if (!validDestination(destination) || port < 0 || port > 65535 || !remoteDirectory(directory)
-        || command.toUtf8().size() > 1024 || !validText(command)) return {};
+        || command.toUtf8().size() > 8192 || !validText(command)) return {};
     const QString effectiveCommand = waitForChanges ? workgroupWaitForChangesCommand(command) : command;
     if (waitForChanges && effectiveCommand.isEmpty()) return {};
     const auto quote = [](QString value) {

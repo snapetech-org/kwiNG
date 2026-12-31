@@ -126,6 +126,7 @@ private Q_SLOTS:
     void workflowImportReview();
     void workgroupLifecycle();
     void workgroupDiffWaitsForChanges();
+    void workgroupCodeReviewPromptIsShellQuoted();
     void runbookExecutionRecovery();
     void runbookGraphRollback();
     void runbookParametersAndParallel();
@@ -737,7 +738,9 @@ void TabModelTest::workgroupLifecycle()
             {QStringLiteral("parentId"), QStringLiteral("main")}, {QStringLiteral("side"), QStringLiteral("right")},
             {QStringLiteral("ratio"), 0.35}},
         QVariantMap{{QStringLiteral("kind"), QStringLiteral("tab")}, {QStringLiteral("id"), QStringLiteral("monitor")},
-            {QStringLiteral("name"), QStringLiteral("Monitor")}, {QStringLiteral("command"), QStringLiteral("sleep 30")}}};
+            {QStringLiteral("name"), QStringLiteral("Code Review")},
+            {QStringLiteral("command"), QStringLiteral("printf 'REVIEW_PROMPT:'; printf %s \\(codeReviewPrompt); sleep 30")},
+            {QStringLiteral("mode"), QStringLiteral("code-review")}}};
     auto invalidEntries = entries;
     invalidEntries[1] = QVariantMap{{QStringLiteral("kind"), QStringLiteral("split")}, {QStringLiteral("id"), QStringLiteral("diff")},
         {QStringLiteral("name"), QStringLiteral("Diff")}, {QStringLiteral("command"), QStringLiteral("sleep 30")},
@@ -759,6 +762,11 @@ void TabModelTest::workgroupLifecycle()
     noDiffCommand.insert(QStringLiteral("command"), QString{});
     invalidDiffMode[0] = noDiffCommand;
     QVERIFY(!model.saveWorkgroupRecipe(name + QStringLiteral(" missing diff command"), invalidDiffMode, {}));
+    auto invalidReviewMode = entries;
+    auto noReviewCommand = invalidReviewMode.last().toMap();
+    noReviewCommand.insert(QStringLiteral("command"), QString{});
+    invalidReviewMode[2] = noReviewCommand;
+    QVERIFY(!model.saveWorkgroupRecipe(name + QStringLiteral(" missing review command"), invalidReviewMode, {}));
     QVERIFY(model.saveWorkgroupRecipe(name, entries, {}));
     auto recipes = model.workgroupRecipes();
     const auto recipe = std::find_if(recipes.cbegin(), recipes.cend(), [&](const QVariant &row) {
@@ -767,8 +775,17 @@ void TabModelTest::workgroupLifecycle()
     QVERIFY(recipe != recipes.cend());
     QCOMPARE(recipe->toMap().value(QStringLiteral("sessions")).toList().first().toMap()
                  .value(QStringLiteral("mode")).toString(), QStringLiteral("diff"));
+    QCOMPARE(recipe->toMap().value(QStringLiteral("sessions")).toList().at(2).toMap()
+                 .value(QStringLiteral("mode")).toString(), QStringLiteral("code-review"));
     const auto revision = recipe->toMap().value(QStringLiteral("revision")).toString();
-    QVERIFY(model.enterWorkgroup(main, name));
+    QSignalSpy reviewPromptRequests(&model, &TabModel::workgroupReviewPromptRequested);
+    QVERIFY(!model.enterWorkgroup(main, name));
+    QCOMPARE(reviewPromptRequests.count(), 1);
+    QCOMPARE(model.sessionSnapshot().size(), 1);
+    const auto promptPreview = model.previewWorkgroupReviewCommands(name, QStringLiteral("Review the current change"));
+    QCOMPARE(promptPreview.size(), 1);
+    QVERIFY(promptPreview.first().toMap().value(QStringLiteral("command")).toString().contains(QStringLiteral("Review the current change")));
+    QVERIFY(model.enterWorkgroupWithReviewPrompt(main, name, QStringLiteral("Review the current change")));
     QTRY_COMPARE(model.sessionSnapshot().size(), 4);
     auto *mainTab = model.tabForSession(main);
     QVERIFY(mainTab);
@@ -880,6 +897,31 @@ void TabModelTest::workgroupDiffWaitsForChanges()
     const auto output = waitingOutput + worker.readAllStandardOutput();
     QVERIFY(output.contains("Changes detected; launching companion command."));
     QVERIFY(output.contains("DIFF_STARTED"));
+}
+
+void TabModelTest::workgroupCodeReviewPromptIsShellQuoted()
+{
+#ifdef Q_OS_WIN
+    QSKIP("Code Review command expansion is qualified on POSIX shells.");
+#endif
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const auto sideEffect = directory.filePath(QStringLiteral("prompt-command-ran.txt"));
+    const auto prompt = QStringLiteral("Review 'this'; $(touch %1)\nand keep the newline.").arg(sideEffect);
+    const auto command = WorkflowStore::workgroupReviewCommand(QStringLiteral("printf %s \\(codeReviewPrompt)"), prompt);
+    QVERIFY(!command.isEmpty());
+    QVERIFY(command.contains(QStringLiteral("'\\''")));
+    QVERIFY(WorkflowStore::workgroupReviewCommand(QStringLiteral("review-tool"), QString{}).isEmpty());
+    QVERIFY(WorkflowStore::workgroupReviewCommand(QStringLiteral("review-tool"), QString(4097, QLatin1Char('x'))).isEmpty());
+    QVERIFY(WorkflowStore::workgroupReviewCommand(QStringLiteral("review-tool"), QStringLiteral("bad") + QChar(0x202e) + QStringLiteral(" prompt")).isEmpty());
+
+    QProcess worker;
+    worker.start(QStringLiteral("/bin/sh"), {QStringLiteral("-lc"), command});
+    QVERIFY(worker.waitForStarted());
+    QVERIFY(worker.waitForFinished(5000));
+    QCOMPARE(worker.exitCode(), 0);
+    QCOMPARE(QString::fromUtf8(worker.readAllStandardOutput()), prompt);
+    QVERIFY(!QFileInfo::exists(sideEffect));
 }
 
 void TabModelTest::runbookParametersAndParallel()

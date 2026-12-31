@@ -2131,7 +2131,33 @@ bool TabModel::splitPane(TerminalSession *target, Qt::Edge edge, const LaunchReq
     return true;
 }
 
+QVariantList TabModel::previewWorkgroupReviewCommands(const QString &name, const QString &prompt) const
+{
+    if (!WorkflowStore::validName(name) || prompt.trimmed().isEmpty()) return {};
+    for (const auto &candidate : WorkflowStore::workgroupRecipes()) {
+        const auto recipe = candidate.toMap();
+        if (recipe.value(QStringLiteral("name")).toString() != name) continue;
+        QVariantList previews;
+        for (const auto &rawEntry : recipe.value(QStringLiteral("sessions")).toList()) {
+            const auto entry = rawEntry.toMap();
+            if (entry.value(QStringLiteral("mode")).toString() != QLatin1String("code-review")) continue;
+            const QString command = WorkflowStore::workgroupReviewCommand(
+                entry.value(QStringLiteral("command")).toString(), prompt);
+            if (command.isEmpty()) return {};
+            previews.append(QVariantMap{{QStringLiteral("name"), entry.value(QStringLiteral("name"))},
+                {QStringLiteral("command"), command}});
+        }
+        return previews;
+    }
+    return {};
+}
+
 bool TabModel::enterWorkgroup(TerminalSession *session, const QString &name)
+{
+    return enterWorkgroupWithReviewPrompt(session, name, {});
+}
+
+bool TabModel::enterWorkgroupWithReviewPrompt(TerminalSession *session, const QString &name, const QString &prompt)
 {
     if (!session || session->privatePane() || session->state() != Session::State::Running || indexOf(session) < 0
         || !session->launchContainerId().isEmpty() || !WorkflowStore::validName(name)) return false;
@@ -2150,6 +2176,15 @@ bool TabModel::enterWorkgroup(TerminalSession *session, const QString &name)
     }
     const auto entries = recipe.value(QStringLiteral("sessions")).toList();
     if (entries.isEmpty()) return false;
+    const bool hasReviewPeer = std::ranges::any_of(entries, [](const QVariant &rawEntry) {
+        return rawEntry.toMap().value(QStringLiteral("mode")).toString() == QLatin1String("code-review");
+    });
+    if (hasReviewPeer && prompt.trimmed().isEmpty()) {
+        Q_EMIT workgroupReviewPromptRequested(session, name);
+        return false;
+    }
+    if ((!hasReviewPeer && !prompt.isEmpty())
+        || (hasReviewPeer && previewWorkgroupReviewCommands(name, prompt).isEmpty())) return false;
 
     m_workgroups.append({session, name, {}});
     const auto fail = [this, session] {
@@ -2179,11 +2214,14 @@ bool TabModel::enterWorkgroup(TerminalSession *session, const QString &name)
         const auto command = entry.value(QStringLiteral("command")).toString();
         const auto companionPresetName = entry.value(QStringLiteral("presetName")).toString();
         const auto peerShortcut = entry.value(QStringLiteral("shortcut")).toString();
-        const bool waitForChanges = entry.value(QStringLiteral("mode")).toString() == QLatin1String("diff");
+        const auto mode = entry.value(QStringLiteral("mode")).toString();
+        const bool waitForChanges = mode == QLatin1String("diff");
+        const bool codeReview = mode == QLatin1String("code-review");
+        const QString launchCommand = codeReview ? WorkflowStore::workgroupReviewCommand(command, prompt) : command;
         LaunchRequest request;
         if (session->hasSshInfo()) {
             request.command = WorkflowStore::workgroupSshCommand(remoteDestination, session->sshPort(), remoteDirectory,
-                                                                  command, waitForChanges);
+                                                                  launchCommand, waitForChanges);
             request.directory = QDir::homePath();
             request.container = QString{};
             if (request.command->isEmpty()) return fail();
@@ -2193,9 +2231,9 @@ bool TabModel::enterWorkgroup(TerminalSession *session, const QString &name)
             if (!command.isEmpty()) {
                 auto shell = QStandardPaths::findExecutable(QStringLiteral("sh"));
                 if (shell.isEmpty()) shell = QStringLiteral("/bin/sh");
-                const QString launchCommand = waitForChanges ? WorkflowStore::workgroupWaitForChangesCommand(command) : command;
-                if (launchCommand.isEmpty()) return fail();
-                request.command = QStringList{shell, QStringLiteral("-lc"), launchCommand};
+                const QString effectiveCommand = waitForChanges ? WorkflowStore::workgroupWaitForChangesCommand(launchCommand) : launchCommand;
+                if (effectiveCommand.isEmpty()) return fail();
+                request.command = QStringList{shell, QStringLiteral("-lc"), effectiveCommand};
             }
         }
 
