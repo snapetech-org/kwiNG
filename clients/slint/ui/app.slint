@@ -172,6 +172,20 @@ export struct WorkspaceAction {
     recent: bool,
 }
 
+export struct QuickSelectTarget {
+    text: string,
+    kind: string,
+    hint: string,
+    url: string,
+    pattern-index: int,
+    start-row: int,
+    start-column: int,
+    end-row: int,
+    end-column: int,
+    session-id: int,
+    revision: string,
+}
+
 export struct CommandSnippet {
     name: string,
     text: string,
@@ -566,11 +580,12 @@ export component MainWindow inherits Window {
     private property <bool> light-theme: root.theme-name == "Light";
     private property <bool> high-contrast-theme: root.theme-name == "High contrast";
     private property <bool> settings-appearance-matches: root.settings-query-matches(root.settings-search-query, @tr("Appearance") + " " + @tr("Application and terminal color theme") + " " + @tr("Application language") + " " + @tr("High contrast") + " appearance theme color dark light language locale contrast");
+    private property <bool> settings-quick-select-matches: root.settings-query-matches(root.settings-search-query, @tr("Quick Select custom patterns") + " regular expression regex visible target word pattern output");
     private property <bool> settings-recovery-matches: root.settings-query-matches(root.settings-search-query, @tr("Workspace recovery") + " " + @tr("Offer workspace recovery on next launch") + " workspace startup restore recovery privacy automatic snapshot");
     private property <bool> settings-profile-matches: root.settings-query-matches(root.settings-search-query, @tr("Appearance and keyboard settings profile JSON") + " " + @tr("Export") + " " + @tr("Copy JSON") + " " + @tr("Review import") + " " + @tr("Apply reviewed settings") + " settings appearance theme language profile preferences keyboard shortcut font size json transfer export copy review import apply named profile saved local replace");
     private property <bool> settings-layout-matches: root.settings-query-matches(root.settings-search-query, @tr("Saved pane layouts") + " " + @tr("Saved pane layout name") + " " + @tr("Transfer saved layouts") + " " + @tr("Name this layout") + " pane layout split workspace geometry tabs saved name select save open fresh remove export copy review import replace apply");
     private property <bool> settings-window-set-matches: root.settings-query-matches(root.settings-search-query, @tr("Saved window sets") + " " + @tr("Saved window set name") + " " + @tr("Transfer saved window sets") + " " + @tr("Name this window set") + " window set multi-window workspace layout name save open new remove export copy review import replace apply");
-    private property <bool> settings-search-has-results: root.settings-appearance-matches || (root.workspace-recovery-supported && root.settings-recovery-matches) || root.settings-profile-matches || root.settings-layout-matches || (root.workspace-windows-supported && root.settings-window-set-matches);
+    private property <bool> settings-search-has-results: root.settings-appearance-matches || root.settings-quick-select-matches || (root.workspace-recovery-supported && root.settings-recovery-matches) || root.settings-profile-matches || root.settings-layout-matches || (root.workspace-windows-supported && root.settings-window-set-matches);
     private property <color> app-background: root.high-contrast-theme ? #000000 : root.light-theme ? #f3f6f9 : #11151b;
     private property <color> terminal-background: root.high-contrast-theme ? #000000 : root.light-theme ? #f8fafc : #0d1117;
     private property <color> panel-background: root.high-contrast-theme ? #000000 : root.light-theme ? #ffffff : #171c24;
@@ -883,6 +898,9 @@ export component MainWindow inherits Window {
     private property <length> terminal-font: root.font-pt * 96px / 72;
     private property <bool> save-failed: false;
     in-out property <bool> app-shortcuts: false;
+    in-out property <string> quick-select-patterns: "";
+    in-out property <string> quick-select-patterns-draft: "";
+    in-out property <string> quick-select-patterns-status: "";
     private property <bool> shortcut-save-failed: false;
     out property <length> viewport-width: root.workspace-panes.length > 1 ? terminal-area.width : terminal-view.visible-width;
     out property <length> viewport-height: root.workspace-panes.length > 1 ? terminal-area.height : terminal-view.visible-height;
@@ -890,6 +908,7 @@ export component MainWindow inherits Window {
     out property <length> cell-height: max(glyph-probe.preferred-height, root.terminal-font * 18 / 14);
     callback save-font(float) -> bool;
     callback save-app-shortcuts(bool) -> bool;
+    callback save-quick-select-patterns(string) -> bool;
     callback lookup-host-key(string, string) -> string;
     callback search-terminal(string, bool);
     in-out property <bool> review-visible: false;
@@ -905,6 +924,58 @@ export component MainWindow inherits Window {
     in-out property <int> end-row;
     in-out property <int> end-column;
     callback review-search(string, bool);
+    callback open-quick-select(bool);
+    pure callback quick-select-hint-index(string) -> int;
+    callback quick-select-target-current(int, string) -> bool;
+    callback quick-select-batch(int, string, [int], string, bool) -> string;
+    pure callback quick-select-target-selected(int) -> bool;
+    callback toggle-quick-select-target(int);
+    in-out property <bool> quick-select-visible: false;
+    in-out property <string> quick-select-query: "";
+    in-out property <[QuickSelectTarget]> quick-select-targets: [];
+    in-out property <[int]> quick-select-selected-target-indices: [];
+    in-out property <int> quick-select-current-index: 0;
+    in-out property <string> quick-select-session-revision: "";
+    in-out property <int> quick-select-session-id: -1;
+    in-out property <bool> quick-select-include-words: false;
+    in-out property <string> quick-select-joiner: "newline";
+    in-out property <string> quick-select-copy-text: "";
+    public function request-quick-select(include-words: bool) {
+        if (!root.modal-active && !root.connecting && root.session-active) {
+            root.open-quick-select(include-words);
+        }
+    }
+    public function close-quick-select() {
+        root.quick-select-visible = false;
+        root.quick-select-query = "";
+        root.quick-select-targets = [];
+        root.quick-select-selected-target-indices = [];
+        root.quick-select-current-index = 0;
+        root.quick-select-session-revision = "";
+        root.quick-select-session-id = -1;
+        root.quick-select-joiner = "newline";
+        root.quick-select-copy-text = "";
+        terminal-area.focus();
+    }
+    public function copy-quick-select-current() {
+        if (root.quick-select-current-index < 0
+            || root.quick-select-current-index >= root.quick-select-targets.length) { return; }
+        let batch = root.quick-select-batch(
+            root.quick-select-session-id,
+            root.quick-select-session-revision,
+            [root.quick-select-current-index], "newline",
+            root.quick-select-include-words);
+        if (batch.is-empty) {
+            root.status = @tr("Terminal output changed. Open Quick Select again.");
+            return;
+        }
+        root.quick-select-copy-text = batch;
+        quick-select-copy-buffer.select-all();
+        quick-select-copy-buffer.copy();
+        root.quick-select-visible = false;
+        root.status = @tr("Selected text copied to the clipboard.");
+        terminal-area.focus();
+    }
     public function open-review(y: int, x: int, y2: int, x2: int) {
         if (root.modal-active || root.connecting) { return; }
         root.start-row = y;
@@ -1244,7 +1315,7 @@ export component MainWindow inherits Window {
     callback cancel-ssh-authentication();
     callback disconnect-session();
     out property <bool> disconnect-review: false;
-    private property <bool> modal-active: root.elevation-visible || root.local-multiplexer-visible || root.settings-visible || root.action-palette-visible || root.command-draft-visible || root.connection-panel-visible || root.telnet-panel-visible || root.mosh-panel-visible || root.sftp-console-panel-visible || root.remote-files-visible || root.remote-files-rename-review-visible || root.remote-files-delete-review-visible || root.remote-files-transfer-review-visible || root.remote-files-transfer-queue-visible || root.remote-files-transfer-queue-discard-review-visible || root.disconnect-review || root.close-tab-review-visible || root.window-close-review-visible || root.terminal-paste-review-visible || root.workspace-recovery-visible || root.review-visible || root.link-review-visible || root.authentication-prompt-visible;
+    private property <bool> modal-active: root.elevation-visible || root.local-multiplexer-visible || root.settings-visible || root.action-palette-visible || root.command-draft-visible || root.quick-select-visible || root.connection-panel-visible || root.telnet-panel-visible || root.mosh-panel-visible || root.sftp-console-panel-visible || root.remote-files-visible || root.remote-files-rename-review-visible || root.remote-files-delete-review-visible || root.remote-files-transfer-review-visible || root.remote-files-transfer-queue-visible || root.remote-files-transfer-queue-discard-review-visible || root.disconnect-review || root.close-tab-review-visible || root.window-close-review-visible || root.terminal-paste-review-visible || root.workspace-recovery-visible || root.review-visible || root.link-review-visible || root.authentication-prompt-visible;
 
     changed command-draft-text => {
         if (root.command-draft-visible) { root.review-command-draft(); }
@@ -2388,6 +2459,13 @@ export component MainWindow inherits Window {
                     accessible-label: @tr("Select, search and copy terminal output");
                     clicked => { root.open-review(0, 0, 0, 0); }
                 }
+                Button {
+                    enabled: !root.modal-active && !root.connecting && root.session-active;
+                    text: @tr("Quick Select");
+                    accessible-id: "terminal-quick-select-open";
+                    accessible-label: @tr("Quick Select visible terminal text");
+                    clicked => { root.request-quick-select(false); }
+                }
                 if root.history-lines > 0 && !root.alternate-screen: Button {
                     width: 38px;
                     enabled: !root.modal-active && root.history-offset < root.history-lines;
@@ -2487,6 +2565,205 @@ export component MainWindow inherits Window {
                 Button { text: @tr("Select all"); accessible-id: "terminal-review-select-all"; clicked => { selection.focus(); selection.select-all(); } }
                 Button { text: @tr("Copy"); accessible-id: "terminal-review-copy"; accessible-label: @tr("Copy selected text"); clicked => { selection.copy(); selection.focus(); } }
                 Button { text: @tr("Done"); accessible-id: "terminal-review-done"; clicked => { root.dismiss-review(); } }
+            }
+        }
+    }
+
+    FocusScope {
+        visible: root.quick-select-visible;
+        enabled: root.quick-select-visible;
+        changed visible => { if (self.visible) { quick-select-query.focus(); } }
+        key-pressed(event) => {
+            if (event.text == Key.Escape) { root.close-quick-select(); accept }
+            else { reject }
+        }
+        Rectangle { background: root.modal-scrim; TouchArea {} }
+        Rectangle {
+            width: min(760px, root.width - 24px);
+            height: min(640px, root.height - 24px);
+            x: (root.width - self.width) / 2;
+            y: (root.height - self.height) / 2;
+            background: root.raised-background;
+            border-color: root.border-color;
+            border-width: 1px;
+            border-radius: 9px;
+            accessible-role: region;
+            accessible-label: @tr("Quick Select visible terminal text");
+            VerticalLayout {
+                padding: 14px;
+                spacing: 8px;
+                Text {
+                    text: root.quick-select-include-words
+                        ? @tr("Quick Select visible words and targets")
+                        : @tr("Quick Select visible targets");
+                    color: root.primary-text;
+                    font-weight: 700;
+                    accessible-role: text;
+                }
+                quick-select-query := LineEdit {
+                    text <=> root.quick-select-query;
+                    placeholder-text: @tr("Type a hint or filter visible text");
+                    accessible-id: "terminal-quick-select-filter";
+                    accessible-label: @tr("Filter visible Quick Select targets");
+                    horizontal-stretch: 1;
+                    accepted(text) => {
+                        let index = root.quick-select-hint-index(text);
+                        if (index >= 0) {
+                            root.quick-select-current-index = index;
+                            root.quick-select-copy-text = "";
+                            root.copy-quick-select-current();
+                        }
+                    }
+                }
+                ScrollView {
+                    vertical-stretch: 1;
+                    horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+                    VerticalLayout {
+                        spacing: 4px;
+                        for target[index] in root.quick-select-targets: Rectangle {
+                            visible: root.settings-query-matches(
+                                root.quick-select-query,
+                                target.hint + " " + target.text + " " + target.kind
+                            );
+                            height: self.visible ? 44px : 0px;
+                            background: index == root.quick-select-current-index ? #253849 : #171c24;
+                            border-color: root.border-color;
+                            border-width: 1px;
+                            border-radius: 5px;
+                            HorizontalLayout {
+                                padding-left: 6px;
+                                padding-right: 6px;
+                                spacing: 6px;
+                                CheckBox {
+                                    checked: root.quick-select-target-selected(index);
+                                    accessible-id: "terminal-quick-select-batch-" + index;
+                                    accessible-label: @tr("Include target in batch: {}", target.text);
+                                    toggled => { root.toggle-quick-select-target(index); }
+                                }
+                                Button {
+                                    horizontal-stretch: 1;
+                                    text: target.hint + "  " + target.text + "  ·  " + target.kind;
+                                    accessible-id: "terminal-quick-select-target-" + index;
+                                    accessible-label: @tr("Select Quick Select target {}: {}", target.hint, target.text);
+                                    clicked => {
+                                        root.quick-select-current-index = index;
+                                        root.quick-select-copy-text = "";
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                quick-select-copy-buffer := TextEdit {
+                    visible: root.quick-select-current-index >= 0
+                        && root.quick-select-current-index < root.quick-select-targets.length;
+                    text: !root.quick-select-copy-text.is-empty ? root.quick-select-copy-text
+                        : root.quick-select-current-index >= 0
+                        && root.quick-select-current-index < root.quick-select-targets.length
+                        ? root.quick-select-targets[root.quick-select-current-index].text : "";
+                    read-only: true;
+                    wrap: word-wrap;
+                    height: 58px;
+                    accessible-id: "terminal-quick-select-preview";
+                    accessible-label: @tr("Selected Quick Select target preview");
+                }
+                HorizontalLayout {
+                    spacing: 6px;
+                    ComboBox {
+                        visible: root.quick-select-selected-target-indices.length > 1;
+                        model: [@tr("Line breaks"), @tr("Spaces"), @tr("Comma + space"), @tr("JSON list")];
+                        current-index: root.quick-select-joiner == "space" ? 1
+                            : root.quick-select-joiner == "comma" ? 2
+                            : root.quick-select-joiner == "json" ? 3 : 0;
+                        accessible-id: "terminal-quick-select-joiner";
+                        accessible-label: @tr("Join selected targets with");
+                        horizontal-stretch: 1;
+                        selected(value) => {
+                            root.quick-select-joiner = value == @tr("Spaces") ? "space"
+                                : value == @tr("Comma + space") ? "comma"
+                                : value == @tr("JSON list") ? "json" : "newline";
+                        }
+                    }
+                    Text {
+                        text: root.quick-select-selected-target-indices.length == 0
+                            ? @tr("Choose a target or include up to 64 targets in a batch.")
+                            : @tr("{} targets selected", root.quick-select-selected-target-indices.length);
+                        color: root.secondary-text;
+                        wrap: word-wrap;
+                        horizontal-stretch: 1;
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 6px;
+                    Button {
+                        text: @tr("Copy current");
+                        accessible-id: "terminal-quick-select-copy-current";
+                        enabled: root.quick-select-current-index >= 0
+                            && root.quick-select-current-index < root.quick-select-targets.length;
+                        clicked => { root.copy-quick-select-current(); }
+                    }
+                    Button {
+                        text: @tr("Copy selected");
+                        accessible-id: "terminal-quick-select-copy-selected";
+                        enabled: root.quick-select-selected-target-indices.length > 0;
+                        clicked => {
+                            let batch = root.quick-select-batch(
+                                root.quick-select-session-id,
+                                root.quick-select-session-revision,
+                                root.quick-select-selected-target-indices,
+                                root.quick-select-joiner,
+                                root.quick-select-include-words);
+                            if (batch.is-empty) {
+                                root.status = @tr("Terminal output changed. Select the targets again.");
+                            } else {
+                                root.quick-select-copy-text = batch;
+                                quick-select-copy-buffer.select-all();
+                                quick-select-copy-buffer.copy();
+                                root.status = @tr("Selected targets copied to the clipboard.");
+                            }
+                        }
+                    }
+                    Button {
+                        text: @tr("Insert selected");
+                        accessible-id: "terminal-quick-select-insert-selected";
+                        enabled: root.quick-select-selected-target-indices.length > 0 && root.input-ready;
+                        clicked => {
+                            let batch = root.quick-select-batch(
+                                root.quick-select-session-id,
+                                root.quick-select-session-revision,
+                                root.quick-select-selected-target-indices,
+                                root.quick-select-joiner,
+                                root.quick-select-include-words);
+                            if (batch.is-empty) {
+                                root.status = @tr("Terminal output changed. Select the targets again.");
+                            } else {
+                                root.quick-select-visible = false;
+                                root.request-terminal-paste(batch);
+                            }
+                        }
+                    }
+                    Button {
+                        visible: root.quick-select-current-index >= 0
+                            && root.quick-select-current-index < root.quick-select-targets.length
+                            && !root.quick-select-targets[root.quick-select-current-index].url.is-empty;
+                        text: @tr("Open link");
+                        accessible-id: "terminal-quick-select-open-link";
+                        clicked => {
+                            let target = root.quick-select-targets[root.quick-select-current-index];
+                            if (root.quick-select-target-current(target.session-id, target.revision)) {
+                                root.quick-select-visible = false;
+                                root.review-terminal-link(target.url);
+                            } else {
+                                root.status = @tr("Terminal output changed. Open Quick Select again.");
+                            }
+                        }
+                    }
+                    Button {
+                        text: @tr("Done");
+                        accessible-id: "terminal-quick-select-close";
+                        clicked => { root.close-quick-select(); }
+                    }
+                }
             }
         }
     }
@@ -4141,6 +4418,49 @@ export component MainWindow inherits Window {
                                 text: @tr("Theme is active but could not be saved on this device.");
                                 color: root.warning-color;
                                 wrap: word-wrap;
+                            }
+                        }
+                        if root.settings-quick-select-matches: VerticalLayout {
+                            spacing: 8px;
+                            Rectangle { height: 1px; background: root.border-color; }
+                            Text {
+                                text: @tr("Quick Select custom patterns");
+                                color: root.primary-text;
+                                font-size: 14px;
+                                font-weight: 700;
+                            }
+                            Text {
+                                text: @tr("Enter one regular expression per line. Each full match becomes a visible target. You can save up to 16 patterns, with 128 characters per pattern.");
+                                color: root.secondary-text;
+                                font-size: 12px;
+                                wrap: word-wrap;
+                            }
+                            TextEdit {
+                                text <=> root.quick-select-patterns-draft;
+                                accessible-id: "settings-quick-select-patterns";
+                                accessible-label: @tr("Quick Select custom regular expressions, one per line");
+                                height: 96px;
+                            }
+                            HorizontalLayout {
+                                spacing: 8px;
+                                Button {
+                                    text: @tr("Save patterns");
+                                    accessible-id: "settings-quick-select-patterns-save";
+                                    clicked => {
+                                        if (root.save-quick-select-patterns(root.quick-select-patterns-draft)) {
+                                            root.quick-select-patterns = root.quick-select-patterns-draft;
+                                            root.quick-select-patterns-status = @tr("Saved Quick Select patterns on this device.");
+                                        } else {
+                                            root.quick-select-patterns-status = @tr("Patterns are invalid or could not be saved. Check the 16 pattern and 128 character limits.");
+                                        }
+                                    }
+                                }
+                                Text {
+                                    text: root.quick-select-patterns-status;
+                                    color: root.warning-color;
+                                    wrap: word-wrap;
+                                    horizontal-stretch: 1;
+                                }
                             }
                         }
                         if root.workspace-recovery-supported && root.settings-recovery-matches: VerticalLayout {

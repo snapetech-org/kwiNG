@@ -31,6 +31,7 @@ mod paste;
 #[cfg(not(target_arch = "wasm32"))]
 mod private_key_import;
 mod profiles;
+mod quick_select;
 mod reconnect;
 #[cfg(any(target_os = "android", target_os = "ios"))]
 mod remote_file_picker;
@@ -84,6 +85,83 @@ pub fn run() {
     if let Err(error) = run_result {
         eprintln!("kwiNG Slint client stopped: {error}");
     }
+}
+
+fn quick_select_target_model(
+    session_id: i32,
+    hints: Vec<quick_select::Hint>,
+) -> Vec<QuickSelectTarget> {
+    let alphabet = "ASDFGHJKLQWERTYUIOPZXCVBNM";
+    let use_pairs = hints.len() > alphabet.len();
+    hints
+        .into_iter()
+        .enumerate()
+        .map(|(index, hint)| {
+            let label = if use_pairs {
+                format!(
+                    "{}{}",
+                    alphabet.chars().nth(index / alphabet.len()).unwrap_or('A'),
+                    alphabet.chars().nth(index % alphabet.len()).unwrap_or('A')
+                )
+            } else {
+                alphabet.chars().nth(index).unwrap_or('A').to_string()
+            };
+            QuickSelectTarget {
+                text: hint.text.into(),
+                kind: hint.kind.into(),
+                hint: label.into(),
+                url: hint.url.into(),
+                pattern_index: hint.pattern_index.min(i32::MAX as usize) as i32,
+                start_row: hint.start_row.min(i32::MAX as usize) as i32,
+                start_column: hint.start_column.min(i32::MAX as usize) as i32,
+                end_row: hint.end_row.min(i32::MAX as usize) as i32,
+                end_column: hint.end_column.min(i32::MAX as usize) as i32,
+                session_id,
+                revision: hint.revision.to_string().into(),
+            }
+        })
+        .collect()
+}
+
+fn quick_select_batch_text(
+    terminal: &terminal_core::TerminalCore,
+    revision: &str,
+    indices: &[i32],
+    joiner: &str,
+    include_words: bool,
+    custom_patterns: &str,
+) -> Option<String> {
+    const MAX_BATCH_TARGETS: usize = 64;
+    const MAX_BATCH_BYTES: usize = 1024 * 1024;
+    let revision = revision.parse::<u64>().ok()?;
+    if indices.is_empty()
+        || indices.len() > MAX_BATCH_TARGETS
+        || !terminal.quick_select_revision_is_current(revision)
+    {
+        return None;
+    }
+    let mut unique = indices.to_vec();
+    unique.sort_unstable();
+    unique.dedup();
+    if unique.len() != indices.len() {
+        return None;
+    }
+    let hints = terminal.quick_select_hints(include_words, custom_patterns);
+    let mut values = Vec::with_capacity(unique.len());
+    for index in unique {
+        let hint = hints.get(usize::try_from(index).ok()?)?;
+        if hint.revision != revision {
+            return None;
+        }
+        values.push(hint.text.as_str());
+    }
+    let text = match joiner {
+        "space" => values.join(" "),
+        "comma" => values.join(", "),
+        "json" => serde_json::to_string(&values).ok()?,
+        _ => values.join("\n"),
+    };
+    (text.len() <= MAX_BATCH_BYTES).then_some(text)
 }
 
 #[cfg(target_os = "android")]
@@ -141,6 +219,24 @@ pub(crate) fn initialize_window(window: &MainWindow) {
     window.on_save_font(appearance::save);
     window.set_app_shortcuts(appearance::load_app_shortcuts());
     window.on_save_app_shortcuts(appearance::save_app_shortcuts);
+    let settings = appearance::SettingsProfile::current();
+    window.set_quick_select_patterns(settings.quick_select_patterns.clone().into());
+    window.set_quick_select_patterns_draft(settings.quick_select_patterns.into());
+    let save_quick_select_window = window.as_weak();
+    window.on_save_quick_select_patterns(move |patterns| {
+        let Some(window) = save_quick_select_window.upgrade() else {
+            return false;
+        };
+        let mut profile = appearance::SettingsProfile::current();
+        profile.quick_select_patterns = patterns.to_string();
+        let saved = appearance::save_settings_profile(&profile);
+        if !saved {
+            window.set_quick_select_patterns_status(
+                "Quick Select patterns are invalid or could not be saved.".into(),
+            );
+        }
+        saved
+    });
     #[cfg(not(target_arch = "wasm32"))]
     {
         window.set_workspace_recovery_supported(true);
@@ -279,6 +375,8 @@ pub(crate) fn initialize_window(window: &MainWindow) {
             profile.app_shortcuts,
             appearance::locale_index_for(&profile.locale) as i32,
         );
+        window.set_quick_select_patterns(profile.quick_select_patterns.clone().into());
+        window.set_quick_select_patterns_draft(profile.quick_select_patterns.into());
         window.set_settings_profile_json(appearance::export_settings_profile().into());
         window.set_settings_profile_status("Preferences applied and saved on this device.".into());
         window.set_settings_profile_ready(false);
@@ -1385,6 +1483,52 @@ fn install_action_callbacks(window: &MainWindow) {
         window.invoke_refresh_action_items(window.get_action_query());
     });
 
+    let quick_select_toggle_window = window.as_weak();
+    let quick_select_is_selected_window = window.as_weak();
+    window.on_quick_select_target_selected(move |index| {
+        let Some(window) = quick_select_is_selected_window.upgrade() else {
+            return false;
+        };
+        let model = window.get_quick_select_selected_target_indices();
+        (0..model.row_count()).any(|row| model.row_data(row) == Some(index))
+    });
+
+    let quick_select_hint_window = window.as_weak();
+    window.on_quick_select_hint_index(move |hint| {
+        let Some(window) = quick_select_hint_window.upgrade() else {
+            return -1;
+        };
+        let model = window.get_quick_select_targets();
+        (0..model.row_count())
+            .find(|row| {
+                model
+                    .row_data(*row)
+                    .is_some_and(|target| target.hint.eq_ignore_ascii_case(hint.as_str()))
+            })
+            .map_or(-1, |index| index as i32)
+    });
+
+    window.on_toggle_quick_select_target(move |index| {
+        let Some(window) = quick_select_toggle_window.upgrade() else {
+            return;
+        };
+        let model = window.get_quick_select_selected_target_indices();
+        let mut indices = (0..model.row_count())
+            .filter_map(|row| model.row_data(row))
+            .collect::<Vec<_>>();
+        if let Some(position) = indices.iter().position(|selected| *selected == index) {
+            indices.remove(position);
+        } else if indices.len() < 64 {
+            indices.push(index);
+        } else {
+            window.set_status("Quick Select can batch up to 64 targets.".into());
+            return;
+        }
+        window.set_quick_select_selected_target_indices(
+            std::rc::Rc::new(slint::VecModel::from(indices)).into(),
+        );
+    });
+
     let action_window = window.as_weak();
     window.on_run_workspace_action(move |id| {
         let Some(window) = action_window.upgrade() else {
@@ -1420,6 +1564,8 @@ fn install_action_callbacks(window: &MainWindow) {
             "profiles.export-json" => window.invoke_open_profile_export(),
             "profiles.import-json" => window.invoke_open_profile_import(),
             "terminal.find" => window.invoke_open_search(),
+            "terminal.quick-select" => window.invoke_open_quick_select(false),
+            "terminal.quick-select.words" => window.invoke_open_quick_select(true),
             "terminal.search.previous" => {
                 window.invoke_search_terminal(window.get_search_query(), true)
             }

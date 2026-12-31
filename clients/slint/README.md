@@ -103,6 +103,19 @@ and touch input only while a session is ready. Nothing typed during connection
 setup is queued for the new shell. Scroll the status area to read a long
 failure message on a narrow display.
 
+Use **Quick Select** to find targets in the visible terminal screen, including
+URLs, paths, file-and-line references, IP addresses and hexadecimal IDs. The
+word mode also lists visible words. Settings can hold up to 16 custom regular
+expressions; each pattern is limited to 128 characters and pattern execution
+has a bounded backtracking and scan budget. Filter candidates by text or hint,
+copy one candidate, or include up to 64 in a line-break, space, comma-and-space
+or JSON batch. Batch insertion goes through the regular paste review and never
+sends Enter. Quick Select rejects a selection if terminal output changed after
+the targets were displayed. Opening a URL shows its destination and requires a
+separate **Open link** action. On browser and TV clients, the same actions are
+available through labeled DOM controls. Paths can be copied or inserted; local
+file and editor launch review is not implemented in the Slint client yet.
+
 On native desktop, Android and iOS builds, **Connect SSH** opens the SSH form
 for the current tab. Desktop builds also offer **Use desktop SSH agent**, and all native
 builds offer **Use keyboard-interactive / MFA** and **Choose private-key file**.

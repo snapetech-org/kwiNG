@@ -203,7 +203,9 @@
       #kwing-connection-panel,
       #kwing-disconnect-panel,
       #kwing-authentication-panel,
-      #kwing-command-draft-panel {
+      #kwing-command-draft-panel,
+      #kwing-quick-select-panel,
+      #kwing-quick-select-link-panel {
         position: fixed;
         z-index: 3;
         inset: 8px;
@@ -225,6 +227,61 @@
       }
       #kwing-command-draft-panel { z-index: 4; max-width: 680px; }
       #kwing-command-draft-panel[hidden] { display: none !important; }
+      #kwing-quick-select-panel { z-index: 4; max-width: 760px; }
+      #kwing-quick-select-panel[hidden],
+      #kwing-quick-select-link-panel[hidden] { display: none !important; }
+      #kwing-quick-select-panel h1,
+      #kwing-quick-select-link-panel h1 { margin: 0; font-size: 1.15rem; }
+      #kwing-quick-select-panel p,
+      #kwing-quick-select-link-panel p { margin: 0; color: #a9b5c3; }
+      #kwing-quick-select-panel input,
+      #kwing-quick-select-panel select,
+      #kwing-quick-select-panel textarea,
+      #kwing-quick-select-panel button,
+      #kwing-quick-select-link-panel button {
+        min-height: 38px;
+        box-sizing: border-box;
+        padding: 6px 10px;
+        color: inherit;
+        background: #202833;
+        border: 1px solid #526071;
+        border-radius: 4px;
+        font: inherit;
+      }
+      #kwing-quick-select-panel > label { display: flex; flex-direction: column; gap: 3px; }
+      #kwing-quick-select-panel input[type="search"] { width: 100%; }
+      #kwing-quick-select-targets {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        min-height: 5rem;
+        max-height: min(42vh, 360px);
+        overflow: auto;
+        padding: 2px;
+      }
+      #kwing-quick-select-targets .quick-select-row {
+        display: grid;
+        grid-template-columns: minmax(11rem, 0.8fr) minmax(0, 2fr);
+        align-items: center;
+        gap: 6px;
+        padding: 4px;
+        background: #171c24;
+        border: 1px solid #394453;
+        border-radius: 4px;
+      }
+      #kwing-quick-select-targets .quick-select-row[aria-current="true"] { background: #253849; }
+      #kwing-quick-select-targets .quick-select-row[hidden] { display: none !important; }
+      #kwing-quick-select-targets .quick-select-include { display: flex; flex-direction: row; align-items: center; gap: 6px; }
+      #kwing-quick-select-targets input[type="checkbox"] { min-height: 0; }
+      #kwing-quick-select-targets button { text-align: left; overflow-wrap: anywhere; }
+      #kwing-quick-select-panel textarea { width: 100%; min-height: 3.5rem; resize: vertical; font: 12px/1.35 ui-monospace, monospace; }
+      #kwing-quick-select-panel .quick-select-actions,
+      #kwing-quick-select-panel .quick-select-batch { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+      #kwing-quick-select-panel .quick-select-batch label { display: flex; flex-direction: column; gap: 3px; min-width: 10rem; }
+      #kwing-quick-select-selected-count { min-width: 10rem; flex: 1; }
+      #kwing-quick-select-panel :focus-visible,
+      #kwing-quick-select-link-panel :focus-visible { outline: 2px solid #65c8ff; outline-offset: 2px; }
+      #kwing-quick-select-link-url { overflow-wrap: anywhere; color: #65c8ff !important; }
       #kwing-command-draft-panel h1 { margin: 0; font-size: 1.15rem; }
       #kwing-command-draft-panel p { margin: 0; color: #a9b5c3; }
       #kwing-command-draft-panel input,
@@ -315,6 +372,8 @@
       <button id="kwing-show-terminal-output" type="button">Read terminal output</button>
       <button id="kwing-open-search" type="button">Find</button>
       <button id="kwing-open-review" type="button">Select and copy</button>
+      <button id="kwing-open-quick-select" type="button" disabled>Quick Select</button>
+      <button id="kwing-open-quick-select-words" type="button" disabled>Quick Select words</button>
       <button id="kwing-open-command-draft" type="button">Snippets</button>
       <output id="kwing-session-status" aria-label="Session status" aria-live="polite" aria-atomic="true"></output>
     </nav>
@@ -493,6 +552,46 @@
         <button id="kwing-review-select-all" type="button">Select all</button>
         <button id="kwing-review-copy" type="button">Copy selection</button>
         <button id="kwing-review-close" type="button">Done</button>
+      </div>
+    </section>
+    <section id="kwing-quick-select-panel" role="dialog" aria-modal="true" aria-labelledby="kwing-quick-select-title" hidden>
+      <h1 id="kwing-quick-select-title">Quick Select visible terminal text</h1>
+      <p>Targets come from the visible terminal screen. Copying does not send text to the terminal.</p>
+      <label for="kwing-quick-select-filter">Filter by hint or text
+        <input id="kwing-quick-select-filter" type="search" autocomplete="off" />
+      </label>
+      <div id="kwing-quick-select-targets" role="list" aria-label="Visible terminal targets"></div>
+      <div class="quick-select-batch">
+        <label for="kwing-quick-select-joiner">Join selected targets with
+          <select id="kwing-quick-select-joiner">
+            <option value="newline">Line breaks</option>
+            <option value="space">Spaces</option>
+            <option value="comma">Comma + space</option>
+            <option value="json">JSON list</option>
+          </select>
+        </label>
+        <output id="kwing-quick-select-selected-count" role="status" aria-live="polite">Choose a target or include up to 64 targets in a batch.</output>
+      </div>
+      <label for="kwing-quick-select-preview">Selected target preview
+        <textarea id="kwing-quick-select-preview" readonly spellcheck="false"></textarea>
+      </label>
+      <p id="kwing-quick-select-status" role="status" aria-live="polite"></p>
+      <div class="quick-select-actions">
+        <button id="kwing-quick-select-copy-current" type="button" disabled>Copy current</button>
+        <button id="kwing-quick-select-copy-selected" type="button" disabled>Copy selected</button>
+        <button id="kwing-quick-select-insert-selected" type="button" disabled>Insert selected</button>
+        <button id="kwing-quick-select-open-link" type="button" hidden>Review link</button>
+        <button id="kwing-quick-select-close" type="button">Done</button>
+      </div>
+    </section>
+    <section id="kwing-quick-select-link-panel" role="dialog" aria-modal="true" aria-labelledby="kwing-quick-select-link-title" hidden>
+      <h1 id="kwing-quick-select-link-title">Review terminal link</h1>
+      <p id="kwing-quick-select-link-url"></p>
+      <p>Terminal output supplied this destination. Open it only if you trust the source.</p>
+      <p id="kwing-quick-select-link-status" role="status" aria-live="polite"></p>
+      <div class="quick-select-actions">
+        <button id="kwing-quick-select-link-cancel" type="button">Cancel</button>
+        <button id="kwing-quick-select-link-confirm" type="button">Open link</button>
       </div>
     </section>
     <script type="module">

@@ -65,6 +65,20 @@ const ACTIONS: &[ActionDefinition] = &[
         search_terms: "search history output text",
     },
     ActionDefinition {
+        id: "terminal.quick-select",
+        label: "Quick Select visible targets",
+        description: "Find visible URLs, paths, file and line references, IPv4 addresses and hexadecimal IDs. Copy or insert up to 64 ordered targets.",
+        shortcut: "",
+        search_terms: "quick select visible hint url address path file line ip hash copy batch paste",
+    },
+    ActionDefinition {
+        id: "terminal.quick-select.words",
+        label: "Quick Select visible words",
+        description: "Find visible words and other Quick Select targets, then copy or insert up to 64 ordered targets.",
+        shortcut: "",
+        search_terms: "quick select word visible hint custom pattern copy batch paste",
+    },
+    ActionDefinition {
         id: "terminal.command-draft",
         label: "Saved command snippets",
         description: "Save reusable command text, fill typed placeholders, review the exact result and paste it into the active terminal.",
@@ -527,6 +541,14 @@ impl ActionContext {
                 },
             ),
             "terminal.review" => (
+                self.session_active,
+                if self.session_active {
+                    ""
+                } else {
+                    "Connect to a session first."
+                },
+            ),
+            "terminal.quick-select" | "terminal.quick-select.words" => (
                 self.session_active,
                 if self.session_active {
                     ""

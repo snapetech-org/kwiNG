@@ -61,7 +61,8 @@ const LOCALES: &[(&str, &str)] = &[
     ("zh_CN", "简体中文"),
     ("zh_TW", "繁體中文"),
 ];
-const SETTINGS_PROFILE_VERSION: u8 = 2;
+const SETTINGS_PROFILE_VERSION: u8 = 3;
+const SETTINGS_PROFILE_STORE_KEY: &str = "preferences-v3";
 const SETTINGS_PROFILE_LIMIT: usize = 4096;
 const NAMED_SETTINGS_PROFILE_STORE_KEY: &str = "settings-profiles-v1";
 const NAMED_SETTINGS_PROFILE_VERSION: u8 = 1;
@@ -78,6 +79,8 @@ pub struct SettingsProfile {
     pub font_size_pt: f32,
     pub app_shortcuts: bool,
     pub locale: String,
+    #[serde(default)]
+    pub quick_select_patterns: String,
 }
 
 #[derive(serde::Deserialize)]
@@ -89,6 +92,8 @@ struct SettingsProfileDocument {
     app_shortcuts: bool,
     #[serde(default)]
     locale: Option<String>,
+    #[serde(default)]
+    quick_select_patterns: String,
 }
 
 #[derive(Clone, Debug, PartialEq, serde::Deserialize, serde::Serialize)]
@@ -113,10 +118,16 @@ impl SettingsProfile {
             font_size_pt: INITIAL_POINTS,
             app_shortcuts: false,
             locale: "auto".to_owned(),
+            quick_select_patterns: String::new(),
         }
     }
 
-    fn current() -> Self {
+    pub(crate) fn current() -> Self {
+        if let Some(saved) = store::read(SETTINGS_PROFILE_STORE_KEY)
+            && let Ok(saved) = parse_settings_profile(&saved)
+        {
+            return saved;
+        }
         if let Some(saved) = store::read("preferences-v2")
             && let Ok(saved) = parse_settings_profile(&saved)
         {
@@ -146,6 +157,7 @@ impl SettingsProfile {
             .and_then(parse_locale)
             .unwrap_or("auto")
             .to_owned();
+        profile.quick_select_patterns = store::read("quick-select-patterns").unwrap_or_default();
         profile
     }
 }
@@ -158,7 +170,7 @@ pub fn parse_settings_profile(json: &str) -> Result<SettingsProfile, &'static st
         serde_json::from_str(json).map_err(|_| "Settings profile JSON is invalid.")?;
     let locale = match (document.version, document.locale) {
         (1, None) => "auto",
-        (SETTINGS_PROFILE_VERSION, Some(locale)) => {
+        (2 | SETTINGS_PROFILE_VERSION, Some(locale)) => {
             parse_locale(&locale).ok_or("Settings profile has an unsupported language.")?
         }
         _ => return Err("Settings profile version is not supported."),
@@ -169,6 +181,7 @@ pub fn parse_settings_profile(json: &str) -> Result<SettingsProfile, &'static st
         font_size_pt: document.font_size_pt,
         app_shortcuts: document.app_shortcuts,
         locale: locale.to_owned(),
+        quick_select_patterns: document.quick_select_patterns,
     };
     let Some(theme) = parse_theme(&profile.theme) else {
         return Err("Settings profile has an unsupported theme.");
@@ -177,6 +190,7 @@ pub fn parse_settings_profile(json: &str) -> Result<SettingsProfile, &'static st
         return Err("Settings profile font size must be between 6 and 72 points.");
     }
     profile.theme = theme.to_owned();
+    crate::quick_select::validate_patterns(&profile.quick_select_patterns)?;
     Ok(profile)
 }
 
@@ -329,7 +343,7 @@ pub fn save_settings_profile(profile: &SettingsProfile) -> bool {
     let Ok(json) = serde_json::to_string(profile) else {
         return false;
     };
-    parse_settings_profile(&json).is_ok() && store::write("preferences-v2", &json)
+    parse_settings_profile(&json).is_ok() && store::write(SETTINGS_PROFILE_STORE_KEY, &json)
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -749,11 +763,12 @@ mod tests {
     #[test]
     fn settings_profiles_are_versioned_bounded_and_strict() {
         let profile = SettingsProfile {
-            version: 2,
+            version: SETTINGS_PROFILE_VERSION,
             theme: "High contrast".to_owned(),
             font_size_pt: 16.5,
             app_shortcuts: true,
             locale: "fr".to_owned(),
+            quick_select_patterns: String::new(),
         };
         let json = serde_json::to_string(&profile).expect("serialize settings profile");
         assert_eq!(parse_settings_profile(&json), Ok(profile.clone()));

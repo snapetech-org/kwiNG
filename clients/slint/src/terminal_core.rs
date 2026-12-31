@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 SnapeTech contributors
 // SPDX-License-Identifier: GPL-3.0-only
 
+use crate::quick_select::{Hint as QuickSelectHint, MappedLine};
 use crate::sixel::{
     Decoder as SixelDecoder, InputAdapter as SixelInputAdapter, InputSegment, SixelControl,
 };
@@ -79,6 +80,8 @@ pub struct TerminalCore {
     next_animation_tick_ms: Option<u64>,
     animation_needs_scan: bool,
     semantic_prompt_seen: bool,
+    frame_revision: u64,
+    quick_select_lines: Vec<MappedLine>,
 }
 
 impl TerminalCore {
@@ -157,6 +160,8 @@ impl TerminalCore {
             next_animation_tick_ms: None,
             animation_needs_scan: true,
             semantic_prompt_seen: false,
+            frame_revision: 1,
+            quick_select_lines: Vec::new(),
         }
     }
 
@@ -184,6 +189,9 @@ impl TerminalCore {
     }
 
     pub fn process(&mut self, bytes: &[u8]) -> Vec<Event> {
+        if !bytes.is_empty() {
+            self.frame_revision = self.frame_revision.wrapping_add(1).max(1);
+        }
         self.context.feed(bytes);
         let mut events = Vec::new();
         for segment in self.sixel_input.feed(bytes) {
@@ -439,6 +447,9 @@ impl TerminalCore {
         cell_width: u32,
         cell_height: u32,
     ) -> Result<()> {
+        if self.size() != (rows, columns) {
+            self.frame_revision = self.frame_revision.wrapping_add(1).max(1);
+        }
         self.terminal
             .resize(columns, rows, cell_width, cell_height)
             .context("resize libghostty-vt terminal")?;
@@ -728,6 +739,7 @@ impl TerminalCore {
             requested.min(history)
         };
         if target != current {
+            self.frame_revision = self.frame_revision.wrapping_add(1).max(1);
             let top = history.saturating_sub(target);
             self.terminal.scroll_viewport(ScrollViewport::Row(top));
         }
@@ -870,6 +882,8 @@ impl TerminalCore {
         let row_count = snapshot.rows().context("read terminal height")?;
         let mut rendered_rows = Vec::with_capacity(usize::from(row_count));
         let mut accessible_rows = Vec::with_capacity(usize::from(row_count));
+        let mut quick_select_lines = Vec::new();
+        let mut quick_select_line = MappedLine::default();
         {
             let mut rows = row_iterator
                 .update(&snapshot)
@@ -881,9 +895,11 @@ impl TerminalCore {
                 }
                 let row_index = viewport_y as usize;
                 let absolute_row = viewport_top.saturating_add(row_index);
-                let semantic_prompt = row
-                    .raw_row()
-                    .context("read terminal row")?
+                let raw_row = row.raw_row().context("read terminal row")?;
+                let row_wrapped = raw_row
+                    .is_wrapped()
+                    .context("read terminal row wrap state")?;
+                let semantic_prompt = raw_row
                     .semantic_prompt()
                     .context("read terminal row semantic prompt")?;
                 self.semantic_prompt_seen |= semantic_prompt != RowSemanticPrompt::None;
@@ -950,6 +966,7 @@ impl TerminalCore {
                         if text.is_empty() {
                             text.push(' ');
                         }
+                        quick_select_line.push(&text, row_index, usize::from(column));
                         accessible_line.push_str(&text);
                         let width = if wide == CellWide::Wide { 2 } else { 1 };
                         if styles.last() == Some(&style) {
@@ -1033,8 +1050,15 @@ impl TerminalCore {
                     segments: Rc::new(slint::VecModel::from(segments)).into(),
                 });
                 accessible_rows.push(accessible_line);
+                if !row_wrapped {
+                    quick_select_lines.push(std::mem::take(&mut quick_select_line));
+                }
             }
         }
+        if !quick_select_line.text.is_empty() {
+            quick_select_lines.push(quick_select_line);
+        }
+        self.quick_select_lines = quick_select_lines;
         let mut images = render_kitty_images(
             &self.terminal,
             &mut self.image_iterator,
@@ -1059,6 +1083,23 @@ impl TerminalCore {
             .clean()
             .context("clear terminal render dirtiness")?;
         Ok((accessible_rows.join("\n"), rendered_rows, images))
+    }
+
+    pub fn quick_select_hints(
+        &self,
+        include_words: bool,
+        custom_patterns: &str,
+    ) -> Vec<QuickSelectHint> {
+        crate::quick_select::find(
+            &self.quick_select_lines,
+            include_words,
+            custom_patterns,
+            self.frame_revision,
+        )
+    }
+
+    pub fn quick_select_revision_is_current(&self, revision: u64) -> bool {
+        revision == self.frame_revision
     }
 }
 

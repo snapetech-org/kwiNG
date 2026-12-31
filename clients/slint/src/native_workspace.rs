@@ -11,7 +11,7 @@ use crate::{
     terminal_core::TerminalCore, terminal_grid, update_history, update_review,
     update_terminal_view, workspace_layouts, workspace_order, workspace_sets,
 };
-use slint::ComponentHandle;
+use slint::{ComponentHandle, Model};
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::rc::{Rc, Weak};
@@ -3567,6 +3567,82 @@ fn run_with_layout(
     window.on_search_terminal(move |query, backwards| {
         *callback_search_request.borrow_mut() = Some((query.to_string(), backwards));
     });
+
+    let quick_select_workspace = Rc::clone(&workspace);
+    let quick_select_window = window.as_weak();
+    window.on_open_quick_select(move |include_words| {
+        let Some(window) = quick_select_window.upgrade() else {
+            return;
+        };
+        let mut workspace = quick_select_workspace.borrow_mut();
+        let session_id = workspace.active_id();
+        let terminal = &mut workspace.active_mut().terminal;
+        if terminal.render().is_err() {
+            window.set_status("Could not read the visible terminal output.".into());
+            return;
+        }
+        let patterns = window.get_quick_select_patterns();
+        let hints = terminal.quick_select_hints(include_words, patterns.as_str());
+        if hints.is_empty() {
+            window.set_status("No Quick Select targets are visible.".into());
+            return;
+        }
+        let revision = hints[0].revision.to_string();
+        window.set_quick_select_targets(
+            Rc::new(slint::VecModel::from(crate::quick_select_target_model(
+                session_id, hints,
+            )))
+            .into(),
+        );
+        window.set_quick_select_selected_target_indices(
+            Rc::new(slint::VecModel::from(Vec::<i32>::new())).into(),
+        );
+        window.set_quick_select_current_index(0);
+        window.set_quick_select_include_words(include_words);
+        window.set_quick_select_session_id(session_id);
+        window.set_quick_select_session_revision(revision.into());
+        window.set_quick_select_query("".into());
+        window.set_quick_select_visible(true);
+    });
+
+    let quick_select_current_workspace = Rc::clone(&workspace);
+    window.on_quick_select_target_current(move |session_id, revision| {
+        let Some(revision) = revision.as_str().parse::<u64>().ok() else {
+            return false;
+        };
+        let workspace = quick_select_current_workspace.borrow();
+        let active = workspace.active();
+        active.id == session_id && active.terminal.quick_select_revision_is_current(revision)
+    });
+
+    let quick_select_batch_workspace = Rc::clone(&workspace);
+    let quick_select_batch_window = window.as_weak();
+    window.on_quick_select_batch(
+        move |session_id, revision, indices, joiner, include_words| {
+            let Some(window) = quick_select_batch_window.upgrade() else {
+                return "".into();
+            };
+            let patterns = window.get_quick_select_patterns();
+            let workspace = quick_select_batch_workspace.borrow();
+            let active = workspace.active();
+            if active.id != session_id {
+                return "".into();
+            }
+            let indices = (0..indices.row_count())
+                .filter_map(|index| indices.row_data(index))
+                .collect::<Vec<_>>();
+            crate::quick_select_batch_text(
+                &active.terminal,
+                revision.as_str(),
+                &indices,
+                joiner.as_str(),
+                include_words,
+                patterns.as_str(),
+            )
+            .unwrap_or_default()
+            .into()
+        },
+    );
 
     let weak_window = window.as_weak();
     let timer_workspace = Rc::clone(&workspace);
