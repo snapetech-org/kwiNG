@@ -257,8 +257,9 @@ private:
     void finishRecording(bool limited);
     void matchOutputRules(const QByteArray &bytes);
     void matchEventOutputRules(const QString &eventType, const QString &value = {}, int status = -1);
-    void matchCustomOscEvents(const QByteArray &bytes);
-    void resetCustomOscSequence();
+    void matchOscEvents(const QByteArray &bytes);
+    void resetOscEventSequence();
+    void observeReportedTerminalIdentity(const QString &user, const QString &host);
     void updateLongRunningCommandWatchTimer();
     void updateIdleEventWatchTimer();
     void updateForegroundJobWatchTimer();
@@ -298,6 +299,8 @@ private:
     CommandTimeline m_commands;
     qint64 m_observedForegroundJobId{-1};
     QString m_observedForegroundJob;
+    QString m_observedTerminalUser;
+    QString m_observedTerminalHost;
     QElapsedTimer m_activeCommandClock;
     QElapsedTimer m_outputIdleClock;
     bool m_progressWasVisible{};
@@ -310,6 +313,7 @@ private:
     QTimer m_foregroundJobWatchTimer;
     quint64 m_foregroundJobBaselineGeneration{};
     bool m_foregroundJobBaselinePending{};
+    bool m_terminalIdentityBaselinePending{};
     bool m_commandFailureWatch{};
     bool m_commandCompletionWatch{};
     QString m_commandCompletionWatchId;

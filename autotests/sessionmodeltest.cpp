@@ -4599,6 +4599,10 @@ void TabModelTest::eventOutputWatches()
     QVERIFY(!session->validEventOutputFilter(QStringLiteral("custom-osc-sequence"),QStringLiteral("(")));
     QVERIFY(session->validEventOutputFilter(QStringLiteral("job-started"),QStringLiteral("sleep")));
     QVERIFY(!session->validEventOutputFilter(QStringLiteral("job-ended"),QString{}));
+    QVERIFY(session->validEventOutputFilter(QStringLiteral("variable-changed"),QStringLiteral("user.branch")));
+    QVERIFY(!session->validEventOutputFilter(QStringLiteral("variable-changed"),QStringLiteral("user.branch=value")));
+    QVERIFY(session->validEventOutputFilter(QStringLiteral("host-changed"),QStringLiteral("^build-.*$")));
+    QVERIFY(!session->validEventOutputFilter(QStringLiteral("user-changed"),QStringLiteral("(")));
     QVERIFY(session->testEventOutputRule(QStringLiteral("prompt-detected"),QString{},QString{}));
     QVERIFY(session->testEventOutputRule(QStringLiteral("command-started"),QString{},QString{}));
     QVERIFY(session->testEventOutputRule(QStringLiteral("long-running-command"),QStringLiteral("3"),QStringLiteral("4")));
@@ -4611,6 +4615,10 @@ void TabModelTest::eventOutputWatches()
     QVERIFY(session->testEventOutputRule(QStringLiteral("custom-osc-sequence"),QStringLiteral("^1337$"),QStringLiteral("1337")));
     QVERIFY(session->testEventOutputRule(QStringLiteral("job-started"),QStringLiteral("sleep"),QStringLiteral("SLEEP")));
     QVERIFY(!session->testEventOutputRule(QStringLiteral("job-ended"),QStringLiteral("sleep"),QStringLiteral("ssh")));
+    QVERIFY(session->testEventOutputRule(QStringLiteral("variable-changed"),QStringLiteral("user.branch"),QStringLiteral("user.branch")));
+    QVERIFY(!session->testEventOutputRule(QStringLiteral("variable-changed"),QStringLiteral("user.branch"),QStringLiteral("user.commit")));
+    QVERIFY(session->testEventOutputRule(QStringLiteral("host-changed"),QStringLiteral("^build-.*$"),QStringLiteral("build-2.example")));
+    QVERIFY(!session->testEventOutputRule(QStringLiteral("user-changed"),QStringLiteral("^root$"),QStringLiteral("builder")));
     QVERIFY(session->testEventOutputRule(QStringLiteral("command-finished"),QStringLiteral("failure"),QStringLiteral("3")));
     QVERIFY(!session->testEventOutputRule(QStringLiteral("command-finished"),QStringLiteral("failure"),QStringLiteral("0")));
     QVERIFY(session->testEventOutputRule(QStringLiteral("command-finished"),QStringLiteral("3"),QStringLiteral("3")));
@@ -4718,20 +4726,40 @@ void TabModelTest::eventOutputWatches()
     QVERIFY(!findRule(QStringLiteral("Progress disappeared")).value(QStringLiteral("armed")).toBool());
     QVERIFY(session->saveEventWatchRecipe(QStringLiteral("Progress event recipe"),QStringLiteral("progress-changed"),QStringLiteral("either"),false,{}));
     QVERIFY(session->saveEventWatchRecipe(QStringLiteral("Custom OSC recipe"),QStringLiteral("custom-osc-sequence"),QStringLiteral("^1337$"),false,{}));
+    QVERIFY(session->saveEventWatchRecipe(QStringLiteral("Variable event recipe"),QStringLiteral("variable-changed"),QStringLiteral("user.branch"),false,{}));
     QVERIFY(session->addEventOutputRule(QStringLiteral("Custom OSC event"),QStringLiteral("custom-osc-sequence"),QStringLiteral("^1337$"),false));
     session->feed(QByteArray("\x1b]1337;ReportCellSize"));
     QCOMPARE(findRule(QStringLiteral("Custom OSC event")).value(QStringLiteral("alerts")).toInt(),0);
     session->feed(QByteArray("\x1b\\"));
     QCOMPARE(findRule(QStringLiteral("Custom OSC event")).value(QStringLiteral("alerts")).toInt(),1);
     QVERIFY(!findRule(QStringLiteral("Custom OSC event")).value(QStringLiteral("armed")).toBool());
+    QVERIFY(session->addEventOutputRule(QStringLiteral("Variable event"),QStringLiteral("variable-changed"),QStringLiteral("user.branch"),false));
+    session->feed(QByteArray("\x1b]1337;SetUserVar=user.branch=invalid!\a"));
+    QCOMPARE(findRule(QStringLiteral("Variable event")).value(QStringLiteral("alerts")).toInt(),0);
+    session->feed(QByteArray("\x1b]1337;SetUserVar=user.branch=c2VjcmV0\x1b"));
+    QCOMPARE(findRule(QStringLiteral("Variable event")).value(QStringLiteral("alerts")).toInt(),0);
+    session->feed(QByteArray("\\"));
+    QCOMPARE(findRule(QStringLiteral("Variable event")).value(QStringLiteral("alerts")).toInt(),1);
+    QVERIFY(!findRule(QStringLiteral("Variable event")).value(QStringLiteral("armed")).toBool());
+    QVERIFY(session->addEventOutputRule(QStringLiteral("Host changed"),QStringLiteral("host-changed"),QStringLiteral("^build-2\\.example$"),false));
+    QVERIFY(session->addEventOutputRule(QStringLiteral("User changed"),QStringLiteral("user-changed"),QStringLiteral("^root$"),false));
+    session->feed(QByteArray("\x1b]1337;RemoteHost=builder@build-1.example\a"));
+    QCOMPARE(findRule(QStringLiteral("Host changed")).value(QStringLiteral("alerts")).toInt(),0);
+    QCOMPARE(findRule(QStringLiteral("User changed")).value(QStringLiteral("alerts")).toInt(),0);
+    session->feed(QByteArray("\x1b]7;file://root@build-2.example/tmp\x1b"));
+    session->feed(QByteArray("\\"));
+    QCOMPARE(findRule(QStringLiteral("Host changed")).value(QStringLiteral("alerts")).toInt(),1);
+    QCOMPARE(findRule(QStringLiteral("User changed")).value(QStringLiteral("alerts")).toInt(),1);
+    QVERIFY(!findRule(QStringLiteral("Host changed")).value(QStringLiteral("armed")).toBool());
+    QVERIFY(!findRule(QStringLiteral("User changed")).value(QStringLiteral("armed")).toBool());
     QVERIFY(session->removeOutputWatchRecipe(bellRecipeName,bellRevision));
     for(const auto &entry:session->outputWatchRecipes())if(entry.toMap().value(QStringLiteral("name")).toString()==QStringLiteral("Directory event recipe"))
         QVERIFY(session->removeOutputWatchRecipe(QStringLiteral("Directory event recipe"),entry.toMap().value(QStringLiteral("revision")).toString()));
-    for(const auto &name:QStringList{QStringLiteral("Notification event recipe"),QStringLiteral("Progress event recipe"),QStringLiteral("Custom OSC recipe")})
+    for(const auto &name:QStringList{QStringLiteral("Notification event recipe"),QStringLiteral("Progress event recipe"),QStringLiteral("Custom OSC recipe"),QStringLiteral("Variable event recipe")})
         for(const auto &entry:session->outputWatchRecipes())if(entry.toMap().value(QStringLiteral("name")).toString()==name)
             QVERIFY(session->removeOutputWatchRecipe(name,entry.toMap().value(QStringLiteral("revision")).toString()));
-    QVERIFY(session->addEventOutputRule(QStringLiteral("Private custom OSC"),QStringLiteral("custom-osc-sequence"),QStringLiteral("^1337$"),true));
-    session->feed(QByteArray("\x1b]1337;pending"));
+    QVERIFY(session->addEventOutputRule(QStringLiteral("Private variable event"),QStringLiteral("variable-changed"),QStringLiteral("user.branch"),true));
+    session->feed(QByteArray("\x1b]1337;SetUserVar=user.branch=c2VjcmV0"));
     const int alertsBeforePrivacy=eventAlerts.size();
     session->setPrivatePane(true);
     session->feed(QByteArray("secret\x07"));

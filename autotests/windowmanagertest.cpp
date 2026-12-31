@@ -1017,6 +1017,54 @@ void WindowManagerTest::workflowDialogs()
             const auto jobEndRow=std::find_if(jobEndSavedRows.cbegin(),jobEndSavedRows.cend(),[&](const QVariant &row){return row.toMap().value(QStringLiteral("name")).toString()==jobEndName;});
             QVERIFY(jobEndRow!=jobEndSavedRows.cend());
             QVERIFY(session->removeOutputWatchRecipe(jobEndName,jobEndRow->toMap().value(QStringLiteral("revision")).toString()));
+
+            const auto variableName=QStringLiteral("Saved variable-change event");
+            QVERIFY(session->saveEventWatchRecipe(variableName,QStringLiteral("variable-changed"),QStringLiteral("user.branch"),false,{}));
+            QVERIFY(QMetaObject::invokeMethod(dialog,"refreshRecipes"));
+            const auto variableRows=dialog->property("recipes").toList();
+            auto variableIndex=-1;
+            for(qsizetype i=0;i<variableRows.size();++i)if(variableRows.at(i).toMap().value(QStringLiteral("name")).toString()==variableName)variableIndex=int(i);
+            QVERIFY(variableIndex>=0);
+            QVERIFY(QMetaObject::invokeMethod(dialog,"loadRecipe",Q_ARG(int,variableIndex)));
+            QCOMPARE(watchType->property("currentIndex").toInt(),2);
+            QCOMPARE(eventType->property("currentIndex").toInt(),14);
+            QCOMPARE(editor->property("text").toString(),QStringLiteral("user.branch"));
+            const auto variableSavedRows=session->outputWatchRecipes();
+            const auto variableRow=std::find_if(variableSavedRows.cbegin(),variableSavedRows.cend(),[&](const QVariant &row){return row.toMap().value(QStringLiteral("name")).toString()==variableName;});
+            QVERIFY(variableRow!=variableSavedRows.cend());
+            QVERIFY(session->removeOutputWatchRecipe(variableName,variableRow->toMap().value(QStringLiteral("revision")).toString()));
+
+            const auto hostName=QStringLiteral("Saved host-change event");
+            QVERIFY(session->saveEventWatchRecipe(hostName,QStringLiteral("host-changed"),QStringLiteral("^build-.*$"),false,{}));
+            QVERIFY(QMetaObject::invokeMethod(dialog,"refreshRecipes"));
+            const auto hostRows=dialog->property("recipes").toList();
+            auto hostIndex=-1;
+            for(qsizetype i=0;i<hostRows.size();++i)if(hostRows.at(i).toMap().value(QStringLiteral("name")).toString()==hostName)hostIndex=int(i);
+            QVERIFY(hostIndex>=0);
+            QVERIFY(QMetaObject::invokeMethod(dialog,"loadRecipe",Q_ARG(int,hostIndex)));
+            QCOMPARE(watchType->property("currentIndex").toInt(),2);
+            QCOMPARE(eventType->property("currentIndex").toInt(),15);
+            QCOMPARE(editor->property("text").toString(),QStringLiteral("^build-.*$"));
+            const auto hostSavedRows=session->outputWatchRecipes();
+            const auto hostRow=std::find_if(hostSavedRows.cbegin(),hostSavedRows.cend(),[&](const QVariant &row){return row.toMap().value(QStringLiteral("name")).toString()==hostName;});
+            QVERIFY(hostRow!=hostSavedRows.cend());
+            QVERIFY(session->removeOutputWatchRecipe(hostName,hostRow->toMap().value(QStringLiteral("revision")).toString()));
+
+            const auto userName=QStringLiteral("Saved user-change event");
+            QVERIFY(session->saveEventWatchRecipe(userName,QStringLiteral("user-changed"),QStringLiteral("^root$"),false,{}));
+            QVERIFY(QMetaObject::invokeMethod(dialog,"refreshRecipes"));
+            const auto userRows=dialog->property("recipes").toList();
+            auto userIndex=-1;
+            for(qsizetype i=0;i<userRows.size();++i)if(userRows.at(i).toMap().value(QStringLiteral("name")).toString()==userName)userIndex=int(i);
+            QVERIFY(userIndex>=0);
+            QVERIFY(QMetaObject::invokeMethod(dialog,"loadRecipe",Q_ARG(int,userIndex)));
+            QCOMPARE(watchType->property("currentIndex").toInt(),2);
+            QCOMPARE(eventType->property("currentIndex").toInt(),16);
+            QCOMPARE(editor->property("text").toString(),QStringLiteral("^root$"));
+            const auto userSavedRows=session->outputWatchRecipes();
+            const auto userRow=std::find_if(userSavedRows.cbegin(),userSavedRows.cend(),[&](const QVariant &row){return row.toMap().value(QStringLiteral("name")).toString()==userName;});
+            QVERIFY(userRow!=userSavedRows.cend());
+            QVERIFY(session->removeOutputWatchRecipe(userName,userRow->toMap().value(QStringLiteral("revision")).toString()));
         }
         if (item.first == QLatin1String("consoleToolsAction")) {
             const auto name=QStringLiteral("Test framing");

@@ -4,6 +4,7 @@
 #include "TerminalSession.h"
 #include "WorkflowStore.h"
 #include <QDateTime>
+#include <QUrl>
 #include "settings/TerminalSettings.h"
 
 #include <KLocalizedString>
@@ -98,6 +99,8 @@ TerminalSession::TerminalSession(TerminalSettings *settings, TerminalPresets *pr
     });
     m_observedForegroundJobId=foregroundCommandId();
     m_observedForegroundJob=foregroundCommandName();
+    m_observedTerminalUser=localUserName();
+    m_observedTerminalHost=localHostName();
     m_foregroundJobWatchTimer.setInterval(250);
     m_foregroundJobWatchTimer.setTimerType(Qt::CoarseTimer);
     connect(&m_foregroundJobWatchTimer,&QTimer::timeout,this,[this]{refreshProcessInfo();});
@@ -197,7 +200,7 @@ TerminalSession::TerminalSession(TerminalSettings *settings, TerminalPresets *pr
             }
         }
         matchOutputRules(bytes);
-        matchCustomOscEvents(bytes);
+        matchOscEvents(bytes);
         if (!privatePane() && commandTracking()) {
             const auto before = m_commands.entries();
             const QString previousLatestId = before.isEmpty() ? QString{} : before.first().toMap().value(QStringLiteral("id")).toString();
@@ -267,7 +270,7 @@ TerminalSession::TerminalSession(TerminalSettings *settings, TerminalPresets *pr
             setExitWatch(0);
         }
         if (state() != State::Running && hasArmedOutputRule()) {
-            resetCustomOscSequence();
+            resetOscEventSequence();
             for (auto &rule : m_outputRules) {
                 if(state()==State::Closing&&rule.event&&rule.eventType==QStringLiteral("session-ended"))continue;
                 rule.armed = false;
@@ -583,6 +586,22 @@ bool regexWatchMatches(const QRegularExpression &expression,const QByteArray &li
 {
     return expression.match(QString::fromUtf8(line)).hasMatch();
 }
+bool validBase64VariableValue(QByteArrayView value)
+{
+    int padding=0;
+    bool sawPadding=false;
+    for(const char c:value){
+        if(c=='='){
+            sawPadding=true;
+            if(++padding>2)return false;
+        }else{
+            if(sawPadding||!((c>='A'&&c<='Z')||(c>='a'&&c<='z')||(c>='0'&&c<='9')||c=='+'||c=='/'))return false;
+        }
+    }
+    if(value.isEmpty())return true;
+    const auto remainder=value.size()%4;
+    return padding>0?remainder==0:(remainder==0||remainder==2||remainder==3);
+}
 bool eventWatchMatches(const QString &eventType,const QString &filter,const QRegularExpression &expression,
     const QString &value,int status)
 {
@@ -604,6 +623,11 @@ bool eventWatchMatches(const QString &eventType,const QString &filter,const QReg
         return filter==QStringLiteral("either")||filter==value;
     if(eventType==QStringLiteral("job-started")||eventType==QStringLiteral("job-ended"))
         return QString::compare(filter,value,Qt::CaseInsensitive)==0;
+    if(eventType==QStringLiteral("variable-changed"))return filter==value;
+    if(eventType==QStringLiteral("host-changed")||eventType==QStringLiteral("user-changed")){
+        if(value.toUtf8().size()>256)return false;
+        return filter.isEmpty()||regexWatchMatches(expression,value.toUtf8());
+    }
     if(eventType==QStringLiteral("notification-posted")){
         if(value.toUtf8().size()>4096)return false;
         return filter.isEmpty()||regexWatchMatches(expression,value.toUtf8());
@@ -745,6 +769,13 @@ bool TerminalSession::testEventOutputRule(const QString &eventType,const QString
     }
     if(eventType==QStringLiteral("job-started")||eventType==QStringLiteral("job-ended"))
         return !sample.isEmpty()&&sample.toUtf8().size()<=256&&eventWatchMatches(eventType,filter,{},sample,-1);
+    if(eventType==QStringLiteral("variable-changed"))
+        return WorkflowStore::validEventWatch(eventType,sample)&&eventWatchMatches(eventType,filter,{},sample,-1);
+    if(eventType==QStringLiteral("host-changed")||eventType==QStringLiteral("user-changed")){
+        if(sample.isEmpty()||sample.toUtf8().size()>256)return false;
+        const auto expression=filter.isEmpty()?QRegularExpression{}:regexWatchExpression(filter);
+        return eventWatchMatches(eventType,filter,expression,sample,-1);
+    }
     if(eventType==QStringLiteral("progress-changed"))
         return (sample==QStringLiteral("appeared")||sample==QStringLiteral("disappeared"))
             &&eventWatchMatches(eventType,filter,{},sample,-1);
@@ -781,14 +812,19 @@ bool TerminalSession::addEventOutputRule(const QString &name,const QString &even
            ||eventType==QStringLiteral("command-started")||eventType==QStringLiteral("long-running-command"))&&!commandTracking()))return false;
     QRegularExpression expression;
     if((eventType==QStringLiteral("directory-changed")||eventType==QStringLiteral("notification-posted")
-        ||eventType==QStringLiteral("custom-osc-sequence"))&&!filter.isEmpty()){
+        ||eventType==QStringLiteral("custom-osc-sequence")||eventType==QStringLiteral("host-changed")
+        ||eventType==QStringLiteral("user-changed"))&&!filter.isEmpty()){
         expression=regexWatchExpression(filter);
         if(!expression.isValid())return false;
     }
+    if((eventType==QStringLiteral("host-changed")||eventType==QStringLiteral("user-changed"))
+       &&std::none_of(m_outputRules.cbegin(),m_outputRules.cend(),[](const OutputRule &rule){
+           return rule.event&&rule.armed&&(rule.eventType==QStringLiteral("host-changed")||rule.eventType==QStringLiteral("user-changed"));
+       }))m_terminalIdentityBaselinePending=true;
     m_outputRules.append(OutputRule{.id=QUuid::createUuid().toString(QUuid::WithoutBraces),.name=name,
         .terms={},.pattern=filter,.expression=std::move(expression),.mode=QStringLiteral("any"),
         .eventType=eventType,.eventFilter=filter,.repeat=repeat,.event=true});
-    resetCustomOscSequence();
+    resetOscEventSequence();
     resetWatchProgress();
     if(!m_ruleClock.isValid())m_ruleClock.start();
     updateLongRunningCommandWatchTimer();
@@ -824,7 +860,7 @@ bool TerminalSession::removeOutputRule(const QString &id)
 {
     if (privatePane()) return false;
     if (m_outputRules.removeIf([&](const auto &rule) { return rule.id == id; }) == 0) return false;
-    resetCustomOscSequence();
+    resetOscEventSequence();
     resetWatchProgress();
     updateLongRunningCommandWatchTimer();
     updateIdleEventWatchTimer();
@@ -839,11 +875,17 @@ bool TerminalSession::armOutputRule(const QString &id, bool enabled)
     if (privatePane() || (enabled && state() != State::Running)) return false;
     for (auto &rule : m_outputRules) {
         if (rule.id == id) {
+            const bool identityWatchWasArmed=std::any_of(m_outputRules.cbegin(),m_outputRules.cend(),[](const OutputRule &candidate){
+                return candidate.event&&candidate.armed&&(candidate.eventType==QStringLiteral("host-changed")||candidate.eventType==QStringLiteral("user-changed"));
+            });
             if(enabled&&rule.event&&(rule.eventType==QStringLiteral("command-finished")||rule.eventType==QStringLiteral("prompt-detected")
                                      ||rule.eventType==QStringLiteral("command-started")||rule.eventType==QStringLiteral("long-running-command"))&&!commandTracking())return false;
+            if(enabled&&!identityWatchWasArmed&&rule.event
+               &&(rule.eventType==QStringLiteral("host-changed")||rule.eventType==QStringLiteral("user-changed")))
+                m_terminalIdentityBaselinePending=true;
             rule.armed = enabled;
             rule.lastAlert = -1;
-            resetCustomOscSequence();
+            resetOscEventSequence();
             resetWatchProgress();
             updateLongRunningCommandWatchTimer();
             updateIdleEventWatchTimer();
@@ -859,7 +901,7 @@ bool TerminalSession::armOutputRule(const QString &id, bool enabled)
 void TerminalSession::clearOutputRules()
 {
     m_outputRules.clear();
-    resetCustomOscSequence();
+    resetOscEventSequence();
     resetWatchProgress();
     updateLongRunningCommandWatchTimer();
     updateIdleEventWatchTimer();
@@ -1037,13 +1079,15 @@ void TerminalSession::updateForegroundJobWatchTimer()
     });
 }
 
-void TerminalSession::matchCustomOscEvents(const QByteArray &bytes)
+void TerminalSession::matchOscEvents(const QByteArray &bytes)
 {
     const bool armed=std::any_of(m_outputRules.cbegin(),m_outputRules.cend(),[](const OutputRule &rule){
-        return rule.event&&rule.eventType==QStringLiteral("custom-osc-sequence")&&rule.armed;
+        return rule.event&&rule.armed&&(rule.eventType==QStringLiteral("custom-osc-sequence")
+            ||rule.eventType==QStringLiteral("variable-changed")||rule.eventType==QStringLiteral("host-changed")
+            ||rule.eventType==QStringLiteral("user-changed"));
     });
     if(!armed||privatePane()||state()!=State::Running){
-        resetCustomOscSequence();
+        resetOscEventSequence();
         return;
     }
 
@@ -1062,6 +1106,48 @@ void TerminalSession::matchCustomOscEvents(const QByteArray &bytes)
             const QByteArray identifier=separator<0?m_eventOscSequence:m_eventOscSequence.first(separator);
             if(!identifier.isEmpty()&&identifier.size()<=256)
                 matchEventOutputRules(QStringLiteral("custom-osc-sequence"),QString::fromLatin1(identifier));
+            if(identifier==QByteArrayLiteral("1337")&&separator>=0){
+                const QByteArray payload=m_eventOscSequence.sliced(separator+1);
+                constexpr auto setUserVariable=QByteArrayView{"SetUserVar="};
+                if(payload.startsWith(setUserVariable)){
+                    const QByteArray assignment=payload.sliced(setUserVariable.size());
+                    const qsizetype equals=assignment.indexOf('=');
+                    if(equals>0&&equals<=128){
+                        const auto name=assignment.first(equals);
+                        const auto value=assignment.sliced(equals+1);
+                        const bool validName=std::all_of(name.cbegin(),name.cend(),[](char c){
+                            return (c>='A'&&c<='Z')||(c>='a'&&c<='z')||(c>='0'&&c<='9')
+                                ||c=='.'||c=='_'||c=='-';
+                        });
+                        if(validName&&validBase64VariableValue(value))
+                            matchEventOutputRules(QStringLiteral("variable-changed"),QString::fromLatin1(name));
+                    }
+                }
+                constexpr auto remoteHost=QByteArrayView{"RemoteHost="};
+                if(payload.startsWith(remoteHost)){
+                    const QByteArray identity=payload.sliced(remoteHost.size());
+                    const qsizetype at=identity.indexOf('@');
+                    if(at>0&&at<identity.size()-1&&identity.lastIndexOf('@')==at){
+                        const QByteArray userBytes=identity.first(at);
+                        const QByteArray hostBytes=identity.sliced(at+1);
+                        const QString user=QString::fromUtf8(userBytes);
+                        const QString host=QString::fromUtf8(hostBytes);
+                        if(user.toUtf8()==userBytes&&host.toUtf8()==hostBytes
+                           &&user.toUtf8().size()<=256&&host.toUtf8().size()<=256
+                           &&WorkflowStore::validText(user)&&WorkflowStore::validText(host))
+                            observeReportedTerminalIdentity(user,host);
+                    }
+                }
+            }
+            if(identifier==QByteArrayLiteral("7")&&separator>=0){
+                const QUrl url=QUrl::fromEncoded(m_eventOscSequence.sliced(separator+1),QUrl::StrictMode);
+                if(url.isValid()&&url.scheme()==QStringLiteral("file")){
+                    const QString host=url.host(QUrl::FullyDecoded).isEmpty()?localHostName():url.host(QUrl::FullyDecoded);
+                    const QString user=url.userName(QUrl::FullyDecoded).isEmpty()&&host==localHostName()
+                        ?localUserName():url.userName(QUrl::FullyDecoded);
+                    observeReportedTerminalIdentity(user,host);
+                }
+            }
         }
         m_eventOscState=EventOscState::Ground;
         m_eventOscSequence.clear();
@@ -1100,11 +1186,32 @@ void TerminalSession::matchCustomOscEvents(const QByteArray &bytes)
     }
 }
 
-void TerminalSession::resetCustomOscSequence()
+void TerminalSession::resetOscEventSequence()
 {
     m_eventOscState=EventOscState::Ground;
     m_eventOscSequence.clear();
     m_eventOscOverflow=false;
+}
+
+void TerminalSession::observeReportedTerminalIdentity(const QString &user,const QString &host)
+{
+    if(privatePane())return;
+    if(m_terminalIdentityBaselinePending){
+        if(!user.isEmpty())m_observedTerminalUser=user;
+        if(!host.isEmpty())m_observedTerminalHost=host;
+        m_terminalIdentityBaselinePending=false;
+        return;
+    }
+    if(!user.isEmpty()&&user!=m_observedTerminalUser){
+        const bool hadPrevious=!m_observedTerminalUser.isEmpty();
+        m_observedTerminalUser=user;
+        if(hadPrevious)matchEventOutputRules(QStringLiteral("user-changed"),user);
+    }
+    if(!host.isEmpty()&&QString::compare(host,m_observedTerminalHost,Qt::CaseInsensitive)!=0){
+        const bool hadPrevious=!m_observedTerminalHost.isEmpty();
+        m_observedTerminalHost=host;
+        if(hadPrevious)matchEventOutputRules(QStringLiteral("host-changed"),host);
+    }
 }
 
 void TerminalSession::setProgramMarksEnabled(bool enabled)
@@ -1712,7 +1819,7 @@ void TerminalSession::setPrivatePane(bool enabled)
             }
             setExitWatch(0);
             clearOutputRules();
-            resetCustomOscSequence();
+            resetOscEventSequence();
             stopCommandTracking();
             clearCommandTimeline();
             if (terminal()) {
@@ -1726,6 +1833,9 @@ void TerminalSession::setPrivatePane(bool enabled)
         m_privatePane = enabled;
         m_observedForegroundJobId=foregroundCommandId();
         m_observedForegroundJob=foregroundCommandName();
+        m_observedTerminalUser=localUserName();
+        m_observedTerminalHost=localHostName();
+        m_terminalIdentityBaselinePending=true;
         m_outputIdleClock.restart();
         Q_EMIT marksChanged();
         Q_EMIT privatePaneChanged();

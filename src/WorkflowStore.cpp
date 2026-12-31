@@ -647,6 +647,16 @@ bool validWatchPhrase(const QString &phrase)
         && !phrase.contains(QLatin1Char('\n')) && !phrase.contains(QLatin1Char('\t'));
 }
 
+bool validWatchVariableName(const QString &name)
+{
+    if(name.isEmpty()||name.toUtf8().size()>128)return false;
+    return std::all_of(name.cbegin(),name.cend(),[](QChar character){
+        const ushort c=character.unicode();
+        return (c>='A'&&c<='Z')||(c>='a'&&c<='z')||(c>='0'&&c<='9')
+            ||c=='.'||c=='_'||c=='-';
+    });
+}
+
 bool validWatchPattern(const QString &pattern)
 {
     if(pattern.isEmpty()||pattern.toUtf8().size()>256||!validText(pattern)
@@ -675,6 +685,8 @@ bool validEventWatch(const QString &eventType,const QString &filter)
     if(eventType==QStringLiteral("progress-changed"))
         return filter==QStringLiteral("appeared")||filter==QStringLiteral("disappeared")||filter==QStringLiteral("either");
     if(eventType==QStringLiteral("job-started")||eventType==QStringLiteral("job-ended"))return validWatchPhrase(filter);
+    if(eventType==QStringLiteral("variable-changed"))return validWatchVariableName(filter);
+    if(eventType==QStringLiteral("host-changed")||eventType==QStringLiteral("user-changed"))return filter.isEmpty()||validWatchPattern(filter);
     if(eventType==QStringLiteral("notification-posted"))return filter.isEmpty()||validWatchPattern(filter);
     if(eventType==QStringLiteral("custom-osc-sequence"))return filter.isEmpty()||validWatchPattern(filter);
     if(eventType==QStringLiteral("directory-changed"))return filter.isEmpty()||validWatchPattern(filter);
