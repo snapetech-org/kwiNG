@@ -51,6 +51,17 @@ bool anySession(const PaneNode *node, bool (TerminalSession::*predicate)() const
     return node->session() ? (node->session()->*predicate)() : anySession(node->first(), predicate) || anySession(node->second(), predicate);
 }
 
+void clearOutputWatchColorState(PaneNode *node)
+{
+    if (!node) return;
+    if (node->session()) {
+        node->session()->clearOutputWatchTabColor();
+        return;
+    }
+    clearOutputWatchColorState(node->first());
+    clearOutputWatchColorState(node->second());
+}
+
 bool validEdge(Qt::Edge edge)
 {
     return edge == Qt::LeftEdge || edge == Qt::RightEdge || edge == Qt::TopEdge || edge == Qt::BottomEdge;
@@ -227,9 +238,54 @@ bool TerminalTab::validTabIcon(const QString &icon)
 
 void TerminalTab::setTabColor(const QString &color)
 {
-    if (!validTabColor(color) || m_tabColor == color) return;
+    if (!validTabColor(color)) return;
+    m_outputWatchTabColors.clear();
+    m_outputWatchTabColorOrder.clear();
+    m_outputWatchBaseColor.clear();
+    m_outputWatchBaseColorCaptured = false;
+    clearOutputWatchColorState(m_root);
+    if (m_tabColor == color) return;
     m_tabColor = color;
     Q_EMIT appearanceChanged();
+}
+
+void TerminalTab::applyOutputWatchTabColor(TerminalSession *session, const QString &color)
+{
+    if (!session || !validTabColor(color)) return;
+    if (color.isEmpty()) {
+        clearOutputWatchTabColor(session);
+        return;
+    }
+    if (!m_outputWatchBaseColorCaptured) {
+        m_outputWatchBaseColor = m_tabColor;
+        m_outputWatchBaseColorCaptured = true;
+    }
+    m_outputWatchTabColors.insert(session, color);
+    m_outputWatchTabColorOrder.removeAll(session);
+    m_outputWatchTabColorOrder.append(session);
+    if (m_tabColor != color) {
+        m_tabColor = color;
+        Q_EMIT appearanceChanged();
+    }
+}
+
+void TerminalTab::clearOutputWatchTabColor(TerminalSession *session)
+{
+    if (!session || !m_outputWatchTabColors.contains(session)) return;
+    const auto applied = m_outputWatchTabColors.take(session);
+    m_outputWatchTabColorOrder.removeAll(session);
+    if (m_tabColor == applied) {
+        const auto restored = m_outputWatchTabColorOrder.isEmpty()
+            ? m_outputWatchBaseColor : m_outputWatchTabColors.value(m_outputWatchTabColorOrder.last());
+        if (m_tabColor != restored) {
+            m_tabColor = restored;
+            Q_EMIT appearanceChanged();
+        }
+    }
+    if (m_outputWatchTabColorOrder.isEmpty()) {
+        m_outputWatchBaseColor.clear();
+        m_outputWatchBaseColorCaptured = false;
+    }
 }
 
 void TerminalTab::setCustomIcon(const QString &icon)
@@ -581,6 +637,15 @@ void TerminalTab::equalize()
 
 void TerminalTab::connectSession(TerminalSession *session)
 {
+    connect(session, &TerminalSession::outputWatchTabColorRequested, this, [this, session](const QString &color) {
+        applyOutputWatchTabColor(session, color);
+    });
+    connect(session, &TerminalSession::outputWatchTabColorResetRequested, this, [this, session] {
+        clearOutputWatchTabColor(session);
+    });
+    connect(session, &QObject::destroyed, this, [this, session] {
+        clearOutputWatchTabColor(session);
+    });
     connect(session, &TerminalSession::titleChanged, this, [this, session] {
         if (session == m_currentSession && m_customTitle.isEmpty()) {
             Q_EMIT titleChanged();

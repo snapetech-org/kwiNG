@@ -59,6 +59,8 @@ public:
     Q_INVOKABLE void printSelectedText(Kwi::TerminalSession *session, const QString &revision);
     Q_INVOKABLE QString selectionExportRevision(Kwi::TerminalSession *session);
     Q_INVOKABLE void exportOutput(const QUrl &url, Kwi::TerminalSession *session, bool structured, const QString &selectionRevision);
+    Q_INVOKABLE QVariantMap reviewOutputWatchCaptures(Kwi::TerminalSession *session);
+    Q_INVOKABLE void exportOutputWatchCaptures(const QUrl &url, Kwi::TerminalSession *session, const QString &revision);
     Q_INVOKABLE QVariantMap previewRedactedOutput(Kwi::TerminalSession *session, const QString &selectionRevision, const QStringList &terms);
     Q_INVOKABLE void exportRedactedOutput(const QUrl &url, Kwi::TerminalSession *session, bool structured, const QString &selectionRevision, const QStringList &terms);
     Q_INVOKABLE void dismissAlert(Kwi::TerminalSession *session);

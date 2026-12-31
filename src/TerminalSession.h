@@ -45,8 +45,10 @@ class TerminalSession final : public Session
     Q_PROPERTY(QString customTitle READ customTitle WRITE setCustomTitle NOTIFY titleChanged)
     Q_PROPERTY(QString outputWatchTitle READ outputWatchTitle NOTIFY titleChanged)
     Q_PROPERTY(QString outputWatchStatus READ outputWatchStatus NOTIFY outputWatchStatusChanged)
+    Q_PROPERTY(QString outputWatchTabColor READ outputWatchTabColor NOTIFY outputWatchTabColorChanged)
     Q_PROPERTY(QVariantMap outputWatchUserVariables READ outputWatchUserVariables NOTIFY outputWatchUserVariablesChanged)
     Q_PROPERTY(QVariantList outputWatchCaptures READ outputWatchCaptures NOTIFY outputWatchCapturesChanged)
+    Q_PROPERTY(QVariantList outputWatchDrafts READ outputWatchDrafts NOTIFY outputWatchDraftsChanged)
     Q_PROPERTY(bool attention READ attention WRITE setAttention NOTIFY attentionChanged)
     Q_PROPERTY(bool bellPending READ bellPending NOTIFY attentionChanged)
     Q_PROPERTY(bool hasUnreadOutput READ hasUnreadOutput NOTIFY unreadOutputChanged)
@@ -138,12 +140,17 @@ public:
     Q_INVOKABLE bool validOutputWatchAction(const QString &action, const QString &valueTemplate, const QString &variableName) const;
     Q_INVOKABLE bool validOutputWatchEvent(const QString &eventType,const QString &eventFilter) const;
     [[nodiscard]] QString outputWatchStatus() const { return m_outputWatchStatus; }
+    [[nodiscard]] QString outputWatchTabColor() const { return privatePane() ? QString{} : m_outputWatchTabColor; }
     [[nodiscard]] QVariantMap outputWatchUserVariables() const { return privatePane() ? QVariantMap{} : m_outputWatchUserVariables; }
     [[nodiscard]] QVariantList outputWatchCaptures() const { return privatePane() ? QVariantList{} : m_outputWatchCaptures; }
+    [[nodiscard]] QVariantList outputWatchDrafts() const { return privatePane() ? QVariantList{} : m_outputWatchDrafts; }
     Q_INVOKABLE void clearOutputWatchTitle();
     Q_INVOKABLE void clearOutputWatchStatus();
+    Q_INVOKABLE void clearOutputWatchTabColor();
     Q_INVOKABLE void clearOutputWatchUserVariables();
     Q_INVOKABLE void clearOutputWatchCaptures();
+    Q_INVOKABLE bool removeOutputWatchDraft(const QString &id);
+    Q_INVOKABLE void clearOutputWatchDrafts();
     bool programMarksEnabled() const {return m_programMarksEnabled;}
     void setProgramMarksEnabled(bool enabled);
     Q_INVOKABLE QVariantList marks() const;
@@ -216,8 +223,12 @@ Q_SIGNALS:
     void exitWatchChanged();
     void outputRulesChanged();
     void outputWatchStatusChanged();
+    void outputWatchTabColorChanged();
     void outputWatchUserVariablesChanged();
     void outputWatchCapturesChanged();
+    void outputWatchDraftsChanged();
+    void outputWatchTabColorRequested(const QString &color);
+    void outputWatchTabColorResetRequested();
 
 private:
     void refreshPreset();
@@ -228,6 +239,9 @@ private:
     void finishRecording(bool limited);
     void matchOutputRules(const QByteArray &bytes);
     void matchEventOutputRules(const QString &eventType,const QString &value,const QString &secondaryValue = {});
+    void queueOutputWatchDraft(const QString &ruleName, const QString &text);
+    void ringOutputWatchBell();
+    void setOutputWatchTabColor(const QString &color);
     void handleCustomEscapeSequence(const CommandTimeline::CustomEscape &escape);
     void refreshOutputWatchSilence();
     void setOutputWatchTitle(const QString &title);
@@ -250,8 +264,11 @@ private:
     QString m_customTitle;
     QString m_outputWatchTitle;
     QString m_outputWatchStatus;
+    QString m_outputWatchTabColor;
     QVariantMap m_outputWatchUserVariables;
     QVariantList m_outputWatchCaptures;
+    QVariantList m_outputWatchDrafts;
+    bool m_suppressOutputWatchBell{};
     QString m_lastForegroundCommandName;
     QString m_lastSshHostName;
     QString m_lastSshUserName;

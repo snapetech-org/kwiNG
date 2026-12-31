@@ -1298,7 +1298,7 @@ void WindowManagerTest::workflowDialogs()
         if(item.first==QLatin1String("outputWatchesAction")){
             auto *watchAction=dialog->findChild<QObject *>(QStringLiteral("outputWatchAction"));
             QVERIFY(watchAction);
-            QCOMPARE(watchAction->property("count").toInt(),6);
+            QCOMPARE(watchAction->property("count").toInt(),9);
             auto *watchType=dialog->findChild<QObject *>(QStringLiteral("outputWatchType"));
             QVERIFY(watchType);
             QCOMPARE(watchType->property("count").toInt(),3);
@@ -1310,6 +1310,31 @@ void WindowManagerTest::workflowDialogs()
             QVERIFY(dialog->findChild<QObject *>(QStringLiteral("outputWatchVariableName")));
             QVERIFY(dialog->findChild<QObject *>(QStringLiteral("outputWatchStopProcessing")));
             QVERIFY(dialog->findChild<QObject *>(QStringLiteral("outputWatchCapturesView")));
+            QVERIFY(dialog->findChild<QObject *>(QStringLiteral("outputWatchPreparedTextView")));
+            QVERIFY(dialog->findChild<QObject *>(QStringLiteral("outputWatchReviewedText")));
+            QVERIFY(dialog->findChild<QObject *>(QStringLiteral("outputWatchReviewedTextConfirmation")));
+            QVERIFY(dialog->findChild<QObject *>(QStringLiteral("outputWatchClearTabColor")));
+            QVERIFY(dialog->findChild<QObject *>(QStringLiteral("outputWatchReviewCaptureExport")));
+            auto *captureReviewDialog=dialog->findChild<QObject *>(QStringLiteral("outputWatchCaptureExportReview"));
+            QVERIFY(captureReviewDialog);
+            QVERIFY(captureReviewDialog->findChild<QObject *>(QStringLiteral("outputWatchCaptureExportPreview")));
+            auto *captureConfirmation=captureReviewDialog->findChild<QObject *>(QStringLiteral("outputWatchCaptureExportConfirmation"));
+            auto *saveReviewedCaptures=captureReviewDialog->findChild<QObject *>(QStringLiteral("outputWatchSaveReviewedCaptures"));
+            QVERIFY(captureConfirmation && saveReviewedCaptures);
+            auto *watchSession=model->currentSession();
+            QVERIFY(watchSession->addConfiguredRegexOutputRule(QStringLiteral("Dialog capture export"),QStringLiteral("UI_CAPTURE_EXPORT"),
+                false,QStringLiteral("capture-output"),{}, {},false));
+            watchSession->feed("UI_CAPTURE_EXPORT line\r\n");
+            QTRY_COMPARE(watchSession->outputWatchCaptures().size(),1);
+            QVERIFY(QMetaObject::invokeMethod(dialog,"reviewCapturedOutputForExport"));
+            QTRY_VERIFY(captureReviewDialog->property("visible").toBool());
+            auto *capturePreview=captureReviewDialog->findChild<QObject *>(QStringLiteral("outputWatchCaptureExportPreview"));
+            QVERIFY(capturePreview->property("text").toString().contains(QStringLiteral("UI_CAPTURE_EXPORT line")));
+            QVERIFY(captureConfirmation->setProperty("checked",true));
+            QTRY_VERIFY(saveReviewedCaptures->property("enabled").toBool());
+            QVERIFY(QMetaObject::invokeMethod(captureReviewDialog,"close"));
+            for(const auto &rule:watchSession->outputRules())watchSession->removeOutputRule(rule.toMap().value(QStringLiteral("id")).toString());
+            watchSession->clearOutputWatchCaptures();
         }
         if (item.first == QLatin1String("groupInputAction")) {
             QVERIFY(dialog->findChild<QObject *>(QStringLiteral("groupSubmitButton")));
@@ -2431,6 +2456,27 @@ void WindowManagerTest::fullWorkspaceHistorySearch()
     const auto redactedHeader=QJsonDocument::fromJson(redactedBytes.split('\n').constFirst()).object();
     QCOMPARE(redactedHeader.value(QStringLiteral("version")).toInt(),2);
     QCOMPARE(redactedHeader.value(QStringLiteral("redactionMethod")).toString(),QStringLiteral("literal-case-sensitive"));
+    QVERIFY(a->addConfiguredRegexOutputRule(QStringLiteral("Capture for export"),QStringLiteral("CAPTURE_EXPORT"),false,
+        QStringLiteral("capture-output"),{}, {},false));
+    a->feed("CAPTURE_EXPORT reviewed line\r\n");
+    const auto captureReview=desktop->reviewOutputWatchCaptures(a);
+    QVERIFY(captureReview.value(QStringLiteral("valid")).toBool());
+    QVERIFY(captureReview.value(QStringLiteral("preview")).toString().contains(QStringLiteral("CAPTURE_EXPORT reviewed line")));
+    const auto capturesPath=exportDir.filePath(QStringLiteral("watch-captures.txt"));
+    desktop->exportOutputWatchCaptures(QUrl::fromLocalFile(capturesPath),a,captureReview.value(QStringLiteral("revision")).toString());
+    QTRY_VERIFY(QFile::exists(capturesPath));
+    QFile capturesFile{capturesPath};
+    QVERIFY(capturesFile.open(QIODevice::ReadOnly));
+    QVERIFY(capturesFile.readAll().contains("CAPTURE_EXPORT reviewed line"));
+    const auto staleCaptureReview=desktop->reviewOutputWatchCaptures(a);
+    QVERIFY(staleCaptureReview.value(QStringLiteral("valid")).toBool());
+    a->feed("CAPTURE_EXPORT changed after review\r\n");
+    const auto staleCapturePath=exportDir.filePath(QStringLiteral("stale-captures.txt"));
+    desktop->exportOutputWatchCaptures(QUrl::fromLocalFile(staleCapturePath),a,
+        staleCaptureReview.value(QStringLiteral("revision")).toString());
+    QVERIFY(!QFile::exists(staleCapturePath));
+    QVERIFY(desktop->errorString().contains(QStringLiteral("changed"),Qt::CaseInsensitive));
+    desktop->clearError();
     const auto stalePath=exportDir.filePath(QStringLiteral("stale.txt"));
     desktop->exportOutput(QUrl::fromLocalFile(stalePath),a,false,revision+QLatin1Char('x'));
     QVERIFY(!QFile::exists(stalePath));
@@ -2451,6 +2497,7 @@ void WindowManagerTest::fullWorkspaceHistorySearch()
     // Results disappear immediately on privacy/screen changes, including in
     // another window, and may not be revived by the next native scan tick.
     a->setPrivatePane(true);
+    QVERIFY(!desktop->reviewOutputWatchCaptures(a).value(QStringLiteral("valid")).toBool());
     const auto privatePreview=desktop->previewRedactedOutput(a,{}, {QStringLiteral("workspace-needle")});
     QVERIFY(!privatePreview.value(QStringLiteral("valid")).toBool());
     QVERIFY(privatePreview.value(QStringLiteral("error")).toString().contains(QStringLiteral("private"),Qt::CaseInsensitive));

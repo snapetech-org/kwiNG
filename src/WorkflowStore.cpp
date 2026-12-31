@@ -1227,6 +1227,12 @@ bool validWatchAction(const QString &action,const QString &valueTemplate,const Q
     if(valueTemplate.size()>1024||!validText(valueTemplate)
        ||valueTemplate.contains(QLatin1Char('\n'))||valueTemplate.contains(QLatin1Char('\r')))return false;
     if(action==QStringLiteral("notify")||action==QStringLiteral("set-mark"))return variableName.isEmpty();
+    if(action==QStringLiteral("ring-bell"))return valueTemplate.isEmpty()&&variableName.isEmpty();
+    if(action==QStringLiteral("set-tab-color")){
+        static const QRegularExpression color(QStringLiteral(R"(\A(?:#[a-fA-F0-9]{6})?\z)"));
+        return variableName.isEmpty()&&color.match(valueTemplate).hasMatch();
+    }
+    if(action==QStringLiteral("review-send-text"))return !valueTemplate.isEmpty()&&variableName.isEmpty();
     if(action==QStringLiteral("set-title")||action==QStringLiteral("set-status"))
         return !valueTemplate.isEmpty()&&variableName.isEmpty();
     if(action==QStringLiteral("capture-output"))return valueTemplate.isEmpty()&&variableName.isEmpty();
@@ -1252,9 +1258,13 @@ bool validWatchEvent(const QString &eventType,const QString &eventFilter)
     }
     if(eventType==QStringLiteral("long-running-command")){
         if(eventFilter.isEmpty())return true;
+        const auto separator=eventFilter.indexOf(QLatin1Char(';'));
+        const auto thresholdText=separator<0?eventFilter:eventFilter.left(separator);
+        const auto commandPattern=separator<0?QString{}:eventFilter.mid(separator+1);
         bool valid=false;
-        const int seconds=eventFilter.toInt(&valid);
-        return valid&&seconds>=1&&seconds<=3600;
+        const int seconds=thresholdText.toInt(&valid);
+        return valid&&seconds>=1&&seconds<=3600
+            &&(commandPattern.isEmpty()||validWatchPattern(commandPattern));
     }
     if(eventType==QStringLiteral("bell")||eventType==QStringLiteral("prompt-detected")||eventType==QStringLiteral("session-ended"))
         return eventFilter.isEmpty();

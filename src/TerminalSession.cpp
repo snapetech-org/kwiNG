@@ -90,7 +90,7 @@ TerminalSession::TerminalSession(TerminalSettings *settings, TerminalPresets *pr
     connect(this, &Session::exitStatusChanged, this, &TerminalSession::iconNameChanged);
     connect(this, &Session::progressChanged, this, &TerminalSession::iconNameChanged);
     connect(this, &Session::bell, this, [this] {
-        matchEventOutputRules(QStringLiteral("bell"), QStringLiteral("bell"));
+        if (!m_suppressOutputWatchBell) matchEventOutputRules(QStringLiteral("bell"), QStringLiteral("bell"));
     });
     connect(this, &Session::workingDirectoryChanged, this, [this](const QString &directory) {
         matchEventOutputRules(QStringLiteral("directory-changed"), directory);
@@ -117,8 +117,14 @@ TerminalSession::TerminalSession(TerminalSettings *settings, TerminalPresets *pr
             if (!entries.isEmpty()) {
                 const auto command = entries.first().toMap();
                 if (command.value(QStringLiteral("running")).toBool()) {
+                    QString commandName = foregroundCommandName();
+                    if (command.value(QStringLiteral("commandCaptured")).toBool()
+                        && !command.value(QStringLiteral("commandTruncated")).toBool()) {
+                        const auto captured = command.value(QStringLiteral("command")).toString();
+                        if (!captured.isEmpty()) commandName = captured;
+                    }
                     matchEventOutputRules(QStringLiteral("long-running-command"),
-                        QString::number(command.value(QStringLiteral("duration")).toLongLong() / 1000));
+                        QString::number(command.value(QStringLiteral("duration")).toLongLong() / 1000), commandName);
                 }
             }
         }
@@ -297,6 +303,7 @@ TerminalSession::TerminalSession(TerminalSettings *settings, TerminalPresets *pr
             Q_EMIT attentionNotificationRequested(QStringLiteral("process-exit"), title, body);
         }
         matchEventOutputRules(QStringLiteral("session-ended"),QString::number(code));
+        clearOutputWatchEffects();
         bool disarmedEventRule = false;
         for (auto &rule : m_outputRules) {
             if (!rule.eventType.isEmpty() && rule.armed) {
@@ -666,6 +673,11 @@ QStringList regexWatchCaptures(const QRegularExpression &expression,const QByteA
     for(int index=0;index<=qMin(9,match.lastCapturedIndex());++index)captures.append(match.captured(index));
     return captures;
 }
+QString longRunningCommandPattern(const QString &filter)
+{
+    const auto separator=filter.indexOf(QLatin1Char(';'));
+    return separator<0?QString{}:filter.mid(separator+1);
+}
 QString expandOutputWatchTemplate(const QString &valueTemplate,const QStringList &captures,qsizetype limit)
 {
     QString expanded;
@@ -849,8 +861,10 @@ bool TerminalSession::addConfiguredEventOutputRule(const QString &name, const QS
     QRegularExpression expression;
     const bool numericThresholdEvent = eventType == QStringLiteral("silence")
         || eventType == QStringLiteral("activity-after-idle") || eventType == QStringLiteral("long-running-command");
-    if (!eventFilter.isEmpty() && !numericThresholdEvent) {
-        expression = regexWatchExpression(eventFilter);
+    const auto eventPattern = eventType == QStringLiteral("long-running-command")
+        ? longRunningCommandPattern(eventFilter) : numericThresholdEvent ? QString{} : eventFilter;
+    if (!eventPattern.isEmpty()) {
+        expression = regexWatchExpression(eventPattern);
         if (!expression.isValid()) return false;
     }
     const bool needsCommandTracking = eventType == QStringLiteral("prompt-detected")
@@ -899,6 +913,22 @@ bool TerminalSession::validOutputWatchAction(const QString &action,const QString
 bool TerminalSession::validOutputWatchEvent(const QString &eventType, const QString &eventFilter) const
 {
     return !privatePane() && WorkflowStore::validWatchEvent(eventType, eventFilter);
+}
+void TerminalSession::ringOutputWatchBell()
+{
+    if (privatePane()) return;
+    const bool previous = m_suppressOutputWatchBell;
+    m_suppressOutputWatchBell = true;
+    Q_EMIT bell();
+    m_suppressOutputWatchBell = previous;
+}
+void TerminalSession::setOutputWatchTabColor(const QString &color)
+{
+    if (privatePane() || m_outputWatchTabColor == color) return;
+    m_outputWatchTabColor = color;
+    if (color.isEmpty()) Q_EMIT outputWatchTabColorResetRequested();
+    else Q_EMIT outputWatchTabColorRequested(color);
+    Q_EMIT outputWatchTabColorChanged();
 }
 void TerminalSession::refreshOutputWatchSilence()
 {
@@ -1046,6 +1076,12 @@ void TerminalSession::matchOutputRules(const QByteArray &bytes)
             addMark(rule.name,expandOutputWatchTemplate(rule.valueTemplate,captures,1024));
         }else if(rule.action==QStringLiteral("capture-output")){
             captureOutputWatchLine(rule.name,line.toUtf8());
+        }else if(rule.action==QStringLiteral("ring-bell")){
+            ringOutputWatchBell();
+        }else if(rule.action==QStringLiteral("set-tab-color")){
+            setOutputWatchTabColor(rule.valueTemplate);
+        }else if(rule.action==QStringLiteral("review-send-text")){
+            queueOutputWatchDraft(rule.name,expandOutputWatchTemplate(rule.valueTemplate,captures,1024));
         }else{
             notificationRequested=true;
             if(notificationBody.isEmpty()&&!rule.valueTemplate.isEmpty())
@@ -1097,8 +1133,20 @@ void TerminalSession::matchEventOutputRules(const QString &eventType, const QStr
             bool valid = false;
             const int elapsed = value.toInt(&valid);
             const int defaultThreshold = eventType == QStringLiteral("long-running-command") ? 60 : 30;
-            const int threshold = rule.eventFilter.isEmpty() ? defaultThreshold : rule.eventFilter.toInt();
-            if (valid && elapsed >= threshold) captures = {QString::number(elapsed)};
+            const auto separator = eventType == QStringLiteral("long-running-command")
+                ? rule.eventFilter.indexOf(QLatin1Char(';')) : -1;
+            const auto thresholdText = separator < 0 ? rule.eventFilter : rule.eventFilter.left(separator);
+            const int threshold = thresholdText.isEmpty() ? defaultThreshold : thresholdText.toInt();
+            if (valid && elapsed >= threshold) {
+                if (eventType == QStringLiteral("long-running-command")) {
+                    if (longRunningCommandPattern(rule.eventFilter).isEmpty()
+                        || regexWatchMatches(rule.eventExpression, secondaryValue.toUtf8())) {
+                        captures = {secondaryValue, QString::number(elapsed)};
+                    }
+                } else {
+                    captures = {QString::number(elapsed)};
+                }
+            }
         } else if (eventType == QStringLiteral("custom-escape-sequence")) {
             if (rule.eventFilter.isEmpty() || regexWatchMatches(rule.eventExpression, eventBytes)) {
                 captures = {value, secondaryValue};
@@ -1133,8 +1181,16 @@ void TerminalSession::matchEventOutputRules(const QString &eventType, const QStr
         } else if (rule.action == QStringLiteral("capture-output")) {
             const auto captureValue = eventType == QStringLiteral("custom-escape-sequence")
                 ? value + QLatin1Char(';') + secondaryValue
+                : eventType == QStringLiteral("long-running-command")
+                    ? secondaryValue + QStringLiteral(" · ") + value + QStringLiteral(" s")
                 : value;
             captureOutputWatchLine(rule.name, captureValue.toUtf8());
+        } else if (rule.action == QStringLiteral("ring-bell")) {
+            ringOutputWatchBell();
+        } else if (rule.action == QStringLiteral("set-tab-color")) {
+            setOutputWatchTabColor(rule.valueTemplate);
+        } else if (rule.action == QStringLiteral("review-send-text")) {
+            queueOutputWatchDraft(rule.name, expandOutputWatchTemplate(rule.valueTemplate, matches[index].captures, 1024));
         } else {
             notificationRequested = true;
             if (notificationBody.isEmpty() && !rule.valueTemplate.isEmpty()) {
@@ -1219,6 +1275,11 @@ void TerminalSession::clearOutputWatchStatus()
     setOutputWatchStatus({});
 }
 
+void TerminalSession::clearOutputWatchTabColor()
+{
+    setOutputWatchTabColor({});
+}
+
 void TerminalSession::clearOutputWatchTitle()
 {
     if(privatePane()||m_outputWatchTitle.isEmpty())return;
@@ -1247,6 +1308,42 @@ void TerminalSession::captureOutputWatchLine(const QString &ruleName,const QByte
     Q_EMIT outputWatchCapturesChanged();
 }
 
+void TerminalSession::queueOutputWatchDraft(const QString &ruleName, const QString &text)
+{
+    if (privatePane()) return;
+    const auto cleaned = safeOutputWatchCapture(text.toUtf8()).left(1024);
+    if (cleaned.isEmpty()) return;
+    QVariantList drafts;
+    drafts.reserve(16);
+    drafts.append(QVariantMap{{QStringLiteral("id"),QUuid::createUuid().toString(QUuid::WithoutBraces)},
+        {QStringLiteral("ruleName"),ruleName},{QStringLiteral("created"),QDateTime::currentDateTime().toString(Qt::ISODate)},
+        {QStringLiteral("text"),cleaned}});
+    for (qsizetype index = 0; index < m_outputWatchDrafts.size() && drafts.size() < 16; ++index)
+        drafts.append(m_outputWatchDrafts[index]);
+    m_outputWatchDrafts = std::move(drafts);
+    Q_EMIT outputWatchDraftsChanged();
+    setAttention(true);
+}
+
+bool TerminalSession::removeOutputWatchDraft(const QString &id)
+{
+    if (privatePane() || id.isEmpty()) return false;
+    const auto it = std::find_if(m_outputWatchDrafts.begin(), m_outputWatchDrafts.end(), [&](const QVariant &entry) {
+        return entry.toMap().value(QStringLiteral("id")).toString() == id;
+    });
+    if (it == m_outputWatchDrafts.end()) return false;
+    m_outputWatchDrafts.erase(it);
+    Q_EMIT outputWatchDraftsChanged();
+    return true;
+}
+
+void TerminalSession::clearOutputWatchDrafts()
+{
+    if (m_outputWatchDrafts.isEmpty()) return;
+    m_outputWatchDrafts.clear();
+    Q_EMIT outputWatchDraftsChanged();
+}
+
 void TerminalSession::clearOutputWatchCaptures()
 {
     if(m_outputWatchCaptures.isEmpty())return;
@@ -1256,6 +1353,7 @@ void TerminalSession::clearOutputWatchCaptures()
 
 void TerminalSession::clearOutputWatchEffects()
 {
+    clearOutputWatchTabColor();
     if(!m_outputWatchTitle.isEmpty()){
         m_outputWatchTitle.clear();
         Q_EMIT titleChanged();
@@ -1263,6 +1361,7 @@ void TerminalSession::clearOutputWatchEffects()
     clearOutputWatchStatus();
     clearOutputWatchUserVariables();
     clearOutputWatchCaptures();
+    clearOutputWatchDrafts();
 }
 
 void TerminalSession::setProgramMarksEnabled(bool enabled)

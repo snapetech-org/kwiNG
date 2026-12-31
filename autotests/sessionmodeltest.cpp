@@ -955,6 +955,7 @@ void TabModelTest::outputRulePrivacyAndCooldown()
     TabModel model{&settings, &presets};
     QVERIFY(model.launchTab({.directory = QDir::tempPath()}));
     auto *session = model.currentSession();
+    auto *tab = model.currentTab();
     QTRY_COMPARE(session->state(), Session::State::Running);
     const auto recipeName=QStringLiteral("Reusable alert");
     const auto phrase=QStringLiteral("MATCH");
@@ -1074,7 +1075,14 @@ void TabModelTest::outputRulePrivacyAndCooldown()
     QCOMPARE(activeRegex->toMap().value(QStringLiteral("alerts")).toInt(),1);
     for(const auto &entry:session->outputRules())session->removeOutputRule(entry.toMap().value(QStringLiteral("id")).toString());
     const auto actionPattern=QStringLiteral(R"(build error: (\d{3}))");
+    tab->setTabColor(QStringLiteral("#114488"));
     QVERIFY(session->validOutputWatchAction(QStringLiteral("set-title"),QStringLiteral("Build {1}"),{}));
+    QVERIFY(session->validOutputWatchAction(QStringLiteral("ring-bell"),{},{}));
+    QVERIFY(!session->validOutputWatchAction(QStringLiteral("ring-bell"),QStringLiteral("again"),{}));
+    QVERIFY(session->validOutputWatchAction(QStringLiteral("set-tab-color"),QStringLiteral("#2a7fff"),{}));
+    QVERIFY(!session->validOutputWatchAction(QStringLiteral("set-tab-color"),QStringLiteral("blue"),{}));
+    QVERIFY(session->validOutputWatchAction(QStringLiteral("review-send-text"),QStringLiteral("retry --code {1}"),{}));
+    QVERIFY(!session->validOutputWatchAction(QStringLiteral("review-send-text"),{},{}));
     QVERIFY(!session->validOutputWatchAction(QStringLiteral("set-variable"),QStringLiteral("x"),QStringLiteral("bad name")));
     QVERIFY(session->saveConfiguredRegexWatchRecipe(QStringLiteral("Build status"),actionPattern,false,
         QStringLiteral("set-status"),QStringLiteral("Failure {1}"),{},true,{}));
@@ -1085,6 +1093,26 @@ void TabModelTest::outputRulePrivacyAndCooldown()
     QCOMPARE(actionRecipe->toMap().value(QStringLiteral("action")).toMap().value(QStringLiteral("type")).toString(),QStringLiteral("set-status"));
     QVERIFY(actionRecipe->toMap().value(QStringLiteral("action")).toMap().value(QStringLiteral("stopProcessing")).toBool());
     QVERIFY(session->removeOutputWatchRecipe(QStringLiteral("Build status"),actionRecipe->toMap().value(QStringLiteral("revision")).toString()));
+    QVERIFY(session->saveConfiguredRegexWatchRecipe(QStringLiteral("Reviewed retry"),actionPattern,false,
+        QStringLiteral("review-send-text"),QStringLiteral("retry --code {1}"),{},false,{}));
+    const auto reviewedRecipes=session->outputWatchRecipes();
+    const auto reviewedRecipe=std::find_if(reviewedRecipes.cbegin(),reviewedRecipes.cend(),
+        [](const QVariant &entry){return entry.toMap().value(QStringLiteral("name")).toString()==QStringLiteral("Reviewed retry");});
+    QVERIFY(reviewedRecipe!=reviewedRecipes.cend());
+    QCOMPARE(reviewedRecipe->toMap().value(QStringLiteral("action")).toMap().value(QStringLiteral("type")).toString(),
+        QStringLiteral("review-send-text"));
+    QVERIFY(session->removeOutputWatchRecipe(QStringLiteral("Reviewed retry"),
+        reviewedRecipe->toMap().value(QStringLiteral("revision")).toString()));
+    QVERIFY(session->saveConfiguredRegexWatchRecipe(QStringLiteral("Tab color recipe"),actionPattern,false,
+        QStringLiteral("set-tab-color"),QStringLiteral("#2a7fff"),{},false,{}));
+    const auto tabColorRecipes=session->outputWatchRecipes();
+    const auto tabColorRecipe=std::find_if(tabColorRecipes.cbegin(),tabColorRecipes.cend(),
+        [](const QVariant &entry){return entry.toMap().value(QStringLiteral("name")).toString()==QStringLiteral("Tab color recipe");});
+    QVERIFY(tabColorRecipe!=tabColorRecipes.cend());
+    QCOMPARE(tabColorRecipe->toMap().value(QStringLiteral("action")).toMap().value(QStringLiteral("valueTemplate")).toString(),
+        QStringLiteral("#2a7fff"));
+    QVERIFY(session->removeOutputWatchRecipe(QStringLiteral("Tab color recipe"),
+        tabColorRecipe->toMap().value(QStringLiteral("revision")).toString()));
     QVERIFY(session->saveConfiguredRegexWatchRecipe(QStringLiteral("Capture build line"),actionPattern,false,
         QStringLiteral("capture-output"),{}, {},false,{}));
     const auto captureRecipes=session->outputWatchRecipes();
@@ -1101,6 +1129,11 @@ void TabModelTest::outputRulePrivacyAndCooldown()
         QStringLiteral("set-variable"),QStringLiteral("exit-{1}"),QStringLiteral("build.result"),false));
     QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Capture matched line"),actionPattern,false,
         QStringLiteral("capture-output"),{}, {},false));
+    QSignalSpy tabColorSpy(session,&TerminalSession::outputWatchTabColorRequested);
+    QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Set tab color"),actionPattern,false,
+        QStringLiteral("set-tab-color"),QStringLiteral("#2a7fff"),{},false));
+    QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Prepare retry text"),actionPattern,false,
+        QStringLiteral("review-send-text"),QStringLiteral("retry --code {1}"),{},false));
     session->feed("build error: 503\x1b[31m\r\n");
     QCOMPARE(session->title(),QStringLiteral("Build 503"));
     QCOMPARE(session->outputWatchTitle(),QStringLiteral("Build 503"));
@@ -1108,6 +1141,17 @@ void TabModelTest::outputRulePrivacyAndCooldown()
     QCOMPARE(session->outputWatchUserVariables().value(QStringLiteral("build.result")).toString(),QStringLiteral("exit-503"));
     QCOMPARE(session->outputWatchCaptures().size(),1);
     QCOMPARE(session->outputWatchCaptures().first().toMap().value(QStringLiteral("ruleName")).toString(),QStringLiteral("Capture matched line"));
+    QCOMPARE(tabColorSpy.count(),1);
+    QCOMPARE(tabColorSpy.takeFirst().at(0).toString(),QStringLiteral("#2a7fff"));
+    QCOMPARE(tab->tabColor(),QStringLiteral("#2a7fff"));
+    QCOMPARE(session->outputWatchDrafts().size(),1);
+    QCOMPARE(session->outputWatchDrafts().first().toMap().value(QStringLiteral("text")).toString(),QStringLiteral("retry --code 503"));
+    QVERIFY(session->removeOutputWatchDraft(session->outputWatchDrafts().first().toMap().value(QStringLiteral("id")).toString()));
+    QVERIFY(session->outputWatchDrafts().isEmpty());
+    tab->setTabColor(QStringLiteral("#667788"));
+    QCOMPARE(tab->tabColor(),QStringLiteral("#667788"));
+    QVERIFY(session->outputWatchTabColor().isEmpty());
+    tab->setTabColor(QStringLiteral("#114488"));
     const auto capturedLine=session->outputWatchCaptures().first().toMap().value(QStringLiteral("line")).toString();
     QVERIFY(!capturedLine.contains(QChar(0x1b)));
     QCOMPARE(capturedLine,QStringLiteral("build error: 503 [31m"));
@@ -1118,6 +1162,9 @@ void TabModelTest::outputRulePrivacyAndCooldown()
     QVERIFY(session->validOutputWatchEvent(QStringLiteral("directory-changed"),directoryPattern));
     QVERIFY(session->validOutputWatchEvent(QStringLiteral("silence"),QStringLiteral("30")));
     QVERIFY(!session->validOutputWatchEvent(QStringLiteral("silence"),QStringLiteral("0")));
+    QVERIFY(session->validOutputWatchEvent(QStringLiteral("long-running-command"),QStringLiteral("2;^cargo build$")));
+    QVERIFY(!session->validOutputWatchEvent(QStringLiteral("long-running-command"),QStringLiteral("0;^cargo$")));
+    QVERIFY(!session->validOutputWatchEvent(QStringLiteral("long-running-command"),QStringLiteral("2;(")));
     QVERIFY(!session->validOutputWatchEvent(QStringLiteral("unknown-event"),{}));
     QVERIFY(session->saveConfiguredEventWatchRecipe(QStringLiteral("Directory recipe"),QStringLiteral("directory-changed"),
         directoryPattern,false,QStringLiteral("set-variable"),QStringLiteral("cwd-{1}"),QStringLiteral("event.cwd"),false,{}));
@@ -1137,11 +1184,22 @@ void TabModelTest::outputRulePrivacyAndCooldown()
     Q_EMIT session->workingDirectoryChanged(QStringLiteral("/srv/build"));
     QCOMPARE(session->outputWatchUserVariables().value(QStringLiteral("event.cwd")).toString(),QStringLiteral("cwd-build"));
     QCOMPARE(session->outputWatchCaptures().first().toMap().value(QStringLiteral("line")).toString(),QStringLiteral("/srv/build"));
+    QSignalSpy bellSpy(session,&Session::bell);
+    QSignalSpy eventTabColorSpy(session,&TerminalSession::outputWatchTabColorRequested);
+    QSignalSpy tabColorResetSpy(session,&TerminalSession::outputWatchTabColorResetRequested);
+    QVERIFY(session->addConfiguredEventOutputRule(QStringLiteral("Ring on bell"),QStringLiteral("bell"),{},false,
+        QStringLiteral("ring-bell"),{}, {},false));
+    QVERIFY(session->addConfiguredEventOutputRule(QStringLiteral("Set event tab color"),QStringLiteral("bell"),{},false,
+        QStringLiteral("set-tab-color"),QStringLiteral("#d04444"),{},false));
     QVERIFY(session->addConfiguredEventOutputRule(QStringLiteral("Bell mark"),QStringLiteral("bell"),{},false,
         QStringLiteral("set-mark"),QStringLiteral("Bell note {0}"),{},true));
     QVERIFY(session->addConfiguredEventOutputRule(QStringLiteral("Suppressed bell action"),QStringLiteral("bell"),{},false,
         QStringLiteral("set-variable"),QStringLiteral("should-not-run"),QStringLiteral("event.bell.suppressed"),false));
     Q_EMIT session->bell();
+    QCOMPARE(bellSpy.count(),2);
+    QCOMPARE(eventTabColorSpy.count(),1);
+    QCOMPARE(eventTabColorSpy.takeFirst().at(0).toString(),QStringLiteral("#d04444"));
+    QCOMPARE(tab->tabColor(),QStringLiteral("#d04444"));
     QCOMPARE(session->marks().last().toMap().value(QStringLiteral("name")).toString(),QStringLiteral("Bell mark"));
     QCOMPARE(session->marks().last().toMap().value(QStringLiteral("note")).toString(),QStringLiteral("Bell note bell"));
     QVERIFY(!session->outputWatchUserVariables().contains(QStringLiteral("event.bell.suppressed")));
@@ -1189,10 +1247,22 @@ void TabModelTest::outputRulePrivacyAndCooldown()
         QStringLiteral("^3$"),false,QStringLiteral("set-variable"),QStringLiteral("status-{0}"),QStringLiteral("event.failure"),false));
     session->feed(QByteArray("\x1b]133;A\a\x1b]133;C\a\x1b]133;D;3\a"));
     QCOMPARE(session->outputWatchUserVariables().value(QStringLiteral("event.failure")).toString(),QStringLiteral("status-3"));
-    QVERIFY(session->addConfiguredEventOutputRule(QStringLiteral("Long command"),QStringLiteral("long-running-command"),
-        QStringLiteral("1"),false,QStringLiteral("set-variable"),QStringLiteral("long-{0}"),QStringLiteral("event.long"),false));
-    session->feed(QByteArray("\x1b]133;A\a\x1b]133;C\a"));
-    QTRY_VERIFY(session->outputWatchUserVariables().value(QStringLiteral("event.long")).toString().startsWith(QStringLiteral("long-")));
+    session->stopCommandTracking();
+    QVERIFY(session->startCommandTracking(false,true));
+    QVERIFY(session->addConfiguredEventOutputRule(QStringLiteral("Long cargo command"),QStringLiteral("long-running-command"),
+        QStringLiteral("1;^cargo build$"),false,QStringLiteral("set-variable"),QStringLiteral("{0}"),
+        QStringLiteral("event.long"),false));
+    QVERIFY(session->addConfiguredEventOutputRule(QStringLiteral("Long cargo duration"),QStringLiteral("long-running-command"),
+        QStringLiteral("1;^cargo build$"),false,QStringLiteral("set-variable"),QStringLiteral("{1}"),
+        QStringLiteral("event.long.duration"),false));
+    QVERIFY(session->addConfiguredEventOutputRule(QStringLiteral("Different long command"),QStringLiteral("long-running-command"),
+        QStringLiteral("1;^cargo test$"),false,QStringLiteral("set-variable"),QStringLiteral("wrong"),
+        QStringLiteral("event.long.wrong"),false));
+    session->feed(QByteArray("\x1b]133;A\a\x1b]633;E;cargo\\x20build\a\x1b]133;C\a"));
+    QTRY_COMPARE_WITH_TIMEOUT(session->outputWatchUserVariables().value(QStringLiteral("event.long")).toString(),
+        QStringLiteral("cargo build"),3000);
+    QVERIFY(session->outputWatchUserVariables().value(QStringLiteral("event.long.duration")).toInt() >= 1);
+    QVERIFY(!session->outputWatchUserVariables().contains(QStringLiteral("event.long.wrong")));
     for(const auto &entry:session->outputRules())session->removeOutputRule(entry.toMap().value(QStringLiteral("id")).toString());
     QVERIFY(session->addConfiguredEventOutputRule(QStringLiteral("Progress appeared"),QStringLiteral("progress-changed"),
         QStringLiteral("^appeared$"),false,QStringLiteral("set-variable"),QStringLiteral("seen"),
@@ -1226,11 +1296,18 @@ void TabModelTest::outputRulePrivacyAndCooldown()
         QStringLiteral("set-variable"),QStringLiteral("input-value"),QStringLiteral("watch.source"),false));
     session->feed(QByteArray("SOURCE_VALUE\r\n"));
     QCOMPARE(session->outputWatchUserVariables().value(QStringLiteral("event.variable")).toString(),QStringLiteral("seen-input-value"));
+    QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Prepared before private"),QStringLiteral("SECRET"),false,
+        QStringLiteral("review-send-text"),QStringLiteral("inspect {0}"),{},false));
+    session->feed(QByteArray("SECRET\r\n"));
+    QCOMPARE(session->outputWatchDrafts().size(),1);
     QVERIFY(session->removeOutputWatchRecipe(QStringLiteral("Directory recipe"),eventRecipe->toMap().value(QStringLiteral("revision")).toString()));
     session->setPrivatePane(true);
+    QCOMPARE(tab->tabColor(),QStringLiteral("#114488"));
     QVERIFY(session->outputWatchStatus().isEmpty());
     QVERIFY(session->outputWatchUserVariables().isEmpty());
     QVERIFY(session->outputWatchCaptures().isEmpty());
+    QVERIFY(session->outputWatchDrafts().isEmpty());
+    QCOMPARE(tabColorResetSpy.count(),1);
     session->setPrivatePane(false);
     for(const auto &entry:session->outputRules())session->removeOutputRule(entry.toMap().value(QStringLiteral("id")).toString());
     QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Lower priority variable"),QStringLiteral("HALT"),false,

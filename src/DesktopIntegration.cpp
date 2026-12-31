@@ -66,6 +66,27 @@ namespace
 constexpr qsizetype maximumUrlLength{8192};
 constexpr qsizetype maximumNotificationLength{8192};
 constexpr qint64 notificationIntervalMs{2000};
+constexpr qsizetype maximumOutputWatchCaptureExportBytes{1024 * 1024};
+
+QByteArray outputWatchCaptureSnapshot(const TerminalSession *session)
+{
+    if (!session || session->privatePane()) return {};
+    const auto captures = session->outputWatchCaptures();
+    if (captures.isEmpty() || captures.size() > 32) return {};
+
+    QStringList lines{QStringLiteral("kwiNG output-watch captures")};
+    for (const auto &entry : captures) {
+        const auto capture = entry.toMap();
+        const auto ruleName = capture.value(QStringLiteral("ruleName")).toString().simplified().left(128);
+        const auto capturedAt = capture.value(QStringLiteral("capturedAt")).toString().simplified().left(64);
+        const auto text = capture.value(QStringLiteral("line")).toString().simplified().left(2048);
+        if (ruleName.isEmpty() || text.isEmpty()) continue;
+        lines.append(QStringLiteral("[%1] ").arg(capturedAt) + ruleName + QStringLiteral(": ") + text);
+    }
+    if (lines.size() < 2) return {};
+    const auto bytes = (lines.join(QLatin1Char('\n')) + QLatin1Char('\n')).toUtf8();
+    return bytes.size() <= maximumOutputWatchCaptureExportBytes ? bytes : QByteArray{};
+}
 
 struct QuickSelectEditor {
     QString id;
@@ -427,6 +448,58 @@ void DesktopIntegration::exportOutput(const QUrl &url, TerminalSession *session,
         }
     });
 
+    job->start();
+}
+
+QVariantMap DesktopIntegration::reviewOutputWatchCaptures(TerminalSession *session)
+{
+    const auto reject = [this](const QString &error) {
+        setError(error);
+        return QVariantMap{{QStringLiteral("valid"), false}, {QStringLiteral("error"), error}};
+    };
+    if (!session || m_sessions->indexOf(session) < 0) {
+        return reject(i18n("This terminal is no longer available."));
+    }
+    if (session->privatePane()) {
+        return reject(i18n("Captured output export is unavailable in a private pane."));
+    }
+    const auto snapshot = outputWatchCaptureSnapshot(session);
+    if (snapshot.isEmpty()) {
+        return reject(i18n("There are no captured output-watch lines to export."));
+    }
+    clearError();
+    return {{QStringLiteral("valid"), true},
+            {QStringLiteral("preview"), QString::fromUtf8(snapshot)},
+            {QStringLiteral("revision"), QString::fromLatin1(QCryptographicHash::hash(snapshot, QCryptographicHash::Sha256).toHex())}};
+}
+
+void DesktopIntegration::exportOutputWatchCaptures(const QUrl &url, TerminalSession *session, const QString &revision)
+{
+    if (!session || m_sessions->indexOf(session) < 0) {
+        setError(i18n("This terminal is no longer available."));
+        return;
+    }
+    if (session->privatePane()) {
+        setError(i18n("Captured output export is unavailable in a private pane."));
+        return;
+    }
+    if (!url.isLocalFile() || (!url.host().isEmpty() && url.host() != QLatin1String("localhost")) || !QDir::isAbsolutePath(url.toLocalFile())) {
+        setError(i18n("Choose a local file to save captured output."));
+        return;
+    }
+    const auto snapshot = outputWatchCaptureSnapshot(session);
+    const auto currentRevision = QString::fromLatin1(QCryptographicHash::hash(snapshot, QCryptographicHash::Sha256).toHex());
+    if (snapshot.isEmpty() || revision.isEmpty() || currentRevision != revision) {
+        setError(i18n("Captured output changed after review. Review it again and retry."));
+        return;
+    }
+    auto *job = new OutputSaveJob{snapshot, url.toLocalFile(), OutputSaveJob::Format::Text, this};
+    clearError();
+    connect(job, &KJob::result, this, [this](KJob *finished) {
+        if (finished->error()) {
+            setError(i18n("Could not save captured output: %1", finished->errorString()));
+        }
+    });
     job->start();
 }
 

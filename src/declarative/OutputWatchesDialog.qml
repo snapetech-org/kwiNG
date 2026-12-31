@@ -3,6 +3,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls as Controls
+import QtQuick.Dialogs as Dialogs
 import QtQuick.Layouts
 import org.kde.ki18n
 import org.kde.kirigami as Kirigami
@@ -12,12 +13,22 @@ Controls.Dialog {
     id: dialog
     objectName: "outputWatchesDialog"
     required property TerminalSession session
+    required property TabModel sessionModel
+    required property DesktopIntegration desktopIntegration
     property TerminalSession target: null
     property var rules: []
     property var recipes: []
+    property var pendingDrafts: []
     property var reviewedRecipe: null
     property string message: ""
     property string selectedId: ""
+    property string reviewedText: ""
+    property string reviewedTextName: ""
+    property string reviewedTextId: ""
+    property bool reviewedTextIsPendingDraft: false
+    property bool reviewedTextConfirmed: false
+    property string captureExportPreview: ""
+    property string captureExportRevision: ""
     readonly property bool regexMode: watchType.currentIndex === 1
     readonly property bool eventMode: watchType.currentIndex === 2
     readonly property var selectedRule: rules.find(rule => rule.id === selectedId)
@@ -43,11 +54,14 @@ Controls.Dialog {
     ]
     readonly property var actionOptions: [
         { label: KI18n.i18nc("@item", "Post attention notification"), value: "notify" },
+        { label: KI18n.i18nc("@item", "Ring terminal bell"), value: "ring-bell" },
         { label: KI18n.i18nc("@item", "Set pane title"), value: "set-title" },
         { label: KI18n.i18nc("@item", "Set tab status"), value: "set-status" },
+        { label: KI18n.i18nc("@item", "Set tab color"), value: "set-tab-color" },
         { label: KI18n.i18nc("@item", "Set named mark"), value: "set-mark" },
         { label: KI18n.i18nc("@item", "Set session variable"), value: "set-variable" },
-        { label: KI18n.i18nc("@item", "Capture matching output or event data"), value: "capture-output" }
+        { label: KI18n.i18nc("@item", "Capture matching output or event data"), value: "capture-output" },
+        { label: KI18n.i18nc("@item", "Prepare text for reviewed insertion"), value: "review-send-text" }
     ]
     modal: true
     anchors.centerIn: parent
@@ -106,6 +120,43 @@ Controls.Dialog {
     }
     function refresh(): void {
         rules = target ? target.outputRules() : [];
+        pendingDrafts = target ? target.outputWatchDrafts : [];
+    }
+    function selectTextForReview(text: string, name: string, id: string, pending: bool): void {
+        reviewedText = text;
+        reviewedTextName = name;
+        reviewedTextId = id;
+        reviewedTextIsPendingDraft = pending;
+        reviewedTextConfirmed = false;
+    }
+    function insertReviewedText(): void {
+        if (!target || !reviewedTextConfirmed || sessionModel.currentSession !== target) return;
+        if (sessionModel.pasteDraft(sessionModel.currentPaneId(), reviewedText)) {
+            if (reviewedTextIsPendingDraft) target.removeOutputWatchDraft(reviewedTextId);
+            message = KI18n.i18nc("@info", "Reviewed text inserted into the current terminal input without sending Enter.");
+            reviewedText = "";
+            reviewedTextId = "";
+            reviewedTextConfirmed = false;
+            refresh();
+        } else {
+            message = KI18n.i18nc("@info", "Text was not inserted. The pane may be busy, read-only, private, or in a full-screen program.");
+        }
+    }
+    function reviewCapturedOutputForExport(): void {
+        if (!target) return;
+        const review = desktopIntegration.reviewOutputWatchCaptures(target);
+        if (!review.valid) {
+            message = review.error ?? KI18n.i18nc("@info", "Captured output could not be reviewed.");
+            return;
+        }
+        captureExportPreview = review.preview;
+        captureExportRevision = review.revision;
+        captureExportReviewDialog.open();
+    }
+    function cancelCaptureExportReview(): void {
+        captureExportPreview = "";
+        captureExportRevision = "";
+        captureExportConfirmation.checked = false;
     }
     function refreshRecipes(): void {
         recipes = target ? target.outputWatchRecipes() : [];
@@ -154,6 +205,9 @@ Controls.Dialog {
         target = session;
         selectedId = "";
         message = "";
+        reviewedText = "";
+        reviewedTextId = "";
+        reviewedTextConfirmed = false;
         nameField.clear();
         watchType.currentIndex = 0;
         phraseField.clear();
@@ -171,9 +225,16 @@ Controls.Dialog {
         refreshRecipes();
     }
     onClosed: {
+        captureExportFileDialog.close();
+        captureExportReviewDialog.close();
         target = null;
         rules = [];
         recipes = [];
+        pendingDrafts = [];
+        reviewedText = "";
+        reviewedTextId = "";
+        reviewedTextConfirmed = false;
+        cancelCaptureExportReview();
         reviewedRecipe = null;
         recipeBox.currentIndex = -1;
         selectedId = "";
@@ -194,7 +255,82 @@ Controls.Dialog {
     Connections {
         target: dialog.target
         function onOutputRulesChanged(): void { dialog.refresh(); }
+        function onOutputWatchDraftsChanged(): void { dialog.refresh(); }
+        function onOutputWatchCapturesChanged(): void {
+            dialog.refresh();
+            if (dialog.captureExportRevision.length > 0) {
+                captureExportReviewDialog.close();
+                dialog.cancelCaptureExportReview();
+                dialog.message = KI18n.i18nc("@info", "Captured output changed. Review it again before export.");
+            }
+        }
         function onPrivatePaneChanged(): void { if (dialog.target.privatePane) dialog.close(); }
+    }
+
+    Controls.Dialog {
+        id: captureExportReviewDialog
+        objectName: "outputWatchCaptureExportReview"
+        parent: Controls.Overlay.overlay
+        modal: true
+        anchors.centerIn: parent
+        width: Math.min(dialog.width, Kirigami.Units.gridUnit * 34)
+        height: Math.min(parent.height - Kirigami.Units.largeSpacing * 2, Kirigami.Units.gridUnit * 28)
+        title: KI18n.i18nc("@title:window", "Review Captured Output Export")
+        standardButtons: Controls.Dialog.Close
+        onClosed: dialog.cancelCaptureExportReview()
+
+        contentItem: ColumnLayout {
+            Controls.Label {
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                text: KI18n.i18nc("@info", "Review the exact captured lines below. The export is local, contains only this capture list, and will not include terminal history.")
+            }
+            Controls.TextArea {
+                objectName: "outputWatchCaptureExportPreview"
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                readOnly: true
+                selectByMouse: true
+                textFormat: TextEdit.PlainText
+                wrapMode: TextEdit.NoWrap
+                text: dialog.captureExportPreview
+                Accessible.name: KI18n.i18nc("@label", "Captured output export preview")
+            }
+            Controls.CheckBox {
+                id: captureExportConfirmation
+                objectName: "outputWatchCaptureExportConfirmation"
+                Layout.fillWidth: true
+                text: KI18n.i18nc("@option:check", "I reviewed these captured lines and want to save them to a local file")
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                Controls.Button {
+                    objectName: "outputWatchSaveReviewedCaptures"
+                    text: KI18n.i18nc("@action:button", "Choose file and save")
+                    enabled: captureExportConfirmation.checked && dialog.captureExportRevision.length > 0
+                    onClicked: captureExportFileDialog.open()
+                }
+                Controls.Button {
+                    text: KI18n.i18nc("@action:button", "Cancel")
+                    onClicked: captureExportReviewDialog.close()
+                }
+            }
+        }
+    }
+
+    Dialogs.FileDialog {
+        id: captureExportFileDialog
+        objectName: "outputWatchCaptureExportFileDialog"
+        title: KI18n.i18nc("@title:window", "Save Reviewed Output-Watch Captures")
+        fileMode: Dialogs.FileDialog.SaveFile
+        defaultSuffix: "txt"
+        nameFilters: [KI18n.i18nc("@item:inlistbox", "Plain text (*.txt)"), KI18n.i18nc("@item:inlistbox", "All files (*)")]
+        onAccepted: {
+            if (dialog.target && dialog.captureExportRevision.length > 0) {
+                dialog.desktopIntegration.exportOutputWatchCaptures(selectedFile, dialog.target, dialog.captureExportRevision);
+            }
+            captureExportReviewDialog.close();
+        }
     }
 
     contentItem: ColumnLayout {
@@ -207,7 +343,7 @@ Controls.Dialog {
         Controls.Label {
             Layout.fillWidth: true
             wrapMode: Text.WordWrap
-            text: KI18n.i18nc("@info", "Watch literal phrases in new incoming bytes, use a bounded regular expression at line end, or react to session events: prompts, tracked command completion or failure, custom OSC identifier/payload pairs, directory and SSH identity changes, foreground jobs, long-running commands, idle and resumed activity, bells, notifications, progress, kwiNG session variables, iTerm OSC 1337 SetUserVar updates, and session end. Event data can be filtered with a bounded regular expression; custom OSC filters match the identifier and expose payload as {1}. Idle and command thresholds use seconds. Adding a prompt, command or long-running-command watch starts metadata-only command tracking; shell marks must still be available. Session-ended watches can notify only. Rules can post an attention notification, set a pane title, set tab status, create a named mark with an optional note, set a session-local variable, or capture a matching regex line or event data. Notification and mark-note templates use {0} for the full match and {1}–{9} for regex captures. Stop Processing suppresses lower-priority actions for the same event or incoming batch. Variables appear in Session Details, and captures appear below; captures are bounded to 32 entries and clear on private mode or session end. Recipes store patterns and action text only, never sampled output.")
+            text: KI18n.i18nc("@info", "Watch literal phrases in new incoming bytes, use a bounded regular expression at line end, or react to session events: prompts, tracked command completion or failure, custom OSC identifier/payload pairs, directory and SSH identity changes, foreground jobs, long-running commands, idle and resumed activity, bells, notifications, progress, kwiNG session variables, iTerm OSC 1337 SetUserVar updates, and session end. Event data can be filtered with a bounded regular expression; custom OSC filters match the identifier and expose payload as {1}. Long-running filters use seconds and can add a command-name regex after a semicolon. Idle and command thresholds use seconds. Adding a prompt, command or long-running-command watch starts metadata-only command tracking; shell marks must still be available. Session-ended watches can notify only. Rules can notify, ring the terminal bell, set a pane title, tab status or color, create a named mark, set a session variable, capture output, or prepare text for review. Prepared text stays in this pane until you inspect it and explicitly insert it into the current terminal input without sending Enter. Captures and pending text are bounded and clear on private mode or session end. Recipes store definitions only, never sampled output.")
         }
         Controls.ScrollView {
             Layout.fillWidth: true
@@ -242,6 +378,9 @@ Controls.Dialog {
                                 : ruleItem.modelData.action === "set-mark" ? KI18n.i18nc("@info", "Set named mark")
                                 : ruleItem.modelData.action === "set-variable" ? KI18n.i18nc("@info", "Set variable %1", ruleItem.modelData.variableName)
                                 : ruleItem.modelData.action === "capture-output" ? KI18n.i18nc("@info", "Capture matching line or event data")
+                                : ruleItem.modelData.action === "ring-bell" ? KI18n.i18nc("@info", "Ring terminal bell")
+                                : ruleItem.modelData.action === "set-tab-color" ? KI18n.i18nc("@info", "Set tab color")
+                                : ruleItem.modelData.action === "review-send-text" ? KI18n.i18nc("@info", "Prepare text for reviewed insertion")
                                 : KI18n.i18nc("@info", "Post attention notification")
                         }
                         Controls.Label {
@@ -323,6 +462,12 @@ Controls.Dialog {
                 onClicked: dialog.target.clearOutputWatchStatus()
             }
             Controls.Button {
+                objectName: "outputWatchClearTabColor"
+                text: KI18n.i18nc("@action:button", "Clear watch tab color")
+                enabled: !!dialog.target && dialog.target.outputWatchTabColor.length > 0
+                onClicked: dialog.target.clearOutputWatchTabColor()
+            }
+            Controls.Button {
                 text: KI18n.i18nc("@action:button", "Clear session variables")
                 enabled: !!dialog.target && Object.keys(dialog.target.outputWatchUserVariables).length > 0
                 onClicked: dialog.target.clearOutputWatchUserVariables()
@@ -333,22 +478,144 @@ Controls.Dialog {
                 onClicked: dialog.target.clearOutputWatchCaptures()
             }
         }
+        RowLayout {
+            visible: !!dialog.target && dialog.target.outputWatchCaptures.length > 0
+            Layout.fillWidth: true
+            Controls.Label {
+                Layout.fillWidth: true
+                text: KI18n.i18nc("@label", "Captured output")
+                font.bold: true
+            }
+            Controls.Button {
+                objectName: "outputWatchReviewCaptureExport"
+                text: KI18n.i18nc("@action:button", "Review captured export…")
+                onClicked: dialog.reviewCapturedOutputForExport()
+            }
+        }
         ListView {
             id: capturedOutputList
             objectName: "outputWatchCapturesView"
-            visible: !!dialog.target && dialog.target.outputWatchCaptures.length > 0
+            visible: !!dialog.target && dialog.target.outputWatchCaptures.length > 0 && dialog.reviewedText.length === 0
             Layout.fillWidth: true
             Layout.preferredHeight: visible ? Kirigami.Units.gridUnit * 5 : 0
             clip: true
             model: dialog.target?.outputWatchCaptures ?? []
             Accessible.name: KI18n.i18nc("@label", "Captured output watch lines")
-            delegate: Controls.Label {
+            delegate: RowLayout {
+                id: captureRow
                 required property var modelData
                 width: ListView.view.width
-                textFormat: Text.PlainText
-                wrapMode: Text.Wrap
-                text: modelData.ruleName + " · " + modelData.line
-                Accessible.description: modelData.capturedAt
+                Controls.Label {
+                    Layout.fillWidth: true
+                    textFormat: Text.PlainText
+                    elide: Text.ElideRight
+                    text: captureRow.modelData.ruleName + " · " + captureRow.modelData.line
+                    Accessible.description: captureRow.modelData.capturedAt
+                }
+                Controls.ToolButton {
+                    text: KI18n.i18nc("@action:button", "Copy captured text")
+                    icon.name: "edit-copy"
+                    Accessible.name: text
+                    onClicked: dialog.message = dialog.sessionModel.copyDraft(captureRow.modelData.line)
+                        ? KI18n.i18nc("@info", "Captured text copied.")
+                        : KI18n.i18nc("@info", "Captured text could not be copied.")
+                }
+                Controls.ToolButton {
+                    text: KI18n.i18nc("@action:button", "Review captured text for insertion")
+                    icon.name: "document-edit"
+                    Accessible.name: text
+                    onClicked: dialog.selectTextForReview(captureRow.modelData.line,captureRow.modelData.ruleName,"",false)
+                }
+            }
+        }
+        Controls.Label {
+            Layout.fillWidth: true
+            visible: dialog.pendingDrafts.length > 0 && dialog.reviewedText.length === 0
+            text: KI18n.i18nc("@label", "Prepared text for review")
+            font.bold: true
+        }
+        ListView {
+            id: preparedTextList
+            objectName: "outputWatchPreparedTextView"
+            visible: dialog.pendingDrafts.length > 0 && dialog.reviewedText.length === 0
+            Layout.fillWidth: true
+            Layout.preferredHeight: visible ? Kirigami.Units.gridUnit * 4 : 0
+            clip: true
+            model: dialog.pendingDrafts
+            Accessible.name: KI18n.i18nc("@label", "Text prepared by output watches")
+            delegate: RowLayout {
+                id: preparedTextRow
+                required property var modelData
+                width: ListView.view.width
+                Controls.Label {
+                    Layout.fillWidth: true
+                    textFormat: Text.PlainText
+                    elide: Text.ElideRight
+                    text: preparedTextRow.modelData.ruleName + " · " + preparedTextRow.modelData.text
+                    Accessible.description: preparedTextRow.modelData.created
+                }
+                Controls.ToolButton {
+                    text: KI18n.i18nc("@action:button", "Review prepared text")
+                    icon.name: "document-edit"
+                    Accessible.name: text
+                    onClicked: dialog.selectTextForReview(preparedTextRow.modelData.text,preparedTextRow.modelData.ruleName,
+                        preparedTextRow.modelData.id,true)
+                }
+                Controls.ToolButton {
+                    text: KI18n.i18nc("@action:button", "Dismiss prepared text")
+                    icon.name: "edit-delete"
+                    Accessible.name: text
+                    onClicked: dialog.target.removeOutputWatchDraft(preparedTextRow.modelData.id)
+                }
+            }
+        }
+        Controls.Frame {
+            visible: dialog.reviewedText.length > 0
+            Layout.fillWidth: true
+            padding: Kirigami.Units.smallSpacing
+            ColumnLayout {
+                anchors.fill: parent
+                Controls.Label {
+                    Layout.fillWidth: true
+                    text: KI18n.i18nc("@label", "Review text from %1", dialog.reviewedTextName)
+                }
+                Controls.TextArea {
+                    objectName: "outputWatchReviewedText"
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: Kirigami.Units.gridUnit * 3
+                    readOnly: true
+                    selectByMouse: true
+                    textFormat: TextEdit.PlainText
+                    text: dialog.reviewedText
+                    Accessible.name: KI18n.i18nc("@label", "Text to review before inserting")
+                }
+                Controls.CheckBox {
+                    objectName: "outputWatchReviewedTextConfirmation"
+                    Layout.fillWidth: true
+                    text: KI18n.i18nc("@option:check", "I reviewed this text and want to insert it into the current terminal input without sending Enter")
+                    checked: dialog.reviewedTextConfirmed
+                    enabled: !!dialog.target && dialog.sessionModel.currentSession === dialog.target
+                        && !dialog.target.privatePane && !dialog.target.readOnly && !dialog.target.alternateScreen
+                        && !dialog.target.privilegeBoundary
+                    onToggled: dialog.reviewedTextConfirmed = checked
+                }
+                RowLayout {
+                    Layout.fillWidth: true
+                    Controls.Button {
+                        text: KI18n.i18nc("@action:button", "Insert reviewed text")
+                        enabled: dialog.reviewedTextConfirmed && !!dialog.target
+                            && dialog.sessionModel.currentSession === dialog.target
+                        onClicked: dialog.insertReviewedText()
+                    }
+                    Controls.Button {
+                        text: KI18n.i18nc("@action:button", "Cancel review")
+                        onClicked: {
+                            dialog.reviewedText = "";
+                            dialog.reviewedTextId = "";
+                            dialog.reviewedTextConfirmed = false;
+                        }
+                    }
+                }
             }
         }
         RowLayout {
@@ -450,7 +717,7 @@ Controls.Dialog {
             placeholderText: eventTypeField.currentValue === "silence" || eventTypeField.currentValue === "activity-after-idle"
                 ? KI18n.i18nc("@info:placeholder", "Idle threshold in seconds (default 30; maximum 3600)")
                 : eventTypeField.currentValue === "long-running-command"
-                    ? KI18n.i18nc("@info:placeholder", "Duration threshold in seconds (default 60; maximum 3600)")
+                    ? KI18n.i18nc("@info:placeholder", "Seconds (default 60); optional command-name regex after ;")
                 : eventTypeField.currentValue === "custom-escape-sequence"
                     ? KI18n.i18nc("@info:placeholder", "Optional bounded regular expression for OSC identifier")
                 : KI18n.i18nc("@info:placeholder", "Optional bounded regular expression for event data")
@@ -494,7 +761,8 @@ Controls.Dialog {
             valueRole: "value"
             Accessible.name: KI18n.i18nc("@label", "Action for a matching watch")
             onActivated: {
-                if (currentValue === "notify" || currentValue === "capture-output") {
+                if (currentValue === "notify" || currentValue === "capture-output" || currentValue === "ring-bell"
+                    || currentValue === "set-tab-color") {
                     actionValue.clear();
                     variableNameField.clear();
                 } else if (currentValue !== "set-variable") {
@@ -514,13 +782,15 @@ Controls.Dialog {
         Controls.TextField {
             id: actionValue
             objectName: "outputWatchActionTemplate"
-            visible: actionMode.currentValue !== "capture-output"
+            visible: actionMode.currentValue !== "capture-output" && actionMode.currentValue !== "ring-bell"
             Layout.fillWidth: true
             maximumLength: 1024
             placeholderText: actionMode.currentValue === "notify" ? KI18n.i18nc("@info:placeholder", "Optional notification body template")
                 : actionMode.currentValue === "set-mark" ? KI18n.i18nc("@info:placeholder", "Optional mark note template")
                 : actionMode.currentValue === "set-title" ? KI18n.i18nc("@info:placeholder", "Title template, such as Build {1}")
                 : actionMode.currentValue === "set-status" ? KI18n.i18nc("@info:placeholder", "Tab status template")
+                : actionMode.currentValue === "set-tab-color" ? KI18n.i18nc("@info:placeholder", "Hex color such as #2a7fff; empty clears tab color")
+                : actionMode.currentValue === "review-send-text" ? KI18n.i18nc("@info:placeholder", "Text template; it will be shown for review before insertion")
                 : KI18n.i18nc("@info:placeholder", "Variable value template")
             Accessible.name: placeholderText
         }

@@ -114,6 +114,8 @@ Q_SIGNALS:
 
 private:
     void connectSession(TerminalSession *session);
+    void applyOutputWatchTabColor(TerminalSession *session, const QString &color);
+    void clearOutputWatchTabColor(TerminalSession *session);
     void replaceNode(const PaneNode *node, PaneNode *replacement, PaneNode *parent);
     void detachNode(PaneNode *node);
     void splitNode(PaneNode *target, PaneNode *subtree, Qt::Edge edge);
@@ -124,6 +126,10 @@ private:
     TerminalSession *m_currentSession{nullptr};
     QString m_launchTitle;
     QString m_tabColor;
+    QHash<TerminalSession *, QString> m_outputWatchTabColors;
+    QList<TerminalSession *> m_outputWatchTabColorOrder;
+    QString m_outputWatchBaseColor;
+    bool m_outputWatchBaseColorCaptured{};
     QString m_customIcon;
     QString m_customTitle;
     bool m_maximized{false};
