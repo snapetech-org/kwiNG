@@ -103,8 +103,36 @@ jobs:
           if ($LASTEXITCODE -ne 0 -or $version -notcontains 'host: aarch64-pc-windows-msvc') {
             throw 'Expected the native Windows ARM64 MSVC Rust toolchain'
           }
+      - name: Install verified native Windows Zig
+        if: runner.os == 'Windows'
+        shell: python
+        run: |
+          import hashlib, os, pathlib, shutil, subprocess, tempfile, urllib.request, zipfile
+          version = "0.17.1"
+          targets = {
+              "ARM64": ("aarch64", "4789895bdb1e312a2ea73b2a7c0a0cc8d2ab62ba6976e834a7c54cf443377c15"),
+              "X64": ("x86_64", "b03f477a1943673e02aca0f570e8030dffd536ce1f45cbc4d3326ec31159562e"),
+          }
+          arch, digest = targets[os.environ["RUNNER_ARCH"]]
+          folder = f"zig-{arch}-windows-{version}"
+          dest = pathlib.Path(tempfile.mkdtemp(prefix="zig-", dir=os.environ["RUNNER_TEMP"]))
+          url = f"https://ziglang.org/download/{version}/{folder}.zip"
+          with tempfile.TemporaryFile(dir=dest) as download:
+              with urllib.request.urlopen(url, timeout=180) as response:
+                  shutil.copyfileobj(response, download)
+              download.seek(0)
+              if hashlib.file_digest(download, "sha256").hexdigest() != digest:
+                  raise SystemExit("Zig archive checksum mismatch")
+              download.seek(0)
+              with zipfile.ZipFile(download) as archive:
+                  archive.extractall(dest)
+          binary = dest / folder / "zig.exe"
+          if subprocess.check_output([binary, "version"], text=True).strip() != version:
+              raise SystemExit("Unexpected Zig version")
+          with open(os.environ["GITHUB_PATH"], "a", encoding="utf-8") as path:
+              print(binary.parent, file=path)
       - uses: mlugg/setup-zig@v2
-        if: runner.os == 'Linux' || runner.os == 'Windows'
+        if: runner.os == 'Linux'
         with:
           version: 0.17.1
       - name: Install Slint Linux build dependencies
