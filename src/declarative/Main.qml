@@ -168,6 +168,7 @@ Kirigami.ApplicationWindow {
     property bool gettingStartedHintEligible: false
     property var terminalDownloads: []
     property int terminalDownloadSerial: 0
+    property var lastInlineDocument: null
     property string activeKeyboardMode: ""
     property var keyboardModeStack: []
     readonly property var customKeyboardModes: root.readCustomKeyboardModes()
@@ -1260,17 +1261,48 @@ Kirigami.ApplicationWindow {
             advancedDialog.open();
     }
 
-    function showNativeMarkdownPreview(source: string): void {
+    function showNativeMarkdownPreview(source: string, isMarkdown: bool, wideMode: bool,
+                                       viewTitle: string, sourceIsSafe: bool): void {
         if (source.length === 0)
             return;
-        if (source.length > 128 * 1024) {
-            root.showPassiveNotification(KI18n.i18nc("@info", "Selected Markdown is larger than the 128 Ki-character preview limit."));
+        const limit = sourceIsSafe ? 256 * 1024 : 128 * 1024;
+        if (source.length > limit) {
+            root.showPassiveNotification(KI18n.i18nc("@info", "The document is larger than the native preview limit."));
             return;
         }
 
         const dialog = markdownSelectionLoader.load() as MarkdownSelectionDialog;
         dialog.sourceText = source;
+        dialog.sourceIsMarkdown = isMarkdown;
+        dialog.wideMode = wideMode;
+        dialog.sourceIsSafe = sourceIsSafe;
+        dialog.previewTitle = viewTitle;
         dialog.open();
+    }
+
+    function rememberInlineDocument(origin: TerminalSession, fileName: string, text: string,
+                                    mode: string, markdown: bool): void {
+        if (!origin || origin.privatePane || text.length === 0 || text.length > 256 * 1024)
+            return;
+        root.lastInlineDocument = {
+            origin,
+            fileName: String(fileName || "Inline document").slice(0, 128),
+            text,
+            mode,
+            markdown
+        };
+    }
+
+    function showLastInlineDocument(): void {
+        if (!root.lastInlineDocument)
+            return;
+        const document = root.lastInlineDocument;
+        if (!document.origin || document.origin.privatePane) {
+            root.lastInlineDocument = null;
+            return;
+        }
+        const title = KI18n.i18nc("@title:window", "Inline Document — %1", document.fileName);
+        root.showNativeMarkdownPreview(document.text, document.markdown, document.mode === "wide", title, true);
     }
 
     function updateTerminalDownloadProgress(origin: TerminalComponents.Session, transferId: int, fileName: string,
@@ -1429,6 +1461,7 @@ Kirigami.ApplicationWindow {
         if (action === copyWithStylesAction) return KI18n.i18nc("@info:keywords", "copy rich text HTML style colors fonts selection clipboard");
         if (action === copyWithControlSequencesAction) return KI18n.i18nc("@info:keywords", "copy ANSI VT escape sequences colors formatting SGR terminal selection clipboard");
         if (action === renderSelectionNativelyAction) return KI18n.i18nc("@info:keywords", "render selection natively markdown preview formatted source read only headings tables lists");
+        if (action === inlineDocumentAction) return KI18n.i18nc("@info:keywords", "view last inline document Markdown proportional text wide horizontal scrolling terminal file");
         if (action === terminalDownloadsAction) return KI18n.i18nc("@info:keywords", "terminal download receiving progress file transfer OSC 1337 save open locate review remove");
         if (action === quickSelectAction || action === quickSelectWordsAction) return KI18n.i18nc("@info:keywords", "quick select hint regex custom pattern word path file line URL address IP hash commit copy visible output");
         if (action === pasteHistoryAction) return KI18n.i18nc("@info:keywords", "paste history clipboard recent copy paste command local memory");
@@ -1685,6 +1718,8 @@ Kirigami.ApplicationWindow {
         if (!root.currentSession) return KI18n.i18nc("@info:status", "Open a terminal pane first");
         if (action === exitKeyboardModeAction)
             return KI18n.i18nc("@info:status", "No shortcut mode is active");
+        if (action === inlineDocumentAction && !root.lastInlineDocument)
+            return KI18n.i18nc("@info:status", "No inline document has arrived in this window");
         if ([paneModeFocusLeftAction, paneModeFocusRightAction, paneModeFocusUpAction, paneModeFocusDownAction,
              paneModeResizeLeftAction, paneModeResizeRightAction, paneModeResizeUpAction, paneModeResizeDownAction,
              paneModeSplitRightAction, paneModeSplitBelowAction, paneModeMaximizeAction, paneModeCloseAction].includes(action)
@@ -1862,6 +1897,7 @@ Kirigami.ApplicationWindow {
             [quickSelectWordsAction, KI18n.i18nc("@info", "Choose visible words or configured regular-expression matches. Filter the list or use keyboard labels; select up to 64 targets for an ordered copy or guarded batch insert. A batch never sends Enter."), "workspace-tools.md#output-local-files-and-portability"],
             [copyWithStylesAction, KI18n.i18nc("@info", "Copy the current selection with its terminal colors and styles as rich HTML, while keeping the same plain-text clipboard value for applications that do not accept rich text."), "workspace-tools.md#output-local-files-and-portability"],
             [renderSelectionNativelyAction, KI18n.i18nc("@info", "Show selected Markdown in a read-only native preview without changing terminal output. Embedded images are omitted."), "workspace-tools.md#output-local-files-and-portability"],
+            [inlineDocumentAction, KI18n.i18nc("@info", "Open the most recently received inline document in a read-only native view. Wide mode scrolls horizontally; the terminal copy stays selectable."), "workspace-tools.md#legacy-inline-graphics-in-native-terminal-panes"],
             [terminalDownloadsAction, KI18n.i18nc("@info", "Review bounded OSC 1337 transfers and live progress. Save a completed file to a location you select, then open it or locate it in the file manager."), "workspace-tools.md#terminal-file-downloads"],
             [copyWithControlSequencesAction, KI18n.i18nc("@info", "Copy generated VT control sequences with the selected text so another terminal can reproduce its cell styles. These are generated from the visible selection; they are not the original bytes sent by the program."), "workspace-tools.md#output-local-files-and-portability"],
             [pasteSlowAction, KI18n.i18nc("@info", "Review multiline clipboard text through the normal confirmation, then send the sanitized and bracketed paste at this session's slow-paste rate. The default is 16-byte chunks spaced 125 ms apart. A slow paste stays with its originating session and can be cancelled from Edit."), "workspace-tools.md#output-local-files-and-portability"],
@@ -1945,7 +1981,7 @@ Kirigami.ApplicationWindow {
                 paneModeResizeUpAction, paneModeResizeDownAction, paneModeSplitRightAction, paneModeSplitBelowAction,
                 paneModeMaximizeAction, paneModeCloseAction]],
             [KI18n.i18nc("@title:group", "Keyboard Modes"), customKeyboardModeActions.actions.concat([enterPaneModeAction, enterTabModeAction, exitKeyboardModeAction])],
-            [KI18n.i18nc("@title:group", "Terminal"), [copyAction, copyWithStylesAction, copyWithControlSequencesAction, renderSelectionNativelyAction, terminalDownloadsAction, pasteAction, pasteSlowAction, advancedPasteAction, pasteEscapeSpecialAction, pasteFileBase64Action,
+            [KI18n.i18nc("@title:group", "Terminal"), [copyAction, copyWithStylesAction, copyWithControlSequencesAction, renderSelectionNativelyAction, inlineDocumentAction, terminalDownloadsAction, pasteAction, pasteSlowAction, advancedPasteAction, pasteEscapeSpecialAction, pasteFileBase64Action,
                 pasteFasterAction, pasteSlowerAction, pasteSlowFasterAction, pasteSlowSlowerAction, cancelSlowPasteAction, pasteSelectionAction, pasteHistoryAction,
                 selectAllAction, selectionModeAction, readOnlyAction, findAction, findNextAction,
                 findPreviousAction, zoomInAction, zoomOutAction, resetZoomAction, saveOutputAction, saveSelectedOutputAction, saveRedactedOutputAction, printSelectionAction,
@@ -3150,7 +3186,19 @@ Kirigami.ApplicationWindow {
         AC.ActionCollection.collection: "io.github.snapetech_org.kwing.terminal"
         AC.ActionCollection.action: "render_selection_natively"
         enabled: root.terminalActionsEnabled && root.terminal && root.terminal.hasSelection
-        onTriggered: root.showNativeMarkdownPreview(root.terminal.selectedText)
+        onTriggered: root.showNativeMarkdownPreview(root.terminal.selectedText, true, false, "", false)
+    }
+
+    Kirigami.Action {
+        id: inlineDocumentAction
+        objectName: "inlineDocumentAction"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.terminal"
+        AC.ActionCollection.action: "inline_document"
+        text: KI18n.i18nc("@action", "View Last Inline Document")
+        icon.name: "document-preview"
+        enabled: root.terminalActionsEnabled && !!root.lastInlineDocument && !!root.lastInlineDocument.origin
+            && !root.lastInlineDocument.origin.privatePane
+        onTriggered: root.showLastInlineDocument()
     }
 
     Kirigami.Action {
@@ -4109,6 +4157,7 @@ Kirigami.ApplicationWindow {
         Controls.MenuItem { action: copyWithStylesAction }
         Controls.MenuItem { action: copyWithControlSequencesAction }
         Controls.MenuItem { action: renderSelectionNativelyAction }
+        Controls.MenuItem { action: inlineDocumentAction }
         Controls.MenuItem { action: terminalDownloadsAction }
         Controls.MenuItem { action: pasteAction }
         Controls.MenuItem { action: pasteSlowAction }
@@ -4612,7 +4661,7 @@ Kirigami.ApplicationWindow {
 
             NativeMenu {
                 title: KI18n.i18nc("@title:menu", "Edit")
-                actions: [copyAction, copyWithStylesAction, copyWithControlSequencesAction, renderSelectionNativelyAction, terminalDownloadsAction, pasteAction, pasteSlowAction,
+                actions: [copyAction, copyWithStylesAction, copyWithControlSequencesAction, renderSelectionNativelyAction, inlineDocumentAction, terminalDownloadsAction, pasteAction, pasteSlowAction,
                           advancedPasteAction, pasteEscapeSpecialAction, pasteFileBase64Action, pasteFasterAction, pasteSlowerAction,
                           pasteSlowFasterAction, pasteSlowSlowerAction, cancelSlowPasteAction, pasteSelectionAction, pasteHistoryAction, draftAction, runMacrosAction, menuSeparator,
                           selectAllAction, selectionModeAction, readOnlyAction, menuSeparator,
@@ -5296,6 +5345,7 @@ Kirigami.ApplicationWindow {
                 onTerminalFileTransferProgressReceived: (origin, transferId, fileName, receivedBytes, advertisedSize, active) => root.updateTerminalDownloadProgress(origin, transferId, fileName, receivedBytes, advertisedSize, active)
                 onTerminalFileTransferReceived: (origin, transferId, fileName, contents, byteCount) => root.queueTerminalDownload(origin, transferId, fileName, contents, byteCount)
                 onTerminalFileTransferProgressCancelled: origin => root.cancelTerminalDownloadProgress(origin)
+                onTerminalInlineDocumentReceived: (origin, fileName, text, mode, markdown) => root.rememberInlineDocument(origin, fileName, text, mode, markdown)
                 onSlowMultilinePasteRequested: (origin, text) => {
                     const pasteDialog = pasteLoader.load() as PasteDialog;
                     pasteDialog.targetSession = origin;
@@ -5460,6 +5510,10 @@ Kirigami.ApplicationWindow {
 
                     Controls.MenuItem {
                         action: renderSelectionNativelyAction
+                    }
+
+                    Controls.MenuItem {
+                        action: inlineDocumentAction
                     }
 
                     Controls.MenuItem {
@@ -5659,6 +5713,14 @@ Kirigami.ApplicationWindow {
     DialogLoader {
         id: markdownSelectionLoader
         source: Qt.resolvedUrl("MarkdownSelectionDialog.qml")
+    }
+
+    Connections {
+        target: root.lastInlineDocument ? root.lastInlineDocument.origin : null
+        function onPrivatePaneChanged(): void {
+            if (target && target.privatePane)
+                root.lastInlineDocument = null;
+        }
     }
 
     DialogLoader {

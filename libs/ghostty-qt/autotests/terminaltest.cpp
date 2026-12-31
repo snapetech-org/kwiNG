@@ -879,10 +879,18 @@ private Q_SLOTS:
         QVERIFY(terminal.resize(48,12,{10,20}));
         const QByteArray markdown="# Guide\n\nA **bold** note with `code`, [docs](https://docs.example/path), and [unsafe](javascript:alert(1)).\n\n"
             "- first item\n- second item\n\n![diagram](https://assets.example/diagram.png)\n";
-        QByteArray packet{"\x1b]1337;File=inline=1;type=text/markdown;mode=regular;name=guide.md:"};
+        QByteArray packet{"\x1b]1337;File=inline=1;type=text/markdown;mode=regular;name="};
+        packet+=QByteArray("guide.md").toBase64();
+        packet+=':';
         packet+=markdown.toBase64();
         packet+='\x07';
+        QSignalSpy inlineDocuments(&terminal,&Terminal::inlineDocumentReceived);
         QVERIFY(terminal.feed(packet));
+        QCOMPARE(inlineDocuments.size(),1);
+        QCOMPARE(inlineDocuments.first().at(0).toString(),QStringLiteral("guide.md"));
+        QVERIFY(inlineDocuments.first().at(1).toString().contains(QStringLiteral("[docs](https://docs.example/path)")));
+        QCOMPARE(inlineDocuments.first().at(2).toString(),QStringLiteral("regular"));
+        QVERIFY(inlineDocuments.first().at(3).toBool());
 
         Frame frame;
         QVERIFY(terminal.snapshot(frame));
@@ -1020,9 +1028,12 @@ private Q_SLOTS:
         QVERIFY(regularTableTerminal.historyText().contains(QStringLiteral("Name: first")));
         Terminal wideTableTerminal{12,12};
         QVERIFY(wideTableTerminal.resize(12,12,{10,20}));
+        QSignalSpy wideDocuments(&wideTableTerminal,&Terminal::inlineDocumentReceived);
         packet=QByteArray("\x1b]1337;File=inline=1;type=markdown;mode=wide:")+markdownFeatures.toBase64()+"\x07";
         QVERIFY(wideTableTerminal.feed(packet));
         QVERIFY(wideTableTerminal.historyText().contains(QStringLiteral("Name   │ Value")));
+        QCOMPARE(wideDocuments.size(),1);
+        QCOMPARE(wideDocuments.first().at(2).toString(),QStringLiteral("wide"));
         Terminal invalidModeTerminal{12,12};
         packet=QByteArray("\x1b]1337;File=inline=1;type=markdown;mode=sideways:")+markdownFeatures.toBase64()+"\x07";
         QVERIFY(invalidModeTerminal.feed(packet));

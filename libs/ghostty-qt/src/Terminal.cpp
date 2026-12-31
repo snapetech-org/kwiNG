@@ -1580,6 +1580,9 @@ bool Terminal::feedImpl(QByteArrayView bytes,bool preserveLegacyCursor)
                                         reply.fileTransferSize,reply.fileTransferActive);
         }else if(reply.fileTransfer){
             Q_EMIT fileTransferReceived(reply.fileTransferId,reply.fileTransferName,reply.fileTransferContents,reply.fileTransferContents.size());
+        }else if(reply.inlineDocument){
+            Q_EMIT inlineDocumentReceived(reply.inlineDocumentName,reply.inlineDocumentText,
+                                          reply.inlineDocumentMode,reply.inlineDocumentMarkdown);
         }else if(reply.accessibleImageId&&!reply.accessibleFileName.isEmpty()){
             if(d->capture()){
                 const auto placement=std::find_if(d->frame.images.begin(),d->frame.images.end(),[&reply](const auto &image){

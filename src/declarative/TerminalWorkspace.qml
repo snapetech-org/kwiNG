@@ -32,6 +32,7 @@ FocusScope {
     signal terminalFileTransferProgressReceived(TerminalComponents.Session origin, int transferId, string fileName, int receivedBytes, int advertisedSize, bool active)
     signal terminalFileTransferReceived(TerminalComponents.Session origin, int transferId, string fileName, var contents, int byteCount)
     signal terminalFileTransferProgressCancelled(TerminalComponents.Session origin)
+    signal terminalInlineDocumentReceived(TerminalSession origin, string fileName, string text, string mode, bool markdown)
     signal contextMenuRequested(TerminalComponents.TerminalView terminalView, point position)
     signal linkActivated(url url)
     signal closePaneRequested(TerminalSession session)

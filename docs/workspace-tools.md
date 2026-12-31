@@ -677,10 +677,15 @@ stack their cells when regular mode is too narrow; `mode=wide` preserves a wide
 table row. Common JSON, Python, C/C++, JavaScript/TypeScript, Rust, Go, shell
 and YAML code receives token coloring. Raw HTML is stripped and embedded images
 become ordinary safe links, so remote images are never fetched. Markdown source
-is capped at 256 KiB and 16,384 lines. Proportional typography and horizontal
-scrolling for `mode=wide` remain gaps; unsupported code languages retain
-monospace styling. Non-inline file transfers use the reviewed queue described
-above; arbitrary paths are never opened or saved automatically.
+is capped at 256 KiB and 16,384 lines. **View Last Inline Document** opens the
+latest supported inline text or Markdown payload in a read-only native reader
+when requested. Regular mode wraps to the reader width; `mode=wide` keeps long
+rows intact and scrolls horizontally. You can switch between rendered Markdown
+and source, while the terminal copy remains selectable. Each window retains at
+most one document of up to 256 KiB. Content from private panes is not retained,
+and cached content is cleared when its pane becomes private. Unsupported code
+languages retain monospace styling. Non-inline file transfers use the reviewed
+queue described above; arbitrary paths are never opened or saved automatically.
 Malformed or oversized controls are discarded until their terminator; valid
 following terminal text continues. Existing Kitty image storage limits also
 apply. This does not imply complete protocol support in other multiplexers.

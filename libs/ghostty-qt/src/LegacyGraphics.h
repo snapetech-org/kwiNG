@@ -48,6 +48,11 @@ public:
         int fileTransferSize{};
         QString fileTransferName;
         QByteArray fileTransferContents;
+        bool inlineDocument{};
+        bool inlineDocumentMarkdown{};
+        QString inlineDocumentName;
+        QString inlineDocumentMode;
+        QString inlineDocumentText;
         quint32 accessibleImageId{};
         QString accessibleFileName;
     };

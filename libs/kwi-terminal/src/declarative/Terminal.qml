@@ -101,6 +101,8 @@ FocusScope {
     signal fileTransferProgressReceived(Session origin, int transferId, string fileName, int receivedBytes, int advertisedSize, bool active)
     /*! Forwards a validated OSC 1337 non-inline file transfer from the session. */
     signal fileTransferReceived(Session origin, int transferId, string fileName, var contents, int byteCount)
+    /*! Forwards a bounded UTF-8 OSC 1337 inline document from the session. */
+    signal inlineDocumentReceived(Session origin, string fileName, string text, string mode, bool markdown)
     signal fileTransferProgressCancelled(Session origin)
     /*!
         \qmlsignal Terminal::contextMenuRequested(point position)
@@ -124,6 +126,10 @@ FocusScope {
 
         function onFileTransferReceived(transferId, fileName, contents, byteCount): void {
             root.fileTransferReceived(root.session, transferId, fileName, contents, byteCount);
+        }
+
+        function onInlineDocumentReceived(fileName, text, mode, markdown): void {
+            root.inlineDocumentReceived(root.session, fileName, text, mode, markdown);
         }
 
         function onStateChanged(): void {

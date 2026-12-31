@@ -1161,6 +1161,51 @@ void WindowManagerTest::terminalFileTransferQueue()
     for (int index = 0; index < 8; ++index)
         QVERIFY(QMetaObject::invokeMethod(dialog, "removeDownload", Q_ARG(int, 0)));
     QTRY_VERIFY(window->property("terminalDownloads").toList().isEmpty());
+    QVERIFY(QMetaObject::invokeMethod(dialog, "close"));
+    QTRY_VERIFY(!dialog->property("visible").toBool());
+
+    auto *inlineAction = window->findChild<QObject *>(QStringLiteral("inlineDocumentAction"));
+    QVERIFY(inlineAction);
+    QVERIFY(!inlineAction->property("enabled").toBool());
+    QByteArray markdown{"# Reviewed inline document\n\nA **wide** native reader.\n"};
+    markdown += QByteArray(512, 'w') + '\n';
+    QByteArray inlinePacket{"\x1b]1337;File=inline=1;type=text/markdown;mode=wide;name="};
+    inlinePacket += QByteArray("review.md").toBase64();
+    inlinePacket += ':';
+    inlinePacket += markdown.toBase64();
+    inlinePacket += '\x07';
+    QSignalSpy sessionDocuments(session, &Session::inlineDocumentReceived);
+    session->feed(inlinePacket);
+    QTRY_COMPARE(sessionDocuments.size(), 1);
+    QTRY_VERIFY(inlineAction->property("enabled").toBool());
+    QVERIFY(!window->findChild<QObject *>(QStringLiteral("markdownSelectionDialog")));
+    QVERIFY(QMetaObject::invokeMethod(inlineAction, "trigger"));
+    auto *inlineDialog = window->findChild<QObject *>(QStringLiteral("markdownSelectionDialog"));
+    QVERIFY(inlineDialog);
+    QTRY_VERIFY(inlineDialog->property("visible").toBool());
+    QVERIFY(inlineDialog->property("wideMode").toBool());
+    QVERIFY(inlineDialog->property("sourceIsMarkdown").toBool());
+    QVERIFY(inlineDialog->property("sourceIsSafe").toBool());
+    QVERIFY(inlineDialog->property("sourceText").toString().contains(QStringLiteral("Reviewed inline document")));
+    auto *inlinePreview = inlineDialog->findChild<QObject *>(QStringLiteral("markdownSelectionText"));
+    QVERIFY(inlinePreview);
+    QCOMPARE(inlinePreview->property("wrapMode").toInt(), 0); // TextEdit.NoWrap
+    auto *inlineScroll = inlineDialog->findChild<QObject *>(QStringLiteral("inlineDocumentScrollView"));
+    QVERIFY(inlineScroll);
+    QTRY_VERIFY(inlineScroll->property("contentWidth").toReal() > inlineScroll->property("availableWidth").toReal());
+    QVERIFY(QMetaObject::invokeMethod(inlineDialog, "close"));
+    QTRY_VERIFY(!inlineDialog->property("visible").toBool());
+
+    session->setPrivatePane(true);
+    QTRY_VERIFY(!inlineAction->property("enabled").toBool());
+    QByteArray privatePacket{"\x1b]1337;File=inline=1;type=text/markdown;name="};
+    privatePacket += QByteArray("private.md").toBase64();
+    privatePacket += ':';
+    privatePacket += QByteArray("# Private document").toBase64();
+    privatePacket += '\x07';
+    session->feed(privatePacket);
+    session->setPrivatePane(false);
+    QTRY_VERIFY(!inlineAction->property("enabled").toBool());
 
     QTemporaryDir destination;
     QVERIFY(destination.isValid());

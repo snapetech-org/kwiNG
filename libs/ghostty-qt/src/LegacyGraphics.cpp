@@ -535,7 +535,7 @@ QByteArray highlightCode(QStringView text,QString language)
     }
     return output;
 }
-QByteArray renderInlineDocument(QByteArrayView data,const ImageOptions &options,int gridWidth)
+QByteArray renderInlineDocument(QByteArrayView data,const ImageOptions &options,int gridWidth,QString *documentSource)
 {
     if(data.isEmpty())return {};
     if(data.size()>MaxInlineDocumentBytes)
@@ -553,6 +553,7 @@ QByteArray renderInlineDocument(QByteArrayView data,const ImageOptions &options,
         ||fileName.endsWith(QLatin1String(".markdown"));
     const auto inferredLanguage=documentLanguage(options.type,options.accessibleFileName);
     if(!markdown){
+        if(documentSource)*documentSource=source;
         auto bytes=inferredLanguage.isEmpty()?source.toUtf8():QByteArray{};
         if(!inferredLanguage.isEmpty()){
             const auto lines=source.split(QLatin1Char('\n'));
@@ -573,6 +574,7 @@ QByteArray renderInlineDocument(QByteArrayView data,const ImageOptions &options,
     source=linkifyMarkdownAutoLinks(std::move(source));
     if(source.count(QLatin1Char('\n'))>=MaxInlineDocumentLines)
         return QByteArray("Inline document omitted: exceeds kwiNG's 16,384 line render limit.\r\n");
+    if(documentSource)*documentSource=source;
 
     QTextDocument document;
     document.setUndoRedoEnabled(false);
@@ -901,7 +903,23 @@ void inlineBitmap(QByteArray &out,QByteArrayView header,const QByteArray &encode
     // signatures only. User supplied filenames never choose a Qt plugin.
     const auto format=imageReaderFormat(data);
     if(format.isEmpty()){
-        out+=renderInlineDocument(data,*options,grid.width());
+        QString documentSource;
+        const auto rendered=renderInlineDocument(data,*options,grid.width(),&documentSource);
+        out+=rendered;
+        if(replies&&!rendered.isEmpty()&&!documentSource.isEmpty()){
+            LegacyGraphics::Reply reply;
+            reply.offset=out.size();
+            reply.inlineDocument=true;
+            reply.inlineDocumentMarkdown=options->type.trimmed().toLower().contains(QLatin1String("markdown"))
+                ||options->type.trimmed().compare(QLatin1String("md"),Qt::CaseInsensitive)==0
+                ||options->type.trimmed().compare(QLatin1String(".md"),Qt::CaseInsensitive)==0
+                ||options->accessibleFileName.endsWith(QLatin1String(".md"),Qt::CaseInsensitive)
+                ||options->accessibleFileName.endsWith(QLatin1String(".markdown"),Qt::CaseInsensitive);
+            reply.inlineDocumentName=options->accessibleFileName;
+            reply.inlineDocumentMode=options->mode;
+            reply.inlineDocumentText=std::move(documentSource);
+            replies->append(std::move(reply));
+        }
         return;
     }
     QByteArray content=bytes;

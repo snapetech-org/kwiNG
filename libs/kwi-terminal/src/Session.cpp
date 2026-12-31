@@ -139,6 +139,7 @@ Session::Session(QObject *parent)
         connect(m_terminal.get(), &GhosttyQt::Terminal::programMarkRequested, this, &Session::programMarkRequested);
         connect(m_terminal.get(), &GhosttyQt::Terminal::fileTransferProgress, this, &Session::fileTransferProgress);
         connect(m_terminal.get(), &GhosttyQt::Terminal::fileTransferReceived, this, &Session::fileTransferReceived);
+        connect(m_terminal.get(), &GhosttyQt::Terminal::inlineDocumentReceived, this, &Session::inlineDocumentReceived);
         connect(m_terminal.get(), &GhosttyQt::Terminal::programStatusReported, this, &Session::updateProgramStatus);
         connect(m_terminal.get(), &GhosttyQt::Terminal::frameChanged, &m_events, &SessionEvents::frameChanged);
         connect(m_terminal.get(), &GhosttyQt::Terminal::errorOccurred, this, [this](GhosttyQt::Terminal::Error error) {
