@@ -133,8 +133,10 @@ with previous/next, numbered and optional per-peer keyboard shortcuts. A custom
 shortcut uses one chord with at least two modifiers; a conflict reports
 instead of choosing a peer arbitrarily. Splits let you choose an earlier split
 or tab as parent, a side and a size.
-Each companion can select its own terminal preset and launch command; commands
-run when the Workgroup starts. Save definitions separately or
+Each companion can select its own terminal preset, launch command and mode.
+Regular mode starts the command immediately. Diff mode shows a waiting message in
+Git repositories and starts the command when staged, unstaged or untracked changes
+appear; it starts immediately outside a Git repository. Save definitions separately or
 transfer them through the workflow import/export dialog.
 
 Entering a Workgroup starts companions in the main session's current directory.

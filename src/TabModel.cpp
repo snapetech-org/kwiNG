@@ -2179,9 +2179,11 @@ bool TabModel::enterWorkgroup(TerminalSession *session, const QString &name)
         const auto command = entry.value(QStringLiteral("command")).toString();
         const auto companionPresetName = entry.value(QStringLiteral("presetName")).toString();
         const auto peerShortcut = entry.value(QStringLiteral("shortcut")).toString();
+        const bool waitForChanges = entry.value(QStringLiteral("mode")).toString() == QLatin1String("diff");
         LaunchRequest request;
         if (session->hasSshInfo()) {
-            request.command = WorkflowStore::workgroupSshCommand(remoteDestination, session->sshPort(), remoteDirectory, command);
+            request.command = WorkflowStore::workgroupSshCommand(remoteDestination, session->sshPort(), remoteDirectory,
+                                                                  command, waitForChanges);
             request.directory = QDir::homePath();
             request.container = QString{};
             if (request.command->isEmpty()) return fail();
@@ -2191,7 +2193,9 @@ bool TabModel::enterWorkgroup(TerminalSession *session, const QString &name)
             if (!command.isEmpty()) {
                 auto shell = QStandardPaths::findExecutable(QStringLiteral("sh"));
                 if (shell.isEmpty()) shell = QStringLiteral("/bin/sh");
-                request.command = QStringList{shell, QStringLiteral("-lc"), command};
+                const QString launchCommand = waitForChanges ? WorkflowStore::workgroupWaitForChangesCommand(command) : command;
+                if (launchCommand.isEmpty()) return fail();
+                request.command = QStringList{shell, QStringLiteral("-lc"), launchCommand};
             }
         }
 

@@ -216,10 +216,14 @@ std::optional<QJsonObject> workgroupRecipe(const QString &value)
         const auto command = entry.value(QStringLiteral("command")).toString();
         const auto presetName = entry.value(QStringLiteral("presetName"));
         const auto shortcut = entry.value(QStringLiteral("shortcut"));
+        const auto mode = entry.value(QStringLiteral("mode"));
         if (!kinds.contains(kind) || !idPattern.match(id).hasMatch() || ids.contains(id)
             || !validName(name) || name.size() > 48 || names.contains(name.toCaseFolded())
             || !entry.value(QStringLiteral("command")).isString() || command.toUtf8().size() > 1024
             || !validText(command)
+            || (entry.contains(QStringLiteral("mode"))
+                && (!mode.isString() || (mode.toString() != QLatin1String("regular") && mode.toString() != QLatin1String("diff"))))
+            || (mode.toString() == QLatin1String("diff") && command.trimmed().isEmpty())
             || (entry.contains(QStringLiteral("presetName"))
                 && (!presetName.isString() || presetName.toString().size() > 128 || !validText(presetName.toString())))
             || (entry.contains(QStringLiteral("shortcut"))
@@ -242,13 +246,15 @@ std::optional<QJsonObject> workgroupRecipe(const QString &value)
 
         if (kind == QLatin1String("peer") || kind == QLatin1String("tab")) {
             if (entry.size() != 4 + (entry.contains(QStringLiteral("presetName")) ? 1 : 0)
-                + (entry.contains(QStringLiteral("shortcut")) ? 1 : 0)) return std::nullopt;
+                + (entry.contains(QStringLiteral("shortcut")) ? 1 : 0)
+                + (entry.contains(QStringLiteral("mode")) ? 1 : 0)) return std::nullopt;
         } else {
             const auto parentId = entry.value(QStringLiteral("parentId")).toString();
             const auto side = entry.value(QStringLiteral("side")).toString();
             const auto ratio = entry.value(QStringLiteral("ratio"));
             if (entry.size() != 7 + (entry.contains(QStringLiteral("presetName")) ? 1 : 0)
-                + (entry.contains(QStringLiteral("shortcut")) ? 1 : 0) || !splitTargets.contains(parentId)
+                + (entry.contains(QStringLiteral("shortcut")) ? 1 : 0)
+                + (entry.contains(QStringLiteral("mode")) ? 1 : 0) || !splitTargets.contains(parentId)
                 || (side != QLatin1String("left") && side != QLatin1String("right")
                     && side != QLatin1String("top") && side != QLatin1String("bottom"))
                 || !ratio.isDouble() || ratio.toDouble() < 0.1 || ratio.toDouble() > 0.9) return std::nullopt;
@@ -916,17 +922,36 @@ QStringList remoteProjectCommand(const QString &destination,const QString &direc
         QStringLiteral("-o"),QStringLiteral("ForwardX11=no"),QStringLiteral("-o"),QStringLiteral("ControlMaster=no"),
         QStringLiteral("-o"),QStringLiteral("ControlPath=none"),QStringLiteral("--"),destination,command};
 }
-QStringList workgroupSshCommand(const QString &destination, int port, const QString &directory, const QString &command)
+QString workgroupWaitForChangesCommand(const QString &command)
+{
+    if (command.trimmed().isEmpty() || command.toUtf8().size() > 1024 || !validText(command)) return {};
+    const auto quote = [](QString value) {
+        value.replace(QLatin1Char('\''), QStringLiteral("'\\''"));
+        return QStringLiteral("'") + value + QLatin1Char('\'');
+    };
+    return QStringLiteral("if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then "
+                          "printf '%s\\n' 'Waiting for repository changes...'; "
+                          "while git diff --quiet && git diff --cached --quiet && "
+                          "[ -z \"$(git ls-files --others --exclude-standard)\" ]; do sleep 1; done; "
+                          "printf '%s\\n' 'Changes detected; launching companion command.'; "
+                          "else printf '%s\\n' 'No repository found; launching companion command.'; fi; "
+                          "exec /bin/sh -lc ") + quote(command);
+}
+
+QStringList workgroupSshCommand(const QString &destination, int port, const QString &directory, const QString &command,
+                                bool waitForChanges)
 {
     if (!validDestination(destination) || port < 0 || port > 65535 || !remoteDirectory(directory)
         || command.toUtf8().size() > 1024 || !validText(command)) return {};
+    const QString effectiveCommand = waitForChanges ? workgroupWaitForChangesCommand(command) : command;
+    if (waitForChanges && effectiveCommand.isEmpty()) return {};
     const auto quote = [](QString value) {
         value.replace(QLatin1Char('\''), QStringLiteral("'\\''"));
         return QStringLiteral("'") + value + QLatin1Char('\'');
     };
     QString remote = QStringLiteral("cd -- ") + quote(directory) + QStringLiteral(" && ");
-    remote += command.isEmpty() ? QStringLiteral("exec \"${SHELL:-/bin/sh}\" -i")
-                                : QStringLiteral("exec /bin/sh -lc ") + quote(command);
+    remote += effectiveCommand.isEmpty() ? QStringLiteral("exec \"${SHELL:-/bin/sh}\" -i")
+                                         : QStringLiteral("exec /bin/sh -lc ") + quote(effectiveCommand);
     QStringList args{QStringLiteral("ssh"), QStringLiteral("-tt"),
         QStringLiteral("-o"), QStringLiteral("StrictHostKeyChecking=ask"),
         QStringLiteral("-o"), QStringLiteral("RemoteCommand=none"),

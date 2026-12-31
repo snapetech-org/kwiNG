@@ -125,6 +125,7 @@ private Q_SLOTS:
     void outputWatchNotificationProfileSettings();
     void workflowImportReview();
     void workgroupLifecycle();
+    void workgroupDiffWaitsForChanges();
     void runbookExecutionRecovery();
     void runbookGraphRollback();
     void runbookParametersAndParallel();
@@ -729,7 +730,8 @@ void TabModelTest::workgroupLifecycle()
     const QVariantList entries{
         QVariantMap{{QStringLiteral("kind"), QStringLiteral("peer")}, {QStringLiteral("id"), QStringLiteral("review")},
             {QStringLiteral("name"), QStringLiteral("Review")}, {QStringLiteral("command"), QStringLiteral("sleep 30")},
-            {QStringLiteral("presetName"), companionPreset->name}, {QStringLiteral("shortcut"), QStringLiteral("Ctrl+Alt+R")}},
+            {QStringLiteral("presetName"), companionPreset->name}, {QStringLiteral("shortcut"), QStringLiteral("Ctrl+Alt+R")},
+            {QStringLiteral("mode"), QStringLiteral("diff")}},
         QVariantMap{{QStringLiteral("kind"), QStringLiteral("split")}, {QStringLiteral("id"), QStringLiteral("diff")},
             {QStringLiteral("name"), QStringLiteral("Diff")}, {QStringLiteral("command"), QStringLiteral("sleep 30")},
             {QStringLiteral("parentId"), QStringLiteral("main")}, {QStringLiteral("side"), QStringLiteral("right")},
@@ -752,22 +754,30 @@ void TabModelTest::workgroupLifecycle()
     unsafeShortcutPeer.insert(QStringLiteral("shortcut"), QStringLiteral("Alt+R"));
     unsafeShortcut[0] = unsafeShortcutPeer;
     QVERIFY(!model.saveWorkgroupRecipe(name + QStringLiteral(" single modifier"), unsafeShortcut, {}));
+    auto invalidDiffMode = entries;
+    auto noDiffCommand = invalidDiffMode.first().toMap();
+    noDiffCommand.insert(QStringLiteral("command"), QString{});
+    invalidDiffMode[0] = noDiffCommand;
+    QVERIFY(!model.saveWorkgroupRecipe(name + QStringLiteral(" missing diff command"), invalidDiffMode, {}));
     QVERIFY(model.saveWorkgroupRecipe(name, entries, {}));
     auto recipes = model.workgroupRecipes();
     const auto recipe = std::find_if(recipes.cbegin(), recipes.cend(), [&](const QVariant &row) {
         return row.toMap().value(QStringLiteral("name")).toString() == name;
     });
     QVERIFY(recipe != recipes.cend());
+    QCOMPARE(recipe->toMap().value(QStringLiteral("sessions")).toList().first().toMap()
+                 .value(QStringLiteral("mode")).toString(), QStringLiteral("diff"));
     const auto revision = recipe->toMap().value(QStringLiteral("revision")).toString();
     QVERIFY(model.enterWorkgroup(main, name));
     QTRY_COMPARE(model.sessionSnapshot().size(), 4);
-    QCOMPARE(model.count(), 2);
-    QCOMPARE(model.activeWorkgroup(main), name);
     auto *mainTab = model.tabForSession(main);
     QVERIFY(mainTab);
+    auto *peer = mainTab->paneForSession(main)->peerSessions().at(1).value<TerminalSession *>();
+    QTRY_COMPARE(peer->state(), Session::State::Running);
+    QCOMPARE(model.count(), 2);
+    QCOMPARE(model.activeWorkgroup(main), name);
     QCOMPARE(mainTab->paneForSession(main)->peerCount(), 2);
     QCOMPARE(mainTab->paneCount(), 2);
-    auto *peer = mainTab->paneForSession(main)->peerSessions().at(1).value<TerminalSession *>();
     QCOMPARE(model.activeWorkgroup(peer), name);
     QCOMPARE(peer->currentPresetName(), companionPresetName);
     QCOMPARE(mainTab->currentSession(), main);
@@ -816,6 +826,60 @@ void TabModelTest::workgroupLifecycle()
     const auto review = WorkflowStore::reviewImport(WorkflowStore::Kind::Workgroups, file);
     QVERIFY(review.value(QStringLiteral("valid")).toBool());
     QVERIFY(model.removeWorkgroupRecipe(name, revision));
+}
+
+void TabModelTest::workgroupDiffWaitsForChanges()
+{
+#ifdef Q_OS_WIN
+    QSKIP("Diff mode shell polling is qualified on POSIX shells.");
+#endif
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+
+    QProcess git;
+    git.start(QStringLiteral("git"), {QStringLiteral("-C"), directory.path(), QStringLiteral("init"), QStringLiteral("-q")});
+    QVERIFY(git.waitForStarted());
+    QVERIFY(git.waitForFinished(5000));
+    QCOMPARE(git.exitCode(), 0);
+
+    const auto script = WorkflowStore::workgroupWaitForChangesCommand(QStringLiteral("printf 'DIFF_STARTED'"));
+    QVERIFY(!script.isEmpty());
+    QVERIFY(WorkflowStore::workgroupWaitForChangesCommand(QString{}).isEmpty());
+    const auto remote = WorkflowStore::workgroupSshCommand(QStringLiteral("test-host"), 22,
+        QStringLiteral("/srv/project"), QStringLiteral("printf 'DIFF_STARTED'"), true);
+    QVERIFY(!remote.isEmpty());
+    QVERIFY(remote.last().contains(QStringLiteral("Waiting for repository changes")));
+    QProcess worker;
+    worker.setWorkingDirectory(directory.path());
+    worker.start(QStringLiteral("/bin/sh"), {QStringLiteral("-lc"), script});
+    QVERIFY(worker.waitForStarted());
+    QTest::qWait(200);
+    QVERIFY(worker.state() == QProcess::Running);
+    const auto waitingOutput = worker.readAllStandardOutput();
+    QVERIFY(waitingOutput.contains("Waiting for repository changes"));
+    QVERIFY(!waitingOutput.contains("DIFF_STARTED"));
+
+    QFile change(directory.filePath(QStringLiteral("workgroup-diff-dirty-sentinel.txt")));
+    QVERIFY(change.open(QIODevice::WriteOnly));
+    QCOMPARE(change.write("changed"), qint64(7));
+    change.close();
+    QProcess add;
+    add.start(QStringLiteral("git"), {QStringLiteral("-C"), directory.path(), QStringLiteral("add"), QStringLiteral("--"),
+        QFileInfo(change.fileName()).fileName()});
+    QVERIFY(add.waitForStarted());
+    QVERIFY(add.waitForFinished(5000));
+    QCOMPARE(add.exitCode(), 0);
+
+    const bool finished = worker.waitForFinished(5000);
+    if (!finished) {
+        worker.kill();
+        worker.waitForFinished();
+    }
+    QVERIFY(finished);
+    QCOMPARE(worker.exitCode(), 0);
+    const auto output = waitingOutput + worker.readAllStandardOutput();
+    QVERIFY(output.contains("Changes detected; launching companion command."));
+    QVERIFY(output.contains("DIFF_STARTED"));
 }
 
 void TabModelTest::runbookParametersAndParallel()

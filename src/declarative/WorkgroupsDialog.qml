@@ -51,6 +51,7 @@ Controls.Dialog {
                 command: item.command,
                 presetName: item.presetName ?? "",
                 shortcut: item.shortcut ?? "",
+                mode: item.mode ?? "regular",
                 parentId: item.parentId ?? "main",
                 side: item.side ?? "right",
                 ratio: item.ratio ?? 0.5
@@ -70,6 +71,7 @@ Controls.Dialog {
             command: "",
             presetName: "",
             shortcut: "",
+            mode: "regular",
             parentId: "main",
             side: "right",
             ratio: 0.5
@@ -93,6 +95,13 @@ Controls.Dialog {
         return choices
     }
 
+    function modeChoices(): var {
+        return [
+            { value: "regular", label: KI18n.i18nc("@item:inlistbox", "Regular — start immediately") },
+            { value: "diff", label: KI18n.i18nc("@item:inlistbox", "Diff — wait for repository changes") }
+        ]
+    }
+
     function saveRecipe(): void {
         if (nameField.text.trim().length === 0 || sessions.count === 0) {
             statusText = KI18n.i18nc("@info", "Give the Workgroup a name and add at least one companion session.")
@@ -109,8 +118,13 @@ Controls.Dialog {
                 statusText = KI18n.i18nc("@info", "A selected terminal preset is no longer available. Choose an available preset before saving.")
                 return
             }
+            if (item.mode === "diff" && item.command.trim().length === 0) {
+                statusText = KI18n.i18nc("@info", "Diff mode needs a command to run after the repository changes.")
+                return
+            }
             const entry = { kind: item.kind, id: item.sessionId, name: item.name, command: item.command, presetName: item.presetName }
             if (item.kind === "peer" && item.shortcut.length > 0) entry.shortcut = item.shortcut
+            if (item.mode === "diff") entry.mode = item.mode
             if (item.kind === "split") {
                 entry.parentId = item.parentId
                 entry.side = item.side
@@ -236,6 +250,7 @@ Controls.Dialog {
                         required property string command
                         required property string presetName
                         required property string shortcut
+                        required property string mode
                         required property string parentId
                         required property string side
                         required property real ratio
@@ -264,7 +279,9 @@ Controls.Dialog {
                             Controls.TextField {
                                 Layout.fillWidth: true
                                 text: sessionFrame.command
-                                placeholderText: KI18n.i18nc("@label", "Command (leave blank for the preset shell)")
+                                placeholderText: sessionFrame.mode === "diff"
+                                    ? KI18n.i18nc("@label", "Command to run after repository changes")
+                                    : KI18n.i18nc("@label", "Command (leave blank for the preset shell)")
                                 onEditingFinished: sessions.setProperty(sessionFrame.index, "command", text)
                             }
                             Controls.ComboBox {
@@ -275,6 +292,15 @@ Controls.Dialog {
                                 currentIndex: Math.max(0, indexOfValue(sessionFrame.presetName))
                                 Accessible.name: KI18n.i18nc("@label", "Terminal preset for this companion")
                                 onActivated: sessions.setProperty(sessionFrame.index, "presetName", currentValue)
+                            }
+                            Controls.ComboBox {
+                                Layout.fillWidth: true
+                                model: dialog.modeChoices()
+                                textRole: "label"
+                                valueRole: "value"
+                                currentIndex: Math.max(0, indexOfValue(sessionFrame.mode))
+                                Accessible.name: KI18n.i18nc("@label", "Workgroup session mode")
+                                onActivated: sessions.setProperty(sessionFrame.index, "mode", currentValue)
                             }
                             Controls.TextField {
                                 visible: sessionFrame.kind === "peer"
