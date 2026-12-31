@@ -87,6 +87,7 @@ fn available_editors() -> Vec<Editor> {
 
 fn parse_location(candidate: &str) -> (String, u32, u32) {
     static PYTHON: std::sync::OnceLock<fancy_regex::Regex> = std::sync::OnceLock::new();
+    static PAREN: std::sync::OnceLock<fancy_regex::Regex> = std::sync::OnceLock::new();
     static SUFFIX: std::sync::OnceLock<fancy_regex::Regex> = std::sync::OnceLock::new();
     let python = PYTHON.get_or_init(|| {
         fancy_regex::Regex::new(r#"^\s*(?:File\s+)?["'](.+)["'],\s*line\s+([1-9]\d{0,8})\s*$"#)
@@ -96,6 +97,10 @@ fn parse_location(candidate: &str) -> (String, u32, u32) {
         fancy_regex::Regex::new(r"^(.+):([1-9]\d{0,8})(?::([1-9]\d{0,8}))?$")
             .expect("static file location pattern is valid")
     });
+    let parenthesized = PAREN.get_or_init(|| {
+        fancy_regex::Regex::new(r"^(.+)\(([1-9]\d{0,8})(?:,([1-9]\d{0,8}))?\)$")
+            .expect("static parenthesized file location pattern is valid")
+    });
     if let Ok(Some(found)) = python.captures(candidate) {
         let path = found.get(1).map_or("", |value| value.as_str());
         let line = found
@@ -103,6 +108,18 @@ fn parse_location(candidate: &str) -> (String, u32, u32) {
             .and_then(|value| value.as_str().parse().ok())
             .unwrap_or(0);
         return (path.to_owned(), line, 0);
+    }
+    if let Ok(Some(found)) = parenthesized.captures(candidate) {
+        let path = found.get(1).map_or("", |value| value.as_str());
+        let line = found
+            .get(2)
+            .and_then(|value| value.as_str().parse().ok())
+            .unwrap_or(0);
+        let column = found
+            .get(3)
+            .and_then(|value| value.as_str().parse().ok())
+            .unwrap_or(0);
+        return (path.to_owned(), line, column);
     }
     if let Ok(Some(found)) = suffix.captures(candidate) {
         let path = found.get(1).map_or("", |value| value.as_str());
