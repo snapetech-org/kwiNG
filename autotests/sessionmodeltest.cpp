@@ -1140,6 +1140,9 @@ void TabModelTest::outputRulePrivacyAndCooldown()
     QVERIFY(!session->validOutputWatchAction(QStringLiteral("make-hyperlink"),QStringLiteral("https://user:secret@errors.example/{1}"),{}));
     QVERIFY(session->validOutputWatchAction(QStringLiteral("annotate"),QStringLiteral("Review {0}"),{}));
     QVERIFY(!session->validOutputWatchAction(QStringLiteral("annotate"),{},{}));
+    QVERIFY(session->validOutputWatchAction(QStringLiteral("report-directory"),QStringLiteral("{1}"),{}));
+    QVERIFY(!session->validOutputWatchAction(QStringLiteral("report-directory"),{},{}));
+    QVERIFY(!session->validOutputWatchAction(QStringLiteral("report-directory"),QStringLiteral("{1}"),QStringLiteral("cwd")));
     QVERIFY(session->validOutputWatchAction(QStringLiteral("show-alert"),QStringLiteral("Build {1} failed"),{}));
     QVERIFY(!session->validOutputWatchAction(QStringLiteral("show-alert"),{},{}));
     QVERIFY(session->validOutputWatchAction(QStringLiteral("set-profile-setting"),QStringLiteral("on"),QStringLiteral("program-marks")));
@@ -1171,6 +1174,10 @@ void TabModelTest::outputRulePrivacyAndCooldown()
         QStringLiteral("any"),false,QStringLiteral("make-hyperlink"),QStringLiteral("https://errors.example/{0}"),{},false));
     QVERIFY(!session->addConfiguredEventOutputRule(QStringLiteral("Invalid event hyperlink"),QStringLiteral("bell"),{},false,
         QStringLiteral("make-hyperlink"),QStringLiteral("https://errors.example/{0}"),{},false));
+    QVERIFY(!session->addConfiguredComposedOutputRule(QStringLiteral("Invalid composed directory report"),{QStringLiteral("cwd")},
+        QStringLiteral("any"),false,QStringLiteral("report-directory"),QStringLiteral("{0}"),{},false));
+    QVERIFY(!session->addConfiguredEventOutputRule(QStringLiteral("Invalid event directory report"),QStringLiteral("bell"),{},false,
+        QStringLiteral("report-directory"),QStringLiteral("{1}"),{},false));
     QVERIFY(!session->validOutputWatchAction(QStringLiteral("set-variable"),QStringLiteral("x"),QStringLiteral("bad name")));
     QVERIFY(session->saveConfiguredRegexWatchRecipe(QStringLiteral("Build status"),actionPattern,false,
         QStringLiteral("set-status"),QStringLiteral("Failure {1}"),{},true,{}));
@@ -1181,6 +1188,21 @@ void TabModelTest::outputRulePrivacyAndCooldown()
     QCOMPARE(actionRecipe->toMap().value(QStringLiteral("action")).toMap().value(QStringLiteral("type")).toString(),QStringLiteral("set-status"));
     QVERIFY(actionRecipe->toMap().value(QStringLiteral("action")).toMap().value(QStringLiteral("stopProcessing")).toBool());
     QVERIFY(session->removeOutputWatchRecipe(QStringLiteral("Build status"),actionRecipe->toMap().value(QStringLiteral("revision")).toString()));
+    const auto directoryRegex=QStringLiteral(R"(^cwd: ([^\r\n]+)\r?$)");
+    QVERIFY(session->saveConfiguredRegexWatchRecipe(QStringLiteral("Report local directory"),directoryRegex,false,
+        QStringLiteral("report-directory"),QStringLiteral("{1}"),{},false,{}));
+    const auto directoryActionRecipes=session->outputWatchRecipes();
+    const auto directoryActionRecipe=std::find_if(directoryActionRecipes.cbegin(),directoryActionRecipes.cend(),
+        [](const QVariant &entry){return entry.toMap().value(QStringLiteral("name")).toString()==QStringLiteral("Report local directory");});
+    QVERIFY(directoryActionRecipe!=directoryActionRecipes.cend());
+    QCOMPARE(directoryActionRecipe->toMap().value(QStringLiteral("action")).toMap().value(QStringLiteral("type")).toString(),
+        QStringLiteral("report-directory"));
+    QVERIFY(!session->saveConfiguredComposedWatchRecipe(QStringLiteral("Invalid composed directory recipe"),
+        {QStringLiteral("cwd")},QStringLiteral("any"),false,QStringLiteral("report-directory"),QStringLiteral("{0}"),{},false,{}));
+    QVERIFY(!session->saveConfiguredEventWatchRecipe(QStringLiteral("Invalid event directory recipe"),
+        QStringLiteral("bell"),{},false,QStringLiteral("report-directory"),QStringLiteral("{1}"),{},false,{}));
+    QVERIFY(session->removeOutputWatchRecipe(QStringLiteral("Report local directory"),
+        directoryActionRecipe->toMap().value(QStringLiteral("revision")).toString()));
     QVERIFY(session->saveConfiguredRegexWatchRecipe(QStringLiteral("Reviewed retry"),actionPattern,false,
         QStringLiteral("review-send-text"),QStringLiteral("retry --code {1}"),{},false,{}));
     const auto reviewedRecipes=session->outputWatchRecipes();
@@ -1303,6 +1325,31 @@ void TabModelTest::outputRulePrivacyAndCooldown()
     QCOMPARE(session->outputWatchDrafts().size(),1);
     QCOMPARE(session->outputWatchDrafts().first().toMap().value(QStringLiteral("text")).toString(),QStringLiteral("retry --code 503"));
 
+    for(const auto &entry:session->outputRules())session->removeOutputRule(entry.toMap().value(QStringLiteral("id")).toString());
+    QTemporaryDir reportedDirectory;
+    QVERIFY(reportedDirectory.isValid());
+    const QString reportedPath=QDir(reportedDirectory.path()).filePath(QStringLiteral("work  area"));
+    QVERIFY(QDir().mkpath(reportedPath));
+    const QString originalDirectory=session->workingDirectory();
+    QVERIFY(!originalDirectory.isEmpty());
+    QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Reject relative directory"),
+        QStringLiteral(R"(^relative: ([^\r\n]+)\r?$)"),false,QStringLiteral("report-directory"),QStringLiteral("{1}"),{},false));
+    QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Reject missing directory"),
+        QStringLiteral(R"(^missing: ([^\r\n]+)\r?$)"),false,QStringLiteral("report-directory"),QStringLiteral("{1}"),{},false));
+    QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Report captured directory"),directoryRegex,true,
+        QStringLiteral("report-directory"),QStringLiteral("{1}"),{},false));
+    QVERIFY(session->addConfiguredEventOutputRule(QStringLiteral("Observe reported directory"),QStringLiteral("directory-changed"),
+        QStringLiteral(R"(.*)"),false,QStringLiteral("set-status"),QStringLiteral("Directory {0}"),{},false));
+    session->feed("relative: child\r\n");
+    QCOMPARE(session->workingDirectory(),originalDirectory);
+    const QString missingDirectory=QDir(reportedDirectory.path()).filePath(QStringLiteral("not-created"));
+    session->feed(QByteArray("missing: ")+missingDirectory.toUtf8()+"\r\n");
+    QCOMPARE(session->workingDirectory(),originalDirectory);
+    session->feed(QByteArray("cwd: ")+reportedPath.toUtf8()+"\r\n");
+    QCOMPARE(session->workingDirectory(),QDir::cleanPath(reportedPath));
+    QCOMPARE(session->outputWatchStatus(),QStringLiteral("Directory ")+QDir::cleanPath(reportedPath).simplified());
+    session->feed(QByteArray("\x1b]7;")+QUrl::fromLocalFile(originalDirectory).toEncoded(QUrl::FullyEncoded)+"\x07");
+    QCOMPARE(session->workingDirectory(),originalDirectory);
     for(const auto &entry:session->outputRules())session->removeOutputRule(entry.toMap().value(QStringLiteral("id")).toString());
     QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Highlight matched text"),actionPattern,false,
         QStringLiteral("highlight-text"),QStringLiteral("#ffd166"),{},false));

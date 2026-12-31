@@ -429,6 +429,11 @@ public:
     [[nodiscard]] bool hasApplicationTitle() const;
     [[nodiscard]] QString launchedProgramName() const;
     [[nodiscard]] QString workingDirectory() const;
+    /**
+     * Report a validated local working directory from an application integration.
+     * Relative paths, missing paths, and non-directories are rejected.
+     */
+    bool reportLocalWorkingDirectory(const QString &path);
     [[nodiscard]] QString localUserName() const;
     [[nodiscard]] QString localHostName() const;
     [[nodiscard]] QString homeDirectory() const;
@@ -675,6 +680,8 @@ private:
     bool m_hasApplicationTitle{false};
     QString m_launchedProgramName;
     QString m_currentDirectory;
+    QString m_reportedWorkingDirectory;
+    QString m_directoryObservedBeforeReport;
     const QString m_localUserName;
     const QString m_localHostName;
     const QString m_homeDirectory;

@@ -711,7 +711,8 @@ bool matchesCommandStatusFilter(const QString &eventType, const QString &filter,
     }
     return false;
 }
-QString expandOutputWatchTemplate(const QString &valueTemplate,const QStringList &captures,qsizetype limit)
+QString expandOutputWatchTemplate(const QString &valueTemplate,const QStringList &captures,qsizetype limit,
+    bool preserveWhitespace = false)
 {
     QString expanded;
     expanded.reserve(qMin(limit,valueTemplate.size()));
@@ -724,9 +725,12 @@ QString expandOutputWatchTemplate(const QString &valueTemplate,const QStringList
             index+=2;
         }else expanded.append(valueTemplate[index]);
     }
-    expanded=expanded.simplified();
+    if (!preserveWhitespace) expanded=expanded.simplified();
     for(QChar &character:expanded){
-        if(character.category()==QChar::Other_Control||character.isNonCharacter())character=QLatin1Char(' ');
+        if(character.category()==QChar::Other_Control||character.isNonCharacter()){
+            if (preserveWhitespace) return {};
+            character=QLatin1Char(' ');
+        }
     }
     return expanded.left(limit);
 }
@@ -878,6 +882,7 @@ bool TerminalSession::addConfiguredComposedOutputRule(const QString &name,const 
        !WorkflowStore::validName(name) || !WorkflowStore::validWatchConditions(terms,mode)
        ||!WorkflowStore::validWatchAction(action,valueTemplate,variableName)||action==QStringLiteral("capture-output")
        ||action==QStringLiteral("make-hyperlink")||action==QStringLiteral("annotate")||action==QStringLiteral("change-style")
+       ||action==QStringLiteral("report-directory")
        ||action==QStringLiteral("open-credential-vault")
        ||action==QStringLiteral("highlight-text")||action==QStringLiteral("highlight-line"))return false;
     m_outputRules.append(OutputRule{.id=QUuid::createUuid().toString(QUuid::WithoutBraces),.name=name,
@@ -900,6 +905,7 @@ bool TerminalSession::addConfiguredEventOutputRule(const QString &name, const QS
         || action == QStringLiteral("make-hyperlink")
         || action == QStringLiteral("annotate")
         || action == QStringLiteral("change-style")
+        || action == QStringLiteral("report-directory")
         || action == QStringLiteral("open-credential-vault")
         || action == QStringLiteral("highlight-text") || action == QStringLiteral("highlight-line")
         || (eventType == QStringLiteral("session-ended") && action != QStringLiteral("notify")
@@ -1190,6 +1196,9 @@ void TerminalSession::matchOutputRules(const QByteArray &bytes)
                 expandOutputWatchTemplate(rule.valueTemplate,captures,1024),false);
         }else if(rule.action==QStringLiteral("set-profile-setting")){
             applyOutputWatchProfileSetting(rule.variableName, rule.valueTemplate == QLatin1String("on"));
+        }else if(rule.action==QStringLiteral("report-directory")){
+            const auto directory = expandOutputWatchTemplate(rule.valueTemplate, captures, 1024, true);
+            if (!privatePane() && !hasSshInfo()) reportLocalWorkingDirectory(directory);
         }else{
             notificationRequested=true;
             if(notificationBody.isEmpty()&&!rule.valueTemplate.isEmpty())

@@ -263,6 +263,8 @@ bool Session::start(const TerminalLaunch &launch, int masterFd)
     m_environmentChanges = std::move(changes);
 
     m_terminal->clearProcessMetadata();
+    m_reportedWorkingDirectory.clear();
+    m_directoryObservedBeforeReport.clear();
     m_started = false;
     const bool exitCodeChanged{std::exchange(m_exitCode, 0) != 0};
     const QString name{launch.program.isEmpty() ? i18nd("kwi-terminal", "Terminal") : QFileInfo(launch.program).fileName()};
@@ -466,7 +468,16 @@ void Session::refreshProcessInfo(std::function<void()> completed)
 void Session::refreshSessionMetadata()
 {
     if (!isFinished() && !m_closeRequested && (m_started || !isActive())) {
-        const QString directory{observedDirectory()};
+        const QString observed{observedDirectory()};
+        QString directory{observed};
+        if (!m_reportedWorkingDirectory.isEmpty()) {
+            if (observed == m_reportedWorkingDirectory || observed != m_directoryObservedBeforeReport) {
+                m_reportedWorkingDirectory.clear();
+                m_directoryObservedBeforeReport.clear();
+            } else {
+                directory = m_reportedWorkingDirectory;
+            }
+        }
 
         if (directory != m_currentDirectory) {
             m_currentDirectory = directory;
@@ -507,6 +518,20 @@ QString Session::launchedProgramName() const
 QString Session::workingDirectory() const
 {
     return m_currentDirectory;
+}
+
+bool Session::reportLocalWorkingDirectory(const QString &path)
+{
+    if (m_state != State::Running || m_closeRequested || !QDir::isAbsolutePath(path)) return false;
+    const QFileInfo info{path};
+    if (!info.isDir()) return false;
+    const QString directory{QDir::cleanPath(info.absoluteFilePath())};
+    m_directoryObservedBeforeReport = observedDirectory();
+    m_reportedWorkingDirectory = directory;
+    if (directory == m_currentDirectory) return true;
+    m_currentDirectory = directory;
+    Q_EMIT workingDirectoryChanged(directory);
+    return true;
 }
 
 QString Session::localUserName() const
