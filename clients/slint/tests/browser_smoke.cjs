@@ -243,6 +243,7 @@ async function main() {
                 constructor(socketUrl) {
                     super();
                     this.url = socketUrl;
+                    window.__kwingGatewaySocket = this;
                     this.readyState = MockGatewaySocket.CONNECTING;
                     this.bufferedAmount = 0;
                     this.binaryType = "arraybuffer";
@@ -508,6 +509,27 @@ async function main() {
         });
         await page.getByRole("button", { name: "Close", exact: true }).click();
         await commandDraft.waitFor({ state: "hidden" });
+
+        await page.evaluate(() => window.dispatchEvent(new CustomEvent("kwing-connection-session-private-toggle")));
+        await page.waitForFunction(() => document.getElementById("kwing-toggle-private-session")?.getAttribute("aria-pressed") === "true");
+        await page.evaluate(() => window.__kwingGatewaySocket.close());
+        const reconnectButton = page.getByRole("button", { name: "Reconnect SSH", exact: true });
+        await reconnectButton.waitFor({ state: "visible" });
+        await reconnectButton.click();
+        const reconnectDialog = page.getByRole("dialog", { name: "Connect to SSH" });
+        await reconnectDialog.waitFor({ state: "visible" });
+        assert.equal(await page.locator("#kwing-gateway-url").inputValue(), "https://gateway.example");
+        assert.equal(await page.locator("#kwing-ssh-host").inputValue(), "ssh.example");
+        assert.equal(await page.locator("#kwing-ssh-port").inputValue(), "22");
+        assert.equal(await page.locator("#kwing-ssh-user").inputValue(), "browser-test");
+        assert.equal(await page.locator("#kwing-ssh-fingerprint").inputValue(), `SHA256:${"a".repeat(43)}`);
+        assert.equal(await page.locator("#kwing-ssh-password").inputValue(), "");
+        assert.equal(await page.locator("#kwing-gateway-token").inputValue(), "");
+        assert.equal(await page.getByRole("checkbox", { name: "Start this as a private session" }).isChecked(), true);
+        assert.equal(await page.getByRole("checkbox", { name: "Attach to an existing multiplexer session after SSH login" }).isChecked(), false,
+            "a reviewed one-shot attach command is not replayed on reconnect");
+        await page.keyboard.press("Escape");
+        await reconnectDialog.waitFor({ state: "hidden" });
 
         const tvPage = await browser.newPage({
             viewport: { width: 1280, height: 800 },

@@ -223,6 +223,7 @@ use wasm_bindgen::{JsCast, closure::Closure, prelude::*};
             if (element) element.addEventListener("click", action);
         };
         button("kwing-open-connection", () => dispatch("open"));
+        button("kwing-reconnect-ssh", () => dispatch("reconnect-ssh"));
         button("kwing-cancel-connection", () => dispatch("disconnect-request"));
         button("kwing-request-disconnect", () => dispatch("disconnect-request"));
         button("kwing-open-terminal-input", () => {
@@ -749,12 +750,12 @@ use wasm_bindgen::{JsCast, closure::Closure, prelude::*};
     }
 
     export function installConnectionActionEvents(callback) {
-        for (const name of ["open", "cancel", "submit", "field-update", "lookup-host-key", "disconnect-request", "session-private-toggle", "keep", "confirm-disconnect", "authentication-submit", "authentication-cancel", "history-page", "review-open", "search-open", "search-close", "search-query", "search-next", "zoom", "terminal-text", "terminal-paste", "terminal-key", "terminal-key-repeat", "terminal-key-release", "profile-load", "profile-save", "profile-remove", "profile-export", "profile-transfer-update", "profile-import", "command-open", "command-search", "command-edit", "command-raw", "command-reveal", "command-save", "command-review", "command-parameter", "command-load", "command-remove", "command-paste", "command-close", "command-copy-status", "command-transfer-edit", "command-transfer-replace", "command-transfer-export", "command-transfer-review", "command-transfer-apply"]) {
+        for (const name of ["open", "reconnect-ssh", "cancel", "submit", "field-update", "lookup-host-key", "disconnect-request", "session-private-toggle", "keep", "confirm-disconnect", "authentication-submit", "authentication-cancel", "history-page", "review-open", "search-open", "search-close", "search-query", "search-next", "zoom", "terminal-text", "terminal-paste", "terminal-key", "terminal-key-repeat", "terminal-key-release", "profile-load", "profile-save", "profile-remove", "profile-export", "profile-transfer-update", "profile-import", "command-open", "command-search", "command-edit", "command-raw", "command-reveal", "command-save", "command-review", "command-parameter", "command-load", "command-remove", "command-paste", "command-close", "command-copy-status", "command-transfer-edit", "command-transfer-replace", "command-transfer-export", "command-transfer-review", "command-transfer-apply"]) {
             window.addEventListener(`kwing-connection-${name}`, callback);
         }
     }
 
-    export function updateConnectionControls(panelVisible, connecting, sessionActive, disconnectReview, reviewVisible, status, portError, sessionTitle, host, port, username, fingerprint, gatewayUrl, keyboardInteractive, authenticationVisible, authenticationName, authenticationInstructions, authenticationPrompt, authenticationEcho, searchVisible, searchQuery, searchStatus, profilesJson = "[]", selectedProfile = "", profileTransferJson = "", activeSessionPrivate = false, sshPrivateSession = false, commandDraftVisible = false, multiplexerEnabled = false, multiplexerProvider = "tmux", multiplexerSession = "", multiplexerCommand = "") {
+    export function updateConnectionControls(panelVisible, connecting, sessionActive, disconnectReview, reviewVisible, status, portError, sessionTitle, host, port, username, fingerprint, gatewayUrl, keyboardInteractive, authenticationVisible, authenticationName, authenticationInstructions, authenticationPrompt, authenticationEcho, searchVisible, searchQuery, searchStatus, profilesJson = "[]", selectedProfile = "", profileTransferJson = "", activeSessionPrivate = false, sshPrivateSession = false, commandDraftVisible = false, multiplexerEnabled = false, multiplexerProvider = "tmux", multiplexerSession = "", multiplexerCommand = "", reconnectAvailable = false) {
         const panel = document.getElementById("kwing-connection-panel");
         const disconnectPanel = document.getElementById("kwing-disconnect-panel");
         const authenticationPanel = document.getElementById("kwing-authentication-panel");
@@ -762,6 +763,7 @@ use wasm_bindgen::{JsCast, closure::Closure, prelude::*};
         const wasDisconnectReview = disconnectPanel && disconnectPanel.dataset.visible === "true";
         const wasAuthenticationVisible = authenticationPanel && authenticationPanel.dataset.visible === "true";
         const open = document.getElementById("kwing-open-connection");
+        const reconnect = document.getElementById("kwing-reconnect-ssh");
         const cancel = document.getElementById("kwing-cancel-connection");
         const disconnect = document.getElementById("kwing-request-disconnect");
         const privateToggle = document.getElementById("kwing-toggle-private-session");
@@ -864,6 +866,7 @@ use wasm_bindgen::{JsCast, closure::Closure, prelude::*};
         }
         if (searchStatusElement) searchStatusElement.textContent = searchStatus;
         if (open) open.hidden = connecting || sessionActive;
+        if (reconnect) reconnect.hidden = !reconnectAvailable;
         if (openTerminalInput) openTerminalInput.hidden = !sessionActive;
         if (cancel) cancel.hidden = !connecting;
         if (disconnect) disconnect.hidden = !sessionActive;
@@ -1147,6 +1150,7 @@ extern "C" {
         multiplexer_provider: &str,
         multiplexer_session: &str,
         multiplexer_command: &str,
+        reconnect_available: bool,
     );
 
     #[wasm_bindgen(js_name = updateCommandDraftControls)]
@@ -1212,6 +1216,7 @@ pub fn install_connection_events(window: &super::MainWindow) {
         };
         match event.type_().as_str() {
             "kwing-connection-open" => window.invoke_open_panel(),
+            "kwing-connection-reconnect-ssh" => window.invoke_request_ssh_reconnect(),
             "kwing-connection-cancel" => window.invoke_cancel_panel(),
             "kwing-connection-authentication-cancel" => window.invoke_cancel_ssh_authentication(),
             "kwing-connection-authentication-submit" => {
@@ -1689,6 +1694,7 @@ pub fn sync_connection_controls(window: &super::MainWindow) {
         window.get_ssh_multiplexer_provider_value().as_str(),
         window.get_ssh_multiplexer_session_name().as_str(),
         window.get_ssh_multiplexer_command().as_str(),
+        window.get_ssh_reconnect_available(),
     );
     let snippets = window.get_command_snippets();
     let snippets_json = serde_json::to_string(

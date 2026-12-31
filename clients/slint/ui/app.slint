@@ -750,6 +750,7 @@ export component MainWindow inherits Window {
     callback cancel-terminal-paste();
     in-out property <bool> ssh-supported: false;
     in-out property <bool> gateway-supported: false;
+    in-out property <bool> ssh-reconnect-available: false;
     in property <bool> macos: false;
     in-out property <bool> mobile-input-supported: false;
     in-out property <bool> terminal-text-input-visible: false;
@@ -1205,6 +1206,7 @@ export component MainWindow inherits Window {
     }
 
     callback connect-ssh(string, string, string, string, string, string, string, bool, bool, bool, string, bool, bool, string);
+    callback request-ssh-reconnect();
     callback submit-ssh-authentication(string);
     callback cancel-ssh-authentication();
     callback disconnect-session();
@@ -1265,6 +1267,7 @@ export component MainWindow inherits Window {
         root.refresh-action-results();
         if (!self.session-active && root.disconnect-review) { root.keep-session(); }
     }
+    changed ssh-reconnect-available => { root.refresh-action-results(); }
     changed remote-files-supported => { root.refresh-action-results(); }
 
     public function open-panel() {
@@ -1278,6 +1281,24 @@ export component MainWindow inherits Window {
         root.use-ssh-private-key = false;
         root.ssh-private-key-passphrase = "";
         root.ssh-password = "";
+        root.clear-ssh-private-key();
+        replace-session.checked = false;
+        root.connection-panel-visible = true;
+        host-input.focus();
+    }
+
+    public function open-reconnect-panel(private-session: bool) {
+        root.port-error = false;
+        root.ssh-private-session = private-session;
+        root.ssh-multiplexer-enabled = false;
+        root.ssh-multiplexer-session-name = "";
+        root.ssh-password = "";
+        root.gateway-token = "";
+        root.ssh-private-key-passphrase = "";
+        root.use-ssh-agent = false;
+        root.use-ssh-keyboard-interactive = false;
+        root.use-ssh-private-key = false;
+        root.remember-ssh-password = false;
         root.clear-ssh-private-key();
         replace-session.checked = false;
         root.connection-panel-visible = true;
@@ -1370,6 +1391,12 @@ export component MainWindow inherits Window {
                         text: @tr("Local shell");
                         accessible-id: "session-local-shell";
                         clicked => { root.open-local(); terminal-area.focus(); }
+                    }
+                    if root.ssh-reconnect-available: Button {
+                        enabled: !root.modal-active && !root.connecting;
+                        text: @tr("Reconnect SSH");
+                        accessible-id: "session-reconnect-ssh";
+                        clicked => { root.request-ssh-reconnect(); }
                     }
                     if root.ssh-supported: Button {
                         enabled: !root.modal-active && !root.connecting && !(root.gateway-supported && root.session-active);

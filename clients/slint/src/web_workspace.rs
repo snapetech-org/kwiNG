@@ -158,6 +158,7 @@ struct BrowserTab {
     reported_size: Option<(u16, u16)>,
     abort: Option<AbortController>,
     private_session: bool,
+    reconnect_details: Option<crate::reconnect::ReconnectDetails>,
     remote_files_supported: bool,
     remote_files_path: String,
     remote_files_entries: Vec<GatewayRemoteFileEntry>,
@@ -219,6 +220,7 @@ impl BrowserTab {
             reported_size: None,
             abort: None,
             private_session: false,
+            reconnect_details: None,
             remote_files_supported: false,
             remote_files_path: ".".to_owned(),
             remote_files_entries: Vec::new(),
@@ -303,6 +305,7 @@ impl BrowserTab {
         self.search_query.clear();
         self.reported_size = None;
         self.private_session = false;
+        self.reconnect_details = None;
         self.transfer_queue_endpoint = None;
         self.transfer_queue_owner = crate::web_transfer_queue::owner();
         self.transfer_queue_entries.clear();
@@ -3375,6 +3378,37 @@ pub fn run(window: &MainWindow) -> slint::Timer {
 
     let connect_workspace = Rc::clone(&workspace);
     let connect_window = window.as_weak();
+    let reconnect_workspace = Rc::clone(&workspace);
+    let reconnect_window = window.as_weak();
+    window.on_request_ssh_reconnect(move || {
+        let Some(window) = reconnect_window.upgrade() else { return };
+        let Some(details) = reconnect_workspace
+            .borrow()
+            .active()
+            .borrow()
+            .reconnect_details
+            .clone()
+        else {
+            window.set_status("This session has no saved reconnect route.".into());
+            return;
+        };
+        let size = terminal_grid(&window);
+        reconnect_workspace.borrow_mut().create_tab(size);
+        window.set_ssh_reconnect_available(false);
+        window.set_ssh_host(details.host.into());
+        window.set_ssh_port(details.port.to_string().into());
+        window.set_ssh_user(details.username.into());
+        window.set_ssh_fingerprint(details.expected_fingerprint.into());
+        window.set_gateway_url(details.gateway_url.unwrap_or_default().into());
+        window.set_ssh_password("".into());
+        window.set_gateway_token("".into());
+        window.set_ssh_private_session(details.private_session);
+        window.set_status(
+            "Reconnect details loaded in a new tab. Enter credentials and confirm the pinned host; terminal input and attach commands are not replayed.".into(),
+        );
+        window.invoke_open_reconnect_panel(details.private_session);
+        refresh_tabs(&window, &reconnect_workspace.borrow());
+    });
     window.on_connect_ssh(
         move |gateway_url,
               gateway_token,
@@ -3452,6 +3486,14 @@ pub fn run(window: &MainWindow) -> slint::Timer {
             let (rows, columns) = terminal_grid(&window);
             let theme = window.get_theme_name();
             let label = format!("SSH · {username}@{host}:{port}");
+            let reconnect_details = crate::reconnect::ReconnectDetails {
+                gateway_url: Some(gateway_origin.clone()),
+                host: host.clone(),
+                port,
+                username: username.clone(),
+                expected_fingerprint: expected_fingerprint.clone(),
+                private_session,
+            };
             let tab_id = target.borrow().id;
             target
                 .borrow_mut()
@@ -3614,6 +3656,7 @@ pub fn run(window: &MainWindow) -> slint::Timer {
                                     "running" => {
                                         tab.state = BrowserState::Running;
                                         tab.authentication = None;
+                                        tab.reconnect_details = Some(reconnect_details.clone());
                                         if save_host_pin {
                                             let _ = host_keys::remember(&pin_host, pin_port, &pin_fingerprint);
                                         }
@@ -3807,6 +3850,9 @@ pub fn run(window: &MainWindow) -> slint::Timer {
             return;
         }
         tab.private_session = private;
+        if let Some(details) = tab.reconnect_details.as_mut() {
+            details.private_session = private;
+        }
         crate::set_active_session_privacy(&window, private);
         window.set_status(if private {
             "Private session enabled. Existing saved host keys are unchanged.".into()
@@ -3960,6 +4006,13 @@ pub fn run(window: &MainWindow) -> slint::Timer {
             let mut active = active.borrow_mut();
             window.set_connecting(active.state == BrowserState::Connecting);
             window.set_session_active(active.state == BrowserState::Running);
+            window.set_ssh_reconnect_available(
+                active.reconnect_details.is_some()
+                    && matches!(
+                        &active.state,
+                        BrowserState::Closed | BrowserState::Failed(_)
+                    ),
+            );
             crate::set_active_session_privacy(&window, active.private_session);
             if active_changed {
                 window.set_session_title(active.title.clone().into());

@@ -303,6 +303,7 @@ pub struct NativeTab {
     pub previous_size: (u16, u16),
     pub search_query: String,
     pub private_session: bool,
+    pub ssh_reconnect: Option<crate::reconnect::ReconnectDetails>,
 }
 
 impl NativeTab {
@@ -322,6 +323,7 @@ impl NativeTab {
             previous_size: size,
             search_query: String::new(),
             private_session: false,
+            ssh_reconnect: None,
         }
     }
 
@@ -372,6 +374,7 @@ impl NativeTab {
         self.previous_size = size;
         self.search_query.clear();
         self.private_session = false;
+        self.ssh_reconnect = None;
     }
 
     fn stop_transport_preserving_output(&mut self) {
@@ -472,6 +475,9 @@ impl NativeWorkspace {
             .set_transfer_queue_private(private)
             .map_err(|error| error.to_string())?;
         active.private_session = private;
+        if let Some(details) = active.ssh_reconnect.as_mut() {
+            details.private_session = private;
+        }
         Ok(())
     }
 
@@ -730,6 +736,7 @@ struct PendingSession {
     remembered_password: Option<RememberedPassword>,
     private_session: bool,
     previous_private_session: bool,
+    reconnect_details: Option<crate::reconnect::ReconnectDetails>,
 }
 
 pub fn run(window: &MainWindow) -> anyhow::Result<slint::Timer> {
@@ -2643,6 +2650,7 @@ fn run_with_layout(
                         remembered_password: None,
                         private_session: false,
                         previous_private_session: false,
+                        reconnect_details: None,
                     });
                     window.set_connecting(true);
                 }
@@ -2710,6 +2718,37 @@ fn run_with_layout(
     let connect_workspace = Rc::clone(&workspace);
     let connect_private_key = Rc::clone(&selected_private_key);
     let connect_window = window.as_weak();
+    let reconnect_workspace = Rc::clone(&workspace);
+    let reconnect_window = window.as_weak();
+    window.on_request_ssh_reconnect(move || {
+        let Some(window) = reconnect_window.upgrade() else {
+            return;
+        };
+        let Some(details) = reconnect_workspace.borrow().active().ssh_reconnect.clone() else {
+            window.set_status("This session has no saved reconnect route.".into());
+            return;
+        };
+        let size = terminal_grid(&window);
+        reconnect_workspace.borrow_mut().create_tab(
+            "New session".to_owned(),
+            None,
+            size,
+        );
+        window.set_ssh_reconnect_available(false);
+        window.set_ssh_host(details.host.into());
+        window.set_ssh_port(details.port.to_string().into());
+        window.set_ssh_user(details.username.into());
+        window.set_ssh_fingerprint(details.expected_fingerprint.into());
+        window.set_gateway_url(details.gateway_url.unwrap_or_default().into());
+        window.set_ssh_password("".into());
+        window.set_gateway_token("".into());
+        window.set_ssh_private_session(details.private_session);
+        window.set_status(
+            "Reconnect details loaded in a new tab. Enter credentials and confirm the pinned host; terminal input and attach commands are not replayed.".into(),
+        );
+        window.invoke_open_reconnect_panel(details.private_session);
+        refresh_tabs(&window, &mut reconnect_workspace.borrow_mut());
+    });
     let load_credential_window = window.as_weak();
     window.on_load_ssh_password(move |host, port, username| {
         let Some(window) = load_credential_window.upgrade() else {
@@ -2827,6 +2866,14 @@ fn run_with_layout(
             let username = username.to_string();
             let expected_fingerprint = expected_fingerprint.to_string();
             let label = format!("SSH · {username}@{host}:{port}");
+            let reconnect_details = crate::reconnect::ReconnectDetails {
+                gateway_url: None,
+                host: host.clone(),
+                port,
+                username: username.clone(),
+                expected_fingerprint: expected_fingerprint.clone(),
+                private_session,
+            };
             let (rows, cols) = terminal_grid(&window);
             let target = connect_workspace.borrow().active_id();
             let previous_private_session = connect_workspace
@@ -2884,6 +2931,7 @@ fn run_with_layout(
                         remembered_password,
                         private_session,
                         previous_private_session,
+                        reconnect_details: Some(reconnect_details),
                     });
                     window.set_connecting(true);
                     window.set_ssh_password("".into());
@@ -3235,6 +3283,7 @@ fn run_with_layout(
                     remembered_password,
                     private_session,
                     previous_private_session,
+                    reconnect_details,
                 }) = timer_pending.borrow_mut().take()
             {
                 window.set_connecting(false);
@@ -3282,6 +3331,7 @@ fn run_with_layout(
                         if let Some(tab) = timer_workspace.borrow_mut().tab_mut(target) {
                             tab.reset(label, Some(transport), (rows, cols), theme.as_str());
                             tab.private_session = private_session;
+                            tab.ssh_reconnect = reconnect_details;
                             tabs_changed = true;
                             if target == previous_active_id {
                                 changed = true;
@@ -3727,6 +3777,13 @@ fn run_with_layout(
                         None => "No session · connect to an SSH host".to_owned(),
                     };
                     window.set_session_active(active_state == Some(TransportState::Running));
+                    window.set_ssh_reconnect_available(
+                        active.ssh_reconnect.is_some()
+                            && matches!(
+                                active_state.as_ref(),
+                                Some(TransportState::Closed | TransportState::Failed(_))
+                            ),
+                    );
                     if !window.get_connecting() && !window.get_connection_panel_visible() {
                         window.set_status(status.into());
                     }

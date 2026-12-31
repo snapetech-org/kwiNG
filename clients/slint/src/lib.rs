@@ -29,6 +29,7 @@ mod paste;
 #[cfg(not(target_arch = "wasm32"))]
 mod private_key_import;
 mod profiles;
+mod reconnect;
 #[cfg(any(target_os = "android", target_os = "ios"))]
 mod remote_file_picker;
 mod remote_files;
@@ -1417,6 +1418,7 @@ fn install_action_callbacks(window: &MainWindow) {
             "session.local" => window.invoke_open_local(),
             "session.attach-multiplexer" => window.invoke_review_local_multiplexer(),
             "session.connect-ssh" => window.invoke_open_panel(),
+            "session.reconnect-ssh" => window.invoke_request_ssh_reconnect(),
             "files.remote-browse" => window.invoke_open_remote_files(),
             "session.disconnect" => {
                 if window.get_connecting() {

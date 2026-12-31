@@ -54,7 +54,7 @@ class Element {
 }
 
 const ids = [
-    "kwing-connection-panel", "kwing-disconnect-panel", "kwing-open-connection",
+    "kwing-connection-panel", "kwing-disconnect-panel", "kwing-open-connection", "kwing-reconnect-ssh",
     "kwing-cancel-connection", "kwing-request-disconnect", "kwing-show-terminal-output",
     "kwing-cancel-connection-panel", "kwing-load-host-key", "kwing-keep-session",
     "kwing-confirm-disconnect", "kwing-submit-connection", "kwing-connection-status",
@@ -129,7 +129,7 @@ elements["kwing-command-draft-panel"].children = [
     elements["kwing-command-snippet-apply-import"], elements["kwing-command-draft-close"],
 ];
 for (const [parentId, childIds] of [
-    ["kwing-browser-controls", ["kwing-open-connection", "kwing-cancel-connection", "kwing-request-disconnect", "kwing-toggle-private-session", "kwing-open-terminal-input", "kwing-history-older", "kwing-history-newer", "kwing-zoom-out", "kwing-zoom-in", "kwing-show-terminal-output", "kwing-open-search", "kwing-open-review"]],
+    ["kwing-browser-controls", ["kwing-open-connection", "kwing-reconnect-ssh", "kwing-cancel-connection", "kwing-request-disconnect", "kwing-toggle-private-session", "kwing-open-terminal-input", "kwing-history-older", "kwing-history-newer", "kwing-zoom-out", "kwing-zoom-in", "kwing-show-terminal-output", "kwing-open-search", "kwing-open-review"]],
     ["kwing-terminal-input-panel", ["kwing-terminal-input", "kwing-terminal-escape", "kwing-terminal-tab", "kwing-terminal-ctrl-c", "kwing-terminal-ctrl-d", "kwing-terminal-up", "kwing-terminal-down", "kwing-terminal-left", "kwing-terminal-right", "kwing-close-terminal-input"]],
     ["kwing-terminal-search", ["kwing-search-query", "kwing-search-previous", "kwing-search-next", "kwing-search-close"]],
     ["kwing-connection-panel", ["kwing-connection-profile", "kwing-profile-name", "kwing-save-profile", "kwing-remove-profile", "kwing-profile-transfer-json", "kwing-export-profiles", "kwing-copy-profiles", "kwing-import-profiles", "kwing-gateway-url", "kwing-gateway-token", "kwing-ssh-host", "kwing-ssh-port", "kwing-ssh-user", "kwing-ssh-fingerprint", "kwing-load-host-key", "kwing-ssh-keyboard-interactive", "kwing-ssh-private-session", "kwing-ssh-multiplexer-enabled", "kwing-ssh-multiplexer-provider", "kwing-ssh-multiplexer-session", "kwing-ssh-multiplexer-command", "kwing-ssh-multiplexer-status", "kwing-ssh-multiplexer-provider-label", "kwing-ssh-multiplexer-session-label", "kwing-ssh-password", "kwing-cancel-connection-panel", "kwing-submit-connection"]],
@@ -139,7 +139,7 @@ for (const [parentId, childIds] of [
     for (const id of childIds) elements[id].parentElement = elements[parentId];
 }
 const remoteFocusableIds = [
-    "canvas", "kwing-terminal-transcript", "kwing-open-connection", "kwing-cancel-connection",
+    "canvas", "kwing-terminal-transcript", "kwing-open-connection", "kwing-reconnect-ssh", "kwing-cancel-connection",
     "kwing-request-disconnect", "kwing-toggle-private-session", "kwing-open-terminal-input", "kwing-history-older", "kwing-history-newer",
     "kwing-zoom-out", "kwing-zoom-in", "kwing-show-terminal-output", "kwing-open-search", "kwing-open-review",
     "kwing-terminal-input", "kwing-terminal-escape", "kwing-terminal-tab", "kwing-terminal-ctrl-c",
@@ -180,6 +180,7 @@ assert.match(html, /id="kwing-open-terminal-input"/);
 assert.match(html, /id="kwing-terminal-input" type="password"/);
 assert.match(html, /aria-label="Terminal keyboard input"/);
 assert.match(html, /id="kwing-connection-profile"/);
+assert.match(html, /id="kwing-reconnect-ssh"/);
 assert.match(html, /id="kwing-save-profile"/);
 assert.match(html, /id="kwing-export-profiles"/);
 assert.match(html, /id="kwing-import-profiles"/);
@@ -201,13 +202,13 @@ function updateConnectionControlsWithPrivacy(activeSessionPrivate, sshPrivateSes
         sessionTitle, host, port, username, fingerprint, gatewayUrl, searchVisible = false,
         searchQuery = "", searchStatus = "", profilesJson = "[]", selectedProfile = "",
         profileTransferJson = "", multiplexerEnabled = false, multiplexerProvider = "tmux",
-        multiplexerSession = "", multiplexerCommand = ""] = legacyArgs;
+        multiplexerSession = "", multiplexerCommand = "", reconnectAvailable = false] = legacyArgs;
     return rawUpdateConnectionControls(
         panelVisible, connecting, sessionActive, disconnectReview, reviewVisible, status, portError,
         sessionTitle, host, port, username, fingerprint, gatewayUrl, false, false, "", "", "", false,
         searchVisible, searchQuery, searchStatus, profilesJson, selectedProfile, profileTransferJson,
         activeSessionPrivate, sshPrivateSession, false, multiplexerEnabled,
-        multiplexerProvider, multiplexerSession, multiplexerCommand,
+        multiplexerProvider, multiplexerSession, multiplexerCommand, reconnectAvailable,
     );
 }
 context.updateConnectionControls = (...legacyArgs) => updateConnectionControlsWithPrivacy(false, false, ...legacyArgs);
@@ -225,6 +226,7 @@ context.installConnectionActionEvents(event => {
     actions.set(event.type.slice("kwing-connection-".length), event.detail);
 });
 assert.equal((elements["kwing-open-connection"].listeners.get("click") ?? []).length, 1);
+assert.equal((elements["kwing-reconnect-ssh"].listeners.get("click") ?? []).length, 1);
 assert.equal((elements["kwing-toggle-private-session"].listeners.get("click") ?? []).length, 1);
 assert.equal((elements["kwing-command-snippet-export"].listeners.get("click") ?? []).length, 1);
 context.updateCommandDraftControls(false, false, false, "", "", "", "", "", "", "", false, false, false, false, "[]", "[]", -1, "", false, false);
@@ -247,6 +249,8 @@ elements["kwing-command-snippet-apply-import"].click();
 assert.deepEqual(JSON.parse(JSON.stringify(actions.get("command-transfer-apply"))), { json: snippetJson, replaceMatching: true });
 elements["kwing-open-connection"].click();
 assert.equal(actions.has("open"), true);
+elements["kwing-reconnect-ssh"].click();
+assert.equal(actions.has("reconnect-ssh"), true);
 
 context.updateConnectionControls(true, false, false, false, false, "Ready", false, "SSH · user@host:22", "host", "22", "user", "SHA256:key", "https://gateway.example", false, "", "");
 assert.equal(elements["kwing-connection-panel"].hidden, false);
@@ -386,11 +390,15 @@ context.updateConnectionControls(false, false, true, true, false, "Connected", f
 assert.equal(elements["kwing-disconnect-panel"].hidden, false);
 assert.equal(elements["kwing-disconnect-session"].textContent, "SSH · keith@shell.example:2222");
 assert.equal(elements["kwing-session-status"].textContent, "Connected: SSH · keith@shell.example:2222");
+assert.equal(elements["kwing-reconnect-ssh"].hidden, true);
 assert.equal(document.activeElement, elements["kwing-keep-session"]);
 elements["kwing-keep-session"].click();
 assert.equal(actions.has("keep"), true);
 elements["kwing-confirm-disconnect"].click();
 assert.equal(actions.has("confirm-disconnect"), true);
+
+rawUpdateConnectionControls(false, false, false, false, false, "Disconnected", false, "SSH · keith@shell.example:2222", "shell.example", "2222", "keith", "SHA256:key", "https://gateway.example", false, false, "", "", "", false, false, "", "", "[]", "", "", true, true, false, false, "tmux", "", "", true);
+assert.equal(elements["kwing-reconnect-ssh"].hidden, false);
 
 context.updateConnectionControls(false, true, false, false, false, "Connecting", false, "SSH · keith@shell.example:2222", "", "22", "", "", "", false, "", "");
 assert.equal(elements["kwing-open-connection"].hidden, true);

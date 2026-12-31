@@ -170,6 +170,13 @@ const ACTIONS: &[ActionDefinition] = &[
         search_terms: "remote server connect login",
     },
     ActionDefinition {
+        id: "session.reconnect-ssh",
+        label: "Reconnect current SSH session",
+        description: "Open a new tab with this disconnected session's non-secret route; credentials and any attach command must be reviewed again.",
+        shortcut: "",
+        search_terms: "retry resume lost closed reconnect remote gateway",
+    },
+    ActionDefinition {
         id: "session.disconnect",
         label: "Disconnect current session",
         description: "Review and confirm stopping the active session.",
@@ -379,6 +386,7 @@ struct ActionContext {
     local_multiplexer_supported: bool,
     elevation_supported: bool,
     ssh_supported: bool,
+    ssh_reconnect_available: bool,
     gateway_supported: bool,
     remote_files_supported: bool,
     ssh_private_key_supported: bool,
@@ -411,6 +419,7 @@ impl ActionContext {
             local_supported: window.get_local_supported(),
             local_multiplexer_supported: window.get_local_multiplexer_supported(),
             ssh_supported: window.get_ssh_supported(),
+            ssh_reconnect_available: window.get_ssh_reconnect_available(),
             gateway_supported: window.get_gateway_supported(),
             remote_files_supported: window.get_remote_files_supported(),
             ssh_private_key_supported: window.get_ssh_private_key_supported(),
@@ -567,6 +576,18 @@ impl ActionContext {
                     ""
                 } else {
                     "There is no active session or connection attempt."
+                },
+            ),
+            "session.reconnect-ssh" => (
+                self.ssh_supported && self.ssh_reconnect_available && !self.connecting,
+                if !self.ssh_supported {
+                    "SSH connections are unavailable on this platform."
+                } else if self.connecting {
+                    "Wait for the current connection attempt to finish."
+                } else if self.ssh_reconnect_available {
+                    ""
+                } else {
+                    "There is no disconnected SSH route to reconnect."
                 },
             ),
             "files.remote-browse" => (
@@ -809,6 +830,40 @@ mod tests {
         assert_eq!(mux.len(), 1);
         assert_eq!(mux[0].id.as_str(), "session.attach-multiplexer");
         assert!(!mux[0].enabled);
+    }
+
+    #[test]
+    fn ssh_reconnect_requires_a_disconnected_route_and_idle_connection_state() {
+        let disconnected = search_with_context("reconnect current ssh", ActionContext::default())
+            .into_iter()
+            .next()
+            .expect("SSH reconnect action");
+        assert_eq!(disconnected.id.as_str(), "session.reconnect-ssh");
+        assert!(!disconnected.enabled);
+        assert_eq!(
+            disconnected.unavailable_reason.as_str(),
+            "SSH connections are unavailable on this platform."
+        );
+
+        let available = ActionContext {
+            ssh_supported: true,
+            ssh_reconnect_available: true,
+            ..Default::default()
+        }
+        .availability("session.reconnect-ssh");
+        assert_eq!(available, (true, ""));
+
+        let connecting = ActionContext {
+            ssh_supported: true,
+            ssh_reconnect_available: true,
+            connecting: true,
+            ..Default::default()
+        }
+        .availability("session.reconnect-ssh");
+        assert_eq!(
+            connecting,
+            (false, "Wait for the current connection attempt to finish.")
+        );
     }
 
     #[test]

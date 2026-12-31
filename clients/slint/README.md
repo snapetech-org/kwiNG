@@ -208,6 +208,13 @@ and search state. Closing a tab stops its local or remote connection; restoring
 it never reconnects automatically. Recently closed tabs stay in memory until
 the app exits.
 
+If an SSH or gateway session drops, choose **Reconnect SSH** in the session
+toolbar or action palette. kwiNG opens a fresh tab with that tab's host, port,
+user, verified fingerprint and privacy choice. Enter credentials again and
+confirm the host fingerprint. The old tab keeps its terminal history. Typed
+input and a reviewed tmux, Zellij or GNU Screen attach command are never
+replayed; choose the multiplexer again if you want to attach in the new shell.
+
 ## Split terminal panes
 
 Use **Split pane right** or **Split pane down** above the terminal, or find
