@@ -654,6 +654,7 @@ export component MainWindow inherits Window {
     in-out property <bool> workspace-windows-supported: false;
     in-out property <bool> remote-files-supported: false;
     in-out property <bool> remote-file-transfers-supported: false;
+    in-out property <bool> terminal-image-transmit-supported: false;
     in-out property <bool> remote-files-visible: false;
     in-out property <bool> remote-files-text-preview-visible: false;
     in-out property <string> remote-files-text-preview-path: "";
@@ -687,6 +688,7 @@ export component MainWindow inherits Window {
     callback request-remote-files-delete(string, bool);
     callback request-remote-file-upload();
     callback request-remote-file-download(string, string);
+    callback choose-terminal-image();
     callback preview-remote-file(string);
     callback save-remote-text-preview(string, string);
     callback close-remote-file-preview();
@@ -1781,6 +1783,14 @@ export component MainWindow inherits Window {
                                 root.route-key-release(event.text, root.terminal-control(event.modifiers), event.modifiers.alt, event.modifiers.shift, true);
                                 accept
                             }
+                        }
+                        Button {
+                            visible: root.terminal-image-transmit-supported;
+                            enabled: root.input-ready && !root.modal-active;
+                            text: @tr("Image");
+                            accessible-id: "terminal-image-send";
+                            accessible-label: @tr("Choose a PNG image to send to the active terminal");
+                            clicked => { root.choose-terminal-image(); }
                         }
                         Button {
                             visible: !root.mobile-input-supported && root.terminal-text-input-visible;

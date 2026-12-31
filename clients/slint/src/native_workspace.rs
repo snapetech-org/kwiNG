@@ -127,6 +127,7 @@ fn make_queued_transfer(
 enum MobileRemotePickerPurpose {
     Upload { parent: String },
     Download { remote_path: String, name: String },
+    KittyImage { tab_id: i32 },
 }
 
 #[cfg(any(target_os = "android", target_os = "ios"))]
@@ -154,6 +155,9 @@ fn discard_pending_mobile_remote_picker(pending: PendingMobileRemotePicker) {
             MobileRemotePickerPurpose::Download { .. } => {
                 crate::remote_file_picker::cancel_download(Some(&path))
             }
+            MobileRemotePickerPurpose::KittyImage { .. } => {
+                crate::remote_file_picker::cleanup_upload(&path)
+            }
         },
         Ok(Err(_)) | Err(std::sync::mpsc::TryRecvError::Disconnected) => {
             if is_download {
@@ -165,6 +169,42 @@ fn discard_pending_mobile_remote_picker(pending: PendingMobileRemotePicker) {
                 crate::remote_file_picker::cancel_download(None);
             }
         }
+    }
+}
+
+fn send_kitty_image_to_tab(
+    window: &MainWindow,
+    workspace: &Rc<RefCell<NativeWorkspace>>,
+    send: &dyn Fn(&[u8]),
+    tab_id: i32,
+    bytes: &[u8],
+) {
+    if workspace.borrow().active_id() != tab_id {
+        window.set_status(
+            crate::appearance::translate(
+                "The active terminal changed while the image was being selected. Select the image again.",
+            )
+            .into(),
+        );
+        return;
+    }
+    if !window.get_input_ready() {
+        window.set_status(
+            crate::appearance::translate("Connect to a terminal before sending an image.").into(),
+        );
+        return;
+    }
+    match crate::kitty_transmit::transmit_png(bytes) {
+        Ok((command, _, _)) => {
+            send(command.as_bytes());
+            let error = window.get_input_error();
+            window.set_status(if error.is_empty() {
+                crate::appearance::translate("Sent the PNG image to the active terminal.").into()
+            } else {
+                error
+            });
+        }
+        Err(error) => window.set_status(crate::appearance::translate(&error).into()),
     }
 }
 
@@ -1683,6 +1723,7 @@ fn run_with_layout(
 
     window.set_workspace_tabs_supported(true);
     window.set_ssh_private_key_supported(true);
+    window.set_terminal_image_transmit_supported(true);
     refresh_saved_workspace_sets(window);
     #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
     let child_windows = Rc::new(RefCell::new(
@@ -2469,6 +2510,91 @@ fn run_with_layout(
     });
     let literal = send.clone();
     window.on_send_text(move |text| literal(text.as_str().as_bytes()));
+    let image_window = window.as_weak();
+    let image_workspace = Rc::clone(&workspace);
+    #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
+    let image_send = Rc::clone(&send);
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    let image_mobile_picker = Rc::clone(&pending_mobile_remote_picker);
+    window.on_choose_terminal_image(move || {
+        let Some(window) = image_window.upgrade() else {
+            return;
+        };
+        if !window.get_input_ready() {
+            window.set_status(
+                crate::appearance::translate("Connect to a terminal before sending an image.")
+                    .into(),
+            );
+            return;
+        }
+        let tab_id = image_workspace.borrow().active_id();
+        #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
+        {
+            let picker_window = window.as_weak();
+            let picker_workspace = Rc::clone(&image_workspace);
+            let picker_send = Rc::clone(&image_send);
+            if let Err(error) = slint::spawn_local(async move {
+                let file = rfd::AsyncFileDialog::new()
+                    .set_title("Choose a PNG image to send to the terminal")
+                    .add_filter("PNG image", &["png"])
+                    .pick_file()
+                    .await;
+                let Some(file) = file else {
+                    if let Some(window) = picker_window.upgrade() {
+                        window.set_status(
+                            crate::appearance::translate("PNG image selection cancelled.").into(),
+                        );
+                    }
+                    return;
+                };
+                let result = crate::kitty_transmit::read_selected_file(file.path());
+                let Some(window) = picker_window.upgrade() else {
+                    return;
+                };
+                match result {
+                    Ok(bytes) => send_kitty_image_to_tab(
+                        &window,
+                        &picker_workspace,
+                        picker_send.as_ref(),
+                        tab_id,
+                        &bytes,
+                    ),
+                    Err(error) => window.set_status(crate::appearance::translate(&error).into()),
+                }
+            }) {
+                window.set_status(
+                    crate::appearance::translate(&format!(
+                        "Could not open the PNG image picker: {error}"
+                    ))
+                    .into(),
+                );
+            }
+        }
+        #[cfg(any(target_os = "android", target_os = "ios"))]
+        {
+            let mut pending_picker = image_mobile_picker.borrow_mut();
+            if pending_picker.is_some() {
+                window.set_status(
+                    crate::appearance::translate("Another file picker is already open.").into(),
+                );
+                return;
+            }
+            let (sender, receiver) = std::sync::mpsc::sync_channel(1);
+            *pending_picker = Some(PendingMobileRemotePicker {
+                receiver,
+                purpose: MobileRemotePickerPurpose::KittyImage { tab_id },
+            });
+            if let Err(error) = crate::remote_file_picker::request_upload(sender) {
+                pending_picker.take();
+                window.set_status(crate::appearance::translate(&error).into());
+            } else {
+                window.set_status(
+                    crate::appearance::translate("Choose a PNG image to send to the terminal.")
+                        .into(),
+                );
+            }
+        }
+    });
     let paste_workspace = Rc::clone(&workspace);
     let paste_window = window.as_weak();
     let paste_target = Rc::new(move || {
@@ -3051,6 +3177,8 @@ fn run_with_layout(
     let timer_search_request = Rc::clone(&search_request);
     let timer_private_key = Rc::clone(&selected_private_key);
     #[cfg(any(target_os = "android", target_os = "ios"))]
+    let timer_image_send = Rc::clone(&send);
+    #[cfg(any(target_os = "android", target_os = "ios"))]
     let timer_mobile_remote_picker = Rc::clone(&pending_mobile_remote_picker);
     #[cfg(any(target_os = "android", target_os = "ios"))]
     let timer_mobile_remote_export = Rc::clone(&pending_mobile_remote_export);
@@ -3186,6 +3314,22 @@ fn run_with_layout(
                 };
                 if let Some((purpose, result)) = mobile_picker_result {
                     match (purpose, result) {
+                        (MobileRemotePickerPurpose::KittyImage { tab_id }, Ok(local_path)) => {
+                            let image = crate::kitty_transmit::read_selected_file(&local_path);
+                            crate::remote_file_picker::cleanup_upload(&local_path);
+                            match image {
+                                Ok(bytes) => send_kitty_image_to_tab(
+                                    &window,
+                                    &timer_workspace,
+                                    timer_image_send.as_ref(),
+                                    tab_id,
+                                    &bytes,
+                                ),
+                                Err(error) => {
+                                    window.set_status(crate::appearance::translate(&error).into())
+                                }
+                            }
+                        }
                         (MobileRemotePickerPurpose::Upload { parent }, Ok(local_path)) => {
                             let name = local_path
                                 .file_name()
@@ -3250,6 +3394,9 @@ fn run_with_layout(
                             window.set_remote_files_status(
                                 format!("Review the download of {name}.").into(),
                             );
+                        }
+                        (MobileRemotePickerPurpose::KittyImage { .. }, Err(error)) => {
+                            window.set_status(crate::appearance::translate(&error).into());
                         }
                         (purpose, Err(error)) => {
                             if matches!(purpose, MobileRemotePickerPurpose::Download { .. }) {

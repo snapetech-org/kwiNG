@@ -460,9 +460,11 @@ cursor, xterm modifyOtherKeys, and Kitty keyboard modes, including repeat and
 release actions. App/terminal shortcut mode and terminal font size persist per
 device. Native desktop, Android, and WebAssembly clients render static and
 animated Kitty graphics with RGB, RGBA, grayscale, and bounded PNG data in the
-protocol's z layers. The browser client supplies Ghostty's animation clock
-from the WebAssembly monotonic clock; file and shared-memory image transmission
-remain unavailable there. Android keeps Ghostty's Kitty graphics enabled by
+protocol's z layers. Native desktop and mobile clients, plus the browser, can
+explicitly send a validated PNG to the still-active terminal in bounded Kitty APC
+chunks. The browser client supplies Ghostty's animation clock from the WebAssembly
+monotonic clock; shared-memory image transmission remains unavailable there. Android
+keeps Ghostty's Kitty graphics enabled by
 isolating its Wuffs symbols from the Android renderer at link time.
 Browser and native mobile graphics still need device qualification. Terminal IME
 composition, physical-layout and platform-modifier handling, marks, and

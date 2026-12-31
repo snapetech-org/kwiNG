@@ -4,10 +4,28 @@
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use std::io::Cursor;
+#[cfg(not(target_arch = "wasm32"))]
+use std::io::Read;
+#[cfg(not(target_arch = "wasm32"))]
+use std::path::Path;
 
 const MAX_PNG_BYTES: usize = 700 * 1024;
 const MAX_IMAGE_PIXELS: usize = 4_000_000;
 const MAX_APC_PAYLOAD_BYTES: usize = 4096;
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn read_selected_file(path: &Path) -> Result<Vec<u8>, String> {
+    let file = std::fs::File::open(path)
+        .map_err(|error| format!("Could not read the selected PNG file: {error}"))?;
+    let mut bytes = Vec::with_capacity(MAX_PNG_BYTES);
+    file.take((MAX_PNG_BYTES + 1) as u64)
+        .read_to_end(&mut bytes)
+        .map_err(|error| format!("Could not read the selected PNG file: {error}"))?;
+    if bytes.len() > MAX_PNG_BYTES {
+        return Err("Choose a PNG image no larger than 700 KiB.".to_owned());
+    }
+    Ok(bytes)
+}
 
 /// Build one bounded Kitty graphics command for a PNG selected by the user.
 /// The file is sent inline so this works for remote terminals and WebAssembly.

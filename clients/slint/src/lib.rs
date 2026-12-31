@@ -21,7 +21,6 @@ mod credentials;
 ))]
 mod elevation;
 mod host_keys;
-#[cfg(any(target_arch = "wasm32", test))]
 mod kitty_transmit;
 mod multiplexer;
 #[cfg(not(target_arch = "wasm32"))]
@@ -1877,6 +1876,17 @@ mod accessibility_tests {
         }
         window.set_session_active(true);
         window.invoke_open_terminal_text_input();
+        window.set_terminal_image_transmit_supported(true);
+        let image_button = ElementHandle::find_by_accessible_label(
+            &window,
+            "Choose a PNG image to send to the active terminal",
+        )
+        .next()
+        .expect("native Kitty image send button");
+        assert_eq!(
+            image_button.accessible_id().unwrap().as_str(),
+            "terminal-image-send"
+        );
         let text_input = ElementHandle::find_by_accessible_label(
             &window,
             "Terminal text input for keyboard and IME entry. Characters are sent immediately.",
