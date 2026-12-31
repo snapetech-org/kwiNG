@@ -1146,6 +1146,9 @@ void TabModelTest::outputRulePrivacyAndCooldown()
     QVERIFY(session->validOutputWatchAction(QStringLiteral("report-user-host"),QStringLiteral("{1}"),{}));
     QVERIFY(!session->validOutputWatchAction(QStringLiteral("report-user-host"),{},{}));
     QVERIFY(!session->validOutputWatchAction(QStringLiteral("report-user-host"),QString(513,QLatin1Char('x')),{}));
+    QVERIFY(session->validOutputWatchAction(QStringLiteral("report-prompt"),{},{}));
+    QVERIFY(!session->validOutputWatchAction(QStringLiteral("report-prompt"),QStringLiteral("unexpected"),{}));
+    QVERIFY(!session->validOutputWatchAction(QStringLiteral("report-prompt"),{},QStringLiteral("prompt")));
     QVERIFY(session->validOutputWatchAction(QStringLiteral("show-alert"),QStringLiteral("Build {1} failed"),{}));
     QVERIFY(!session->validOutputWatchAction(QStringLiteral("show-alert"),{},{}));
     QVERIFY(session->validOutputWatchAction(QStringLiteral("set-profile-setting"),QStringLiteral("on"),QStringLiteral("program-marks")));
@@ -1185,6 +1188,10 @@ void TabModelTest::outputRulePrivacyAndCooldown()
         QStringLiteral("any"),false,QStringLiteral("report-user-host"),QStringLiteral("{0}"),{},false));
     QVERIFY(!session->addConfiguredEventOutputRule(QStringLiteral("Invalid event identity report"),QStringLiteral("bell"),{},false,
         QStringLiteral("report-user-host"),QStringLiteral("{1}"),{},false));
+    QVERIFY(!session->addConfiguredComposedOutputRule(QStringLiteral("Invalid composed prompt report"),{QStringLiteral("prompt")},
+        QStringLiteral("any"),false,QStringLiteral("report-prompt"),{}, {},false));
+    QVERIFY(!session->addConfiguredEventOutputRule(QStringLiteral("Invalid event prompt report"),QStringLiteral("bell"),{},false,
+        QStringLiteral("report-prompt"),{}, {},false));
     QVERIFY(!session->validOutputWatchAction(QStringLiteral("set-variable"),QStringLiteral("x"),QStringLiteral("bad name")));
     QVERIFY(session->saveConfiguredRegexWatchRecipe(QStringLiteral("Build status"),actionPattern,false,
         QStringLiteral("set-status"),QStringLiteral("Failure {1}"),{},true,{}));
@@ -1225,6 +1232,21 @@ void TabModelTest::outputRulePrivacyAndCooldown()
         QStringLiteral("bell"),{},false,QStringLiteral("report-user-host"),QStringLiteral("{1}"),{},false,{}));
     QVERIFY(session->removeOutputWatchRecipe(QStringLiteral("Report remote identity"),
         identityActionRecipe->toMap().value(QStringLiteral("revision")).toString()));
+    const auto promptRegex=QStringLiteral(R"(^prompt> ?\r?$)");
+    QVERIFY(session->saveConfiguredRegexWatchRecipe(QStringLiteral("Report prompt event"),promptRegex,false,
+        QStringLiteral("report-prompt"),{}, {},false,{}));
+    const auto promptActionRecipes=session->outputWatchRecipes();
+    const auto promptActionRecipe=std::find_if(promptActionRecipes.cbegin(),promptActionRecipes.cend(),
+        [](const QVariant &entry){return entry.toMap().value(QStringLiteral("name")).toString()==QStringLiteral("Report prompt event");});
+    QVERIFY(promptActionRecipe!=promptActionRecipes.cend());
+    QCOMPARE(promptActionRecipe->toMap().value(QStringLiteral("action")).toMap().value(QStringLiteral("type")).toString(),
+        QStringLiteral("report-prompt"));
+    QVERIFY(!session->saveConfiguredComposedWatchRecipe(QStringLiteral("Invalid composed prompt recipe"),
+        {QStringLiteral("prompt")},QStringLiteral("any"),false,QStringLiteral("report-prompt"),{}, {},false,{}));
+    QVERIFY(!session->saveConfiguredEventWatchRecipe(QStringLiteral("Invalid event prompt recipe"),
+        QStringLiteral("bell"),{},false,QStringLiteral("report-prompt"),{}, {},false,{}));
+    QVERIFY(session->removeOutputWatchRecipe(QStringLiteral("Report prompt event"),
+        promptActionRecipe->toMap().value(QStringLiteral("revision")).toString()));
     QVERIFY(session->saveConfiguredRegexWatchRecipe(QStringLiteral("Reviewed retry"),actionPattern,false,
         QStringLiteral("review-send-text"),QStringLiteral("retry --code {1}"),{},false,{}));
     const auto reviewedRecipes=session->outputWatchRecipes();
@@ -1569,6 +1591,24 @@ void TabModelTest::outputRulePrivacyAndCooldown()
     QCOMPARE(session->outputWatchUserVariables().value(QStringLiteral("event.prompt")).toString(),QStringLiteral("seen"));
     session->stopCommandTracking();
     QVERIFY(!session->commandTracking());
+    const auto trackedPromptRules=session->outputRules();
+    const auto trackedPromptRule=std::find_if(trackedPromptRules.cbegin(),trackedPromptRules.cend(),[](const QVariant &entry){
+        return entry.toMap().value(QStringLiteral("name")).toString()==QStringLiteral("Prompt detected");
+    });
+    QVERIFY(trackedPromptRule!=trackedPromptRules.cend());
+    QVERIFY(session->removeOutputRule(trackedPromptRule->toMap().value(QStringLiteral("id")).toString()));
+    QVERIFY(session->addConfiguredEventOutputRule(QStringLiteral("Prompt detected from regex report"),QStringLiteral("prompt-detected"),{},false,
+        QStringLiteral("set-variable"),QStringLiteral("regex-seen"),QStringLiteral("event.prompt"),false));
+    QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Report prompt from text"),promptRegex,false,
+        QStringLiteral("report-prompt"),{}, {},false));
+    session->feed("prompt> \r\n");
+    QCOMPARE(session->outputWatchUserVariables().value(QStringLiteral("event.prompt")).toString(),QStringLiteral("regex-seen"));
+    const auto promptRules=session->outputRules();
+    const auto promptRule=std::find_if(promptRules.cbegin(),promptRules.cend(),[](const QVariant &entry){
+        return entry.toMap().value(QStringLiteral("name")).toString()==QStringLiteral("Report prompt from text");
+    });
+    QVERIFY(promptRule!=promptRules.cend());
+    QCOMPARE(promptRule->toMap().value(QStringLiteral("alerts")).toInt(),1);
     QVERIFY(session->validOutputWatchEvent(QStringLiteral("custom-escape-sequence"),QStringLiteral("^1337$")));
     QVERIFY(!session->validOutputWatchEvent(QStringLiteral("custom-escape-sequence"),QStringLiteral("(")));
     QVERIFY(session->addConfiguredEventOutputRule(QStringLiteral("Custom OSC"),QStringLiteral("custom-escape-sequence"),

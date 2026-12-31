@@ -883,6 +883,7 @@ bool TerminalSession::addConfiguredComposedOutputRule(const QString &name,const 
        ||!WorkflowStore::validWatchAction(action,valueTemplate,variableName)||action==QStringLiteral("capture-output")
        ||action==QStringLiteral("make-hyperlink")||action==QStringLiteral("annotate")||action==QStringLiteral("change-style")
        ||action==QStringLiteral("report-directory")||action==QStringLiteral("report-user-host")
+       ||action==QStringLiteral("report-prompt")
        ||action==QStringLiteral("open-credential-vault")
        ||action==QStringLiteral("highlight-text")||action==QStringLiteral("highlight-line"))return false;
     m_outputRules.append(OutputRule{.id=QUuid::createUuid().toString(QUuid::WithoutBraces),.name=name,
@@ -907,6 +908,7 @@ bool TerminalSession::addConfiguredEventOutputRule(const QString &name, const QS
         || action == QStringLiteral("change-style")
         || action == QStringLiteral("report-directory")
         || action == QStringLiteral("report-user-host")
+        || action == QStringLiteral("report-prompt")
         || action == QStringLiteral("open-credential-vault")
         || action == QStringLiteral("highlight-text") || action == QStringLiteral("highlight-line")
         || (eventType == QStringLiteral("session-ended") && action != QStringLiteral("notify")
@@ -1202,6 +1204,9 @@ void TerminalSession::matchOutputRules(const QByteArray &bytes)
             if (!privatePane() && !hasSshInfo()) reportLocalWorkingDirectory(directory);
         }else if(rule.action==QStringLiteral("report-user-host")){
             reportOutputWatchUserHost(expandOutputWatchTemplate(rule.valueTemplate, captures, 512));
+        }else if(rule.action==QStringLiteral("report-prompt")){
+            // Bridge the regex report into app watches without fabricating terminal prompt marks.
+            matchEventOutputRules(QStringLiteral("prompt-detected"), QString{});
         }else{
             notificationRequested=true;
             if(notificationBody.isEmpty()&&!rule.valueTemplate.isEmpty())

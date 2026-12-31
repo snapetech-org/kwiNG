@@ -89,7 +89,8 @@ std::optional<QJsonObject> watchRecipe(const QString &value)
         if ((actionType == QStringLiteral("highlight-text") || actionType == QStringLiteral("highlight-line")
                 || actionType == QStringLiteral("make-hyperlink") || actionType == QStringLiteral("annotate")
                 || actionType == QStringLiteral("open-credential-vault") || actionType == QStringLiteral("change-style")
-                || actionType == QStringLiteral("report-directory") || actionType == QStringLiteral("report-user-host"))
+                || actionType == QStringLiteral("report-directory") || actionType == QStringLiteral("report-user-host")
+                || actionType == QStringLiteral("report-prompt"))
             && object.value(QStringLiteral("matchType")).toString() != QStringLiteral("regex")) return std::nullopt;
         if (actionType == QStringLiteral("capture-output")
             && object.value(QStringLiteral("matchType")).toString() != QStringLiteral("regex")
@@ -1306,6 +1307,7 @@ bool validWatchAction(const QString &action,const QString &valueTemplate,const Q
     if(action==QStringLiteral("annotate"))return !valueTemplate.isEmpty()&&variableName.isEmpty();
     if(action==QStringLiteral("report-directory"))return !valueTemplate.isEmpty()&&variableName.isEmpty();
     if(action==QStringLiteral("report-user-host"))return !valueTemplate.isEmpty()&&valueTemplate.size()<=512&&variableName.isEmpty();
+    if(action==QStringLiteral("report-prompt"))return valueTemplate.isEmpty()&&variableName.isEmpty();
     if(action==QStringLiteral("change-style"))return variableName.isEmpty()&&parseOutputWatchStyle(valueTemplate).has_value();
     if(action==QStringLiteral("show-alert"))return !valueTemplate.isEmpty()&&variableName.isEmpty();
     if(action==QStringLiteral("set-profile-setting")){
@@ -1379,6 +1381,7 @@ bool saveComposedWatchRecipe(const QString &name,const QStringList &phrases,cons
     if(!validWatchConditions(phrases,mode)||action==QStringLiteral("capture-output")
        ||action==QStringLiteral("make-hyperlink")||action==QStringLiteral("annotate")||action==QStringLiteral("change-style")
        ||action==QStringLiteral("report-directory")||action==QStringLiteral("report-user-host")
+       ||action==QStringLiteral("report-prompt")
        ||action==QStringLiteral("open-credential-vault")
        ||action==QStringLiteral("highlight-text")||action==QStringLiteral("highlight-line"))return false;
     if(!validWatchAction(action,valueTemplate,variableName))return false;
@@ -1425,6 +1428,7 @@ bool saveEventWatchRecipe(const QString &name,const QString &eventType,const QSt
        ||action==QStringLiteral("highlight-text")||action==QStringLiteral("highlight-line")
        ||action==QStringLiteral("make-hyperlink")||action==QStringLiteral("annotate")||action==QStringLiteral("change-style")
        ||action==QStringLiteral("report-directory")||action==QStringLiteral("report-user-host")
+       ||action==QStringLiteral("report-prompt")
        ||action==QStringLiteral("open-credential-vault")
        ||(eventType==QStringLiteral("session-ended")&&action!=QStringLiteral("notify")
           &&action!=QStringLiteral("show-alert")))return false;
