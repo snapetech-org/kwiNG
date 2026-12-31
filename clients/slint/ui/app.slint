@@ -536,6 +536,8 @@ export component MainWindow inherits Window {
     in-out property <string> runbook-author-step-label: "First step";
     in-out property <int> runbook-author-step-kind: 3;
     in-out property <string> runbook-author-step-text: "pwd";
+    in-out property <string> runbook-remove-name: "";
+    in-out property <string> runbook-remove-token: "";
     in-out property <string> runbook-status: "";
     in-out property <string> runbook-review-token: "";
     in-out property <bool> runbook-replace-matching: false;
@@ -544,6 +546,8 @@ export component MainWindow inherits Window {
     callback export-runbooks() -> string;
     callback load-runbook(string) -> string;
     callback append-runbook-step(string, string, string, int, string) -> string;
+    callback review-runbook-removal(string) -> string;
+    callback remove-runbook(string, string);
     callback review-runbook-import(string, bool);
     callback apply-runbook-import(string, bool, string);
     callback close-runbooks();
@@ -553,6 +557,8 @@ export component MainWindow inherits Window {
             root.runbook-status = "";
             root.runbook-import-ready = false;
             root.runbook-review-token = "";
+            root.runbook-remove-name = "";
+            root.runbook-remove-token = "";
             root.runbook-count = root.refresh-runbook-count();
             root.runbook-visible = true;
         }
@@ -3723,7 +3729,11 @@ export component MainWindow inherits Window {
                     Button {
                         text: @tr("Refresh");
                         accessible-id: "runbooks-refresh";
-                        clicked => { root.runbook-count = root.refresh-runbook-count(); }
+                        clicked => {
+                            root.runbook-remove-name = "";
+                            root.runbook-remove-token = "";
+                            root.runbook-count = root.refresh-runbook-count();
+                        }
                     }
                     Button {
                         text: @tr("Close");
@@ -3755,21 +3765,49 @@ export component MainWindow inherits Window {
                             color: root.secondary-text;
                             vertical-alignment: center;
                         }
-                        for name in root.runbook-names: Button {
-                            text: name;
-                            accessible-id: "runbooks-load-" + name;
-                            accessible-label: @tr("Load runbook {} into the portable editor", name);
-                            clicked => {
-                                root.runbook-transfer-json = root.load-runbook(name);
-                                root.runbook-author-name = name;
-                                root.runbook-author-step-label = "";
-                                root.runbook-author-step-kind = 3;
-                                root.runbook-author-step-text = "";
-                                root.runbook-replace-matching = false;
-                                root.runbook-import-ready = false;
-                                root.runbook-review-token = "";
-                                root.runbook-status = @tr("Loaded {} for editing. Review the change, then enable replacement for its saved name.", name);
-                                runbook-transfer-editor.focus();
+                        for name in root.runbook-names: HorizontalLayout {
+                            spacing: 4px;
+                            Button {
+                                horizontal-stretch: 1;
+                                text: name;
+                                accessible-id: "runbooks-load-" + name;
+                                accessible-label: @tr("Load runbook {} into the portable editor", name);
+                                clicked => {
+                                    root.runbook-transfer-json = root.load-runbook(name);
+                                    root.runbook-author-name = name;
+                                    root.runbook-author-step-label = "";
+                                    root.runbook-author-step-kind = 3;
+                                    root.runbook-author-step-text = "";
+                                    root.runbook-remove-name = "";
+                                    root.runbook-remove-token = "";
+                                    root.runbook-replace-matching = false;
+                                    root.runbook-import-ready = false;
+                                    root.runbook-review-token = "";
+                                    root.runbook-status = @tr("Loaded {} for editing. Review the change, then enable replacement for its saved name.", name);
+                                    runbook-transfer-editor.focus();
+                                }
+                            }
+                            Button {
+                                text: root.runbook-remove-name == name && !root.runbook-remove-token.is-empty
+                                    ? @tr("Confirm") : @tr("Remove");
+                                accessible-id: "runbooks-remove-" + name;
+                                accessible-label: root.runbook-remove-name == name && !root.runbook-remove-token.is-empty
+                                    ? @tr("Confirm removal of runbook {}", name)
+                                    : @tr("Review removal of runbook {}", name);
+                                clicked => {
+                                    if root.runbook-remove-name == name && !root.runbook-remove-token.is-empty {
+                                        root.remove-runbook(name, root.runbook-remove-token);
+                                        root.runbook-remove-name = "";
+                                        root.runbook-remove-token = "";
+                                    } else {
+                                        let token = root.review-runbook-removal(name);
+                                        if !token.is-empty {
+                                            root.runbook-remove-name = name;
+                                            root.runbook-remove-token = token;
+                                            root.runbook-status = @tr("Review removing {}. Confirm to remove this exact saved revision.", name);
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -3875,6 +3913,8 @@ export component MainWindow inherits Window {
                             root.runbook-author-step-text = "pwd";
                             root.runbook-import-ready = false;
                             root.runbook-review-token = "";
+                            root.runbook-remove-name = "";
+                            root.runbook-remove-token = "";
                             root.runbook-status = @tr("Edit the example, then review and apply it to save the definition.");
                         }
                     }

@@ -1431,6 +1431,50 @@ fn install_runbook_callbacks(window: &MainWindow) {
         }
     });
 
+    let removal_review_window = window.as_weak();
+    window.on_review_runbook_removal(move |name| {
+        let Some(window) = removal_review_window.upgrade() else {
+            return "".into();
+        };
+        match runbooks::list() {
+            Ok(items) => match items.iter().find(|runbook| runbook.name == name.as_str()) {
+                Some(runbook) => runbooks::revision(runbook).unwrap_or_default().into(),
+                None => {
+                    window.set_runbook_status(
+                        "The saved runbook changed or was removed. Refresh the list.".into(),
+                    );
+                    "".into()
+                }
+            },
+            Err(error) => {
+                window.set_runbook_status(error.into());
+                "".into()
+            }
+        }
+    });
+
+    let removal_window = window.as_weak();
+    window.on_remove_runbook(move |name, token| {
+        let Some(window) = removal_window.upgrade() else {
+            return;
+        };
+        match runbooks::remove(name.as_str(), token.as_str()) {
+            Ok(Some(_)) => {
+                window.set_runbook_count(window.invoke_refresh_runbook_count());
+                window.set_runbook_status(format!("Removed saved runbook {}.", name).into());
+            }
+            Ok(None) => {
+                window.set_runbook_count(window.invoke_refresh_runbook_count());
+                window.set_runbook_status(
+                    "The saved runbook was already removed. Refresh the list.".into(),
+                );
+            }
+            Err(error) => {
+                window.set_runbook_status(error.into());
+            }
+        }
+    });
+
     let review_window = window.as_weak();
     window.on_review_runbook_import(move |json, replace_matching| {
         let Some(window) = review_window.upgrade() else {
@@ -1482,6 +1526,8 @@ fn install_runbook_callbacks(window: &MainWindow) {
         match runbooks::apply_import(json.as_str(), replace_matching, token.as_str()) {
             Ok(count) => {
                 window.set_runbook_review_token("".into());
+                window.set_runbook_remove_name("".into());
+                window.set_runbook_remove_token("".into());
                 window.set_runbook_count(window.invoke_refresh_runbook_count());
                 window.set_runbook_status(
                     format!("Imported {count} reviewed runbook(s). No step was executed.").into(),
@@ -1500,6 +1546,8 @@ fn install_runbook_callbacks(window: &MainWindow) {
             window.set_runbook_visible(false);
             window.set_runbook_import_ready(false);
             window.set_runbook_review_token("".into());
+            window.set_runbook_remove_name("".into());
+            window.set_runbook_remove_token("".into());
         }
     });
 }
