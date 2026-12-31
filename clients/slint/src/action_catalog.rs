@@ -65,6 +65,13 @@ const ACTIONS: &[ActionDefinition] = &[
         search_terms: "search history output text",
     },
     ActionDefinition {
+        id: "terminal.command-draft",
+        label: "Saved command snippets",
+        description: "Save reusable command text, fill typed placeholders, review the exact result and paste it into the active terminal.",
+        shortcut: "",
+        search_terms: "snippet template draft command recipe reusable saved fill parameters paste",
+    },
+    ActionDefinition {
         id: "terminal.search.previous",
         label: "Previous search match",
         description: "Move to the previous match in terminal history.",

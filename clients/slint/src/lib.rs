@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 slint::include_modules!();
 use slint::Model;
+use zeroize::Zeroize;
 
 #[cfg(target_os = "android")]
 thread_local! {
@@ -31,6 +32,7 @@ mod profiles;
 mod remote_file_picker;
 mod remote_files;
 mod sixel;
+mod snippets;
 mod terminal_context;
 mod terminal_core;
 mod terminal_search;
@@ -106,6 +108,7 @@ pub extern "system" fn Java_io_github_snapetech_1org_kwing_MainActivity_nativeBa
 
 pub(crate) fn initialize_window(window: &MainWindow) {
     appearance::select_initial_locale();
+    install_snippet_callbacks(window);
     refresh_saved_settings_profiles(window);
     window.set_locale_names(
         std::rc::Rc::new(slint::VecModel::from(appearance::locale_names())).into(),
@@ -554,6 +557,397 @@ fn install_profile_callbacks(window: &MainWindow) {
     });
 }
 
+fn install_snippet_callbacks(window: &MainWindow) {
+    let parameters = std::rc::Rc::new(std::cell::RefCell::new(Vec::<snippets::Parameter>::new()));
+    let parameter_model = std::rc::Rc::new(slint::VecModel::from(Vec::<DraftParameter>::new()));
+    let pending_remove = std::rc::Rc::new(std::cell::RefCell::new(String::new()));
+    window.set_command_draft_parameters(parameter_model.clone().into());
+
+    let refresh_window = window.as_weak();
+    let refresh_pending_remove = std::rc::Rc::clone(&pending_remove);
+    window.on_refresh_command_snippets(move |query| {
+        if let Some(window) = refresh_window.upgrade() {
+            refresh_pending_remove.borrow_mut().clear();
+            window.set_command_draft_delete_pending("".into());
+            refresh_snippet_model(&window, query.as_str());
+        }
+    });
+
+    let edit_window = window.as_weak();
+    window.on_edit_command_draft(move |name, text, group, tags| {
+        let Some(window) = edit_window.upgrade() else {
+            return;
+        };
+        window.set_command_draft_name(name);
+        window.set_command_draft_text(text);
+        window.set_command_draft_group(group);
+        window.set_command_draft_tags(tags);
+    });
+
+    let raw_window = window.as_weak();
+    window.on_accept_command_draft_raw(move |accepted| {
+        let Some(window) = raw_window.upgrade() else {
+            return;
+        };
+        window.set_command_draft_raw_accepted(accepted);
+        window.invoke_review_command_draft();
+    });
+
+    let reveal_window = window.as_weak();
+    let reveal_parameters = std::rc::Rc::clone(&parameters);
+    let reveal_model = std::rc::Rc::clone(&parameter_model);
+    window.on_reveal_command_draft_secrets(move |revealed| {
+        let Some(window) = reveal_window.upgrade() else {
+            return;
+        };
+        if revealed && !window.get_active_session_private() {
+            window.set_command_draft_secrets_revealed(false);
+            window.set_command_draft_status(
+                "Mark the active terminal session private before revealing secret values.".into(),
+            );
+            return;
+        }
+        window.set_command_draft_secrets_revealed(revealed);
+        if !revealed {
+            for parameter in reveal_parameters.borrow_mut().iter_mut() {
+                if parameter.kind == "secret" {
+                    parameter.value.zeroize();
+                }
+            }
+            reveal_model.set_vec(
+                reveal_parameters
+                    .borrow()
+                    .iter()
+                    .map(draft_parameter_model)
+                    .collect::<Vec<_>>(),
+            );
+        }
+        window.invoke_review_command_draft();
+    });
+
+    let copy_status_window = window.as_weak();
+    window.on_set_command_draft_status(move |status| {
+        if let Some(window) = copy_status_window.upgrade() {
+            window.set_command_draft_status(status);
+        }
+    });
+
+    let load_window = window.as_weak();
+    let load_parameters = std::rc::Rc::clone(&parameters);
+    let load_model = std::rc::Rc::clone(&parameter_model);
+    let load_pending_remove = std::rc::Rc::clone(&pending_remove);
+    window.on_load_command_snippet(move |name| {
+        let Some(window) = load_window.upgrade() else {
+            return;
+        };
+        match snippets::list() {
+            Ok(items) => {
+                if let Some(item) = items.into_iter().find(|item| item.name == name.as_str()) {
+                    load_pending_remove.borrow_mut().clear();
+                    window.set_command_draft_delete_pending("".into());
+                    clear_parameter_values(&mut load_parameters.borrow_mut());
+                    load_model.set_vec(Vec::new());
+                    window.set_command_draft_name(item.name.into());
+                    window.set_command_draft_group(item.group.into());
+                    window.set_command_draft_tags(item.tags.join(", ").into());
+                    window.set_command_draft_text(item.text.into());
+                    window.set_command_draft_parameters(load_model.clone().into());
+                    window.set_command_draft_preview("".into());
+                    window.set_command_draft_preview_valid(false);
+                    window.set_command_draft_has_secret(false);
+                    window.set_command_draft_secrets_revealed(false);
+                    window.set_command_draft_status(
+                        "Loaded saved snippet. Review the template before pasting.".into(),
+                    );
+                } else {
+                    window.set_command_draft_status("Saved snippet was not found.".into());
+                }
+            }
+            Err(error) => window.set_command_draft_status(error.into()),
+        }
+    });
+
+    let save_window = window.as_weak();
+    let save_pending_remove = std::rc::Rc::clone(&pending_remove);
+    window.on_save_command_snippet(move |name, text, group, tags| {
+        let Some(window) = save_window.upgrade() else {
+            return;
+        };
+        let tags = tags
+            .as_str()
+            .split(',')
+            .map(str::trim)
+            .filter(|tag| !tag.is_empty())
+            .map(str::to_string)
+            .collect();
+        match snippets::save(
+            snippets::Snippet {
+                name: name.to_string(),
+                text: text.to_string(),
+                group: group.to_string(),
+                tags,
+            },
+            true,
+        ) {
+            Ok(()) => {
+                save_pending_remove.borrow_mut().clear();
+                window.set_command_draft_delete_pending("".into());
+                refresh_snippet_model(&window, window.get_command_draft_query().as_str());
+                window.set_command_draft_status(
+                    "Saved locally. Do not store passwords, tokens or other credentials in snippets.".into(),
+                );
+            }
+            Err(error) => window.set_command_draft_status(error.into()),
+        }
+    });
+
+    let remove_window = window.as_weak();
+    let remove_pending_name = std::rc::Rc::clone(&pending_remove);
+    window.on_remove_command_snippet(move |name| {
+        let Some(window) = remove_window.upgrade() else {
+            return;
+        };
+        if remove_pending_name.borrow().as_str() != name.as_str() {
+            *remove_pending_name.borrow_mut() = name.to_string();
+            window.set_command_draft_delete_pending(name.clone());
+            window.set_command_draft_status(
+                format!("Select Confirm to remove {}.", name.as_str()).into(),
+            );
+            return;
+        }
+        remove_pending_name.borrow_mut().clear();
+        window.set_command_draft_delete_pending("".into());
+        match snippets::remove(name.as_str()) {
+            Ok(true) => {
+                if window.get_command_draft_name().as_str() == name.as_str() {
+                    window.set_command_draft_name("".into());
+                    window.set_command_draft_group("".into());
+                    window.set_command_draft_tags("".into());
+                    window.set_command_draft_text("".into());
+                }
+                refresh_snippet_model(&window, window.get_command_draft_query().as_str());
+                window.set_command_draft_status("Removed saved snippet.".into());
+            }
+            Ok(false) => window.set_command_draft_status("Saved snippet was not found.".into()),
+            Err(error) => window.set_command_draft_status(error.into()),
+        }
+    });
+
+    let review_window = window.as_weak();
+    let review_parameters = std::rc::Rc::clone(&parameters);
+    let review_model = std::rc::Rc::clone(&parameter_model);
+    window.on_review_command_draft(move || {
+        let Some(window) = review_window.upgrade() else {
+            return;
+        };
+        let text = window.get_command_draft_text().to_string();
+        match snippets::inspect(&text) {
+            Ok(mut parsed) => {
+                let mut previous = review_parameters.borrow_mut();
+                for parameter in &mut parsed {
+                    if let Some(old) = previous.iter().find(|old| {
+                        old.name == parameter.name
+                            && old.kind == parameter.kind
+                            && old.choices == parameter.choices
+                    }) {
+                        parameter.value.clone_from(&old.value);
+                    }
+                }
+                window.set_command_draft_has_secret(
+                    parsed.iter().any(|parameter| parameter.kind == "secret"),
+                );
+                if !parsed.iter().any(|parameter| parameter.kind == "secret") {
+                    window.set_command_draft_secrets_revealed(false);
+                }
+                clear_parameter_values(&mut previous);
+                review_model.set_vec(parsed.iter().map(draft_parameter_model).collect::<Vec<_>>());
+                *previous = parsed;
+                drop(previous);
+                update_command_draft_preview(&window, &review_parameters.borrow());
+            }
+            Err(error) => {
+                clear_parameter_values(&mut review_parameters.borrow_mut());
+                review_model.set_vec(Vec::new());
+                window.set_command_draft_preview("".into());
+                window.set_command_draft_preview_valid(false);
+                window.set_command_draft_has_secret(false);
+                window.set_command_draft_secrets_revealed(false);
+                window.set_command_draft_status(error.into());
+            }
+        }
+    });
+
+    let update_window = window.as_weak();
+    let update_parameters = std::rc::Rc::clone(&parameters);
+    let update_model = std::rc::Rc::clone(&parameter_model);
+    window.on_update_command_parameter(move |index, value| {
+        let Some(window) = update_window.upgrade() else {
+            return;
+        };
+        let index = index.max(0) as usize;
+        if let Some(parameter) = update_parameters.borrow_mut().get_mut(index) {
+            if parameter.kind == "secret" {
+                parameter.value.zeroize();
+            }
+            parameter.value = value.to_string();
+            update_model.set_row_data(index, draft_parameter_model(parameter));
+        }
+        update_command_draft_preview(&window, &update_parameters.borrow());
+    });
+
+    let close_window = window.as_weak();
+    let close_parameters = std::rc::Rc::clone(&parameters);
+    let close_model = std::rc::Rc::clone(&parameter_model);
+    let close_pending_remove = std::rc::Rc::clone(&pending_remove);
+    window.on_close_command_draft(move || {
+        if let Some(window) = close_window.upgrade() {
+            clear_command_draft_review(&window, &close_parameters, &close_model);
+            close_pending_remove.borrow_mut().clear();
+            window.set_command_draft_delete_pending("".into());
+            window.set_command_draft_visible(false);
+        }
+    });
+
+    let paste_window = window.as_weak();
+    let paste_parameters = std::rc::Rc::clone(&parameters);
+    let paste_model = std::rc::Rc::clone(&parameter_model);
+    window.on_paste_command_draft(move || {
+        let Some(window) = paste_window.upgrade() else {
+            return;
+        };
+        if !window.get_command_draft_preview_valid() || !window.get_session_active() {
+            window.set_command_draft_status(
+                "Review a command and connect a terminal before pasting.".into(),
+            );
+            return;
+        }
+        let text = window.get_command_draft_preview().to_string();
+        let weak = window.as_weak();
+        clear_command_draft_review(&window, &paste_parameters, &paste_model);
+        window.set_command_draft_visible(false);
+        let _ = slint::invoke_from_event_loop(move || {
+            if let Some(window) = weak.upgrade() {
+                window.invoke_request_terminal_paste(text.into());
+            }
+        });
+    });
+}
+
+pub(crate) fn set_active_session_privacy(window: &MainWindow, private: bool) {
+    window.set_active_session_private(private);
+    if !private && window.get_command_draft_secrets_revealed() {
+        window.invoke_reveal_command_draft_secrets(false);
+    }
+}
+
+fn refresh_snippet_model(window: &MainWindow, query: &str) {
+    let normalized = query.trim().to_lowercase();
+    match snippets::list() {
+        Ok(items) => {
+            let rows = items
+                .into_iter()
+                .filter(|item| {
+                    normalized.is_empty()
+                        || item.name.to_lowercase().contains(&normalized)
+                        || item.group.to_lowercase().contains(&normalized)
+                        || item
+                            .tags
+                            .iter()
+                            .any(|tag| tag.to_lowercase().contains(&normalized))
+                })
+                .map(|item| CommandSnippet {
+                    name: item.name.into(),
+                    text: item.text.into(),
+                    group: item.group.into(),
+                    tags: item.tags.join(", ").into(),
+                })
+                .collect::<Vec<_>>();
+            window.set_command_snippets(std::rc::Rc::new(slint::VecModel::from(rows)).into());
+            window.set_command_draft_status("".into());
+        }
+        Err(error) => {
+            window.set_command_snippets(
+                std::rc::Rc::new(slint::VecModel::from(Vec::<CommandSnippet>::new())).into(),
+            );
+            window.set_command_draft_status(error.into());
+        }
+    }
+}
+
+fn update_command_draft_preview(window: &MainWindow, parameters: &[snippets::Parameter]) {
+    if parameters
+        .iter()
+        .any(|parameter| parameter.kind == "secret")
+    {
+        if !window.get_active_session_private() {
+            window.set_command_draft_preview("".into());
+            window.set_command_draft_preview_valid(false);
+            window.set_command_draft_status(
+                "Mark the active terminal session private before using secret values.".into(),
+            );
+            return;
+        }
+        if !window.get_command_draft_secrets_revealed() {
+            window.set_command_draft_preview("".into());
+            window.set_command_draft_preview_valid(false);
+            window.set_command_draft_status(
+                "Reveal the secret values to review the exact command before pasting.".into(),
+            );
+            return;
+        }
+    }
+    match snippets::expand(
+        window.get_command_draft_text().as_str(),
+        parameters,
+        window.get_command_draft_raw_accepted(),
+    ) {
+        Ok(preview) => {
+            window.set_command_draft_preview(preview.into());
+            window.set_command_draft_preview_valid(true);
+            window.set_command_draft_status(
+                "Review the exact text below. Pasting never adds Enter or runs it.".into(),
+            );
+        }
+        Err(error) => {
+            window.set_command_draft_preview("".into());
+            window.set_command_draft_preview_valid(false);
+            window.set_command_draft_status(error.into());
+        }
+    }
+}
+
+fn draft_parameter_model(parameter: &snippets::Parameter) -> DraftParameter {
+    DraftParameter {
+        name: parameter.name.clone().into(),
+        kind: parameter.kind.clone().into(),
+        choices: parameter.choices.join(" · ").into(),
+        value: parameter.value.clone().into(),
+    }
+}
+
+fn clear_command_draft_review(
+    window: &MainWindow,
+    parameters: &std::rc::Rc<std::cell::RefCell<Vec<snippets::Parameter>>>,
+    model: &std::rc::Rc<slint::VecModel<DraftParameter>>,
+) {
+    clear_parameter_values(&mut parameters.borrow_mut());
+    model.set_vec(Vec::new());
+    window.set_command_draft_preview("".into());
+    window.set_command_draft_preview_valid(false);
+    window.set_command_draft_has_secret(false);
+    window.set_command_draft_secrets_revealed(false);
+    window.set_command_draft_raw_accepted(false);
+}
+
+fn clear_parameter_values(parameters: &mut Vec<snippets::Parameter>) {
+    for parameter in parameters.iter_mut() {
+        if parameter.kind == "secret" {
+            parameter.value.zeroize();
+        }
+    }
+    parameters.clear();
+}
+
 fn install_action_callbacks(window: &MainWindow) {
     let refresh_window = window.as_weak();
     window.on_refresh_action_items(move |query| {
@@ -589,6 +983,10 @@ fn install_action_callbacks(window: &MainWindow) {
             return;
         }
         match action_id.as_str() {
+            "terminal.command-draft" => {
+                window.invoke_refresh_command_snippets(window.get_command_draft_query());
+                window.set_command_draft_visible(true);
+            }
             "appearance.settings" => window.set_settings_visible(true),
             "appearance.font.set-default" => window.invoke_save_font_as_default(),
             "profiles.export-json" => window.invoke_open_profile_export(),
@@ -788,6 +1186,21 @@ mod accessibility_tests {
             0.0, -40.0, -80.0, -120.0, -160.0, -200.0, -240.0, -280.0, -320.0, -360.0, -400.0,
         ] {
             window.set_settings_scroll_y(offset);
+            if let Some(control) = ElementHandle::find_by_accessible_label(window, label).next() {
+                return control
+                    .accessible_id()
+                    .map(|accessible_id| accessible_id.to_string());
+            }
+        }
+        None
+    }
+
+    fn accessible_id_at_any_command_draft_scroll(
+        window: &MainWindow,
+        label: &str,
+    ) -> Option<String> {
+        for offset in [0.0, -80.0, -160.0, -240.0, -320.0, -400.0, -480.0, -560.0] {
+            window.set_command_draft_scroll_y(offset);
             if let Some(control) = ElementHandle::find_by_accessible_label(window, label).next() {
                 return control
                     .accessible_id()
@@ -1027,6 +1440,10 @@ mod accessibility_tests {
         let window = MainWindow::new().expect("create Slint toolbar accessibility test window");
         for (label, accessible_id) in [
             ("Open appearance settings", "settings-open"),
+            (
+                "Open saved command snippets and reviewed draft",
+                "command-snippets-open",
+            ),
             ("Find text in terminal scrollback", "terminal-find-open"),
             (
                 "Paste text from the system clipboard into the terminal",
@@ -1826,5 +2243,98 @@ mod accessibility_tests {
                 .next()
                 .expect("empty search explanation in Slint accessibility tree");
         assert_eq!(message.accessible_role(), Some(AccessibleRole::Text));
+    }
+
+    #[test]
+    fn command_snippet_dialog_exposes_review_and_paste_controls() {
+        i_slint_backend_testing::init_no_event_loop();
+
+        let window = MainWindow::new().expect("create command snippet accessibility test window");
+        window.set_command_draft_visible(true);
+        let panel = ElementHandle::find_by_accessible_label(
+            &window,
+            "Saved command snippets and reviewed draft",
+        )
+        .next()
+        .expect("command snippet dialog in accessibility tree");
+        assert_eq!(panel.accessible_role(), Some(AccessibleRole::Region));
+        for (label, accessible_id) in [
+            (
+                "Search saved snippets by name, group or tag",
+                "command-snippet-search",
+            ),
+            ("Saved snippet name", "command-snippet-name"),
+            ("Snippet group, optional", "command-snippet-group"),
+            ("Snippet tags, separated by commas", "command-snippet-tags"),
+            ("Command or command template", "command-draft-editor"),
+            (
+                "Allow raw values without shell quoting",
+                "command-draft-raw-accepted",
+            ),
+            (
+                "Reveal secret values only in a private terminal session",
+                "command-draft-secrets-revealed",
+            ),
+            (
+                "Exact command text for review before paste",
+                "command-draft-preview",
+            ),
+            ("Paste reviewed text", "command-draft-paste"),
+        ] {
+            assert_eq!(
+                accessible_id_at_any_command_draft_scroll(&window, label).as_deref(),
+                Some(accessible_id),
+                "command snippet control {label}"
+            );
+        }
+    }
+
+    #[test]
+    fn command_secret_reveal_requires_a_private_terminal_session() {
+        i_slint_backend_testing::init_no_event_loop();
+
+        let window = MainWindow::new().expect("create command secret review window");
+        install_snippet_callbacks(&window);
+        window.set_command_draft_text("login --token {{token:secret}}".into());
+        window.invoke_review_command_draft();
+        assert!(window.get_command_draft_has_secret());
+
+        window.invoke_reveal_command_draft_secrets(true);
+        assert!(!window.get_command_draft_secrets_revealed());
+        assert!(
+            window
+                .get_command_draft_status()
+                .contains("Mark the active terminal session private")
+        );
+
+        set_active_session_privacy(&window, true);
+        window.invoke_reveal_command_draft_secrets(true);
+        assert!(window.get_command_draft_secrets_revealed());
+
+        window.invoke_update_command_parameter(0, "one-time-secret".into());
+        assert!(window.get_command_draft_preview_valid());
+        assert!(
+            window
+                .get_command_draft_preview()
+                .contains("one-time-secret")
+        );
+
+        set_active_session_privacy(&window, false);
+        assert!(!window.get_command_draft_secrets_revealed());
+        assert!(!window.get_command_draft_preview_valid());
+        assert!(
+            !window
+                .get_command_draft_preview()
+                .contains("one-time-secret")
+        );
+        let parameters = window.get_command_draft_parameters();
+        assert_eq!(
+            parameters
+                .row_data(0)
+                .expect("secret parameter remains")
+                .value,
+            "",
+            "leaving a private session clears the transient secret value"
+        );
     }
 }

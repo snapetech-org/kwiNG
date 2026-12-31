@@ -202,7 +202,8 @@
       }
       #kwing-connection-panel,
       #kwing-disconnect-panel,
-      #kwing-authentication-panel {
+      #kwing-authentication-panel,
+      #kwing-command-draft-panel {
         position: fixed;
         z-index: 3;
         inset: 8px;
@@ -222,6 +223,35 @@
         border-radius: 8px;
         font: 14px/1.4 system-ui, sans-serif;
       }
+      #kwing-command-draft-panel { z-index: 4; max-width: 680px; }
+      #kwing-command-draft-panel[hidden] { display: none !important; }
+      #kwing-command-draft-panel h1 { margin: 0; font-size: 1.15rem; }
+      #kwing-command-draft-panel p { margin: 0; color: #a9b5c3; }
+      #kwing-command-draft-panel input,
+      #kwing-command-draft-panel textarea,
+      #kwing-command-draft-panel button {
+        min-height: 38px;
+        box-sizing: border-box;
+        padding: 6px 10px;
+        color: inherit;
+        background: #202833;
+        border: 1px solid #526071;
+        border-radius: 4px;
+        font: inherit;
+      }
+      #kwing-command-draft-panel label { display: flex; flex: 1 1 10rem; flex-direction: column; gap: 3px; }
+      #kwing-command-draft-panel > label { flex: 0 0 auto; }
+      #kwing-command-draft-panel .draft-fields,
+      #kwing-command-draft-panel .draft-actions,
+      #kwing-command-draft-panel .draft-snippet-row,
+      #kwing-command-draft-panel .draft-parameter-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+      #kwing-command-draft-panel #kwing-command-snippet-list { box-sizing: border-box; flex: 0 0 7rem; min-height: 3rem; overflow: auto; }
+      #kwing-command-draft-panel .draft-snippet-name { flex: 1; text-align: left; }
+      #kwing-command-draft-panel .draft-parameter-row label { flex: 1; }
+      #kwing-command-draft-panel textarea { width: 100%; min-height: 5rem; resize: vertical; font: 12px/1.35 ui-monospace, monospace; }
+      #kwing-command-draft-panel #kwing-command-draft-preview { min-height: 5rem; }
+      #kwing-command-draft-panel input[type="checkbox"] { width: auto; min-height: 0; }
+      #kwing-command-draft-panel .draft-warning { font-size: .82rem; }
       #kwing-connection-panel h1,
       #kwing-disconnect-panel h1,
       #kwing-authentication-panel h1 { margin: 0; font-size: 1.15rem; }
@@ -256,6 +286,7 @@
       #kwing-terminal-search :focus-visible,
       #kwing-disconnect-panel :focus-visible,
       #kwing-authentication-panel :focus-visible,
+      #kwing-command-draft-panel :focus-visible,
       #kwing-browser-controls :focus-visible { outline: 2px solid #65c8ff; outline-offset: 2px; }
       @media (max-width: 420px) {
         #kwing-browser-controls { inset: auto 4px 4px 4px; justify-content: center; }
@@ -283,6 +314,7 @@
       <button id="kwing-show-terminal-output" type="button">Read terminal output</button>
       <button id="kwing-open-search" type="button">Find</button>
       <button id="kwing-open-review" type="button">Select and copy</button>
+      <button id="kwing-open-command-draft" type="button">Snippets</button>
       <output id="kwing-session-status" aria-label="Session status" aria-live="polite" aria-atomic="true"></output>
     </nav>
     <section id="kwing-terminal-input-panel" role="group" aria-label="Terminal keyboard input" hidden>
@@ -307,6 +339,42 @@
       <button id="kwing-search-close" type="button">Close</button>
     </form>
     <div id="kwing-modal-backdrop" aria-hidden="true" hidden></div>
+    <section id="kwing-command-draft-panel" role="dialog" aria-modal="true" aria-labelledby="kwing-command-draft-title" hidden>
+      <h1 id="kwing-command-draft-title">Command snippets</h1>
+      <label for="kwing-command-draft-search">Search saved snippets by name, group or tag
+        <input id="kwing-command-draft-search" type="search" autocomplete="off" />
+      </label>
+      <div id="kwing-command-snippet-list" role="list" aria-label="Saved command snippets"></div>
+      <div class="draft-fields">
+        <label for="kwing-command-snippet-name">Saved snippet name
+          <input id="kwing-command-snippet-name" type="text" maxlength="100" autocomplete="off" />
+        </label>
+        <label for="kwing-command-snippet-group">Snippet group, optional
+          <input id="kwing-command-snippet-group" type="text" maxlength="64" autocomplete="off" />
+        </label>
+      </div>
+      <label for="kwing-command-snippet-tags">Snippet tags, separated by commas
+        <input id="kwing-command-snippet-tags" type="text" maxlength="300" autocomplete="off" />
+      </label>
+      <label for="kwing-command-draft-editor">Command or command template
+        <textarea id="kwing-command-draft-editor" rows="4" maxlength="16384" spellcheck="false"></textarea>
+      </label>
+      <div id="kwing-command-draft-parameters" aria-label="Command template parameters"></div>
+      <label><span><input id="kwing-command-draft-raw" type="checkbox" /> Allow raw values without shell quoting</span></label>
+      <label><span><input id="kwing-command-draft-reveal-secret" type="checkbox" /> Reveal secret values only in a private terminal session</span></label>
+      <label for="kwing-command-draft-preview">Exact command text for review before paste
+        <textarea id="kwing-command-draft-preview" rows="4" readonly spellcheck="false"></textarea>
+      </label>
+      <p id="kwing-command-draft-status" role="status" aria-live="polite"></p>
+      <div class="draft-actions">
+        <button id="kwing-command-snippet-save" type="button">Save / Replace</button>
+        <button id="kwing-command-draft-review" type="button">Review template</button>
+        <button id="kwing-command-draft-copy" type="button">Copy Only</button>
+        <button id="kwing-command-draft-paste" type="button">Paste reviewed text</button>
+        <button id="kwing-command-draft-close" type="button">Close</button>
+      </div>
+      <p class="draft-warning">Pasting never presses Enter. Quoting does not validate surrounding command syntax. Do not store credentials in snippets.</p>
+    </section>
     <form id="kwing-connection-panel" role="dialog" aria-modal="true" aria-labelledby="kwing-connection-title" hidden>
       <h1 id="kwing-connection-title">Connect to SSH</h1>
       <p>Use a SHA256 host-key fingerprint from a trusted channel or load a saved host key. The gateway receives the supplied password before host-key verification, then forwards it only after the target key matches the pin.</p>

@@ -1,12 +1,13 @@
 // SPDX-FileCopyrightText: 2026 SnapeTech contributors
 // SPDX-License-Identifier: GPL-3.0-only
 
-use slint::ComponentHandle;
+use slint::{ComponentHandle, Model};
 use wasm_bindgen::{JsCast, closure::Closure, prelude::*};
 
 #[wasm_bindgen(inline_js = r#"
     let tvRemoteControls = false;
     let remoteNavigationInstalled = false;
+    let commandDraftDeletePending = "";
 
     function isTvPlatform() {
         const userAgent = typeof navigator === "undefined" ? "" : navigator.userAgent || "";
@@ -99,6 +100,12 @@ use wasm_bindgen::{JsCast, closure::Closure, prelude::*};
         const inputPanel = document.getElementById("kwing-terminal-input-panel");
         if (inputPanel && !inputPanel.hidden) {
             const close = document.getElementById("kwing-close-terminal-input");
+            if (close) close.click();
+            return true;
+        }
+        const commandDraft = document.getElementById("kwing-command-draft-panel");
+        if (commandDraft && !commandDraft.hidden) {
+            const close = document.getElementById("kwing-command-draft-close");
             if (close) close.click();
             return true;
         }
@@ -475,13 +482,215 @@ use wasm_bindgen::{JsCast, closure::Closure, prelude::*};
         }
     }
 
+    export function installCommandDraftControls() {
+        const panel = document.getElementById("kwing-command-draft-panel");
+        if (!panel || panel.dataset.initialized === "true") return;
+        panel.dataset.initialized = "true";
+        const dispatch = (name, detail = {}) => window.dispatchEvent(
+            new CustomEvent(`kwing-connection-command-${name}`, { detail })
+        );
+        const element = id => document.getElementById(id);
+        const button = (id, action) => element(id)?.addEventListener("click", action);
+        const edit = () => dispatch("edit", {
+            name: value("kwing-command-snippet-name"),
+            text: value("kwing-command-draft-editor"),
+            group: value("kwing-command-snippet-group"),
+            tags: value("kwing-command-snippet-tags"),
+        });
+        button("kwing-open-command-draft", () => dispatch("open"));
+        for (const id of ["kwing-command-snippet-name", "kwing-command-draft-editor", "kwing-command-snippet-group", "kwing-command-snippet-tags"]) {
+            element(id)?.addEventListener("input", edit);
+        }
+        element("kwing-command-draft-search")?.addEventListener("input", event => {
+            dispatch("search", { query: event.target.value });
+        });
+        element("kwing-command-draft-raw")?.addEventListener("change", event => {
+            dispatch("raw", { accepted: event.target.checked });
+        });
+        element("kwing-command-draft-reveal-secret")?.addEventListener("change", event => {
+            dispatch("reveal", { revealed: event.target.checked });
+        });
+        button("kwing-command-snippet-save", () => dispatch("save", {
+            name: value("kwing-command-snippet-name"),
+            text: value("kwing-command-draft-editor"),
+            group: value("kwing-command-snippet-group"),
+            tags: value("kwing-command-snippet-tags"),
+        }));
+        button("kwing-command-draft-review", () => dispatch("review"));
+        button("kwing-command-draft-close", () => { commandDraftDeletePending = ""; dispatch("close"); });
+        button("kwing-command-draft-paste", () => dispatch("paste"));
+        button("kwing-command-draft-copy", async () => {
+            const preview = element("kwing-command-draft-preview");
+            const status = element("kwing-command-draft-status");
+            if (!preview || !preview.value) return;
+            try {
+                if (navigator.clipboard && navigator.clipboard.writeText && window.isSecureContext) {
+                    try {
+                        await navigator.clipboard.writeText(preview.value);
+                    } catch {
+                        preview.focus();
+                        preview.select();
+                        if (!document.execCommand("copy")) throw new Error("copy command unavailable");
+                    }
+                } else {
+                    preview.focus();
+                    preview.select();
+                    if (!document.execCommand("copy")) throw new Error("copy command unavailable");
+                }
+                if (status) status.textContent = "Copied reviewed text. No terminal input was sent.";
+                dispatch("copy-status", { status: "Copied reviewed text. No terminal input was sent." });
+            } catch {
+                if (status) status.textContent = "Clipboard access failed. Select the preview and use the browser copy command.";
+                dispatch("copy-status", { status: "Clipboard access failed. Select the preview and use the browser copy command." });
+            }
+        });
+        panel.addEventListener("keydown", event => trapDialogKeys(event, panel, () => {
+            commandDraftDeletePending = "";
+            dispatch("close");
+        }));
+
+        const list = element("kwing-command-snippet-list");
+        if (!list) return;
+        list.addEventListener("click", event => {
+            const target = event.target?.closest?.("button[data-command-snippet]");
+            if (!target) return;
+            const name = target.dataset.commandSnippet;
+            if (target.dataset.commandDelete === "true") {
+                if (commandDraftDeletePending !== name) {
+                    commandDraftDeletePending = name;
+                    target.textContent = "Confirm";
+                    const status = element("kwing-command-draft-status");
+                    if (status) status.textContent = `Select Confirm to remove ${name}.`;
+                    dispatch("remove", { name });
+                    return;
+                }
+                commandDraftDeletePending = "";
+                dispatch("remove", { name });
+                return;
+            }
+            dispatch("load", { name });
+        });
+    }
+
+    export function updateCommandDraftControls(visible, sessionActive, activeSessionPrivate, name, text, group, tags, query, statusText, preview, previewValid, hasSecret, secretsRevealed, rawAccepted, snippetsJson, parametersJson) {
+        const panel = document.getElementById("kwing-command-draft-panel");
+        if (!panel) return;
+        const dispatch = (eventName, detail = {}) => window.dispatchEvent(
+            new CustomEvent(`kwing-connection-command-${eventName}`, { detail })
+        );
+        const wasVisible = panel.dataset.visible === "true";
+        panel.hidden = !visible;
+        panel.dataset.visible = visible ? "true" : "false";
+        const setUnlessFocused = (id, next) => {
+            const target = document.getElementById(id);
+            if (target && document.activeElement !== target && target.value !== next) target.value = next;
+        };
+        setUnlessFocused("kwing-command-draft-search", query);
+        setUnlessFocused("kwing-command-snippet-name", name);
+        setUnlessFocused("kwing-command-snippet-group", group);
+        setUnlessFocused("kwing-command-snippet-tags", tags);
+        setUnlessFocused("kwing-command-draft-editor", text);
+        setUnlessFocused("kwing-command-draft-preview", preview);
+        const status = document.getElementById("kwing-command-draft-status");
+        if (status && status.textContent !== statusText) status.textContent = statusText;
+        const raw = document.getElementById("kwing-command-draft-raw");
+        if (raw && raw.checked !== rawAccepted) raw.checked = rawAccepted;
+        const reveal = document.getElementById("kwing-command-draft-reveal-secret");
+        const wasSecretsRevealed = panel.dataset.secretsRevealed === "true";
+        panel.dataset.secretsRevealed = secretsRevealed ? "true" : "false";
+        if (reveal) {
+            reveal.disabled = !hasSecret || !activeSessionPrivate;
+            if (reveal.checked !== secretsRevealed) reveal.checked = secretsRevealed;
+        }
+        const paste = document.getElementById("kwing-command-draft-paste");
+        const copy = document.getElementById("kwing-command-draft-copy");
+        if (paste) paste.disabled = !previewValid || !sessionActive;
+        if (copy) copy.disabled = !previewValid || hasSecret;
+        const list = document.getElementById("kwing-command-snippet-list");
+        if (list && list.dataset.snippets !== snippetsJson) {
+            list.dataset.snippets = snippetsJson;
+            commandDraftDeletePending = "";
+            while (list.firstChild) list.removeChild(list.firstChild);
+            let snippets = [];
+            try { snippets = JSON.parse(snippetsJson); } catch { snippets = []; }
+            for (const snippet of snippets) {
+                if (!snippet || typeof snippet.name !== "string") continue;
+                const row = document.createElement("div");
+                row.className = "draft-snippet-row";
+                row.setAttribute("role", "listitem");
+                const load = document.createElement("button");
+                load.type = "button";
+                load.className = "draft-snippet-name";
+                load.dataset.commandSnippet = snippet.name;
+                load.textContent = snippet.group ? `${snippet.name} · ${snippet.group}` : snippet.name;
+                const remove = document.createElement("button");
+                remove.type = "button";
+                remove.dataset.commandSnippet = snippet.name;
+                remove.dataset.commandDelete = "true";
+                remove.setAttribute("aria-label", `Remove saved snippet ${snippet.name}`);
+                remove.textContent = "×";
+                row.append(load, remove);
+                list.appendChild(row);
+            }
+            if (!snippets.length) {
+                const empty = document.createElement("p");
+                empty.textContent = query ? "No saved snippets match this search." : "No saved snippets yet.";
+                list.appendChild(empty);
+            }
+        }
+        const parameters = document.getElementById("kwing-command-draft-parameters");
+        if (parameters) {
+            let rows = [];
+            try { rows = JSON.parse(parametersJson); } catch { rows = []; }
+            const shape = JSON.stringify(rows.map(row => [row.name, row.kind, row.choices]));
+            if (parameters.dataset.shape !== shape) {
+                parameters.dataset.shape = shape;
+                while (parameters.firstChild) parameters.removeChild(parameters.firstChild);
+                for (const [index, parameter] of rows.entries()) {
+                    const row = document.createElement("div");
+                    row.className = "draft-parameter-row";
+                    const label = document.createElement("label");
+                    label.textContent = `${parameter.name} · ${parameter.kind}`;
+                    const input = document.createElement("input");
+                    input.id = `kwing-command-draft-parameter-${index}`;
+                    input.type = parameter.kind === "secret" ? "password" : "text";
+                    input.autocomplete = "off";
+                    input.autocapitalize = "off";
+                    input.autocorrect = "off";
+                    input.setAttribute("aria-label", parameter.kind === "secret"
+                        ? `Secret value for ${parameter.name}. It is not saved.`
+                        : `Value for ${parameter.name} (${parameter.kind})`);
+                    if (parameter.kind === "choice") input.placeholder = `Choose one: ${parameter.choices}`;
+                    if (parameter.kind !== "secret") input.value = parameter.value || "";
+                    input.addEventListener("input", () => dispatch("parameter", { index, value: input.value }));
+                    label.appendChild(input);
+                    row.appendChild(label);
+                    parameters.appendChild(row);
+                }
+            } else {
+                for (const [index, parameter] of rows.entries()) {
+                    const input = document.getElementById(`kwing-command-draft-parameter-${index}`);
+                    if (input && parameter.kind === "secret"
+                        && (!activeSessionPrivate || wasSecretsRevealed && !secretsRevealed)) {
+                        input.value = "";
+                    }
+                    if (input && parameter.kind !== "secret" && document.activeElement !== input) {
+                        input.value = parameter.value || "";
+                    }
+                }
+            }
+        }
+        if (visible && !wasVisible) focus("kwing-command-draft-search");
+        else if (!visible && wasVisible) focusTerminalReturn();
+    }
+
     export function installConnectionActionEvents(callback) {
-        for (const name of ["open", "cancel", "submit", "field-update", "lookup-host-key", "disconnect-request", "session-private-toggle", "keep", "confirm-disconnect", "authentication-submit", "authentication-cancel", "history-page", "review-open", "search-open", "search-close", "search-query", "search-next", "zoom", "terminal-text", "terminal-paste", "terminal-key", "terminal-key-repeat", "terminal-key-release", "profile-load", "profile-save", "profile-remove", "profile-export", "profile-transfer-update", "profile-import"]) {
+        for (const name of ["open", "cancel", "submit", "field-update", "lookup-host-key", "disconnect-request", "session-private-toggle", "keep", "confirm-disconnect", "authentication-submit", "authentication-cancel", "history-page", "review-open", "search-open", "search-close", "search-query", "search-next", "zoom", "terminal-text", "terminal-paste", "terminal-key", "terminal-key-repeat", "terminal-key-release", "profile-load", "profile-save", "profile-remove", "profile-export", "profile-transfer-update", "profile-import", "command-open", "command-search", "command-edit", "command-raw", "command-reveal", "command-save", "command-review", "command-parameter", "command-load", "command-remove", "command-paste", "command-close", "command-copy-status"]) {
             window.addEventListener(`kwing-connection-${name}`, callback);
         }
     }
 
-    export function updateConnectionControls(panelVisible, connecting, sessionActive, disconnectReview, reviewVisible, status, portError, sessionTitle, host, port, username, fingerprint, gatewayUrl, keyboardInteractive, authenticationVisible, authenticationName, authenticationInstructions, authenticationPrompt, authenticationEcho, searchVisible, searchQuery, searchStatus, profilesJson = "[]", selectedProfile = "", profileTransferJson = "", activeSessionPrivate = false, sshPrivateSession = false) {
+    export function updateConnectionControls(panelVisible, connecting, sessionActive, disconnectReview, reviewVisible, status, portError, sessionTitle, host, port, username, fingerprint, gatewayUrl, keyboardInteractive, authenticationVisible, authenticationName, authenticationInstructions, authenticationPrompt, authenticationEcho, searchVisible, searchQuery, searchStatus, profilesJson = "[]", selectedProfile = "", profileTransferJson = "", activeSessionPrivate = false, sshPrivateSession = false, commandDraftVisible = false) {
         const panel = document.getElementById("kwing-connection-panel");
         const disconnectPanel = document.getElementById("kwing-disconnect-panel");
         const authenticationPanel = document.getElementById("kwing-authentication-panel");
@@ -506,7 +715,7 @@ use wasm_bindgen::{JsCast, closure::Closure, prelude::*};
             privateSessionInput.checked = sshPrivateSession;
         }
         if (saveProfile) saveProfile.disabled = sshPrivateSession || activeSessionPrivate;
-        const modalVisible = panelVisible || disconnectReview || reviewVisible || authenticationVisible;
+        const modalVisible = panelVisible || disconnectReview || reviewVisible || authenticationVisible || commandDraftVisible;
         const backdrop = document.getElementById("kwing-modal-backdrop");
         const controls = document.getElementById("kwing-browser-controls");
         const canvas = document.getElementById("canvas");
@@ -814,6 +1023,9 @@ extern "C" {
     #[wasm_bindgen(js_name = installConnectionControls)]
     fn install_connection_controls();
 
+    #[wasm_bindgen(js_name = installCommandDraftControls)]
+    fn install_command_draft_controls();
+
     #[wasm_bindgen(js_name = installConnectionActionEvents)]
     fn install_connection_action_events(callback: &js_sys::Function);
 
@@ -846,6 +1058,27 @@ extern "C" {
         profile_transfer_json: &str,
         active_session_private: bool,
         ssh_private_session: bool,
+        command_draft_visible: bool,
+    );
+
+    #[wasm_bindgen(js_name = updateCommandDraftControls)]
+    fn update_command_draft_controls(
+        visible: bool,
+        session_active: bool,
+        active_session_private: bool,
+        name: &str,
+        text: &str,
+        group: &str,
+        tags: &str,
+        query: &str,
+        status: &str,
+        preview: &str,
+        preview_valid: bool,
+        has_secret: bool,
+        secrets_revealed: bool,
+        raw_accepted: bool,
+        snippets_json: &str,
+        parameters_json: &str,
     );
 
     #[wasm_bindgen(js_name = setSavedHostKey)]
@@ -879,6 +1112,7 @@ pub fn install_review_close(window: &super::MainWindow) {
 
 pub fn install_connection_events(window: &super::MainWindow) {
     install_connection_controls();
+    install_command_draft_controls();
     let weak_window = window.as_weak();
     let callback = Closure::<dyn FnMut(web_sys::Event)>::new(move |event: web_sys::Event| {
         let Some(window) = weak_window.upgrade() else {
@@ -1171,6 +1405,104 @@ pub fn install_connection_events(window: &super::MainWindow) {
                     window.invoke_disconnect_session();
                 }
             }
+            "kwing-connection-command-open" => window.invoke_open_command_draft(),
+            "kwing-connection-command-close" => window.invoke_close_command_draft(),
+            "kwing-connection-command-copy-status" => {
+                let status = js_sys::Reflect::get(&event, &"detail".into())
+                    .ok()
+                    .and_then(|detail| js_sys::Reflect::get(&detail, &"status".into()).ok())
+                    .and_then(|value| value.as_string())
+                    .unwrap_or_default();
+                window.invoke_set_command_draft_status(status.into());
+            }
+            "kwing-connection-command-review" => window.invoke_review_command_draft(),
+            "kwing-connection-command-paste" => window.invoke_paste_command_draft(),
+            "kwing-connection-command-search" => {
+                let query = js_sys::Reflect::get(&event, &"detail".into())
+                    .ok()
+                    .and_then(|detail| js_sys::Reflect::get(&detail, &"query".into()).ok())
+                    .and_then(|value| value.as_string())
+                    .unwrap_or_default();
+                window.set_command_draft_query(query.clone().into());
+                window.invoke_refresh_command_snippets(query.into());
+            }
+            "kwing-connection-command-edit" => {
+                let Some(detail) = js_sys::Reflect::get(&event, &"detail".into()).ok() else {
+                    return;
+                };
+                let field = |name: &str| {
+                    js_sys::Reflect::get(&detail, &name.into())
+                        .ok()
+                        .and_then(|value| value.as_string())
+                        .unwrap_or_default()
+                };
+                window.invoke_edit_command_draft(
+                    field("name").into(),
+                    field("text").into(),
+                    field("group").into(),
+                    field("tags").into(),
+                );
+            }
+            "kwing-connection-command-raw" => {
+                let accepted = js_sys::Reflect::get(&event, &"detail".into())
+                    .ok()
+                    .and_then(|detail| js_sys::Reflect::get(&detail, &"accepted".into()).ok())
+                    .and_then(|value| value.as_bool())
+                    .unwrap_or(false);
+                window.invoke_accept_command_draft_raw(accepted);
+            }
+            "kwing-connection-command-reveal" => {
+                let revealed = js_sys::Reflect::get(&event, &"detail".into())
+                    .ok()
+                    .and_then(|detail| js_sys::Reflect::get(&detail, &"revealed".into()).ok())
+                    .and_then(|value| value.as_bool())
+                    .unwrap_or(false);
+                window.invoke_reveal_command_draft_secrets(revealed);
+            }
+            "kwing-connection-command-save" => {
+                let Some(detail) = js_sys::Reflect::get(&event, &"detail".into()).ok() else {
+                    return;
+                };
+                let field = |name: &str| {
+                    js_sys::Reflect::get(&detail, &name.into())
+                        .ok()
+                        .and_then(|value| value.as_string())
+                        .unwrap_or_default()
+                };
+                window.invoke_save_command_snippet(
+                    field("name").into(),
+                    field("text").into(),
+                    field("group").into(),
+                    field("tags").into(),
+                );
+            }
+            "kwing-connection-command-parameter" => {
+                let Some(detail) = js_sys::Reflect::get(&event, &"detail".into()).ok() else {
+                    return;
+                };
+                let index = js_sys::Reflect::get(&detail, &"index".into())
+                    .ok()
+                    .and_then(|value| value.as_f64())
+                    .map(|value| value as i32)
+                    .unwrap_or(-1);
+                let value = js_sys::Reflect::get(&detail, &"value".into())
+                    .ok()
+                    .and_then(|value| value.as_string())
+                    .unwrap_or_default();
+                window.invoke_update_command_parameter(index, value.into());
+            }
+            "kwing-connection-command-load" | "kwing-connection-command-remove" => {
+                let name = js_sys::Reflect::get(&event, &"detail".into())
+                    .ok()
+                    .and_then(|detail| js_sys::Reflect::get(&detail, &"name".into()).ok())
+                    .and_then(|value| value.as_string())
+                    .unwrap_or_default();
+                if event.type_() == "kwing-connection-command-load" {
+                    window.invoke_load_command_snippet(name.into());
+                } else {
+                    window.invoke_remove_command_snippet(name.into());
+                }
+            }
             _ => {}
         }
     });
@@ -1207,5 +1539,53 @@ pub fn sync_connection_controls(window: &super::MainWindow) {
         window.get_profile_transfer_json().as_str(),
         window.get_active_session_private(),
         window.get_ssh_private_session(),
+        window.get_command_draft_visible(),
+    );
+    let snippets = window.get_command_snippets();
+    let snippets_json = serde_json::to_string(
+        &(0..snippets.row_count())
+            .filter_map(|index| snippets.row_data(index))
+            .map(|snippet| {
+                serde_json::json!({
+                    "name": snippet.name.as_str(),
+                    "group": snippet.group.as_str(),
+                    "tags": snippet.tags.as_str(),
+                })
+            })
+            .collect::<Vec<_>>(),
+    )
+    .unwrap_or_else(|_| "[]".into());
+    let parameters = window.get_command_draft_parameters();
+    let parameters_json = serde_json::to_string(
+        &(0..parameters.row_count())
+            .filter_map(|index| parameters.row_data(index))
+            .map(|parameter| {
+                serde_json::json!({
+                    "name": parameter.name.as_str(),
+                    "kind": parameter.kind.as_str(),
+                    "choices": parameter.choices.as_str(),
+                    "value": if parameter.kind.as_str() == "secret" { "" } else { parameter.value.as_str() },
+                })
+            })
+            .collect::<Vec<_>>(),
+    )
+    .unwrap_or_else(|_| "[]".into());
+    update_command_draft_controls(
+        window.get_command_draft_visible(),
+        window.get_session_active(),
+        window.get_active_session_private(),
+        window.get_command_draft_name().as_str(),
+        window.get_command_draft_text().as_str(),
+        window.get_command_draft_group().as_str(),
+        window.get_command_draft_tags().as_str(),
+        window.get_command_draft_query().as_str(),
+        window.get_command_draft_status().as_str(),
+        window.get_command_draft_preview().as_str(),
+        window.get_command_draft_preview_valid(),
+        window.get_command_draft_has_secret(),
+        window.get_command_draft_secrets_revealed(),
+        window.get_command_draft_raw_accepted(),
+        &snippets_json,
+        &parameters_json,
     );
 }

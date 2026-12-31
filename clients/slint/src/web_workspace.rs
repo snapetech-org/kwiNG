@@ -616,7 +616,7 @@ fn refresh_tabs(window: &MainWindow, workspace: &BrowserWorkspace) {
             "".into()
         });
         window.set_privilege_boundary(connected && tab.terminal.context.boundary());
-        window.set_active_session_private(tab.private_session);
+        crate::set_active_session_privacy(window, tab.private_session);
     }
     window.set_active_workspace_tab_index(workspace.active_index() as i32);
     window.set_workspace_can_move_left(workspace.active_index() > 0);
@@ -694,7 +694,7 @@ fn show_active_tab(window: &MainWindow, tab: &mut BrowserTab) {
     tab.remote_text_preview_content.clear();
     tab.remote_text_preview_original.clear();
     window.set_session_title(tab.title.clone().into());
-    window.set_active_session_private(tab.private_session);
+    crate::set_active_session_privacy(window, tab.private_session);
     sync_browser_transfer_queue(window, tab);
     window.set_connecting(tab.state == BrowserState::Connecting || tab.authentication.is_some());
     window.set_session_active(tab.state == BrowserState::Running);
@@ -3772,7 +3772,7 @@ pub fn run(window: &MainWindow) -> slint::Timer {
             return;
         }
         tab.private_session = private;
-        window.set_active_session_private(private);
+        crate::set_active_session_privacy(&window, private);
         window.set_status(if private {
             "Private session enabled. Existing saved host keys are unchanged.".into()
         } else {
@@ -3925,7 +3925,7 @@ pub fn run(window: &MainWindow) -> slint::Timer {
             let mut active = active.borrow_mut();
             window.set_connecting(active.state == BrowserState::Connecting);
             window.set_session_active(active.state == BrowserState::Running);
-            window.set_active_session_private(active.private_session);
+            crate::set_active_session_privacy(&window, active.private_session);
             if active_changed {
                 window.set_session_title(active.title.clone().into());
                 window.set_history_offset(

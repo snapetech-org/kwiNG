@@ -170,6 +170,20 @@ export struct WorkspaceAction {
     unavailable-reason: string,
 }
 
+export struct CommandSnippet {
+    name: string,
+    text: string,
+    group: string,
+    tags: string,
+}
+
+export struct DraftParameter {
+    name: string,
+    kind: string,
+    choices: string,
+    value: string,
+}
+
 export struct RemoteFileEntry {
     name: string,
     path: string,
@@ -457,6 +471,40 @@ export component MainWindow inherits Window {
     in-out property <bool> workspace-actions-empty: true;
     callback refresh-action-items(string);
     callback run-workspace-action(string);
+    in-out property <bool> command-draft-visible: false;
+    in-out property <string> command-draft-name: "";
+    in-out property <string> command-draft-group: "";
+    in-out property <string> command-draft-tags: "";
+    in-out property <string> command-draft-text: "";
+    in-out property <string> command-draft-query: "";
+    in-out property <length> command-draft-scroll-y: 0px;
+    in-out property <string> command-draft-status: "";
+    in-out property <string> command-draft-delete-pending: "";
+    in-out property <[CommandSnippet]> command-snippets: [];
+    in-out property <[DraftParameter]> command-draft-parameters: [];
+    in-out property <bool> command-draft-raw-accepted: false;
+    in-out property <string> command-draft-preview: "";
+    in-out property <bool> command-draft-preview-valid: false;
+    in-out property <bool> command-draft-has-secret: false;
+    in-out property <bool> command-draft-secrets-revealed: false;
+    callback refresh-command-snippets(string);
+    callback edit-command-draft(string, string, string, string);
+    callback accept-command-draft-raw(bool);
+    callback reveal-command-draft-secrets(bool);
+    callback set-command-draft-status(string);
+    callback load-command-snippet(string);
+    callback save-command-snippet(string, string, string, string);
+    callback remove-command-snippet(string);
+    callback review-command-draft();
+    callback update-command-parameter(int, string);
+    callback paste-command-draft();
+    callback close-command-draft();
+    public function open-command-draft() {
+        if (!root.modal-active) {
+            root.command-draft-visible = true;
+            root.refresh-command-snippets(root.command-draft-query);
+        }
+    }
     in-out property <bool> settings-visible: false;
     in-out property <string> settings-search-query: "";
     in-out property <length> settings-scroll-y: 0px;
@@ -1125,7 +1173,11 @@ export component MainWindow inherits Window {
     callback cancel-ssh-authentication();
     callback disconnect-session();
     out property <bool> disconnect-review: false;
-    private property <bool> modal-active: root.elevation-visible || root.settings-visible || root.action-palette-visible || root.connection-panel-visible || root.remote-files-visible || root.remote-files-delete-review-visible || root.remote-files-transfer-review-visible || root.remote-files-transfer-queue-visible || root.remote-files-transfer-queue-discard-review-visible || root.disconnect-review || root.close-tab-review-visible || root.window-close-review-visible || root.terminal-paste-review-visible || root.workspace-recovery-visible || root.review-visible || root.link-review-visible || root.authentication-prompt-visible;
+    private property <bool> modal-active: root.elevation-visible || root.settings-visible || root.action-palette-visible || root.command-draft-visible || root.connection-panel-visible || root.remote-files-visible || root.remote-files-delete-review-visible || root.remote-files-transfer-review-visible || root.remote-files-transfer-queue-visible || root.remote-files-transfer-queue-discard-review-visible || root.disconnect-review || root.close-tab-review-visible || root.window-close-review-visible || root.terminal-paste-review-visible || root.workspace-recovery-visible || root.review-visible || root.link-review-visible || root.authentication-prompt-visible;
+
+    changed command-draft-text => {
+        if (root.command-draft-visible) { root.review-command-draft(); }
+    }
 
     public function open-action-palette() {
         if (!root.modal-active) { root.action-palette-visible = true; }
@@ -1243,6 +1295,13 @@ export component MainWindow inherits Window {
                         accessible-label: @tr("Open appearance settings");
                         enabled: !root.modal-active;
                         clicked => { root.settings-visible = true; }
+                    }
+                    Button {
+                        text: @tr("Snippets");
+                        accessible-id: "command-snippets-open";
+                        accessible-label: @tr("Open saved command snippets and reviewed draft");
+                        enabled: !root.modal-active;
+                        clicked => { root.open-command-draft(); }
                     }
                     if root.session-active: Button {
                         enabled: !root.modal-active && !root.elevation-private;
@@ -2485,6 +2544,235 @@ export component MainWindow inherits Window {
                             root.terminal-paste-text = "";
                             root.confirm-terminal-paste();
                         }
+                    }
+                }
+            }
+        }
+    }
+
+    command-draft-panel := FocusScope {
+        visible: root.command-draft-visible;
+        enabled: root.command-draft-visible;
+        changed visible => {
+            if (self.visible) { command-draft-search.focus(); }
+        }
+        key-pressed(event) => {
+            if (event.text == Key.Escape) { root.close-command-draft(); accept }
+            else { reject }
+        }
+        Rectangle {
+            background: root.modal-scrim;
+            TouchArea { clicked => { root.close-command-draft(); } }
+        }
+        Rectangle {
+            width: min(680px, root.width - 24px);
+            height: min(620px, root.height - 24px);
+            x: (root.width - self.width) / 2;
+            y: (root.height - self.height) / 2;
+            background: root.raised-background;
+            border-color: root.border-color;
+            border-width: 1px;
+            border-radius: 9px;
+            accessible-role: region;
+            accessible-label: @tr("Saved command snippets and reviewed draft");
+            VerticalLayout {
+                padding: 14px;
+                spacing: 8px;
+                HorizontalLayout {
+                    Text {
+                        text: @tr("Command snippets");
+                        color: root.primary-text;
+                        font-size: 18px;
+                        font-weight: 700;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                    }
+                    Button {
+                        text: @tr("Close");
+                        accessible-id: "command-draft-close";
+                        clicked => { root.close-command-draft(); }
+                    }
+                }
+                command-draft-search := LineEdit {
+                    text <=> root.command-draft-query;
+                    placeholder-text: @tr("Search saved snippets by name, group or tag");
+                    accessible-id: "command-snippet-search";
+                    accessible-label: @tr("Search saved snippets by name, group or tag");
+                    edited(text) => { root.refresh-command-snippets(text); }
+                }
+                ScrollView {
+                    height: 92px;
+                    vertical-scrollbar-policy: ScrollBarPolicy.as-needed;
+                    horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+                    VerticalLayout {
+                        spacing: 4px;
+                        if root.command-snippets.length == 0: Text {
+                            text: root.command-draft-query.is-empty
+                                ? @tr("No saved snippets yet. Enter a name and command below to save one.")
+                                : @tr("No saved snippets match this search.");
+                            color: root.secondary-text;
+                            wrap: word-wrap;
+                        }
+                        for snippet in root.command-snippets: Rectangle {
+                            height: 34px;
+                            border-color: root.border-color;
+                            border-width: 1px;
+                            border-radius: 4px;
+                            background: root.panel-background;
+                            HorizontalLayout {
+                                padding-left: 6px;
+                                padding-right: 6px;
+                                spacing: 6px;
+                                Button {
+                                    horizontal-stretch: 1;
+                                    text: snippet.group.is-empty
+                                        ? snippet.name
+                                        : snippet.name + " · " + snippet.group;
+                                    accessible-id: "command-snippet-load-" + snippet.name;
+                                    accessible-label: @tr("Load saved snippet {}", snippet.name);
+                                    clicked => { root.load-command-snippet(snippet.name); }
+                                }
+                                Button {
+                                    text: root.command-draft-delete-pending == snippet.name
+                                        ? @tr("Confirm") : "×";
+                                    accessible-label: root.command-draft-delete-pending == snippet.name
+                                        ? @tr("Confirm removal of saved snippet {}", snippet.name)
+                                        : @tr("Remove saved snippet {}", snippet.name);
+                                    clicked => { root.remove-command-snippet(snippet.name); }
+                                }
+                            }
+                        }
+                    }
+                }
+                ScrollView {
+                    min-height: 0px;
+                    vertical-stretch: 1;
+                    content-y <=> root.command-draft-scroll-y;
+                    vertical-scrollbar-policy: ScrollBarPolicy.as-needed;
+                    horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+                    VerticalLayout {
+                        spacing: 7px;
+                        HorizontalLayout {
+                            spacing: 6px;
+                            LineEdit {
+                                text <=> root.command-draft-name;
+                                placeholder-text: @tr("Snippet name");
+                                accessible-id: "command-snippet-name";
+                                accessible-label: @tr("Saved snippet name");
+                            }
+                            LineEdit {
+                                text <=> root.command-draft-group;
+                                placeholder-text: @tr("Group (optional)");
+                                accessible-id: "command-snippet-group";
+                                accessible-label: @tr("Snippet group, optional");
+                            }
+                        }
+                        LineEdit {
+                            text <=> root.command-draft-tags;
+                            placeholder-text: @tr("Tags separated by commas (optional)");
+                            accessible-id: "command-snippet-tags";
+                            accessible-label: @tr("Snippet tags, separated by commas");
+                        }
+                        TextEdit {
+                            text <=> root.command-draft-text;
+                            height: 105px;
+                            accessible-id: "command-draft-editor";
+                            accessible-label: @tr("Command or command template");
+                        }
+                        ScrollView {
+                            height: min(134px, root.height / 4);
+                            vertical-scrollbar-policy: ScrollBarPolicy.as-needed;
+                            horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+                            VerticalLayout {
+                                spacing: 5px;
+                                for parameter[index] in root.command-draft-parameters: HorizontalLayout {
+                                    spacing: 7px;
+                                    Text {
+                                        width: 118px;
+                                        text: parameter.name + " · " + parameter.kind;
+                                        color: root.secondary-text;
+                                        vertical-alignment: center;
+                                        overflow: elide;
+                                    }
+                                    LineEdit {
+                                        horizontal-stretch: 1;
+                                        text: parameter.value;
+                                        input-type: parameter.kind == "secret" ? password : text;
+                                        placeholder-text: parameter.kind == "choice"
+                                            ? @tr("Choose one: {}", parameter.choices)
+                                            : @tr("Enter a single-line value");
+                                        accessible-id: "command-draft-parameter-" + parameter.name;
+                                        accessible-label: parameter.kind == "secret"
+                                            ? @tr("Secret value for {}. It is not saved.", parameter.name)
+                                            : @tr("Value for {} ({})", parameter.name, parameter.kind);
+                                        edited(value) => { root.update-command-parameter(index, value); }
+                                    }
+                                }
+                            }
+                        }
+                        CheckBox {
+                            text: @tr("Allow raw placeholder values");
+                            checked <=> root.command-draft-raw-accepted;
+                            accessible-id: "command-draft-raw-accepted";
+                            accessible-label: @tr("Allow raw values without shell quoting");
+                            changed checked => { root.review-command-draft(); }
+                        }
+                        CheckBox {
+                            text: @tr("Reveal secret values in the reviewed command");
+                            checked <=> root.command-draft-secrets-revealed;
+                            enabled: root.command-draft-has-secret && root.active-session-private;
+                            accessible-id: "command-draft-secrets-revealed";
+                            accessible-label: @tr("Reveal secret values only in a private terminal session");
+                            changed checked => { root.reveal-command-draft-secrets(root.command-draft-secrets-revealed); }
+                        }
+                        TextEdit {
+                            text: root.command-draft-preview;
+                            read-only: true;
+                            height: 92px;
+                            accessible-id: "command-draft-preview";
+                            accessible-label: @tr("Exact command text for review before paste");
+                        }
+                        Text {
+                            text: root.command-draft-status;
+                            color: root.command-draft-preview-valid ? root.success-color : root.secondary-text;
+                            wrap: word-wrap;
+                            max-height: 38px;
+                            accessible-role: text;
+                            accessible-label: root.command-draft-status;
+                        }
+                        Text {
+                            text: @tr("Values use POSIX single-word quoting except integers, ports, PowerShell strings and explicitly accepted raw text. This does not validate surrounding command syntax. Pasting never presses Enter.");
+                            color: root.subtle-text;
+                            font-size: 11px;
+                            wrap: word-wrap;
+                        }
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 7px;
+                    Button {
+                        text: @tr("Save / Replace");
+                        accessible-id: "command-snippet-save";
+                        clicked => {
+                            root.save-command-snippet(
+                                root.command-draft-name,
+                                root.command-draft-text,
+                                root.command-draft-group,
+                                root.command-draft-tags,
+                            );
+                        }
+                    }
+                    Button {
+                        text: @tr("Review template");
+                        accessible-id: "command-draft-review";
+                        clicked => { root.review-command-draft(); }
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                    Button {
+                        text: @tr("Paste reviewed text");
+                        enabled: root.command-draft-preview-valid && root.session-active;
+                        accessible-id: "command-draft-paste";
+                        clicked => { root.paste-command-draft(); }
                     }
                 }
             }

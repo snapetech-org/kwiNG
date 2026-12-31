@@ -156,6 +156,28 @@ the current settings and copy the JSON to another Slint client. Imported and
 saved settings profiles are limited to 4 KiB and reject unknown fields. The app
 applies all preferences together after one successful local save.
 
+## Command snippets
+
+Open **Snippets** in the toolbar or choose **Saved command snippets** from
+**Actions**. Save reusable command text with an optional group and comma
+separated tags, then search by name, group or tag. Snippets stay in app-private
+configuration storage or browser local storage, with a 1 MiB file limit and a
+256-snippet limit.
+
+Templates accept `{{name}}` or typed placeholders such as `{{path}}`,
+`{{host:host}}`, `{{count:int}}`, `{{port:port}}`,
+`{{shell:powershell}}`, `{{mode:choice:check|apply}}`, and
+`{{token:secret}}`. Values must be single-line. Shell arguments use POSIX
+single-word quoting, PowerShell values use PowerShell single quotes, numeric
+types are validated, and raw values require a separate opt-in. Secret fields
+are masked, require a private session and a separate reveal action before the
+exact command can be reviewed, are blocked from **Copy Only**, and are never
+saved with a snippet; enter them for each reviewed draft. Read the exact
+preview before choosing **Paste reviewed text**. The client does not add Enter,
+and its shared paste review still applies to long or risky text. Hiding revealed
+values or leaving the private session clears the secret input and preview.
+Quoting does not validate the rest of a command or its options.
+
 ## Session tabs
 
 Native desktop, Android and iOS builds can keep several local or SSH sessions

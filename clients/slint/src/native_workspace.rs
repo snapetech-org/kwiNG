@@ -2901,7 +2901,7 @@ fn run_with_layout(
             window.set_status(format!("Could not change session privacy: {error}").into());
             return;
         }
-        window.set_active_session_private(private);
+        crate::set_active_session_privacy(&window, private);
         if private {
             window.set_status(
                 "Private session enabled. New recovery details will not be saved; existing saved SSH details are unchanged.".into(),
@@ -3776,7 +3776,7 @@ fn refresh_tabs(window: &MainWindow, workspace: &mut NativeWorkspace) {
     });
     window.set_privilege_boundary(active.connected() && active.terminal.context.boundary());
     window.set_elevation_private(active.terminal.context.requested());
-    window.set_active_session_private(active.private_session);
+    crate::set_active_session_privacy(window, active.private_session);
     refresh_transfer_queue(window, workspace.active());
     window.set_active_workspace_tab_index(workspace.active_index() as i32);
     window.set_workspace_can_move_left(workspace.active_index() > 0);
