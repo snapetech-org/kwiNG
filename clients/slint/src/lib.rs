@@ -1461,6 +1461,7 @@ fn install_action_callbacks(window: &MainWindow) {
                 }
             }
             "workspace.pane.equalize" => window.invoke_equalize_workspace_panes(),
+            "workspace.pane.maximize" => window.invoke_toggle_workspace_pane_maximize(),
             "workspace.layout.manage" => window.set_settings_visible(true),
             "workspace.window.new" => window.invoke_new_workspace_window(),
             "workspace.window-set.manage" => window.set_settings_visible(true),
@@ -2148,12 +2149,22 @@ mod accessibility_tests {
             ("Split pane down", "workspace-pane-split-down"),
             ("Close focused pane", "workspace-pane-close"),
             ("Equalize pane sizes", "workspace-pane-equalize"),
+            ("Maximize focused pane", "workspace-pane-maximize"),
         ] {
             let control = ElementHandle::find_by_accessible_label(&window, label)
                 .next()
                 .unwrap_or_else(|| panic!("workspace control {label}"));
             assert_eq!(control.accessible_id().unwrap().as_str(), accessible_id);
         }
+
+        window.set_workspace_pane_maximized(true);
+        let restore = ElementHandle::find_by_accessible_label(&window, "Restore pane layout")
+            .next()
+            .expect("pane restore control");
+        assert_eq!(
+            restore.accessible_id().unwrap().as_str(),
+            "workspace-pane-maximize"
+        );
     }
 
     #[test]

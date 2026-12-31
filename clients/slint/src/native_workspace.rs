@@ -444,6 +444,7 @@ pub struct NativeWorkspace {
     tabs: Vec<NativeTab>,
     recently_closed: VecDeque<NativeTab>,
     pane_layout: crate::pane_layout::PaneLayout,
+    maximized_layout: Option<crate::pane_layout::PaneLayout>,
     active: usize,
     next_id: i32,
     theme: String,
@@ -460,6 +461,7 @@ impl NativeWorkspace {
             tabs: vec![NativeTab::new(1, title, transport, size, &theme)],
             recently_closed: VecDeque::new(),
             pane_layout: crate::pane_layout::PaneLayout::new(1),
+            maximized_layout: None,
             active: 0,
             next_id: 2,
             theme,
@@ -537,6 +539,7 @@ impl NativeWorkspace {
         if self.pane_layout.contains(id) {
             self.pane_layout.focus(id);
         } else {
+            self.maximized_layout = None;
             self.pane_layout.show_single(id);
         }
         true
@@ -563,6 +566,7 @@ impl NativeWorkspace {
         transport: Option<Box<dyn SessionTransport>>,
         size: (u16, u16),
     ) -> i32 {
+        self.maximized_layout = None;
         let id = self.allocate_tab_id();
         self.tabs
             .push(NativeTab::new(id, title, transport, size, &self.theme));
@@ -576,7 +580,12 @@ impl NativeWorkspace {
     }
 
     pub fn can_split_pane(&self) -> bool {
-        self.pane_ids().len() < 4
+        self.maximized_layout
+            .as_ref()
+            .unwrap_or(&self.pane_layout)
+            .pane_ids()
+            .len()
+            < 4
     }
 
     pub fn pane_placements(&self) -> Vec<(i32, crate::pane_layout::Rect)> {
@@ -592,7 +601,25 @@ impl NativeWorkspace {
     }
 
     pub fn layout_template(&self) -> (PaneTemplate, usize) {
-        (self.pane_layout.template(), self.pane_layout.active_index())
+        let layout = self.maximized_layout.as_ref().unwrap_or(&self.pane_layout);
+        (layout.template(), layout.active_index())
+    }
+
+    pub fn is_pane_maximized(&self) -> bool {
+        self.maximized_layout.is_some()
+    }
+
+    pub fn toggle_pane_maximize(&mut self) -> bool {
+        if let Some(layout) = self.maximized_layout.take() {
+            self.pane_layout = layout;
+            return true;
+        }
+        if self.pane_layout.pane_ids().len() < 2 {
+            return false;
+        }
+        self.maximized_layout = Some(self.pane_layout.clone());
+        self.pane_layout.show_single(self.active_id());
+        true
     }
 
     pub fn restore_layout(
@@ -619,6 +646,7 @@ impl NativeWorkspace {
             .zip(ids)
             .map(|((title, transport), id)| NativeTab::new(id, title, transport, size, &theme))
             .collect::<Vec<_>>();
+        self.maximized_layout = None;
         self.tabs.extend(restored);
         self.pane_layout = layout;
         self.active = self
@@ -648,6 +676,7 @@ impl NativeWorkspace {
         }
         self.tabs.clear();
         self.recently_closed.clear();
+        self.maximized_layout = None;
         self.next_id = 1;
         self.active = 0;
         self.pane_layout = crate::pane_layout::PaneLayout::new(1);
@@ -661,6 +690,9 @@ impl NativeWorkspace {
         size: (u16, u16),
         orientation: Orientation,
     ) -> Option<i32> {
+        if let Some(layout) = self.maximized_layout.take() {
+            self.pane_layout = layout;
+        }
         if self.pane_layout.pane_ids().len() >= 4 {
             return None;
         }
@@ -713,6 +745,7 @@ impl NativeWorkspace {
         let Some(mut tab) = self.recently_closed.pop_front() else {
             return false;
         };
+        self.maximized_layout = None;
         tab.previous_size = (0, 0);
         tab.previous_state = None;
         self.pane_layout.show_single(tab.id);
@@ -727,6 +760,9 @@ impl NativeWorkspace {
         let Some(index) = self.tabs.iter().position(|tab| tab.id == id) else {
             return false;
         };
+        if let Some(layout) = self.maximized_layout.take() {
+            self.pane_layout = layout;
+        }
         if self.tabs.len() == 1 {
             let tab = self.tabs.remove(0);
             self.retain_closed_tab(tab);
@@ -2385,6 +2421,28 @@ fn run_with_layout(
         }
         refresh_tabs(&window, &mut workspace);
         window.set_status(crate::appearance::translate("Equalized pane sizes.").into());
+    });
+
+    let maximize_workspace = Rc::clone(&workspace);
+    let maximize_window = window.as_weak();
+    window.on_toggle_workspace_pane_maximize(move || {
+        let Some(window) = maximize_window.upgrade() else {
+            return;
+        };
+        if window.get_connecting() {
+            return;
+        }
+        let mut workspace = maximize_workspace.borrow_mut();
+        if !workspace.toggle_pane_maximize() {
+            return;
+        }
+        let message = if workspace.is_pane_maximized() {
+            "Maximized the focused pane."
+        } else {
+            "Restored the pane layout."
+        };
+        refresh_tabs(&window, &mut workspace);
+        window.set_status(crate::appearance::translate(message).into());
     });
 
     let drag_workspace = Rc::clone(&workspace);
@@ -4193,6 +4251,7 @@ fn refresh_transfer_queue_for_transport(window: &MainWindow, transport: &dyn Ses
 }
 
 fn refresh_workspace_panes(window: &MainWindow, workspace: &mut NativeWorkspace) {
+    window.set_workspace_pane_maximized(workspace.is_pane_maximized());
     let placements = workspace.pane_placements();
     let dividers = workspace
         .pane_dividers()
@@ -4446,5 +4505,34 @@ mod tests {
         assert!(workspace.close_tab(first, (24, 80)));
         assert_eq!(workspace.pane_ids(), vec![second]);
         assert_eq!(workspace.active_id(), second);
+    }
+
+    #[test]
+    fn maximizing_a_pane_preserves_layout_for_restore_and_close() {
+        let mut workspace = workspace_with_transport(None);
+        let first = workspace.active_id();
+        let second = workspace
+            .split_active("Second pane".into(), None, (24, 80), Orientation::Vertical)
+            .expect("split active pane");
+        let (saved_template, saved_active) = workspace.layout_template();
+
+        assert!(workspace.toggle_pane_maximize());
+        assert!(workspace.is_pane_maximized());
+        assert_eq!(workspace.pane_ids(), vec![second]);
+        assert_eq!(
+            workspace.layout_template(),
+            (saved_template.clone(), saved_active)
+        );
+        assert!(workspace.can_split_pane());
+
+        assert!(workspace.toggle_pane_maximize());
+        assert!(!workspace.is_pane_maximized());
+        assert_eq!(workspace.pane_ids(), vec![first, second]);
+
+        assert!(workspace.toggle_pane_maximize());
+        assert!(workspace.close_tab(second, (24, 80)));
+        assert!(!workspace.is_pane_maximized());
+        assert_eq!(workspace.pane_ids(), vec![first]);
+        assert_eq!(workspace.active_id(), first);
     }
 }

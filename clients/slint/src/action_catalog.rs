@@ -354,6 +354,13 @@ const ACTIONS: &[ActionDefinition] = &[
         search_terms: "balance panes equal size layout split",
     },
     ActionDefinition {
+        id: "workspace.pane.maximize",
+        label: "Maximize or restore focused pane",
+        description: "Show the focused pane by itself, or restore the previous split layout.",
+        shortcut: "",
+        search_terms: "maximize expand full screen pane zoom restore split layout",
+    },
+    ActionDefinition {
         id: "workspace.layout.manage",
         label: "Manage saved pane layouts",
         description: "Save the current split, or open a saved split as fresh sessions.",
@@ -410,6 +417,7 @@ struct ActionContext {
     workspace_can_move_right: bool,
     workspace_can_restore: bool,
     workspace_can_split: bool,
+    workspace_pane_maximized: bool,
     workspace_windows_supported: bool,
     workspace_tab_count: usize,
     workspace_pane_count: usize,
@@ -443,6 +451,7 @@ impl ActionContext {
             workspace_can_move_right: window.get_workspace_can_move_right(),
             workspace_can_restore: window.get_workspace_can_restore(),
             workspace_can_split: window.get_workspace_can_split(),
+            workspace_pane_maximized: window.get_workspace_pane_maximized(),
             workspace_windows_supported: window.get_workspace_windows_supported(),
             workspace_tab_count: window.get_workspace_tabs().row_count(),
             workspace_pane_count: window.get_workspace_panes().row_count(),
@@ -687,6 +696,23 @@ impl ActionContext {
                     "The workspace already has four visible panes."
                 },
             ),
+            "workspace.pane.maximize" => {
+                let available = self.workspace_tabs_supported
+                    && (self.workspace_pane_count > 1 || self.workspace_pane_maximized)
+                    && !self.connecting;
+                (
+                    available,
+                    if !self.workspace_tabs_supported {
+                        "Session tabs are unavailable on this platform."
+                    } else if self.connecting {
+                        "Wait for the current connection attempt to finish."
+                    } else if available {
+                        ""
+                    } else {
+                        "Split a terminal pane first."
+                    },
+                )
+            }
             "workspace.pane.focus-left"
             | "workspace.pane.focus-right"
             | "workspace.pane.focus-up"
@@ -1375,6 +1401,15 @@ mod tests {
         assert!(search_with_context("expand current pane horizontally", split)[0].enabled);
         assert!(search_with_context("close focused pane", split)[0].enabled);
         assert!(search_with_context("equalize pane sizes", split)[0].enabled);
+        assert!(search_with_context("maximize focused pane", split)[0].enabled);
+        assert!(!search_with_context("maximize focused pane", single)[0].enabled);
+
+        let maximized = ActionContext {
+            workspace_pane_count: 1,
+            workspace_pane_maximized: true,
+            ..single
+        };
+        assert!(search_with_context("maximize focused pane", maximized)[0].enabled);
 
         let full = ActionContext {
             workspace_can_split: false,

@@ -322,6 +322,7 @@ struct BrowserWorkspace {
     tabs: Vec<Rc<RefCell<BrowserTab>>>,
     recently_closed: VecDeque<Rc<RefCell<BrowserTab>>>,
     pane_layout: crate::pane_layout::PaneLayout,
+    maximized_layout: Option<crate::pane_layout::PaneLayout>,
     active: usize,
     next_id: i32,
     theme: String,
@@ -338,6 +339,7 @@ impl BrowserWorkspace {
             )))],
             recently_closed: VecDeque::new(),
             pane_layout: crate::pane_layout::PaneLayout::new(1),
+            maximized_layout: None,
             active: 0,
             next_id: 2,
             theme,
@@ -372,6 +374,7 @@ impl BrowserWorkspace {
         if self.pane_layout.contains(id) {
             self.pane_layout.focus(id);
         } else {
+            self.maximized_layout = None;
             self.pane_layout.show_single(id);
         }
         true
@@ -399,6 +402,7 @@ impl BrowserWorkspace {
     }
 
     fn create_tab(&mut self, size: (u16, u16)) {
+        self.maximized_layout = None;
         let id = self.allocate_tab_id();
         self.tabs.push(Rc::new(RefCell::new(BrowserTab::new(
             id,
@@ -415,7 +419,10 @@ impl BrowserWorkspace {
     }
 
     fn can_split_pane(&self) -> bool {
-        self.pane_ids().len() < 4
+        match &self.maximized_layout {
+            Some(layout) => layout.pane_ids().len() < 4,
+            None => self.pane_ids().len() < 4,
+        }
     }
 
     fn pane_placements(&self) -> Vec<(i32, crate::pane_layout::Rect)> {
@@ -431,7 +438,25 @@ impl BrowserWorkspace {
     }
 
     fn layout_template(&self) -> (PaneTemplate, usize) {
-        (self.pane_layout.template(), self.pane_layout.active_index())
+        let layout = self.maximized_layout.as_ref().unwrap_or(&self.pane_layout);
+        (layout.template(), layout.active_index())
+    }
+
+    fn is_pane_maximized(&self) -> bool {
+        self.maximized_layout.is_some()
+    }
+
+    fn toggle_pane_maximize(&mut self) -> bool {
+        if let Some(layout) = self.maximized_layout.take() {
+            self.pane_layout = layout;
+            return true;
+        }
+        if self.pane_layout.pane_ids().len() < 2 {
+            return false;
+        }
+        self.maximized_layout = Some(self.pane_layout.clone());
+        self.pane_layout.show_single(self.active_id());
+        true
     }
 
     fn restore_layout(
@@ -461,6 +486,7 @@ impl BrowserWorkspace {
                 &self.theme,
             ))));
         }
+        self.maximized_layout = None;
         self.tabs.extend(restored);
         self.pane_layout = layout;
         self.active = self
@@ -472,6 +498,9 @@ impl BrowserWorkspace {
     }
 
     fn split_active(&mut self, size: (u16, u16), orientation: Orientation) -> Option<i32> {
+        if let Some(layout) = self.maximized_layout.take() {
+            self.pane_layout = layout;
+        }
         if self.pane_layout.pane_ids().len() >= 4 {
             return None;
         }
@@ -519,6 +548,7 @@ impl BrowserWorkspace {
         let Some(tab) = self.recently_closed.pop_front() else {
             return false;
         };
+        self.maximized_layout = None;
         self.pane_layout.show_single(tab.borrow().id);
         tab.borrow_mut().reported_size = None;
         self.tabs.push(tab);
@@ -530,6 +560,9 @@ impl BrowserWorkspace {
         let Some(index) = self.tabs.iter().position(|tab| tab.borrow().id == id) else {
             return false;
         };
+        if let Some(layout) = self.maximized_layout.take() {
+            self.pane_layout = layout;
+        }
         let tab = self.tabs.remove(index);
         {
             let mut tab_state = tab.borrow_mut();
@@ -634,6 +667,7 @@ fn refresh_tabs(window: &MainWindow, workspace: &BrowserWorkspace) {
 }
 
 fn refresh_workspace_panes(window: &MainWindow, workspace: &BrowserWorkspace) {
+    window.set_workspace_pane_maximized(workspace.is_pane_maximized());
     let placements = workspace.pane_placements();
     let dividers = workspace
         .pane_dividers()
@@ -3103,6 +3137,28 @@ pub fn run(window: &MainWindow) -> slint::Timer {
         }
         refresh_tabs(&window, &workspace);
         window.set_status(crate::appearance::translate("Equalized pane sizes.").into());
+    });
+
+    let maximize_workspace = Rc::clone(&workspace);
+    let maximize_window = window.as_weak();
+    window.on_toggle_workspace_pane_maximize(move || {
+        let Some(window) = maximize_window.upgrade() else {
+            return;
+        };
+        if window.get_connecting() {
+            return;
+        }
+        let mut workspace = maximize_workspace.borrow_mut();
+        if !workspace.toggle_pane_maximize() {
+            return;
+        }
+        let message = if workspace.is_pane_maximized() {
+            "Maximized the focused pane."
+        } else {
+            "Restored the pane layout."
+        };
+        refresh_tabs(&window, &workspace);
+        window.set_status(crate::appearance::translate(message).into());
     });
 
     let drag_workspace = Rc::clone(&workspace);

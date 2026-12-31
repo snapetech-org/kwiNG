@@ -651,6 +651,7 @@ export component MainWindow inherits Window {
     in-out property <bool> workspace-can-move-right: false;
     in-out property <bool> workspace-can-restore: false;
     in-out property <bool> workspace-can-split: false;
+    in-out property <bool> workspace-pane-maximized: false;
     in-out property <bool> workspace-windows-supported: false;
     in-out property <bool> remote-files-supported: false;
     in-out property <bool> remote-file-transfers-supported: false;
@@ -727,6 +728,7 @@ export component MainWindow inherits Window {
     callback focus-workspace-pane(int);
     callback resize-workspace-pane(int, float);
     callback equalize-workspace-panes();
+    callback toggle-workspace-pane-maximize();
     callback drag-workspace-divider(int, float);
     callback save-workspace-layout(string);
     callback restore-workspace-layout(string);
@@ -1255,6 +1257,7 @@ export component MainWindow inherits Window {
     changed workspace-can-move-right => { root.refresh-action-results(); }
     changed workspace-can-restore => { root.refresh-action-results(); }
     changed workspace-can-split => { root.refresh-action-results(); }
+    changed workspace-pane-maximized => { root.refresh-action-results(); }
     changed workspace-panes => { root.refresh-action-results(); }
 
     public function keep-session() {
@@ -1599,6 +1602,16 @@ export component MainWindow inherits Window {
                                     accessible-label: @tr("Equalize pane sizes");
                                     enabled: !root.modal-active && !root.connecting;
                                     clicked => { root.equalize-workspace-panes(); terminal-area.focus(); }
+                                }
+                                Button {
+                                    visible: root.workspace-panes.length > 1 || root.workspace-pane-maximized;
+                                    width: 34px;
+                                    text: "□";
+                                    accessible-id: "workspace-pane-maximize";
+                                    accessible-label: root.workspace-pane-maximized
+                                        ? @tr("Restore pane layout") : @tr("Maximize focused pane");
+                                    enabled: !root.modal-active && !root.connecting;
+                                    clicked => { root.toggle-workspace-pane-maximize(); terminal-area.focus(); }
                                 }
                                 Button {
                                     visible: root.workspace-windows-supported;
