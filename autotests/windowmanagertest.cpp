@@ -1295,6 +1295,14 @@ void WindowManagerTest::workflowDialogs()
         if(item.first==QLatin1String("sessionShareAction")) QVERIFY(window->findChild<QObject *>(QStringLiteral("sessionSharingService")));
         if(item.first==QLatin1String("managedTunnelAction")) QVERIFY(window->findChild<QObject *>(QStringLiteral("managedTunnelService")));
         QTRY_VERIFY(dialog->property("visible").toBool());
+        if(item.first==QLatin1String("outputWatchesAction")){
+            auto *watchAction=dialog->findChild<QObject *>(QStringLiteral("outputWatchAction"));
+            QVERIFY(watchAction);
+            QCOMPARE(watchAction->property("count").toInt(),4);
+            QVERIFY(dialog->findChild<QObject *>(QStringLiteral("outputWatchActionTemplate")));
+            QVERIFY(dialog->findChild<QObject *>(QStringLiteral("outputWatchVariableName")));
+            QVERIFY(dialog->findChild<QObject *>(QStringLiteral("outputWatchStopProcessing")));
+        }
         if (item.first == QLatin1String("groupInputAction")) {
             QVERIFY(dialog->findChild<QObject *>(QStringLiteral("groupSubmitButton")));
             auto *review = dialog->findChild<QObject *>(QStringLiteral("groupSubmitReview"));

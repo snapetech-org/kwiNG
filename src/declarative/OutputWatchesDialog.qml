@@ -20,6 +20,13 @@ Controls.Dialog {
     property string selectedId: ""
     readonly property bool regexMode: watchType.currentIndex === 1
     readonly property var selectedRule: rules.find(rule => rule.id === selectedId)
+    readonly property int selectedIndex: rules.findIndex(rule => rule.id === selectedId)
+    readonly property var actionOptions: [
+        { label: KI18n.i18nc("@item", "Post attention notification"), value: "notify" },
+        { label: KI18n.i18nc("@item", "Set pane title"), value: "set-title" },
+        { label: KI18n.i18nc("@item", "Set tab status"), value: "set-status" },
+        { label: KI18n.i18nc("@item", "Set session variable"), value: "set-variable" }
+    ]
     modal: true
     anchors.centerIn: parent
     width: Math.min(parent.width - Kirigami.Units.largeSpacing * 2, Kirigami.Units.gridUnit * 39)
@@ -48,6 +55,8 @@ Controls.Dialog {
         if (nameField.text.trim().length === 0) return KI18n.i18nc("@info:accessibility", "Enter a name for the watch.");
         if (phraseField.text.length === 0) return KI18n.i18nc("@info:accessibility", "Enter a phrase to watch for.");
         if (regexMode && !target.validRegexOutputPattern(phraseField.text)) return KI18n.i18nc("@info:accessibility", "Enter a valid bounded regular expression pattern.");
+        if (!target.validOutputWatchAction(actionMode.currentValue, actionValue.text, variableNameField.text))
+            return KI18n.i18nc("@info:accessibility", "Check the action template and variable name.");
         if (rules.length >= 8) return KI18n.i18nc("@info:accessibility", "This pane already has the maximum of eight watches.");
         return "";
     }
@@ -74,6 +83,12 @@ Controls.Dialog {
         conditionMode.currentIndex = terms.length <= 1 ? 0 : recipe.mode === "all" ? 2 : recipe.mode === "ordered" ? 3 : 1;
         extraTerms.text = terms.slice(1).join("\n");
         repeatWatch.checked = recipe.repeat;
+        const action = recipe.action ?? ({ type: "notify", valueTemplate: "", variableName: "", stopProcessing: false });
+        const actionIndex = dialog.actionOptions.findIndex(option => option.value === action.type);
+        actionMode.currentIndex = actionIndex >= 0 ? actionIndex : 0;
+        actionValue.text = action.valueTemplate ?? "";
+        variableNameField.text = action.variableName ?? "";
+        stopProcessing.checked = action.stopProcessing ?? false;
         testField.clear();
         message = KI18n.i18nc("@info", "Recipe loaded for review. It is not armed.");
     }
@@ -82,8 +97,10 @@ Controls.Dialog {
         const name = nameField.text.trim();
         const revision = reviewedRecipe?.name === name ? reviewedRecipe.revision : "";
         const ok = regexMode
-            ? target.saveRegexWatchRecipe(name, phraseField.text, repeatWatch.checked, revision)
-            : target.saveComposedOutputWatchRecipe(name, selectedTerms(), condition(), repeatWatch.checked, revision);
+            ? target.saveConfiguredRegexWatchRecipe(name, phraseField.text, repeatWatch.checked, actionMode.currentValue,
+                actionValue.text, variableNameField.text, stopProcessing.checked, revision)
+            : target.saveConfiguredComposedOutputWatchRecipe(name, selectedTerms(), condition(), repeatWatch.checked,
+                actionMode.currentValue, actionValue.text, variableNameField.text, stopProcessing.checked, revision);
         if (ok) refreshRecipes();
         message = ok ? KI18n.i18nc("@info", "Recipe saved locally. No watch was armed.")
             : KI18n.i18nc("@info", "Could not save. Check the phrase and name; refresh and review any existing recipe before updating it.");
@@ -99,6 +116,10 @@ Controls.Dialog {
         extraTerms.clear();
         testField.clear();
         repeatWatch.checked = false;
+        actionMode.currentIndex = 0;
+        actionValue.clear();
+        variableNameField.clear();
+        stopProcessing.checked = false;
         refresh();
         refreshRecipes();
     }
@@ -115,6 +136,10 @@ Controls.Dialog {
         conditionMode.currentIndex = 0;
         extraTerms.clear();
         testField.clear();
+        actionMode.currentIndex = 0;
+        actionValue.clear();
+        variableNameField.clear();
+        stopProcessing.checked = false;
         message = "";
     }
     Connections {
@@ -133,7 +158,7 @@ Controls.Dialog {
         Controls.Label {
             Layout.fillWidth: true
             wrapMode: Text.WordWrap
-            text: KI18n.i18nc("@info", "Watch literal phrases in new incoming bytes, including echoed input, or use a bounded regular expression matched at line end (maximum 4 KiB per line, bounded engine steps, 64 checked lines per incoming batch). Overlong and over-budget lines are skipped and counted. Literal watches combine up to four terms using any, all, or ordered matching within 4 KiB. Watches only call attention; they never execute commands. Named recipes save patterns locally. Private mode removes active rules; never save secret phrases.")
+            text: KI18n.i18nc("@info", "Watch literal phrases in new incoming bytes, including echoed input, or use a bounded regular expression matched at line end (maximum 4 KiB per line, bounded engine steps, 64 checked lines per incoming batch). Rules can post an attention notification, set a pane title, set tab status, or set a session-local variable. Templates use {0} for the complete regex match and {1}–{9} for capture groups. Stop Processing skips lower-priority matches in the same incoming batch. Variables are visible in Session Details and clear on private mode or session end. Recipes store patterns and action text only, never sampled output.")
         }
         Controls.ScrollView {
             Layout.fillWidth: true
@@ -146,7 +171,8 @@ Controls.Dialog {
                 delegate: Controls.ItemDelegate {
                     id: ruleItem
                     Accessible.name: modelData.name
-                    Accessible.description: modelData.armed ? KI18n.i18nc("@info", "Armed") : KI18n.i18nc("@info", "Disarmed")
+                    Accessible.description: (modelData.armed ? KI18n.i18nc("@info", "Armed") : KI18n.i18nc("@info", "Disarmed"))
+                        + (modelData.stopProcessing ? " · " + KI18n.i18nc("@info", "Stops lower-priority actions in this batch") : "")
                     required property var modelData
                     width: ListView.view.width
                     highlighted: dialog.selectedId === modelData.id
@@ -157,6 +183,15 @@ Controls.Dialog {
                             textFormat: Text.PlainText
                             elide: Text.ElideRight
                             text: ruleItem.modelData.name
+                        }
+                        Controls.Label {
+                            Layout.fillWidth: true
+                            textFormat: Text.PlainText
+                            elide: Text.ElideRight
+                            text: ruleItem.modelData.action === "set-title" ? KI18n.i18nc("@info", "Set pane title")
+                                : ruleItem.modelData.action === "set-status" ? KI18n.i18nc("@info", "Set tab status")
+                                : ruleItem.modelData.action === "set-variable" ? KI18n.i18nc("@info", "Set variable %1", ruleItem.modelData.variableName)
+                                : KI18n.i18nc("@info", "Post attention notification")
                         }
                         Controls.Label {
                             Layout.fillWidth: true
@@ -190,11 +225,49 @@ Controls.Dialog {
                     if (dialog.target.removeOutputRule(dialog.selectedId)) dialog.selectedId = "";
                 }
             }
+            Controls.ToolButton {
+                text: KI18n.i18nc("@action:button", "Move watch up")
+                icon.name: "go-up"
+                display: Controls.AbstractButton.IconOnly
+                enabled: !!dialog.selectedRule && dialog.selectedIndex > 0 && !!dialog.target
+                Accessible.name: text
+                Controls.ToolTip.visible: hovered || activeFocus
+                Controls.ToolTip.text: text
+                onClicked: dialog.target.moveOutputRule(dialog.selectedId, -1)
+            }
+            Controls.ToolButton {
+                text: KI18n.i18nc("@action:button", "Move watch down")
+                icon.name: "go-down"
+                display: Controls.AbstractButton.IconOnly
+                enabled: !!dialog.selectedRule && dialog.selectedIndex >= 0 && dialog.selectedIndex < dialog.rules.length - 1 && !!dialog.target
+                Accessible.name: text
+                Controls.ToolTip.visible: hovered || activeFocus
+                Controls.ToolTip.text: text
+                onClicked: dialog.target.moveOutputRule(dialog.selectedId, 1)
+            }
             Controls.Label {
                 Layout.fillWidth: true
                 textFormat: Text.PlainText
                 elide: Text.ElideRight
                 text: dialog.selectedRule ? (dialog.selectedRule.terms ?? [dialog.selectedRule.phrase]).join(" · ") : ""
+            }
+        }
+        RowLayout {
+            Layout.fillWidth: true
+            Controls.Button {
+                text: KI18n.i18nc("@action:button", "Clear watch title")
+                enabled: !!dialog.target && dialog.target.outputWatchTitle.length > 0
+                onClicked: dialog.target.clearOutputWatchTitle()
+            }
+            Controls.Button {
+                text: KI18n.i18nc("@action:button", "Clear tab status")
+                enabled: !!dialog.target && dialog.target.outputWatchStatus.length > 0
+                onClicked: dialog.target.clearOutputWatchStatus()
+            }
+            Controls.Button {
+                text: KI18n.i18nc("@action:button", "Clear session variables")
+                enabled: !!dialog.target && Object.keys(dialog.target.outputWatchUserVariables).length > 0
+                onClicked: dialog.target.clearOutputWatchUserVariables()
             }
         }
         RowLayout {
@@ -248,6 +321,7 @@ Controls.Dialog {
                     ? KI18n.i18nc("@action:button", "Update Recipe") : KI18n.i18nc("@action:button", "Save New Recipe")
                 enabled: !!dialog.target && !dialog.target.privatePane && nameField.text.trim().length > 0 && phraseField.text.length > 0
                     && (!dialog.regexMode || dialog.target.validRegexOutputPattern(phraseField.text))
+                    && dialog.target.validOutputWatchAction(actionMode.currentValue, actionValue.text, variableNameField.text)
                 Accessible.description: enabled ? "" : !dialog.target
                     ? KI18n.i18nc("@info:accessibility", "Open a terminal pane first.")
                     : dialog.target.privatePane ? KI18n.i18nc("@info:accessibility", "Recipes cannot be saved from a private pane.")
@@ -296,6 +370,48 @@ Controls.Dialog {
             Accessible.name: placeholderText
             onTextChanged: if (text.length > 768) text = text.slice(0, 768)
         }
+        Controls.ComboBox {
+            id: actionMode
+            objectName: "outputWatchAction"
+            Layout.fillWidth: true
+            model: dialog.actionOptions
+            textRole: "label"
+            valueRole: "value"
+            Accessible.name: KI18n.i18nc("@label", "Action for a matching watch")
+            onActivated: {
+                if (currentValue === "notify") {
+                    actionValue.clear();
+                    variableNameField.clear();
+                } else if (currentValue !== "set-variable") {
+                    variableNameField.clear();
+                }
+            }
+        }
+        Controls.TextField {
+            id: variableNameField
+            objectName: "outputWatchVariableName"
+            visible: actionMode.currentValue === "set-variable"
+            Layout.fillWidth: true
+            maximumLength: 64
+            placeholderText: KI18n.i18nc("@info:placeholder", "Session variable name")
+            Accessible.name: placeholderText
+        }
+        Controls.TextField {
+            id: actionValue
+            objectName: "outputWatchActionTemplate"
+            visible: actionMode.currentValue !== "notify"
+            Layout.fillWidth: true
+            maximumLength: 1024
+            placeholderText: actionMode.currentValue === "set-title" ? KI18n.i18nc("@info:placeholder", "Title template, such as Build {1}")
+                : actionMode.currentValue === "set-status" ? KI18n.i18nc("@info:placeholder", "Tab status template")
+                : KI18n.i18nc("@info:placeholder", "Variable value template")
+            Accessible.name: placeholderText
+        }
+        Controls.CheckBox {
+            id: stopProcessing
+            objectName: "outputWatchStopProcessing"
+            text: KI18n.i18nc("@option:check", "Stop lower-priority actions in this incoming batch")
+        }
         RowLayout {
             Layout.fillWidth: true
             Controls.TextField {
@@ -330,11 +446,14 @@ Controls.Dialog {
                 enabled: !!dialog.target && dialog.target.active && !dialog.target.privatePane
                     && nameField.text.trim().length > 0 && phraseField.text.length > 0 && dialog.rules.length < 8
                     && (!dialog.regexMode || dialog.target.validRegexOutputPattern(phraseField.text))
+                    && dialog.target.validOutputWatchAction(actionMode.currentValue, actionValue.text, variableNameField.text)
                 Accessible.description: enabled ? "" : dialog.addWatchReason()
                 onClicked: {
                     const ok = dialog.regexMode
-                        ? dialog.target.addRegexOutputRule(nameField.text.trim(), phraseField.text, repeatWatch.checked)
-                        : dialog.target.addComposedOutputRule(nameField.text.trim(), dialog.selectedTerms(), dialog.condition(), repeatWatch.checked);
+                        ? dialog.target.addConfiguredRegexOutputRule(nameField.text.trim(), phraseField.text, repeatWatch.checked,
+                            actionMode.currentValue, actionValue.text, variableNameField.text, stopProcessing.checked)
+                        : dialog.target.addConfiguredComposedOutputRule(nameField.text.trim(), dialog.selectedTerms(), dialog.condition(), repeatWatch.checked,
+                            actionMode.currentValue, actionValue.text, variableNameField.text, stopProcessing.checked);
                     dialog.message = ok ? KI18n.i18nc("@info", "Waiting for new output.") : KI18n.i18nc("@info", "Unable to arm watch. Check the pane, watch limit and phrase length (256 UTF-8 bytes).");
                     if (ok) {
                         nameField.clear();
@@ -344,6 +463,10 @@ Controls.Dialog {
                         extraTerms.clear();
                         testField.clear();
                         repeatWatch.checked = false;
+                        actionMode.currentIndex = 0;
+                        actionValue.clear();
+                        variableNameField.clear();
+                        stopProcessing.checked = false;
                         dialog.reviewedRecipe = null;
                         recipeBox.currentIndex = -1;
                     }

@@ -71,14 +71,27 @@ std::optional<QJsonObject> watchRecipe(const QString &value)
     if (!doc.isObject()) return std::nullopt;
     const auto object = doc.object();
     if (!object.value(QStringLiteral("repeat")).isBool())return std::nullopt;
+    const bool hasAction = object.contains(QStringLiteral("action"));
+    if (hasAction) {
+        const auto action = object.value(QStringLiteral("action")).toObject();
+        if (!object.value(QStringLiteral("action")).isObject() || action.size() != 4
+            || !action.value(QStringLiteral("type")).isString()
+            || !action.value(QStringLiteral("valueTemplate")).isString()
+            || !action.value(QStringLiteral("variableName")).isString()
+            || !action.value(QStringLiteral("stopProcessing")).isBool()
+            || !validWatchAction(action.value(QStringLiteral("type")).toString(),
+                action.value(QStringLiteral("valueTemplate")).toString(), action.value(QStringLiteral("variableName")).toString())) {
+            return std::nullopt;
+        }
+    }
     if(object.contains(QStringLiteral("matchType"))){
-        if(object.size()!=3||object.value(QStringLiteral("matchType")).toString()!=QStringLiteral("regex")
+        if(object.size()!=3+(hasAction?1:0)||object.value(QStringLiteral("matchType")).toString()!=QStringLiteral("regex")
            ||!object.value(QStringLiteral("phrase")).isString()||!validWatchPattern(object.value(QStringLiteral("phrase")).toString()))return std::nullopt;
         return object;
     }
     if(!validWatchPhrase(object.value(QStringLiteral("phrase")).toString()))return std::nullopt;
-    if(object.size()==2)return object;
-    if(object.size()!=4 || !object.value(QStringLiteral("terms")).isArray())return std::nullopt;
+    if(object.size()==2+(hasAction?1:0))return object;
+    if(object.size()!=4+(hasAction?1:0) || !object.value(QStringLiteral("terms")).isArray())return std::nullopt;
     QStringList terms;
     for(const auto &term:object.value(QStringLiteral("terms")).toArray()){
         if(!term.isString())return std::nullopt;
@@ -1192,12 +1205,36 @@ bool validWatchConditions(const QStringList &phrases,const QString &mode)
     }
     return true;
 }
+bool validWatchAction(const QString &action,const QString &valueTemplate,const QString &variableName)
+{
+    if(valueTemplate.size()>1024||!validText(valueTemplate)
+       ||valueTemplate.contains(QLatin1Char('\n'))||valueTemplate.contains(QLatin1Char('\r')))return false;
+    if(action==QStringLiteral("notify"))return valueTemplate.isEmpty()&&variableName.isEmpty();
+    if(action==QStringLiteral("set-title")||action==QStringLiteral("set-status"))
+        return !valueTemplate.isEmpty()&&variableName.isEmpty();
+    if(action!=QStringLiteral("set-variable")||variableName.size()>64)return false;
+    static const QRegularExpression namePattern(QStringLiteral(R"(^[A-Za-z_][A-Za-z0-9_.-]{0,63}$)"));
+    return namePattern.match(variableName).hasMatch();
+}
 bool saveComposedWatchRecipe(const QString &name,const QStringList &phrases,const QString &mode,bool repeat,const QString &revision)
 {
+    return saveComposedWatchRecipe(name,phrases,mode,repeat,QStringLiteral("notify"),{}, {},false,revision);
+}
+
+bool saveComposedWatchRecipe(const QString &name,const QStringList &phrases,const QString &mode,bool repeat,
+    const QString &action,const QString &valueTemplate,const QString &variableName,bool stopProcessing,const QString &revision)
+{
     if(!validWatchConditions(phrases,mode))return false;
-    if(phrases.size()==1)return saveOutputWatchRecipe(name,phrases.first(),repeat,revision);
-    return saveRecipe(Kind::OutputWatchRecipes,name,{{QStringLiteral("phrase"),phrases.first()},
-        {QStringLiteral("terms"),QJsonArray::fromStringList(phrases)},{QStringLiteral("mode"),mode},{QStringLiteral("repeat"),repeat}},revision);
+    if(!validWatchAction(action,valueTemplate,variableName))return false;
+    const QJsonObject actionObject{{QStringLiteral("type"),action},{QStringLiteral("valueTemplate"),valueTemplate},
+        {QStringLiteral("variableName"),variableName},{QStringLiteral("stopProcessing"),stopProcessing}};
+    QJsonObject recipe{{QStringLiteral("phrase"),phrases.first()},{QStringLiteral("repeat"),repeat},
+        {QStringLiteral("action"),actionObject}};
+    if(phrases.size()>1){
+        recipe.insert(QStringLiteral("terms"),QJsonArray::fromStringList(phrases));
+        recipe.insert(QStringLiteral("mode"),mode);
+    }
+    return saveRecipe(Kind::OutputWatchRecipes,name,recipe,revision);
 }
 
 bool saveOutputWatchRecipe(const QString &name, const QString &phrase, bool repeat, const QString &revision)
@@ -1208,9 +1245,17 @@ bool saveOutputWatchRecipe(const QString &name, const QString &phrase, bool repe
 
 bool saveRegexWatchRecipe(const QString &name,const QString &pattern,bool repeat,const QString &revision)
 {
-    if(!validWatchPattern(pattern))return false;
+    return saveRegexWatchRecipe(name,pattern,repeat,QStringLiteral("notify"),{}, {},false,revision);
+}
+
+bool saveRegexWatchRecipe(const QString &name,const QString &pattern,bool repeat,const QString &action,
+    const QString &valueTemplate,const QString &variableName,bool stopProcessing,const QString &revision)
+{
+    if(!validWatchPattern(pattern)||!validWatchAction(action,valueTemplate,variableName))return false;
+    const QJsonObject actionObject{{QStringLiteral("type"),action},{QStringLiteral("valueTemplate"),valueTemplate},
+        {QStringLiteral("variableName"),variableName},{QStringLiteral("stopProcessing"),stopProcessing}};
     return saveRecipe(Kind::OutputWatchRecipes,name,{{QStringLiteral("matchType"),QStringLiteral("regex")},
-        {QStringLiteral("phrase"),pattern},{QStringLiteral("repeat"),repeat}},revision);
+        {QStringLiteral("phrase"),pattern},{QStringLiteral("repeat"),repeat},{QStringLiteral("action"),actionObject}},revision);
 }
 
 bool removeOutputWatchRecipe(const QString &name, const QString &revision)

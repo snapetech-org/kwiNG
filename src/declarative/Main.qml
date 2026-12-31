@@ -561,7 +561,7 @@ Kirigami.AbstractApplicationWindow {
         if (action === root.windowActions?.saveOutputAction || action === root.windowActions?.saveSelectedOutputAction || action === root.windowActions?.saveRedactedOutputAction || action === root.windowActions?.printSelectionAction) return KI18n.i18nc("@info:keywords", "save export redact sensitive literal output selected text transcript JSONL timestamp");
         if (action === root.windowActions?.recordingsAction) return KI18n.i18nc("@info:keywords", "capture replay transcript playback log");
         if (action === root.windowActions?.paneMarksAction) return KI18n.i18nc("@info:keywords", "bookmark mark note checkpoint exit status success failure");
-        if (action === root.windowActions?.outputWatchesAction) return KI18n.i18nc("@info:keywords", "rule automation watch match phrase notification");
+        if (action === root.windowActions?.outputWatchesAction) return KI18n.i18nc("@info:keywords", "rule automation watch match phrase regex title tab status variable trigger order");
         if (action === root.windowActions?.runMacrosAction) return KI18n.i18nc("@info:keywords", "macro runbook execute command sequence recovery delay retry checkpoint");
         if (action === root.windowActions?.draftAction) return KI18n.i18nc("@info:keywords", "snippet template parameter compose command macro runbook recovery automation");
         if (action === root.windowActions?.workflowTransferAction) return KI18n.i18nc("@info:keywords", "backup share export import commands hosts");
@@ -756,7 +756,7 @@ Kirigami.AbstractApplicationWindow {
             [root.windowActions?.saveOutputAction, KI18n.i18nc("@info", "Save complete retained text or choose structured JSON Lines with an export-time timestamp and ordered text chunks. Select text and use Save Selected Text As to export only that reviewed selection. Times are export times, not historical command times. Use Print Selected Text for a native print review of the non-private selection."), "workspace-tools.md#output-local-files-and-portability"],
             [root.windowActions?.recordingsAction, KI18n.i18nc("@info", "Explicitly start recording incoming output only. Pause or stop at any time. Review styled graphical playback or accessible text in a standalone viewer with adjustable speed and no attached PTY. Separately start a timestamped log to preserve UTC receipt times and new incoming bytes for JSON Lines export. Select up to eight segments for bounded rotation and export the listed consecutive saved segments together. Output may contain secrets, so recordings stay local."), "workspace-tools.md#output-local-files-and-portability"],
             [root.windowActions?.paneMarksAction, KI18n.i18nc("@info", "Mark the selected text's starting row or the viewport's top row, name it and add a note. Positions can expire. A process-exit watch retains the pane on a matching result; it is not a per-command watch."), "workspace-tools.md#output-local-files-and-portability"],
-            [root.windowActions?.outputWatchesAction, KI18n.i18nc("@info", "Watch up to four literal case-sensitive phrases in new stream bytes with any, all or ordered matching. Save a named recipe or test a sample without arming it. Load and review a saved recipe, then arm once or repeat with a cooldown. Watches never execute commands; recipes never contain sampled output."), "workspace-tools.md#output-local-files-and-portability"],
+            [root.windowActions?.outputWatchesAction, KI18n.i18nc("@info", "Watch bounded literal or regular-expression matches in new output. Ordered rules can post an attention notification, set a pane title or tab status, or set an in-memory session variable using reviewed match templates. Move rules to set priority and stop lower-priority matches in the same incoming batch. Recipes store patterns and action text, never sampled output."), "workspace-tools.md#output-local-files-and-portability"],
             [root.windowActions?.sessionShareAction, KI18n.i18nc("@info","Share the current graphical viewport with up to eight separately invited peers. For remote guests, first establish an authenticated SSH forward. Retained history is opt-in. Independently grant draft suggestions, revoke guests or pause the stream; resume only after reviewing the viewport. No remote keyboard control."), "workspace-tools.md#secure-session-sharing"],
             [root.windowActions?.projectToolsAction, KI18n.i18nc("@info","Discover Git worktrees, project issues, tmux, Screen and Zellij sessions. In tmux Control Workspace, review the live layout and explicitly enable direct input for one pane; copy mode has separate controls. Choose the exact provider account, resource or container for cloud sessions and logs. Review signed sandboxed extensions and their one-time proposed actions. Native and web console availability depends on installed providers."), "workspace-tools.md#projects-consoles-and-extensions"],
             [root.windowActions?.teamTransferAction, KI18n.i18nc("@info","Review and encrypt presets, layouts, snippets and hosts for sharing. Synchronize eligible launch profiles continuously across devices through a folder or your HTTPS relay account; recover missing profiles and review conflicting edits. Remember credentials only through the native keychain. Local credentials, environment and profile deletion do not propagate."), "workspace-tools.md#continuous-encrypted-profile-synchronization"],
@@ -3976,6 +3976,11 @@ Kirigami.AbstractApplicationWindow {
                         const session = root.currentSession;
                         if (!session)
                             return KI18n.i18nc("@info", "Session closed.");
+                        const variables = session.outputWatchUserVariables ?? ({ });
+                        const variableNames = Object.keys(variables).sort();
+                        const variableSummary = variableNames.length > 0
+                            ? variableNames.map(name => name + " = " + variables[name]).join("\n")
+                            : KI18n.i18nc("@info", "None");
                         return [
                             KI18n.i18nc("@info", "Title: %1", session.title),
                             KI18n.i18nc("@info", "Preset: %1", session.currentPresetName),
@@ -3984,6 +3989,7 @@ Kirigami.AbstractApplicationWindow {
                             KI18n.i18nc("@info", "Reported directory: %1", session.workingDirectory),
                             KI18n.i18nc("@info", "Program: %1", session.launchedProgramName),
                             KI18n.i18nc("@info", "Foreground process: %1", session.foregroundCommandName),
+                            KI18n.i18nc("@info", "Session variables set by output watches: %1", variableSummary),
                             KI18n.i18nc("@info", "Local process ID: %1", session.processId),
                             KI18n.i18nc("@info", "Grid: %1 × %2", session.gridSize.width, session.gridSize.height),
                             KI18n.i18nc("@info", "Font: %1, %2 pt (default %3 pt)", root.appSettings.fontFamily,

@@ -107,6 +107,12 @@ jobs:
           QT_QUICK_BACKEND: software
         run: |
           ctest --test-dir build --output-on-failure -R '^(ghostty-qt-(terminaltest|searchtest|historytest|performancequalificationtest)|hostprocessprotocoltest|ptyprocesstest|sessiontest|terminalcolorstest|outputsavejobtest|accessibilitytest|clipboardtest|imetest|terminalinputtest|terminallinkstest|terminalsearchtest|qmlconsumertest)$'
+      - name: Qualify output-watch actions and privacy
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        env:
+          QT_QPA_PLATFORM: offscreen
+          QT_QUICK_BACKEND: software
+        run: dbus-run-session -- env QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software "$PWD/build/bin/sessionmodeltest" outputRulePrivacyAndCooldown
       - name: Verify live loopback SSH and graphical SFTP workflows
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: bash autotests/fixtures/remote-workflows.sh build

@@ -1070,6 +1070,50 @@ void TabModelTest::outputRulePrivacyAndCooldown()
     activeRegex=std::find_if(activeRules.cbegin(),activeRules.cend(),[](const QVariant &entry){return entry.toMap().value(QStringLiteral("name")).toString()==QStringLiteral("Batch limited");});
     QVERIFY(activeRegex!=activeRules.cend());
     QCOMPARE(activeRegex->toMap().value(QStringLiteral("alerts")).toInt(),1);
+    for(const auto &entry:session->outputRules())session->removeOutputRule(entry.toMap().value(QStringLiteral("id")).toString());
+    const auto actionPattern=QStringLiteral(R"(build error: (\d{3}))");
+    QVERIFY(session->validOutputWatchAction(QStringLiteral("set-title"),QStringLiteral("Build {1}"),{}));
+    QVERIFY(!session->validOutputWatchAction(QStringLiteral("set-variable"),QStringLiteral("x"),QStringLiteral("bad name")));
+    QVERIFY(session->saveConfiguredRegexWatchRecipe(QStringLiteral("Build status"),actionPattern,false,
+        QStringLiteral("set-status"),QStringLiteral("Failure {1}"),{},true,{}));
+    const auto actionRecipes=session->outputWatchRecipes();
+    const auto actionRecipe=std::find_if(actionRecipes.cbegin(),actionRecipes.cend(),
+        [](const QVariant &entry){return entry.toMap().value(QStringLiteral("name")).toString()==QStringLiteral("Build status");});
+    QVERIFY(actionRecipe!=actionRecipes.cend());
+    QCOMPARE(actionRecipe->toMap().value(QStringLiteral("action")).toMap().value(QStringLiteral("type")).toString(),QStringLiteral("set-status"));
+    QVERIFY(actionRecipe->toMap().value(QStringLiteral("action")).toMap().value(QStringLiteral("stopProcessing")).toBool());
+    QVERIFY(session->removeOutputWatchRecipe(QStringLiteral("Build status"),actionRecipe->toMap().value(QStringLiteral("revision")).toString()));
+    QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Title from capture"),actionPattern,false,
+        QStringLiteral("set-title"),QStringLiteral("Build {1}"),{},false));
+    QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Status from capture"),actionPattern,false,
+        QStringLiteral("set-status"),QStringLiteral("Result {1}"),{},false));
+    QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Variable from capture"),actionPattern,false,
+        QStringLiteral("set-variable"),QStringLiteral("exit-{1}"),QStringLiteral("build.result"),false));
+    session->feed("build error: 503\r\n");
+    QCOMPARE(session->title(),QStringLiteral("Build 503"));
+    QCOMPARE(session->outputWatchTitle(),QStringLiteral("Build 503"));
+    QCOMPARE(session->outputWatchStatus(),QStringLiteral("Result 503"));
+    QCOMPARE(session->outputWatchUserVariables().value(QStringLiteral("build.result")).toString(),QStringLiteral("exit-503"));
+    QCOMPARE(session->outputRules().at(0).toMap().value(QStringLiteral("alerts")).toInt(),1);
+    session->setPrivatePane(true);
+    QVERIFY(session->outputWatchStatus().isEmpty());
+    QVERIFY(session->outputWatchUserVariables().isEmpty());
+    session->setPrivatePane(false);
+    for(const auto &entry:session->outputRules())session->removeOutputRule(entry.toMap().value(QStringLiteral("id")).toString());
+    QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Lower priority variable"),QStringLiteral("HALT"),false,
+        QStringLiteral("set-variable"),QStringLiteral("blocked"),QStringLiteral("watch.blocked"),false));
+    QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Stop here"),QStringLiteral("HALT"),false,
+        QStringLiteral("set-title"),QStringLiteral("Stopped"),{},true));
+    const auto stopRules=session->outputRules();
+    QVERIFY(session->moveOutputRule(stopRules.last().toMap().value(QStringLiteral("id")).toString(),-1));
+    QCOMPARE(session->outputRules().first().toMap().value(QStringLiteral("name")).toString(),QStringLiteral("Stop here"));
+    session->feed("HALT\r\n");
+    QCOMPARE(session->title(),QStringLiteral("Stopped"));
+    session->clearOutputWatchTitle();
+    QVERIFY(session->outputWatchTitle().isEmpty());
+    QVERIFY(!session->outputWatchUserVariables().contains(QStringLiteral("watch.blocked")));
+    QCOMPARE(session->outputRules().last().toMap().value(QStringLiteral("alerts")).toInt(),0);
+    session->clearOutputWatchStatus();
     QVERIFY(session->removeOutputWatchRecipe(regexRecipeName,regexRevision));
     const QVariantList steps{
         QVariantMap{{QStringLiteral("label"),QStringLiteral("Check")},{QStringLiteral("kind"),QStringLiteral("draft")},{QStringLiteral("text"),QStringLiteral("printf %s {{value}}")}},

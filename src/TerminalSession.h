@@ -12,6 +12,7 @@
 #include <QElapsedTimer>
 #include <QRegularExpression>
 #include <QTimer>
+#include <QVariantMap>
 #include <ProcessLaunch.h>
 #include <QUuid>
 #include <QtQmlIntegration/qqmlintegration.h>
@@ -42,6 +43,9 @@ class TerminalSession final : public Session
     Q_PROPERTY(qreal presetBackgroundOpacity READ presetBackgroundOpacity NOTIFY currentPresetChanged)
     Q_PROPERTY(bool backgroundTransparencySuppressed READ backgroundTransparencySuppressed NOTIFY backgroundTransparencySuppressedChanged)
     Q_PROPERTY(QString customTitle READ customTitle WRITE setCustomTitle NOTIFY titleChanged)
+    Q_PROPERTY(QString outputWatchTitle READ outputWatchTitle NOTIFY titleChanged)
+    Q_PROPERTY(QString outputWatchStatus READ outputWatchStatus NOTIFY outputWatchStatusChanged)
+    Q_PROPERTY(QVariantMap outputWatchUserVariables READ outputWatchUserVariables NOTIFY outputWatchUserVariablesChanged)
     Q_PROPERTY(bool attention READ attention WRITE setAttention NOTIFY attentionChanged)
     Q_PROPERTY(bool bellPending READ bellPending NOTIFY attentionChanged)
     Q_PROPERTY(bool hasUnreadOutput READ hasUnreadOutput NOTIFY unreadOutputChanged)
@@ -106,10 +110,14 @@ public:
     Q_INVOKABLE QVariantList outputWatchRecipes() const;
     Q_INVOKABLE bool saveOutputWatchRecipe(const QString &name, const QString &phrase, bool repeat, const QString &revision);
     Q_INVOKABLE bool saveRegexWatchRecipe(const QString &name, const QString &pattern, bool repeat, const QString &revision);
+    Q_INVOKABLE bool saveConfiguredRegexWatchRecipe(const QString &name, const QString &pattern, bool repeat,
+        const QString &action, const QString &valueTemplate, const QString &variableName, bool stopProcessing, const QString &revision);
     Q_INVOKABLE bool removeOutputWatchRecipe(const QString &name, const QString &revision);
     Q_INVOKABLE bool addComposedOutputRule(const QString &name, const QStringList &terms, const QString &mode, bool repeat);
     Q_INVOKABLE bool testComposedOutputRule(const QStringList &terms, const QString &mode, const QString &sample) const;
     Q_INVOKABLE bool saveComposedOutputWatchRecipe(const QString &name, const QStringList &terms, const QString &mode, bool repeat, const QString &revision);
+    Q_INVOKABLE bool saveConfiguredComposedOutputWatchRecipe(const QString &name, const QStringList &terms, const QString &mode,
+        bool repeat, const QString &action, const QString &valueTemplate, const QString &variableName, bool stopProcessing, const QString &revision);
     Q_INVOKABLE bool addOutputRule(const QString &name, const QString &phrase, bool repeat);
     Q_INVOKABLE bool removeOutputRule(const QString &id);
     Q_INVOKABLE bool armOutputRule(const QString &id, bool enabled);
@@ -117,6 +125,17 @@ public:
     Q_INVOKABLE bool validRegexOutputPattern(const QString &pattern) const;
     Q_INVOKABLE bool testRegexOutputRule(const QString &pattern, const QString &sample) const;
     Q_INVOKABLE bool addRegexOutputRule(const QString &name, const QString &pattern, bool repeat);
+    Q_INVOKABLE bool addConfiguredRegexOutputRule(const QString &name, const QString &pattern, bool repeat,
+        const QString &action, const QString &valueTemplate, const QString &variableName, bool stopProcessing);
+    Q_INVOKABLE bool addConfiguredComposedOutputRule(const QString &name, const QStringList &terms, const QString &mode, bool repeat,
+        const QString &action, const QString &valueTemplate, const QString &variableName, bool stopProcessing);
+    Q_INVOKABLE bool moveOutputRule(const QString &id, int direction);
+    Q_INVOKABLE bool validOutputWatchAction(const QString &action, const QString &valueTemplate, const QString &variableName) const;
+    [[nodiscard]] QString outputWatchStatus() const { return m_outputWatchStatus; }
+    [[nodiscard]] QVariantMap outputWatchUserVariables() const { return privatePane() ? QVariantMap{} : m_outputWatchUserVariables; }
+    Q_INVOKABLE void clearOutputWatchTitle();
+    Q_INVOKABLE void clearOutputWatchStatus();
+    Q_INVOKABLE void clearOutputWatchUserVariables();
     bool programMarksEnabled() const {return m_programMarksEnabled;}
     void setProgramMarksEnabled(bool enabled);
     Q_INVOKABLE QVariantList marks() const;
@@ -143,6 +162,7 @@ public:
     void setInitialTitle(const QString &initialTitle);
     [[nodiscard]] QString iconName() const;
     [[nodiscard]] QString customTitle() const;
+    [[nodiscard]] QString outputWatchTitle() const { return privatePane() ? QString{} : m_outputWatchTitle; }
     void setCustomTitle(const QString &newTitle);
     [[nodiscard]] QString launchContainerId() const;
     void setLaunchContainerId(const QString &id);
@@ -187,6 +207,8 @@ Q_SIGNALS:
     void attentionNotificationRequested(const QString &kind, const QString &title, const QString &body);
     void exitWatchChanged();
     void outputRulesChanged();
+    void outputWatchStatusChanged();
+    void outputWatchUserVariablesChanged();
 
 private:
     void refreshPreset();
@@ -196,6 +218,10 @@ private:
     bool beginRecording(bool wallClock,int segments=1);
     void finishRecording(bool limited);
     void matchOutputRules(const QByteArray &bytes);
+    void setOutputWatchTitle(const QString &title);
+    void setOutputWatchStatus(const QString &status);
+    void setOutputWatchUserVariable(const QString &name, const QString &value);
+    void clearOutputWatchEffects();
     void restartSsh();
     void updateReconnectCountdown();
     void updateCommandCompletionWatch(const QString &previousLatestId);
@@ -209,6 +235,9 @@ private:
     TerminalPreset m_preset{};
     SessionTitleFormatter m_titleFormatter;
     QString m_customTitle;
+    QString m_outputWatchTitle;
+    QString m_outputWatchStatus;
+    QVariantMap m_outputWatchUserVariables;
     std::optional<QString> m_pendingTitle;
     QString m_launchContainerId;
     enum class Attention { Idle, General, Bell };
@@ -247,6 +276,10 @@ private:
         QString pattern;
         QRegularExpression expression;
         QString mode;
+        QString action{QStringLiteral("notify")};
+        QString valueTemplate;
+        QString variableName;
+        bool stopProcessing{};
         QList<qint64> starts{}, ends{};
         bool repeat{};
         bool regex{};
