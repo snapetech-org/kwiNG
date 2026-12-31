@@ -1273,6 +1273,95 @@ mod accessibility_tests {
     }
 
     #[test]
+    fn narrow_window_toolbars_scroll_to_trailing_touch_controls() {
+        use slint::platform::PointerEventButton;
+
+        i_slint_backend_testing::init_no_event_loop();
+
+        let window = MainWindow::new().expect("create narrow-window toolbar test window");
+        window.window().set_size(slint::PhysicalSize::new(390, 844));
+        window.set_workspace_tabs_supported(true);
+        window.set_workspace_can_restore(true);
+        window.set_workspace_can_split(true);
+        window.set_workspace_tabs(
+            std::rc::Rc::new(slint::VecModel::from(vec![
+                WorkspaceTab {
+                    id: 1,
+                    title: "A long production session title".into(),
+                    connected: true,
+                    active: true,
+                },
+                WorkspaceTab {
+                    id: 2,
+                    title: "Another long development session".into(),
+                    connected: false,
+                    active: false,
+                },
+                WorkspaceTab {
+                    id: 3,
+                    title: "A third long staging session".into(),
+                    connected: false,
+                    active: false,
+                },
+            ]))
+            .into(),
+        );
+        window.set_ssh_supported(true);
+        window.set_session_active(true);
+        window.set_mobile_input_supported(true);
+
+        for (scroll_id, action_label) in [
+            ("MainWindow::session-toolbar-scroll", "Disconnect"),
+            (
+                "MainWindow::workspace-tab-toolbar-scroll",
+                "Split pane down",
+            ),
+            (
+                "MainWindow::terminal-actions-toolbar-scroll",
+                "Open searchable terminal actions",
+            ),
+        ] {
+            let scroll = ElementHandle::find_by_element_id(&window, scroll_id)
+                .next()
+                .unwrap_or_else(|| panic!("narrow toolbar scroll view {scroll_id}"));
+            assert_eq!(scroll.size().width, 390.0, "{scroll_id} viewport width");
+
+            let scroll_origin = scroll.absolute_position();
+            let scroll_size = scroll.size();
+            let mut action = ElementHandle::find_by_accessible_label(&window, action_label).next();
+            let initial_x = action.as_ref().map(|item| item.absolute_position().x);
+            for _ in 0..6 {
+                scroll.mock_drag(
+                    slint::LogicalPosition::new(
+                        scroll_origin.x + 12.0,
+                        scroll_origin.y + scroll_size.height / 2.0,
+                    ),
+                    PointerEventButton::Left,
+                );
+                action = ElementHandle::find_by_accessible_label(&window, action_label).next();
+                if action.is_some() {
+                    break;
+                }
+            }
+            let action =
+                action.unwrap_or_else(|| panic!("touch scroll did not reveal {action_label}"));
+            let action_id = action.accessible_id().unwrap();
+
+            if let Some(initial_x) = initial_x {
+                assert!(
+                    action.absolute_position().x < initial_x,
+                    "touch scrolling should move {action_id} into the narrow viewport",
+                );
+            }
+            assert!(
+                action.absolute_position().x + action.size().width
+                    <= scroll_origin.x + scroll_size.width,
+                "touch scrolling should reveal {action_id} inside its viewport",
+            );
+        }
+    }
+
+    #[test]
     fn window_close_review_exposes_named_choices_and_accessible_ids() {
         i_slint_backend_testing::init_no_event_loop();
 
