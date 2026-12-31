@@ -15,6 +15,7 @@
 #include <QMimeData>
 #include <QSysInfo>
 #include <QUrl>
+#include <algorithm>
 #include <cmath>
 #include <utility>
 
@@ -810,6 +811,77 @@ void Session::setMonitorSilence(bool enabled)
 bool Session::snapshot(GhosttyQt::Frame &frame)
 {
     return m_terminal && m_terminal->snapshot(frame);
+}
+
+void Session::addOutputWatchHighlight(const QString &text, const QColor &background, bool wholeLine)
+{
+    if (text.isEmpty() || text.size() > 512 || !background.isValid()) return;
+    const auto existing = std::find_if(m_outputWatchHighlights.begin(), m_outputWatchHighlights.end(),
+        [&](const OutputWatchHighlight &highlight) {
+            return highlight.text == text && highlight.wholeLine == wholeLine && highlight.background == background;
+        });
+    if (existing != m_outputWatchHighlights.end()) m_outputWatchHighlights.erase(existing);
+    m_outputWatchHighlights.append({text, background, wholeLine});
+    while (m_outputWatchHighlights.size() > 16) m_outputWatchHighlights.removeFirst();
+    Q_EMIT m_events.frameChanged();
+    Q_EMIT outputWatchHighlightsChanged();
+}
+
+void Session::clearOutputWatchHighlights()
+{
+    if (m_outputWatchHighlights.isEmpty()) return;
+    m_outputWatchHighlights.clear();
+    Q_EMIT m_events.frameChanged();
+    Q_EMIT outputWatchHighlightsChanged();
+}
+
+QVector<GhosttyQt::CellHighlight> Session::outputWatchHighlightRegions(const GhosttyQt::Frame &frame) const
+{
+    QVector<GhosttyQt::CellHighlight> result;
+    if (frame.rows.isEmpty() || frame.columns <= 0 || m_outputWatchHighlights.isEmpty()) return result;
+    result.reserve(m_outputWatchHighlights.size());
+    for (const auto &highlight : m_outputWatchHighlights) {
+        GhosttyQt::CellHighlight region;
+        region.background = highlight.background;
+        region.foreground = highlight.background.lightnessF() > 0.5 ? QColor(Qt::black) : QColor(Qt::white);
+        QString logicalLine;
+        QVector<QRect> characterCells;
+        const auto finishLine = [&] {
+            if (logicalLine.isEmpty()) return;
+            qsizetype next = 0;
+            int occurrences = 0;
+            while (occurrences < 32) {
+                const auto start = logicalLine.indexOf(highlight.text, next, Qt::CaseSensitive);
+                if (start < 0) break;
+                ++occurrences;
+                if (highlight.wholeLine) {
+                    for (const auto &cell : characterCells) region.cells += cell;
+                } else {
+                    for (qsizetype offset = start; offset < start + highlight.text.size() && offset < characterCells.size(); ++offset) {
+                        region.cells += characterCells.at(offset);
+                    }
+                }
+                next = start + qMax<qsizetype>(1, highlight.text.size());
+            }
+            logicalLine.clear();
+            characterCells.clear();
+        };
+        for (qsizetype y = 0; y < frame.rows.size(); ++y) {
+            const auto &row = frame.rows.at(y);
+            for (qsizetype x = 0; x < row.size(); ++x) {
+                const auto &cell = row.at(x);
+                if (cell.width == 0) continue;
+                const auto text = cell.text.isEmpty() ? QStringLiteral(" ") : cell.text;
+                logicalLine += text;
+                for (qsizetype index = 0; index < text.size(); ++index)
+                    characterCells.append(QRect(int(x), int(y), qMax(1, int(cell.width)), 1));
+            }
+            if (y >= frame.rowWrapped.size() || !frame.rowWrapped.at(y)) finishLine();
+        }
+        finishLine();
+        if (!region.cells.isEmpty()) result.append(std::move(region));
+    }
+    return result;
 }
 
 quint64 Session::createScrollbackMark()

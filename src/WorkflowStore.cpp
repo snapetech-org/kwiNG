@@ -8,6 +8,7 @@
 #include <QCryptographicHash>
 #include <QLockFile>
 #include <QSet>
+#include <QColor>
 #include <memory>
 #include <KLocalizedString>
 #include <QFile>
@@ -83,7 +84,10 @@ std::optional<QJsonObject> watchRecipe(const QString &value)
                 action.value(QStringLiteral("valueTemplate")).toString(), action.value(QStringLiteral("variableName")).toString())) {
             return std::nullopt;
         }
-        if (action.value(QStringLiteral("type")).toString() == QStringLiteral("capture-output")
+        const auto actionType = action.value(QStringLiteral("type")).toString();
+        if ((actionType == QStringLiteral("highlight-text") || actionType == QStringLiteral("highlight-line"))
+            && object.value(QStringLiteral("matchType")).toString() != QStringLiteral("regex")) return std::nullopt;
+        if (actionType == QStringLiteral("capture-output")
             && object.value(QStringLiteral("matchType")).toString() != QStringLiteral("regex")
             && object.value(QStringLiteral("matchType")).toString() != QStringLiteral("event")) return std::nullopt;
     }
@@ -1232,6 +1236,10 @@ bool validWatchAction(const QString &action,const QString &valueTemplate,const Q
         static const QRegularExpression color(QStringLiteral(R"(\A(?:#[a-fA-F0-9]{6})?\z)"));
         return variableName.isEmpty()&&color.match(valueTemplate).hasMatch();
     }
+    if(action==QStringLiteral("highlight-text")||action==QStringLiteral("highlight-line")){
+        static const QRegularExpression color(QStringLiteral(R"(\A#[a-fA-F0-9]{6}\z)"));
+        return variableName.isEmpty()&&color.match(valueTemplate).hasMatch()&&QColor(valueTemplate).isValid();
+    }
     if(action==QStringLiteral("review-send-text"))return !valueTemplate.isEmpty()&&variableName.isEmpty();
     if(action==QStringLiteral("set-title")||action==QStringLiteral("set-status"))
         return !valueTemplate.isEmpty()&&variableName.isEmpty();
@@ -1279,7 +1287,8 @@ bool saveComposedWatchRecipe(const QString &name,const QStringList &phrases,cons
 bool saveComposedWatchRecipe(const QString &name,const QStringList &phrases,const QString &mode,bool repeat,
     const QString &action,const QString &valueTemplate,const QString &variableName,bool stopProcessing,const QString &revision)
 {
-    if(!validWatchConditions(phrases,mode)||action==QStringLiteral("capture-output"))return false;
+    if(!validWatchConditions(phrases,mode)||action==QStringLiteral("capture-output")
+       ||action==QStringLiteral("highlight-text")||action==QStringLiteral("highlight-line"))return false;
     if(!validWatchAction(action,valueTemplate,variableName))return false;
     const QJsonObject actionObject{{QStringLiteral("type"),action},{QStringLiteral("valueTemplate"),valueTemplate},
         {QStringLiteral("variableName"),variableName},{QStringLiteral("stopProcessing"),stopProcessing}};
@@ -1317,6 +1326,7 @@ bool saveEventWatchRecipe(const QString &name,const QString &eventType,const QSt
     const QString &action,const QString &valueTemplate,const QString &variableName,bool stopProcessing,const QString &revision)
 {
     if(!validWatchEvent(eventType,eventFilter)||!validWatchAction(action,valueTemplate,variableName)
+       ||action==QStringLiteral("highlight-text")||action==QStringLiteral("highlight-line")
        ||(eventType==QStringLiteral("session-ended")&&action!=QStringLiteral("notify")))return false;
     const QJsonObject actionObject{{QStringLiteral("type"),action},{QStringLiteral("valueTemplate"),valueTemplate},
         {QStringLiteral("variableName"),variableName},{QStringLiteral("stopProcessing"),stopProcessing}};

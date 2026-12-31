@@ -1075,6 +1075,12 @@ void TabModelTest::outputRulePrivacyAndCooldown()
     QCOMPARE(activeRegex->toMap().value(QStringLiteral("alerts")).toInt(),1);
     for(const auto &entry:session->outputRules())session->removeOutputRule(entry.toMap().value(QStringLiteral("id")).toString());
     const auto actionPattern=QStringLiteral(R"(build error: (\d{3}))");
+    QVERIFY(session->validOutputWatchAction(QStringLiteral("highlight-text"),QStringLiteral("#ffd166"),{}));
+    QVERIFY(!session->validOutputWatchAction(QStringLiteral("highlight-line"),QStringLiteral("yellow"),{}));
+    QVERIFY(!session->addConfiguredComposedOutputRule(QStringLiteral("Invalid composed highlight"),{QStringLiteral("build")},
+        QStringLiteral("any"),false,QStringLiteral("highlight-text"),QStringLiteral("#ffd166"),{},false));
+    QVERIFY(!session->addConfiguredEventOutputRule(QStringLiteral("Invalid event highlight"),QStringLiteral("bell"),{},false,
+        QStringLiteral("highlight-line"),QStringLiteral("#ffd166"),{},false));
     tab->setTabColor(QStringLiteral("#114488"));
     QVERIFY(session->validOutputWatchAction(QStringLiteral("set-title"),QStringLiteral("Build {1}"),{}));
     QVERIFY(session->validOutputWatchAction(QStringLiteral("ring-bell"),{},{}));
@@ -1121,6 +1127,15 @@ void TabModelTest::outputRulePrivacyAndCooldown()
     QVERIFY(captureRecipe!=captureRecipes.cend());
     QCOMPARE(captureRecipe->toMap().value(QStringLiteral("action")).toMap().value(QStringLiteral("type")).toString(),QStringLiteral("capture-output"));
     QVERIFY(session->removeOutputWatchRecipe(QStringLiteral("Capture build line"),captureRecipe->toMap().value(QStringLiteral("revision")).toString()));
+    QVERIFY(session->saveConfiguredRegexWatchRecipe(QStringLiteral("Highlight build match"),actionPattern,false,
+        QStringLiteral("highlight-text"),QStringLiteral("#ffd166"),{},false,{}));
+    const auto highlightRecipes=session->outputWatchRecipes();
+    const auto highlightRecipe=std::find_if(highlightRecipes.cbegin(),highlightRecipes.cend(),
+        [](const QVariant &entry){return entry.toMap().value(QStringLiteral("name")).toString()==QStringLiteral("Highlight build match");});
+    QVERIFY(highlightRecipe!=highlightRecipes.cend());
+    QCOMPARE(highlightRecipe->toMap().value(QStringLiteral("action")).toMap().value(QStringLiteral("type")).toString(),QStringLiteral("highlight-text"));
+    QVERIFY(session->removeOutputWatchRecipe(QStringLiteral("Highlight build match"),
+        highlightRecipe->toMap().value(QStringLiteral("revision")).toString()));
     QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Title from capture"),actionPattern,false,
         QStringLiteral("set-title"),QStringLiteral("Build {1}"),{},false));
     QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Status from capture"),actionPattern,false,
@@ -1134,6 +1149,10 @@ void TabModelTest::outputRulePrivacyAndCooldown()
         QStringLiteral("set-tab-color"),QStringLiteral("#2a7fff"),{},false));
     QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Prepare retry text"),actionPattern,false,
         QStringLiteral("review-send-text"),QStringLiteral("retry --code {1}"),{},false));
+    QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Highlight matched text"),actionPattern,false,
+        QStringLiteral("highlight-text"),QStringLiteral("#ffd166"),{},false));
+    QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Highlight matched line"),actionPattern,false,
+        QStringLiteral("highlight-line"),QStringLiteral("#75c9ff"),{},false));
     session->feed("build error: 503\x1b[31m\r\n");
     QCOMPARE(session->title(),QStringLiteral("Build 503"));
     QCOMPARE(session->outputWatchTitle(),QStringLiteral("Build 503"));
@@ -1146,6 +1165,39 @@ void TabModelTest::outputRulePrivacyAndCooldown()
     QCOMPARE(tab->tabColor(),QStringLiteral("#2a7fff"));
     QCOMPARE(session->outputWatchDrafts().size(),1);
     QCOMPARE(session->outputWatchDrafts().first().toMap().value(QStringLiteral("text")).toString(),QStringLiteral("retry --code 503"));
+    QCOMPARE(session->outputWatchHighlightCount(),2);
+    GhosttyQt::Frame highlightFrame;
+    QVERIFY(session->snapshot(highlightFrame));
+    const auto highlights=session->outputWatchHighlightRegions(highlightFrame);
+    QCOMPARE(highlights.size(),2);
+    QVERIFY(!highlights.at(0).cells.isEmpty());
+    QVERIFY(!highlights.at(1).cells.isEmpty());
+    QVERIFY(highlights.at(1).cells.boundingRect().width()>=highlights.at(0).cells.boundingRect().width());
+    GhosttyQt::Frame wrappedHighlightFrame;
+    wrappedHighlightFrame.columns=10;
+    const QString wrappedLine=QStringLiteral("> build error: 503 <");
+    for(qsizetype rowIndex=0;rowIndex<2;++rowIndex){
+        QVector<GhosttyQt::Cell> row;
+        for(qsizetype column=0;column<10;++column){
+            const auto offset=rowIndex*10+column;
+            if(offset>=wrappedLine.size())break;
+            GhosttyQt::Cell cell;
+            cell.text=QString(wrappedLine.at(offset));
+            cell.width=1;
+            row.append(cell);
+        }
+        wrappedHighlightFrame.rows.append(row);
+        wrappedHighlightFrame.rowWrapped.append(rowIndex==0);
+    }
+    const auto wrappedHighlights=session->outputWatchHighlightRegions(wrappedHighlightFrame);
+    QCOMPARE(wrappedHighlights.size(),2);
+    const auto regionArea=[](const QRegion &region){
+        int area=0;
+        for(const auto &rect:region)area+=rect.width()*rect.height();
+        return area;
+    };
+    QCOMPARE(regionArea(wrappedHighlights.at(0).cells),16);
+    QCOMPARE(regionArea(wrappedHighlights.at(1).cells),wrappedLine.size());
     QVERIFY(session->removeOutputWatchDraft(session->outputWatchDrafts().first().toMap().value(QStringLiteral("id")).toString()));
     QVERIFY(session->outputWatchDrafts().isEmpty());
     tab->setTabColor(QStringLiteral("#667788"));
@@ -1347,8 +1399,11 @@ void TabModelTest::outputRulePrivacyAndCooldown()
     QCOMPARE(session->outputWatchUserVariables().value(QStringLiteral("event.variable")).toString(),QStringLiteral("seen-input-value"));
     QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Prepared before private"),QStringLiteral("SECRET"),false,
         QStringLiteral("review-send-text"),QStringLiteral("inspect {0}"),{},false));
+    QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Highlight before private"),QStringLiteral("SECRET"),false,
+        QStringLiteral("highlight-text"),QStringLiteral("#ffd166"),{},false));
     session->feed(QByteArray("SECRET\r\n"));
     QCOMPARE(session->outputWatchDrafts().size(),1);
+    QCOMPARE(session->outputWatchHighlightCount(),1);
     QVERIFY(session->removeOutputWatchRecipe(QStringLiteral("Directory recipe"),eventRecipe->toMap().value(QStringLiteral("revision")).toString()));
     session->setPrivatePane(true);
     QCOMPARE(tab->tabColor(),QStringLiteral("#114488"));
@@ -1356,6 +1411,7 @@ void TabModelTest::outputRulePrivacyAndCooldown()
     QVERIFY(session->outputWatchUserVariables().isEmpty());
     QVERIFY(session->outputWatchCaptures().isEmpty());
     QVERIFY(session->outputWatchDrafts().isEmpty());
+    QCOMPARE(session->outputWatchHighlightCount(),0);
     QCOMPARE(tabColorResetSpy.count(),1);
     session->setPrivatePane(false);
     for(const auto &entry:session->outputRules())session->removeOutputRule(entry.toMap().value(QStringLiteral("id")).toString());

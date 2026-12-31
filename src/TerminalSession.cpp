@@ -841,7 +841,8 @@ bool TerminalSession::addConfiguredComposedOutputRule(const QString &name,const 
 {
     if(privatePane() || state()!=State::Running || m_outputRules.size()>=8 ||
        !WorkflowStore::validName(name) || !WorkflowStore::validWatchConditions(terms,mode)
-       ||!WorkflowStore::validWatchAction(action,valueTemplate,variableName)||action==QStringLiteral("capture-output"))return false;
+       ||!WorkflowStore::validWatchAction(action,valueTemplate,variableName)||action==QStringLiteral("capture-output")
+       ||action==QStringLiteral("highlight-text")||action==QStringLiteral("highlight-line"))return false;
     m_outputRules.append(OutputRule{.id=QUuid::createUuid().toString(QUuid::WithoutBraces),.name=name,
         .terms=watchBytes(terms),.pattern={},.expression={},.mode=mode,.action=action,.valueTemplate=valueTemplate,
         .variableName=variableName,.stopProcessing=stopProcessing,.repeat=repeat,.regex=false});
@@ -859,6 +860,7 @@ bool TerminalSession::addConfiguredEventOutputRule(const QString &name, const QS
     if (privatePane() || state() != State::Running || m_outputRules.size() >= 8 || !WorkflowStore::validName(name)
         || !WorkflowStore::validWatchEvent(eventType, eventFilter)
         || !WorkflowStore::validWatchAction(action, valueTemplate, variableName)
+        || action == QStringLiteral("highlight-text") || action == QStringLiteral("highlight-line")
         || (eventType == QStringLiteral("session-ended") && action != QStringLiteral("notify"))) {
         return false;
     }
@@ -1087,6 +1089,8 @@ void TerminalSession::matchOutputRules(const QByteArray &bytes)
             setOutputWatchTabColor(rule.valueTemplate);
         }else if(rule.action==QStringLiteral("review-send-text")){
             queueOutputWatchDraft(rule.name,expandOutputWatchTemplate(rule.valueTemplate,captures,1024));
+        }else if(rule.action==QStringLiteral("highlight-text")||rule.action==QStringLiteral("highlight-line")){
+            addOutputWatchHighlight(captures.value(0),QColor(rule.valueTemplate),rule.action==QStringLiteral("highlight-line"));
         }else{
             notificationRequested=true;
             if(notificationBody.isEmpty()&&!rule.valueTemplate.isEmpty())
@@ -1203,6 +1207,9 @@ void TerminalSession::matchEventOutputRules(const QString &eventType, const QStr
             setOutputWatchTabColor(rule.valueTemplate);
         } else if (rule.action == QStringLiteral("review-send-text")) {
             queueOutputWatchDraft(rule.name, expandOutputWatchTemplate(rule.valueTemplate, matches[index].captures, 1024));
+        } else if (rule.action == QStringLiteral("highlight-text") || rule.action == QStringLiteral("highlight-line")) {
+            addOutputWatchHighlight(matches[index].captures.value(0), QColor(rule.valueTemplate),
+                rule.action == QStringLiteral("highlight-line"));
         } else {
             notificationRequested = true;
             if (notificationBody.isEmpty() && !rule.valueTemplate.isEmpty()) {
@@ -1374,6 +1381,7 @@ void TerminalSession::clearOutputWatchCaptures()
 
 void TerminalSession::clearOutputWatchEffects()
 {
+    clearOutputWatchHighlights();
     clearOutputWatchTabColor();
     if(!m_outputWatchTitle.isEmpty()){
         m_outputWatchTitle.clear();

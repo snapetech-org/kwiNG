@@ -7,6 +7,7 @@
 #include <QImage>
 #include <QPoint>
 #include <QRect>
+#include <QRegion>
 #include <QSize>
 #include <QString>
 #include <QVector>
@@ -112,5 +113,13 @@ struct Frame {
 
         return cell;
     }
+};
+
+struct CellHighlight {
+    QRegion cells; // Viewport cell coordinates.
+    QColor foreground;
+    QColor background;
+
+    bool operator==(const CellHighlight &) const = default;
 };
 }

@@ -422,6 +422,7 @@ void TerminalView::changeSession(Session *newSession)
     const auto previousZoom = m_zoom;
     m_zoom = m_session ? m_session->zoomOffset() : 0;
     m_frame = {};
+    m_outputWatchHighlights.clear();
     if (hadInlineGraphics) {
         Q_EMIT inlineGraphicsDescriptionChanged();
     }
@@ -862,6 +863,7 @@ void TerminalView::updatePolish()
             Q_EMIT inlineGraphicsDescriptionChanged();
         }
         m_searchMatches = m_search ? m_search->viewportMatches(previousOffset != m_frame.scrollOffset) : QRegion();
+        m_outputWatchHighlights = m_session->outputWatchHighlightRegions(m_frame);
         ++m_frameRevision;
 
         if (m_frame.foreground != previousForeground || m_frame.background != previousBackground) {
@@ -1099,6 +1101,7 @@ QSGNode *TerminalView::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData *)
     options.preedit = m_preedit;
     options.preeditAttributes = m_preeditAttributes;
     options.searchMatches = m_searchMatches;
+    options.outputHighlights = m_outputWatchHighlights;
     options.hoveredLink = m_highlightedLink;
     const QPalette palette{QGuiApplication::palette()};
     options.searchForeground = palette.color(QPalette::Active, QPalette::Text);

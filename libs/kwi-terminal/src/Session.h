@@ -9,6 +9,7 @@
 #include <QByteArray>
 #include <QColor>
 #include <QElapsedTimer>
+#include <QList>
 #include <QObject>
 #include <QPointer>
 #include <QProcess>
@@ -124,6 +125,7 @@ class KWI_TERMINAL_EXPORT Session : public QObject
      * Use exited() to observe process completion.
      */
     Q_PROPERTY(int exitCode READ exitCode NOTIFY exitStatusChanged)
+    Q_PROPERTY(int outputWatchHighlightCount READ outputWatchHighlightCount NOTIFY outputWatchHighlightsChanged)
     /*!
      * \qmlproperty string Session::errorString
      * \readonly
@@ -341,6 +343,12 @@ class KWI_TERMINAL_EXPORT Session : public QObject
     Q_PROPERTY(QSize gridSize READ gridSize NOTIFY gridSizeChanged)
 
 public:
+    struct OutputWatchHighlight {
+        QString text;
+        QColor background;
+        bool wholeLine{};
+    };
+
     enum class State {
         NotStarted,
         Starting,
@@ -518,6 +526,10 @@ public:
     bool send(const QByteArray &bytes);
     void feed(const QByteArray &bytes);
     bool snapshot(GhosttyQt::Frame &frame);
+    void addOutputWatchHighlight(const QString &text, const QColor &background, bool wholeLine);
+    Q_INVOKABLE void clearOutputWatchHighlights();
+    [[nodiscard]] int outputWatchHighlightCount() const { return m_outputWatchHighlights.size(); }
+    [[nodiscard]] QVector<GhosttyQt::CellHighlight> outputWatchHighlightRegions(const GhosttyQt::Frame &frame) const;
     [[nodiscard]] quint64 createProgramMark();
     [[nodiscard]] GhosttyQt::Terminal *terminal() const;
     void setSixelScrollsRight(bool enabled);
@@ -601,6 +613,7 @@ Q_SIGNALS:
      */
     void notificationRequested(const QString &title, const QString &body);
     void gridSizeChanged();
+    void outputWatchHighlightsChanged();
 
 private:
     friend class TerminalView;
@@ -618,6 +631,7 @@ private:
 
     SessionEvents m_events;
     std::unique_ptr<GhosttyQt::Terminal> m_terminal;
+    QList<OutputWatchHighlight> m_outputWatchHighlights;
     PtyProcess m_process;
     std::unique_ptr<SshMetadataResolver> m_sshMetadata;
     QString m_executable;
