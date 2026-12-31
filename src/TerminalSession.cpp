@@ -437,9 +437,20 @@ void TerminalSession::stopCommandTracking()
     m_commandFailureWatch = false;
     m_commandCompletionWatch = false;
     m_commandCompletionWatchId.clear();
+    bool disarmedEventRule = false;
+    for (auto &rule : m_outputRules) {
+        const bool requiresTracking = rule.eventType == QStringLiteral("prompt-detected")
+            || rule.eventType == QStringLiteral("command-finished") || rule.eventType == QStringLiteral("command-failed")
+            || rule.eventType == QStringLiteral("long-running-command");
+        if (requiresTracking && rule.armed) {
+            rule.armed = false;
+            disarmedEventRule = true;
+        }
+    }
     refreshOutputWatchSilence();
     Q_EMIT commandTimelineChanged();
     Q_EMIT iconNameChanged();
+    if (disarmedEventRule) Q_EMIT outputRulesChanged();
 }
 void TerminalSession::clearCommandTimeline()
 {
@@ -938,6 +949,10 @@ bool TerminalSession::armOutputRule(const QString &id, bool enabled)
     if (privatePane() || (enabled && state() != State::Running)) return false;
     for (auto &rule : m_outputRules) {
         if (rule.id == id) {
+            const bool requiresTracking = rule.eventType == QStringLiteral("prompt-detected")
+                || rule.eventType == QStringLiteral("command-finished") || rule.eventType == QStringLiteral("command-failed")
+                || rule.eventType == QStringLiteral("long-running-command");
+            if (enabled && requiresTracking && !commandTracking() && !startCommandTracking(false, false)) return false;
             rule.armed = enabled;
             rule.lastAlert = -1;
             resetWatchProgress();

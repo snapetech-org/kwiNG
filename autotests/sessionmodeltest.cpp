@@ -1208,6 +1208,17 @@ void TabModelTest::outputRulePrivacyAndCooldown()
     session->feed(QByteArray("\x1b]9;4;0;0\x1b\\"));
     QCOMPARE(session->outputWatchUserVariables().value(QStringLiteral("event.progress.disappeared")).toString(),QStringLiteral("seen"));
     for(const auto &entry:session->outputRules())session->removeOutputRule(entry.toMap().value(QStringLiteral("id")).toString());
+    QVERIFY(session->addConfiguredEventOutputRule(QStringLiteral("Rearm command watch"),QStringLiteral("command-finished"),{},true,
+        QStringLiteral("notify"),{}, {},false));
+    const auto commandWatchId=session->outputRules().first().toMap().value(QStringLiteral("id")).toString();
+    QVERIFY(!commandWatchId.isEmpty());
+    session->stopCommandTracking();
+    auto stoppedRules=session->outputRules();
+    QCOMPARE(stoppedRules.first().toMap().value(QStringLiteral("armed")).toBool(),false);
+    QVERIFY(session->armOutputRule(commandWatchId,true));
+    QVERIFY(session->commandTracking());
+    QVERIFY(session->removeOutputRule(commandWatchId));
+    session->stopCommandTracking();
     QVERIFY(session->addConfiguredEventOutputRule(QStringLiteral("Variable changed"),QStringLiteral("variable-changed"),
         QStringLiteral(R"(^watch\.source\n(.+)$)"),false,QStringLiteral("set-variable"),QStringLiteral("seen-{1}"),
         QStringLiteral("event.variable"),false));

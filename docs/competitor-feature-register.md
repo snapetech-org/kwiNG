@@ -297,7 +297,8 @@ bell, command/coprocess/silent-coprocess execution, Send Text, profile-setting
 changes, and modal alerts. These remain explicit K41 gaps until kwiNG has a reviewed
 equivalent or the register documents why a capability is intentionally outside
 the product. [iTerm2 Triggers](https://iterm2.com/documentation-triggers.html)
-documents the competitor's event and action catalog.
+documents the event and action catalog; [iTerm2 Proprietary Escape Codes](https://iterm2.com/documentation-escape-codes.html)
+documents OSC 1337 user-variable updates.
 
 ## Implementation slice: saved snippet search and choices
 
