@@ -633,12 +633,19 @@ pub fn spawn_local_telnet(
     unix,
     not(any(target_arch = "wasm32", target_os = "android", target_os = "ios"))
 ))]
-pub fn local_mosh_command(host: &str, username: &str, ssh_port: &str) -> Option<Vec<String>> {
+pub fn local_mosh_command(
+    host: &str,
+    username: &str,
+    ssh_port: &str,
+    server_path: &str,
+) -> Option<Vec<String>> {
     let host = host.trim();
     let username = username.trim();
     let ssh_port = ssh_port.trim();
+    let server_path = server_path.trim();
     if !valid_mosh_host(host)
         || (!username.is_empty() && !valid_mosh_username(username))
+        || (!server_path.is_empty() && !valid_mosh_server_path(server_path))
         || ssh_port.is_empty()
         || !ssh_port.bytes().all(|byte| byte.is_ascii_digit())
     {
@@ -651,12 +658,33 @@ pub fn local_mosh_command(host: &str, username: &str, ssh_port: &str) -> Option<
         // executable, a fixed option, and the validated decimal port.
         argv.push(format!("--ssh=ssh -p {ssh_port}"));
     }
+    if !server_path.is_empty() {
+        argv.push(format!("--server={server_path}"));
+    }
     argv.push(if username.is_empty() {
         host.to_owned()
     } else {
         format!("{username}@{host}")
     });
     Some(argv)
+}
+
+#[cfg(all(
+    unix,
+    not(any(target_arch = "wasm32", target_os = "android", target_os = "ios"))
+))]
+fn valid_mosh_server_path(path: &str) -> bool {
+    if !path.starts_with('/') || path.len() > 1024 || path.ends_with('/') {
+        return false;
+    }
+    path.split('/').skip(1).all(|component| {
+        !component.is_empty()
+            && component != "."
+            && component != ".."
+            && component
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'.'))
+    })
 }
 
 #[cfg(all(
@@ -723,9 +751,11 @@ pub fn spawn_local_mosh(
     host: &str,
     username: &str,
     ssh_port: &str,
+    server_path: &str,
 ) -> Result<Box<dyn SessionTransport>> {
-    let argv = local_mosh_command(host, username, ssh_port)
-        .ok_or_else(|| anyhow::anyhow!("Review a valid Mosh host, username, and SSH port."))?;
+    let argv = local_mosh_command(host, username, ssh_port, server_path).ok_or_else(|| {
+        anyhow::anyhow!("Review a valid Mosh host, username, SSH port, and server path.")
+    })?;
     Ok(Box::new(LocalPtyTransport::spawn_with(
         rows,
         columns,
@@ -915,14 +945,15 @@ mod local_mosh_tests {
     #[test]
     fn mosh_uses_system_ssh_configuration_and_fixed_arguments() {
         assert_eq!(
-            local_mosh_command(" example.org ", " alice ", "22"),
+            local_mosh_command(" example.org ", " alice ", "22", ""),
             Some(vec!["mosh".into(), "alice@example.org".into()])
         );
         assert_eq!(
-            local_mosh_command("example.org", "", "2222"),
+            local_mosh_command("example.org", "", "2222", "/usr/local/bin/mosh-server"),
             Some(vec![
                 "mosh".into(),
                 "--ssh=ssh -p 2222".into(),
+                "--server=/usr/local/bin/mosh-server".into(),
                 "example.org".into()
             ])
         );
@@ -939,7 +970,11 @@ mod local_mosh_tests {
             "a b",
             "https://host",
         ] {
-            assert_eq!(local_mosh_command(host, "alice", "22"), None, "{host:?}");
+            assert_eq!(
+                local_mosh_command(host, "alice", "22", ""),
+                None,
+                "{host:?}"
+            );
         }
         for username in [
             "-oProxyCommand=bad",
@@ -949,23 +984,35 @@ mod local_mosh_tests {
             long_username.as_str(),
         ] {
             assert_eq!(
-                local_mosh_command("example.org", username, "22"),
+                local_mosh_command("example.org", username, "22", ""),
                 None,
                 "{username:?}"
             );
         }
         for port in ["", "0", "65536", "+22", "22;command", "22 23"] {
             assert_eq!(
-                local_mosh_command("example.org", "alice", port),
+                local_mosh_command("example.org", "alice", port, ""),
                 None,
                 "{port:?}"
+            );
+        }
+        for server_path in [
+            "relative/mosh-server",
+            "/tmp/../bin/mosh-server",
+            "/tmp/mosh-server;id",
+            "/tmp/my server",
+        ] {
+            assert_eq!(
+                local_mosh_command("example.org", "alice", "22", server_path),
+                None,
+                "{server_path:?}"
             );
         }
     }
 
     #[test]
     fn mosh_spawn_rejects_invalid_routes_before_starting_a_child() {
-        assert!(super::spawn_local_mosh(24, 80, "example.org", "", "22;command").is_err());
+        assert!(super::spawn_local_mosh(24, 80, "example.org", "", "22;command", "").is_err());
     }
 }
 

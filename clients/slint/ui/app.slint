@@ -771,6 +771,7 @@ export component MainWindow inherits Window {
     in-out property <string> mosh-host: "";
     in-out property <string> mosh-username: "";
     in-out property <string> mosh-ssh-port: "22";
+    in-out property <string> mosh-server-path: "";
     in-out property <string> mosh-panel-status: "";
     in-out property <bool> sftp-console-supported: false;
     in-out property <bool> sftp-console-panel-visible: false;
@@ -1312,7 +1313,7 @@ export component MainWindow inherits Window {
     }
 
     callback connect-telnet(string, string, bool) -> bool;
-    callback connect-mosh(string, string, string) -> bool;
+    callback connect-mosh(string, string, string, string) -> bool;
     callback connect-sftp-console(string, string, string) -> bool;
 
     public function open-telnet-panel() {
@@ -1346,6 +1347,7 @@ export component MainWindow inherits Window {
         root.mosh-host = "";
         root.mosh-username = "";
         root.mosh-ssh-port = "22";
+        root.mosh-server-path = "";
         root.mosh-panel-status = "";
         root.mosh-panel-visible = true;
         mosh-host-input.focus();
@@ -1356,6 +1358,7 @@ export component MainWindow inherits Window {
         root.mosh-host = "";
         root.mosh-username = "";
         root.mosh-ssh-port = "22";
+        root.mosh-server-path = "";
         root.mosh-panel-status = "";
         terminal-area.focus();
     }
@@ -1367,6 +1370,7 @@ export component MainWindow inherits Window {
     changed mosh-host => { root.mosh-panel-status = ""; }
     changed mosh-username => { root.mosh-panel-status = ""; }
     changed mosh-ssh-port => { root.mosh-panel-status = ""; }
+    changed mosh-server-path => { root.mosh-panel-status = ""; }
 
     public function open-sftp-console-panel() {
         if (!root.sftp-console-supported || root.connecting || root.modal-active) { return; }
@@ -3843,7 +3847,7 @@ export component MainWindow inherits Window {
             x: (root.width - self.width) / 2;
             y: (root.height - self.height) / 2;
             width: min(480px, root.width - 24px);
-            height: min(430px, root.height - 24px);
+            height: min(520px, root.height - 24px);
             background: root.raised-background;
             border-color: root.border-color;
             border-width: 1px;
@@ -3870,7 +3874,7 @@ export component MainWindow inherits Window {
                     max-height: 86px;
                 }
                 Text {
-                    text: @tr("Mosh requires UDP. The default remote port range is 60000–61000. It does not send complete historical scrollback after reconnect; use tmux or screen to retain command history.");
+                    text: @tr("Mosh requires UDP. The default remote port range is 60000–61000. It does not send complete historical scrollback after reconnect; use tmux or screen to retain command history. If mosh-server is outside the remote login PATH, enter its absolute path below.");
                     accessible-role: text;
                     accessible-id: "mosh-network-warning";
                     color: root.secondary-text;
@@ -3899,6 +3903,13 @@ export component MainWindow inherits Window {
                     accessible-label: @tr("Mosh SSH port, from 1 to 65535");
                     height: 42px;
                 }
+                LineEdit {
+                    text <=> root.mosh-server-path;
+                    placeholder-text: @tr("Remote mosh-server path (optional)");
+                    accessible-id: "mosh-server-path";
+                    accessible-label: @tr("Optional absolute path to remote mosh-server");
+                    height: 42px;
+                }
                 Text {
                     visible: !root.mosh-panel-status.is-empty;
                     text: root.mosh-panel-status;
@@ -3921,7 +3932,7 @@ export component MainWindow inherits Window {
                         accessible-id: "mosh-connect-submit";
                         enabled: !root.connecting && !root.mosh-host.is-empty;
                         clicked => {
-                            if (root.connect-mosh(root.mosh-host, root.mosh-username, root.mosh-ssh-port)) {
+                            if (root.connect-mosh(root.mosh-host, root.mosh-username, root.mosh-ssh-port, root.mosh-server-path)) {
                                 root.cancel-mosh-panel();
                             }
                         }

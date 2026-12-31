@@ -2073,12 +2073,17 @@ mod accessibility_tests {
                 AccessibleRole::TextInput,
             ),
             (
+                "Optional absolute path to remote mosh-server",
+                "mosh-server-path",
+                AccessibleRole::TextInput,
+            ),
+            (
                 "Mosh uses the system OpenSSH client, SSH configuration and known_hosts file. kwiNG's saved SSH fingerprints and credentials are not used; authenticate through OpenSSH in the terminal.",
                 "mosh-ssh-warning",
                 AccessibleRole::Text,
             ),
             (
-                "Mosh requires UDP. The default remote port range is 60000–61000. It does not send complete historical scrollback after reconnect; use tmux or screen to retain command history.",
+                "Mosh requires UDP. The default remote port range is 60000–61000. It does not send complete historical scrollback after reconnect; use tmux or screen to retain command history. If mosh-server is outside the remote login PATH, enter its absolute path below.",
                 "mosh-network-warning",
                 AccessibleRole::Text,
             ),
