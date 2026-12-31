@@ -153,35 +153,19 @@ pub trait SessionTransport: Send {
     fn drain_remote_transfer_progress(&mut self) -> Vec<RemoteTransferProgress> {
         Vec::new()
     }
-    #[cfg(all(
-        not(target_arch = "wasm32"),
-        not(target_os = "android"),
-        not(target_os = "ios")
-    ))]
+    #[cfg(not(target_arch = "wasm32"))]
     fn persistent_transfer_queue_supported(&self) -> bool {
         false
     }
-    #[cfg(all(
-        not(target_arch = "wasm32"),
-        not(target_os = "android"),
-        not(target_os = "ios")
-    ))]
+    #[cfg(not(target_arch = "wasm32"))]
     fn transfer_queue_entries(&self) -> Vec<RemoteQueuedTransfer> {
         Vec::new()
     }
-    #[cfg(all(
-        not(target_arch = "wasm32"),
-        not(target_os = "android"),
-        not(target_os = "ios")
-    ))]
+    #[cfg(not(target_arch = "wasm32"))]
     fn transfer_queue_status(&self) -> Option<String> {
         None
     }
-    #[cfg(all(
-        not(target_arch = "wasm32"),
-        not(target_os = "android"),
-        not(target_os = "ios")
-    ))]
+    #[cfg(not(target_arch = "wasm32"))]
     fn transfer_queue_recovery_available(&self) -> bool {
         false
     }
@@ -190,44 +174,40 @@ pub trait SessionTransport: Send {
             "saved transfer queues are unavailable for this session"
         ))
     }
-    #[cfg(all(
-        not(target_arch = "wasm32"),
-        not(target_os = "android"),
-        not(target_os = "ios")
-    ))]
+    #[cfg(not(target_arch = "wasm32"))]
     fn start_transfer_queue(&mut self) -> Result<()> {
         Err(anyhow::anyhow!(
             "saved transfer queues are unavailable for this session"
         ))
     }
-    #[cfg(all(
-        not(target_arch = "wasm32"),
-        not(target_os = "android"),
-        not(target_os = "ios")
-    ))]
+    #[cfg(not(target_arch = "wasm32"))]
     fn retry_queued_transfer(&mut self, _id: &str) -> Result<()> {
         Err(anyhow::anyhow!(
             "saved transfer queues are unavailable for this session"
         ))
     }
-    #[cfg(all(
-        not(target_arch = "wasm32"),
-        not(target_os = "android"),
-        not(target_os = "ios")
-    ))]
+    #[cfg(not(target_arch = "wasm32"))]
     fn remove_queued_transfer(&mut self, _id: &str) -> Result<()> {
         Err(anyhow::anyhow!(
             "saved transfer queues are unavailable for this session"
         ))
     }
-    #[cfg(all(
-        not(target_arch = "wasm32"),
-        not(target_os = "android"),
-        not(target_os = "ios")
-    ))]
+    #[cfg(not(target_arch = "wasm32"))]
     fn discard_unreadable_transfer_queue(&mut self) -> Result<()> {
         Err(anyhow::anyhow!(
             "saved transfer queue recovery is unavailable for this session"
+        ))
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    fn queued_download_stage(&self, _id: &str) -> Result<std::path::PathBuf> {
+        Err(anyhow::anyhow!(
+            "queued download export is unavailable for this session"
+        ))
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    fn finish_queued_download_export(&mut self, _id: &str, _result: Result<()>) -> Result<()> {
+        Err(anyhow::anyhow!(
+            "queued download export is unavailable for this session"
         ))
     }
     fn set_transfer_queue_private(&mut self, _private: bool) -> Result<()> {
@@ -559,7 +539,7 @@ pub(crate) fn spawn_elevation(
 
 #[cfg(not(target_arch = "wasm32"))]
 mod ssh {
-    #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
+    #[cfg(not(target_arch = "wasm32"))]
     use super::RemoteQueuedTransfer;
     use super::{
         AuthenticationMethod, AuthenticationPrompt, RemoteDirectoryListing, RemoteTextPreview,
@@ -696,13 +676,13 @@ mod ssh {
         state: Arc<Mutex<TransportState>>,
         cancelled: watch::Sender<bool>,
         closed: bool,
-        #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
+        #[cfg(not(target_arch = "wasm32"))]
         transfer_queue: Option<crate::transfer_queue::TransferQueue>,
-        #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
+        #[cfg(not(target_arch = "wasm32"))]
         transfer_queue_error: Option<String>,
-        #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
+        #[cfg(not(target_arch = "wasm32"))]
         transfer_queue_endpoint: (String, u16, String, String),
-        #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
+        #[cfg(not(target_arch = "wasm32"))]
         private_session: bool,
     }
 
@@ -773,7 +753,7 @@ mod ssh {
             let (cancel_tx, cancel_rx) = watch::channel(false);
             let state = Arc::new(Mutex::new(TransportState::Connecting));
             let worker_state = Arc::clone(&state);
-            #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
+            #[cfg(not(target_arch = "wasm32"))]
             let (transfer_queue, transfer_queue_error) = if private_session {
                 (
                     None,
@@ -790,7 +770,7 @@ mod ssh {
                     Err(error) => (None, Some(error)),
                 }
             };
-            #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
+            #[cfg(not(target_arch = "wasm32"))]
             let transfer_queue_endpoint = (
                 host.clone(),
                 port,
@@ -841,18 +821,18 @@ mod ssh {
                 state,
                 cancelled: cancel_tx,
                 closed: false,
-                #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
+                #[cfg(not(target_arch = "wasm32"))]
                 transfer_queue,
-                #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
+                #[cfg(not(target_arch = "wasm32"))]
                 transfer_queue_error,
-                #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
+                #[cfg(not(target_arch = "wasm32"))]
                 transfer_queue_endpoint,
-                #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
+                #[cfg(not(target_arch = "wasm32"))]
                 private_session,
             })
         }
 
-        #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
+        #[cfg(not(target_arch = "wasm32"))]
         fn start_next_queued_transfer(&mut self) -> Result<bool> {
             if self.state() != TransportState::Running {
                 bail!("SSH session is not ready for remote file transfer");
@@ -872,6 +852,13 @@ mod ssh {
             {
                 bail!("A transfer is already running for this endpoint.");
             }
+            if queue
+                .entries()
+                .iter()
+                .any(|entry| entry.state == crate::transfer_queue::State::ExportPending)
+            {
+                bail!("Export the completed download before starting the next queued transfer.");
+            }
             let Some(entry) = queue
                 .entries()
                 .iter()
@@ -880,6 +867,21 @@ mod ssh {
             else {
                 return Ok(false);
             };
+            #[cfg(any(target_os = "android", target_os = "ios"))]
+            if !queue
+                .is_expected_stage_file(&entry.id, entry.direction, &entry.local_path)
+                .unwrap_or(false)
+            {
+                let message = "The queued transfer stage is outside private app storage.";
+                queue
+                    .update(
+                        &entry.id,
+                        crate::transfer_queue::State::Failed,
+                        Some(message.to_owned()),
+                    )
+                    .map_err(anyhow::Error::msg)?;
+                bail!("{message}");
+            }
             if entry.direction == crate::transfer_queue::Direction::Upload {
                 let metadata = match std::fs::symlink_metadata(&entry.local_path) {
                     Ok(metadata) => metadata,
@@ -1131,7 +1133,7 @@ mod ssh {
         ) -> Vec<Result<RemoteDirectoryListing, String>> {
             let mut updates = Vec::new();
             while let Ok(update) = self.remote_output.try_recv() {
-                #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
+                #[cfg(not(target_arch = "wasm32"))]
                 {
                     let completion = update
                         .as_ref()
@@ -1141,8 +1143,34 @@ mod ssh {
                     if let Some(completion) = completion
                         && let Some(queue) = self.transfer_queue.as_mut()
                     {
+                        #[cfg(any(target_os = "android", target_os = "ios"))]
+                        let entry = queue
+                            .entries()
+                            .iter()
+                            .find(|entry| entry.id == completion.id)
+                            .cloned();
                         if completion.succeeded {
-                            if let Err(error) = queue.remove(&completion.id) {
+                            #[cfg(any(target_os = "android", target_os = "ios"))]
+                            let needs_export = entry.as_ref().is_some_and(|entry| {
+                                entry.direction == crate::transfer_queue::Direction::Download
+                            });
+                            #[cfg(not(any(target_os = "android", target_os = "ios")))]
+                            let needs_export = false;
+                            if needs_export {
+                                if let Err(error) = queue.update(
+                                    &completion.id,
+                                    crate::transfer_queue::State::ExportPending,
+                                    None,
+                                ) {
+                                    let _ = queue.update(
+                                        &completion.id,
+                                        crate::transfer_queue::State::Failed,
+                                        Some(format!(
+                                            "The download completed, but its export state could not be saved: {error}"
+                                        )),
+                                    );
+                                }
+                            } else if let Err(error) = queue.remove(&completion.id) {
                                 let _ = queue.update(
                                     &completion.id,
                                     crate::transfer_queue::State::Failed,
@@ -1151,6 +1179,12 @@ mod ssh {
                                     )),
                                 );
                             } else {
+                                #[cfg(any(target_os = "android", target_os = "ios"))]
+                                if let Some(entry) = entry.as_ref()
+                                    && entry.direction == crate::transfer_queue::Direction::Upload
+                                {
+                                    let _ = queue.remove_stage_file(&entry.local_path);
+                                }
                                 start_next = true;
                             }
                         } else {
@@ -1178,12 +1212,12 @@ mod ssh {
             progress
         }
 
-        #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
+        #[cfg(not(target_arch = "wasm32"))]
         fn persistent_transfer_queue_supported(&self) -> bool {
             self.transfer_queue.is_some()
         }
 
-        #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
+        #[cfg(not(target_arch = "wasm32"))]
         fn transfer_queue_entries(&self) -> Vec<RemoteQueuedTransfer> {
             self.transfer_queue
                 .as_ref()
@@ -1209,6 +1243,7 @@ mod ssh {
                             state: match entry.state {
                                 crate::transfer_queue::State::Queued => "queued",
                                 crate::transfer_queue::State::Transferring => "transferring",
+                                crate::transfer_queue::State::ExportPending => "export_pending",
                                 crate::transfer_queue::State::Interrupted => "interrupted",
                                 crate::transfer_queue::State::Failed => "failed",
                             }
@@ -1220,17 +1255,17 @@ mod ssh {
                 .unwrap_or_default()
         }
 
-        #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
+        #[cfg(not(target_arch = "wasm32"))]
         fn transfer_queue_status(&self) -> Option<String> {
             self.transfer_queue_error.clone()
         }
 
-        #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
+        #[cfg(not(target_arch = "wasm32"))]
         fn transfer_queue_recovery_available(&self) -> bool {
             !self.private_session && self.transfer_queue.is_none()
         }
 
-        #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
+        #[cfg(not(target_arch = "wasm32"))]
         fn enqueue_reviewed_transfer(&mut self, entry: RemoteQueuedTransfer) -> Result<()> {
             let queue = self.transfer_queue.as_mut().ok_or_else(|| {
                 anyhow::anyhow!(
@@ -1240,33 +1275,70 @@ mod ssh {
                         .unwrap_or("saved transfer queue is unavailable")
                 )
             })?;
-            queue
-                .add(crate::transfer_queue::Entry {
-                    id: entry.id,
-                    direction: match entry.direction {
-                        RemoteTransferDirection::Upload => crate::transfer_queue::Direction::Upload,
-                        RemoteTransferDirection::Download => {
-                            crate::transfer_queue::Direction::Download
-                        }
-                    },
-                    remote_path: entry.remote_path,
-                    local_path: entry.local_path,
-                    overwrite: entry.overwrite,
-                    size_bytes: entry.size_bytes,
-                    modified_unix_nanos: entry.modified_unix_nanos,
-                    state: crate::transfer_queue::State::Queued,
-                    error: None,
-                })
-                .map_err(anyhow::Error::msg)
+            #[allow(unused_mut)]
+            let mut local_path = entry.local_path;
+            #[allow(unused_mut)]
+            let mut size_bytes = entry.size_bytes;
+            #[allow(unused_mut)]
+            let mut modified_unix_nanos = entry.modified_unix_nanos;
+            #[cfg(any(target_os = "android", target_os = "ios"))]
+            let mut staged_upload = None;
+            #[cfg(any(target_os = "android", target_os = "ios"))]
+            match entry.direction {
+                RemoteTransferDirection::Upload => {
+                    let (path, size, modified) = queue
+                        .stage_upload_source(&entry.id, &local_path)
+                        .map_err(anyhow::Error::msg)?;
+                    local_path = path.clone();
+                    size_bytes = size;
+                    modified_unix_nanos = modified;
+                    staged_upload = Some(path);
+                }
+                RemoteTransferDirection::Download => {
+                    local_path = queue
+                        .download_stage_path(&entry.id)
+                        .map_err(anyhow::Error::msg)?;
+                }
+            }
+            #[cfg(any(target_os = "android", target_os = "ios"))]
+            let overwrite = if entry.direction == RemoteTransferDirection::Download {
+                true
+            } else {
+                entry.overwrite
+            };
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
+            let overwrite = entry.overwrite;
+            let add_result = queue.add(crate::transfer_queue::Entry {
+                id: entry.id,
+                direction: match entry.direction {
+                    RemoteTransferDirection::Upload => crate::transfer_queue::Direction::Upload,
+                    RemoteTransferDirection::Download => crate::transfer_queue::Direction::Download,
+                },
+                remote_path: entry.remote_path,
+                local_path,
+                overwrite,
+                size_bytes,
+                modified_unix_nanos,
+                state: crate::transfer_queue::State::Queued,
+                error: None,
+            });
+            if let Err(error) = add_result {
+                #[cfg(any(target_os = "android", target_os = "ios"))]
+                if let Some(path) = staged_upload {
+                    let _ = queue.remove_stage_file(&path);
+                }
+                return Err(anyhow::Error::msg(error));
+            }
+            Ok(())
         }
 
-        #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
+        #[cfg(not(target_arch = "wasm32"))]
         fn start_transfer_queue(&mut self) -> Result<()> {
             self.start_next_queued_transfer()?;
             Ok(())
         }
 
-        #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
+        #[cfg(not(target_arch = "wasm32"))]
         fn retry_queued_transfer(&mut self, id: &str) -> Result<()> {
             let queue = self.transfer_queue.as_mut().ok_or_else(|| {
                 anyhow::anyhow!(
@@ -1292,7 +1364,7 @@ mod ssh {
                 .map_err(anyhow::Error::msg)
         }
 
-        #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
+        #[cfg(not(target_arch = "wasm32"))]
         fn remove_queued_transfer(&mut self, id: &str) -> Result<()> {
             let queue = self.transfer_queue.as_mut().ok_or_else(|| {
                 anyhow::anyhow!(
@@ -1309,7 +1381,87 @@ mod ssh {
             }
         }
 
-        #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
+        #[cfg(not(target_arch = "wasm32"))]
+        fn queued_download_stage(&self, id: &str) -> Result<std::path::PathBuf> {
+            let queue = self.transfer_queue.as_ref().ok_or_else(|| {
+                anyhow::anyhow!(
+                    "{}",
+                    self.transfer_queue_error
+                        .as_deref()
+                        .unwrap_or("saved transfer queue is unavailable")
+                )
+            })?;
+            let entry = queue
+                .entries()
+                .iter()
+                .find(|entry| entry.id == id)
+                .ok_or_else(|| anyhow::anyhow!("The queued transfer no longer exists."))?;
+            if entry.direction != crate::transfer_queue::Direction::Download
+                || entry.state != crate::transfer_queue::State::ExportPending
+            {
+                bail!("Only a completed queued download can be exported.");
+            }
+            #[cfg(any(target_os = "android", target_os = "ios"))]
+            if !queue
+                .is_expected_stage_file(
+                    &entry.id,
+                    crate::transfer_queue::Direction::Download,
+                    &entry.local_path,
+                )
+                .map_err(anyhow::Error::msg)?
+            {
+                bail!("The completed download stage is outside private app storage.");
+            }
+            let metadata = std::fs::symlink_metadata(&entry.local_path)
+                .map_err(|_| anyhow::anyhow!("The completed download stage is unavailable."))?;
+            if !metadata.is_file() || metadata.file_type().is_symlink() {
+                bail!("The completed download stage is not a regular file.");
+            }
+            Ok(entry.local_path.clone())
+        }
+
+        #[cfg(not(target_arch = "wasm32"))]
+        fn finish_queued_download_export(&mut self, id: &str, result: Result<()>) -> Result<()> {
+            let queue = self.transfer_queue.as_mut().ok_or_else(|| {
+                anyhow::anyhow!(
+                    "{}",
+                    self.transfer_queue_error
+                        .as_deref()
+                        .unwrap_or("saved transfer queue is unavailable")
+                )
+            })?;
+            let entry = queue
+                .entries()
+                .iter()
+                .find(|entry| entry.id == id)
+                .cloned()
+                .ok_or_else(|| anyhow::anyhow!("The queued transfer no longer exists."))?;
+            if entry.direction != crate::transfer_queue::Direction::Download
+                || entry.state != crate::transfer_queue::State::ExportPending
+            {
+                bail!("Only a completed queued download can be exported.");
+            }
+            match result {
+                Ok(()) => {
+                    queue.remove(id).map_err(anyhow::Error::msg)?;
+                    #[cfg(any(target_os = "android", target_os = "ios"))]
+                    queue
+                        .remove_stage_file(&entry.local_path)
+                        .map_err(anyhow::Error::msg)?;
+                    let _ = self.start_next_queued_transfer();
+                }
+                Err(error) => queue
+                    .update(
+                        id,
+                        crate::transfer_queue::State::ExportPending,
+                        Some(error.to_string()),
+                    )
+                    .map_err(anyhow::Error::msg)?,
+            }
+            Ok(())
+        }
+
+        #[cfg(not(target_arch = "wasm32"))]
         fn discard_unreadable_transfer_queue(&mut self) -> Result<()> {
             if self.private_session {
                 bail!("Private sessions do not save transfer queues.");
@@ -1328,7 +1480,7 @@ mod ssh {
             Ok(())
         }
 
-        #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
+        #[cfg(not(target_arch = "wasm32"))]
         fn set_transfer_queue_private(&mut self, private: bool) -> Result<()> {
             if self.private_session == private {
                 return Ok(());

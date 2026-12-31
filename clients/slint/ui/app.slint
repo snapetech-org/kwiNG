@@ -594,6 +594,8 @@ export component MainWindow inherits Window {
     in-out property <bool> remote-files-delete-is-directory: false;
     in-out property <bool> remote-files-transfer-review-visible: false;
     in-out property <bool> remote-files-transfer-queue-supported: false;
+    in-out property <bool> remote-files-transfer-queue-startable: false;
+    in property <bool> remote-files-mobile-staging: false;
     in-out property <bool> remote-files-transfer-queue-recovery-available: false;
     in-out property <bool> remote-files-transfer-queue-visible: false;
     in-out property <bool> remote-files-transfer-queue-discard-review-visible: false;
@@ -617,6 +619,7 @@ export component MainWindow inherits Window {
     callback open-remote-file-transfer-queue();
     callback start-remote-file-transfer-queue();
     callback retry-remote-file-transfer(string);
+    callback export-remote-file-transfer(string);
     callback remove-remote-file-transfer(string);
     callback discard-remote-file-transfer-queue();
     callback close-remote-file-transfer-queue();
@@ -4096,7 +4099,12 @@ export component MainWindow inherits Window {
                         color: root.secondary-text;
                         wrap: word-wrap;
                     }
-                    Text {
+                    if root.remote-files-mobile-staging: Text {
+                        text: @tr("Mobile transfers stay in private app storage until you export a completed download.");
+                        color: root.secondary-text;
+                        wrap: word-wrap;
+                    }
+                    if !root.remote-files-mobile-staging: Text {
                         text: root.remote-files-transfer-overwrite
                             ? @tr("A file at the destination will be replaced after the transfer completes.")
                             : @tr("The destination must not already exist.");
@@ -4163,7 +4171,7 @@ export component MainWindow inherits Window {
                             text: @tr("Start queued transfers");
                             accessible-id: "remote-files-transfer-queue-start";
                             visible: root.remote-files-transfer-queue-supported;
-                            enabled: root.remote-files-transfer-queue-supported
+                            enabled: root.remote-files-transfer-queue-startable
                                 && !root.remote-files-operation-pending
                                 && root.remote-files-transfer-queue.length > 0;
                             clicked => { root.start-remote-file-transfer-queue(); }
@@ -4218,9 +4226,15 @@ export component MainWindow inherits Window {
                                         Text {
                                             horizontal-stretch: 1;
                                             text: (item.direction == "upload" ? @tr("Upload") : @tr("Download"))
-                                                + " · " + item.state;
+                                                + " · " + (item.state == "export_pending" ? @tr("export pending") : item.state);
                                             color: root.primary-text;
                                             font-weight: 700;
+                                        }
+                                        if item.state == "export_pending": Button {
+                                            text: @tr("Export");
+                                            accessible-id: "remote-files-transfer-export-" + item.id;
+                                            enabled: !root.remote-files-operation-pending;
+                                            clicked => { root.export-remote-file-transfer(item.id); }
                                         }
                                         if item.state == "failed" || item.state == "interrupted": Button {
                                             text: @tr("Retry");

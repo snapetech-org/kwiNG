@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 SnapeTech contributors
 // SPDX-License-Identifier: GPL-3.0-only
-//! Private, endpoint-scoped native desktop transfer journals.
+//! Private, endpoint-scoped native transfer journals.
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -27,6 +27,7 @@ pub(crate) enum Direction {
 pub(crate) enum State {
     Queued,
     Transferring,
+    ExportPending,
     Interrupted,
     Failed,
 }
@@ -218,6 +219,127 @@ impl TransferQueue {
         &self.entries
     }
 
+    #[cfg(any(target_os = "android", target_os = "ios", test))]
+    pub fn stage_upload_source(
+        &self,
+        id: &str,
+        source_path: &Path,
+    ) -> Result<(PathBuf, u64, Option<u128>), String> {
+        let source_metadata = fs::symlink_metadata(source_path)
+            .map_err(|_| "Could not inspect the selected upload source.".to_owned())?;
+        if !source_metadata.is_file() || source_metadata.file_type().is_symlink() {
+            return Err("Select a regular local file to upload.".to_owned());
+        }
+        if source_metadata.len() > crate::remote_files::MAX_REMOTE_TRANSFER_BYTES {
+            return Err("Remote file transfers are limited to 64 MiB per file.".to_owned());
+        }
+        let directory = self.stage_directory()?;
+        let name = stage_name(id, "upload");
+        let target = directory.join(name);
+        let temporary = directory.join(format!(
+            "{}.{}.tmp",
+            stage_name(id, "upload"),
+            next_suffix()
+        ));
+        let input = File::open(source_path)
+            .map_err(|_| "Could not read the selected upload source.".to_owned())?;
+        let mut output = create_private_file(&temporary)
+            .map_err(|_| "Could not create a private saved upload copy.".to_owned())?;
+        let copied = std::io::copy(
+            &mut input.take(crate::remote_files::MAX_REMOTE_TRANSFER_BYTES + 1),
+            &mut output,
+        );
+        let copied = match copied {
+            Ok(copied) if copied <= crate::remote_files::MAX_REMOTE_TRANSFER_BYTES => copied,
+            _ => {
+                drop(output);
+                let _ = fs::remove_file(&temporary);
+                return Err("The selected upload source changed or exceeds 64 MiB.".to_owned());
+            }
+        };
+        if copied != source_metadata.len() || output.sync_all().is_err() {
+            drop(output);
+            let _ = fs::remove_file(&temporary);
+            return Err("The selected upload source changed while it was copied.".to_owned());
+        }
+        drop(output);
+        if fs::rename(&temporary, &target).is_err() {
+            let _ = fs::remove_file(&temporary);
+            return Err("Could not save the selected upload source privately.".to_owned());
+        }
+        let metadata = fs::symlink_metadata(&target)
+            .map_err(|_| "Could not inspect the saved upload copy.".to_owned())?;
+        let modified_unix_nanos = metadata
+            .modified()
+            .ok()
+            .and_then(|modified| modified.duration_since(UNIX_EPOCH).ok())
+            .map(|duration| duration.as_nanos());
+        Ok((target, metadata.len(), modified_unix_nanos))
+    }
+
+    #[cfg(any(target_os = "android", target_os = "ios", test))]
+    pub fn download_stage_path(&self, id: &str) -> Result<PathBuf, String> {
+        Ok(self.stage_directory()?.join(stage_name(id, "download")))
+    }
+
+    #[cfg(any(target_os = "android", target_os = "ios", test))]
+    pub fn is_expected_stage_file(
+        &self,
+        id: &str,
+        direction: Direction,
+        path: &Path,
+    ) -> Result<bool, String> {
+        let direction = match direction {
+            Direction::Upload => "upload",
+            Direction::Download => "download",
+        };
+        Ok(self.stage_directory()?.join(stage_name(id, direction)) == path)
+    }
+
+    #[cfg(any(target_os = "android", target_os = "ios", test))]
+    pub fn remove_stage_file(&self, path: &Path) -> Result<(), String> {
+        let directory = self.stage_directory_path();
+        if path.parent() != Some(directory.as_path()) {
+            return Err("The saved transfer path is outside private queue storage.".to_owned());
+        }
+        let metadata = match fs::symlink_metadata(path) {
+            Ok(metadata) => metadata,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(_) => return Err("Could not inspect the saved transfer file.".to_owned()),
+        };
+        if !metadata.is_file() || metadata.file_type().is_symlink() {
+            return Err("The saved transfer file is not a regular file.".to_owned());
+        }
+        fs::remove_file(path).map_err(|_| "Could not remove the saved transfer file.".to_owned())
+    }
+
+    #[cfg(any(target_os = "android", target_os = "ios", test))]
+    fn stage_directory_path(&self) -> PathBuf {
+        self.path
+            .parent()
+            .expect("transfer queue journal has a parent directory")
+            .join("stages")
+    }
+
+    #[cfg(any(target_os = "android", target_os = "ios", test))]
+    fn stage_directory(&self) -> Result<PathBuf, String> {
+        let directory = self.stage_directory_path();
+        fs::create_dir_all(&directory)
+            .map_err(|_| "Could not create private transfer staging storage.".to_owned())?;
+        let metadata = fs::symlink_metadata(&directory)
+            .map_err(|_| "Could not inspect private transfer staging storage.".to_owned())?;
+        if metadata.file_type().is_symlink() || !metadata.is_dir() {
+            return Err("Private transfer staging storage is unsafe.".to_owned());
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&directory, fs::Permissions::from_mode(0o700))
+                .map_err(|_| "Could not protect private transfer staging storage.".to_owned())?;
+        }
+        Ok(directory)
+    }
+
     pub fn add(&mut self, entry: Entry) -> Result<(), String> {
         if self.entries.len() >= MAX_QUEUE_ITEMS {
             return Err("The transfer queue is limited to 128 items.".to_owned());
@@ -383,6 +505,29 @@ fn validate_entry(entry: &Entry) -> Result<(), String> {
     Ok(())
 }
 
+#[cfg(any(target_os = "android", target_os = "ios", test))]
+fn stage_name(id: &str, direction: &str) -> String {
+    let digest = Sha256::digest(id.as_bytes());
+    let mut hash = String::with_capacity(64);
+    for byte in digest {
+        use std::fmt::Write as _;
+        let _ = write!(&mut hash, "{byte:02x}");
+    }
+    format!("{direction}-{hash}.stage")
+}
+
+#[cfg(any(target_os = "android", target_os = "ios", test))]
+fn create_private_file(path: &Path) -> std::io::Result<File> {
+    let mut options = OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    options.open(path)
+}
+
 fn endpoint_key(host: &str, port: u16, username: &str, fingerprint: &str) -> String {
     let identity = format!("{host}\0{port}\0{username}\0{fingerprint}");
     let digest = Sha256::digest(identity.as_bytes());
@@ -423,11 +568,13 @@ fn next_suffix() -> String {
 }
 
 fn config_dir() -> Option<PathBuf> {
+    #[cfg(target_os = "android")]
+    let base = crate::appearance::DATA_DIR.get()?.clone();
     #[cfg(target_os = "windows")]
     let base = std::env::var_os("APPDATA").map(PathBuf::from)?;
     #[cfg(target_vendor = "apple")]
     let base = PathBuf::from(std::env::var_os("HOME")?).join("Library/Application Support");
-    #[cfg(not(any(target_os = "windows", target_vendor = "apple")))]
+    #[cfg(not(any(target_os = "android", target_os = "windows", target_vendor = "apple")))]
     let base = std::env::var_os("XDG_CONFIG_HOME")
         .map(PathBuf::from)
         .filter(|path| path.is_absolute())
@@ -575,6 +722,82 @@ mod tests {
                 .file_type()
                 .is_symlink()
         );
+        std::fs::remove_dir_all(directory).expect("remove task-owned test directory");
+    }
+
+    #[test]
+    fn queue_stages_mobile_uploads_in_private_endpoint_storage() {
+        let directory = temporary_directory();
+        let source = directory.join("selected.tar");
+        std::fs::write(&source, b"upload payload").expect("create selected upload");
+        let mut queue =
+            TransferQueue::open_at(&directory, "host", 22, "user", "pin").expect("open queue");
+
+        let (staged, size, _) = queue
+            .stage_upload_source("transfer-1", &source)
+            .expect("stage a private upload copy");
+        assert_eq!(size, b"upload payload".len() as u64);
+        assert_eq!(
+            std::fs::read(&staged).expect("read staged upload"),
+            b"upload payload"
+        );
+        assert_eq!(staged.parent(), Some(directory.join("stages").as_path()));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(
+                std::fs::symlink_metadata(&staged)
+                    .expect("inspect staged upload")
+                    .permissions()
+                    .mode()
+                    & 0o777,
+                0o600
+            );
+        }
+
+        let download = queue
+            .download_stage_path("transfer-2")
+            .expect("allocate private download destination");
+        assert_eq!(download.parent(), Some(directory.join("stages").as_path()));
+        std::fs::write(&download, b"download payload").expect("write staged download");
+        assert!(
+            queue
+                .is_expected_stage_file("transfer-2", Direction::Download, &download)
+                .expect("validate private download stage")
+        );
+        assert!(
+            !queue
+                .is_expected_stage_file(
+                    "transfer-2",
+                    Direction::Download,
+                    &directory.join("outside-stage"),
+                )
+                .expect("reject an outside download stage")
+        );
+        queue
+            .add(Entry {
+                id: "transfer-2".to_owned(),
+                direction: Direction::Download,
+                remote_path: "/remote/archive.tar".to_owned(),
+                local_path: download.clone(),
+                overwrite: true,
+                size_bytes: b"download payload".len() as u64,
+                modified_unix_nanos: None,
+                state: State::ExportPending,
+                error: None,
+            })
+            .expect("save pending mobile export");
+        drop(queue);
+
+        let queue =
+            TransferQueue::open_at(&directory, "host", 22, "user", "pin").expect("recover queue");
+        assert_eq!(queue.entries().len(), 1);
+        assert_eq!(queue.entries()[0].state, State::ExportPending);
+        queue
+            .remove_stage_file(&download)
+            .expect("remove exported staged download");
+        assert!(!download.exists());
+        drop(queue);
         std::fs::remove_dir_all(directory).expect("remove task-owned test directory");
     }
 }

@@ -67,7 +67,6 @@ fn discard_pending_remote_file_transfer(transfer: PendingRemoteFileTransfer) {
 fn make_queued_transfer(
     transfer: &PendingRemoteFileTransfer,
 ) -> anyhow::Result<RemoteQueuedTransfer> {
-    #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
     {
         match transfer {
             PendingRemoteFileTransfer::Upload {
@@ -122,11 +121,6 @@ fn make_queued_transfer(
             }),
         }
     }
-    #[cfg(any(target_os = "android", target_os = "ios"))]
-    {
-        let _ = transfer;
-        anyhow::bail!("Saved transfer queues are unavailable on this platform.")
-    }
 }
 
 #[cfg(any(target_os = "android", target_os = "ios"))]
@@ -139,6 +133,14 @@ enum MobileRemotePickerPurpose {
 struct PendingMobileRemotePicker {
     receiver: std::sync::mpsc::Receiver<Result<std::path::PathBuf, String>>,
     purpose: MobileRemotePickerPurpose,
+}
+
+#[cfg(any(target_os = "android", target_os = "ios"))]
+struct PendingMobileRemoteExport {
+    receiver: std::sync::mpsc::Receiver<Result<(), String>>,
+    tab_id: i32,
+    transfer_id: Option<String>,
+    path: std::path::PathBuf,
 }
 
 #[cfg(any(target_os = "android", target_os = "ios"))]
@@ -767,6 +769,7 @@ fn run_with_layout(
     register_window(window, &workspace);
     window.set_remote_files_supported(false);
     window.set_remote_file_transfers_supported(false);
+    window.set_remote_files_mobile_staging(cfg!(any(target_os = "android", target_os = "ios")));
     window.set_remote_files_visible(false);
     window.set_remote_files_entries(
         Rc::new(slint::VecModel::from(Vec::<crate::RemoteFileEntry>::new())).into(),
@@ -774,6 +777,8 @@ fn run_with_layout(
     let pending_remote_transfer = Rc::new(RefCell::new(None::<PendingRemoteFileTransfer>));
     #[cfg(any(target_os = "android", target_os = "ios"))]
     let pending_mobile_remote_picker = Rc::new(RefCell::new(None::<PendingMobileRemotePicker>));
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    let pending_mobile_remote_export = Rc::new(RefCell::new(None::<PendingMobileRemoteExport>));
     let remote_files_open_pending = Rc::clone(&pending_remote_transfer);
     #[cfg(any(target_os = "android", target_os = "ios"))]
     let remote_files_open_mobile_picker = Rc::clone(&pending_mobile_remote_picker);
@@ -1206,7 +1211,6 @@ fn run_with_layout(
         let (result, queued) = {
             let mut workspace = remote_transfer_confirm_workspace.borrow_mut();
             let active = workspace.active_mut();
-            #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
             let private_session = active.private_session;
             let Some(transport) = active.transport.as_mut() else {
                 discard_pending_remote_file_transfer(transfer);
@@ -1215,11 +1219,8 @@ fn run_with_layout(
                 window.set_remote_files_status("The active SSH session is unavailable.".into());
                 return;
             };
-            #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
             let queue_supported =
                 !private_session && transport.persistent_transfer_queue_supported();
-            #[cfg(any(target_os = "android", target_os = "ios"))]
-            let queue_supported = false;
             if queue_supported {
                 match make_queued_transfer(&transfer).and_then(|entry| {
                     transport.enqueue_reviewed_transfer(entry).map(|()| true)
@@ -1260,6 +1261,15 @@ fn run_with_layout(
         match result {
             Ok(()) => {
                 if queued {
+                    #[cfg(any(target_os = "android", target_os = "ios"))]
+                    match &transfer {
+                        PendingRemoteFileTransfer::Upload { local_path, .. } => {
+                            crate::remote_file_picker::cleanup_upload(local_path);
+                        }
+                        PendingRemoteFileTransfer::Download { local_path, .. } => {
+                            crate::remote_file_picker::cancel_download(Some(local_path));
+                        }
+                    }
                     window.set_remote_files_operation_pending(false);
                     window.set_remote_files_transfer_kind("".into());
                     window.set_remote_files_status("Transfer added to the saved queue. It will stay paused until you start the queue.".into());
@@ -1314,14 +1324,12 @@ fn run_with_layout(
             window.set_remote_files_status(window.get_remote_files_transfer_queue_status());
         }
     });
-    #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
     let transfer_queue_start_workspace = Rc::clone(&workspace);
     let transfer_queue_start_window = window.as_weak();
     window.on_start_remote_file_transfer_queue(move || {
         let Some(window) = transfer_queue_start_window.upgrade() else {
             return;
         };
-        #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
         {
             let result = {
                 let mut workspace = transfer_queue_start_workspace.borrow_mut();
@@ -1361,19 +1369,13 @@ fn run_with_layout(
                 }
             }
         }
-        #[cfg(any(target_os = "android", target_os = "ios"))]
-        {
-            let _ = window;
-        }
     });
-    #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
     let transfer_queue_retry_workspace = Rc::clone(&workspace);
     let transfer_queue_retry_window = window.as_weak();
     window.on_retry_remote_file_transfer(move |id| {
         let Some(window) = transfer_queue_retry_window.upgrade() else {
             return;
         };
-        #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
         {
             let result = transfer_queue_retry_workspace
                 .borrow_mut()
@@ -1404,19 +1406,66 @@ fn run_with_layout(
                 }
             }
         }
+    });
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    let transfer_queue_export_workspace = Rc::clone(&workspace);
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    let transfer_queue_export_pending = Rc::clone(&pending_mobile_remote_export);
+    let transfer_queue_export_window = window.as_weak();
+    window.on_export_remote_file_transfer(move |id| {
+        let Some(window) = transfer_queue_export_window.upgrade() else {
+            return;
+        };
         #[cfg(any(target_os = "android", target_os = "ios"))]
         {
-            let _ = (window, id);
+            if transfer_queue_export_pending.borrow().is_some() {
+                window.set_remote_files_status("A file export is already open.".into());
+                return;
+            }
+            let (tab_id, path) = {
+                let workspace = transfer_queue_export_workspace.borrow();
+                let active = workspace.active();
+                let Some(transport) = active.transport.as_ref() else {
+                    window.set_remote_files_status("The active SSH session is unavailable.".into());
+                    return;
+                };
+                match transport.queued_download_stage(id.as_str()) {
+                    Ok(path) => (active.id, path),
+                    Err(error) => {
+                        window.set_remote_files_status(
+                            format!("Could not open the completed download: {error}").into(),
+                        );
+                        return;
+                    }
+                }
+            };
+            match crate::remote_file_picker::finish_download(&path) {
+                Ok(receiver) => {
+                    *transfer_queue_export_pending.borrow_mut() = Some(PendingMobileRemoteExport {
+                        receiver,
+                        tab_id,
+                        transfer_id: Some(id.to_string()),
+                        path,
+                    });
+                    window.set_remote_files_operation_pending(true);
+                    window.set_remote_files_status(
+                        "Choose an export location for the completed download.".into(),
+                    );
+                }
+                Err(error) => window.set_remote_files_status(
+                    format!("Could not start the file export: {error}").into(),
+                ),
+            }
         }
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        let _ = (window, id);
     });
-    #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
     let transfer_queue_remove_workspace = Rc::clone(&workspace);
     let transfer_queue_remove_window = window.as_weak();
     window.on_remove_remote_file_transfer(move |id| {
         let Some(window) = transfer_queue_remove_window.upgrade() else {
             return;
         };
-        #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
         {
             let result = transfer_queue_remove_workspace
                 .borrow_mut()
@@ -1440,19 +1489,15 @@ fn run_with_layout(
                 ),
             }
         }
-        #[cfg(any(target_os = "android", target_os = "ios"))]
-        {
-            let _ = (window, id);
-        }
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        let _ = id;
     });
-    #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
     let transfer_queue_discard_workspace = Rc::clone(&workspace);
     let transfer_queue_discard_window = window.as_weak();
     window.on_discard_remote_file_transfer_queue(move || {
         let Some(window) = transfer_queue_discard_window.upgrade() else {
             return;
         };
-        #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
         {
             let result = transfer_queue_discard_workspace
                 .borrow_mut()
@@ -1478,10 +1523,6 @@ fn run_with_layout(
                     );
                 }
             }
-        }
-        #[cfg(any(target_os = "android", target_os = "ios"))]
-        {
-            let _ = window;
         }
     });
     let transfer_queue_close_window = window.as_weak();
@@ -2885,9 +2926,7 @@ fn run_with_layout(
     #[cfg(any(target_os = "android", target_os = "ios"))]
     let timer_mobile_remote_picker = Rc::clone(&pending_mobile_remote_picker);
     #[cfg(any(target_os = "android", target_os = "ios"))]
-    let timer_mobile_remote_export = Rc::new(RefCell::new(
-        None::<std::sync::mpsc::Receiver<Result<(), String>>>,
-    ));
+    let timer_mobile_remote_export = Rc::clone(&pending_mobile_remote_export);
     #[cfg(any(target_os = "android", target_os = "ios"))]
     let timer_mobile_remote_export_result = Rc::clone(&timer_mobile_remote_export);
     let mut previous_active_id = workspace.borrow().active_id();
@@ -2937,7 +2976,7 @@ fn run_with_layout(
             {
                 let export_result = {
                     let mut export = timer_mobile_remote_export_result.borrow_mut();
-                    let result = export.as_ref().and_then(|receiver| match receiver.try_recv() {
+                    let result = export.as_ref().and_then(|pending| match pending.receiver.try_recv() {
                         Ok(result) => Some(result),
                         Err(std::sync::mpsc::TryRecvError::Disconnected) => Some(Err(
                             "The native file exporter closed before reporting its result.".to_owned(),
@@ -2945,15 +2984,64 @@ fn run_with_layout(
                         Err(std::sync::mpsc::TryRecvError::Empty) => None,
                     });
                     result.map(|result| {
-                        export.take();
-                        result
+                        (export.take().expect("pending export was present"), result)
                     })
                 };
-                if let Some(result) = export_result {
-                    window.set_remote_files_status(match result {
-                        Ok(()) => "The downloaded file was exported successfully.".to_owned(),
-                        Err(error) => format!("The download finished, but export failed: {error}"),
-                    }.into());
+                if let Some((pending_export, result)) = export_result {
+                    let mut queue_status = None;
+                    if let Some(transfer_id) = pending_export.transfer_id.as_deref() {
+                        let mut workspace = timer_workspace.borrow_mut();
+                        let active_id = workspace.active_id();
+                        if let Some(tab) = workspace
+                            .tabs_mut()
+                            .iter_mut()
+                            .find(|tab| tab.id == pending_export.tab_id)
+                        {
+                            if let Some(transport) = tab.transport.as_mut() {
+                                let queue_result = match &result {
+                                    Ok(()) => Ok(()),
+                                    Err(error) => Err(anyhow::anyhow!(error.clone())),
+                                };
+                                match transport.finish_queued_download_export(
+                                    transfer_id,
+                                    queue_result,
+                                ) {
+                                    Ok(()) => {
+                                        queue_status = Some(if result.is_ok() {
+                                            "The completed download was exported and removed from the queue.".to_owned()
+                                        } else {
+                                            format!(
+                                                "The download remains saved in the queue for another export attempt: {}",
+                                                result.as_ref().err().expect("failed export has an error")
+                                            )
+                                        });
+                                    }
+                                    Err(error) => queue_status = Some(format!(
+                                        "Could not update the saved download after export: {error}"
+                                    )),
+                                }
+                                if tab.id == active_id {
+                                    refresh_transfer_queue_for_transport(&window, transport.as_ref());
+                                    window.set_remote_files_operation_pending(
+                                        transport
+                                            .transfer_queue_entries()
+                                            .iter()
+                                            .any(|entry| entry.state == "transferring"),
+                                    );
+                                }
+                            }
+                        }
+                    } else {
+                        crate::remote_file_picker::cleanup_download(&pending_export.path);
+                        queue_status = Some(match result {
+                            Ok(()) => "The downloaded file was exported successfully.".to_owned(),
+                            Err(error) => format!("The download finished, but export failed: {error}"),
+                        });
+                        window.set_remote_files_operation_pending(false);
+                    }
+                    if let Some(status) = queue_status {
+                        window.set_remote_files_status(status.into());
+                    }
                 }
 
                 let mobile_picker_result = {
@@ -3207,16 +3295,16 @@ fn run_with_layout(
                             match update {
                                 Ok(listing) => {
                                     let transfer_completion = listing.transfer_completion.clone();
-                                    #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
-                                    let queued_transfer_running = transfer_completion.is_some()
-                                        && transport.transfer_queue_entries().iter().any(|entry| {
-                                            entry.state == "transferring"
+                                    let queued_transfer_running = transfer_completion
+                                        .as_ref()
+                                        .is_some_and(|completion| {
+                                            transport.transfer_queue_entries().iter().any(|entry| {
+                                                entry.state == "transferring"
+                                                    && entry.id != completion.id
+                                            })
                                         });
-                                    #[cfg(any(target_os = "android", target_os = "ios"))]
-                                    let queued_transfer_running = false;
                                     if let Some(completion) = &transfer_completion {
                                         if tab.id == active_id {
-                                            #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
                                             refresh_transfer_queue_for_transport(
                                                 &window,
                                                 transport.as_ref(),
@@ -3243,23 +3331,65 @@ fn run_with_layout(
                                     let notice = listing.notice;
                                     let completed_text_preview = listing.completed_text_preview;
                                     #[cfg(any(target_os = "android", target_os = "ios"))]
+                                    let queued_transfer_state = transfer_completion
+                                        .as_ref()
+                                        .filter(|completion| completion.succeeded)
+                                        .and_then(|completion| {
+                                            transport
+                                                .transfer_queue_entries()
+                                                .iter()
+                                                .find(|entry| entry.id == completion.id)
+                                                .map(|entry| entry.state.clone())
+                                        });
+                                    #[cfg(any(target_os = "android", target_os = "ios"))]
+                                    let queued_export_id = queued_transfer_state
+                                        .as_deref()
+                                        .filter(|state| *state == "export_pending")
+                                        .and_then(|_| {
+                                            transfer_completion
+                                                .as_ref()
+                                                .map(|completion| completion.id.clone())
+                                        });
+                                    #[cfg(any(target_os = "android", target_os = "ios"))]
                                     let platform_export_status = if let Some(path) =
                                         listing.completed_download.as_ref()
                                     {
-                                        match crate::remote_file_picker::finish_download(path) {
-                                            Ok(receiver) => {
-                                                timer_mobile_remote_export_result
-                                                    .borrow_mut()
-                                                    .replace(receiver);
-                                                Some(if cfg!(target_os = "android") {
-                                                    "Saving the downloaded file through the Android document provider.".to_owned()
-                                                } else {
-                                                    "Choose an export location for the downloaded file.".to_owned()
-                                                })
-                                            }
-                                            Err(error) => {
-                                                crate::remote_file_picker::cancel_download(Some(path));
-                                                Some(format!("The download finished, but export could not start: {error}"))
+                                        if queued_transfer_state
+                                            .as_deref()
+                                            .is_some_and(|state| state != "export_pending")
+                                        {
+                                            Some("The download completed, but its queue state could not be saved. The private stage remains available for recovery.".to_owned())
+                                        } else {
+                                            match crate::remote_file_picker::finish_download(path) {
+                                                Ok(receiver) => {
+                                                    timer_mobile_remote_export_result
+                                                        .borrow_mut()
+                                                        .replace(PendingMobileRemoteExport {
+                                                            receiver,
+                                                            tab_id: tab.id,
+                                                            transfer_id: queued_export_id.clone(),
+                                                            path: path.clone(),
+                                                        });
+                                                    if tab.id == active_id {
+                                                        window.set_remote_files_operation_pending(true);
+                                                    }
+                                                    Some(if cfg!(target_os = "android") {
+                                                        "Choose a destination for the downloaded file.".to_owned()
+                                                    } else {
+                                                        "Choose an export location for the downloaded file.".to_owned()
+                                                    })
+                                                }
+                                                Err(error) => {
+                                                    if let Some(id) = queued_export_id.as_deref() {
+                                                        let _ = transport.finish_queued_download_export(
+                                                            id,
+                                                            Err(anyhow::anyhow!(error.clone())),
+                                                        );
+                                                    } else {
+                                                        crate::remote_file_picker::cleanup_download(path);
+                                                    }
+                                                    Some(format!("The download finished, but export could not start: {error}"))
+                                                }
                                             }
                                         }
                                     } else {
@@ -3267,8 +3397,18 @@ fn run_with_layout(
                                     };
                                     #[cfg(not(any(target_os = "android", target_os = "ios")))]
                                     let platform_export_status: Option<String> = None;
+                                    #[cfg(any(target_os = "android", target_os = "ios"))]
+                                    let mobile_export_pending =
+                                        timer_mobile_remote_export_result.borrow().is_some();
+                                    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+                                    let mobile_export_pending = false;
+                                    let remote_operation_pending =
+                                        queued_transfer_running || mobile_export_pending;
+                                    #[cfg(any(target_os = "android", target_os = "ios"))]
                                     if tab.id == active_id && platform_export_status.is_some() {
-                                        window.set_remote_files_operation_pending(false);
+                                        window.set_remote_files_operation_pending(
+                                            remote_operation_pending,
+                                        );
                                         window.set_remote_files_transfer_kind("".into());
                                     }
                                     if tab.id == active_id && window.get_remote_files_visible() {
@@ -3277,9 +3417,9 @@ fn run_with_layout(
                                             Rc::new(slint::VecModel::from(listing.entries)).into(),
                                         );
                                         window.set_remote_files_operation_pending(
-                                            queued_transfer_running,
+                                            remote_operation_pending,
                                         );
-                                        if !queued_transfer_running {
+                                        if !remote_operation_pending {
                                             window.set_remote_files_transfer_kind("".into());
                                         }
                                         window.set_remote_files_status(
@@ -3662,40 +3802,24 @@ fn refresh_tabs(window: &MainWindow, workspace: &mut NativeWorkspace) {
 }
 
 fn refresh_transfer_queue(window: &MainWindow, active: &NativeTab) {
-    #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
-    {
-        if active.private_session {
-            window.set_remote_files_transfer_queue_supported(false);
-            window.set_remote_files_transfer_queue_recovery_available(false);
-            window.set_remote_files_transfer_queue_status(
-                "Private session: the saved transfer queue is disabled.".into(),
-            );
-            window.set_remote_files_transfer_queue(
-                Rc::new(slint::VecModel::from(
-                    Vec::<crate::RemoteTransferQueueItem>::new(),
-                ))
-                .into(),
-            );
-            return;
-        }
-        let Some(transport) = active.transport.as_ref() else {
-            window.set_remote_files_transfer_queue_supported(false);
-            window.set_remote_files_transfer_queue_recovery_available(false);
-            window.set_remote_files_transfer_queue_status("".into());
-            window.set_remote_files_transfer_queue(
-                Rc::new(slint::VecModel::from(
-                    Vec::<crate::RemoteTransferQueueItem>::new(),
-                ))
-                .into(),
-            );
-            return;
-        };
-        refresh_transfer_queue_for_transport(window, transport.as_ref());
-    }
-    #[cfg(any(target_os = "android", target_os = "ios"))]
-    {
-        let _ = active;
+    if active.private_session {
         window.set_remote_files_transfer_queue_supported(false);
+        window.set_remote_files_transfer_queue_startable(false);
+        window.set_remote_files_transfer_queue_recovery_available(false);
+        window.set_remote_files_transfer_queue_status(
+            "Private session: the saved transfer queue is disabled.".into(),
+        );
+        window.set_remote_files_transfer_queue(
+            Rc::new(slint::VecModel::from(
+                Vec::<crate::RemoteTransferQueueItem>::new(),
+            ))
+            .into(),
+        );
+        return;
+    }
+    let Some(transport) = active.transport.as_ref() else {
+        window.set_remote_files_transfer_queue_supported(false);
+        window.set_remote_files_transfer_queue_startable(false);
         window.set_remote_files_transfer_queue_recovery_available(false);
         window.set_remote_files_transfer_queue_status("".into());
         window.set_remote_files_transfer_queue(
@@ -3704,28 +3828,35 @@ fn refresh_transfer_queue(window: &MainWindow, active: &NativeTab) {
             ))
             .into(),
         );
-    }
+        return;
+    };
+    refresh_transfer_queue_for_transport(window, transport.as_ref());
 }
 
-#[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
 fn refresh_transfer_queue_for_transport(window: &MainWindow, transport: &dyn SessionTransport) {
     let supported = transport.persistent_transfer_queue_supported();
     let recovery_available = transport.transfer_queue_recovery_available();
     let entries = transport.transfer_queue_entries();
     let items = entries
         .iter()
-        .map(|entry| crate::RemoteTransferQueueItem {
-            id: entry.id.clone().into(),
-            direction: match entry.direction {
-                RemoteTransferDirection::Upload => "upload",
-                RemoteTransferDirection::Download => "download",
+        .map(|entry| {
+            #[cfg(any(target_os = "android", target_os = "ios"))]
+            let local_path = "Private app storage".to_owned();
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
+            let local_path = entry.local_path.to_string_lossy().to_string();
+            crate::RemoteTransferQueueItem {
+                id: entry.id.clone().into(),
+                direction: match entry.direction {
+                    RemoteTransferDirection::Upload => "upload",
+                    RemoteTransferDirection::Download => "download",
+                }
+                .into(),
+                remote_path: entry.remote_path.clone().into(),
+                local_path: local_path.into(),
+                state: entry.state.clone().into(),
+                error: entry.error.clone().unwrap_or_default().into(),
+                overwrite: entry.overwrite,
             }
-            .into(),
-            remote_path: entry.remote_path.clone().into(),
-            local_path: entry.local_path.to_string_lossy().to_string().into(),
-            state: entry.state.clone().into(),
-            error: entry.error.clone().unwrap_or_default().into(),
-            overwrite: entry.overwrite,
         })
         .collect::<Vec<_>>();
     let status = transport.transfer_queue_status().unwrap_or_else(|| {
@@ -3738,7 +3869,10 @@ fn refresh_transfer_queue_for_transport(window: &MainWindow, transport: &dyn Ses
             )
         }
     });
+    let startable = entries.iter().any(|entry| entry.state == "queued")
+        && !entries.iter().any(|entry| entry.state == "export_pending");
     window.set_remote_files_transfer_queue_supported(supported);
+    window.set_remote_files_transfer_queue_startable(startable);
     window.set_remote_files_transfer_queue_recovery_available(recovery_available);
     window.set_remote_files_transfer_queue_status(status.into());
     window.set_remote_files_transfer_queue(Rc::new(slint::VecModel::from(items)).into());

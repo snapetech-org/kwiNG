@@ -41,7 +41,7 @@ pub(crate) fn request_download(
         }
     }
     #[cfg(target_os = "ios")]
-    {
+    let result = (|| {
         use std::sync::atomic::{AtomicU64, Ordering};
         static SEQUENCE: AtomicU64 = AtomicU64::new(1);
         let name = Path::new(suggested_name)
@@ -57,13 +57,26 @@ pub(crate) fn request_download(
         std::fs::create_dir(&directory)
             .map_err(|error| format!("Could not stage the remote download: {error}"))?;
         let path = directory.join(name);
-        IOS_DOWNLOAD_PATH
+        let previous = IOS_DOWNLOAD_PATH
             .get_or_init(|| Mutex::new(None))
             .lock()
             .map_err(|_| "Remote download picker state is unavailable.".to_owned())?
             .replace(path.clone());
+        if let Some(previous) = previous {
+            let _ = std::fs::remove_file(&previous);
+            if let Some(parent) = previous.parent() {
+                let _ = std::fs::remove_dir(parent);
+            }
+        }
         let path_string = path.to_string_lossy().to_string();
         deliver(&DOWNLOAD_SENDER, path_string);
+        Ok::<(), String>(())
+    })();
+    #[cfg(target_os = "ios")]
+    if let Err(error) = result {
+        clear_sender(&DOWNLOAD_SENDER);
+        cleanup_ios_download();
+        return Err(error);
     }
     Ok(())
 }
@@ -72,10 +85,7 @@ pub(crate) fn finish_download(path: &Path) -> Result<mpsc::Receiver<Result<(), S
     let (sender, receiver) = mpsc::sync_channel(1);
     replace_export_sender(sender)?;
     #[cfg(target_os = "android")]
-    let result = {
-        let _ = path;
-        call_android("finishRemoteDownload", "()V", &[])
-    };
+    let result = { call_android_string("finishRemoteDownload", &path.to_string_lossy()) };
     #[cfg(target_os = "ios")]
     let result = {
         use std::ffi::CString;
@@ -97,8 +107,10 @@ pub(crate) fn finish_download(path: &Path) -> Result<mpsc::Receiver<Result<(), S
 pub(crate) fn cancel_download(path: Option<&Path>) {
     #[cfg(target_os = "android")]
     {
-        let _ = path;
         let _ = call_android("cancelRemoteDownload", "()V", &[]);
+        if let Some(path) = path {
+            cleanup_download(path);
+        }
     }
     #[cfg(target_os = "ios")]
     {
@@ -109,6 +121,19 @@ pub(crate) fn cancel_download(path: Option<&Path>) {
             }
         }
         cleanup_ios_download();
+    }
+}
+
+pub(crate) fn cleanup_download(path: &Path) {
+    let _ = std::fs::remove_file(path);
+    if path
+        .parent()
+        .and_then(Path::file_name)
+        .and_then(|name| name.to_str())
+        .is_some_and(|name| name.starts_with("kwing-remote-download-"))
+        && let Some(parent) = path.parent()
+    {
+        let _ = std::fs::remove_dir(parent);
     }
 }
 

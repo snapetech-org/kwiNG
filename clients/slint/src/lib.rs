@@ -34,11 +34,7 @@ mod sixel;
 mod terminal_context;
 mod terminal_core;
 mod terminal_search;
-#[cfg(all(
-    not(target_arch = "wasm32"),
-    not(target_os = "android"),
-    not(target_os = "ios")
-))]
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) mod transfer_queue;
 #[cfg(target_arch = "wasm32")]
 mod web_accessibility;
@@ -1591,15 +1587,26 @@ mod accessibility_tests {
         window.set_remote_files_visible(true);
         window.set_remote_files_transfer_queue_supported(true);
         window.set_remote_files_transfer_queue(
-            std::rc::Rc::new(slint::VecModel::from(vec![RemoteTransferQueueItem {
-                id: "transfer-1".into(),
-                direction: "upload".into(),
-                remote_path: "/srv/release.tar".into(),
-                local_path: "/tmp/release.tar".into(),
-                state: "interrupted".into(),
-                error: "The app closed while this transfer was running.".into(),
-                overwrite: false,
-            }]))
+            std::rc::Rc::new(slint::VecModel::from(vec![
+                RemoteTransferQueueItem {
+                    id: "transfer-1".into(),
+                    direction: "upload".into(),
+                    remote_path: "/srv/release.tar".into(),
+                    local_path: "/tmp/release.tar".into(),
+                    state: "interrupted".into(),
+                    error: "The app closed while this transfer was running.".into(),
+                    overwrite: false,
+                },
+                RemoteTransferQueueItem {
+                    id: "transfer-2".into(),
+                    direction: "download".into(),
+                    remote_path: "/srv/archive.tar".into(),
+                    local_path: "Private app storage".into(),
+                    state: "export_pending".into(),
+                    error: "The export location was cancelled.".into(),
+                    overwrite: true,
+                },
+            ]))
             .into(),
         );
         window.set_remote_files_transfer_queue_visible(true);
@@ -1615,6 +1622,7 @@ mod accessibility_tests {
                 "remote-files-transfer-queue-start",
             ),
             ("Retry", "remote-files-transfer-retry-transfer-1"),
+            ("Export", "remote-files-transfer-export-transfer-2"),
             ("Remove", "remote-files-transfer-remove-transfer-1"),
             ("Close queue", "remote-files-transfer-queue-close"),
         ] {

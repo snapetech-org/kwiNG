@@ -26,12 +26,14 @@ public final class MainActivity extends NativeActivity {
     private static final int REQUEST_PRIVATE_KEY = 7401;
     private static final int REQUEST_REMOTE_UPLOAD = 7402;
     private static final int REQUEST_REMOTE_DOWNLOAD = 7403;
+    private static final int REQUEST_REMOTE_DOWNLOAD_EXPORT = 7404;
     private static final int MAX_PRIVATE_KEY_BYTES = 128 * 1024;
     private static final long MAX_REMOTE_TRANSFER_BYTES = 64L * 1024L * 1024L;
     private final AndroidBackNavigation backNavigation = new AndroidBackNavigation();
     private boolean television;
-    private Uri pendingRemoteDownloadUri;
+    private volatile Uri pendingRemoteDownloadUri;
     private String pendingRemoteDownloadTempPath;
+    private volatile String pendingRemoteDownloadExportSourcePath;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -137,16 +139,31 @@ public final class MainActivity extends NativeActivity {
         startActivityForResult(intent, REQUEST_REMOTE_DOWNLOAD);
     }
 
-    public void finishRemoteDownload() {
+    public void finishRemoteDownload(String sourcePath) {
+        File source = new File(sourcePath);
+        if (!source.isFile() || source.length() > MAX_REMOTE_TRANSFER_BYTES) {
+            nativeRemoteDownloadExportFinished(false, "The completed download stage is unavailable or exceeds 64 MiB");
+            return;
+        }
+        pendingRemoteDownloadExportSourcePath = sourcePath;
         final Uri destination = pendingRemoteDownloadUri;
-        final String temporaryPath = pendingRemoteDownloadTempPath;
         pendingRemoteDownloadUri = null;
         pendingRemoteDownloadTempPath = null;
-        if (destination == null || temporaryPath == null) return;
+        if (destination == null) {
+            Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+            intent.addCategory(Intent.CATEGORY_OPENABLE);
+            intent.setType("*/*");
+            intent.putExtra(Intent.EXTRA_TITLE, source.getName());
+            startActivityForResult(intent, REQUEST_REMOTE_DOWNLOAD_EXPORT);
+            return;
+        }
+        exportRemoteDownload(destination, sourcePath);
+    }
+
+    private void exportRemoteDownload(Uri destination, String sourcePath) {
         new Thread(() -> {
-            File temporaryFile = new File(temporaryPath);
             String failure = null;
-            try (InputStream input = new FileInputStream(temporaryFile);
+            try (InputStream input = new FileInputStream(sourcePath);
                  OutputStream output = getContentResolver().openOutputStream(destination, "wt")) {
                 if (output == null) {
                     throw new java.io.IOException("The document provider did not open the destination");
@@ -169,8 +186,9 @@ public final class MainActivity extends NativeActivity {
                     // The selected provider may not support deleting an incomplete document.
                 }
             } finally {
-                temporaryFile.delete();
+                pendingRemoteDownloadUri = null;
             }
+            if (failure == null) pendingRemoteDownloadExportSourcePath = null;
             nativeRemoteDownloadExportFinished(failure == null, failure == null ? "" : failure);
         }, "kwing-remote-download-export").start();
     }
@@ -191,6 +209,7 @@ public final class MainActivity extends NativeActivity {
             new File(pendingRemoteDownloadTempPath).delete();
             pendingRemoteDownloadTempPath = null;
         }
+        pendingRemoteDownloadExportSourcePath = null;
     }
 
     @Override
@@ -202,6 +221,10 @@ public final class MainActivity extends NativeActivity {
         }
         if (requestCode == REQUEST_REMOTE_DOWNLOAD) {
             handleRemoteDownloadResult(resultCode, data);
+            return;
+        }
+        if (requestCode == REQUEST_REMOTE_DOWNLOAD_EXPORT) {
+            handleRemoteDownloadExportResult(resultCode, data);
             return;
         }
         if (requestCode != REQUEST_PRIVATE_KEY || resultCode != RESULT_OK || data == null) return;
@@ -306,6 +329,16 @@ public final class MainActivity extends NativeActivity {
             cancelRemoteDownload();
             nativeRemoteDownloadSelected("");
         }
+    }
+
+    private void handleRemoteDownloadExportResult(int resultCode, Intent data) {
+        String sourcePath = pendingRemoteDownloadExportSourcePath;
+        if (sourcePath == null) return;
+        if (resultCode != RESULT_OK || data == null || data.getData() == null) {
+            nativeRemoteDownloadExportFinished(false, "The export location was cancelled");
+            return;
+        }
+        exportRemoteDownload(data.getData(), sourcePath);
     }
 
     private static native void nativePrivateKeySelected(byte[] contents);
