@@ -74,7 +74,10 @@ jobs:
         if: runner.os == 'Windows'
         shell: python
         run: |
-          import hashlib, os, pathlib, shutil, tempfile, urllib.request
+          import hashlib, os, pathlib, shutil, ssl, tempfile, urllib.request
+          from pip._vendor import certifi
+          # Fresh Windows guests may lack the release site's issuer in their local root store.
+          tls = ssl.create_default_context(cafile=certifi.where())
           lock = pathlib.Path("clients/slint/vendor/ghostty-vt-sys/GHOSTTY.lock")
           fields = dict(line.split(" = ", 1) for line in lock.read_text().splitlines()
                         if line and not line.startswith("#"))
@@ -85,7 +88,7 @@ jobs:
               if pathlib.Path(name).name != name or not name.endswith(".tar.gz"):
                   raise SystemExit("Unexpected Ghostty archive name")
               request = urllib.request.Request(f"{base}/{name}", headers={"User-Agent": "kwiNG-Slint-CI/1.0"})
-              with urllib.request.urlopen(request, timeout=180) as response, (dest / name).open("xb+") as f:
+              with urllib.request.urlopen(request, timeout=180, context=tls) as response, (dest / name).open("xb+") as f:
                   shutil.copyfileobj(response, f)
                   f.seek(0)
                   if hashlib.file_digest(f, "sha256").hexdigest() != digest:
