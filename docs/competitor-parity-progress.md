@@ -2308,8 +2308,9 @@ The stream fixture checks the new mark event separately from unchanged VT bytes.
   **1/1**, then the full suite passed **68/68** under Xvfb, Openbox and a private
   D-Bus session. The disposable `remote-workflows-live` fixture remains
   excluded from personal-host testing.
-- K01 still needs the long idle and soak budgets, open/close cycles, native GPU
-  and compositor measurements, and the broader supported hardware matrix.
+- K01 still needs completion of the long idle and soak budgets, native GPU and
+  compositor measurements, and the broader supported hardware matrix. The
+  separate 1,000-cycle relaunch check is recorded below.
   Final benchmark JSON and logs, the corrected CTest log, and the first-failure
   record are retained under
   `/home/keith/.codex/task-scratch/kwing-k01-scale-20261230/`.
@@ -2460,3 +2461,25 @@ The stream fixture checks the new mark event separately from unchanged VT bytes.
   period, normal-screen recovery, and re-enabling output matching.
 - Validation is queued for the private JIT workflow after commit; no local test
   or build was run.
+
+### December 31 K01 repeated process open/close qualification
+
+- The headless Linux Xvfb/software-rendering run completed **1,000** new-process
+  open/close cycles against the application binary built from source
+  `7c63c387` (SHA-256
+  `d2ec090b90f9016e4ebae640a12fe2e227dcdd871b301b7bfd51e3b01a269880`). All
+  **1,000/1,000** windows appeared and all app processes exited with status 0.
+  Start-to-visible p50/p95 was **217.1/223.3 ms**, close-to-exit was
+  **65.9/67.1 ms**, app RSS was **118.3/118.8 MiB**, and process-tree RSS was
+  **125.3/125.6 MiB**. App file descriptors ranged from **24 to 28**; the
+  sampled process tree consistently had two processes and no timerfd.
+- The first and last 100 cycle medians differed by **+0.05%** for both app RSS
+  and process-tree RSS. Each cycle starts a new process, so this checks launch,
+  graceful window close and process cleanup rather than repeated in-process
+  window churn. Software rendering does not expose GPU memory, and this single
+  batch is not a paired K01 performance comparison. Records are retained in
+  `/home/keith/.codex/task-scratch/kwing-k01-scale-20261230/k01-open-close-cycles-1000-main-e6a0d4a/`.
+- The separate **24-hour** headless idle soak began at `2026-12-31T14:18:28Z`
+  and remains in progress. K01 still requires its completed 24-hour result, a
+  72-hour candidate soak, native GPU/compositor measurements, and the broader
+  supported-hardware matrix.
