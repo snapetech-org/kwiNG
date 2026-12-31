@@ -253,6 +253,7 @@ private:
     void setOutputWatchTitle(const QString &title);
     void setOutputWatchStatus(const QString &status);
     void setOutputWatchUserVariable(const QString &name, const QString &value);
+    void reportOutputWatchUserHost(const QString &value);
     void captureOutputWatchLine(const QString &ruleName, const QByteArray &line,
         const QString &annotation = {}, const QString &matchedText = {});
     void clearOutputWatchEffects();

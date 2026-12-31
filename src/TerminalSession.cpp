@@ -882,7 +882,7 @@ bool TerminalSession::addConfiguredComposedOutputRule(const QString &name,const 
        !WorkflowStore::validName(name) || !WorkflowStore::validWatchConditions(terms,mode)
        ||!WorkflowStore::validWatchAction(action,valueTemplate,variableName)||action==QStringLiteral("capture-output")
        ||action==QStringLiteral("make-hyperlink")||action==QStringLiteral("annotate")||action==QStringLiteral("change-style")
-       ||action==QStringLiteral("report-directory")
+       ||action==QStringLiteral("report-directory")||action==QStringLiteral("report-user-host")
        ||action==QStringLiteral("open-credential-vault")
        ||action==QStringLiteral("highlight-text")||action==QStringLiteral("highlight-line"))return false;
     m_outputRules.append(OutputRule{.id=QUuid::createUuid().toString(QUuid::WithoutBraces),.name=name,
@@ -906,6 +906,7 @@ bool TerminalSession::addConfiguredEventOutputRule(const QString &name, const QS
         || action == QStringLiteral("annotate")
         || action == QStringLiteral("change-style")
         || action == QStringLiteral("report-directory")
+        || action == QStringLiteral("report-user-host")
         || action == QStringLiteral("open-credential-vault")
         || action == QStringLiteral("highlight-text") || action == QStringLiteral("highlight-line")
         || (eventType == QStringLiteral("session-ended") && action != QStringLiteral("notify")
@@ -1199,6 +1200,8 @@ void TerminalSession::matchOutputRules(const QByteArray &bytes)
         }else if(rule.action==QStringLiteral("report-directory")){
             const auto directory = expandOutputWatchTemplate(rule.valueTemplate, captures, 1024, true);
             if (!privatePane() && !hasSshInfo()) reportLocalWorkingDirectory(directory);
+        }else if(rule.action==QStringLiteral("report-user-host")){
+            reportOutputWatchUserHost(expandOutputWatchTemplate(rule.valueTemplate, captures, 512));
         }else{
             notificationRequested=true;
             if(notificationBody.isEmpty()&&!rule.valueTemplate.isEmpty())
@@ -1417,6 +1420,34 @@ void TerminalSession::setOutputWatchUserVariable(const QString &name,const QStri
     m_outputWatchUserVariables.insert(name,value);
     Q_EMIT outputWatchUserVariablesChanged();
     matchEventOutputRules(QStringLiteral("variable-changed"),name+QLatin1Char('\n')+value);
+}
+
+void TerminalSession::reportOutputWatchUserHost(const QString &value)
+{
+    if (privatePane() || value.size() > 512) return;
+    const qsizetype separator = value.indexOf(QLatin1Char('@'));
+    if (separator < 0 || value.indexOf(QLatin1Char('@'), separator + 1) >= 0) return;
+
+    const QString user = value.left(separator);
+    const QString host = value.mid(separator + 1);
+    if (user.isEmpty() && host.isEmpty()) return;
+
+    static const QRegularExpression userPattern(QStringLiteral(R"(\A[A-Za-z0-9_.-]{1,128}\z)"));
+    static const QRegularExpression hostPattern(QStringLiteral(
+        R"(\A(?:(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)(?:\.(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?))*\.?|\[[0-9A-Fa-f:.]+\])\z)"));
+    if ((!user.isEmpty() && !userPattern.match(user).hasMatch())
+        || (!host.isEmpty() && (host.size() > 255 || !hostPattern.match(host).hasMatch()))) return;
+
+    const QString userVariable = QStringLiteral("reported.ssh.user");
+    const QString hostVariable = QStringLiteral("reported.ssh.host");
+    if (!user.isEmpty() && m_outputWatchUserVariables.value(userVariable).toString() != user) {
+        setOutputWatchUserVariable(userVariable, user);
+        matchEventOutputRules(QStringLiteral("user-changed"), user);
+    }
+    if (!host.isEmpty() && m_outputWatchUserVariables.value(hostVariable).toString() != host) {
+        setOutputWatchUserVariable(hostVariable, host);
+        matchEventOutputRules(QStringLiteral("host-changed"), host);
+    }
 }
 
 void TerminalSession::clearOutputWatchStatus()

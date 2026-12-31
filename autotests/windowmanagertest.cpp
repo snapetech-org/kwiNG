@@ -1298,7 +1298,7 @@ void WindowManagerTest::workflowDialogs()
         if(item.first==QLatin1String("outputWatchesAction")){
             auto *watchAction=dialog->findChild<QObject *>(QStringLiteral("outputWatchAction"));
             QVERIFY(watchAction);
-            QCOMPARE(watchAction->property("count").toInt(),18);
+            QCOMPARE(watchAction->property("count").toInt(),19);
             auto *paneSetting=window->findChild<QObject *>(QStringLiteral("outputWatchPaneSetting"));
             auto *paneSettingState=window->findChild<QObject *>(QStringLiteral("outputWatchPaneSettingState"));
             QVERIFY(paneSetting);

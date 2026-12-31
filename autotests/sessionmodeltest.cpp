@@ -1143,6 +1143,9 @@ void TabModelTest::outputRulePrivacyAndCooldown()
     QVERIFY(session->validOutputWatchAction(QStringLiteral("report-directory"),QStringLiteral("{1}"),{}));
     QVERIFY(!session->validOutputWatchAction(QStringLiteral("report-directory"),{},{}));
     QVERIFY(!session->validOutputWatchAction(QStringLiteral("report-directory"),QStringLiteral("{1}"),QStringLiteral("cwd")));
+    QVERIFY(session->validOutputWatchAction(QStringLiteral("report-user-host"),QStringLiteral("{1}"),{}));
+    QVERIFY(!session->validOutputWatchAction(QStringLiteral("report-user-host"),{},{}));
+    QVERIFY(!session->validOutputWatchAction(QStringLiteral("report-user-host"),QString(513,QLatin1Char('x')),{}));
     QVERIFY(session->validOutputWatchAction(QStringLiteral("show-alert"),QStringLiteral("Build {1} failed"),{}));
     QVERIFY(!session->validOutputWatchAction(QStringLiteral("show-alert"),{},{}));
     QVERIFY(session->validOutputWatchAction(QStringLiteral("set-profile-setting"),QStringLiteral("on"),QStringLiteral("program-marks")));
@@ -1178,6 +1181,10 @@ void TabModelTest::outputRulePrivacyAndCooldown()
         QStringLiteral("any"),false,QStringLiteral("report-directory"),QStringLiteral("{0}"),{},false));
     QVERIFY(!session->addConfiguredEventOutputRule(QStringLiteral("Invalid event directory report"),QStringLiteral("bell"),{},false,
         QStringLiteral("report-directory"),QStringLiteral("{1}"),{},false));
+    QVERIFY(!session->addConfiguredComposedOutputRule(QStringLiteral("Invalid composed identity report"),{QStringLiteral("identity")},
+        QStringLiteral("any"),false,QStringLiteral("report-user-host"),QStringLiteral("{0}"),{},false));
+    QVERIFY(!session->addConfiguredEventOutputRule(QStringLiteral("Invalid event identity report"),QStringLiteral("bell"),{},false,
+        QStringLiteral("report-user-host"),QStringLiteral("{1}"),{},false));
     QVERIFY(!session->validOutputWatchAction(QStringLiteral("set-variable"),QStringLiteral("x"),QStringLiteral("bad name")));
     QVERIFY(session->saveConfiguredRegexWatchRecipe(QStringLiteral("Build status"),actionPattern,false,
         QStringLiteral("set-status"),QStringLiteral("Failure {1}"),{},true,{}));
@@ -1203,6 +1210,21 @@ void TabModelTest::outputRulePrivacyAndCooldown()
         QStringLiteral("bell"),{},false,QStringLiteral("report-directory"),QStringLiteral("{1}"),{},false,{}));
     QVERIFY(session->removeOutputWatchRecipe(QStringLiteral("Report local directory"),
         directoryActionRecipe->toMap().value(QStringLiteral("revision")).toString()));
+    const auto identityRegex=QStringLiteral(R"(^identity: ([^\r\n]+)\r?$)");
+    QVERIFY(session->saveConfiguredRegexWatchRecipe(QStringLiteral("Report remote identity"),identityRegex,false,
+        QStringLiteral("report-user-host"),QStringLiteral("{1}"),{},false,{}));
+    const auto identityActionRecipes=session->outputWatchRecipes();
+    const auto identityActionRecipe=std::find_if(identityActionRecipes.cbegin(),identityActionRecipes.cend(),
+        [](const QVariant &entry){return entry.toMap().value(QStringLiteral("name")).toString()==QStringLiteral("Report remote identity");});
+    QVERIFY(identityActionRecipe!=identityActionRecipes.cend());
+    QCOMPARE(identityActionRecipe->toMap().value(QStringLiteral("action")).toMap().value(QStringLiteral("type")).toString(),
+        QStringLiteral("report-user-host"));
+    QVERIFY(!session->saveConfiguredComposedWatchRecipe(QStringLiteral("Invalid composed identity recipe"),
+        {QStringLiteral("identity")},QStringLiteral("any"),false,QStringLiteral("report-user-host"),QStringLiteral("{0}"),{},false,{}));
+    QVERIFY(!session->saveConfiguredEventWatchRecipe(QStringLiteral("Invalid event identity recipe"),
+        QStringLiteral("bell"),{},false,QStringLiteral("report-user-host"),QStringLiteral("{1}"),{},false,{}));
+    QVERIFY(session->removeOutputWatchRecipe(QStringLiteral("Report remote identity"),
+        identityActionRecipe->toMap().value(QStringLiteral("revision")).toString()));
     QVERIFY(session->saveConfiguredRegexWatchRecipe(QStringLiteral("Reviewed retry"),actionPattern,false,
         QStringLiteral("review-send-text"),QStringLiteral("retry --code {1}"),{},false,{}));
     const auto reviewedRecipes=session->outputWatchRecipes();
@@ -1350,6 +1372,38 @@ void TabModelTest::outputRulePrivacyAndCooldown()
     QCOMPARE(session->outputWatchStatus(),QStringLiteral("Directory ")+QDir::cleanPath(reportedPath).simplified());
     session->feed(QByteArray("\x1b]7;")+QUrl::fromLocalFile(originalDirectory).toEncoded(QUrl::FullyEncoded)+"\x07");
     QCOMPARE(session->workingDirectory(),originalDirectory);
+    for(const auto &entry:session->outputRules())session->removeOutputRule(entry.toMap().value(QStringLiteral("id")).toString());
+    QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Report user and host"),identityRegex,false,
+        QStringLiteral("report-user-host"),QStringLiteral("{1}"),{},false));
+    QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Report host only"),
+        QStringLiteral(R"(^host: ([^\r\n]+)\r?$)"),false,QStringLiteral("report-user-host"),QStringLiteral("{1}"),{},false));
+    QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Report user only"),
+        QStringLiteral(R"(^user: ([^\r\n]+)\r?$)"),false,QStringLiteral("report-user-host"),QStringLiteral("{1}"),{},false));
+    QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Reject malformed identity"),
+        QStringLiteral(R"(^invalid: ([^\r\n]+)\r?$)"),false,QStringLiteral("report-user-host"),QStringLiteral("{1}"),{},false));
+    QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Reject malformed host"),
+        QStringLiteral(R"(^bad-host: ([^\r\n]+)\r?$)"),false,QStringLiteral("report-user-host"),QStringLiteral("{1}"),{},false));
+    QVERIFY(session->addConfiguredEventOutputRule(QStringLiteral("Reported user changed"),QStringLiteral("user-changed"),{},true,
+        QStringLiteral("set-variable"),QStringLiteral("{0}"),QStringLiteral("reported.event.user"),false));
+    QVERIFY(session->addConfiguredEventOutputRule(QStringLiteral("Reported host changed"),QStringLiteral("host-changed"),{},true,
+        QStringLiteral("set-variable"),QStringLiteral("{0}"),QStringLiteral("reported.event.host"),false));
+    session->feed("identity: alice@build.example\r\n");
+    QCOMPARE(session->outputWatchUserVariables().value(QStringLiteral("reported.ssh.user")).toString(),QStringLiteral("alice"));
+    QCOMPARE(session->outputWatchUserVariables().value(QStringLiteral("reported.ssh.host")).toString(),QStringLiteral("build.example"));
+    QCOMPARE(session->outputWatchUserVariables().value(QStringLiteral("reported.event.user")).toString(),QStringLiteral("alice"));
+    QCOMPARE(session->outputWatchUserVariables().value(QStringLiteral("reported.event.host")).toString(),QStringLiteral("build.example"));
+    session->feed("host: @build-worker\r\n");
+    QCOMPARE(session->outputWatchUserVariables().value(QStringLiteral("reported.ssh.user")).toString(),QStringLiteral("alice"));
+    QCOMPARE(session->outputWatchUserVariables().value(QStringLiteral("reported.ssh.host")).toString(),QStringLiteral("build-worker"));
+    session->feed("user: operator@\r\n");
+    QCOMPARE(session->outputWatchUserVariables().value(QStringLiteral("reported.ssh.user")).toString(),QStringLiteral("operator"));
+    QCOMPARE(session->outputWatchUserVariables().value(QStringLiteral("reported.ssh.host")).toString(),QStringLiteral("build-worker"));
+    session->feed("invalid: not-an-identity\r\n");
+    QCOMPARE(session->outputWatchUserVariables().value(QStringLiteral("reported.ssh.user")).toString(),QStringLiteral("operator"));
+    QCOMPARE(session->outputWatchUserVariables().value(QStringLiteral("reported.ssh.host")).toString(),QStringLiteral("build-worker"));
+    session->feed("bad-host: hacker@bad host\r\n");
+    QCOMPARE(session->outputWatchUserVariables().value(QStringLiteral("reported.ssh.user")).toString(),QStringLiteral("operator"));
+    QCOMPARE(session->outputWatchUserVariables().value(QStringLiteral("reported.ssh.host")).toString(),QStringLiteral("build-worker"));
     for(const auto &entry:session->outputRules())session->removeOutputRule(entry.toMap().value(QStringLiteral("id")).toString());
     QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Highlight matched text"),actionPattern,false,
         QStringLiteral("highlight-text"),QStringLiteral("#ffd166"),{},false));

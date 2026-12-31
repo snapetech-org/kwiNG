@@ -95,7 +95,11 @@ Session::Session(QObject *parent)
             }
         });
 
-        connect(m_terminal.get(), &GhosttyQt::Terminal::workingDirectoryChanged, this, &Session::refreshSessionMetadata);
+        connect(m_terminal.get(), &GhosttyQt::Terminal::workingDirectoryChanged, this, [this] {
+            m_reportedWorkingDirectory.clear();
+            m_directoryObservedBeforeReport.clear();
+            refreshSessionMetadata();
+        });
         connect(m_terminal.get(), &GhosttyQt::Terminal::bell, this, &Session::bell);
         connect(m_terminal.get(), &GhosttyQt::Terminal::programMarkRequested, this, &Session::programMarkRequested);
         connect(m_terminal.get(), &GhosttyQt::Terminal::programStatusReported, this, &Session::updateProgramStatus);
