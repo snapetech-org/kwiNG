@@ -65,6 +65,29 @@ jobs:
       - name: Verify native Windows ARM64 Python
         if: matrix.os == 'windows-arm64'
         run: python -c "import sysconfig; assert sysconfig.get_platform() == 'win-arm64', sysconfig.get_platform()"
+      - name: Install verified Rust bootstrap for native Windows
+        if: runner.os == 'Windows'
+        shell: python
+        run: |
+          import hashlib, os, pathlib, subprocess, urllib.request
+          targets = {
+              "ARM64": ("aarch64", "0d1c9c7694cc96d5d578fbc014b0dad3ee9672759a8647e2db36198ba9fa8297"),
+              "X64": ("x86_64", "0dc87b5146cae6cc2f7dd73ba0c44d5937cdbb50b3937d6a5bb3b9a8f303876b"),
+          }
+          arch, digest = targets[os.environ["RUNNER_ARCH"]]
+          target = f"{arch}-pc-windows-msvc"
+          url = f"https://static.rust-lang.org/rustup/archive/1.29.4/{target}/rustup-init.exe"
+          installer = pathlib.Path(os.environ["RUNNER_TEMP"]) / "rustup-init.exe"
+          with urllib.request.urlopen(url, timeout=120) as response:
+              binary = response.read(64 * 1024 * 1024)
+          if hashlib.sha256(binary).hexdigest() != digest:
+              raise SystemExit("Rust bootstrap checksum mismatch")
+          installer.write_bytes(binary)
+          subprocess.run([installer, "--default-host", target, "--default-toolchain", "none",
+                          "--no-modify-path", "-y"], check=True)
+          cargo = pathlib.Path(os.environ.get("CARGO_HOME", pathlib.Path.home() / ".cargo"))
+          with open(os.environ["GITHUB_PATH"], "a", encoding="utf-8") as path:
+              print(cargo / "bin", file=path)
       - uses: dtolnay/rust-toolchain@stable
       - name: Verify the native Windows Rust host
         if: matrix.os == 'windows-arm64'
