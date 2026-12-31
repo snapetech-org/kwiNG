@@ -32,6 +32,11 @@ mod paste;
 mod private_key_import;
 mod profiles;
 mod quick_select;
+#[cfg(all(
+    not(target_arch = "wasm32"),
+    not(any(target_os = "android", target_os = "ios"))
+))]
+mod quick_select_file;
 mod reconnect;
 #[cfg(any(target_os = "android", target_os = "ios"))]
 mod remote_file_picker;

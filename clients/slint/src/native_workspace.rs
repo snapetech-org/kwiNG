@@ -3644,6 +3644,130 @@ fn run_with_layout(
         },
     );
 
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    {
+        window.set_quick_select_file_editor_supported(true);
+
+        let review_workspace = Rc::clone(&workspace);
+        let review_window = window.as_weak();
+        window.on_review_quick_select_file(move |session_id, revision, text| {
+            let Some(window) = review_window.upgrade() else {
+                return false;
+            };
+            let Some(revision) = revision.as_str().parse::<u64>().ok() else {
+                window.set_status("Quick Select target is stale. Open Quick Select again.".into());
+                return false;
+            };
+            {
+                let workspace = review_workspace.borrow();
+                let active = workspace.active();
+                if active.id != session_id
+                    || !active.terminal.quick_select_revision_is_current(revision)
+                {
+                    window.set_status("Terminal output changed. Open Quick Select again.".into());
+                    return false;
+                }
+                if !active.is_local_shell() {
+                    window
+                        .set_status("Opening local files is unavailable for SSH sessions.".into());
+                    return false;
+                }
+                if active.private_session {
+                    window.set_status("Opening a file from a private terminal is disabled.".into());
+                    return false;
+                }
+            }
+            match crate::quick_select_file::review(text.as_str()) {
+                Ok(review) => {
+                    window.set_quick_select_file_review_path(
+                        review.path.to_string_lossy().to_string().into(),
+                    );
+                    window
+                        .set_quick_select_file_review_line(review.line.min(i32::MAX as u32) as i32);
+                    window.set_quick_select_file_review_column(
+                        review.column.min(i32::MAX as u32) as i32
+                    );
+                    window.set_quick_select_file_review_editor_labels(
+                        Rc::new(slint::VecModel::from(
+                            review
+                                .editors
+                                .iter()
+                                .map(|editor| slint::SharedString::from(editor.label))
+                                .collect::<Vec<_>>(),
+                        ))
+                        .into(),
+                    );
+                    window.set_quick_select_file_review_editor_ids(
+                        Rc::new(slint::VecModel::from(
+                            review
+                                .editors
+                                .iter()
+                                .map(|editor| slint::SharedString::from(editor.id))
+                                .collect::<Vec<_>>(),
+                        ))
+                        .into(),
+                    );
+                    window.set_quick_select_file_review_editor_index(0);
+                    true
+                }
+                Err(error) => {
+                    window.set_status(error.into());
+                    false
+                }
+            }
+        });
+
+        let open_workspace = Rc::clone(&workspace);
+        let open_window = window.as_weak();
+        window.on_open_quick_select_file(
+            move |session_id, revision, text, expected_path, editor_id| {
+                let Some(window) = open_window.upgrade() else {
+                    return false;
+                };
+                let Some(revision) = revision.as_str().parse::<u64>().ok() else {
+                    window.set_status(
+                        "Quick Select target is stale. Open Quick Select again.".into(),
+                    );
+                    return false;
+                };
+                {
+                    let workspace = open_workspace.borrow();
+                    let active = workspace.active();
+                    if active.id != session_id
+                        || !active.terminal.quick_select_revision_is_current(revision)
+                    {
+                        window
+                            .set_status("Terminal output changed. Review the target again.".into());
+                        return false;
+                    }
+                    if !active.is_local_shell() {
+                        window.set_status(
+                            "Opening local files is unavailable for SSH sessions.".into(),
+                        );
+                        return false;
+                    }
+                    if active.private_session {
+                        window.set_status(
+                            "Opening a file from a private terminal is disabled.".into(),
+                        );
+                        return false;
+                    }
+                }
+                match crate::quick_select_file::open(
+                    text.as_str(),
+                    std::path::Path::new(expected_path.as_str()),
+                    editor_id.as_str(),
+                ) {
+                    Ok(()) => true,
+                    Err(error) => {
+                        window.set_status(error.into());
+                        false
+                    }
+                }
+            },
+        );
+    }
+
     let weak_window = window.as_weak();
     let timer_workspace = Rc::clone(&workspace);
     let timer_pending = Rc::clone(&pending);

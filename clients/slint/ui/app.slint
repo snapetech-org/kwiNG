@@ -930,6 +930,8 @@ export component MainWindow inherits Window {
     callback quick-select-batch(int, string, [int], string, bool) -> string;
     pure callback quick-select-target-selected(int) -> bool;
     callback toggle-quick-select-target(int);
+    callback review-quick-select-file(int, string, string) -> bool;
+    callback open-quick-select-file(int, string, string, string, string) -> bool;
     in-out property <bool> quick-select-visible: false;
     in-out property <string> quick-select-query: "";
     in-out property <[QuickSelectTarget]> quick-select-targets: [];
@@ -940,6 +942,14 @@ export component MainWindow inherits Window {
     in-out property <bool> quick-select-include-words: false;
     in-out property <string> quick-select-joiner: "newline";
     in-out property <string> quick-select-copy-text: "";
+    in-out property <bool> quick-select-file-editor-supported: false;
+    in-out property <bool> quick-select-file-review-visible: false;
+    in-out property <string> quick-select-file-review-path: "";
+    in-out property <int> quick-select-file-review-line: 0;
+    in-out property <int> quick-select-file-review-column: 0;
+    in-out property <[string]> quick-select-file-review-editor-labels: [];
+    in-out property <[string]> quick-select-file-review-editor-ids: [];
+    in-out property <int> quick-select-file-review-editor-index: 0;
     public function request-quick-select(include-words: bool) {
         if (!root.modal-active && !root.connecting && root.session-active) {
             root.open-quick-select(include-words);
@@ -956,6 +966,16 @@ export component MainWindow inherits Window {
         root.quick-select-joiner = "newline";
         root.quick-select-copy-text = "";
         terminal-area.focus();
+    }
+    public function close-quick-select-file-review() {
+        root.quick-select-file-review-visible = false;
+        root.quick-select-file-review-path = "";
+        root.quick-select-file-review-line = 0;
+        root.quick-select-file-review-column = 0;
+        root.quick-select-file-review-editor-labels = [];
+        root.quick-select-file-review-editor-ids = [];
+        root.quick-select-file-review-editor-index = 0;
+        quick-select-query.focus();
     }
     public function copy-quick-select-current() {
         if (root.quick-select-current-index < 0
@@ -1315,7 +1335,7 @@ export component MainWindow inherits Window {
     callback cancel-ssh-authentication();
     callback disconnect-session();
     out property <bool> disconnect-review: false;
-    private property <bool> modal-active: root.elevation-visible || root.local-multiplexer-visible || root.settings-visible || root.action-palette-visible || root.command-draft-visible || root.quick-select-visible || root.connection-panel-visible || root.telnet-panel-visible || root.mosh-panel-visible || root.sftp-console-panel-visible || root.remote-files-visible || root.remote-files-rename-review-visible || root.remote-files-delete-review-visible || root.remote-files-transfer-review-visible || root.remote-files-transfer-queue-visible || root.remote-files-transfer-queue-discard-review-visible || root.disconnect-review || root.close-tab-review-visible || root.window-close-review-visible || root.terminal-paste-review-visible || root.workspace-recovery-visible || root.review-visible || root.link-review-visible || root.authentication-prompt-visible;
+    private property <bool> modal-active: root.elevation-visible || root.local-multiplexer-visible || root.settings-visible || root.action-palette-visible || root.command-draft-visible || root.quick-select-visible || root.quick-select-file-review-visible || root.connection-panel-visible || root.telnet-panel-visible || root.mosh-panel-visible || root.sftp-console-panel-visible || root.remote-files-visible || root.remote-files-rename-review-visible || root.remote-files-delete-review-visible || root.remote-files-transfer-review-visible || root.remote-files-transfer-queue-visible || root.remote-files-transfer-queue-discard-review-visible || root.disconnect-review || root.close-tab-review-visible || root.window-close-review-visible || root.terminal-paste-review-visible || root.workspace-recovery-visible || root.review-visible || root.link-review-visible || root.authentication-prompt-visible;
 
     changed command-draft-text => {
         if (root.command-draft-visible) { root.review-command-draft(); }
@@ -2743,6 +2763,25 @@ export component MainWindow inherits Window {
                         }
                     }
                     Button {
+                        visible: root.quick-select-file-editor-supported
+                            && root.quick-select-current-index >= 0
+                            && root.quick-select-current-index < root.quick-select-targets.length
+                            && (root.quick-select-targets[root.quick-select-current-index].kind == "path"
+                                || root.quick-select-targets[root.quick-select-current-index].kind == "path-line");
+                        text: @tr("Open in editor…");
+                        accessible-id: "terminal-quick-select-open-file";
+                        clicked => {
+                            let target = root.quick-select-targets[root.quick-select-current-index];
+                            if (root.quick-select-target-current(target.session-id, target.revision)) {
+                                if (root.review-quick-select-file(target.session-id, target.revision, target.text)) {
+                                    root.quick-select-file-review-visible = true;
+                                }
+                            } else {
+                                root.status = @tr("Terminal output changed. Open Quick Select again.");
+                            }
+                        }
+                    }
+                    Button {
                         visible: root.quick-select-current-index >= 0
                             && root.quick-select-current-index < root.quick-select-targets.length
                             && !root.quick-select-targets[root.quick-select-current-index].url.is-empty;
@@ -2762,6 +2801,109 @@ export component MainWindow inherits Window {
                         text: @tr("Done");
                         accessible-id: "terminal-quick-select-close";
                         clicked => { root.close-quick-select(); }
+                    }
+                }
+            }
+        }
+    }
+
+    FocusScope {
+        visible: root.quick-select-file-review-visible;
+        enabled: root.quick-select-file-review-visible;
+        changed visible => {
+            if (self.visible) { quick-select-file-editor.focus(); }
+        }
+        key-pressed(event) => {
+            if (event.text == Key.Escape) { root.close-quick-select-file-review(); accept }
+            else { reject }
+        }
+        Rectangle { background: root.modal-scrim; TouchArea {} }
+        Rectangle {
+            width: min(560px, root.width - 24px);
+            height: min(300px, root.height - 24px);
+            x: (root.width - self.width) / 2;
+            y: (root.height - self.height) / 2;
+            background: root.raised-background;
+            border-color: root.border-color;
+            border-width: 1px;
+            border-radius: 9px;
+            accessible-role: region;
+            accessible-label: @tr("Review local file before opening in an editor");
+            VerticalLayout {
+                padding: 16px;
+                spacing: 10px;
+                Text {
+                    text: @tr("Open local file in editor");
+                    color: root.primary-text;
+                    font-weight: 700;
+                    accessible-role: text;
+                }
+                Text {
+                    text: @tr("Review the resolved local destination before opening this terminal reference.");
+                    color: root.secondary-text;
+                    wrap: word-wrap;
+                }
+                TextEdit {
+                    text: root.quick-select-file-review-path;
+                    read-only: true;
+                    wrap: word-wrap;
+                    height: 64px;
+                    accessible-id: "terminal-quick-select-file-path-preview";
+                    accessible-label: @tr("Resolved file: {}", root.quick-select-file-review-path);
+                }
+                Text {
+                    visible: root.quick-select-file-review-line > 0;
+                    text: root.quick-select-file-review-column > 0
+                        ? @tr("Line {}, column {}", root.quick-select-file-review-line, root.quick-select-file-review-column)
+                        : @tr("Line {}", root.quick-select-file-review-line);
+                    color: root.secondary-text;
+                }
+                file-editor-row := HorizontalLayout {
+                    spacing: 8px;
+                    Text {
+                        text: @tr("Editor");
+                        color: root.primary-text;
+                        vertical-alignment: center;
+                    }
+                    quick-select-file-editor := ComboBox {
+                        model: root.quick-select-file-review-editor-labels;
+                        current-index <=> root.quick-select-file-review-editor-index;
+                        enabled: root.quick-select-file-review-editor-labels.length > 0;
+                        horizontal-stretch: 1;
+                        accessible-id: "terminal-quick-select-file-editor";
+                        accessible-label: @tr("Editor to open the local file");
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    Text { text: ""; horizontal-stretch: 1; }
+                    Button {
+                        text: @tr("Cancel");
+                        accessible-id: "terminal-quick-select-file-cancel";
+                        clicked => { root.close-quick-select-file-review(); }
+                    }
+                    Button {
+                        text: @tr("Open in editor");
+                        accessible-id: "terminal-quick-select-file-confirm";
+                        enabled: root.quick-select-file-review-editor-labels.length > 0
+                            && root.quick-select-file-review-editor-index >= 0
+                            && root.quick-select-file-review-editor-index < root.quick-select-file-review-editor-ids.length;
+                        clicked => {
+                            if (root.quick-select-session-id < 0
+                                || root.quick-select-file-review-editor-index < 0
+                                || root.quick-select-file-review-editor-index >= root.quick-select-file-review-editor-ids.length
+                                || root.quick-select-current-index < 0
+                                || root.quick-select-current-index >= root.quick-select-targets.length) { return; }
+                            if (root.open-quick-select-file(
+                                root.quick-select-session-id,
+                                root.quick-select-session-revision,
+                                root.quick-select-targets[root.quick-select-current-index].text,
+                                root.quick-select-file-review-path,
+                                root.quick-select-file-review-editor-ids[root.quick-select-file-review-editor-index])) {
+                                root.close-quick-select-file-review();
+                                root.close-quick-select();
+                            }
+                        }
                     }
                 }
             }
