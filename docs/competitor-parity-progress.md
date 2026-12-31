@@ -677,7 +677,7 @@ hardware, deployment or external-provider qualification.
   process may differ. Pending edits survive preset insertion/removal by stable
   collection/action identity, not row position. Built-in Pane and Tab modes
   plus up to 16 user-created named modes now route one-to-four-stroke entry
-  sequences and active bindings per window, with per-mode timeout and
+  sequences and active bindings per pane, with per-mode timeout and
   exit-after-action choice. Each binding can run an ordered chain of up to 16
   Pane/Tab, text, or terminal-key actions. Text is capped at 512 characters
   and does not append Enter; terminal text/key actions refuse read-only and
@@ -798,7 +798,7 @@ gates. The full expanded capability backlog is not a claim of complete parity.
 | K12/K22 | Exact indexed full-history literal/regex/word/case search and bounded marked-command ranges | Million-line multi-window responsiveness, native mixed-script/reflow qualification and latest revision CI |
 | K25 | Reviewed print, selected/retained structured and literal-redacted exports, and opt-in live UTC JSONL | Physical printer qualification, larger log rotation and richer formats |
 | K33 | Real tmux keyboard, SGR/UTF-8/classic mouse and copy-mode search/selection with reviewed paste-buffer copy | Older/newer tmux releases, graphics and other key protocols; native Attach compatibility path |
-| K41 | Reviewed compound literal/regex watches over incoming bytes, portable recipes, optional instant per-line regex matching, explicit local command/delay sequences, dependency order and recoverable compensation checkpoints; prompt, command start/completion, long-running command, session-end, idle-duration, activity-after-idle, bell, OSC 7 directory-change, terminal-notification, progress-transition, bounded custom OSC identifier, iTerm-style OSC 1337 custom escape identity/payload captures, exact case-insensitive foreground-job gates across literal, regex and event watches, local foreground-job start/end, OSC 1337 user-variable-change, and shell-reported host/user-change event watches; optional saved desktop-notification templates with bounded `{1}`–`{9}` substitutions for available event captures, including opt-in user-variable values; optional labeled scrollback marks on event matches | Terminal-screen/cursor semantics; broader event sources and capture coverage; screen-aware highlighting and consented command/text actions; scheduled/conditional orchestration, cross-device recovery and native accessibility qualification |
+| K41 | Reviewed compound literal/regex watches over incoming bytes, portable recipes, optional instant per-line regex matching, explicit local command/delay sequences, dependency order and recoverable compensation checkpoints; prompt, command start/completion, long-running command, session-end, idle-duration, activity-after-idle, bell, OSC 7 directory-change, terminal-notification, progress-transition, bounded custom OSC identifier, iTerm-style OSC 1337 custom escape identity/payload captures, exact case-insensitive foreground-job gates across literal, regex and event watches, local foreground-job start/end, OSC 1337 user-variable-change, and shell-reported host/user-change event watches; optional saved desktop-notification templates with bounded `{1}`–`{9}` substitutions for available event captures, including opt-in user-variable values; optional labeled scrollback marks on event and regex matches; optional bounded regex capture of sanitized stream lines with review and scrollback navigation, plus optional labeled marks on regex matches | Terminal-screen/cursor semantics; broader event sources and capture coverage; screen-aware highlighting and consented command/text actions; scheduled/conditional orchestration, cross-device recovery and native accessibility qualification |
 | K37/K49 | Native platform/provider code and automated tests | Physical serial, NVDA/VoiceOver/Orca, actual trusted installers and authorized relay deployment |
 
 Other capability backlog rows are not declared closed by this continuation.
@@ -1573,7 +1573,7 @@ The stream fixture checks the new mark event separately from unchanged VT bytes.
   modes. Each mode has a unique one-to-four-stroke entry sequence, a 250 to
   10,000 ms timeout, an exit-after-action choice, and up to 32 unique
   one-to-four-stroke bindings to the supported Pane and Tab actions.
-- `WindowManager` now matches these sequences per window. A partial sequence
+- `WindowManager` now matches these sequences per pane. A partial sequence
   waits up to one second for its next stroke. When a short route is also a
   prefix of a longer one, the longer route wins if completed; otherwise the
   short action runs after the timeout. Unmatched buffered prefixes replay to
@@ -1750,6 +1750,29 @@ The stream fixture checks the new mark event separately from unchanged VT bytes.
   the encoded value is discarded. Private mode clears watches and captures.
 - The focused event watch test, full `sessionmodeltest` suite and headless
   `windowmanagertest workflowDialogs` passed. Broader event sources and capture
-  coverage, highlight/mark actions, consented command/text actions, scheduled
+  coverage, screen-aware highlighting, consented command/text actions, scheduled
   actions and durable recovery remain open K41 work.
   [iTerm2 trigger actions and captures](https://iterm2.com/documentation-triggers.html).
+
+
+## December 30 continuation: reviewed captured output
+
+- Regex watch recipes can opt into a captured-output list. Each match retains a
+  sanitized stream-line snapshot up to the existing 4 KiB line bound. The
+  per-pane list holds at most 64 lines, with an in-memory reviewed state and a
+  link to a generated local scrollback mark when the terminal can create one.
+- Selecting a capture returns to its mark while the scrollback position remains
+  available. If the mark is evicted or expires, the captured text stays visible
+  but navigation is disabled. Removing its watch also leaves the captured lines
+  available for review; explicit clear removes the pane's entire capture list.
+  Captured lines never enter saved recipes, may contain commands or secrets,
+  and clear with private mode or explicit clear.
+- ANSI control sequences are removed from stored display text. This action
+  captures the matched input stream line; terminal-screen reconstruction and
+  screen-aware Highlight Text/Line remain open parity gaps.
+- The focused event watch and dialog tests passed. The full sessionmodeltest
+  suite also passed after the saved recipe fixture was cleaned up; coverage
+  includes captured-output navigation, retention after watch removal, shared
+  capture/mark behavior, and a stand-alone regex mark action.
+  [iTerm2 triggers and captured output](https://iterm2.com/documentation-triggers.html),
+  [Captured Output behavior](https://iterm2.com/documentation-one-page.html).

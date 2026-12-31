@@ -94,6 +94,7 @@ class TerminalSession final : public Session
     Q_PROPERTY(bool reconnectPending READ reconnectPending NOTIFY reconnectChanged)
     Q_PROPERTY(QString reconnectStatus READ reconnectStatus NOTIFY reconnectChanged)
     Q_PROPERTY(bool programMarksEnabled READ programMarksEnabled WRITE setProgramMarksEnabled NOTIFY marksChanged)
+    Q_PROPERTY(QVariantList capturedOutput READ capturedOutput NOTIFY capturedOutputChanged)
     Q_PROPERTY(bool recording READ recording NOTIFY recordingChanged)
     Q_PROPERTY(bool recordingPaused READ recordingPaused NOTIFY recordingChanged)
     Q_PROPERTY(QString recordingStatus READ recordingStatus NOTIFY recordingChanged)
@@ -155,7 +156,7 @@ public:
     Q_INVOKABLE bool testRegexOutputRule(const QString &pattern, const QString &sample) const;
     Q_INVOKABLE bool addRegexOutputRule(const QString &name, const QString &pattern, bool repeat, bool instant);
     Q_INVOKABLE bool addRegexOutputRuleWithJobFilter(const QString &name, const QString &pattern, bool repeat,
-        bool instant, const QString &jobFilter);
+        bool instant, const QString &jobFilter, bool captureOutput = false, bool markOnMatch = false);
     Q_INVOKABLE bool validEventOutputFilter(const QString &eventType, const QString &filter) const;
     Q_INVOKABLE bool validOutputWatchJobFilter(const QString &filter) const;
     Q_INVOKABLE bool validOutputWatchNotificationTemplate(const QString &text) const;
@@ -165,10 +166,15 @@ public:
         const QString &filter, bool repeat, const QString &jobFilter, const QString &notificationTemplate = {},
         bool markOnMatch = false);
     Q_INVOKABLE bool saveRegexWatchRecipeWithJobFilter(const QString &name, const QString &pattern, bool repeat,
-        bool instant, const QString &revision, const QString &jobFilter);
+        bool instant, const QString &revision, const QString &jobFilter, bool captureOutput = false,
+        bool markOnMatch = false);
     bool programMarksEnabled() const {return m_programMarksEnabled;}
     void setProgramMarksEnabled(bool enabled);
     Q_INVOKABLE QVariantList marks() const;
+    Q_INVOKABLE QVariantList capturedOutput() const;
+    Q_INVOKABLE bool jumpToCapturedOutput(const QString &id);
+    Q_INVOKABLE bool setCapturedOutputReviewed(const QString &id, bool reviewed);
+    Q_INVOKABLE bool clearCapturedOutput();
     Q_INVOKABLE bool addMark(const QString &name, const QString &note);
     Q_INVOKABLE bool editMark(const QString &id, const QString &name, const QString &note);
     Q_INVOKABLE bool jumpToMark(const QString &id);
@@ -258,6 +264,7 @@ Q_SIGNALS:
     void onceChanged();
     void recordingChanged();
     void marksChanged();
+    void capturedOutputChanged();
     void reconnectChanged();
     void commandTimelineChanged();
     void attentionNotificationRequested(const QString &kind, const QString &title, const QString &body);
@@ -274,7 +281,9 @@ private:
     void matchOutputRules(const QByteArray &bytes);
     void matchEventOutputRules(const QString &eventType, const QString &value = {}, int status = -1,
         const QStringList &captures = {});
-    bool addGeneratedProgramMark(const QString &name);
+    QString addGeneratedProgramMark(const QString &name);
+    void scheduleOutputWatchMark(const QString &ruleName);
+    void captureOutputLine(const QString &ruleId, const QString &ruleName, const QByteArray &line, bool markOnMatch);
     void matchOscEvents(const QByteArray &bytes);
     void resetOscEventSequence();
     void observeReportedTerminalIdentity(const QString &user, const QString &host);
@@ -349,6 +358,7 @@ private:
         QString notificationTemplate;
         QStringList lastCaptures;
         bool markOnMatch{};
+        bool captureOutput{};
         QList<qint64> starts{}, ends{};
         bool repeat{};
         bool regex{};
@@ -363,6 +373,7 @@ private:
     };
     [[nodiscard]] bool outputRuleJobGateMatches(const OutputRule &rule) const;
     QList<OutputRule> m_outputRules;
+    QVariantList m_capturedOutput;
     QByteArray m_ruleTail;
     QByteArray m_ruleLine;
     bool m_ruleLineOverflowed{};

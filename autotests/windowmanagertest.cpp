@@ -852,7 +852,7 @@ void WindowManagerTest::workflowDialogs()
             QVERIFY(session->removeOutputWatchRecipe(name,session->outputWatchRecipes().first().toMap().value(QStringLiteral("revision")).toString()));
             const auto regexName=QStringLiteral("Saved regex alert");
             const auto pattern=QStringLiteral(R"(failed:\s+\d{3})");
-            QVERIFY(session->saveRegexWatchRecipe(regexName,pattern,false,true,{}));
+            QVERIFY(session->saveRegexWatchRecipeWithJobFilter(regexName,pattern,false,true,{}, {},true,true));
             QVERIFY(QMetaObject::invokeMethod(dialog,"refreshRecipes"));
             const auto rows=dialog->property("recipes").toList();
             auto regexIndex=-1;
@@ -868,9 +868,19 @@ void WindowManagerTest::workflowDialogs()
             auto *instant=dialog->findChild<QObject *>(QStringLiteral("instantWatchOption"));
             QVERIFY(instant);
             QVERIFY(instant->property("checked").toBool());
+            auto *captureOutput=dialog->findChild<QObject *>(QStringLiteral("outputWatchCaptureOutput"));
+            QVERIFY(captureOutput);
+            QVERIFY(captureOutput->property("visible").toBool());
+            QVERIFY(captureOutput->property("checked").toBool());
+            auto *regexMarkOnMatch=dialog->findChild<QObject *>(QStringLiteral("outputWatchMarkOnMatch"));
+            QVERIFY(regexMarkOnMatch);
+            QVERIFY(regexMarkOnMatch->property("visible").toBool());
+            QVERIFY(regexMarkOnMatch->property("checked").toBool());
             const auto savedRows=session->outputWatchRecipes();
             const auto regexRow=std::find_if(savedRows.cbegin(),savedRows.cend(),[&](const QVariant &row){return row.toMap().value(QStringLiteral("name")).toString()==regexName;});
             QVERIFY(regexRow!=savedRows.cend());
+            QVERIFY(regexRow->toMap().value(QStringLiteral("captureOutput")).toBool());
+            QVERIFY(regexRow->toMap().value(QStringLiteral("markOnMatch")).toBool());
             QVERIFY(session->removeOutputWatchRecipe(regexName,regexRow->toMap().value(QStringLiteral("revision")).toString()));
 
             const auto eventName=QStringLiteral("Saved custom escape event");

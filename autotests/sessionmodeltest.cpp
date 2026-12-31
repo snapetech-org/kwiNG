@@ -4811,8 +4811,53 @@ void TabModelTest::eventOutputWatches()
     QCOMPARE(generatedMarks.size(),1);
     QCOMPARE(generatedMarks.first().toMap().value(QStringLiteral("name")).toString(),QStringLiteral("Watch: Custom escape event"));
     QVERIFY(generatedMarks.first().toMap().value(QStringLiteral("program")).toBool());
+    const auto eventRuleId=templateSession->outputRules().first().toMap().value(QStringLiteral("id")).toString();
+    QVERIFY(templateSession->removeOutputRule(eventRuleId));
+    const auto capturePattern=QStringLiteral("error: .+");
+    QVERIFY(templateSession->saveRegexWatchRecipeWithJobFilter(QStringLiteral("Compiler errors"),capturePattern,
+        false,false,{}, {},true,true));
+    const auto captureRecipes=templateSession->outputWatchRecipes();
+    const auto captureRecipe=std::find_if(captureRecipes.cbegin(),captureRecipes.cend(),[](const QVariant &entry){
+        return entry.toMap().value(QStringLiteral("name")).toString()==QStringLiteral("Compiler errors");
+    });
+    QVERIFY(captureRecipe!=captureRecipes.cend());
+    QVERIFY(captureRecipe->toMap().value(QStringLiteral("captureOutput")).toBool());
+    QVERIFY(captureRecipe->toMap().value(QStringLiteral("markOnMatch")).toBool());
+    QVERIFY(templateSession->addRegexOutputRuleWithJobFilter(QStringLiteral("Compiler errors"),capturePattern,
+        false,false,{},true,true));
+    templateSession->feed(QByteArray("compiler.cpp:42: \x1b[31merror: missing symbol\x1b[0m\n"));
+    QTRY_COMPARE(templateSession->capturedOutput().size(),1);
+    const auto capturedLine=templateSession->capturedOutput().first().toMap();
+    QCOMPARE(capturedLine.value(QStringLiteral("text")).toString(),QStringLiteral("compiler.cpp:42: error: missing symbol"));
+    QVERIFY(capturedLine.value(QStringLiteral("available")).toBool());
+    QCOMPARE(templateSession->marks().size(),2);
+    const auto captureMarkId=capturedLine.value(QStringLiteral("markId")).toString();
+    const auto captureMarks=templateSession->marks();
+    const auto captureMark=std::find_if(captureMarks.cbegin(),captureMarks.cend(),[&](const QVariant &entry){
+        return entry.toMap().value(QStringLiteral("id")).toString()==captureMarkId;
+    });
+    QVERIFY(captureMark!=captureMarks.cend());
+    QCOMPARE(captureMark->toMap().value(QStringLiteral("name")).toString(),QStringLiteral("Watch: Compiler errors"));
+    const auto captureId=capturedLine.value(QStringLiteral("id")).toString();
+    QVERIFY(templateSession->jumpToCapturedOutput(captureId));
+    QVERIFY(templateSession->setCapturedOutputReviewed(captureId,true));
+    QVERIFY(templateSession->capturedOutput().first().toMap().value(QStringLiteral("reviewed")).toBool());
+    const auto captureWatchId=templateSession->outputRules().first().toMap().value(QStringLiteral("id")).toString();
+    QVERIFY(templateSession->removeOutputRule(captureWatchId));
+    QCOMPARE(templateSession->capturedOutput().size(),1);
+    QVERIFY(templateSession->clearCapturedOutput());
+    QVERIFY(templateSession->capturedOutput().isEmpty());
+    QVERIFY(templateSession->removeOutputWatchRecipe(QStringLiteral("Compiler errors"),
+        captureRecipe->toMap().value(QStringLiteral("revision")).toString()));
+    QVERIFY(templateSession->addRegexOutputRuleWithJobFilter(QStringLiteral("Mark only"),capturePattern,
+        false,false,{},false,true));
+    templateSession->feed(QByteArray("compiler.cpp:43: error: mark-only match\n"));
+    QTRY_COMPARE(templateSession->marks().size(),2);
+    const auto markOnlyMarks=templateSession->marks();
+    QCOMPARE(markOnlyMarks.last().toMap().value(QStringLiteral("name")).toString(),QStringLiteral("Watch: Mark only"));
     templateSession->setPrivatePane(true);
     QVERIFY(templateSession->marks().isEmpty());
+    QVERIFY(templateSession->capturedOutput().isEmpty());
     model.closeAll(true);
 }
 

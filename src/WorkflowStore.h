@@ -57,7 +57,9 @@ constexpr qsizetype MaxText = 16384;
                                     const QString &revision, const QString &sourcePath = {}, const QString &sourceRevision = {});
 [[nodiscard]] bool removeTunnelRecipe(const QString &name, const QString &revision);
 [[nodiscard]] bool saveOutputWatchRecipe(const QString &name, const QString &phrase, bool repeat, const QString &revision, const QString &jobFilter = {});
-[[nodiscard]] bool saveRegexWatchRecipe(const QString &name, const QString &pattern, bool repeat, bool instant, const QString &revision, const QString &jobFilter = {});
+[[nodiscard]] bool saveRegexWatchRecipe(const QString &name, const QString &pattern, bool repeat, bool instant,
+                                        const QString &revision, const QString &jobFilter = {},
+                                        bool captureOutput = false, bool markOnMatch = false);
 [[nodiscard]] bool saveEventWatchRecipe(const QString &name, const QString &eventType, const QString &filter,
                                         bool repeat, const QString &revision, const QString &jobFilter = {},
                                         const QString &notificationTemplate = {}, bool markOnMatch = false);

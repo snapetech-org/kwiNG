@@ -15,12 +15,14 @@ Controls.Dialog {
     property TerminalSession target: null
     property var rules: []
     property var recipes: []
+    property var capturedItems: []
     property var reviewedRecipe: null
     property string message: ""
     property string selectedId: ""
     readonly property bool regexMode: watchType.currentIndex === 1
     readonly property bool eventMode: watchType.currentIndex === 2
     readonly property var selectedRule: rules.find(rule => rule.id === selectedId)
+    onSelectedIdChanged: refreshCapturedOutput()
     modal: true
     anchors.centerIn: parent
     width: Math.min(parent.width - Kirigami.Units.largeSpacing * 2, Kirigami.Units.gridUnit * 39)
@@ -75,6 +77,10 @@ Controls.Dialog {
     }
     function refresh(): void {
         rules = target ? target.outputRules() : [];
+        refreshCapturedOutput();
+    }
+    function refreshCapturedOutput(): void {
+        capturedItems = target ? target.capturedOutput : [];
     }
     function refreshRecipes(): void {
         recipes = target ? target.outputWatchRecipes() : [];
@@ -97,6 +103,7 @@ Controls.Dialog {
         jobGateField.text = recipe.jobFilter ?? "";
         notificationTemplateField.text = recipe.notificationTemplate ?? "";
         markOnMatchOption.checked = recipe.markOnMatch ?? false;
+        captureOutputOption.checked = recipe.captureOutput ?? false;
         testField.clear();
         message = KI18n.i18nc("@info", "Recipe loaded for review. It is not armed.");
     }
@@ -108,7 +115,8 @@ Controls.Dialog {
             ? target.saveEventWatchRecipeWithJobFilter(name, eventType(), phraseField.text, repeatWatch.checked,
                 revision, jobFilter(), notificationTemplate(), markOnMatchOption.checked)
             : regexMode
-                ? target.saveRegexWatchRecipeWithJobFilter(name, phraseField.text, repeatWatch.checked, instantWatch.checked, revision, jobFilter())
+                ? target.saveRegexWatchRecipeWithJobFilter(name, phraseField.text, repeatWatch.checked, instantWatch.checked,
+                    revision, jobFilter(), captureOutputOption.checked, markOnMatchOption.checked)
                 : target.saveComposedOutputWatchRecipeWithJobFilter(name, selectedTerms(), condition(), repeatWatch.checked, revision, jobFilter());
         if (ok) refreshRecipes();
         message = ok ? KI18n.i18nc("@info", "Recipe saved locally. No watch was armed.")
@@ -128,6 +136,7 @@ Controls.Dialog {
         jobGateField.clear();
         notificationTemplateField.clear();
         markOnMatchOption.checked = false;
+        captureOutputOption.checked = false;
         repeatWatch.checked = false;
         instantWatch.checked = false;
         refresh();
@@ -150,6 +159,7 @@ Controls.Dialog {
         jobGateField.clear();
         notificationTemplateField.clear();
         markOnMatchOption.checked = false;
+        captureOutputOption.checked = false;
         repeatWatch.checked = false;
         instantWatch.checked = false;
         message = "";
@@ -157,6 +167,7 @@ Controls.Dialog {
     Connections {
         target: dialog.target
         function onOutputRulesChanged(): void { dialog.refresh(); }
+        function onCapturedOutputChanged(): void { dialog.refreshCapturedOutput(); }
         function onPrivatePaneChanged(): void { if (dialog.target.privatePane) dialog.close(); }
     }
 
@@ -201,6 +212,7 @@ Controls.Dialog {
                 + (ruleItem.modelData.matchType === "event" ? " · " + ruleItem.modelData.eventType : "")
                                 + (ruleItem.modelData.jobFilter ? " · " + KI18n.i18nc("@info", "Job: %1", ruleItem.modelData.jobFilter) : "")
                                 + (ruleItem.modelData.instant ? " · " + KI18n.i18nc("@info", "Instant per-line") : "")
+                                + (ruleItem.modelData.captureOutput ? " · " + KI18n.i18nc("@info", "Captured output") : "")
                                 + (ruleItem.modelData.skipped > 0 ? " · " + KI18n.i18nc("@info", "%1 line(s) skipped by bounds", ruleItem.modelData.skipped) : "")
                                 + (ruleItem.modelData.lastMatched ? " · " + ruleItem.modelData.lastMatched : "")
                         }
@@ -258,6 +270,69 @@ Controls.Dialog {
             Layout.fillWidth: true
             visible: !!dialog.selectedRule?.markOnMatch
             text: visible ? KI18n.i18nc("@info", "This watch creates a labeled scrollback mark when it matches.") : ""
+        }
+        Controls.Label {
+            Layout.fillWidth: true
+            visible: dialog.capturedItems.length > 0
+            wrapMode: Text.Wrap
+            text: visible
+                ? KI18n.i18nc("@info", "Captured stream lines stay in memory for this window and may contain commands or secrets. Control sequences are removed. Select a line to return to its scrollback position when that mark is still available.")
+                : ""
+        }
+        ListView {
+            id: capturedOutputList
+            objectName: "capturedOutputList"
+            Layout.fillWidth: true
+            Layout.preferredHeight: visible ? Math.min(contentHeight, Kirigami.Units.gridUnit * 6) : 0
+            clip: true
+            visible: dialog.capturedItems.length > 0
+            model: dialog.capturedItems
+            delegate: Controls.ItemDelegate {
+                id: capturedLine
+                required property var modelData
+                width: ListView.view.width
+                highlighted: false
+                Accessible.name: KI18n.i18nc("@info:accessibility", "Captured output from %1, %2", modelData.ruleName, modelData.created)
+                Accessible.description: modelData.available
+                    ? KI18n.i18nc("@info:accessibility", "Select to return to this line in scrollback.")
+                    : KI18n.i18nc("@info:accessibility", "The captured text is retained, but its scrollback position has expired.")
+                contentItem: ColumnLayout {
+                    RowLayout {
+                        Controls.Label {
+                            Layout.fillWidth: true
+                            textFormat: Text.PlainText
+                            elide: Text.ElideRight
+                            text: KI18n.i18nc("@info", "%1 · %2", capturedLine.modelData.ruleName, capturedLine.modelData.created)
+                        }
+                        Controls.CheckBox {
+                            objectName: "capturedOutputReviewed"
+                            checked: capturedLine.modelData.reviewed
+                            text: checked ? KI18n.i18nc("@option:check", "Reviewed") : KI18n.i18nc("@option:check", "Review")
+                            Accessible.name: text
+                            onToggled: if (dialog.target) dialog.target.setCapturedOutputReviewed(capturedLine.modelData.id, checked)
+                        }
+                    }
+                    Controls.Label {
+                        Layout.fillWidth: true
+                        textFormat: Text.PlainText
+                        wrapMode: Text.Wrap
+                        maximumLineCount: 3
+                        elide: Text.ElideRight
+                        text: capturedLine.modelData.text
+                    }
+                }
+                onClicked: {
+                    if (dialog.target && dialog.target.jumpToCapturedOutput(modelData.id)) dialog.close();
+                    else dialog.message = KI18n.i18nc("@info", "The captured text is retained, but its scrollback position is no longer available.");
+                }
+            }
+        }
+        Controls.Button {
+            visible: dialog.capturedItems.length > 0
+            text: KI18n.i18nc("@action:button", "Clear captured output for this pane")
+            onClicked: {
+                if (dialog.target && dialog.target.clearCapturedOutput()) dialog.refreshCapturedOutput();
+            }
         }
         RowLayout {
             Layout.fillWidth: true
@@ -336,6 +411,7 @@ Controls.Dialog {
                 eventTypeMode.currentIndex = 0;
                 phraseField.clear();
                 testField.clear();
+                captureOutputOption.checked = false;
             }
         }
         Controls.ComboBox {
@@ -415,9 +491,16 @@ Controls.Dialog {
         Controls.CheckBox {
             id: markOnMatchOption
             objectName: "outputWatchMarkOnMatch"
-            visible: dialog.eventMode
-            text: KI18n.i18nc("@option:check", "Place a scrollback mark when this event matches")
+            visible: dialog.eventMode || dialog.regexMode
+            text: KI18n.i18nc("@option:check", "Place a scrollback mark when this watch matches")
             Accessible.description: KI18n.i18nc("@info:accessibility", "Adds a labeled mark at the current terminal location. It does not include captured event values.")
+        }
+        Controls.CheckBox {
+            id: captureOutputOption
+            objectName: "outputWatchCaptureOutput"
+            visible: dialog.regexMode
+            text: KI18n.i18nc("@option:check", "Capture each matching output line")
+            Accessible.description: KI18n.i18nc("@info:accessibility", "Keeps up to 64 sanitized matching stream lines in memory and adds a local scrollback mark when the terminal permits it. Captured text may contain commands or secrets and is cleared in private mode.")
         }
         Controls.ComboBox {
             id: conditionMode
@@ -524,7 +607,9 @@ Controls.Dialog {
                             phraseField.text, repeatWatch.checked, dialog.jobFilter(), dialog.notificationTemplate(),
                             markOnMatchOption.checked)
                         : dialog.regexMode
-                            ? dialog.target.addRegexOutputRuleWithJobFilter(nameField.text.trim(), phraseField.text, repeatWatch.checked, instantWatch.checked, dialog.jobFilter())
+                            ? dialog.target.addRegexOutputRuleWithJobFilter(nameField.text.trim(), phraseField.text,
+                                repeatWatch.checked, instantWatch.checked, dialog.jobFilter(), captureOutputOption.checked,
+                                markOnMatchOption.checked)
                             : dialog.target.addComposedOutputRuleWithJobFilter(nameField.text.trim(), dialog.selectedTerms(), dialog.condition(), repeatWatch.checked, dialog.jobFilter());
                     dialog.message = ok ? KI18n.i18nc("@info", "Watch armed and waiting for its event.") : KI18n.i18nc("@info", "Unable to arm watch. Check the pane, event filter, watch limit and shell integration state.");
                     if (ok) {
@@ -537,6 +622,7 @@ Controls.Dialog {
                         jobGateField.clear();
                         notificationTemplateField.clear();
                         markOnMatchOption.checked = false;
+                        captureOutputOption.checked = false;
                         repeatWatch.checked = false;
                         instantWatch.checked = false;
                         dialog.reviewedRecipe = null;

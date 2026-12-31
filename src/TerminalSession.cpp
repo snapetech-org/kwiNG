@@ -13,6 +13,57 @@
 
 namespace Kwi
 {
+namespace
+{
+QByteArray plainWatchLine(const QByteArray &line)
+{
+    enum class State { Text, Escape, Csi, Osc, OscEscape, String, StringEscape };
+    State state=State::Text;
+    QByteArray visible;
+    visible.reserve(line.size());
+    for(const char byte:line){
+        const auto value=static_cast<unsigned char>(byte);
+        switch(state){
+        case State::Text:
+            if(value==0x1b)state=State::Escape;
+            else if(value==0x9b)state=State::Csi;
+            else if(value==0x9d)state=State::Osc;
+            else if(value==0x9c||value==0x90||value==0x98||value==0x9e||value==0x9f){}
+            else if((value>=0x20&&value!=0x7f)||value=='\t')visible.append(byte);
+            break;
+        case State::Escape:
+            if(byte=='[')state=State::Csi;
+            else if(byte==']')state=State::Osc;
+            else if(byte=='P'||byte=='^'||byte=='_')state=State::String;
+            else state=State::Text;
+            break;
+        case State::Csi:
+            if(value>=0x40&&value<=0x7e)state=State::Text;
+            break;
+        case State::Osc:
+            if(value==0x07||value==0x9c)state=State::Text;
+            else if(value==0x1b)state=State::OscEscape;
+            break;
+        case State::OscEscape:
+            if(byte=='\\')state=State::Text;
+            else if(value==0x9c)state=State::Text;
+            else if(value!=0x1b)state=State::Osc;
+            break;
+        case State::String:
+            if(value==0x1b)state=State::StringEscape;
+            else if(value==0x9c)state=State::Text;
+            break;
+        case State::StringEscape:
+            if(byte=='\\')state=State::Text;
+            else if(value==0x9c)state=State::Text;
+            else if(value!=0x1b)state=State::String;
+            break;
+        }
+    }
+    return visible;
+}
+}
+
 TerminalSession::TerminalSession(TerminalSettings *settings, TerminalPresets *presets, QObject *parent)
     : Session{parent}
     , m_settings{settings}
@@ -568,9 +619,10 @@ bool TerminalSession::saveEventWatchRecipe(const QString &name,const QString &ev
 }
 
 bool TerminalSession::saveRegexWatchRecipeWithJobFilter(const QString &name,const QString &pattern,bool repeat,
-    bool instant,const QString &revision,const QString &jobFilter)
+    bool instant,const QString &revision,const QString &jobFilter,bool captureOutput,bool markOnMatch)
 {
-    return !privatePane()&&WorkflowStore::saveRegexWatchRecipe(name,pattern,repeat,instant,revision,jobFilter);
+    return !privatePane()&&WorkflowStore::saveRegexWatchRecipe(name,pattern,repeat,instant,revision,jobFilter,
+        captureOutput,markOnMatch);
 }
 
 bool TerminalSession::saveEventWatchRecipeWithJobFilter(const QString &name,const QString &eventType,
@@ -758,6 +810,7 @@ QVariantList TerminalSession::outputRules() const
             {QStringLiteral("jobFilter"),rule.jobFilter},
             {QStringLiteral("notificationTemplate"),rule.notificationTemplate},
             {QStringLiteral("markOnMatch"),rule.markOnMatch},
+            {QStringLiteral("captureOutput"),rule.captureOutput},
             {QStringLiteral("lastCaptures"),rule.lastCaptures},
             {QStringLiteral("mode"),rule.mode}, {QStringLiteral("repeat"), rule.repeat},
             {QStringLiteral("instant"),rule.instant},
@@ -866,7 +919,7 @@ bool TerminalSession::addRegexOutputRule(const QString &name,const QString &patt
     return addRegexOutputRuleWithJobFilter(name,pattern,repeat,instant,{});
 }
 bool TerminalSession::addRegexOutputRuleWithJobFilter(const QString &name,const QString &pattern,bool repeat,
-    bool instant,const QString &jobFilter)
+    bool instant,const QString &jobFilter,bool captureOutput,bool markOnMatch)
 {
     if(privatePane()||state()!=State::Running||m_outputRules.size()>=8||!WorkflowStore::validName(name)
        ||!WorkflowStore::validWatchPattern(pattern)||!WorkflowStore::validWatchJobFilter(jobFilter))return false;
@@ -874,8 +927,8 @@ bool TerminalSession::addRegexOutputRuleWithJobFilter(const QString &name,const 
     if(!expression.isValid())return false;
     m_outputRules.append(OutputRule{.id=QUuid::createUuid().toString(QUuid::WithoutBraces),.name=name,
         .terms={},.pattern=pattern,.expression=std::move(expression),.mode=QStringLiteral("any"),
-        .eventType={},.eventFilter={},.jobFilter=jobFilter,.notificationTemplate={},.lastCaptures={},.markOnMatch=false,
-        .repeat=repeat,.regex=true,.instant=instant});
+        .eventType={},.eventFilter={},.jobFilter=jobFilter,.notificationTemplate={},.lastCaptures={},
+        .markOnMatch=markOnMatch,.captureOutput=captureOutput,.repeat=repeat,.regex=true,.instant=instant});
     resetWatchProgress();
     if(!m_ruleClock.isValid())m_ruleClock.start();
     updateForegroundJobWatchTimer();
@@ -1055,6 +1108,8 @@ void TerminalSession::matchOutputRules(const QByteArray &bytes)
                 if(regexChecks[index]>=MaxRegexWatchLinesPerFeed){++rule.skipped;continue;}
                 ++regexChecks[index];
                 if(regexWatchMatches(rule.expression,m_ruleLine)){
+                    if(rule.captureOutput)captureOutputLine(rule.id,rule.name,m_ruleLine,rule.markOnMatch);
+                    else if(rule.markOnMatch)scheduleOutputWatchMark(rule.name);
                     fire(rule);
                     if(rule.instant)rule.instantMatched=true;
                 }
@@ -1073,6 +1128,8 @@ void TerminalSession::matchOutputRules(const QByteArray &bytes)
                     if(m_ruleLineOverflowed||regexChecks[index]>=MaxRegexWatchLinesPerFeed){++rule.skipped;continue;}
                     ++regexChecks[index];
                     if(regexWatchMatches(rule.expression,m_ruleLine)){
+                        if(rule.captureOutput)captureOutputLine(rule.id,rule.name,m_ruleLine,rule.markOnMatch);
+                        else if(rule.markOnMatch)scheduleOutputWatchMark(rule.name);
                         fire(rule);
                         if(rule.instant)rule.instantMatched=true;
                     }
@@ -1120,14 +1177,7 @@ void TerminalSession::matchEventOutputRules(const QString &eventType,const QStri
             ?captures:QStringList{};
         if(notificationBody.isEmpty()&&!rule.notificationTemplate.isEmpty())
             notificationBody=expandWatchNotificationTemplate(rule.notificationTemplate,captures);
-        if(rule.markOnMatch){
-            QString markName=i18n("Watch: %1",rule.name);
-            if(markName.size()>100){
-                markName.truncate(100);
-                if(markName.back().isHighSurrogate())markName.chop(1);
-            }
-            QTimer::singleShot(0,this,[this,markName]{addGeneratedProgramMark(markName);});
-        }
+        if(rule.markOnMatch)scheduleOutputWatchMark(rule.name);
         ++rule.alerts;
         rule.lastAlert=now;
         rule.lastMatched=QDateTime::currentDateTime().toString(Qt::ISODate);
@@ -1375,10 +1425,10 @@ void TerminalSession::setProgramMarksEnabled(bool enabled)
     m_programMarksEnabled=enabled;Q_EMIT marksChanged();
 }
 
-bool TerminalSession::addGeneratedProgramMark(const QString &name)
+QString TerminalSession::addGeneratedProgramMark(const QString &name)
 {
     if(privatePane()||alternateScreen()||!terminal()||name.isEmpty()||name.size()>100
-       ||!WorkflowStore::validText(name))return false;
+       ||!WorkflowStore::validText(name))return {};
     int programMarks=0;
     QString oldest;
     for(const auto &entry:std::as_const(m_marks)){
@@ -1388,16 +1438,54 @@ bool TerminalSession::addGeneratedProgramMark(const QString &name)
         ++programMarks;
     }
     if(programMarks>=16||m_marks.size()>=64){
-        if(oldest.isEmpty())return false; // application marks never evict user marks
+        if(oldest.isEmpty())return {}; // application marks never evict user marks
         removeMark(oldest);
     }
     const auto id=createProgramMark();
-    if(!id)return false;
+    if(!id)return {};
     m_marks.append(QVariantMap{{QStringLiteral("id"),QString::number(id)},
         {QStringLiteral("name"),name},{QStringLiteral("note"),QString{}},
         {QStringLiteral("program"),true},{QStringLiteral("created"),QDateTime::currentDateTime().toString(Qt::ISODate)}});
     Q_EMIT marksChanged();
-    return true;
+    Q_EMIT capturedOutputChanged();
+    return QString::number(id);
+}
+
+void TerminalSession::scheduleOutputWatchMark(const QString &ruleName)
+{
+    QString markName=i18n("Watch: %1",ruleName);
+    if(markName.size()>100){
+        markName.truncate(100);
+        if(markName.back().isHighSurrogate())markName.chop(1);
+    }
+    QTimer::singleShot(0,this,[this,markName]{addGeneratedProgramMark(markName);});
+}
+
+void TerminalSession::captureOutputLine(const QString &ruleId,const QString &ruleName,const QByteArray &line,bool markOnMatch)
+{
+    if(privatePane()||state()!=State::Running)return;
+    const auto text=QString::fromUtf8(plainWatchLine(line));
+    QTimer::singleShot(0,this,[this,ruleId,ruleName,text,markOnMatch]{
+        if(privatePane()||state()!=State::Running)return;
+        QString markName=markOnMatch?i18n("Watch: %1",ruleName):i18n("Capture: %1",ruleName);
+        if(markName.size()>100){
+            markName.truncate(100);
+            if(markName.back().isHighSurrogate())markName.chop(1);
+        }
+        const auto markId=addGeneratedProgramMark(markName);
+        m_capturedOutput.prepend(QVariantMap{
+            {QStringLiteral("id"),QUuid::createUuid().toString(QUuid::WithoutBraces)},
+            {QStringLiteral("ruleId"),ruleId},{QStringLiteral("ruleName"),ruleName},
+            {QStringLiteral("text"),text},{QStringLiteral("markId"),markId},
+            {QStringLiteral("reviewed"),false},
+            {QStringLiteral("created"),QDateTime::currentDateTime().toString(Qt::ISODate)}});
+        while(m_capturedOutput.size()>64){
+            const auto expired=m_capturedOutput.takeLast().toMap();
+            const auto expiredMark=expired.value(QStringLiteral("markId")).toString();
+            if(!expiredMark.isEmpty())removeMark(expiredMark);
+        }
+        Q_EMIT capturedOutputChanged();
+    });
 }
 
 QVariantList TerminalSession::marks() const
@@ -1412,6 +1500,61 @@ QVariantList TerminalSession::marks() const
         result.append(mark);
     }
     return result;
+}
+
+QVariantList TerminalSession::capturedOutput() const
+{
+    if(privatePane())return {};
+    QVariantList result;
+    result.reserve(m_capturedOutput.size());
+    for(const auto &entry:m_capturedOutput){
+        auto item=entry.toMap();
+        const auto markId=item.value(QStringLiteral("markId")).toString();
+        item.insert(QStringLiteral("available"),!markId.isEmpty()
+            &&scrollbackMarkAvailable(markId.toULongLong()));
+        result.append(item);
+    }
+    return result;
+}
+
+bool TerminalSession::jumpToCapturedOutput(const QString &id)
+{
+    if(privatePane())return false;
+    for(const auto &entry:m_capturedOutput){
+        const auto item=entry.toMap();
+        if(item.value(QStringLiteral("id")).toString()!=id)continue;
+        const auto markId=item.value(QStringLiteral("markId")).toString();
+        return !markId.isEmpty()&&jumpToMark(markId);
+    }
+    return false;
+}
+
+bool TerminalSession::setCapturedOutputReviewed(const QString &id,bool reviewed)
+{
+    if(privatePane())return false;
+    for(auto &entry:m_capturedOutput){
+        auto item=entry.toMap();
+        if(item.value(QStringLiteral("id")).toString()!=id)continue;
+        if(item.value(QStringLiteral("reviewed")).toBool()==reviewed)return true;
+        item.insert(QStringLiteral("reviewed"),reviewed);
+        entry=item;
+        Q_EMIT capturedOutputChanged();
+        return true;
+    }
+    return false;
+}
+
+bool TerminalSession::clearCapturedOutput()
+{
+    if(privatePane()||m_capturedOutput.isEmpty())return false;
+    const auto entries=m_capturedOutput;
+    m_capturedOutput.clear();
+    for(const auto &entry:entries){
+        const auto markId=entry.toMap().value(QStringLiteral("markId")).toString();
+        if(!markId.isEmpty())removeMark(markId);
+    }
+    Q_EMIT capturedOutputChanged();
+    return true;
 }
 
 bool TerminalSession::addMark(const QString &name, const QString &note)
@@ -1483,6 +1626,7 @@ bool TerminalSession::removeMark(const QString &id)
             }
             m_marks.removeAt(i);
             Q_EMIT marksChanged();
+            Q_EMIT capturedOutputChanged();
             return true;
         }
     }
@@ -2007,6 +2151,7 @@ void TerminalSession::setPrivatePane(bool enabled)
                 }
             }
             m_marks.clear();
+            m_capturedOutput.clear();
             m_programMarksEnabled=false;
         }
         m_privatePane = enabled;
@@ -2017,6 +2162,7 @@ void TerminalSession::setPrivatePane(bool enabled)
         m_terminalIdentityBaselinePending=true;
         m_outputIdleClock.restart();
         Q_EMIT marksChanged();
+        Q_EMIT capturedOutputChanged();
         Q_EMIT privatePaneChanged();
         Q_EMIT iconNameChanged();
     }

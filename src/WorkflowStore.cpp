@@ -133,22 +133,26 @@ std::optional<QJsonObject> watchRecipe(const QString &value)
        ||!validWatchNotificationTemplate(object.value(QStringLiteral("notificationTemplate")).toString())))return std::nullopt;
     const bool hasMarkOnMatch=object.contains(QStringLiteral("markOnMatch"));
     if(hasMarkOnMatch&&!object.value(QStringLiteral("markOnMatch")).isBool())return std::nullopt;
+    const bool hasCaptureOutput=object.contains(QStringLiteral("captureOutput"));
+    if(hasCaptureOutput&&!object.value(QStringLiteral("captureOutput")).isBool())return std::nullopt;
     if(object.contains(QStringLiteral("matchType"))){
         if(!object.value(QStringLiteral("matchType")).isString())return std::nullopt;
         const auto type=object.value(QStringLiteral("matchType")).toString();
         if(type==QStringLiteral("regex")){
             const bool hasInstant=object.contains(QStringLiteral("instant"));
-            if(hasNotificationTemplate||hasMarkOnMatch||object.size()!=3+int(hasInstant)+int(hasJobFilter)
+            if(hasNotificationTemplate
+               ||object.size()!=3+int(hasInstant)+int(hasJobFilter)+int(hasCaptureOutput)+int(hasMarkOnMatch)
                ||(hasInstant&&!object.value(QStringLiteral("instant")).isBool())
                ||!object.value(QStringLiteral("phrase")).isString()||!validWatchPattern(object.value(QStringLiteral("phrase")).toString()))return std::nullopt;
             return object;
         }
-        if(type==QStringLiteral("event")&&object.size()==4+int(hasJobFilter)+int(hasNotificationTemplate)+int(hasMarkOnMatch)
+        if(type==QStringLiteral("event")&&!hasCaptureOutput
+           &&object.size()==4+int(hasJobFilter)+int(hasNotificationTemplate)+int(hasMarkOnMatch)
            &&object.value(QStringLiteral("eventType")).isString()&&object.value(QStringLiteral("filter")).isString()
            &&validEventWatch(object.value(QStringLiteral("eventType")).toString(),object.value(QStringLiteral("filter")).toString()))return object;
         return std::nullopt;
     }
-    if(hasNotificationTemplate||hasMarkOnMatch)return std::nullopt;
+    if(hasNotificationTemplate||hasMarkOnMatch||hasCaptureOutput)return std::nullopt;
     if(!validWatchPhrase(object.value(QStringLiteral("phrase")).toString()))return std::nullopt;
     if(!object.contains(QStringLiteral("terms"))&&object.size()==2+int(hasJobFilter))return object;
     if(object.size()!=4+int(hasJobFilter) || !object.value(QStringLiteral("terms")).isArray())return std::nullopt;
@@ -2037,12 +2041,14 @@ bool saveOutputWatchRecipe(const QString &name,const QString &phrase,bool repeat
 }
 
 bool saveRegexWatchRecipe(const QString &name,const QString &pattern,bool repeat,bool instant,const QString &revision,
-    const QString &jobFilter)
+    const QString &jobFilter,bool captureOutput,bool markOnMatch)
 {
     if(!validWatchPattern(pattern)||!validWatchJobFilter(jobFilter))return false;
     QJsonObject recipe{{QStringLiteral("matchType"),QStringLiteral("regex")},
         {QStringLiteral("phrase"),pattern},{QStringLiteral("repeat"),repeat},{QStringLiteral("instant"),instant}};
     if(!jobFilter.isEmpty())recipe.insert(QStringLiteral("jobFilter"),jobFilter);
+    if(captureOutput)recipe.insert(QStringLiteral("captureOutput"),true);
+    if(markOnMatch)recipe.insert(QStringLiteral("markOnMatch"),true);
     return saveRecipe(Kind::OutputWatchRecipes,name,recipe,revision);
 }
 
