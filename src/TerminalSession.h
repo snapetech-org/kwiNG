@@ -254,6 +254,8 @@ Q_SIGNALS:
     void outputWatchCredentialVaultRequested(const QString &label);
     void outputWatchTextSendRequested(const QString &text);
     void outputWatchTabGroupRequested(const QString &group);
+    void outputWatchWorkgroupRequested(const QString &name);
+    void outputWatchWorkgroupExitRequested();
     void outputWatchAlertRequested(const QString &title, const QString &message, bool sessionEnded);
     void outputWatchAttentionRequested();
 

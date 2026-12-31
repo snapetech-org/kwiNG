@@ -875,6 +875,38 @@ bool TabModel::removeMacroRecipe(const QString &name,const QString &revision)
     return currentSession()&&!currentSession()->privatePane()&&WorkflowStore::removeMacroRecipe(name,revision);
 }
 
+QVariantList TabModel::workgroupRecipes() const
+{
+    return WorkflowStore::workgroupRecipes();
+}
+
+bool TabModel::saveWorkgroupRecipe(const QString &name, const QVariantList &sessions, const QString &revision)
+{
+    if (currentSession() && currentSession()->privatePane()) return false;
+    const bool saved = WorkflowStore::saveWorkgroupRecipe(name, sessions, revision);
+    if (saved) Q_EMIT workgroupsChanged();
+    return saved;
+}
+
+bool TabModel::removeWorkgroupRecipe(const QString &name, const QString &revision)
+{
+    if (currentSession() && currentSession()->privatePane()) return false;
+    const bool removed = WorkflowStore::removeWorkgroupRecipe(name, revision);
+    if (removed) Q_EMIT workgroupsChanged();
+    return removed;
+}
+
+QString TabModel::activeWorkgroup(TerminalSession *session) const
+{
+    if (!session) session = currentSession();
+    for (const auto &workgroup : m_workgroups) {
+        if (workgroup.main == session || std::ranges::any_of(workgroup.companions, [session](const auto &companion) {
+                return companion == session;
+            })) return workgroup.name;
+    }
+    return {};
+}
+
 QVariantList TabModel::snippets() const
 {
     return WorkflowStore::entries(WorkflowStore::Kind::Snippets);
@@ -914,6 +946,7 @@ std::optional<WorkflowStore::Kind> portableWorkflowKind(const QString &kind)
     if (kind == QLatin1String("serial")) return Kind::SerialProfiles;
     if (kind == QLatin1String("watches")) return Kind::OutputWatchRecipes;
     if (kind == QLatin1String("macros")) return Kind::MacroRecipes;
+    if (kind == QLatin1String("workgroups")) return Kind::Workgroups;
     return {};
 }
 }
@@ -1974,7 +2007,7 @@ void TabModel::adoptTab(TerminalTab *tab, int index)
     if (tab->pinned()) Q_EMIT pinBoundaryChanged();
     setCurrentIndex(row);
 
-    const auto sessions = tab->sessions();
+    const auto sessions = tab->allSessions();
 
     for (auto *session : sessions) {
         watchSession(*session);
@@ -1992,6 +2025,13 @@ void TabModel::watchSession(TerminalSession &session)
             if (session.privatePane() || session.state() != Session::State::Running) return;
             if (auto *tab = tabForSession(&session)) setTabGroup(tab, group);
         });
+    connect(&session, &TerminalSession::outputWatchWorkgroupRequested, this,
+        [this, &session](const QString &name) {
+            if (!session.privatePane() && session.state() == Session::State::Running) enterWorkgroup(&session, name);
+        });
+    connect(&session, &TerminalSession::outputWatchWorkgroupExitRequested, this, [this, &session] {
+        if (!session.privatePane() && session.state() == Session::State::Running) exitWorkgroup(&session);
+    });
     connect(&session, &TerminalSession::outputWatchAlertRequested, this,
         [this, &session](const QString &title, const QString &message, bool sessionEnded) {
             Q_EMIT outputWatchAlertRequested(sessionEnded ? nullptr : &session, title, message);
@@ -2013,7 +2053,8 @@ void TabModel::watchSession(TerminalSession &session)
     });
     connect(&session, &Session::outputReceived, this, [this, &session] {
         const auto *tab = currentTab();
-        session.setUnreadOutput(!tab || !tab->paneForSession(&session) || (tab->maximized() && &session != tab->currentSession()));
+        const auto *pane = tab ? tab->paneForSession(&session) : nullptr;
+        session.setUnreadOutput(!pane || pane->session() != &session || (tab->maximized() && &session != tab->currentSession()));
     });
 
     Q_EMIT sessionAdded(&session);
@@ -2075,6 +2116,133 @@ bool TabModel::splitPane(TerminalSession *target, Qt::Edge edge, const LaunchReq
     return true;
 }
 
+bool TabModel::enterWorkgroup(TerminalSession *session, const QString &name)
+{
+    if (!session || session->privatePane() || session->state() != Session::State::Running || indexOf(session) < 0
+        || !session->launchContainerId().isEmpty() || !WorkflowStore::validName(name)) return false;
+    for (const auto &active : m_workgroups) {
+        if (active.main == session) return active.name == name;
+        if (std::ranges::any_of(active.companions, [session](const auto &companion) { return companion == session; })) return false;
+    }
+
+    QVariantMap recipe;
+    for (const auto &candidate : WorkflowStore::workgroupRecipes()) {
+        const auto value = candidate.toMap();
+        if (value.value(QStringLiteral("name")).toString() == name) {
+            recipe = value;
+            break;
+        }
+    }
+    const auto entries = recipe.value(QStringLiteral("sessions")).toList();
+    if (entries.isEmpty()) return false;
+
+    m_workgroups.append({session, name, {}});
+    const auto fail = [this, session] {
+        exitWorkgroup(session);
+        return false;
+    };
+    const auto localDirectory = session->workingDirectory().isEmpty() ? session->initialDirectory() : session->workingDirectory();
+    QString remoteDirectory;
+    QString remoteDestination;
+    if (session->hasSshInfo()) {
+        const QUrl url(session->remoteWorkingDirectoryUrl(), QUrl::StrictMode);
+        if (!url.isValid() || url.scheme() != QLatin1String("file") || !url.path().startsWith(QLatin1Char('/'))) return fail();
+        remoteDirectory = url.path(QUrl::FullyDecoded);
+        remoteDestination = session->sshOriginalHostName().isEmpty() ? session->sshHostName() : session->sshOriginalHostName();
+        if (!remoteDestination.contains(QLatin1Char('@')) && !session->sshUserName().isEmpty())
+            remoteDestination.prepend(session->sshUserName() + QLatin1Char('@'));
+        if (!WorkflowStore::validDestination(remoteDestination)) return fail();
+    }
+
+    QHash<QString, TerminalSession *> handles;
+    handles.insert(QStringLiteral("main"), session);
+    for (const auto &rawEntry : entries) {
+        const auto entry = rawEntry.toMap();
+        const auto kind = entry.value(QStringLiteral("kind")).toString();
+        const auto id = entry.value(QStringLiteral("id")).toString();
+        const auto title = entry.value(QStringLiteral("name")).toString();
+        const auto command = entry.value(QStringLiteral("command")).toString();
+        LaunchRequest request;
+        if (session->hasSshInfo()) {
+            request.command = WorkflowStore::workgroupSshCommand(remoteDestination, session->sshPort(), remoteDirectory, command);
+            request.directory = QDir::homePath();
+            request.container = QString{};
+            if (request.command->isEmpty()) return fail();
+        } else {
+            request.contextDirectory = localDirectory.isEmpty() ? QDir::homePath() : localDirectory;
+            request.container = session->launchContainerId();
+            if (!command.isEmpty()) {
+                auto shell = QStandardPaths::findExecutable(QStringLiteral("sh"));
+                if (shell.isEmpty()) shell = QStringLiteral("/bin/sh");
+                request.command = QStringList{shell, QStringLiteral("-lc"), command};
+            }
+        }
+
+        auto companion = makeSession(m_settings, m_presets, request, session->currentPresetName(), m_containers,
+                                     session->launchContainerId());
+        if (!companion) return fail();
+        companion->setCustomTitle(title);
+        auto *created = companion.get();
+        if (kind == QLatin1String("peer")) {
+            auto *mainTab = tabForSession(session);
+            if (!mainTab || !mainTab->addPeer(session, created)) return fail();
+            watchSession(*companion.release());
+        } else if (kind == QLatin1String("split")) {
+            auto *target = handles.value(entry.value(QStringLiteral("parentId")).toString());
+            auto *targetTab = tabForSession(target);
+            const auto sideName = entry.value(QStringLiteral("side")).toString();
+            const Qt::Edge side = sideName == QLatin1String("left") ? Qt::LeftEdge
+                : sideName == QLatin1String("right") ? Qt::RightEdge
+                : sideName == QLatin1String("top") ? Qt::TopEdge : Qt::BottomEdge;
+            if (!targetTab || !targetTab->splitPane(target, created, side)) return fail();
+            companion.release();
+            watchSession(*created);
+            if (auto *branch = targetTab->paneForSession(created)->parentNode()) {
+                const qreal ratio = entry.value(QStringLiteral("ratio")).toDouble(0.5);
+                branch->setRatio(side == Qt::LeftEdge || side == Qt::TopEdge ? ratio : 1.0 - ratio);
+            }
+        } else if (kind == QLatin1String("tab")) {
+            auto *tab = new TerminalTab{companion.release()};
+            adoptTab(tab);
+        } else {
+            return fail();
+        }
+        handles.insert(id, created);
+        m_workgroups.last().companions.append(created);
+    }
+
+    if (auto *mainTab = tabForSession(session)) {
+        setCurrentIndex(indexOfTab(mainTab));
+        mainTab->setCurrentSession(session);
+    }
+    Q_EMIT workgroupChanged();
+    return true;
+}
+
+bool TabModel::exitWorkgroup(TerminalSession *session)
+{
+    if (!session) session = currentSession();
+    const auto it = std::ranges::find_if(m_workgroups, [session](const ActiveWorkgroup &workgroup) {
+        return workgroup.main == session || std::ranges::any_of(workgroup.companions, [session](const auto &companion) {
+            return companion == session;
+        });
+    });
+    if (it == m_workgroups.end()) return false;
+    ActiveWorkgroup workgroup = *it;
+    m_workgroups.erase(it);
+    for (auto companion = workgroup.companions.crbegin(); companion != workgroup.companions.crend(); ++companion) {
+        if (*companion && tabForSession(companion->data())) removeSession(companion->data(), false);
+    }
+    if (workgroup.main) {
+        if (auto *tab = tabForSession(workgroup.main)) {
+            setCurrentIndex(indexOfTab(tab));
+            tab->setCurrentSession(workgroup.main.data());
+        }
+    }
+    Q_EMIT workgroupChanged();
+    return true;
+}
+
 void TabModel::movePaneToTab(TerminalSession *session)
 {
     auto *tab = tabForSession(session);
@@ -2118,6 +2286,19 @@ TerminalTab *TabModel::takeTab(int index)
         return nullptr;
     }
 
+    QList<QPointer<TerminalSession>> workgroupMains;
+    for (const auto &workgroup : m_workgroups) {
+        if (workgroup.main && tabForSession(workgroup.main) == tab) workgroupMains.append(workgroup.main);
+    }
+    for (const auto &main : workgroupMains) if (main) exitWorkgroup(main);
+    bool detachedFromWorkgroup = false;
+    for (auto &workgroup : m_workgroups) {
+        const auto before = workgroup.companions.size();
+        for (auto *session : tab->allSessions())
+            workgroup.companions.removeIf([session](const auto &companion) { return companion == session; });
+        detachedFromWorkgroup |= before != workgroup.companions.size();
+    }
+    if (detachedFromWorkgroup) Q_EMIT workgroupChanged();
     eraseTab(tab);
     tab->setParent(nullptr);
     checkAllClosed();
@@ -2137,10 +2318,34 @@ PaneNode *TabModel::takePane(TerminalSession *session)
         cancelClose();
     }
 
+    QList<QPointer<TerminalSession>> owningMains;
+    for (const auto &workgroup : m_workgroups) {
+        if (workgroup.main == session) owningMains.append(workgroup.main);
+    }
+    for (const auto &main : owningMains) if (main) exitWorkgroup(main);
+    tab = tabForSession(session);
+    if (!tab) return nullptr;
+    bool detachedFromWorkgroup = false;
+    for (auto &workgroup : m_workgroups) {
+        const auto before = workgroup.companions.size();
+        workgroup.companions.removeIf([session](const auto &companion) { return companion == session; });
+        detachedFromWorkgroup |= before != workgroup.companions.size();
+    }
+    if (detachedFromWorkgroup) Q_EMIT workgroupChanged();
+
+    auto *sourcePane = tab->paneForSession(session);
+    if (sourcePane && sourcePane->peerCount() > 1) {
+        unwatchSession(session);
+        auto *pane = tab->takePane(session);
+        if (!pane) watchSession(*session);
+        checkAllClosed();
+        return pane;
+    }
+
     if (tab->paneCount() == 1) {
         eraseTab(tab);
     } else {
-        unwatchSession(session);
+        for (auto *entry : sourcePane->allSessions()) unwatchSession(entry);
     }
 
     auto *pane = tab->takePane(session);
@@ -2162,7 +2367,7 @@ bool TabModel::adoptPane(PaneNode *pane, TerminalSession *target, Qt::Edge edge)
         return false;
     }
 
-    const auto sessions = pane->sessions();
+    const auto sessions = pane->allSessions();
 
     for (auto *session : sessions) {
         watchSession(*session);
@@ -2526,7 +2731,7 @@ bool TabModel::matchesCloseRequest(const CloseRequest &request) const
     QList<QPointer<TerminalSession>> panes;
     for (const auto &tab : request.targets) {
         if (!tab || tab->pinned() || indexOfTab(tab) < 0) return false;
-        for (auto *pane : tab->sessions()) panes.append(pane);
+        for (auto *pane : tab->allSessions()) panes.append(pane);
     }
     return panes == request.panes;
 }
@@ -2542,7 +2747,7 @@ void TabModel::requestCloseTabs(TerminalTab *keep, bool following)
 void TabModel::reviewTabClosure(CloseRequest request)
 {
     for (const auto &tab : request.targets) {
-        for (auto *pane : tab->sessions()) request.panes.append(pane);
+        for (auto *pane : tab->allSessions()) request.panes.append(pane);
     }
     checkRunningCommands(request.panes, this, [this, request](bool running) {
         if (request.id != m_closeRequestSerial || !matchesCloseRequest(request)) return;
@@ -2640,7 +2845,7 @@ QList<QPointer<TerminalSession>> TabModel::sessionSnapshot() const
     QList<QPointer<TerminalSession>> result;
 
     for (const auto *tab : m_tabs) {
-        std::ranges::copy(tab->sessions(), std::back_inserter(result));
+        std::ranges::copy(tab->allSessions(), std::back_inserter(result));
     }
 
     return result;
@@ -2689,14 +2894,14 @@ void TabModel::closeTab(TerminalTab *tab, bool force)
     if (!force && m_settings->confirmCloseRunning()) {
         const auto serial = m_closeRequestSerial;
         const QPointer<TerminalTab> target{tab};
-        const auto sessions = tab->sessions();
+        const auto sessions = tab->allSessions();
         const QList<QPointer<TerminalSession>> snapshot{sessions.cbegin(), sessions.cend()};
         checkRunningCommands(snapshot, this, [this, target, snapshot, serial](bool running) {
             if (serial != m_closeRequestSerial || !target || indexOfTab(target) < 0) {
                 return;
             }
 
-            const auto sessions = target->sessions();
+            const auto sessions = target->allSessions();
             const QList<QPointer<TerminalSession>> current{sessions.cbegin(), sessions.cend()};
 
             if (snapshot != current) {
@@ -2775,7 +2980,7 @@ void TabModel::eraseTab(TerminalTab *tab)
     pruneCollapsedGroups();
     disconnect(tab, nullptr, this, nullptr);
 
-    const auto sessions = tab->sessions();
+    const auto sessions = tab->allSessions();
 
     for (auto *session : sessions) {
         unwatchSession(session);
@@ -2798,9 +3003,23 @@ void TabModel::removeTab(TerminalTab *tab, bool remember)
     if (remember && count() == 1 && blockUnsavedClose()) {
         return;
     }
+    QList<QPointer<TerminalSession>> workgroupMains;
+    for (const auto &workgroup : m_workgroups) {
+        if (workgroup.main && tabForSession(workgroup.main) == tab) workgroupMains.append(workgroup.main);
+    }
+    for (const auto &main : workgroupMains) if (main) exitWorkgroup(main);
+    if (indexOfTab(tab) < 0) return;
+    bool detachedFromWorkgroup = false;
+    for (auto &workgroup : m_workgroups) {
+        const auto before = workgroup.companions.size();
+        for (auto *session : tab->allSessions())
+            workgroup.companions.removeIf([session](const auto &companion) { return companion == session; });
+        detachedFromWorkgroup |= before != workgroup.companions.size();
+    }
+    if (detachedFromWorkgroup) Q_EMIT workgroupChanged();
     if (remember) rememberClosedTab(tab);
     eraseTab(tab);
-    const auto sessions = tab->sessions();
+    const auto sessions = tab->allSessions();
 
     for (auto *session : sessions) {
         session->setParent(this);
@@ -2816,6 +3035,36 @@ void TabModel::removeSession(TerminalSession *session, bool remember)
     auto *tab = tabForSession(session);
 
     if (!tab) {
+        return;
+    }
+
+    bool isWorkgroupMain = false;
+    for (const auto &workgroup : m_workgroups) isWorkgroupMain |= workgroup.main == session;
+    if (isWorkgroupMain) {
+        exitWorkgroup(session);
+        tab = tabForSession(session);
+        if (!tab) return;
+    }
+
+    bool removedCompanion = false;
+    for (auto &workgroup : m_workgroups) {
+        const auto before = workgroup.companions.size();
+        workgroup.companions.removeIf([session](const auto &companion) { return companion == session; });
+        removedCompanion |= before != workgroup.companions.size();
+    }
+    if (removedCompanion) Q_EMIT workgroupChanged();
+
+    auto *paneNode = tab->paneForSession(session);
+    if (paneNode && paneNode->peerCount() > 1) {
+        if (m_pendingClose && m_pendingClose->session == session) cancelClose();
+        if (remember) rememberClosedPane(tab, session);
+        unwatchSession(session);
+        if (!tab->removePeer(session)) {
+            watchSession(*session);
+            return;
+        }
+        session->setParent(this);
+        closeProcesses({session});
         return;
     }
 

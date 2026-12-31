@@ -123,6 +123,28 @@ window and are omitted from the live review. Closing a hidden window still
 closes its sessions normally. **Switch to Previous Workspace** toggles between
 the two most recently active groups and can be assigned a keyboard shortcut.
 
+
+## Terminal Workgroups
+
+Open **Terminal Workgroups…** from the File menu to save or enter a named
+Workgroup. A definition keeps the current session as its main session and adds
+peer, split and tab companions in order. Peers share a pane and switch in place;
+splits let you choose an earlier split or tab as parent, a side and a size.
+Optional commands run when the Workgroup starts. Save definitions separately or
+transfer them through the workflow import/export dialog.
+
+Entering a Workgroup starts companions in the main session's current directory.
+For an SSH main session, kwiNG reuses its reported host route and remote working
+directory, keeps SSH host-key checks enabled, and does not forward the agent,
+X11 or existing forwards. Exit Workgroup closes its companions and returns to
+the original main session. Closing the main session also closes its companions;
+closing a companion removes only that member. Output watches can enter a named
+saved Workgroup or exit the active one.
+
+Container main sessions and crash recovery of active Workgroup membership are
+not supported yet. SSH peers open new SSH connections using the host's existing
+OpenSSH configuration and authentication path.
+
 On the next normal launch, choose **Review recovery** to inspect an interrupted
 workspace. **Later** leaves the checkpoint in Workspaces. Under **Settings →
 Behavior**, turn on **Automatically recover workspaces after a crash** to open

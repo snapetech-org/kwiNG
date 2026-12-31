@@ -124,6 +124,7 @@ if(BUILD_APP)
         declarative/RunbookExecutionDialog.qml
         declarative/SshConnections.qml
         declarative/WorkspacesDialog.qml
+        declarative/WorkgroupsDialog.qml
         declarative/PaneHistorySearch.qml
         declarative/GroupInputDialog.qml
         declarative/ConsoleTools.qml

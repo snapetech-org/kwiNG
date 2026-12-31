@@ -5,6 +5,7 @@
 
 #include <QList>
 #include <QObject>
+#include <QVariantList>
 #include <QtQmlIntegration/qqmlintegration.h>
 
 Q_MOC_INCLUDE("TerminalSession.h")
@@ -23,7 +24,10 @@ class PaneNode final : public QObject
     Q_PROPERTY(Kwi::PaneNode *second READ second NOTIFY childrenChanged)
     Q_PROPERTY(Qt::Orientation orientation READ orientation CONSTANT)
     Q_PROPERTY(qreal ratio READ ratio WRITE setRatio NOTIFY ratioChanged)
-    Q_PROPERTY(Kwi::TerminalSession *session READ session CONSTANT)
+    Q_PROPERTY(Kwi::TerminalSession *session READ session NOTIFY sessionChanged)
+    Q_PROPERTY(QVariantList peerSessions READ peerSessions NOTIFY peersChanged)
+    Q_PROPERTY(int activePeerIndex READ activePeerIndex NOTIFY peersChanged)
+    Q_PROPERTY(int peerCount READ peerCount NOTIFY peersChanged)
 
 public:
     [[nodiscard]] PaneNode *parentNode() const;
@@ -35,9 +39,19 @@ public:
     void setRatio(qreal newRatio);
     [[nodiscard]] TerminalSession *session() const;
     [[nodiscard]] QList<TerminalSession *> sessions() const;
+    [[nodiscard]] QList<TerminalSession *> allSessions() const;
+    [[nodiscard]] QVariantList peerSessions() const;
+    [[nodiscard]] int activePeerIndex() const;
+    [[nodiscard]] int peerCount() const;
+    [[nodiscard]] int peerIndex(TerminalSession *session) const;
+    bool addPeer(TerminalSession *session);
+    bool removePeer(TerminalSession *session);
+    bool setActivePeer(TerminalSession *session);
 
 Q_SIGNALS:
     void childrenChanged();
+    void sessionChanged();
+    void peersChanged();
     void ratioChanged();
 
 private:
@@ -48,7 +62,8 @@ private:
 
     PaneNode *m_first{nullptr};
     PaneNode *m_second{nullptr};
-    TerminalSession *m_session{nullptr};
+    QList<TerminalSession *> m_peers;
+    int m_activePeer{};
     Qt::Orientation m_orientation{Qt::Horizontal};
     qreal m_ratio{0.5};
 };

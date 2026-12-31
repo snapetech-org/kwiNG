@@ -8,6 +8,7 @@
 #include <QHash>
 #include <QList>
 #include <QRectF>
+#include <QSet>
 #include <QString>
 #include <QVariant>
 #include <QtQmlIntegration/qqmlintegration.h>
@@ -82,6 +83,7 @@ public:
     [[nodiscard]] QString paneStatus() const;
 
     [[nodiscard]] QList<TerminalSession *> sessions() const;
+    [[nodiscard]] QList<TerminalSession *> allSessions() const;
     [[nodiscard]] Q_INVOKABLE Kwi::TerminalSession *sessionAt(int index) const;
     [[nodiscard]] Q_INVOKABLE Kwi::PaneNode *paneForSession(Kwi::TerminalSession *session) const;
     [[nodiscard]] int indexOf(TerminalSession *session) const;
@@ -94,6 +96,8 @@ public:
     [[nodiscard]] PaneNode *takeRoot();
     bool insertPane(PaneNode *subtree, TerminalSession *target, Qt::Edge edge);
     bool movePane(TerminalSession *session, TerminalSession *target, Qt::Edge edge);
+    bool addPeer(TerminalSession *target, TerminalSession *peer);
+    bool removePeer(TerminalSession *peer);
 
     Q_INVOKABLE void focusPane(Qt::Edge edge);
     Q_INVOKABLE void cyclePane(bool backwards = false);
@@ -121,6 +125,8 @@ private:
     void splitNode(PaneNode *target, PaneNode *subtree, Qt::Edge edge);
     void insertSubtree(PaneNode *subtree, PaneNode *target, Qt::Edge edge);
     void notifyContentsChanged();
+    void connectPane(PaneNode *pane);
+    void disconnectPane(PaneNode *pane);
 
     PaneNode *m_root{nullptr};
     TerminalSession *m_currentSession{nullptr};
@@ -128,6 +134,7 @@ private:
     QString m_tabColor;
     QHash<TerminalSession *, QString> m_outputWatchTabColors;
     QList<TerminalSession *> m_outputWatchTabColorOrder;
+    QSet<PaneNode *> m_connectedPanes;
     QString m_outputWatchBaseColor;
     bool m_outputWatchBaseColorCaptured{};
     QString m_customIcon;

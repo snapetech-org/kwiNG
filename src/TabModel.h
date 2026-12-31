@@ -87,6 +87,12 @@ public:
     Q_INVOKABLE QVariantList macroRecipes() const;
     Q_INVOKABLE bool saveMacroRecipe(const QString &name,const QVariantList &steps,const QString &revision);
     Q_INVOKABLE bool removeMacroRecipe(const QString &name,const QString &revision);
+    [[nodiscard]] Q_INVOKABLE QVariantList workgroupRecipes() const;
+    Q_INVOKABLE bool saveWorkgroupRecipe(const QString &name, const QVariantList &sessions, const QString &revision);
+    Q_INVOKABLE bool removeWorkgroupRecipe(const QString &name, const QString &revision);
+    [[nodiscard]] Q_INVOKABLE QString activeWorkgroup(Kwi::TerminalSession *session) const;
+    Q_INVOKABLE bool enterWorkgroup(Kwi::TerminalSession *session, const QString &name);
+    Q_INVOKABLE bool exitWorkgroup(Kwi::TerminalSession *session);
     Q_INVOKABLE bool saveSnippet(const QString &name, const QString &text, const QString &group = {}, const QStringList &tags = {});
     Q_INVOKABLE bool removeSnippet(const QString &name);
     Q_INVOKABLE bool exportWorkflow(bool hosts, const QUrl &file) const;
@@ -249,6 +255,8 @@ Q_SIGNALS:
     void outputWatchTextSendRequested(Kwi::TerminalSession *session, const QString &text);
     void outputWatchAlertRequested(Kwi::TerminalSession *session, const QString &title, const QString &message);
     void outputWatchAttentionRequested();
+    void workgroupsChanged();
+    void workgroupChanged();
     void availableContainersChanged();
     void newWindowRequested(const QString &presetName, const QString &contextDirectory, const QString &inheritedContainer);
     void quitRequested(bool force);
@@ -314,6 +322,12 @@ private:
     QString m_recoveryPath{};
     std::unique_ptr<QLockFile> m_recoveryLock{};
     std::optional<CloseRequest> m_pendingClose;
+    struct ActiveWorkgroup {
+        QPointer<TerminalSession> main{};
+        QString name;
+        QList<QPointer<TerminalSession>> companions{};
+    };
+    QList<ActiveWorkgroup> m_workgroups;
     quint64 m_closeRequestSerial{0};
     int m_currentIndex{-1};
     int m_historyIndex{-1};

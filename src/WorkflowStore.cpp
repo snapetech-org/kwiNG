@@ -48,6 +48,7 @@ QString path(Kind kind)
     case Kind::SerialProfiles: filename = QStringLiteral("serial-profiles-v1.json"); break;
     case Kind::OutputWatchRecipes: filename = QStringLiteral("output-watch-recipes-v1.json"); break;
     case Kind::MacroRecipes: filename = QStringLiteral("macro-recipes-v1.json"); break;
+    case Kind::Workgroups: filename = QStringLiteral("workgroups-v1.json"); break;
     }
     return directory.isEmpty() ? QString{} : QDir(directory).filePath(filename);
 }
@@ -188,6 +189,52 @@ std::optional<QJsonObject> macroRecipe(const QString &value)
     if(!macroInputs(steps.toVariantList())||orderedMacroSteps(steps.toVariantList()).isEmpty())return std::nullopt;
     return object;
 }
+
+std::optional<QJsonObject> workgroupRecipe(const QString &value)
+{
+    if (value.size() > 32768) return std::nullopt;
+    const auto doc = QJsonDocument::fromJson(value.toUtf8());
+    if (!doc.isObject()) return std::nullopt;
+    const auto object = doc.object();
+    const auto sessions = object.value(QStringLiteral("sessions")).toArray();
+    if (object.size() != 2 || object.value(QStringLiteral("version")).toInt() != 1
+        || !object.value(QStringLiteral("sessions")).isArray() || sessions.isEmpty() || sessions.size() > 32) return std::nullopt;
+
+    static const QRegularExpression idPattern(QStringLiteral(R"(\A[A-Za-z][A-Za-z0-9_-]{0,31}\z)"));
+    static const QSet<QString> kinds{QStringLiteral("peer"), QStringLiteral("split"), QStringLiteral("tab")};
+    QSet<QString> ids;
+    QSet<QString> names;
+    QSet<QString> splitTargets{QStringLiteral("main")};
+    for (const auto &entryValue : sessions) {
+        if (!entryValue.isObject()) return std::nullopt;
+        const auto entry = entryValue.toObject();
+        const auto kind = entry.value(QStringLiteral("kind")).toString();
+        const auto id = entry.value(QStringLiteral("id")).toString();
+        const auto name = entry.value(QStringLiteral("name")).toString();
+        const auto command = entry.value(QStringLiteral("command")).toString();
+        if (!kinds.contains(kind) || !idPattern.match(id).hasMatch() || ids.contains(id)
+            || !validName(name) || name.size() > 48 || names.contains(name.toCaseFolded())
+            || !entry.value(QStringLiteral("command")).isString() || command.toUtf8().size() > 1024
+            || !validText(command)) return std::nullopt;
+
+        if (kind == QLatin1String("peer") || kind == QLatin1String("tab")) {
+            if (entry.size() != 4) return std::nullopt;
+        } else {
+            const auto parentId = entry.value(QStringLiteral("parentId")).toString();
+            const auto side = entry.value(QStringLiteral("side")).toString();
+            const auto ratio = entry.value(QStringLiteral("ratio"));
+            if (entry.size() != 7 || !splitTargets.contains(parentId)
+                || (side != QLatin1String("left") && side != QLatin1String("right")
+                    && side != QLatin1String("top") && side != QLatin1String("bottom"))
+                || !ratio.isDouble() || ratio.toDouble() < 0.1 || ratio.toDouble() > 0.9) return std::nullopt;
+        }
+        ids.insert(id);
+        names.insert(name.toCaseFolded());
+        if (kind == QLatin1String("split") || kind == QLatin1String("tab")) splitTargets.insert(id);
+    }
+    return object;
+}
+
 bool validValue(Kind kind, const QString &value)
 {
     switch (kind) {
@@ -196,6 +243,7 @@ bool validValue(Kind kind, const QString &value)
     case Kind::SerialProfiles: return serialProfile(value).has_value();
     case Kind::OutputWatchRecipes: return watchRecipe(value).has_value();
     case Kind::MacroRecipes: return macroRecipe(value).has_value();
+    case Kind::Workgroups: return workgroupRecipe(value).has_value();
     }
     return false;
 }
@@ -300,6 +348,7 @@ QString kindName(Kind kind)
     case Kind::SerialProfiles: return QStringLiteral("serial-framing");
     case Kind::OutputWatchRecipes: return QStringLiteral("output-watch-recipes");
     case Kind::MacroRecipes: return QStringLiteral("macro-recipes");
+    case Kind::Workgroups: return QStringLiteral("workgroups");
     }
     return {};
 }
@@ -315,7 +364,7 @@ QString portablePath(const QUrl &url)
     const QString canonicalParent = QFileInfo(info.absolutePath()).canonicalFilePath();
     if (canonicalParent.isEmpty()) return {};
     const QString resolved = QDir(canonicalParent).filePath(info.fileName());
-    for (const auto stored : {Kind::Snippets, Kind::Hosts, Kind::SerialProfiles, Kind::OutputWatchRecipes, Kind::MacroRecipes}) {
+    for (const auto stored : {Kind::Snippets, Kind::Hosts, Kind::SerialProfiles, Kind::OutputWatchRecipes, Kind::MacroRecipes, Kind::Workgroups}) {
         const QFileInfo internal(path(stored));
         if (!internal.fileName().isEmpty()
             && (clean == internal.absoluteFilePath() || resolved == internal.canonicalFilePath()
@@ -669,6 +718,7 @@ bool saveNew(Kind kind, const QString &name, const QString &value)
 }
 
 bool validMacroRecipe(const QString &value) { return macroRecipe(value).has_value(); }
+bool validWorkgroupRecipe(const QString &value) { return workgroupRecipe(value).has_value(); }
 
 bool remove(Kind kind, const QString &name)
 {
@@ -840,6 +890,30 @@ QStringList remoteProjectCommand(const QString &destination,const QString &direc
         QStringLiteral("-o"),QStringLiteral("ClearAllForwardings=yes"),QStringLiteral("-o"),QStringLiteral("ForwardAgent=no"),
         QStringLiteral("-o"),QStringLiteral("ForwardX11=no"),QStringLiteral("-o"),QStringLiteral("ControlMaster=no"),
         QStringLiteral("-o"),QStringLiteral("ControlPath=none"),QStringLiteral("--"),destination,command};
+}
+QStringList workgroupSshCommand(const QString &destination, int port, const QString &directory, const QString &command)
+{
+    if (!validDestination(destination) || port < 0 || port > 65535 || !remoteDirectory(directory)
+        || command.toUtf8().size() > 1024 || !validText(command)) return {};
+    const auto quote = [](QString value) {
+        value.replace(QLatin1Char('\''), QStringLiteral("'\\''"));
+        return QStringLiteral("'") + value + QLatin1Char('\'');
+    };
+    QString remote = QStringLiteral("cd -- ") + quote(directory) + QStringLiteral(" && ");
+    remote += command.isEmpty() ? QStringLiteral("exec \"${SHELL:-/bin/sh}\" -i")
+                                : QStringLiteral("exec /bin/sh -lc ") + quote(command);
+    QStringList args{QStringLiteral("ssh"), QStringLiteral("-tt"),
+        QStringLiteral("-o"), QStringLiteral("StrictHostKeyChecking=ask"),
+        QStringLiteral("-o"), QStringLiteral("RemoteCommand=none"),
+        QStringLiteral("-o"), QStringLiteral("PermitLocalCommand=no"),
+        QStringLiteral("-o"), QStringLiteral("ClearAllForwardings=yes"),
+        QStringLiteral("-o"), QStringLiteral("ForwardAgent=no"),
+        QStringLiteral("-o"), QStringLiteral("ForwardX11=no"),
+        QStringLiteral("-o"), QStringLiteral("ControlMaster=no"),
+        QStringLiteral("-o"), QStringLiteral("ControlPath=none")};
+    if (port > 0) args << QStringLiteral("-p") << QString::number(port);
+    args << QStringLiteral("--") << destination << remote;
+    return args;
 }
 QStringList wslProjectCommand(const QString &distro,const QString &directory){
     // Validation is platform independent for policy tests; the CLI rejects the
@@ -1103,7 +1177,9 @@ QVariantList namedRecipes(Kind kind)
     if (!records) return recipes;
     for (auto it = records->constBegin(); it != records->constEnd(); ++it) {
         const auto value = it.value().toString();
-        const auto decoded = kind == Kind::SerialProfiles ? serialProfile(value) : kind == Kind::MacroRecipes ? macroRecipe(value) : watchRecipe(value);
+        const auto decoded = kind == Kind::SerialProfiles ? serialProfile(value)
+            : kind == Kind::MacroRecipes ? macroRecipe(value)
+            : kind == Kind::Workgroups ? workgroupRecipe(value) : watchRecipe(value);
         if (!decoded) return {};
         auto recipe = decoded->toVariantMap();
         if(kind==Kind::MacroRecipes){
@@ -1231,6 +1307,17 @@ bool saveMacroRecipe(const QString &name,const QVariantList &steps,const QString
 bool removeMacroRecipe(const QString &name,const QString &revision)
 {
     return removeRecipe(Kind::MacroRecipes,name,revision);
+}
+
+QVariantList workgroupRecipes() { return namedRecipes(Kind::Workgroups); }
+bool saveWorkgroupRecipe(const QString &name, const QVariantList &sessions, const QString &revision)
+{
+    return saveRecipe(Kind::Workgroups, name,
+        {{QStringLiteral("version"), 1}, {QStringLiteral("sessions"), QJsonArray::fromVariantList(sessions)}}, revision);
+}
+bool removeWorkgroupRecipe(const QString &name, const QString &revision)
+{
+    return removeRecipe(Kind::Workgroups, name, revision);
 }
 
 QVariantList outputWatchRecipes() { return namedRecipes(Kind::OutputWatchRecipes); }
@@ -1414,6 +1501,15 @@ bool validWatchAction(const QString &action,const QString &valueTemplate,const Q
             &&sample.size()<=48&&validName(sample);
     }
     if(action==QStringLiteral("exit-tab-group"))return valueTemplate.isEmpty()&&variableName.isEmpty();
+    if(action==QStringLiteral("enter-workgroup")){
+        if(valueTemplate.isEmpty()||!variableName.isEmpty())return false;
+        auto sample=valueTemplate;
+        static const QRegularExpression captureToken(QStringLiteral(R"(\{[0-9]\})"));
+        sample.replace(captureToken,QStringLiteral("capture"));
+        return !sample.contains(QLatin1Char('{'))&&!sample.contains(QLatin1Char('}'))
+            &&sample.size()<=100&&validName(sample);
+    }
+    if(action==QStringLiteral("exit-workgroup"))return valueTemplate.isEmpty()&&variableName.isEmpty();
     if(action==QStringLiteral("set-title")||action==QStringLiteral("set-status"))
         return !valueTemplate.isEmpty()&&variableName.isEmpty();
     if(action==QStringLiteral("capture-output"))return valueTemplate.isEmpty()&&variableName.isEmpty();

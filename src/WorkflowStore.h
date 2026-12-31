@@ -25,13 +25,17 @@ struct OutputWatchStyle {
 
 // Store only user-authored text and explicit SSH destinations. No credentials,
 // input history or automatically captured terminal output enter this store.
-enum class Kind { Snippets, Hosts, SerialProfiles, OutputWatchRecipes, MacroRecipes };
+enum class Kind { Snippets, Hosts, SerialProfiles, OutputWatchRecipes, MacroRecipes, Workgroups };
 constexpr qsizetype MaxText = 16384;
 [[nodiscard]] QVariantList entries(Kind kind);
 [[nodiscard]] bool save(Kind kind, const QString &name, const QString &value);
 [[nodiscard]] bool saveSnippet(const QString &name, const QString &text, const QString &group, const QStringList &tags);
 [[nodiscard]] bool saveNew(Kind kind, const QString &name, const QString &value);
 [[nodiscard]] bool validMacroRecipe(const QString &value);
+[[nodiscard]] bool validWorkgroupRecipe(const QString &value);
+[[nodiscard]] QVariantList workgroupRecipes();
+[[nodiscard]] bool saveWorkgroupRecipe(const QString &name, const QVariantList &sessions, const QString &revision);
+[[nodiscard]] bool removeWorkgroupRecipe(const QString &name, const QString &revision);
 [[nodiscard]] bool remove(Kind kind, const QString &name);
 [[nodiscard]] bool exportFile(Kind kind, const QUrl &file);
 [[nodiscard]] QByteArray portableEntry(Kind kind, const QString &name);
@@ -76,6 +80,7 @@ constexpr qsizetype MaxText = 16384;
 [[nodiscard]] QString remoteProgram(const QString &mode);
 [[nodiscard]] QStringList reconnectingSshCommand(const QString &destination);
 [[nodiscard]] QStringList remoteProjectCommand(const QString &destination,const QString &directory);
+[[nodiscard]] QStringList workgroupSshCommand(const QString &destination, int port, const QString &directory, const QString &command);
 [[nodiscard]] QStringList wslProjectCommand(const QString &distro,const QString &directory);
 [[nodiscard]] QStringList containerProjectCommand(const QString &runtime,const QString &context,const QString &container,const QString &directory);
 [[nodiscard]] QString serialProvider();

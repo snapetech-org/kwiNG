@@ -64,6 +64,8 @@ Controls.Dialog {
         { label: KI18n.i18nc("@item", "Report prompt detected"), value: "report-prompt" },
         { label: KI18n.i18nc("@item", "Enter tab group"), value: "enter-tab-group" },
         { label: KI18n.i18nc("@item", "Exit tab group"), value: "exit-tab-group" },
+        { label: KI18n.i18nc("@item", "Enter Workgroup"), value: "enter-workgroup" },
+        { label: KI18n.i18nc("@item", "Exit Workgroup"), value: "exit-workgroup" },
         { label: KI18n.i18nc("@item", "Set tab status"), value: "set-status" },
         { label: KI18n.i18nc("@item", "Set tab color"), value: "set-tab-color" },
         { label: KI18n.i18nc("@item", "Set named mark"), value: "set-mark" },
@@ -467,6 +469,8 @@ Controls.Dialog {
                                 : ruleItem.modelData.action === "report-prompt" ? KI18n.i18nc("@info", "Report prompt detected")
                                 : ruleItem.modelData.action === "enter-tab-group" ? KI18n.i18nc("@info", "Enter tab group")
                                 : ruleItem.modelData.action === "exit-tab-group" ? KI18n.i18nc("@info", "Exit tab group")
+                                : ruleItem.modelData.action === "enter-workgroup" ? KI18n.i18nc("@info", "Enter Workgroup")
+                                : ruleItem.modelData.action === "exit-workgroup" ? KI18n.i18nc("@info", "Exit Workgroup")
                                 : ruleItem.modelData.action === "set-status" ? KI18n.i18nc("@info", "Set tab status")
                                 : ruleItem.modelData.action === "set-mark" ? KI18n.i18nc("@info", "Set named mark")
                                 : ruleItem.modelData.action === "set-mark-stop-scroll" ? KI18n.i18nc("@info", "Set named mark and stop scrolling")
@@ -911,7 +915,8 @@ Controls.Dialog {
             Accessible.name: KI18n.i18nc("@label", "Action for a matching watch")
             onActivated: {
                 if (currentValue === "notify" || currentValue === "request-attention" || currentValue === "capture-output" || currentValue === "ring-bell"
-                    || currentValue === "set-tab-color" || currentValue === "report-prompt" || currentValue === "exit-tab-group") {
+                    || currentValue === "set-tab-color" || currentValue === "report-prompt" || currentValue === "exit-tab-group"
+                    || currentValue === "exit-workgroup") {
                     actionValue.clear();
                     variableNameField.clear();
                 } else if (currentValue === "set-mark" || currentValue === "set-mark-stop-scroll") {
@@ -922,6 +927,9 @@ Controls.Dialog {
                     variableNameField.clear();
                 } else if (currentValue === "enter-tab-group") {
                     actionValue.text = "Build {1}";
+                    variableNameField.clear();
+                } else if (currentValue === "enter-workgroup") {
+                    actionValue.clear();
                     variableNameField.clear();
                 } else if (currentValue === "highlight-text" || currentValue === "highlight-line") {
                     actionValue.text = "#ffd166";
@@ -1046,6 +1054,7 @@ Controls.Dialog {
                 : actionMode.currentValue === "report-directory" ? KI18n.i18nc("@info:placeholder", "Absolute local directory path template, such as {1}")
                 : actionMode.currentValue === "report-user-host" ? KI18n.i18nc("@info:placeholder", "Identity template: user@host, user@, or @host")
                 : actionMode.currentValue === "enter-tab-group" ? KI18n.i18nc("@info:placeholder", "Group name template, such as Build {1}")
+                : actionMode.currentValue === "enter-workgroup" ? KI18n.i18nc("@info:placeholder", "Saved Workgroup name, or a name template using {1}")
                 : actionMode.currentValue === "open-credential-vault" ? KI18n.i18nc("@info:placeholder", "Optional exact saved credential label")
                 : actionMode.currentValue === "show-alert" ? KI18n.i18nc("@info:placeholder", "Alert text template, such as Build {1} finished")
                 : actionMode.currentValue === "review-send-text" ? KI18n.i18nc("@info:placeholder", "Text template; it will be shown for review before insertion")

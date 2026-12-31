@@ -4,6 +4,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import QtQuick.Controls as Controls
 import QtQuick.Layouts
 import org.kde.ki18n
 import org.kde.kirigami as Kirigami
@@ -135,13 +136,37 @@ FocusScope {
         }
     }
 
+    RowLayout {
+        id: peerSwitcher
+        objectName: "workgroupPeerSwitcher"
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.top: messages.bottom
+        spacing: Kirigami.Units.smallSpacing
+        visible: content.pane && content.pane.peerCount > 1
+        height: visible ? implicitHeight : 0
+
+        Repeater {
+            model: content.pane ? content.pane.peerSessions : []
+            delegate: Controls.ToolButton {
+                required property var modelData
+                required property int index
+                text: modelData.customTitle.length > 0 ? modelData.customTitle : modelData.title
+                checkable: true
+                checked: index === content.pane.activePeerIndex
+                Accessible.name: KI18n.i18nc("@action:button", "Switch to peer %1", text)
+                onClicked: if (content.tab) content.tab.currentSession = modelData
+            }
+        }
+    }
+
     TerminalPane {
         id: terminalPane
 
         focus: true
         anchors.left: parent.left
         anchors.right: parent.right
-        anchors.top: messages.bottom
+        anchors.top: peerSwitcher.bottom
         anchors.bottom: parent.bottom
         applicationSession: content.session
         activePane: content.selected

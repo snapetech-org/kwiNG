@@ -1347,6 +1347,11 @@ void TerminalSession::matchOutputRules(const QByteArray &bytes)
             if(!group.isEmpty())Q_EMIT outputWatchTabGroupRequested(group);
         }else if(rule.action==QStringLiteral("exit-tab-group")){
             Q_EMIT outputWatchTabGroupRequested({});
+        }else if(rule.action==QStringLiteral("enter-workgroup")){
+            const auto name=expandOutputWatchTemplate(rule.valueTemplate,captures,101);
+            if(!name.isEmpty())Q_EMIT outputWatchWorkgroupRequested(name);
+        }else if(rule.action==QStringLiteral("exit-workgroup")){
+            Q_EMIT outputWatchWorkgroupExitRequested();
         }else if(rule.action==QStringLiteral("highlight-text")||rule.action==QStringLiteral("highlight-line")){
             addOutputWatchHighlight(captures.value(0),QColor(rule.valueTemplate),rule.action==QStringLiteral("highlight-line"));
         }else if(rule.action==QStringLiteral("change-style")){
@@ -1552,6 +1557,11 @@ void TerminalSession::matchEventOutputRules(const QString &eventType, const QStr
             if (!group.isEmpty()) Q_EMIT outputWatchTabGroupRequested(group);
         } else if (rule.action == QStringLiteral("exit-tab-group")) {
             Q_EMIT outputWatchTabGroupRequested({});
+        } else if (rule.action == QStringLiteral("enter-workgroup")) {
+            const auto name = expandOutputWatchTemplate(rule.valueTemplate, matches[index].captures, 101);
+            if (!name.isEmpty()) Q_EMIT outputWatchWorkgroupRequested(name);
+        } else if (rule.action == QStringLiteral("exit-workgroup")) {
+            Q_EMIT outputWatchWorkgroupExitRequested();
         } else if (rule.action == QStringLiteral("show-alert")) {
             Q_EMIT outputWatchAlertRequested(rule.name,
                 expandOutputWatchTemplate(rule.valueTemplate, matches[index].captures, 1024),

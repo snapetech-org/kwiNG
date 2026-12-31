@@ -124,6 +124,7 @@ private Q_SLOTS:
     void outputWatchInteractiveAppSetting();
     void outputWatchNotificationProfileSettings();
     void workflowImportReview();
+    void workgroupLifecycle();
     void runbookExecutionRecovery();
     void runbookGraphRollback();
     void runbookParametersAndParallel();
@@ -704,6 +705,70 @@ void TabModelTest::runbookExecutionRecovery()
     QCOMPARE(archives.size(),1);
     QVERIFY(QFile::remove(root.filePath(archives.first())));
     QVERIFY(model.removeMacroRecipe(timerName,timerRevision));
+}
+
+void TabModelTest::workgroupLifecycle()
+{
+    TerminalSettings settings;
+    settings.setDefaultPreset(m_shellPreset);
+    TerminalPresets presets{&settings};
+    TabModel model{&settings, &presets};
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    QVERIFY(model.launchTab({.directory = directory.path()}));
+    auto *main = model.currentSession();
+    QTRY_COMPARE(main->state(), Session::State::Running);
+
+    const auto name = QStringLiteral("Workgroup ") + QUuid::createUuid().toString(QUuid::WithoutBraces);
+    const QVariantList entries{
+        QVariantMap{{QStringLiteral("kind"), QStringLiteral("peer")}, {QStringLiteral("id"), QStringLiteral("review")},
+            {QStringLiteral("name"), QStringLiteral("Review")}, {QStringLiteral("command"), QStringLiteral("sleep 30")}},
+        QVariantMap{{QStringLiteral("kind"), QStringLiteral("split")}, {QStringLiteral("id"), QStringLiteral("diff")},
+            {QStringLiteral("name"), QStringLiteral("Diff")}, {QStringLiteral("command"), QStringLiteral("sleep 30")},
+            {QStringLiteral("parentId"), QStringLiteral("main")}, {QStringLiteral("side"), QStringLiteral("right")},
+            {QStringLiteral("ratio"), 0.35}},
+        QVariantMap{{QStringLiteral("kind"), QStringLiteral("tab")}, {QStringLiteral("id"), QStringLiteral("monitor")},
+            {QStringLiteral("name"), QStringLiteral("Monitor")}, {QStringLiteral("command"), QStringLiteral("sleep 30")}}};
+    auto invalidEntries = entries;
+    invalidEntries[1] = QVariantMap{{QStringLiteral("kind"), QStringLiteral("split")}, {QStringLiteral("id"), QStringLiteral("diff")},
+        {QStringLiteral("name"), QStringLiteral("Diff")}, {QStringLiteral("command"), QStringLiteral("sleep 30")},
+        {QStringLiteral("parentId"), QStringLiteral("missing")}, {QStringLiteral("side"), QStringLiteral("right")},
+        {QStringLiteral("ratio"), 0.35}};
+    QVERIFY(!model.saveWorkgroupRecipe(name + QStringLiteral(" invalid"), invalidEntries, {}));
+    QVERIFY(model.saveWorkgroupRecipe(name, entries, {}));
+    auto recipes = model.workgroupRecipes();
+    const auto recipe = std::find_if(recipes.cbegin(), recipes.cend(), [&](const QVariant &row) {
+        return row.toMap().value(QStringLiteral("name")).toString() == name;
+    });
+    QVERIFY(recipe != recipes.cend());
+    const auto revision = recipe->toMap().value(QStringLiteral("revision")).toString();
+    QVERIFY(model.enterWorkgroup(main, name));
+    QTRY_COMPARE(model.sessionSnapshot().size(), 4);
+    QCOMPARE(model.count(), 2);
+    QCOMPARE(model.activeWorkgroup(main), name);
+    auto *mainTab = model.tabForSession(main);
+    QVERIFY(mainTab);
+    QCOMPARE(mainTab->paneForSession(main)->peerCount(), 2);
+    QCOMPARE(mainTab->paneCount(), 2);
+    auto *peer = mainTab->paneForSession(main)->peerSessions().at(1).value<TerminalSession *>();
+    QCOMPARE(model.activeWorkgroup(peer), name);
+    QCOMPARE(mainTab->currentSession(), main);
+
+    QVERIFY(model.exitWorkgroup(peer));
+    QCOMPARE(model.count(), 1);
+    QCOMPARE(model.sessionSnapshot().size(), 1);
+    QCOMPARE(model.currentSession(), main);
+    QCOMPARE(mainTab->paneCount(), 1);
+    QCOMPARE(mainTab->allSessions(), QList<TerminalSession *>({main}));
+    QVERIFY(model.activeWorkgroup(main).isEmpty());
+
+    QTemporaryDir portable;
+    QVERIFY(portable.isValid());
+    const auto file = QUrl::fromLocalFile(portable.filePath(QStringLiteral("workgroups.json")));
+    QVERIFY(WorkflowStore::exportFile(WorkflowStore::Kind::Workgroups, file));
+    const auto review = WorkflowStore::reviewImport(WorkflowStore::Kind::Workgroups, file);
+    QVERIFY(review.value(QStringLiteral("valid")).toBool());
+    QVERIFY(model.removeWorkgroupRecipe(name, revision));
 }
 
 void TabModelTest::runbookParametersAndParallel()
@@ -1475,6 +1540,12 @@ void TabModelTest::outputRulePrivacyAndCooldown()
     QVERIFY(!session->validOutputWatchAction(QStringLiteral("enter-tab-group"),{},{}));
     QVERIFY(session->validOutputWatchAction(QStringLiteral("exit-tab-group"),{},{}));
     QVERIFY(!session->validOutputWatchAction(QStringLiteral("exit-tab-group"),QStringLiteral("Build"),{}));
+    QVERIFY(session->validOutputWatchAction(QStringLiteral("enter-workgroup"),QStringLiteral("Review {1}"),{}));
+    QVERIFY(!session->validOutputWatchAction(QStringLiteral("enter-workgroup"),QStringLiteral("Review {10}"),{}));
+    QVERIFY(!session->validOutputWatchAction(QStringLiteral("enter-workgroup"),QString(101,QLatin1Char('x')),{}));
+    QVERIFY(!session->validOutputWatchAction(QStringLiteral("enter-workgroup"),{},{}));
+    QVERIFY(session->validOutputWatchAction(QStringLiteral("exit-workgroup"),{},{}));
+    QVERIFY(!session->validOutputWatchAction(QStringLiteral("exit-workgroup"),QStringLiteral("Review"),{}));
     QVERIFY(session->validOutputWatchAction(QStringLiteral("send-text"),QStringLiteral("Review {1}"),{}));
     QVERIFY(!session->validOutputWatchAction(QStringLiteral("send-text"),{},{}));
     QVERIFY(!session->validOutputWatchAction(QStringLiteral("send-text"),QStringLiteral("line one\nline two"),{}));
@@ -3488,6 +3559,22 @@ void TabModelTest::projectIntegrationPolicy()
     QVERIFY(WorkflowStore::remoteProjectCommand(QStringLiteral("test-host"),QStringLiteral("relative")).isEmpty());
     QVERIFY(WorkflowStore::remoteProjectCommand(QStringLiteral("test-host"),QStringLiteral("/a/../b")).isEmpty());
     QVERIFY(WorkflowStore::remoteProjectCommand(QStringLiteral("test-host"),QStringLiteral("/a\ncommand")).isEmpty());
+    const auto workgroup = WorkflowStore::workgroupSshCommand(QStringLiteral("user@test-host"), 2222,
+        QStringLiteral("/srv/project & 'quoted'"), QStringLiteral("make check"));
+    QVERIFY(workgroup.contains(QStringLiteral("-tt")));
+    QVERIFY(workgroup.contains(QStringLiteral("-p")));
+    QVERIFY(workgroup.contains(QStringLiteral("2222")));
+    QVERIFY(workgroup.contains(QStringLiteral("StrictHostKeyChecking=ask")));
+    QVERIFY(workgroup.contains(QStringLiteral("ForwardAgent=no")));
+    QVERIFY(workgroup.contains(QStringLiteral("ClearAllForwardings=yes")));
+    QCOMPARE(workgroup.at(workgroup.size() - 2), QStringLiteral("user@test-host"));
+    QVERIFY(workgroup.last().contains(QStringLiteral("'\\''")));
+    QVERIFY(WorkflowStore::workgroupSshCommand(QStringLiteral("-oProxyCommand=bad"), 22,
+        QStringLiteral("/srv/project"), {}).isEmpty());
+    QVERIFY(WorkflowStore::workgroupSshCommand(QStringLiteral("test-host"), 22,
+        QStringLiteral("relative"), {}).isEmpty());
+    QVERIFY(WorkflowStore::workgroupSshCommand(QStringLiteral("test-host"), 22,
+        QStringLiteral("/srv/project"), QString(1025, QLatin1Char('x'))).isEmpty());
     const auto remoteDir=QStringLiteral("/srv/project & 'quoted'");
     const auto distro=WorkflowStore::wslProjectCommand(QStringLiteral("Ubuntu-24.04"),remoteDir);
     QCOMPARE(distro,QStringList({QStringLiteral("wsl.exe"),QStringLiteral("--distribution"),QStringLiteral("Ubuntu-24.04"),

@@ -121,7 +121,7 @@ See [Workspace tools](workspace-tools.md) for usage. The separate [desktop autom
 | K38 | Legacy consoles | Explicitly confirmed unencrypted Telnet via installed client | Legacy character encodings, other protocols and client interoperability tests. |
 | K39 | Group input | Reviewed local idle-shell one-line paste without Enter; second-confirmation command submission with fresh recipient revisions and per-target rechecks | Explicit remote allowlist and isolated live keyboard broadcast with pause, exclusions and emergency stop. |
 | K40 | Automation/API | Stable pane IDs and CLI launch; versioned D-Bus capability discovery and revisioned session snapshots; typed focus outcomes; versioned JSON CLI list/focus/watch over D-Bus and per-user native activation; subscribable revisioned snapshot-change events over both transports with disconnect-to-unsubscribe; private-pane omission; headless transport fixtures | Per-operation grants, request cancellation, embedding parity and Windows/macOS platform qualification. |
-| K41 | Rules/macros | Bounded literal/regex output rules, dry run, repeat cooldown, reviewed persistent recipes, priority ordering; Instant regex matching before newline and optional case-insensitive exact foreground-job gate; prompt, command, directory, SSH identity, foreground-job, command-name-filtered long-running, success/failure/unknown/exact exit-code command filters, idle/activity, bell, notification, progress, app-variable, OSC and bounded DCS/APC/PM/SOS string event watches plus structured Variable Changed name/value filters; templated notification/title/tab-status/tab-color/bell/window-attention/buffer-input/named-mark/mark-stop-scroll/session-variable/capture/show-alert actions plus direct Send Text through the matching pane's normal paste policy without implicit Enter; automatic Enter/Exit actions for named per-window tab groups; pane-local On/Off settings for program marks, command failure/completion alerts, activity/silence monitors, read-only input and text-watch inspection during alternate-screen apps (event watches continue); bounded in-window alert queue with pane privacy cleanup; reviewable notes attached to exact regex matches; screen-aware text and visible-line highlights for regex watches; screen-aware regex hyperlinks with bounded HTTP(S) destinations and explicit link activation; regex-triggered credential-vault opening with an optional exact saved label and existing private-pane/review gates; screen-aware regex text style changes with bounded foreground/background colors and bold/italic/underline/strike attributes; regex Report Directory with existing-local-path validation or validated absolute remote paths stored as inert file URLs, directory-change event propagation, and native OSC 7/host/privacy precedence; regex Report User & Host with bounded session context and user/host change events; regex Report Prompt to emit app-level prompt events; bounded reviewed-text queue with explicit no-Enter insertion; revision-bound captured-output file export; event-scoped Stop Processing | Other shell-variable protocols and event-filter refinements beyond command status, remaining profile checkbox settings, other remaining trigger actions, iTerm Workgroup layout/session spawning, and platform qualification. |
+| K41 | Rules/macros | Bounded literal/regex output rules, dry run, repeat cooldown, reviewed persistent recipes, priority ordering; Instant regex matching before newline and optional case-insensitive exact foreground-job gate; prompt, command, directory, SSH identity, foreground-job, command-name-filtered long-running, success/failure/unknown/exact exit-code command filters, idle/activity, bell, notification, progress, app-variable, OSC and bounded DCS/APC/PM/SOS string event watches plus structured Variable Changed name/value filters; templated notification/title/tab-status/tab-color/bell/window-attention/buffer-input/named-mark/mark-stop-scroll/session-variable/capture/show-alert actions plus direct Send Text through the matching pane's normal paste policy without implicit Enter; automatic Enter/Exit actions for named per-window tab groups and saved Workgroups with peer/split/tab definitions, in-place peer switching and companion exit; pane-local On/Off settings for program marks, command failure/completion alerts, activity/silence monitors, read-only input and text-watch inspection during alternate-screen apps (event watches continue); bounded in-window alert queue with pane privacy cleanup; reviewable notes attached to exact regex matches; screen-aware text and visible-line highlights for regex watches; screen-aware regex hyperlinks with bounded HTTP(S) destinations and explicit link activation; regex-triggered credential-vault opening with an optional exact saved label and existing private-pane/review gates; screen-aware regex text style changes with bounded foreground/background colors and bold/italic/underline/strike attributes; regex Report Directory with existing-local-path validation or validated absolute remote paths stored as inert file URLs, directory-change event propagation, and native OSC 7/host/privacy precedence; regex Report User & Host with bounded session context and user/host change events; regex Report Prompt to emit app-level prompt events; bounded reviewed-text queue with explicit no-Enter insertion; revision-bound captured-output file export; event-scoped Stop Processing | Other shell-variable protocols and event-filter refinements beyond command status, remaining profile checkbox settings and trigger actions, iTerm Workgroup modes/toolbars/shortcuts, tmux integration, container sessions, restart recovery, exact SSH route/auth reuse, and platform qualification. |
 | K42 | Server tools | Local overview and authenticated read-only remote Linux system snapshot with opt-in periodic refresh/process names | Remote OS/platform coverage, process/log/container provider views and reviewed actionable handoffs. |
 | K43 | Dev/project tools | Git worktree discovery, exact worktree shell/file manager and installed IDE handoff; read-only GitHub issues/PR and GitLab issue discovery via authenticated CLI | IDE extension bridge, richer task/resource adapters and real account qualification. |
 | K44 | Extensions | Version 1 declarative JSON actions; reviewed install/update/remove, revision-bound copy-only draft or HTTPS handoff | General extension SDK, signed distribution and sandboxed capability expansion. |
@@ -457,7 +457,7 @@ lower-priority actions for the same event or incoming output batch. Regex
 substitutions are bounded and flattened. Captures can be copied, reviewed for
 no-Enter insertion or exported as a revision-checked local snapshot. Private
 mode and session end clear runtime variables, captures, prepared text, text
-styles, highlights, links and watch-set title/status/color. Other shell-variable protocols, named-mark folding, the rest of iTerm2's action catalog, full Workgroup peer-session lifecycle and capability-reviewed scripting remain open.
+styles, highlights, links and watch-set title/status/color. Other shell-variable protocols, named-mark folding, the rest of iTerm2's action catalog, Workgroup modes/toolbars/shortcuts, tmux/container support, restart recovery and exact SSH route/auth reuse, plus capability-reviewed scripting remain open.
 
 ### Structured retained-output and selection export
 
@@ -495,7 +495,7 @@ feature.
 | K25 | Selected text and retained history export, redacted literal preview/export, versioned structured records and export-time UTC timestamp | Printing and separately consented timestamped live logging; historical emission times cannot be reconstructed from a retained grid |
 | K33 | Live tmux control-mode authoritative styled snapshots and reviewed literal input/keys, qualified on tmux 3.8a | Continuous raw VT delivery, complete direct keyboard/mouse and graphics/copy-mode integration, other server versions |
 | K37 | Named validated serial framing profiles and explicit device selection; Linux workflow and UI tests passed | Physical serial devices, adapters and native provider interoperability |
-| K41 | Persistent reviewed literal/regex recipes, explicit arm, privacy and revision checks; ordered notification/title/tab-status/session-variable/captured-line actions and batch-scoped Stop Processing | Broader profile checkbox coverage, named-mark folding, other shell-variable protocols, semantic prompt reporting, full Workgroup peer-session lifecycle and capability-reviewed scripting |
+| K41 | Persistent reviewed literal/regex recipes, explicit arm, privacy and revision checks; ordered notification/title/tab-status/session-variable/captured-line actions and batch-scoped Stop Processing | Broader profile checkbox coverage, named-mark folding, other shell-variable protocols, semantic prompt reporting, Workgroup modes/toolbars/shortcuts, tmux/container support, restart recovery, exact SSH route/auth reuse and capability-reviewed scripting |
 
 The remaining rows from the earlier checklist still apply wherever a later
 entry does not supersede them. In particular, headless comparison is not a
@@ -2398,9 +2398,28 @@ no local test or build was run.
   names stay within kwiNG's existing 48-character limit. Session-ended recipes
   cannot apply either action.
 - This gives automatic grouping for existing tabs. iTerm Workgroups also define
-  and spawn peer sessions, split panes and tabs; that layout and lifecycle
-  remains an open parity gap. Validation will run through private JIT CI; no
-  local test or build was run.
+  and spawn peer sessions, split panes and tabs; that layout and lifecycle was
+  tracked as the next implementation gap. Validation will run through private
+  JIT CI; no local test or build was run.
+
+### December 31 terminal Workgroups
+
+- Added persistent versioned Workgroup definitions with ordered peer, split and
+  tab companions, user-authored launch commands, split parent/side/ratio, and
+  reviewable portable import/export.
+- Enter launches companions from the main session's working directory. A
+  remote SSH main carries its reported host route and directory to companions,
+  disables agent/X11 forwarding and inherited forwards, and preserves host-key
+  checking. Peer sessions share one pane and switch in place.
+- Exit closes only spawned companions and restores focus to the original main.
+  Closing or detaching a main exits its Workgroup; closing a companion removes
+  that member. Output-watch actions can enter or exit a saved Workgroup.
+- Bulk close review, session enumeration and privilege reporting include hidden
+  peers. Coverage still does not include iTerm Workgroup modes, toolbars and
+  shortcuts, tmux server integration, container main sessions, crash recovery,
+  or exact SSH transport/auth reuse. The added headless lifecycle and peer tests
+  have not run locally; private JIT validation is required before this change is
+  considered verified.
 
 ### December 31 Variable Changed filters
 

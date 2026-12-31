@@ -739,6 +739,9 @@ QQuickItem *WindowManager::paneContent(PaneNode *pane)
 
     content->QObject::setParent(this);
     m_paneContents.insert(pane, content);
+    connect(pane, &PaneNode::sessionChanged, content, [pane, content] {
+        content->setProperty("session", QVariant::fromValue(pane->session()));
+    });
     connect(pane, &QObject::destroyed, this, [this, pane] {
         // Remove bindings before the leaf destroys its session.
         delete m_paneContents.take(pane);
@@ -2310,7 +2313,7 @@ int WindowManager::pendingBellTabs(TabModel *source) const
         const auto *model = context->sessions;
         for (int index = 0; index < model->count(); ++index) {
             const auto *tab = model->tabAt(index);
-            if (tab && tab->bellPending() && (source == model || std::ranges::any_of(tab->sessions(), [](const TerminalSession *session) {
+            if (tab && tab->bellPending() && (source == model || std::ranges::any_of(tab->allSessions(), [](const TerminalSession *session) {
                 return !session->privatePane() && session->bellPending();
             }))) {
                 ++total;
