@@ -150,16 +150,26 @@ companion, or uses a built-in working-tree review request if no prompt is saved.
 If a review is already running, kwiNG skips that idle event. SSH sessions keep
 the manual prompt flow until remote idle detection is supported.
 
-Each Workgroup session has a **Clippings…** toolbar button. Add titled findings
+When Clippings is selected in a Workgroup session toolbar, use the **Clippings…** button to add titled findings
 or notes to the active Workgroup, select entries to copy or send to its main
 session, and remove entries when they are no longer useful. Multiple entries
 are joined with a line containing `--`; sending uses the normal paste path and
 does not press Enter. Workgroups can also enable **Automatically send review
 clippings to the main session when review becomes idle**. On a local session,
 that sends new entries added by the Code Review companion once after its
-busy-to-idle transition, when the main session can accept input. Private-source
-entries are removed. Clippings last only for the active Workgroup and currently
+busy-to-idle transition. If the main session is busy then, delivery waits
+until it becomes idle. Private-source entries are removed. Clippings last only for the active Workgroup and currently
 have no archive history or command/API integration.
+
+Each saved Workgroup also lets you choose and order toolbar items independently
+for the main session and every companion. The available tools are the peer
+switcher, Git Navigator, Clippings, Review Prompt/model, and a flexible spacer.
+Git Navigator keeps status, base selection, changed-file navigation, and refresh
+together in one panel. Review Prompt/model opens the existing prompt editor; when
+the Workgroup is already active, submitting a new request sends its previewed
+command to each configured Code Review companion. The provider-specific AI usage
+gauge, per-item navigation shortcuts, and toolbar-local Auto-Review/Auto-Send
+toggles are still open.
 
 Entering a Workgroup starts companions in the main session's current directory.
 For an SSH main session, kwiNG reuses its reported host route and remote working
@@ -169,7 +179,7 @@ the original main session. Closing the main session also closes its companions;
 closing a companion removes only that member. Output watches can enter a named
 saved Workgroup or exit the active one.
 
-Each active Workgroup session has a **Git Navigator** entry in its pane toolbar.
+By default, each active Workgroup session has a **Git Navigator** entry in its pane toolbar.
 For local, non-container sessions it refreshes branch status and changed files,
 lets you choose `HEAD`, a local/remote-tracking branch, or a tag as the comparison base,
 and provides previous/next file navigation. A companion can define a per-file
@@ -179,8 +189,8 @@ run commands for private, read-only, SSH or container sessions.
 
 Saved review prompts and the last selected model live in application settings;
 unsaved prompt text is transient and is not stored with the recipe. System/settings
-prompt files, SSH/container idle detection, configurable toolbar items, main-session
-per-file commands, SSH/container Git navigation, clipping archive history and
+prompt files, SSH/container idle detection, the provider-specific AI usage gauge,
+toolbar-local idle toggles and per-item navigation shortcuts, main-session per-file commands, SSH/container Git navigation, clipping archive history and
 command/API integration remain
 open. Container main sessions and crash recovery of active
 Workgroup membership are not supported yet. SSH peers open new SSH connections

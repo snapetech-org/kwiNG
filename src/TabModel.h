@@ -90,9 +90,11 @@ public:
     Q_INVOKABLE bool removeMacroRecipe(const QString &name,const QString &revision);
     [[nodiscard]] Q_INVOKABLE QVariantList workgroupRecipes() const;
     Q_INVOKABLE bool saveWorkgroupRecipe(const QString &name, const QVariantList &sessions, const QString &revision,
-                                         bool autoReviewWhenIdle = false, bool autoSendClippingsWhenIdle = false);
+                                         bool autoReviewWhenIdle = false, bool autoSendClippingsWhenIdle = false,
+                                         const QStringList &mainToolbarItems = {}, bool configureMainToolbar = false);
     Q_INVOKABLE bool removeWorkgroupRecipe(const QString &name, const QString &revision);
     [[nodiscard]] Q_INVOKABLE QString activeWorkgroup(Kwi::TerminalSession *session) const;
+    [[nodiscard]] Q_INVOKABLE QStringList workgroupToolbarItems(Kwi::TerminalSession *session) const;
     [[nodiscard]] QVariantList activePeerShortcuts() const;
     [[nodiscard]] Q_INVOKABLE QVariantList workgroupClippings(Kwi::TerminalSession *session) const;
     Q_INVOKABLE QString addWorkgroupClipping(Kwi::TerminalSession *session, const QString &title, const QString &detail);
@@ -100,6 +102,7 @@ public:
     Q_INVOKABLE bool copyWorkgroupClippings(Kwi::TerminalSession *session, const QStringList &ids) const;
     Q_INVOKABLE bool sendWorkgroupClippings(Kwi::TerminalSession *session, const QStringList &ids);
     Q_INVOKABLE void requestWorkgroupClippings(Kwi::TerminalSession *session);
+    Q_INVOKABLE void requestWorkgroupReviewPrompt(Kwi::TerminalSession *session);
     [[nodiscard]] Q_INVOKABLE QVariantList workgroupReviewPrompts() const;
     Q_INVOKABLE bool saveWorkgroupReviewPrompt(const QString &name, const QString &text);
     Q_INVOKABLE bool removeWorkgroupReviewPrompt(const QString &name);
@@ -357,6 +360,18 @@ private:
         };
         QPointer<TerminalSession> main{};
         QString name;
+        QString recipeRevision;
+        QStringList mainToolbarItems{};
+        struct SessionToolbarItems {
+            QPointer<TerminalSession> session{};
+            QStringList items{};
+        };
+        QList<SessionToolbarItems> sessionToolbarItems{};
+        struct ReviewPeer {
+            QPointer<TerminalSession> session{};
+            QString command{};
+        };
+        QList<ReviewPeer> reviewPeers{};
         QList<QPointer<TerminalSession>> companions{};
         bool autoReviewWhenIdle{false};
         bool mainWasBusy{false};

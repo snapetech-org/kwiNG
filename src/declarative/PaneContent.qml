@@ -22,6 +22,7 @@ FocusScope {
     readonly property TerminalTab tab: workspace ? workspace.tab : null
     readonly property alias terminalPane: terminalPane
     readonly property bool selected: content.tab && content.tab.currentSession === session
+    readonly property var workgroupToolbarItems: workspace && session ? workspace.sessions.workgroupToolbarItems(session) : []
 
     parent: workspace ? workspace.holderFor(pane) : null
     anchors.fill: parent
@@ -137,52 +138,66 @@ FocusScope {
     }
 
     RowLayout {
-        id: peerSwitcher
-        objectName: "workgroupPeerSwitcher"
-        anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.top: messages.bottom
-        spacing: Kirigami.Units.smallSpacing
-        visible: content.pane && content.pane.peerCount > 1
-        height: visible ? implicitHeight : 0
-
-        Repeater {
-            model: content.pane ? content.pane.peerSessions : []
-            delegate: Controls.ToolButton {
-                required property var modelData
-                required property int index
-                text: modelData.customTitle.length > 0 ? modelData.customTitle : modelData.title
-                checkable: true
-                checked: index === content.pane.activePeerIndex
-                Accessible.name: KI18n.i18nc("@action:button", "Switch to peer %1", text)
-                onClicked: if (content.tab) content.tab.currentSession = modelData
-            }
-        }
-    }
-
-    RowLayout {
         id: workgroupToolbar
         objectName: "workgroupSessionToolbar"
         anchors.left: parent.left
         anchors.right: parent.right
-        anchors.top: peerSwitcher.bottom
+        anchors.top: messages.bottom
         visible: content.workspace && content.session && content.workspace.sessions.activeWorkgroup(content.session).length > 0
+            && content.workgroupToolbarItems.length > 0
         height: visible ? implicitHeight : 0
         spacing: Kirigami.Units.smallSpacing
 
-        Controls.ToolButton {
-            objectName: "workgroupGitNavigatorButton"
-            text: KI18n.i18nc("@action:button", "Git Navigator…")
-            icon.name: "vcs-diff"
-            Accessible.name: KI18n.i18nc("@action:button", "Open this Workgroup session's Git navigator")
-            onClicked: content.workspace.sessions.requestWorkgroupGitNavigator(content.session)
-        }
-        Controls.ToolButton {
-            objectName: "workgroupClippingsButton"
-            text: KI18n.i18nc("@action:button", "Clippings…")
-            icon.name: "edit-copy"
-            Accessible.name: KI18n.i18nc("@action:button", "Open shared Workgroup clippings")
-            onClicked: content.workspace.sessions.requestWorkgroupClippings(content.session)
+        Repeater {
+            model: content.workgroupToolbarItems
+            delegate: Item {
+                required property string modelData
+                Layout.fillWidth: modelData === "spacer"
+                implicitWidth: modelData === "spacer" ? 0
+                    : modelData === "peer-switcher" ? peerButtons.implicitWidth : toolbarButton.implicitWidth
+                implicitHeight: modelData === "spacer" ? 1
+                    : modelData === "peer-switcher" ? peerButtons.implicitHeight : toolbarButton.implicitHeight
+
+                RowLayout {
+                    id: peerButtons
+                    anchors.fill: parent
+                    visible: modelData === "peer-switcher" && content.pane && content.pane.peerCount > 1
+                    spacing: Kirigami.Units.smallSpacing
+                    Repeater {
+                        model: content.pane ? content.pane.peerSessions : []
+                        delegate: Controls.ToolButton {
+                            required property var modelData
+                            required property int index
+                            text: modelData.customTitle.length > 0 ? modelData.customTitle : modelData.title
+                            checkable: true
+                            checked: index === content.pane.activePeerIndex
+                            Accessible.name: KI18n.i18nc("@action:button", "Switch to peer %1", text)
+                            onClicked: if (content.tab) content.tab.currentSession = modelData
+                        }
+                    }
+                }
+
+                Controls.ToolButton {
+                    id: toolbarButton
+                    objectName: "workgroupToolbarItem_" + modelData
+                    visible: modelData !== "spacer" && modelData !== "peer-switcher"
+                    text: modelData === "git-navigator" ? KI18n.i18nc("@action:button", "Git Navigator…")
+                        : modelData === "clippings" ? KI18n.i18nc("@action:button", "Clippings…")
+                        : modelData === "review-prompt" ? KI18n.i18nc("@action:button", "Review Prompt…") : ""
+                    icon.name: modelData === "git-navigator" ? "vcs-diff"
+                        : modelData === "clippings" ? "edit-copy"
+                        : modelData === "review-prompt" ? "document-edit" : ""
+                    Accessible.name: modelData === "git-navigator"
+                        ? KI18n.i18nc("@action:button", "Open this Workgroup session's Git navigator")
+                        : modelData === "clippings" ? KI18n.i18nc("@action:button", "Open shared Workgroup clippings")
+                        : modelData === "review-prompt" ? KI18n.i18nc("@action:button", "Edit the Workgroup review prompt and model") : ""
+                    onClicked: {
+                        if (modelData === "git-navigator") content.workspace.sessions.requestWorkgroupGitNavigator(content.session)
+                        else if (modelData === "clippings") content.workspace.sessions.requestWorkgroupClippings(content.session)
+                        else if (modelData === "review-prompt") content.workspace.sessions.requestWorkgroupReviewPrompt(content.session)
+                    }
+                }
+            }
         }
     }
 

@@ -19,6 +19,7 @@ Controls.Dialog {
     property string statusText: ""
     property bool autoReviewWhenIdle: false
     property bool autoSendClippingsWhenIdle: false
+    property var mainToolbarItems: ["peer-switcher", "git-navigator", "clippings"]
     property int reviewPeerCount: 0
 
     modal: true
@@ -39,8 +40,16 @@ Controls.Dialog {
         statusText = ""
         autoReviewWhenIdle = false
         autoSendClippingsWhenIdle = false
+        mainToolbarItems = ["peer-switcher", "git-navigator", "clippings"]
         reviewPeerCount = 0
         sessions.clear()
+    }
+
+    function defaultToolbarItems(kind: string, mode: string): var {
+        const items = ["git-navigator", "clippings"]
+        if (kind === "peer") items.unshift("peer-switcher")
+        if (mode === "code-review") items.push("review-prompt")
+        return items
     }
 
     function updateReviewPeerCount(): void {
@@ -61,6 +70,7 @@ Controls.Dialog {
         statusText = ""
         autoReviewWhenIdle = recipe.autoReviewWhenIdle ?? false
         autoSendClippingsWhenIdle = recipe.autoSendClippingsWhenIdle ?? false
+        mainToolbarItems = recipe.mainToolbarItems ?? ["peer-switcher", "git-navigator", "clippings"]
         reviewPeerCount = 0
         sessions.clear()
         for (const item of recipe.sessions) {
@@ -73,6 +83,7 @@ Controls.Dialog {
                 presetName: item.presetName ?? "",
                 shortcut: item.shortcut ?? "",
                 mode: item.mode ?? "regular",
+                toolbarItems: item.toolbarItems ?? dialog.defaultToolbarItems(item.kind, item.mode ?? "regular"),
                 parentId: item.parentId ?? "main",
                 side: item.side ?? "right",
                 ratio: item.ratio ?? 0.5
@@ -95,6 +106,7 @@ Controls.Dialog {
             presetName: "",
             shortcut: "",
             mode: "regular",
+            toolbarItems: defaultToolbarItems(kind, "regular"),
             parentId: "main",
             side: "right",
             ratio: 0.5
@@ -163,6 +175,7 @@ Controls.Dialog {
                 return
             }
             const entry = { kind: item.kind, id: item.sessionId, name: item.name, command: item.command, presetName: item.presetName }
+            entry.toolbarItems = item.toolbarItems
             if (item.fileCommand.trim().length > 0) entry.fileCommand = item.fileCommand
             if (item.kind === "peer" && item.shortcut.length > 0) entry.shortcut = item.shortcut
             if (item.mode !== "regular") entry.mode = item.mode
@@ -174,8 +187,9 @@ Controls.Dialog {
             entries.push(entry)
         }
         if (!sessionModel.saveWorkgroupRecipe(nameField.text.trim(), entries, selectedRevision,
-                                               autoReviewWhenIdle, autoSendClippingsWhenIdle)) {
-            statusText = KI18n.i18nc("@info", "The definition is invalid or changed elsewhere. Review peer shortcuts, session names, parent sessions, and split settings.")
+                                               autoReviewWhenIdle, autoSendClippingsWhenIdle,
+                                               mainToolbarItems, true)) {
+            statusText = KI18n.i18nc("@info", "The definition is invalid or changed elsewhere. Review toolbar items, peer shortcuts, session names, parent sessions, and split settings.")
             refreshRecipes()
             return
         }
@@ -298,6 +312,7 @@ Controls.Dialog {
                         required property string presetName
                         required property string shortcut
                         required property string mode
+                        required property var toolbarItems
                         required property string parentId
                         required property string side
                         required property real ratio
@@ -362,8 +377,19 @@ Controls.Dialog {
                                 Accessible.name: KI18n.i18nc("@label", "Workgroup session mode")
                                 onActivated: {
                                     sessions.setProperty(sessionFrame.index, "mode", currentValue)
+                                    if (currentValue === "code-review" && !sessionFrame.toolbarItems.includes("review-prompt")) {
+                                        const nextItems = sessionFrame.toolbarItems.slice()
+                                        nextItems.push("review-prompt")
+                                        sessions.setProperty(sessionFrame.index, "toolbarItems", nextItems)
+                                    }
                                     dialog.updateReviewPeerCount()
                                 }
+                            }
+                            Controls.Label { text: KI18n.i18nc("@label", "Session toolbar items") }
+                            WorkgroupToolbarItemsEditor {
+                                Layout.fillWidth: true
+                                itemIds: sessionFrame.toolbarItems
+                                onEdited: nextItemIds => sessions.setProperty(sessionFrame.index, "toolbarItems", nextItemIds)
                             }
                             Controls.TextField {
                                 visible: sessionFrame.kind === "peer"
@@ -403,6 +429,13 @@ Controls.Dialog {
                             }
                         }
                     }
+                }
+                Controls.Label { text: KI18n.i18nc("@title:group", "Main session toolbar"); font.bold: true }
+                WorkgroupToolbarItemsEditor {
+                    objectName: "workgroupMainToolbarItems"
+                    Layout.fillWidth: true
+                    itemIds: dialog.mainToolbarItems
+                    onEdited: nextItemIds => dialog.mainToolbarItems = nextItemIds
                 }
                 Controls.CheckBox {
                     objectName: "workgroupAutoReviewWhenIdle"

@@ -1003,10 +1003,12 @@ QVariantList TabModel::workgroupRecipes() const
 }
 
 bool TabModel::saveWorkgroupRecipe(const QString &name, const QVariantList &sessions, const QString &revision,
-                                   bool autoReviewWhenIdle, bool autoSendClippingsWhenIdle)
+                                   bool autoReviewWhenIdle, bool autoSendClippingsWhenIdle,
+                                   const QStringList &mainToolbarItems, bool configureMainToolbar)
 {
     if (currentSession() && currentSession()->privatePane()) return false;
-    const bool saved = WorkflowStore::saveWorkgroupRecipe(name, sessions, revision, autoReviewWhenIdle, autoSendClippingsWhenIdle);
+    const bool saved = WorkflowStore::saveWorkgroupRecipe(name, sessions, revision, autoReviewWhenIdle,
+        autoSendClippingsWhenIdle, mainToolbarItems, configureMainToolbar);
     if (saved) Q_EMIT workgroupsChanged();
     return saved;
 }
@@ -1028,6 +1030,22 @@ QString TabModel::activeWorkgroup(TerminalSession *session) const
             })) return workgroup.name;
     }
     return {};
+}
+
+QStringList TabModel::workgroupToolbarItems(TerminalSession *session) const
+{
+    if (!session || session->privatePane()) return {};
+    const auto it = std::ranges::find_if(m_workgroups, [session](const ActiveWorkgroup &workgroup) {
+        return workgroup.main == session || std::ranges::any_of(workgroup.companions, [session](const auto &companion) {
+            return companion == session;
+        });
+    });
+    if (it == m_workgroups.end()) return {};
+    if (it->main == session) return it->mainToolbarItems;
+    const auto toolbar = std::ranges::find_if(it->sessionToolbarItems, [session](const ActiveWorkgroup::SessionToolbarItems &entry) {
+        return entry.session == session;
+    });
+    return toolbar == it->sessionToolbarItems.end() ? QStringList{} : toolbar->items;
 }
 
 QVariantList TabModel::workgroupClippings(TerminalSession *session) const
@@ -1151,6 +1169,19 @@ void TabModel::requestWorkgroupClippings(TerminalSession *session)
 {
     if (!session) session = currentSession();
     if (session && !session->privatePane() && !activeWorkgroup(session).isEmpty()) Q_EMIT workgroupClippingsRequested(session);
+}
+
+void TabModel::requestWorkgroupReviewPrompt(TerminalSession *session)
+{
+    if (!session) session = currentSession();
+    if (!session || session->privatePane()) return;
+    const auto it = std::ranges::find_if(m_workgroups, [session](const ActiveWorkgroup &workgroup) {
+        return workgroup.main == session || std::ranges::any_of(workgroup.companions, [session](const auto &companion) {
+            return companion == session;
+        });
+    });
+    if (it != m_workgroups.end() && it->main && !it->main->privatePane())
+        Q_EMIT workgroupReviewPromptRequested(it->main, it->name);
 }
 
 QVariantList TabModel::activePeerShortcuts() const
@@ -2531,8 +2562,31 @@ bool TabModel::enterWorkgroupWithReviewPrompt(TerminalSession *session, const QS
 {
     if (!session || session->privatePane() || session->state() != Session::State::Running || indexOf(session) < 0
         || !session->launchContainerId().isEmpty() || !WorkflowStore::validName(name)) return false;
-    for (const auto &active : m_workgroups) {
-        if (active.main == session) return active.name == name;
+    for (auto &active : m_workgroups) {
+        if (active.main == session) {
+            if (active.name != name) return false;
+            if (prompt.trimmed().isEmpty()) return true;
+            if (active.reviewPeers.isEmpty() || session->isReadOnly()) return false;
+            const auto previews = previewWorkgroupReviewCommands(name, prompt, model);
+            if (previews.size() != active.reviewPeers.size() || previews.isEmpty()
+                || previews.first().toMap().value(QStringLiteral("revision")).toString() != active.recipeRevision
+                || revision != active.recipeRevision) return false;
+            QStringList commands;
+            commands.reserve(previews.size());
+            for (qsizetype index = 0; index < active.reviewPeers.size(); ++index) {
+                const auto &peer = active.reviewPeers.at(index);
+                if (!peer.session || peer.session->privatePane() || peer.session->isReadOnly()
+                    || peer.session->state() != Session::State::Running || peer.session->isBusy()) return false;
+                const auto command = previews.at(index).toMap().value(QStringLiteral("command")).toString();
+                if (command.isEmpty()) return false;
+                commands.append(command);
+            }
+            for (qsizetype index = 0; index < active.reviewPeers.size(); ++index)
+                if (!active.reviewPeers.at(index).session->sendInput(commands.at(index) + QLatin1Char('\n'))) return false;
+            active.reviewModel = model;
+            (void)WorkflowStore::saveWorkgroupReviewModel(model);
+            return true;
+        }
         if (std::ranges::any_of(active.companions, [session](const auto &companion) { return companion == session; })) return false;
     }
 
@@ -2568,6 +2622,10 @@ bool TabModel::enterWorkgroupWithReviewPrompt(TerminalSession *session, const QS
     ActiveWorkgroup active;
     active.main = session;
     active.name = name;
+    active.recipeRevision = recipe.value(QStringLiteral("revision")).toString();
+    active.mainToolbarItems = recipe.contains(QStringLiteral("mainToolbarItems"))
+        ? recipe.value(QStringLiteral("mainToolbarItems")).toStringList()
+        : QStringList{QStringLiteral("peer-switcher"), QStringLiteral("git-navigator"), QStringLiteral("clippings")};
     active.autoReviewWhenIdle = automaticReviewEnabled;
     active.autoSendClippingsWhenIdle = automaticClippingSendEnabled;
     active.mainWasBusy = session->isBusy();
@@ -2602,6 +2660,14 @@ bool TabModel::enterWorkgroupWithReviewPrompt(TerminalSession *session, const QS
         const auto mode = entry.value(QStringLiteral("mode")).toString();
         const bool waitForChanges = mode == QLatin1String("diff");
         const bool codeReview = mode == QLatin1String("code-review");
+        QStringList toolbarItems;
+        if (entry.contains(QStringLiteral("toolbarItems"))) {
+            toolbarItems = entry.value(QStringLiteral("toolbarItems")).toStringList();
+        } else {
+            toolbarItems = {QStringLiteral("git-navigator"), QStringLiteral("clippings")};
+            if (kind == QLatin1String("peer")) toolbarItems.prepend(QStringLiteral("peer-switcher"));
+            if (codeReview) toolbarItems.append(QStringLiteral("review-prompt"));
+        }
         const QString launchCommand = codeReview
             ? (startReviewOnIdle ? QString{} : WorkflowStore::workgroupReviewCommand(command, prompt, effectiveModel)) : command;
         LaunchRequest request;
@@ -2660,13 +2726,12 @@ bool TabModel::enterWorkgroupWithReviewPrompt(TerminalSession *session, const QS
         }
         handles.insert(id, created);
         m_workgroups.last().companions.append(created);
-        if (codeReview && automaticReviewEnabled) {
+        m_workgroups.last().sessionToolbarItems.append({created, toolbarItems});
+        if (codeReview) {
+            m_workgroups.last().reviewPeers.append({created, command});
             m_workgroups.last().reviewSession = created;
             m_workgroups.last().reviewCommand = command;
             m_workgroups.last().reviewModel = effectiveModel;
-        }
-        if (codeReview && automaticClippingSendEnabled) {
-            m_workgroups.last().reviewSession = created;
             m_workgroups.last().reviewWasBusy = created->isBusy();
         }
         if (kind == QLatin1String("peer") && !peerShortcut.isEmpty())

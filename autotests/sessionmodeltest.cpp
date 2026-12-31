@@ -125,6 +125,7 @@ private Q_SLOTS:
     void outputWatchNotificationProfileSettings();
     void workflowImportReview();
     void workgroupLifecycle();
+    void workgroupToolbarItemsPersistPerSession();
     void workgroupDiffWaitsForChanges();
     void workgroupGitNavigatorAndFileCommand();
     void workgroupAutomaticReviewStartsOnIdle();
@@ -853,6 +854,68 @@ void TabModelTest::workgroupLifecycle()
     const auto review = WorkflowStore::reviewImport(WorkflowStore::Kind::Workgroups, file);
     QVERIFY(review.value(QStringLiteral("valid")).toBool());
     QVERIFY(model.removeWorkgroupRecipe(name, revision));
+}
+
+void TabModelTest::workgroupToolbarItemsPersistPerSession()
+{
+    TerminalSettings settings;
+    settings.setDefaultPreset(m_shellPreset);
+    TerminalPresets presets{&settings};
+    TabModel model{&settings, &presets};
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    QVERIFY(model.launchTab({.directory = directory.path()}));
+    auto *main = model.currentSession();
+    QTRY_COMPARE(main->state(), Session::State::Running);
+
+    const auto name = QStringLiteral("Toolbar ") + QUuid::createUuid().toString(QUuid::WithoutBraces);
+    const auto markerPath = directory.filePath(QStringLiteral("review-prompts.txt"));
+    const auto cleanup = qScopeGuard([&] {
+        if (!model.activeWorkgroup(main).isEmpty()) model.exitWorkgroup(main);
+        const auto recipes = model.workgroupRecipes();
+        const auto recipe = std::find_if(recipes.cbegin(), recipes.cend(), [&](const QVariant &row) {
+            return row.toMap().value(QStringLiteral("name")).toString() == name;
+        });
+        if (recipe != recipes.cend())
+            model.removeWorkgroupRecipe(name, recipe->toMap().value(QStringLiteral("revision")).toString());
+    });
+
+    const QVariantMap peer{{QStringLiteral("kind"), QStringLiteral("peer")},
+        {QStringLiteral("id"), QStringLiteral("review")}, {QStringLiteral("name"), QStringLiteral("Review")},
+        {QStringLiteral("command"), QStringLiteral("printf %s \\(codeReviewPrompt) >> %1").arg(KShell::quoteArg(markerPath))},
+        {QStringLiteral("mode"), QStringLiteral("code-review")},
+        {QStringLiteral("toolbarItems"), QStringList{QStringLiteral("review-prompt"), QStringLiteral("clippings")}}};
+    const auto mainItems = QStringList{QStringLiteral("clippings"), QStringLiteral("spacer"), QStringLiteral("git-navigator")};
+    auto duplicateItemsPeer = peer;
+    duplicateItemsPeer.insert(QStringLiteral("toolbarItems"), QStringList{QStringLiteral("clippings"), QStringLiteral("clippings")});
+    QVERIFY(!model.saveWorkgroupRecipe(name + QStringLiteral(" invalid"), {duplicateItemsPeer}, {}, false, false, mainItems, true));
+    QVERIFY(model.saveWorkgroupRecipe(name, {peer}, {}, false, false, mainItems, true));
+
+    const auto recipes = model.workgroupRecipes();
+    const auto recipe = std::find_if(recipes.cbegin(), recipes.cend(), [&](const QVariant &row) {
+        return row.toMap().value(QStringLiteral("name")).toString() == name;
+    });
+    QVERIFY(recipe != recipes.cend());
+    QCOMPARE(recipe->toMap().value(QStringLiteral("mainToolbarItems")).toStringList(), mainItems);
+    const auto revision = recipe->toMap().value(QStringLiteral("revision")).toString();
+    QVERIFY(model.enterWorkgroupWithReviewPrompt(main, name, QStringLiteral("first"), {}, revision));
+    auto *peerSession = model.tabForSession(main)->paneForSession(main)->peerSessions().at(1).value<TerminalSession *>();
+    QVERIFY(peerSession);
+    QTRY_COMPARE(peerSession->state(), Session::State::Running);
+    QCOMPARE(model.workgroupToolbarItems(main), mainItems);
+    QCOMPARE(model.workgroupToolbarItems(peerSession),
+             QStringList({QStringLiteral("review-prompt"), QStringLiteral("clippings")}));
+    const auto readReviewPrompts = [&] {
+        QFile file(markerPath);
+        if (!file.open(QIODevice::ReadOnly)) return QByteArray{};
+        return file.readAll();
+    };
+    QTRY_COMPARE_WITH_TIMEOUT(readReviewPrompts(), QByteArrayLiteral("first"), 5000);
+    QTRY_VERIFY_WITH_TIMEOUT(!peerSession->isBusy(), 5000);
+    QVERIFY(model.enterWorkgroupWithReviewPrompt(main, name, QStringLiteral("second"), {}, revision));
+    QTRY_COMPARE_WITH_TIMEOUT(readReviewPrompts(), QByteArrayLiteral("firstsecond"), 5000);
+    QCOMPARE(model.sessionSnapshot().size(), 2);
+    QVERIFY(model.exitWorkgroup(main));
 }
 
 void TabModelTest::workgroupDiffWaitsForChanges()
