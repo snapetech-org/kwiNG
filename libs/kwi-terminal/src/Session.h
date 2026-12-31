@@ -348,8 +348,14 @@ class KWI_TERMINAL_EXPORT Session : public QObject
 public:
     struct OutputWatchHighlight {
         QString text;
+        QColor foreground;
         QColor background;
+        quint16 styleMask{};
+        quint16 styleFlags{};
+        bool overrideForeground{true};
+        bool overrideBackground{true};
         bool wholeLine{};
+        bool styleChange{};
     };
 
     struct OutputWatchLinkRegion {
@@ -535,6 +541,8 @@ public:
     void feed(const QByteArray &bytes);
     bool snapshot(GhosttyQt::Frame &frame);
     void addOutputWatchHighlight(const QString &text, const QColor &background, bool wholeLine);
+    void addOutputWatchStyle(const QString &text, const QColor &foreground, const QColor &background,
+        quint16 styleMask, quint16 styleFlags);
     Q_INVOKABLE void clearOutputWatchHighlights();
     [[nodiscard]] int outputWatchHighlightCount() const { return m_outputWatchHighlights.size(); }
     [[nodiscard]] QVector<GhosttyQt::CellHighlight> outputWatchHighlightRegions(const GhosttyQt::Frame &frame) const;

@@ -119,6 +119,10 @@ struct CellHighlight {
     QRegion cells; // Viewport cell coordinates.
     QColor foreground;
     QColor background;
+    quint16 styleMask{0};
+    quint16 styleFlags{0};
+    bool overrideForeground{true};
+    bool overrideBackground{true};
 
     bool operator==(const CellHighlight &) const = default;
 };

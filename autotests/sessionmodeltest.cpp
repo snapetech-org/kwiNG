@@ -1140,6 +1140,11 @@ void TabModelTest::outputRulePrivacyAndCooldown()
     QVERIFY(!session->validOutputWatchAction(QStringLiteral("make-hyperlink"),QStringLiteral("https://user:secret@errors.example/{1}"),{}));
     QVERIFY(session->validOutputWatchAction(QStringLiteral("annotate"),QStringLiteral("Review {0}"),{}));
     QVERIFY(!session->validOutputWatchAction(QStringLiteral("annotate"),{},{}));
+    QVERIFY(session->validOutputWatchAction(QStringLiteral("change-style"),QStringLiteral("fg=#ffbf69;bold=on;underline=off"),{}));
+    QVERIFY(!session->validOutputWatchAction(QStringLiteral("change-style"),{},{}));
+    QVERIFY(!session->validOutputWatchAction(QStringLiteral("change-style"),QStringLiteral("fg=#ffbf69;fg=#20252b"),{}));
+    QVERIFY(!session->validOutputWatchAction(QStringLiteral("change-style"),QStringLiteral("blink=on"),{}));
+    QVERIFY(!session->validOutputWatchAction(QStringLiteral("change-style"),QStringLiteral("fg=#ffbf69;bold={1}"),{}));
     QVERIFY(session->validOutputWatchAction(QStringLiteral("open-credential-vault"),QStringLiteral("Build account"),{}));
     QVERIFY(session->validOutputWatchAction(QStringLiteral("open-credential-vault"),{},{}));
     QVERIFY(!session->validOutputWatchAction(QStringLiteral("open-credential-vault"),QStringLiteral("Account {1}"),{}));
@@ -1148,6 +1153,10 @@ void TabModelTest::outputRulePrivacyAndCooldown()
         QStringLiteral("any"),false,QStringLiteral("annotate"),QStringLiteral("Review {0}"),{},false));
     QVERIFY(!session->addConfiguredEventOutputRule(QStringLiteral("Invalid event annotation"),QStringLiteral("bell"),{},false,
         QStringLiteral("annotate"),QStringLiteral("Review {0}"),{},false));
+    QVERIFY(!session->addConfiguredComposedOutputRule(QStringLiteral("Invalid composed style"),{QStringLiteral("build")},
+        QStringLiteral("any"),false,QStringLiteral("change-style"),QStringLiteral("bold=on"),{},false));
+    QVERIFY(!session->addConfiguredEventOutputRule(QStringLiteral("Invalid event style"),QStringLiteral("bell"),{},false,
+        QStringLiteral("change-style"),QStringLiteral("bold=on"),{},false));
     QVERIFY(!session->addConfiguredComposedOutputRule(QStringLiteral("Invalid composed vault"),{QStringLiteral("password")},
         QStringLiteral("any"),false,QStringLiteral("open-credential-vault"),{}, {},false));
     QVERIFY(!session->addConfiguredEventOutputRule(QStringLiteral("Invalid event vault"),QStringLiteral("bell"),{},false,
@@ -1283,11 +1292,13 @@ void TabModelTest::outputRulePrivacyAndCooldown()
         QStringLiteral("highlight-line"),QStringLiteral("#75c9ff"),{},false));
     QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Link matched line"),actionPattern,false,
         QStringLiteral("make-hyperlink"),QStringLiteral("https://errors.example/build/{1}"),{},false));
+    QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Restyle matched text"),actionPattern,false,
+        QStringLiteral("change-style"),QStringLiteral("fg=#ffbf69;bg=#20252b;bold=on;italic=off;underline=on;strike=off"),{},false));
     QSignalSpy vaultRequests(&model,&TabModel::outputWatchCredentialVaultRequested);
     QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Open credential vault"),actionPattern,false,
         QStringLiteral("open-credential-vault"),QStringLiteral("Build account"),{},false));
     session->feed("build error: 504\r\n");
-    QCOMPARE(session->outputWatchHighlightCount(),2);
+    QCOMPARE(session->outputWatchHighlightCount(),3);
     QCOMPARE(session->outputWatchLinkCount(),1);
     QCOMPARE(vaultRequests.size(),1);
     QCOMPARE(vaultRequests.first().at(0).value<TerminalSession *>(),session);
@@ -1296,9 +1307,21 @@ void TabModelTest::outputRulePrivacyAndCooldown()
     QVERIFY(session->snapshot(highlightFrame));
     QVERIFY(!session->outputWatchLinkRegions(highlightFrame).isEmpty());
     const auto highlights=session->outputWatchHighlightRegions(highlightFrame);
-    QCOMPARE(highlights.size(),2);
+    QCOMPARE(highlights.size(),3);
     QVERIFY(!highlights.at(0).cells.isEmpty());
     QVERIFY(!highlights.at(1).cells.isEmpty());
+    QVERIFY(!highlights.at(2).cells.isEmpty());
+    QCOMPARE(highlights.at(2).foreground,QColor(QStringLiteral("#ffbf69")));
+    QCOMPARE(highlights.at(2).background,QColor(QStringLiteral("#20252b")));
+    QVERIFY(highlights.at(2).overrideForeground);
+    QVERIFY(highlights.at(2).overrideBackground);
+    QVERIFY(highlights.at(2).styleMask & GhosttyQt::BoldFont);
+    QVERIFY(highlights.at(2).styleFlags & GhosttyQt::BoldFont);
+    QVERIFY(highlights.at(2).styleMask & GhosttyQt::Italic);
+    QVERIFY(!(highlights.at(2).styleFlags & GhosttyQt::Italic));
+    QVERIFY(highlights.at(2).styleMask & GhosttyQt::Underline);
+    QVERIFY(highlights.at(2).styleMask & GhosttyQt::Strike);
+    QVERIFY(!(highlights.at(2).styleFlags & GhosttyQt::Strike));
     QVERIFY(highlights.at(1).cells.boundingRect().width()>=highlights.at(0).cells.boundingRect().width());
     GhosttyQt::Frame wrappedHighlightFrame;
     wrappedHighlightFrame.columns=10;
@@ -1317,7 +1340,7 @@ void TabModelTest::outputRulePrivacyAndCooldown()
         wrappedHighlightFrame.rowWrapped.append(rowIndex==0);
     }
     const auto wrappedHighlights=session->outputWatchHighlightRegions(wrappedHighlightFrame);
-    QCOMPARE(wrappedHighlights.size(),2);
+    QCOMPARE(wrappedHighlights.size(),3);
     const auto wrappedLinks=session->outputWatchLinkRegions(wrappedHighlightFrame);
     QCOMPARE(wrappedLinks.size(),1);
     QCOMPARE(wrappedLinks.first().url,QUrl(QStringLiteral("https://errors.example/build/504")));
@@ -1328,6 +1351,7 @@ void TabModelTest::outputRulePrivacyAndCooldown()
     };
     QCOMPARE(regionArea(wrappedHighlights.at(0).cells),16);
     QCOMPARE(regionArea(wrappedHighlights.at(1).cells),wrappedLine.size());
+    QCOMPARE(regionArea(wrappedHighlights.at(2).cells),int(QStringLiteral("build error: 504").size()));
     QCOMPARE(regionArea(wrappedLinks.first().cells),int(QStringLiteral("build error: 503").size()));
     QVERIFY(session->removeOutputWatchDraft(session->outputWatchDrafts().first().toMap().value(QStringLiteral("id")).toString()));
     QVERIFY(session->outputWatchDrafts().isEmpty());

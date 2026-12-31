@@ -67,6 +67,7 @@ Controls.Dialog {
         { label: KI18n.i18nc("@item", "Prepare text for reviewed insertion"), value: "review-send-text" },
         { label: KI18n.i18nc("@item", "Make matched text a link"), value: "make-hyperlink" },
         { label: KI18n.i18nc("@item", "Annotate matched output"), value: "annotate" },
+        { label: KI18n.i18nc("@item", "Change matched text style"), value: "change-style" },
         { label: KI18n.i18nc("@item", "Open credential vault"), value: "open-credential-vault" }
     ]
     modal: true
@@ -100,7 +101,7 @@ Controls.Dialog {
         if (!target || !target.validOutputWatchAction(actionMode.currentValue, actionValue.text, variableNameField.text)) return false;
         if ((actionMode.currentValue === "highlight-text" || actionMode.currentValue === "highlight-line"
                 || actionMode.currentValue === "make-hyperlink" || actionMode.currentValue === "annotate"
-                || actionMode.currentValue === "open-credential-vault")
+                || actionMode.currentValue === "open-credential-vault" || actionMode.currentValue === "change-style")
             && (!regexMode || eventMode)) return false;
         return !eventMode || eventTypeField.currentValue !== "session-ended" || actionMode.currentValue === "notify";
     }
@@ -122,7 +123,8 @@ Controls.Dialog {
             return actionMode.currentValue === "highlight-text" || actionMode.currentValue === "highlight-line"
                     || actionMode.currentValue === "make-hyperlink"
                     || actionMode.currentValue === "annotate" || actionMode.currentValue === "open-credential-vault"
-                ? KI18n.i18nc("@info:accessibility", "Highlight, hyperlink, annotation and credential-vault actions require a regular expression text watch with a valid action value.")
+                    || actionMode.currentValue === "change-style"
+                ? KI18n.i18nc("@info:accessibility", "Highlight, hyperlink, annotation, style and credential-vault actions require a regular expression text watch with a valid action value.")
                 : KI18n.i18nc("@info:accessibility", "Check the action template and variable name.");
         if (actionMode.currentValue === "capture-output" && !eventMode && !regexMode)
             return KI18n.i18nc("@info:accessibility", "Capture requires a regular expression or session event watch.");
@@ -364,7 +366,7 @@ Controls.Dialog {
         Controls.Label {
             Layout.fillWidth: true
             wrapMode: Text.WordWrap
-            text: KI18n.i18nc("@info", "Watch literal phrases in new incoming bytes, use a bounded regular expression at line end or immediately as it matches, or react to session events: prompts, tracked command completion or failure, custom OSC identifiers and DCS/APC/PM/SOS strings, directory and SSH identity changes, foreground jobs, long-running commands, idle and resumed activity, bells, notifications, progress, kwiNG session variables, iTerm OSC 1337 SetUserVar updates, and session end. Regex watches can be gated to an exact foreground job name, matched without case sensitivity. Event data can be filtered with a bounded regular expression; custom OSC filters match the identifier and expose payload as {1}. Control-string filters match a family-prefixed sequence such as DCS:q;item and expose family as {0} and payload as {1}. Long-running filters use seconds and can add a command-name regex after a semicolon. Idle and command thresholds use seconds. Adding a prompt, command or long-running-command watch starts metadata-only command tracking; shell marks must still be available. Session-ended watches can notify only. Rules can notify, ring the terminal bell, set a pane title, tab status or color, create a named mark, highlight matched text or its visible line, make matched text a safe HTTP or HTTPS link, annotate a matched line with a note, open the credential vault with an optional saved label, set a session variable, capture output, or prepare text for review. The vault action opens the existing review flow; the user must make the pane private and confirm the target before a credential is pasted. Prepared text stays in this pane until you inspect it and explicitly insert it into the current terminal input without sending Enter. Captures, annotations, highlights, links and pending text are bounded and clear on private mode or session end. Recipes store definitions only, never sampled output.")
+            text: KI18n.i18nc("@info", "Watch literal phrases in new incoming bytes, use a bounded regular expression at line end or immediately as it matches, or react to session events: prompts, tracked command completion or failure, custom OSC identifiers and DCS/APC/PM/SOS strings, directory and SSH identity changes, foreground jobs, long-running commands, idle and resumed activity, bells, notifications, progress, kwiNG session variables, iTerm OSC 1337 SetUserVar updates, and session end. Regex watches can be gated to an exact foreground job name, matched without case sensitivity. Event data can be filtered with a bounded regular expression; custom OSC filters match the identifier and expose payload as {1}. Control-string filters match a family-prefixed sequence such as DCS:q;item and expose family as {0} and payload as {1}. Long-running filters use seconds and can add a command-name regex after a semicolon. Idle and command thresholds use seconds. Adding a prompt, command or long-running-command watch starts metadata-only command tracking; shell marks must still be available. Session-ended watches can notify only. Rules can notify, ring the terminal bell, set a pane title, tab status or color, create a named mark, highlight matched text or its visible line, change matched text foreground/background and bold/italic/underline/strike style with a bounded `fg=#rrggbb;bg=#rrggbb;bold=on;italic=off` definition, make matched text a safe HTTP or HTTPS link, annotate a matched line with a note, open the credential vault with an optional static saved label, set a session variable, capture output, or prepare text for review. The vault action opens the pane that matched and fixes the target; the pane must be private and the user still confirms the authenticated paste. Prepared text stays in this pane until you inspect it and explicitly insert it into the current terminal input without sending Enter. Captures, annotations, highlights, text styles, links and pending text are bounded and clear on private mode or session end. Recipes store definitions only, never sampled output.")
         }
         Controls.ScrollView {
             Layout.fillWidth: true
@@ -401,6 +403,7 @@ Controls.Dialog {
                                 : ruleItem.modelData.action === "highlight-line" ? KI18n.i18nc("@info", "Highlight matched line")
                                 : ruleItem.modelData.action === "make-hyperlink" ? KI18n.i18nc("@info", "Make matched text a link")
                                 : ruleItem.modelData.action === "annotate" ? KI18n.i18nc("@info", "Annotate matched output")
+                                : ruleItem.modelData.action === "change-style" ? KI18n.i18nc("@info", "Change matched text style")
                                 : ruleItem.modelData.action === "open-credential-vault" ? KI18n.i18nc("@info", "Open credential vault")
                                 : ruleItem.modelData.action === "set-variable" ? KI18n.i18nc("@info", "Set variable %1", ruleItem.modelData.variableName)
                                 : ruleItem.modelData.action === "capture-output" ? KI18n.i18nc("@info", "Capture matching line or event data")
@@ -507,7 +510,7 @@ Controls.Dialog {
             }
             Controls.Button {
                 objectName: "outputWatchClearHighlights"
-                text: KI18n.i18nc("@action:button", "Clear highlights")
+                text: KI18n.i18nc("@action:button", "Clear highlights and text styles")
                 enabled: !!dialog.target && dialog.target.outputWatchHighlightCount > 0
                 onClicked: dialog.target.clearOutputWatchHighlights()
             }
@@ -835,6 +838,9 @@ Controls.Dialog {
                 } else if (currentValue === "annotate") {
                     actionValue.text = "Review match {0}";
                     variableNameField.clear();
+                } else if (currentValue === "change-style") {
+                    actionValue.text = "fg=#ffbf69;bold=on";
+                    variableNameField.clear();
                 } else if (currentValue === "open-credential-vault") {
                     actionValue.clear();
                     variableNameField.clear();
@@ -857,7 +863,7 @@ Controls.Dialog {
             objectName: "outputWatchActionTemplate"
             visible: actionMode.currentValue !== "capture-output" && actionMode.currentValue !== "ring-bell"
             Layout.fillWidth: true
-            maximumLength: 1024
+            maximumLength: actionMode.currentValue === "change-style" ? 256 : 1024
             placeholderText: actionMode.currentValue === "notify" ? KI18n.i18nc("@info:placeholder", "Optional notification body template")
                 : actionMode.currentValue === "set-mark" ? KI18n.i18nc("@info:placeholder", "Optional mark note template")
                 : actionMode.currentValue === "set-title" ? KI18n.i18nc("@info:placeholder", "Title template, such as Build {1}")
@@ -867,6 +873,7 @@ Controls.Dialog {
                     ? KI18n.i18nc("@info:placeholder", "Highlight color, for example #ffd166")
                 : actionMode.currentValue === "make-hyperlink" ? KI18n.i18nc("@info:placeholder", "HTTP(S) URL template, such as https://docs.example/build/{1}")
                 : actionMode.currentValue === "annotate" ? KI18n.i18nc("@info:placeholder", "Note template saved with the matched line")
+                : actionMode.currentValue === "change-style" ? KI18n.i18nc("@info:placeholder", "Style: fg=#ffbf69;bg=#20252b;bold=on;italic=off;underline=on;strike=off")
                 : actionMode.currentValue === "open-credential-vault" ? KI18n.i18nc("@info:placeholder", "Optional exact saved credential label")
                 : actionMode.currentValue === "review-send-text" ? KI18n.i18nc("@info:placeholder", "Text template; it will be shown for review before insertion")
                 : KI18n.i18nc("@info:placeholder", "Variable value template")

@@ -862,10 +862,17 @@ public:
             for (const QRect &match : highlight.cells) {
                 for (int column{match.left()}; column <= match.right(); ++column) {
                     auto &cell = cells[column];
-                    cell.foreground = highlight.foreground.rgb();
-                    cell.background = highlight.background.rgb();
-                    cell.underlineColor = highlight.foreground.rgb();
-                    cell.defaultBackground = false;
+                    if (highlight.overrideForeground) {
+                        cell.foreground = highlight.foreground.rgb();
+                        cell.underlineColor = highlight.foreground.rgb();
+                    }
+                    if (highlight.overrideBackground) {
+                        cell.background = highlight.background.rgb();
+                        cell.defaultBackground = false;
+                    }
+                    cell.flags = quint16((cell.flags & quint16(~highlight.styleMask))
+                        | (highlight.styleFlags & highlight.styleMask));
+                    if (highlight.styleMask & Underline) cell.underline = 0;
                 }
             }
         }
@@ -1400,7 +1407,8 @@ void TerminalNode::prepare(const Frame &frame, const Options &options)
         for (const auto &highlight : options.outputHighlights) {
             auto cells = highlight.cells.intersected(rowRect).translated(0, -y);
             if (cells.isEmpty()) continue;
-            highlights.append({std::move(cells), highlight.foreground, highlight.background});
+            highlights.append({std::move(cells), highlight.foreground, highlight.background, highlight.styleMask,
+                highlight.styleFlags, highlight.overrideForeground, highlight.overrideBackground});
         }
         const QRegion link{options.hoveredLink.isEmpty() ? QRegion{} : options.hoveredLink.intersected(rowRect).translated(0, -y)};
 

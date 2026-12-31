@@ -88,7 +88,7 @@ std::optional<QJsonObject> watchRecipe(const QString &value)
         const auto actionType = action.value(QStringLiteral("type")).toString();
         if ((actionType == QStringLiteral("highlight-text") || actionType == QStringLiteral("highlight-line")
                 || actionType == QStringLiteral("make-hyperlink") || actionType == QStringLiteral("annotate")
-                || actionType == QStringLiteral("open-credential-vault"))
+                || actionType == QStringLiteral("open-credential-vault") || actionType == QStringLiteral("change-style"))
             && object.value(QStringLiteral("matchType")).toString() != QStringLiteral("regex")) return std::nullopt;
         if (actionType == QStringLiteral("capture-output")
             && object.value(QStringLiteral("matchType")).toString() != QStringLiteral("regex")
@@ -1242,6 +1242,40 @@ bool validWatchConditions(const QStringList &phrases,const QString &mode)
     }
     return true;
 }
+
+std::optional<OutputWatchStyle> parseOutputWatchStyle(const QString &value)
+{
+    if (value.isEmpty() || value.size() > 256) return std::nullopt;
+    OutputWatchStyle style;
+    QSet<QString> seen;
+    for (const auto &part : value.split(QLatin1Char(';'), Qt::KeepEmptyParts)) {
+        const auto pair = part.split(QLatin1Char('='), Qt::KeepEmptyParts);
+        if (pair.size() != 2) return std::nullopt;
+        const auto key = pair.at(0).trimmed().toLower();
+        const auto field = pair.at(1).trimmed();
+        if (key.isEmpty() || field.isEmpty() || seen.contains(key)) return std::nullopt;
+        seen.insert(key);
+        if (key == QLatin1String("fg") || key == QLatin1String("bg")) {
+            static const QRegularExpression colorPattern(QStringLiteral("^#[0-9A-Fa-f]{6}$"));
+            if (!colorPattern.match(field).hasMatch()) return std::nullopt;
+            const QColor color(field);
+            if (!color.isValid()) return std::nullopt;
+            if (key == QLatin1String("fg")) style.foreground = color;
+            else style.background = color;
+            continue;
+        }
+        if (key != QLatin1String("bold") && key != QLatin1String("italic")
+            && key != QLatin1String("underline") && key != QLatin1String("strike")) return std::nullopt;
+        if (field != QLatin1String("on") && field != QLatin1String("off")) return std::nullopt;
+        const bool enabled = field == QLatin1String("on");
+        if (key == QLatin1String("bold")) style.bold = enabled;
+        else if (key == QLatin1String("italic")) style.italic = enabled;
+        else if (key == QLatin1String("underline")) style.underline = enabled;
+        else style.strike = enabled;
+    }
+    return seen.isEmpty() ? std::nullopt : std::optional<OutputWatchStyle>(style);
+}
+
 bool validWatchAction(const QString &action,const QString &valueTemplate,const QString &variableName)
 {
     if(valueTemplate.size()>1024||!validText(valueTemplate)
@@ -1268,6 +1302,7 @@ bool validWatchAction(const QString &action,const QString &valueTemplate,const Q
             &&!url.host().isEmpty()&&url.userInfo().isEmpty();
     }
     if(action==QStringLiteral("annotate"))return !valueTemplate.isEmpty()&&variableName.isEmpty();
+    if(action==QStringLiteral("change-style"))return variableName.isEmpty()&&parseOutputWatchStyle(valueTemplate).has_value();
     if(action==QStringLiteral("open-credential-vault"))return variableName.isEmpty()
         &&(valueTemplate.isEmpty()||(valueTemplate.size()<=80&&validName(valueTemplate)
             &&!valueTemplate.contains(QLatin1Char('{'))&&!valueTemplate.contains(QLatin1Char('}'))));
@@ -1319,7 +1354,7 @@ bool saveComposedWatchRecipe(const QString &name,const QStringList &phrases,cons
     const QString &action,const QString &valueTemplate,const QString &variableName,bool stopProcessing,const QString &revision)
 {
     if(!validWatchConditions(phrases,mode)||action==QStringLiteral("capture-output")
-       ||action==QStringLiteral("make-hyperlink")||action==QStringLiteral("annotate")
+       ||action==QStringLiteral("make-hyperlink")||action==QStringLiteral("annotate")||action==QStringLiteral("change-style")
        ||action==QStringLiteral("open-credential-vault")
        ||action==QStringLiteral("highlight-text")||action==QStringLiteral("highlight-line"))return false;
     if(!validWatchAction(action,valueTemplate,variableName))return false;
@@ -1364,7 +1399,7 @@ bool saveEventWatchRecipe(const QString &name,const QString &eventType,const QSt
 {
     if(!validWatchEvent(eventType,eventFilter)||!validWatchAction(action,valueTemplate,variableName)
        ||action==QStringLiteral("highlight-text")||action==QStringLiteral("highlight-line")
-       ||action==QStringLiteral("make-hyperlink")||action==QStringLiteral("annotate")
+       ||action==QStringLiteral("make-hyperlink")||action==QStringLiteral("annotate")||action==QStringLiteral("change-style")
        ||action==QStringLiteral("open-credential-vault")
        ||(eventType==QStringLiteral("session-ended")&&action!=QStringLiteral("notify")))return false;
     const QJsonObject actionObject{{QStringLiteral("type"),action},{QStringLiteral("valueTemplate"),valueTemplate},

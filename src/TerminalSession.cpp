@@ -854,7 +854,7 @@ bool TerminalSession::addConfiguredComposedOutputRule(const QString &name,const 
     if(privatePane() || state()!=State::Running || m_outputRules.size()>=8 ||
        !WorkflowStore::validName(name) || !WorkflowStore::validWatchConditions(terms,mode)
        ||!WorkflowStore::validWatchAction(action,valueTemplate,variableName)||action==QStringLiteral("capture-output")
-       ||action==QStringLiteral("make-hyperlink")||action==QStringLiteral("annotate")
+       ||action==QStringLiteral("make-hyperlink")||action==QStringLiteral("annotate")||action==QStringLiteral("change-style")
        ||action==QStringLiteral("open-credential-vault")
        ||action==QStringLiteral("highlight-text")||action==QStringLiteral("highlight-line"))return false;
     m_outputRules.append(OutputRule{.id=QUuid::createUuid().toString(QUuid::WithoutBraces),.name=name,
@@ -876,6 +876,7 @@ bool TerminalSession::addConfiguredEventOutputRule(const QString &name, const QS
         || !WorkflowStore::validWatchAction(action, valueTemplate, variableName)
         || action == QStringLiteral("make-hyperlink")
         || action == QStringLiteral("annotate")
+        || action == QStringLiteral("change-style")
         || action == QStringLiteral("open-credential-vault")
         || action == QStringLiteral("highlight-text") || action == QStringLiteral("highlight-line")
         || (eventType == QStringLiteral("session-ended") && action != QStringLiteral("notify"))) {
@@ -1136,6 +1137,23 @@ void TerminalSession::matchOutputRules(const QByteArray &bytes)
             queueOutputWatchDraft(rule.name,expandOutputWatchTemplate(rule.valueTemplate,captures,1024));
         }else if(rule.action==QStringLiteral("highlight-text")||rule.action==QStringLiteral("highlight-line")){
             addOutputWatchHighlight(captures.value(0),QColor(rule.valueTemplate),rule.action==QStringLiteral("highlight-line"));
+        }else if(rule.action==QStringLiteral("change-style")){
+            const auto style = WorkflowStore::parseOutputWatchStyle(rule.valueTemplate);
+            if (!style) return;
+            quint16 styleMask = 0;
+            quint16 styleFlags = 0;
+            const auto setFlag = [&](const std::optional<bool> &enabled, GhosttyQt::CellFlag flag) {
+                if (!enabled) return;
+                const auto value = quint16(flag);
+                styleMask |= value;
+                if (*enabled) styleFlags |= value;
+            };
+            setFlag(style->bold, GhosttyQt::BoldFont);
+            setFlag(style->italic, GhosttyQt::Italic);
+            setFlag(style->underline, GhosttyQt::Underline);
+            setFlag(style->strike, GhosttyQt::Strike);
+            addOutputWatchStyle(captures.value(0), style->foreground.value_or(QColor{}),
+                style->background.value_or(QColor{}), styleMask, styleFlags);
         }else if(rule.action==QStringLiteral("make-hyperlink")){
             const QUrl url(expandOutputWatchTemplate(rule.valueTemplate,captures,2048),QUrl::StrictMode);
             addOutputWatchLink(captures.value(0),url);

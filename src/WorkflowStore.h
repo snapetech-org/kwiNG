@@ -4,6 +4,7 @@
 #pragma once
 #include <optional>
 
+#include <QColor>
 #include <QString>
 #include <QByteArray>
 #include <QStringList>
@@ -13,6 +14,15 @@
 
 namespace Kwi::WorkflowStore
 {
+struct OutputWatchStyle {
+    std::optional<QColor> foreground;
+    std::optional<QColor> background;
+    std::optional<bool> bold;
+    std::optional<bool> italic;
+    std::optional<bool> underline;
+    std::optional<bool> strike;
+};
+
 // Store only user-authored text and explicit SSH destinations. No credentials,
 // input history or automatically captured terminal output enter this store.
 enum class Kind { Snippets, Hosts, SerialProfiles, OutputWatchRecipes, MacroRecipes };
@@ -35,6 +45,7 @@ constexpr qsizetype MaxText = 16384;
 [[nodiscard]] bool validWatchPattern(const QString &pattern);
 [[nodiscard]] bool validWatchJobFilter(const QString &jobName);
 [[nodiscard]] bool validWatchConditions(const QStringList &phrases, const QString &mode);
+[[nodiscard]] std::optional<OutputWatchStyle> parseOutputWatchStyle(const QString &value);
 [[nodiscard]] bool validWatchAction(const QString &action, const QString &valueTemplate, const QString &variableName);
 [[nodiscard]] bool validWatchEvent(const QString &eventType, const QString &eventFilter);
 [[nodiscard]] bool saveComposedWatchRecipe(const QString &name, const QStringList &phrases, const QString &mode, bool repeat, const QString &revision);

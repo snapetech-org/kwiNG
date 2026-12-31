@@ -820,10 +820,29 @@ void Session::addOutputWatchHighlight(const QString &text, const QColor &backgro
     if (text.isEmpty() || text.size() > 512 || !background.isValid()) return;
     const auto existing = std::find_if(m_outputWatchHighlights.begin(), m_outputWatchHighlights.end(),
         [&](const OutputWatchHighlight &highlight) {
-            return highlight.text == text && highlight.wholeLine == wholeLine && highlight.background == background;
+            return !highlight.styleChange && highlight.text == text && highlight.wholeLine == wholeLine
+                && highlight.background == background;
         });
     if (existing != m_outputWatchHighlights.end()) m_outputWatchHighlights.erase(existing);
-    m_outputWatchHighlights.append({text, background, wholeLine});
+    m_outputWatchHighlights.append({.text = text, .background = background, .overrideForeground = true,
+        .overrideBackground = true, .wholeLine = wholeLine});
+    while (m_outputWatchHighlights.size() > 16) m_outputWatchHighlights.removeFirst();
+    Q_EMIT m_events.frameChanged();
+    Q_EMIT outputWatchHighlightsChanged();
+}
+
+void Session::addOutputWatchStyle(const QString &text, const QColor &foreground, const QColor &background,
+    quint16 styleMask, quint16 styleFlags)
+{
+    if (text.isEmpty() || text.size() > 512 || (foreground.isValid() && foreground.alpha() != 255)
+        || (background.isValid() && background.alpha() != 255)
+        || (!foreground.isValid() && !background.isValid() && styleMask == 0)) return;
+    const auto existing = std::find_if(m_outputWatchHighlights.begin(), m_outputWatchHighlights.end(),
+        [&](const OutputWatchHighlight &highlight) { return highlight.styleChange && highlight.text == text; });
+    if (existing != m_outputWatchHighlights.end()) m_outputWatchHighlights.erase(existing);
+    m_outputWatchHighlights.append({.text = text, .foreground = foreground, .background = background,
+        .styleMask = styleMask, .styleFlags = styleFlags, .overrideForeground = foreground.isValid(),
+        .overrideBackground = background.isValid(), .wholeLine = false, .styleChange = true});
     while (m_outputWatchHighlights.size() > 16) m_outputWatchHighlights.removeFirst();
     Q_EMIT m_events.frameChanged();
     Q_EMIT outputWatchHighlightsChanged();
@@ -844,8 +863,15 @@ QVector<GhosttyQt::CellHighlight> Session::outputWatchHighlightRegions(const Gho
     result.reserve(m_outputWatchHighlights.size());
     for (const auto &highlight : m_outputWatchHighlights) {
         GhosttyQt::CellHighlight region;
+        region.foreground = highlight.foreground;
         region.background = highlight.background;
-        region.foreground = highlight.background.lightnessF() > 0.5 ? QColor(Qt::black) : QColor(Qt::white);
+        if (!highlight.styleChange) {
+            region.foreground = highlight.background.lightnessF() > 0.5 ? QColor(Qt::black) : QColor(Qt::white);
+        }
+        region.styleMask = highlight.styleMask;
+        region.styleFlags = highlight.styleFlags;
+        region.overrideForeground = highlight.overrideForeground;
+        region.overrideBackground = highlight.overrideBackground;
         QString logicalLine;
         QVector<QRect> characterCells;
         const auto finishLine = [&] {

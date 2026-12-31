@@ -121,7 +121,7 @@ See [Workspace tools](workspace-tools.md) for usage. The separate [desktop autom
 | K38 | Legacy consoles | Explicitly confirmed unencrypted Telnet via installed client | Legacy character encodings, other protocols and client interoperability tests. |
 | K39 | Group input | Reviewed local idle-shell one-line paste without Enter; second-confirmation command submission with fresh recipient revisions and per-target rechecks | Explicit remote allowlist and isolated live keyboard broadcast with pause, exclusions and emergency stop. |
 | K40 | Automation/API | Stable pane IDs and CLI launch; versioned D-Bus capability discovery and revisioned session snapshots; typed focus outcomes; versioned JSON CLI list/focus/watch over D-Bus and per-user native activation; subscribable revisioned snapshot-change events over both transports with disconnect-to-unsubscribe; private-pane omission; headless transport fixtures | Per-operation grants, request cancellation, embedding parity and Windows/macOS platform qualification. |
-| K41 | Rules/macros | Bounded literal/regex output rules, dry run, repeat cooldown, reviewed persistent recipes, priority ordering; Instant regex matching before newline and optional case-insensitive exact foreground-job gate; prompt, command, directory, SSH identity, foreground-job, command-name-filtered long-running, idle/activity, bell, notification, progress, app-variable, OSC and bounded DCS/APC/PM/SOS string event watches; templated notification/title/tab-status/tab-color/bell/named-mark/session-variable/capture actions; reviewable notes attached to exact regex matches; screen-aware text and visible-line highlights for regex watches; screen-aware regex hyperlinks with bounded HTTP(S) destinations and explicit link activation; regex-triggered credential-vault opening with an optional exact saved label and existing private-pane/review gates; bounded reviewed-text queue with explicit no-Enter insertion; revision-bound captured-output file export; event-scoped Stop Processing | Other shell-variable protocols, event-filter refinements, remaining competitor actions and platform qualification. |
+| K41 | Rules/macros | Bounded literal/regex output rules, dry run, repeat cooldown, reviewed persistent recipes, priority ordering; Instant regex matching before newline and optional case-insensitive exact foreground-job gate; prompt, command, directory, SSH identity, foreground-job, command-name-filtered long-running, idle/activity, bell, notification, progress, app-variable, OSC and bounded DCS/APC/PM/SOS string event watches; templated notification/title/tab-status/tab-color/bell/named-mark/session-variable/capture actions; reviewable notes attached to exact regex matches; screen-aware text and visible-line highlights for regex watches; screen-aware regex hyperlinks with bounded HTTP(S) destinations and explicit link activation; regex-triggered credential-vault opening with an optional exact saved label and existing private-pane/review gates; screen-aware regex text style changes with bounded foreground/background colors and bold/italic/underline/strike attributes; bounded reviewed-text queue with explicit no-Enter insertion; revision-bound captured-output file export; event-scoped Stop Processing | Other shell-variable protocols, event-filter refinements, remaining competitor actions and platform qualification. |
 | K42 | Server tools | Local overview and authenticated read-only remote Linux system snapshot with opt-in periodic refresh/process names | Remote OS/platform coverage, process/log/container provider views and reviewed actionable handoffs. |
 | K43 | Dev/project tools | Git worktree discovery, exact worktree shell/file manager and installed IDE handoff; read-only GitHub issues/PR and GitLab issue discovery via authenticated CLI | IDE extension bridge, richer task/resource adapters and real account qualification. |
 | K44 | Extensions | Version 1 declarative JSON actions; reviewed install/update/remove, revision-bound copy-only draft or HTTPS handoff | General extension SDK, signed distribution and sandboxed capability expansion. |
@@ -443,8 +443,10 @@ Actual serial hardware qualification remains separate.
 The output-watch editor saves revision-checked definitions for literal,
 composed-term, bounded regex and session-event watches. One-shot or repeating
 watches can run notification, pane-title, tab-status/color, bell, named-mark,
-session-variable, capture-output, reviewed-text or open-credential-vault
-actions. The vault action is regex-only and accepts an optional static exact
+session-variable, capture-output, reviewed-text, open-credential-vault or
+change-style actions. Style changes are regex-only, follow visible cells and
+accept a 256-character grammar of `fg=#rrggbb`, `bg=#rrggbb` and bold/italic/
+underline/strike `on` or `off` attributes. The vault action is regex-only and accepts an optional static exact
 saved label. It activates the matching pane and opens the existing credential
 review flow; the target remains fixed, the pane must be private, and paste
 requires the existing authentication and explicit review steps. Recipe values include
@@ -454,8 +456,8 @@ does not arm it. Active watches can be reordered; Stop Processing suppresses
 lower-priority actions for the same event or incoming output batch. Regex
 substitutions are bounded and flattened. Captures can be copied, reviewed for
 no-Enter insertion or exported as a revision-checked local snapshot. Private
-mode and session end clear runtime variables, captures, prepared text and
-watch-set title/status/color. Other shell-variable protocols, the rest of
+mode and session end clear runtime variables, captures, prepared text, text
+styles, highlights, links and watch-set title/status/color. Other shell-variable protocols, the rest of
 iTerm2's action catalog and safe command/coprocess integration remain open.
 
 ### Structured retained-output and selection export
