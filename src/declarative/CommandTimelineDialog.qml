@@ -306,7 +306,7 @@ Controls.Dialog {
                         const searchable = (row.command + " " + row.label + " " + (row.directory ?? "") + " "
                             + (row.remoteDirectory ?? "") + " "
                             + (row.sshUser ?? "") + " " + (row.sshHost ?? "")).toLowerCase();
-                        const currentDirectory = dialog.session?.workingDirectory ?? "";
+                        const currentDirectory = dialog.session?.commandHistoryDirectory ?? "";
                         const currentRemoteDirectory = dialog.session?.remoteWorkingDirectoryUrl ?? "";
                         const currentUser = dialog.session?.sshUserName ?? "";
                         const currentHost = dialog.session?.sshHostName ?? "";

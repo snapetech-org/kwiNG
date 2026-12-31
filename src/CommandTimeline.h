@@ -33,6 +33,8 @@ public:
     [[nodiscard]] bool enabled() const { return m_enabled; }
     [[nodiscard]] bool captureOutput() const { return m_capture; }
     [[nodiscard]] bool captureCommandText() const { return m_captureCommandText; }
+    [[nodiscard]] QString localDirectory() const { return m_observedLocalDirectory; }
+    [[nodiscard]] bool hasLocalDirectoryReport() const { return m_hasLocalDirectoryReport; }
     const TerminalContext &context() const { return m_context; }
     void resetContext();
     bool setLocalBoundary(bool value)
@@ -84,9 +86,10 @@ private:
     QString m_pendingCommand;
     QString m_pendingPromptKind, m_pendingShellId;
     QString m_observedDirectoryUrl;
+    QString m_observedLocalDirectory;
     QStringList m_pendingPromptKinds;
     bool m_overflow{}, m_seenPrompt{}, m_enabled{}, m_capture{}, m_captureCommandText{};
-    bool m_remoteSsh{};
+    bool m_remoteSsh{}, m_hasLocalDirectoryReport{};
     bool m_pendingCommandCaptured{}, m_pendingCommandTruncated{};
     bool m_otherOverflow{}, m_captureOtherString{};
 };

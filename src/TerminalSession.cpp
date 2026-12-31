@@ -117,12 +117,14 @@ TerminalSession::TerminalSession(TerminalSettings *settings, TerminalPresets *pr
     connect(this, &Session::alternateScreenChanged, this, &TerminalSession::refreshPrivilege);
     connect(this, &Session::stateChanged, this, [this] {
         if (state() == State::Starting || isFinished()) m_commands.resetContext();
+        if (state() == State::Starting) m_lastReportedLocalDirectory = workingDirectory();
         if (state() == State::Starting || isFinished()) stopOutputWatchCoprocess();
         if (state() == State::Starting) m_progressBarWasVisible = false;
         refreshPrivilege();
     });
     connect(this, &Session::outputChunkReceived, this, [this](const QByteArray &bytes) {
         m_directoryUrlBeforeChunk = terminal() ? terminal()->workingDirectoryUrl() : QString{};
+        m_localDirectoryBeforeChunk = commandHistoryDirectory();
         if (privatePane() || !m_outputWatchCoprocess || m_outputWatchCoprocessStopping || bytes.isEmpty()) return;
         if (bytes.size() > MaxCoprocessPipeBytes
             || m_outputWatchCoprocess->bytesToWrite() > MaxCoprocessPipeBytes - bytes.size()
@@ -133,6 +135,7 @@ TerminalSession::TerminalSession(TerminalSettings *settings, TerminalPresets *pr
     connect(this, &Session::sshInfoChanged, this, &TerminalSession::refreshPrivilege);
     connect(this, &Session::sshInfoChanged, this, &TerminalSession::updateTitleFormat);
     connect(this, &Session::sshInfoChanged, this, &TerminalSession::remoteWorkingDirectoryChanged);
+    connect(this, &Session::sshInfoChanged, this, &TerminalSession::commandTimelineChanged);
     if (terminal()) {
         connect(terminal(), &GhosttyQt::Terminal::workingDirectoryChanged,
             this, &TerminalSession::remoteWorkingDirectoryChanged);
@@ -155,6 +158,10 @@ TerminalSession::TerminalSession(TerminalSettings *settings, TerminalPresets *pr
         if (!m_suppressOutputWatchBell) matchEventOutputRules(QStringLiteral("bell"), QStringLiteral("bell"));
     });
     connect(this, &Session::workingDirectoryChanged, this, [this](const QString &directory) {
+        if (!hasSshInfo() && m_lastReportedLocalDirectory != directory) {
+            m_lastReportedLocalDirectory = directory;
+            Q_EMIT commandTimelineChanged();
+        }
         matchEventOutputRules(QStringLiteral("directory-changed"), directory);
     });
     connect(this, &Session::progressChanged, this, [this] {
@@ -290,11 +297,16 @@ TerminalSession::TerminalSession(TerminalSettings *settings, TerminalPresets *pr
                 return rule.armed && rule.eventType == QStringLiteral("custom-control-string");
             });
         const bool remoteSsh = hasSshInfo();
+        const QString previousHistoryDirectory = commandHistoryDirectory();
         const bool changed = m_commands.feed(bytes, gridSize(), failed, &promptDetected,
             observesCustomOsc || observesControlStrings ? &customEscapes : nullptr,
             observesCustomOsc, observesControlStrings,
-            remoteSsh ? QString{} : workingDirectory(), remoteSsh ? sshUserName() : QString{}, remoteSsh ? sshHostName() : QString{},
+            remoteSsh ? QString{} : m_localDirectoryBeforeChunk, remoteSsh ? sshUserName() : QString{}, remoteSsh ? sshHostName() : QString{},
             m_directoryUrlBeforeChunk, remoteSsh);
+        if (!remoteSsh && !m_commands.localDirectory().isEmpty())
+            m_lastReportedLocalDirectory = m_commands.localDirectory();
+        if (!commandTracking() && previousHistoryDirectory != commandHistoryDirectory())
+            Q_EMIT commandTimelineChanged();
         if(promptDetected&&!privatePane())matchEventOutputRules(QStringLiteral("prompt-detected"),{});
         if (!privatePane()) {
             for (const auto &escape : customEscapes) handleCustomEscapeSequence(escape);
@@ -2179,6 +2191,13 @@ QString TerminalSession::remoteWorkingDirectoryUrl() const
         || !url.query().isEmpty() || !url.fragment().isEmpty()) return {};
     const QString encoded = url.toString(QUrl::FullyEncoded);
     return encoded.size() <= 4096 ? encoded : QString{};
+}
+
+QString TerminalSession::commandHistoryDirectory() const
+{
+    if (hasSshInfo()) return {};
+    if (m_commands.hasLocalDirectoryReport()) return m_commands.localDirectory();
+    return m_lastReportedLocalDirectory.isEmpty() ? workingDirectory() : m_lastReportedLocalDirectory;
 }
 
 void TerminalSession::setLaunchContainerId(const QString &id)

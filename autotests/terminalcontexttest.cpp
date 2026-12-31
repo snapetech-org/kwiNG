@@ -71,6 +71,41 @@ private Q_SLOTS:
         QCOMPARE(timeline.entries().first().toMap().value(QStringLiteral("remoteDirectory")).toString(), QString{});
     }
 
+    void osc99DirectoryReportsFollowCommandBoundaries()
+    {
+        CommandTimeline timeline;
+        timeline.start(false, true);
+        bool failed = false;
+#if defined(Q_OS_WIN)
+        const QByteArray firstDirectory("C:\\work\\first build");
+        const QByteArray secondDirectory("D:\\work\\next build");
+        const QString fallbackDirectory = QStringLiteral("C:/srv/fallback");
+#else
+        const QByteArray firstDirectory("/srv/first build");
+        const QByteArray secondDirectory("/srv/next build");
+        const QString fallbackDirectory = QStringLiteral("/srv/fallback");
+#endif
+        const QByteArray stream = QByteArray("\x1b]9;9;\"") + firstDirectory + "\"\a"
+            + "\x1b]133;A\a\x1b]633;E;make\a\x1b]133;C\a\x1b]133;D;0\a"
+            + QByteArray("\x1b]9;9;") + secondDirectory + "\x1b\\"
+            + "\x1b]133;A\a\x1b]633;E;pwd\a\x1b]133;C\a\x1b]133;D;0\a";
+        timeline.feed(stream, QSize(80, 24), failed, nullptr, nullptr, true, true,
+            fallbackDirectory);
+        QVERIFY(!failed);
+        const auto entries = timeline.entries();
+        QCOMPARE(entries.size(), 2);
+        QCOMPARE(entries.at(0).toMap().value(QStringLiteral("directory")).toString(),
+            QString::fromUtf8(secondDirectory));
+        QCOMPARE(entries.at(1).toMap().value(QStringLiteral("directory")).toString(),
+            QString::fromUtf8(firstDirectory));
+
+        timeline.clear();
+        timeline.feed("\x1b]9;9;relative\a\x1b]133;A\a\x1b]133;C\a\x1b]133;D;0\a",
+            QSize(80, 24), failed, nullptr, nullptr, true, true, fallbackDirectory);
+        QCOMPARE(timeline.entries().first().toMap().value(QStringLiteral("directory")).toString(),
+            fallbackDirectory);
+    }
+
     void limits()
     {
         CommandTimeline timeline;

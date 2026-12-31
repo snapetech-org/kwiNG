@@ -63,7 +63,7 @@ observable behavior before marking a category matched.
 | Family | Behaviors to enumerate | kwiNG parent areas | Initial evidence |
 | --- | --- | --- | --- |
 | Global summon and transient drop-down | Hotkey registration and conflicts; app-not-running launch; toggle/minimize behavior; monitor/workspace choice; top/side geometry, animation and resize; keyboard focus return; compositor/portal availability and fallback. KDE Plasma kwiNG registers F12 only while its process is running; the CLI command can be bound separately to launch it when closed. New windows can target the active window, pointer or primary display, set width/height percentages and optionally hide on focus loss; Wayland controls placement. | K11, K12, K18, K40 | [Yakuake](https://apps.kde.org/yakuake/), [Guake](https://guake.readthedocs.io/en/stable/), [KGlobalAccel](https://api.kde.org/kglobalaccel.html), [XDG Global Shortcuts portal](https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.GlobalShortcuts.html) |
-| Shell prompt and command lifecycle | Prompt/command/output zones; OSC 133 and OSC 633 command lifecycle, command text and status; semantic OSC 133 A/N/P prompt kinds and `aid` shell association; command-output selection/navigation; local and remote OSC 7 working-directory propagation; command-boundary directory and SSH identity; context-scoped persistent history; shell coverage and version floors; prompt preservation; nested/remote shell behavior; injection vs explicit setup and rollback. | K17, K19, K20, K23, K29 | [Ghostty shell integration](https://ghostty.org/docs/features/shell-integration), [VS Code shell integration](https://code.visualstudio.com/docs/terminal/shell-integration), [Windows Terminal shell integration](https://learn.microsoft.com/windows/terminal/tutorials/shell-integration), [WezTerm shell integration](https://wezterm.org/shell-integration.html), [Nushell integration](https://www.nushell.sh/book/line_editor.html#terminal-integration), [Elvish hooks](https://elv.sh/ref/edit.html#hooks), [iTerm2 semantic prompt sequence reference](https://iterm2.com/documentation-escape-codes.html), [iTerm2 shell integration and history](https://iterm2.com/documentation-shell-integration.html), [iTerm2 history persistence](https://iterm2.com/documentation-preferences-general.html) |
+| Shell prompt and command lifecycle | Prompt/command/output zones; OSC 133 and OSC 633 command lifecycle, command text and status; semantic OSC 133 A/N/P prompt kinds and `aid` shell association; command-output selection/navigation; local and remote OSC 7 working-directory propagation; Windows Terminal/ConEmu OSC 9;9 local CWD reports; command-boundary directory and SSH identity; context-scoped persistent history; shell coverage and version floors; prompt preservation; nested/remote shell behavior; injection vs explicit setup and rollback. | K17, K19, K20, K23, K29 | [Ghostty shell integration](https://ghostty.org/docs/features/shell-integration), [VS Code shell integration](https://code.visualstudio.com/docs/terminal/shell-integration), [Windows Terminal shell integration](https://learn.microsoft.com/windows/terminal/tutorials/shell-integration), [WezTerm shell integration](https://wezterm.org/shell-integration.html), [Nushell integration](https://www.nushell.sh/book/line_editor.html#terminal-integration), [Elvish hooks](https://elv.sh/ref/edit.html#hooks), [iTerm2 semantic prompt sequence reference](https://iterm2.com/documentation-escape-codes.html), [iTerm2 shell integration and history](https://iterm2.com/documentation-shell-integration.html), [iTerm2 history persistence](https://iterm2.com/documentation-preferences-general.html) |
 | Notifications and attention | Bell presentation; activity, silence, process-exit, command-completion and long-running alerts; user-generated terminal notifications; per-profile filtering; focus-based suppression; event grouping, recency and return-to-source navigation. | K17, K19, K41 | [iTerm2 alerts and event triggers](https://iterm2.com/documentation-one-page.html), [WezTerm notification policy](https://wezterm.org/config/lua/config/notification_handling.html) and [bell events](https://wezterm.org/config/lua/window-events/bell.html), [Windows Terminal bell settings](https://learn.microsoft.com/en-us/windows/terminal/customize-settings/profile-advanced) |
 | Quick selection and command context | Regex hints; URL/path/hash/IP and file:line targets; keyboard labels; single and multi-target copy/insert/open actions and batch joiners; prompt and command boundaries; command status navigation. | K17, K20, K22, K23, K24 | [WezTerm Quick Select](https://wezterm.org/quickselect.html), [kitty hints](https://sw.kovidgoyal.net/kitty/kittens/hints/), [Alacritty features](https://github.com/alacritty/alacritty/blob/master/docs/features.md), [VS Code shell integration](https://code.visualstudio.com/docs/terminal/shell-integration), [Ghostty shell integration](https://ghostty.org/docs/features/shell-integration) |
 | Search, history, and replay | Current viewport vs full history; literal/regex; search scope; command/output grouping; persistent history; paste history; replay formats; redaction and retention. | K20, K22, K23, K45 | [iTerm2 history and instant replay](https://iterm2.com/3.7/documentation-preferences-general.html), [asciicast v3 format](https://docs.asciinema.org/manual/asciicast/v3/), [asciicast v2 format](https://docs.asciinema.org/manual/asciicast/v2/), [Warp command search](https://docs.warp.dev/terminal/entry/), [Atuin manual](https://man.atuin.sh/) |
@@ -90,7 +90,7 @@ the current documentation snapshot and does not pin a tested product build.
 - tmux: [control mode](https://github.com/tmux/tmux/wiki/Control-Mode) and [current manual](https://github.com/tmux/tmux/blob/master/tmux.1).
 - Ghostty: [features](https://ghostty.org/docs/features), [shell integration](https://ghostty.org/docs/features/shell-integration), and [1.4.0 release notes](https://ghostty.org/docs/install/release-notes/1-4-0).
 - iTerm2: [one-page documentation](https://iterm2.com/documentation-one-page.html), [shell integration](https://iterm2.com/documentation-shell-integration.html), [profile advanced settings](https://iterm2.com/documentation-preferences-profiles-advanced.html), and [copy/paste history preferences](https://iterm2.com/3.7/documentation-preferences-general.html). Its documented alert events include silence, activity after idle, session end, bell and long-running commands.
-- Windows Terminal: [actions](https://learn.microsoft.com/en-us/windows/terminal/customize-settings/actions), [startup](https://learn.microsoft.com/en-us/windows/terminal/customize-settings/startup), [profile bell and scroll-mark settings](https://learn.microsoft.com/en-us/windows/terminal/customize-settings/profile-advanced), and [tips](https://learn.microsoft.com/en-us/windows/terminal/tips-and-tricks).
+- Windows Terminal: [shell integration](https://learn.microsoft.com/en-us/windows/terminal/tutorials/shell-integration) (checked 2026-12-31 for OSC 9;9 syntax, quoted PowerShell paths, and BEL/ST termination), [actions](https://learn.microsoft.com/en-us/windows/terminal/customize-settings/actions), [startup](https://learn.microsoft.com/en-us/windows/terminal/customize-settings/startup), [profile bell and scroll-mark settings](https://learn.microsoft.com/en-us/windows/terminal/customize-settings/profile-advanced), and [tips](https://learn.microsoft.com/en-us/windows/terminal/tips-and-tricks).
 - WezTerm: [notification handling](https://wezterm.org/config/lua/config/notification_handling.html), [bell events](https://wezterm.org/config/lua/window-events/bell.html), and [toast notifications](https://wezterm.org/config/lua/window/toast_notification.html).
 - Yakuake and Guake: [KDE Yakuake feature page](https://apps.kde.org/yakuake/), [Yakuake shortcut setup](https://wiki.archlinux.org/title/Yakuake), and [Guake user manual](https://guake.readthedocs.io/en/stable/).
 - KDE and desktop shortcut APIs: [KGlobalAccel](https://api.kde.org/kglobalaccel.html) and [XDG Desktop Portal Global Shortcuts](https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.GlobalShortcuts.html).
@@ -161,9 +161,12 @@ directory, SSH user, SSH host, or their pair. Remote URLs are display and search
 context only; kwiNG never resolves them as local paths. Tracking, command-text
 capture and persistence still require separate explicit choices. Private panes
 and results marked at a privilege boundary are not added, and legacy
-string-only records migrate when next saved. Non-OSC-7 remote directory
-protocols, shell-reported identity changes and full nested SSH/container
-context remain open; setup remains explicit rather than automatic. [iTerm2
+string-only records migrate when next saved. Local context follows OSC 7 and
+Windows Terminal/ConEmu OSC 9;9 reports, including quoted PowerShell paths and
+BEL or ST termination; reports are associated with command boundaries in
+stream order. Other non-OSC-7 remote directory protocols, shell-reported
+identity changes and full nested SSH/container context remain open; setup
+remains explicit rather than automatic. [Windows Terminal shell integration](https://learn.microsoft.com/en-us/windows/terminal/tutorials/shell-integration), [iTerm2
 Shell Integration](https://iterm2.com/documentation-shell-integration.html),
 [iTerm2 history persistence](https://iterm2.com/documentation-preferences-general.html)
 
@@ -269,10 +272,15 @@ unsubmitted drafts, and prompt navigation moves between shell-marked commands.
 Reviewed temporary setup is available for Bash, Zsh, Fish, PowerShell, Nushell
 and Elvish. Nushell's native OSC 133/633 integration is enabled by default, with
 OSC 7 enabled by default on non-Windows. Elvish exception status remains unknown
-because its hook does not provide a portable numeric exit code. Shell matrix
-coverage, command-range anchors, working-directory provenance and verified
-status provenance remain open. Active terminal recordings may separately
-preserve shell integration data.
+because its hook does not provide a portable numeric exit code. Local
+working-directory provenance accepts OSC 7 file URLs and Windows
+Terminal/ConEmu OSC 9;9 filesystem paths at their observed stream position,
+including quoted paths and BEL/ST terminators. Current-directory history scope
+uses the latest valid shell report when available and otherwise follows kwiNG's
+current local directory; remote OSC 7 URLs remain distinct inert context. Shell
+matrix coverage, command-range anchors and verified status provenance remain
+open. Active terminal recordings may separately preserve shell integration
+data.
 
 ## Implementation slice: attention history
 
