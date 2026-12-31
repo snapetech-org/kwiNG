@@ -152,6 +152,8 @@ std::optional<QJsonObject> watchRecipe(const QString &value)
     if(hasStatusTextColor&&(!object.value(QStringLiteral("statusTextColor")).isString()
        ||object.value(QStringLiteral("statusTextColor")).toString().isEmpty()
        ||!validWatchStatusColor(object.value(QStringLiteral("statusTextColor")).toString())||!hasStatusTemplate))return std::nullopt;
+    const bool hasStopProcessing=object.contains(QStringLiteral("stopProcessing"));
+    if(hasStopProcessing&&!object.value(QStringLiteral("stopProcessing")).isBool())return std::nullopt;
     const bool hasHighlightMode=object.contains(QStringLiteral("highlightMode"));
     if(hasHighlightMode&&(!object.value(QStringLiteral("highlightMode")).isString()
        ||!validWatchHighlightMode(object.value(QStringLiteral("highlightMode")).toString())
@@ -172,7 +174,7 @@ std::optional<QJsonObject> watchRecipe(const QString &value)
             if(hasNotificationTemplate
                ||object.size()!=3+int(hasInstant)+int(hasJobFilter)+int(hasCaptureOutput)+int(hasMarkOnMatch)
                     +int(hasSendTextTemplate)+int(hasTitleTemplate)+int(hasStatusTemplate)
-                    +int(hasStatusIndicatorColor)+int(hasStatusTextColor)+int(hasHighlightMode)
+                    +int(hasStatusIndicatorColor)+int(hasStatusTextColor)+int(hasStopProcessing)+int(hasHighlightMode)
                     +int(hasHighlightForegroundColor)+int(hasHighlightBackgroundColor)
                ||(hasInstant&&!object.value(QStringLiteral("instant")).isBool())
                ||!object.value(QStringLiteral("phrase")).isString()||!validWatchPattern(object.value(QStringLiteral("phrase")).toString()))return std::nullopt;
@@ -181,13 +183,14 @@ std::optional<QJsonObject> watchRecipe(const QString &value)
         if(type==QStringLiteral("event")&&!hasCaptureOutput&&!hasHighlightMode&&!hasHighlightForegroundColor&&!hasHighlightBackgroundColor
             &&object.size()==4+int(hasJobFilter)+int(hasNotificationTemplate)+int(hasMarkOnMatch)+int(hasSendTextTemplate)
                 +int(hasTitleTemplate)+int(hasStatusTemplate)+int(hasStatusIndicatorColor)+int(hasStatusTextColor)
+                +int(hasStopProcessing)
            &&object.value(QStringLiteral("eventType")).isString()&&object.value(QStringLiteral("filter")).isString()
            &&validEventWatch(object.value(QStringLiteral("eventType")).toString(),object.value(QStringLiteral("filter")).toString()))return object;
         return std::nullopt;
     }
     if(hasNotificationTemplate||hasMarkOnMatch||hasCaptureOutput||hasSendTextTemplate||hasHighlightMode
        ||hasHighlightForegroundColor||hasHighlightBackgroundColor||hasTitleTemplate||hasStatusTemplate
-       ||hasStatusIndicatorColor||hasStatusTextColor)return std::nullopt;
+       ||hasStatusIndicatorColor||hasStatusTextColor||hasStopProcessing)return std::nullopt;
     if(!validWatchPhrase(object.value(QStringLiteral("phrase")).toString()))return std::nullopt;
     if(!object.contains(QStringLiteral("terms"))&&object.size()==2+int(hasJobFilter))return object;
     if(object.size()!=4+int(hasJobFilter) || !object.value(QStringLiteral("terms")).isArray())return std::nullopt;
@@ -2105,7 +2108,7 @@ bool saveOutputWatchRecipe(const QString &name,const QString &phrase,bool repeat
 bool saveRegexWatchRecipe(const QString &name,const QString &pattern,bool repeat,bool instant,const QString &revision,
     const QString &jobFilter,bool captureOutput,bool markOnMatch,const QString &sendTextTemplate,const QString &highlightMode,
     const QString &highlightForegroundColor,const QString &highlightBackgroundColor,const QString &titleTemplate,
-    const QString &statusTemplate,const QString &statusIndicatorColor,const QString &statusTextColor)
+    const QString &statusTemplate,const QString &statusIndicatorColor,const QString &statusTextColor,bool stopProcessing)
 {
     if(!validWatchPattern(pattern)||!validWatchJobFilter(jobFilter)||!validWatchSendTextTemplate(sendTextTemplate)
        ||!validWatchHighlightMode(highlightMode)||!validWatchHighlightColor(highlightForegroundColor)
@@ -2128,13 +2131,14 @@ bool saveRegexWatchRecipe(const QString &name,const QString &pattern,bool repeat
     if(!statusTemplate.isEmpty())recipe.insert(QStringLiteral("statusTemplate"),statusTemplate);
     if(!statusIndicatorColor.isEmpty())recipe.insert(QStringLiteral("statusIndicatorColor"),statusIndicatorColor.toLower());
     if(!statusTextColor.isEmpty())recipe.insert(QStringLiteral("statusTextColor"),statusTextColor.toLower());
+    if(stopProcessing)recipe.insert(QStringLiteral("stopProcessing"),true);
     return saveRecipe(Kind::OutputWatchRecipes,name,recipe,revision);
 }
 
 bool saveEventWatchRecipe(const QString &name,const QString &eventType,const QString &filter,bool repeat,
     const QString &revision,const QString &jobFilter,const QString &notificationTemplate,bool markOnMatch,
     const QString &sendTextTemplate,const QString &titleTemplate,const QString &statusTemplate,
-    const QString &statusIndicatorColor,const QString &statusTextColor)
+    const QString &statusIndicatorColor,const QString &statusTextColor,bool stopProcessing)
 {
     if(!validEventWatch(eventType,filter)||!validWatchJobFilter(jobFilter)
        ||!validWatchNotificationTemplate(notificationTemplate)||!validWatchSendTextTemplate(sendTextTemplate)
@@ -2152,6 +2156,7 @@ bool saveEventWatchRecipe(const QString &name,const QString &eventType,const QSt
     if(!statusTemplate.isEmpty())recipe.insert(QStringLiteral("statusTemplate"),statusTemplate);
     if(!statusIndicatorColor.isEmpty())recipe.insert(QStringLiteral("statusIndicatorColor"),statusIndicatorColor.toLower());
     if(!statusTextColor.isEmpty())recipe.insert(QStringLiteral("statusTextColor"),statusTextColor.toLower());
+    if(stopProcessing)recipe.insert(QStringLiteral("stopProcessing"),true);
     return saveRecipe(Kind::OutputWatchRecipes,name,recipe,revision);
 }
 

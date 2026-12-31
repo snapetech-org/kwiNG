@@ -28,6 +28,7 @@ Controls.Dialog {
     readonly property bool regexMode: watchType.currentIndex === 1
     readonly property bool eventMode: watchType.currentIndex === 2
     readonly property var selectedRule: rules.find(rule => rule.id === selectedId)
+    readonly property int selectedRuleIndex: rules.findIndex(rule => rule.id === selectedId)
     onSelectedIdChanged: refreshCapturedOutput()
     modal: true
     anchors.centerIn: parent
@@ -71,6 +72,9 @@ Controls.Dialog {
     }
     function statusTextColorValue(): string {
         return statusTemplate().length > 0 ? selectedStatusTextColor : "";
+    }
+    function stopProcessing(): bool {
+        return (regexMode || eventMode) && stopProcessingField.checked;
     }
     function openHighlightColorPicker(targetColor: string): void {
         highlightColorTarget = targetColor;
@@ -159,6 +163,7 @@ Controls.Dialog {
         statusTemplateField.text = recipe.statusTemplate ?? "";
         selectedStatusIndicatorColor = recipe.statusIndicatorColor ?? "";
         selectedStatusTextColor = recipe.statusTextColor ?? "";
+        stopProcessingField.checked = recipe.stopProcessing ?? false;
         highlightModeField.currentIndex = recipe.highlightMode === "text" ? 1 : recipe.highlightMode === "line" ? 2 : 0;
         selectedHighlightForegroundColor = recipe.highlightForegroundColor ?? "";
         selectedHighlightBackgroundColor = recipe.highlightBackgroundColor ?? "";
@@ -172,12 +177,12 @@ Controls.Dialog {
         const ok = eventMode
             ? target.saveEventWatchRecipeWithJobFilter(name, eventType(), phraseField.text, repeatWatch.checked,
                 revision, jobFilter(), notificationTemplate(), markOnMatchOption.checked, sendTextTemplateField.text,
-                titleTemplate(), statusTemplate(), statusIndicatorColorValue(), statusTextColorValue())
+                titleTemplate(), statusTemplate(), statusIndicatorColorValue(), statusTextColorValue(), stopProcessing())
             : regexMode
                 ? target.saveRegexWatchRecipeWithJobFilter(name, phraseField.text, repeatWatch.checked, instantWatch.checked,
                     revision, jobFilter(), captureOutputOption.checked, markOnMatchOption.checked,
                     sendTextTemplateField.text, highlightMode(), highlightForegroundColorValue(), highlightBackgroundColorValue(),
-                    titleTemplate(), statusTemplate(), statusIndicatorColorValue(), statusTextColorValue())
+                    titleTemplate(), statusTemplate(), statusIndicatorColorValue(), statusTextColorValue(), stopProcessing())
                 : target.saveComposedOutputWatchRecipeWithJobFilter(name, selectedTerms(), condition(), repeatWatch.checked, revision, jobFilter());
         if (ok) refreshRecipes();
         message = ok ? KI18n.i18nc("@info", "Recipe saved locally. No watch was armed.")
@@ -203,6 +208,7 @@ Controls.Dialog {
         statusTemplateField.clear();
         selectedStatusIndicatorColor = "";
         selectedStatusTextColor = "";
+        stopProcessingField.checked = false;
         highlightModeField.currentIndex = 0;
         selectedHighlightForegroundColor = "";
         selectedHighlightBackgroundColor = "";
@@ -234,6 +240,7 @@ Controls.Dialog {
         statusTemplateField.clear();
         selectedStatusIndicatorColor = "";
         selectedStatusTextColor = "";
+        stopProcessingField.checked = false;
         highlightModeField.currentIndex = 0;
         selectedHighlightForegroundColor = "";
         selectedHighlightBackgroundColor = "";
@@ -293,6 +300,7 @@ Controls.Dialog {
                                 + (ruleItem.modelData.sendTextTemplate ? " · " + KI18n.i18nc("@info", "Reviewable text action") : "")
                                 + (ruleItem.modelData.titleTemplate ? " · " + KI18n.i18nc("@info", "Set title action") : "")
                                 + (ruleItem.modelData.statusTemplate ? " · " + KI18n.i18nc("@info", "Set tab status action") : "")
+                                + (ruleItem.modelData.stopProcessing ? " · " + KI18n.i18nc("@info", "Stops lower-priority watches") : "")
                                 + (ruleItem.modelData.highlightMode === "text" ? " · " + KI18n.i18nc("@info", "Screen text highlight") : "")
                                 + (ruleItem.modelData.highlightMode === "line" ? " · " + KI18n.i18nc("@info", "Screen line highlight") : "")
                                 + (ruleItem.modelData.highlightForegroundColor ? " · " + ruleItem.modelData.highlightForegroundColor : "")
@@ -307,6 +315,21 @@ Controls.Dialog {
         }
         RowLayout {
             Layout.fillWidth: true
+            Controls.Button {
+                text: KI18n.i18nc("@action:button", "Move Earlier")
+                enabled: !!dialog.target && dialog.selectedRuleIndex > 0
+                onClicked: {
+                    if (dialog.target.moveOutputRule(dialog.selectedId, -1)) dialog.refresh();
+                }
+            }
+            Controls.Button {
+                text: KI18n.i18nc("@action:button", "Move Later")
+                enabled: !!dialog.target && dialog.selectedRuleIndex >= 0
+                    && dialog.selectedRuleIndex < dialog.rules.length - 1
+                onClicked: {
+                    if (dialog.target.moveOutputRule(dialog.selectedId, 1)) dialog.refresh();
+                }
+            }
             Controls.Button {
                 text: dialog.selectedRule?.armed ? KI18n.i18nc("@action:button", "Disarm") : KI18n.i18nc("@action:button", "Arm Again")
                 enabled: !!dialog.selectedRule && !!dialog.target && dialog.target.active && !dialog.target.privatePane
@@ -754,6 +777,13 @@ Controls.Dialog {
             Accessible.name: KI18n.i18nc("@label", "Set Tab Status action template")
             Accessible.description: KI18n.i18nc("@info:accessibility", "A regex or event match sets a visible status subtitle and colored dot on this tab. Status stays until another status is set or cleared and is removed in private mode.")
         }
+        Controls.CheckBox {
+            id: stopProcessingField
+            objectName: "outputWatchStopProcessing"
+            visible: dialog.regexMode || dialog.eventMode
+            text: KI18n.i18nc("@option:check", "Stop lower-priority watches after this match")
+            Accessible.description: KI18n.i18nc("@info:accessibility", "When this regex matches a line or this event matches, later regex or event watches in the active order do not run for that line or event.")
+        }
         RowLayout {
             Layout.fillWidth: true
             visible: dialog.statusTemplate().length > 0
@@ -911,13 +941,14 @@ Controls.Dialog {
                         ? dialog.target.addEventOutputRuleWithJobFilter(nameField.text.trim(), dialog.eventType(),
                             phraseField.text, repeatWatch.checked, dialog.jobFilter(), dialog.notificationTemplate(),
                             markOnMatchOption.checked, sendTextTemplateField.text, dialog.titleTemplate(),
-                            dialog.statusTemplate(), dialog.statusIndicatorColorValue(), dialog.statusTextColorValue())
+                            dialog.statusTemplate(), dialog.statusIndicatorColorValue(), dialog.statusTextColorValue(), dialog.stopProcessing())
                         : dialog.regexMode
                             ? dialog.target.addRegexOutputRuleWithJobFilter(nameField.text.trim(), phraseField.text,
                                 repeatWatch.checked, instantWatch.checked, dialog.jobFilter(), captureOutputOption.checked,
                                 markOnMatchOption.checked, sendTextTemplateField.text,
                                 dialog.highlightMode(), dialog.highlightForegroundColorValue(), dialog.highlightBackgroundColorValue(),
-                                dialog.titleTemplate(), dialog.statusTemplate(), dialog.statusIndicatorColorValue(), dialog.statusTextColorValue())
+                                dialog.titleTemplate(), dialog.statusTemplate(), dialog.statusIndicatorColorValue(), dialog.statusTextColorValue(),
+                                dialog.stopProcessing())
                             : dialog.target.addComposedOutputRuleWithJobFilter(nameField.text.trim(), dialog.selectedTerms(), dialog.condition(), repeatWatch.checked, dialog.jobFilter());
                     dialog.message = ok ? KI18n.i18nc("@info", "Watch armed and waiting for its event.") : KI18n.i18nc("@info", "Unable to arm watch. Check the pane, event filter, watch limit and shell integration state.");
                     if (ok) {
@@ -936,6 +967,7 @@ Controls.Dialog {
                         statusTemplateField.clear();
                         dialog.selectedStatusIndicatorColor = "";
                         dialog.selectedStatusTextColor = "";
+                        stopProcessingField.checked = false;
                         highlightModeField.currentIndex = 0;
                         dialog.selectedHighlightForegroundColor = "";
                         dialog.selectedHighlightBackgroundColor = "";

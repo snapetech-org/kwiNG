@@ -622,20 +622,21 @@ bool TerminalSession::saveRegexWatchRecipeWithJobFilter(const QString &name,cons
     bool instant,const QString &revision,const QString &jobFilter,bool captureOutput,bool markOnMatch,
     const QString &sendTextTemplate,const QString &highlightMode,const QString &highlightForegroundColor,
     const QString &highlightBackgroundColor,const QString &titleTemplate,const QString &statusTemplate,
-    const QString &statusIndicatorColor,const QString &statusTextColor)
+    const QString &statusIndicatorColor,const QString &statusTextColor,bool stopProcessing)
 {
     return !privatePane()&&WorkflowStore::saveRegexWatchRecipe(name,pattern,repeat,instant,revision,jobFilter,
         captureOutput,markOnMatch,sendTextTemplate,highlightMode,highlightForegroundColor,highlightBackgroundColor,
-        titleTemplate,statusTemplate,statusIndicatorColor,statusTextColor);
+        titleTemplate,statusTemplate,statusIndicatorColor,statusTextColor,stopProcessing);
 }
 
 bool TerminalSession::saveEventWatchRecipeWithJobFilter(const QString &name,const QString &eventType,
     const QString &filter,bool repeat,const QString &revision,const QString &jobFilter,
     const QString &notificationTemplate,bool markOnMatch,const QString &sendTextTemplate,const QString &titleTemplate,
-    const QString &statusTemplate,const QString &statusIndicatorColor,const QString &statusTextColor)
+    const QString &statusTemplate,const QString &statusIndicatorColor,const QString &statusTextColor,bool stopProcessing)
 {
     return !privatePane()&&WorkflowStore::saveEventWatchRecipe(name,eventType,filter,repeat,revision,
-        jobFilter,notificationTemplate,markOnMatch,sendTextTemplate,titleTemplate,statusTemplate,statusIndicatorColor,statusTextColor);
+        jobFilter,notificationTemplate,markOnMatch,sendTextTemplate,titleTemplate,statusTemplate,statusIndicatorColor,statusTextColor,
+        stopProcessing);
 }
 
 bool TerminalSession::removeOutputWatchRecipe(const QString &name, const QString &revision)
@@ -869,6 +870,7 @@ QVariantList TerminalSession::outputRules() const
             {QStringLiteral("statusTemplate"),rule.statusTemplate},
             {QStringLiteral("statusIndicatorColor"),rule.statusIndicatorColor},
             {QStringLiteral("statusTextColor"),rule.statusTextColor},
+            {QStringLiteral("stopProcessing"),rule.stopProcessing},
             {QStringLiteral("highlightActivated"),rule.highlightActivated},
             {QStringLiteral("lastCaptures"),rule.lastCaptures},
             {QStringLiteral("mode"),rule.mode}, {QStringLiteral("repeat"), rule.repeat},
@@ -1016,7 +1018,7 @@ bool TerminalSession::addRegexOutputRuleWithJobFilter(const QString &name,const 
     bool instant,const QString &jobFilter,bool captureOutput,bool markOnMatch,const QString &sendTextTemplate,
     const QString &highlightMode,const QString &highlightForegroundColor,const QString &highlightBackgroundColor,
     const QString &titleTemplate,const QString &statusTemplate,const QString &statusIndicatorColor,
-    const QString &statusTextColor)
+    const QString &statusTextColor,bool stopProcessing)
 {
     if(privatePane()||state()!=State::Running||m_outputRules.size()>=8||!WorkflowStore::validName(name)
        ||!WorkflowStore::validWatchPattern(pattern)||!WorkflowStore::validWatchJobFilter(jobFilter)
@@ -1038,6 +1040,7 @@ bool TerminalSession::addRegexOutputRuleWithJobFilter(const QString &name,const 
         .highlightForegroundColor=highlightForegroundColor.toLower(),.highlightBackgroundColor=highlightBackgroundColor.toLower(),
         .titleTemplate=titleTemplate,
         .statusTemplate=statusTemplate,.statusIndicatorColor=statusIndicatorColor.toLower(),.statusTextColor=statusTextColor.toLower(),
+        .stopProcessing=stopProcessing,
         .repeat=repeat,.regex=true,.instant=instant});
     resetWatchProgress();
     if(!m_ruleClock.isValid())m_ruleClock.start();
@@ -1053,7 +1056,7 @@ bool TerminalSession::addEventOutputRule(const QString &name,const QString &even
 bool TerminalSession::addEventOutputRuleWithJobFilter(const QString &name,const QString &eventType,const QString &filter,
     bool repeat,const QString &jobFilter,const QString &notificationTemplate,bool markOnMatch,
     const QString &sendTextTemplate,const QString &titleTemplate,const QString &statusTemplate,
-    const QString &statusIndicatorColor,const QString &statusTextColor)
+    const QString &statusIndicatorColor,const QString &statusTextColor,bool stopProcessing)
 {
     if(privatePane()||state()!=State::Running||m_outputRules.size()>=8||!WorkflowStore::validName(name)
        ||!WorkflowStore::validEventWatch(eventType,filter)||!WorkflowStore::validWatchJobFilter(jobFilter)
@@ -1083,6 +1086,7 @@ bool TerminalSession::addEventOutputRuleWithJobFilter(const QString &name,const 
         .sendTextTemplate=sendTextTemplate,.lastCaptures={},.markOnMatch=markOnMatch,.highlightMode={},
         .highlightForegroundColor={},.highlightBackgroundColor={},.titleTemplate=titleTemplate,
         .statusTemplate=statusTemplate,.statusIndicatorColor=statusIndicatorColor.toLower(),.statusTextColor=statusTextColor.toLower(),
+        .stopProcessing=stopProcessing,
         .repeat=repeat,.event=true});
     resetOscEventSequence();
     resetWatchProgress();
@@ -1137,6 +1141,20 @@ bool TerminalSession::removeOutputRule(const QString &id)
     updateForegroundJobWatchTimer();
     Q_EMIT outputRulesChanged();
     Q_EMIT iconNameChanged();
+    return true;
+}
+
+bool TerminalSession::moveOutputRule(const QString &id,int offset)
+{
+    if(privatePane()||(offset!=-1&&offset!=1))return false;
+    qsizetype index=-1;
+    for(qsizetype i=0;i<m_outputRules.size();++i){
+        if(m_outputRules.at(i).id==id){index=i;break;}
+    }
+    const qsizetype target=index+offset;
+    if(index<0||target<0||target>=m_outputRules.size())return false;
+    m_outputRules.swapItemsAt(index,target);
+    Q_EMIT outputRulesChanged();
     return true;
 }
 
@@ -1218,6 +1236,7 @@ void TerminalSession::matchOutputRules(const QByteArray &bytes)
         else if(rule.markOnMatch)scheduleOutputWatchMark(rule.name);
         fire(rule);
     };
+    bool stopProcessingCurrentLine=false;
     // Preserve the small overlap for terms split across PTY packets. Process
     // every byte, including exceptionally large feeds, in bounded chunks.
     for(qsizetype offset=0;offset<bytes.size()&&hasArmedOutputRule();offset+=maxChunk){
@@ -1238,6 +1257,7 @@ void TerminalSession::matchOutputRules(const QByteArray &bytes)
     if(regexArmed){
         QList<int> regexChecks(m_outputRules.size(),0);
         const auto evaluateInstantLine=[&]{
+            if(stopProcessingCurrentLine)return;
             for(qsizetype index=0;index<m_outputRules.size();++index){
                 auto &rule=m_outputRules[index];
                 if(!rule.regex||!rule.instant||!rule.armed||!outputRuleJobGateMatches(rule)||rule.instantMatched
@@ -1248,6 +1268,7 @@ void TerminalSession::matchOutputRules(const QByteArray &bytes)
                 if(regexWatchMatches(rule.expression,m_ruleLine)){
                     handleRegexMatch(rule,m_ruleLine);
                     if(rule.instant)rule.instantMatched=true;
+                    if(rule.stopProcessing){stopProcessingCurrentLine=true;break;}
                 }
             }
         };
@@ -1256,20 +1277,24 @@ void TerminalSession::matchOutputRules(const QByteArray &bytes)
             if(byte=='\n'){
                 // A non-instant regex waits for newline. Instant regexes get
                 // one last check for this line, then cannot fire again on it.
-                for(qsizetype index=0;index<m_outputRules.size();++index){
-                    auto &rule=m_outputRules[index];
-                    if(!rule.regex||!rule.armed||!outputRuleJobGateMatches(rule)
-                       ||(rule.lastAlert>=0&&now-rule.lastAlert<5000))continue;
-                    if(rule.instant&&rule.instantMatched)continue;
-                    if(m_ruleLineOverflowed||regexChecks[index]>=MaxRegexWatchLinesPerFeed){++rule.skipped;continue;}
-                    ++regexChecks[index];
-                    if(regexWatchMatches(rule.expression,m_ruleLine)){
-                        handleRegexMatch(rule,m_ruleLine);
-                        if(rule.instant)rule.instantMatched=true;
+                if(!stopProcessingCurrentLine){
+                    for(qsizetype index=0;index<m_outputRules.size();++index){
+                        auto &rule=m_outputRules[index];
+                        if(!rule.regex||!rule.armed||!outputRuleJobGateMatches(rule)
+                           ||(rule.lastAlert>=0&&now-rule.lastAlert<5000))continue;
+                        if(rule.instant&&rule.instantMatched)continue;
+                        if(m_ruleLineOverflowed||regexChecks[index]>=MaxRegexWatchLinesPerFeed){++rule.skipped;continue;}
+                        ++regexChecks[index];
+                        if(regexWatchMatches(rule.expression,m_ruleLine)){
+                            handleRegexMatch(rule,m_ruleLine);
+                            if(rule.instant)rule.instantMatched=true;
+                            if(rule.stopProcessing){stopProcessingCurrentLine=true;break;}
+                        }
                     }
                 }
                 m_ruleLine.clear();m_ruleLineOverflowed=false;segmentHasOutput=false;
                 for(auto &rule:m_outputRules)rule.instantMatched=false;
+                stopProcessingCurrentLine=false;
                 if(!hasArmedOutputRule())break;
             }else if(!m_ruleLineOverflowed){
                 if(m_ruleLine.size()<MaxRegexWatchLine){m_ruleLine.append(byte);segmentHasOutput=true;}
@@ -1327,6 +1352,7 @@ void TerminalSession::matchEventOutputRules(const QString &eventType,const QStri
         rule.lastMatched=QDateTime::currentDateTime().toString(Qt::ISODate);
         if(!rule.repeat)rule.armed=false;
         changed=true;
+        if(rule.stopProcessing)break;
     }
     if(!changed)return;
     updateLongRunningCommandWatchTimer();

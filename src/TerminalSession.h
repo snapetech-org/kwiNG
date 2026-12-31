@@ -147,7 +147,7 @@ public:
         const QString &notificationTemplate = {}, bool markOnMatch = false,
         const QString &sendTextTemplate = {}, const QString &titleTemplate = {},
         const QString &statusTemplate = {}, const QString &statusIndicatorColor = {},
-        const QString &statusTextColor = {});
+        const QString &statusTextColor = {}, bool stopProcessing = false);
     Q_INVOKABLE bool removeOutputWatchRecipe(const QString &name, const QString &revision);
     Q_INVOKABLE bool addComposedOutputRule(const QString &name, const QStringList &terms, const QString &mode, bool repeat);
     Q_INVOKABLE bool addComposedOutputRuleWithJobFilter(const QString &name, const QStringList &terms,
@@ -158,6 +158,7 @@ public:
         const QString &mode, bool repeat, const QString &revision, const QString &jobFilter);
     Q_INVOKABLE bool addOutputRule(const QString &name, const QString &phrase, bool repeat);
     Q_INVOKABLE bool removeOutputRule(const QString &id);
+    Q_INVOKABLE bool moveOutputRule(const QString &id, int offset);
     Q_INVOKABLE bool armOutputRule(const QString &id, bool enabled);
     Q_INVOKABLE bool testOutputRule(const QString &phrase, const QString &sample) const;
     Q_INVOKABLE bool validRegexOutputPattern(const QString &pattern) const;
@@ -168,7 +169,7 @@ public:
         const QString &sendTextTemplate = {}, const QString &highlightMode = {},
         const QString &highlightForegroundColor = {}, const QString &highlightBackgroundColor = {},
         const QString &titleTemplate = {}, const QString &statusTemplate = {},
-        const QString &statusIndicatorColor = {}, const QString &statusTextColor = {});
+        const QString &statusIndicatorColor = {}, const QString &statusTextColor = {}, bool stopProcessing = false);
     Q_INVOKABLE bool validEventOutputFilter(const QString &eventType, const QString &filter) const;
     Q_INVOKABLE bool validOutputWatchJobFilter(const QString &filter) const;
     Q_INVOKABLE bool validOutputWatchNotificationTemplate(const QString &text) const;
@@ -183,13 +184,13 @@ public:
         const QString &filter, bool repeat, const QString &jobFilter, const QString &notificationTemplate = {},
         bool markOnMatch = false, const QString &sendTextTemplate = {}, const QString &titleTemplate = {},
         const QString &statusTemplate = {}, const QString &statusIndicatorColor = {},
-        const QString &statusTextColor = {});
+        const QString &statusTextColor = {}, bool stopProcessing = false);
     Q_INVOKABLE bool saveRegexWatchRecipeWithJobFilter(const QString &name, const QString &pattern, bool repeat,
         bool instant, const QString &revision, const QString &jobFilter, bool captureOutput = false,
         bool markOnMatch = false, const QString &sendTextTemplate = {}, const QString &highlightMode = {},
         const QString &highlightForegroundColor = {}, const QString &highlightBackgroundColor = {},
         const QString &titleTemplate = {}, const QString &statusTemplate = {},
-        const QString &statusIndicatorColor = {}, const QString &statusTextColor = {});
+        const QString &statusIndicatorColor = {}, const QString &statusTextColor = {}, bool stopProcessing = false);
     bool programMarksEnabled() const {return m_programMarksEnabled;}
     void setProgramMarksEnabled(bool enabled);
     Q_INVOKABLE QVariantList marks() const;
@@ -405,6 +406,7 @@ private:
         QString statusTemplate;
         QString statusIndicatorColor;
         QString statusTextColor;
+        bool stopProcessing{};
         QList<qint64> starts{}, ends{};
         bool repeat{};
         bool regex{};

@@ -91,6 +91,7 @@ private Q_SLOTS:
     void commandTimelineSemantics();
     void commandCompletionAttention();
     void eventOutputWatches();
+    void outputWatchStopProcessing();
     void foregroundJobEventWatches();
     void sessionEndedOutputWatch();
     void remoteSystemSnapshotPolicy();
@@ -4942,6 +4943,52 @@ void TabModelTest::eventOutputWatches()
     QVERIFY(templateSession->outputWatchStatusText().isEmpty());
     QVERIFY(templateSession->marks().isEmpty());
     QVERIFY(templateSession->capturedOutput().isEmpty());
+    model.closeAll(true);
+}
+
+void TabModelTest::outputWatchStopProcessing()
+{
+    TerminalSettings settings;
+    settings.setDefaultPreset(m_shellPreset);
+    TerminalPresets presets{&settings};
+    TabModel model{&settings,&presets};
+    QVERIFY(model.launchTab({.directory=QDir::tempPath()}));
+    auto *session=model.currentSession();
+    QTRY_COMPARE(session->state(),Session::State::Running);
+
+    const auto addRegex=[&](const QString &name,bool stopProcessing){
+        return session->addRegexOutputRuleWithJobFilter(name,QStringLiteral("^priority token$"),false,false,{},
+            false,false,{}, {},{}, {},{}, {},{}, {},stopProcessing);
+    };
+    QVERIFY(addRegex(QStringLiteral("Lower priority regex"),false));
+    QVERIFY(addRegex(QStringLiteral("Stop after match"),true));
+    auto rules=session->outputRules();
+    const auto lowerId=rules.at(0).toMap().value(QStringLiteral("id")).toString();
+    const auto stopId=rules.at(1).toMap().value(QStringLiteral("id")).toString();
+    QVERIFY(!session->moveOutputRule(stopId,1));
+    QVERIFY(session->moveOutputRule(stopId,-1));
+    rules=session->outputRules();
+    QCOMPARE(rules.at(0).toMap().value(QStringLiteral("id")).toString(),stopId);
+    QVERIFY(rules.at(0).toMap().value(QStringLiteral("stopProcessing")).toBool());
+    session->feed(QByteArray("priority token\n"));
+    QTRY_COMPARE(session->outputRules().at(0).toMap().value(QStringLiteral("alerts")).toULongLong(),quint64(1));
+    QCOMPARE(session->outputRules().at(1).toMap().value(QStringLiteral("alerts")).toULongLong(),quint64(0));
+
+    QVERIFY(session->removeOutputRule(lowerId));
+    QVERIFY(session->removeOutputRule(stopId));
+    QVERIFY(session->addEventOutputRuleWithJobFilter(QStringLiteral("Lower priority bell"),QStringLiteral("bell"),{},
+        false,{}, {},false,{}, {}, {}, {}, {},false));
+    QVERIFY(session->addEventOutputRuleWithJobFilter(QStringLiteral("Stop after bell"),QStringLiteral("bell"),{},
+        false,{}, {},false,{}, {}, {}, {}, {},true));
+    rules=session->outputRules();
+    const auto lowerEventId=rules.at(0).toMap().value(QStringLiteral("id")).toString();
+    const auto stopEventId=rules.at(1).toMap().value(QStringLiteral("id")).toString();
+    QVERIFY(session->moveOutputRule(stopEventId,-1));
+    session->feed(QByteArray("\a"));
+    QTRY_COMPARE(session->outputRules().at(0).toMap().value(QStringLiteral("alerts")).toULongLong(),quint64(1));
+    QCOMPARE(session->outputRules().at(1).toMap().value(QStringLiteral("alerts")).toULongLong(),quint64(0));
+    QCOMPARE(session->outputRules().at(0).toMap().value(QStringLiteral("id")).toString(),stopEventId);
+    QCOMPARE(session->outputRules().at(1).toMap().value(QStringLiteral("id")).toString(),lowerEventId);
     model.closeAll(true);
 }
 

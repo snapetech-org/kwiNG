@@ -1845,3 +1845,17 @@ The stream fixture checks the new mark event separately from unchanged VT bytes.
   expansion, custom colors, persistence, and private-mode clearing.
   [iTerm2 trigger actions](https://iterm2.com/documentation-triggers.html) and
   [iTerm2 Session Status](https://iterm2.com/documentation-session-status.html).
+
+## December 31 continuation: ordered output-watch processing
+
+- Active watches now have an explicit priority order. Move Earlier and Move
+  Later reorder the current pane's active list; recipes preserve each rule's
+  Stop Processing setting but loading a recipe remains inert.
+- A regex watch can stop lower-priority regex watches for its matching line. An
+  event watch can stop lower-priority event watches for that event. The stop
+  action runs only after a successful match, so unmatched rules do not suppress
+  anything.
+- Model and dialog checks cover order changes, regex/event suppression, and
+  recipe round trips. iTerm2 documents Stop Processing Triggers as an action
+  that prevents later triggers from running for the current text.
+  [iTerm2 trigger actions](https://iterm2.com/documentation-triggers.html).

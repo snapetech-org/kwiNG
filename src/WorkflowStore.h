@@ -69,13 +69,13 @@ constexpr qsizetype MaxText = 16384;
                                         const QString &highlightForegroundColor = {},
                                         const QString &highlightBackgroundColor = {}, const QString &titleTemplate = {},
                                         const QString &statusTemplate = {}, const QString &statusIndicatorColor = {},
-                                        const QString &statusTextColor = {});
+                                        const QString &statusTextColor = {}, bool stopProcessing = false);
 [[nodiscard]] bool saveEventWatchRecipe(const QString &name, const QString &eventType, const QString &filter,
                                         bool repeat, const QString &revision, const QString &jobFilter = {},
                                         const QString &notificationTemplate = {}, bool markOnMatch = false,
                                         const QString &sendTextTemplate = {}, const QString &titleTemplate = {},
                                         const QString &statusTemplate = {}, const QString &statusIndicatorColor = {},
-                                        const QString &statusTextColor = {});
+                                        const QString &statusTextColor = {}, bool stopProcessing = false);
 [[nodiscard]] bool removeOutputWatchRecipe(const QString &name, const QString &revision);
 // Inspect and expand explicitly typed command parameters.
 [[nodiscard]] QVariantMap templateInfo(const QString &text);
