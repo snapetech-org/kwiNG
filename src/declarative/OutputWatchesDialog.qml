@@ -116,7 +116,7 @@ Controls.Dialog {
         const revision = reviewedRecipe?.name === name ? reviewedRecipe.revision : "";
         const ok = eventMode
             ? target.saveEventWatchRecipeWithJobFilter(name, eventType(), phraseField.text, repeatWatch.checked,
-                revision, jobFilter(), notificationTemplate(), markOnMatchOption.checked)
+                revision, jobFilter(), notificationTemplate(), markOnMatchOption.checked, sendTextTemplateField.text)
             : regexMode
                 ? target.saveRegexWatchRecipeWithJobFilter(name, phraseField.text, repeatWatch.checked, instantWatch.checked,
                     revision, jobFilter(), captureOutputOption.checked, markOnMatchOption.checked, sendTextTemplateField.text)
@@ -282,7 +282,7 @@ Controls.Dialog {
             visible: dialog.capturedItems.length > 0
             wrapMode: Text.Wrap
             text: visible
-                ? KI18n.i18nc("@info", "Captured stream lines stay in memory for this pane and may contain commands or secrets. Control sequences are removed. Select a line to return to its scrollback position when that mark is still available. Any proposed text is shown exactly and is sent only after review and an explicit click, without Enter.")
+                ? KI18n.i18nc("@info", "Captured stream lines and event values stay in memory for this pane and may contain commands or secrets. Control sequences are removed. Select a captured line to return to its scrollback position when that mark is still available. Any proposed text is shown exactly and is sent only after review and an explicit click, without Enter.")
                 : ""
         }
         ListView {
@@ -298,10 +298,12 @@ Controls.Dialog {
                 required property var modelData
                 width: ListView.view.width
                 highlighted: false
-                Accessible.name: KI18n.i18nc("@info:accessibility", "Captured output from %1, %2", modelData.ruleName, modelData.created)
-                Accessible.description: modelData.available
-                    ? KI18n.i18nc("@info:accessibility", "Select to return to this line in scrollback.")
-                    : KI18n.i18nc("@info:accessibility", "The captured text is retained, but its scrollback position has expired.")
+                Accessible.name: KI18n.i18nc("@info:accessibility", "Capture from %1, %2", modelData.ruleName, modelData.created)
+                Accessible.description: modelData.eventType
+                    ? KI18n.i18nc("@info:accessibility", "Event capture. It has no scrollback position.")
+                    : modelData.available
+                        ? KI18n.i18nc("@info:accessibility", "Select to return to this line in scrollback.")
+                        : KI18n.i18nc("@info:accessibility", "The captured text is retained, but its scrollback position has expired.")
                 contentItem: ColumnLayout {
                     RowLayout {
                         Controls.Label {
@@ -324,7 +326,10 @@ Controls.Dialog {
                         wrapMode: Text.Wrap
                         maximumLineCount: 3
                         elide: Text.ElideRight
-                        text: capturedLine.modelData.text
+                        text: capturedLine.modelData.eventType
+                            ? KI18n.i18nc("@info", "Event: %1 · values: %2", capturedLine.modelData.eventType,
+                                (capturedLine.modelData.values ?? []).join(" · "))
+                            : capturedLine.modelData.text
                     }
                     Controls.Label {
                         Layout.fillWidth: true
@@ -337,7 +342,8 @@ Controls.Dialog {
                     }
                     Controls.Button {
                         visible: !!capturedLine.modelData.proposedText
-                        enabled: capturedLine.modelData.reviewed
+                        enabled: capturedLine.modelData.reviewed && !!dialog.target && dialog.target.active
+                            && !dialog.target.readOnly && !dialog.target.privatePane
                         text: KI18n.i18nc("@action:button", "Send reviewed text to this pane (no Enter)")
                         Accessible.description: KI18n.i18nc("@info:accessibility", "Sends the exact text shown above to this pane without appending Enter. Review must be checked first.")
                         onClicked: if (dialog.target) dialog.target.sendCapturedOutputText(capturedLine.modelData.id)
@@ -348,6 +354,7 @@ Controls.Dialog {
                     }
                 }
                 onClicked: {
+                    if (modelData.eventType) return;
                     if (dialog.target && dialog.target.jumpToCapturedOutput(modelData.id)) dialog.close();
                     else dialog.message = KI18n.i18nc("@info", "The captured text is retained, but its scrollback position is no longer available.");
                 }
@@ -533,19 +540,19 @@ Controls.Dialog {
         Controls.TextField {
             id: sendTextTemplateField
             objectName: "outputWatchSendTextTemplate"
-            visible: dialog.regexMode
+            visible: dialog.regexMode || dialog.eventMode
             Layout.fillWidth: true
             maximumLength: 256
-            placeholderText: KI18n.i18nc("@info:placeholder", "Optional text proposal; use {0} for the full match and {1}–{9} for groups")
+            placeholderText: KI18n.i18nc("@info:placeholder", "Optional text proposal; regex: {0} full match, {1}–{9} groups; events: {1}–{9} values")
             Accessible.name: KI18n.i18nc("@label", "Reviewed text action template")
-            Accessible.description: KI18n.i18nc("@info:accessibility", "A match creates an in-memory proposal. Nothing is sent until you review the exact text and click its send button. The action never appends Enter.")
+            Accessible.description: KI18n.i18nc("@info:accessibility", "A regex or event match creates an in-memory proposal. Nothing is sent until you review the exact text and click its send button. The action never appends Enter.")
         }
         Controls.Label {
             Layout.fillWidth: true
-            visible: dialog.regexMode && sendTextTemplateField.text.length > 0
+            visible: (dialog.regexMode || dialog.eventMode) && sendTextTemplateField.text.length > 0
             wrapMode: Text.Wrap
             text: visible
-                ? KI18n.i18nc("@info", "Each match creates a proposal in Captured Output. Review the exact expanded text and check Review before sending it to this pane. No Enter is added.")
+                ? KI18n.i18nc("@info", "Each match creates a proposal in Captured Output. Review the exact expanded text and check Review before sending it to this pane. Event values depend on the selected event. No Enter is added.")
                 : ""
         }
         Controls.ComboBox {
@@ -652,7 +659,7 @@ Controls.Dialog {
                     const ok = dialog.eventMode
                         ? dialog.target.addEventOutputRuleWithJobFilter(nameField.text.trim(), dialog.eventType(),
                             phraseField.text, repeatWatch.checked, dialog.jobFilter(), dialog.notificationTemplate(),
-                            markOnMatchOption.checked)
+                            markOnMatchOption.checked, sendTextTemplateField.text)
                         : dialog.regexMode
                             ? dialog.target.addRegexOutputRuleWithJobFilter(nameField.text.trim(), phraseField.text,
                                 repeatWatch.checked, instantWatch.checked, dialog.jobFilter(), captureOutputOption.checked,

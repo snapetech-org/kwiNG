@@ -149,8 +149,8 @@ std::optional<QJsonObject> watchRecipe(const QString &value)
                ||!object.value(QStringLiteral("phrase")).isString()||!validWatchPattern(object.value(QStringLiteral("phrase")).toString()))return std::nullopt;
             return object;
         }
-        if(type==QStringLiteral("event")&&!hasCaptureOutput&&!hasSendTextTemplate
-           &&object.size()==4+int(hasJobFilter)+int(hasNotificationTemplate)+int(hasMarkOnMatch)
+        if(type==QStringLiteral("event")&&!hasCaptureOutput
+           &&object.size()==4+int(hasJobFilter)+int(hasNotificationTemplate)+int(hasMarkOnMatch)+int(hasSendTextTemplate)
            &&object.value(QStringLiteral("eventType")).isString()&&object.value(QStringLiteral("filter")).isString()
            &&validEventWatch(object.value(QStringLiteral("eventType")).toString(),object.value(QStringLiteral("filter")).toString()))return object;
         return std::nullopt;
@@ -2063,15 +2063,17 @@ bool saveRegexWatchRecipe(const QString &name,const QString &pattern,bool repeat
 }
 
 bool saveEventWatchRecipe(const QString &name,const QString &eventType,const QString &filter,bool repeat,
-    const QString &revision,const QString &jobFilter,const QString &notificationTemplate,bool markOnMatch)
+    const QString &revision,const QString &jobFilter,const QString &notificationTemplate,bool markOnMatch,
+    const QString &sendTextTemplate)
 {
     if(!validEventWatch(eventType,filter)||!validWatchJobFilter(jobFilter)
-       ||!validWatchNotificationTemplate(notificationTemplate))return false;
+       ||!validWatchNotificationTemplate(notificationTemplate)||!validWatchSendTextTemplate(sendTextTemplate))return false;
     QJsonObject recipe{{QStringLiteral("matchType"),QStringLiteral("event")},
         {QStringLiteral("eventType"),eventType},{QStringLiteral("filter"),filter},{QStringLiteral("repeat"),repeat}};
     if(!jobFilter.isEmpty())recipe.insert(QStringLiteral("jobFilter"),jobFilter);
     if(!notificationTemplate.isEmpty())recipe.insert(QStringLiteral("notificationTemplate"),notificationTemplate);
     if(markOnMatch)recipe.insert(QStringLiteral("markOnMatch"),true);
+    if(!sendTextTemplate.isEmpty())recipe.insert(QStringLiteral("sendTextTemplate"),sendTextTemplate);
     return saveRecipe(Kind::OutputWatchRecipes,name,recipe,revision);
 }
 

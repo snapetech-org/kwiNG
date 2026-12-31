@@ -139,7 +139,8 @@ public:
                                           bool repeat, const QString &revision);
     Q_INVOKABLE bool saveEventWatchRecipeWithJobFilter(const QString &name, const QString &eventType,
         const QString &filter, bool repeat, const QString &revision, const QString &jobFilter,
-        const QString &notificationTemplate = {}, bool markOnMatch = false);
+        const QString &notificationTemplate = {}, bool markOnMatch = false,
+        const QString &sendTextTemplate = {});
     Q_INVOKABLE bool removeOutputWatchRecipe(const QString &name, const QString &revision);
     Q_INVOKABLE bool addComposedOutputRule(const QString &name, const QStringList &terms, const QString &mode, bool repeat);
     Q_INVOKABLE bool addComposedOutputRuleWithJobFilter(const QString &name, const QStringList &terms,
@@ -166,7 +167,7 @@ public:
     Q_INVOKABLE bool addEventOutputRule(const QString &name, const QString &eventType, const QString &filter, bool repeat);
     Q_INVOKABLE bool addEventOutputRuleWithJobFilter(const QString &name, const QString &eventType,
         const QString &filter, bool repeat, const QString &jobFilter, const QString &notificationTemplate = {},
-        bool markOnMatch = false);
+        bool markOnMatch = false, const QString &sendTextTemplate = {});
     Q_INVOKABLE bool saveRegexWatchRecipeWithJobFilter(const QString &name, const QString &pattern, bool repeat,
         bool instant, const QString &revision, const QString &jobFilter, bool captureOutput = false,
         bool markOnMatch = false, const QString &sendTextTemplate = {});
@@ -288,6 +289,8 @@ private:
     void scheduleOutputWatchMark(const QString &ruleName);
     void captureOutputLine(const QString &ruleId, const QString &ruleName, const QByteArray &line,
                            bool markOnMatch, const QString &proposedText = {});
+    void captureEventValues(const QString &ruleId, const QString &ruleName, const QString &eventType,
+                            const QStringList &captures, const QString &proposedText);
     void matchOscEvents(const QByteArray &bytes);
     void resetOscEventSequence();
     void observeReportedTerminalIdentity(const QString &user, const QString &host);

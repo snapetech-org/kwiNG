@@ -200,7 +200,7 @@ TerminalSession::TerminalSession(TerminalSettings *settings, TerminalPresets *pr
         QString command;
         const bool capturesRequested=std::any_of(m_outputRules.cbegin(),m_outputRules.cend(),[](const OutputRule &rule){
             return rule.event&&rule.armed&&rule.eventType==QStringLiteral("long-running-command")
-                &&!rule.notificationTemplate.isEmpty();
+                &&(!rule.notificationTemplate.isEmpty()||!rule.sendTextTemplate.isEmpty());
         });
         if(capturesRequested){
             const auto entries=m_commands.entries();
@@ -628,10 +628,10 @@ bool TerminalSession::saveRegexWatchRecipeWithJobFilter(const QString &name,cons
 
 bool TerminalSession::saveEventWatchRecipeWithJobFilter(const QString &name,const QString &eventType,
     const QString &filter,bool repeat,const QString &revision,const QString &jobFilter,
-    const QString &notificationTemplate,bool markOnMatch)
+    const QString &notificationTemplate,bool markOnMatch,const QString &sendTextTemplate)
 {
     return !privatePane()&&WorkflowStore::saveEventWatchRecipe(name,eventType,filter,repeat,revision,
-        jobFilter,notificationTemplate,markOnMatch);
+        jobFilter,notificationTemplate,markOnMatch,sendTextTemplate);
 }
 
 bool TerminalSession::removeOutputWatchRecipe(const QString &name, const QString &revision)
@@ -672,7 +672,17 @@ QStringList regexWatchCaptures(const QRegularExpression &expression,const QByteA
         captures.append(QString::fromUtf8(plainWatchLine(match.captured(i).toUtf8())));
     return captures;
 }
-QString expandWatchSendTextTemplate(const QString &source,const QStringList &captures)
+QStringList sanitizedWatchCaptures(const QStringList &captures)
+{
+    QStringList result;
+    result.reserve(qMin(captures.size(),10));
+    for(qsizetype index=0;index<captures.size()&&index<10;++index){
+        const auto plain=plainWatchLine(captures[index].toUtf8());
+        result.append(QString::fromUtf8(plain.left(1024)));
+    }
+    return result;
+}
+QString expandWatchSendTextTemplate(const QString &source,const QStringList &captures,bool eventValues=false)
 {
     static const QRegularExpression placeholder(QStringLiteral("\\{([0-9])\\}"));
     QString result;
@@ -688,7 +698,8 @@ QString expandWatchSendTextTemplate(const QString &source,const QStringList &cap
     while(matches.hasNext()&&result.size()<2048){
         const auto match=matches.next();
         appendBounded(source.sliced(position,match.capturedStart()-position));
-        const int index=match.captured(1).toInt();
+        const int placeholderIndex=match.captured(1).toInt();
+        const int index=eventValues?placeholderIndex-1:placeholderIndex;
         if(index>=0&&index<captures.size())appendBounded(captures[index]);
         position=match.capturedEnd();
     }
@@ -983,11 +994,13 @@ bool TerminalSession::addEventOutputRule(const QString &name,const QString &even
     return addEventOutputRuleWithJobFilter(name,eventType,filter,repeat,{},{},false);
 }
 bool TerminalSession::addEventOutputRuleWithJobFilter(const QString &name,const QString &eventType,const QString &filter,
-    bool repeat,const QString &jobFilter,const QString &notificationTemplate,bool markOnMatch)
+    bool repeat,const QString &jobFilter,const QString &notificationTemplate,bool markOnMatch,
+    const QString &sendTextTemplate)
 {
     if(privatePane()||state()!=State::Running||m_outputRules.size()>=8||!WorkflowStore::validName(name)
        ||!WorkflowStore::validEventWatch(eventType,filter)||!WorkflowStore::validWatchJobFilter(jobFilter)
        ||!WorkflowStore::validWatchNotificationTemplate(notificationTemplate)
+       ||!WorkflowStore::validWatchSendTextTemplate(sendTextTemplate)
        ||((eventType==QStringLiteral("command-finished")||eventType==QStringLiteral("prompt-detected")
            ||eventType==QStringLiteral("command-started")||eventType==QStringLiteral("long-running-command"))&&!commandTracking()))return false;
     QRegularExpression expression;
@@ -1004,7 +1017,8 @@ bool TerminalSession::addEventOutputRuleWithJobFilter(const QString &name,const 
        }))m_terminalIdentityBaselinePending=true;
     m_outputRules.append(OutputRule{.id=QUuid::createUuid().toString(QUuid::WithoutBraces),.name=name,
         .terms={},.pattern=filter,.expression=std::move(expression),.mode=QStringLiteral("any"),
-        .eventType=eventType,.eventFilter=filter,.jobFilter=jobFilter,.notificationTemplate=notificationTemplate,.sendTextTemplate={},
+        .eventType=eventType,.eventFilter=filter,.jobFilter=jobFilter,.notificationTemplate=notificationTemplate,
+        .sendTextTemplate=sendTextTemplate,
         .lastCaptures={},.markOnMatch=markOnMatch,.repeat=repeat,.event=true});
     resetOscEventSequence();
     resetWatchProgress();
@@ -1223,10 +1237,15 @@ void TerminalSession::matchEventOutputRules(const QString &eventType,const QStri
         if(!rule.event||!rule.armed||rule.eventType!=eventType||!outputRuleJobGateMatches(rule)
            ||(rule.lastAlert>=0&&now-rule.lastAlert<5000))continue;
         if(!eventWatchMatches(rule.eventType,rule.eventFilter,rule.expression,value,status))continue;
-        rule.lastCaptures=(eventType==QStringLiteral("custom-escape-sequence")||!rule.notificationTemplate.isEmpty())
-            ?captures:QStringList{};
+        const auto safeCaptures=sanitizedWatchCaptures(captures);
+        rule.lastCaptures=(eventType==QStringLiteral("custom-escape-sequence")||!rule.notificationTemplate.isEmpty()
+            ||!rule.sendTextTemplate.isEmpty())?safeCaptures:QStringList{};
         if(notificationBody.isEmpty()&&!rule.notificationTemplate.isEmpty())
-            notificationBody=expandWatchNotificationTemplate(rule.notificationTemplate,captures);
+            notificationBody=expandWatchNotificationTemplate(rule.notificationTemplate,safeCaptures);
+        if(!rule.sendTextTemplate.isEmpty()){
+            const auto proposedText=expandWatchSendTextTemplate(rule.sendTextTemplate,safeCaptures,true);
+            if(!proposedText.isEmpty())captureEventValues(rule.id,rule.name,rule.eventType,safeCaptures,proposedText);
+        }
         if(rule.markOnMatch)scheduleOutputWatchMark(rule.name);
         ++rule.alerts;
         rule.lastAlert=now;
@@ -1365,7 +1384,8 @@ void TerminalSession::matchOscEvents(const QByteArray &bytes)
                             QStringList captures;
                             const bool captureRequested=std::any_of(m_outputRules.cbegin(),m_outputRules.cend(),[&](const OutputRule &rule){
                                 return rule.event&&rule.armed&&rule.eventType==QStringLiteral("variable-changed")
-                                    &&rule.eventFilter==variableName&&!rule.notificationTemplate.isEmpty();
+                                    &&rule.eventFilter==variableName
+                                    &&(!rule.notificationTemplate.isEmpty()||!rule.sendTextTemplate.isEmpty());
                             });
                             if(captureRequested){
                                 const auto decoded=QByteArray::fromBase64(value,QByteArray::AbortOnBase64DecodingErrors);
@@ -1538,6 +1558,26 @@ void TerminalSession::captureOutputLine(const QString &ruleId,const QString &rul
         }
         Q_EMIT capturedOutputChanged();
     });
+}
+
+void TerminalSession::captureEventValues(const QString &ruleId,const QString &ruleName,const QString &eventType,
+    const QStringList &captures,const QString &proposedText)
+{
+    if(privatePane()||proposedText.isEmpty())return;
+    m_capturedOutput.prepend(QVariantMap{
+        {QStringLiteral("id"),QUuid::createUuid().toString(QUuid::WithoutBraces)},
+        {QStringLiteral("ruleId"),ruleId},{QStringLiteral("ruleName"),ruleName},
+        {QStringLiteral("eventType"),eventType},{QStringLiteral("values"),captures},
+        {QStringLiteral("text"),QString{}},{QStringLiteral("markId"),QString{}},
+        {QStringLiteral("proposedText"),proposedText},{QStringLiteral("textSent"),false},
+        {QStringLiteral("reviewed"),false},
+        {QStringLiteral("created"),QDateTime::currentDateTime().toString(Qt::ISODate)}});
+    while(m_capturedOutput.size()>64){
+        const auto expired=m_capturedOutput.takeLast().toMap();
+        const auto expiredMark=expired.value(QStringLiteral("markId")).toString();
+        if(!expiredMark.isEmpty())removeMark(expiredMark);
+    }
+    Q_EMIT capturedOutputChanged();
 }
 
 QVariantList TerminalSession::marks() const

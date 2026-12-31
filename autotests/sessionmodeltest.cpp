@@ -4800,15 +4800,35 @@ void TabModelTest::eventOutputWatches()
     templateSession->feed(QByteArray("before-watch\n"));
     QVERIFY(templateSession->marks().isEmpty());
     QSignalSpy captureNotifications(templateSession,&TerminalSession::notificationRequested);
+    const auto eventSendTemplate=QStringLiteral("respond {1}: {2}");
+    QVERIFY(templateSession->saveEventWatchRecipeWithJobFilter(QStringLiteral("Custom escape response"),
+        QStringLiteral("custom-escape-sequence"),QStringLiteral("^watch-secret$"),false,{}, {},{},false,eventSendTemplate));
+    const auto eventRecipes=templateSession->outputWatchRecipes();
+    const auto eventRecipe=std::find_if(eventRecipes.cbegin(),eventRecipes.cend(),[](const QVariant &entry){
+        return entry.toMap().value(QStringLiteral("name")).toString()==QStringLiteral("Custom escape response");
+    });
+    QVERIFY(eventRecipe!=eventRecipes.cend());
+    QCOMPARE(eventRecipe->toMap().value(QStringLiteral("sendTextTemplate")).toString(),eventSendTemplate);
     QVERIFY(templateSession->addEventOutputRuleWithJobFilter(QStringLiteral("Custom escape event"),
         QStringLiteral("custom-escape-sequence"),QStringLiteral("^watch-secret$"),false,{},
-        QStringLiteral("Received {2} from {1}"),true));
+        QStringLiteral("Received {2} from {1}"),true,eventSendTemplate));
     templateSession->feed(QByteArray("\x1b]1337;Custom=id=other-secret:ignored\a"));
     QCOMPARE(captureNotifications.size(),0);
     QVERIFY(templateSession->marks().isEmpty());
     templateSession->feed(QByteArray("\x1b]1337;Custom=id=watch-secret:split:payload\a"));
     QCOMPARE(captureNotifications.size(),1);
     QCOMPARE(captureNotifications.first().at(1).toString(),QStringLiteral("Received split:payload from watch-secret"));
+    QTRY_COMPARE(templateSession->capturedOutput().size(),1);
+    const auto eventCapture=templateSession->capturedOutput().first().toMap();
+    QCOMPARE(eventCapture.value(QStringLiteral("eventType")).toString(),QStringLiteral("custom-escape-sequence"));
+    QCOMPARE(eventCapture.value(QStringLiteral("values")).toStringList(),QStringList({QStringLiteral("watch-secret"),QStringLiteral("split:payload")}));
+    QCOMPARE(eventCapture.value(QStringLiteral("proposedText")).toString(),QStringLiteral("respond watch-secret: split:payload"));
+    const auto eventCaptureId=eventCapture.value(QStringLiteral("id")).toString();
+    QVERIFY(!templateSession->sendCapturedOutputText(eventCaptureId));
+    QVERIFY(templateSession->setCapturedOutputReviewed(eventCaptureId,true));
+    QVERIFY(templateSession->sendCapturedOutputText(eventCaptureId));
+    QVERIFY(templateSession->capturedOutput().first().toMap().value(QStringLiteral("textSent")).toBool());
+    QVERIFY(templateSession->clearCapturedOutput());
     QTRY_COMPARE(templateSession->marks().size(),1);
     const auto generatedMarks=templateSession->marks();
     QCOMPARE(generatedMarks.size(),1);
@@ -4860,6 +4880,8 @@ void TabModelTest::eventOutputWatches()
     QVERIFY(templateSession->capturedOutput().isEmpty());
     QVERIFY(templateSession->removeOutputWatchRecipe(QStringLiteral("Compiler errors"),
         captureRecipe->toMap().value(QStringLiteral("revision")).toString()));
+    QVERIFY(templateSession->removeOutputWatchRecipe(QStringLiteral("Custom escape response"),
+        eventRecipe->toMap().value(QStringLiteral("revision")).toString()));
     QVERIFY(templateSession->addRegexOutputRuleWithJobFilter(QStringLiteral("Mark only"),capturePattern,
         false,false,{},false,true));
     templateSession->feed(QByteArray("compiler.cpp:43: error: mark-only match\n"));

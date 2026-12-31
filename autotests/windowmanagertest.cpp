@@ -892,8 +892,9 @@ void WindowManagerTest::workflowDialogs()
             const auto eventName=QStringLiteral("Saved custom escape event");
             const auto eventFilter=QStringLiteral("^private-shared$");
             const auto notificationTemplate=QStringLiteral("Received {2} from {1}");
+            const auto eventSendTextTemplate=QStringLiteral("respond to {1}");
             QVERIFY(session->saveEventWatchRecipeWithJobFilter(eventName,QStringLiteral("custom-escape-sequence"),
-                eventFilter,false,{}, {},notificationTemplate,true));
+                eventFilter,false,{}, {},notificationTemplate,true,eventSendTextTemplate));
             QVERIFY(QMetaObject::invokeMethod(dialog,"refreshRecipes"));
             const auto eventRows=dialog->property("recipes").toList();
             auto eventIndex=-1;
@@ -913,10 +914,13 @@ void WindowManagerTest::workflowDialogs()
             auto *markOnMatch=dialog->findChild<QObject *>(QStringLiteral("outputWatchMarkOnMatch"));
             QVERIFY(markOnMatch);
             QVERIFY(markOnMatch->property("checked").toBool());
+            QCOMPARE(sendText->property("visible").toBool(),true);
+            QCOMPARE(sendText->property("text").toString(),eventSendTextTemplate);
             QVERIFY(session->outputRules().isEmpty()); // Loading a saved event never arms it.
             const auto currentRows=session->outputWatchRecipes();
             const auto eventRow=std::find_if(currentRows.cbegin(),currentRows.cend(),[&](const QVariant &row){return row.toMap().value(QStringLiteral("name")).toString()==eventName;});
             QVERIFY(eventRow!=currentRows.cend());
+            QCOMPARE(eventRow->toMap().value(QStringLiteral("sendTextTemplate")).toString(),eventSendTextTemplate);
             QVERIFY(session->removeOutputWatchRecipe(eventName,eventRow->toMap().value(QStringLiteral("revision")).toString()));
 
             const auto longName=QStringLiteral("Saved long-running event");
