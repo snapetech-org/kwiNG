@@ -237,11 +237,14 @@ in a dependency graph needs an ID and a `requires` list.
 On native desktop, the lower execution panel opens a progress-only checkpoint
 after a separate review of the saved recipe revision, working directory, shell,
 and typed inputs. It requires an active non-private local shell outside
-alternate-screen and elevated contexts. Each step is started explicitly and
-the dependency graph is honored; no sequence or parallel batch runs
-automatically. Draft and copy text stays in the panel for review, notes and
-waits have explicit controls, and command steps run as non-interactive local
-shell processes with captured output held in memory only. Declared values are
+alternate-screen and elevated contexts. **Run next commands** follows
+dependency order and saves each step before it starts; it stops at the first
+manual step, unresolved state, blocked dependency, or command failure. **Stop
+sequence** prevents another command from starting after the active one ends,
+and **Cancel active step** requests cancellation of the current process.
+Draft and copy text stays in the panel for review, notes and waits have
+explicit controls, and command steps run as non-interactive local shell
+processes with captured output held in memory only. Declared values are
 passed as `KWI_INPUT_NAME` environment variables and never interpolated into
 command text. Input values are not saved; a digest binds a checkpoint to the
 values entered when it was opened.
@@ -252,8 +255,8 @@ and per-step states only. A running step recovered after interruption becomes
 and cancelled steps also require an explicit resolution. Releasing a
 checkpoint leaves its progress on the device; discarding it requires reviewing
 the exact checkpoint first. Browser, TV and mobile clients continue to author
-and transfer definitions but do not execute them. Automatic sequences,
-parallel execution are not available in the Slint executor yet. A command
+and transfer definitions but do not execute them. Parallel execution is not
+available in the Slint executor yet. A command
 step's rollback can be reviewed and started separately after the main step has
 finished or needs manual resolution. Rollback attempts have their own saved
 state; interrupted rollback work becomes uncertain and never retries itself.

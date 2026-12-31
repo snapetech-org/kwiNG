@@ -3815,7 +3815,7 @@ fn run_with_layout(
                 not(target_os = "android"),
                 not(target_os = "ios")
             ))]
-            poll_native_runbook_execution(&window, &timer_runbook_execution);
+            poll_native_runbook_execution(&window, &timer_runbook_execution, &timer_workspace);
             let mut changed = false;
             let mut tabs_changed = false;
             let mut pane_views_changed = false;
@@ -4671,6 +4671,7 @@ enum NativeRunbookWorkerResult {
 struct NativeRunbookExecution {
     execution: Option<crate::runbooks::execution::Execution>,
     worker: Option<NativeRunbookWorker>,
+    sequence_active: bool,
     selected_index: Option<usize>,
     session_id: Option<i32>,
     status: String,
@@ -4723,6 +4724,7 @@ fn refresh_native_runbook_ui(window: &MainWindow, state: &Rc<RefCell<NativeRunbo
     let state = state.borrow();
     window.set_runbook_execution_open(state.execution.is_some());
     window.set_runbook_execution_busy(state.worker.is_some());
+    window.set_runbook_execution_sequence_active(state.sequence_active);
     window.set_runbook_execution_status(state.status.clone().into());
     window.set_runbook_execution_output(state.output.clone().into());
     let Some(execution) = state.execution.as_ref() else {
@@ -4788,6 +4790,170 @@ fn set_native_runbook_status(
 }
 
 #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
+fn start_next_native_runbook_sequence_step(
+    controller: &Rc<RefCell<NativeRunbookExecution>>,
+    workspace: &Rc<RefCell<NativeWorkspace>>,
+    window: &slint::Weak<MainWindow>,
+) -> bool {
+    let active_id = {
+        let workspace = workspace.borrow();
+        if !native_runbook_context(&workspace) {
+            controller.borrow_mut().sequence_active = false;
+            set_native_runbook_status(
+                window,
+                controller,
+                "Sequential execution stopped because the active shell context is no longer eligible.",
+            );
+            if let Some(window) = window.upgrade() {
+                refresh_native_runbook_ui(&window, controller);
+            }
+            return false;
+        }
+        workspace.active_id()
+    };
+
+    let start =
+        (|| -> Result<Option<(usize, crate::runbooks::execution::CommandInvocation)>, String> {
+            let mut state = controller.borrow_mut();
+            if state.worker.is_some() {
+                return Err(
+                    "Wait for the active runbook step before continuing the sequence.".into(),
+                );
+            }
+            let Some(execution) = state.execution.as_ref() else {
+                return Err("Open a reviewed checkpoint before running a sequence.".into());
+            };
+            let current = state.session_id == Some(active_id)
+                && crate::runbooks::list().ok().is_some_and(|items| {
+                    items.iter().any(|item| {
+                        item.name == execution.runbook().name
+                            && crate::runbooks::revision(item).as_deref()
+                                == Some(execution.revision())
+                    })
+                });
+            if !current {
+                return Err(
+                    "The active shell or saved recipe revision changed. Review it again.".into(),
+                );
+            }
+            let Some(index) = execution.next_index() else {
+                return Ok(None);
+            };
+            let (step_state, blocked_by, kind) = {
+                let progress = execution.progress();
+                let row = &progress[index];
+                (
+                    row.state,
+                    row.blocked_by.clone(),
+                    execution.runbook().steps[index].kind,
+                )
+            };
+            state.selected_index = Some(index);
+            if step_state != crate::runbooks::execution::StepState::Pending {
+                return Err(format!(
+                    "Sequence paused at step {} in {} state. Resolve it, then start the next sequence segment.",
+                    index + 1,
+                    format!("{step_state:?}").to_lowercase()
+                ));
+            }
+            if !blocked_by.is_empty() {
+                return Err(format!(
+                    "Sequence paused at step {} because these prerequisites are not done: {}.",
+                    index + 1,
+                    blocked_by.join(", ")
+                ));
+            }
+            if kind != crate::runbooks::StepKind::Command {
+                return Err(format!(
+                    "Sequence paused at step {} ({}). Handle this step explicitly, then start the next sequence segment.",
+                    index + 1,
+                    format!("{kind:?}").to_lowercase()
+                ));
+            }
+            let step = state
+                .execution
+                .as_mut()
+                .expect("execution was checked above")
+                .begin_step(index)
+                .map_err(str::to_owned)?;
+            let invocation = match state
+                .execution
+                .as_ref()
+                .expect("execution was checked above")
+                .command_invocation(index, &step)
+            {
+                Ok(invocation) => invocation,
+                Err(error) => {
+                    let _ = state
+                        .execution
+                        .as_mut()
+                        .expect("execution was checked above")
+                        .fail_step(index);
+                    return Err(error.into());
+                }
+            };
+            Ok(Some((index, invocation)))
+        })();
+
+    let (index, invocation) = match start {
+        Ok(Some(start)) => start,
+        Ok(None) => {
+            controller.borrow_mut().sequence_active = false;
+            set_native_runbook_status(window, controller, "Runbook sequence is complete.");
+            if let Some(window) = window.upgrade() {
+                refresh_native_runbook_ui(&window, controller);
+            }
+            return false;
+        }
+        Err(error) => {
+            controller.borrow_mut().sequence_active = false;
+            set_native_runbook_status(window, controller, error);
+            if let Some(window) = window.upgrade() {
+                refresh_native_runbook_ui(&window, controller);
+            }
+            return false;
+        }
+    };
+
+    let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let worker_cancel = std::sync::Arc::clone(&cancel);
+    let (sender, receiver) = std::sync::mpsc::channel();
+    match std::thread::Builder::new()
+        .name("kwing-runbook-sequence".into())
+        .spawn(move || {
+            let result = invocation.run(&worker_cancel).map_err(str::to_owned);
+            let _ = sender.send(NativeRunbookWorkerResult::Command(result));
+        }) {
+        Ok(_) => {
+            let mut state = controller.borrow_mut();
+            state.worker = Some(NativeRunbookWorker {
+                index,
+                rollback: false,
+                cancel,
+                receiver,
+            });
+            state.status = format!(
+                "Sequential command step {} launched. The sequence stops at a failure, an unresolved step, or a manual-review step.",
+                index + 1
+            );
+            state.output.clear();
+        }
+        Err(_) => {
+            let mut state = controller.borrow_mut();
+            if let Some(execution) = state.execution.as_mut() {
+                let _ = execution.fail_step(index);
+            }
+            state.sequence_active = false;
+            state.status = "Could not start the sequential command worker.".into();
+        }
+    }
+    if let Some(window) = window.upgrade() {
+        refresh_native_runbook_ui(&window, controller);
+    }
+    true
+}
+
+#[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
 fn install_native_runbook_execution_callbacks(
     window: &MainWindow,
     workspace: &Rc<RefCell<NativeWorkspace>>,
@@ -4799,6 +4965,7 @@ fn install_native_runbook_execution_callbacks(
     let state = Rc::new(RefCell::new(NativeRunbookExecution {
         execution: None,
         worker: None,
+        sequence_active: false,
         selected_index: None,
         session_id: None,
         status: "No checkpoint is open. Review a saved runbook before starting.".into(),
@@ -4997,6 +5164,7 @@ fn install_native_runbook_execution_callbacks(
         ) {
             Ok((execution, recovered)) => {
                 let mut state = open_state.borrow_mut();
+                state.sequence_active = false;
                 state.selected_index = execution.next_index().or(Some(0));
                 state.session_id = Some(open_workspace.borrow().active_id());
                 state.status = if recovered {
@@ -5150,6 +5318,42 @@ fn install_native_runbook_execution_callbacks(
         }
     });
 
+    let sequence_state = Rc::clone(&state);
+    let sequence_workspace = Rc::clone(workspace);
+    let sequence_window = window.as_weak();
+    window.on_run_runbook_sequence(move || {
+        if sequence_state.borrow().worker.is_some() {
+            set_native_runbook_status(
+                &sequence_window,
+                &sequence_state,
+                "Wait for the active runbook step before starting a sequence.",
+            );
+            return;
+        }
+        sequence_state.borrow_mut().sequence_active = true;
+        start_next_native_runbook_sequence_step(
+            &sequence_state,
+            &sequence_workspace,
+            &sequence_window,
+        );
+    });
+
+    let stop_sequence_state = Rc::clone(&state);
+    let stop_sequence_window = window.as_weak();
+    window.on_stop_runbook_sequence(move || {
+        let mut state = stop_sequence_state.borrow_mut();
+        state.sequence_active = false;
+        state.status = if state.worker.is_some() {
+            "Sequence stopped. The active step may finish; no next step will start.".into()
+        } else {
+            "Sequence stopped. No step ran from this request.".into()
+        };
+        drop(state);
+        if let Some(window) = stop_sequence_window.upgrade() {
+            refresh_native_runbook_ui(&window, &stop_sequence_state);
+        }
+    });
+
     let run_state = Rc::clone(&state);
     let run_workspace = Rc::clone(workspace);
     let run_window = window.as_weak();
@@ -5162,6 +5366,7 @@ fn install_native_runbook_execution_callbacks(
             }
             return;
         }
+        run_state.borrow_mut().sequence_active = false;
         if !native_runbook_context(&run_workspace.borrow()) {
             run_state.borrow_mut().status = "Execution stopped: the active session is private, remote, elevated or in alternate-screen mode.".into();
             if let Some(window) = run_window.upgrade() { refresh_native_runbook_ui(&window, &run_state); }
@@ -5305,6 +5510,7 @@ fn install_native_runbook_execution_callbacks(
             );
             return;
         }
+        rollback_state.borrow_mut().sequence_active = false;
         let workspace_snapshot = rollback_workspace.borrow();
         if !native_runbook_context(&workspace_snapshot) {
             drop(workspace_snapshot);
@@ -5445,7 +5651,10 @@ fn install_native_runbook_execution_callbacks(
             .map(|worker| Arc::clone(&worker.cancel));
         if let Some(cancel) = cancel {
             cancel.store(true, Ordering::Release);
-            cancel_state.borrow_mut().status = "Stopping the runner-owned command or wait.".into();
+            let mut state = cancel_state.borrow_mut();
+            state.sequence_active = false;
+            state.status = "Stopping the runner-owned command or wait.".into();
+            drop(state);
             if let Some(window) = cancel_window.upgrade() {
                 window.set_runbook_execution_status(cancel_state.borrow().status.clone().into());
             }
@@ -5461,6 +5670,7 @@ fn install_native_runbook_execution_callbacks(
                 "Stop the active step and wait for its result before releasing this checkpoint."
                     .into();
         } else {
+            state.sequence_active = false;
             state.execution.take();
             state.session_id = None;
             state.selected_index = None;
@@ -5514,6 +5724,7 @@ fn install_native_runbook_execution_callbacks(
             return;
         }
         state.execution.take();
+        state.sequence_active = false;
         state.session_id = None;
         state.selected_index = None;
         state.output.clear();
@@ -5537,6 +5748,7 @@ fn install_native_runbook_execution_callbacks(
 fn poll_native_runbook_execution(
     window: &MainWindow,
     controller: &Rc<RefCell<NativeRunbookExecution>>,
+    workspace: &Rc<RefCell<NativeWorkspace>>,
 ) {
     let completed = {
         let state = controller.borrow();
@@ -5564,6 +5776,7 @@ fn poll_native_runbook_execution(
         execution,
         output,
         status,
+        sequence_active,
         ..
     } = &mut *state;
     if let Some(execution) = execution.as_mut() {
@@ -5638,8 +5851,21 @@ fn poll_native_runbook_execution(
             }
         }
     }
+    let continue_sequence = *sequence_active
+        && !rollback
+        && execution.as_ref().is_some_and(|execution| {
+            execution.progress().get(index).is_some_and(|progress| {
+                progress.state == crate::runbooks::execution::StepState::Done
+            })
+        });
+    if *sequence_active && !continue_sequence {
+        *sequence_active = false;
+    }
     drop(state);
     refresh_native_runbook_ui(window, controller);
+    if continue_sequence {
+        start_next_native_runbook_sequence_step(controller, workspace, &window.as_weak());
+    }
 }
 
 fn close_sessions(

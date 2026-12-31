@@ -566,6 +566,7 @@ export component MainWindow inherits Window {
     in-out property <bool> runbook-execution-supported: false;
     in-out property <bool> runbook-execution-open: false;
     in-out property <bool> runbook-execution-busy: false;
+    in-out property <bool> runbook-execution-sequence-active: false;
     in-out property <string> runbook-execution-directory: "";
     in-out property <string> runbook-execution-input-json: "{}";
     in-out property <string> runbook-execution-status: "";
@@ -601,6 +602,8 @@ export component MainWindow inherits Window {
     callback refresh-runbook-execution(string);
     callback select-runbook-execution-step(int);
     callback run-runbook-step(int);
+    callback run-runbook-sequence();
+    callback stop-runbook-sequence();
     callback review-runbook-rollback(int) -> string;
     callback run-runbook-rollback(int, string);
     callback resolve-runbook-rollback(int, string);
@@ -3836,7 +3839,7 @@ export component MainWindow inherits Window {
                     max-height: 30px;
                 }
                 Rectangle {
-                    height: root.runbook-execution-open ? 230px : 142px;
+                    height: root.runbook-execution-open ? 254px : 142px;
                     background: root.raised-background;
                     border-color: root.border-color;
                     border-width: 1px;
@@ -3951,6 +3954,23 @@ export component MainWindow inherits Window {
                                     enabled: !root.runbook-execution-busy;
                                     accessible-id: "runbooks-execution-release";
                                     clicked => { root.release-runbook-execution(); }
+                                }
+                            }
+                            HorizontalLayout {
+                                spacing: 3px;
+                                Button {
+                                    text: @tr("Run next commands");
+                                    enabled: !root.runbook-execution-busy;
+                                    accessible-id: "runbooks-execution-run-sequence";
+                                    accessible-label: @tr("Run pending command steps in dependency order, stopping at the first manual or unresolved step");
+                                    clicked => { root.run-runbook-sequence(); }
+                                }
+                                Button {
+                                    text: @tr("Stop sequence");
+                                    enabled: root.runbook-execution-sequence-active;
+                                    accessible-id: "runbooks-execution-stop-sequence";
+                                    accessible-label: @tr("Stop scheduling later steps after the active step finishes");
+                                    clicked => { root.stop-runbook-sequence(); }
                                 }
                             }
                             ScrollView {
