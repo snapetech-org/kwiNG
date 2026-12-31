@@ -128,6 +128,7 @@ private Q_SLOTS:
     void workgroupDiffWaitsForChanges();
     void workgroupGitNavigatorAndFileCommand();
     void workgroupAutomaticReviewStartsOnIdle();
+    void workgroupClippingsShareAndAutoSendOnce();
     void workgroupCodeReviewPromptIsShellQuoted();
     void runbookExecutionRecovery();
     void runbookGraphRollback();
@@ -1148,6 +1149,98 @@ void TabModelTest::workgroupAutomaticReviewStartsOnIdle()
     QTRY_VERIFY_WITH_TIMEOUT(!review->isBusy(), 10000);
     QTRY_COMPARE_WITH_TIMEOUT(markerLines().size(), 2, 5000);
     QCOMPARE(markerLines(), QStringList({prompt, prompt}));
+}
+
+void TabModelTest::workgroupClippingsShareAndAutoSendOnce()
+{
+#ifdef Q_OS_WIN
+    QSKIP("Workgroup clipping transport currently uses POSIX shell sessions.");
+#endif
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    TerminalSettings settings;
+    settings.setDefaultPreset(m_shellPreset);
+    TerminalPresets presets{&settings};
+    TabModel model{&settings, &presets};
+    QVERIFY(model.launchTab({.directory = directory.path()}));
+    auto *main = model.currentSession();
+    QTRY_COMPARE(main->state(), Session::State::Running);
+    const auto workgroupName = QStringLiteral("Clippings ") + QUuid::createUuid().toString(QUuid::WithoutBraces);
+    const auto markerPath = directory.filePath(QStringLiteral("sent-clippings.txt"));
+    const auto reviewCommand = QStringLiteral("sleep 0.2; printf %s \\(codeReviewPrompt) >/dev/null");
+    const QVariantMap reviewEntry{{QStringLiteral("kind"), QStringLiteral("peer")},
+                                  {QStringLiteral("id"), QStringLiteral("review")},
+                                  {QStringLiteral("name"), QStringLiteral("Review")},
+                                  {QStringLiteral("command"), reviewCommand},
+                                  {QStringLiteral("mode"), QStringLiteral("code-review")}};
+    const auto cleanup = qScopeGuard([&] {
+        if (!model.activeWorkgroup(main).isEmpty()) model.exitWorkgroup(main);
+        const auto recipes = model.workgroupRecipes();
+        const auto recipe = std::find_if(recipes.cbegin(), recipes.cend(), [&](const QVariant &row) {
+            return row.toMap().value(QStringLiteral("name")).toString() == workgroupName;
+        });
+        if (recipe != recipes.cend())
+            model.removeWorkgroupRecipe(workgroupName, recipe->toMap().value(QStringLiteral("revision")).toString());
+    });
+
+    QVERIFY(model.saveWorkgroupRecipe(workgroupName, {reviewEntry}, {}, true, true));
+    QVERIFY(model.enterWorkgroup(main, workgroupName));
+    auto *review = model.tabForSession(main)->paneForSession(main)->peerSessions().at(1).value<TerminalSession *>();
+    QVERIFY(review);
+    QTRY_COMPARE(review->state(), Session::State::Running);
+    const auto privateSourceId = model.addWorkgroupClipping(review, QStringLiteral("Temporary"), QStringLiteral("removed on privacy"));
+    QVERIFY(!privateSourceId.isEmpty());
+
+    review->setPrivatePane(true);
+    QVERIFY(model.workgroupClippings(main).isEmpty());
+    QVERIFY(model.addWorkgroupClipping(review, QStringLiteral("Private"), QStringLiteral("must not escape")).isEmpty());
+    review->setPrivatePane(false);
+    const auto firstCommand = QStringLiteral("printf x >> %1").arg(KShell::quoteArg(markerPath));
+    const auto firstId = model.addWorkgroupClipping(review, {}, firstCommand);
+    QVERIFY(!firstId.isEmpty());
+    const auto shared = model.workgroupClippings(main);
+    QCOMPARE(shared.size(), 1);
+    QCOMPARE(shared.first().toMap().value(QStringLiteral("id")).toString(), firstId);
+    QVERIFY(model.copyWorkgroupClippings(main, {firstId}));
+    QCOMPARE(QGuiApplication::clipboard()->text(), firstCommand);
+
+    main->setReadOnly(true);
+    QVERIFY(!model.sendWorkgroupClippings(main, {firstId}));
+    main->setReadOnly(false);
+    QVERIFY(main->sendInput(QStringLiteral("sleep 0.2\n")));
+    QTRY_VERIFY_WITH_TIMEOUT(main->isBusy(), 5000);
+    QTRY_VERIFY_WITH_TIMEOUT(!main->isBusy(), 5000);
+    QTRY_VERIFY_WITH_TIMEOUT(review->isBusy(), 5000);
+    QVERIFY(main->sendInput(QStringLiteral("sleep 0.5\n")));
+    QTRY_VERIFY_WITH_TIMEOUT(main->isBusy(), 5000);
+    QTRY_VERIFY_WITH_TIMEOUT(!review->isBusy(), 5000);
+    QVERIFY(!model.workgroupClippings(main).first().toMap().value(QStringLiteral("sentToMain")).toBool());
+    QTRY_VERIFY_WITH_TIMEOUT(!main->isBusy(), 5000);
+    QTRY_VERIFY_WITH_TIMEOUT(model.workgroupClippings(main).first().toMap().value(QStringLiteral("sentToMain")).toBool(), 5000);
+    QVERIFY(!QFileInfo::exists(markerPath)); // Auto-send pastes the clipping but does not press Enter.
+    QVERIFY(main->sendInput(QStringLiteral("\n")));
+    QTRY_VERIFY_WITH_TIMEOUT(QFileInfo::exists(markerPath), 5000);
+    auto readMarker = [&] {
+        QFile file(markerPath);
+        if (!file.open(QIODevice::ReadOnly)) return QByteArray{};
+        return file.readAll();
+    };
+    QTRY_COMPARE_WITH_TIMEOUT(readMarker(), QByteArrayLiteral("x"), 5000);
+
+    const auto secondCommand = QStringLiteral("printf y >> %1").arg(KShell::quoteArg(markerPath));
+    const auto secondId = model.addWorkgroupClipping(review, {}, secondCommand);
+    QVERIFY(!secondId.isEmpty());
+    QVERIFY(main->sendInput(QStringLiteral("sleep 0.2\n")));
+    QTRY_VERIFY_WITH_TIMEOUT(main->isBusy(), 5000);
+    QTRY_VERIFY_WITH_TIMEOUT(!main->isBusy(), 5000);
+    QTRY_VERIFY_WITH_TIMEOUT(review->isBusy(), 5000);
+    QTRY_VERIFY_WITH_TIMEOUT(!review->isBusy(), 5000);
+    QTRY_VERIFY_WITH_TIMEOUT(model.workgroupClippings(main).last().toMap().value(QStringLiteral("sentToMain")).toBool(), 5000);
+    QVERIFY(main->sendInput(QStringLiteral("\n")));
+    QTRY_COMPARE_WITH_TIMEOUT(readMarker(), QByteArrayLiteral("xy"), 5000);
+    QCOMPARE(model.workgroupClippings(review).size(), 2);
+    QVERIFY(model.removeWorkgroupClipping(main, firstId));
+    QCOMPARE(model.workgroupClippings(review).size(), 1);
 }
 
 void TabModelTest::runbookParametersAndParallel()

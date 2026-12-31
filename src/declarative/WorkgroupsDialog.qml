@@ -18,6 +18,7 @@ Controls.Dialog {
     property string selectedRevision: ""
     property string statusText: ""
     property bool autoReviewWhenIdle: false
+    property bool autoSendClippingsWhenIdle: false
     property int reviewPeerCount: 0
 
     modal: true
@@ -37,6 +38,7 @@ Controls.Dialog {
         nameField.text = ""
         statusText = ""
         autoReviewWhenIdle = false
+        autoSendClippingsWhenIdle = false
         reviewPeerCount = 0
         sessions.clear()
     }
@@ -46,7 +48,10 @@ Controls.Dialog {
         for (let index = 0; index < sessions.count; ++index)
             if (sessions.get(index).mode === "code-review") ++count
         reviewPeerCount = count
-        if (count !== 1) autoReviewWhenIdle = false
+        if (count !== 1) {
+            autoReviewWhenIdle = false
+            autoSendClippingsWhenIdle = false
+        }
     }
 
     function loadRecipe(recipe: var): void {
@@ -55,6 +60,7 @@ Controls.Dialog {
         nameField.text = recipe.name
         statusText = ""
         autoReviewWhenIdle = recipe.autoReviewWhenIdle ?? false
+        autoSendClippingsWhenIdle = recipe.autoSendClippingsWhenIdle ?? false
         reviewPeerCount = 0
         sessions.clear()
         for (const item of recipe.sessions) {
@@ -137,8 +143,8 @@ Controls.Dialog {
             statusText = KI18n.i18nc("@info", "Use New to save a Workgroup under a different name.")
             return
         }
-        if (autoReviewWhenIdle && reviewPeerCount !== 1) {
-            statusText = KI18n.i18nc("@info", "Automatic review needs exactly one Code Review companion.")
+        if ((autoReviewWhenIdle || autoSendClippingsWhenIdle) && reviewPeerCount !== 1) {
+            statusText = KI18n.i18nc("@info", "Automatic review and clipping delivery need exactly one Code Review companion.")
             return
         }
         const entries = []
@@ -167,7 +173,8 @@ Controls.Dialog {
             }
             entries.push(entry)
         }
-        if (!sessionModel.saveWorkgroupRecipe(nameField.text.trim(), entries, selectedRevision, autoReviewWhenIdle)) {
+        if (!sessionModel.saveWorkgroupRecipe(nameField.text.trim(), entries, selectedRevision,
+                                               autoReviewWhenIdle, autoSendClippingsWhenIdle)) {
             statusText = KI18n.i18nc("@info", "The definition is invalid or changed elsewhere. Review peer shortcuts, session names, parent sessions, and split settings.")
             refreshRecipes()
             return
@@ -404,10 +411,17 @@ Controls.Dialog {
                     enabled: dialog.reviewPeerCount === 1
                     onToggled: dialog.autoReviewWhenIdle = checked
                 }
+                Controls.CheckBox {
+                    objectName: "workgroupAutoSendClippingsWhenIdle"
+                    text: KI18n.i18nc("@label", "Automatically send review clippings to the main session when review becomes idle")
+                    checked: dialog.autoSendClippingsWhenIdle
+                    enabled: dialog.reviewPeerCount === 1
+                    onToggled: dialog.autoSendClippingsWhenIdle = checked
+                }
                 Controls.Label {
                     Layout.fillWidth: true
                     wrapMode: Text.WordWrap
-                    text: KI18n.i18nc("@info", "Uses the most recently saved review prompt, or a built-in request. Automatic idle detection currently applies to local sessions; SSH sessions keep the manual prompt, and container main sessions are not supported yet.")
+                    text: KI18n.i18nc("@info", "Automatic review uses the most recently saved prompt or a built-in request. Automatic idle actions currently apply to local sessions; SSH sessions use manual review prompting and container main sessions are not supported yet.")
                 }
                 Controls.Label {
                     Layout.fillWidth: true

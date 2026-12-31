@@ -150,6 +150,17 @@ companion, or uses a built-in working-tree review request if no prompt is saved.
 If a review is already running, kwiNG skips that idle event. SSH sessions keep
 the manual prompt flow until remote idle detection is supported.
 
+Each Workgroup session has a **Clippings…** toolbar button. Add titled findings
+or notes to the active Workgroup, select entries to copy or send to its main
+session, and remove entries when they are no longer useful. Multiple entries
+are joined with a line containing `--`; sending uses the normal paste path and
+does not press Enter. Workgroups can also enable **Automatically send review
+clippings to the main session when review becomes idle**. On a local session,
+that sends new entries added by the Code Review companion once after its
+busy-to-idle transition, when the main session can accept input. Private-source
+entries are removed. Clippings last only for the active Workgroup and currently
+have no archive history or command/API integration.
+
 Entering a Workgroup starts companions in the main session's current directory.
 For an SSH main session, kwiNG reuses its reported host route and remote working
 directory, keeps SSH host-key checks enabled, and does not forward the agent,
@@ -169,7 +180,8 @@ run commands for private, read-only, SSH or container sessions.
 Saved review prompts and the last selected model live in application settings;
 unsaved prompt text is transient and is not stored with the recipe. System/settings
 prompt files, SSH/container idle detection, configurable toolbar items, main-session
-per-file commands, SSH/container Git navigation and clipping integration remain
+per-file commands, SSH/container Git navigation, clipping archive history and
+command/API integration remain
 open. Container main sessions and crash recovery of active
 Workgroup membership are not supported yet. SSH peers open new SSH connections
 using the host's existing OpenSSH configuration and authentication path.

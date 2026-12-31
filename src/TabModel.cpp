@@ -1003,10 +1003,10 @@ QVariantList TabModel::workgroupRecipes() const
 }
 
 bool TabModel::saveWorkgroupRecipe(const QString &name, const QVariantList &sessions, const QString &revision,
-                                   bool autoReviewWhenIdle)
+                                   bool autoReviewWhenIdle, bool autoSendClippingsWhenIdle)
 {
     if (currentSession() && currentSession()->privatePane()) return false;
-    const bool saved = WorkflowStore::saveWorkgroupRecipe(name, sessions, revision, autoReviewWhenIdle);
+    const bool saved = WorkflowStore::saveWorkgroupRecipe(name, sessions, revision, autoReviewWhenIdle, autoSendClippingsWhenIdle);
     if (saved) Q_EMIT workgroupsChanged();
     return saved;
 }
@@ -1028,6 +1028,129 @@ QString TabModel::activeWorkgroup(TerminalSession *session) const
             })) return workgroup.name;
     }
     return {};
+}
+
+QVariantList TabModel::workgroupClippings(TerminalSession *session) const
+{
+    if (!session || session->privatePane() || session->state() != Session::State::Running) return {};
+    const auto it = std::ranges::find_if(m_workgroups, [session](const ActiveWorkgroup &workgroup) {
+        return workgroup.main == session || std::ranges::any_of(workgroup.companions, [session](const auto &companion) {
+            return companion == session;
+        });
+    });
+    if (it == m_workgroups.end()) return {};
+
+    QVariantList result;
+    result.reserve(it->clippings.size());
+    for (const auto &clipping : it->clippings) {
+        if (!clipping.source || clipping.source->privatePane()) continue;
+        const QString sourceName = clipping.source->customTitle().isEmpty() ? clipping.source->title() : clipping.source->customTitle();
+        result.append(QVariantMap{{QStringLiteral("id"), clipping.id}, {QStringLiteral("title"), clipping.title},
+            {QStringLiteral("detail"), clipping.detail}, {QStringLiteral("source"), sourceName},
+            {QStringLiteral("sentToMain"), clipping.sentToMain}});
+    }
+    return result;
+}
+
+QString TabModel::addWorkgroupClipping(TerminalSession *session, const QString &title, const QString &detail)
+{
+    if (!session || session->privatePane() || session->isReadOnly() || session->state() != Session::State::Running
+        || title.toUtf8().size() > 256 || title != title.trimmed() || title.contains(QLatin1Char('\n'))
+        || title.contains(QLatin1Char('\r')) || detail.trimmed().isEmpty()
+        || detail.toUtf8().size() > 8192 || !WorkflowStore::validText(title) || !WorkflowStore::validText(detail)) return {};
+    auto it = std::ranges::find_if(m_workgroups, [session](const ActiveWorkgroup &workgroup) {
+        return workgroup.main == session || std::ranges::any_of(workgroup.companions, [session](const auto &companion) {
+            return companion == session;
+        });
+    });
+    if (it == m_workgroups.end() || it->clippings.size() >= 100) return {};
+
+    const QString id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+    it->clippings.append({id, title, detail, session, false});
+    Q_EMIT workgroupClippingsChanged(it->name);
+    return id;
+}
+
+bool TabModel::removeWorkgroupClipping(TerminalSession *session, const QString &id)
+{
+    if (!session || session->privatePane() || id.isEmpty()) return false;
+    auto it = std::ranges::find_if(m_workgroups, [session](const ActiveWorkgroup &workgroup) {
+        return workgroup.main == session || std::ranges::any_of(workgroup.companions, [session](const auto &companion) {
+            return companion == session;
+        });
+    });
+    if (it == m_workgroups.end()) return false;
+    const auto clipping = std::ranges::find_if(it->clippings, [&id](const ActiveWorkgroup::Clipping &entry) {
+        return entry.id == id;
+    });
+    if (clipping == it->clippings.end()) return false;
+    it->clippings.erase(clipping);
+    Q_EMIT workgroupClippingsChanged(it->name);
+    return true;
+}
+
+bool TabModel::copyWorkgroupClippings(TerminalSession *session, const QStringList &ids) const
+{
+    QSet<QString> uniqueIds;
+    for (const auto &id : ids) uniqueIds.insert(id);
+    if (!session || session->privatePane() || session->state() != Session::State::Running || ids.isEmpty() || ids.size() > 100
+        || uniqueIds.size() != ids.size()) return false;
+    const auto it = std::ranges::find_if(m_workgroups, [session](const ActiveWorkgroup &workgroup) {
+        return workgroup.main == session || std::ranges::any_of(workgroup.companions, [session](const auto &companion) {
+            return companion == session;
+        });
+    });
+    if (it == m_workgroups.end()) return false;
+    QStringList parts;
+    for (const auto &id : ids) {
+        const auto clipping = std::ranges::find_if(it->clippings, [&id](const ActiveWorkgroup::Clipping &entry) {
+            return entry.id == id && entry.source && !entry.source->privatePane();
+        });
+        if (clipping == it->clippings.end()) return false;
+        parts.append(clipping->title.isEmpty() ? clipping->detail
+            : QStringLiteral("**%1**\n%2").arg(clipping->title, clipping->detail));
+    }
+    const QString text = parts.join(QStringLiteral("\n\n--\n\n"));
+    if (text.toUtf8().size() > 32768 || !QGuiApplication::clipboard()) return false;
+    QGuiApplication::clipboard()->setText(text, QClipboard::Clipboard);
+    return true;
+}
+
+bool TabModel::sendWorkgroupClippings(TerminalSession *session, const QStringList &ids)
+{
+    QSet<QString> uniqueIds;
+    for (const auto &id : ids) uniqueIds.insert(id);
+    if (!session || session->privatePane() || session->state() != Session::State::Running || ids.isEmpty() || ids.size() > 100
+        || uniqueIds.size() != ids.size()) return false;
+    auto it = std::ranges::find_if(m_workgroups, [session](const ActiveWorkgroup &workgroup) {
+        return workgroup.main == session || std::ranges::any_of(workgroup.companions, [session](const auto &companion) {
+            return companion == session;
+        });
+    });
+    if (it == m_workgroups.end() || !it->main || it->main->privatePane() || it->main->isReadOnly()
+        || it->main->state() != Session::State::Running) return false;
+    QStringList parts;
+    QList<ActiveWorkgroup::Clipping *> selected;
+    for (const auto &id : ids) {
+        auto clipping = std::ranges::find_if(it->clippings, [&id](const ActiveWorkgroup::Clipping &entry) {
+            return entry.id == id && entry.source && !entry.source->privatePane();
+        });
+        if (clipping == it->clippings.end()) return false;
+        parts.append(clipping->title.isEmpty() ? clipping->detail
+            : QStringLiteral("**%1**\n%2").arg(clipping->title, clipping->detail));
+        selected.append(&*clipping);
+    }
+    const QString text = parts.join(QStringLiteral("\n\n--\n\n"));
+    if (text.toUtf8().size() > 32768 || !it->main->pasteApprovedText(text)) return false;
+    for (auto *clipping : selected) clipping->sentToMain = true;
+    Q_EMIT workgroupClippingsChanged(it->name);
+    return true;
+}
+
+void TabModel::requestWorkgroupClippings(TerminalSession *session)
+{
+    if (!session) session = currentSession();
+    if (session && !session->privatePane() && !activeWorkgroup(session).isEmpty()) Q_EMIT workgroupClippingsRequested(session);
 }
 
 QVariantList TabModel::activePeerShortcuts() const
@@ -2164,11 +2287,21 @@ void TabModel::watchSession(TerminalSession &session)
                     workgroup.reviewRequestSawBusy = false;
                 }
             }
+            if (workgroup.reviewSession == &session) {
+                const bool busy = session.isBusy();
+                const bool becameIdle = workgroup.reviewWasBusy && !busy;
+                workgroup.reviewWasBusy = busy;
+                if (becameIdle && workgroup.autoSendClippingsWhenIdle)
+                    requestAutomaticWorkgroupClippings(&session);
+            }
             if (workgroup.main != &session) continue;
             const bool busy = session.isBusy();
             const bool becameIdle = workgroup.mainWasBusy && !busy;
             workgroup.mainWasBusy = busy;
-            if (becameIdle) requestAutomaticWorkgroupReview(&session);
+            if (becameIdle) {
+                requestAutomaticWorkgroupClippings(&session);
+                requestAutomaticWorkgroupReview(&session);
+            }
             break;
         }
     });
@@ -2197,7 +2330,19 @@ void TabModel::watchSession(TerminalSession &session)
         Q_EMIT outputWatchAttentionRequested();
     });
     connect(&session, &Session::workingDirectoryChanged, this, [this] { scheduleRecoverySnapshot(); });
-    connect(&session, &TerminalSession::privatePaneChanged, this, &TabModel::scheduleRecoverySnapshot);
+    connect(&session, &TerminalSession::privatePaneChanged, this, [this, &session] {
+        scheduleRecoverySnapshot();
+        if (!session.privatePane()) return;
+        for (auto &workgroup : m_workgroups) {
+            const bool changed = workgroup.main == &session
+                ? !workgroup.clippings.isEmpty()
+                : workgroup.clippings.removeIf([&session](const ActiveWorkgroup::Clipping &clipping) {
+                    return clipping.source == &session;
+                }) > 0;
+            if (workgroup.main == &session) workgroup.clippings.clear();
+            if (changed) Q_EMIT workgroupClippingsChanged(workgroup.name);
+        }
+    });
     connect(&session, &TerminalSession::titleChanged, this, &TabModel::scheduleRecoverySnapshot);
     connect(&session, &TerminalSession::exited, this, [this, &session] {
         // Keep the window and its editors alive even if the last shell exits on its own.
@@ -2236,6 +2381,11 @@ void TabModel::clearVisibleUnreadOutput()
 void TabModel::unwatchSession(TerminalSession *session)
 {
     m_workgroupGitRequests.remove(session);
+    for (auto &workgroup : m_workgroups) {
+        if (workgroup.clippings.removeIf([session](const ActiveWorkgroup::Clipping &clipping) {
+                return clipping.source == session;
+            }) > 0) Q_EMIT workgroupClippingsChanged(workgroup.name);
+    }
     disconnect(session, nullptr, this, nullptr);
     Q_EMIT sessionRemoved(session);
 }
@@ -2403,6 +2553,8 @@ bool TabModel::enterWorkgroupWithReviewPrompt(TerminalSession *session, const QS
         && session->launchContainerId().isEmpty() && session->state() == Session::State::Running;
     const bool automaticReviewEnabled = hasReviewPeer && recipe.value(QStringLiteral("autoReviewWhenIdle")).toBool()
         && autoReviewSupported;
+    const bool automaticClippingSendEnabled = hasReviewPeer && recipe.value(QStringLiteral("autoSendClippingsWhenIdle")).toBool()
+        && autoReviewSupported;
     const bool startReviewOnIdle = automaticReviewEnabled && prompt.trimmed().isEmpty();
     const QString effectiveModel = model.isEmpty() && automaticReviewEnabled ? WorkflowStore::workgroupReviewModel() : model;
     if (hasReviewPeer && !startReviewOnIdle && prompt.trimmed().isEmpty()) {
@@ -2417,6 +2569,7 @@ bool TabModel::enterWorkgroupWithReviewPrompt(TerminalSession *session, const QS
     active.main = session;
     active.name = name;
     active.autoReviewWhenIdle = automaticReviewEnabled;
+    active.autoSendClippingsWhenIdle = automaticClippingSendEnabled;
     active.mainWasBusy = session->isBusy();
     m_workgroups.append(active);
     const auto fail = [this, session] {
@@ -2512,6 +2665,10 @@ bool TabModel::enterWorkgroupWithReviewPrompt(TerminalSession *session, const QS
             m_workgroups.last().reviewCommand = command;
             m_workgroups.last().reviewModel = effectiveModel;
         }
+        if (codeReview && automaticClippingSendEnabled) {
+            m_workgroups.last().reviewSession = created;
+            m_workgroups.last().reviewWasBusy = created->isBusy();
+        }
         if (kind == QLatin1String("peer") && !peerShortcut.isEmpty())
             m_workgroups.last().peerShortcuts.append({created, peerShortcut});
         const auto fileCommand = entry.value(QStringLiteral("fileCommand")).toString();
@@ -2554,6 +2711,21 @@ void TabModel::requestAutomaticWorkgroupReview(TerminalSession *mainSession)
         return;
     }
     if (it->reviewSession->isBusy()) it->reviewRequestSawBusy = true;
+}
+
+void TabModel::requestAutomaticWorkgroupClippings(TerminalSession *reviewSession)
+{
+    const auto it = std::ranges::find_if(m_workgroups, [reviewSession](const ActiveWorkgroup &workgroup) {
+        return workgroup.main == reviewSession || workgroup.reviewSession == reviewSession;
+    });
+    if (it == m_workgroups.end() || !it->autoSendClippingsWhenIdle || !it->main || it->main->privatePane()
+        || it->main->isReadOnly() || it->main->state() != Session::State::Running || it->main->isBusy()
+        || !it->reviewSession || it->reviewSession->privatePane() || it->reviewSession->isReadOnly()
+        || it->reviewSession->state() != Session::State::Running || it->reviewSession->isBusy()) return;
+    QStringList ids;
+    for (const auto &clipping : it->clippings)
+        if (clipping.source == reviewSession && !clipping.sentToMain) ids.append(clipping.id);
+    if (!ids.isEmpty()) (void)sendWorkgroupClippings(reviewSession, ids);
 }
 
 bool TabModel::exitWorkgroup(TerminalSession *session)

@@ -197,9 +197,13 @@ std::optional<QJsonObject> workgroupRecipe(const QString &value)
     const auto object = doc.object();
     const auto sessions = object.value(QStringLiteral("sessions")).toArray();
     const bool autoReviewWhenIdle = object.value(QStringLiteral("autoReviewWhenIdle")).toBool();
-    if (object.size() != 2 + (object.contains(QStringLiteral("autoReviewWhenIdle")) ? 1 : 0)
-        || (object.contains(QStringLiteral("autoReviewWhenIdle"))
-            && !object.value(QStringLiteral("autoReviewWhenIdle")).isBool())
+    const bool autoSendClippingsWhenIdle = object.value(QStringLiteral("autoSendClippingsWhenIdle")).toBool();
+    const int optionalFields = int(object.contains(QStringLiteral("autoReviewWhenIdle")))
+        + int(object.contains(QStringLiteral("autoSendClippingsWhenIdle")));
+    if (object.size() != 2 + optionalFields
+        || (object.contains(QStringLiteral("autoReviewWhenIdle")) && !object.value(QStringLiteral("autoReviewWhenIdle")).isBool())
+        || (object.contains(QStringLiteral("autoSendClippingsWhenIdle"))
+            && !object.value(QStringLiteral("autoSendClippingsWhenIdle")).isBool())
         || object.value(QStringLiteral("version")).toInt() != 1
         || !object.value(QStringLiteral("sessions")).isArray() || sessions.isEmpty() || sessions.size() > 32) return std::nullopt;
 
@@ -278,7 +282,7 @@ std::optional<QJsonObject> workgroupRecipe(const QString &value)
         names.insert(name.toCaseFolded());
         if (kind == QLatin1String("split") || kind == QLatin1String("tab")) splitTargets.insert(id);
     }
-    if (autoReviewWhenIdle && codeReviewSessions != 1) return std::nullopt;
+    if ((autoReviewWhenIdle || autoSendClippingsWhenIdle) && codeReviewSessions != 1) return std::nullopt;
     return object;
 }
 
@@ -1419,10 +1423,12 @@ bool removeMacroRecipe(const QString &name,const QString &revision)
 }
 
 QVariantList workgroupRecipes() { return namedRecipes(Kind::Workgroups); }
-bool saveWorkgroupRecipe(const QString &name, const QVariantList &sessions, const QString &revision, bool autoReviewWhenIdle)
+bool saveWorkgroupRecipe(const QString &name, const QVariantList &sessions, const QString &revision,
+                         bool autoReviewWhenIdle, bool autoSendClippingsWhenIdle)
 {
     QJsonObject recipe{{QStringLiteral("version"), 1}, {QStringLiteral("sessions"), QJsonArray::fromVariantList(sessions)}};
     if (autoReviewWhenIdle) recipe.insert(QStringLiteral("autoReviewWhenIdle"), true);
+    if (autoSendClippingsWhenIdle) recipe.insert(QStringLiteral("autoSendClippingsWhenIdle"), true);
     return saveRecipe(Kind::Workgroups, name, recipe, revision);
 }
 bool removeWorkgroupRecipe(const QString &name, const QString &revision)

@@ -90,10 +90,16 @@ public:
     Q_INVOKABLE bool removeMacroRecipe(const QString &name,const QString &revision);
     [[nodiscard]] Q_INVOKABLE QVariantList workgroupRecipes() const;
     Q_INVOKABLE bool saveWorkgroupRecipe(const QString &name, const QVariantList &sessions, const QString &revision,
-                                         bool autoReviewWhenIdle = false);
+                                         bool autoReviewWhenIdle = false, bool autoSendClippingsWhenIdle = false);
     Q_INVOKABLE bool removeWorkgroupRecipe(const QString &name, const QString &revision);
     [[nodiscard]] Q_INVOKABLE QString activeWorkgroup(Kwi::TerminalSession *session) const;
     [[nodiscard]] QVariantList activePeerShortcuts() const;
+    [[nodiscard]] Q_INVOKABLE QVariantList workgroupClippings(Kwi::TerminalSession *session) const;
+    Q_INVOKABLE QString addWorkgroupClipping(Kwi::TerminalSession *session, const QString &title, const QString &detail);
+    Q_INVOKABLE bool removeWorkgroupClipping(Kwi::TerminalSession *session, const QString &id);
+    Q_INVOKABLE bool copyWorkgroupClippings(Kwi::TerminalSession *session, const QStringList &ids) const;
+    Q_INVOKABLE bool sendWorkgroupClippings(Kwi::TerminalSession *session, const QStringList &ids);
+    Q_INVOKABLE void requestWorkgroupClippings(Kwi::TerminalSession *session);
     [[nodiscard]] Q_INVOKABLE QVariantList workgroupReviewPrompts() const;
     Q_INVOKABLE bool saveWorkgroupReviewPrompt(const QString &name, const QString &text);
     Q_INVOKABLE bool removeWorkgroupReviewPrompt(const QString &name);
@@ -274,6 +280,8 @@ Q_SIGNALS:
     void workgroupChanged();
     void workgroupReviewPromptRequested(Kwi::TerminalSession *session, const QString &name);
     void workgroupGitNavigatorRequested(Kwi::TerminalSession *session);
+    void workgroupClippingsRequested(Kwi::TerminalSession *session);
+    void workgroupClippingsChanged(const QString &name);
     void workgroupGitSnapshotReady(Kwi::TerminalSession *session, quint64 requestId, const QVariantMap &snapshot);
     void availableContainersChanged();
     void newWindowRequested(const QString &presetName, const QString &contextDirectory, const QString &inheritedContainer);
@@ -313,6 +321,7 @@ private:
     void closeProcesses(const QList<TerminalSession *> &sessions);
     void watchSession(TerminalSession &session);
     void requestAutomaticWorkgroupReview(TerminalSession *mainSession);
+    void requestAutomaticWorkgroupClippings(TerminalSession *reviewSession);
     void clearVisibleUnreadOutput();
     void unwatchSession(TerminalSession *session);
     void closeTab(TerminalTab *tab, bool force);
@@ -356,6 +365,16 @@ private:
         QString reviewModel;
         bool reviewRequestPending{false};
         bool reviewRequestSawBusy{false};
+        bool autoSendClippingsWhenIdle{false};
+        bool reviewWasBusy{false};
+        struct Clipping {
+            QString id;
+            QString title;
+            QString detail;
+            QPointer<TerminalSession> source{};
+            bool sentToMain{false};
+        };
+        QList<Clipping> clippings{};
         QList<PeerShortcut> peerShortcuts{};
         struct FileCommand {
             QPointer<TerminalSession> session{};

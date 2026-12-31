@@ -177,6 +177,13 @@ FocusScope {
             Accessible.name: KI18n.i18nc("@action:button", "Open this Workgroup session's Git navigator")
             onClicked: content.workspace.sessions.requestWorkgroupGitNavigator(content.session)
         }
+        Controls.ToolButton {
+            objectName: "workgroupClippingsButton"
+            text: KI18n.i18nc("@action:button", "Clippings…")
+            icon.name: "edit-copy"
+            Accessible.name: KI18n.i18nc("@action:button", "Open shared Workgroup clippings")
+            onClicked: content.workspace.sessions.requestWorkgroupClippings(content.session)
+        }
     }
 
     TerminalPane {
