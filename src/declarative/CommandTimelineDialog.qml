@@ -92,6 +92,17 @@ Controls.Dialog {
         if (row.status === 0) return KI18n.i18nc("@info:status", "Success");
         return KI18n.i18nc("@info:status", "Exit %1", row.status);
     }
+    function promptDetails(row): string {
+        if (!row || row.persisted || (!row.promptKind && !row.shellId)) return "";
+        const labels = {i: KI18n.i18nc("@item", "initial"), s: KI18n.i18nc("@item", "secondary"),
+            c: KI18n.i18nc("@item", "continuation"), r: KI18n.i18nc("@item", "right-hand")};
+        const kinds = row.promptKinds ?? (row.promptKind ? [row.promptKind] : []);
+        const kindText = kinds.map(kind => labels[kind] ?? kind).join(", ");
+        const parts = [];
+        if (kindText) parts.push(KI18n.i18nc("@info", "Prompt kinds: %1", kindText));
+        if (row.shellId) parts.push(KI18n.i18nc("@info", "Shell: %1", row.shellId));
+        return parts.join(" · ");
+    }
     contentItem: ColumnLayout {
         Controls.Label {
             Layout.fillWidth: true
@@ -337,6 +348,15 @@ Controls.Dialog {
                         ? KI18n.i18nc("@info", "Shell-reported command text, truncated at 4 KiB.")
                         : KI18n.i18nc("@info", "Shell-reported command text. This can include secrets.")
                     wrapMode: Text.WordWrap
+                }
+                Controls.Label {
+                    Layout.fillWidth: true
+                    objectName: "commandTimelinePromptDetails"
+                    visible: dialog.promptDetails(dialog.selected).length > 0
+                    text: dialog.promptDetails(dialog.selected)
+                    textFormat: Text.PlainText
+                    wrapMode: Text.WordWrap
+                    Accessible.name: KI18n.i18nc("@info:accessibility", "Shell prompt metadata")
                 }
                 Controls.ScrollView {
                     Layout.fillWidth: true

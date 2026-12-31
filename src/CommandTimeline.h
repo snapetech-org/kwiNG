@@ -6,6 +6,7 @@
 #include <QElapsedTimer>
 #include <QList>
 #include <QSize>
+#include <QStringList>
 #include <QVariantList>
 
 namespace Kwi
@@ -52,6 +53,8 @@ private:
     struct Result {
         QString id, created, label{}, command{};
         QSize grid;
+        QString promptKind{}, shellId{};
+        QStringList promptKinds;
         QByteArray output{};
         qint64 duration{-1};
         qsizetype streamBytes{};
@@ -76,6 +79,8 @@ private:
     char m_otherIntroducer{};
     qsizetype m_oscLength{};
     QString m_pendingCommand;
+    QString m_pendingPromptKind, m_pendingShellId;
+    QStringList m_pendingPromptKinds;
     bool m_overflow{}, m_seenPrompt{}, m_enabled{}, m_capture{}, m_captureCommandText{};
     bool m_pendingCommandCaptured{}, m_pendingCommandTruncated{};
     bool m_otherOverflow{}, m_captureOtherString{};

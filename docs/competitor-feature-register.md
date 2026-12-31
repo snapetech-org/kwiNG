@@ -63,7 +63,7 @@ observable behavior before marking a category matched.
 | Family | Behaviors to enumerate | kwiNG parent areas | Initial evidence |
 | --- | --- | --- | --- |
 | Global summon and transient drop-down | Hotkey registration and conflicts; app-not-running launch; toggle/minimize behavior; monitor/workspace choice; top/side geometry, animation and resize; keyboard focus return; compositor/portal availability and fallback. KDE Plasma kwiNG registers F12 only while its process is running; the CLI command can be bound separately to launch it when closed. New windows can target the active window, pointer or primary display, set width/height percentages and optionally hide on focus loss; Wayland controls placement. | K11, K12, K18, K40 | [Yakuake](https://apps.kde.org/yakuake/), [Guake](https://guake.readthedocs.io/en/stable/), [KGlobalAccel](https://api.kde.org/kglobalaccel.html), [XDG Global Shortcuts portal](https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.GlobalShortcuts.html) |
-| Shell prompt and command lifecycle | Prompt/command/output zones; OSC 133 and OSC 633 command lifecycle, command text and status; command-output selection/navigation; OSC 7 working-directory propagation; shell coverage and version floors; prompt preservation; nested/remote shell behavior; injection vs explicit setup and rollback. | K17, K19, K20, K23, K29 | [Ghostty shell integration](https://ghostty.org/docs/features/shell-integration), [VS Code shell integration](https://code.visualstudio.com/docs/terminal/shell-integration), [Windows Terminal shell integration](https://learn.microsoft.com/windows/terminal/tutorials/shell-integration), [WezTerm shell integration](https://wezterm.org/shell-integration.html), [Nushell integration](https://www.nushell.sh/book/line_editor.html#terminal-integration), [Elvish hooks](https://elv.sh/ref/edit.html#hooks), [iTerm2 shell integration](https://iterm2.com/documentation-shell-integration.html) |
+| Shell prompt and command lifecycle | Prompt/command/output zones; OSC 133 and OSC 633 command lifecycle, command text and status; semantic OSC 133 A/N/P prompt kinds and `aid` shell association; command-output selection/navigation; OSC 7 working-directory propagation; shell coverage and version floors; prompt preservation; nested/remote shell behavior; injection vs explicit setup and rollback. | K17, K19, K20, K23, K29 | [Ghostty shell integration](https://ghostty.org/docs/features/shell-integration), [VS Code shell integration](https://code.visualstudio.com/docs/terminal/shell-integration), [Windows Terminal shell integration](https://learn.microsoft.com/windows/terminal/tutorials/shell-integration), [WezTerm shell integration](https://wezterm.org/shell-integration.html), [Nushell integration](https://www.nushell.sh/book/line_editor.html#terminal-integration), [Elvish hooks](https://elv.sh/ref/edit.html#hooks), [iTerm2 semantic prompt sequence reference](https://iterm2.com/documentation-escape-codes.html) |
 | Notifications and attention | Bell presentation; activity, silence, process-exit, command-completion and long-running alerts; user-generated terminal notifications; per-profile filtering; focus-based suppression; event grouping, recency and return-to-source navigation. | K17, K19, K41 | [iTerm2 alerts and event triggers](https://iterm2.com/documentation-one-page.html), [WezTerm notification policy](https://wezterm.org/config/lua/config/notification_handling.html) and [bell events](https://wezterm.org/config/lua/window-events/bell.html), [Windows Terminal bell settings](https://learn.microsoft.com/en-us/windows/terminal/customize-settings/profile-advanced) |
 | Quick selection and command context | Regex hints; URL/path/hash/IP and file:line targets; keyboard labels; single and multi-target copy/insert/open actions and batch joiners; prompt and command boundaries; command status navigation. | K17, K20, K22, K23, K24 | [WezTerm Quick Select](https://wezterm.org/quickselect.html), [kitty hints](https://sw.kovidgoyal.net/kitty/kittens/hints/), [Alacritty features](https://github.com/alacritty/alacritty/blob/master/docs/features.md), [VS Code shell integration](https://code.visualstudio.com/docs/terminal/shell-integration), [Ghostty shell integration](https://ghostty.org/docs/features/shell-integration) |
 | Search, history, and replay | Current viewport vs full history; literal/regex; search scope; command/output grouping; persistent history; paste history; replay formats; redaction and retention. | K20, K22, K23, K45 | [iTerm2 history and instant replay](https://iterm2.com/3.7/documentation-preferences-general.html), [asciicast v3 format](https://docs.asciinema.org/manual/asciicast/v3/), [asciicast v2 format](https://docs.asciinema.org/manual/asciicast/v2/), [Warp command search](https://docs.warp.dev/terminal/entry/), [Atuin manual](https://man.atuin.sh/) |
@@ -249,7 +249,12 @@ and DEC's [VT340 default color map](https://bitsavers.org/pdf/dec/terminal/vt340
 ## Implementation slice: shell command timeline
 
 The timeline accepts OSC 133 and OSC 633 lifecycle markers, including OSC 633 E
-command text with the protocol's escaped delimiter/control representation.
+command text with the protocol's escaped delimiter/control representation. It
+recognizes semantic OSC 133 A/N/P prompt forms, retains the bounded set of
+prompt kinds seen for each result and its shell association ID, and only starts
+results from the initial prompt kind. Mismatched nested-shell IDs cannot
+consume a pending prompt or finish a different shell's result. The built-in
+snippets continue to emit the portable basic marker forms.
 Command text is a separate opt-in capped at 4 KiB per result; output is a
 separate opt-in capped at 32 KiB. At most 32 in-memory results are kept. Search
 matches command text and labels, selected commands can be copied or inserted as
@@ -257,11 +262,10 @@ unsubmitted drafts, and prompt navigation moves between shell-marked commands.
 Reviewed temporary setup is available for Bash, Zsh, Fish, PowerShell, Nushell
 and Elvish. Nushell's native OSC 133/633 integration is enabled by default, with
 OSC 7 enabled by default on non-Windows. Elvish exception status remains unknown
-because its hook does not provide a portable numeric exit code. These new shell
-and OSC 633 paths remain unqualified; parity still requires shell matrix
+because its hook does not provide a portable numeric exit code. Shell matrix
 coverage, command-range anchors, working-directory provenance and verified
-status provenance. Active terminal recordings may separately preserve shell
-integration data.
+status provenance remain open. Active terminal recordings may separately
+preserve shell integration data.
 
 ## Implementation slice: attention history
 

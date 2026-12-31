@@ -4679,6 +4679,49 @@ void TabModelTest::commandTimelineSemantics()
         QCOMPARE(CommandTimeline::setupHook(shell),script);
         QVERIFY(WorkflowStore::validText(script));
     }
+    CommandTimeline semantic;
+    semantic.start(true, false);
+    bool semanticFailure = false;
+    bool promptDetected = false;
+    QVERIFY(!semantic.feed(QByteArray("\x1b]133;P;k=s;aid=outer\a"), QSize(80, 24), semanticFailure, &promptDetected));
+    QVERIFY(!promptDetected);
+    QVERIFY(!semantic.feed(QByteArray("\x1b]133;C;aid=outer\a"), QSize(80, 24), semanticFailure));
+    QVERIFY(semantic.entries().isEmpty()); // Secondary prompts never open a command result.
+    QVERIFY(!semantic.feed(QByteArray("\x1b]133;P;k=r;aid=outer\a"), QSize(80, 24), semanticFailure));
+    QVERIFY(!semantic.feed(QByteArray("\x1b]133;P;k=c;aid=outer\a"), QSize(80, 24), semanticFailure));
+    QVERIFY(!semantic.feed(QByteArray("\x1b]133;P;k=i;aid=outer\a"), QSize(80, 24), semanticFailure, &promptDetected));
+    QVERIFY(promptDetected);
+    QVERIFY(!semantic.feed(QByteArray("\x1b]133;C;aid=inner\a"), QSize(80, 24), semanticFailure));
+    QVERIFY(semantic.entries().isEmpty()); // A different nested shell cannot consume this prompt.
+    QVERIFY(semantic.feed(QByteArray("\x1b]133;C;aid=outer\aouter output\x1b]133;P;k=s;aid=outer\a"
+        "\x1b]133;P;k=c;aid=outer\a\x1b]133;P;k=r;aid=outer\a\x1b]133;P;k=i;aid=inner\a"),
+        QSize(80, 24), semanticFailure, &promptDetected));
+    QVERIFY(!promptDetected); // A nested initial prompt cannot close the outer command.
+    QCOMPARE(semantic.entries().size(), 1);
+    QVERIFY(semantic.entries().first().toMap().value(QStringLiteral("running")).toBool());
+    QVERIFY(!semantic.feed(QByteArray("\x1b]133;D;3;aid=inner\a"), QSize(80, 24), semanticFailure));
+    QVERIFY(semantic.entries().first().toMap().value(QStringLiteral("running")).toBool());
+    QVERIFY(semantic.feed(QByteArray("\x1b]133;D;3;aid=outer\a"), QSize(80, 24), semanticFailure));
+    auto semanticResult = semantic.entries().first().toMap();
+    QCOMPARE(semanticResult.value(QStringLiteral("status")).toInt(), 3);
+    QCOMPARE(semanticResult.value(QStringLiteral("promptKind")).toString(), QStringLiteral("i"));
+    QCOMPARE(semanticResult.value(QStringLiteral("promptKinds")).toStringList(),
+        QStringList({QStringLiteral("i"), QStringLiteral("s"), QStringLiteral("c"), QStringLiteral("r")}));
+    QCOMPARE(semanticResult.value(QStringLiteral("shellId")).toString(), QStringLiteral("outer"));
+    const auto semanticPreview = semantic.preview(semanticResult.value(QStringLiteral("id")).toString());
+    QVERIFY(semanticPreview.value(QStringLiteral("text")).toString().contains(QStringLiteral("outer output")));
+    QVERIFY(!semanticPreview.value(QStringLiteral("text")).toString().contains(QStringLiteral("133;P")));
+    semantic.stop();
+
+    semantic.start(false, false);
+    QVERIFY(!semantic.feed(QByteArray("\x1b]133;N;aid=outer\a"), QSize(80, 24), semanticFailure, &promptDetected));
+    QVERIFY(promptDetected); // N is the alternate initial-prompt marker.
+    QVERIFY(semantic.feed(QByteArray("\x1b]133;C;aid=outer\a\x1b]133;D;0;aid=outer\a"), QSize(80, 24), semanticFailure));
+    QCOMPARE(semantic.entries().first().toMap().value(QStringLiteral("promptKind")).toString(), QStringLiteral("i"));
+    QVERIFY(!semantic.feed(QByteArray("\x1b]133;P;k=x;aid=outer\a"), QSize(80, 24), semanticFailure, &promptDetected));
+    QVERIFY(!promptDetected);
+    semantic.stop();
+
     CommandTimeline timeline;
     bool failed = false;
     QVERIFY(!timeline.feed(QByteArray("\x1b]133;A\a\x1b]133;C\a"), QSize(80, 24), failed));

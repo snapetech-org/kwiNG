@@ -94,6 +94,9 @@ void CommandTimeline::resetParser()
     resetOtherString();
     m_seenPrompt = false;
     m_pendingCommand.clear();
+    m_pendingPromptKind.clear();
+    m_pendingShellId.clear();
+    m_pendingPromptKinds.clear();
     m_pendingCommandCaptured = false;
     m_pendingCommandTruncated = false;
 }
@@ -200,32 +203,107 @@ bool CommandTimeline::marker(const QByteArray &token, qsizetype length, QSize gr
     }
     if (!m_enabled) return false;
     if ((!token.startsWith("133;") && !token.startsWith("633;")) || token.size() < 5 || (token.size() > 5 && token.at(5) != ';')) return false;
+    const bool semantic133 = token.startsWith("133;");
+    const auto fields = token.split(';');
+    bool invalidSemanticField = false;
+    auto fieldValue = [&](const QByteArray &name, qsizetype maximum) -> QString {
+        QString value;
+        for (qsizetype i = 2; i < fields.size(); ++i) {
+            if (!fields.at(i).startsWith(name + '=')) continue;
+            const auto bytes = fields.at(i).mid(name.size() + 1);
+            if (bytes.isEmpty() || bytes.size() > maximum
+                || !std::all_of(bytes.cbegin(), bytes.cend(), [](char ch) { return ch >= 0x21 && ch <= 0x7e; })) {
+                invalidSemanticField = true;
+                return {};
+            }
+            if (!value.isEmpty()) {
+                invalidSemanticField = true;
+                return {};
+            }
+            value = QString::fromLatin1(bytes);
+        }
+        return value;
+    };
     const char kind = token.at(4);
+    const bool shellMarker = kind == 'A' || kind == 'N' || kind == 'P' || kind == 'B' || kind == 'C'
+        || kind == 'D' || kind == 'E';
+    if (shellMarker && !m_results.isEmpty() && m_results.first().running) removeMarker(length);
+    if (semantic133 && (kind == 'A' || kind == 'N' || kind == 'P')) {
+        const auto promptKind = fieldValue("k", 1);
+        const auto shellId = fieldValue("aid", 64);
+        if (invalidSemanticField) return false;
+        if ((!promptKind.isEmpty() && promptKind != QLatin1String("i") && promptKind != QLatin1String("s")
+                && promptKind != QLatin1String("c") && promptKind != QLatin1String("r"))) return false;
+        // OSC 133 A/N retain their historical initial-prompt meaning when k is
+        // absent. P is semantic and defaults to an initial prompt as well.
+        const auto effectiveKind = promptKind.isEmpty() ? QStringLiteral("i") : promptKind;
+        const bool active = !m_results.isEmpty() && m_results.first().running;
+        if (effectiveKind != QLatin1String("i")) {
+            bool updated = false;
+            if (m_seenPrompt && (m_pendingShellId.isEmpty() || shellId.isEmpty() || m_pendingShellId == shellId)
+                && !m_pendingPromptKinds.contains(effectiveKind) && m_pendingPromptKinds.size() < 4) {
+                m_pendingPromptKinds.append(effectiveKind);
+            } else if (active && (m_results.first().shellId.isEmpty() || shellId.isEmpty()
+                    || m_results.first().shellId == shellId)
+                && !m_results.first().promptKinds.contains(effectiveKind) && m_results.first().promptKinds.size() < 4) {
+                m_results.first().promptKinds.append(effectiveKind);
+                updated = true;
+            }
+            return updated;
+        }
+        if (active && !m_results.first().shellId.isEmpty() && !shellId.isEmpty()
+            && m_results.first().shellId != shellId) return false;
+        if (promptDetected) *promptDetected = true;
+        m_hasShellMarks = true;
+        m_contextCommand.clear();
+        if (active) finish(-1);
+        m_pendingCommand.clear();
+        m_pendingCommandCaptured = false;
+        m_pendingCommandTruncated = false;
+        m_pendingPromptKind = effectiveKind;
+        m_pendingShellId = shellId;
+        m_pendingPromptKinds = {effectiveKind};
+        m_seenPrompt = true;
+        return active;
+    }
     if (kind == 'A') {
         if (promptDetected) *promptDetected = true;
         m_hasShellMarks = true;
         m_contextCommand.clear();
         const bool active = !m_results.isEmpty() && m_results.first().running;
-        if (active) { removeMarker(length); finish(-1); }
+        if (active) finish(-1);
         m_pendingCommand.clear();
         m_pendingCommandCaptured = false;
         m_pendingCommandTruncated = false;
+        m_pendingPromptKind = QStringLiteral("i");
+        m_pendingShellId.clear();
+        m_pendingPromptKinds = {QStringLiteral("i")};
         m_seenPrompt = true;
         return active;
     }
     if (kind == 'B') return false;
     if (kind == 'C') {
         if (!m_seenPrompt) return false;
+        const auto shellId = semantic133 ? fieldValue("aid", 64) : QString{};
+        if (invalidSemanticField) return false;
+        if (semantic133 && !m_pendingShellId.isEmpty() && !shellId.isEmpty() && m_pendingShellId != shellId) return false;
         const bool active = !m_results.isEmpty() && m_results.first().running;
-        if (active) { removeMarker(length); finish(-1); }
+        if (active) finish(-1);
         m_seenPrompt = false;
         Result result{.id = QUuid::createUuid().toString(QUuid::WithoutBraces),
             .created = QDateTime::currentDateTime().toString(Qt::ISODate), .command = m_pendingCommand,
-            .grid = QSize(qBound(10, grid.width(), 240), qBound(4, grid.height(), 100)), .captured = m_capture,
+            .grid = QSize(qBound(10, grid.width(), 240), qBound(4, grid.height(), 100)),
+            .promptKind = m_pendingPromptKind.isEmpty() ? QStringLiteral("i") : m_pendingPromptKind,
+            .shellId = shellId.isEmpty() ? m_pendingShellId : shellId,
+            .promptKinds = m_pendingPromptKinds.isEmpty() ? QStringList{QStringLiteral("i")} : m_pendingPromptKinds,
+            .captured = m_capture,
             .commandCaptured = m_pendingCommandCaptured, .commandTruncated = m_pendingCommandTruncated};
         result.boundary = m_localBoundary || m_context.sensitive();
         m_results.prepend(std::move(result));
         m_pendingCommand.clear();
+        m_pendingPromptKind.clear();
+        m_pendingShellId.clear();
+        m_pendingPromptKinds.clear();
         m_pendingCommandCaptured = false;
         m_pendingCommandTruncated = false;
         if (m_results.size() > MaxResults) m_results.removeLast();
@@ -262,10 +340,15 @@ bool CommandTimeline::marker(const QByteArray &token, qsizetype length, QSize gr
                 }
             }
         }
-        if (active) removeMarker(length);
         return active && m_captureCommandText;
     }
     if (kind == 'D' && !m_results.isEmpty() && m_results.first().running) {
+        if (semantic133) {
+            const auto shellId = fieldValue("aid", 64);
+            if (invalidSemanticField) return false;
+            if (!m_results.first().shellId.isEmpty() && !shellId.isEmpty() && m_results.first().shellId != shellId)
+                return false;
+        }
         int status = -1;
         // Accept a numeric shell exit status only, not arbitrary OSC properties.
         const auto value = token.mid(6).split(';').value(0);
@@ -274,9 +357,11 @@ bool CommandTimeline::marker(const QByteArray &token, qsizetype length, QSize gr
             const int parsed = value.toInt(&ok);
             if (ok && parsed <= 255) status = parsed;
         }
-        removeMarker(length);
         finish(status);
         m_pendingCommand.clear();
+        m_pendingPromptKind.clear();
+        m_pendingShellId.clear();
+        m_pendingPromptKinds.clear();
         m_pendingCommandCaptured = false;
         m_pendingCommandTruncated = false;
         failed |= status > 0;
@@ -382,7 +467,9 @@ QVariantList CommandTimeline::entries() const
             {QStringLiteral("label"), entry.label}, {QStringLiteral("running"), entry.running},
             {QStringLiteral("privilegeBoundary"), entry.boundary}, {QStringLiteral("status"), entry.status}, {QStringLiteral("duration"), entry.running && m_clock.isValid() ? m_clock.elapsed() : entry.duration},
             {QStringLiteral("captured"), entry.captured}, {QStringLiteral("bytes"), entry.output.size()}, {QStringLiteral("truncated"), entry.truncated},
-            {QStringLiteral("command"), entry.command}, {QStringLiteral("commandCaptured"), entry.commandCaptured}, {QStringLiteral("commandTruncated"), entry.commandTruncated}});
+            {QStringLiteral("command"), entry.command}, {QStringLiteral("commandCaptured"), entry.commandCaptured}, {QStringLiteral("commandTruncated"), entry.commandTruncated},
+            {QStringLiteral("promptKind"), entry.promptKind}, {QStringLiteral("promptKinds"), entry.promptKinds},
+            {QStringLiteral("shellId"), entry.shellId}});
     }
     return result;
 }

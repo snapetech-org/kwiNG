@@ -10,6 +10,16 @@ by default, plus OSC 7 on non-Windows. Elvish hooks append to its existing
 editor hooks. PowerShell requires ConsoleHost with PSReadLine and reports native process exit codes;
 PowerShell errors and interrupted or empty input keep an unknown status.
 
+For semantic OSC 133, the timeline accepts `A`, `N` and `P` markers with prompt
+kinds (`k=i`, `k=s`, `k=c`, or `k=r`) and `aid=<shell-id>`. It retains the
+bounded set of prompt kinds seen for each result and its bounded shell ID.
+Only the initial kind starts a command result; secondary, continuation and
+right-hand kinds are metadata. Command start and finish IDs must match when
+both sides provide one.
+This keeps nested-shell markers from closing or completing a different shell's
+command. The built-in snippets continue to emit the portable basic markers and
+do not invent shell IDs.
+
 Command text capture and output capture are separate opt-ins. Captured text is
 limited to 4 KiB per result, output to 32 KiB, and the timeline to 32 results.
 Timeline copies remain in memory and are cleared by the timeline clear/reset or
