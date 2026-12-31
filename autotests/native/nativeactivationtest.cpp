@@ -37,7 +37,11 @@ private Q_SLOTS:
         NativeActivation primary;
         QCOMPARE(primary.prepare(), NativeActivation::Role::Primary);
         const auto paneId = QUuid::createUuid().toString(QUuid::WithoutBraces);
-        primary.setAutomationHandler([paneId](const QString &operation, const QString &sessionId) {
+        primary.setAutomationHandler([paneId](const QString &operation, const QString &sessionId, const QString &type,
+                                              const QString &title, const QString &detail, const QString &clippingId) {
+            if (operation == QLatin1String("getCapabilities"))
+                return QJsonObject{{QStringLiteral("schemaVersion"), 1}, {QStringLiteral("ok"), true},
+                                   {QStringLiteral("transport"), QStringLiteral("per-user native activation")}};
             if (operation == QLatin1String("listSessions"))
                 return QJsonObject{{QStringLiteral("schemaVersion"), 1},
                                    {QStringLiteral("ok"), true},
@@ -48,6 +52,12 @@ private Q_SLOTS:
                                    {QStringLiteral("eventType"), QStringLiteral("sessionSnapshotChanged")},
                                    {QStringLiteral("revision"), 7},
                                    {QStringLiteral("sessions"), QJsonArray{QJsonObject{{QStringLiteral("sessionId"), paneId}}}}};
+            if (operation == QLatin1String("addClipping"))
+                return QJsonObject{{QStringLiteral("schemaVersion"), 1}, {QStringLiteral("ok"), sessionId == paneId},
+                                   {QStringLiteral("code"), sessionId == paneId && type == QLatin1String("Code Review Comment")
+                                             && title == QLatin1String("Review") && detail == QLatin1String("Finding")
+                                         ? QStringLiteral("added") : QStringLiteral("rejected")},
+                                   {QStringLiteral("clippingId"), clippingId}};
             return QJsonObject{{QStringLiteral("schemaVersion"), 1},
                                {QStringLiteral("ok"), sessionId == paneId},
                                {QStringLiteral("code"), sessionId == paneId ? QStringLiteral("focused") : QStringLiteral("unavailable")},
@@ -79,6 +89,20 @@ private Q_SLOTS:
         const auto unavailableResult = QJsonDocument::fromJson(unavailableFocusClient.readAllStandardOutput()).object();
         QCOMPARE(unavailableResult.value(QStringLiteral("code")).toString(), QStringLiteral("unavailable"));
         QVERIFY(!primary.forwardAutomation(QStringLiteral("unknownOperation")));
+        const auto capabilities = primary.forwardAutomation(QStringLiteral("getCapabilities"));
+        QVERIFY(capabilities);
+        QCOMPARE(capabilities->value(QStringLiteral("transport")).toString(), QStringLiteral("per-user native activation"));
+        const auto addedClipping = primary.forwardAutomation(QStringLiteral("addClipping"), paneId,
+                                                              QStringLiteral("Code Review Comment"), QStringLiteral("Review"),
+                                                              QStringLiteral("Finding"), QStringLiteral("clip-1"));
+        QVERIFY(addedClipping);
+        QCOMPARE(addedClipping->value(QStringLiteral("code")).toString(), QStringLiteral("added"));
+        QCOMPARE(addedClipping->value(QStringLiteral("clippingId")).toString(), QStringLiteral("clip-1"));
+        const auto missingPane = primary.forwardAutomation(QStringLiteral("addClipping"), {}, QStringLiteral("Code Review Comment"),
+                                                            QStringLiteral("Review"), QStringLiteral("Finding"));
+        QVERIFY(missingPane);
+        QVERIFY(!missingPane->value(QStringLiteral("ok")).toBool());
+        QCOMPARE(missingPane->value(QStringLiteral("code")).toString(), QStringLiteral("rejected"));
 
         QProcess eventClient;
         eventClient.start(QCoreApplication::applicationFilePath(), {QStringLiteral("--automation-subscriber"), appName});
@@ -95,7 +119,7 @@ private Q_SLOTS:
         QCOMPARE(eventFrame.value(QStringLiteral("type")).toString(), QStringLiteral("event"));
         QCOMPARE(eventFrame.value(QStringLiteral("event")).toObject().value(QStringLiteral("revision")).toInt(), 8);
 
-        primary.setAutomationHandler([](const QString &, const QString &) {
+        primary.setAutomationHandler([](const QString &, const QString &, const QString &, const QString &, const QString &, const QString &) {
             return QJsonObject{{QStringLiteral("schemaVersion"), 1},
                                {QStringLiteral("ok"), true},
                                {QStringLiteral("payload"), QString(1024 * 1024, QLatin1Char{'x'})}};

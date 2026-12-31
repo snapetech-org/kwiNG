@@ -1264,6 +1264,7 @@ void TabModelTest::workgroupClippingsShareAndAutoSendOnce()
     const auto shared = model.workgroupClippings(main);
     QCOMPARE(shared.size(), 1);
     QCOMPARE(shared.first().toMap().value(QStringLiteral("id")).toString(), firstId);
+    QCOMPARE(shared.first().toMap().value(QStringLiteral("type")).toString(), QStringLiteral("Note"));
     QVERIFY(model.copyWorkgroupClippings(main, {firstId}));
     QCOMPARE(QGuiApplication::clipboard()->text(), firstCommand);
 
@@ -1304,6 +1305,41 @@ void TabModelTest::workgroupClippingsShareAndAutoSendOnce()
     QCOMPARE(model.workgroupClippings(review).size(), 2);
     QVERIFY(model.removeWorkgroupClipping(main, firstId));
     QCOMPARE(model.workgroupClippings(review).size(), 1);
+    QVERIFY(model.archiveWorkgroupClippings(review));
+    QCOMPARE(model.workgroupClippings(main).size(), 0);
+    auto archiveStatus = model.workgroupClippingArchiveStatus(main);
+    QVERIFY(archiveStatus.value(QStringLiteral("live")).toBool());
+    QCOMPARE(archiveStatus.value(QStringLiteral("count")).toInt(), 1);
+    QVERIFY(model.previousWorkgroupClippingArchive(main));
+    archiveStatus = model.workgroupClippingArchiveStatus(review);
+    QVERIFY(!archiveStatus.value(QStringLiteral("live")).toBool());
+    QCOMPARE(archiveStatus.value(QStringLiteral("index")).toInt(), 1);
+    QCOMPARE(model.workgroupClippings(main).size(), 1);
+    QCOMPARE(model.workgroupClippings(main).first().toMap().value(QStringLiteral("id")).toString(), secondId);
+    QVERIFY(!model.removeWorkgroupClipping(main, secondId));
+    QVERIFY(model.copyWorkgroupClippings(main, {secondId}));
+    QCOMPARE(QGuiApplication::clipboard()->text(), QStringLiteral("printf y >> %1").arg(KShell::quoteArg(markerPath)));
+    QVERIFY(model.nextWorkgroupClippingArchive(review));
+    QVERIFY(model.workgroupClippingArchiveStatus(main).value(QStringLiteral("live")).toBool());
+    QVERIFY(model.workgroupClippings(main).isEmpty());
+
+    const auto thirdId = model.addTypedWorkgroupClipping(review, QStringLiteral("Code Review Comment"),
+                                                          QStringLiteral("Third"), QStringLiteral("kept in next snapshot"));
+    QVERIFY(!thirdId.isEmpty());
+    QVERIFY(model.archiveWorkgroupClippings(main));
+    QCOMPARE(model.workgroupClippingArchiveStatus(main).value(QStringLiteral("count")).toInt(), 2);
+    QVERIFY(model.previousWorkgroupClippingArchive(main));
+    QCOMPARE(model.workgroupClippings(main).first().toMap().value(QStringLiteral("id")).toString(), thirdId);
+    QCOMPARE(model.workgroupClippings(main).first().toMap().value(QStringLiteral("type")).toString(),
+             QStringLiteral("Code Review Comment"));
+    QVERIFY(model.previousWorkgroupClippingArchive(main));
+    QCOMPARE(model.workgroupClippings(main).first().toMap().value(QStringLiteral("id")).toString(), secondId);
+    QVERIFY(model.nextWorkgroupClippingArchive(main));
+    QCOMPARE(model.workgroupClippings(main).first().toMap().value(QStringLiteral("id")).toString(), thirdId);
+    QVERIFY(model.nextWorkgroupClippingArchive(main));
+    QVERIFY(model.workgroupClippingArchiveStatus(main).value(QStringLiteral("live")).toBool());
+    review->setPrivatePane(true);
+    QCOMPARE(model.workgroupClippingArchiveStatus(main).value(QStringLiteral("count")).toInt(), 0);
 }
 
 void TabModelTest::runbookParametersAndParallel()

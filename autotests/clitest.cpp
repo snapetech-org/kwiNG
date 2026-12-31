@@ -514,6 +514,27 @@ void CliTest::forwardsSplitRequests()
     }
     QVERIFY(operationNames.contains(QStringLiteral("GetSessionsSnapshot")));
     QVERIFY(operationNames.contains(QStringLiteral("FocusSessionResult")));
+    QVERIFY(operationNames.contains(QStringLiteral("WorkgroupClippingAction")));
+
+    const QDBusReply<QVariantMap> clippingOutsideWorkgroup{automation.call(QStringLiteral("WorkgroupClippingAction"),
+                                                                            QStringLiteral("addClipping"), target,
+                                                                            QStringLiteral("Code Review Comment"), QStringLiteral("Review"),
+                                                                            QStringLiteral("Finding"), QString{})};
+    QVERIFY2(clippingOutsideWorkgroup.isValid(), qPrintable(clippingOutsideWorkgroup.error().message()));
+    QCOMPARE(clippingOutsideWorkgroup.value().value(QStringLiteral("code")).toString(), QStringLiteral("not_in_workgroup"));
+
+    QProcess clippingClient;
+    prepare(clippingClient);
+    clippingClient.setArguments({QStringLiteral("--add-workgroup-clipping"), QStringLiteral("--target"), target,
+                                 QStringLiteral("--clipping-type"), QStringLiteral("Code Review Comment"),
+                                 QStringLiteral("--clipping-title"), QStringLiteral("Review"),
+                                 QStringLiteral("--clipping-detail"), QStringLiteral("Finding")});
+    clippingClient.start();
+    QVERIFY2(clippingClient.waitForFinished(10000), qPrintable(clippingClient.errorString()));
+    QCOMPARE(clippingClient.exitCode(), 1);
+    const auto clippingResult = QJsonDocument::fromJson(clippingClient.readAllStandardOutput()).object();
+    QCOMPARE(clippingResult.value(QStringLiteral("code")).toString(), QStringLiteral("not_in_workgroup"));
+    QCOMPARE(clippingResult.value(QStringLiteral("sessionId")).toString(), target);
 
     const QDBusReply<QVariantMap> snapshot{automation.call(QStringLiteral("GetSessionsSnapshot"))};
     QVERIFY2(snapshot.isValid(), qPrintable(snapshot.error().message()));

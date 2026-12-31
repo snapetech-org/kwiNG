@@ -89,6 +89,8 @@ public:
     [[nodiscard]] bool quickTerminalGlobalShortcutSupported() const;
     Q_INVOKABLE bool configureQuickTerminalGlobalShortcut();
     [[nodiscard]] QVariantList describeSessions() const;
+    [[nodiscard]] QVariantMap workgroupClippingAction(const QString &operation, const QString &sessionId, const QString &type = {},
+                                                       const QString &title = {}, const QString &detail = {}, const QString &clippingId = {});
     [[nodiscard]] Q_INVOKABLE QVariantList workspaceSetEntries() const;
     [[nodiscard]] Q_INVOKABLE QVariantMap reviewWorkspaceSet(const QString &name) const;
     [[nodiscard]] Q_INVOKABLE QVariantMap previewLiveWorkspacePane(const QString &name, const QString &revision,

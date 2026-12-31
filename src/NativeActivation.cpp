@@ -70,17 +70,31 @@ int NativeActivation::forward(const QStringList &arguments,const QString &direct
     if(response=="2")return 2;
     return 1;
 }
-std::optional<QJsonObject> NativeActivation::forwardAutomation(const QString &operation, const QString &sessionId)
+std::optional<QJsonObject> NativeActivation::forwardAutomation(const QString &operation, const QString &sessionId,
+                                                                const QString &type, const QString &title, const QString &detail,
+                                                                const QString &clippingId)
 {
-    const bool list = operation == QLatin1String("listSessions") && sessionId.isEmpty();
-    const bool focus = operation == QLatin1String("focusSession");
-    const bool capabilities = operation == QLatin1String("getCapabilities") && sessionId.isEmpty();
-    if (m_name.isEmpty() || (!list && !focus && !capabilities) || sessionId.size() > 128 || sessionId.contains(QChar::Null))
+    const bool noPayload = type.isEmpty() && title.isEmpty() && detail.isEmpty() && clippingId.isEmpty();
+    const bool list = operation == QLatin1String("listSessions") && sessionId.isEmpty() && noPayload;
+    const bool focus = operation == QLatin1String("focusSession") && noPayload;
+    const bool capabilities = operation == QLatin1String("getCapabilities") && sessionId.isEmpty() && noPayload;
+    const bool addClipping = operation == QLatin1String("addClipping") && clippingId.isEmpty()
+        && type.toUtf8().size() <= 128 && title.toUtf8().size() <= 256 && detail.toUtf8().size() <= 8192;
+    const bool deleteClipping = operation == QLatin1String("deleteClipping") && type.isEmpty() && title.isEmpty()
+        && detail.isEmpty() && !clippingId.isEmpty() && clippingId.size() <= 128;
+    const bool archiveClippings = operation == QLatin1String("archiveClippings") && noPayload;
+    if (m_name.isEmpty() || (!list && !focus && !capabilities && !addClipping && !deleteClipping && !archiveClippings)
+        || sessionId.size() > 128 || clippingId.contains(QChar::Null) || sessionId.contains(QChar::Null) || type.contains(QChar::Null)
+        || title.contains(QChar::Null) || detail.contains(QChar::Null))
         return std::nullopt;
     QJsonObject request{{QStringLiteral("version"), 2},
                         {QStringLiteral("type"), QStringLiteral("automation")},
                         {QStringLiteral("operation"), operation},
-                        {QStringLiteral("sessionId"), sessionId}};
+                        {QStringLiteral("sessionId"), sessionId},
+                        {QStringLiteral("clippingType"), type},
+                        {QStringLiteral("title"), title},
+                        {QStringLiteral("detail"), detail},
+                        {QStringLiteral("clippingId"), clippingId}};
     const auto frame = QJsonDocument(request).toJson(QJsonDocument::Compact) + '\n';
     QLocalSocket socket;
     for (int i = 0; i < 20; ++i) {
@@ -122,7 +136,10 @@ std::optional<QJsonObject> NativeActivation::subscribeAutomationSessions(QLocalS
     const auto frame = QJsonDocument(QJsonObject{{QStringLiteral("version"), 2},
                                                  {QStringLiteral("type"), QStringLiteral("automation")},
                                                  {QStringLiteral("operation"), QStringLiteral("subscribeSessions")},
-                                                 {QStringLiteral("sessionId"), QString{}}})
+                                                 {QStringLiteral("sessionId"), QString{}},
+                                                 {QStringLiteral("title"), QString{}},
+                                                 {QStringLiteral("detail"), QString{}},
+                                                 {QStringLiteral("clippingId"), QString{}}})
                            .toJson(QJsonDocument::Compact)
         + '\n';
     if (socket.write(frame) != frame.size() || (socket.bytesToWrite() && !socket.waitForBytesWritten(3000)))
@@ -198,14 +215,34 @@ void NativeActivation::accept(){
                 } else if (obj.value(QStringLiteral("version")).toInt() == 2 && obj.value(QStringLiteral("type")).toString() == QLatin1String("automation")) {
                     const auto operation = obj.value(QStringLiteral("operation")).toString();
                     const auto sessionId = obj.value(QStringLiteral("sessionId")).toString();
-                    const bool subscription = operation == QLatin1String("subscribeSessions") && sessionId.isEmpty();
-                    const bool request = (operation == QLatin1String("listSessions") && sessionId.isEmpty())
-                        || operation == QLatin1String("focusSession") || (operation == QLatin1String("getCapabilities") && sessionId.isEmpty());
+                    const auto type = obj.value(QStringLiteral("clippingType")).toString();
+                    const auto title = obj.value(QStringLiteral("title")).toString();
+                    const auto detail = obj.value(QStringLiteral("detail")).toString();
+                    const auto clippingId = obj.value(QStringLiteral("clippingId")).toString();
+                    const bool noPayload = type.isEmpty() && title.isEmpty() && detail.isEmpty() && clippingId.isEmpty();
+                    const bool subscription = operation == QLatin1String("subscribeSessions") && sessionId.isEmpty() && noPayload;
+                    const bool request = (operation == QLatin1String("listSessions") && sessionId.isEmpty() && noPayload)
+                        || (operation == QLatin1String("focusSession") && noPayload)
+                        || (operation == QLatin1String("getCapabilities") && sessionId.isEmpty() && noPayload)
+                        || (operation == QLatin1String("addClipping") && clippingId.isEmpty() && type.toUtf8().size() <= 128
+                            && title.toUtf8().size() <= 256 && detail.toUtf8().size() <= 8192)
+                        || (operation == QLatin1String("deleteClipping") && type.isEmpty() && title.isEmpty()
+                            && detail.isEmpty() && !clippingId.isEmpty() && clippingId.size() <= 128)
+                        || (operation == QLatin1String("archiveClippings") && noPayload);
+                    const auto isOptionalString = [&obj](const QString &key) {
+                        const auto value = obj.value(key);
+                        return value.isUndefined() || value.isString();
+                    };
                     const bool valid = (subscription || request) && sessionId.size() <= 128 && !sessionId.contains(QChar::Null)
-                        && obj.value(QStringLiteral("sessionId")).isString();
+                        && !type.contains(QChar::Null) && !title.contains(QChar::Null) && !detail.contains(QChar::Null)
+                        && !clippingId.contains(QChar::Null)
+                        && obj.value(QStringLiteral("sessionId")).isString()
+                        && isOptionalString(QStringLiteral("clippingType"))
+                        && isOptionalString(QStringLiteral("title")) && isOptionalString(QStringLiteral("detail"))
+                        && isOptionalString(QStringLiteral("clippingId"));
                     if (valid && m_automationHandler) {
                         if (subscription) {
-                            const auto event = m_automationHandler(operation, sessionId);
+                            const auto event = m_automationHandler(operation, sessionId, type, title, detail, clippingId);
                             response = QJsonDocument(QJsonObject{{QStringLiteral("version"), 2},
                                                                  {QStringLiteral("type"), QStringLiteral("snapshot")},
                                                                  {QStringLiteral("event"), event}})
@@ -222,7 +259,7 @@ void NativeActivation::accept(){
                                 });
                             }
                         } else {
-                            const auto result = m_automationHandler(operation, sessionId);
+                            const auto result = m_automationHandler(operation, sessionId, type, title, detail, clippingId);
                             response =
                                 QJsonDocument(QJsonObject{{QStringLiteral("version"), 2}, {QStringLiteral("result"), result}}).toJson(QJsonDocument::Compact)
                                 + '\n';

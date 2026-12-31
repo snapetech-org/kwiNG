@@ -69,7 +69,10 @@ QVariantMap TerminalAutomation::GetCapabilities() const
                      {QStringLiteral("encoding"), QStringLiteral("JSON")},
                      {QStringLiteral("listSessions"), QStringLiteral("kwing --list-sessions")},
                      {QStringLiteral("watchSessions"), QStringLiteral("kwing --watch-sessions")},
-                     {QStringLiteral("focusSession"), QStringLiteral("kwing --focus-session <session-id>")}}},
+                     {QStringLiteral("focusSession"), QStringLiteral("kwing --focus-session <session-id>")},
+                     {QStringLiteral("addWorkgroupClipping"), QStringLiteral("kwing --add-workgroup-clipping --clipping-detail <text> [--clipping-type <type>] [--clipping-title <title>] [--target <session-id>]")},
+                     {QStringLiteral("deleteWorkgroupClipping"), QStringLiteral("kwing --delete-workgroup-clipping <clipping-id> [--target <session-id>]")},
+                     {QStringLiteral("archiveWorkgroupClippings"), QStringLiteral("kwing --archive-workgroup-clippings [--target <session-id>]")}}},
         {QStringLiteral("events"),
          QVariantMap{{QStringLiteral("subscriptions"), true},
                      {QStringLiteral("signal"), QStringLiteral("SessionsChanged(a{sv})")},
@@ -93,7 +96,12 @@ QVariantMap TerminalAutomation::GetCapabilities() const
                       operation(QStringLiteral("FocusSession"),
                                 {QStringLiteral("sessionId:string")},
                                 QStringLiteral("b; legacy focus result"),
-                                QStringLiteral("select pane and request window activation"))}}};
+                                QStringLiteral("select pane and request window activation")),
+                      operation(QStringLiteral("WorkgroupClippingAction"),
+                                {QStringLiteral("operation:string"), QStringLiteral("sessionId:string"), QStringLiteral("type:string"),
+                                 QStringLiteral("title:string"), QStringLiteral("detail:string"), QStringLiteral("clippingId:string")},
+                                QStringLiteral("a{sv}; schemaVersion=1 action result"),
+                                QStringLiteral("add, delete, or archive a clipping in the active Workgroup"))}}};
 }
 
 QVariantMap TerminalAutomation::GetSessionsSnapshot() const
@@ -146,5 +154,12 @@ QVariantMap TerminalAutomation::FocusSessionResult(const QString &sessionId)
             {QStringLiteral("windowActivationRequested"), focused},
             {QStringLiteral("message"), focused ? QStringLiteral("Pane selected; window activation requested.")
                                                  : QStringLiteral("Pane is unavailable, private, or no longer exists.")}};
+}
+
+QVariantMap TerminalAutomation::WorkgroupClippingAction(const QString &operation, const QString &sessionId,
+                                                         const QString &type, const QString &title, const QString &detail,
+                                                         const QString &clippingId)
+{
+    return m_windows.workgroupClippingAction(operation, sessionId, type, title, detail, clippingId);
 }
 }

@@ -25,6 +25,7 @@
 
 #include <KLocalizedString>
 #include <QCryptographicHash>
+#include <QDateTime>
 #include <QDir>
 #include <QClipboard>
 #include <QFile>
@@ -1059,20 +1060,55 @@ QVariantList TabModel::workgroupClippings(TerminalSession *session) const
     if (it == m_workgroups.end()) return {};
 
     QVariantList result;
+    if (it->clippingArchiveIndex >= 0 && it->clippingArchiveIndex < it->clippingArchives.size()) {
+        const auto &archive = it->clippingArchives.at(it->clippingArchiveIndex);
+        result.reserve(archive.clippings.size());
+        for (const auto &clipping : archive.clippings) {
+            if (clipping.source && clipping.source->privatePane()) continue;
+            result.append(QVariantMap{{QStringLiteral("id"), clipping.id}, {QStringLiteral("type"), clipping.type},
+                {QStringLiteral("title"), clipping.title},
+                {QStringLiteral("detail"), clipping.detail}, {QStringLiteral("source"), clipping.sourceName},
+                {QStringLiteral("sentToMain"), clipping.sentToMain}, {QStringLiteral("archived"), true}});
+        }
+        return result;
+    }
+
     result.reserve(it->clippings.size());
     for (const auto &clipping : it->clippings) {
         if (!clipping.source || clipping.source->privatePane()) continue;
         const QString sourceName = clipping.source->customTitle().isEmpty() ? clipping.source->title() : clipping.source->customTitle();
-        result.append(QVariantMap{{QStringLiteral("id"), clipping.id}, {QStringLiteral("title"), clipping.title},
+        result.append(QVariantMap{{QStringLiteral("id"), clipping.id}, {QStringLiteral("type"), clipping.type},
+            {QStringLiteral("title"), clipping.title},
             {QStringLiteral("detail"), clipping.detail}, {QStringLiteral("source"), sourceName},
-            {QStringLiteral("sentToMain"), clipping.sentToMain}});
+            {QStringLiteral("sentToMain"), clipping.sentToMain}, {QStringLiteral("archived"), false}});
     }
     return result;
 }
 
+QVariantMap TabModel::workgroupClippingArchiveStatus(TerminalSession *session) const
+{
+    if (!session || session->privatePane() || session->state() != Session::State::Running) return {};
+    const auto it = std::ranges::find_if(m_workgroups, [session](const ActiveWorkgroup &workgroup) {
+        return workgroup.main == session || std::ranges::any_of(workgroup.companions, [session](const auto &companion) {
+            return companion == session;
+        });
+    });
+    if (it == m_workgroups.end()) return {};
+    return {{QStringLiteral("live"), it->clippingArchiveIndex < 0},
+            {QStringLiteral("index"), it->clippingArchiveIndex < 0 ? 0 : it->clippingArchiveIndex + 1},
+            {QStringLiteral("count"), it->clippingArchives.size()}};
+}
+
 QString TabModel::addWorkgroupClipping(TerminalSession *session, const QString &title, const QString &detail)
 {
+    return addTypedWorkgroupClipping(session, QStringLiteral("Note"), title, detail);
+}
+
+QString TabModel::addTypedWorkgroupClipping(TerminalSession *session, const QString &type, const QString &title, const QString &detail)
+{
     if (!session || session->privatePane() || session->isReadOnly() || session->state() != Session::State::Running
+        || type.isEmpty() || type != type.trimmed() || type.toUtf8().size() > 128 || type.contains(QLatin1Char('\n'))
+        || type.contains(QLatin1Char('\r')) || !WorkflowStore::validText(type)
         || title.toUtf8().size() > 256 || title != title.trimmed() || title.contains(QLatin1Char('\n'))
         || title.contains(QLatin1Char('\r')) || detail.trimmed().isEmpty()
         || detail.toUtf8().size() > 8192 || !WorkflowStore::validText(title) || !WorkflowStore::validText(detail)) return {};
@@ -1084,7 +1120,7 @@ QString TabModel::addWorkgroupClipping(TerminalSession *session, const QString &
     if (it == m_workgroups.end() || it->clippings.size() >= 100) return {};
 
     const QString id = QUuid::createUuid().toString(QUuid::WithoutBraces);
-    it->clippings.append({id, title, detail, session, false});
+    it->clippings.append({id, type, title, detail, session, false});
     Q_EMIT workgroupClippingsChanged(it->name);
     return id;
 }
@@ -1107,26 +1143,101 @@ bool TabModel::removeWorkgroupClipping(TerminalSession *session, const QString &
     return true;
 }
 
+bool TabModel::archiveWorkgroupClippings(TerminalSession *session)
+{
+    if (!session || session->privatePane() || session->isReadOnly() || session->state() != Session::State::Running) return false;
+    auto it = std::ranges::find_if(m_workgroups, [session](const ActiveWorkgroup &workgroup) {
+        return workgroup.main == session || std::ranges::any_of(workgroup.companions, [session](const auto &companion) {
+            return companion == session;
+        });
+    });
+    if (it == m_workgroups.end() || it->clippings.isEmpty()) return false;
+
+    constexpr qsizetype MaxArchives = 20;
+    constexpr qsizetype MaxArchivedBytes = 256 * 1024;
+    ActiveWorkgroup::ClippingArchive snapshot;
+    snapshot.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+    snapshot.archivedAt = QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs);
+    snapshot.clippings.reserve(it->clippings.size());
+    qsizetype currentBytes{0};
+    for (const auto &clipping : it->clippings) {
+        if (!clipping.source || clipping.source->privatePane()) continue;
+        const QString sourceName = clipping.source->customTitle().isEmpty() ? clipping.source->title() : clipping.source->customTitle();
+        snapshot.clippings.append({clipping.id, clipping.type, clipping.title, clipping.detail, sourceName, clipping.source, clipping.sentToMain});
+        currentBytes += clipping.type.toUtf8().size() + clipping.title.toUtf8().size() + clipping.detail.toUtf8().size();
+    }
+    if (snapshot.clippings.isEmpty() || currentBytes > MaxArchivedBytes) return false;
+
+    qsizetype archiveBytes{0};
+    for (const auto &archived : it->clippingArchives) {
+        for (const auto &clipping : archived.clippings)
+            archiveBytes += clipping.type.toUtf8().size() + clipping.title.toUtf8().size() + clipping.detail.toUtf8().size();
+    }
+
+    while (!it->clippingArchives.isEmpty()
+           && (it->clippingArchives.size() >= MaxArchives || archiveBytes + currentBytes > MaxArchivedBytes)) {
+        for (const auto &clipping : it->clippingArchives.first().clippings)
+            archiveBytes -= clipping.type.toUtf8().size() + clipping.title.toUtf8().size() + clipping.detail.toUtf8().size();
+        it->clippingArchives.removeFirst();
+        if (it->clippingArchiveIndex == 0) it->clippingArchiveIndex = -1;
+        else if (it->clippingArchiveIndex > 0) --it->clippingArchiveIndex;
+    }
+
+    it->clippingArchives.append(std::move(snapshot));
+    it->clippings.clear();
+    it->clippingArchiveIndex = -1;
+    Q_EMIT workgroupClippingsChanged(it->name);
+    return true;
+}
+
+bool TabModel::previousWorkgroupClippingArchive(TerminalSession *session)
+{
+    if (!session || session->privatePane() || session->state() != Session::State::Running) return false;
+    auto it = std::ranges::find_if(m_workgroups, [session](const ActiveWorkgroup &workgroup) {
+        return workgroup.main == session || std::ranges::any_of(workgroup.companions, [session](const auto &companion) {
+            return companion == session;
+        });
+    });
+    if (it == m_workgroups.end() || it->clippingArchives.isEmpty()) return false;
+    if (it->clippingArchiveIndex < 0) it->clippingArchiveIndex = it->clippingArchives.size() - 1;
+    else if (it->clippingArchiveIndex > 0) --it->clippingArchiveIndex;
+    else return false;
+    Q_EMIT workgroupClippingsChanged(it->name);
+    return true;
+}
+
+bool TabModel::nextWorkgroupClippingArchive(TerminalSession *session)
+{
+    if (!session || session->privatePane() || session->state() != Session::State::Running) return false;
+    auto it = std::ranges::find_if(m_workgroups, [session](const ActiveWorkgroup &workgroup) {
+        return workgroup.main == session || std::ranges::any_of(workgroup.companions, [session](const auto &companion) {
+            return companion == session;
+        });
+    });
+    if (it == m_workgroups.end() || it->clippingArchiveIndex < 0) return false;
+    if (it->clippingArchiveIndex + 1 >= it->clippingArchives.size()) it->clippingArchiveIndex = -1;
+    else ++it->clippingArchiveIndex;
+    Q_EMIT workgroupClippingsChanged(it->name);
+    return true;
+}
+
 bool TabModel::copyWorkgroupClippings(TerminalSession *session, const QStringList &ids) const
 {
     QSet<QString> uniqueIds;
     for (const auto &id : ids) uniqueIds.insert(id);
     if (!session || session->privatePane() || session->state() != Session::State::Running || ids.isEmpty() || ids.size() > 100
         || uniqueIds.size() != ids.size()) return false;
-    const auto it = std::ranges::find_if(m_workgroups, [session](const ActiveWorkgroup &workgroup) {
-        return workgroup.main == session || std::ranges::any_of(workgroup.companions, [session](const auto &companion) {
-            return companion == session;
-        });
-    });
-    if (it == m_workgroups.end()) return false;
+    const auto rows = workgroupClippings(session);
     QStringList parts;
     for (const auto &id : ids) {
-        const auto clipping = std::ranges::find_if(it->clippings, [&id](const ActiveWorkgroup::Clipping &entry) {
-            return entry.id == id && entry.source && !entry.source->privatePane();
+        const auto clipping = std::ranges::find_if(rows, [&id](const QVariant &entry) {
+            return entry.toMap().value(QStringLiteral("id")).toString() == id;
         });
-        if (clipping == it->clippings.end()) return false;
-        parts.append(clipping->title.isEmpty() ? clipping->detail
-            : QStringLiteral("**%1**\n%2").arg(clipping->title, clipping->detail));
+        if (clipping == rows.cend()) return false;
+        const auto row = clipping->toMap();
+        const auto title = row.value(QStringLiteral("title")).toString();
+        const auto detail = row.value(QStringLiteral("detail")).toString();
+        parts.append(title.isEmpty() ? detail : QStringLiteral("**%1**\n%2").arg(title, detail));
     }
     const QString text = parts.join(QStringLiteral("\n\n--\n\n"));
     if (text.toUtf8().size() > 32768 || !QGuiApplication::clipboard()) return false;
@@ -1147,20 +1258,25 @@ bool TabModel::sendWorkgroupClippings(TerminalSession *session, const QStringLis
     });
     if (it == m_workgroups.end() || !it->main || it->main->privatePane() || it->main->isReadOnly()
         || it->main->state() != Session::State::Running) return false;
+    const auto rows = workgroupClippings(session);
     QStringList parts;
-    QList<ActiveWorkgroup::Clipping *> selected;
+    QList<QString> selected;
     for (const auto &id : ids) {
-        auto clipping = std::ranges::find_if(it->clippings, [&id](const ActiveWorkgroup::Clipping &entry) {
-            return entry.id == id && entry.source && !entry.source->privatePane();
+        const auto clipping = std::ranges::find_if(rows, [&id](const QVariant &entry) {
+            return entry.toMap().value(QStringLiteral("id")).toString() == id;
         });
-        if (clipping == it->clippings.end()) return false;
-        parts.append(clipping->title.isEmpty() ? clipping->detail
-            : QStringLiteral("**%1**\n%2").arg(clipping->title, clipping->detail));
-        selected.append(&*clipping);
+        if (clipping == rows.cend()) return false;
+        const auto row = clipping->toMap();
+        const auto title = row.value(QStringLiteral("title")).toString();
+        const auto detail = row.value(QStringLiteral("detail")).toString();
+        parts.append(title.isEmpty() ? detail : QStringLiteral("**%1**\n%2").arg(title, detail));
+        selected.append(id);
     }
     const QString text = parts.join(QStringLiteral("\n\n--\n\n"));
     if (text.toUtf8().size() > 32768 || !it->main->pasteApprovedText(text)) return false;
-    for (auto *clipping : selected) clipping->sentToMain = true;
+    if (it->clippingArchiveIndex < 0) {
+        for (auto &clipping : it->clippings) if (selected.contains(clipping.id)) clipping.sentToMain = true;
+    }
     Q_EMIT workgroupClippingsChanged(it->name);
     return true;
 }
@@ -2365,12 +2481,28 @@ void TabModel::watchSession(TerminalSession &session)
         scheduleRecoverySnapshot();
         if (!session.privatePane()) return;
         for (auto &workgroup : m_workgroups) {
-            const bool changed = workgroup.main == &session
-                ? !workgroup.clippings.isEmpty()
-                : workgroup.clippings.removeIf([&session](const ActiveWorkgroup::Clipping &clipping) {
+            bool changed{false};
+            if (workgroup.main == &session) {
+                changed = !workgroup.clippings.isEmpty() || !workgroup.clippingArchives.isEmpty();
+                workgroup.clippings.clear();
+                workgroup.clippingArchives.clear();
+                workgroup.clippingArchiveIndex = -1;
+            } else {
+                changed |= workgroup.clippings.removeIf([&session](const ActiveWorkgroup::Clipping &clipping) {
                     return clipping.source == &session;
                 }) > 0;
-            if (workgroup.main == &session) workgroup.clippings.clear();
+                for (auto &archive : workgroup.clippingArchives) {
+                    changed |= archive.clippings.removeIf([&session](const ActiveWorkgroup::ArchivedClipping &clipping) {
+                        return clipping.source == &session;
+                    }) > 0;
+                }
+                for (qsizetype index = workgroup.clippingArchives.size(); index-- > 0;) {
+                    if (!workgroup.clippingArchives.at(index).clippings.isEmpty()) continue;
+                    workgroup.clippingArchives.removeAt(index);
+                    if (workgroup.clippingArchiveIndex == index) workgroup.clippingArchiveIndex = -1;
+                    else if (workgroup.clippingArchiveIndex > index) --workgroup.clippingArchiveIndex;
+                }
+            }
             if (changed) Q_EMIT workgroupClippingsChanged(workgroup.name);
         }
     });

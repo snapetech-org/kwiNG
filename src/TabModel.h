@@ -97,8 +97,14 @@ public:
     [[nodiscard]] Q_INVOKABLE QStringList workgroupToolbarItems(Kwi::TerminalSession *session) const;
     [[nodiscard]] QVariantList activePeerShortcuts() const;
     [[nodiscard]] Q_INVOKABLE QVariantList workgroupClippings(Kwi::TerminalSession *session) const;
+    [[nodiscard]] Q_INVOKABLE QVariantMap workgroupClippingArchiveStatus(Kwi::TerminalSession *session) const;
     Q_INVOKABLE QString addWorkgroupClipping(Kwi::TerminalSession *session, const QString &title, const QString &detail);
+    Q_INVOKABLE QString addTypedWorkgroupClipping(Kwi::TerminalSession *session, const QString &type,
+                                                  const QString &title, const QString &detail);
     Q_INVOKABLE bool removeWorkgroupClipping(Kwi::TerminalSession *session, const QString &id);
+    Q_INVOKABLE bool archiveWorkgroupClippings(Kwi::TerminalSession *session);
+    Q_INVOKABLE bool previousWorkgroupClippingArchive(Kwi::TerminalSession *session);
+    Q_INVOKABLE bool nextWorkgroupClippingArchive(Kwi::TerminalSession *session);
     Q_INVOKABLE bool copyWorkgroupClippings(Kwi::TerminalSession *session, const QStringList &ids) const;
     Q_INVOKABLE bool sendWorkgroupClippings(Kwi::TerminalSession *session, const QStringList &ids);
     Q_INVOKABLE void requestWorkgroupClippings(Kwi::TerminalSession *session);
@@ -384,12 +390,29 @@ private:
         bool reviewWasBusy{false};
         struct Clipping {
             QString id;
+            QString type;
             QString title;
             QString detail;
             QPointer<TerminalSession> source{};
             bool sentToMain{false};
         };
+        struct ArchivedClipping {
+            QString id;
+            QString type;
+            QString title;
+            QString detail;
+            QString sourceName;
+            QPointer<TerminalSession> source{};
+            bool sentToMain{false};
+        };
+        struct ClippingArchive {
+            QString id;
+            QString archivedAt;
+            QList<ArchivedClipping> clippings{};
+        };
         QList<Clipping> clippings{};
+        QList<ClippingArchive> clippingArchives{};
+        int clippingArchiveIndex{-1};
         QList<PeerShortcut> peerShortcuts{};
         struct FileCommand {
             QPointer<TerminalSession> session{};

@@ -15,6 +15,7 @@ Controls.Dialog {
     property TerminalSession targetSession: null
     property var clippingRows: []
     property var selectedIds: []
+    property var archiveStatus: ({ live: true, index: 0, count: 0 })
     property string statusText: ""
 
     modal: true
@@ -28,9 +29,11 @@ Controls.Dialog {
         if (!targetSession || sessionModel.activeWorkgroup(targetSession).length === 0) {
             clippingRows = []
             selectedIds = []
+            archiveStatus = ({ live: true, index: 0, count: 0 })
             return
         }
         clippingRows = sessionModel.workgroupClippings(targetSession)
+        archiveStatus = sessionModel.workgroupClippingArchiveStatus(targetSession)
         selectedIds = selectedIds.filter(id => clippingRows.some(row => row.id === id))
     }
 
@@ -38,6 +41,9 @@ Controls.Dialog {
         targetSession = session
         selectedIds = []
         statusText = ""
+        typeField.text = "Note"
+        titleField.text = ""
+        detailField.text = ""
         refresh()
         open()
     }
@@ -50,11 +56,12 @@ Controls.Dialog {
 
     function addClipping(): void {
         if (!targetSession) return
-        const id = sessionModel.addWorkgroupClipping(targetSession, titleField.text.trim(), detailField.text)
+        const id = sessionModel.addTypedWorkgroupClipping(targetSession, typeField.text.trim(), titleField.text.trim(), detailField.text)
         if (id.length === 0) {
-            statusText = KI18n.i18nc("@info", "Enter a title and detail with supported text, and keep the Workgroup under its clipping limit.")
+            statusText = KI18n.i18nc("@info", "Enter a type and detail with supported text, and keep the Workgroup under its clipping limit.")
             return
         }
+        typeField.text = "Note"
         titleField.text = ""
         detailField.text = ""
         selectedIds = [id]
@@ -65,6 +72,27 @@ Controls.Dialog {
     function removeClipping(id: string): void {
         if (targetSession && sessionModel.removeWorkgroupClipping(targetSession, id)) {
             selectedIds = selectedIds.filter(current => current !== id)
+            refresh()
+        }
+    }
+
+    function archiveClippings(): void {
+        if (targetSession && sessionModel.archiveWorkgroupClippings(targetSession)) {
+            selectedIds = []
+            refresh()
+            statusText = KI18n.i18nc("@info", "Current clippings archived. The live list is clear.")
+        } else {
+            statusText = KI18n.i18nc("@info", "The live clippings could not be archived.")
+        }
+    }
+
+    function moveArchive(forward: bool): void {
+        if (!targetSession) return
+        const moved = forward
+            ? sessionModel.nextWorkgroupClippingArchive(targetSession)
+            : sessionModel.previousWorkgroupClippingArchive(targetSession)
+        if (moved) {
+            selectedIds = []
             refresh()
         }
     }
@@ -105,6 +133,39 @@ Controls.Dialog {
             text: KI18n.i18nc("@info", "Clippings are shared by every session in the active Workgroup. Add a finding or note, select one or more entries, then copy or send them to the main session.")
         }
 
+        RowLayout {
+            Layout.fillWidth: true
+            Controls.ToolButton {
+                icon.name: "go-previous"
+                text: KI18n.i18nc("@action:button", "Previous clipping archive")
+                Accessible.name: text
+                enabled: dialog.archiveStatus.count > 0 && (dialog.archiveStatus.live || dialog.archiveStatus.index > 1)
+                onClicked: dialog.moveArchive(false)
+            }
+            Controls.Label {
+                objectName: "workgroupClippingArchivePosition"
+                text: dialog.archiveStatus.live
+                    ? KI18n.i18nc("@info", "Live list · %1 archived", dialog.archiveStatus.count)
+                    : KI18n.i18nc("@info", "Archive %1 of %2", dialog.archiveStatus.index, dialog.archiveStatus.count)
+                Accessible.name: text
+            }
+            Controls.ToolButton {
+                icon.name: "go-next"
+                text: KI18n.i18nc("@action:button", "Next clipping archive")
+                Accessible.name: text
+                enabled: !dialog.archiveStatus.live
+                onClicked: dialog.moveArchive(true)
+            }
+            Item { Layout.fillWidth: true }
+            Controls.Button {
+                objectName: "archiveWorkgroupClippings"
+                text: KI18n.i18nc("@action:button", "Archive and clear")
+                icon.name: "document-save"
+                enabled: dialog.archiveStatus.live && dialog.clippingRows.length > 0
+                onClicked: dialog.archiveClippings()
+            }
+        }
+
         Item {
             Layout.fillWidth: true
             Layout.fillHeight: true
@@ -130,6 +191,12 @@ Controls.Dialog {
                             Layout.fillWidth: true
                             Controls.Label {
                                 Layout.fillWidth: true
+                                text: modelData.type
+                                font.bold: true
+                                opacity: 0.7
+                            }
+                            Controls.Label {
+                                Layout.fillWidth: true
                                 text: modelData.title
                                 font.bold: true
                                 wrapMode: Text.WordWrap
@@ -151,6 +218,7 @@ Controls.Dialog {
                             icon.name: "edit-delete"
                             text: KI18n.i18nc("@action:button", "Remove")
                             Accessible.name: KI18n.i18nc("@action:button", "Remove clipping %1", modelData.title)
+                            enabled: !modelData.archived
                             onClicked: dialog.removeClipping(modelData.id)
                         }
                     }
@@ -163,10 +231,27 @@ Controls.Dialog {
             }
         }
 
-        Controls.Label { text: KI18n.i18nc("@title:group", "New clipping"); font.bold: true }
+        Controls.Label {
+            Layout.fillWidth: true
+            visible: !dialog.archiveStatus.live
+            text: KI18n.i18nc("@info", "Archived snapshots are read-only. Move forward to return to the live list.")
+            wrapMode: Text.WordWrap
+        }
+        Controls.Label { visible: dialog.archiveStatus.live; text: KI18n.i18nc("@title:group", "New clipping"); font.bold: true }
+        Controls.TextField {
+            id: typeField
+            objectName: "workgroupClippingType"
+            visible: dialog.archiveStatus.live
+            Layout.fillWidth: true
+            maximumLength: 64
+            text: "Note"
+            placeholderText: KI18n.i18nc("@label", "Type")
+            Accessible.name: KI18n.i18nc("@label", "Clipping type")
+        }
         Controls.TextField {
             id: titleField
             objectName: "workgroupClippingTitle"
+            visible: dialog.archiveStatus.live
             Layout.fillWidth: true
             maximumLength: 80
             placeholderText: KI18n.i18nc("@label", "Title")
@@ -175,6 +260,7 @@ Controls.Dialog {
         Controls.TextArea {
             id: detailField
             objectName: "workgroupClippingDetail"
+            visible: dialog.archiveStatus.live
             Layout.fillWidth: true
             Layout.preferredHeight: Kirigami.Units.gridUnit * 5
             placeholderText: KI18n.i18nc("@label", "Detail or review finding")
@@ -194,7 +280,8 @@ Controls.Dialog {
             Controls.Button {
                 text: KI18n.i18nc("@action:button", "Add clipping")
                 icon.name: "list-add"
-                enabled: !!dialog.targetSession && titleField.text.trim().length > 0 && detailField.text.trim().length > 0
+                visible: dialog.archiveStatus.live
+                enabled: !!dialog.targetSession && typeField.text.trim().length > 0 && detailField.text.trim().length > 0
                 onClicked: dialog.addClipping()
             }
             Item { Layout.fillWidth: true }

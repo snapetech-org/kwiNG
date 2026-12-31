@@ -158,8 +158,19 @@ does not press Enter. Workgroups can also enable **Automatically send review
 clippings to the main session when review becomes idle**. On a local session,
 that sends new entries added by the Code Review companion once after its
 busy-to-idle transition. If the main session is busy then, delivery waits
-until it becomes idle. Private-source entries are removed. Clippings last only for the active Workgroup and currently
-have no archive history or command/API integration.
+until it becomes idle. Private-source entries are removed. **Archive and clear**
+snapshots the live list; Back and Forward browse up to 20 bounded, read-only
+snapshots and return to the live list. Archived entries can still be copied or
+sent to main. Entering a private pane purges that pane's live and archived
+entries.
+
+Review commands can manage the same shared list through kwiNG's automation API.
+`kwing --add-workgroup-clipping --clipping-type "Code Review Comment" --clipping-title "Finding" --clipping-detail "..."`
+adds a typed entry (type defaults to `Note`); `--delete-workgroup-clipping <id>` removes a live entry;
+`--archive-workgroup-clippings` snapshots and clears the live list. These
+commands use the current pane's `KWI_SESSION_ID` by default, or accept
+`--target <session-id>`. The versioned `Automation1.WorkgroupClippingAction`
+operation exposes the same actions through D-Bus and native activation.
 
 Each saved Workgroup also lets you choose and order toolbar items independently
 for the main session and every companion. The available tools are the peer
@@ -190,8 +201,7 @@ run commands for private, read-only, SSH or container sessions.
 Saved review prompts and the last selected model live in application settings;
 unsaved prompt text is transient and is not stored with the recipe. System/settings
 prompt files, SSH/container idle detection, the provider-specific AI usage gauge,
-toolbar-local idle toggles and per-item navigation shortcuts, main-session per-file commands, SSH/container Git navigation, clipping archive history and
-command/API integration remain
+toolbar-local idle toggles and per-item navigation shortcuts, main-session per-file commands, SSH/container Git navigation, SSH/tmux clipping delivery and auto-send remain
 open. Container main sessions and crash recovery of active
 Workgroup membership are not supported yet. SSH peers open new SSH connections
 using the host's existing OpenSSH configuration and authentication path.
