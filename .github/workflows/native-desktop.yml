@@ -1,6 +1,10 @@
 # SPDX-License-Identifier: CC0-1.0
+# ng-runner-policy: private-jit-only-v1
 name: Native desktop installers and signing
 on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/native-desktop.yml', 'packaging/native/**']
   workflow_dispatch:
     inputs:
       signed:
@@ -20,12 +24,12 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: kwing-native-desktop-${{ github.ref }}
+  group: kwing-native-desktop-${{ github.ref }}-${{ github.run_id }}
   cancel-in-progress: false
 jobs:
   windows:
-    if: github.ref == 'refs/heads/main' && (inputs.platform == 'both' || inputs.platform == 'windows')
-    runs-on: [self-hosted, Windows, X64, kwing-native-sdk]
+    if: github.ref == 'refs/heads/main' && (github.event_name != 'workflow_dispatch' || inputs.platform == 'both' || inputs.platform == 'windows')
+    runs-on: ${{ fromJSON(format('{{"group":"packer-windows","labels":["self-hosted","Windows","X64","on-demand","packer-windows","kwiNG","gha-{0}-windows"]}}', github.run_id)) }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
@@ -34,7 +38,7 @@ jobs:
       - name: Build and qualify native desktop; generate installer
         shell: pwsh
         env:
-          KWI_WINDOWS_SIGNING_THUMBPRINT: ${{ secrets.KWI_WINDOWS_SIGNING_THUMBPRINT }}
+          KWI_WINDOWS_SIGNING_THUMBPRINT: ${{ inputs.signed && secrets.KWI_WINDOWS_SIGNING_THUMBPRINT || '' }}
           REQUIRE_SIGN: ${{ inputs.signed }}
         run: |
           if (!$env:KWI_NATIVE_SDK_PREFIX) { throw "Configure the approved Windows SDK runner prefix" }
@@ -48,8 +52,8 @@ jobs:
           path: ${{ runner.temp }}/kwing-native-${{ github.run_id }}-${{ github.run_attempt }}/artifacts/
           if-no-files-found: error
   macos:
-    if: github.ref == 'refs/heads/main' && (inputs.platform == 'both' || inputs.platform == 'macos')
-    runs-on: [self-hosted, macOS, kwing-native-sdk]
+    if: github.ref == 'refs/heads/main' && (github.event_name != 'workflow_dispatch' || inputs.platform == 'both' || inputs.platform == 'macos')
+    runs-on: ${{ fromJSON(format('{{"group":"private-apple-builds","labels":["self-hosted","macOS","ARM64","private-apple","ng-shared-main-kwing","ng-main-run-{0}","gha-{0}-macos"]}}', github.run_id)) }}
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
@@ -58,13 +62,13 @@ jobs:
       - name: Build and qualify native desktop; generate DMG
         shell: bash
         env:
-          KWI_MACOS_SIGNING_SOURCE: ${{ inputs.macos_credentials }}
+          KWI_MACOS_SIGNING_SOURCE: ${{ inputs.macos_credentials || 'runner' }}
           KWI_MACOS_P12_BASE64: ${{ inputs.signed && inputs.macos_credentials == 'secrets' && secrets.KWI_MACOS_P12_BASE64 || '' }}
           KWI_MACOS_P12_PASSWORD: ${{ inputs.signed && inputs.macos_credentials == 'secrets' && secrets.KWI_MACOS_P12_PASSWORD || '' }}
-          KWI_MACOS_SIGNING_IDENTITY: ${{ secrets.KWI_MACOS_SIGNING_IDENTITY }}
+          KWI_MACOS_SIGNING_IDENTITY: ${{ inputs.signed && secrets.KWI_MACOS_SIGNING_IDENTITY || '' }}
           KWI_APPLE_ID: ${{ inputs.signed && inputs.macos_credentials == 'secrets' && secrets.KWI_APPLE_ID || '' }}
           KWI_APPLE_APP_PASSWORD: ${{ inputs.signed && inputs.macos_credentials == 'secrets' && secrets.KWI_APPLE_APP_PASSWORD || '' }}
-          KWI_APPLE_TEAM_ID: ${{ secrets.KWI_APPLE_TEAM_ID }}
+          KWI_APPLE_TEAM_ID: ${{ inputs.signed && secrets.KWI_APPLE_TEAM_ID || '' }}
           MODE: ${{ inputs.signed && 'signed' || 'unsigned' }}
         run: |
           set -euo pipefail

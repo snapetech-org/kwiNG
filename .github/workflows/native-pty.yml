@@ -1,5 +1,6 @@
 # SPDX-FileCopyrightText: 2026 SnapeTech contributors
 # SPDX-License-Identifier: CC0-1.0
+# ng-runner-policy: private-jit-only-v1
 name: Native PTY qualification
 on:
   push:
@@ -11,8 +12,8 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: check-native-pty-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'pull_request_target' || (github.event_name == 'push' && github.ref_type == 'branch') }}
+  group: check-native-pty-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}-${{ github.run_id }}
+  cancel-in-progress: false
 
 jobs:
   native:
@@ -20,11 +21,13 @@ jobs:
       fail-fast: false
       max-parallel: 2
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: [linux-x64, macos-arm64, windows-x64]
     timeout-minutes: 120
-    runs-on: ${{ matrix.os }}
+    runs-on: ${{ github.event_name == 'pull_request' && (matrix.os == 'macos-arm64' && fromJSON(format('{{"group":"public-fork-jit","labels":["self-hosted","macOS","ARM64","private-apple","public-pr-kwing","ng-public-run-{0}","gha-{0}-{1}-native"]}}', github.run_id, strategy.job-index)) || matrix.os == 'windows-x64' && fromJSON(format('{{"group":"public-fork-jit","labels":["self-hosted","Windows","X64","public-pr-kwing","ng-public-run-{0}","gha-{0}-{1}-native"]}}', github.run_id, strategy.job-index)) || fromJSON(format('{{"group":"public-fork-jit","labels":["self-hosted","linux","x64","public-pr-kwing","ng-public-run-{0}","gha-{0}-{1}-native"]}}', github.run_id, strategy.job-index))) || (matrix.os == 'macos-arm64' && fromJSON(format('{{"group":"private-apple-builds","labels":["self-hosted","macOS","ARM64","private-apple","ng-shared-main-kwing","ng-main-run-{0}","gha-{0}-{1}-native"]}}', github.run_id, strategy.job-index)) || matrix.os == 'windows-x64' && fromJSON(format('{{"group":"packer-windows","labels":["self-hosted","Windows","X64","on-demand","packer-windows","kwiNG","gha-{0}-{1}-native"]}}', github.run_id, strategy.job-index)) || fromJSON(format('{{"group":"ng-shared-main-jit","labels":["self-hosted","linux","x64","ng-shared-main-kwing","ng-main-run-{0}","gha-{0}-{1}-native"]}}', github.run_id, strategy.job-index))) }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Configure native transport
         run: cmake -S platform -B native-build -DBUILD_TESTING=ON -DCMAKE_BUILD_TYPE=Release
       - name: Build
