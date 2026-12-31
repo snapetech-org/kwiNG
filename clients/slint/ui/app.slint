@@ -772,6 +772,12 @@ export component MainWindow inherits Window {
     in-out property <string> mosh-username: "";
     in-out property <string> mosh-ssh-port: "22";
     in-out property <string> mosh-panel-status: "";
+    in-out property <bool> sftp-console-supported: false;
+    in-out property <bool> sftp-console-panel-visible: false;
+    in-out property <string> sftp-console-host: "";
+    in-out property <string> sftp-console-username: "";
+    in-out property <string> sftp-console-port: "22";
+    in-out property <string> sftp-console-panel-status: "";
     changed settings-visible => {
         if (self.settings-visible) {
             root.locale-index = root.load-locale();
@@ -1228,7 +1234,7 @@ export component MainWindow inherits Window {
     callback cancel-ssh-authentication();
     callback disconnect-session();
     out property <bool> disconnect-review: false;
-    private property <bool> modal-active: root.elevation-visible || root.local-multiplexer-visible || root.settings-visible || root.action-palette-visible || root.command-draft-visible || root.connection-panel-visible || root.telnet-panel-visible || root.mosh-panel-visible || root.remote-files-visible || root.remote-files-delete-review-visible || root.remote-files-transfer-review-visible || root.remote-files-transfer-queue-visible || root.remote-files-transfer-queue-discard-review-visible || root.disconnect-review || root.close-tab-review-visible || root.window-close-review-visible || root.terminal-paste-review-visible || root.workspace-recovery-visible || root.review-visible || root.link-review-visible || root.authentication-prompt-visible;
+    private property <bool> modal-active: root.elevation-visible || root.local-multiplexer-visible || root.settings-visible || root.action-palette-visible || root.command-draft-visible || root.connection-panel-visible || root.telnet-panel-visible || root.mosh-panel-visible || root.sftp-console-panel-visible || root.remote-files-visible || root.remote-files-delete-review-visible || root.remote-files-transfer-review-visible || root.remote-files-transfer-queue-visible || root.remote-files-transfer-queue-discard-review-visible || root.disconnect-review || root.close-tab-review-visible || root.window-close-review-visible || root.terminal-paste-review-visible || root.workspace-recovery-visible || root.review-visible || root.link-review-visible || root.authentication-prompt-visible;
 
     changed command-draft-text => {
         if (root.command-draft-visible) { root.review-command-draft(); }
@@ -1307,6 +1313,7 @@ export component MainWindow inherits Window {
 
     callback connect-telnet(string, string, bool) -> bool;
     callback connect-mosh(string, string, string) -> bool;
+    callback connect-sftp-console(string, string, string) -> bool;
 
     public function open-telnet-panel() {
         if (!root.telnet-supported || root.connecting || root.modal-active) { return; }
@@ -1360,6 +1367,33 @@ export component MainWindow inherits Window {
     changed mosh-host => { root.mosh-panel-status = ""; }
     changed mosh-username => { root.mosh-panel-status = ""; }
     changed mosh-ssh-port => { root.mosh-panel-status = ""; }
+
+    public function open-sftp-console-panel() {
+        if (!root.sftp-console-supported || root.connecting || root.modal-active) { return; }
+        root.sftp-console-host = "";
+        root.sftp-console-username = "";
+        root.sftp-console-port = "22";
+        root.sftp-console-panel-status = "";
+        root.sftp-console-panel-visible = true;
+        sftp-console-host-input.focus();
+    }
+
+    public function cancel-sftp-console-panel() {
+        root.sftp-console-panel-visible = false;
+        root.sftp-console-host = "";
+        root.sftp-console-username = "";
+        root.sftp-console-port = "22";
+        root.sftp-console-panel-status = "";
+        terminal-area.focus();
+    }
+
+    changed sftp-console-panel-visible => {
+        if (self.sftp-console-panel-visible) { sftp-console-host-input.focus(); }
+        else { terminal-area.focus(); }
+    }
+    changed sftp-console-host => { root.sftp-console-panel-status = ""; }
+    changed sftp-console-username => { root.sftp-console-panel-status = ""; }
+    changed sftp-console-port => { root.sftp-console-panel-status = ""; }
 
     public function open-reconnect-panel(private-session: bool) {
         root.port-error = false;
@@ -1490,6 +1524,12 @@ export component MainWindow inherits Window {
                         accessible-id: "session-connect-mosh";
                         clicked => { root.open-mosh-panel(); }
                     }
+                    if root.sftp-console-supported: Button {
+                        enabled: !root.modal-active && !root.connecting;
+                        text: @tr("Interactive SFTP");
+                        accessible-id: "session-connect-sftp-console";
+                        clicked => { root.open-sftp-console-panel(); }
+                    }
                     if root.ssh-supported: Button {
                         enabled: !root.modal-active && (root.connecting || root.session-active);
                         text: root.connecting ? @tr("Cancel") : @tr("Disconnect");
@@ -1562,6 +1602,13 @@ export component MainWindow inherits Window {
                         accessible-id: "session-connect-ssh-sidebar";
                         visible: root.ssh-supported;
                         clicked => { root.open-panel(); }
+                    }
+                    Button {
+                        enabled: !root.modal-active && !root.connecting;
+                        text: @tr("Open interactive SFTP console");
+                        accessible-id: "session-connect-sftp-console-sidebar";
+                        visible: root.sftp-console-supported;
+                        clicked => { root.open-sftp-console-panel(); }
                     }
                     Button {
                         enabled: !root.modal-active && !root.connecting;
@@ -3876,6 +3923,99 @@ export component MainWindow inherits Window {
                         clicked => {
                             if (root.connect-mosh(root.mosh-host, root.mosh-username, root.mosh-ssh-port)) {
                                 root.cancel-mosh-panel();
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    sftp-console-panel := FocusScope {
+        visible: root.sftp-console-panel-visible;
+        enabled: root.sftp-console-panel-visible;
+        width: root.width;
+        height: root.height;
+        key-pressed(event) => {
+            if (event.text == Key.Escape) { root.cancel-sftp-console-panel(); accept }
+            else { reject }
+        }
+        Rectangle { background: root.modal-scrim; TouchArea {} }
+        Rectangle {
+            x: (root.width - self.width) / 2;
+            y: (root.height - self.height) / 2;
+            width: min(480px, root.width - 24px);
+            height: min(410px, root.height - 24px);
+            background: root.raised-background;
+            border-color: root.border-color;
+            border-width: 1px;
+            border-radius: 9px;
+            accessible-role: region;
+            accessible-label: @tr("Open an interactive SFTP console");
+
+            VerticalLayout {
+                padding: 18px;
+                spacing: 9px;
+                Text {
+                    text: @tr("Interactive SFTP console");
+                    color: root.primary-text;
+                    font-size: 18px;
+                    font-weight: 700;
+                }
+                Text {
+                    text: @tr("The interactive SFTP console uses the system OpenSSH client, SSH configuration, known_hosts file and authentication. kwiNG's saved SSH fingerprints and credentials are not used. Use Remote files on a pinned SSH connection for kwiNG-managed verification and transfers.");
+                    accessible-role: text;
+                    accessible-id: "sftp-console-ssh-warning";
+                    color: root.warning-color;
+                    font-size: 12px;
+                    wrap: word-wrap;
+                    max-height: 108px;
+                }
+                sftp-console-host-input := LineEdit {
+                    text <=> root.sftp-console-host;
+                    placeholder-text: @tr("Host name or IP address");
+                    accessible-id: "sftp-console-host";
+                    accessible-label: @tr("SFTP host name or IP address");
+                    height: 42px;
+                }
+                LineEdit {
+                    text <=> root.sftp-console-username;
+                    placeholder-text: @tr("Username (optional)");
+                    accessible-id: "sftp-console-username";
+                    accessible-label: @tr("Optional SFTP username");
+                    height: 42px;
+                }
+                LineEdit {
+                    text <=> root.sftp-console-port;
+                    placeholder-text: @tr("SSH port");
+                    accessible-id: "sftp-console-port";
+                    accessible-label: @tr("SFTP SSH port, from 1 to 65535");
+                    height: 42px;
+                }
+                Text {
+                    visible: !root.sftp-console-panel-status.is-empty;
+                    text: root.sftp-console-panel-status;
+                    accessible-role: text;
+                    accessible-id: "sftp-console-panel-status";
+                    color: root.warning-color;
+                    wrap: word-wrap;
+                    font-size: 12px;
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    Rectangle { horizontal-stretch: 1; }
+                    Button {
+                        text: @tr("Cancel");
+                        accessible-id: "sftp-console-cancel";
+                        clicked => { root.cancel-sftp-console-panel(); }
+                    }
+                    Button {
+                        text: @tr("Connect");
+                        accessible-id: "sftp-console-submit";
+                        enabled: !root.connecting && !root.sftp-console-host.is-empty;
+                        clicked => {
+                            if (root.connect-sftp-console(root.sftp-console-host, root.sftp-console-username, root.sftp-console-port)) {
+                                root.cancel-sftp-console-panel();
                             }
                         }
                     }

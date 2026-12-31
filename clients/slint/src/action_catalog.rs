@@ -184,6 +184,13 @@ const ACTIONS: &[ActionDefinition] = &[
         search_terms: "remote server console mobile shell roaming udp connect login",
     },
     ActionDefinition {
+        id: "session.connect-sftp-console",
+        label: "Open an interactive SFTP console",
+        description: "Open the installed OpenSSH SFTP command line in a private terminal tab.",
+        shortcut: "",
+        search_terms: "interactive file transfer cli command line terminal connect login",
+    },
+    ActionDefinition {
         id: "session.reconnect-ssh",
         label: "Reconnect current SSH session",
         description: "Open a new tab with this disconnected session's non-secret route; credentials and any attach command must be reviewed again.",
@@ -423,6 +430,7 @@ struct ActionContext {
     ssh_supported: bool,
     telnet_supported: bool,
     mosh_supported: bool,
+    sftp_console_supported: bool,
     ssh_reconnect_available: bool,
     gateway_supported: bool,
     remote_files_supported: bool,
@@ -459,6 +467,7 @@ impl ActionContext {
             ssh_supported: window.get_ssh_supported(),
             telnet_supported: window.get_telnet_supported(),
             mosh_supported: window.get_mosh_supported(),
+            sftp_console_supported: window.get_sftp_console_supported(),
             ssh_reconnect_available: window.get_ssh_reconnect_available(),
             gateway_supported: window.get_gateway_supported(),
             remote_files_supported: window.get_remote_files_supported(),
@@ -625,6 +634,16 @@ impl ActionContext {
                 self.mosh_supported && !self.connecting,
                 if !self.mosh_supported {
                     "The Mosh provider is unavailable on this platform or not installed."
+                } else if self.connecting {
+                    "Wait for the current connection attempt to finish."
+                } else {
+                    ""
+                },
+            ),
+            "session.connect-sftp-console" => (
+                self.sftp_console_supported && !self.connecting,
+                if !self.sftp_console_supported {
+                    "The system SFTP client is unavailable on this platform or not installed."
                 } else if self.connecting {
                     "Wait for the current connection attempt to finish."
                 } else {
@@ -1025,6 +1044,49 @@ mod tests {
         .into_iter()
         .next()
         .expect("connecting Mosh action");
+        assert!(!connecting.enabled);
+        assert_eq!(
+            connecting.unavailable_reason.as_str(),
+            "Wait for the current connection attempt to finish."
+        );
+    }
+
+    #[test]
+    fn sftp_console_action_requires_an_installed_native_provider_and_idle_workspace() {
+        let unavailable = search_with_context("interactive sftp", ActionContext::default())
+            .into_iter()
+            .next()
+            .expect("interactive SFTP action");
+        assert_eq!(unavailable.id.as_str(), "session.connect-sftp-console");
+        assert!(!unavailable.enabled);
+        assert_eq!(
+            unavailable.unavailable_reason.as_str(),
+            "The system SFTP client is unavailable on this platform or not installed."
+        );
+
+        let available = search_with_context(
+            "interactive sftp",
+            ActionContext {
+                sftp_console_supported: true,
+                ..ActionContext::default()
+            },
+        )
+        .into_iter()
+        .next()
+        .expect("available interactive SFTP action");
+        assert!(available.enabled);
+
+        let connecting = search_with_context(
+            "interactive sftp",
+            ActionContext {
+                sftp_console_supported: true,
+                connecting: true,
+                ..ActionContext::default()
+            },
+        )
+        .into_iter()
+        .next()
+        .expect("connecting interactive SFTP action");
         assert!(!connecting.enabled);
         assert_eq!(
             connecting.unavailable_reason.as_str(),

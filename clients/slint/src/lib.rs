@@ -1422,6 +1422,7 @@ fn install_action_callbacks(window: &MainWindow) {
             "session.connect-ssh" => window.invoke_open_panel(),
             "session.connect-telnet" => window.invoke_open_telnet_panel(),
             "session.connect-mosh" => window.invoke_open_mosh_panel(),
+            "session.connect-sftp-console" => window.invoke_open_sftp_console_panel(),
             "session.reconnect-ssh" => window.invoke_request_ssh_reconnect(),
             "files.remote-browse" => window.invoke_open_remote_files(),
             "session.disconnect" => {
@@ -2085,6 +2086,51 @@ mod accessibility_tests {
             let control = ElementHandle::find_by_accessible_label(&window, label)
                 .next()
                 .unwrap_or_else(|| panic!("Mosh control {label}"));
+            assert_eq!(control.accessible_role(), Some(role));
+            assert_eq!(control.accessible_id().unwrap().as_str(), accessible_id);
+        }
+    }
+
+    #[test]
+    fn interactive_sftp_panel_exposes_route_and_system_openssh_limitations_accessibly() {
+        i_slint_backend_testing::init_no_event_loop();
+
+        let window =
+            MainWindow::new().expect("create Slint SFTP console accessibility test window");
+        window.set_sftp_console_supported(true);
+        window.set_sftp_console_panel_visible(true);
+
+        let panel =
+            ElementHandle::find_by_accessible_label(&window, "Open an interactive SFTP console")
+                .next()
+                .expect("interactive SFTP console panel");
+        assert_eq!(panel.accessible_role(), Some(AccessibleRole::Region));
+
+        for (label, accessible_id, role) in [
+            (
+                "SFTP host name or IP address",
+                "sftp-console-host",
+                AccessibleRole::TextInput,
+            ),
+            (
+                "Optional SFTP username",
+                "sftp-console-username",
+                AccessibleRole::TextInput,
+            ),
+            (
+                "SFTP SSH port, from 1 to 65535",
+                "sftp-console-port",
+                AccessibleRole::TextInput,
+            ),
+            (
+                "The interactive SFTP console uses the system OpenSSH client, SSH configuration, known_hosts file and authentication. kwiNG's saved SSH fingerprints and credentials are not used. Use Remote files on a pinned SSH connection for kwiNG-managed verification and transfers.",
+                "sftp-console-ssh-warning",
+                AccessibleRole::Text,
+            ),
+        ] {
+            let control = ElementHandle::find_by_accessible_label(&window, label)
+                .next()
+                .unwrap_or_else(|| panic!("SFTP console control {label}"));
             assert_eq!(control.accessible_role(), Some(role));
             assert_eq!(control.accessible_id().unwrap().as_str(), accessible_id);
         }

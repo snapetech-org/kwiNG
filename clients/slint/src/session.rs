@@ -541,7 +541,7 @@ pub fn local_telnet_command(
     }
     let host = host.trim();
     let port = port.trim();
-    if !valid_telnet_host(host)
+    if !valid_native_host(host)
         || port.is_empty()
         || !port.bytes().all(|byte| byte.is_ascii_digit())
     {
@@ -556,7 +556,7 @@ pub fn local_telnet_command(
     not(target_os = "android"),
     not(target_os = "ios")
 ))]
-fn valid_telnet_host(host: &str) -> bool {
+fn valid_native_host(host: &str) -> bool {
     if host.is_empty() || host.len() > 255 || host.contains('@') {
         return false;
     }
@@ -734,6 +734,115 @@ pub fn spawn_local_mosh(
 }
 
 #[cfg(all(
+    not(target_arch = "wasm32"),
+    not(target_os = "android"),
+    not(target_os = "ios")
+))]
+pub fn local_sftp_command(host: &str, username: &str, port: &str) -> Option<Vec<String>> {
+    let host = host.trim();
+    let username = username.trim();
+    let port = port.trim();
+    if !valid_native_host(host)
+        || (!username.is_empty() && !valid_sftp_username(username))
+        || port.is_empty()
+        || !port.bytes().all(|byte| byte.is_ascii_digit())
+    {
+        return None;
+    }
+    let port = port.parse::<u16>().ok().filter(|port| *port != 0)?;
+    let host = if host.parse::<std::net::Ipv6Addr>().is_ok() {
+        format!("[{host}]")
+    } else {
+        host.to_owned()
+    };
+    let target = if username.is_empty() {
+        host
+    } else {
+        format!("{username}@{host}")
+    };
+    let mut argv = vec!["sftp".to_owned()];
+    if port != 22 {
+        argv.push("-P".to_owned());
+        argv.push(port.to_string());
+    }
+    argv.push(target);
+    Some(argv)
+}
+
+#[cfg(all(
+    not(target_arch = "wasm32"),
+    not(target_os = "android"),
+    not(target_os = "ios")
+))]
+fn valid_sftp_username(username: &str) -> bool {
+    username.len() <= 64
+        && username
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'))
+        && username
+            .bytes()
+            .next()
+            .is_some_and(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+}
+
+#[cfg(all(
+    not(target_arch = "wasm32"),
+    not(target_os = "android"),
+    not(target_os = "ios")
+))]
+pub fn local_sftp_available() -> bool {
+    let Some(path) = std::env::var_os("PATH") else {
+        return false;
+    };
+    let executable = |name: &str| {
+        let name = if cfg!(windows) {
+            format!("{name}.exe")
+        } else {
+            name.to_owned()
+        };
+        std::env::split_paths(&path).any(|directory| {
+            let Ok(metadata) = std::fs::metadata(directory.join(&name)) else {
+                return false;
+            };
+            if !metadata.is_file() {
+                return false;
+            }
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                metadata.permissions().mode() & 0o111 != 0
+            }
+            #[cfg(not(unix))]
+            {
+                true
+            }
+        })
+    };
+    executable("sftp") && executable("ssh")
+}
+
+#[cfg(all(
+    not(target_arch = "wasm32"),
+    not(target_os = "android"),
+    not(target_os = "ios")
+))]
+pub fn spawn_local_sftp(
+    rows: u16,
+    columns: u16,
+    host: &str,
+    username: &str,
+    port: &str,
+) -> Result<Box<dyn SessionTransport>> {
+    let argv = local_sftp_command(host, username, port)
+        .ok_or_else(|| anyhow::anyhow!("Review a valid SFTP host, username, and port."))?;
+    Ok(Box::new(LocalPtyTransport::spawn_with(
+        rows,
+        columns,
+        Some(&argv),
+    )?))
+}
+
+#[cfg(all(
     test,
     not(target_arch = "wasm32"),
     not(target_os = "android"),
@@ -857,6 +966,69 @@ mod local_mosh_tests {
     #[test]
     fn mosh_spawn_rejects_invalid_routes_before_starting_a_child() {
         assert!(super::spawn_local_mosh(24, 80, "example.org", "", "22;command").is_err());
+    }
+}
+
+#[cfg(all(
+    test,
+    not(target_arch = "wasm32"),
+    not(target_os = "android"),
+    not(target_os = "ios")
+))]
+mod local_sftp_tests {
+    use super::local_sftp_command;
+
+    #[test]
+    fn sftp_uses_fixed_openssh_arguments_for_the_reviewed_route() {
+        assert_eq!(
+            local_sftp_command(" example.org ", " alice ", "22"),
+            Some(vec!["sftp".into(), "alice@example.org".into()])
+        );
+        assert_eq!(
+            local_sftp_command("192.0.2.1", "", "2200"),
+            Some(vec![
+                "sftp".into(),
+                "-P".into(),
+                "2200".into(),
+                "192.0.2.1".into()
+            ])
+        );
+        assert_eq!(
+            local_sftp_command("2001:db8::10", "alice", "22"),
+            Some(vec!["sftp".into(), "alice@[2001:db8::10]".into()])
+        );
+    }
+
+    #[test]
+    fn sftp_rejects_option_injection_and_invalid_ports() {
+        for host in [
+            "",
+            "-oProxyCommand=bad",
+            "user@host",
+            "host;command",
+            "two words",
+        ] {
+            assert_eq!(local_sftp_command(host, "alice", "22"), None, "{host:?}");
+        }
+        for username in ["-oProxyCommand=bad", "two words", "name;command", "x@y"] {
+            assert_eq!(
+                local_sftp_command("example.org", username, "22"),
+                None,
+                "{username:?}"
+            );
+        }
+        for port in ["", "0", "65536", "+22", "22;command", "22 23"] {
+            assert_eq!(
+                local_sftp_command("example.org", "alice", port),
+                None,
+                "{port:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn sftp_spawn_rejects_invalid_routes_before_starting_a_child() {
+        assert!(super::spawn_local_sftp(24, 80, "example.org", "", "22;command").is_err());
     }
 }
 

@@ -875,6 +875,12 @@ fn run_with_layout(
         not(any(target_arch = "wasm32", target_os = "android", target_os = "ios"))
     ))]
     window.set_mosh_supported(crate::session::local_mosh_available());
+    #[cfg(all(
+        not(target_arch = "wasm32"),
+        not(target_os = "android"),
+        not(target_os = "ios")
+    ))]
+    window.set_sftp_console_supported(crate::session::local_sftp_available());
     window.set_remote_files_entries(
         Rc::new(slint::VecModel::from(Vec::<crate::RemoteFileEntry>::new())).into(),
     );
@@ -3084,6 +3090,92 @@ fn run_with_layout(
             window.set_status(
                 crate::appearance::translate(
                     "Opened a private Mosh tab. Authentication and host-key checks use system OpenSSH.",
+                )
+                .into(),
+            );
+            if let Err(error) = update_terminal_view(&window, &mut workspace.active_mut().terminal)
+            {
+                window.set_status(format!("Terminal render failed: {error}").into());
+            }
+            crate::set_active_session_privacy(&window, true);
+            refresh_tabs(&window, &mut workspace);
+            drop(workspace);
+            save_recovery_snapshot();
+            true
+        });
+    }
+
+    #[cfg(all(
+        not(target_arch = "wasm32"),
+        not(target_os = "android"),
+        not(target_os = "ios")
+    ))]
+    {
+        let sftp_workspace = Rc::clone(&workspace);
+        let sftp_window = window.as_weak();
+        window.on_connect_sftp_console(move |host, username, port| {
+            let Some(window) = sftp_window.upgrade() else {
+                return false;
+            };
+            if !window.get_sftp_console_supported() {
+                window.set_sftp_console_panel_status(
+                    crate::appearance::translate(
+                        "The system SFTP client is no longer available in PATH.",
+                    )
+                    .into(),
+                );
+                return false;
+            }
+            if window.get_connecting() {
+                window.set_sftp_console_panel_status(
+                    crate::appearance::translate(
+                        "Wait for the current connection attempt to finish.",
+                    )
+                    .into(),
+                );
+                return false;
+            }
+            let host = host.to_string();
+            let username = username.to_string();
+            let port = port.to_string();
+            let (rows, columns) = terminal_grid(&window);
+            let transport = match crate::session::spawn_local_sftp(
+                rows,
+                columns,
+                host.as_str(),
+                username.as_str(),
+                port.as_str(),
+            ) {
+                Ok(transport) => transport,
+                Err(error) => {
+                    window.set_sftp_console_panel_status(
+                        crate::appearance::translate(&format!(
+                            "Could not start the system SFTP client: {error}"
+                        ))
+                        .into(),
+                    );
+                    return false;
+                }
+            };
+            let title = if username.trim().is_empty() {
+                format!("SFTP · {}", host.trim())
+            } else {
+                format!("SFTP · {}@{}", username.trim(), host.trim())
+            };
+            let mut workspace = sftp_workspace.borrow_mut();
+            workspace.create_tab(title, Some(transport), (rows, columns));
+            workspace.active_mut().private_session = true;
+            let active = workspace.active();
+            window.set_session_title(active.title.clone().into());
+            window.set_session_active(true);
+            window.set_ssh_reconnect_available(false);
+            window.set_history_offset(0);
+            window.set_search_query("".into());
+            window.set_search_status("".into());
+            window.invoke_dismiss_review();
+            window.set_status(
+                crate::appearance::translate(
+                    "Opened a private interactive SFTP tab. OpenSSH handles authentication and host-key checks.",
                 )
                 .into(),
             );
