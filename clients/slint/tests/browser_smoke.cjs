@@ -466,6 +466,7 @@ async function main() {
         const secretParameter = page.locator("#kwing-command-draft-parameter-0");
         await secretParameter.waitFor({ state: "visible" });
         await secretParameter.fill("do-not-store-this-token");
+        await page.waitForFunction(() => document.getElementById("kwing-command-draft-parameter-0")?.type === "password");
         assert.equal(await secretParameter.getAttribute("type"), "password");
         await page.getByRole("checkbox", { name: "Reveal secret values only in a private terminal session" }).check();
         await page.waitForFunction(() => document.getElementById("kwing-command-draft-preview")?.value

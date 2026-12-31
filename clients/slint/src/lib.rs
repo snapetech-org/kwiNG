@@ -73,6 +73,7 @@ pub fn run() {
     #[cfg(target_arch = "wasm32")]
     let _web_session_timer = run_web_terminal(&window);
 
+    let _locale_timer = appearance::start_locale_monitor(&window);
     let run_result = window.run();
 
     #[cfg(target_os = "android")]

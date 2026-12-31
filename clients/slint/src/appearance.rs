@@ -1,9 +1,16 @@
 // SPDX-FileCopyrightText: 2026 SnapeTech contributors
 // SPDX-License-Identifier: GPL-3.0-only
 
+use slint::ComponentHandle;
+
 // 10.5 pt at 96 logical pixels per inch preserves the original 14 px display.
 pub const INITIAL_POINTS: f32 = 10.5;
 pub const DEFAULT_THEME: &str = "Dark";
+thread_local! {
+    static SELECTED_TRANSLATION: std::cell::Cell<Option<&'static str>> = const {
+        std::cell::Cell::new(None)
+    };
+}
 const LOCALES: &[(&str, &str)] = &[
     ("ar", "العربية"),
     ("az", "Azərbaycan dili"),
@@ -478,16 +485,42 @@ pub fn select_locale(locale: &str) -> bool {
     let Some(locale) = parse_locale(locale) else {
         return false;
     };
-    let active_locale = if locale == "auto" {
+    select_translation(if locale == "auto" {
         detected_locale()
     } else {
         locale
-    };
-    slint::select_bundled_translation(active_locale).is_ok()
+    })
+}
+
+pub fn refresh_auto_locale() {
+    if SettingsProfile::current().locale != "auto" {
+        return;
+    }
+    let active_locale = detected_locale();
+    let selected = SELECTED_TRANSLATION.with(std::cell::Cell::get);
+    if should_refresh_auto_locale("auto", selected, active_locale) {
+        let _ = select_translation(active_locale);
+    }
+}
+
+fn should_refresh_auto_locale(preference: &str, selected: Option<&str>, detected: &str) -> bool {
+    parse_locale(preference) == Some("auto") && selected != Some(detected)
+}
+
+fn select_translation(locale: &'static str) -> bool {
+    if slint::select_bundled_translation(locale).is_err() {
+        return false;
+    }
+    SELECTED_TRANSLATION.with(|selected| selected.set(Some(locale)));
+    true
 }
 
 fn detected_locale() -> &'static str {
-    let Some(locale) = sys_locale::get_locale() else {
+    detected_locale_from(sys_locale::get_locale().as_deref())
+}
+
+fn detected_locale_from(locale: Option<&str>) -> &'static str {
+    let Some(locale) = locale else {
         return "";
     };
     let locale = locale.to_ascii_lowercase().replace('_', "-");
@@ -526,6 +559,21 @@ fn detected_locale() -> &'static str {
         .iter()
         .find(|(code, _)| *code == language)
         .map_or("", |(code, _)| code)
+}
+
+pub fn start_locale_monitor(window: &crate::MainWindow) -> slint::Timer {
+    let weak_window = window.as_weak();
+    let timer = slint::Timer::default();
+    timer.start(
+        slint::TimerMode::Repeated,
+        std::time::Duration::from_secs(1),
+        move || {
+            if weak_window.upgrade().is_some() {
+                refresh_auto_locale();
+            }
+        },
+    );
+    timer
 }
 
 pub fn terminal_colors(theme: &str) -> (ghostty_vt::style::RgbColor, ghostty_vt::style::RgbColor) {
@@ -659,6 +707,31 @@ mod tests {
         for value in ["", "true", "false", "APP", "app ", "cli"] {
             assert_eq!(parse_shortcut_mode(value), None);
         }
+    }
+
+    #[test]
+    fn detected_locale_maps_regions_and_scripts_to_bundled_catalogs() {
+        for (system, expected) in [
+            ("pt-BR", "pt_BR"),
+            ("zh-Hans-CN", "zh_CN"),
+            ("zh-Hant-TW", "zh_TW"),
+            ("sr-Latn-RS", "sr@latin"),
+            ("ca-ES-valencia", "ca@valencia"),
+            ("de-DE", "de"),
+            ("xx-YY", ""),
+        ] {
+            assert_eq!(detected_locale_from(Some(system)), expected, "{system}");
+        }
+        assert_eq!(detected_locale_from(None), "");
+    }
+
+    #[test]
+    fn explicit_language_is_not_replaced_by_automatic_locale_refresh() {
+        assert_eq!(detected_locale_from(Some("ja-JP")), "ja");
+        assert!(!should_refresh_auto_locale("fr", Some("fr"), "ja"));
+        assert!(should_refresh_auto_locale("auto", Some("en"), "ja"));
+        assert!(!should_refresh_auto_locale("auto", Some("ja"), "ja"));
+        assert!(!should_refresh_auto_locale("unknown", Some("en"), "ja"));
     }
 
     #[test]

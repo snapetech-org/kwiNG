@@ -34,10 +34,11 @@ Open **Settings** to choose a dark, light, or high-contrast theme. The choice
 updates the app and all open terminal tabs, then persists on this device.
 
 Settings also lets you choose the UI language or follow the device or browser
-language. The selection persists locally and travels in the portable settings
-profile. The client bundles the project's available translations so it can
-switch languages offline; strings without a matching translation remain in
-English.
+language. Automatic mode notices supported language changes while the app is
+open; choosing a language keeps it fixed until you choose Automatic again. The
+selection persists locally and travels in the portable settings profile. The
+client bundles the project's available translations so it can switch languages
+offline; strings without a matching translation remain in English.
 
 Use the search field at the top of Settings to narrow the view by setting name
 or task. Search ignores letter case and spaces, and an empty result explains
