@@ -28,6 +28,12 @@ mod remote_files;
 mod sixel;
 mod terminal_core;
 mod terminal_search;
+#[cfg(all(
+    not(target_arch = "wasm32"),
+    not(target_os = "android"),
+    not(target_os = "ios")
+))]
+pub(crate) mod transfer_queue;
 #[cfg(target_arch = "wasm32")]
 mod web_accessibility;
 #[cfg(target_arch = "wasm32")]
@@ -1564,6 +1570,99 @@ mod accessibility_tests {
             let control = ElementHandle::find_by_accessible_label(&window, label)
                 .next()
                 .unwrap_or_else(|| panic!("remote transfer review control {label}"));
+            assert_eq!(control.accessible_id().unwrap().as_str(), id);
+        }
+    }
+
+    #[test]
+    fn remote_transfer_queue_exposes_review_retry_and_remove_controls() {
+        i_slint_backend_testing::init_no_event_loop();
+
+        let window = MainWindow::new().expect("create transfer queue test window");
+        window.set_remote_files_visible(true);
+        window.set_remote_files_transfer_queue_supported(true);
+        window.set_remote_files_transfer_queue(
+            std::rc::Rc::new(slint::VecModel::from(vec![RemoteTransferQueueItem {
+                id: "transfer-1".into(),
+                direction: "upload".into(),
+                remote_path: "/srv/release.tar".into(),
+                local_path: "/tmp/release.tar".into(),
+                state: "interrupted".into(),
+                error: "The app closed while this transfer was running.".into(),
+                overwrite: false,
+            }]))
+            .into(),
+        );
+        window.set_remote_files_transfer_queue_visible(true);
+
+        let queue =
+            ElementHandle::find_by_accessible_label(&window, "Reviewed remote transfer queue")
+                .next()
+                .expect("remote transfer queue dialog");
+        assert_eq!(queue.accessible_role(), Some(AccessibleRole::Region));
+        for (label, id) in [
+            (
+                "Start queued transfers",
+                "remote-files-transfer-queue-start",
+            ),
+            ("Retry", "remote-files-transfer-retry-transfer-1"),
+            ("Remove", "remote-files-transfer-remove-transfer-1"),
+            ("Close queue", "remote-files-transfer-queue-close"),
+        ] {
+            let control = ElementHandle::find_by_accessible_label(&window, label)
+                .next()
+                .unwrap_or_else(|| panic!("transfer queue control {label}"));
+            assert_eq!(control.accessible_id().unwrap().as_str(), id);
+        }
+        assert!(
+            ElementHandle::find_by_accessible_label(&window, "Remote: /srv/release.tar")
+                .next()
+                .is_some()
+        );
+        assert!(
+            ElementHandle::find_by_accessible_label(&window, "Local: /tmp/release.tar")
+                .next()
+                .is_some()
+        );
+    }
+
+    #[test]
+    fn unreadable_transfer_queue_exposes_a_reviewed_reset() {
+        i_slint_backend_testing::init_no_event_loop();
+
+        let window = MainWindow::new().expect("create transfer queue recovery test window");
+        window.set_remote_files_visible(true);
+        window.set_remote_files_transfer_queue_supported(false);
+        window.set_remote_files_transfer_queue_recovery_available(true);
+        window.set_remote_files_transfer_queue_status(
+            "The saved transfer queue is damaged or unsupported.".into(),
+        );
+        window.set_remote_files_transfer_queue_visible(true);
+
+        let reset = ElementHandle::find_by_accessible_label(&window, "Forget unreadable queue…")
+            .next()
+            .expect("queue reset is available for review");
+        assert_eq!(
+            reset.accessible_id().unwrap().as_str(),
+            "remote-files-transfer-queue-discard"
+        );
+
+        window.set_remote_files_transfer_queue_discard_review_visible(true);
+        let review =
+            ElementHandle::find_by_accessible_label(&window, "Review saved transfer queue removal")
+                .next()
+                .expect("queue removal review dialog");
+        assert_eq!(review.accessible_role(), Some(AccessibleRole::Region));
+        for (label, id) in [
+            ("Cancel", "remote-files-transfer-queue-discard-cancel"),
+            (
+                "Forget saved queue",
+                "remote-files-transfer-queue-discard-confirm",
+            ),
+        ] {
+            let control = ElementHandle::find_by_accessible_label(&window, label)
+                .next()
+                .unwrap_or_else(|| panic!("transfer queue reset control {label}"));
             assert_eq!(control.accessible_id().unwrap().as_str(), id);
         }
     }

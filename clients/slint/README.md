@@ -243,6 +243,18 @@ upload source or desktop download destination; the client compares every
 existing byte with the source before resuming and publishes the final file
 only after verification. The staging file remains in place when verification
 or publishing fails so you can inspect or remove it from the file browser.
+Native desktop SSH sessions also have a reviewed transfer queue scoped to the
+verified endpoint. Queue records are atomically replaced under an endpoint lock;
+on Unix, the queue directory and records use owner-only permissions. They contain
+paths and transfer state, never credentials. Recovered entries stay paused until you inspect their paths and
+start the queue. Failed or interrupted items can be explicitly retried, which
+verifies existing staged bytes before resuming. Marking a session private
+disables queue persistence, and removing a queue row leaves its partial stage
+alone. If the saved journal is unreadable, the queue offers a separate review
+before removing that endpoint's journal; the review never deletes partial
+transfer files. This durable queue is currently desktop-only; Android, iOS,
+browser and TV transfers still use their platform-specific one-shot review
+flows.
 Select **Preview** beside a remote
 file to inspect or edit UTF-8 text up to 1 MiB in the client; previews reject
 binary data and never follow symbolic links. **Save changes** stages a remote

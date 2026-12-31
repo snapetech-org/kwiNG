@@ -29,6 +29,14 @@ pub struct RemoteDirectoryListing {
     pub notice: Option<String>,
     pub completed_download: Option<std::path::PathBuf>,
     pub completed_text_preview: Option<RemoteTextPreview>,
+    pub transfer_completion: Option<RemoteTransferCompletion>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RemoteTransferCompletion {
+    pub id: String,
+    pub succeeded: bool,
+    pub error: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -49,6 +57,19 @@ pub struct RemoteTransferProgress {
     pub direction: RemoteTransferDirection,
     pub transferred_bytes: u64,
     pub total_bytes: Option<u64>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RemoteQueuedTransfer {
+    pub id: String,
+    pub direction: RemoteTransferDirection,
+    pub remote_path: String,
+    pub local_path: std::path::PathBuf,
+    pub overwrite: bool,
+    pub size_bytes: u64,
+    pub modified_unix_nanos: Option<u128>,
+    pub state: String,
+    pub error: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -128,6 +149,86 @@ pub trait SessionTransport: Send {
     }
     fn drain_remote_transfer_progress(&mut self) -> Vec<RemoteTransferProgress> {
         Vec::new()
+    }
+    #[cfg(all(
+        not(target_arch = "wasm32"),
+        not(target_os = "android"),
+        not(target_os = "ios")
+    ))]
+    fn persistent_transfer_queue_supported(&self) -> bool {
+        false
+    }
+    #[cfg(all(
+        not(target_arch = "wasm32"),
+        not(target_os = "android"),
+        not(target_os = "ios")
+    ))]
+    fn transfer_queue_entries(&self) -> Vec<RemoteQueuedTransfer> {
+        Vec::new()
+    }
+    #[cfg(all(
+        not(target_arch = "wasm32"),
+        not(target_os = "android"),
+        not(target_os = "ios")
+    ))]
+    fn transfer_queue_status(&self) -> Option<String> {
+        None
+    }
+    #[cfg(all(
+        not(target_arch = "wasm32"),
+        not(target_os = "android"),
+        not(target_os = "ios")
+    ))]
+    fn transfer_queue_recovery_available(&self) -> bool {
+        false
+    }
+    fn enqueue_reviewed_transfer(&mut self, _entry: RemoteQueuedTransfer) -> Result<()> {
+        Err(anyhow::anyhow!(
+            "saved transfer queues are unavailable for this session"
+        ))
+    }
+    #[cfg(all(
+        not(target_arch = "wasm32"),
+        not(target_os = "android"),
+        not(target_os = "ios")
+    ))]
+    fn start_transfer_queue(&mut self) -> Result<()> {
+        Err(anyhow::anyhow!(
+            "saved transfer queues are unavailable for this session"
+        ))
+    }
+    #[cfg(all(
+        not(target_arch = "wasm32"),
+        not(target_os = "android"),
+        not(target_os = "ios")
+    ))]
+    fn retry_queued_transfer(&mut self, _id: &str) -> Result<()> {
+        Err(anyhow::anyhow!(
+            "saved transfer queues are unavailable for this session"
+        ))
+    }
+    #[cfg(all(
+        not(target_arch = "wasm32"),
+        not(target_os = "android"),
+        not(target_os = "ios")
+    ))]
+    fn remove_queued_transfer(&mut self, _id: &str) -> Result<()> {
+        Err(anyhow::anyhow!(
+            "saved transfer queues are unavailable for this session"
+        ))
+    }
+    #[cfg(all(
+        not(target_arch = "wasm32"),
+        not(target_os = "android"),
+        not(target_os = "ios")
+    ))]
+    fn discard_unreadable_transfer_queue(&mut self) -> Result<()> {
+        Err(anyhow::anyhow!(
+            "saved transfer queue recovery is unavailable for this session"
+        ))
+    }
+    fn set_transfer_queue_private(&mut self, _private: bool) -> Result<()> {
+        Ok(())
     }
     fn respond_to_authentication(&mut self, _response: String) -> Result<()> {
         Err(anyhow::anyhow!(
@@ -409,9 +510,12 @@ pub fn spawn_local_shell(rows: u16, columns: u16) -> Result<Box<dyn SessionTrans
 
 #[cfg(not(target_arch = "wasm32"))]
 mod ssh {
+    #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
+    use super::RemoteQueuedTransfer;
     use super::{
         AuthenticationMethod, AuthenticationPrompt, RemoteDirectoryListing, RemoteTextPreview,
-        RemoteTransferDirection, RemoteTransferProgress, SessionTransport, TransportState,
+        RemoteTransferCompletion, RemoteTransferDirection, RemoteTransferProgress,
+        SessionTransport, TransportState,
     };
     use anyhow::{Context, Result, bail};
     use russh::client::{self, AuthResult, Handler, KeyboardInteractiveAuthResponse};
@@ -458,11 +562,13 @@ mod ssh {
             local_path: PathBuf,
             overwrite: bool,
             cleanup_local: bool,
+            transfer_id: Option<String>,
         },
         DownloadRemoteFile {
             remote_path: String,
             local_path: PathBuf,
             overwrite: bool,
+            transfer_id: Option<String>,
         },
         PreviewRemoteText(String),
         SaveRemoteTextPreview {
@@ -488,11 +594,13 @@ mod ssh {
             local_path: PathBuf,
             overwrite: bool,
             cleanup_local: bool,
+            transfer_id: Option<String>,
         },
         DownloadFile {
             remote_path: String,
             local_path: PathBuf,
             overwrite: bool,
+            transfer_id: Option<String>,
         },
         PreviewText(String),
         SaveTextPreview {
@@ -539,6 +647,14 @@ mod ssh {
         state: Arc<Mutex<TransportState>>,
         cancelled: watch::Sender<bool>,
         closed: bool,
+        #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
+        transfer_queue: Option<crate::transfer_queue::TransferQueue>,
+        #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
+        transfer_queue_error: Option<String>,
+        #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
+        transfer_queue_endpoint: (String, u16, String, String),
+        #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
+        private_session: bool,
     }
 
     impl SshSessionTransport {
@@ -551,9 +667,12 @@ mod ssh {
             authentication: AuthenticationMethod,
             private_key: Option<zeroize::Zeroizing<String>>,
             private_key_passphrase: Option<zeroize::Zeroizing<String>>,
+            private_session: bool,
             rows: u16,
             columns: u16,
         ) -> Result<Self> {
+            #[cfg(any(target_os = "android", target_os = "ios"))]
+            let _ = private_session;
             if host.is_empty()
                 || host.len() > 253
                 || host
@@ -605,6 +724,30 @@ mod ssh {
             let (cancel_tx, cancel_rx) = watch::channel(false);
             let state = Arc::new(Mutex::new(TransportState::Connecting));
             let worker_state = Arc::clone(&state);
+            #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
+            let (transfer_queue, transfer_queue_error) = if private_session {
+                (
+                    None,
+                    Some("Private sessions do not save transfer queues.".to_owned()),
+                )
+            } else {
+                match crate::transfer_queue::TransferQueue::open(
+                    &host,
+                    port,
+                    &username,
+                    &expected_fingerprint,
+                ) {
+                    Ok(queue) => (Some(queue), None),
+                    Err(error) => (None, Some(error)),
+                }
+            };
+            #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
+            let transfer_queue_endpoint = (
+                host.clone(),
+                port,
+                username.clone(),
+                expected_fingerprint.clone(),
+            );
             std::thread::Builder::new()
                 .name("kwing-slint-ssh".into())
                 .spawn(move || {
@@ -649,7 +792,131 @@ mod ssh {
                 state,
                 cancelled: cancel_tx,
                 closed: false,
+                #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
+                transfer_queue,
+                #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
+                transfer_queue_error,
+                #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
+                transfer_queue_endpoint,
+                #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
+                private_session,
             })
+        }
+
+        #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
+        fn start_next_queued_transfer(&mut self) -> Result<bool> {
+            if self.state() != TransportState::Running {
+                bail!("SSH session is not ready for remote file transfer");
+            }
+            let Some(queue) = self.transfer_queue.as_mut() else {
+                bail!(
+                    "{}",
+                    self.transfer_queue_error
+                        .as_deref()
+                        .unwrap_or("saved transfer queue is unavailable")
+                );
+            };
+            if queue
+                .entries()
+                .iter()
+                .any(|entry| entry.state == crate::transfer_queue::State::Transferring)
+            {
+                bail!("A transfer is already running for this endpoint.");
+            }
+            let Some(entry) = queue
+                .entries()
+                .iter()
+                .find(|entry| entry.state == crate::transfer_queue::State::Queued)
+                .cloned()
+            else {
+                return Ok(false);
+            };
+            if entry.direction == crate::transfer_queue::Direction::Upload {
+                let metadata = match std::fs::symlink_metadata(&entry.local_path) {
+                    Ok(metadata) => metadata,
+                    Err(error) => {
+                        let message = format!(
+                            "Could not inspect the queued upload source: {error}. Review and queue it again."
+                        );
+                        queue
+                            .update(
+                                &entry.id,
+                                crate::transfer_queue::State::Failed,
+                                Some(message.clone()),
+                            )
+                            .map_err(anyhow::Error::msg)?;
+                        bail!("{message}");
+                    }
+                };
+                let modified_unix_nanos = metadata
+                    .modified()
+                    .ok()
+                    .and_then(|modified| modified.duration_since(std::time::UNIX_EPOCH).ok())
+                    .map(|duration| duration.as_nanos());
+                if !metadata.is_file()
+                    || metadata.file_type().is_symlink()
+                    || metadata.len() != entry.size_bytes
+                    || entry
+                        .modified_unix_nanos
+                        .is_some_and(|expected| modified_unix_nanos != Some(expected))
+                {
+                    queue
+                        .update(
+                            &entry.id,
+                            crate::transfer_queue::State::Failed,
+                            Some(
+                                "The local upload source changed. Review and queue it again."
+                                    .to_owned(),
+                            ),
+                        )
+                        .map_err(anyhow::Error::msg)?;
+                    bail!("The local upload source changed. Review and queue it again.");
+                }
+            }
+            crate::remote_files::validate_deletable_path(&entry.remote_path)
+                .map_err(anyhow::Error::msg)?;
+            let command = match entry.direction {
+                crate::transfer_queue::Direction::Upload => {
+                    let name = entry
+                        .remote_path
+                        .rsplit('/')
+                        .next()
+                        .filter(|name| !name.is_empty())
+                        .ok_or_else(|| anyhow::anyhow!("The queued upload path is invalid."))?;
+                    let parent = crate::remote_files::parent_directory(&entry.remote_path);
+                    crate::remote_files::validate_new_directory_name(name)
+                        .map_err(anyhow::Error::msg)?;
+                    Command::UploadRemoteFile {
+                        parent: parent.to_owned(),
+                        name: name.to_owned(),
+                        local_path: entry.local_path,
+                        overwrite: entry.overwrite,
+                        cleanup_local: false,
+                        transfer_id: Some(entry.id.clone()),
+                    }
+                }
+                crate::transfer_queue::Direction::Download => Command::DownloadRemoteFile {
+                    remote_path: entry.remote_path,
+                    local_path: entry.local_path,
+                    overwrite: entry.overwrite,
+                    transfer_id: Some(entry.id.clone()),
+                },
+            };
+            queue
+                .update(&entry.id, crate::transfer_queue::State::Transferring, None)
+                .map_err(anyhow::Error::msg)?;
+            if let Err(error) = self.commands.try_send(command) {
+                let message = format!("Remote transfer could not start: {error}");
+                if let Some(queue) = self.transfer_queue.as_mut() {
+                    let _ = queue.update(
+                        &entry.id,
+                        crate::transfer_queue::State::Failed,
+                        Some(message.clone()),
+                    );
+                }
+                bail!("{message}");
+            }
+            Ok(true)
         }
     }
 
@@ -755,6 +1022,7 @@ mod ssh {
                     local_path,
                     overwrite,
                     cleanup_local,
+                    transfer_id: None,
                 })
                 .map_err(|error| {
                     anyhow::anyhow!("remote file request queue is unavailable: {error}")
@@ -775,6 +1043,7 @@ mod ssh {
                     remote_path,
                     local_path,
                     overwrite,
+                    transfer_id: None,
                 })
                 .map_err(|error| {
                     anyhow::anyhow!("remote file request queue is unavailable: {error}")
@@ -813,6 +1082,40 @@ mod ssh {
         ) -> Vec<Result<RemoteDirectoryListing, String>> {
             let mut updates = Vec::new();
             while let Ok(update) = self.remote_output.try_recv() {
+                #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
+                {
+                    let completion = update
+                        .as_ref()
+                        .ok()
+                        .and_then(|listing| listing.transfer_completion.clone());
+                    let mut start_next = false;
+                    if let Some(completion) = completion
+                        && let Some(queue) = self.transfer_queue.as_mut()
+                    {
+                        if completion.succeeded {
+                            if let Err(error) = queue.remove(&completion.id) {
+                                let _ = queue.update(
+                                    &completion.id,
+                                    crate::transfer_queue::State::Failed,
+                                    Some(format!(
+                                        "Transfer finished, but its queue record could not be cleared: {error}"
+                                    )),
+                                );
+                            } else {
+                                start_next = true;
+                            }
+                        } else {
+                            let _ = queue.update(
+                                &completion.id,
+                                crate::transfer_queue::State::Failed,
+                                completion.error.clone(),
+                            );
+                        }
+                    }
+                    if start_next {
+                        let _ = self.start_next_queued_transfer();
+                    }
+                }
                 updates.push(update);
             }
             updates
@@ -824,6 +1127,184 @@ mod ssh {
                 progress.push(update);
             }
             progress
+        }
+
+        #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
+        fn persistent_transfer_queue_supported(&self) -> bool {
+            self.transfer_queue.is_some()
+        }
+
+        #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
+        fn transfer_queue_entries(&self) -> Vec<RemoteQueuedTransfer> {
+            self.transfer_queue
+                .as_ref()
+                .map(|queue| {
+                    queue
+                        .entries()
+                        .iter()
+                        .map(|entry| RemoteQueuedTransfer {
+                            id: entry.id.clone(),
+                            direction: match entry.direction {
+                                crate::transfer_queue::Direction::Upload => {
+                                    RemoteTransferDirection::Upload
+                                }
+                                crate::transfer_queue::Direction::Download => {
+                                    RemoteTransferDirection::Download
+                                }
+                            },
+                            remote_path: entry.remote_path.clone(),
+                            local_path: entry.local_path.clone(),
+                            overwrite: entry.overwrite,
+                            size_bytes: entry.size_bytes,
+                            modified_unix_nanos: entry.modified_unix_nanos,
+                            state: match entry.state {
+                                crate::transfer_queue::State::Queued => "queued",
+                                crate::transfer_queue::State::Transferring => "transferring",
+                                crate::transfer_queue::State::Interrupted => "interrupted",
+                                crate::transfer_queue::State::Failed => "failed",
+                            }
+                            .to_owned(),
+                            error: entry.error.clone(),
+                        })
+                        .collect()
+                })
+                .unwrap_or_default()
+        }
+
+        #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
+        fn transfer_queue_status(&self) -> Option<String> {
+            self.transfer_queue_error.clone()
+        }
+
+        #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
+        fn transfer_queue_recovery_available(&self) -> bool {
+            !self.private_session && self.transfer_queue.is_none()
+        }
+
+        #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
+        fn enqueue_reviewed_transfer(&mut self, entry: RemoteQueuedTransfer) -> Result<()> {
+            let queue = self.transfer_queue.as_mut().ok_or_else(|| {
+                anyhow::anyhow!(
+                    "{}",
+                    self.transfer_queue_error
+                        .as_deref()
+                        .unwrap_or("saved transfer queue is unavailable")
+                )
+            })?;
+            queue
+                .add(crate::transfer_queue::Entry {
+                    id: entry.id,
+                    direction: match entry.direction {
+                        RemoteTransferDirection::Upload => crate::transfer_queue::Direction::Upload,
+                        RemoteTransferDirection::Download => {
+                            crate::transfer_queue::Direction::Download
+                        }
+                    },
+                    remote_path: entry.remote_path,
+                    local_path: entry.local_path,
+                    overwrite: entry.overwrite,
+                    size_bytes: entry.size_bytes,
+                    modified_unix_nanos: entry.modified_unix_nanos,
+                    state: crate::transfer_queue::State::Queued,
+                    error: None,
+                })
+                .map_err(anyhow::Error::msg)
+        }
+
+        #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
+        fn start_transfer_queue(&mut self) -> Result<()> {
+            self.start_next_queued_transfer()?;
+            Ok(())
+        }
+
+        #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
+        fn retry_queued_transfer(&mut self, id: &str) -> Result<()> {
+            let queue = self.transfer_queue.as_mut().ok_or_else(|| {
+                anyhow::anyhow!(
+                    "{}",
+                    self.transfer_queue_error
+                        .as_deref()
+                        .unwrap_or("saved transfer queue is unavailable")
+                )
+            })?;
+            let entry = queue
+                .entries()
+                .iter()
+                .find(|entry| entry.id == id)
+                .ok_or_else(|| anyhow::anyhow!("The queued transfer no longer exists."))?;
+            if !matches!(
+                entry.state,
+                crate::transfer_queue::State::Interrupted | crate::transfer_queue::State::Failed
+            ) {
+                bail!("Only an interrupted or failed transfer can be retried.");
+            }
+            queue
+                .update(id, crate::transfer_queue::State::Queued, None)
+                .map_err(anyhow::Error::msg)
+        }
+
+        #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
+        fn remove_queued_transfer(&mut self, id: &str) -> Result<()> {
+            let queue = self.transfer_queue.as_mut().ok_or_else(|| {
+                anyhow::anyhow!(
+                    "{}",
+                    self.transfer_queue_error
+                        .as_deref()
+                        .unwrap_or("saved transfer queue is unavailable")
+                )
+            })?;
+            if queue.remove(id).map_err(anyhow::Error::msg)? {
+                Ok(())
+            } else {
+                bail!("The queued transfer no longer exists.");
+            }
+        }
+
+        #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
+        fn discard_unreadable_transfer_queue(&mut self) -> Result<()> {
+            if self.private_session {
+                bail!("Private sessions do not save transfer queues.");
+            }
+            if self.transfer_queue.is_some() {
+                bail!("The saved transfer queue is readable and does not need recovery.");
+            }
+            let (host, port, username, fingerprint) = &self.transfer_queue_endpoint;
+            crate::transfer_queue::TransferQueue::discard_saved(host, *port, username, fingerprint)
+                .map_err(anyhow::Error::msg)?;
+            self.transfer_queue = Some(
+                crate::transfer_queue::TransferQueue::open(host, *port, username, fingerprint)
+                    .map_err(anyhow::Error::msg)?,
+            );
+            self.transfer_queue_error = None;
+            Ok(())
+        }
+
+        #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
+        fn set_transfer_queue_private(&mut self, private: bool) -> Result<()> {
+            if self.private_session == private {
+                return Ok(());
+            }
+            if private {
+                if self
+                    .transfer_queue
+                    .as_ref()
+                    .is_some_and(|queue| !queue.entries().is_empty())
+                {
+                    bail!("Remove or finish saved transfers before making this session private.");
+                }
+                self.transfer_queue.take();
+                self.transfer_queue_error =
+                    Some("Private sessions do not save transfer queues.".to_owned());
+            } else {
+                let (host, port, username, fingerprint) = &self.transfer_queue_endpoint;
+                let queue =
+                    crate::transfer_queue::TransferQueue::open(host, *port, username, fingerprint)
+                        .map_err(anyhow::Error::msg)?;
+                self.transfer_queue = Some(queue);
+                self.transfer_queue_error = None;
+            }
+            self.private_session = private;
+            Ok(())
         }
 
         fn respond_to_authentication(&mut self, response: String) -> Result<()> {
@@ -1088,7 +1569,7 @@ mod ssh {
                                 Err(error) => { let _ = remote_output.try_send(Err(error.to_string())); }
                             }
                         }
-                        Some(Command::UploadRemoteFile { parent, name, local_path, overwrite, cleanup_local }) => {
+                        Some(Command::UploadRemoteFile { parent, name, local_path, overwrite, cleanup_local, transfer_id }) => {
                             match ensure_sftp_browser(
                                 &session,
                                 &mut sftp_commands,
@@ -1098,15 +1579,15 @@ mod ssh {
                             .await {
                                 Ok(()) => {
                                     if let Some(sender) = &sftp_commands
-                                        && let Err(error) = sender.try_send(SftpCommand::UploadFile { parent, name, local_path, overwrite, cleanup_local })
+                                        && let Err(error) = sender.try_send(SftpCommand::UploadFile { parent, name, local_path, overwrite, cleanup_local, transfer_id: transfer_id.clone() })
                                     {
-                                        let _ = remote_output.try_send(Err(format!("Remote file request was not queued: {error}")));
+                                        emit_transfer_start_failure(&remote_output, transfer_id, format!("Remote file request was not queued: {error}"));
                                     }
                                 }
-                                Err(error) => { let _ = remote_output.try_send(Err(error)); }
+                                Err(error) => { emit_transfer_start_failure(&remote_output, transfer_id, error); }
                             }
                         }
-                        Some(Command::DownloadRemoteFile { remote_path, local_path, overwrite }) => {
+                        Some(Command::DownloadRemoteFile { remote_path, local_path, overwrite, transfer_id }) => {
                             match ensure_sftp_browser(
                                 &session,
                                 &mut sftp_commands,
@@ -1116,12 +1597,12 @@ mod ssh {
                             .await {
                                 Ok(()) => {
                                     if let Some(sender) = &sftp_commands
-                                        && let Err(error) = sender.try_send(SftpCommand::DownloadFile { remote_path, local_path, overwrite })
+                                        && let Err(error) = sender.try_send(SftpCommand::DownloadFile { remote_path, local_path, overwrite, transfer_id: transfer_id.clone() })
                                     {
-                                        let _ = remote_output.try_send(Err(format!("Remote file request was not queued: {error}")));
+                                        emit_transfer_start_failure(&remote_output, transfer_id, format!("Remote file request was not queued: {error}"));
                                     }
                                 }
-                                Err(error) => { let _ = remote_output.try_send(Err(error)); }
+                                Err(error) => { emit_transfer_start_failure(&remote_output, transfer_id, error.to_string()); }
                             }
                         }
                         Some(Command::PreviewRemoteText(path)) => {
@@ -1256,6 +1737,46 @@ mod ssh {
         Ok(command_tx)
     }
 
+    fn emit_transfer_start_failure(
+        output: &mpsc::Sender<Result<RemoteDirectoryListing, String>>,
+        transfer_id: Option<String>,
+        error: String,
+    ) {
+        let result = transfer_id
+            .map(|id| attach_transfer_completion(Err(error.clone()), id))
+            .unwrap_or(Err(error));
+        let _ = output.try_send(result);
+    }
+
+    fn attach_transfer_completion(
+        result: Result<RemoteDirectoryListing, String>,
+        id: String,
+    ) -> Result<RemoteDirectoryListing, String> {
+        match result {
+            Ok(mut listing) => {
+                listing.transfer_completion = Some(RemoteTransferCompletion {
+                    id,
+                    succeeded: true,
+                    error: None,
+                });
+                Ok(listing)
+            }
+            Err(error) => Ok(RemoteDirectoryListing {
+                path: String::new(),
+                entries: Vec::new(),
+                truncated: false,
+                notice: None,
+                completed_download: None,
+                completed_text_preview: None,
+                transfer_completion: Some(RemoteTransferCompletion {
+                    id,
+                    succeeded: false,
+                    error: Some(error),
+                }),
+            }),
+        }
+    }
+
     async fn run_sftp_browser(
         sftp: SftpSession,
         mut commands: mpsc::Receiver<SftpCommand>,
@@ -1263,6 +1784,11 @@ mod ssh {
         remote_progress: mpsc::UnboundedSender<RemoteTransferProgress>,
     ) {
         while let Some(command) = commands.recv().await {
+            let transfer_id = match &command {
+                SftpCommand::UploadFile { transfer_id, .. }
+                | SftpCommand::DownloadFile { transfer_id, .. } => transfer_id.clone(),
+                _ => None,
+            };
             let result = match command {
                 SftpCommand::Browse(path) => list_remote_directory(&sftp, &path).await,
                 SftpCommand::CreateDirectory { parent, name } => {
@@ -1277,6 +1803,7 @@ mod ssh {
                     local_path,
                     overwrite,
                     cleanup_local,
+                    transfer_id: _,
                 } => upload_remote_file(
                     &sftp,
                     &parent,
@@ -1292,6 +1819,7 @@ mod ssh {
                     remote_path,
                     local_path,
                     overwrite,
+                    transfer_id: _,
                 } => download_remote_file(
                     &sftp,
                     &remote_path,
@@ -1305,6 +1833,11 @@ mod ssh {
                 SftpCommand::SaveTextPreview { path, text } => {
                     save_remote_text_preview(&sftp, &path, &text).await
                 }
+            };
+            let result = if let Some(id) = transfer_id {
+                attach_transfer_completion(result, id)
+            } else {
+                result
             };
             if remote_output.send(result).await.is_err() {
                 break;
@@ -1385,6 +1918,7 @@ mod ssh {
             notice: None,
             completed_download: None,
             completed_text_preview: None,
+            transfer_completion: None,
         })
     }
 
@@ -1726,10 +2260,10 @@ mod ssh {
             .ok_or_else(|| "The remote upload path is too long or invalid.".to_owned())?
             .path
             .to_string();
-        let local_metadata = tokio::fs::metadata(local_path)
+        let local_metadata = tokio::fs::symlink_metadata(local_path)
             .await
             .map_err(|error| format!("Could not inspect the selected local file: {error}"))?;
-        if !local_metadata.is_file() {
+        if !local_metadata.is_file() || local_metadata.file_type().is_symlink() {
             return Err("Select a regular local file to upload.".to_owned());
         }
         crate::remote_files::validate_transfer_size(local_metadata.len()).map_err(str::to_owned)?;
@@ -2428,6 +2962,7 @@ pub fn spawn_ssh_session(
     authentication: AuthenticationMethod,
     private_key: Option<zeroize::Zeroizing<String>>,
     private_key_passphrase: Option<zeroize::Zeroizing<String>>,
+    private_session: bool,
     rows: u16,
     columns: u16,
 ) -> Result<Box<dyn SessionTransport>> {
@@ -2440,6 +2975,7 @@ pub fn spawn_ssh_session(
         authentication,
         private_key,
         private_key_passphrase,
+        private_session,
         rows,
         columns,
     )?))

@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use crate::session::{
-    RemoteTransferDirection, RemoteTransferProgress, SessionTransport, TransportState,
+    RemoteQueuedTransfer, RemoteTransferDirection, RemoteTransferProgress, SessionTransport,
+    TransportState,
 };
 use crate::{
     MainWindow, WorkspaceDivider, WorkspacePane, WorkspaceTab, host_keys, pane_layout::Direction,
@@ -60,6 +61,71 @@ fn discard_pending_remote_file_transfer(transfer: PendingRemoteFileTransfer) {
             let _ = std::fs::remove_file(local_path);
         }
         _ => {}
+    }
+}
+
+fn make_queued_transfer(
+    transfer: &PendingRemoteFileTransfer,
+) -> anyhow::Result<RemoteQueuedTransfer> {
+    #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
+    {
+        match transfer {
+            PendingRemoteFileTransfer::Upload {
+                parent,
+                name,
+                local_path,
+                overwrite,
+                ..
+            } => {
+                let metadata = std::fs::symlink_metadata(local_path)?;
+                if !metadata.is_file() || metadata.file_type().is_symlink() {
+                    anyhow::bail!("Select a regular local file to upload.");
+                }
+                crate::remote_files::validate_transfer_size(metadata.len())
+                    .map_err(anyhow::Error::msg)?;
+                let remote_path = crate::remote_files::entry_from_wire(parent, name, false, None)
+                    .ok_or_else(|| anyhow::anyhow!("The remote upload path is invalid."))?
+                    .path
+                    .to_string();
+                let modified_unix_nanos = metadata
+                    .modified()
+                    .ok()
+                    .and_then(|modified| modified.duration_since(std::time::UNIX_EPOCH).ok())
+                    .map(|duration| duration.as_nanos());
+                Ok(RemoteQueuedTransfer {
+                    id: crate::transfer_queue::new_id(),
+                    direction: RemoteTransferDirection::Upload,
+                    remote_path,
+                    local_path: local_path.clone(),
+                    overwrite: *overwrite,
+                    size_bytes: metadata.len(),
+                    modified_unix_nanos,
+                    state: "queued".to_owned(),
+                    error: None,
+                })
+            }
+            PendingRemoteFileTransfer::Download {
+                remote_path,
+                local_path,
+                overwrite,
+                ..
+            } => Ok(RemoteQueuedTransfer {
+                id: crate::transfer_queue::new_id(),
+                direction: RemoteTransferDirection::Download,
+                remote_path: remote_path.clone(),
+                local_path: local_path.clone(),
+                overwrite: *overwrite,
+                size_bytes: 0,
+                modified_unix_nanos: None,
+                state: "queued".to_owned(),
+                error: None,
+            }),
+        }
+    }
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    {
+        let _ = transfer;
+        anyhow::bail!("Saved transfer queues are unavailable on this platform.")
     }
 }
 
@@ -383,13 +449,17 @@ impl NativeWorkspace {
         self.tabs.iter().any(|tab| tab.private_session)
     }
 
-    pub fn set_active_private_session(&mut self, private: bool) -> bool {
+    pub fn set_active_private_session(&mut self, private: bool) -> Result<(), String> {
         let active = self.active_mut();
-        if active.transport.is_none() {
-            return false;
-        }
+        let transport = active
+            .transport
+            .as_mut()
+            .ok_or_else(|| "Connect or start a session before changing its privacy.".to_owned())?;
+        transport
+            .set_transfer_queue_private(private)
+            .map_err(|error| error.to_string())?;
         active.private_session = private;
-        true
+        Ok(())
     }
 
     fn needs_close_confirmation(&self) -> bool {
@@ -929,6 +999,7 @@ fn run_with_layout(
             window.set_remote_files_text_preview_content("".into());
             window.set_remote_files_text_preview_original("".into());
             window.set_remote_files_text_discard_review_visible(false);
+            window.set_remote_files_transfer_queue_visible(false);
         }
     });
     let remote_upload_window = window.as_weak();
@@ -1121,51 +1192,79 @@ fn run_with_layout(
             );
             return;
         };
-        let result = {
+        let (result, queued) = {
             let mut workspace = remote_transfer_confirm_workspace.borrow_mut();
-            let Some(transport) = workspace.active_mut().transport.as_mut() else {
+            let active = workspace.active_mut();
+            #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
+            let private_session = active.private_session;
+            let Some(transport) = active.transport.as_mut() else {
                 discard_pending_remote_file_transfer(transfer);
                 window.set_remote_files_operation_pending(false);
                 window.set_remote_files_transfer_review_visible(false);
                 window.set_remote_files_status("The active SSH session is unavailable.".into());
                 return;
             };
-            match &transfer {
-                PendingRemoteFileTransfer::Upload {
-                    parent,
-                    name,
-                    local_path,
-                    overwrite,
-                    cleanup_local,
-                } => transport.upload_remote_file(
-                    parent.clone(),
-                    name.clone(),
-                    local_path.clone(),
-                    *overwrite,
-                    *cleanup_local,
-                ),
-                PendingRemoteFileTransfer::Download {
-                    remote_path,
-                    local_path,
-                    overwrite,
-                    ..
-                } => transport.download_remote_file(
-                    remote_path.clone(),
-                    local_path.clone(),
-                    *overwrite,
-                ),
+            #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
+            let queue_supported =
+                !private_session && transport.persistent_transfer_queue_supported();
+            #[cfg(any(target_os = "android", target_os = "ios"))]
+            let queue_supported = false;
+            if queue_supported {
+                match make_queued_transfer(&transfer).and_then(|entry| {
+                    transport.enqueue_reviewed_transfer(entry).map(|()| true)
+                }) {
+                    Ok(queued) => (Ok(()), queued),
+                    Err(error) => (Err(error), false),
+                }
+            } else {
+                let result = match &transfer {
+                    PendingRemoteFileTransfer::Upload {
+                        parent,
+                        name,
+                        local_path,
+                        overwrite,
+                        cleanup_local,
+                    } => transport.upload_remote_file(
+                        parent.clone(),
+                        name.clone(),
+                        local_path.clone(),
+                        *overwrite,
+                        *cleanup_local,
+                    ),
+                    PendingRemoteFileTransfer::Download {
+                        remote_path,
+                        local_path,
+                        overwrite,
+                        ..
+                    } => transport.download_remote_file(
+                        remote_path.clone(),
+                        local_path.clone(),
+                        *overwrite,
+                    ),
+                };
+                (result, false)
             }
         };
         window.set_remote_files_transfer_review_visible(false);
         match result {
             Ok(()) => {
-                window.set_remote_files_status(
-                    if matches!(transfer, PendingRemoteFileTransfer::Upload { .. }) {
-                        "Uploading remote file…".into()
-                    } else {
-                        "Downloading remote file…".into()
-                    },
-                );
+                if queued {
+                    window.set_remote_files_operation_pending(false);
+                    window.set_remote_files_transfer_kind("".into());
+                    window.set_remote_files_status("Transfer added to the saved queue. It will stay paused until you start the queue.".into());
+                    refresh_transfer_queue(
+                        &window,
+                        remote_transfer_confirm_workspace.borrow().active(),
+                    );
+                } else {
+                    window.set_remote_files_status(
+                        if matches!(transfer, PendingRemoteFileTransfer::Upload { .. }) {
+                            "Uploading remote file…".into()
+                        } else {
+                            "Downloading remote file…".into()
+                        },
+                    );
+                }
             }
             Err(error) => {
                 discard_pending_remote_file_transfer(transfer);
@@ -1188,6 +1287,199 @@ fn run_with_layout(
             window.set_remote_files_status("File transfer cancelled.".into());
         }
     });
+    let transfer_queue_open_workspace = Rc::clone(&workspace);
+    let transfer_queue_open_window = window.as_weak();
+    window.on_open_remote_file_transfer_queue(move || {
+        let Some(window) = transfer_queue_open_window.upgrade() else {
+            return;
+        };
+        let workspace = transfer_queue_open_workspace.borrow();
+        refresh_transfer_queue(&window, workspace.active());
+        if window.get_remote_files_transfer_queue_supported()
+            || window.get_remote_files_transfer_queue_recovery_available()
+        {
+            window.set_remote_files_transfer_queue_visible(true);
+        } else {
+            window.set_remote_files_status(window.get_remote_files_transfer_queue_status());
+        }
+    });
+    #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
+    let transfer_queue_start_workspace = Rc::clone(&workspace);
+    let transfer_queue_start_window = window.as_weak();
+    window.on_start_remote_file_transfer_queue(move || {
+        let Some(window) = transfer_queue_start_window.upgrade() else {
+            return;
+        };
+        #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
+        {
+            let result = {
+                let mut workspace = transfer_queue_start_workspace.borrow_mut();
+                workspace
+                    .active_mut()
+                    .transport
+                    .as_mut()
+                    .ok_or_else(|| anyhow::anyhow!("The active SSH session is unavailable."))
+                    .and_then(|transport| {
+                        if !transport
+                            .transfer_queue_entries()
+                            .iter()
+                            .any(|entry| entry.state == "queued")
+                        {
+                            anyhow::bail!("No queued transfers are ready to start.");
+                        }
+                        transport.start_transfer_queue()
+                    })
+            };
+            match result {
+                Ok(()) => {
+                    window.set_remote_files_operation_pending(true);
+                    window.set_remote_files_status("Starting the reviewed transfer queue…".into());
+                    refresh_transfer_queue(
+                        &window,
+                        transfer_queue_start_workspace.borrow().active(),
+                    );
+                }
+                Err(error) => {
+                    refresh_transfer_queue(
+                        &window,
+                        transfer_queue_start_workspace.borrow().active(),
+                    );
+                    window.set_remote_files_status(
+                        format!("Could not start the transfer queue: {error}").into(),
+                    );
+                }
+            }
+        }
+        #[cfg(any(target_os = "android", target_os = "ios"))]
+        {
+            let _ = window;
+        }
+    });
+    #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
+    let transfer_queue_retry_workspace = Rc::clone(&workspace);
+    let transfer_queue_retry_window = window.as_weak();
+    window.on_retry_remote_file_transfer(move |id| {
+        let Some(window) = transfer_queue_retry_window.upgrade() else {
+            return;
+        };
+        #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
+        {
+            let result = transfer_queue_retry_workspace
+                .borrow_mut()
+                .active_mut()
+                .transport
+                .as_mut()
+                .ok_or_else(|| anyhow::anyhow!("The active SSH session is unavailable."))
+                .and_then(|transport| transport.retry_queued_transfer(id.as_str()));
+            match result {
+                Ok(()) => {
+                    window.set_remote_files_status(
+                        "Transfer queued for retry. Review the queue and start it to resume."
+                            .into(),
+                    );
+                    refresh_transfer_queue(
+                        &window,
+                        transfer_queue_retry_workspace.borrow().active(),
+                    );
+                }
+                Err(error) => {
+                    refresh_transfer_queue(
+                        &window,
+                        transfer_queue_retry_workspace.borrow().active(),
+                    );
+                    window.set_remote_files_status(
+                        format!("Could not retry the transfer: {error}").into(),
+                    );
+                }
+            }
+        }
+        #[cfg(any(target_os = "android", target_os = "ios"))]
+        {
+            let _ = (window, id);
+        }
+    });
+    #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
+    let transfer_queue_remove_workspace = Rc::clone(&workspace);
+    let transfer_queue_remove_window = window.as_weak();
+    window.on_remove_remote_file_transfer(move |id| {
+        let Some(window) = transfer_queue_remove_window.upgrade() else {
+            return;
+        };
+        #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
+        {
+            let result = transfer_queue_remove_workspace
+                .borrow_mut()
+                .active_mut()
+                .transport
+                .as_mut()
+                .ok_or_else(|| anyhow::anyhow!("The active SSH session is unavailable."))
+                .and_then(|transport| transport.remove_queued_transfer(id.as_str()));
+            match result {
+                Ok(()) => {
+                    window.set_remote_files_status(
+                        "Queue item removed. Any partial stage was left untouched.".into(),
+                    );
+                    refresh_transfer_queue(
+                        &window,
+                        transfer_queue_remove_workspace.borrow().active(),
+                    );
+                }
+                Err(error) => window.set_remote_files_status(
+                    format!("Could not remove the queue item: {error}").into(),
+                ),
+            }
+        }
+        #[cfg(any(target_os = "android", target_os = "ios"))]
+        {
+            let _ = (window, id);
+        }
+    });
+    #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
+    let transfer_queue_discard_workspace = Rc::clone(&workspace);
+    let transfer_queue_discard_window = window.as_weak();
+    window.on_discard_remote_file_transfer_queue(move || {
+        let Some(window) = transfer_queue_discard_window.upgrade() else {
+            return;
+        };
+        #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
+        {
+            let result = transfer_queue_discard_workspace
+                .borrow_mut()
+                .active_mut()
+                .transport
+                .as_mut()
+                .ok_or_else(|| anyhow::anyhow!("The active SSH session is unavailable."))
+                .and_then(|transport| transport.discard_unreadable_transfer_queue());
+            match result {
+                Ok(()) => {
+                    window.set_remote_files_transfer_queue_discard_review_visible(false);
+                    window.set_remote_files_status(
+                        "The unreadable queue journal was removed. Partial transfer files remain untouched.".into(),
+                    );
+                    refresh_transfer_queue(
+                        &window,
+                        transfer_queue_discard_workspace.borrow().active(),
+                    );
+                }
+                Err(error) => {
+                    window.set_remote_files_status(
+                        format!("Could not remove the saved transfer queue: {error}").into(),
+                    );
+                }
+            }
+        }
+        #[cfg(any(target_os = "android", target_os = "ios"))]
+        {
+            let _ = window;
+        }
+    });
+    let transfer_queue_close_window = window.as_weak();
+    window.on_close_remote_file_transfer_queue(move || {
+        if let Some(window) = transfer_queue_close_window.upgrade() {
+            window.set_remote_files_transfer_queue_visible(false);
+            window.set_remote_files_transfer_queue_discard_review_visible(false);
+        }
+    });
     let remote_files_close_pending = Rc::clone(&pending_remote_transfer);
     #[cfg(any(target_os = "android", target_os = "ios"))]
     let remote_files_close_mobile_picker = Rc::clone(&pending_mobile_remote_picker);
@@ -1208,6 +1500,7 @@ fn run_with_layout(
             window.set_remote_files_text_discard_review_visible(false);
             window.set_remote_files_delete_review_visible(false);
             window.set_remote_files_transfer_review_visible(false);
+            window.set_remote_files_transfer_queue_visible(false);
             window.set_remote_files_operation_pending(false);
             window.set_remote_files_status("".into());
         }
@@ -2327,6 +2620,7 @@ fn run_with_layout(
                 },
                 private_key,
                 private_key_passphrase,
+                private_session,
                 rows,
                 cols,
             ) {
@@ -2434,8 +2728,8 @@ fn run_with_layout(
             return;
         };
         let mut workspace = privacy_workspace.borrow_mut();
-        if !workspace.set_active_private_session(private) {
-            window.set_status("Connect or start a session before changing its privacy.".into());
+        if let Err(error) = workspace.set_active_private_session(private) {
+            window.set_status(format!("Could not change session privacy: {error}").into());
             return;
         }
         window.set_active_session_private(private);
@@ -2779,6 +3073,39 @@ fn run_with_layout(
                         for update in transport.drain_remote_directory_updates() {
                             match update {
                                 Ok(listing) => {
+                                    let transfer_completion = listing.transfer_completion.clone();
+                                    #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
+                                    let queued_transfer_running = transfer_completion.is_some()
+                                        && transport.transfer_queue_entries().iter().any(|entry| {
+                                            entry.state == "transferring"
+                                        });
+                                    #[cfg(any(target_os = "android", target_os = "ios"))]
+                                    let queued_transfer_running = false;
+                                    if let Some(completion) = &transfer_completion {
+                                        if tab.id == active_id {
+                                            #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
+                                            refresh_transfer_queue_for_transport(
+                                                &window,
+                                                transport.as_ref(),
+                                            );
+                                        }
+                                        if !completion.succeeded {
+                                            if tab.id == active_id
+                                                && window.get_remote_files_visible()
+                                            {
+                                                window.set_remote_files_operation_pending(false);
+                                                window.set_remote_files_transfer_kind("".into());
+                                                window.set_remote_files_status(
+                                                    format!(
+                                                        "Transfer paused: {}",
+                                                        completion.error.as_deref().unwrap_or("unknown error")
+                                                    )
+                                                    .into(),
+                                                );
+                                            }
+                                            continue;
+                                        }
+                                    }
                                     let count = listing.entries.len();
                                     let notice = listing.notice;
                                     let completed_text_preview = listing.completed_text_preview;
@@ -2816,10 +3143,16 @@ fn run_with_layout(
                                         window.set_remote_files_entries(
                                             Rc::new(slint::VecModel::from(listing.entries)).into(),
                                         );
-                                        window.set_remote_files_operation_pending(false);
-                                        window.set_remote_files_transfer_kind("".into());
+                                        window.set_remote_files_operation_pending(
+                                            queued_transfer_running,
+                                        );
+                                        if !queued_transfer_running {
+                                            window.set_remote_files_transfer_kind("".into());
+                                        }
                                         window.set_remote_files_status(
-                                            if completed_text_preview.is_some() {
+                                            if queued_transfer_running {
+                                                "Transfer finished. The next queued item has started.".to_owned()
+                                            } else if completed_text_preview.is_some() {
                                                 if completed_text_preview
                                                     .as_ref()
                                                     .is_some_and(|preview| preview.saved)
@@ -3154,6 +3487,7 @@ fn refresh_tabs(window: &MainWindow, workspace: &mut NativeWorkspace) {
     window.set_active_workspace_tab_id(active_id);
     let active = workspace.active();
     window.set_active_session_private(active.private_session);
+    refresh_transfer_queue(window, workspace.active());
     window.set_active_workspace_tab_index(workspace.active_index() as i32);
     window.set_workspace_can_move_left(workspace.active_index() > 0);
     window.set_workspace_can_move_right(workspace.active_index() + 1 < workspace.tabs().len());
@@ -3167,12 +3501,97 @@ fn refresh_tabs(window: &MainWindow, workspace: &mut NativeWorkspace) {
     window.set_remote_file_transfers_supported(remote_files_supported);
     if !remote_files_supported {
         window.set_remote_files_visible(false);
+        window.set_remote_files_transfer_queue_visible(false);
+        window.set_remote_files_transfer_queue_discard_review_visible(false);
         window.set_remote_files_text_preview_visible(false);
         window.set_remote_files_text_preview_content("".into());
         window.set_remote_files_text_preview_original("".into());
         window.set_remote_files_text_discard_review_visible(false);
     }
     refresh_workspace_panes(window, workspace);
+}
+
+fn refresh_transfer_queue(window: &MainWindow, active: &NativeTab) {
+    #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
+    {
+        if active.private_session {
+            window.set_remote_files_transfer_queue_supported(false);
+            window.set_remote_files_transfer_queue_recovery_available(false);
+            window.set_remote_files_transfer_queue_status(
+                "Private session: the saved transfer queue is disabled.".into(),
+            );
+            window.set_remote_files_transfer_queue(
+                Rc::new(slint::VecModel::from(
+                    Vec::<crate::RemoteTransferQueueItem>::new(),
+                ))
+                .into(),
+            );
+            return;
+        }
+        let Some(transport) = active.transport.as_ref() else {
+            window.set_remote_files_transfer_queue_supported(false);
+            window.set_remote_files_transfer_queue_recovery_available(false);
+            window.set_remote_files_transfer_queue_status("".into());
+            window.set_remote_files_transfer_queue(
+                Rc::new(slint::VecModel::from(
+                    Vec::<crate::RemoteTransferQueueItem>::new(),
+                ))
+                .into(),
+            );
+            return;
+        };
+        refresh_transfer_queue_for_transport(window, transport.as_ref());
+    }
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    {
+        let _ = active;
+        window.set_remote_files_transfer_queue_supported(false);
+        window.set_remote_files_transfer_queue_recovery_available(false);
+        window.set_remote_files_transfer_queue_status("".into());
+        window.set_remote_files_transfer_queue(
+            Rc::new(slint::VecModel::from(
+                Vec::<crate::RemoteTransferQueueItem>::new(),
+            ))
+            .into(),
+        );
+    }
+}
+
+#[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
+fn refresh_transfer_queue_for_transport(window: &MainWindow, transport: &dyn SessionTransport) {
+    let supported = transport.persistent_transfer_queue_supported();
+    let recovery_available = transport.transfer_queue_recovery_available();
+    let entries = transport.transfer_queue_entries();
+    let items = entries
+        .iter()
+        .map(|entry| crate::RemoteTransferQueueItem {
+            id: entry.id.clone().into(),
+            direction: match entry.direction {
+                RemoteTransferDirection::Upload => "upload",
+                RemoteTransferDirection::Download => "download",
+            }
+            .into(),
+            remote_path: entry.remote_path.clone().into(),
+            local_path: entry.local_path.to_string_lossy().to_string().into(),
+            state: entry.state.clone().into(),
+            error: entry.error.clone().unwrap_or_default().into(),
+            overwrite: entry.overwrite,
+        })
+        .collect::<Vec<_>>();
+    let status = transport.transfer_queue_status().unwrap_or_else(|| {
+        if entries.is_empty() {
+            String::new()
+        } else {
+            format!(
+                "{} saved transfer(s) for this endpoint. Recovered work stays paused until you start it.",
+                entries.len()
+            )
+        }
+    });
+    window.set_remote_files_transfer_queue_supported(supported);
+    window.set_remote_files_transfer_queue_recovery_available(recovery_available);
+    window.set_remote_files_transfer_queue_status(status.into());
+    window.set_remote_files_transfer_queue(Rc::new(slint::VecModel::from(items)).into());
 }
 
 fn refresh_workspace_panes(window: &MainWindow, workspace: &mut NativeWorkspace) {
@@ -3332,9 +3751,9 @@ mod tests {
     fn private_sessions_are_excluded_from_workspace_recovery() {
         let mut workspace = workspace_with_transport(Some(TransportState::Running));
         assert!(capture_window_layout(&workspace).is_some());
-        assert!(workspace.set_active_private_session(true));
+        assert!(workspace.set_active_private_session(true).is_ok());
         assert!(capture_window_layout(&workspace).is_none());
-        assert!(workspace.set_active_private_session(false));
+        assert!(workspace.set_active_private_session(false).is_ok());
         assert!(capture_window_layout(&workspace).is_some());
     }
 

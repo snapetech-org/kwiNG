@@ -178,6 +178,16 @@ export struct RemoteFileEntry {
     detail: string,
 }
 
+export struct RemoteTransferQueueItem {
+    id: string,
+    direction: string,
+    remote_path: string,
+    local_path: string,
+    state: string,
+    error: string,
+    overwrite: bool,
+}
+
 component WorkspaceTerminalPane inherits Rectangle {
     in property <int> pane-id: 0;
     in property <string> pane-title: "Terminal";
@@ -555,6 +565,12 @@ export component MainWindow inherits Window {
     in-out property <string> remote-files-delete-path: "";
     in-out property <bool> remote-files-delete-is-directory: false;
     in-out property <bool> remote-files-transfer-review-visible: false;
+    in-out property <bool> remote-files-transfer-queue-supported: false;
+    in-out property <bool> remote-files-transfer-queue-recovery-available: false;
+    in-out property <bool> remote-files-transfer-queue-visible: false;
+    in-out property <bool> remote-files-transfer-queue-discard-review-visible: false;
+    in-out property <string> remote-files-transfer-queue-status: "";
+    in-out property <[RemoteTransferQueueItem]> remote-files-transfer-queue: [];
     in-out property <string> remote-files-transfer-kind: "";
     in-out property <string> remote-files-transfer-remote-path: "";
     in-out property <string> remote-files-transfer-local-path: "";
@@ -570,6 +586,12 @@ export component MainWindow inherits Window {
     callback close-remote-file-preview();
     callback confirm-remote-file-transfer();
     callback cancel-remote-file-transfer();
+    callback open-remote-file-transfer-queue();
+    callback start-remote-file-transfer-queue();
+    callback retry-remote-file-transfer(string);
+    callback remove-remote-file-transfer(string);
+    callback discard-remote-file-transfer-queue();
+    callback close-remote-file-transfer-queue();
     callback open-remote-files();
     callback close-remote-files();
     private property <string> handled-workspace-tab-shortcut: "";
@@ -1072,7 +1094,7 @@ export component MainWindow inherits Window {
     callback cancel-ssh-authentication();
     callback disconnect-session();
     out property <bool> disconnect-review: false;
-    private property <bool> modal-active: root.settings-visible || root.action-palette-visible || root.connection-panel-visible || root.remote-files-visible || root.remote-files-delete-review-visible || root.remote-files-transfer-review-visible || root.disconnect-review || root.close-tab-review-visible || root.window-close-review-visible || root.terminal-paste-review-visible || root.workspace-recovery-visible || root.review-visible || root.link-review-visible || root.authentication-prompt-visible;
+    private property <bool> modal-active: root.settings-visible || root.action-palette-visible || root.connection-panel-visible || root.remote-files-visible || root.remote-files-delete-review-visible || root.remote-files-transfer-review-visible || root.remote-files-transfer-queue-visible || root.remote-files-transfer-queue-discard-review-visible || root.disconnect-review || root.close-tab-review-visible || root.window-close-review-visible || root.terminal-paste-review-visible || root.workspace-recovery-visible || root.review-visible || root.link-review-visible || root.authentication-prompt-visible;
 
     public function open-action-palette() {
         if (!root.modal-active) { root.action-palette-visible = true; }
@@ -3585,6 +3607,19 @@ export component MainWindow inherits Window {
                     enabled: !root.remote-files-operation-pending;
                     clicked => { root.request-remote-file-upload(); }
                 }
+                Button {
+                    text: @tr("Transfer queue ({})", root.remote-files-transfer-queue.length);
+                    accessible-id: "remote-files-transfer-queue-open";
+                    visible: root.remote-files-transfer-queue-supported;
+                    enabled: !root.remote-files-operation-pending;
+                    clicked => { root.open-remote-file-transfer-queue(); }
+                }
+                if !root.remote-files-transfer-queue-status.is-empty: Text {
+                    text: root.remote-files-transfer-queue-status;
+                    color: root.secondary-text;
+                    font-size: 10px;
+                    wrap: word-wrap;
+                }
                 Text {
                     accessible-id: "remote-files-status";
                     accessible-label: @tr("Remote file browser status");
@@ -3944,9 +3979,213 @@ export component MainWindow inherits Window {
                             clicked => { root.cancel-remote-file-transfer(); }
                         }
                         Button {
-                            text: @tr("Start transfer");
+                            text: root.remote-files-transfer-queue-supported
+                                ? @tr("Add to reviewed queue")
+                                : @tr("Start transfer");
                             accessible-id: "remote-files-transfer-confirm";
                             clicked => { root.confirm-remote-file-transfer(); }
+                        }
+                    }
+                }
+            }
+        }
+        if root.remote-files-transfer-queue-visible: FocusScope {
+            enabled: root.remote-files-transfer-queue-visible;
+            changed visible => {
+                if (self.visible) { remote-files-transfer-queue-close.focus(); }
+            }
+            key-pressed(event) => {
+                if (event.text == Key.Escape) {
+                    root.close-remote-file-transfer-queue();
+                    accept
+                } else { reject }
+            }
+            Rectangle {
+                background: root.modal-scrim;
+                TouchArea { clicked => { root.close-remote-file-transfer-queue(); } }
+            }
+            Rectangle {
+                width: min(720px, root.width - 24px);
+                height: min(560px, root.height - 24px);
+                x: (root.width - self.width) / 2;
+                y: (root.height - self.height) / 2;
+                background: root.raised-background;
+                border-color: root.border-color;
+                border-width: 1px;
+                border-radius: 9px;
+                accessible-role: region;
+                accessible-label: @tr("Reviewed remote transfer queue");
+                VerticalLayout {
+                    padding: 14px;
+                    spacing: 8px;
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Text {
+                            horizontal-stretch: 1;
+                            text: @tr("Transfer queue");
+                            color: root.primary-text;
+                            font-weight: 700;
+                            vertical-alignment: center;
+                        }
+                        Button {
+                            text: @tr("Start queued transfers");
+                            accessible-id: "remote-files-transfer-queue-start";
+                            visible: root.remote-files-transfer-queue-supported;
+                            enabled: root.remote-files-transfer-queue-supported
+                                && !root.remote-files-operation-pending
+                                && root.remote-files-transfer-queue.length > 0;
+                            clicked => { root.start-remote-file-transfer-queue(); }
+                        }
+                        Button {
+                            text: @tr("Forget unreadable queue…");
+                            accessible-id: "remote-files-transfer-queue-discard";
+                            visible: root.remote-files-transfer-queue-recovery-available;
+                            enabled: !root.remote-files-operation-pending;
+                            clicked => { root.remote-files-transfer-queue-discard-review-visible = true; }
+                        }
+                        remote-files-transfer-queue-close := Button {
+                            text: @tr("Close queue");
+                            accessible-id: "remote-files-transfer-queue-close";
+                            clicked => { root.close-remote-file-transfer-queue(); }
+                        }
+                    }
+                    Text {
+                        text: @tr("Saved transfers stay paused after reconnect. Review each path, then start the queue. Removing an item leaves any partial stage untouched.");
+                        color: root.secondary-text;
+                        font-size: 11px;
+                        wrap: word-wrap;
+                    }
+                    if !root.remote-files-transfer-queue-status.is-empty: Text {
+                        text: root.remote-files-transfer-queue-status;
+                        color: root.warning-color;
+                        wrap: word-wrap;
+                    }
+                    ScrollView {
+                        vertical-stretch: 1;
+                        min-height: 0px;
+                        horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+                        VerticalLayout {
+                            spacing: 6px;
+                            if root.remote-files-transfer-queue.length == 0: Text {
+                                text: root.remote-files-transfer-queue-supported
+                                    ? @tr("No saved transfers for this endpoint.")
+                                    : @tr("Queue entries are unavailable until the saved journal is recovered.");
+                                color: root.subtle-text;
+                            }
+                            for item in root.remote-files-transfer-queue: Rectangle {
+                                height: 118px;
+                                border-radius: 5px;
+                                border-color: root.border-color;
+                                border-width: 1px;
+                                background: root.panel-background;
+                                VerticalLayout {
+                                    padding: 8px;
+                                    spacing: 4px;
+                                    HorizontalLayout {
+                                        spacing: 8px;
+                                        Text {
+                                            horizontal-stretch: 1;
+                                            text: (item.direction == "upload" ? @tr("Upload") : @tr("Download"))
+                                                + " · " + item.state;
+                                            color: root.primary-text;
+                                            font-weight: 700;
+                                        }
+                                        if item.state == "failed" || item.state == "interrupted": Button {
+                                            text: @tr("Retry");
+                                            accessible-id: "remote-files-transfer-retry-" + item.id;
+                                            enabled: !root.remote-files-operation-pending;
+                                            clicked => { root.retry-remote-file-transfer(item.id); }
+                                        }
+                                        Button {
+                                            text: @tr("Remove");
+                                            accessible-id: "remote-files-transfer-remove-" + item.id;
+                                            enabled: !root.remote-files-operation-pending && item.state != "transferring";
+                                            clicked => { root.remove-remote-file-transfer(item.id); }
+                                        }
+                                    }
+                                    Text {
+                                        text: @tr("Remote: {}", item.remote_path);
+                                        color: root.secondary-text;
+                                        font-size: 10px;
+                                        wrap: word-wrap;
+                                    }
+                                    Text {
+                                        text: @tr("Local: {}", item.local_path);
+                                        color: root.secondary-text;
+                                        font-size: 10px;
+                                        wrap: word-wrap;
+                                    }
+                                    if item.overwrite: Text {
+                                        text: @tr("Start queue includes the reviewed replacement choice.");
+                                        color: root.warning-color;
+                                        font-size: 10px;
+                                    }
+                                    if !item.error.is-empty: Text {
+                                        text: item.error;
+                                        color: root.warning-color;
+                                        font-size: 10px;
+                                        wrap: word-wrap;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if root.remote-files-transfer-queue-discard-review-visible: FocusScope {
+            enabled: root.remote-files-transfer-queue-discard-review-visible;
+            changed visible => {
+                if (self.visible) { remote-files-transfer-queue-discard-cancel.focus(); }
+            }
+            key-pressed(event) => {
+                if (event.text == Key.Escape) {
+                    root.remote-files-transfer-queue-discard-review-visible = false;
+                    accept
+                } else { reject }
+            }
+            Rectangle {
+                background: root.modal-scrim;
+                TouchArea { clicked => { root.remote-files-transfer-queue-discard-review-visible = false; } }
+            }
+            Rectangle {
+                width: min(440px, root.width - 24px);
+                height: min(250px, root.height - 24px);
+                x: (root.width - self.width) / 2;
+                y: (root.height - self.height) / 2;
+                background: root.raised-background;
+                border-color: root.border-color;
+                border-width: 1px;
+                border-radius: 9px;
+                accessible-role: region;
+                accessible-label: @tr("Review saved transfer queue removal");
+                VerticalLayout {
+                    padding: 16px;
+                    spacing: 9px;
+                    Text {
+                        text: @tr("Forget unreadable transfer queue?");
+                        color: root.primary-text;
+                        font-weight: 700;
+                    }
+                    Text {
+                        text: @tr("This removes a regular saved queue journal for the verified endpoint. Any partial transfer files remain untouched. The queue will be empty after removal.");
+                        color: root.secondary-text;
+                        wrap: word-wrap;
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        remote-files-transfer-queue-discard-cancel := Button {
+                            text: @tr("Cancel");
+                            accessible-id: "remote-files-transfer-queue-discard-cancel";
+                            clicked => { root.remote-files-transfer-queue-discard-review-visible = false; }
+                        }
+                        Button {
+                            text: @tr("Forget saved queue");
+                            accessible-id: "remote-files-transfer-queue-discard-confirm";
+                            clicked => {
+                                root.remote-files-transfer-queue-discard-review-visible = false;
+                                root.discard-remote-file-transfer-queue();
+                            }
                         }
                     }
                 }
