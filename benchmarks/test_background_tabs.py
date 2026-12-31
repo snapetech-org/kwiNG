@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 import importlib.util
 import json
+from contextlib import nullcontext
 from pathlib import Path
 import tempfile
 import time
@@ -13,6 +14,58 @@ spec.loader.exec_module(background)
 
 
 class BackgroundTabsTests(unittest.TestCase):
+    def test_sampler_uses_cached_processes_without_walking_the_tree(self):
+        class Process:
+            def __init__(self, pid, rss, user, system):
+                self.pid = pid
+                self.rss = rss
+                self.user = user
+                self.system = system
+
+            def oneshot(self):
+                return nullcontext()
+
+            def memory_info(self):
+                return type("Memory", (), {"rss": self.rss})()
+
+            def cpu_times(self):
+                return type("CpuTimes", (), {"user": self.user, "system": self.system})()
+
+            def children(self, recursive=False):
+                raise AssertionError("sampling must not rescan the process tree")
+
+        app = Process(10, 8 * 1048576, 1.0, 0.25)
+        worker = Process(11, 50 * 1048576, 3.0, 2.0)
+        worker_child = Process(12, 70 * 1048576, 5.0, 4.0)
+        result = background.sample([app, worker, worker_child], {worker.pid, worker_child.pid})
+        self.assertEqual(result["rss_mib"], 8)
+        self.assertEqual(result["cpu_s"], 1.25)
+        self.assertGreaterEqual(result["sample_ms"], 0)
+
+    def test_tab_scale_limit_is_100_and_pane_limit_stays_20(self):
+        background.validate_terminal_count("tabs", 100)
+        background.validate_terminal_count("panes", 20)
+        with self.assertRaisesRegex(ValueError, "tabs count must be between 2 and 100"):
+            background.validate_terminal_count("tabs", 101)
+        with self.assertRaisesRegex(ValueError, "panes count must be between 2 and 20"):
+            background.validate_terminal_count("panes", 21)
+        with self.assertRaisesRegex(ValueError, "between 2"):
+            background.validate_terminal_count("tabs", 1)
+
+    def test_worker_exclusion_includes_descendants(self):
+        child = type("Process", (), {"pid": 12})()
+
+        class Worker:
+            pid = 11
+
+            def children(self, recursive=False):
+                self.recursive = recursive
+                return [child]
+
+        worker = Worker()
+        self.assertEqual(background.worker_process_ids(worker), {11, 12})
+        self.assertTrue(worker.recursive)
+
     def test_summary_reports_median_peak_and_cpu_span(self):
         result = background.summarise([
             {"rss_mib": 10, "cpu_s": 1.0, "sample_ms": 4},
