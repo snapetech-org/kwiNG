@@ -37,8 +37,11 @@ Controls.Dialog {
     function condition(): string {
         return ["any", "any", "all", "ordered"][conditionMode.currentIndex];
     }
+    function jobFilter(): string {
+        return jobGateField.text.trim();
+    }
     function eventType(): string {
-        return ["bell", "command-finished", "directory-changed", "prompt-detected", "command-started", "long-running-command", "session-ended", "idle", "activity-after-idle", "progress-changed", "notification-posted", "custom-osc-sequence", "job-started", "job-ended", "variable-changed", "host-changed", "user-changed"][eventTypeMode.currentIndex];
+        return ["bell", "command-finished", "directory-changed", "prompt-detected", "command-started", "long-running-command", "session-ended", "idle", "activity-after-idle", "progress-changed", "notification-posted", "custom-osc-sequence", "job-started", "job-ended", "variable-changed", "host-changed", "user-changed", "custom-escape-sequence"][eventTypeMode.currentIndex];
     }
     function paneActionReason(): string {
         if (!target) return KI18n.i18nc("@info:accessibility", "Open a terminal pane first.");
@@ -54,6 +57,8 @@ Controls.Dialog {
         if (nameField.text.trim().length === 0) return KI18n.i18nc("@info:accessibility", "Enter a name for the watch.");
         if (eventMode && !target.validEventOutputFilter(eventType(), phraseField.text))
             return KI18n.i18nc("@info:accessibility", "Enter a valid event filter for the selected event.");
+        if (!target.validOutputWatchJobFilter(jobFilter()))
+            return KI18n.i18nc("@info:accessibility", "Enter a valid local foreground job name, or leave the gate empty.");
         if (!eventMode && phraseField.text.length === 0) return KI18n.i18nc("@info:accessibility", "Enter a phrase to watch for.");
         if (regexMode && !target.validRegexOutputPattern(phraseField.text)) return KI18n.i18nc("@info:accessibility", "Enter a valid bounded regular expression pattern.");
         if (rules.length >= 8) return KI18n.i18nc("@info:accessibility", "This pane already has the maximum of eight watches.");
@@ -77,13 +82,14 @@ Controls.Dialog {
         reviewedRecipe = recipe;
         nameField.text = recipe.name;
         watchType.currentIndex = recipe.matchType === "regex" ? 1 : recipe.matchType === "event" ? 2 : 0;
-        eventTypeMode.currentIndex = recipe.eventType === "command-finished" ? 1 : recipe.eventType === "directory-changed" ? 2 : recipe.eventType === "prompt-detected" ? 3 : recipe.eventType === "command-started" ? 4 : recipe.eventType === "long-running-command" ? 5 : recipe.eventType === "session-ended" ? 6 : recipe.eventType === "idle" ? 7 : recipe.eventType === "activity-after-idle" ? 8 : recipe.eventType === "progress-changed" ? 9 : recipe.eventType === "notification-posted" ? 10 : recipe.eventType === "custom-osc-sequence" ? 11 : recipe.eventType === "job-started" ? 12 : recipe.eventType === "job-ended" ? 13 : recipe.eventType === "variable-changed" ? 14 : recipe.eventType === "host-changed" ? 15 : recipe.eventType === "user-changed" ? 16 : 0;
+        eventTypeMode.currentIndex = recipe.eventType === "command-finished" ? 1 : recipe.eventType === "directory-changed" ? 2 : recipe.eventType === "prompt-detected" ? 3 : recipe.eventType === "command-started" ? 4 : recipe.eventType === "long-running-command" ? 5 : recipe.eventType === "session-ended" ? 6 : recipe.eventType === "idle" ? 7 : recipe.eventType === "activity-after-idle" ? 8 : recipe.eventType === "progress-changed" ? 9 : recipe.eventType === "notification-posted" ? 10 : recipe.eventType === "custom-osc-sequence" ? 11 : recipe.eventType === "job-started" ? 12 : recipe.eventType === "job-ended" ? 13 : recipe.eventType === "variable-changed" ? 14 : recipe.eventType === "host-changed" ? 15 : recipe.eventType === "user-changed" ? 16 : recipe.eventType === "custom-escape-sequence" ? 17 : 0;
         phraseField.text = recipe.matchType === "event" ? recipe.filter : recipe.phrase;
         const terms = recipe.terms ?? [recipe.phrase];
         conditionMode.currentIndex = terms.length <= 1 ? 0 : recipe.mode === "all" ? 2 : recipe.mode === "ordered" ? 3 : 1;
         extraTerms.text = terms.slice(1).join("\n");
         repeatWatch.checked = recipe.repeat;
         instantWatch.checked = recipe.instant ?? false;
+        jobGateField.text = recipe.jobFilter ?? "";
         testField.clear();
         message = KI18n.i18nc("@info", "Recipe loaded for review. It is not armed.");
     }
@@ -92,10 +98,10 @@ Controls.Dialog {
         const name = nameField.text.trim();
         const revision = reviewedRecipe?.name === name ? reviewedRecipe.revision : "";
         const ok = eventMode
-            ? target.saveEventWatchRecipe(name, eventType(), phraseField.text, repeatWatch.checked, revision)
+            ? target.saveEventWatchRecipeWithJobFilter(name, eventType(), phraseField.text, repeatWatch.checked, revision, jobFilter())
             : regexMode
-                ? target.saveRegexWatchRecipe(name, phraseField.text, repeatWatch.checked, instantWatch.checked, revision)
-                : target.saveComposedOutputWatchRecipe(name, selectedTerms(), condition(), repeatWatch.checked, revision);
+                ? target.saveRegexWatchRecipeWithJobFilter(name, phraseField.text, repeatWatch.checked, instantWatch.checked, revision, jobFilter())
+                : target.saveComposedOutputWatchRecipeWithJobFilter(name, selectedTerms(), condition(), repeatWatch.checked, revision, jobFilter());
         if (ok) refreshRecipes();
         message = ok ? KI18n.i18nc("@info", "Recipe saved locally. No watch was armed.")
             : KI18n.i18nc("@info", "Could not save. Check the phrase and name; refresh and review any existing recipe before updating it.");
@@ -111,6 +117,7 @@ Controls.Dialog {
         conditionMode.currentIndex = 0;
         extraTerms.clear();
         testField.clear();
+        jobGateField.clear();
         repeatWatch.checked = false;
         instantWatch.checked = false;
         refresh();
@@ -130,6 +137,7 @@ Controls.Dialog {
         conditionMode.currentIndex = 0;
         extraTerms.clear();
         testField.clear();
+        jobGateField.clear();
         repeatWatch.checked = false;
         instantWatch.checked = false;
         message = "";
@@ -150,7 +158,7 @@ Controls.Dialog {
         Controls.Label {
             Layout.fillWidth: true
             wrapMode: Text.WordWrap
-            text: KI18n.i18nc("@info", "Watch literal phrases and bounded regular expressions in incoming bytes, or watch shell prompts, command starts and completion, long-running commands, idle and activity-after-idle periods, working-directory changes, terminal bells, posted notifications, progress indicator changes, custom OSC sequence identifiers, local foreground-job changes, user-defined OSC variable changes, and shell-reported host or user changes. Shell prompt and command events require Command Timeline shell integration; local job events use process tracking and report the SSH client rather than jobs inside a remote shell; user-variable events match OSC 1337 variable keys and discard their encoded values; host and user events use OSC 1337 RemoteHost or OSC 7 file URLs and describe shell-reported identity only; directory changes use OSC 7. Regex watches can optionally fire once per physical line before newline. Text matching is limited to 4 KiB lines and 64 checked lines per incoming batch. Every watch only calls attention and never executes a command. Saved recipes stay inert until explicitly added and armed. Private mode removes active rules; never save secret phrases.")
+            text: KI18n.i18nc("@info", "Watch literal phrases and bounded regular expressions in incoming bytes, or watch shell prompts, command starts and completion, long-running commands, idle and activity-after-idle periods, working-directory changes, terminal bells, posted notifications, progress indicator changes, custom OSC sequence identifiers, local foreground-job changes, user-defined OSC variable changes, and shell-reported host or user changes. Shell prompt and command events require Command Timeline shell integration; local job events use process tracking and report the SSH client rather than jobs inside a remote shell; user-variable events match OSC 1337 variable keys and discard their encoded values; host and user events use OSC 1337 RemoteHost or OSC 7 file URLs and describe shell-reported identity only; directory changes use OSC 7. Regex watches can optionally fire once per physical line before newline. Text matching is limited to 4 KiB lines and 64 checked lines per incoming batch. Every watch can be gated by an exact case-insensitive local foreground process name; process polling runs only while a gated watch or job event is armed, and SSH gates see the local client. Watches only call attention and never execute a command. Saved recipes stay inert until explicitly added and armed. Keep saved custom-control identities private; custom escape recipes store that shared identity filter locally. Private mode removes active rules.")
         }
         Controls.ScrollView {
             Layout.fillWidth: true
@@ -179,6 +187,7 @@ Controls.Dialog {
                             text: (ruleItem.modelData.armed ? KI18n.i18nc("@info", "Armed") : KI18n.i18nc("@info", "Disarmed"))
                                 + " · " + KI18n.i18nc("@info", "%1 alert(s)", ruleItem.modelData.alerts)
                 + (ruleItem.modelData.matchType === "event" ? " · " + ruleItem.modelData.eventType : "")
+                                + (ruleItem.modelData.jobFilter ? " · " + KI18n.i18nc("@info", "Job: %1", ruleItem.modelData.jobFilter) : "")
                                 + (ruleItem.modelData.instant ? " · " + KI18n.i18nc("@info", "Instant per-line") : "")
                                 + (ruleItem.modelData.skipped > 0 ? " · " + KI18n.i18nc("@info", "%1 line(s) skipped by bounds", ruleItem.modelData.skipped) : "")
                                 + (ruleItem.modelData.lastMatched ? " · " + ruleItem.modelData.lastMatched : "")
@@ -213,6 +222,16 @@ Controls.Dialog {
                 elide: Text.ElideRight
                 text: dialog.selectedRule ? (dialog.selectedRule.terms ?? [dialog.selectedRule.phrase]).join(" · ") : ""
             }
+        }
+        Controls.Label {
+            Layout.fillWidth: true
+            visible: dialog.selectedRule?.lastCaptures?.length > 0
+            wrapMode: Text.Wrap
+            textFormat: Text.PlainText
+            text: visible
+                ? KI18n.i18nc("@info", "Last custom-event captures (in memory): identity %1 · payload %2",
+                    dialog.selectedRule.lastCaptures[0], dialog.selectedRule.lastCaptures[1] ?? "")
+                : ""
         }
         RowLayout {
             Layout.fillWidth: true
@@ -266,6 +285,7 @@ Controls.Dialog {
                 enabled: !!dialog.target && !dialog.target.privatePane && nameField.text.trim().length > 0
                     && (dialog.eventMode ? dialog.target.validEventOutputFilter(dialog.eventType(), phraseField.text)
                         : phraseField.text.length > 0 && (!dialog.regexMode || dialog.target.validRegexOutputPattern(phraseField.text)))
+                    && dialog.target.validOutputWatchJobFilter(dialog.jobFilter())
                 Accessible.description: enabled ? "" : !dialog.target
                     ? KI18n.i18nc("@info:accessibility", "Open a terminal pane first.")
                     : dialog.target.privatePane ? KI18n.i18nc("@info:accessibility", "Recipes cannot be saved from a private pane.")
@@ -296,7 +316,7 @@ Controls.Dialog {
             objectName: "eventWatchType"
             visible: dialog.eventMode
             Layout.fillWidth: true
-            model: [KI18n.i18nc("@item", "Terminal bell"), KI18n.i18nc("@item", "Shell command finished"), KI18n.i18nc("@item", "Working directory changed"), KI18n.i18nc("@item", "Shell prompt detected"), KI18n.i18nc("@item", "Shell command started"), KI18n.i18nc("@item", "Long-running command"), KI18n.i18nc("@item", "Terminal session ended"), KI18n.i18nc("@item", "No terminal output"), KI18n.i18nc("@item", "Activity after idle"), KI18n.i18nc("@item", "Progress indicator changed"), KI18n.i18nc("@item", "Terminal notification posted"), KI18n.i18nc("@item", "Custom OSC sequence received"), KI18n.i18nc("@item", "Local foreground job started"), KI18n.i18nc("@item", "Local foreground job ended"), KI18n.i18nc("@item", "User variable changed"), KI18n.i18nc("@item", "Remote host changed"), KI18n.i18nc("@item", "Remote user changed")]
+                model: [KI18n.i18nc("@item", "Terminal bell"), KI18n.i18nc("@item", "Shell command finished"), KI18n.i18nc("@item", "Working directory changed"), KI18n.i18nc("@item", "Shell prompt detected"), KI18n.i18nc("@item", "Shell command started"), KI18n.i18nc("@item", "Long-running command"), KI18n.i18nc("@item", "Terminal session ended"), KI18n.i18nc("@item", "No terminal output"), KI18n.i18nc("@item", "Activity after idle"), KI18n.i18nc("@item", "Progress indicator changed"), KI18n.i18nc("@item", "Terminal notification posted"), KI18n.i18nc("@item", "Custom OSC sequence received"), KI18n.i18nc("@item", "Local foreground job started"), KI18n.i18nc("@item", "Local foreground job ended"), KI18n.i18nc("@item", "User variable changed"), KI18n.i18nc("@item", "Remote host changed"), KI18n.i18nc("@item", "Remote user changed"), KI18n.i18nc("@item", "Custom escape sequence received")]
             Accessible.name: KI18n.i18nc("@label", "Terminal event")
             onActivated: {
                 phraseField.text = currentIndex === 1 ? "any" : "";
@@ -307,7 +327,7 @@ Controls.Dialog {
         Controls.TextField {
             id: phraseField
             objectName: "outputRecipePhrase"
-            visible: !dialog.eventMode || eventTypeMode.currentIndex === 1 || eventTypeMode.currentIndex === 2 || eventTypeMode.currentIndex === 5 || eventTypeMode.currentIndex === 7 || eventTypeMode.currentIndex === 8 || eventTypeMode.currentIndex === 9 || eventTypeMode.currentIndex === 10 || eventTypeMode.currentIndex === 11 || eventTypeMode.currentIndex === 12 || eventTypeMode.currentIndex === 13 || eventTypeMode.currentIndex === 14 || eventTypeMode.currentIndex === 15 || eventTypeMode.currentIndex === 16
+            visible: !dialog.eventMode || eventTypeMode.currentIndex === 1 || eventTypeMode.currentIndex === 2 || eventTypeMode.currentIndex === 5 || eventTypeMode.currentIndex === 7 || eventTypeMode.currentIndex === 8 || eventTypeMode.currentIndex === 9 || eventTypeMode.currentIndex === 10 || eventTypeMode.currentIndex === 11 || eventTypeMode.currentIndex === 12 || eventTypeMode.currentIndex === 13 || eventTypeMode.currentIndex === 14 || eventTypeMode.currentIndex === 15 || eventTypeMode.currentIndex === 16 || eventTypeMode.currentIndex === 17
             Layout.fillWidth: true
             maximumLength: 256
             placeholderText: dialog.eventMode && eventTypeMode.currentIndex === 1
@@ -322,6 +342,8 @@ Controls.Dialog {
                     ? KI18n.i18nc("@info:placeholder", "Optional bounded regular expression for notification title or body")
                 : dialog.eventMode && eventTypeMode.currentIndex === 11
                     ? KI18n.i18nc("@info:placeholder", "Optional bounded regular expression for the OSC identifier")
+                : dialog.eventMode && eventTypeMode.currentIndex === 17
+                    ? KI18n.i18nc("@info:placeholder", "Optional bounded regular expression for the custom sequence identity")
                 : dialog.eventMode && [12, 13].includes(eventTypeMode.currentIndex)
                     ? KI18n.i18nc("@info:placeholder", "Exact process name (case-insensitive)")
                 : dialog.eventMode && eventTypeMode.currentIndex === 14
@@ -331,6 +353,21 @@ Controls.Dialog {
                 : dialog.regexMode ? KI18n.i18nc("@info:placeholder", "Regular expression matched within one output line")
                 : KI18n.i18nc("@info:placeholder", "Literal phrase to find")
             Accessible.name: placeholderText
+        }
+        Controls.TextField {
+            id: jobGateField
+            objectName: "outputWatchJobGate"
+            Layout.fillWidth: true
+            maximumLength: 256
+            placeholderText: KI18n.i18nc("@info:placeholder", "Optional local foreground job name; blank runs for every job")
+            Accessible.name: KI18n.i18nc("@label", "Foreground job gate")
+            Accessible.description: KI18n.i18nc("@info:accessibility", "Case-insensitive exact local process name. Over SSH this matches the local SSH client, not a remote process.")
+        }
+        Controls.Label {
+            Layout.fillWidth: true
+            visible: dialog.eventMode && eventTypeMode.currentIndex === 17
+            wrapMode: Text.Wrap
+            text: KI18n.i18nc("@info", "The identity is a shared secret. Saving this recipe stores it locally; keep the recipe private.")
         }
         Controls.ComboBox {
             id: conditionMode
@@ -377,6 +414,8 @@ Controls.Dialog {
                                     ? KI18n.i18nc("@info:placeholder", "Sample notification title and body")
                                 : dialog.eventMode && eventTypeMode.currentIndex === 11
                                     ? KI18n.i18nc("@info:placeholder", "Sample OSC identifier, such as 1337")
+                                : dialog.eventMode && eventTypeMode.currentIndex === 17
+                                    ? KI18n.i18nc("@info:placeholder", "Sample shared identity:payload")
                                 : dialog.eventMode && [12, 13].includes(eventTypeMode.currentIndex)
                                     ? KI18n.i18nc("@info:placeholder", "Sample local process name")
                                 : dialog.eventMode && eventTypeMode.currentIndex === 14
@@ -423,16 +462,17 @@ Controls.Dialog {
                 text: dialog.eventMode ? KI18n.i18nc("@action:button", "Add and Arm Event Watch") : KI18n.i18nc("@action:button", "Add and Arm Watch")
                 enabled: !!dialog.target && dialog.target.active && !dialog.target.privatePane
                     && nameField.text.trim().length > 0 && dialog.rules.length < 8
+                    && dialog.target.validOutputWatchJobFilter(dialog.jobFilter())
                     && (dialog.eventMode ? dialog.target.validEventOutputFilter(dialog.eventType(), phraseField.text)
                         : phraseField.text.length > 0 && (!dialog.regexMode || dialog.target.validRegexOutputPattern(phraseField.text)))
                     && !(dialog.eventMode && ["command-finished", "prompt-detected", "command-started", "long-running-command"].includes(dialog.eventType()) && !dialog.target.commandTracking)
                 Accessible.description: enabled ? "" : dialog.addWatchReason()
                 onClicked: {
                     const ok = dialog.eventMode
-                        ? dialog.target.addEventOutputRule(nameField.text.trim(), dialog.eventType(), phraseField.text, repeatWatch.checked)
+                        ? dialog.target.addEventOutputRuleWithJobFilter(nameField.text.trim(), dialog.eventType(), phraseField.text, repeatWatch.checked, dialog.jobFilter())
                         : dialog.regexMode
-                            ? dialog.target.addRegexOutputRule(nameField.text.trim(), phraseField.text, repeatWatch.checked, instantWatch.checked)
-                            : dialog.target.addComposedOutputRule(nameField.text.trim(), dialog.selectedTerms(), dialog.condition(), repeatWatch.checked);
+                            ? dialog.target.addRegexOutputRuleWithJobFilter(nameField.text.trim(), phraseField.text, repeatWatch.checked, instantWatch.checked, dialog.jobFilter())
+                            : dialog.target.addComposedOutputRuleWithJobFilter(nameField.text.trim(), dialog.selectedTerms(), dialog.condition(), repeatWatch.checked, dialog.jobFilter());
                     dialog.message = ok ? KI18n.i18nc("@info", "Watch armed and waiting for its event.") : KI18n.i18nc("@info", "Unable to arm watch. Check the pane, event filter, watch limit and shell integration state.");
                     if (ok) {
                         nameField.clear();
@@ -441,6 +481,7 @@ Controls.Dialog {
                         watchType.currentIndex = 0;
                         extraTerms.clear();
                         testField.clear();
+                        jobGateField.clear();
                         repeatWatch.checked = false;
                         instantWatch.checked = false;
                         dialog.reviewedRecipe = null;

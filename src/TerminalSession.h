@@ -136,10 +136,16 @@ public:
     Q_INVOKABLE bool saveRegexWatchRecipe(const QString &name, const QString &pattern, bool repeat, bool instant, const QString &revision);
     Q_INVOKABLE bool saveEventWatchRecipe(const QString &name, const QString &eventType, const QString &filter,
                                           bool repeat, const QString &revision);
+    Q_INVOKABLE bool saveEventWatchRecipeWithJobFilter(const QString &name, const QString &eventType,
+        const QString &filter, bool repeat, const QString &revision, const QString &jobFilter);
     Q_INVOKABLE bool removeOutputWatchRecipe(const QString &name, const QString &revision);
     Q_INVOKABLE bool addComposedOutputRule(const QString &name, const QStringList &terms, const QString &mode, bool repeat);
+    Q_INVOKABLE bool addComposedOutputRuleWithJobFilter(const QString &name, const QStringList &terms,
+        const QString &mode, bool repeat, const QString &jobFilter);
     Q_INVOKABLE bool testComposedOutputRule(const QStringList &terms, const QString &mode, const QString &sample) const;
     Q_INVOKABLE bool saveComposedOutputWatchRecipe(const QString &name, const QStringList &terms, const QString &mode, bool repeat, const QString &revision);
+    Q_INVOKABLE bool saveComposedOutputWatchRecipeWithJobFilter(const QString &name, const QStringList &terms,
+        const QString &mode, bool repeat, const QString &revision, const QString &jobFilter);
     Q_INVOKABLE bool addOutputRule(const QString &name, const QString &phrase, bool repeat);
     Q_INVOKABLE bool removeOutputRule(const QString &id);
     Q_INVOKABLE bool armOutputRule(const QString &id, bool enabled);
@@ -147,9 +153,16 @@ public:
     Q_INVOKABLE bool validRegexOutputPattern(const QString &pattern) const;
     Q_INVOKABLE bool testRegexOutputRule(const QString &pattern, const QString &sample) const;
     Q_INVOKABLE bool addRegexOutputRule(const QString &name, const QString &pattern, bool repeat, bool instant);
+    Q_INVOKABLE bool addRegexOutputRuleWithJobFilter(const QString &name, const QString &pattern, bool repeat,
+        bool instant, const QString &jobFilter);
     Q_INVOKABLE bool validEventOutputFilter(const QString &eventType, const QString &filter) const;
+    Q_INVOKABLE bool validOutputWatchJobFilter(const QString &filter) const;
     Q_INVOKABLE bool testEventOutputRule(const QString &eventType, const QString &filter, const QString &sample) const;
     Q_INVOKABLE bool addEventOutputRule(const QString &name, const QString &eventType, const QString &filter, bool repeat);
+    Q_INVOKABLE bool addEventOutputRuleWithJobFilter(const QString &name, const QString &eventType,
+        const QString &filter, bool repeat, const QString &jobFilter);
+    Q_INVOKABLE bool saveRegexWatchRecipeWithJobFilter(const QString &name, const QString &pattern, bool repeat,
+        bool instant, const QString &revision, const QString &jobFilter);
     bool programMarksEnabled() const {return m_programMarksEnabled;}
     void setProgramMarksEnabled(bool enabled);
     Q_INVOKABLE QVariantList marks() const;
@@ -256,7 +269,8 @@ private:
     bool beginRecording(bool wallClock,int segments=1);
     void finishRecording(bool limited);
     void matchOutputRules(const QByteArray &bytes);
-    void matchEventOutputRules(const QString &eventType, const QString &value = {}, int status = -1);
+    void matchEventOutputRules(const QString &eventType, const QString &value = {}, int status = -1,
+        const QStringList &captures = {});
     void matchOscEvents(const QByteArray &bytes);
     void resetOscEventSequence();
     void observeReportedTerminalIdentity(const QString &user, const QString &host);
@@ -327,6 +341,8 @@ private:
         QString mode;
         QString eventType;
         QString eventFilter;
+        QString jobFilter;
+        QStringList lastCaptures;
         QList<qint64> starts{}, ends{};
         bool repeat{};
         bool regex{};
@@ -339,6 +355,7 @@ private:
         qint64 lastAlert{-1};
         QString lastMatched{};
     };
+    [[nodiscard]] bool outputRuleJobGateMatches(const OutputRule &rule) const;
     QList<OutputRule> m_outputRules;
     QByteArray m_ruleTail;
     QByteArray m_ruleLine;

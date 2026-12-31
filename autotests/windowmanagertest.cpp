@@ -845,6 +845,9 @@ void WindowManagerTest::workflowDialogs()
             auto *editor=dialog->findChild<QObject *>(QStringLiteral("outputRecipePhrase"));
             QVERIFY(editor);
             QCOMPARE(editor->property("text").toString(),phrase);
+            auto *jobGate=dialog->findChild<QObject *>(QStringLiteral("outputWatchJobGate"));
+            QVERIFY(jobGate);
+            QVERIFY(jobGate->property("text").toString().isEmpty());
             QVERIFY(session->outputRules().isEmpty());
             QVERIFY(session->removeOutputWatchRecipe(name,session->outputWatchRecipes().first().toMap().value(QStringLiteral("revision")).toString()));
             const auto regexName=QStringLiteral("Saved regex alert");
@@ -985,6 +988,25 @@ void WindowManagerTest::workflowDialogs()
             const auto customRow=std::find_if(customSavedRows.cbegin(),customSavedRows.cend(),[&](const QVariant &row){return row.toMap().value(QStringLiteral("name")).toString()==customName;});
             QVERIFY(customRow!=customSavedRows.cend());
             QVERIFY(session->removeOutputWatchRecipe(customName,customRow->toMap().value(QStringLiteral("revision")).toString()));
+
+            const auto customEscapeName=QStringLiteral("Saved custom escape event");
+            QVERIFY(session->saveEventWatchRecipeWithJobFilter(customEscapeName,QStringLiteral("custom-escape-sequence"),
+                QStringLiteral("^watch-secret$"),false,{},QStringLiteral("sleep")));
+            QVERIFY(QMetaObject::invokeMethod(dialog,"refreshRecipes"));
+            const auto customEscapeRows=dialog->property("recipes").toList();
+            auto customEscapeIndex=-1;
+            for(qsizetype i=0;i<customEscapeRows.size();++i)if(customEscapeRows.at(i).toMap().value(QStringLiteral("name")).toString()==customEscapeName)customEscapeIndex=int(i);
+            QVERIFY(customEscapeIndex>=0);
+            QVERIFY(QMetaObject::invokeMethod(dialog,"loadRecipe",Q_ARG(int,customEscapeIndex)));
+            QCOMPARE(watchType->property("currentIndex").toInt(),2);
+            QCOMPARE(eventType->property("currentIndex").toInt(),17);
+            QCOMPARE(editor->property("text").toString(),QStringLiteral("^watch-secret$"));
+            QCOMPARE(jobGate->property("text").toString(),QStringLiteral("sleep"));
+            const auto customEscapeSavedRows=session->outputWatchRecipes();
+            const auto customEscapeRow=std::find_if(customEscapeSavedRows.cbegin(),customEscapeSavedRows.cend(),[&](const QVariant &row){return row.toMap().value(QStringLiteral("name")).toString()==customEscapeName;});
+            QVERIFY(customEscapeRow!=customEscapeSavedRows.cend());
+            QCOMPARE(customEscapeRow->toMap().value(QStringLiteral("jobFilter")).toString(),QStringLiteral("sleep"));
+            QVERIFY(session->removeOutputWatchRecipe(customEscapeName,customEscapeRow->toMap().value(QStringLiteral("revision")).toString()));
 
             const auto jobStartName=QStringLiteral("Saved job-start event");
             QVERIFY(session->saveEventWatchRecipe(jobStartName,QStringLiteral("job-started"),QStringLiteral("sleep"),false,{}));

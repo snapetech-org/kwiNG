@@ -4597,6 +4597,8 @@ void TabModelTest::eventOutputWatches()
     QVERIFY(!session->validEventOutputFilter(QStringLiteral("notification-posted"),QStringLiteral("(")));
     QVERIFY(session->validEventOutputFilter(QStringLiteral("custom-osc-sequence"),QStringLiteral("^1337$")));
     QVERIFY(!session->validEventOutputFilter(QStringLiteral("custom-osc-sequence"),QStringLiteral("(")));
+    QVERIFY(session->validEventOutputFilter(QStringLiteral("custom-escape-sequence"),QStringLiteral("^watch-secret$")));
+    QVERIFY(!session->validEventOutputFilter(QStringLiteral("custom-escape-sequence"),QStringLiteral("(")));
     QVERIFY(session->validEventOutputFilter(QStringLiteral("job-started"),QStringLiteral("sleep")));
     QVERIFY(!session->validEventOutputFilter(QStringLiteral("job-ended"),QString{}));
     QVERIFY(session->validEventOutputFilter(QStringLiteral("variable-changed"),QStringLiteral("user.branch")));
@@ -4613,6 +4615,9 @@ void TabModelTest::eventOutputWatches()
     QVERIFY(!session->testEventOutputRule(QStringLiteral("progress-changed"),QStringLiteral("disappeared"),QStringLiteral("appeared")));
     QVERIFY(session->testEventOutputRule(QStringLiteral("notification-posted"),QStringLiteral("ready"),QStringLiteral("Build ready")));
     QVERIFY(session->testEventOutputRule(QStringLiteral("custom-osc-sequence"),QStringLiteral("^1337$"),QStringLiteral("1337")));
+    QVERIFY(session->testEventOutputRule(QStringLiteral("custom-escape-sequence"),QStringLiteral("^watch-secret$"),QStringLiteral("watch-secret:split:payload")));
+    QVERIFY(!session->testEventOutputRule(QStringLiteral("custom-escape-sequence"),QStringLiteral("^other-secret$"),QStringLiteral("watch-secret:payload")));
+    QVERIFY(!session->testEventOutputRule(QStringLiteral("custom-escape-sequence"),QStringLiteral("^watch-secret$"),QStringLiteral("watch-secret")));
     QVERIFY(session->testEventOutputRule(QStringLiteral("job-started"),QStringLiteral("sleep"),QStringLiteral("SLEEP")));
     QVERIFY(!session->testEventOutputRule(QStringLiteral("job-ended"),QStringLiteral("sleep"),QStringLiteral("ssh")));
     QVERIFY(session->testEventOutputRule(QStringLiteral("variable-changed"),QStringLiteral("user.branch"),QStringLiteral("user.branch")));
@@ -4726,6 +4731,7 @@ void TabModelTest::eventOutputWatches()
     QVERIFY(!findRule(QStringLiteral("Progress disappeared")).value(QStringLiteral("armed")).toBool());
     QVERIFY(session->saveEventWatchRecipe(QStringLiteral("Progress event recipe"),QStringLiteral("progress-changed"),QStringLiteral("either"),false,{}));
     QVERIFY(session->saveEventWatchRecipe(QStringLiteral("Custom OSC recipe"),QStringLiteral("custom-osc-sequence"),QStringLiteral("^1337$"),false,{}));
+    QVERIFY(session->saveEventWatchRecipe(QStringLiteral("Custom escape recipe"),QStringLiteral("custom-escape-sequence"),QStringLiteral("^watch-secret$"),false,{}));
     QVERIFY(session->saveEventWatchRecipe(QStringLiteral("Variable event recipe"),QStringLiteral("variable-changed"),QStringLiteral("user.branch"),false,{}));
     QVERIFY(session->addEventOutputRule(QStringLiteral("Custom OSC event"),QStringLiteral("custom-osc-sequence"),QStringLiteral("^1337$"),false));
     session->feed(QByteArray("\x1b]1337;ReportCellSize"));
@@ -4733,6 +4739,17 @@ void TabModelTest::eventOutputWatches()
     session->feed(QByteArray("\x1b\\"));
     QCOMPARE(findRule(QStringLiteral("Custom OSC event")).value(QStringLiteral("alerts")).toInt(),1);
     QVERIFY(!findRule(QStringLiteral("Custom OSC event")).value(QStringLiteral("armed")).toBool());
+    QVERIFY(session->addEventOutputRule(QStringLiteral("Custom escape event"),QStringLiteral("custom-escape-sequence"),QStringLiteral("^watch-secret$"),false));
+    session->feed(QByteArray("\x1b]1337;Custom=id=watch-secret:split:payload"));
+    QCOMPARE(findRule(QStringLiteral("Custom escape event")).value(QStringLiteral("alerts")).toInt(),0);
+    session->feed(QByteArray("\x1b"));
+    QCOMPARE(findRule(QStringLiteral("Custom escape event")).value(QStringLiteral("alerts")).toInt(),0);
+    session->feed(QByteArray("\\"));
+    QCOMPARE(findRule(QStringLiteral("Custom escape event")).value(QStringLiteral("alerts")).toInt(),1);
+    const auto customCaptures=findRule(QStringLiteral("Custom escape event")).value(QStringLiteral("lastCaptures")).toStringList();
+    QCOMPARE(customCaptures,QStringList({QStringLiteral("watch-secret"),QStringLiteral("split:payload")}));
+    QVERIFY(!findRule(QStringLiteral("Custom escape event")).value(QStringLiteral("armed")).toBool());
+    QVERIFY(session->removeOutputRule(findRule(QStringLiteral("Custom escape event")).value(QStringLiteral("id")).toString()));
     QVERIFY(session->addEventOutputRule(QStringLiteral("Variable event"),QStringLiteral("variable-changed"),QStringLiteral("user.branch"),false));
     session->feed(QByteArray("\x1b]1337;SetUserVar=user.branch=invalid!\a"));
     QCOMPARE(findRule(QStringLiteral("Variable event")).value(QStringLiteral("alerts")).toInt(),0);
@@ -4755,14 +4772,14 @@ void TabModelTest::eventOutputWatches()
     QVERIFY(session->removeOutputWatchRecipe(bellRecipeName,bellRevision));
     for(const auto &entry:session->outputWatchRecipes())if(entry.toMap().value(QStringLiteral("name")).toString()==QStringLiteral("Directory event recipe"))
         QVERIFY(session->removeOutputWatchRecipe(QStringLiteral("Directory event recipe"),entry.toMap().value(QStringLiteral("revision")).toString()));
-    for(const auto &name:QStringList{QStringLiteral("Notification event recipe"),QStringLiteral("Progress event recipe"),QStringLiteral("Custom OSC recipe"),QStringLiteral("Variable event recipe")})
+    for(const auto &name:QStringList{QStringLiteral("Notification event recipe"),QStringLiteral("Progress event recipe"),QStringLiteral("Custom OSC recipe"),QStringLiteral("Custom escape recipe"),QStringLiteral("Variable event recipe")})
         for(const auto &entry:session->outputWatchRecipes())if(entry.toMap().value(QStringLiteral("name")).toString()==name)
             QVERIFY(session->removeOutputWatchRecipe(name,entry.toMap().value(QStringLiteral("revision")).toString()));
-    QVERIFY(session->addEventOutputRule(QStringLiteral("Private variable event"),QStringLiteral("variable-changed"),QStringLiteral("user.branch"),true));
-    session->feed(QByteArray("\x1b]1337;SetUserVar=user.branch=c2VjcmV0"));
+    QVERIFY(session->addEventOutputRule(QStringLiteral("Private custom escape event"),QStringLiteral("custom-escape-sequence"),QStringLiteral("^watch-secret$"),true));
+    session->feed(QByteArray("\x1b]1337;Custom=id=watch-secret:partial-payload"));
     const int alertsBeforePrivacy=eventAlerts.size();
     session->setPrivatePane(true);
-    session->feed(QByteArray("secret\x07"));
+    session->feed(QByteArray("-remainder\x07"));
     QCOMPARE(eventAlerts.size(),alertsBeforePrivacy);
     QVERIFY(session->outputRules().isEmpty());
     QVERIFY(!session->saveEventWatchRecipe(QStringLiteral("Private event"),QStringLiteral("bell"),QString{},false,{}));
@@ -4780,10 +4797,37 @@ void TabModelTest::foregroundJobEventWatches()
     QTRY_COMPARE_WITH_TIMEOUT(session->state(),Session::State::Running,5000);
     QVERIFY(session->addEventOutputRule(QStringLiteral("Sleep job started"),QStringLiteral("job-started"),QStringLiteral("sleep"),false));
     QVERIFY(session->addEventOutputRule(QStringLiteral("Sleep job ended"),QStringLiteral("job-ended"),QStringLiteral("sleep"),false));
+    QVERIFY(session->validOutputWatchJobFilter(QStringLiteral("SLEEP")));
+    QVERIFY(session->validOutputWatchJobFilter(QString{}));
+    QVERIFY(!session->validOutputWatchJobFilter(QStringLiteral("sleep\nother")));
+    QVERIFY(session->addComposedOutputRuleWithJobFilter(QStringLiteral("Sleep gated literal"),
+        {QStringLiteral("sleep-gated-literal")},QStringLiteral("any"),false,QStringLiteral("SLEEP")));
+    QVERIFY(session->addRegexOutputRuleWithJobFilter(QStringLiteral("Sleep gated regex"),
+        QStringLiteral("^sleep-gated-regex$"),false,false,QStringLiteral("sleep")));
+    QVERIFY(session->addComposedOutputRuleWithJobFilter(QStringLiteral("Cat gated literal"),
+        {QStringLiteral("cat-gated-literal")},QStringLiteral("any"),false,QStringLiteral("cat")));
+    QVERIFY(session->addEventOutputRuleWithJobFilter(QStringLiteral("Sleep gated bell"),
+        QStringLiteral("bell"),QString{},false,QStringLiteral("sleep")));
+    QVERIFY(session->addEventOutputRuleWithJobFilter(QStringLiteral("Cat gated bell"),
+        QStringLiteral("bell"),QString{},false,QStringLiteral("cat")));
     QVERIFY(session->send(QByteArray("sleep 2\n")));
     QTRY_COMPARE_WITH_TIMEOUT(session->foregroundCommandName(),QStringLiteral("sleep"),5000);
     QTRY_COMPARE_WITH_TIMEOUT(session->outputRules().at(0).toMap().value(QStringLiteral("alerts")).toInt(),1,5000);
-    QTRY_COMPARE_WITH_TIMEOUT(session->outputRules().at(1).toMap().value(QStringLiteral("alerts")).toInt(),1,5000);
+    QTest::qWait(350); // let the bounded local process sampler observe the foreground job
+    session->feed(QByteArray("sleep-gated-literal\nsleep-gated-regex\ncat-gated-literal\n\x07"));
+    const auto findRule=[&](const QString &name){
+        const auto rules=session->outputRules();
+        const auto found=std::find_if(rules.cbegin(),rules.cend(),[&](const QVariant &entry){
+            return entry.toMap().value(QStringLiteral("name")).toString()==name;
+        });
+        return found==rules.cend()?QVariantMap{}:found->toMap();
+    };
+    QCOMPARE(findRule(QStringLiteral("Sleep gated literal")).value(QStringLiteral("alerts")).toInt(),1);
+    QCOMPARE(findRule(QStringLiteral("Sleep gated regex")).value(QStringLiteral("alerts")).toInt(),1);
+    QCOMPARE(findRule(QStringLiteral("Cat gated literal")).value(QStringLiteral("alerts")).toInt(),0);
+    QCOMPARE(findRule(QStringLiteral("Sleep gated bell")).value(QStringLiteral("alerts")).toInt(),1);
+    QCOMPARE(findRule(QStringLiteral("Cat gated bell")).value(QStringLiteral("alerts")).toInt(),0);
+    QTRY_COMPARE_WITH_TIMEOUT(findRule(QStringLiteral("Sleep job ended")).value(QStringLiteral("alerts")).toInt(),1,5000);
     model.closeAll(true);
 }
 

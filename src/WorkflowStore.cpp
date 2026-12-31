@@ -125,24 +125,27 @@ std::optional<QJsonObject> watchRecipe(const QString &value)
     if (!doc.isObject()) return std::nullopt;
     const auto object = doc.object();
     if (!object.value(QStringLiteral("repeat")).isBool())return std::nullopt;
+    const bool hasJobFilter=object.contains(QStringLiteral("jobFilter"));
+    if(hasJobFilter&&(!object.value(QStringLiteral("jobFilter")).isString()
+       ||!validWatchJobFilter(object.value(QStringLiteral("jobFilter")).toString())))return std::nullopt;
     if(object.contains(QStringLiteral("matchType"))){
         if(!object.value(QStringLiteral("matchType")).isString())return std::nullopt;
         const auto type=object.value(QStringLiteral("matchType")).toString();
         if(type==QStringLiteral("regex")){
             const bool hasInstant=object.contains(QStringLiteral("instant"));
-            if((object.size()!=3&&object.size()!=4)||(object.size()==4&&!hasInstant)
+            if(object.size()!=3+int(hasInstant)+int(hasJobFilter)
                ||(hasInstant&&!object.value(QStringLiteral("instant")).isBool())
                ||!object.value(QStringLiteral("phrase")).isString()||!validWatchPattern(object.value(QStringLiteral("phrase")).toString()))return std::nullopt;
             return object;
         }
-        if(type==QStringLiteral("event")&&object.size()==4
+        if(type==QStringLiteral("event")&&object.size()==4+int(hasJobFilter)
            &&object.value(QStringLiteral("eventType")).isString()&&object.value(QStringLiteral("filter")).isString()
            &&validEventWatch(object.value(QStringLiteral("eventType")).toString(),object.value(QStringLiteral("filter")).toString()))return object;
         return std::nullopt;
     }
     if(!validWatchPhrase(object.value(QStringLiteral("phrase")).toString()))return std::nullopt;
-    if(object.size()==2)return object;
-    if(object.size()!=4 || !object.value(QStringLiteral("terms")).isArray())return std::nullopt;
+    if(!object.contains(QStringLiteral("terms"))&&object.size()==2+int(hasJobFilter))return object;
+    if(object.size()!=4+int(hasJobFilter) || !object.value(QStringLiteral("terms")).isArray())return std::nullopt;
     QStringList terms;
     for(const auto &term:object.value(QStringLiteral("terms")).toArray()){
         if(!term.isString())return std::nullopt;
@@ -647,6 +650,11 @@ bool validWatchPhrase(const QString &phrase)
         && !phrase.contains(QLatin1Char('\n')) && !phrase.contains(QLatin1Char('\t'));
 }
 
+bool validWatchJobFilter(const QString &filter)
+{
+    return filter.isEmpty()||(validWatchPhrase(filter)&&filter==filter.trimmed());
+}
+
 bool validWatchVariableName(const QString &name)
 {
     if(name.isEmpty()||name.toUtf8().size()>128)return false;
@@ -689,6 +697,7 @@ bool validEventWatch(const QString &eventType,const QString &filter)
     if(eventType==QStringLiteral("host-changed")||eventType==QStringLiteral("user-changed"))return filter.isEmpty()||validWatchPattern(filter);
     if(eventType==QStringLiteral("notification-posted"))return filter.isEmpty()||validWatchPattern(filter);
     if(eventType==QStringLiteral("custom-osc-sequence"))return filter.isEmpty()||validWatchPattern(filter);
+    if(eventType==QStringLiteral("custom-escape-sequence"))return filter.isEmpty()||validWatchPattern(filter);
     if(eventType==QStringLiteral("directory-changed"))return filter.isEmpty()||validWatchPattern(filter);
     if(eventType!=QStringLiteral("command-finished"))return false;
     if(filter==QStringLiteral("any")||filter==QStringLiteral("success")||filter==QStringLiteral("failure"))return true;
@@ -1994,32 +2003,45 @@ bool validWatchConditions(const QStringList &phrases,const QString &mode)
     }
     return true;
 }
-bool saveComposedWatchRecipe(const QString &name,const QStringList &phrases,const QString &mode,bool repeat,const QString &revision)
+bool saveComposedWatchRecipe(const QString &name,const QStringList &phrases,const QString &mode,bool repeat,
+    const QString &revision,const QString &jobFilter)
 {
-    if(!validWatchConditions(phrases,mode))return false;
-    if(phrases.size()==1)return saveOutputWatchRecipe(name,phrases.first(),repeat,revision);
-    return saveRecipe(Kind::OutputWatchRecipes,name,{{QStringLiteral("phrase"),phrases.first()},
-        {QStringLiteral("terms"),QJsonArray::fromStringList(phrases)},{QStringLiteral("mode"),mode},{QStringLiteral("repeat"),repeat}},revision);
+    if(!validWatchConditions(phrases,mode)||!validWatchJobFilter(jobFilter))return false;
+    if(phrases.size()==1)return saveOutputWatchRecipe(name,phrases.first(),repeat,revision,jobFilter);
+    QJsonObject recipe{{QStringLiteral("phrase"),phrases.first()},
+        {QStringLiteral("terms"),QJsonArray::fromStringList(phrases)},
+        {QStringLiteral("mode"),mode},{QStringLiteral("repeat"),repeat}};
+    if(!jobFilter.isEmpty())recipe.insert(QStringLiteral("jobFilter"),jobFilter);
+    return saveRecipe(Kind::OutputWatchRecipes,name,recipe,revision);
 }
 
-bool saveOutputWatchRecipe(const QString &name, const QString &phrase, bool repeat, const QString &revision)
+bool saveOutputWatchRecipe(const QString &name,const QString &phrase,bool repeat,const QString &revision,
+    const QString &jobFilter)
 {
-    return saveRecipe(Kind::OutputWatchRecipes, name,
-        {{QStringLiteral("phrase"), phrase}, {QStringLiteral("repeat"), repeat}}, revision);
+    if(!validWatchJobFilter(jobFilter))return false;
+    QJsonObject recipe{{QStringLiteral("phrase"),phrase},{QStringLiteral("repeat"),repeat}};
+    if(!jobFilter.isEmpty())recipe.insert(QStringLiteral("jobFilter"),jobFilter);
+    return saveRecipe(Kind::OutputWatchRecipes,name,recipe,revision);
 }
 
-bool saveRegexWatchRecipe(const QString &name,const QString &pattern,bool repeat,bool instant,const QString &revision)
+bool saveRegexWatchRecipe(const QString &name,const QString &pattern,bool repeat,bool instant,const QString &revision,
+    const QString &jobFilter)
 {
-    if(!validWatchPattern(pattern))return false;
-    return saveRecipe(Kind::OutputWatchRecipes,name,{{QStringLiteral("matchType"),QStringLiteral("regex")},
-        {QStringLiteral("phrase"),pattern},{QStringLiteral("repeat"),repeat},{QStringLiteral("instant"),instant}},revision);
+    if(!validWatchPattern(pattern)||!validWatchJobFilter(jobFilter))return false;
+    QJsonObject recipe{{QStringLiteral("matchType"),QStringLiteral("regex")},
+        {QStringLiteral("phrase"),pattern},{QStringLiteral("repeat"),repeat},{QStringLiteral("instant"),instant}};
+    if(!jobFilter.isEmpty())recipe.insert(QStringLiteral("jobFilter"),jobFilter);
+    return saveRecipe(Kind::OutputWatchRecipes,name,recipe,revision);
 }
 
-bool saveEventWatchRecipe(const QString &name,const QString &eventType,const QString &filter,bool repeat,const QString &revision)
+bool saveEventWatchRecipe(const QString &name,const QString &eventType,const QString &filter,bool repeat,
+    const QString &revision,const QString &jobFilter)
 {
-    if(!validEventWatch(eventType,filter))return false;
-    return saveRecipe(Kind::OutputWatchRecipes,name,{{QStringLiteral("matchType"),QStringLiteral("event")},
-        {QStringLiteral("eventType"),eventType},{QStringLiteral("filter"),filter},{QStringLiteral("repeat"),repeat}},revision);
+    if(!validEventWatch(eventType,filter)||!validWatchJobFilter(jobFilter))return false;
+    QJsonObject recipe{{QStringLiteral("matchType"),QStringLiteral("event")},
+        {QStringLiteral("eventType"),eventType},{QStringLiteral("filter"),filter},{QStringLiteral("repeat"),repeat}};
+    if(!jobFilter.isEmpty())recipe.insert(QStringLiteral("jobFilter"),jobFilter);
+    return saveRecipe(Kind::OutputWatchRecipes,name,recipe,revision);
 }
 
 bool removeOutputWatchRecipe(const QString &name, const QString &revision)
