@@ -79,6 +79,7 @@ TerminalSettings::TerminalSettings(QObject *parent)
                                 &TerminalPreferences::showMenuBarChanged,
                                 &TerminalPreferences::startInFocusModeChanged,
                                 &TerminalPreferences::quickSelectPatternsChanged,
+                                &TerminalPreferences::quickSelectAlphabetChanged,
                                 &TerminalPreferences::paddingChanged,
                                 &TerminalPreferences::tabBarPositionChanged,
                                 &TerminalPreferences::tabRailWidthChanged,
@@ -266,6 +267,10 @@ bool TerminalSettings::clearPalettePins()
 
 void TerminalSettings::usrRead()
 {
+    if (!quickSelectAlphabetError(TerminalPreferences::quickSelectAlphabet()).isEmpty()) {
+        TerminalPreferences::setQuickSelectAlphabet(defaultQuickSelectAlphabetValue());
+    }
+
     if (!std::isfinite(TerminalPreferences::fontPointSize()) || TerminalPreferences::fontPointSize() < 0) {
         TerminalPreferences::setFontPointSize(defaultFontPointSizeValue());
     }
@@ -365,6 +370,24 @@ QString TerminalSettings::quickSelectPatternsError(const QString &patterns) cons
         const QRegularExpression expression{QStringLiteral("(*LIMIT_MATCH=25000)(*LIMIT_DEPTH=64)(?:") + pattern + QLatin1Char(')')};
         if (!expression.isValid()) {
             return i18n("Quick Select pattern on line %1 is invalid: %2", index + 1, expression.errorString());
+        }
+    }
+    return {};
+}
+
+QString TerminalSettings::quickSelectAlphabetError(const QString &alphabet) const
+{
+    if (alphabet.size() < 2 || alphabet.size() > 64) {
+        return i18n("The Quick Select hint alphabet must contain 2 to 64 characters.");
+    }
+
+    for (qsizetype index{0}; index < alphabet.size(); ++index) {
+        const QChar character = alphabet.at(index);
+        if (character.unicode() < 0x21 || character.unicode() > 0x7e) {
+            return i18n("Use visible ASCII characters without spaces for Quick Select hints.");
+        }
+        if (alphabet.indexOf(character, index + 1) >= 0) {
+            return i18n("Each character in the Quick Select hint alphabet must be unique.");
         }
     }
     return {};

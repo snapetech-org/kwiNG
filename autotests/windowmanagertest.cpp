@@ -227,6 +227,7 @@ private Q_SLOTS:
     void missingTabIconTheme();
     void workflowDialogs();
     void quickSelectBatchJoiners();
+    void quickSelectHintLabels();
     void workspaceSetRoundTrip();
     void workspaceSetPortableTemplate();
     void workspacePlanMultiplexerReattach();
@@ -1620,6 +1621,13 @@ void WindowManagerTest::quickSelectBatchJoiners()
                                QStringLiteral("json"), QStringLiteral("auto"), QStringLiteral("index")}) {
         QVERIFY(joiners.contains(joiner));
     }
+    const auto trailingSpaceOptions = window->property("quickSelectTrailingSpaceOptions").toList();
+    QCOMPARE(trailingSpaceOptions.size(), 3);
+    QStringList trailingSpaceModes;
+    for (const auto &option : trailingSpaceOptions) {
+        trailingSpaceModes.append(option.toMap().value(QStringLiteral("value")).toString());
+    }
+    QCOMPARE(trailingSpaceModes, (QStringList{QStringLiteral("auto"), QStringLiteral("always"), QStringLiteral("never")}));
 
     const QVariantList outOfOrder{
         QVariantMap{{QStringLiteral("startRow"), 9}, {QStringLiteral("startColumn"), 4}, {QStringLiteral("text"), QStringLiteral("second")}, {QStringLiteral("kind"), QStringLiteral("word")}},
@@ -1631,6 +1639,12 @@ void WindowManagerTest::quickSelectBatchJoiners()
                                                        Q_ARG(QVariant, QVariant::fromValue(entries)), Q_ARG(QString, joiner), Q_ARG(int, index));
         return invoked ? result : QStringLiteral("<invoke-failed>");
     };
+    const auto outputText = [window](const QVariantList &entries, const QString &joiner, int index, const QString &trailingSpace) {
+        QString result;
+        const bool invoked = QMetaObject::invokeMethod(window, "quickSelectBatchOutputText", Q_RETURN_ARG(QString, result),
+                                                       Q_ARG(QVariant, QVariant::fromValue(entries)), Q_ARG(QString, joiner), Q_ARG(int, index), Q_ARG(QString, trailingSpace));
+        return invoked ? result : QStringLiteral("<invoke-failed>");
+    };
     QCOMPARE(batchText(outOfOrder, QStringLiteral("newline"), 1), QStringLiteral("first\nsecond"));
     QCOMPARE(batchText(outOfOrder, QStringLiteral("space"), 1), QStringLiteral("first second"));
     QCOMPARE(batchText(outOfOrder, QStringLiteral("comma"), 1), QStringLiteral("first, second"));
@@ -1639,11 +1653,37 @@ void WindowManagerTest::quickSelectBatchJoiners()
     QCOMPARE(batchText(outOfOrder, QStringLiteral("index"), 2), QStringLiteral("second"));
     QCOMPARE(batchText(outOfOrder, QStringLiteral("index"), 3), QString{});
     QCOMPARE(batchText(outOfOrder, QStringLiteral("auto"), 1), QStringLiteral("first second"));
+    QCOMPARE(outputText(outOfOrder, QStringLiteral("newline"), 1, QStringLiteral("auto")), QStringLiteral("first\nsecond "));
+    QCOMPARE(outputText(outOfOrder, QStringLiteral("comma"), 1, QStringLiteral("never")), QStringLiteral("first, second"));
+    QCOMPARE(outputText(outOfOrder, QStringLiteral("index"), 2, QStringLiteral("always")), QStringLiteral("second "));
+    QCOMPARE(outputText(outOfOrder, QStringLiteral("index"), 3, QStringLiteral("auto")), QString{});
+    const QVariantList oneEntry{outOfOrder.at(1)};
+    QCOMPARE(outputText(oneEntry, QStringLiteral("newline"), 1, QStringLiteral("auto")), QStringLiteral("first"));
+    QCOMPARE(outputText(oneEntry, QStringLiteral("newline"), 1, QStringLiteral("always")), QStringLiteral("first "));
     const QVariantList pathEntries{
         QVariantMap{{QStringLiteral("startRow"), 2}, {QStringLiteral("startColumn"), 0}, {QStringLiteral("text"), QStringLiteral("src/main.cpp:5")}, {QStringLiteral("kind"), QStringLiteral("path-line")}},
         QVariantMap{{QStringLiteral("startRow"), 2}, {QStringLiteral("startColumn"), 20}, {QStringLiteral("text"), QStringLiteral("src/test.cpp:8")}, {QStringLiteral("kind"), QStringLiteral("path-line")}}
     };
     QCOMPARE(batchText(pathEntries, QStringLiteral("auto"), 1), QStringLiteral("src/main.cpp:5\nsrc/test.cpp:8"));
+}
+
+void WindowManagerTest::quickSelectHintLabels()
+{
+    Windows fixture;
+    auto *window = fixture.open();
+    QVERIFY(window);
+    const auto hint = [window](int index, int count, const QString &alphabet) {
+        QString result;
+        const bool invoked = QMetaObject::invokeMethod(window, "quickSelectHint", Q_RETURN_ARG(QString, result), Q_ARG(int, index), Q_ARG(int, count), Q_ARG(QString, alphabet));
+        return invoked ? result : QStringLiteral("<invoke-failed>");
+    };
+    QCOMPARE(hint(0, 2, QStringLiteral("ab")), QStringLiteral("a"));
+    QCOMPARE(hint(1, 2, QStringLiteral("ab")), QStringLiteral("b"));
+    QCOMPARE(hint(0, 3, QStringLiteral("ab")), QStringLiteral("aa"));
+    QCOMPARE(hint(1, 3, QStringLiteral("ab")), QStringLiteral("ab"));
+    QCOMPARE(hint(2, 3, QStringLiteral("ab")), QStringLiteral("ba"));
+    QCOMPARE(hint(4, 5, QStringLiteral("abc")), QStringLiteral("bb"));
+    QCOMPARE(hint(5, 5, QStringLiteral("abc")), QString{});
 }
 
 void WindowManagerTest::workspaceSetRoundTrip()

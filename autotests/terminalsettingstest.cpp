@@ -37,6 +37,7 @@ private Q_SLOTS:
     void visualBellTracksBehaviorDefaults();
     void attentionNotificationFiltersPersist();
     void palettePinsPersistAndValidate();
+    void quickSelectAlphabetPersistsAndValidates();
     void sixelScrollsRightPersistsAndTracksDefaults();
 };
 
@@ -239,6 +240,31 @@ void TerminalSettingsTest::palettePinsPersistAndValidate()
     QCOMPARE(reopened.palettePins().size(),0);
     TerminalSettings after;
     QVERIFY(after.palettePins().isEmpty());
+}
+
+void TerminalSettingsTest::quickSelectAlphabetPersistsAndValidates()
+{
+    TerminalSettings settings;
+    QCOMPARE(settings.quickSelectAlphabet(), QStringLiteral("ASDFGHJKLQWERTYUIOPZXCVBNM"));
+    QVERIFY(settings.quickSelectAlphabetError(QStringLiteral("qwer1234")).isEmpty());
+    QVERIFY(!settings.quickSelectAlphabetError(QStringLiteral("a")).isEmpty());
+    QVERIFY(!settings.quickSelectAlphabetError(QStringLiteral("aabc")).isEmpty());
+    QVERIFY(!settings.quickSelectAlphabetError(QStringLiteral("ab cd")).isEmpty());
+    QVERIFY(!settings.quickSelectAlphabetError(QStringLiteral("ab\ncd")).isEmpty());
+    QVERIFY(!settings.quickSelectAlphabetError(QString(65, QLatin1Char('x'))).isEmpty());
+
+    QSignalSpy changed{&settings, &TerminalPreferences::quickSelectAlphabetChanged};
+    settings.setQuickSelectAlphabet(QStringLiteral("qwer1234"));
+    QCOMPARE(changed.count(), 1);
+    QVERIFY(settings.saveChanges());
+
+    const KConfig file{QStringLiteral("kwingterminalrc"), KConfig::NoGlobals};
+    QCOMPARE(file.group(QStringLiteral("Appearance")).readEntry("QuickSelectAlphabet"), QStringLiteral("qwer1234"));
+    TerminalSettings reopened;
+    QCOMPARE(reopened.quickSelectAlphabet(), QStringLiteral("qwer1234"));
+    QVERIFY(reopened.canResetAppearance());
+    reopened.resetAppearanceDefaults();
+    QCOMPARE(reopened.quickSelectAlphabet(), QStringLiteral("ASDFGHJKLQWERTYUIOPZXCVBNM"));
 }
 
 void TerminalSettingsTest::sixelScrollsRightPersistsAndTracksDefaults()

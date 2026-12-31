@@ -80,6 +80,11 @@ Kirigami.AbstractApplicationWindow {
         { label: KI18n.i18nc("@item:inlistbox", "Automatic by target type"), value: "auto" },
         { label: KI18n.i18nc("@item:inlistbox", "Use one target…"), value: "index" },
     ]
+    readonly property var quickSelectTrailingSpaceOptions: [
+        { label: KI18n.i18nc("@item:inlistbox", "Automatic for multiple targets"), value: "auto" },
+        { label: KI18n.i18nc("@item:inlistbox", "Always add a trailing space"), value: "always" },
+        { label: KI18n.i18nc("@item:inlistbox", "Never add a trailing space"), value: "never" },
+    ]
     property bool menuBarRevealed: false
     property Item menuReturnFocus: null
 
@@ -366,10 +371,9 @@ Kirigami.AbstractApplicationWindow {
             return;
         }
 
-        const alphabet = "ASDFGHJKLQWERTYUIOPZXCVBNM";
-        const usePairs = matches.length > alphabet.length;
+        const alphabet = root.appSettings.quickSelectAlphabet;
         const entries = matches.map((match, index) => {
-            const hint = usePairs ? alphabet[Math.floor(index / alphabet.length)] + alphabet[index % alphabet.length] : alphabet[index];
+            const hint = root.quickSelectHint(index, matches.length, alphabet);
             return Object.assign({}, match, { hint: hint });
         });
 
@@ -377,6 +381,7 @@ Kirigami.AbstractApplicationWindow {
         dialog.targetSession = root.currentSession;
         dialog.selectedEntries = [];
         dialog.selectedJoiner = "newline";
+        dialog.selectedTrailingSpace = "auto";
         dialog.selectedIndex = 1;
         dialog.entries = entries;
         dialog.open();
@@ -396,6 +401,31 @@ Kirigami.AbstractApplicationWindow {
             return values.join(useSpaces ? " " : "\n");
         }
         return values.join("\n");
+    }
+
+    function quickSelectBatchOutputText(entries: var, joiner: string, selectedIndex: int, trailingSpace: string): string {
+        const text = root.quickSelectBatchText(entries, joiner, selectedIndex);
+        if (text.length === 0) return text;
+        if (trailingSpace === "always" || (trailingSpace === "auto" && entries.length > 1)) return text + " ";
+        return text;
+    }
+
+    function quickSelectHint(index: int, count: int, alphabet: string): string {
+        if (index < 0 || index >= count || alphabet.length < 2) return "";
+        const base = alphabet.length;
+        let width = 1;
+        let capacity = base;
+        while (capacity < count) {
+            capacity *= base;
+            width++;
+        }
+        const characters = new Array(width);
+        let remainder = index;
+        for (let position = width - 1; position >= 0; position--) {
+            characters[position] = alphabet[remainder % base];
+            remainder = Math.floor(remainder / base);
+        }
+        return characters.join("");
     }
 
     function chooseQuickSelectHint(entry): void {
@@ -776,8 +806,8 @@ Kirigami.AbstractApplicationWindow {
             [root.windowActions?.draftAction, KI18n.i18nc("@info", "Review text before paste or copy. Use {{name}} for a quoted POSIX argument, :int for digits, :secret for a masked field and :raw for explicit raw syntax. For common errors, review a redacted non-private output preview and request an offline diagnostic draft. Use Edit macros to create command, delay, draft, note and clipboard steps. Run macros opens a local execution checkpoint; reviewed command steps run in new terminal tabs and stop at failures or manual review. Use explicit prerequisites to block dependent steps when a prerequisite is skipped. Author optional compensation commands; review and run rollback separately. Find named runbooks in the action palette. Recover uncertain steps only after inspecting their effects. The shell may echo pasted values or store them in history."), "workspace-tools.md#runbooks-and-shortcut-conflicts"],
             [root.windowActions?.commandTimelineAction, KI18n.i18nc("@info", "Use OSC 133 or OSC 633 shell marks from Bash, Zsh, Fish, PowerShell, Nushell or Elvish. Move between marked commands, search the timeline, and opt in separately to bounded shell-reported command text or output. Copy a command or insert it as an unsubmitted draft. Track duration and reported exit status, and arm one-shot failure or command-completion alerts. Shell marks are not verified process results."), "workspace-tools.md#output-local-files-and-portability"],
             [root.windowActions?.attentionHistoryAction, KI18n.i18nc("@info", "Review recent terminal bells, activity, silence, output watch matches, process exits, and shell command completion or failure. The per-window history stores event kind and time only, never terminal output, command text or notification bodies. Show an open pane or dismiss individual events."), "workspace-tools.md#attention-history"],
-            [root.windowActions?.quickSelectAction, KI18n.i18nc("@info", "Find visible web addresses, paths, file-and-line locations, IPv4 addresses, hexadecimal IDs or configured regular-expression matches. Select up to 64 targets, join them with line breaks, spaces, comma-space, no separator, JSON or an automatic separator based on target type, or choose one target by its 1-based screen-order position. Copy or insert through the normal paste policy. Open a URL explicitly, or review a local file and editor before jumping to its line. SSH and container paths are not opened as local files."), "workspace-tools.md#output-local-files-and-portability"],
-            [root.windowActions?.quickSelectWordsAction, KI18n.i18nc("@info", "Choose visible words or configured regular-expression matches. Filter the list or use keyboard labels; select up to 64 targets for an ordered copy or guarded batch insert, or use one screen-order index from that selection. A batch never sends Enter."), "workspace-tools.md#output-local-files-and-portability"],
+            [root.windowActions?.quickSelectAction, KI18n.i18nc("@info", "Find visible web addresses, paths, file-and-line locations, IPv4 addresses, hexadecimal IDs or configured regular-expression matches. Select up to 64 targets, join them with line breaks, spaces, comma-space, no separator, JSON or an automatic separator based on target type, or choose one target by its 1-based screen-order position. Choose whether the result gets a trailing space. Copy or insert through the normal paste policy. Open a URL explicitly, or review a local file and editor before jumping to its line. SSH and container paths are not opened as local files."), "workspace-tools.md#output-local-files-and-portability"],
+            [root.windowActions?.quickSelectWordsAction, KI18n.i18nc("@info", "Choose visible words or configured regular-expression matches. Filter the list or use keyboard labels; select up to 64 targets for an ordered copy or guarded batch insert, or use one screen-order index from that selection. Hint labels use the configurable alphabet from Appearance settings. A batch never sends Enter."), "workspace-tools.md#output-local-files-and-portability"],
             [root.windowActions?.pasteHistoryAction, KI18n.i18nc("@info", "Opt in to a per-window in-memory history of text copied from or pasted into this terminal. It keeps at most 20 bounded entries, never watches unrelated clipboard changes, and clears when a private pane is entered."), "workspace-tools.md#output-local-files-and-portability"],
             [root.windowActions?.saveOutputAction, KI18n.i18nc("@info", "Save complete retained text or choose structured JSON Lines with an export-time timestamp and ordered text chunks. Select text and use Save Selected Text As to export only that reviewed selection. Times are export times, not historical command times. Use Print Selected Text for a native print review of the non-private selection."), "workspace-tools.md#output-local-files-and-portability"],
             [root.windowActions?.recordingsAction, KI18n.i18nc("@info", "Explicitly start recording incoming output only. Pause or stop at any time. Review styled graphical playback or accessible text in a standalone viewer with adjustable speed and no attached PTY. Separately start a timestamped log to preserve UTC receipt times and new incoming bytes for JSON Lines export. Select up to eight segments for bounded rotation and export the listed consecutive saved segments together. Output may contain secrets, so recordings stay local."), "workspace-tools.md#output-local-files-and-portability"],
@@ -4159,6 +4189,7 @@ Kirigami.AbstractApplicationWindow {
         property var selectedEntries: []
         property var targetSession: null
         property string selectedJoiner: "newline"
+        property string selectedTrailingSpace: "auto"
         property int selectedIndex: 1
 
         function targetKey(entry): string {
@@ -4186,7 +4217,7 @@ Kirigami.AbstractApplicationWindow {
         }
 
         function selectedText(): string {
-            return root.quickSelectBatchText(selectedEntries, selectedJoiner, selectedIndex);
+            return root.quickSelectBatchOutputText(selectedEntries, selectedJoiner, selectedIndex, selectedTrailingSpace);
         }
 
         parent: Controls.Overlay.overlay
@@ -4216,6 +4247,19 @@ Kirigami.AbstractApplicationWindow {
                 Accessible.name: KI18n.i18nc("@label", "Join selected targets with")
 
                 onActivated: quickSelectDialog.selectedJoiner = currentValue
+            }
+
+            Controls.ComboBox {
+                objectName: "quickSelectBatchTrailingSpace"
+                Controls.DialogButtonBox.buttonRole: Controls.DialogButtonBox.ActionRole
+                visible: quickSelectDialog.selectedEntries.length > 0
+                model: root.quickSelectTrailingSpaceOptions
+                textRole: "label"
+                valueRole: "value"
+                currentIndex: model.findIndex(option => option.value === quickSelectDialog.selectedTrailingSpace)
+                Accessible.name: KI18n.i18nc("@label", "Trailing space after selected targets")
+
+                onActivated: quickSelectDialog.selectedTrailingSpace = currentValue
             }
 
             Controls.SpinBox {

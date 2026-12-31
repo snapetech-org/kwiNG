@@ -53,6 +53,9 @@
         <entry name="quickSelectPatterns" key="QuickSelectPatterns" type="String">
             <default></default>
         </entry>
+        <entry name="quickSelectAlphabet" key="QuickSelectAlphabet" type="String">
+            <default>ASDFGHJKLQWERTYUIOPZXCVBNM</default>
+        </entry>
         <entry name="padding" key="Padding" type="Int">
             <default>1</default>
             <min>SettingsConstraints::MinimumPadding</min>
