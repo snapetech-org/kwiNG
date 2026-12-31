@@ -186,10 +186,9 @@ jobs:
               raise SystemExit("Unexpected Zig version")
           with open(os.environ["GITHUB_PATH"], "a", encoding="utf-8") as path:
               print(binary.parent, file=path)
-      - uses: mlugg/setup-zig@v2
+      - name: Install verified Linux Zig
         if: runner.os == 'Linux'
-        with:
-          version: 0.17.1
+        run: bash .github/scripts/install-linux-zig.sh
       - name: Install Slint Linux build dependencies
         if: runner.os == 'Linux'
         run: |
@@ -422,10 +421,13 @@ jobs:
             artifact_architecture: ARM64
     runs-on: ${{ github.event_name == 'pull_request' && (matrix.runner == 'linux-arm64' && fromJSON(format('{{"group":"public-fork-jit","labels":["self-hosted","linux","arm64","public-pr-kwing","ng-public-run-{0}","gha-{0}-{1}-rpm"]}}', github.run_id, strategy.job-index)) || fromJSON(format('{{"group":"public-fork-jit","labels":["self-hosted","linux","x64","public-pr-kwing","ng-public-run-{0}","gha-{0}-{1}-rpm"]}}', github.run_id, strategy.job-index))) || (matrix.runner == 'linux-arm64' && fromJSON(format('{{"group":"ng-shared-main-jit","labels":["self-hosted","linux","arm64","ng-shared-main-kwing","ng-main-run-{0}","gha-{0}-{1}-rpm"]}}', github.run_id, strategy.job-index)) || fromJSON(format('{{"group":"ng-shared-main-jit","labels":["self-hosted","linux","x64","ng-shared-main-kwing","ng-main-run-{0}","gha-{0}-{1}-rpm"]}}', github.run_id, strategy.job-index))) }}
     container: fedora:rawhide
+    env:
+      # Keep Fedora signature checks and avoid arbitrary metalink hosts.
+      RAWHIDE_BASE: https://dl.fedoraproject.org/pub/fedora/linux/development/rawhide/Everything
     timeout-minutes: 30
     steps:
       - name: Install RPM builder and launch-smoke tools
-        run: dnf -y install git python3 rpm-build fontconfig xorg-x11-server-Xvfb xdotool xorg-x11-xauth
+        run: dnf -y --repo=rawhide --setopt=rawhide.metalink= --setopt=rawhide.baseurl="$RAWHIDE_BASE/$(uname -m)/os/" install git python3 rpm-build fontconfig xorg-x11-server-Xvfb xdotool xorg-x11-xauth
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
@@ -444,7 +446,7 @@ jobs:
             --output "$package_dir"
           package=$(find "$package_dir" -maxdepth 1 -name '*.rpm' -print -quit)
           test -n "$package"
-          dnf -y --nogpgcheck install "$package"
+          dnf -y --repo=rawhide --setopt=rawhide.metalink= --setopt=rawhide.baseurl="$RAWHIDE_BASE/$(uname -m)/os/" --nogpgcheck install "$package"
           installed_arch=$(rpm -q --queryformat '%{ARCH}' kwing-slint)
           test "$installed_arch" = "${{ matrix.architecture }}"
           bash clients/slint/tests/smoke-linux-x11.sh /usr/bin/kwing-slint
@@ -463,9 +465,8 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: mlugg/setup-zig@v2
-        with:
-          version: 0.17.1
+      - name: Install verified Linux Zig
+        run: bash .github/scripts/install-linux-zig.sh
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: wasm32-unknown-unknown
@@ -605,9 +606,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
-      - uses: mlugg/setup-zig@v2
-        with:
-          version: 0.17.1
+      - name: Install verified Linux Zig
+        run: bash .github/scripts/install-linux-zig.sh
       - name: Install Slint Linux build dependencies
         run: |
           sudo apt-get update
@@ -651,9 +651,8 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: armv7-linux-androideabi aarch64-linux-android i686-linux-android x86_64-linux-android
-      - uses: mlugg/setup-zig@v2
-        with:
-          version: 0.17.1
+      - name: Install verified Linux Zig
+        run: bash .github/scripts/install-linux-zig.sh
       - name: Install cargo-ndk
         run: cargo install cargo-ndk --locked
       - uses: gradle/actions/setup-gradle@v4
