@@ -128,6 +128,7 @@ public:
     [[nodiscard]] Q_INVOKABLE bool workgroupGitSupported(Kwi::TerminalSession *session) const;
     Q_INVOKABLE void requestWorkgroupGitNavigatorAction(Kwi::TerminalSession *session, const QString &action);
     [[nodiscard]] Q_INVOKABLE quint64 refreshWorkgroupGitSnapshot(Kwi::TerminalSession *session, const QString &base);
+    Q_INVOKABLE bool copyWorkgroupGitBranch(Kwi::TerminalSession *session, const QString &branch) const;
     [[nodiscard]] Q_INVOKABLE QString previewWorkgroupFileCommand(Kwi::TerminalSession *session, const QString &file, const QString &baseRevision) const;
     Q_INVOKABLE bool runWorkgroupFileCommand(Kwi::TerminalSession *session, const QString &file, const QString &baseRevision);
     Q_INVOKABLE bool enterWorkgroup(Kwi::TerminalSession *session, const QString &name);

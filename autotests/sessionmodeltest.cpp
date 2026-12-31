@@ -1146,6 +1146,8 @@ void TabModelTest::workgroupGitNavigatorAndFileCommand()
     const auto snapshot = arguments.at(2).toMap();
     QVERIFY(snapshot.value(QStringLiteral("ok")).toBool());
     QVERIFY(!snapshot.value(QStringLiteral("branch")).toString().isEmpty());
+    QVERIFY(model.copyWorkgroupGitBranch(peer, snapshot.value(QStringLiteral("branch")).toString()));
+    QCOMPARE(QGuiApplication::clipboard()->text(), snapshot.value(QStringLiteral("branch")).toString());
     const auto files = snapshot.value(QStringLiteral("files")).toStringList();
     QVERIFY(files.contains(trackedPath));
     QVERIFY(files.contains(QStringLiteral("untracked file.txt")));
@@ -1182,6 +1184,7 @@ void TabModelTest::workgroupGitNavigatorAndFileCommand()
     QVERIFY(!model.workgroupGitSupported(peer));
     QVERIFY(model.previewWorkgroupFileCommand(peer, trackedPath, baseOid).isEmpty());
     QVERIFY(!model.runWorkgroupFileCommand(peer, trackedPath, baseOid));
+    QVERIFY(!model.copyWorkgroupGitBranch(peer, snapshot.value(QStringLiteral("branch")).toString()));
     peer->setPrivatePane(false);
     QVERIFY(model.exitWorkgroup(peer));
     const auto recipes = model.workgroupRecipes();

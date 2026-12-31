@@ -2807,6 +2807,14 @@ quint64 TabModel::refreshWorkgroupGitSnapshot(TerminalSession *session, const QS
     return requestId;
 }
 
+bool TabModel::copyWorkgroupGitBranch(TerminalSession *session, const QString &branch) const
+{
+    if (!workgroupGitSupported(session) || !workgroupToolbarItems(session).contains(QStringLiteral("git-navigator"))
+        || branch.isEmpty() || branch.toUtf8().size() > 512 || !QGuiApplication::clipboard()) return false;
+    QGuiApplication::clipboard()->setText(branch, QClipboard::Clipboard);
+    return true;
+}
+
 QString TabModel::previewWorkgroupFileCommand(TerminalSession *session, const QString &file, const QString &baseRevision) const
 {
     if (!session || session->privatePane() || session->hasSshInfo() || !session->launchContainerId().isEmpty()

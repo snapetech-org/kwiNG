@@ -82,6 +82,11 @@ Controls.Dialog {
         changedFilePicker.currentIndex = next
     }
 
+    function copyBranch(): void {
+        if (!snapshot.ok || !sessionModel.copyWorkgroupGitBranch(targetSession, snapshot.branch)) return
+        statusText = KI18n.i18nc("@info", "Copied branch %1.", snapshot.branch)
+    }
+
     Connections {
         target: dialog.sessionModel
         function onWorkgroupGitSnapshotReady(session, requestId, result): void {
@@ -140,6 +145,13 @@ Controls.Dialog {
                     dialog.selectedFile = ""
                     dialog.refresh()
                 }
+            }
+            Controls.ToolButton {
+                text: KI18n.i18nc("@action:button", "Copy Branch")
+                icon.name: "edit-copy"
+                enabled: dialog.snapshot.ok && dialog.snapshot.branch?.length > 0 && !dialog.refreshing
+                Accessible.name: KI18n.i18nc("@action:button", "Copy the current Git branch to the clipboard")
+                onClicked: dialog.copyBranch()
             }
             Controls.ToolButton {
                 text: KI18n.i18nc("@action:button", "Refresh")

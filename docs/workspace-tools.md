@@ -175,7 +175,7 @@ operation exposes the same actions through D-Bus and native activation.
 Each saved Workgroup also lets you choose and order toolbar items independently
 for the main session and every companion. The available tools are the peer
 switcher, Git Navigator, Clippings, Review Prompt/model, Auto-Request Review, Auto-Send Clippings, and a flexible spacer.
-Git Navigator keeps status, base selection, changed-file navigation, and refresh
+Git Navigator keeps status, base selection, changed-file navigation, refresh, and a Copy Branch action
 together in one panel. Each session can define a per-file command; the main
 session and companions show its shell-quoted preview before running it in that
 exact live session. You can assign per-session shortcuts to Previous File, Next
