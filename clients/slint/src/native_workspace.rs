@@ -602,6 +602,101 @@ fn run_with_layout(
         window.get_theme_name().to_string(),
     )));
     register_window(window, &workspace);
+    window.set_remote_files_supported(false);
+    window.set_remote_files_visible(false);
+    window.set_remote_files_entries(
+        Rc::new(slint::VecModel::from(Vec::<crate::RemoteFileEntry>::new())).into(),
+    );
+    let remote_files_open_window = window.as_weak();
+    let remote_files_open_workspace = Rc::clone(&workspace);
+    window.on_open_remote_files(move || {
+        let Some(window) = remote_files_open_window.upgrade() else {
+            return;
+        };
+        if window.get_connecting() {
+            window.set_status("Wait for the current connection attempt to finish.".into());
+            return;
+        }
+        let mut workspace = remote_files_open_workspace.borrow_mut();
+        let Some(transport) = workspace.active_mut().transport.as_mut() else {
+            window.set_status("Connect to an SSH session before browsing remote files.".into());
+            return;
+        };
+        if !transport.supports_remote_files() {
+            window.set_status("Remote file browsing is available on native SSH sessions.".into());
+            return;
+        }
+        match transport.request_remote_directory(".".to_owned()) {
+            Ok(()) => {
+                window.set_remote_files_path(".".into());
+                window.set_remote_files_entries(
+                    Rc::new(slint::VecModel::from(Vec::<crate::RemoteFileEntry>::new())).into(),
+                );
+                window.set_remote_files_status("Connecting to the SFTP subsystem…".into());
+                window.set_remote_files_visible(true);
+            }
+            Err(error) => window.set_status(format!("Could not open remote files: {error}").into()),
+        }
+    });
+    let remote_files_browse_window = window.as_weak();
+    let remote_files_browse_workspace = Rc::clone(&workspace);
+    window.on_request_remote_files_directory(move |path| {
+        let Some(window) = remote_files_browse_window.upgrade() else {
+            return;
+        };
+        if !window.get_remote_files_visible() {
+            return;
+        }
+        let result = remote_files_browse_workspace
+            .borrow_mut()
+            .active_mut()
+            .transport
+            .as_mut()
+            .ok_or_else(|| anyhow::anyhow!("active SSH session is unavailable"))
+            .and_then(|transport| transport.request_remote_directory(path.to_string()));
+        match result {
+            Ok(()) => window.set_remote_files_status("Loading remote directory…".into()),
+            Err(error) => {
+                window.set_remote_files_status(format!("Could not open directory: {error}").into())
+            }
+        }
+    });
+    let remote_files_parent_window = window.as_weak();
+    let remote_files_parent_workspace = Rc::clone(&workspace);
+    window.on_request_remote_files_parent(move || {
+        let Some(window) = remote_files_parent_window.upgrade() else {
+            return;
+        };
+        if !window.get_remote_files_visible() {
+            return;
+        }
+        let path = window.get_remote_files_path().to_string();
+        let parent = path
+            .trim_end_matches('/')
+            .rsplit_once('/')
+            .map(|(parent, _)| if parent.is_empty() { "/" } else { parent })
+            .unwrap_or(".");
+        let result = remote_files_parent_workspace
+            .borrow_mut()
+            .active_mut()
+            .transport
+            .as_mut()
+            .ok_or_else(|| anyhow::anyhow!("active SSH session is unavailable"))
+            .and_then(|transport| transport.request_remote_directory(parent.to_owned()));
+        match result {
+            Ok(()) => window.set_remote_files_status("Loading remote directory…".into()),
+            Err(error) => {
+                window.set_remote_files_status(format!("Could not open directory: {error}").into())
+            }
+        }
+    });
+    let remote_files_close_window = window.as_weak();
+    window.on_close_remote_files(move || {
+        if let Some(window) = remote_files_close_window.upgrade() {
+            window.set_remote_files_visible(false);
+            window.set_remote_files_status("".into());
+        }
+    });
     let apply_theme_workspace = Rc::clone(&workspace);
     let apply_theme_window = window.as_weak();
     window.on_apply_terminal_theme(move |theme| {
@@ -2037,6 +2132,35 @@ fn run_with_layout(
                     let previous_state = tab.previous_state.clone();
                     let mut state = None;
                     if let Some(transport) = tab.transport.as_mut() {
+                        for update in transport.drain_remote_directory_updates() {
+                            if tab.id == active_id && window.get_remote_files_visible() {
+                                match update {
+                                    Ok(listing) => {
+                                        let count = listing.entries.len();
+                                        window.set_remote_files_path(listing.path.into());
+                                        window.set_remote_files_entries(
+                                            Rc::new(slint::VecModel::from(listing.entries)).into(),
+                                        );
+                                        window.set_remote_files_status(
+                                            if listing.truncated {
+                                                format!("Showing the first {count} entries. Narrow the directory for more results.")
+                                            } else {
+                                                format!("{count} remote entries.")
+                                            }
+                                            .into(),
+                                        );
+                                    }
+                                    Err(error) => {
+                                        window.set_remote_files_entries(
+                                            Rc::new(slint::VecModel::from(
+                                                Vec::<crate::RemoteFileEntry>::new(),
+                                            )).into(),
+                                        );
+                                        window.set_remote_files_status(error.into());
+                                    }
+                                }
+                            }
+                        }
                         for chunk in transport.drain_output(256 * 1024) {
                             for event in tab.terminal.process(&chunk) {
                                 match event {
@@ -2299,12 +2423,21 @@ fn refresh_tabs(window: &MainWindow, workspace: &mut NativeWorkspace) {
         .collect();
     window.set_workspace_tabs(Rc::new(slint::VecModel::from(tabs)).into());
     window.set_active_workspace_tab_id(active_id);
-    window.set_active_session_private(workspace.active().private_session);
+    let active = workspace.active();
+    window.set_active_session_private(active.private_session);
     window.set_active_workspace_tab_index(workspace.active_index() as i32);
     window.set_workspace_can_move_left(workspace.active_index() > 0);
     window.set_workspace_can_move_right(workspace.active_index() + 1 < workspace.tabs().len());
     window.set_workspace_can_restore(workspace.can_restore_closed_tab());
     window.set_workspace_can_split(workspace.can_split_pane());
+    let remote_files_supported = active
+        .transport
+        .as_ref()
+        .is_some_and(|transport| transport.supports_remote_files());
+    window.set_remote_files_supported(remote_files_supported);
+    if !remote_files_supported {
+        window.set_remote_files_visible(false);
+    }
     refresh_workspace_panes(window, workspace);
 }
 

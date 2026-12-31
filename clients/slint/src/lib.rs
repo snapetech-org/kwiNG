@@ -22,6 +22,8 @@ mod paste;
 #[cfg(not(target_arch = "wasm32"))]
 mod private_key_import;
 mod profiles;
+#[cfg(not(target_arch = "wasm32"))]
+mod remote_files;
 mod sixel;
 mod terminal_core;
 mod terminal_search;
@@ -600,6 +602,7 @@ fn install_action_callbacks(window: &MainWindow) {
             "terminal.shortcut-mode" => window.invoke_toggle_app_shortcuts(),
             "session.local" => window.invoke_open_local(),
             "session.connect-ssh" => window.invoke_open_panel(),
+            "files.remote-browse" => window.invoke_open_remote_files(),
             "session.disconnect" => {
                 if window.get_connecting() {
                     window.invoke_disconnect_session();
@@ -1403,6 +1406,58 @@ mod accessibility_tests {
                     <= scroll_origin.x + scroll_size.width,
             "touch scrolling should reveal the right-arrow key inside its viewport",
         );
+    }
+
+    #[test]
+    fn remote_file_browser_exposes_path_status_and_directory_controls() {
+        i_slint_backend_testing::init_no_event_loop();
+
+        let window = MainWindow::new().expect("create remote file browser test window");
+        window.set_remote_files_visible(true);
+        window.set_remote_files_supported(true);
+        window.set_remote_files_path("/srv".into());
+        window.set_remote_files_status("1 remote entry.".into());
+        window.set_remote_files_entries(
+            std::rc::Rc::new(slint::VecModel::from(vec![
+                RemoteFileEntry {
+                    name: "config".into(),
+                    path: "/srv/config".into(),
+                    is_directory: true,
+                    size_bytes: -1,
+                    detail: "Folder".into(),
+                },
+                RemoteFileEntry {
+                    name: "file.txt".into(),
+                    path: "/srv/file.txt".into(),
+                    is_directory: false,
+                    size_bytes: 42,
+                    detail: "42 bytes".into(),
+                },
+            ]))
+            .into(),
+        );
+
+        let panel = ElementHandle::find_by_accessible_label(&window, "Remote files over SSH")
+            .next()
+            .expect("remote file browser panel");
+        assert_eq!(panel.accessible_role(), Some(AccessibleRole::Groupbox));
+
+        for (label, id) in [
+            ("Remote directory path", "remote-files-path"),
+            ("Remote file browser status", "remote-files-status"),
+            ("Open parent remote directory", "remote-files-parent"),
+            ("Open remote folder, config", "remote-files-entry-config"),
+            ("Remote file, file.txt", "remote-files-entry-file.txt"),
+        ] {
+            let control = ElementHandle::find_by_accessible_label(&window, label)
+                .next()
+                .unwrap_or_else(|| panic!("remote file control {label}"));
+            assert_eq!(control.accessible_id().unwrap().as_str(), id);
+        }
+        let file = ElementHandle::find_by_accessible_label(&window, "Remote file, file.txt")
+            .next()
+            .expect("remote file entry");
+        assert_eq!(file.accessible_role(), Some(AccessibleRole::Text));
     }
 
     #[test]

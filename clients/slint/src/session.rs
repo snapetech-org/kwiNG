@@ -21,6 +21,13 @@ pub struct AuthenticationPrompt {
     pub index: u16,
 }
 
+#[derive(Clone, Debug, PartialEq)]
+pub struct RemoteDirectoryListing {
+    pub path: String,
+    pub entries: Vec<crate::RemoteFileEntry>,
+    pub truncated: bool,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AuthenticationMethod {
     Password,
@@ -42,6 +49,17 @@ pub trait SessionTransport: Send {
     fn state(&self) -> TransportState;
     fn is_local_shell(&self) -> bool {
         false
+    }
+    fn supports_remote_files(&self) -> bool {
+        false
+    }
+    fn request_remote_directory(&mut self, _path: String) -> Result<()> {
+        Err(anyhow::anyhow!(
+            "remote file browsing is unavailable for this session"
+        ))
+    }
+    fn drain_remote_directory_updates(&mut self) -> Vec<Result<RemoteDirectoryListing, String>> {
+        Vec::new()
     }
     fn respond_to_authentication(&mut self, _response: String) -> Result<()> {
         Err(anyhow::anyhow!(
@@ -323,12 +341,16 @@ pub fn spawn_local_shell(rows: u16, columns: u16) -> Result<Box<dyn SessionTrans
 
 #[cfg(not(target_arch = "wasm32"))]
 mod ssh {
-    use super::{AuthenticationMethod, AuthenticationPrompt, SessionTransport, TransportState};
+    use super::{
+        AuthenticationMethod, AuthenticationPrompt, RemoteDirectoryListing, SessionTransport,
+        TransportState,
+    };
     use anyhow::{Context, Result, bail};
     use russh::client::{self, AuthResult, Handler, KeyboardInteractiveAuthResponse};
     use russh::keys::agent::{AgentIdentity, client::AgentClient};
     use russh::keys::{PrivateKeyWithHashAlg, PublicKeyOrCertificate, ssh_key::HashAlg};
     use russh::{ChannelMsg, Disconnect};
+    use russh_sftp::client::SftpSession;
     use std::sync::{Arc, Mutex};
     use std::time::Duration;
     use tokio::sync::{mpsc, watch};
@@ -341,11 +363,15 @@ mod ssh {
     const MAX_AUTH_RESPONSE_BYTES: usize = 4096;
     const INPUT_QUEUE_CAPACITY: usize = 128;
     const OUTPUT_QUEUE_CAPACITY: usize = 256;
+    const REMOTE_FILE_EVENT_CAPACITY: usize = 8;
+    const REMOTE_FILE_COMMAND_CAPACITY: usize = 8;
+    const SFTP_START_TIMEOUT: Duration = Duration::from_secs(10);
 
     enum Command {
         Input(Vec<u8>),
         Resize(u16, u16),
         AuthenticationResponse(String),
+        BrowseRemote(String),
         Close,
     }
 
@@ -382,6 +408,7 @@ mod ssh {
         commands: mpsc::Sender<Command>,
         output: mpsc::Receiver<Vec<u8>>,
         pending_output: Option<Vec<u8>>,
+        remote_output: mpsc::Receiver<Result<RemoteDirectoryListing, String>>,
         state: Arc<Mutex<TransportState>>,
         cancelled: watch::Sender<bool>,
         closed: bool,
@@ -446,6 +473,7 @@ mod ssh {
 
             let (command_tx, command_rx) = mpsc::channel(INPUT_QUEUE_CAPACITY);
             let (output_tx, output_rx) = mpsc::channel(OUTPUT_QUEUE_CAPACITY);
+            let (remote_output_tx, remote_output) = mpsc::channel(REMOTE_FILE_EVENT_CAPACITY);
             let (cancel_tx, cancel_rx) = watch::channel(false);
             let state = Arc::new(Mutex::new(TransportState::Connecting));
             let worker_state = Arc::clone(&state);
@@ -469,6 +497,7 @@ mod ssh {
                             columns,
                             command_rx,
                             output_tx,
+                            remote_output_tx,
                             Arc::clone(&worker_state),
                             cancel_rx,
                         )),
@@ -486,6 +515,7 @@ mod ssh {
                 commands: command_tx,
                 output: output_rx,
                 pending_output: None,
+                remote_output,
                 state,
                 cancelled: cancel_tx,
                 closed: false,
@@ -540,6 +570,31 @@ mod ssh {
             get_state(&self.state)
         }
 
+        fn supports_remote_files(&self) -> bool {
+            true
+        }
+
+        fn request_remote_directory(&mut self, path: String) -> Result<()> {
+            if self.state() != TransportState::Running {
+                bail!("SSH session is not ready for remote file browsing");
+            }
+            self.commands
+                .try_send(Command::BrowseRemote(path))
+                .map_err(|error| {
+                    anyhow::anyhow!("remote file request queue is unavailable: {error}")
+                })
+        }
+
+        fn drain_remote_directory_updates(
+            &mut self,
+        ) -> Vec<Result<RemoteDirectoryListing, String>> {
+            let mut updates = Vec::new();
+            while let Ok(update) = self.remote_output.try_recv() {
+                updates.push(update);
+            }
+            updates
+        }
+
         fn respond_to_authentication(&mut self, response: String) -> Result<()> {
             if !matches!(self.state(), TransportState::AwaitingAuthentication(_)) {
                 bail!("SSH session is not waiting for authentication input");
@@ -583,6 +638,7 @@ mod ssh {
         columns: u16,
         mut commands: mpsc::Receiver<Command>,
         output: mpsc::Sender<Vec<u8>>,
+        remote_output: mpsc::Sender<Result<RemoteDirectoryListing, String>>,
         state: Arc<Mutex<TransportState>>,
         mut cancelled: watch::Receiver<bool>,
     ) -> Result<()> {
@@ -736,6 +792,7 @@ mod ssh {
             _ = cancelled.changed() => bail!("SSH connection cancelled"),
         };
         set_state(&state, TransportState::Running);
+        let mut sftp_commands = None;
 
         loop {
             tokio::select! {
@@ -744,6 +801,29 @@ mod ssh {
                         Some(Command::Input(bytes)) => channel.data_bytes(bytes).await?,
                         Some(Command::Resize(rows, columns)) => {
                             channel.window_change(u32::from(columns), u32::from(rows), 0, 0).await?;
+                        }
+                        Some(Command::BrowseRemote(path)) => {
+                            if sftp_commands.is_none() {
+                                match tokio::time::timeout(
+                                    SFTP_START_TIMEOUT,
+                                    start_sftp_browser(&session, remote_output.clone()),
+                                ).await {
+                                    Ok(Ok(sender)) => sftp_commands = Some(sender),
+                                    Ok(Err(error)) => {
+                                        let _ = remote_output.try_send(Err(format!("SFTP could not start: {error}")));
+                                        continue;
+                                    }
+                                    Err(_) => {
+                                        let _ = remote_output.try_send(Err("SFTP startup timed out.".to_owned()));
+                                        continue;
+                                    }
+                                }
+                            }
+                            if let Some(sender) = &sftp_commands
+                                && let Err(error) = sender.try_send(path)
+                            {
+                                let _ = remote_output.try_send(Err(format!("Remote file request was not queued: {error}")));
+                            }
                         }
                         Some(Command::AuthenticationResponse(_)) => {}
                         Some(Command::Close) | None => {
@@ -776,6 +856,129 @@ mod ssh {
             .disconnect(Disconnect::ByApplication, "Session closed", "en")
             .await;
         Ok(())
+    }
+
+    async fn start_sftp_browser(
+        session: &client::Handle<VerifyPinnedHostKey>,
+        remote_output: mpsc::Sender<Result<RemoteDirectoryListing, String>>,
+    ) -> Result<mpsc::Sender<String>> {
+        let mut channel = session
+            .channel_open_session()
+            .await
+            .context("could not open an SSH channel for SFTP")?;
+        channel
+            .request_subsystem(true, "sftp")
+            .await
+            .context("could not request the SFTP subsystem")?;
+        loop {
+            match channel
+                .wait()
+                .await
+                .context("SSH channel closed before SFTP startup")?
+            {
+                ChannelMsg::Success => break,
+                ChannelMsg::Failure => bail!("SSH server rejected the SFTP subsystem"),
+                ChannelMsg::Data { .. } | ChannelMsg::ExtendedData { .. } => {
+                    bail!("SSH server sent unexpected data before SFTP startup")
+                }
+                ChannelMsg::Eof | ChannelMsg::Close => {
+                    bail!("SFTP channel closed during startup")
+                }
+                _ => {}
+            }
+        }
+        let sftp = SftpSession::new(channel.into_stream())
+            .await
+            .context("could not initialize the SFTP subsystem")?;
+        let (command_tx, command_rx) = mpsc::channel(REMOTE_FILE_COMMAND_CAPACITY);
+        tokio::spawn(run_sftp_browser(sftp, command_rx, remote_output));
+        Ok(command_tx)
+    }
+
+    async fn run_sftp_browser(
+        sftp: SftpSession,
+        mut commands: mpsc::Receiver<String>,
+        remote_output: mpsc::Sender<Result<RemoteDirectoryListing, String>>,
+    ) {
+        while let Some(path) = commands.recv().await {
+            let result = list_remote_directory(&sftp, &path).await;
+            if remote_output.send(result).await.is_err() {
+                break;
+            }
+        }
+        let _ = sftp.close().await;
+    }
+
+    async fn list_remote_directory(
+        sftp: &SftpSession,
+        requested_path: &str,
+    ) -> Result<RemoteDirectoryListing, String> {
+        let path =
+            crate::remote_files::validate_requested_path(requested_path).map_err(str::to_owned)?;
+        let path = sftp
+            .canonicalize(path)
+            .await
+            .map_err(|error| format!("Could not resolve remote directory: {error}"))?
+            .to_string();
+        if path.is_empty()
+            || path.len() > crate::remote_files::MAX_REMOTE_PATH_BYTES
+            || path.chars().any(char::is_control)
+        {
+            return Err("The server returned an invalid remote directory path.".to_owned());
+        }
+        let directory = sftp
+            .read_dir(&path)
+            .await
+            .map_err(|error| format!("Could not read remote directory: {error}"))?;
+        let mut entries = Vec::new();
+        let mut truncated = false;
+        for entry in directory.take(crate::remote_files::MAX_REMOTE_DIRECTORY_ENTRIES + 1) {
+            if entries.len() == crate::remote_files::MAX_REMOTE_DIRECTORY_ENTRIES {
+                truncated = true;
+                break;
+            }
+            let name = entry.file_name().to_string();
+            let file_type = entry.file_type();
+            let metadata = entry.metadata();
+            let Some(mut entry) = crate::remote_files::entry_from_wire(
+                &path,
+                &name,
+                file_type.is_dir(),
+                metadata.size,
+            ) else {
+                continue;
+            };
+            entry.detail = if file_type.is_dir() {
+                "Folder".into()
+            } else if file_type.is_symlink() {
+                "Symbolic link · not followed".into()
+            } else if file_type.is_file() {
+                metadata
+                    .size
+                    .map(|size| format!("{size} bytes").into())
+                    .unwrap_or_else(|| "File".into())
+            } else {
+                "Other item".into()
+            };
+            entries.push(entry);
+        }
+        entries.sort_by(|left, right| {
+            right
+                .is_directory
+                .cmp(&left.is_directory)
+                .then_with(|| {
+                    left.name
+                        .as_str()
+                        .to_lowercase()
+                        .cmp(&right.name.as_str().to_lowercase())
+                })
+                .then_with(|| left.name.as_str().cmp(right.name.as_str()))
+        });
+        Ok(RemoteDirectoryListing {
+            path,
+            entries,
+            truncated,
+        })
     }
 
     #[cfg(unix)]
@@ -931,7 +1134,11 @@ mod ssh {
                                     match commands.recv().await {
                                         Some(Command::AuthenticationResponse(response)) => return Ok(response),
                                         Some(Command::Close) | None => bail!("SSH connection cancelled"),
-                                        Some(Command::Input(_) | Command::Resize(_, _)) => {}
+                                        Some(
+                                            Command::Input(_)
+                                            | Command::Resize(_, _)
+                                            | Command::BrowseRemote(_),
+                                        ) => {}
                                     }
                                 }
                             }) => result.context("SSH authentication response timed out")??,

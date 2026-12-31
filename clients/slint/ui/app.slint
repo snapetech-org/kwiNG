@@ -170,6 +170,14 @@ export struct WorkspaceAction {
     unavailable-reason: string,
 }
 
+export struct RemoteFileEntry {
+    name: string,
+    path: string,
+    is_directory: bool,
+    size_bytes: int,
+    detail: string,
+}
+
 component WorkspaceTerminalPane inherits Rectangle {
     in property <int> pane-id: 0;
     in property <string> pane-title: "Terminal";
@@ -530,6 +538,15 @@ export component MainWindow inherits Window {
     in-out property <bool> workspace-can-restore: false;
     in-out property <bool> workspace-can-split: false;
     in-out property <bool> workspace-windows-supported: false;
+    in-out property <bool> remote-files-supported: false;
+    in-out property <bool> remote-files-visible: false;
+    in-out property <string> remote-files-path: ".";
+    in-out property <string> remote-files-status: "";
+    in-out property <[RemoteFileEntry]> remote-files-entries: [];
+    callback request-remote-files-directory(string);
+    callback request-remote-files-parent();
+    callback open-remote-files();
+    callback close-remote-files();
     private property <string> handled-workspace-tab-shortcut: "";
     pure function workspace-tab-index(value: string) -> int {
         if (value == "1") { return 0; }
@@ -1030,7 +1047,7 @@ export component MainWindow inherits Window {
     callback cancel-ssh-authentication();
     callback disconnect-session();
     out property <bool> disconnect-review: false;
-    private property <bool> modal-active: root.settings-visible || root.action-palette-visible || root.connection-panel-visible || root.disconnect-review || root.close-tab-review-visible || root.window-close-review-visible || root.terminal-paste-review-visible || root.workspace-recovery-visible || root.review-visible || root.link-review-visible || root.authentication-prompt-visible;
+    private property <bool> modal-active: root.settings-visible || root.action-palette-visible || root.connection-panel-visible || root.remote-files-visible || root.disconnect-review || root.close-tab-review-visible || root.window-close-review-visible || root.terminal-paste-review-visible || root.workspace-recovery-visible || root.review-visible || root.link-review-visible || root.authentication-prompt-visible;
 
     public function open-action-palette() {
         if (!root.modal-active) { root.action-palette-visible = true; }
@@ -1082,6 +1099,7 @@ export component MainWindow inherits Window {
         root.refresh-action-results();
         if (!self.session-active && root.disconnect-review) { root.keep-session(); }
     }
+    changed remote-files-supported => { root.refresh-action-results(); }
 
     public function open-panel() {
         root.port-error = false;
@@ -1421,6 +1439,14 @@ export component MainWindow inherits Window {
                                     accessible-id: "terminal-find-open";
                                     accessible-label: @tr("Find text in terminal scrollback");
                                     clicked => { root.open-search(); }
+                                }
+                                Button {
+                                    visible: root.remote-files-supported;
+                                    enabled: root.session-active && !root.connecting && !root.modal-active;
+                                    text: @tr("Files");
+                                    accessible-id: "remote-files-open";
+                                    accessible-label: @tr("Browse files on the active SSH host");
+                                    clicked => { root.open-remote-files(); }
                                 }
                                 Button {
                                     visible: !root.gateway-supported && !root.mobile-input-supported;
@@ -3420,6 +3446,144 @@ export component MainWindow inherits Window {
                     text: @tr("Use Tab to reach an action. Escape closes this panel.");
                     color: root.subtle-text;
                     font-size: 11px;
+                }
+            }
+        }
+    }
+
+    remote-files-panel := FocusScope {
+        visible: root.remote-files-visible;
+        enabled: root.remote-files-visible;
+        accessible-role: groupbox;
+        accessible-label: @tr("Remote files over SSH");
+        key-pressed(event) => {
+            if (event.text == Key.Escape) { root.close-remote-files(); accept }
+            else { reject }
+        }
+        Rectangle {
+            background: root.modal-scrim;
+            TouchArea { clicked => { root.close-remote-files(); } }
+        }
+        Rectangle {
+            x: (root.width - self.width) / 2;
+            y: (root.height - self.height) / 2;
+            width: root.width < 460px ? root.width - 24px : 620px;
+            height: root.height < 540px ? root.height - 24px : 520px;
+            border-radius: 8px;
+            background: root.raised-background;
+            border-color: root.border-color;
+            border-width: 1px;
+            VerticalLayout {
+                padding: 14px;
+                spacing: 8px;
+                HorizontalLayout {
+                    spacing: 8px;
+                    Text {
+                        horizontal-stretch: 1;
+                        text: @tr("Remote files");
+                        color: root.primary-text;
+                        font-size: 18px;
+                        font-weight: 700;
+                        vertical-alignment: center;
+                    }
+                    Button {
+                        text: @tr("Close");
+                        accessible-id: "remote-files-close";
+                        clicked => { root.close-remote-files(); }
+                    }
+                }
+                Text {
+                    text: @tr("Browse through the active host-key-verified SSH connection. Symlinks are shown as files and are not followed.");
+                    color: root.secondary-text;
+                    font-size: 11px;
+                    wrap: word-wrap;
+                }
+                HorizontalLayout {
+                    spacing: 6px;
+                    Button {
+                        text: @tr("Up");
+                        accessible-id: "remote-files-parent";
+                        accessible-label: @tr("Open parent remote directory");
+                        enabled: root.remote-files-path != "." && root.remote-files-path != "/";
+                        clicked => { root.request-remote-files-parent(); }
+                    }
+                    remote-files-path-input := LineEdit {
+                        text <=> root.remote-files-path;
+                        horizontal-stretch: 1;
+                        accessible-id: "remote-files-path";
+                        accessible-label: @tr("Remote directory path");
+                        placeholder-text: @tr("Remote directory path");
+                        accepted => { root.request-remote-files-directory(root.remote-files-path); }
+                    }
+                    Button {
+                        text: @tr("Open");
+                        accessible-id: "remote-files-open-path";
+                        clicked => { root.request-remote-files-directory(root.remote-files-path); }
+                    }
+                    Button {
+                        text: @tr("Refresh");
+                        accessible-id: "remote-files-refresh";
+                        clicked => { root.request-remote-files-directory(root.remote-files-path); }
+                    }
+                }
+                Text {
+                    accessible-id: "remote-files-status";
+                    accessible-label: @tr("Remote file browser status");
+                    text: root.remote-files-status;
+                    color: root.secondary-text;
+                    font-size: 11px;
+                    wrap: word-wrap;
+                }
+                ScrollView {
+                    vertical-stretch: 1;
+                    min-height: 0px;
+                    horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+                    VerticalLayout {
+                        spacing: 4px;
+                        if root.remote-files-entries.length == 0: Text {
+                            text: @tr("No remote entries to show.");
+                            color: root.subtle-text;
+                            accessible-label: @tr("No remote entries to show.");
+                        }
+                        for entry in root.remote-files-entries: Rectangle {
+                            height: 42px;
+                            border-radius: 4px;
+                            border-color: root.border-color;
+                            border-width: 1px;
+                            background: root.panel-background;
+                            HorizontalLayout {
+                                padding-left: 8px;
+                                padding-right: 8px;
+                                spacing: 8px;
+                                if entry.is_directory: Button {
+                                    horizontal-stretch: 1;
+                                    text: "▸ " + entry.name;
+                                    accessible-id: "remote-files-entry-" + entry.name;
+                                    accessible-label: @tr("Open remote folder, {}", entry.name);
+                                    clicked => { root.request-remote-files-directory(entry.path); }
+                                }
+                                if !entry.is_directory: Text {
+                                    horizontal-stretch: 1;
+                                    text: entry.name;
+                                    accessible-id: "remote-files-entry-" + entry.name;
+                                    accessible-label: @tr("Remote file, {}", entry.name);
+                                    color: root.primary-text;
+                                    vertical-alignment: center;
+                                }
+                                Text {
+                                    text: entry.detail;
+                                    color: root.secondary-text;
+                                    font-size: 11px;
+                                    vertical-alignment: center;
+                                }
+                            }
+                        }
+                    }
+                }
+                Text {
+                    text: @tr("Only directory browsing is available in this first step.");
+                    color: root.subtle-text;
+                    font-size: 10px;
                 }
             }
         }

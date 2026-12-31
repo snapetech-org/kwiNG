@@ -163,6 +163,13 @@ const ACTIONS: &[ActionDefinition] = &[
         search_terms: "cancel stop close connection",
     },
     ActionDefinition {
+        id: "files.remote-browse",
+        label: "Browse remote files",
+        description: "Open the SFTP browser on the active verified SSH connection.",
+        shortcut: "",
+        search_terms: "remote files sftp browse folder directory server download upload",
+    },
+    ActionDefinition {
         id: "ssh.key.import",
         label: "Choose an SSH private key",
         description: "Select a key for one connection attempt. Key text is not saved.",
@@ -336,6 +343,7 @@ struct ActionContext {
     local_supported: bool,
     ssh_supported: bool,
     gateway_supported: bool,
+    remote_files_supported: bool,
     ssh_private_key_supported: bool,
     ssh_private_key_selected: bool,
     workspace_tabs_supported: bool,
@@ -365,6 +373,7 @@ impl ActionContext {
             local_supported: window.get_local_supported(),
             ssh_supported: window.get_ssh_supported(),
             gateway_supported: window.get_gateway_supported(),
+            remote_files_supported: window.get_remote_files_supported(),
             ssh_private_key_supported: window.get_ssh_private_key_supported(),
             ssh_private_key_selected: window.get_ssh_private_key_selected(),
             workspace_tabs_supported: window.get_workspace_tabs_supported(),
@@ -509,6 +518,16 @@ impl ActionContext {
                     ""
                 } else {
                     "There is no active session or connection attempt."
+                },
+            ),
+            "files.remote-browse" => (
+                self.session_active && self.remote_files_supported && !self.connecting,
+                if self.connecting {
+                    "Wait for the current connection attempt to finish."
+                } else if self.remote_files_supported && self.session_active {
+                    ""
+                } else {
+                    "Connect to a native SSH session first."
                 },
             ),
             "ssh.key.import" => (
@@ -1040,6 +1059,31 @@ mod tests {
             ..selected
         };
         assert!(!search_with_context("clear imported private key", connecting)[0].enabled);
+    }
+
+    #[test]
+    fn remote_file_action_requires_an_active_native_ssh_session() {
+        let unavailable = search_with_context("remote file browser", ActionContext::default())
+            .into_iter()
+            .next()
+            .expect("remote file browser action");
+        assert_eq!(unavailable.id.as_str(), "files.remote-browse");
+        assert!(!unavailable.enabled);
+
+        let available = ActionContext {
+            session_active: true,
+            remote_files_supported: true,
+            ..ActionContext::default()
+        };
+        assert!(search_with_context("remote file browser", available)[0].enabled);
+
+        let gateway = ActionContext {
+            session_active: true,
+            gateway_supported: true,
+            remote_files_supported: false,
+            ..ActionContext::default()
+        };
+        assert!(!search_with_context("remote file browser", gateway)[0].enabled);
     }
 
     #[test]
