@@ -38,7 +38,7 @@ Controls.Dialog {
         return ["any", "any", "all", "ordered"][conditionMode.currentIndex];
     }
     function eventType(): string {
-        return ["bell", "command-finished", "directory-changed", "prompt-detected", "command-started", "long-running-command", "session-ended", "idle", "activity-after-idle", "progress-changed", "notification-posted"][eventTypeMode.currentIndex];
+        return ["bell", "command-finished", "directory-changed", "prompt-detected", "command-started", "long-running-command", "session-ended", "idle", "activity-after-idle", "progress-changed", "notification-posted", "custom-osc-sequence"][eventTypeMode.currentIndex];
     }
     function paneActionReason(): string {
         if (!target) return KI18n.i18nc("@info:accessibility", "Open a terminal pane first.");
@@ -77,7 +77,7 @@ Controls.Dialog {
         reviewedRecipe = recipe;
         nameField.text = recipe.name;
         watchType.currentIndex = recipe.matchType === "regex" ? 1 : recipe.matchType === "event" ? 2 : 0;
-        eventTypeMode.currentIndex = recipe.eventType === "command-finished" ? 1 : recipe.eventType === "directory-changed" ? 2 : recipe.eventType === "prompt-detected" ? 3 : recipe.eventType === "command-started" ? 4 : recipe.eventType === "long-running-command" ? 5 : recipe.eventType === "session-ended" ? 6 : recipe.eventType === "idle" ? 7 : recipe.eventType === "activity-after-idle" ? 8 : recipe.eventType === "progress-changed" ? 9 : recipe.eventType === "notification-posted" ? 10 : 0;
+        eventTypeMode.currentIndex = recipe.eventType === "command-finished" ? 1 : recipe.eventType === "directory-changed" ? 2 : recipe.eventType === "prompt-detected" ? 3 : recipe.eventType === "command-started" ? 4 : recipe.eventType === "long-running-command" ? 5 : recipe.eventType === "session-ended" ? 6 : recipe.eventType === "idle" ? 7 : recipe.eventType === "activity-after-idle" ? 8 : recipe.eventType === "progress-changed" ? 9 : recipe.eventType === "notification-posted" ? 10 : recipe.eventType === "custom-osc-sequence" ? 11 : 0;
         phraseField.text = recipe.matchType === "event" ? recipe.filter : recipe.phrase;
         const terms = recipe.terms ?? [recipe.phrase];
         conditionMode.currentIndex = terms.length <= 1 ? 0 : recipe.mode === "all" ? 2 : recipe.mode === "ordered" ? 3 : 1;
@@ -150,7 +150,7 @@ Controls.Dialog {
         Controls.Label {
             Layout.fillWidth: true
             wrapMode: Text.WordWrap
-            text: KI18n.i18nc("@info", "Watch literal phrases and bounded regular expressions in incoming bytes, or watch shell prompts, command starts and completion, long-running commands, idle and activity-after-idle periods, working-directory changes, terminal bells, posted notifications and progress indicator changes. Shell events require Command Timeline shell integration; directory changes use OSC 7. Regex watches can optionally fire once per physical line before newline. Text matching is limited to 4 KiB lines and 64 checked lines per incoming batch. Every watch only calls attention and never executes a command. Saved recipes stay inert until explicitly added and armed. Private mode removes active rules; never save secret phrases.")
+            text: KI18n.i18nc("@info", "Watch literal phrases and bounded regular expressions in incoming bytes, or watch shell prompts, command starts and completion, long-running commands, idle and activity-after-idle periods, working-directory changes, terminal bells, posted notifications, progress indicator changes and custom OSC sequence identifiers. Shell events require Command Timeline shell integration; directory changes use OSC 7. Regex watches can optionally fire once per physical line before newline. Text matching is limited to 4 KiB lines and 64 checked lines per incoming batch. Every watch only calls attention and never executes a command. Saved recipes stay inert until explicitly added and armed. Private mode removes active rules; never save secret phrases.")
         }
         Controls.ScrollView {
             Layout.fillWidth: true
@@ -296,7 +296,7 @@ Controls.Dialog {
             objectName: "eventWatchType"
             visible: dialog.eventMode
             Layout.fillWidth: true
-            model: [KI18n.i18nc("@item", "Terminal bell"), KI18n.i18nc("@item", "Shell command finished"), KI18n.i18nc("@item", "Working directory changed"), KI18n.i18nc("@item", "Shell prompt detected"), KI18n.i18nc("@item", "Shell command started"), KI18n.i18nc("@item", "Long-running command"), KI18n.i18nc("@item", "Terminal session ended"), KI18n.i18nc("@item", "No terminal output"), KI18n.i18nc("@item", "Activity after idle"), KI18n.i18nc("@item", "Progress indicator changed"), KI18n.i18nc("@item", "Terminal notification posted")]
+            model: [KI18n.i18nc("@item", "Terminal bell"), KI18n.i18nc("@item", "Shell command finished"), KI18n.i18nc("@item", "Working directory changed"), KI18n.i18nc("@item", "Shell prompt detected"), KI18n.i18nc("@item", "Shell command started"), KI18n.i18nc("@item", "Long-running command"), KI18n.i18nc("@item", "Terminal session ended"), KI18n.i18nc("@item", "No terminal output"), KI18n.i18nc("@item", "Activity after idle"), KI18n.i18nc("@item", "Progress indicator changed"), KI18n.i18nc("@item", "Terminal notification posted"), KI18n.i18nc("@item", "Custom OSC sequence received")]
             Accessible.name: KI18n.i18nc("@label", "Terminal event")
             onActivated: {
                 phraseField.text = currentIndex === 1 ? "any" : "";
@@ -307,7 +307,7 @@ Controls.Dialog {
         Controls.TextField {
             id: phraseField
             objectName: "outputRecipePhrase"
-            visible: !dialog.eventMode || eventTypeMode.currentIndex === 1 || eventTypeMode.currentIndex === 2 || eventTypeMode.currentIndex === 5 || eventTypeMode.currentIndex === 7 || eventTypeMode.currentIndex === 8 || eventTypeMode.currentIndex === 9 || eventTypeMode.currentIndex === 10
+            visible: !dialog.eventMode || eventTypeMode.currentIndex === 1 || eventTypeMode.currentIndex === 2 || eventTypeMode.currentIndex === 5 || eventTypeMode.currentIndex === 7 || eventTypeMode.currentIndex === 8 || eventTypeMode.currentIndex === 9 || eventTypeMode.currentIndex === 10 || eventTypeMode.currentIndex === 11
             Layout.fillWidth: true
             maximumLength: 256
             placeholderText: dialog.eventMode && eventTypeMode.currentIndex === 1
@@ -320,6 +320,8 @@ Controls.Dialog {
                     ? KI18n.i18nc("@info:placeholder", "Progress transition: appeared, disappeared or either")
                 : dialog.eventMode && eventTypeMode.currentIndex === 10
                     ? KI18n.i18nc("@info:placeholder", "Optional bounded regular expression for notification title or body")
+                : dialog.eventMode && eventTypeMode.currentIndex === 11
+                    ? KI18n.i18nc("@info:placeholder", "Optional bounded regular expression for the OSC identifier")
                 : dialog.regexMode ? KI18n.i18nc("@info:placeholder", "Regular expression matched within one output line")
                 : KI18n.i18nc("@info:placeholder", "Literal phrase to find")
             Accessible.name: placeholderText
@@ -367,6 +369,8 @@ Controls.Dialog {
                                     ? KI18n.i18nc("@info:placeholder", "Sample transition: appeared or disappeared")
                                 : dialog.eventMode && eventTypeMode.currentIndex === 10
                                     ? KI18n.i18nc("@info:placeholder", "Sample notification title and body")
+                                : dialog.eventMode && eventTypeMode.currentIndex === 11
+                                    ? KI18n.i18nc("@info:placeholder", "Sample OSC identifier, such as 1337")
                         : KI18n.i18nc("@info:placeholder", "Optional sample for a dry run")
                 Accessible.name: placeholderText
             }

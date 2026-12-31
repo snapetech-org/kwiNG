@@ -179,6 +179,7 @@ TerminalSession::TerminalSession(TerminalSettings *settings, TerminalPresets *pr
             }
         }
         matchOutputRules(bytes);
+        matchCustomOscEvents(bytes);
         if (!privatePane() && commandTracking()) {
             const auto before = m_commands.entries();
             const QString previousLatestId = before.isEmpty() ? QString{} : before.first().toMap().value(QStringLiteral("id")).toString();
@@ -248,6 +249,7 @@ TerminalSession::TerminalSession(TerminalSettings *settings, TerminalPresets *pr
             setExitWatch(0);
         }
         if (state() != State::Running && hasArmedOutputRule()) {
+            resetCustomOscSequence();
             for (auto &rule : m_outputRules) {
                 if(state()==State::Closing&&rule.event&&rule.eventType==QStringLiteral("session-ended"))continue;
                 rule.armed = false;
@@ -585,6 +587,8 @@ bool eventWatchMatches(const QString &eventType,const QString &filter,const QReg
         if(value.toUtf8().size()>4096)return false;
         return filter.isEmpty()||regexWatchMatches(expression,value.toUtf8());
     }
+    if(eventType==QStringLiteral("custom-osc-sequence"))
+        return value.toUtf8().size()<=256&&(filter.isEmpty()||regexWatchMatches(expression,value.toUtf8()));
     if(eventType==QStringLiteral("directory-changed")){
         if(value.toUtf8().size()>4096)return false;
         return filter.isEmpty()||regexWatchMatches(expression,value.toUtf8());
@@ -713,6 +717,11 @@ bool TerminalSession::testEventOutputRule(const QString &eventType,const QString
         const auto expression=filter.isEmpty()?QRegularExpression{}:regexWatchExpression(filter);
         return eventWatchMatches(eventType,filter,expression,sample,-1);
     }
+    if(eventType==QStringLiteral("custom-osc-sequence")){
+        if(sample.isEmpty()||sample.toUtf8().size()>256)return false;
+        const auto expression=filter.isEmpty()?QRegularExpression{}:regexWatchExpression(filter);
+        return eventWatchMatches(eventType,filter,expression,sample,-1);
+    }
     if(eventType==QStringLiteral("progress-changed"))
         return (sample==QStringLiteral("appeared")||sample==QStringLiteral("disappeared"))
             &&eventWatchMatches(eventType,filter,{},sample,-1);
@@ -748,13 +757,15 @@ bool TerminalSession::addEventOutputRule(const QString &name,const QString &even
        ||((eventType==QStringLiteral("command-finished")||eventType==QStringLiteral("prompt-detected")
            ||eventType==QStringLiteral("command-started")||eventType==QStringLiteral("long-running-command"))&&!commandTracking()))return false;
     QRegularExpression expression;
-    if((eventType==QStringLiteral("directory-changed")||eventType==QStringLiteral("notification-posted"))&&!filter.isEmpty()){
+    if((eventType==QStringLiteral("directory-changed")||eventType==QStringLiteral("notification-posted")
+        ||eventType==QStringLiteral("custom-osc-sequence"))&&!filter.isEmpty()){
         expression=regexWatchExpression(filter);
         if(!expression.isValid())return false;
     }
     m_outputRules.append(OutputRule{.id=QUuid::createUuid().toString(QUuid::WithoutBraces),.name=name,
         .terms={},.pattern=filter,.expression=std::move(expression),.mode=QStringLiteral("any"),
         .eventType=eventType,.eventFilter=filter,.repeat=repeat,.event=true});
+    resetCustomOscSequence();
     resetWatchProgress();
     if(!m_ruleClock.isValid())m_ruleClock.start();
     updateLongRunningCommandWatchTimer();
@@ -789,6 +800,7 @@ bool TerminalSession::removeOutputRule(const QString &id)
 {
     if (privatePane()) return false;
     if (m_outputRules.removeIf([&](const auto &rule) { return rule.id == id; }) == 0) return false;
+    resetCustomOscSequence();
     resetWatchProgress();
     updateLongRunningCommandWatchTimer();
     updateIdleEventWatchTimer();
@@ -806,6 +818,7 @@ bool TerminalSession::armOutputRule(const QString &id, bool enabled)
                                      ||rule.eventType==QStringLiteral("command-started")||rule.eventType==QStringLiteral("long-running-command"))&&!commandTracking())return false;
             rule.armed = enabled;
             rule.lastAlert = -1;
+            resetCustomOscSequence();
             resetWatchProgress();
             updateLongRunningCommandWatchTimer();
             updateIdleEventWatchTimer();
@@ -820,6 +833,7 @@ bool TerminalSession::armOutputRule(const QString &id, bool enabled)
 void TerminalSession::clearOutputRules()
 {
     m_outputRules.clear();
+    resetCustomOscSequence();
     resetWatchProgress();
     updateLongRunningCommandWatchTimer();
     updateIdleEventWatchTimer();
@@ -970,6 +984,76 @@ void TerminalSession::updateIdleEventWatchTimer()
     }
     if(!m_outputIdleClock.isValid())m_outputIdleClock.start();
     if(!m_idleEventWatchTimer.isActive())m_idleEventWatchTimer.start();
+}
+
+void TerminalSession::matchCustomOscEvents(const QByteArray &bytes)
+{
+    const bool armed=std::any_of(m_outputRules.cbegin(),m_outputRules.cend(),[](const OutputRule &rule){
+        return rule.event&&rule.eventType==QStringLiteral("custom-osc-sequence")&&rule.armed;
+    });
+    if(!armed||privatePane()||state()!=State::Running){
+        resetCustomOscSequence();
+        return;
+    }
+
+    const auto append=[this](char byte){
+        if(m_eventOscOverflow)return;
+        if(m_eventOscSequence.size()>=4096){
+            m_eventOscOverflow=true;
+            m_eventOscSequence.clear();
+            return;
+        }
+        m_eventOscSequence.append(byte);
+    };
+    const auto finish=[this]{
+        if(!m_eventOscOverflow&&!m_eventOscSequence.isEmpty()){
+            const qsizetype separator=m_eventOscSequence.indexOf(';');
+            const QByteArray identifier=separator<0?m_eventOscSequence:m_eventOscSequence.first(separator);
+            if(!identifier.isEmpty()&&identifier.size()<=256)
+                matchEventOutputRules(QStringLiteral("custom-osc-sequence"),QString::fromLatin1(identifier));
+        }
+        m_eventOscState=EventOscState::Ground;
+        m_eventOscSequence.clear();
+        m_eventOscOverflow=false;
+    };
+
+    for(const char byte:bytes){
+        switch(m_eventOscState){
+        case EventOscState::Ground:
+            if(byte=='\x1b')m_eventOscState=EventOscState::Escape;
+            break;
+        case EventOscState::Escape:
+            if(byte==']'){
+                m_eventOscSequence.clear();
+                m_eventOscOverflow=false;
+                m_eventOscState=EventOscState::Osc;
+            }else if(byte!='\x1b')m_eventOscState=EventOscState::Ground;
+            break;
+        case EventOscState::Osc:
+            if(byte=='\a')finish();
+            else if(byte=='\x1b')m_eventOscState=EventOscState::OscEscape;
+            else append(byte);
+            break;
+        case EventOscState::OscEscape:
+            if(byte=='\\')finish();
+            else{
+                append('\x1b');
+                if(byte=='\x1b')m_eventOscState=EventOscState::OscEscape;
+                else{
+                    append(byte);
+                    m_eventOscState=EventOscState::Osc;
+                }
+            }
+            break;
+        }
+    }
+}
+
+void TerminalSession::resetCustomOscSequence()
+{
+    m_eventOscState=EventOscState::Ground;
+    m_eventOscSequence.clear();
+    m_eventOscOverflow=false;
 }
 
 void TerminalSession::setProgramMarksEnabled(bool enabled)
@@ -1577,6 +1661,7 @@ void TerminalSession::setPrivatePane(bool enabled)
             }
             setExitWatch(0);
             clearOutputRules();
+            resetCustomOscSequence();
             stopCommandTracking();
             clearCommandTimeline();
             if (terminal()) {

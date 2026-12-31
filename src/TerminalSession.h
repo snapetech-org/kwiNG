@@ -257,6 +257,8 @@ private:
     void finishRecording(bool limited);
     void matchOutputRules(const QByteArray &bytes);
     void matchEventOutputRules(const QString &eventType, const QString &value = {}, int status = -1);
+    void matchCustomOscEvents(const QByteArray &bytes);
+    void resetCustomOscSequence();
     void updateLongRunningCommandWatchTimer();
     void updateIdleEventWatchTimer();
     void updateCommandCompletionWatch(const QString &previousLatestId);
@@ -296,6 +298,10 @@ private:
     QElapsedTimer m_activeCommandClock;
     QElapsedTimer m_outputIdleClock;
     bool m_progressWasVisible{};
+    enum class EventOscState { Ground, Escape, Osc, OscEscape };
+    EventOscState m_eventOscState{EventOscState::Ground};
+    QByteArray m_eventOscSequence;
+    bool m_eventOscOverflow{};
     QTimer m_longRunningCommandWatchTimer;
     QTimer m_idleEventWatchTimer;
     bool m_commandFailureWatch{};

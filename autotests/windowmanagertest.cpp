@@ -969,6 +969,22 @@ void WindowManagerTest::workflowDialogs()
             const auto notificationRow=std::find_if(notificationSavedRows.cbegin(),notificationSavedRows.cend(),[&](const QVariant &row){return row.toMap().value(QStringLiteral("name")).toString()==notificationName;});
             QVERIFY(notificationRow!=notificationSavedRows.cend());
             QVERIFY(session->removeOutputWatchRecipe(notificationName,notificationRow->toMap().value(QStringLiteral("revision")).toString()));
+
+            const auto customName=QStringLiteral("Saved custom OSC event");
+            QVERIFY(session->saveEventWatchRecipe(customName,QStringLiteral("custom-osc-sequence"),QStringLiteral("^1337$"),false,{}));
+            QVERIFY(QMetaObject::invokeMethod(dialog,"refreshRecipes"));
+            const auto customRows=dialog->property("recipes").toList();
+            auto customIndex=-1;
+            for(qsizetype i=0;i<customRows.size();++i)if(customRows.at(i).toMap().value(QStringLiteral("name")).toString()==customName)customIndex=int(i);
+            QVERIFY(customIndex>=0);
+            QVERIFY(QMetaObject::invokeMethod(dialog,"loadRecipe",Q_ARG(int,customIndex)));
+            QCOMPARE(watchType->property("currentIndex").toInt(),2);
+            QCOMPARE(eventType->property("currentIndex").toInt(),11);
+            QCOMPARE(editor->property("text").toString(),QStringLiteral("^1337$"));
+            const auto customSavedRows=session->outputWatchRecipes();
+            const auto customRow=std::find_if(customSavedRows.cbegin(),customSavedRows.cend(),[&](const QVariant &row){return row.toMap().value(QStringLiteral("name")).toString()==customName;});
+            QVERIFY(customRow!=customSavedRows.cend());
+            QVERIFY(session->removeOutputWatchRecipe(customName,customRow->toMap().value(QStringLiteral("revision")).toString()));
         }
         if (item.first == QLatin1String("consoleToolsAction")) {
             const auto name=QStringLiteral("Test framing");

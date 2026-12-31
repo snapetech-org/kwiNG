@@ -4584,6 +4584,8 @@ void TabModelTest::eventOutputWatches()
     QVERIFY(!session->validEventOutputFilter(QStringLiteral("progress-changed"),QStringLiteral("started")));
     QVERIFY(session->validEventOutputFilter(QStringLiteral("notification-posted"),QStringLiteral("Build.*ready")));
     QVERIFY(!session->validEventOutputFilter(QStringLiteral("notification-posted"),QStringLiteral("(")));
+    QVERIFY(session->validEventOutputFilter(QStringLiteral("custom-osc-sequence"),QStringLiteral("^1337$")));
+    QVERIFY(!session->validEventOutputFilter(QStringLiteral("custom-osc-sequence"),QStringLiteral("(")));
     QVERIFY(session->testEventOutputRule(QStringLiteral("prompt-detected"),QString{},QString{}));
     QVERIFY(session->testEventOutputRule(QStringLiteral("command-started"),QString{},QString{}));
     QVERIFY(session->testEventOutputRule(QStringLiteral("long-running-command"),QStringLiteral("3"),QStringLiteral("4")));
@@ -4593,6 +4595,7 @@ void TabModelTest::eventOutputWatches()
     QVERIFY(session->testEventOutputRule(QStringLiteral("progress-changed"),QStringLiteral("appeared"),QStringLiteral("appeared")));
     QVERIFY(!session->testEventOutputRule(QStringLiteral("progress-changed"),QStringLiteral("disappeared"),QStringLiteral("appeared")));
     QVERIFY(session->testEventOutputRule(QStringLiteral("notification-posted"),QStringLiteral("ready"),QStringLiteral("Build ready")));
+    QVERIFY(session->testEventOutputRule(QStringLiteral("custom-osc-sequence"),QStringLiteral("^1337$"),QStringLiteral("1337")));
     QVERIFY(session->testEventOutputRule(QStringLiteral("command-finished"),QStringLiteral("failure"),QStringLiteral("3")));
     QVERIFY(!session->testEventOutputRule(QStringLiteral("command-finished"),QStringLiteral("failure"),QStringLiteral("0")));
     QVERIFY(session->testEventOutputRule(QStringLiteral("command-finished"),QStringLiteral("3"),QStringLiteral("3")));
@@ -4699,14 +4702,26 @@ void TabModelTest::eventOutputWatches()
     QCOMPARE(findRule(QStringLiteral("Progress disappeared")).value(QStringLiteral("alerts")).toInt(),1);
     QVERIFY(!findRule(QStringLiteral("Progress disappeared")).value(QStringLiteral("armed")).toBool());
     QVERIFY(session->saveEventWatchRecipe(QStringLiteral("Progress event recipe"),QStringLiteral("progress-changed"),QStringLiteral("either"),false,{}));
+    QVERIFY(session->saveEventWatchRecipe(QStringLiteral("Custom OSC recipe"),QStringLiteral("custom-osc-sequence"),QStringLiteral("^1337$"),false,{}));
+    QVERIFY(session->addEventOutputRule(QStringLiteral("Custom OSC event"),QStringLiteral("custom-osc-sequence"),QStringLiteral("^1337$"),false));
+    session->feed(QByteArray("\x1b]1337;ReportCellSize"));
+    QCOMPARE(findRule(QStringLiteral("Custom OSC event")).value(QStringLiteral("alerts")).toInt(),0);
+    session->feed(QByteArray("\x1b\\"));
+    QCOMPARE(findRule(QStringLiteral("Custom OSC event")).value(QStringLiteral("alerts")).toInt(),1);
+    QVERIFY(!findRule(QStringLiteral("Custom OSC event")).value(QStringLiteral("armed")).toBool());
 
     QVERIFY(session->removeOutputWatchRecipe(bellRecipeName,bellRevision));
     for(const auto &entry:session->outputWatchRecipes())if(entry.toMap().value(QStringLiteral("name")).toString()==QStringLiteral("Directory event recipe"))
         QVERIFY(session->removeOutputWatchRecipe(QStringLiteral("Directory event recipe"),entry.toMap().value(QStringLiteral("revision")).toString()));
-    for(const auto &name:QStringList{QStringLiteral("Notification event recipe"),QStringLiteral("Progress event recipe")})
+    for(const auto &name:QStringList{QStringLiteral("Notification event recipe"),QStringLiteral("Progress event recipe"),QStringLiteral("Custom OSC recipe")})
         for(const auto &entry:session->outputWatchRecipes())if(entry.toMap().value(QStringLiteral("name")).toString()==name)
             QVERIFY(session->removeOutputWatchRecipe(name,entry.toMap().value(QStringLiteral("revision")).toString()));
+    QVERIFY(session->addEventOutputRule(QStringLiteral("Private custom OSC"),QStringLiteral("custom-osc-sequence"),QStringLiteral("^1337$"),true));
+    session->feed(QByteArray("\x1b]1337;pending"));
+    const int alertsBeforePrivacy=eventAlerts.size();
     session->setPrivatePane(true);
+    session->feed(QByteArray("secret\x07"));
+    QCOMPARE(eventAlerts.size(),alertsBeforePrivacy);
     QVERIFY(session->outputRules().isEmpty());
     QVERIFY(!session->saveEventWatchRecipe(QStringLiteral("Private event"),QStringLiteral("bell"),QString{},false,{}));
     model.closeAll(true);
