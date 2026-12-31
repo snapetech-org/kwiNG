@@ -48,6 +48,7 @@ class TabModel final : public QAbstractListModel
     Q_PROPERTY(int currentIndex READ currentIndex WRITE setCurrentIndex NOTIFY currentIndexChanged)
     Q_PROPERTY(Kwi::TerminalTab *currentTab READ currentTab NOTIFY currentIndexChanged)
     Q_PROPERTY(Kwi::TerminalSession *currentSession READ currentSession NOTIFY currentSessionChanged)
+    Q_PROPERTY(QVariantList activePeerShortcuts READ activePeerShortcuts NOTIFY workgroupChanged)
 
 public:
     enum Roles {
@@ -91,6 +92,7 @@ public:
     Q_INVOKABLE bool saveWorkgroupRecipe(const QString &name, const QVariantList &sessions, const QString &revision);
     Q_INVOKABLE bool removeWorkgroupRecipe(const QString &name, const QString &revision);
     [[nodiscard]] Q_INVOKABLE QString activeWorkgroup(Kwi::TerminalSession *session) const;
+    [[nodiscard]] QVariantList activePeerShortcuts() const;
     Q_INVOKABLE bool enterWorkgroup(Kwi::TerminalSession *session, const QString &name);
     Q_INVOKABLE bool exitWorkgroup(Kwi::TerminalSession *session);
     Q_INVOKABLE bool saveSnippet(const QString &name, const QString &text, const QString &group = {}, const QStringList &tags = {});
@@ -323,9 +325,14 @@ private:
     std::unique_ptr<QLockFile> m_recoveryLock{};
     std::optional<CloseRequest> m_pendingClose;
     struct ActiveWorkgroup {
+        struct PeerShortcut {
+            QPointer<TerminalSession> session{};
+            QString sequence;
+        };
         QPointer<TerminalSession> main{};
         QString name;
         QList<QPointer<TerminalSession>> companions{};
+        QList<PeerShortcut> peerShortcuts{};
     };
     QList<ActiveWorkgroup> m_workgroups;
     quint64 m_closeRequestSerial{0};

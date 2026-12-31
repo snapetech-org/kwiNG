@@ -9,6 +9,7 @@
 #include <QLockFile>
 #include <QSet>
 #include <QColor>
+#include <QKeySequence>
 #include <memory>
 #include <KLocalizedString>
 #include <QFile>
@@ -204,6 +205,7 @@ std::optional<QJsonObject> workgroupRecipe(const QString &value)
     static const QSet<QString> kinds{QStringLiteral("peer"), QStringLiteral("split"), QStringLiteral("tab")};
     QSet<QString> ids;
     QSet<QString> names;
+    QSet<QString> shortcuts;
     QSet<QString> splitTargets{QStringLiteral("main")};
     for (const auto &entryValue : sessions) {
         if (!entryValue.isObject()) return std::nullopt;
@@ -213,20 +215,40 @@ std::optional<QJsonObject> workgroupRecipe(const QString &value)
         const auto name = entry.value(QStringLiteral("name")).toString();
         const auto command = entry.value(QStringLiteral("command")).toString();
         const auto presetName = entry.value(QStringLiteral("presetName"));
+        const auto shortcut = entry.value(QStringLiteral("shortcut"));
         if (!kinds.contains(kind) || !idPattern.match(id).hasMatch() || ids.contains(id)
             || !validName(name) || name.size() > 48 || names.contains(name.toCaseFolded())
             || !entry.value(QStringLiteral("command")).isString() || command.toUtf8().size() > 1024
             || !validText(command)
             || (entry.contains(QStringLiteral("presetName"))
-                && (!presetName.isString() || presetName.toString().size() > 128 || !validText(presetName.toString())))) return std::nullopt;
+                && (!presetName.isString() || presetName.toString().size() > 128 || !validText(presetName.toString())))
+            || (entry.contains(QStringLiteral("shortcut"))
+                && (kind != QLatin1String("peer") || !shortcut.isString() || shortcut.toString().size() > 64
+                    || !validText(shortcut.toString()) || shortcut.toString().isEmpty()))) return std::nullopt;
+
+        if (entry.contains(QStringLiteral("shortcut"))) {
+            const QString text = shortcut.toString();
+            const QKeySequence sequence = QKeySequence::fromString(text, QKeySequence::PortableText);
+            const QString canonical = sequence.toString(QKeySequence::PortableText);
+            if (sequence.count() != 1 || canonical.isEmpty() || canonical.compare(text, Qt::CaseInsensitive) != 0) return std::nullopt;
+            const auto modifiers = sequence[0].keyboardModifiers();
+            const int chordModifiers = int(modifiers.testFlag(Qt::ControlModifier))
+                + int(modifiers.testFlag(Qt::AltModifier)) + int(modifiers.testFlag(Qt::MetaModifier))
+                + int(modifiers.testFlag(Qt::ShiftModifier));
+            const QString shortcutKey = canonical.toCaseFolded();
+            if (chordModifiers < 2 || shortcuts.contains(shortcutKey)) return std::nullopt;
+            shortcuts.insert(shortcutKey);
+        }
 
         if (kind == QLatin1String("peer") || kind == QLatin1String("tab")) {
-            if (entry.size() != 4 + (entry.contains(QStringLiteral("presetName")) ? 1 : 0)) return std::nullopt;
+            if (entry.size() != 4 + (entry.contains(QStringLiteral("presetName")) ? 1 : 0)
+                + (entry.contains(QStringLiteral("shortcut")) ? 1 : 0)) return std::nullopt;
         } else {
             const auto parentId = entry.value(QStringLiteral("parentId")).toString();
             const auto side = entry.value(QStringLiteral("side")).toString();
             const auto ratio = entry.value(QStringLiteral("ratio"));
-            if (entry.size() != 7 + (entry.contains(QStringLiteral("presetName")) ? 1 : 0) || !splitTargets.contains(parentId)
+            if (entry.size() != 7 + (entry.contains(QStringLiteral("presetName")) ? 1 : 0)
+                + (entry.contains(QStringLiteral("shortcut")) ? 1 : 0) || !splitTargets.contains(parentId)
                 || (side != QLatin1String("left") && side != QLatin1String("right")
                     && side != QLatin1String("top") && side != QLatin1String("bottom"))
                 || !ratio.isDouble() || ratio.toDouble() < 0.1 || ratio.toDouble() > 0.9) return std::nullopt;

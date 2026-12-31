@@ -50,6 +50,7 @@ Controls.Dialog {
                 name: item.name,
                 command: item.command,
                 presetName: item.presetName ?? "",
+                shortcut: item.shortcut ?? "",
                 parentId: item.parentId ?? "main",
                 side: item.side ?? "right",
                 ratio: item.ratio ?? 0.5
@@ -68,6 +69,7 @@ Controls.Dialog {
                 : KI18n.i18nc("@item:inlistbox", "Tab %1", index),
             command: "",
             presetName: "",
+            shortcut: "",
             parentId: "main",
             side: "right",
             ratio: 0.5
@@ -108,6 +110,7 @@ Controls.Dialog {
                 return
             }
             const entry = { kind: item.kind, id: item.sessionId, name: item.name, command: item.command, presetName: item.presetName }
+            if (item.kind === "peer" && item.shortcut.length > 0) entry.shortcut = item.shortcut
             if (item.kind === "split") {
                 entry.parentId = item.parentId
                 entry.side = item.side
@@ -116,7 +119,7 @@ Controls.Dialog {
             entries.push(entry)
         }
         if (!sessionModel.saveWorkgroupRecipe(nameField.text.trim(), entries, selectedRevision)) {
-            statusText = KI18n.i18nc("@info", "The definition is invalid or changed elsewhere. Review the name, parent sessions, and split settings.")
+            statusText = KI18n.i18nc("@info", "The definition is invalid or changed elsewhere. Review peer shortcuts, session names, parent sessions, and split settings.")
             refreshRecipes()
             return
         }
@@ -232,6 +235,7 @@ Controls.Dialog {
                         required property string name
                         required property string command
                         required property string presetName
+                        required property string shortcut
                         required property string parentId
                         required property string side
                         required property real ratio
@@ -271,6 +275,15 @@ Controls.Dialog {
                                 currentIndex: Math.max(0, indexOfValue(sessionFrame.presetName))
                                 Accessible.name: KI18n.i18nc("@label", "Terminal preset for this companion")
                                 onActivated: sessions.setProperty(sessionFrame.index, "presetName", currentValue)
+                            }
+                            Controls.TextField {
+                                visible: sessionFrame.kind === "peer"
+                                Layout.fillWidth: true
+                                text: sessionFrame.shortcut
+                                maximumLength: 64
+                                placeholderText: KI18n.i18nc("@label", "Peer shortcut (optional, for example Ctrl+Alt+R)")
+                                Accessible.name: KI18n.i18nc("@label", "Optional shortcut for this peer")
+                                onEditingFinished: sessions.setProperty(sessionFrame.index, "shortcut", text.trim())
                             }
                             RowLayout {
                                 visible: sessionFrame.kind === "split"

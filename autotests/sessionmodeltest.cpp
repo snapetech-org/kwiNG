@@ -729,7 +729,7 @@ void TabModelTest::workgroupLifecycle()
     const QVariantList entries{
         QVariantMap{{QStringLiteral("kind"), QStringLiteral("peer")}, {QStringLiteral("id"), QStringLiteral("review")},
             {QStringLiteral("name"), QStringLiteral("Review")}, {QStringLiteral("command"), QStringLiteral("sleep 30")},
-            {QStringLiteral("presetName"), companionPreset->name}},
+            {QStringLiteral("presetName"), companionPreset->name}, {QStringLiteral("shortcut"), QStringLiteral("Ctrl+Alt+R")}},
         QVariantMap{{QStringLiteral("kind"), QStringLiteral("split")}, {QStringLiteral("id"), QStringLiteral("diff")},
             {QStringLiteral("name"), QStringLiteral("Diff")}, {QStringLiteral("command"), QStringLiteral("sleep 30")},
             {QStringLiteral("parentId"), QStringLiteral("main")}, {QStringLiteral("side"), QStringLiteral("right")},
@@ -742,6 +742,16 @@ void TabModelTest::workgroupLifecycle()
         {QStringLiteral("parentId"), QStringLiteral("missing")}, {QStringLiteral("side"), QStringLiteral("right")},
         {QStringLiteral("ratio"), 0.35}};
     QVERIFY(!model.saveWorkgroupRecipe(name + QStringLiteral(" invalid"), invalidEntries, {}));
+    auto duplicateShortcuts = entries;
+    duplicateShortcuts.append(QVariantMap{{QStringLiteral("kind"), QStringLiteral("peer")}, {QStringLiteral("id"), QStringLiteral("logs")},
+        {QStringLiteral("name"), QStringLiteral("Logs")}, {QStringLiteral("command"), QStringLiteral("sleep 30")},
+        {QStringLiteral("shortcut"), QStringLiteral("Ctrl+Alt+R")}});
+    QVERIFY(!model.saveWorkgroupRecipe(name + QStringLiteral(" duplicate shortcut"), duplicateShortcuts, {}));
+    auto unsafeShortcut = entries;
+    auto unsafeShortcutPeer = unsafeShortcut.first().toMap();
+    unsafeShortcutPeer.insert(QStringLiteral("shortcut"), QStringLiteral("Alt+R"));
+    unsafeShortcut[0] = unsafeShortcutPeer;
+    QVERIFY(!model.saveWorkgroupRecipe(name + QStringLiteral(" single modifier"), unsafeShortcut, {}));
     QVERIFY(model.saveWorkgroupRecipe(name, entries, {}));
     auto recipes = model.workgroupRecipes();
     const auto recipe = std::find_if(recipes.cbegin(), recipes.cend(), [&](const QVariant &row) {
@@ -761,6 +771,10 @@ void TabModelTest::workgroupLifecycle()
     QCOMPARE(model.activeWorkgroup(peer), name);
     QCOMPARE(peer->currentPresetName(), companionPresetName);
     QCOMPARE(mainTab->currentSession(), main);
+    const auto activePeerShortcuts = model.activePeerShortcuts();
+    QCOMPARE(activePeerShortcuts.size(), 1);
+    QCOMPARE(activePeerShortcuts.first().toMap().value(QStringLiteral("session")).value<TerminalSession *>(), peer);
+    QCOMPARE(activePeerShortcuts.first().toMap().value(QStringLiteral("sequence")).toString(), QStringLiteral("Ctrl+Alt+R"));
     QVERIFY(mainTab->cyclePeer());
     QCOMPARE(mainTab->currentSession(), peer);
     QVERIFY(mainTab->cyclePeer(true));
@@ -774,6 +788,7 @@ void TabModelTest::workgroupLifecycle()
     QCOMPARE(model.count(), 1);
     QCOMPARE(model.sessionSnapshot().size(), 1);
     QCOMPARE(model.currentSession(), main);
+    QCOMPARE(model.activePeerShortcuts().size(), 0);
     QCOMPARE(mainTab->paneCount(), 1);
     QCOMPARE(mainTab->allSessions(), QList<TerminalSession *>({main}));
     QVERIFY(model.activeWorkgroup(main).isEmpty());

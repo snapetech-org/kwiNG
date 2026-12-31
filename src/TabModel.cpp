@@ -907,6 +907,21 @@ QString TabModel::activeWorkgroup(TerminalSession *session) const
     return {};
 }
 
+QVariantList TabModel::activePeerShortcuts() const
+{
+    QVariantList result;
+    for (const auto &workgroup : m_workgroups) {
+        for (const auto &shortcut : workgroup.peerShortcuts) {
+            if (!shortcut.session || !std::ranges::contains(workgroup.companions, shortcut.session)) continue;
+            result.append(QVariantMap{
+                {QStringLiteral("session"), QVariant::fromValue(shortcut.session.data())},
+                {QStringLiteral("sequence"), shortcut.sequence},
+            });
+        }
+    }
+    return result;
+}
+
 QVariantList TabModel::snippets() const
 {
     return WorkflowStore::entries(WorkflowStore::Kind::Snippets);
@@ -2163,6 +2178,7 @@ bool TabModel::enterWorkgroup(TerminalSession *session, const QString &name)
         const auto title = entry.value(QStringLiteral("name")).toString();
         const auto command = entry.value(QStringLiteral("command")).toString();
         const auto companionPresetName = entry.value(QStringLiteral("presetName")).toString();
+        const auto peerShortcut = entry.value(QStringLiteral("shortcut")).toString();
         LaunchRequest request;
         if (session->hasSshInfo()) {
             request.command = WorkflowStore::workgroupSshCommand(remoteDestination, session->sshPort(), remoteDirectory, command);
@@ -2216,6 +2232,8 @@ bool TabModel::enterWorkgroup(TerminalSession *session, const QString &name)
         }
         handles.insert(id, created);
         m_workgroups.last().companions.append(created);
+        if (kind == QLatin1String("peer") && !peerShortcut.isEmpty())
+            m_workgroups.last().peerShortcuts.append({created, peerShortcut});
     }
 
     if (auto *mainTab = tabForSession(session)) {

@@ -1454,6 +1454,29 @@ Kirigami.AbstractApplicationWindow {
         returnFocusOnClose: true
     }
 
+    Instantiator {
+        model: root.sessionModel.activePeerShortcuts
+
+        delegate: Shortcut {
+            required property var modelData
+
+            sequence: modelData.sequence
+            context: Qt.WindowShortcut
+            enabled: root.terminalActionsEnabled
+                && root.sessionModel.tabForSession(modelData.session) === root.sessionModel.currentTab
+
+            onActivated: {
+                const tab = root.sessionModel.tabForSession(modelData.session)
+                if (tab && tab === root.sessionModel.currentTab) {
+                    tab.setCurrentSession(modelData.session)
+                    root.focusTerminal()
+                }
+            }
+            onActivatedAmbiguously: root.showPassiveNotification(
+                KI18n.i18nc("@info", "This Workgroup shortcut conflicts with another active shortcut."))
+        }
+    }
+
 
     DialogLoader {
         id: consoleToolsDialog
