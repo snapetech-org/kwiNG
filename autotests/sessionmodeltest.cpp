@@ -1134,6 +1134,14 @@ void TabModelTest::outputRulePrivacyAndCooldown()
     QVERIFY(!session->validOutputWatchAction(QStringLiteral("set-tab-color"),QStringLiteral("blue"),{}));
     QVERIFY(session->validOutputWatchAction(QStringLiteral("review-send-text"),QStringLiteral("retry --code {1}"),{}));
     QVERIFY(!session->validOutputWatchAction(QStringLiteral("review-send-text"),{},{}));
+    QVERIFY(session->validOutputWatchAction(QStringLiteral("make-hyperlink"),QStringLiteral("https://errors.example/build/{1}"),{}));
+    QVERIFY(!session->validOutputWatchAction(QStringLiteral("make-hyperlink"),QStringLiteral("file:///tmp/{1}"),{}));
+    QVERIFY(!session->validOutputWatchAction(QStringLiteral("make-hyperlink"),QStringLiteral("https://errors.example/{10}"),{}));
+    QVERIFY(!session->validOutputWatchAction(QStringLiteral("make-hyperlink"),QStringLiteral("https://user:secret@errors.example/{1}"),{}));
+    QVERIFY(!session->addConfiguredComposedOutputRule(QStringLiteral("Invalid composed hyperlink"),{QStringLiteral("build")},
+        QStringLiteral("any"),false,QStringLiteral("make-hyperlink"),QStringLiteral("https://errors.example/{0}"),{},false));
+    QVERIFY(!session->addConfiguredEventOutputRule(QStringLiteral("Invalid event hyperlink"),QStringLiteral("bell"),{},false,
+        QStringLiteral("make-hyperlink"),QStringLiteral("https://errors.example/{0}"),{},false));
     QVERIFY(!session->validOutputWatchAction(QStringLiteral("set-variable"),QStringLiteral("x"),QStringLiteral("bad name")));
     QVERIFY(session->saveConfiguredRegexWatchRecipe(QStringLiteral("Build status"),actionPattern,false,
         QStringLiteral("set-status"),QStringLiteral("Failure {1}"),{},true,{}));
@@ -1181,6 +1189,16 @@ void TabModelTest::outputRulePrivacyAndCooldown()
     QCOMPARE(highlightRecipe->toMap().value(QStringLiteral("action")).toMap().value(QStringLiteral("type")).toString(),QStringLiteral("highlight-text"));
     QVERIFY(session->removeOutputWatchRecipe(QStringLiteral("Highlight build match"),
         highlightRecipe->toMap().value(QStringLiteral("revision")).toString()));
+    QVERIFY(session->saveConfiguredRegexWatchRecipe(QStringLiteral("Link build match"),actionPattern,false,
+        QStringLiteral("make-hyperlink"),QStringLiteral("https://errors.example/build/{1}"),{},false,{}));
+    const auto hyperlinkRecipes=session->outputWatchRecipes();
+    const auto hyperlinkRecipe=std::find_if(hyperlinkRecipes.cbegin(),hyperlinkRecipes.cend(),
+        [](const QVariant &entry){return entry.toMap().value(QStringLiteral("name")).toString()==QStringLiteral("Link build match");});
+    QVERIFY(hyperlinkRecipe!=hyperlinkRecipes.cend());
+    QCOMPARE(hyperlinkRecipe->toMap().value(QStringLiteral("action")).toMap().value(QStringLiteral("type")).toString(),
+        QStringLiteral("make-hyperlink"));
+    QVERIFY(session->removeOutputWatchRecipe(QStringLiteral("Link build match"),
+        hyperlinkRecipe->toMap().value(QStringLiteral("revision")).toString()));
     QVERIFY(session->saveConfiguredRegexWatchRecipe(QStringLiteral("Instant job recipe"),actionPattern,true,
         QStringLiteral("notify"),{}, {},false,{},true,QStringLiteral("cmake")));
     const auto instantRecipes=session->outputWatchRecipes();
@@ -1210,6 +1228,8 @@ void TabModelTest::outputRulePrivacyAndCooldown()
         QStringLiteral("highlight-text"),QStringLiteral("#ffd166"),{},false));
     QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Highlight matched line"),actionPattern,false,
         QStringLiteral("highlight-line"),QStringLiteral("#75c9ff"),{},false));
+    QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Link matched line"),actionPattern,false,
+        QStringLiteral("make-hyperlink"),QStringLiteral("https://errors.example/build/{1}"),{},false));
     session->feed("build error: 503\x1b[31m\r\n");
     QCOMPARE(session->title(),QStringLiteral("Build 503"));
     QCOMPARE(session->outputWatchTitle(),QStringLiteral("Build 503"));
@@ -1223,8 +1243,10 @@ void TabModelTest::outputRulePrivacyAndCooldown()
     QCOMPARE(session->outputWatchDrafts().size(),1);
     QCOMPARE(session->outputWatchDrafts().first().toMap().value(QStringLiteral("text")).toString(),QStringLiteral("retry --code 503"));
     QCOMPARE(session->outputWatchHighlightCount(),2);
+    QCOMPARE(session->outputWatchLinkCount(),1);
     GhosttyQt::Frame highlightFrame;
     QVERIFY(session->snapshot(highlightFrame));
+    QVERIFY(!session->outputWatchLinkRegions(highlightFrame).isEmpty());
     const auto highlights=session->outputWatchHighlightRegions(highlightFrame);
     QCOMPARE(highlights.size(),2);
     QVERIFY(!highlights.at(0).cells.isEmpty());
@@ -1248,6 +1270,9 @@ void TabModelTest::outputRulePrivacyAndCooldown()
     }
     const auto wrappedHighlights=session->outputWatchHighlightRegions(wrappedHighlightFrame);
     QCOMPARE(wrappedHighlights.size(),2);
+    const auto wrappedLinks=session->outputWatchLinkRegions(wrappedHighlightFrame);
+    QCOMPARE(wrappedLinks.size(),1);
+    QCOMPARE(wrappedLinks.first().url,QUrl(QStringLiteral("https://errors.example/build/503")));
     const auto regionArea=[](const QRegion &region){
         int area=0;
         for(const auto &rect:region)area+=rect.width()*rect.height();
@@ -1255,6 +1280,7 @@ void TabModelTest::outputRulePrivacyAndCooldown()
     };
     QCOMPARE(regionArea(wrappedHighlights.at(0).cells),16);
     QCOMPARE(regionArea(wrappedHighlights.at(1).cells),wrappedLine.size());
+    QCOMPARE(regionArea(wrappedLinks.first().cells),QStringLiteral("build error: 503").size());
     QVERIFY(session->removeOutputWatchDraft(session->outputWatchDrafts().first().toMap().value(QStringLiteral("id")).toString()));
     QVERIFY(session->outputWatchDrafts().isEmpty());
     tab->setTabColor(QStringLiteral("#667788"));
@@ -1461,6 +1487,7 @@ void TabModelTest::outputRulePrivacyAndCooldown()
     session->feed(QByteArray("SECRET\r\n"));
     QCOMPARE(session->outputWatchDrafts().size(),1);
     QCOMPARE(session->outputWatchHighlightCount(),1);
+    QVERIFY(session->outputWatchLinkCount() > 0);
     QVERIFY(session->removeOutputWatchRecipe(QStringLiteral("Directory recipe"),eventRecipe->toMap().value(QStringLiteral("revision")).toString()));
     session->setPrivatePane(true);
     QCOMPARE(tab->tabColor(),QStringLiteral("#114488"));
@@ -1469,6 +1496,7 @@ void TabModelTest::outputRulePrivacyAndCooldown()
     QVERIFY(session->outputWatchCaptures().isEmpty());
     QVERIFY(session->outputWatchDrafts().isEmpty());
     QCOMPARE(session->outputWatchHighlightCount(),0);
+    QCOMPARE(session->outputWatchLinkCount(),0);
     QCOMPARE(tabColorResetSpy.count(),1);
     session->setPrivatePane(false);
     for(const auto &entry:session->outputRules())session->removeOutputRule(entry.toMap().value(QStringLiteral("id")).toString());

@@ -21,6 +21,7 @@
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <QStandardPaths>
+#include <QUrl>
 #include <algorithm>
 #include <optional>
 #if defined(Q_OS_LINUX) || defined(Q_OS_MACOS)
@@ -85,7 +86,8 @@ std::optional<QJsonObject> watchRecipe(const QString &value)
             return std::nullopt;
         }
         const auto actionType = action.value(QStringLiteral("type")).toString();
-        if ((actionType == QStringLiteral("highlight-text") || actionType == QStringLiteral("highlight-line"))
+        if ((actionType == QStringLiteral("highlight-text") || actionType == QStringLiteral("highlight-line")
+                || actionType == QStringLiteral("make-hyperlink"))
             && object.value(QStringLiteral("matchType")).toString() != QStringLiteral("regex")) return std::nullopt;
         if (actionType == QStringLiteral("capture-output")
             && object.value(QStringLiteral("matchType")).toString() != QStringLiteral("regex")
@@ -1253,6 +1255,17 @@ bool validWatchAction(const QString &action,const QString &valueTemplate,const Q
         static const QRegularExpression color(QStringLiteral(R"(\A#[a-fA-F0-9]{6}\z)"));
         return variableName.isEmpty()&&color.match(valueTemplate).hasMatch()&&QColor(valueTemplate).isValid();
     }
+    if(action==QStringLiteral("make-hyperlink")){
+        if(variableName.size()||valueTemplate.isEmpty())return false;
+        auto sample=valueTemplate;
+        static const QRegularExpression captureToken(QStringLiteral(R"(\{[0-9]\})"));
+        sample.replace(captureToken,QStringLiteral("capture"));
+        if(sample.contains(QLatin1Char('{'))||sample.contains(QLatin1Char('}')))return false;
+        const QUrl url(sample,QUrl::StrictMode);
+        const auto scheme=url.scheme().toLower();
+        return url.isValid()&&(scheme==QLatin1String("http")||scheme==QLatin1String("https"))
+            &&!url.host().isEmpty()&&url.userInfo().isEmpty();
+    }
     if(action==QStringLiteral("review-send-text"))return !valueTemplate.isEmpty()&&variableName.isEmpty();
     if(action==QStringLiteral("set-title")||action==QStringLiteral("set-status"))
         return !valueTemplate.isEmpty()&&variableName.isEmpty();
@@ -1301,6 +1314,7 @@ bool saveComposedWatchRecipe(const QString &name,const QStringList &phrases,cons
     const QString &action,const QString &valueTemplate,const QString &variableName,bool stopProcessing,const QString &revision)
 {
     if(!validWatchConditions(phrases,mode)||action==QStringLiteral("capture-output")
+       ||action==QStringLiteral("make-hyperlink")
        ||action==QStringLiteral("highlight-text")||action==QStringLiteral("highlight-line"))return false;
     if(!validWatchAction(action,valueTemplate,variableName))return false;
     const QJsonObject actionObject{{QStringLiteral("type"),action},{QStringLiteral("valueTemplate"),valueTemplate},
@@ -1344,6 +1358,7 @@ bool saveEventWatchRecipe(const QString &name,const QString &eventType,const QSt
 {
     if(!validWatchEvent(eventType,eventFilter)||!validWatchAction(action,valueTemplate,variableName)
        ||action==QStringLiteral("highlight-text")||action==QStringLiteral("highlight-line")
+       ||action==QStringLiteral("make-hyperlink")
        ||(eventType==QStringLiteral("session-ended")&&action!=QStringLiteral("notify")))return false;
     const QJsonObject actionObject{{QStringLiteral("type"),action},{QStringLiteral("valueTemplate"),valueTemplate},
         {QStringLiteral("variableName"),variableName},{QStringLiteral("stopProcessing"),stopProcessing}};

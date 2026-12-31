@@ -1298,7 +1298,7 @@ void WindowManagerTest::workflowDialogs()
         if(item.first==QLatin1String("outputWatchesAction")){
             auto *watchAction=dialog->findChild<QObject *>(QStringLiteral("outputWatchAction"));
             QVERIFY(watchAction);
-            QCOMPARE(watchAction->property("count").toInt(),11);
+            QCOMPARE(watchAction->property("count").toInt(),12);
             auto *watchType=dialog->findChild<QObject *>(QStringLiteral("outputWatchType"));
             QVERIFY(watchType);
             QCOMPARE(watchType->property("count").toInt(),3);
@@ -1317,6 +1317,7 @@ void WindowManagerTest::workflowDialogs()
             QVERIFY(dialog->findChild<QObject *>(QStringLiteral("outputWatchReviewedTextConfirmation")));
             QVERIFY(dialog->findChild<QObject *>(QStringLiteral("outputWatchClearTabColor")));
             QVERIFY(dialog->findChild<QObject *>(QStringLiteral("outputWatchClearHighlights")));
+            QVERIFY(dialog->findChild<QObject *>(QStringLiteral("outputWatchClearLinks")));
             QVERIFY(dialog->findChild<QObject *>(QStringLiteral("outputWatchReviewCaptureExport")));
             auto *captureReviewDialog=dialog->findChild<QObject *>(QStringLiteral("outputWatchCaptureExportReview"));
             QVERIFY(captureReviewDialog);

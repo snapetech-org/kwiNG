@@ -13,10 +13,12 @@
 #include <QObject>
 #include <QPointer>
 #include <QProcess>
+#include <QRegion>
 #include <QSize>
 #include <QString>
 #include <QStringList>
 #include <QTimer>
+#include <QUrl>
 #include <QVariantMap>
 #include <QVector>
 #include <QtQmlIntegration/qqmlintegration.h>
@@ -126,6 +128,7 @@ class KWI_TERMINAL_EXPORT Session : public QObject
      */
     Q_PROPERTY(int exitCode READ exitCode NOTIFY exitStatusChanged)
     Q_PROPERTY(int outputWatchHighlightCount READ outputWatchHighlightCount NOTIFY outputWatchHighlightsChanged)
+    Q_PROPERTY(int outputWatchLinkCount READ outputWatchLinkCount NOTIFY outputWatchLinksChanged)
     /*!
      * \qmlproperty string Session::errorString
      * \readonly
@@ -349,6 +352,11 @@ public:
         bool wholeLine{};
     };
 
+    struct OutputWatchLinkRegion {
+        QRegion cells;
+        QUrl url;
+    };
+
     enum class State {
         NotStarted,
         Starting,
@@ -530,6 +538,10 @@ public:
     Q_INVOKABLE void clearOutputWatchHighlights();
     [[nodiscard]] int outputWatchHighlightCount() const { return m_outputWatchHighlights.size(); }
     [[nodiscard]] QVector<GhosttyQt::CellHighlight> outputWatchHighlightRegions(const GhosttyQt::Frame &frame) const;
+    bool addOutputWatchLink(const QString &text, const QUrl &url);
+    Q_INVOKABLE void clearOutputWatchLinks();
+    [[nodiscard]] int outputWatchLinkCount() const { return m_outputWatchLinks.size(); }
+    [[nodiscard]] QVector<OutputWatchLinkRegion> outputWatchLinkRegions(const GhosttyQt::Frame &frame) const;
     [[nodiscard]] quint64 createProgramMark();
     [[nodiscard]] GhosttyQt::Terminal *terminal() const;
     void setSixelScrollsRight(bool enabled);
@@ -616,6 +628,7 @@ Q_SIGNALS:
     void notificationRequested(const QString &title, const QString &body);
     void gridSizeChanged();
     void outputWatchHighlightsChanged();
+    void outputWatchLinksChanged();
 
 private:
     friend class TerminalView;
@@ -634,6 +647,11 @@ private:
     SessionEvents m_events;
     std::unique_ptr<GhosttyQt::Terminal> m_terminal;
     QList<OutputWatchHighlight> m_outputWatchHighlights;
+    struct OutputWatchLink {
+        QString text;
+        QUrl url;
+    };
+    QList<OutputWatchLink> m_outputWatchLinks;
     PtyProcess m_process;
     std::unique_ptr<SshMetadataResolver> m_sshMetadata;
     QString m_executable;

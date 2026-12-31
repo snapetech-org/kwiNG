@@ -886,6 +886,77 @@ QVector<GhosttyQt::CellHighlight> Session::outputWatchHighlightRegions(const Gho
     return result;
 }
 
+bool Session::addOutputWatchLink(const QString &text, const QUrl &url)
+{
+    const auto scheme = url.scheme().toLower();
+    if (text.isEmpty() || text.size() > 512 || text.contains(QChar::Null) || text.contains(QLatin1Char('\n'))
+        || text.contains(QLatin1Char('\r')) || (scheme != QLatin1String("http") && scheme != QLatin1String("https"))
+        || !url.isValid() || url.host().isEmpty() || !url.userInfo().isEmpty()
+        || url.toString(QUrl::FullyEncoded).size() > 2048) {
+        return false;
+    }
+
+    const auto existing = std::find_if(m_outputWatchLinks.begin(), m_outputWatchLinks.end(),
+        [&](const OutputWatchLink &link) { return link.text == text && link.url == url; });
+    if (existing != m_outputWatchLinks.end()) m_outputWatchLinks.erase(existing);
+    m_outputWatchLinks.append({text, url});
+    while (m_outputWatchLinks.size() > 16) m_outputWatchLinks.removeFirst();
+    Q_EMIT m_events.frameChanged();
+    Q_EMIT outputWatchLinksChanged();
+    return true;
+}
+
+void Session::clearOutputWatchLinks()
+{
+    if (m_outputWatchLinks.isEmpty()) return;
+    m_outputWatchLinks.clear();
+    Q_EMIT m_events.frameChanged();
+    Q_EMIT outputWatchLinksChanged();
+}
+
+QVector<Session::OutputWatchLinkRegion> Session::outputWatchLinkRegions(const GhosttyQt::Frame &frame) const
+{
+    QVector<OutputWatchLinkRegion> result;
+    if (frame.rows.isEmpty() || frame.columns <= 0 || m_outputWatchLinks.isEmpty()) return result;
+    result.reserve(m_outputWatchLinks.size());
+    for (const auto &link : m_outputWatchLinks) {
+        OutputWatchLinkRegion region;
+        region.url = link.url;
+        QString logicalLine;
+        QVector<QRect> characterCells;
+        const auto finishLine = [&] {
+            if (logicalLine.isEmpty()) return;
+            qsizetype next = 0;
+            int occurrences = 0;
+            while (occurrences < 32) {
+                const auto start = logicalLine.indexOf(link.text, next, Qt::CaseSensitive);
+                if (start < 0) break;
+                ++occurrences;
+                for (qsizetype offset = start; offset < start + link.text.size() && offset < characterCells.size(); ++offset)
+                    region.cells += characterCells.at(offset);
+                next = start + qMax<qsizetype>(1, link.text.size());
+            }
+            logicalLine.clear();
+            characterCells.clear();
+        };
+        for (qsizetype y = 0; y < frame.rows.size(); ++y) {
+            const auto &row = frame.rows.at(y);
+            for (qsizetype x = 0; x < row.size(); ++x) {
+                const auto &cell = row.at(x);
+                if (cell.width == 0) continue;
+                const auto text = cell.text.isEmpty() ? QStringLiteral(" ") : cell.text;
+                logicalLine += text;
+                for (qsizetype index = 0; index < text.size(); ++index)
+                    characterCells.append(QRect(int(x), int(y), qMax(1, int(cell.width)), 1));
+            }
+            if (y >= frame.rowWrapped.size() || !frame.rowWrapped.at(y)) finishLine();
+        }
+        finishLine();
+        if (!region.cells.isEmpty()) result.append(std::move(region));
+    }
+    return result;
+}
+
 quint64 Session::createScrollbackMark()
 {
     return m_terminal ? m_terminal->markSelectionOrViewport() : 0;

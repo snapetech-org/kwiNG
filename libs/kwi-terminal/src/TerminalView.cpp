@@ -423,6 +423,7 @@ void TerminalView::changeSession(Session *newSession)
     m_zoom = m_session ? m_session->zoomOffset() : 0;
     m_frame = {};
     m_outputWatchHighlights.clear();
+    m_outputWatchLinks.clear();
     if (hadInlineGraphics) {
         Q_EMIT inlineGraphicsDescriptionChanged();
     }
@@ -864,6 +865,7 @@ void TerminalView::updatePolish()
         }
         m_searchMatches = m_search ? m_search->viewportMatches(previousOffset != m_frame.scrollOffset) : QRegion();
         m_outputWatchHighlights = m_session->outputWatchHighlightRegions(m_frame);
+        m_outputWatchLinks = m_session->outputWatchLinkRegions(m_frame);
         ++m_frameRevision;
 
         if (m_frame.foreground != previousForeground || m_frame.background != previousBackground) {
@@ -1208,6 +1210,12 @@ QUrl TerminalView::linkAtCell(const GhosttyQt::Frame &frame, QPoint cell, QRegio
         }
 
         return link;
+    }
+
+    for (auto it = m_outputWatchLinks.crbegin(); it != m_outputWatchLinks.crend(); ++it) {
+        if (!it->cells.contains(cell)) continue;
+        if (cells) *cells = it->cells;
+        return it->url;
     }
 
     QString line;

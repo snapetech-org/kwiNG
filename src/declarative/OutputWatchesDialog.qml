@@ -64,7 +64,8 @@ Controls.Dialog {
         { label: KI18n.i18nc("@item", "Highlight matched line"), value: "highlight-line" },
         { label: KI18n.i18nc("@item", "Set session variable"), value: "set-variable" },
         { label: KI18n.i18nc("@item", "Capture matching output or event data"), value: "capture-output" },
-        { label: KI18n.i18nc("@item", "Prepare text for reviewed insertion"), value: "review-send-text" }
+        { label: KI18n.i18nc("@item", "Prepare text for reviewed insertion"), value: "review-send-text" },
+        { label: KI18n.i18nc("@item", "Make matched text a link"), value: "make-hyperlink" }
     ]
     modal: true
     anchors.centerIn: parent
@@ -95,7 +96,8 @@ Controls.Dialog {
     }
     function validActionDefinition(): bool {
         if (!target || !target.validOutputWatchAction(actionMode.currentValue, actionValue.text, variableNameField.text)) return false;
-        if ((actionMode.currentValue === "highlight-text" || actionMode.currentValue === "highlight-line")
+        if ((actionMode.currentValue === "highlight-text" || actionMode.currentValue === "highlight-line"
+                || actionMode.currentValue === "make-hyperlink")
             && (!regexMode || eventMode)) return false;
         return !eventMode || eventTypeField.currentValue !== "session-ended" || actionMode.currentValue === "notify";
     }
@@ -115,7 +117,8 @@ Controls.Dialog {
                 : KI18n.i18nc("@info:accessibility", "Enter a phrase to watch for.");
         if (!validActionDefinition())
             return actionMode.currentValue === "highlight-text" || actionMode.currentValue === "highlight-line"
-                ? KI18n.i18nc("@info:accessibility", "Highlight actions require a regular expression text watch and a six-digit hex color.")
+                    || actionMode.currentValue === "make-hyperlink"
+                ? KI18n.i18nc("@info:accessibility", "Highlight and hyperlink actions require a regular expression text watch with a valid action value.")
                 : KI18n.i18nc("@info:accessibility", "Check the action template and variable name.");
         if (actionMode.currentValue === "capture-output" && !eventMode && !regexMode)
             return KI18n.i18nc("@info:accessibility", "Capture requires a regular expression or session event watch.");
@@ -357,7 +360,7 @@ Controls.Dialog {
         Controls.Label {
             Layout.fillWidth: true
             wrapMode: Text.WordWrap
-            text: KI18n.i18nc("@info", "Watch literal phrases in new incoming bytes, use a bounded regular expression at line end or immediately as it matches, or react to session events: prompts, tracked command completion or failure, custom OSC identifiers and DCS/APC/PM/SOS strings, directory and SSH identity changes, foreground jobs, long-running commands, idle and resumed activity, bells, notifications, progress, kwiNG session variables, iTerm OSC 1337 SetUserVar updates, and session end. Regex watches can be gated to an exact foreground job name, matched without case sensitivity. Event data can be filtered with a bounded regular expression; custom OSC filters match the identifier and expose payload as {1}. Control-string filters match a family-prefixed sequence such as DCS:q;item and expose family as {0} and payload as {1}. Long-running filters use seconds and can add a command-name regex after a semicolon. Idle and command thresholds use seconds. Adding a prompt, command or long-running-command watch starts metadata-only command tracking; shell marks must still be available. Session-ended watches can notify only. Rules can notify, ring the terminal bell, set a pane title, tab status or color, create a named mark, highlight matched text or its visible line from regex watches, set a session variable, capture output, or prepare text for review. Prepared text stays in this pane until you inspect it and explicitly insert it into the current terminal input without sending Enter. Captures, highlights and pending text are bounded and clear on private mode or session end. Recipes store definitions only, never sampled output.")
+            text: KI18n.i18nc("@info", "Watch literal phrases in new incoming bytes, use a bounded regular expression at line end or immediately as it matches, or react to session events: prompts, tracked command completion or failure, custom OSC identifiers and DCS/APC/PM/SOS strings, directory and SSH identity changes, foreground jobs, long-running commands, idle and resumed activity, bells, notifications, progress, kwiNG session variables, iTerm OSC 1337 SetUserVar updates, and session end. Regex watches can be gated to an exact foreground job name, matched without case sensitivity. Event data can be filtered with a bounded regular expression; custom OSC filters match the identifier and expose payload as {1}. Control-string filters match a family-prefixed sequence such as DCS:q;item and expose family as {0} and payload as {1}. Long-running filters use seconds and can add a command-name regex after a semicolon. Idle and command thresholds use seconds. Adding a prompt, command or long-running-command watch starts metadata-only command tracking; shell marks must still be available. Session-ended watches can notify only. Rules can notify, ring the terminal bell, set a pane title, tab status or color, create a named mark, highlight matched text or its visible line, make matched text a safe HTTP or HTTPS link, set a session variable, capture output, or prepare text for review. Prepared text stays in this pane until you inspect it and explicitly insert it into the current terminal input without sending Enter. Captures, highlights, links and pending text are bounded and clear on private mode or session end. Recipes store definitions only, never sampled output.")
         }
         Controls.ScrollView {
             Layout.fillWidth: true
@@ -392,6 +395,7 @@ Controls.Dialog {
                                 : ruleItem.modelData.action === "set-mark" ? KI18n.i18nc("@info", "Set named mark")
                                 : ruleItem.modelData.action === "highlight-text" ? KI18n.i18nc("@info", "Highlight matched text")
                                 : ruleItem.modelData.action === "highlight-line" ? KI18n.i18nc("@info", "Highlight matched line")
+                                : ruleItem.modelData.action === "make-hyperlink" ? KI18n.i18nc("@info", "Make matched text a link")
                                 : ruleItem.modelData.action === "set-variable" ? KI18n.i18nc("@info", "Set variable %1", ruleItem.modelData.variableName)
                                 : ruleItem.modelData.action === "capture-output" ? KI18n.i18nc("@info", "Capture matching line or event data")
                                 : ruleItem.modelData.action === "ring-bell" ? KI18n.i18nc("@info", "Ring terminal bell")
@@ -500,6 +504,12 @@ Controls.Dialog {
                 text: KI18n.i18nc("@action:button", "Clear highlights")
                 enabled: !!dialog.target && dialog.target.outputWatchHighlightCount > 0
                 onClicked: dialog.target.clearOutputWatchHighlights()
+            }
+            Controls.Button {
+                objectName: "outputWatchClearLinks"
+                text: KI18n.i18nc("@action:button", "Clear watch links")
+                enabled: !!dialog.target && dialog.target.outputWatchLinkCount > 0
+                onClicked: dialog.target.clearOutputWatchLinks()
             }
         }
         RowLayout {
@@ -809,6 +819,9 @@ Controls.Dialog {
                 } else if (currentValue === "highlight-text" || currentValue === "highlight-line") {
                     actionValue.text = "#ffd166";
                     variableNameField.clear();
+                } else if (currentValue === "make-hyperlink") {
+                    actionValue.text = "https://docs.example/build/{1}";
+                    variableNameField.clear();
                 } else if (currentValue !== "set-variable") {
                     variableNameField.clear();
                 }
@@ -836,6 +849,7 @@ Controls.Dialog {
                 : actionMode.currentValue === "set-tab-color" ? KI18n.i18nc("@info:placeholder", "Hex color such as #2a7fff; empty clears tab color")
                 : actionMode.currentValue === "highlight-text" || actionMode.currentValue === "highlight-line"
                     ? KI18n.i18nc("@info:placeholder", "Highlight color, for example #ffd166")
+                : actionMode.currentValue === "make-hyperlink" ? KI18n.i18nc("@info:placeholder", "HTTP(S) URL template, such as https://docs.example/build/{1}")
                 : actionMode.currentValue === "review-send-text" ? KI18n.i18nc("@info:placeholder", "Text template; it will be shown for review before insertion")
                 : KI18n.i18nc("@info:placeholder", "Variable value template")
             Accessible.name: placeholderText

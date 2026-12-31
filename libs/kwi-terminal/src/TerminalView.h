@@ -665,6 +665,7 @@ private:
     QPointer<Session> m_session;
     GhosttyQt::Frame m_frame;
     QVector<GhosttyQt::CellHighlight> m_outputWatchHighlights;
+    QVector<Session::OutputWatchLinkRegion> m_outputWatchLinks;
     quint64 m_frameRevision{0};
     QFont m_font;
     QString m_fontFamily;

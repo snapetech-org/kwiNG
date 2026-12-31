@@ -724,6 +724,19 @@ void TerminalInputTest::linkHoverAndActivation()
     QHoverEvent leave{QEvent::HoverLeave, fixture.position(), fixture.position(), fixture.position()};
     QCoreApplication::sendEvent(&fixture.view, &leave);
     QVERIFY(fixture.view.hoveredLink().isEmpty());
+    QVERIFY(fixture.session.addOutputWatchLink(QStringLiteral("https://example.org/a_(b)"),
+        QUrl(QStringLiteral("https://errors.example/build/503"))));
+    QTRY_COMPARE(fixture.hoveredLinkAt(fixture.position(0.5, 1.5)), QUrl(QStringLiteral("https://errors.example/build/503")));
+    QMouseEvent watchPress{QEvent::MouseButtonPress, fixture.position(0.5, 1.5), fixture.position(0.5, 1.5),
+        Qt::LeftButton, Qt::LeftButton, Qt::ControlModifier};
+    QCoreApplication::sendEvent(&fixture.view, &watchPress);
+    QMouseEvent watchRelease{QEvent::MouseButtonRelease, fixture.position(0.5, 1.5), fixture.position(0.5, 1.5),
+        Qt::LeftButton, Qt::NoButton, Qt::ControlModifier};
+    QCoreApplication::sendEvent(&fixture.view, &watchRelease);
+    QCOMPARE(activated.size(), 2);
+    QCOMPARE(activated.last().first().toUrl(), QUrl(QStringLiteral("https://errors.example/build/503")));
+    fixture.session.clearOutputWatchLinks();
+    QTRY_COMPARE(fixture.hoveredLinkAt(fixture.position(0.5, 1.5)), QUrl(QStringLiteral("https://example.org/a_(b)")));
     QVERIFY(!fixture.session.isActive());
 }
 
