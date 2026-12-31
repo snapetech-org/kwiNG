@@ -79,11 +79,21 @@ const ids = [
     "kwing-terminal-review", "kwing-review-search", "kwing-review-text",
     "kwing-review-previous", "kwing-review-next", "kwing-review-select-all",
     "kwing-review-copy", "kwing-review-close",
+    "kwing-command-draft-panel", "kwing-command-draft-search", "kwing-command-snippet-name",
+    "kwing-command-draft-editor", "kwing-command-snippet-group", "kwing-command-snippet-tags",
+    "kwing-command-snippet-save", "kwing-command-draft-review", "kwing-command-draft-close",
+    "kwing-command-draft-paste", "kwing-command-draft-copy", "kwing-command-draft-preview",
+    "kwing-command-draft-status", "kwing-command-snippet-list", "kwing-command-draft-raw",
+    "kwing-command-draft-reveal-secret", "kwing-command-snippet-transfer-json",
+    "kwing-command-snippet-replace-matching", "kwing-command-snippet-export",
+    "kwing-command-snippet-copy-json", "kwing-command-snippet-review-import",
+    "kwing-command-snippet-apply-import",
 ];
 const elements = Object.fromEntries(ids.map(id => [id, new Element(id)]));
-for (const id of ["kwing-terminal-input", "kwing-search-query", "kwing-review-search", "kwing-review-text", "kwing-ssh-host", "kwing-ssh-port", "kwing-ssh-user", "kwing-ssh-fingerprint", "kwing-ssh-password", "kwing-ssh-keyboard-interactive", "kwing-ssh-private-session", "kwing-gateway-url", "kwing-gateway-token", "kwing-profile-name", "kwing-profile-transfer-json"]) {
-    elements[id].tagName = id === "kwing-profile-transfer-json" || id === "kwing-review-text" ? "TEXTAREA" : "INPUT";
+for (const id of ["kwing-terminal-input", "kwing-search-query", "kwing-review-search", "kwing-review-text", "kwing-ssh-host", "kwing-ssh-port", "kwing-ssh-user", "kwing-ssh-fingerprint", "kwing-ssh-password", "kwing-ssh-keyboard-interactive", "kwing-ssh-private-session", "kwing-gateway-url", "kwing-gateway-token", "kwing-profile-name", "kwing-profile-transfer-json", "kwing-command-draft-editor", "kwing-command-draft-preview", "kwing-command-snippet-transfer-json"]) {
+    elements[id].tagName = id.endsWith("transfer-json") || id === "kwing-review-text" || id === "kwing-command-draft-editor" || id === "kwing-command-draft-preview" ? "TEXTAREA" : "INPUT";
 }
+for (const id of ["kwing-command-draft-raw", "kwing-command-draft-reveal-secret", "kwing-command-snippet-replace-matching"]) elements[id].type = "checkbox";
 elements["kwing-connection-profile"].tagName = "SELECT";
 elements["kwing-ssh-password"].label = new Element("kwing-ssh-password-label");
 elements["kwing-ssh-password"].label.hidden = false;
@@ -103,6 +113,12 @@ elements["kwing-terminal-review"].children = [
     elements["kwing-review-search"], elements["kwing-review-previous"], elements["kwing-review-next"],
     elements["kwing-review-text"], elements["kwing-review-select-all"], elements["kwing-review-copy"],
     elements["kwing-review-close"],
+];
+elements["kwing-command-draft-panel"].children = [
+    elements["kwing-command-draft-search"], elements["kwing-command-snippet-transfer-json"],
+    elements["kwing-command-snippet-replace-matching"], elements["kwing-command-snippet-export"],
+    elements["kwing-command-snippet-copy-json"], elements["kwing-command-snippet-review-import"],
+    elements["kwing-command-snippet-apply-import"], elements["kwing-command-draft-close"],
 ];
 for (const [parentId, childIds] of [
     ["kwing-browser-controls", ["kwing-open-connection", "kwing-cancel-connection", "kwing-request-disconnect", "kwing-toggle-private-session", "kwing-open-terminal-input", "kwing-history-older", "kwing-history-newer", "kwing-zoom-out", "kwing-zoom-in", "kwing-show-terminal-output", "kwing-open-search", "kwing-open-review"]],
@@ -183,14 +199,38 @@ function updateConnectionControlsWithPrivacy(activeSessionPrivate, sshPrivateSes
 context.updateConnectionControls = (...legacyArgs) => updateConnectionControlsWithPrivacy(false, false, ...legacyArgs);
 
 const actions = new Map();
-for (const action of ["open", "cancel", "submit", "field-update", "lookup-host-key", "disconnect-request", "session-private-toggle", "keep", "confirm-disconnect", "history-page", "review-open", "search-open", "search-close", "search-query", "search-next", "zoom", "terminal-text", "terminal-paste", "terminal-key", "terminal-key-repeat", "terminal-key-release", "profile-load", "profile-save", "profile-remove", "profile-export", "profile-transfer-update", "profile-import"]) {
+for (const action of ["open", "cancel", "submit", "field-update", "lookup-host-key", "disconnect-request", "session-private-toggle", "keep", "confirm-disconnect", "history-page", "review-open", "search-open", "search-close", "search-query", "search-next", "zoom", "terminal-text", "terminal-paste", "terminal-key", "terminal-key-repeat", "terminal-key-release", "profile-load", "profile-save", "profile-remove", "profile-export", "profile-transfer-update", "profile-import", "command-transfer-edit", "command-transfer-replace", "command-transfer-export", "command-transfer-review", "command-transfer-apply", "command-copy-status"]) {
     window.addEventListener(`kwing-connection-${action}`, event => actions.set(action, event.detail));
 }
 
 context.installConnectionControls();
 context.installConnectionControls();
+context.installCommandDraftControls();
+context.installCommandDraftControls();
+context.installConnectionActionEvents(event => {
+    actions.set(event.type.slice("kwing-connection-".length), event.detail);
+});
 assert.equal((elements["kwing-open-connection"].listeners.get("click") ?? []).length, 1);
 assert.equal((elements["kwing-toggle-private-session"].listeners.get("click") ?? []).length, 1);
+assert.equal((elements["kwing-command-snippet-export"].listeners.get("click") ?? []).length, 1);
+context.updateCommandDraftControls(false, false, false, "", "", "", "", "", "", "", false, false, false, false, "[]", "[]", -1, "", false, false);
+assert.equal(elements["kwing-command-snippet-apply-import"].disabled, true);
+const snippetJson = '{"version":1,"template_version":1,"snippets":[{"name":"Deploy","text":"deploy {{token:secret}}","group":"Release","tags":[]}]}';
+elements["kwing-command-snippet-transfer-json"].value = snippetJson;
+elements["kwing-command-snippet-transfer-json"].dispatchEvent(new TestEvent("input", { target: elements["kwing-command-snippet-transfer-json"] }));
+assert.deepEqual(JSON.parse(JSON.stringify(actions.get("command-transfer-edit"))), { json: snippetJson });
+elements["kwing-command-snippet-replace-matching"].checked = true;
+elements["kwing-command-snippet-replace-matching"].dispatchEvent(new TestEvent("change", { target: elements["kwing-command-snippet-replace-matching"] }));
+assert.deepEqual(JSON.parse(JSON.stringify(actions.get("command-transfer-replace"))), { replaceMatching: true });
+elements["kwing-command-snippet-export"].click();
+assert.equal(actions.has("command-transfer-export"), true);
+elements["kwing-command-snippet-review-import"].click();
+assert.deepEqual(JSON.parse(JSON.stringify(actions.get("command-transfer-review"))), { json: snippetJson, replaceMatching: true });
+context.updateCommandDraftControls(false, false, false, "", "", "", "", "", "", "", false, false, false, false, "[]", "[]", -1, snippetJson, true, true);
+assert.equal(elements["kwing-command-snippet-replace-matching"].checked, true);
+assert.equal(elements["kwing-command-snippet-apply-import"].disabled, false);
+elements["kwing-command-snippet-apply-import"].click();
+assert.deepEqual(JSON.parse(JSON.stringify(actions.get("command-transfer-apply"))), { json: snippetJson, replaceMatching: true });
 elements["kwing-open-connection"].click();
 assert.equal(actions.has("open"), true);
 

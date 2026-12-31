@@ -563,7 +563,140 @@ fn install_snippet_callbacks(window: &MainWindow) {
     let parameters = std::rc::Rc::new(std::cell::RefCell::new(Vec::<snippets::Parameter>::new()));
     let parameter_model = std::rc::Rc::new(slint::VecModel::from(Vec::<DraftParameter>::new()));
     let pending_remove = std::rc::Rc::new(std::cell::RefCell::new(String::new()));
+    let reviewed_import = std::rc::Rc::new(std::cell::RefCell::new(Option::<(String, bool)>::None));
     window.set_command_draft_parameters(parameter_model.clone().into());
+
+    let export_window = window.as_weak();
+    window.on_export_command_snippets(move || {
+        let Some(window) = export_window.upgrade() else {
+            return "".into();
+        };
+        match snippets::export_json() {
+            Ok(json) => {
+                window.set_command_draft_transfer_json(json.clone().into());
+                window.set_command_draft_import_ready(false);
+                window.set_command_draft_status(
+                    "Exported versioned snippet JSON without placeholder values or saved credentials."
+                        .into(),
+                );
+                json.into()
+            }
+            Err(error) => {
+                window.set_command_draft_import_ready(false);
+                window.set_command_draft_status(error.into());
+                window.get_command_draft_transfer_json()
+            }
+        }
+    });
+
+    let review_import_window = window.as_weak();
+    let review_import_snapshot = std::rc::Rc::clone(&reviewed_import);
+    window.on_review_command_snippet_import(move |json, replace_matching| {
+        let Some(window) = review_import_window.upgrade() else {
+            return;
+        };
+        let json = json.to_string();
+        match snippets::review_import(&json, replace_matching) {
+            Ok(count) => {
+                *review_import_snapshot.borrow_mut() = Some((json, replace_matching));
+                window.set_command_draft_import_ready(true);
+                window.set_command_draft_status(
+                    format!(
+                        "Reviewed {count} versioned snippet(s). Apply the reviewed import to save them."
+                    )
+                    .into(),
+                );
+            }
+            Err(error) => {
+                *review_import_snapshot.borrow_mut() = None;
+                window.set_command_draft_import_ready(false);
+                window.set_command_draft_status(error.into());
+            }
+        }
+    });
+
+    let apply_import_window = window.as_weak();
+    let apply_import_snapshot = std::rc::Rc::clone(&reviewed_import);
+    window.on_apply_command_snippet_import(move |json, replace_matching| {
+        let Some(window) = apply_import_window.upgrade() else {
+            return;
+        };
+        if !window.get_command_draft_import_ready() {
+            window.set_command_draft_status("Review this exact snippet import before applying it.".into());
+            return;
+        }
+        let json = json.to_string();
+        let reviewed_matches = apply_import_snapshot
+            .borrow_mut()
+            .take()
+            .is_some_and(|(reviewed_json, reviewed_replace)| {
+                reviewed_json == json && reviewed_replace == replace_matching
+            });
+        if !reviewed_matches {
+            window.set_command_draft_import_ready(false);
+            window.set_command_draft_status("Review this exact snippet import before applying it.".into());
+            return;
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        let previous_snippets = snippets::list().ok();
+        match snippets::import_json(&json, replace_matching) {
+            Ok(count) => {
+                #[cfg(not(target_arch = "wasm32"))]
+                let failed_secret_forgets = match (previous_snippets, snippets::list().ok()) {
+                    (Some(previous), Some(current)) => previous
+                        .iter()
+                        .filter_map(|old| {
+                            let next = current.iter().find(|snippet| snippet.name == old.name)?;
+                            let previous_secrets = snippets::inspect(&old.text).ok()?;
+                            let next_secrets = snippets::inspect(&next.text).ok()?;
+                            Some(
+                                previous_secrets
+                                    .iter()
+                                    .filter(|parameter| parameter.kind == "secret")
+                                    .filter(|parameter| {
+                                        !next_secrets.iter().any(|next_parameter| {
+                                            next_parameter.kind == "secret"
+                                                && next_parameter.name == parameter.name
+                                        }) && credentials::forget_snippet_secret(
+                                            &old.name,
+                                            &parameter.name,
+                                        )
+                                        .is_err()
+                                    })
+                                    .count(),
+                            )
+                        })
+                        .sum::<usize>(),
+                    _ => 0,
+                };
+                window.set_command_draft_import_ready(false);
+                refresh_snippet_model(&window, window.get_command_draft_query().as_str());
+                #[cfg(not(target_arch = "wasm32"))]
+                if failed_secret_forgets > 0 {
+                    window.set_command_draft_status(
+                        format!(
+                            "Imported {count} snippets, but could not forget {failed_secret_forgets} replaced saved credential(s)."
+                        )
+                        .into(),
+                    );
+                } else {
+                    window.set_command_draft_status(
+                        format!("Imported {count} versioned snippets. Placeholder values and credentials were not imported.")
+                            .into(),
+                    );
+                }
+                #[cfg(target_arch = "wasm32")]
+                window.set_command_draft_status(
+                    format!("Imported {count} versioned snippets. Placeholder values and credentials were not imported.")
+                        .into(),
+                );
+            }
+            Err(error) => {
+                window.set_command_draft_import_ready(false);
+                window.set_command_draft_status(error.into());
+            }
+        }
+    });
 
     let refresh_window = window.as_weak();
     let refresh_pending_remove = std::rc::Rc::clone(&pending_remove);
@@ -1042,10 +1175,14 @@ fn install_snippet_callbacks(window: &MainWindow) {
     let close_parameters = std::rc::Rc::clone(&parameters);
     let close_model = std::rc::Rc::clone(&parameter_model);
     let close_pending_remove = std::rc::Rc::clone(&pending_remove);
+    let close_import_review = std::rc::Rc::clone(&reviewed_import);
     window.on_close_command_draft(move || {
         if let Some(window) = close_window.upgrade() {
             clear_command_draft_review(&window, &close_parameters, &close_model);
             close_pending_remove.borrow_mut().clear();
+            *close_import_review.borrow_mut() = None;
+            window.set_command_draft_import_ready(false);
+            window.set_command_draft_transfer_visible(false);
             window.set_command_draft_delete_pending("".into());
             window.set_command_draft_visible(false);
         }
@@ -2519,6 +2656,7 @@ mod accessibility_tests {
         window.set_session_active(true);
         window.set_active_session_private(true);
         window.set_command_draft_visible(true);
+        window.set_command_draft_transfer_visible(true);
         window.invoke_review_command_draft();
         window.invoke_update_command_parameter(0, "masked-test-credential".into());
         window.invoke_reveal_command_draft_secrets(true);
@@ -2535,6 +2673,28 @@ mod accessibility_tests {
                 "command-snippet-search",
             ),
             ("Saved snippet name", "command-snippet-name"),
+            (
+                "Hide portable command snippet JSON transfer",
+                "command-snippet-transfer-toggle",
+            ),
+            (
+                "Versioned command snippet JSON import and export",
+                "command-snippet-transfer-json",
+            ),
+            (
+                "Replace saved snippets with matching names",
+                "command-snippet-replace-matching",
+            ),
+            ("Export snippet JSON", "command-snippet-export"),
+            ("Copy snippet JSON", "command-snippet-copy-json"),
+            (
+                "Review snippet JSON import",
+                "command-snippet-review-import",
+            ),
+            (
+                "Apply reviewed snippet import",
+                "command-snippet-apply-import",
+            ),
             ("Snippet group, optional", "command-snippet-group"),
             ("Snippet tags, separated by commas", "command-snippet-tags"),
             ("Command or command template", "command-draft-editor"),

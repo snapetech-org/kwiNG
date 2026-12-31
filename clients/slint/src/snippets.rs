@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 const VERSION: u8 = 1;
+const TEMPLATE_VERSION: u8 = 1;
 const MAX_FILE_BYTES: usize = 1024 * 1024;
 const MAX_SNIPPETS: usize = 256;
 const MAX_TEXT_UNITS: usize = 16_384;
@@ -24,7 +25,13 @@ pub struct Snippet {
 #[serde(deny_unknown_fields)]
 struct Document {
     version: u8,
+    #[serde(default = "default_template_version")]
+    template_version: u8,
     snippets: Vec<Snippet>,
+}
+
+fn default_template_version() -> u8 {
+    TEMPLATE_VERSION
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -89,7 +96,10 @@ fn parse(contents: &str) -> Option<BTreeMap<String, Snippet>> {
         return None;
     }
     let document = serde_json::from_str::<Document>(contents).ok()?;
-    if document.version != VERSION || document.snippets.len() > MAX_SNIPPETS {
+    if document.version != VERSION
+        || document.template_version != TEMPLATE_VERSION
+        || document.snippets.len() > MAX_SNIPPETS
+    {
         return None;
     }
     let mut snippets = BTreeMap::new();
@@ -105,10 +115,65 @@ fn parse(contents: &str) -> Option<BTreeMap<String, Snippet>> {
 fn encode(snippets: &BTreeMap<String, Snippet>) -> Option<String> {
     let document = Document {
         version: VERSION,
+        template_version: TEMPLATE_VERSION,
         snippets: snippets.values().cloned().collect(),
     };
     let encoded = serde_json::to_string(&document).ok()?;
     (encoded.len() <= MAX_FILE_BYTES && snippets.len() <= MAX_SNIPPETS).then_some(encoded)
+}
+
+pub fn export_json() -> Result<String, &'static str> {
+    let snippets = load()?;
+    encode(&snippets).ok_or("The saved snippet file would be too large.")
+}
+
+pub fn review_import(contents: &str, replace_matching: bool) -> Result<usize, &'static str> {
+    let incoming =
+        parse(contents).ok_or("The snippet file is invalid, unsupported, or too large.")?;
+    let current = load()?;
+    validate_import(&current, &incoming, replace_matching)
+}
+
+pub fn import_json(contents: &str, replace_matching: bool) -> Result<usize, &'static str> {
+    let incoming =
+        parse(contents).ok_or("The snippet file is invalid, unsupported, or too large.")?;
+    let mut current = load()?;
+    let imported = validate_import(&current, &incoming, replace_matching)?;
+    current.extend(incoming);
+    let encoded = encode(&current).ok_or("The saved snippet file would be too large.")?;
+    if storage::write(&encoded) {
+        Ok(imported)
+    } else {
+        Err("Could not save the imported snippets.")
+    }
+}
+
+fn validate_import(
+    current: &BTreeMap<String, Snippet>,
+    incoming: &BTreeMap<String, Snippet>,
+    replace_matching: bool,
+) -> Result<usize, &'static str> {
+    if incoming.is_empty() {
+        return Err("The import file contains no snippets.");
+    }
+    let conflicts = incoming
+        .keys()
+        .filter(|name| current.contains_key(*name))
+        .count();
+    if conflicts > 0 && !replace_matching {
+        return Err(
+            "The import contains matching snippet names. Select Replace matching snippets to continue.",
+        );
+    }
+    let total = current.len()
+        + incoming
+            .keys()
+            .filter(|name| !current.contains_key(*name))
+            .count();
+    if total > MAX_SNIPPETS {
+        return Err("The saved snippet limit would be exceeded by this import.");
+    }
+    Ok(incoming.len())
 }
 
 fn load() -> Result<BTreeMap<String, Snippet>, &'static str> {
@@ -542,5 +607,53 @@ mod tests {
         let parsed = parse(&contents).expect("parse snippet");
         assert_eq!(parsed.get(&snippet.name), Some(&snippet));
         assert!(parse(&contents.replace("\"version\":1", "\"version\":2")).is_none());
+    }
+
+    #[test]
+    fn exports_versioned_templates_and_reads_existing_documents() {
+        let snippet = Snippet {
+            name: "Deploy".into(),
+            text: "deploy --token {{token:secret}}".into(),
+            group: "Release".into(),
+            tags: vec!["production".into()],
+        };
+        let contents = encode(&BTreeMap::from([(snippet.name.clone(), snippet.clone())]))
+            .expect("encode versioned snippet");
+        assert!(contents.contains("\"template_version\":1"));
+        assert!(!contents.contains("sample-secret"));
+
+        let parsed = parse(&contents).expect("parse current template version");
+        assert_eq!(parsed.get(&snippet.name), Some(&snippet));
+        let legacy = contents.replace(",\"template_version\":1", "");
+        assert_eq!(
+            parse(&legacy).expect("read existing version-one snippets"),
+            parsed
+        );
+        assert!(
+            parse(&contents.replace("\"template_version\":1", "\"template_version\":2")).is_none()
+        );
+    }
+
+    #[test]
+    fn import_review_requires_an_explicit_matching_name_choice() {
+        let existing = Snippet {
+            name: "Deploy".into(),
+            text: "deploy --dry-run".into(),
+            group: "Release".into(),
+            tags: vec![],
+        };
+        let incoming = Snippet {
+            name: "Deploy".into(),
+            text: "deploy --apply".into(),
+            group: "Release".into(),
+            tags: vec![],
+        };
+        let current = BTreeMap::from([(existing.name.clone(), existing)]);
+        let imported = BTreeMap::from([(incoming.name.clone(), incoming.clone())]);
+        assert!(validate_import(&current, &imported, false).is_err());
+        assert_eq!(validate_import(&current, &imported, true), Ok(1));
+        assert_eq!(current.get("Deploy").unwrap().text, "deploy --dry-run");
+        assert_eq!(imported.get("Deploy").unwrap().text, "deploy --apply");
+        assert!(validate_import(&current, &BTreeMap::new(), true).is_err());
     }
 }

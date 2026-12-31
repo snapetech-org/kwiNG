@@ -489,6 +489,10 @@ export component MainWindow inherits Window {
     in-out property <bool> command-draft-secrets-revealed: false;
     in-out property <int> command-draft-secret-context-id: -1;
     in-out property <bool> command-draft-vault-supported: false;
+    in-out property <string> command-draft-transfer-json: "";
+    in-out property <bool> command-draft-replace-matching: false;
+    in-out property <bool> command-draft-import-ready: false;
+    in-out property <bool> command-draft-transfer-visible: false;
     callback refresh-command-snippets(string);
     callback edit-command-draft(string, string, string, string);
     callback accept-command-draft-raw(bool);
@@ -496,6 +500,9 @@ export component MainWindow inherits Window {
     callback save-command-draft-secret(string, string);
     callback load-command-draft-secret(string, string);
     callback forget-command-draft-secret(string, string);
+    callback export-command-snippets() -> string;
+    callback review-command-snippet-import(string, bool);
+    callback apply-command-snippet-import(string, bool);
     callback set-command-draft-status(string);
     callback load-command-snippet(string);
     callback save-command-snippet(string, string, string, string);
@@ -2593,6 +2600,14 @@ export component MainWindow inherits Window {
                         horizontal-stretch: 1;
                     }
                     Button {
+                        text: root.command-draft-transfer-visible ? @tr("Hide JSON") : @tr("Transfer JSON");
+                        accessible-id: "command-snippet-transfer-toggle";
+                        accessible-label: root.command-draft-transfer-visible
+                            ? @tr("Hide portable command snippet JSON transfer")
+                            : @tr("Show portable command snippet JSON transfer");
+                        clicked => { root.command-draft-transfer-visible = !root.command-draft-transfer-visible; }
+                    }
+                    Button {
                         text: @tr("Close");
                         accessible-id: "command-draft-close";
                         clicked => { root.close-command-draft(); }
@@ -2605,6 +2620,74 @@ export component MainWindow inherits Window {
                     accessible-label: @tr("Search saved snippets by name, group or tag");
                     edited(text) => { root.refresh-command-snippets(text); }
                 }
+        if root.command-draft-transfer-visible: VerticalLayout {
+            spacing: 5px;
+        Text {
+            text: @tr("Versioned snippet JSON contains templates and tags, never entered parameter values or saved vault secrets.");
+            color: root.secondary-text;
+            font-size: 12px;
+            wrap: word-wrap;
+            max-height: 36px;
+        }
+        snippet-transfer-editor := TextEdit {
+            text <=> root.command-draft-transfer-json;
+            height: 88px;
+            accessible-id: "command-snippet-transfer-json";
+            accessible-label: @tr("Versioned command snippet JSON import and export");
+            changed text => { root.command-draft-import-ready = false; }
+        }
+        CheckBox {
+            text: @tr("Replace matching snippets during import");
+            checked <=> root.command-draft-replace-matching;
+            accessible-id: "command-snippet-replace-matching";
+            accessible-label: @tr("Replace saved snippets with matching names");
+            changed checked => { root.command-draft-import-ready = false; }
+        }
+        HorizontalLayout {
+            spacing: 6px;
+            Button {
+                text: @tr("Export snippet JSON");
+                accessible-id: "command-snippet-export";
+                accessible-label: @tr("Export snippet JSON");
+                clicked => { root.command-draft-transfer-json = root.export-command-snippets(); }
+            }
+            Button {
+                text: @tr("Copy snippet JSON");
+                enabled: !root.command-draft-transfer-json.is-empty;
+                accessible-id: "command-snippet-copy-json";
+                accessible-label: @tr("Copy snippet JSON");
+                clicked => {
+                    snippet-transfer-editor.focus();
+                    snippet-transfer-editor.select-all();
+                    snippet-transfer-editor.copy();
+                }
+            }
+            Button {
+                text: @tr("Review import");
+                enabled: !root.command-draft-transfer-json.is-empty;
+                accessible-id: "command-snippet-review-import";
+                accessible-label: @tr("Review snippet JSON import");
+                clicked => {
+                    root.review-command-snippet-import(
+                        root.command-draft-transfer-json,
+                        root.command-draft-replace-matching,
+                    );
+                }
+            }
+            Button {
+                text: @tr("Apply reviewed import");
+                enabled: root.command-draft-import-ready;
+                accessible-id: "command-snippet-apply-import";
+                accessible-label: @tr("Apply reviewed snippet import");
+                clicked => {
+                    root.apply-command-snippet-import(
+                        root.command-draft-transfer-json,
+                        root.command-draft-replace-matching,
+                    );
+                }
+            }
+        }
+        }
                 ScrollView {
                     height: 92px;
                     vertical-scrollbar-policy: ScrollBarPolicy.as-needed;

@@ -344,6 +344,20 @@
       <label for="kwing-command-draft-search">Search saved snippets by name, group or tag
         <input id="kwing-command-draft-search" type="search" autocomplete="off" />
       </label>
+      <details id="kwing-command-snippet-transfer">
+        <summary>Transfer JSON</summary>
+        <p>Versioned snippet JSON contains templates and tags, never entered parameter values or saved vault secrets.</p>
+        <label for="kwing-command-snippet-transfer-json">Versioned command snippet JSON import and export
+          <textarea id="kwing-command-snippet-transfer-json" rows="4" spellcheck="false"></textarea>
+        </label>
+        <label><span><input id="kwing-command-snippet-replace-matching" type="checkbox" /> Replace matching snippets during import</span></label>
+        <div class="draft-actions">
+          <button id="kwing-command-snippet-export" type="button">Export snippet JSON</button>
+          <button id="kwing-command-snippet-copy-json" type="button">Copy snippet JSON</button>
+          <button id="kwing-command-snippet-review-import" type="button">Review snippet JSON import</button>
+          <button id="kwing-command-snippet-apply-import" type="button" disabled>Apply reviewed snippet import</button>
+        </div>
+      </details>
       <div id="kwing-command-snippet-list" role="list" aria-label="Saved command snippets"></div>
       <div class="draft-fields">
         <label for="kwing-command-snippet-name">Saved snippet name

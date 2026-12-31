@@ -544,6 +544,44 @@ use wasm_bindgen::{JsCast, closure::Closure, prelude::*};
                 dispatch("copy-status", { status: "Clipboard access failed. Select the preview and use the browser copy command." });
             }
         });
+        element("kwing-command-snippet-transfer-json")?.addEventListener("input", event => {
+            dispatch("transfer-edit", { json: event.target.value });
+        });
+        element("kwing-command-snippet-replace-matching")?.addEventListener("change", event => {
+            dispatch("transfer-replace", { replaceMatching: event.target.checked });
+        });
+        button("kwing-command-snippet-export", () => dispatch("transfer-export"));
+        button("kwing-command-snippet-copy-json", async () => {
+            const editor = element("kwing-command-snippet-transfer-json");
+            const json = editor?.value ?? "";
+            if (!json) return;
+            try {
+                if (navigator.clipboard && navigator.clipboard.writeText && window.isSecureContext) {
+                    try {
+                        await navigator.clipboard.writeText(json);
+                    } catch {
+                        editor.focus();
+                        editor.select();
+                        if (!document.execCommand("copy")) throw new Error("copy command unavailable");
+                    }
+                } else {
+                    editor.focus();
+                    editor.select();
+                    if (!document.execCommand("copy")) throw new Error("copy command unavailable");
+                }
+                dispatch("copy-status", { status: "Copied versioned snippet JSON. Placeholder values and credentials are not included." });
+            } catch {
+                dispatch("copy-status", { status: "Clipboard access failed. Select the snippet JSON and use the browser copy command." });
+            }
+        });
+        button("kwing-command-snippet-review-import", () => dispatch("transfer-review", {
+            json: value("kwing-command-snippet-transfer-json"),
+            replaceMatching: element("kwing-command-snippet-replace-matching")?.checked ?? false,
+        }));
+        button("kwing-command-snippet-apply-import", () => dispatch("transfer-apply", {
+            json: value("kwing-command-snippet-transfer-json"),
+            replaceMatching: element("kwing-command-snippet-replace-matching")?.checked ?? false,
+        }));
         panel.addEventListener("keydown", event => trapDialogKeys(event, panel, () => {
             commandDraftDeletePending = "";
             dispatch("close");
@@ -572,7 +610,7 @@ use wasm_bindgen::{JsCast, closure::Closure, prelude::*};
         });
     }
 
-    export function updateCommandDraftControls(visible, sessionActive, activeSessionPrivate, name, text, group, tags, query, statusText, preview, previewValid, hasSecret, secretsRevealed, rawAccepted, snippetsJson, parametersJson, secretContextId) {
+    export function updateCommandDraftControls(visible, sessionActive, activeSessionPrivate, name, text, group, tags, query, statusText, preview, previewValid, hasSecret, secretsRevealed, rawAccepted, snippetsJson, parametersJson, secretContextId, transferJson, replaceMatching, importReady) {
         const panel = document.getElementById("kwing-command-draft-panel");
         if (!panel) return;
         const dispatch = (eventName, detail = {}) => window.dispatchEvent(
@@ -591,6 +629,7 @@ use wasm_bindgen::{JsCast, closure::Closure, prelude::*};
         setUnlessFocused("kwing-command-snippet-tags", tags);
         setUnlessFocused("kwing-command-draft-editor", text);
         setUnlessFocused("kwing-command-draft-preview", preview);
+        setUnlessFocused("kwing-command-snippet-transfer-json", transferJson);
         const status = document.getElementById("kwing-command-draft-status");
         if (status && status.textContent !== statusText) status.textContent = statusText;
         const raw = document.getElementById("kwing-command-draft-raw");
@@ -612,6 +651,14 @@ use wasm_bindgen::{JsCast, closure::Closure, prelude::*};
         const copy = document.getElementById("kwing-command-draft-copy");
         if (paste) paste.disabled = !previewValid || !sessionActive;
         if (copy) copy.disabled = !previewValid || hasSecret;
+        const replaceSnippets = document.getElementById("kwing-command-snippet-replace-matching");
+        if (replaceSnippets && replaceSnippets.checked !== replaceMatching) replaceSnippets.checked = replaceMatching;
+        const copySnippetJson = document.getElementById("kwing-command-snippet-copy-json");
+        const reviewSnippetImport = document.getElementById("kwing-command-snippet-review-import");
+        const applySnippetImport = document.getElementById("kwing-command-snippet-apply-import");
+        if (copySnippetJson) copySnippetJson.disabled = !transferJson;
+        if (reviewSnippetImport) reviewSnippetImport.disabled = !transferJson;
+        if (applySnippetImport) applySnippetImport.disabled = !importReady;
         const list = document.getElementById("kwing-command-snippet-list");
         if (list && list.dataset.snippets !== snippetsJson) {
             list.dataset.snippets = snippetsJson;
@@ -692,7 +739,7 @@ use wasm_bindgen::{JsCast, closure::Closure, prelude::*};
     }
 
     export function installConnectionActionEvents(callback) {
-        for (const name of ["open", "cancel", "submit", "field-update", "lookup-host-key", "disconnect-request", "session-private-toggle", "keep", "confirm-disconnect", "authentication-submit", "authentication-cancel", "history-page", "review-open", "search-open", "search-close", "search-query", "search-next", "zoom", "terminal-text", "terminal-paste", "terminal-key", "terminal-key-repeat", "terminal-key-release", "profile-load", "profile-save", "profile-remove", "profile-export", "profile-transfer-update", "profile-import", "command-open", "command-search", "command-edit", "command-raw", "command-reveal", "command-save", "command-review", "command-parameter", "command-load", "command-remove", "command-paste", "command-close", "command-copy-status"]) {
+        for (const name of ["open", "cancel", "submit", "field-update", "lookup-host-key", "disconnect-request", "session-private-toggle", "keep", "confirm-disconnect", "authentication-submit", "authentication-cancel", "history-page", "review-open", "search-open", "search-close", "search-query", "search-next", "zoom", "terminal-text", "terminal-paste", "terminal-key", "terminal-key-repeat", "terminal-key-release", "profile-load", "profile-save", "profile-remove", "profile-export", "profile-transfer-update", "profile-import", "command-open", "command-search", "command-edit", "command-raw", "command-reveal", "command-save", "command-review", "command-parameter", "command-load", "command-remove", "command-paste", "command-close", "command-copy-status", "command-transfer-edit", "command-transfer-replace", "command-transfer-export", "command-transfer-review", "command-transfer-apply"]) {
             window.addEventListener(`kwing-connection-${name}`, callback);
         }
     }
@@ -1087,6 +1134,9 @@ extern "C" {
         snippets_json: &str,
         parameters_json: &str,
         secret_context_id: i32,
+        transfer_json: &str,
+        replace_matching: bool,
+        import_ready: bool,
     );
 
     #[wasm_bindgen(js_name = setSavedHostKey)]
@@ -1425,6 +1475,48 @@ pub fn install_connection_events(window: &super::MainWindow) {
             }
             "kwing-connection-command-review" => window.invoke_review_command_draft(),
             "kwing-connection-command-paste" => window.invoke_paste_command_draft(),
+            "kwing-connection-command-transfer-edit" => {
+                let json = js_sys::Reflect::get(&event, &"detail".into())
+                    .ok()
+                    .and_then(|detail| js_sys::Reflect::get(&detail, &"json".into()).ok())
+                    .and_then(|value| value.as_string())
+                    .unwrap_or_default();
+                window.set_command_draft_transfer_json(json.into());
+                window.set_command_draft_import_ready(false);
+            }
+            "kwing-connection-command-transfer-replace" => {
+                let replace_matching = js_sys::Reflect::get(&event, &"detail".into())
+                    .ok()
+                    .and_then(|detail| {
+                        js_sys::Reflect::get(&detail, &"replaceMatching".into()).ok()
+                    })
+                    .and_then(|value| value.as_bool())
+                    .unwrap_or(false);
+                window.set_command_draft_replace_matching(replace_matching);
+                window.set_command_draft_import_ready(false);
+            }
+            "kwing-connection-command-transfer-export" => {
+                window.invoke_export_command_snippets();
+            }
+            "kwing-connection-command-transfer-review"
+            | "kwing-connection-command-transfer-apply" => {
+                let Some(detail) = js_sys::Reflect::get(&event, &"detail".into()).ok() else {
+                    return;
+                };
+                let json = js_sys::Reflect::get(&detail, &"json".into())
+                    .ok()
+                    .and_then(|value| value.as_string())
+                    .unwrap_or_default();
+                let replace_matching = js_sys::Reflect::get(&detail, &"replaceMatching".into())
+                    .ok()
+                    .and_then(|value| value.as_bool())
+                    .unwrap_or(false);
+                if event.type_() == "kwing-connection-command-transfer-review" {
+                    window.invoke_review_command_snippet_import(json.into(), replace_matching);
+                } else {
+                    window.invoke_apply_command_snippet_import(json.into(), replace_matching);
+                }
+            }
             "kwing-connection-command-search" => {
                 let query = js_sys::Reflect::get(&event, &"detail".into())
                     .ok()
@@ -1596,5 +1688,8 @@ pub fn sync_connection_controls(window: &super::MainWindow) {
         &snippets_json,
         &parameters_json,
         window.get_command_draft_secret_context_id(),
+        window.get_command_draft_transfer_json().as_str(),
+        window.get_command_draft_replace_matching(),
+        window.get_command_draft_import_ready(),
     );
 }

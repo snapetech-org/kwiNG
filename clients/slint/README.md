@@ -183,6 +183,14 @@ before choosing **Paste reviewed text**. The client does not add Enter, and its
 shared paste review still applies to long or risky text. Quoting does not
 validate the rest of a command or its options.
 
+Open **Transfer JSON** to export snippets or paste a versioned document from
+another device. Import first validates the exact document and reports any name
+conflicts; **Apply reviewed import** saves it only after that review. Choosing
+**Replace matching snippets during import** is required to overwrite local
+snippets. The 1 MiB transfer contains templates, groups and tags, never entered
+placeholder values or credential-store secrets. Template format version 1 is
+supported.
+
 ## Session tabs
 
 Native desktop, Android and iOS builds can keep several local or SSH sessions

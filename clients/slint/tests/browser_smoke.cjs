@@ -398,6 +398,41 @@ async function main() {
         await page.getByRole("button", { name: "Copy Only" }).click();
         await page.waitForFunction(() => document.getElementById("kwing-command-draft-status")?.textContent
             === "Copied reviewed text. No terminal input was sent.");
+        const snippetTransfer = page.locator("#kwing-command-snippet-transfer");
+        await snippetTransfer.locator("summary").click();
+        await snippetTransfer.getByRole("button", { name: "Export snippet JSON" }).click();
+        const snippetJson = page.locator("#kwing-command-snippet-transfer-json");
+        try {
+            await page.waitForFunction(() => document.getElementById("kwing-command-snippet-transfer-json")?.value
+                .includes('"template_version":1'), null, { timeout: 5_000 });
+        } catch (error) {
+            const transferState = await page.evaluate(() => ({
+                json: document.getElementById("kwing-command-snippet-transfer-json")?.value,
+                status: document.getElementById("kwing-command-draft-status")?.textContent,
+                stored: localStorage.getItem("kwing-slint.command-snippets"),
+                button: document.getElementById("kwing-command-snippet-export")?.outerHTML,
+            }));
+            throw new Error(`${error.message}; snippet transfer state=${JSON.stringify(transferState)}; page=${pageErrors}; console=${browserErrors}`);
+        }
+        const exportedSnippets = JSON.parse(await snippetJson.inputValue());
+        assert.equal(exportedSnippets.snippets[0].text, "find {{path}} -maxdepth 2");
+        assert.equal(JSON.stringify(exportedSnippets).includes("reports and logs"), false,
+            "portable snippets exclude entered placeholder values");
+        exportedSnippets.snippets[0].text = "find {{path}} -maxdepth 3";
+        await snippetJson.fill(JSON.stringify(exportedSnippets));
+        await snippetTransfer.getByRole("button", { name: "Review snippet JSON import" }).click();
+        await page.waitForFunction(() => document.getElementById("kwing-command-draft-status")?.textContent
+            .includes("Select Replace matching snippets to continue"));
+        assert.equal(await page.locator("#kwing-command-snippet-apply-import").isDisabled(), true);
+        await page.getByRole("checkbox", { name: "Replace matching snippets during import" }).check();
+        await snippetTransfer.getByRole("button", { name: "Review snippet JSON import" }).click();
+        await page.getByRole("button", { name: "Apply reviewed snippet import" }).waitFor({ state: "visible" });
+        await page.waitForFunction(() => document.getElementById("kwing-command-snippet-apply-import")?.disabled === false);
+        await snippetTransfer.getByRole("button", { name: "Apply reviewed snippet import" }).click();
+        await page.waitForFunction(() => {
+            const stored = localStorage.getItem("kwing-slint.command-snippets");
+            return stored && JSON.parse(stored).snippets?.[0]?.text === "find {{path}} -maxdepth 3";
+        });
         await page.getByRole("button", { name: "Paste reviewed text" }).click();
         await commandDraft.waitFor({ state: "hidden" });
 
