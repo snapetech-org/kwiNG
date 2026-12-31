@@ -1173,8 +1173,9 @@ void TerminalSession::matchOutputRules(const QByteArray &bytes)
             setOutputWatchStatus(expandOutputWatchTemplate(rule.valueTemplate,captures,128));
         }else if(rule.action==QStringLiteral("set-variable")){
             setOutputWatchUserVariable(rule.variableName,expandOutputWatchTemplate(rule.valueTemplate,captures,2048));
-        }else if(rule.action==QStringLiteral("set-mark")){
-            addMark(rule.name,expandOutputWatchTemplate(rule.valueTemplate,captures,1024));
+        }else if(rule.action==QStringLiteral("set-mark")||rule.action==QStringLiteral("set-mark-stop-scroll")){
+            addOutputWatchMark(rule.name,expandOutputWatchTemplate(rule.valueTemplate,captures,1024),
+                rule.action==QStringLiteral("set-mark-stop-scroll"));
         }else if(rule.action==QStringLiteral("capture-output")){
             captureOutputWatchLine(rule.name,line.toUtf8());
         }else if(rule.action==QStringLiteral("annotate")){
@@ -1352,8 +1353,9 @@ void TerminalSession::matchEventOutputRules(const QString &eventType, const QStr
             setOutputWatchStatus(expandOutputWatchTemplate(rule.valueTemplate, matches[index].captures, 128));
         } else if (rule.action == QStringLiteral("set-variable")) {
             setOutputWatchUserVariable(rule.variableName, expandOutputWatchTemplate(rule.valueTemplate, matches[index].captures, 2048));
-        } else if (rule.action == QStringLiteral("set-mark")) {
-            addMark(rule.name, expandOutputWatchTemplate(rule.valueTemplate, matches[index].captures, 1024));
+        } else if (rule.action == QStringLiteral("set-mark") || rule.action == QStringLiteral("set-mark-stop-scroll")) {
+            addOutputWatchMark(rule.name, expandOutputWatchTemplate(rule.valueTemplate, matches[index].captures, 1024),
+                rule.action == QStringLiteral("set-mark-stop-scroll"));
         } else if (rule.action == QStringLiteral("capture-output")) {
             const auto captureValue = eventType == QStringLiteral("custom-escape-sequence")
                 ? value + QLatin1Char(';') + secondaryValue
@@ -1661,10 +1663,13 @@ QVariantList TerminalSession::marks() const
 
 bool TerminalSession::addMark(const QString &name, const QString &note)
 {
+    return createNamedMark(name, note, false);
+}
+
+bool TerminalSession::createNamedMark(const QString &name, const QString &note, bool activeCursor)
+{
     if (privatePane() || alternateScreen() || !terminal() || !WorkflowStore::validName(name)
-        || note.size() > 1024 || !WorkflowStore::validText(note)) {
-        return false;
-    }
+        || note.size() > 1024 || !WorkflowStore::validText(note)) return false;
     if(m_marks.size()>=64){
         QString oldest;
         for(const auto &entry:std::as_const(m_marks))if(entry.toMap().value(QStringLiteral("program")).toBool()){
@@ -1673,13 +1678,26 @@ bool TerminalSession::addMark(const QString &name, const QString &note)
         if(oldest.isEmpty())return false;
         removeMark(oldest);
     }
-    const auto id = createScrollbackMark();
+    const auto id = activeCursor ? createProgramMark() : createScrollbackMark();
     if (!id) {
         return false;
     }
     m_marks.append(QVariantMap{{QStringLiteral("id"), QString::number(id)}, {QStringLiteral("name"), name},
                                {QStringLiteral("note"), note}, {QStringLiteral("created"), QDateTime::currentDateTime().toString(Qt::ISODate)}});
     Q_EMIT marksChanged();
+    return true;
+}
+
+bool TerminalSession::addOutputWatchMark(const QString &name, const QString &note, bool stopScrolling)
+{
+    if (!createNamedMark(name, note, true)) return false;
+    if (stopScrolling && !m_marks.isEmpty()) {
+        const QString id = m_marks.constLast().toMap().value(QStringLiteral("id")).toString();
+        if (!jumpToMark(id)) return false;
+        // Leave the viewport just above the marked row so a terminal that was
+        // following output does not immediately resume following new output.
+        if (terminal()) terminal()->scroll(-1);
+    }
     return true;
 }
 

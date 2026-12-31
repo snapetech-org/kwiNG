@@ -1209,6 +1209,9 @@ void TabModelTest::outputRulePrivacyAndCooldown()
         QStringLiteral("highlight-line"),QStringLiteral("#ffd166"),{},false));
     tab->setTabColor(QStringLiteral("#114488"));
     QVERIFY(session->validOutputWatchAction(QStringLiteral("set-title"),QStringLiteral("Build {1}"),{}));
+    QVERIFY(session->validOutputWatchAction(QStringLiteral("set-mark"),QStringLiteral("Note {1}"),{}));
+    QVERIFY(session->validOutputWatchAction(QStringLiteral("set-mark-stop-scroll"),QStringLiteral("Note {1}"),{}));
+    QVERIFY(!session->validOutputWatchAction(QStringLiteral("set-mark-stop-scroll"),QStringLiteral("Note"),QStringLiteral("variable")));
     QVERIFY(session->validOutputWatchAction(QStringLiteral("ring-bell"),{},{}));
     QVERIFY(!session->validOutputWatchAction(QStringLiteral("ring-bell"),QStringLiteral("again"),{}));
     QVERIFY(session->validOutputWatchAction(QStringLiteral("set-tab-color"),QStringLiteral("#2a7fff"),{}));
@@ -1471,6 +1474,12 @@ void TabModelTest::outputRulePrivacyAndCooldown()
         QStringLiteral("set-tab-color"),QStringLiteral("#2a7fff"),{},false));
     QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Prepare retry text"),actionPattern,false,
         QStringLiteral("review-send-text"),QStringLiteral("retry --code {1}"),{},false));
+    QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Mark build failure"),actionPattern,false,
+        QStringLiteral("set-mark"),QStringLiteral("Build issue {1}"),{},false));
+    QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Stop on build failure"),actionPattern,false,
+        QStringLiteral("set-mark-stop-scroll"),QStringLiteral("Paused at issue {1}"),{},false));
+    session->feed(QByteArrayLiteral("history output\r\n").repeated(40));
+    const auto marksBeforeWatch = session->marks().size();
     session->feed("build error: 503\x1b[31m\r\n");
     QCOMPARE(session->title(),QStringLiteral("Build 503"));
     QCOMPARE(session->outputWatchTitle(),QStringLiteral("Build 503"));
@@ -1486,6 +1495,17 @@ void TabModelTest::outputRulePrivacyAndCooldown()
     QCOMPARE(tab->tabColor(),QStringLiteral("#2a7fff"));
     QCOMPARE(session->outputWatchDrafts().size(),1);
     QCOMPARE(session->outputWatchDrafts().first().toMap().value(QStringLiteral("text")).toString(),QStringLiteral("retry --code 503"));
+    const auto outputMarks = session->marks();
+    QCOMPARE(outputMarks.size(), marksBeforeWatch + 2);
+    QCOMPARE(outputMarks.at(marksBeforeWatch).toMap().value(QStringLiteral("name")).toString(), QStringLiteral("Mark build failure"));
+    QCOMPARE(outputMarks.at(marksBeforeWatch + 1).toMap().value(QStringLiteral("name")).toString(), QStringLiteral("Stop on build failure"));
+    QVERIFY(outputMarks.at(marksBeforeWatch).toMap().value(QStringLiteral("available")).toBool());
+    QVERIFY(outputMarks.at(marksBeforeWatch + 1).toMap().value(QStringLiteral("available")).toBool());
+    GhosttyQt::Frame stopScrollFrame;
+    QVERIFY(session->snapshot(stopScrollFrame));
+    const auto bottomOffset = stopScrollFrame.scrollTotal > quint64(stopScrollFrame.rows.size())
+        ? stopScrollFrame.scrollTotal - quint64(stopScrollFrame.rows.size()) : 0;
+    QVERIFY(stopScrollFrame.scrollOffset < bottomOffset);
 
     for(const auto &entry:session->outputRules())session->removeOutputRule(entry.toMap().value(QStringLiteral("id")).toString());
     QTemporaryDir reportedDirectory;

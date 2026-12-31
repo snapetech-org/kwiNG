@@ -260,6 +260,8 @@ private:
     void reportOutputWatchUserHost(const QString &value);
     void captureOutputWatchLine(const QString &ruleName, const QByteArray &line,
         const QString &annotation = {}, const QString &matchedText = {});
+    bool addOutputWatchMark(const QString &name, const QString &note, bool stopScrolling);
+    bool createNamedMark(const QString &name, const QString &note, bool activeCursor);
     void clearOutputWatchEffects();
     void restartSsh();
     void updateReconnectCountdown();
