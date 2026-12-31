@@ -921,6 +921,22 @@ void WindowManagerTest::workflowDialogs()
             const auto endRow=std::find_if(finalRows.cbegin(),finalRows.cend(),[&](const QVariant &row){return row.toMap().value(QStringLiteral("name")).toString()==endName;});
             QVERIFY(endRow!=finalRows.cend());
             QVERIFY(session->removeOutputWatchRecipe(endName,endRow->toMap().value(QStringLiteral("revision")).toString()));
+
+            const auto idleName=QStringLiteral("Saved idle event");
+            QVERIFY(session->saveEventWatchRecipe(idleName,QStringLiteral("idle"),QStringLiteral("2"),false,{}));
+            QVERIFY(QMetaObject::invokeMethod(dialog,"refreshRecipes"));
+            const auto idleRows=dialog->property("recipes").toList();
+            auto idleIndex=-1;
+            for(qsizetype i=0;i<idleRows.size();++i)if(idleRows.at(i).toMap().value(QStringLiteral("name")).toString()==idleName)idleIndex=int(i);
+            QVERIFY(idleIndex>=0);
+            QVERIFY(QMetaObject::invokeMethod(dialog,"loadRecipe",Q_ARG(int,idleIndex)));
+            QCOMPARE(watchType->property("currentIndex").toInt(),2);
+            QCOMPARE(eventType->property("currentIndex").toInt(),7);
+            QCOMPARE(editor->property("text").toString(),QStringLiteral("2"));
+            const auto idleSavedRows=session->outputWatchRecipes();
+            const auto idleRow=std::find_if(idleSavedRows.cbegin(),idleSavedRows.cend(),[&](const QVariant &row){return row.toMap().value(QStringLiteral("name")).toString()==idleName;});
+            QVERIFY(idleRow!=idleSavedRows.cend());
+            QVERIFY(session->removeOutputWatchRecipe(idleName,idleRow->toMap().value(QStringLiteral("revision")).toString()));
         }
         if (item.first == QLatin1String("consoleToolsAction")) {
             const auto name=QStringLiteral("Test framing");

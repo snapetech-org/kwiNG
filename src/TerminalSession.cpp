@@ -96,6 +96,16 @@ TerminalSession::TerminalSession(TerminalSettings *settings, TerminalPresets *pr
     connect(this,&Session::workingDirectoryChanged,this,[this](const QString &directory){
         matchEventOutputRules(QStringLiteral("directory-changed"),directory);
     });
+    m_outputIdleClock.start();
+    m_idleEventWatchTimer.setInterval(1000);
+    connect(&m_idleEventWatchTimer,&QTimer::timeout,this,[this]{
+        if(privatePane()||state()!=State::Running){
+            m_idleEventWatchTimer.stop();
+            return;
+        }
+        const int idleSeconds=int(qMin<qint64>(m_outputIdleClock.elapsed()/1000,86400));
+        matchEventOutputRules(QStringLiteral("idle"),{},idleSeconds);
+    });
     m_longRunningCommandWatchTimer.setInterval(1000);
     connect(&m_longRunningCommandWatchTimer,&QTimer::timeout,this,[this]{
         if(!m_activeCommandClock.isValid()||privatePane()||!commandTracking()||state()!=State::Running){
@@ -141,6 +151,12 @@ TerminalSession::TerminalSession(TerminalSettings *settings, TerminalPresets *pr
     });
 
     connect(this, &Session::outputChunkReceived, this, [this](const QByteArray &bytes) {
+        const bool watchesActivityAfterIdle=std::any_of(m_outputRules.cbegin(),m_outputRules.cend(),[](const OutputRule &rule){
+            return rule.event&&rule.eventType==QStringLiteral("activity-after-idle")&&rule.armed;
+        });
+        const int idleSeconds=m_outputIdleClock.isValid()?int(qMin<qint64>(m_outputIdleClock.elapsed()/1000,86400)):0;
+        if(watchesActivityAfterIdle)matchEventOutputRules(QStringLiteral("activity-after-idle"),{},idleSeconds);
+        m_outputIdleClock.restart();
         if(m_recording&&!m_recordingPaused){
             const int segment=m_recording->segment();
             if(!m_recording->append(bytes))finishRecording(true);
@@ -161,6 +177,7 @@ TerminalSession::TerminalSession(TerminalSettings *settings, TerminalPresets *pr
             if(commandStarted){
                 m_activeCommandClock.start();
                 updateLongRunningCommandWatchTimer();
+                updateIdleEventWatchTimer();
                 matchEventOutputRules(QStringLiteral("command-started"));
             }
             if (changed) {
@@ -180,6 +197,7 @@ TerminalSession::TerminalSession(TerminalSettings *settings, TerminalPresets *pr
                 if(!stillRunning){
                     m_activeCommandClock.invalidate();
                     updateLongRunningCommandWatchTimer();
+                    updateIdleEventWatchTimer();
                 }
                 updateCommandCompletionWatch(previousLatestId);
             }
@@ -208,6 +226,7 @@ TerminalSession::TerminalSession(TerminalSettings *settings, TerminalPresets *pr
         }
     });
     connect(this, &Session::stateChanged, this, [this] {
+        if(state()==State::Running)m_outputIdleClock.restart();
         if(state()==State::Exited||state()==State::Failed)
             matchEventOutputRules(QStringLiteral("session-ended"));
         if (state() != State::Running && commandTracking()) stopCommandTracking();
@@ -226,6 +245,7 @@ TerminalSession::TerminalSession(TerminalSettings *settings, TerminalPresets *pr
             Q_EMIT outputRulesChanged();
             Q_EMIT iconNameChanged();
         }
+        updateIdleEventWatchTimer();
     });
 
     connect(this, &Session::historyDiscarded, this, &TerminalSession::clearCommandTimeline);
@@ -306,6 +326,7 @@ void TerminalSession::stopCommandTracking()
     m_commands.stop();
     m_activeCommandClock.invalidate();
     updateLongRunningCommandWatchTimer();
+    updateIdleEventWatchTimer();
     m_commandFailureWatch = false;
     m_commandCompletionWatch = false;
     m_commandCompletionWatchId.clear();
@@ -326,6 +347,7 @@ void TerminalSession::clearCommandTimeline()
     m_commands.clear();
     m_activeCommandClock.invalidate();
     updateLongRunningCommandWatchTimer();
+    updateIdleEventWatchTimer();
     m_commandCompletionWatch = false;
     m_commandCompletionWatchId.clear();
     Q_EMIT commandTimelineChanged();
@@ -541,6 +563,11 @@ bool eventWatchMatches(const QString &eventType,const QString &filter,const QReg
         const int threshold=filter.toInt(&ok);
         return ok&&status>=threshold;
     }
+    if(eventType==QStringLiteral("idle")||eventType==QStringLiteral("activity-after-idle")){
+        bool ok=false;
+        const int threshold=filter.toInt(&ok);
+        return ok&&status>=threshold;
+    }
     if(eventType==QStringLiteral("directory-changed")){
         if(value.toUtf8().size()>4096)return false;
         return filter.isEmpty()||regexWatchMatches(expression,value.toUtf8());
@@ -652,7 +679,8 @@ bool TerminalSession::testEventOutputRule(const QString &eventType,const QString
     if(privatePane()||!WorkflowStore::validEventWatch(eventType,filter))return false;
     if(eventType==QStringLiteral("bell")||eventType==QStringLiteral("prompt-detected")
        ||eventType==QStringLiteral("command-started")||eventType==QStringLiteral("session-ended"))return sample.isEmpty();
-    if(eventType==QStringLiteral("long-running-command")){
+    if(eventType==QStringLiteral("long-running-command")||eventType==QStringLiteral("idle")
+       ||eventType==QStringLiteral("activity-after-idle")){
         bool ok=false;
         const int elapsed=sample.toInt(&ok);
         return ok&&elapsed>=0&&elapsed<=86400&&QString::number(elapsed)==sample
@@ -705,6 +733,7 @@ bool TerminalSession::addEventOutputRule(const QString &name,const QString &even
     resetWatchProgress();
     if(!m_ruleClock.isValid())m_ruleClock.start();
     updateLongRunningCommandWatchTimer();
+    updateIdleEventWatchTimer();
     Q_EMIT outputRulesChanged();
     Q_EMIT iconNameChanged();
     return true;
@@ -737,6 +766,7 @@ bool TerminalSession::removeOutputRule(const QString &id)
     if (m_outputRules.removeIf([&](const auto &rule) { return rule.id == id; }) == 0) return false;
     resetWatchProgress();
     updateLongRunningCommandWatchTimer();
+    updateIdleEventWatchTimer();
     Q_EMIT outputRulesChanged();
     Q_EMIT iconNameChanged();
     return true;
@@ -753,6 +783,7 @@ bool TerminalSession::armOutputRule(const QString &id, bool enabled)
             rule.lastAlert = -1;
             resetWatchProgress();
             updateLongRunningCommandWatchTimer();
+            updateIdleEventWatchTimer();
             Q_EMIT outputRulesChanged();
             Q_EMIT iconNameChanged();
             return true;
@@ -766,6 +797,7 @@ void TerminalSession::clearOutputRules()
     m_outputRules.clear();
     resetWatchProgress();
     updateLongRunningCommandWatchTimer();
+    updateIdleEventWatchTimer();
     m_lastRuleNotification = -1;
     m_ruleClock.invalidate();
     Q_EMIT outputRulesChanged();
@@ -877,6 +909,7 @@ void TerminalSession::matchEventOutputRules(const QString &eventType,const QStri
     }
     if(!changed)return;
     updateLongRunningCommandWatchTimer();
+    updateIdleEventWatchTimer();
     setAttention(true);
     if(m_lastRuleNotification<0||now-m_lastRuleNotification>=5000){
         m_lastRuleNotification=now;
@@ -899,6 +932,19 @@ void TerminalSession::updateLongRunningCommandWatchTimer()
         return;
     }
     if(!m_longRunningCommandWatchTimer.isActive())m_longRunningCommandWatchTimer.start();
+}
+
+void TerminalSession::updateIdleEventWatchTimer()
+{
+    const bool armed=std::any_of(m_outputRules.cbegin(),m_outputRules.cend(),[](const OutputRule &rule){
+        return rule.event&&rule.eventType==QStringLiteral("idle")&&rule.armed;
+    });
+    if(!armed||privatePane()||state()!=State::Running){
+        m_idleEventWatchTimer.stop();
+        return;
+    }
+    if(!m_outputIdleClock.isValid())m_outputIdleClock.start();
+    if(!m_idleEventWatchTimer.isActive())m_idleEventWatchTimer.start();
 }
 
 void TerminalSession::setProgramMarksEnabled(bool enabled)
@@ -1517,6 +1563,7 @@ void TerminalSession::setPrivatePane(bool enabled)
             m_programMarksEnabled=false;
         }
         m_privatePane = enabled;
+        m_outputIdleClock.restart();
         Q_EMIT marksChanged();
         Q_EMIT privatePaneChanged();
         Q_EMIT iconNameChanged();

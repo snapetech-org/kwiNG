@@ -4577,10 +4577,15 @@ void TabModelTest::eventOutputWatches()
     QVERIFY(session->validEventOutputFilter(QStringLiteral("long-running-command"),QStringLiteral("1")));
     QVERIFY(!session->validEventOutputFilter(QStringLiteral("long-running-command"),QStringLiteral("0")));
     QVERIFY(!session->validEventOutputFilter(QStringLiteral("long-running-command"),QStringLiteral("01")));
+    QVERIFY(session->validEventOutputFilter(QStringLiteral("idle"),QStringLiteral("2")));
+    QVERIFY(session->validEventOutputFilter(QStringLiteral("activity-after-idle"),QStringLiteral("2")));
+    QVERIFY(!session->validEventOutputFilter(QStringLiteral("idle"),QStringLiteral("86401")));
     QVERIFY(session->testEventOutputRule(QStringLiteral("prompt-detected"),QString{},QString{}));
     QVERIFY(session->testEventOutputRule(QStringLiteral("command-started"),QString{},QString{}));
     QVERIFY(session->testEventOutputRule(QStringLiteral("long-running-command"),QStringLiteral("3"),QStringLiteral("4")));
     QVERIFY(!session->testEventOutputRule(QStringLiteral("long-running-command"),QStringLiteral("3"),QStringLiteral("2")));
+    QVERIFY(session->testEventOutputRule(QStringLiteral("idle"),QStringLiteral("2"),QStringLiteral("2")));
+    QVERIFY(!session->testEventOutputRule(QStringLiteral("activity-after-idle"),QStringLiteral("2"),QStringLiteral("1")));
     QVERIFY(session->testEventOutputRule(QStringLiteral("command-finished"),QStringLiteral("failure"),QStringLiteral("3")));
     QVERIFY(!session->testEventOutputRule(QStringLiteral("command-finished"),QStringLiteral("failure"),QStringLiteral("0")));
     QVERIFY(session->testEventOutputRule(QStringLiteral("command-finished"),QStringLiteral("3"),QStringLiteral("3")));
@@ -4617,7 +4622,12 @@ void TabModelTest::eventOutputWatches()
     QVERIFY(!findRule(QStringLiteral("Bell event")).value(QStringLiteral("armed")).toBool());
     QCOMPARE(eventAlerts.size(),1); // Shared notification cooldown coalesces nearby event matches.
 
+    QVERIFY(session->addEventOutputRule(QStringLiteral("Idle event"),QStringLiteral("idle"),QStringLiteral("1"),false));
+    QVERIFY(session->addEventOutputRule(QStringLiteral("Activity after idle"),QStringLiteral("activity-after-idle"),QStringLiteral("1"),false));
+    QTRY_COMPARE_WITH_TIMEOUT(findRule(QStringLiteral("Idle event")).value(QStringLiteral("alerts")).toInt(),1,2500);
     session->feed(QByteArray("\x1b]133;A\a\x1b]133;C\a"));
+    QCOMPARE(findRule(QStringLiteral("Activity after idle")).value(QStringLiteral("alerts")).toInt(),1);
+    QVERIFY(!findRule(QStringLiteral("Activity after idle")).value(QStringLiteral("armed")).toBool());
     QTRY_COMPARE_WITH_TIMEOUT(findRule(QStringLiteral("Long command")).value(QStringLiteral("alerts")).toInt(),1,2500);
     QCOMPARE(findRule(QStringLiteral("Started command")).value(QStringLiteral("alerts")).toInt(),1);
     session->feed(QByteArray("\x1b]133;D;0\a"));
@@ -4631,6 +4641,14 @@ void TabModelTest::eventOutputWatches()
 
     QCOMPARE(findRule(QStringLiteral("Started command")).value(QStringLiteral("alerts")).toInt(),1);
     QVERIFY(!findRule(QStringLiteral("Started command")).value(QStringLiteral("armed")).toBool());
+
+    for(const auto &name:QStringList{QStringLiteral("Bell event"),QStringLiteral("Prompt event"),
+                                     QStringLiteral("Activity after idle"),QStringLiteral("Failed command"),
+                                     QStringLiteral("Started command"),QStringLiteral("Idle event")}){
+        const auto id=findRule(name).value(QStringLiteral("id")).toString();
+        QVERIFY(!id.isEmpty());
+        QVERIFY(session->removeOutputRule(id));
+    }
 
     QVERIFY(session->addEventOutputRule(QStringLiteral("Stopped long command"),QStringLiteral("long-running-command"),QStringLiteral("5"),false));
     session->feed(QByteArray("\x1b]133;A\a\x1b]133;C\a"));

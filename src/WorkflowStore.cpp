@@ -667,6 +667,11 @@ bool validEventWatch(const QString &eventType,const QString &filter)
         const int threshold=filter.toInt(&ok);
         return ok&&threshold>=1&&threshold<=86400&&QString::number(threshold)==filter;
     }
+    if(eventType==QStringLiteral("idle")||eventType==QStringLiteral("activity-after-idle")){
+        bool ok=false;
+        const int threshold=filter.toInt(&ok);
+        return ok&&threshold>=1&&threshold<=86400&&QString::number(threshold)==filter;
+    }
     if(eventType==QStringLiteral("directory-changed"))return filter.isEmpty()||validWatchPattern(filter);
     if(eventType!=QStringLiteral("command-finished"))return false;
     if(filter==QStringLiteral("any")||filter==QStringLiteral("success")||filter==QStringLiteral("failure"))return true;
