@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: CC0-1.0
 # ng-runner-policy: private-jit-only-v1
+# packer-windows-jit-v1
 name: Native desktop installers and signing
 on:
   push:
