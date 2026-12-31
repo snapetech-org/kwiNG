@@ -73,6 +73,7 @@ Controls.Dialog {
         { label: KI18n.i18nc("@item", "Set session variable"), value: "set-variable" },
         { label: KI18n.i18nc("@item", "Capture matching output or event data"), value: "capture-output" },
         { label: KI18n.i18nc("@item", "Send text to terminal input"), value: "send-text" },
+        { label: KI18n.i18nc("@item", "Run command in matching pane"), value: "run-command" },
         { label: KI18n.i18nc("@item", "Inject bytes into terminal input"), value: "inject-data" },
         { label: KI18n.i18nc("@item", "Prepare text for reviewed insertion"), value: "review-send-text" },
         { label: KI18n.i18nc("@item", "Make matched text a link"), value: "make-hyperlink" },
@@ -946,6 +947,9 @@ Controls.Dialog {
                 } else if (currentValue === "inject-data") {
                     actionValue.clear();
                     variableNameField.clear();
+                } else if (currentValue === "run-command") {
+                    actionValue.clear();
+                    variableNameField.clear();
                 } else if (currentValue !== "set-variable") {
                     variableNameField.clear();
                 }
@@ -1020,9 +1024,16 @@ Controls.Dialog {
                 : actionMode.currentValue === "show-alert" ? KI18n.i18nc("@info:placeholder", "Alert text template, such as Build {1} finished")
                 : actionMode.currentValue === "review-send-text" ? KI18n.i18nc("@info:placeholder", "Text template; it will be shown for review before insertion")
                 : actionMode.currentValue === "send-text" ? KI18n.i18nc("@info:placeholder", "Text template; inserted without submitting the command")
+                : actionMode.currentValue === "run-command" ? KI18n.i18nc("@info:placeholder", "Command template to submit to the matching pane")
                 : actionMode.currentValue === "inject-data" ? KI18n.i18nc("@info:placeholder", "Byte template with escapes, such as \\x1b[31m\\x1b[0m\\n")
                 : KI18n.i18nc("@info:placeholder", "Variable value template")
             Accessible.name: placeholderText
+        }
+        Controls.Label {
+            Layout.fillWidth: true
+            visible: actionMode.currentValue === "run-command"
+            wrapMode: Text.WordWrap
+            text: KI18n.i18nc("@info", "Runs automatically when this watch matches. kwiNG appends Enter in the exact matching pane; keep the command and any capture substitutions scoped to work you intend to run.")
         }
         Controls.Label {
             Layout.fillWidth: true

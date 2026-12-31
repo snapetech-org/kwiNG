@@ -119,6 +119,7 @@ private Q_SLOTS:
     void outputRulePrivacyAndCooldown();
     void inputBuffering();
     void outputWatchInjectedData();
+    void outputWatchRunCommand();
     void workflowImportReview();
     void runbookExecutionRecovery();
     void runbookGraphRollback();
@@ -1066,6 +1067,42 @@ void TabModelTest::outputWatchInjectedData()
             if (arguments.first().toByteArray().contains("KWI_INJECTED_READY")) return true;
         }
         return false;
+    }());
+}
+
+void TabModelTest::outputWatchRunCommand()
+{
+    QVERIFY(WorkflowStore::validWatchAction(QStringLiteral("run-command"), QStringLiteral("printf {1}"), {}));
+    QVERIFY(!WorkflowStore::validWatchAction(QStringLiteral("run-command"), QStringLiteral("  "), {}));
+    QVERIFY(!WorkflowStore::validWatchAction(QStringLiteral("run-command"), QStringLiteral("printf ready\n"), {}));
+
+    TerminalSettings settings;
+    settings.setDefaultPreset(m_shellPreset);
+    TerminalPresets presets{&settings};
+    TabModel model{&settings, &presets};
+    QVERIFY(model.launchTab({.directory = QDir::tempPath()}));
+    auto *session = model.currentSession();
+    QVERIFY(session);
+    QTRY_COMPARE(session->state(), Session::State::Running);
+    QSignalSpy output(session, &Session::outputChunkReceived);
+    QVERIFY(session->setInputBuffering(true));
+    const auto pattern = QStringLiteral(R"(^RUN_COMMAND: ([A-Z]+)\r?$)");
+    const auto valueTemplate = QStringLiteral("printf 'KWI_RUN_COMMAND_%s\\n' '{1}'");
+    QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Run command from match"), pattern, false,
+        QStringLiteral("run-command"), valueTemplate, {}, false));
+    QVERIFY(session->addConfiguredEventOutputRule(QStringLiteral("Run event command"), QStringLiteral("bell"), {}, false,
+        QStringLiteral("run-command"), QStringLiteral("printf 'KWI_RUN_EVENT\\n'"), {}, false));
+    session->feed(QByteArrayLiteral("RUN_COMMAND: READY\r\n"));
+    const QByteArray regexCommand("printf 'KWI_RUN_COMMAND_%s\\n' 'READY'\n");
+    QTRY_COMPARE(session->bufferedInputBytes(), qulonglong(regexCommand.size()));
+    Q_EMIT session->bell();
+    const QByteArray eventCommand("printf 'KWI_RUN_EVENT\\n'\n");
+    QTRY_COMPARE(session->bufferedInputBytes(), qulonglong(regexCommand.size() + eventCommand.size()));
+    QVERIFY(session->setInputBuffering(false));
+    QTRY_VERIFY([&output] {
+        QByteArray received;
+        for (const auto &arguments : output) received += arguments.first().toByteArray();
+        return received.contains("KWI_RUN_COMMAND_READY") && received.contains("KWI_RUN_EVENT");
     }());
 }
 

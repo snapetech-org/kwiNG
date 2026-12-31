@@ -1193,6 +1193,13 @@ void TerminalSession::matchOutputRules(const QByteArray &bytes)
             queueOutputWatchDraft(rule.name,expandOutputWatchTemplate(rule.valueTemplate,captures,1024));
         }else if(rule.action==QStringLiteral("send-text")){
             Q_EMIT outputWatchTextSendRequested(expandOutputWatchTemplate(rule.valueTemplate,captures,1024,true));
+        }else if(rule.action==QStringLiteral("run-command")){
+            const auto command=expandOutputWatchTemplate(rule.valueTemplate,captures,1024,true).toUtf8();
+            if(!command.isEmpty()&&command.size()<=1024){
+                auto submitted=command;
+                submitted.append('\n');
+                sendInteractiveInput(submitted);
+            }
         }else if(rule.action==QStringLiteral("inject-data")){
             const auto data=WorkflowStore::expandOutputWatchInjectedData(rule.valueTemplate,captures);
             if(data&&!data->isEmpty()&&!privatePane())sendInteractiveInput(*data);
@@ -1382,6 +1389,13 @@ void TerminalSession::matchEventOutputRules(const QString &eventType, const QStr
             queueOutputWatchDraft(rule.name, expandOutputWatchTemplate(rule.valueTemplate, matches[index].captures, 1024));
         } else if (rule.action == QStringLiteral("send-text")) {
             Q_EMIT outputWatchTextSendRequested(expandOutputWatchTemplate(rule.valueTemplate, matches[index].captures, 1024, true));
+        } else if (rule.action == QStringLiteral("run-command")) {
+            const auto command = expandOutputWatchTemplate(rule.valueTemplate, matches[index].captures, 1024, true).toUtf8();
+            if (!command.isEmpty() && command.size() <= 1024) {
+                auto submitted = command;
+                submitted.append('\n');
+                sendInteractiveInput(submitted);
+            }
         } else if (rule.action == QStringLiteral("inject-data")) {
             const auto data = WorkflowStore::expandOutputWatchInjectedData(rule.valueTemplate, matches[index].captures);
             if (data && !data->isEmpty() && !privatePane()) sendInteractiveInput(*data);

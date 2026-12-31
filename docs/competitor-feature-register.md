@@ -286,8 +286,9 @@ explicitly captured command text. Actions include templated attention
 notification, pane title, tab status and tab color; terminal bell; named mark;
 session-local variable; session-local captured output or event data; text
 prepared for a visible review before it can be inserted into the current
-terminal input without Enter; escaped byte injection into the matching
-session's input stream; regex hyperlinks that bind visible matched text
+terminal input without Enter; a Run Command action that submits a user-authored
+bounded command to the exact matching pane with Enter; escaped byte injection
+into the matching session's input stream; regex hyperlinks that bind visible matched text
 to a bounded HTTP(S) URL template; and regex annotations that attach a bounded
 note and exact match to the captured output line. Annotations appear in the
 watch review list and revision-bound export. Hyperlinks follow current screen
@@ -307,7 +308,7 @@ output batch. Recipes save definitions only. Runtime values, pending reviewed
 text and the 32-entry capture list clear on private mode and session end.
 Variable Changed uses variable:name-regex;value:value-regex, with {0} for new value and {1} for variable name, while existing combined-regex filters remain compatible. Remaining gaps include other shell-variable protocols, semantic prompt-boundary
 reporting from text triggers, and the remaining trigger actions: mark folding,
-safe command/coprocess/silent-coprocess
+coprocess/silent-coprocess
 execution, and broader profile checkbox coverage. Enter/Exit Workgroup maps to
 automatic entry into or exit from a named kwiNG tab group for the matching tab.
 It does not define or spawn iTerm Workgroup peer sessions, split panes or tabs;
@@ -328,9 +329,11 @@ authentication and paste confirmation. The trigger cannot expand captures into
 labels or send a credential itself. Set Profile Setting maps to pane-local toggles
 for program marks, command failure/completion alerts, activity/silence monitors,
 and read-only input, without changing the saved preset; broader profile checkbox settings
-remain open. Other listed actions remain explicit K41
-gaps until kwiNG has a reviewed equivalent or the register documents why a
-capability is intentionally outside the product. [iTerm2 Triggers](https://iterm2.com/documentation-triggers.html)
+remain open. Run Command submits a bounded user-authored template to the exact
+matching live pane with Enter; control-bearing captures are refused, and private,
+read-only and finished targets cannot receive the command. Other listed actions
+remain explicit K41 gaps until kwiNG has a reviewed equivalent or the register
+documents why a capability is intentionally outside the product. [iTerm2 Triggers](https://iterm2.com/documentation-triggers.html)
 documents the event and action catalog; [iTerm2 Proprietary Escape Codes](https://iterm2.com/documentation-escape-codes.html)
 documents OSC 1337 user-variable updates.
 

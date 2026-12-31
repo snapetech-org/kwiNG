@@ -1378,6 +1378,8 @@ bool validWatchAction(const QString &action,const QString &valueTemplate,const Q
             &&!valueTemplate.contains(QLatin1Char('{'))&&!valueTemplate.contains(QLatin1Char('}'))));
     if(action==QStringLiteral("review-send-text")||action==QStringLiteral("send-text"))
         return !valueTemplate.isEmpty()&&variableName.isEmpty();
+    if(action==QStringLiteral("run-command"))
+        return !valueTemplate.trimmed().isEmpty()&&valueTemplate.toUtf8().size()<=1024&&variableName.isEmpty();
     if(action==QStringLiteral("inject-data"))
         return !valueTemplate.isEmpty()&&variableName.isEmpty()
             &&expandOutputWatchInjectedData(valueTemplate, {}).has_value();
