@@ -116,6 +116,7 @@ separate **Open link** action. On browser and TV clients, the same actions are
 available through labeled DOM controls. Paths can be copied or inserted; local
 desktop builds also let you review absolute and home-relative local file paths,
 choose an available line-aware editor, and open at a referenced line and column.
+Quick Select also recognizes MSVC's `file.cpp(line,column)` references.
 Relative paths resolve when the local shell reports an OSC 7, OSC 9, or iTerm2
 current-directory path that identifies an existing local folder. Otherwise
 Quick Select asks for an absolute path. Android, iOS, browser, and TV clients
