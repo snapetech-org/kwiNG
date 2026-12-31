@@ -419,11 +419,12 @@ mod ssh {
     use russh::keys::{PrivateKeyWithHashAlg, PublicKeyOrCertificate, ssh_key::HashAlg};
     use russh::{ChannelMsg, Disconnect};
     use russh_sftp::client::SftpSession;
-    use russh_sftp::protocol::OpenFlags;
+    use russh_sftp::protocol::{FileAttributes, OpenFlags};
+    use sha2::{Digest, Sha256};
     use std::path::PathBuf;
     use std::sync::{Arc, Mutex};
     use std::time::Duration;
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::io::{AsyncReadExt, AsyncSeek, AsyncSeekExt, AsyncWriteExt, SeekFrom};
     use tokio::sync::{mpsc, watch};
 
     const CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
@@ -1276,32 +1277,30 @@ mod ssh {
                     local_path,
                     overwrite,
                     cleanup_local,
-                } => {
-                    upload_remote_file(
-                        &sftp,
-                        &parent,
-                        &name,
-                        &local_path,
-                        overwrite,
-                        cleanup_local,
-                        &remote_progress,
-                    )
-                    .await
-                }
+                } => upload_remote_file(
+                    &sftp,
+                    &parent,
+                    &name,
+                    &local_path,
+                    overwrite,
+                    cleanup_local,
+                    &remote_progress,
+                )
+                .await
+                .map_err(transfer_resume_hint),
                 SftpCommand::DownloadFile {
                     remote_path,
                     local_path,
                     overwrite,
-                } => {
-                    download_remote_file(
-                        &sftp,
-                        &remote_path,
-                        &local_path,
-                        overwrite,
-                        &remote_progress,
-                    )
-                    .await
-                }
+                } => download_remote_file(
+                    &sftp,
+                    &remote_path,
+                    &local_path,
+                    overwrite,
+                    &remote_progress,
+                )
+                .await
+                .map_err(transfer_resume_hint),
                 SftpCommand::PreviewText(path) => preview_remote_text(&sftp, &path).await,
                 SftpCommand::SaveTextPreview { path, text } => {
                     save_remote_text_preview(&sftp, &path, &text).await
@@ -1582,6 +1581,109 @@ mod ssh {
         )
     }
 
+    fn stable_transfer_stage_name(identity: &str) -> String {
+        let digest = Sha256::digest(identity.as_bytes());
+        let mut suffix = String::with_capacity(32);
+        for byte in digest.iter().take(16) {
+            use std::fmt::Write as _;
+            let _ = write!(&mut suffix, "{byte:02x}");
+        }
+        format!(".kwing-transfer-{suffix}")
+    }
+
+    fn transfer_resume_hint(error: String) -> String {
+        format!(
+            "{error} If a partial stage exists, choose the same file and destination to verify and resume it."
+        )
+    }
+
+    #[cfg(test)]
+    mod transfer_resume_tests {
+        use super::{compare_prefix, stable_transfer_stage_name};
+        use std::sync::atomic::{AtomicU64, Ordering};
+
+        #[test]
+        fn stage_names_are_stable_bounded_and_do_not_expose_paths() {
+            let first = stable_transfer_stage_name("/srv/builds/release.tar");
+            assert_eq!(first, stable_transfer_stage_name("/srv/builds/release.tar"));
+            assert_ne!(first, stable_transfer_stage_name("/srv/builds/debug.tar"));
+            assert_eq!(first.len(), 48);
+            assert!(!first.contains("release"));
+            assert!(first.starts_with(".kwing-transfer-"));
+        }
+
+        #[tokio::test]
+        async fn resume_prefix_must_match_every_saved_byte() {
+            static SEQUENCE: AtomicU64 = AtomicU64::new(1);
+            let folder = std::env::temp_dir().join(format!(
+                "kwing-slint-resume-test-{}-{}",
+                std::process::id(),
+                SEQUENCE.fetch_add(1, Ordering::Relaxed)
+            ));
+            std::fs::create_dir(&folder).expect("create task-owned test folder");
+            let remote_path = folder.join("remote-stage");
+            let local_path = folder.join("local-source");
+            std::fs::write(&remote_path, b"verified prefix").expect("write remote test data");
+            std::fs::write(&local_path, b"verified prefix plus rest")
+                .expect("write local test data");
+            let mut remote = tokio::fs::File::open(&remote_path)
+                .await
+                .expect("open remote test stage");
+            let mut local = tokio::fs::File::open(&local_path)
+                .await
+                .expect("open selected source");
+            assert!(compare_prefix(&mut remote, &mut local, 15).await.is_ok());
+
+            std::fs::write(&local_path, b"different prefix and rest")
+                .expect("replace local test data");
+            let mut remote = tokio::fs::File::open(&remote_path)
+                .await
+                .expect("reopen remote test stage");
+            let mut local = tokio::fs::File::open(&local_path)
+                .await
+                .expect("reopen selected source");
+            assert!(compare_prefix(&mut remote, &mut local, 15).await.is_err());
+            std::fs::remove_dir_all(folder).expect("remove task-owned test folder");
+        }
+    }
+
+    async fn compare_prefix<R, L>(remote: &mut R, local: &mut L, length: u64) -> Result<(), String>
+    where
+        R: tokio::io::AsyncRead + AsyncSeek + Unpin,
+        L: tokio::io::AsyncRead + AsyncSeek + Unpin,
+    {
+        remote
+            .seek(SeekFrom::Start(0))
+            .await
+            .map_err(|error| format!("Could not seek the remote staging file: {error}"))?;
+        local
+            .seek(SeekFrom::Start(0))
+            .await
+            .map_err(|error| format!("Could not seek the local transfer file: {error}"))?;
+        let mut remote_bytes = [0_u8; 64 * 1024];
+        let mut local_bytes = [0_u8; 64 * 1024];
+        let mut compared = 0_u64;
+        while compared < length {
+            let count = (length - compared).min(remote_bytes.len() as u64) as usize;
+            remote
+                .read_exact(&mut remote_bytes[..count])
+                .await
+                .map_err(|error| format!("Could not verify the saved remote prefix: {error}"))?;
+            local
+                .read_exact(&mut local_bytes[..count])
+                .await
+                .map_err(|error| format!("Could not read the selected local file: {error}"))?;
+            if remote_bytes[..count] != local_bytes[..count] {
+                return Err(
+                    "Saved partial bytes differ from the selected file. Nothing was published."
+                        .to_owned(),
+                );
+            }
+            compared += count as u64;
+        }
+        Ok(())
+    }
+
     struct RemoveLocalFileOnDrop(Option<PathBuf>);
 
     impl Drop for RemoveLocalFileOnDrop {
@@ -1641,72 +1743,142 @@ mod ssh {
             );
         }
 
-        let temp_name = format!(".{}", next_transfer_suffix());
+        let temp_name = stable_transfer_stage_name(&target);
         let temp_path = crate::remote_files::entry_from_wire(&parent, &temp_name, false, None)
             .ok_or_else(|| "Could not create a safe temporary remote path.".to_owned())?
             .path
             .to_string();
-        let transfer = async {
-            let mut input = tokio::fs::File::open(local_path)
+        let stage_exists = sftp
+            .try_exists(temp_path.as_str())
+            .await
+            .map_err(|error| format!("Could not inspect the saved upload stage: {error}"))?;
+        let mut remote = if stage_exists {
+            let stage_metadata = sftp
+                .symlink_metadata(temp_path.as_str())
                 .await
-                .map_err(|error| format!("Could not open the selected local file: {error}"))?;
-            let mut remote = sftp
-                .open_with_flags(
-                    temp_path.as_str(),
-                    OpenFlags::CREATE | OpenFlags::WRITE | OpenFlags::EXCLUDE,
-                )
+                .map_err(|error| format!("Could not inspect the saved upload stage: {error}"))?;
+            if !stage_metadata.file_type().is_file() {
+                return Err(
+                    "The saved upload stage is not a regular file. It was left untouched."
+                        .to_owned(),
+                );
+            }
+            if stage_metadata.size.unwrap_or(u64::MAX) > local_metadata.len() {
+                return Err(
+                    "The saved upload stage is larger than the selected file. It was left untouched."
+                        .to_owned(),
+                );
+            }
+            sftp.open_with_flags(temp_path.as_str(), OpenFlags::READ | OpenFlags::WRITE)
                 .await
-                .map_err(|error| format!("Could not create a temporary remote file: {error}"))?;
-            let mut total = 0_u64;
-            let mut reported = 0_u64;
-            let mut buffer = [0_u8; 64 * 1024];
-            loop {
-                let count = input
-                    .read(&mut buffer)
-                    .await
-                    .map_err(|error| format!("Could not read the selected local file: {error}"))?;
-                if count == 0 {
-                    break;
-                }
-                total += count as u64;
-                if total > crate::remote_files::MAX_REMOTE_TRANSFER_BYTES {
-                    return Err("Remote file transfers are limited to 64 MiB per file.".to_owned());
-                }
-                remote.write_all(&buffer[..count]).await.map_err(|error| {
-                    format!("Could not write the temporary remote file: {error}")
-                })?;
-                if total == local_metadata.len() || total.saturating_sub(reported) >= 1024 * 1024 {
-                    let _ = remote_progress.send(RemoteTransferProgress {
-                        direction: RemoteTransferDirection::Upload,
-                        transferred_bytes: total,
-                        total_bytes: Some(local_metadata.len()),
-                    });
-                    reported = total;
-                }
+                .map_err(|error| format!("Could not open the saved upload stage: {error}"))?
+        } else {
+            sftp.open_with_flags_and_attributes(
+                temp_path.as_str(),
+                OpenFlags::CREATE | OpenFlags::READ | OpenFlags::WRITE | OpenFlags::EXCLUDE,
+                FileAttributes {
+                    permissions: Some(0o600),
+                    ..FileAttributes::default()
+                },
+            )
+            .await
+            .map_err(|error| format!("Could not create a temporary remote file: {error}"))?
+        };
+        let mut input = tokio::fs::File::open(local_path)
+            .await
+            .map_err(|error| format!("Could not open the selected local file: {error}"))?;
+        let stage_size = remote
+            .metadata()
+            .await
+            .map_err(|error| format!("Could not inspect the saved upload stage: {error}"))?
+            .size
+            .unwrap_or(0);
+        compare_prefix(&mut remote, &mut input, stage_size).await?;
+        remote
+            .seek(SeekFrom::Start(stage_size))
+            .await
+            .map_err(|error| format!("Could not resume the remote upload stage: {error}"))?;
+        input
+            .seek(SeekFrom::Start(stage_size))
+            .await
+            .map_err(|error| format!("Could not resume the selected local file: {error}"))?;
+        let mut total = stage_size;
+        let mut reported = 0_u64;
+        if stage_size > 0 {
+            let _ = remote_progress.send(RemoteTransferProgress {
+                direction: RemoteTransferDirection::Upload,
+                transferred_bytes: stage_size,
+                total_bytes: Some(local_metadata.len()),
+            });
+        }
+        let mut buffer = [0_u8; 64 * 1024];
+        loop {
+            let count = input
+                .read(&mut buffer)
+                .await
+                .map_err(|error| format!("Could not read the selected local file: {error}"))?;
+            if count == 0 {
+                break;
+            }
+            total += count as u64;
+            if total > crate::remote_files::MAX_REMOTE_TRANSFER_BYTES {
+                return Err("Remote file transfers are limited to 64 MiB per file.".to_owned());
             }
             remote
-                .close()
+                .write_all(&buffer[..count])
                 .await
-                .map_err(|error| format!("Could not finish the remote file: {error}"))?;
-            Ok::<_, String>(())
+                .map_err(|error| format!("Could not write the temporary remote file: {error}"))?;
+            if total == local_metadata.len() || total.saturating_sub(reported) >= 1024 * 1024 {
+                let _ = remote_progress.send(RemoteTransferProgress {
+                    direction: RemoteTransferDirection::Upload,
+                    transferred_bytes: total,
+                    total_bytes: Some(local_metadata.len()),
+                });
+                reported = total;
+            }
         }
-        .await;
-        if let Err(error) = transfer {
-            let _ = sftp.remove_file(temp_path.as_str()).await;
-            return Err(error);
+        if total != local_metadata.len() {
+            return Err(
+                "The selected local file changed during upload. The stage was retained.".to_owned(),
+            );
         }
+        remote
+            .sync_all()
+            .await
+            .map_err(|error| format!("Could not sync the remote upload stage: {error}"))?;
+        compare_prefix(&mut remote, &mut input, total).await?;
+        remote
+            .set_metadata(FileAttributes {
+                permissions: Some(0o600),
+                ..FileAttributes::default()
+            })
+            .await
+            .map_err(|error| format!("Could not make the remote upload stage private: {error}"))?;
+        if remote
+            .metadata()
+            .await
+            .map_err(|error| format!("Could not verify the remote upload stage: {error}"))?
+            .size
+            != Some(total)
+        {
+            return Err(
+                "The remote upload stage has an unexpected final size. It was retained.".to_owned(),
+            );
+        }
+        remote
+            .close()
+            .await
+            .map_err(|error| format!("Could not finish the remote file: {error}"))?;
 
         let target_exists = match sftp.try_exists(target.as_str()).await {
             Ok(exists) => exists,
             Err(error) => {
-                let _ = sftp.remove_file(temp_path.as_str()).await;
                 return Err(format!(
-                    "Could not recheck the remote upload destination: {error}"
+                    "Could not recheck the remote upload destination: {error}. The verified stage was retained."
                 ));
             }
         };
         if target_exists && !overwrite {
-            let _ = sftp.remove_file(temp_path.as_str()).await;
             return Err(
                 "A remote item with this name appeared during upload. Review replacement first."
                     .to_owned(),
@@ -1716,19 +1888,18 @@ mod ssh {
             match sftp.posix_rename(temp_path.as_str(), target.as_str()).await {
                 Ok(true) => {}
                 Ok(false) => {
-                    let _ = sftp.remove_file(temp_path.as_str()).await;
                     return Err("The SSH server does not support safe replacement of an existing remote file.".to_owned());
                 }
                 Err(error) => {
-                    let _ = sftp.remove_file(temp_path.as_str()).await;
                     return Err(format!(
-                        "Could not replace the reviewed remote file: {error}"
+                        "Could not replace the reviewed remote file: {error}. The verified stage was retained."
                     ));
                 }
             }
         } else if let Err(error) = sftp.rename(temp_path.as_str(), target.as_str()).await {
-            let _ = sftp.remove_file(temp_path.as_str()).await;
-            return Err(format!("Could not place the uploaded remote file: {error}"));
+            return Err(format!(
+                "Could not place the uploaded remote file: {error}. The verified stage was retained."
+            ));
         }
 
         let mut listing = list_remote_directory(sftp, &parent).await?;
@@ -1781,77 +1952,183 @@ mod ssh {
         let local_name = local_path
             .file_name()
             .ok_or_else(|| "Choose a valid local file name for the download.".to_owned())?;
-        let temp_path = local_path.with_file_name(format!(".{}.part", next_transfer_suffix()));
-        let transfer = async {
-            let mut remote = sftp
-                .open(remote_path)
-                .await
-                .map_err(|error| format!("Could not open the remote file: {error}"))?;
-            let mut output = tokio::fs::OpenOptions::new()
+        let temp_path =
+            local_path.with_file_name(stable_transfer_stage_name(&local_path.to_string_lossy()));
+        let stage_metadata = match tokio::fs::symlink_metadata(&temp_path).await {
+            Ok(metadata) => {
+                if !metadata.is_file() || metadata.file_type().is_symlink() {
+                    return Err(
+                        "The saved local download stage is not a regular file. It was left untouched."
+                            .to_owned(),
+                    );
+                }
+                if metadata.len() > crate::remote_files::MAX_REMOTE_TRANSFER_BYTES {
+                    return Err("The saved local download stage has invalid metadata. It was left untouched.".to_owned());
+                }
+                Some(metadata)
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+            Err(error) => {
+                return Err(format!(
+                    "Could not inspect the saved local download stage: {error}"
+                ));
+            }
+        };
+        if stage_metadata
+            .as_ref()
+            .is_some_and(|stage| metadata.size.is_some_and(|size| stage.len() > size))
+        {
+            return Err(
+                "The saved local download stage is larger than the remote file. It was left untouched."
+                    .to_owned(),
+            );
+        }
+        let mut remote = sftp
+            .open(remote_path)
+            .await
+            .map_err(|error| format!("Could not open the remote file: {error}"))?;
+        let mut output = match stage_metadata {
+            Some(_) => tokio::fs::OpenOptions::new()
+                .read(true)
                 .write(true)
-                .create_new(true)
                 .open(&temp_path)
                 .await
                 .map_err(|error| {
+                    format!("Could not open the saved local download stage: {error}")
+                })?,
+            None => {
+                let mut options = tokio::fs::OpenOptions::new();
+                options.read(true).write(true).create_new(true);
+                #[cfg(unix)]
+                options.mode(0o600);
+                options.open(&temp_path).await.map_err(|error| {
                     format!("Could not create a temporary local download file: {error}")
-                })?;
-            let mut total = 0_u64;
-            let mut reported = 0_u64;
-            let mut buffer = [0_u8; 64 * 1024];
-            loop {
-                let count = remote
-                    .read(&mut buffer)
-                    .await
-                    .map_err(|error| format!("Could not read the remote file: {error}"))?;
-                if count == 0 {
-                    break;
-                }
-                total += count as u64;
-                if total > crate::remote_files::MAX_REMOTE_TRANSFER_BYTES {
-                    return Err("Remote file transfers are limited to 64 MiB per file.".to_owned());
-                }
-                output
-                    .write_all(&buffer[..count])
-                    .await
-                    .map_err(|error| format!("Could not write the local download file: {error}"))?;
-                if metadata.size.is_some_and(|size| total == size)
-                    || total.saturating_sub(reported) >= 1024 * 1024
-                {
-                    let _ = remote_progress.send(RemoteTransferProgress {
-                        direction: RemoteTransferDirection::Download,
-                        transferred_bytes: total,
-                        total_bytes: metadata.size,
-                    });
-                    reported = total;
-                }
+                })?
             }
-            remote
-                .close()
-                .await
-                .map_err(|error| format!("Could not finish reading the remote file: {error}"))?;
-            output.flush().await.map_err(|error| {
-                format!("Could not finish writing the local download file: {error}")
-            })?;
-            output
-                .sync_all()
-                .await
-                .map_err(|error| format!("Could not sync the local download file: {error}"))?;
-            drop(output);
-            Ok::<_, String>(())
+        };
+        let stage_size = output
+            .metadata()
+            .await
+            .map_err(|error| format!("Could not inspect the local download stage: {error}"))?
+            .len();
+        compare_prefix(&mut remote, &mut output, stage_size).await?;
+        remote
+            .seek(SeekFrom::Start(stage_size))
+            .await
+            .map_err(|error| format!("Could not resume the remote download: {error}"))?;
+        output
+            .seek(SeekFrom::Start(stage_size))
+            .await
+            .map_err(|error| format!("Could not resume the local download stage: {error}"))?;
+        let mut total = stage_size;
+        let mut reported = 0_u64;
+        if stage_size > 0 {
+            let _ = remote_progress.send(RemoteTransferProgress {
+                direction: RemoteTransferDirection::Download,
+                transferred_bytes: stage_size,
+                total_bytes: metadata.size,
+            });
         }
-        .await;
-        if let Err(error) = transfer {
-            let _ = tokio::fs::remove_file(&temp_path).await;
-            return Err(error);
+        let mut buffer = [0_u8; 64 * 1024];
+        loop {
+            let count = remote
+                .read(&mut buffer)
+                .await
+                .map_err(|error| format!("Could not read the remote file: {error}"))?;
+            if count == 0 {
+                break;
+            }
+            total += count as u64;
+            if total > crate::remote_files::MAX_REMOTE_TRANSFER_BYTES {
+                return Err("Remote file transfers are limited to 64 MiB per file.".to_owned());
+            }
+            output
+                .write_all(&buffer[..count])
+                .await
+                .map_err(|error| format!("Could not write the local download file: {error}"))?;
+            if metadata.size.is_some_and(|size| total == size)
+                || total.saturating_sub(reported) >= 1024 * 1024
+            {
+                let _ = remote_progress.send(RemoteTransferProgress {
+                    direction: RemoteTransferDirection::Download,
+                    transferred_bytes: total,
+                    total_bytes: metadata.size,
+                });
+                reported = total;
+            }
+        }
+        if metadata.size.is_some_and(|size| size != total) {
+            return Err(
+                "The remote file changed size during download. The partial stage was retained."
+                    .to_owned(),
+            );
+        }
+        remote
+            .close()
+            .await
+            .map_err(|error| format!("Could not finish reading the remote file: {error}"))?;
+        output.flush().await.map_err(|error| {
+            format!("Could not finish writing the local download file: {error}")
+        })?;
+        output
+            .sync_all()
+            .await
+            .map_err(|error| format!("Could not sync the local download file: {error}"))?;
+        drop(output);
+        let mut source_for_verify = sftp.open(remote_path).await.map_err(|error| {
+            format!("Could not reopen the remote file for verification: {error}")
+        })?;
+        let mut stage_for_verify = tokio::fs::File::open(&temp_path).await.map_err(|error| {
+            format!("Could not reopen the local stage for verification: {error}")
+        })?;
+        if stage_for_verify
+            .metadata()
+            .await
+            .map_err(|error| {
+                format!("Could not inspect the local stage for verification: {error}")
+            })?
+            .len()
+            != total
+        {
+            return Err(
+                "The local download stage has an unexpected final size. It was retained."
+                    .to_owned(),
+            );
+        }
+        compare_prefix(&mut source_for_verify, &mut stage_for_verify, total).await?;
+        source_for_verify
+            .seek(SeekFrom::Start(total))
+            .await
+            .map_err(|error| format!("Could not verify the remote file length: {error}"))?;
+        if source_for_verify
+            .read(&mut [0_u8; 1])
+            .await
+            .map_err(|error| format!("Could not verify the remote file length: {error}"))?
+            != 0
+        {
+            return Err(
+                "The remote source grew during download. The stage was retained.".to_owned(),
+            );
+        }
+        let final_source_metadata = sftp
+            .symlink_metadata(remote_path)
+            .await
+            .map_err(|error| format!("Could not recheck the remote download source: {error}"))?;
+        if !final_source_metadata.file_type().is_file()
+            || final_source_metadata.size.is_some_and(|size| size != total)
+        {
+            return Err(
+                "The remote source changed during download. The verified stage was retained."
+                    .to_owned(),
+            );
         }
 
         let target_metadata = match tokio::fs::symlink_metadata(local_path).await {
             Ok(metadata) => Some(metadata),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
             Err(error) => {
-                let _ = tokio::fs::remove_file(&temp_path).await;
                 return Err(format!(
-                    "Could not recheck the local download destination: {error}"
+                    "Could not recheck the local download destination: {error}. The verified stage was retained."
                 ));
             }
         };
@@ -1859,8 +2136,10 @@ mod ssh {
             .as_ref()
             .is_some_and(|metadata| metadata.is_dir())
         {
-            let _ = tokio::fs::remove_file(&temp_path).await;
-            return Err("The local download destination became a folder.".to_owned());
+            return Err(
+                "The local download destination became a folder. The verified stage was retained."
+                    .to_owned(),
+            );
         }
         if target_metadata.is_some() && overwrite {
             let backup_path =
@@ -1868,12 +2147,13 @@ mod ssh {
             tokio::fs::rename(local_path, &backup_path)
                 .await
                 .map_err(|error| {
-                    format!("Could not move the reviewed local destination aside: {error}")
+                    format!("Could not move the reviewed local destination aside: {error}. The verified stage was retained.")
                 })?;
             if let Err(error) = tokio::fs::rename(&temp_path, local_path).await {
                 let _ = tokio::fs::rename(&backup_path, local_path).await;
-                let _ = tokio::fs::remove_file(&temp_path).await;
-                return Err(format!("Could not install the downloaded file: {error}"));
+                return Err(format!(
+                    "Could not install the downloaded file: {error}. The verified stage was retained."
+                ));
             }
             tokio::fs::remove_file(backup_path)
                 .await
@@ -1882,9 +2162,8 @@ mod ssh {
             tokio::fs::hard_link(&temp_path, local_path)
                 .await
                 .map_err(|error| {
-                    let _ = std::fs::remove_file(&temp_path);
                     format!(
-                        "Could not install the download without replacing a local file: {error}"
+                        "Could not install the download without replacing a local file: {error}. The verified stage was retained."
                     )
                 })?;
             tokio::fs::remove_file(&temp_path).await.map_err(|error| {
