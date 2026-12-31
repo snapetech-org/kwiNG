@@ -40,6 +40,9 @@
 #include <QSaveFile>
 #include <QSet>
 #include <QStandardPaths>
+#include <QProcess>
+#include <QProcessEnvironment>
+#include <QRegularExpression>
 #include <QTimer>
 #include <QUuid>
 #include <algorithm>
@@ -108,6 +111,125 @@ int savedWorkspaceCount(const QVariantList &entries)
     return static_cast<int>(std::ranges::count_if(entries, [](const QVariant &value) {
         return value.toMap().value(QStringLiteral("kind")).toString() != QLatin1String("recovery");
     }));
+}
+
+QVariantMap workgroupGitSnapshot(const QString &directory, const QString &selectedBase)
+{
+    constexpr qsizetype MaxGitOutput = 1024 * 1024;
+    const auto run = [&](const QStringList &arguments) -> std::optional<QByteArray> {
+        QProcess process;
+        process.setProgram(QStringLiteral("git"));
+        process.setArguments(QStringList{QStringLiteral("-C"), directory} + arguments);
+        auto environment = QProcessEnvironment::systemEnvironment();
+        environment.insert(QStringLiteral("LC_ALL"), QStringLiteral("C"));
+        environment.insert(QStringLiteral("GIT_OPTIONAL_LOCKS"), QStringLiteral("0"));
+        environment.insert(QStringLiteral("GIT_PAGER"), QStringLiteral("cat"));
+        environment.insert(QStringLiteral("GIT_TERMINAL_PROMPT"), QStringLiteral("0"));
+        process.setProcessEnvironment(environment);
+        process.setProcessChannelMode(QProcess::SeparateChannels);
+        process.start();
+        if (!process.waitForStarted(1000)) return std::nullopt;
+        QElapsedTimer elapsed;
+        elapsed.start();
+        QByteArray output;
+        while (process.state() != QProcess::NotRunning && elapsed.elapsed() < 2500) {
+            process.waitForReadyRead(100);
+            output += process.readAllStandardOutput();
+            if (output.size() > MaxGitOutput) {
+                process.kill();
+                process.waitForFinished();
+                return std::nullopt;
+            }
+        }
+        if (process.state() != QProcess::NotRunning) {
+            process.kill();
+            process.waitForFinished();
+            return std::nullopt;
+        }
+        output += process.readAllStandardOutput();
+        if (process.exitStatus() != QProcess::NormalExit || process.exitCode() != 0 || output.size() > MaxGitOutput) return std::nullopt;
+        return output;
+    };
+
+    const auto rootBytes = run({QStringLiteral("rev-parse"), QStringLiteral("--show-toplevel")});
+    if (!rootBytes) return {{QStringLiteral("ok"), false}, {QStringLiteral("message"), QStringLiteral("This session is not inside a Git repository.")}};
+    const auto root = QString::fromUtf8(*rootBytes).trimmed();
+    if (root.isEmpty() || !QDir::isAbsolutePath(root) || !QFileInfo(root).isDir())
+        return {{QStringLiteral("ok"), false}, {QStringLiteral("message"), QStringLiteral("Git returned an invalid repository path.")}};
+
+    const auto branchBytes = run({QStringLiteral("branch"), QStringLiteral("--show-current")});
+    const auto refsBytes = run({QStringLiteral("for-each-ref"), QStringLiteral("--format=%(refname)"),
+                                QStringLiteral("refs/heads"), QStringLiteral("refs/remotes"), QStringLiteral("refs/tags")});
+    if (!branchBytes || !refsBytes)
+        return {{QStringLiteral("ok"), false}, {QStringLiteral("message"), QStringLiteral("Git could not read repository references.")}};
+    const auto branch = QString::fromUtf8(*branchBytes).trimmed();
+    const auto refLines = QString::fromUtf8(*refsBytes).split(QLatin1Char('\n'), Qt::SkipEmptyParts);
+    QVariantList bases;
+    bases.append(QVariantMap{{QStringLiteral("label"), QStringLiteral("HEAD")}, {QStringLiteral("value"), QStringLiteral("HEAD")}});
+    QSet<QString> allowed{QStringLiteral("HEAD")};
+    for (const auto &ref : refLines) {
+        if ((!ref.startsWith(QLatin1String("refs/heads/")) && !ref.startsWith(QLatin1String("refs/remotes/"))
+             && !ref.startsWith(QLatin1String("refs/tags/")))
+            || ref.toUtf8().size() > 512 || !WorkflowStore::validText(ref) || allowed.contains(ref)) continue;
+        allowed.insert(ref);
+        bases.append(QVariantMap{{QStringLiteral("label"), ref.mid(ref.indexOf(QLatin1Char('/'), 5) + 1)},
+                                 {QStringLiteral("value"), ref}});
+        if (bases.size() >= 256) break;
+    }
+    const QString base = allowed.contains(selectedBase) ? selectedBase : QStringLiteral("HEAD");
+    const auto baseOidBytes = run({QStringLiteral("rev-parse"), QStringLiteral("--verify"), base + QStringLiteral("^{commit}")});
+    QString baseOid;
+    if (baseOidBytes) {
+        baseOid = QString::fromLatin1(*baseOidBytes).trimmed();
+    } else if (base == QLatin1String("HEAD") && run({QStringLiteral("symbolic-ref"), QStringLiteral("--quiet"), QStringLiteral("HEAD")})) {
+        // An unborn branch still has useful untracked files to navigate.
+    } else {
+        return {{QStringLiteral("ok"), false}, {QStringLiteral("message"), QStringLiteral("Git could not resolve the selected comparison base.")},
+                {QStringLiteral("bases"), bases}};
+    }
+    static const QRegularExpression oidPattern(QStringLiteral(R"(\A[0-9a-fA-F]{40,64}\z)"));
+    if (!baseOid.isEmpty() && !oidPattern.match(baseOid).hasMatch())
+        return {{QStringLiteral("ok"), false}, {QStringLiteral("message"), QStringLiteral("Git returned an invalid comparison revision.")},
+                {QStringLiteral("bases"), bases}};
+
+    const auto diffBytes = baseOid.isEmpty() ? std::optional<QByteArray>{QByteArray{}}
+        : run({QStringLiteral("diff"), QStringLiteral("--name-only"), QStringLiteral("--no-renames"),
+               QStringLiteral("--no-ext-diff"), QStringLiteral("--no-textconv"), QStringLiteral("-z"), baseOid,
+               QStringLiteral("--")});
+    const auto untrackedBytes = run({QStringLiteral("ls-files"), QStringLiteral("--others"), QStringLiteral("--exclude-standard"),
+                                     QStringLiteral("-z"), QStringLiteral("--")});
+    if (!diffBytes || !untrackedBytes)
+        return {{QStringLiteral("ok"), false}, {QStringLiteral("message"), QStringLiteral("Git could not read the changed file list.")},
+                {QStringLiteral("bases"), bases}};
+    QStringList files;
+    QSet<QString> seen;
+    bool truncated = false;
+    const auto appendFiles = [&](const QByteArray &bytes) {
+        for (const auto &part : bytes.split('\0')) {
+            if (part.isEmpty()) continue;
+            const auto path = QString::fromUtf8(part);
+            const auto clean = QDir::cleanPath(path);
+            if (clean.isEmpty() || clean == QLatin1String(".") || clean == QLatin1String("..")
+                || clean.startsWith(QLatin1String("../")) || QDir::isAbsolutePath(clean) || !WorkflowStore::validText(path)
+                || path.toUtf8() != part) continue;
+            if (seen.contains(path)) continue;
+            seen.insert(path);
+            if (files.size() == 500) {
+                truncated = true;
+                return;
+            }
+            files.append(path);
+        }
+    };
+    appendFiles(*diffBytes);
+    appendFiles(*untrackedBytes);
+    QString status = branch.isEmpty() ? QStringLiteral("Detached at %1").arg(QString::fromLatin1(
+        run({QStringLiteral("rev-parse"), QStringLiteral("--short"), QStringLiteral("HEAD")}).value_or(QByteArray{})).trimmed())
+                                      : branch;
+    if (status.isEmpty()) status = QStringLiteral("Git repository");
+    return {{QStringLiteral("ok"), true}, {QStringLiteral("root"), root}, {QStringLiteral("branch"), status},
+            {QStringLiteral("base"), base}, {QStringLiteral("baseOid"), baseOid}, {QStringLiteral("bases"), bases},
+            {QStringLiteral("files"), files}, {QStringLiteral("changedCount"), files.size()}, {QStringLiteral("truncated"), truncated}};
 }
 
 QByteArray readLayout(const QString &name)
@@ -2094,6 +2216,7 @@ void TabModel::clearVisibleUnreadOutput()
 
 void TabModel::unwatchSession(TerminalSession *session)
 {
+    m_workgroupGitRequests.remove(session);
     disconnect(session, nullptr, this, nullptr);
     Q_EMIT sessionRemoved(session);
 }
@@ -2149,6 +2272,63 @@ bool TabModel::removeWorkgroupReviewPrompt(const QString &name)
 QString TabModel::workgroupReviewModel() const
 {
     return WorkflowStore::workgroupReviewModel();
+}
+
+void TabModel::requestWorkgroupGitNavigator(TerminalSession *session)
+{
+    if (!session) session = currentSession();
+    if (session && !session->privatePane() && !activeWorkgroup(session).isEmpty()) Q_EMIT workgroupGitNavigatorRequested(session);
+}
+
+bool TabModel::workgroupGitSupported(TerminalSession *session) const
+{
+    if (!session) session = currentSession();
+    return session && !session->privatePane() && !session->hasSshInfo() && session->launchContainerId().isEmpty()
+        && session->state() == Session::State::Running && !activeWorkgroup(session).isEmpty();
+}
+
+quint64 TabModel::refreshWorkgroupGitSnapshot(TerminalSession *session, const QString &base)
+{
+    if (!session || session->privatePane() || session->hasSshInfo() || !session->launchContainerId().isEmpty()
+        || session->state() != Session::State::Running || activeWorkgroup(session).isEmpty()) return 0;
+    const QString directory = session->workingDirectory().isEmpty() ? session->initialDirectory() : session->workingDirectory();
+    if (directory.isEmpty() || !QFileInfo(directory).isDir()) return 0;
+    const auto requestId = ++m_workgroupGitRequestSerial;
+    m_workgroupGitRequests.insert(session, requestId);
+    auto *watcher = new QFutureWatcher<QVariantMap>(this);
+    const QPointer<TerminalSession> guardedSession{session};
+    connect(watcher, &QFutureWatcher<QVariantMap>::finished, this, [this, watcher, guardedSession, requestId] {
+        const auto snapshot = watcher->result();
+        watcher->deleteLater();
+        if (!guardedSession || m_workgroupGitRequests.value(guardedSession.data()) != requestId
+            || activeWorkgroup(guardedSession.data()).isEmpty()) return;
+        Q_EMIT workgroupGitSnapshotReady(guardedSession.data(), requestId, snapshot);
+    });
+    watcher->setFuture(QtConcurrent::run([directory, base] { return workgroupGitSnapshot(directory, base); }));
+    return requestId;
+}
+
+QString TabModel::previewWorkgroupFileCommand(TerminalSession *session, const QString &file, const QString &baseRevision) const
+{
+    if (!session || session->privatePane() || session->hasSshInfo() || !session->launchContainerId().isEmpty()
+        || activeWorkgroup(session).isEmpty()) return {};
+    for (const auto &workgroup : m_workgroups) {
+        if (workgroup.main != session && !std::ranges::any_of(workgroup.companions, [session](const auto &companion) {
+                return companion == session;
+            })) continue;
+        for (const auto &entry : workgroup.fileCommands) {
+            if (entry.session == session) return WorkflowStore::workgroupFileCommand(entry.command, file, baseRevision);
+        }
+    }
+    return {};
+}
+
+bool TabModel::runWorkgroupFileCommand(TerminalSession *session, const QString &file, const QString &baseRevision)
+{
+    if (!session || session->privatePane() || session->isReadOnly() || session->hasSshInfo() || !session->launchContainerId().isEmpty()
+        || session->state() != Session::State::Running) return false;
+    const auto command = previewWorkgroupFileCommand(session, file, baseRevision);
+    return !command.isEmpty() && session->sendInput(command + QLatin1Char('\n'));
 }
 
 QVariantList TabModel::previewWorkgroupReviewCommands(const QString &name, const QString &prompt, const QString &model) const
@@ -2208,7 +2388,7 @@ bool TabModel::enterWorkgroupWithReviewPrompt(TerminalSession *session, const QS
         || (hasReviewPeer && (recipe.value(QStringLiteral("revision")).toString() != revision
             || previewWorkgroupReviewCommands(name, prompt, model).isEmpty()))) return false;
 
-    m_workgroups.append({session, name, {}});
+    m_workgroups.append({session, name, {}, {}, {}});
     const auto fail = [this, session] {
         exitWorkgroup(session);
         return false;
@@ -2298,6 +2478,8 @@ bool TabModel::enterWorkgroupWithReviewPrompt(TerminalSession *session, const QS
         m_workgroups.last().companions.append(created);
         if (kind == QLatin1String("peer") && !peerShortcut.isEmpty())
             m_workgroups.last().peerShortcuts.append({created, peerShortcut});
+        const auto fileCommand = entry.value(QStringLiteral("fileCommand")).toString();
+        if (!fileCommand.isEmpty()) m_workgroups.last().fileCommands.append({created, fileCommand});
     }
 
     if (auto *mainTab = tabForSession(session)) {
@@ -2320,6 +2502,8 @@ bool TabModel::exitWorkgroup(TerminalSession *session)
     if (it == m_workgroups.end()) return false;
     ActiveWorkgroup workgroup = *it;
     m_workgroups.erase(it);
+    if (workgroup.main) m_workgroupGitRequests.remove(workgroup.main.data());
+    for (const auto &companion : workgroup.companions) if (companion) m_workgroupGitRequests.remove(companion.data());
     for (auto companion = workgroup.companions.crbegin(); companion != workgroup.companions.crend(); ++companion) {
         if (*companion && tabForSession(companion->data())) removeSession(companion->data(), false);
     }

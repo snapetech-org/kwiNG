@@ -126,6 +126,7 @@ if(BUILD_APP)
         declarative/WorkspacesDialog.qml
         declarative/WorkgroupsDialog.qml
         declarative/WorkgroupReviewPromptDialog.qml
+        declarative/WorkgroupGitNavigatorDialog.qml
         declarative/PaneHistorySearch.qml
         declarative/GroupInputDialog.qml
         declarative/ConsoleTools.qml

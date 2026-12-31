@@ -126,6 +126,7 @@ private Q_SLOTS:
     void workflowImportReview();
     void workgroupLifecycle();
     void workgroupDiffWaitsForChanges();
+    void workgroupGitNavigatorAndFileCommand();
     void workgroupCodeReviewPromptIsShellQuoted();
     void runbookExecutionRecovery();
     void runbookGraphRollback();
@@ -952,6 +953,115 @@ void TabModelTest::workgroupCodeReviewPromptIsShellQuoted()
     QVERIFY(WorkflowStore::saveWorkgroupReviewModel(QStringLiteral("opus")));
     QCOMPARE(WorkflowStore::workgroupReviewModel(), QStringLiteral("opus"));
     QVERIFY(WorkflowStore::saveWorkgroupReviewModel(previousModel));
+}
+
+void TabModelTest::workgroupGitNavigatorAndFileCommand()
+{
+#ifdef Q_OS_WIN
+    QSKIP("Git navigator shell commands are qualified on POSIX sessions.");
+#endif
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const auto git = [&](const QStringList &arguments) {
+        QProcess process;
+        process.start(QStringLiteral("git"), QStringList{QStringLiteral("-C"), directory.path()} + arguments);
+        return process.waitForStarted() && process.waitForFinished(5000) && process.exitCode() == 0;
+    };
+    QVERIFY(git({QStringLiteral("init"), QStringLiteral("-q")}));
+    QVERIFY(git({QStringLiteral("config"), QStringLiteral("user.name"), QStringLiteral("KwiNG Test")}));
+    QVERIFY(git({QStringLiteral("config"), QStringLiteral("user.email"), QStringLiteral("kwing-test@example.invalid")}));
+    QVERIFY(git({QStringLiteral("config"), QStringLiteral("commit.gpgsign"), QStringLiteral("false")}));
+    const auto trackedPath = QStringLiteral("tracked file 'one.txt");
+    QFile tracked(directory.filePath(trackedPath));
+    QVERIFY(tracked.open(QIODevice::WriteOnly));
+    QCOMPARE(tracked.write("before"), qint64(6));
+    tracked.close();
+    QVERIFY(git({QStringLiteral("add"), QStringLiteral("--"), trackedPath}));
+    QVERIFY(git({QStringLiteral("commit"), QStringLiteral("-qm"), QStringLiteral("baseline")}));
+    QVERIFY(tracked.open(QIODevice::Append));
+    QCOMPARE(tracked.write(" after"), qint64(6));
+    tracked.close();
+    QFile untracked(directory.filePath(QStringLiteral("untracked file.txt")));
+    QVERIFY(untracked.open(QIODevice::WriteOnly));
+    QCOMPARE(untracked.write("untracked"), qint64(9));
+    untracked.close();
+
+    TerminalSettings settings;
+    settings.setDefaultPreset(m_shellPreset);
+    TerminalPresets presets{&settings};
+    TabModel model{&settings, &presets};
+    QVERIFY(model.launchTab({.directory = directory.path()}));
+    auto *main = model.currentSession();
+    QTRY_COMPARE(main->state(), Session::State::Running);
+    const auto workgroupName = QStringLiteral("Git navigator ") + QUuid::createUuid().toString(QUuid::WithoutBraces);
+    const auto cleanup = qScopeGuard([&] {
+        if (!model.activeWorkgroup(main).isEmpty()) model.exitWorkgroup(main);
+        const auto recipes = model.workgroupRecipes();
+        const auto recipe = std::find_if(recipes.cbegin(), recipes.cend(), [&](const QVariant &row) {
+            return row.toMap().value(QStringLiteral("name")).toString() == workgroupName;
+        });
+        if (recipe != recipes.cend())
+            model.removeWorkgroupRecipe(workgroupName, recipe->toMap().value(QStringLiteral("revision")).toString());
+    });
+    const QVariantList sessions{QVariantMap{
+        {QStringLiteral("kind"), QStringLiteral("peer")}, {QStringLiteral("id"), QStringLiteral("files")},
+        {QStringLiteral("name"), QStringLiteral("Files")}, {QStringLiteral("command"), QStringLiteral("sleep 30")},
+        {QStringLiteral("fileCommand"), QStringLiteral("git diff \\(gitBase) -- \\(file)")}}};
+    auto invalidSessions = sessions;
+    auto invalidFileCommand = invalidSessions.first().toMap();
+    invalidFileCommand.insert(QStringLiteral("fileCommand"), QStringLiteral("git diff \\(gitBase)"));
+    invalidSessions[0] = invalidFileCommand;
+    QVERIFY(!model.saveWorkgroupRecipe(workgroupName + QStringLiteral(" invalid"), invalidSessions, {}));
+    QVERIFY(model.saveWorkgroupRecipe(workgroupName, sessions, {}));
+    QVERIFY(model.enterWorkgroup(main, workgroupName));
+    auto *peer = model.tabForSession(main)->paneForSession(main)->peerSessions().at(1).value<TerminalSession *>();
+    QVERIFY(peer);
+    QTRY_COMPARE(peer->state(), Session::State::Running);
+    QSignalSpy snapshots(&model, &TabModel::workgroupGitSnapshotReady);
+    const auto request = model.refreshWorkgroupGitSnapshot(peer, QStringLiteral("HEAD"));
+    QVERIFY(request > 0);
+    QTRY_VERIFY_WITH_TIMEOUT(snapshots.count() > 0, 10000);
+    const auto arguments = snapshots.takeFirst();
+    QCOMPARE(arguments.at(0).value<TerminalSession *>(), peer);
+    QCOMPARE(arguments.at(1).toULongLong(), request);
+    const auto snapshot = arguments.at(2).toMap();
+    QVERIFY(snapshot.value(QStringLiteral("ok")).toBool());
+    QVERIFY(!snapshot.value(QStringLiteral("branch")).toString().isEmpty());
+    const auto files = snapshot.value(QStringLiteral("files")).toStringList();
+    QVERIFY(files.contains(trackedPath));
+    QVERIFY(files.contains(QStringLiteral("untracked file.txt")));
+    const auto baseOid = snapshot.value(QStringLiteral("baseOid")).toString();
+    QVERIFY(!baseOid.isEmpty());
+    const auto preview = model.previewWorkgroupFileCommand(peer, trackedPath, baseOid);
+    QCOMPARE(preview, QStringLiteral("git diff '") + baseOid + QStringLiteral("' -- 'tracked file '\\''one.txt'"));
+    const auto sideEffect = directory.filePath(QStringLiteral("file-command-side-effect"));
+    const auto hostileFile = QStringLiteral("input'; touch %1; echo '").arg(sideEffect);
+    const auto quotedFileCommand = WorkflowStore::workgroupFileCommand(QStringLiteral("printf %s \\(file)"), hostileFile, baseOid);
+    QVERIFY(!quotedFileCommand.isEmpty());
+    QProcess quotedFileWorker;
+    quotedFileWorker.start(QStringLiteral("/bin/sh"), {QStringLiteral("-lc"), quotedFileCommand});
+    QVERIFY(quotedFileWorker.waitForStarted());
+    QVERIFY(quotedFileWorker.waitForFinished(5000));
+    QCOMPARE(QString::fromUtf8(quotedFileWorker.readAllStandardOutput()), hostileFile);
+    QVERIFY(!QFileInfo::exists(sideEffect));
+    QVERIFY(model.previewWorkgroupFileCommand(main, trackedPath, baseOid).isEmpty());
+    QVERIFY(WorkflowStore::workgroupFileCommand(QStringLiteral("git show \\(file)"), QStringLiteral("../escape"), baseOid).isEmpty());
+    QVERIFY(WorkflowStore::workgroupFileCommand(QStringLiteral("git show \\(file)"), trackedPath, QStringLiteral("HEAD")).isEmpty());
+    peer->setReadOnly(true);
+    QVERIFY(!model.runWorkgroupFileCommand(peer, trackedPath, baseOid));
+    peer->setReadOnly(false);
+    peer->setPrivatePane(true);
+    QVERIFY(!model.workgroupGitSupported(peer));
+    QVERIFY(model.previewWorkgroupFileCommand(peer, trackedPath, baseOid).isEmpty());
+    QVERIFY(!model.runWorkgroupFileCommand(peer, trackedPath, baseOid));
+    peer->setPrivatePane(false);
+    QVERIFY(model.exitWorkgroup(peer));
+    const auto recipes = model.workgroupRecipes();
+    const auto recipe = std::find_if(recipes.cbegin(), recipes.cend(), [&](const QVariant &row) {
+        return row.toMap().value(QStringLiteral("name")).toString() == workgroupName;
+    });
+    QVERIFY(recipe != recipes.cend());
+    QVERIFY(model.removeWorkgroupRecipe(workgroupName, recipe->toMap().value(QStringLiteral("revision")).toString()));
 }
 
 void TabModelTest::runbookParametersAndParallel()

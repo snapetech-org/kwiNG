@@ -1636,6 +1636,37 @@ void WindowManagerTest::workflowDialogs()
     });
     QVERIFY(savedReview != savedReviewRecipes.cend());
     QVERIFY(model->removeWorkgroupRecipe(reviewWorkgroup, savedReview->toMap().value(QStringLiteral("revision")).toString()));
+    const auto gitWorkgroup = QStringLiteral("Git navigator UI ") + QUuid::createUuid().toString(QUuid::WithoutBraces);
+    auto *gitWorkgroupMain = model->currentSession();
+    const auto cleanupGitWorkgroup = qScopeGuard([model, gitWorkgroup, gitWorkgroupMain] {
+        if (!model->activeWorkgroup(gitWorkgroupMain).isEmpty()) model->exitWorkgroup(gitWorkgroupMain);
+        const auto recipes = model->workgroupRecipes();
+        const auto recipe = std::find_if(recipes.cbegin(), recipes.cend(), [&](const QVariant &row) {
+            return row.toMap().value(QStringLiteral("name")).toString() == gitWorkgroup;
+        });
+        if (recipe != recipes.cend())
+            model->removeWorkgroupRecipe(gitWorkgroup, recipe->toMap().value(QStringLiteral("revision")).toString());
+    });
+    QVERIFY(model->saveWorkgroupRecipe(gitWorkgroup, {QVariantMap{
+        {QStringLiteral("kind"), QStringLiteral("peer")}, {QStringLiteral("id"), QStringLiteral("git")},
+        {QStringLiteral("name"), QStringLiteral("Git")}, {QStringLiteral("command"), QString{}}}}, {}));
+    QVERIFY(model->enterWorkgroup(model->currentSession(), gitWorkgroup));
+    auto *gitNavigatorButton = window->findChild<QObject *>(QStringLiteral("workgroupGitNavigatorButton"));
+    QTRY_VERIFY(gitNavigatorButton && gitNavigatorButton->property("visible").toBool());
+    QVERIFY(QMetaObject::invokeMethod(gitNavigatorButton, "click"));
+    auto *gitNavigator = window->findChild<QObject *>(QStringLiteral("workgroupGitNavigatorDialog"));
+    QTRY_VERIFY(gitNavigator && gitNavigator->property("visible").toBool());
+    auto *gitStatus = gitNavigator->findChild<QObject *>(QStringLiteral("workgroupGitStatus"));
+    QTRY_VERIFY(gitStatus && !gitStatus->property("text").toString().isEmpty());
+    QVERIFY(QMetaObject::invokeMethod(gitNavigator, "reject"));
+    QTRY_VERIFY(!gitNavigator->property("visible").toBool());
+    QVERIFY(model->exitWorkgroup(model->currentSession()));
+    const auto gitRecipes = model->workgroupRecipes();
+    const auto gitRecipe = std::find_if(gitRecipes.cbegin(), gitRecipes.cend(), [&](const QVariant &row) {
+        return row.toMap().value(QStringLiteral("name")).toString() == gitWorkgroup;
+    });
+    QVERIFY(gitRecipe != gitRecipes.cend());
+    QVERIFY(model->removeWorkgroupRecipe(gitWorkgroup, gitRecipe->toMap().value(QStringLiteral("revision")).toString()));
     Q_EMIT model->outputWatchAlertRequested(alertSession, QStringLiteral("Private watch"), QStringLiteral("Private alert body"));
     QTRY_VERIFY(alertDialog->property("visible").toBool());
     alertSession->setPrivatePane(true);

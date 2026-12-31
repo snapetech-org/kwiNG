@@ -49,6 +49,7 @@ Controls.Dialog {
                 sessionId: item.id,
                 name: item.name,
                 command: item.command,
+                fileCommand: item.fileCommand ?? "",
                 presetName: item.presetName ?? "",
                 shortcut: item.shortcut ?? "",
                 mode: item.mode ?? "regular",
@@ -69,6 +70,7 @@ Controls.Dialog {
                 : kind === "split" ? KI18n.i18nc("@item:inlistbox", "Split %1", index)
                 : KI18n.i18nc("@item:inlistbox", "Tab %1", index),
             command: "",
+            fileCommand: "",
             presetName: "",
             shortcut: "",
             mode: "regular",
@@ -136,6 +138,7 @@ Controls.Dialog {
                 return
             }
             const entry = { kind: item.kind, id: item.sessionId, name: item.name, command: item.command, presetName: item.presetName }
+            if (item.fileCommand.trim().length > 0) entry.fileCommand = item.fileCommand
             if (item.kind === "peer" && item.shortcut.length > 0) entry.shortcut = item.shortcut
             if (item.mode !== "regular") entry.mode = item.mode
             if (item.kind === "split") {
@@ -265,6 +268,7 @@ Controls.Dialog {
                         required property string sessionId
                         required property string name
                         required property string command
+                        required property string fileCommand
                         required property string presetName
                         required property string shortcut
                         required property string mode
@@ -302,6 +306,14 @@ Controls.Dialog {
                                         ? KI18n.i18nc("@label", "Command; use \\(codeReviewPrompt) for the prompt")
                                         : KI18n.i18nc("@label", "Command (leave blank for the preset shell)")
                                 onEditingFinished: sessions.setProperty(sessionFrame.index, "command", text)
+                            }
+                            Controls.TextField {
+                                Layout.fillWidth: true
+                                text: sessionFrame.fileCommand
+                                maximumLength: 1024
+                                placeholderText: KI18n.i18nc("@label", "Per-file command (use \\(file) and optionally \\(gitBase))")
+                                Accessible.name: KI18n.i18nc("@label", "Changed-file command")
+                                onEditingFinished: sessions.setProperty(sessionFrame.index, "fileCommand", text.trim())
                             }
                             Controls.ComboBox {
                                 Layout.fillWidth: true

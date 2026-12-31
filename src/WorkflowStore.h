@@ -87,6 +87,7 @@ constexpr qsizetype MaxText = 16384;
 [[nodiscard]] QStringList remoteProjectCommand(const QString &destination,const QString &directory);
 [[nodiscard]] QString workgroupWaitForChangesCommand(const QString &command);
 [[nodiscard]] QString workgroupReviewCommand(const QString &command, const QString &prompt, const QString &model = {});
+[[nodiscard]] QString workgroupFileCommand(const QString &command, const QString &file, const QString &baseRevision);
 [[nodiscard]] QStringList workgroupSshCommand(const QString &destination, int port, const QString &directory, const QString &command,
                                                bool waitForChanges = false);
 [[nodiscard]] QStringList wslProjectCommand(const QString &distro,const QString &directory);

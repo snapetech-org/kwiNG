@@ -151,10 +151,19 @@ the original main session. Closing the main session also closes its companions;
 closing a companion removes only that member. Output watches can enter a named
 saved Workgroup or exit the active one.
 
+Each active Workgroup session has a **Git Navigator** entry in its pane toolbar.
+For local, non-container sessions it refreshes branch status and changed files,
+lets you choose `HEAD`, a local/remote-tracking branch, or a tag as the comparison base,
+and provides previous/next file navigation. A companion can define a per-file
+command using `\(file)` and optionally `\(gitBase)`; kwiNG previews the fully
+shell-quoted command before sending it to that session. The navigator does not
+run commands for private, read-only, SSH or container sessions.
+
 Saved review prompts and the last selected model live in application settings;
 unsaved prompt text is transient and is not stored with the recipe. System/settings
-prompt files, idle-triggered reviews, per-session toolbars and clipping integration
-remain open. Container main sessions and crash recovery of active
+prompt files, idle-triggered reviews, configurable toolbar items, main-session
+per-file commands, SSH/container Git navigation and clipping integration remain
+open. Container main sessions and crash recovery of active
 Workgroup membership are not supported yet. SSH peers open new SSH connections
 using the host's existing OpenSSH configuration and authentication path.
 

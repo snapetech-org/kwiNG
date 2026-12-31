@@ -98,6 +98,11 @@ public:
     Q_INVOKABLE bool removeWorkgroupReviewPrompt(const QString &name);
     [[nodiscard]] Q_INVOKABLE QString workgroupReviewModel() const;
     [[nodiscard]] Q_INVOKABLE QVariantList previewWorkgroupReviewCommands(const QString &name, const QString &prompt, const QString &model) const;
+    Q_INVOKABLE void requestWorkgroupGitNavigator(Kwi::TerminalSession *session);
+    [[nodiscard]] Q_INVOKABLE bool workgroupGitSupported(Kwi::TerminalSession *session) const;
+    [[nodiscard]] Q_INVOKABLE quint64 refreshWorkgroupGitSnapshot(Kwi::TerminalSession *session, const QString &base);
+    [[nodiscard]] Q_INVOKABLE QString previewWorkgroupFileCommand(Kwi::TerminalSession *session, const QString &file, const QString &baseRevision) const;
+    Q_INVOKABLE bool runWorkgroupFileCommand(Kwi::TerminalSession *session, const QString &file, const QString &baseRevision);
     Q_INVOKABLE bool enterWorkgroup(Kwi::TerminalSession *session, const QString &name);
     Q_INVOKABLE bool enterWorkgroupWithReviewPrompt(Kwi::TerminalSession *session, const QString &name, const QString &prompt,
                                                      const QString &model, const QString &revision);
@@ -267,6 +272,8 @@ Q_SIGNALS:
     void workgroupsChanged();
     void workgroupChanged();
     void workgroupReviewPromptRequested(Kwi::TerminalSession *session, const QString &name);
+    void workgroupGitNavigatorRequested(Kwi::TerminalSession *session);
+    void workgroupGitSnapshotReady(Kwi::TerminalSession *session, quint64 requestId, const QVariantMap &snapshot);
     void availableContainersChanged();
     void newWindowRequested(const QString &presetName, const QString &contextDirectory, const QString &inheritedContainer);
     void quitRequested(bool force);
@@ -341,8 +348,15 @@ private:
         QString name;
         QList<QPointer<TerminalSession>> companions{};
         QList<PeerShortcut> peerShortcuts{};
+        struct FileCommand {
+            QPointer<TerminalSession> session{};
+            QString command;
+        };
+        QList<FileCommand> fileCommands{};
     };
     QList<ActiveWorkgroup> m_workgroups;
+    QHash<TerminalSession *, quint64> m_workgroupGitRequests;
+    quint64 m_workgroupGitRequestSerial{0};
     quint64 m_closeRequestSerial{0};
     int m_currentIndex{-1};
     int m_historyIndex{-1};

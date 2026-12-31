@@ -160,13 +160,32 @@ FocusScope {
         }
     }
 
+    RowLayout {
+        id: workgroupToolbar
+        objectName: "workgroupSessionToolbar"
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.top: peerSwitcher.bottom
+        visible: content.workspace && content.session && content.workspace.sessions.activeWorkgroup(content.session).length > 0
+        height: visible ? implicitHeight : 0
+        spacing: Kirigami.Units.smallSpacing
+
+        Controls.ToolButton {
+            objectName: "workgroupGitNavigatorButton"
+            text: KI18n.i18nc("@action:button", "Git Navigator…")
+            icon.name: "vcs-diff"
+            Accessible.name: KI18n.i18nc("@action:button", "Open this Workgroup session's Git navigator")
+            onClicked: content.workspace.sessions.requestWorkgroupGitNavigator(content.session)
+        }
+    }
+
     TerminalPane {
         id: terminalPane
 
         focus: true
         anchors.left: parent.left
         anchors.right: parent.right
-        anchors.top: peerSwitcher.bottom
+        anchors.top: workgroupToolbar.bottom
         anchors.bottom: parent.bottom
         applicationSession: content.session
         activePane: content.selected

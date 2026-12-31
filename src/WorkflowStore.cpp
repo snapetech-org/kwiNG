@@ -212,6 +212,7 @@ std::optional<QJsonObject> workgroupRecipe(const QString &value)
         const auto id = entry.value(QStringLiteral("id")).toString();
         const auto name = entry.value(QStringLiteral("name")).toString();
         const auto command = entry.value(QStringLiteral("command")).toString();
+        const auto fileCommand = entry.value(QStringLiteral("fileCommand"));
         const auto presetName = entry.value(QStringLiteral("presetName"));
         const auto shortcut = entry.value(QStringLiteral("shortcut"));
         const auto mode = entry.value(QStringLiteral("mode"));
@@ -229,6 +230,12 @@ std::optional<QJsonObject> workgroupRecipe(const QString &value)
             || (entry.contains(QStringLiteral("shortcut"))
                 && (kind != QLatin1String("peer") || !shortcut.isString() || shortcut.toString().size() > 64
                     || !validText(shortcut.toString()) || shortcut.toString().isEmpty()))) return std::nullopt;
+        if (entry.contains(QStringLiteral("fileCommand"))) {
+            const auto fileText = fileCommand.toString();
+            if (!fileCommand.isString() || fileText.trimmed().isEmpty() || fileText.toUtf8().size() > 1024
+                || !validText(fileText) || fileText.contains(QLatin1Char('\n')) || fileText.contains(QLatin1Char('\r'))
+                || fileText.contains(QLatin1Char('\t')) || !fileText.contains(QStringLiteral("\\(file)"))) return std::nullopt;
+        }
 
         if (entry.contains(QStringLiteral("shortcut"))) {
             const QString text = shortcut.toString();
@@ -247,14 +254,16 @@ std::optional<QJsonObject> workgroupRecipe(const QString &value)
         if (kind == QLatin1String("peer") || kind == QLatin1String("tab")) {
             if (entry.size() != 4 + (entry.contains(QStringLiteral("presetName")) ? 1 : 0)
                 + (entry.contains(QStringLiteral("shortcut")) ? 1 : 0)
-                + (entry.contains(QStringLiteral("mode")) ? 1 : 0)) return std::nullopt;
+                + (entry.contains(QStringLiteral("mode")) ? 1 : 0)
+                + (entry.contains(QStringLiteral("fileCommand")) ? 1 : 0)) return std::nullopt;
         } else {
             const auto parentId = entry.value(QStringLiteral("parentId")).toString();
             const auto side = entry.value(QStringLiteral("side")).toString();
             const auto ratio = entry.value(QStringLiteral("ratio"));
             if (entry.size() != 7 + (entry.contains(QStringLiteral("presetName")) ? 1 : 0)
                 + (entry.contains(QStringLiteral("shortcut")) ? 1 : 0)
-                + (entry.contains(QStringLiteral("mode")) ? 1 : 0) || !splitTargets.contains(parentId)
+                + (entry.contains(QStringLiteral("mode")) ? 1 : 0)
+                + (entry.contains(QStringLiteral("fileCommand")) ? 1 : 0) || !splitTargets.contains(parentId)
                 || (side != QLatin1String("left") && side != QLatin1String("right")
                     && side != QLatin1String("top") && side != QLatin1String("bottom"))
                 || !ratio.isDouble() || ratio.toDouble() < 0.1 || ratio.toDouble() > 0.9) return std::nullopt;
@@ -956,6 +965,28 @@ QString workgroupReviewCommand(const QString &command, const QString &prompt, co
         modelFlag = QStringLiteral("--model '") + quotedModel + QLatin1Char('\'');
     }
     expanded.replace(QStringLiteral("\\(codeReviewModelFlag)"), modelFlag);
+    return expanded.toUtf8().size() <= 8192 ? expanded : QString{};
+}
+
+QString workgroupFileCommand(const QString &command, const QString &file, const QString &baseRevision)
+{
+    static const QRegularExpression revisionPattern(QStringLiteral(R"(\A[0-9a-fA-F]{40,64}\z)"));
+    const auto cleanFile = QDir::cleanPath(file);
+    const bool usesBase = command.contains(QStringLiteral("\\(gitBase)"));
+    if (command.trimmed().isEmpty() || command.toUtf8().size() > 1024 || !validText(command)
+        || command.contains(QLatin1Char('\n')) || command.contains(QLatin1Char('\r')) || command.contains(QLatin1Char('\t'))
+        || !command.contains(QStringLiteral("\\(file)")) || file.isEmpty() || file.toUtf8().size() > 4096 || !validText(file)
+        || cleanFile.isEmpty() || cleanFile == QLatin1String(".") || cleanFile == QLatin1String("..")
+        || cleanFile.startsWith(QLatin1String("../")) || QDir::isAbsolutePath(cleanFile)
+        || (usesBase && !revisionPattern.match(baseRevision).hasMatch())
+        || (!baseRevision.isEmpty() && !revisionPattern.match(baseRevision).hasMatch())) return {};
+    const auto quote = [](QString value) {
+        value.replace(QLatin1Char('\''), QStringLiteral("'\\''"));
+        return QLatin1Char('\'') + value + QLatin1Char('\'');
+    };
+    auto expanded = command;
+    expanded.replace(QStringLiteral("\\(file)"), quote(file));
+    expanded.replace(QStringLiteral("\\(gitBase)"), baseRevision.isEmpty() ? QString{} : quote(baseRevision));
     return expanded.toUtf8().size() <= 8192 ? expanded : QString{};
 }
 

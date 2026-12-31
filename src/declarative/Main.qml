@@ -1461,11 +1461,26 @@ Kirigami.AbstractApplicationWindow {
         returnFocusOnClose: true
     }
 
+    DialogLoader {
+        id: workgroupGitNavigatorLoader
+        source: Qt.resolvedUrl("WorkgroupGitNavigatorDialog.qml")
+        initialProperties: ({ parent: Controls.Overlay.overlay, sessionModel: root.sessionModel })
+        returnFocusOnClose: true
+    }
+
     Connections {
         target: root.sessionModel
         function onWorkgroupReviewPromptRequested(session, name): void {
             if (!session || root.sessionModel.indexOf(session) < 0 || workgroupReviewPromptLoader.showing) return;
             workgroupReviewPromptLoader.load().openForWorkgroup(session, name);
+        }
+    }
+
+    Connections {
+        target: root.sessionModel
+        function onWorkgroupGitNavigatorRequested(session): void {
+            if (!session || root.sessionModel.indexOf(session) < 0 || workgroupGitNavigatorLoader.showing) return;
+            workgroupGitNavigatorLoader.load().openForSession(session);
         }
     }
 
