@@ -18,6 +18,10 @@
 #endif
 #include <KWindowSystem>
 #include <QCryptographicHash>
+#include <QBuffer>
+#include <QFile>
+#include <QImageReader>
+#include <QImageWriter>
 #include <QPrintDialog>
 #include <QPrinter>
 #include <QTextDocument>
@@ -727,6 +731,108 @@ void DesktopIntegration::openUrl(const QUrl &url)
 bool DesktopIntegration::canOpenLocalFile(const QString &url) const
 {
     return !reviewedLocalFilePath(url).isEmpty();
+}
+
+QVariantMap DesktopIntegration::previewInlineMarkdownImage(TerminalSession *session, const QString &documentPath,
+                                                           const QString &imageReference) const
+{
+    const auto reject = [](const QString &reason) {
+        return QVariantMap{{QStringLiteral("ok"), false}, {QStringLiteral("error"), reason}};
+    };
+    if (!session || session->privatePane() || session->hasSshInfo() || !session->launchContainerId().isEmpty()) {
+        return reject(i18n("Local image previews are unavailable for private, SSH, or container panes."));
+    }
+    if (documentPath.isEmpty() || documentPath.size() > 4096 || documentPath.contains(QChar::Null)
+        || imageReference.isEmpty() || imageReference.size() > 4096 || imageReference.contains(QChar::Null)) {
+        return reject(i18n("The image reference is empty or too long."));
+    }
+
+    QString workingDirectory = session->workingDirectory();
+    if (workingDirectory.isEmpty()) workingDirectory = session->initialDirectory();
+    const QFileInfo workingDirectoryInfo{workingDirectory};
+    const QString canonicalWorkingDirectory = workingDirectoryInfo.canonicalFilePath();
+    if (!workingDirectoryInfo.isAbsolute() || !workingDirectoryInfo.isDir() || canonicalWorkingDirectory.isEmpty()) {
+        return reject(i18n("The local terminal directory is no longer available."));
+    }
+
+    QString sourcePath = documentPath;
+    if (sourcePath.startsWith(QStringLiteral("~/")) || sourcePath.startsWith(QStringLiteral("~\\"))) {
+        sourcePath = QDir::homePath() + sourcePath.mid(1);
+    } else if (!QDir::isAbsolutePath(sourcePath)) {
+        sourcePath = QDir(canonicalWorkingDirectory).filePath(sourcePath);
+    }
+    const QFileInfo sourceInfo{sourcePath};
+    if (!sourceInfo.isAbsolute() || sourceInfo.isSymLink() || !sourceInfo.isFile() || !sourceInfo.isReadable()) {
+        return reject(i18n("The inline Markdown source file is no longer available."));
+    }
+    const QString canonicalSourcePath = sourceInfo.canonicalFilePath();
+    if (canonicalSourcePath.isEmpty()) {
+        return reject(i18n("The inline Markdown source path cannot be resolved."));
+    }
+
+    QString imagePath;
+    if (QDir::isAbsolutePath(imageReference)) {
+        imagePath = imageReference;
+    } else {
+        const QUrl reference{imageReference, QUrl::TolerantMode};
+        if (!reference.isValid() || reference.hasQuery() || reference.hasFragment()) {
+            return reject(i18n("Only a local image path can be previewed."));
+        }
+        if (reference.isLocalFile()) {
+            if (!reference.host().isEmpty()) return reject(i18n("Remote file URLs are not previewed."));
+            imagePath = reference.toLocalFile();
+        } else if (reference.scheme().isEmpty()) {
+            const QString relativePath = QUrl::fromPercentEncoding(reference.path(QUrl::FullyEncoded).toUtf8());
+            if (relativePath.isEmpty()) return reject(i18n("The image path is empty."));
+            imagePath = QDir(QFileInfo(canonicalSourcePath).absolutePath()).filePath(relativePath);
+        } else {
+            return reject(i18n("Only a local image path can be previewed."));
+        }
+    }
+    if (imagePath.startsWith(QStringLiteral("~/")) || imagePath.startsWith(QStringLiteral("~\\"))) {
+        imagePath = QDir::homePath() + imagePath.mid(1);
+    }
+
+    constexpr qint64 MaxInlineImageBytes = 16 * 1024 * 1024;
+    constexpr int MaxInlineImageDimension = 2048;
+    constexpr qint64 MaxInlineImagePixels = 2 * 1024 * 1024;
+    const QFileInfo imageInfo{imagePath};
+    if (!imageInfo.isAbsolute() || imageInfo.isSymLink() || !imageInfo.isFile() || !imageInfo.isReadable()
+        || imageInfo.size() <= 0 || imageInfo.size() > MaxInlineImageBytes) {
+        return reject(i18n("The local image is missing, unreadable, linked, or larger than 16 MiB."));
+    }
+    const QString canonicalImagePath = imageInfo.canonicalFilePath();
+    if (canonicalImagePath.isEmpty()) return reject(i18n("The local image path cannot be resolved."));
+    QFile file{canonicalImagePath};
+    if (!file.open(QIODevice::ReadOnly)) return reject(i18n("The local image could not be opened."));
+    QByteArray bytes = file.read(MaxInlineImageBytes + 1);
+    if (file.error() != QFileDevice::NoError || bytes.isEmpty() || bytes.size() > MaxInlineImageBytes || !file.atEnd()) {
+        return reject(i18n("The local image changed or exceeded the preview limit."));
+    }
+
+    QBuffer input{&bytes};
+    if (!input.open(QIODevice::ReadOnly)) return reject(i18n("The local image could not be decoded."));
+    QImageReader reader{&input};
+    reader.setDecideFormatFromContent(true);
+    const QSize sourceSize = reader.size();
+    if (!sourceSize.isValid() || sourceSize.width() <= 0 || sourceSize.height() <= 0
+        || sourceSize.width() > MaxInlineImageDimension || sourceSize.height() > MaxInlineImageDimension
+        || qint64(sourceSize.width()) * sourceSize.height() > MaxInlineImagePixels) {
+        return reject(i18n("The local image dimensions exceed the preview limit."));
+    }
+    const QImage image = reader.read();
+    if (image.isNull() || image.width() > MaxInlineImageDimension || image.height() > MaxInlineImageDimension
+        || qint64(image.width()) * image.height() > MaxInlineImagePixels) {
+        return reject(i18n("The local image could not be decoded within the preview limit."));
+    }
+    QByteArray encoded;
+    QBuffer output{&encoded};
+    if (!output.open(QIODevice::WriteOnly) || !QImageWriter(&output, QByteArrayLiteral("png")).write(image)) {
+        return reject(i18n("The local image could not be prepared for the preview."));
+    }
+    const QString dataUrl = QStringLiteral("data:image/png;base64,%1").arg(QString::fromLatin1(encoded.toBase64()));
+    return {{QStringLiteral("ok"), true}, {QStringLiteral("dataUrl"), dataUrl},
+            {QStringLiteral("width"), image.width()}, {QStringLiteral("height"), image.height()}};
 }
 
 bool DesktopIntegration::openLocalFile(const QString &url)

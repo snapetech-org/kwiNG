@@ -51,6 +51,7 @@ public:
         bool inlineDocument{};
         bool inlineDocumentMarkdown{};
         QString inlineDocumentName;
+        QString inlineDocumentSourcePath;
         QString inlineDocumentMode;
         QString inlineDocumentText;
         quint32 accessibleImageId{};

@@ -888,9 +888,10 @@ private Q_SLOTS:
         QVERIFY(terminal.feed(packet));
         QCOMPARE(inlineDocuments.size(),1);
         QCOMPARE(inlineDocuments.first().at(0).toString(),QStringLiteral("guide.md"));
-        QVERIFY(inlineDocuments.first().at(1).toString().contains(QStringLiteral("[docs](https://docs.example/path)")));
-        QCOMPARE(inlineDocuments.first().at(2).toString(),QStringLiteral("regular"));
-        QVERIFY(inlineDocuments.first().at(3).toBool());
+        QCOMPARE(inlineDocuments.first().at(1).toString(),QStringLiteral("guide.md"));
+        QVERIFY(inlineDocuments.first().at(2).toString().contains(QStringLiteral("[docs](https://docs.example/path)")));
+        QCOMPARE(inlineDocuments.first().at(3).toString(),QStringLiteral("regular"));
+        QVERIFY(inlineDocuments.first().at(4).toBool());
 
         Frame frame;
         QVERIFY(terminal.snapshot(frame));
@@ -1033,7 +1034,7 @@ private Q_SLOTS:
         QVERIFY(wideTableTerminal.feed(packet));
         QVERIFY(wideTableTerminal.historyText().contains(QStringLiteral("Name   │ Value")));
         QCOMPARE(wideDocuments.size(),1);
-        QCOMPARE(wideDocuments.first().at(2).toString(),QStringLiteral("wide"));
+        QCOMPARE(wideDocuments.first().at(3).toString(),QStringLiteral("wide"));
         Terminal invalidModeTerminal{12,12};
         packet=QByteArray("\x1b]1337;File=inline=1;type=markdown;mode=sideways:")+markdownFeatures.toBase64()+"\x07";
         QVERIFY(invalidModeTerminal.feed(packet));

@@ -1581,7 +1581,7 @@ bool Terminal::feedImpl(QByteArrayView bytes,bool preserveLegacyCursor)
         }else if(reply.fileTransfer){
             Q_EMIT fileTransferReceived(reply.fileTransferId,reply.fileTransferName,reply.fileTransferContents,reply.fileTransferContents.size());
         }else if(reply.inlineDocument){
-            Q_EMIT inlineDocumentReceived(reply.inlineDocumentName,reply.inlineDocumentText,
+            Q_EMIT inlineDocumentReceived(reply.inlineDocumentName,reply.inlineDocumentSourcePath,reply.inlineDocumentText,
                                           reply.inlineDocumentMode,reply.inlineDocumentMarkdown);
         }else if(reply.accessibleImageId&&!reply.accessibleFileName.isEmpty()){
             if(d->capture()){

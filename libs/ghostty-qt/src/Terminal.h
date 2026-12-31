@@ -269,7 +269,7 @@ Q_SIGNALS:
     void errorOccurred(GhosttyQt::Terminal::Error error);
     void fileTransferProgress(quint32 transferId,const QString &fileName,int receivedBytes,int advertisedSize,bool active);
     void fileTransferReceived(quint32 transferId,const QString &fileName,const QByteArray &contents,int byteCount);
-    void inlineDocumentReceived(const QString &fileName,const QString &text,const QString &mode,bool markdown);
+    void inlineDocumentReceived(const QString &fileName,const QString &sourcePath,const QString &text,const QString &mode,bool markdown);
 
 private:
     bool feedImpl(QByteArrayView bytes,bool preserveLegacyCursor);

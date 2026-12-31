@@ -686,6 +686,13 @@ most one document of up to 256 KiB. Content from private panes is not retained,
 and cached content is cleared when its pane becomes private. Unsupported code
 languages retain monospace styling. Non-inline file transfers use the reviewed
 queue described above; arbitrary paths are never opened or saved automatically.
+When a file-backed Markdown document arrives from a local non-private pane,
+local image references appear as placeholders in the reader. Select one to open
+a native preview; relative paths resolve beside the Markdown file. Web images
+stay links and are never fetched as images. SSH, container and private panes
+never resolve local image paths. Preview reads are capped at 16 MiB per file,
+2,048 pixels per side and two million decoded pixels; no more than 64
+placeholders are retained at once.
 Malformed or oversized controls are discarded until their terminator; valid
 following terminal text continues. Existing Kitty image storage limits also
 apply. This does not imply complete protocol support in other multiplexers.

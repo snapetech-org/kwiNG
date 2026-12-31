@@ -610,7 +610,7 @@ Q_SIGNALS:
     /*! Emitted for a validated, bounded OSC 1337 non-inline file transfer. */
     void fileTransferReceived(quint32 transferId,const QString &fileName,const QByteArray &contents,int byteCount);
     /*! Emitted for a bounded UTF-8 OSC 1337 inline document. */
-    void inlineDocumentReceived(const QString &fileName,const QString &text,const QString &mode,bool markdown);
+    void inlineDocumentReceived(const QString &fileName,const QString &sourcePath,const QString &text,const QString &mode,bool markdown);
     void programMarkRequested();
     void historyDiscarded();
     /*!

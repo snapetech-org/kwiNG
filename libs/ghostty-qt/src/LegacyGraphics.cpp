@@ -104,6 +104,7 @@ struct ImageOptions {
     bool preserve{true},inlineImage{},stay{};
     int advertisedSize{};
     QString accessibleFileName;
+    QString inlineDocumentSourcePath;
     QString type,mode;
 };
 std::optional<ImageOptions> parseFileOptions(QByteArrayView header,bool allowDownload=false)
@@ -133,8 +134,18 @@ std::optional<ImageOptions> parseFileOptions(QByteArrayView header,bool allowDow
             options.advertisedSize=advertisedSize;
         }else if(name=="name"){
             const auto decoded=QByteArray::fromBase64Encoding(value,QByteArray::AbortOnBase64DecodingErrors);
-            if(decoded&&decoded.decoded.size()<=1024&&decoded.decoded.toBase64()==value)
+            if(decoded&&decoded.decoded.size()<=1024&&decoded.decoded.toBase64()==value){
                 options.accessibleFileName=safeAccessibleFileName(decoded.decoded);
+                QStringDecoder decoder{QStringDecoder::Utf8};
+                const QString sourcePath=decoder(decoded.decoded);
+                bool safePath=!decoder.hasError()&&!sourcePath.contains(QChar::Null);
+                for(const QChar character:sourcePath){
+                    const ushort code=character.unicode();
+                    const bool bidi=(code>=0x202a&&code<=0x202e)||(code>=0x2066&&code<=0x2069)||code==0x200e||code==0x200f;
+                    if(character.category()==QChar::Other_Control||bidi){safePath=false;break;}
+                }
+                if(safePath)options.inlineDocumentSourcePath=sourcePath;
+            }
         }else if(name=="type"||name=="mode"){
             if(value.size()>128)return {};
             if(name=="type")options.type=QString::fromLatin1(value);
@@ -569,12 +580,12 @@ QByteArray renderInlineDocument(QByteArrayView data,const ImageOptions &options,
 
     // Image destinations become ordinary links before parsing. QTextDocument
     // therefore never receives an image resource to load, remotely or locally.
-    source.replace(QStringLiteral("!["),QStringLiteral("["));
     source=prepareInlineMarkdown(std::move(source));
     source=linkifyMarkdownAutoLinks(std::move(source));
     if(source.count(QLatin1Char('\n'))>=MaxInlineDocumentLines)
         return QByteArray("Inline document omitted: exceeds kwiNG's 16,384 line render limit.\r\n");
     if(documentSource)*documentSource=source;
+    source.replace(QStringLiteral("!["),QStringLiteral("["));
 
     QTextDocument document;
     document.setUndoRedoEnabled(false);
@@ -916,6 +927,7 @@ void inlineBitmap(QByteArray &out,QByteArrayView header,const QByteArray &encode
                 ||options->accessibleFileName.endsWith(QLatin1String(".md"),Qt::CaseInsensitive)
                 ||options->accessibleFileName.endsWith(QLatin1String(".markdown"),Qt::CaseInsensitive);
             reply.inlineDocumentName=options->accessibleFileName;
+            reply.inlineDocumentSourcePath=options->inlineDocumentSourcePath;
             reply.inlineDocumentMode=options->mode;
             reply.inlineDocumentText=std::move(documentSource);
             replies->append(std::move(reply));

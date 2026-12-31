@@ -1262,7 +1262,8 @@ Kirigami.ApplicationWindow {
     }
 
     function showNativeMarkdownPreview(source: string, isMarkdown: bool, wideMode: bool,
-                                       viewTitle: string, sourceIsSafe: bool): void {
+                                       viewTitle: string, sourceIsSafe: bool, inlineDocumentPath: string,
+                                       inlineImageSession: TerminalSession): void {
         if (source.length === 0)
             return;
         const limit = sourceIsSafe ? 256 * 1024 : 128 * 1024;
@@ -1277,16 +1278,20 @@ Kirigami.ApplicationWindow {
         dialog.wideMode = wideMode;
         dialog.sourceIsSafe = sourceIsSafe;
         dialog.previewTitle = viewTitle;
+        dialog.inlineDocumentPath = inlineDocumentPath;
+        dialog.inlineImageSession = inlineImageSession;
+        dialog.desktopIntegration = root.desktopIntegration;
         dialog.open();
     }
 
-    function rememberInlineDocument(origin: TerminalSession, fileName: string, text: string,
+    function rememberInlineDocument(origin: TerminalSession, fileName: string, sourcePath: string, text: string,
                                     mode: string, markdown: bool): void {
         if (!origin || origin.privatePane || text.length === 0 || text.length > 256 * 1024)
             return;
         root.lastInlineDocument = {
             origin,
             fileName: String(fileName || "Inline document").slice(0, 128),
+            sourcePath: String(sourcePath || "").slice(0, 4096),
             text,
             mode,
             markdown
@@ -1302,7 +1307,8 @@ Kirigami.ApplicationWindow {
             return;
         }
         const title = KI18n.i18nc("@title:window", "Inline Document — %1", document.fileName);
-        root.showNativeMarkdownPreview(document.text, document.markdown, document.mode === "wide", title, true);
+        root.showNativeMarkdownPreview(document.text, document.markdown, document.mode === "wide", title, true,
+                                       document.sourcePath, document.origin);
     }
 
     function updateTerminalDownloadProgress(origin: TerminalComponents.Session, transferId: int, fileName: string,
@@ -3186,7 +3192,7 @@ Kirigami.ApplicationWindow {
         AC.ActionCollection.collection: "io.github.snapetech_org.kwing.terminal"
         AC.ActionCollection.action: "render_selection_natively"
         enabled: root.terminalActionsEnabled && root.terminal && root.terminal.hasSelection
-        onTriggered: root.showNativeMarkdownPreview(root.terminal.selectedText, true, false, "", false)
+        onTriggered: root.showNativeMarkdownPreview(root.terminal.selectedText, true, false, "", false, "", null)
     }
 
     Kirigami.Action {
@@ -5345,7 +5351,7 @@ Kirigami.ApplicationWindow {
                 onTerminalFileTransferProgressReceived: (origin, transferId, fileName, receivedBytes, advertisedSize, active) => root.updateTerminalDownloadProgress(origin, transferId, fileName, receivedBytes, advertisedSize, active)
                 onTerminalFileTransferReceived: (origin, transferId, fileName, contents, byteCount) => root.queueTerminalDownload(origin, transferId, fileName, contents, byteCount)
                 onTerminalFileTransferProgressCancelled: origin => root.cancelTerminalDownloadProgress(origin)
-                onTerminalInlineDocumentReceived: (origin, fileName, text, mode, markdown) => root.rememberInlineDocument(origin, fileName, text, mode, markdown)
+                onTerminalInlineDocumentReceived: (origin, fileName, sourcePath, text, mode, markdown) => root.rememberInlineDocument(origin, fileName, sourcePath, text, mode, markdown)
                 onSlowMultilinePasteRequested: (origin, text) => {
                     const pasteDialog = pasteLoader.load() as PasteDialog;
                     pasteDialog.targetSession = origin;

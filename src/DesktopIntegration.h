@@ -57,6 +57,8 @@ public:
     [[nodiscard]] Q_INVOKABLE bool canOpenLocalFile(const QString &url) const;
     Q_INVOKABLE bool openLocalFile(const QString &url);
     Q_INVOKABLE bool locateLocalFile(const QString &url);
+    [[nodiscard]] Q_INVOKABLE QVariantMap previewInlineMarkdownImage(Kwi::TerminalSession *session, const QString &documentPath,
+                                                                     const QString &imageReference) const;
     Q_INVOKABLE void saveOutput(const QUrl &url, Kwi::TerminalSession *session);
     Q_INVOKABLE void printSelectedText(Kwi::TerminalSession *session, const QString &revision);
     Q_INVOKABLE QString selectionExportRevision(Kwi::TerminalSession *session);

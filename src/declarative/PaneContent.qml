@@ -191,7 +191,7 @@ FocusScope {
         onSlowMultilinePasteRequested: (origin, text) => content.workspace.slowMultilinePasteRequested(origin, text)
         onFileTransferProgressReceived: (origin, transferId, fileName, receivedBytes, advertisedSize, active) => content.workspace.terminalFileTransferProgressReceived(origin, transferId, fileName, receivedBytes, advertisedSize, active)
         onFileTransferReceived: (origin, transferId, fileName, contents, byteCount) => content.workspace.terminalFileTransferReceived(origin, transferId, fileName, contents, byteCount)
-        onInlineDocumentReceived: (origin, fileName, text, mode, markdown) => content.workspace.terminalInlineDocumentReceived(content.session, fileName, text, mode, markdown)
+        onInlineDocumentReceived: (origin, fileName, sourcePath, text, mode, markdown) => content.workspace.terminalInlineDocumentReceived(content.session, fileName, sourcePath, text, mode, markdown)
         onFileTransferProgressCancelled: origin => content.workspace.terminalFileTransferProgressCancelled(origin)
         onContextMenuRequested: position => {
             content.activate();
