@@ -604,6 +604,7 @@ export component MainWindow inherits Window {
     callback run-runbook-step(int);
     callback run-runbook-sequence();
     callback stop-runbook-sequence();
+    callback run-parallel-runbook-commands();
     callback review-runbook-rollback(int) -> string;
     callback run-runbook-rollback(int, string);
     callback resolve-runbook-rollback(int, string);
@@ -3839,7 +3840,7 @@ export component MainWindow inherits Window {
                     max-height: 30px;
                 }
                 Rectangle {
-                    height: root.runbook-execution-open ? 254px : 142px;
+                    height: root.runbook-execution-open ? 278px : 142px;
                     background: root.raised-background;
                     border-color: root.border-color;
                     border-width: 1px;
@@ -3971,6 +3972,16 @@ export component MainWindow inherits Window {
                                     accessible-id: "runbooks-execution-stop-sequence";
                                     accessible-label: @tr("Stop scheduling later steps after the active step finishes");
                                     clicked => { root.stop-runbook-sequence(); }
+                                }
+                            }
+                            HorizontalLayout {
+                                spacing: 3px;
+                                Button {
+                                    text: @tr("Run ready commands in parallel");
+                                    enabled: !root.runbook-execution-busy;
+                                    accessible-id: "runbooks-execution-run-parallel";
+                                    accessible-label: @tr("Run up to four unblocked command steps from a declared dependency graph together; manual and unresolved steps are not started");
+                                    clicked => { root.run-parallel-runbook-commands(); }
                                 }
                             }
                             ScrollView {

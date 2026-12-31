@@ -4655,16 +4655,25 @@ fn native_transfer_progress_status(progress: RemoteTransferProgress) -> String {
 
 #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
 struct NativeRunbookWorker {
-    index: usize,
+    indices: Vec<usize>,
     rollback: bool,
-    cancel: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    cancels: Vec<std::sync::Arc<std::sync::atomic::AtomicBool>>,
     receiver: std::sync::mpsc::Receiver<NativeRunbookWorkerResult>,
 }
 
 #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
 enum NativeRunbookWorkerResult {
-    Command(Result<crate::runbooks::execution::CommandOutcome, String>),
-    Wait { cancelled: bool },
+    Commands {
+        results: Vec<(
+            usize,
+            Result<crate::runbooks::execution::CommandOutcome, String>,
+        )>,
+        lost: Vec<usize>,
+    },
+    Wait {
+        index: usize,
+        cancelled: bool,
+    },
 }
 
 #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
@@ -4682,9 +4691,9 @@ struct NativeRunbookExecution {
 impl Drop for NativeRunbookExecution {
     fn drop(&mut self) {
         if let Some(worker) = &self.worker {
-            worker
-                .cancel
-                .store(true, std::sync::atomic::Ordering::Release);
+            for cancel in &worker.cancels {
+                cancel.store(true, std::sync::atomic::Ordering::Release);
+            }
         }
     }
 }
@@ -4922,14 +4931,17 @@ fn start_next_native_runbook_sequence_step(
         .name("kwing-runbook-sequence".into())
         .spawn(move || {
             let result = invocation.run(&worker_cancel).map_err(str::to_owned);
-            let _ = sender.send(NativeRunbookWorkerResult::Command(result));
+            let _ = sender.send(NativeRunbookWorkerResult::Commands {
+                results: vec![(index, result)],
+                lost: Vec::new(),
+            });
         }) {
         Ok(_) => {
             let mut state = controller.borrow_mut();
             state.worker = Some(NativeRunbookWorker {
-                index,
+                indices: vec![index],
                 rollback: false,
-                cancel,
+                cancels: vec![cancel],
                 receiver,
             });
             state.status = format!(
@@ -4951,6 +4963,192 @@ fn start_next_native_runbook_sequence_step(
         refresh_native_runbook_ui(&window, controller);
     }
     true
+}
+
+#[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
+fn start_native_runbook_parallel_batch(
+    controller: &Rc<RefCell<NativeRunbookExecution>>,
+    workspace: &Rc<RefCell<NativeWorkspace>>,
+    window: &slint::Weak<MainWindow>,
+) {
+    let active_id = {
+        let workspace = workspace.borrow();
+        if !native_runbook_context(&workspace) {
+            set_native_runbook_status(
+                window,
+                controller,
+                "Parallel execution requires the same eligible local shell context.",
+            );
+            return;
+        }
+        workspace.active_id()
+    };
+
+    let batch =
+        (|| -> Result<Vec<(usize, crate::runbooks::execution::CommandInvocation)>, String> {
+            let mut state = controller.borrow_mut();
+            if state.worker.is_some() {
+                return Err(
+                    "Wait for the active runbook work before starting a parallel batch.".into(),
+                );
+            }
+            let Some(execution) = state.execution.as_ref() else {
+                return Err("Open a reviewed checkpoint before starting a parallel batch.".into());
+            };
+            let current = state.session_id == Some(active_id)
+                && crate::runbooks::list().ok().is_some_and(|items| {
+                    items.iter().any(|item| {
+                        item.name == execution.runbook().name
+                            && crate::runbooks::revision(item).as_deref()
+                                == Some(execution.revision())
+                    })
+                });
+            if !current {
+                return Err(
+                    "The active shell or saved recipe revision changed. Review it again.".into(),
+                );
+            }
+            if !execution
+                .runbook()
+                .steps
+                .iter()
+                .any(|step| step.id.is_some() || step.requires.is_some())
+            {
+                return Err(
+                "Parallel execution requires a dependency graph with each independent step declared.".into(),
+            );
+            }
+            let progress = execution.progress();
+            let ready = progress
+                .iter()
+                .filter(|row| {
+                    row.state == crate::runbooks::execution::StepState::Pending
+                        && row.blocked_by.is_empty()
+                        && execution.runbook().steps[row.index].kind
+                            == crate::runbooks::StepKind::Command
+                })
+                .take(4)
+                .map(|row| row.index)
+                .collect::<Vec<_>>();
+            if ready.is_empty() {
+                return Err(
+                "No ready command steps are available. Resolve or complete the next manual, blocked, or failed step first.".into(),
+            );
+            }
+            let invocations = ready
+                .iter()
+                .map(|index| {
+                    let step = execution
+                        .runbook()
+                        .steps
+                        .get(*index)
+                        .ok_or("The selected runbook step no longer exists.")?;
+                    execution
+                        .command_invocation(*index, step)
+                        .map(|invocation| (*index, invocation))
+                        .map_err(str::to_owned)
+                })
+                .collect::<Result<Vec<_>, _>>()?;
+            let mut started = Vec::new();
+            for index in &ready {
+                let result = state
+                    .execution
+                    .as_mut()
+                    .expect("execution was checked above")
+                    .begin_step(*index);
+                if let Err(error) = result {
+                    for started_index in started {
+                        let _ = state
+                            .execution
+                            .as_mut()
+                            .expect("execution was checked above")
+                            .fail_step(started_index);
+                    }
+                    return Err(error.into());
+                }
+                started.push(*index);
+            }
+            Ok(invocations)
+        })();
+
+    let invocations = match batch {
+        Ok(invocations) => invocations,
+        Err(error) => {
+            set_native_runbook_status(window, controller, error);
+            if let Some(window) = window.upgrade() {
+                refresh_native_runbook_ui(&window, controller);
+            }
+            return;
+        }
+    };
+    let indices = invocations
+        .iter()
+        .map(|(index, _)| *index)
+        .collect::<Vec<_>>();
+    let cancels = (0..invocations.len())
+        .map(|_| std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)))
+        .collect::<Vec<_>>();
+    let worker_cancels = cancels.clone();
+    let (sender, receiver) = std::sync::mpsc::channel();
+    let spawn = std::thread::Builder::new()
+        .name("kwing-runbook-parallel".into())
+        .spawn(move || {
+            let mut workers = Vec::new();
+            let mut results = Vec::new();
+            let mut lost = Vec::new();
+            for ((index, invocation), cancel) in invocations.into_iter().zip(worker_cancels) {
+                let worker_cancel = std::sync::Arc::clone(&cancel);
+                match std::thread::Builder::new()
+                    .name(format!("kwing-runbook-step-{index}"))
+                    .spawn(move || {
+                        let result = invocation.run(&worker_cancel).map_err(str::to_owned);
+                        (index, result)
+                    }) {
+                    Ok(worker) => workers.push((index, worker)),
+                    Err(error) => results.push((
+                        index,
+                        Err(format!("Could not start this parallel command: {error}")),
+                    )),
+                }
+            }
+            for (index, worker) in workers {
+                match worker.join() {
+                    Ok(result) => results.push(result),
+                    Err(_) => lost.push(index),
+                }
+            }
+            let _ = sender.send(NativeRunbookWorkerResult::Commands { results, lost });
+        });
+    match spawn {
+        Ok(_) => {
+            let mut state = controller.borrow_mut();
+            state.sequence_active = false;
+            state.output.clear();
+            state.status = format!(
+                "Started {} ready command step(s) in parallel. This batch will not schedule additional steps.",
+                indices.len()
+            );
+            state.worker = Some(NativeRunbookWorker {
+                indices,
+                rollback: false,
+                cancels,
+                receiver,
+            });
+        }
+        Err(_) => {
+            let mut state = controller.borrow_mut();
+            state.sequence_active = false;
+            for index in indices {
+                if let Some(execution) = state.execution.as_mut() {
+                    let _ = execution.fail_step(index);
+                }
+            }
+            state.status = "Could not start the parallel runbook worker.".into();
+        }
+    }
+    if let Some(window) = window.upgrade() {
+        refresh_native_runbook_ui(&window, controller);
+    }
 }
 
 #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
@@ -5354,6 +5552,13 @@ fn install_native_runbook_execution_callbacks(
         }
     });
 
+    let parallel_state = Rc::clone(&state);
+    let parallel_workspace = Rc::clone(workspace);
+    let parallel_window = window.as_weak();
+    window.on_run_parallel_runbook_commands(move || {
+        start_native_runbook_parallel_batch(&parallel_state, &parallel_workspace, &parallel_window);
+    });
+
     let run_state = Rc::clone(&state);
     let run_workspace = Rc::clone(workspace);
     let run_window = window.as_weak();
@@ -5431,14 +5636,15 @@ fn install_native_runbook_execution_callbacks(
                             std::thread::sleep(Duration::from_millis(50));
                         }
                         let _ = sender.send(NativeRunbookWorkerResult::Wait {
+                            index,
                             cancelled: worker_cancel.load(Ordering::Acquire),
                         });
                     }) {
                         Ok(_) => {
                             state.worker = Some(NativeRunbookWorker {
-                                index,
+                                indices: vec![index],
                                 rollback: false,
-                                cancel,
+                                cancels: vec![cancel],
                                 receiver,
                             });
                             state.status = format!("Wait step running for {seconds} seconds.");
@@ -5464,13 +5670,16 @@ fn install_native_runbook_execution_callbacks(
                     let (sender, receiver) = mpsc::channel();
                     match std::thread::Builder::new().name("kwing-runbook-command".into()).spawn(move || {
                         let result = invocation.run(&worker_cancel).map_err(str::to_owned);
-                        let _ = sender.send(NativeRunbookWorkerResult::Command(result));
+                        let _ = sender.send(NativeRunbookWorkerResult::Commands {
+                            results: vec![(index, result)],
+                            lost: Vec::new(),
+                        });
                     }) {
                         Ok(_) => {
                             state.worker = Some(NativeRunbookWorker {
-                                index,
+                                indices: vec![index],
                                 rollback: false,
-                                cancel,
+                                cancels: vec![cancel],
                                 receiver,
                             });
                             state.status = "Command launched in a separate local process. Inspect output and effects before resolving failures.".into();
@@ -5565,7 +5774,10 @@ fn install_native_runbook_execution_callbacks(
             .name("kwing-runbook-rollback".into())
             .spawn(move || {
                 let result = invocation.run(&worker_cancel).map_err(str::to_owned);
-                let _ = sender.send(NativeRunbookWorkerResult::Command(result));
+                let _ = sender.send(NativeRunbookWorkerResult::Commands {
+                    results: vec![(index, result)],
+                    lost: Vec::new(),
+                });
             })
         {
             Ok(_) => {
@@ -5574,9 +5786,9 @@ fn install_native_runbook_execution_callbacks(
                 state.output.clear();
                 state.status = "Reviewed rollback command launched. Inspect output and effects before resolving it.".into();
                 state.worker = Some(NativeRunbookWorker {
-                    index,
+                    indices: vec![index],
                     rollback: true,
-                    cancel,
+                    cancels: vec![cancel],
                     receiver,
                 });
             }
@@ -5648,9 +5860,11 @@ fn install_native_runbook_execution_callbacks(
             .borrow()
             .worker
             .as_ref()
-            .map(|worker| Arc::clone(&worker.cancel));
-        if let Some(cancel) = cancel {
-            cancel.store(true, Ordering::Release);
+            .map(|worker| worker.cancels.clone());
+        if let Some(cancels) = cancel {
+            for cancel in cancels {
+                cancel.store(true, Ordering::Release);
+            }
             let mut state = cancel_state.borrow_mut();
             state.sequence_active = false;
             state.status = "Stopping the runner-owned command or wait.".into();
@@ -5756,18 +5970,19 @@ fn poll_native_runbook_execution(
             .worker
             .as_ref()
             .and_then(|worker| match worker.receiver.try_recv() {
-                Ok(result) => Some((worker.index, worker.rollback, result)),
+                Ok(result) => Some((worker.indices.clone(), worker.rollback, result)),
                 Err(std::sync::mpsc::TryRecvError::Disconnected) => Some((
-                    worker.index,
+                    worker.indices.clone(),
                     worker.rollback,
-                    NativeRunbookWorkerResult::Command(Err(
-                        "The runbook worker stopped unexpectedly.".into(),
-                    )),
+                    NativeRunbookWorkerResult::Commands {
+                        results: Vec::new(),
+                        lost: worker.indices.clone(),
+                    },
                 )),
                 Err(std::sync::mpsc::TryRecvError::Empty) => None,
             })
     };
-    let Some((index, rollback, result)) = completed else {
+    let Some((indices, rollback, result)) = completed else {
         return;
     };
     let mut state = controller.borrow_mut();
@@ -5779,63 +5994,96 @@ fn poll_native_runbook_execution(
         sequence_active,
         ..
     } = &mut *state;
+    let mut completed_indices = Vec::new();
     if let Some(execution) = execution.as_mut() {
         match result {
-            NativeRunbookWorkerResult::Command(Ok(outcome)) => {
-                *output = format!(
-                    "{}{}{}",
-                    outcome.stdout,
-                    if outcome.stdout.is_empty() || outcome.stderr.is_empty() {
-                        ""
-                    } else {
-                        "\n"
-                    },
-                    outcome.stderr,
-                );
-                if rollback {
-                    let finish = if outcome.output_incomplete {
-                        execution.mark_rollback_uncertain(index)
-                    } else if outcome.timed_out || outcome.cancelled {
-                        execution.fail_rollback(index)
-                    } else {
-                        execution.finish_rollback(index, outcome.exit_code)
-                    };
-                    *status = match finish {
-                        Ok(()) if outcome.output_incomplete => "Rollback output remained open after its owned process group ended. Rollback state is uncertain; inspect detached descendants and effects.".into(),
-                        Ok(()) if outcome.timed_out => "Rollback reached its reviewed timeout. Inspect effects before retrying or resolving.".into(),
-                        Ok(()) if outcome.cancelled => "Rollback was stopped. Its side effects may be partial; inspect before resolving.".into(),
-                        Ok(()) if outcome.exit_code == 0 => "Rollback finished with exit code 0.".into(),
-                        Ok(()) => format!("Rollback finished with exit code {}. Inspect effects before retrying or resolving.", outcome.exit_code),
-                        Err(error) => error.into(),
-                    };
-                } else {
-                    let finish = if outcome.output_incomplete {
-                        execution.mark_uncertain(index)
-                    } else if outcome.timed_out || outcome.cancelled {
-                        execution.fail_step(index)
-                    } else {
-                        execution.finish_step(index, outcome.exit_code)
-                    };
-                    *status = match finish {
-                        Ok(()) if outcome.output_incomplete => "Command output remained open after its owned process group ended. The step is uncertain; inspect for detached descendants before resolving it.".into(),
-                        Ok(()) if outcome.timed_out => "Command reached its reviewed timeout. Inspect effects before retrying or resolving.".into(),
-                        Ok(()) if outcome.cancelled => "Command was stopped. Its side effects may be partial; inspect before resolving.".into(),
-                        Ok(()) if outcome.exit_code == 0 => "Command finished with exit code 0.".into(),
-                        Ok(()) => format!("Command finished with exit code {}. Inspect effects before retrying or resolving.", outcome.exit_code),
-                        Err(error) => error.into(),
-                    };
+            NativeRunbookWorkerResult::Commands { results, lost } => {
+                let mut messages = Vec::new();
+                let mut output_chunks = Vec::new();
+                for (index, result) in results {
+                    completed_indices.push(index);
+                    match result {
+                        Ok(outcome) => {
+                            let body = format!(
+                                "{}{}{}",
+                                outcome.stdout,
+                                if outcome.stdout.is_empty() || outcome.stderr.is_empty() {
+                                    ""
+                                } else {
+                                    "\n"
+                                },
+                                outcome.stderr,
+                            );
+                            if !body.is_empty() {
+                                output_chunks.push(format!("Step {} output:\n{body}", index + 1));
+                            }
+                            let finish = if rollback {
+                                if outcome.output_incomplete {
+                                    execution.mark_rollback_uncertain(index)
+                                } else if outcome.timed_out || outcome.cancelled {
+                                    execution.fail_rollback(index)
+                                } else {
+                                    execution.finish_rollback(index, outcome.exit_code)
+                                }
+                            } else if outcome.output_incomplete {
+                                execution.mark_uncertain(index)
+                            } else if outcome.timed_out || outcome.cancelled {
+                                execution.fail_step(index)
+                            } else {
+                                execution.finish_step(index, outcome.exit_code)
+                            };
+                            let message = if rollback {
+                                match finish {
+                                    Ok(()) if outcome.output_incomplete => "Rollback output remained open after its owned process group ended. Rollback state is uncertain; inspect detached descendants and effects.".into(),
+                                    Ok(()) if outcome.timed_out => "Rollback reached its reviewed timeout. Inspect effects before retrying or resolving.".into(),
+                                    Ok(()) if outcome.cancelled => "Rollback was stopped. Its side effects may be partial; inspect before resolving.".into(),
+                                    Ok(()) if outcome.exit_code == 0 => "Rollback finished with exit code 0.".into(),
+                                    Ok(()) => format!("Rollback finished with exit code {}. Inspect effects before retrying or resolving.", outcome.exit_code),
+                                    Err(error) => error.into(),
+                                }
+                            } else {
+                                match finish {
+                                    Ok(()) if outcome.output_incomplete => "Command output remained open after its owned process group ended. The step is uncertain; inspect for detached descendants before resolving it.".into(),
+                                    Ok(()) if outcome.timed_out => "Command reached its reviewed timeout. Inspect effects before retrying or resolving.".into(),
+                                    Ok(()) if outcome.cancelled => "Command was stopped. Its side effects may be partial; inspect before resolving.".into(),
+                                    Ok(()) if outcome.exit_code == 0 => "Command finished with exit code 0.".into(),
+                                    Ok(()) => format!("Command finished with exit code {}. Inspect effects before retrying or resolving.", outcome.exit_code),
+                                    Err(error) => error.into(),
+                                }
+                            };
+                            messages.push(format!("Step {}: {message}", index + 1));
+                        }
+                        Err(error) => {
+                            if rollback {
+                                let _ = execution.fail_rollback(index);
+                            } else {
+                                let _ = execution.fail_step(index);
+                            }
+                            messages.push(format!("Step {}: {error}", index + 1));
+                        }
+                    }
                 }
-            }
-            NativeRunbookWorkerResult::Command(Err(error)) => {
-                if rollback {
-                    let _ = execution.fail_rollback(index);
-                } else {
-                    let _ = execution.fail_step(index);
+                for index in lost {
+                    completed_indices.push(index);
+                    if rollback {
+                        let _ = execution.mark_rollback_uncertain(index);
+                    } else {
+                        let _ = execution.mark_uncertain(index);
+                    }
+                    messages.push(format!(
+                        "Step {} stopped unexpectedly; its outcome is uncertain.",
+                        index + 1
+                    ));
                 }
-                *status = error;
-                output.clear();
+                *output = output_chunks.join("\n\n");
+                *status = if messages.is_empty() {
+                    "The runbook worker returned no step results.".into()
+                } else {
+                    messages.join(" ")
+                };
             }
-            NativeRunbookWorkerResult::Wait { cancelled } => {
+            NativeRunbookWorkerResult::Wait { index, cancelled } => {
+                completed_indices.push(index);
                 let result = if cancelled {
                     execution.fail_step(index)
                 } else {
@@ -5854,9 +6102,13 @@ fn poll_native_runbook_execution(
     let continue_sequence = *sequence_active
         && !rollback
         && execution.as_ref().is_some_and(|execution| {
-            execution.progress().get(index).is_some_and(|progress| {
-                progress.state == crate::runbooks::execution::StepState::Done
-            })
+            !completed_indices.is_empty()
+                && completed_indices.iter().all(|index| {
+                    execution.progress().get(*index).is_some_and(|progress| {
+                        progress.state == crate::runbooks::execution::StepState::Done
+                    })
+                })
+                && indices.len() == 1
         });
     if *sequence_active && !continue_sequence {
         *sequence_active = false;

@@ -255,8 +255,10 @@ and per-step states only. A running step recovered after interruption becomes
 and cancelled steps also require an explicit resolution. Releasing a
 checkpoint leaves its progress on the device; discarding it requires reviewing
 the exact checkpoint first. Browser, TV and mobile clients continue to author
-and transfer definitions but do not execute them. Parallel execution is not
-available in the Slint executor yet. A command
+and transfer definitions but do not execute them. On native desktop, **Run
+ready commands in parallel** starts up to four unblocked command steps from an
+explicitly declared dependency graph as one batch; it does not schedule a
+later batch automatically. A command
 step's rollback can be reviewed and started separately after the main step has
 finished or needs manual resolution. Rollback attempts have their own saved
 state; interrupted rollback work becomes uncertain and never retries itself.
