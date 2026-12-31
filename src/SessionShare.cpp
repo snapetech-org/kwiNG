@@ -83,7 +83,7 @@ QVariantList SessionShare::peers() const{
 }
 QString SessionShare::pendingPeer() const{return m_pendingPeer?m_peers.value(m_pendingPeer.data()).label:QString{};}
 bool SessionShare::eligible() const{
-    return m_model&&m_session&&m_model->indexOf(m_session)>=0&&!m_session->privatePane()
+    return m_model&&m_session&&m_model->indexOf(m_session)>=0&&!m_session->privatePane()&&!m_session->privilegeBoundary()
         &&m_session->state()==Session::State::Running&&(m_alternate||!m_session->alternateScreen());
 }
 bool SessionShare::host(TabModel *model,bool drafts,bool confirmed){return hostGraphical(model,drafts,false,confirmed);}
@@ -93,6 +93,13 @@ bool SessionShare::hostWithScope(TabModel *model,bool drafts,bool alternate,bool
     m_model=model;m_session=model->currentSession();m_pane=model->currentPaneId();m_alternate=alternate;m_history=history;
     if(!eligible()||!m_server.listen(QHostAddress::LocalHost,0)){end(i18n("Select a running non-private eligible pane; local listener must be available."));return false;}
     m_host=true;m_drafts=drafts;m_nextPeer=0;
+    connect(m_session, &TerminalSession::privilegeEntered, this, [this] {
+        end(i18n("Sharing stopped because the pane changed privileges."));
+    });
+    connect(m_session,&TerminalSession::privilegeChanged,this,[this]{
+        if(!eligible())end(i18n("Sharing stopped because the pane changed privileges."));
+        else if(!m_pending.isEmpty())approve(false);
+    });
     connect(m_session,&TerminalSession::privatePaneChanged,this,[this]{if(!eligible())end(i18n("Sharing revoked because the pane became private."));});
     connect(m_session,&Session::stateChanged,this,[this]{if(!eligible())end(i18n("Sharing revoked because the pane stopped."));});
     connect(m_session,&Session::alternateScreenChanged,this,[this]{if(!eligible())end(i18n("Sharing revoked when an unapproved alternate screen opened."));});

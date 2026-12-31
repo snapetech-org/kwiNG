@@ -45,6 +45,11 @@ class TerminalSession final : public Session
     Q_PROPERTY(bool attention READ attention WRITE setAttention NOTIFY attentionChanged)
     Q_PROPERTY(bool bellPending READ bellPending NOTIFY attentionChanged)
     Q_PROPERTY(bool hasUnreadOutput READ hasUnreadOutput NOTIFY unreadOutputChanged)
+    Q_PROPERTY(bool privilegeBoundary READ privilegeBoundary NOTIFY privilegeChanged)
+    Q_PROPERTY(bool elevationPrivate READ elevationPrivate NOTIFY privilegeChanged)
+    Q_PROPERTY(QString privilegeLabel READ privilegeLabel NOTIFY privilegeChanged)
+    Q_PROPERTY(QString contextRevision READ contextRevision NOTIFY privilegeChanged)
+    Q_PROPERTY(bool elevationAccent READ elevationAccent NOTIFY privilegeChanged)
     Q_PROPERTY(bool privatePane READ privatePane WRITE setPrivatePane NOTIFY privatePaneChanged)
     Q_PROPERTY(bool activityOnce READ activityOnce WRITE setActivityOnce NOTIFY onceChanged)
     Q_PROPERTY(bool silenceOnce READ silenceOnce WRITE setSilenceOnce NOTIFY onceChanged)
@@ -149,6 +154,14 @@ public:
     void setUnreadOutput(bool unread);
     [[nodiscard]] bool holdOpen() const;
     void setHoldOpen(bool hold);
+    bool privilegeBoundary() const;
+    bool elevationPrivate() const { return !m_requestedElevation.isEmpty(); }
+    QString privilegeLabel() const;
+    QString contextRevision() const { return QString::number(m_revision); }
+    bool elevationAccent() const { return m_elevationAccent; }
+    void setElevationAccent(bool on);
+    void markElevationRequest(const QString &label);
+    Q_INVOKABLE bool mayRememberPaste() const;
     [[nodiscard]] bool privatePane() const;
     void setPrivatePane(bool enabled);
     [[nodiscard]] bool activityOnce() const;
@@ -163,6 +176,8 @@ Q_SIGNALS:
     void unreadOutputChanged();
     void currentPresetChanged();
     void backgroundTransparencySuppressedChanged();
+    void privilegeChanged();
+    void privilegeEntered();
     void privatePaneChanged();
     void onceChanged();
     void recordingChanged();
@@ -200,6 +215,10 @@ private:
     Attention m_attention{Attention::Idle};
     bool m_unreadOutput{false};
     bool m_holdOpen{false};
+    void refreshPrivilege();
+    QString m_requestedElevation, m_provider;
+    quint64 m_revision{};
+    bool m_elevationAccent{true};
     bool m_privatePane{false};
     bool m_backgroundTransparencySuppressed{false};
     std::optional<TerminalLaunch> m_reconnectLaunch;

@@ -104,7 +104,7 @@ private:
     void disconnectProcess(Active *active);
     QPointer<TabModel> m_model;
     QPointer<TerminalSession> m_context;
-    QMetaObject::Connection m_privateConnection,m_alternateConnection;
+    QMetaObject::Connection m_privateConnection,m_alternateConnection,m_privilegeConnection;
     std::unique_ptr<QLockFile> m_lock;
     QVariantList m_steps;
     QVariantMap m_inputs;

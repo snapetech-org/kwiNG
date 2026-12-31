@@ -40,6 +40,9 @@ pub trait SessionTransport: Send {
     fn resize(&mut self, rows: u16, columns: u16) -> Result<()>;
     fn drain_output(&mut self, max_bytes: usize) -> Vec<Vec<u8>>;
     fn state(&self) -> TransportState;
+    fn foreground_helper(&self) -> &'static str {
+        ""
+    }
     fn is_local_shell(&self) -> bool {
         false
     }
@@ -78,6 +81,10 @@ mod local_pty {
 
     impl LocalPtyTransport {
         pub(super) fn spawn(rows: u16, columns: u16) -> Result<Self> {
+            Self::spawn_with(rows, columns, None)
+        }
+
+        pub(super) fn spawn_with(rows: u16, columns: u16, argv: Option<&[String]>) -> Result<Self> {
             let system = native_pty_system();
             let pair = system.openpty(PtySize {
                 rows,
@@ -105,7 +112,16 @@ mod local_pty {
                         "sh".to_owned()
                     }
                 });
-            let mut command = CommandBuilder::new(shell);
+            let mut command = if let Some((program, args)) = argv.and_then(|a| a.split_first()) {
+                let mut command = CommandBuilder::new(program.as_str());
+                for argument in args {
+                    command.arg(argument.as_str());
+                }
+                command.cwd("/");
+                command
+            } else {
+                CommandBuilder::new(shell)
+            };
             command.env("TERM", "xterm-256color");
             command.env("COLORTERM", "truecolor");
             let mut child = pair.slave.spawn_command(command)?;
@@ -159,6 +175,22 @@ mod local_pty {
     }
 
     impl SessionTransport for LocalPtyTransport {
+        #[cfg(target_os = "linux")]
+        fn foreground_helper(&self) -> &'static str {
+            let Some(group) = self.pty.lock().ok().and_then(|m| m.process_group_leader()) else {
+                return "";
+            };
+            let Ok(comm) = std::fs::read_to_string(format!("/proc/{group}/comm")) else {
+                return "";
+            };
+            [
+                "sudo", "sudo-rs", "sudoedit", "run0", "su", "doas", "pkexec",
+            ]
+            .into_iter()
+            .find(|name| *name == comm.trim())
+            .unwrap_or("")
+        }
+
         fn is_local_shell(&self) -> bool {
             true
         }
@@ -319,6 +351,23 @@ use self::local_pty::LocalPtyTransport;
 ))]
 pub fn spawn_local_shell(rows: u16, columns: u16) -> Result<Box<dyn SessionTransport>> {
     Ok(Box::new(LocalPtyTransport::spawn(rows, columns)?))
+}
+
+#[cfg(all(
+    unix,
+    not(any(target_arch = "wasm32", target_os = "android", target_os = "ios"))
+))]
+pub(crate) fn spawn_elevation(
+    rows: u16,
+    columns: u16,
+    argv: &[String],
+) -> Result<Box<dyn SessionTransport>> {
+    anyhow::ensure!(!argv.is_empty(), "Missing elevation provider");
+    Ok(Box::new(LocalPtyTransport::spawn_with(
+        rows,
+        columns,
+        Some(argv),
+    )?))
 }
 
 #[cfg(not(target_arch = "wasm32"))]

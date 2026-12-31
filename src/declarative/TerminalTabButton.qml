@@ -24,7 +24,7 @@ AccentedTabButton {
     readonly property string programStatusDescription: showStatusIcons ? (session?.programStatusDescription ?? "") : ""
     readonly property string statusIcon: !showStatusIcons ? "" : tab?.attention ? "notifications"
         : programStatusIcon.length > 0 ? programStatusIcon : (session?.iconName ?? "")
-    readonly property string statusDescription: [bell.description, tab?.paneStatus ?? "", tab?.hasUnreadOutput ? KI18n.i18nc("@info", "New output") : "", programStatusDescription, progressDescription, pinDescription, monitoringDescription].filter(text => text.length > 0).join("\n")
+    readonly property string statusDescription: [bell.description, session?.privilegeLabel ?? "", tab?.paneStatus ?? "", tab?.hasUnreadOutput ? KI18n.i18nc("@info", "New output") : "", programStatusDescription, progressDescription, pinDescription, monitoringDescription].filter(text => text.length > 0).join("\n")
     property bool showStatusIcons: true
     property string renameShortcut: ""
     property bool draggable: false
@@ -65,6 +65,7 @@ AccentedTabButton {
         let label = title || KI18n.i18nc("@info:accessibility", "Tab %1", index + 1);
         if (tab?.attention) label = KI18n.i18nc("@info:accessibility", "%1, needs attention", label);
         if (tab?.hasUnreadOutput) label = KI18n.i18nc("@info:accessibility", "%1, new output", label);
+        if (tab?.privilegeBoundary) label += ", " + KI18n.i18nc("@info", "Privilege change");
         return tab?.paneStatus ? label + ", " + tab.paneStatus : label;
     }
     Accessible.description: [programStatusDescription, progressDescription, pinDescription, monitoringDescription, contextMenuHint].filter(text => text.length > 0).join("\n")
@@ -161,6 +162,14 @@ AccentedTabButton {
                 Layout.preferredWidth: Kirigami.Units.iconSizes.small
                 Layout.preferredHeight: Kirigami.Units.iconSizes.small
                 Accessible.ignored: true
+            }
+
+            Controls.Label {
+                visible: control.tab?.privilegeBoundary ?? false
+                text: KI18n.i18nc("@info:short privilege warning", "PRIV")
+                font.bold: true
+                color: control.session?.elevationAccent ? Kirigami.Theme.negativeTextColor : titleLabel.color
+                Accessible.name: KI18n.i18nc("@info", "A pane has a privilege change or an active privilege helper")
             }
 
             Controls.Label {

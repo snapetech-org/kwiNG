@@ -32,6 +32,10 @@ Item {
     readonly property var items: ({
         newWindowAction: newWindowAction,
         newTabAction: newTabAction,
+        elevatedTabAction: elevatedTabAction,
+        elevatedSplitAction: elevatedSplitAction,
+        protectedEditAction: protectedEditAction,
+
         duplicateTabAction: duplicateTabAction,
         closeTabAction: closeTabAction,
         quickTerminalAction: quickTerminalAction,
@@ -173,6 +177,33 @@ Item {
             appWindow.sessionModel.newTab();
             appWindow.focusTerminal();
         }
+    }
+
+    Kirigami.Action {
+        id: elevatedTabAction
+        objectName: "elevatedTabAction"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.tabs"
+        AC.ActionCollection.action: "elevated_tab"
+        enabled: appWindow.terminalActionsEnabled && Qt.platform.os !== "windows"
+        onTriggered: appWindow.reviewElevation(0)
+    }
+
+    Kirigami.Action {
+        id: elevatedSplitAction
+        objectName: "elevatedSplitAction"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.tabs"
+        AC.ActionCollection.action: "elevated_split"
+        enabled: appWindow.terminalActionsEnabled && Qt.platform.os !== "windows"
+        onTriggered: appWindow.reviewElevation(1)
+    }
+
+    Kirigami.Action {
+        id: protectedEditAction
+        objectName: "protectedEditAction"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.tabs"
+        AC.ActionCollection.action: "protected_edit"
+        enabled: appWindow.terminalActionsEnabled && Qt.platform.os !== "windows"
+        onTriggered: appWindow.reviewElevation(2)
     }
 
     Kirigami.Action {
@@ -462,7 +493,7 @@ Item {
         objectName: "privatePaneAction"
         AC.ActionCollection.collection: "io.github.snapetech_org.kwing.terminal"
         AC.ActionCollection.action: "private_pane"
-        enabled: appWindow.terminalActionsEnabled && !!appWindow.currentSession
+        enabled: appWindow.terminalActionsEnabled && !!appWindow.currentSession && !appWindow.currentSession.elevationPrivate
         checkable: true
         checked: appWindow.currentSession?.privatePane ?? false
         onTriggered: {
@@ -505,7 +536,7 @@ Item {
         objectName: "runMacrosAction"
         AC.ActionCollection.collection: "io.github.snapetech_org.kwing.terminal"
         AC.ActionCollection.action: "run_macros"
-        enabled: appWindow.terminalActionsEnabled && !!appWindow.currentSession && !appWindow.currentSession.privatePane && !appWindow.currentSession.alternateScreen
+        enabled: appWindow.terminalActionsEnabled && !!appWindow.currentSession && !appWindow.currentSession.privatePane && !appWindow.currentSession.alternateScreen && !appWindow.currentSession.privilegeBoundary
         onTriggered: (refs.draftDialog.load()).openExecution()
     }
 
@@ -698,7 +729,7 @@ Item {
         objectName: "pasteHistoryAction"
         AC.ActionCollection.collection: "io.github.snapetech_org.kwing.terminal"
         AC.ActionCollection.action: "paste_history"
-        enabled: appWindow.terminalActionsEnabled && !!appWindow.currentSession && !appWindow.currentSession.privatePane
+        enabled: appWindow.terminalActionsEnabled && !!appWindow.currentSession && !appWindow.currentSession.privatePane && !appWindow.currentSession.privilegeBoundary
 
         onTriggered: appWindow.showClipboardHistory()
     }

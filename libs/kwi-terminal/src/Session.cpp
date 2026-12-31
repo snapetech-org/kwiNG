@@ -667,6 +667,23 @@ qint64 Session::foregroundCommandId() const
     return m_process.foregroundProcessId();
 }
 
+QString Session::foregroundHelper() const
+{
+    return m_process.foregroundHelper();
+}
+
+QString Session::pasteContext() const
+{
+    // Read the helper again at confirmation, even before the next process poll.
+    return foregroundHelper() + (alternateScreen() ? QStringLiteral("/alt") : QStringLiteral("/normal"))
+        + (m_terminal && m_terminal->isModeEnabled(GhosttyQt::Mode::BracketedPaste) ? QStringLiteral("/bracketed") : QStringLiteral("/plain"));
+}
+
+bool Session::safeForPasteHistory() const
+{
+    return m_terminal && m_process.safeForPasteHistory(m_terminal->isModeEnabled(GhosttyQt::Mode::BracketedPaste));
+}
+
 QString Session::foregroundCommandName() const
 {
     return m_process.foregroundProcessName();

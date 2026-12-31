@@ -33,6 +33,7 @@ Controls.ToolBar {
     Kirigami.Theme.inherit: false
     Accessible.name: session?.title || KI18n.i18nc("@info", "Terminal pane")
     Accessible.description: [active ? KI18n.i18nc("@info:accessibility", "Active pane") : "", bell.description,
+        session?.privilegeLabel ?? "",
         session?.privatePane ? KI18n.i18nc("@info", "Private pane") : "",
         session?.readOnly ? KI18n.i18nc("@info", "Read-only") : "", progress.description].filter(text => text.length > 0).join("\n")
 
@@ -69,6 +70,18 @@ Controls.ToolBar {
                     Layout.preferredHeight: Kirigami.Units.iconSizes.small
                     source: root.session ? root.session.iconName : ""
                     Accessible.ignored: true
+                }
+
+                Controls.Label {
+                    visible: !!root.session?.privilegeLabel
+                    text: root.session?.privilegeLabel ?? ""
+                    textFormat: Text.PlainText
+                    font.bold: root.session?.privilegeBoundary ?? false
+                    color: font.bold && root.session?.elevationAccent ? Kirigami.Theme.negativeTextColor : Kirigami.Theme.textColor
+                    Layout.maximumWidth: dragArea.width * 0.7
+                    elide: Text.ElideMiddle
+                    Accessible.role: Accessible.StatusBar
+                    Accessible.name: text
                 }
 
                 Controls.Label {

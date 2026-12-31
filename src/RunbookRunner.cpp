@@ -201,13 +201,18 @@ void RunbookRunner::setModel(TabModel *model)
 bool RunbookRunner::eligible() const
 {
     const auto *session=m_model?m_model->currentSession():nullptr;
-    return session&&!session->privatePane()&&!session->alternateScreen();
+    return session&&!session->privatePane()&&!session->alternateScreen()&&!session->privilegeBoundary();
 }
 void RunbookRunner::contextChanged()
 {
-    disconnect(m_privateConnection);disconnect(m_alternateConnection);
+    disconnect(m_privilegeConnection);disconnect(m_privateConnection);disconnect(m_alternateConnection);
     m_context=m_model?m_model->currentSession():nullptr;
     if(m_context){
+        m_privilegeConnection=connect(m_context.data(), &TerminalSession::privilegeChanged, this, [this] {
+            if (m_sequence && !m_launching && m_context && m_context->privilegeBoundary())
+                pauseSequence();
+            Q_EMIT changed();
+        });
         m_privateConnection=connect(m_context.data(),&TerminalSession::privatePaneChanged,this,&RunbookRunner::contextChanged);
         m_alternateConnection=connect(m_context.data(),&TerminalSession::alternateScreenChanged,this,&RunbookRunner::contextChanged);
     }
@@ -576,6 +581,11 @@ bool RunbookRunner::performInternal(int index)
     if(!active->process||m_model->currentPaneId()==previous){finish(index,QStringLiteral("failed"));return false;}
     m_lastPane=m_model->currentPaneId();m_sequencePane=m_lastPane;m_stepPanes.insert(index,m_lastPane);
     auto *process=active->process.data();
+    active->connections.append(connect(process, &TerminalSession::privilegeEntered, this, &RunbookRunner::pauseSequence));
+    active->connections.append(connect(process, &TerminalSession::privilegeChanged, this, [this, active] {
+        if (active->process && active->process->privilegeBoundary()) pauseSequence();
+    }));
+    if (process->privilegeBoundary()) pauseSequence();
     active->connections.append(connect(process,&Session::started,this,[this,active]{active->started=true;Q_EMIT changed();}));
     active->connections.append(connect(process,&Session::stateChanged,this,[this,active]{
         if(active->process&&active->process->state()==Session::State::Closing){active->stopping=true;pauseSequence();}
@@ -650,7 +660,7 @@ void RunbookRunner::maybeNext()
 }
 bool RunbookRunner::stop(bool confirmed)
 {
-    if(!confirmed||!eligible()||!running())return false;
+    if(!confirmed||!running())return false;
     pauseSequence();
     const auto indices=m_active.keys();
     for(const int index:indices){

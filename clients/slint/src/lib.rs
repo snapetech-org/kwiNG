@@ -14,6 +14,11 @@ mod action_catalog;
 mod appearance;
 #[cfg(not(target_arch = "wasm32"))]
 mod credentials;
+#[cfg(all(
+    unix,
+    not(any(target_arch = "wasm32", target_os = "android", target_os = "ios"))
+))]
+mod elevation;
 mod host_keys;
 #[cfg(not(target_arch = "wasm32"))]
 mod native_workspace;
@@ -23,6 +28,7 @@ mod paste;
 mod private_key_import;
 mod profiles;
 mod sixel;
+mod terminal_context;
 mod terminal_core;
 mod terminal_search;
 #[cfg(target_arch = "wasm32")]
@@ -609,6 +615,9 @@ fn install_action_callbacks(window: &MainWindow) {
             }
             "ssh.key.import" => window.invoke_import_ssh_private_key(),
             "ssh.key.clear" => window.invoke_clear_ssh_private_key(),
+            "workspace.elevate.tab" => window.invoke_review_elevation(0),
+            "workspace.elevate.split" => window.invoke_review_elevation(1),
+            "workspace.elevate.edit" => window.invoke_review_elevation(2),
             "workspace.tab.new" => window.invoke_new_workspace_tab(),
             "workspace.tab.select-previous" => select_adjacent_workspace_tab(&window, -1),
             "workspace.tab.select-next" => select_adjacent_workspace_tab(&window, 1),
@@ -1279,6 +1288,25 @@ mod accessibility_tests {
                 .unwrap_or_else(|| panic!("window-close control {label}"));
             assert_eq!(control.accessible_id().unwrap().as_str(), accessible_id);
         }
+    }
+
+    #[test]
+    fn elevation_review_can_be_dismissed_without_launching() {
+        i_slint_backend_testing::init_no_event_loop();
+        let window = MainWindow::new().expect("create Slint elevation review");
+        window.set_elevation_supported(true);
+        window.set_session_active(true);
+        install_action_callbacks(&window);
+        window.on_elevation_preview(|_, _, _| "provider".into());
+        window.on_open_elevation(|_, _, _, _, _, _| panic!("unexpected local launch"));
+        window.invoke_run_workspace_action("workspace.elevate.tab".into());
+        assert!(!window.get_input_ready());
+        let open = ElementHandle::find_by_accessible_label(&window, "Open locally")
+            .next()
+            .expect("local confirmation button");
+        assert_eq!(open.accessible_id().unwrap().as_str(), "elevation-confirm");
+        window.invoke_dismiss_elevation();
+        assert!(window.get_input_ready());
     }
 
     #[test]

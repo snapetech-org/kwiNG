@@ -261,6 +261,12 @@ bool TerminalTab::bellPending() const
     return anySession(m_root, &TerminalSession::bellPending);
 }
 
+bool TerminalTab::privilegeBoundary() const
+{
+    for (const auto *session : sessions()) if (session && session->privilegeBoundary()) return true;
+    return false;
+}
+
 QString TerminalTab::paneStatus() const
 {
     QStringList states;
@@ -582,6 +588,7 @@ void TerminalTab::connectSession(TerminalSession *session)
     });
     connect(session, &TerminalSession::attentionChanged, this, &TerminalTab::attentionChanged);
     connect(session, &TerminalSession::attentionChanged, this, &TerminalTab::paneStatusChanged);
+    connect(session, &TerminalSession::privilegeChanged, this, &TerminalTab::paneStatusChanged);
     connect(session, &TerminalSession::privatePaneChanged, this, &TerminalTab::paneStatusChanged);
     connect(session, &TerminalSession::readOnlyChanged, this, &TerminalTab::paneStatusChanged);
     connect(session, &TerminalSession::unreadOutputChanged, this, &TerminalTab::unreadOutputChanged);

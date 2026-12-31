@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 SnapeTech contributors
 // SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
 #pragma once
+#include "TerminalContext.h"
 #include <QByteArray>
 #include <QElapsedTimer>
 #include <QSize>
@@ -23,6 +24,15 @@ public:
     [[nodiscard]] bool enabled() const { return m_enabled; }
     [[nodiscard]] bool captureOutput() const { return m_capture; }
     [[nodiscard]] bool captureCommandText() const { return m_captureCommandText; }
+    const TerminalContext &context() const { return m_context; }
+    void resetContext();
+    bool setLocalBoundary(bool value)
+    {
+        m_localBoundary = value;
+        if (!value || m_results.isEmpty() || !m_results.first().running || m_results.first().boundary) return false;
+        m_results.first().boundary = true;
+        return true;
+    }
     bool feed(const QByteArray &bytes, QSize grid, bool &failed);
     [[nodiscard]] QVariantList entries() const;
     [[nodiscard]] QVariantMap preview(const QString &id) const;
@@ -37,7 +47,7 @@ private:
         qint64 duration{-1};
         qsizetype streamBytes{};
         int status{-1};
-        bool running{true}, captured{}, truncated{}, commandCaptured{}, commandTruncated{};
+        bool boundary{}, running{true}, captured{}, truncated{}, commandCaptured{}, commandTruncated{};
     };
     void resetParser();
     bool marker(const QByteArray &token, qsizetype length, QSize grid, bool &failed);
@@ -46,6 +56,9 @@ private:
     void removeMarker(qsizetype length);
     QList<Result> m_results;
     QElapsedTimer m_clock;
+    TerminalContext m_context;
+    std::string m_contextCommand;
+    bool m_localBoundary{}, m_hasShellMarks{};
     Parse m_parse{Parse::Ground};
     QByteArray m_token;
     qsizetype m_oscLength{};

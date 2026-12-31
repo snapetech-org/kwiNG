@@ -552,7 +552,7 @@ pub fn terminal_colors(theme: &str) -> (ghostty_vt::style::RgbColor, ghostty_vt:
 pub static DATA_DIR: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
 
 #[cfg(not(target_arch = "wasm32"))]
-mod store {
+pub(crate) mod store {
     use std::{fs, path::PathBuf};
 
     fn file(name: &str) -> Option<PathBuf> {

@@ -39,6 +39,7 @@ class TerminalTab final : public QAbstractListModel
     Q_PROPERTY(bool attention READ attention NOTIFY attentionChanged)
     Q_PROPERTY(bool bellPending READ bellPending NOTIFY attentionChanged)
     Q_PROPERTY(bool hasUnreadOutput READ hasUnreadOutput NOTIFY unreadOutputChanged)
+    Q_PROPERTY(bool privilegeBoundary READ privilegeBoundary NOTIFY paneStatusChanged)
     Q_PROPERTY(QString paneStatus READ paneStatus NOTIFY paneStatusChanged)
 
 public:
@@ -77,6 +78,7 @@ public:
     [[nodiscard]] bool attention() const;
     [[nodiscard]] bool bellPending() const;
     [[nodiscard]] bool hasUnreadOutput() const;
+    [[nodiscard]] bool privilegeBoundary() const;
     [[nodiscard]] QString paneStatus() const;
 
     [[nodiscard]] QList<TerminalSession *> sessions() const;

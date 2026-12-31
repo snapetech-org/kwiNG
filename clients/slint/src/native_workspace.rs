@@ -190,11 +190,19 @@ impl NativeTab {
     }
 
     fn display_title(&self) -> String {
-        if self.private_session {
-            format!("{} · Private", self.title)
-        } else {
-            self.title.clone()
+        let mut title = self.title.clone();
+        if self.connected() && self.terminal.context.boundary() {
+            let label = self.terminal.context.label();
+            title = if label == title {
+                format!("[PRIV] {title}")
+            } else {
+                format!("[PRIV] {label} · {title}")
+            };
         }
+        if self.private_session {
+            title.push_str(" · Private");
+        }
+        title
     }
 
     pub fn reset(
@@ -303,7 +311,7 @@ impl NativeWorkspace {
 
     pub fn set_active_private_session(&mut self, private: bool) -> bool {
         let active = self.active_mut();
-        if active.transport.is_none() {
+        if active.transport.is_none() || (!private && active.terminal.context.requested()) {
             return false;
         }
         active.private_session = private;
@@ -602,6 +610,95 @@ fn run_with_layout(
         window.get_theme_name().to_string(),
     )));
     register_window(window, &workspace);
+    #[cfg(all(
+        unix,
+        not(any(target_arch = "wasm32", target_os = "android", target_os = "ios"))
+    ))]
+    {
+        use crate::{appearance::store, elevation};
+        window.set_elevation_supported(true);
+        let provider = store::read("elevation-provider").unwrap_or_default();
+        let index = ["auto", "run0", "sudo", "doas"]
+            .iter()
+            .position(|p| *p == provider)
+            .unwrap_or(0);
+        window.set_elevation_provider(index as i32);
+        window.set_elevation_accent(store::read("elevation-accent").as_deref() != Some("off"));
+        window.on_elevation_preview(|provider, user, file| {
+            elevation::command(provider.as_str(), user.as_str(), file.as_str())
+                .map(|argv| elevation::preview(&argv))
+                .unwrap_or_default()
+                .into()
+        });
+        let launch_workspace = Rc::clone(&workspace);
+        let launch_window = window.as_weak();
+        window.on_open_elevation(move |provider, user, file, mode, reviewed, accent| {
+            let Some(window) = launch_window.upgrade() else {
+                return;
+            };
+            let mut workspace = launch_workspace.borrow_mut();
+            if window.get_connecting()
+                || !(0..=2).contains(&mode)
+                || (mode == 2 && file.is_empty())
+                || (mode != 2 && !file.is_empty())
+                || (mode == 1 && !workspace.can_split_pane())
+            {
+                window.set_input_error("The local request changed. Review it again.".into());
+                return;
+            }
+            let Some(argv) = elevation::command(provider.as_str(), user.as_str(), file.as_str())
+                .filter(|a| elevation::preview(a) == reviewed.as_str())
+            else {
+                window.set_input_error(
+                    "Provider unavailable or changed. Review the local request again.".into(),
+                );
+                return;
+            };
+            let size = terminal_grid(&window);
+            let transport = match crate::session::spawn_elevation(size.0, size.1, &argv) {
+                Ok(transport) => Some(transport),
+                Err(error) => {
+                    window.set_input_error(format!("Local launch failed: {error}").into());
+                    return;
+                }
+            };
+            let helper = if mode == 2 {
+                "sudoedit"
+            } else {
+                argv[0].rsplit('/').next().unwrap_or("")
+            };
+            let title = format!("Local {helper} → {user}");
+            if mode == 1 {
+                if workspace
+                    .split_active(title.clone(), transport, size, Orientation::Horizontal)
+                    .is_none()
+                {
+                    return;
+                }
+            } else {
+                workspace.create_tab(title.clone(), transport, size);
+            }
+            let active = workspace.active_mut();
+            active.private_session = true;
+            active.terminal.context.request(title.clone());
+            window.set_session_title(title.into());
+            window.set_session_active(active.connected());
+            window.set_history_offset(0);
+            window.set_elevation_accent(accent);
+            let saved = store::write("elevation-accent", if accent { "on" } else { "off" })
+                && (mode == 2 || store::write("elevation-provider", provider.as_str()));
+            window.set_input_error(if saved {
+                "".into()
+            } else {
+                "Session opened but preferences could not be saved.".into()
+            });
+            window.invoke_dismiss_review();
+            if let Err(error) = update_terminal_view(&window, &mut active.terminal) {
+                window.set_input_error(format!("Terminal render failed: {error}").into());
+            }
+            refresh_tabs(&window, &mut workspace);
+        });
+    }
     let apply_theme_workspace = Rc::clone(&workspace);
     let apply_theme_window = window.as_weak();
     window.on_apply_terminal_theme(move |theme| {
@@ -1411,7 +1508,29 @@ fn run_with_layout(
     });
     let literal = send.clone();
     window.on_send_text(move |text| literal(text.as_str().as_bytes()));
-    let pending_paste = Rc::new(RefCell::new(None::<Zeroizing<String>>));
+    let paste_workspace = Rc::clone(&workspace);
+    let paste_window = window.as_weak();
+    let paste_target = Rc::new(move || {
+        let mut workspace = paste_workspace.borrow_mut();
+        let tab = workspace.active_mut();
+        let revision = tab.terminal.context.revision;
+        if let Some(transport) = &tab.transport
+            && transport.is_local_shell()
+        {
+            tab.terminal
+                .context
+                .observe_helper(transport.foreground_helper());
+        }
+        let target = tab.terminal.paste_target();
+        if revision != target.revision
+            && let Some(window) = paste_window.upgrade()
+        {
+            refresh_tabs(&window, &mut workspace);
+        }
+        target
+    });
+    let request_target = Rc::clone(&paste_target);
+    let pending_paste = Rc::new(RefCell::new(None::<crate::paste::Review>));
     let request_paste_pending = Rc::clone(&pending_paste);
     let request_paste_send = Rc::clone(&send);
     let request_paste_window = window.as_weak();
@@ -1425,14 +1544,19 @@ fn run_with_layout(
         let pasted = Zeroizing::new(text.to_string());
         match crate::paste::assess(&pasted) {
             crate::paste::PasteAssessment::Empty => {}
-            crate::paste::PasteAssessment::Send => request_paste_send(pasted.as_bytes()),
+            crate::paste::PasteAssessment::Send => {
+                let target = request_target();
+                if let Some(bytes) = crate::paste::Review::new(target, pasted).encode(target) {
+                    request_paste_send(&bytes);
+                }
+            }
             crate::paste::PasteAssessment::Review => {
                 let mut pending = request_paste_pending.borrow_mut();
                 if pending.is_some() {
                     return;
                 }
                 window.set_terminal_paste_text(crate::paste::review_preview(&pasted).into());
-                *pending = Some(pasted);
+                *pending = Some(crate::paste::Review::new(request_target(), pasted));
                 window.set_terminal_paste_review_visible(true);
             }
             crate::paste::PasteAssessment::TooLarge => {
@@ -1452,10 +1576,10 @@ fn run_with_layout(
             return;
         };
         window.set_terminal_paste_text("".into());
-        if window.get_input_ready() {
-            confirm_paste_send(text.as_bytes());
+        if window.get_input_ready() && let Some(bytes) = text.encode(paste_target()) {
+            confirm_paste_send(&bytes);
         } else {
-            window.set_status("Paste canceled because the terminal session is not ready.".into());
+            window.set_status("Paste canceled. The session, privileges or paste mode changed, or no safe text remains.".into());
         }
         window.invoke_dismiss_terminal_paste_review();
     });
@@ -1853,6 +1977,7 @@ fn run_with_layout(
     let mut previous_active_id = workspace.borrow().active_id();
     let mut previous_panel_visible = false;
     let mut previous_recovery_save = Instant::now();
+    let mut previous_helper_check = None::<Instant>;
     let timer = slint::Timer::default();
     timer.start(
         slint::TimerMode::Repeated,
@@ -1864,6 +1989,10 @@ fn run_with_layout(
             let mut changed = false;
             let mut tabs_changed = false;
             let mut pane_views_changed = false;
+            let sample_helpers = previous_helper_check.is_none_or(|t| t.elapsed() >= Duration::from_millis(250));
+            if sample_helpers {
+                previous_helper_check = Some(Instant::now());
+            }
             while let Ok(result) = private_key_receiver.try_recv() {
                 match result {
                     Ok(mut bytes) => {
@@ -2037,7 +2166,14 @@ fn run_with_layout(
                     let previous_state = tab.previous_state.clone();
                     let mut state = None;
                     if let Some(transport) = tab.transport.as_mut() {
-                        for chunk in transport.drain_output(256 * 1024) {
+                        let output = transport.drain_output(256 * 1024);
+                        if sample_helpers && transport.is_local_shell() {
+                            let revision = tab.terminal.context.revision;
+                            tab.terminal.context.observe_helper(transport.foreground_helper());
+                            tabs_changed |= revision != tab.terminal.context.revision;
+                        }
+                        for chunk in output {
+                            let old_revision = tab.terminal.context.revision;
                             for event in tab.terminal.process(&chunk) {
                                 match event {
                                     ghostty_vt::Event::PtyWrite(bytes) => {
@@ -2062,6 +2198,9 @@ fn run_with_layout(
                                     }
                                     _ => {}
                                 }
+                            }
+                            if tab.terminal.context.revision != old_revision {
+                                tabs_changed = true;
                             }
                             if placements.len() > 1
                                 && placements.iter().any(|(id, _)| *id == tab.id)
@@ -2299,7 +2438,15 @@ fn refresh_tabs(window: &MainWindow, workspace: &mut NativeWorkspace) {
         .collect();
     window.set_workspace_tabs(Rc::new(slint::VecModel::from(tabs)).into());
     window.set_active_workspace_tab_id(active_id);
-    window.set_active_session_private(workspace.active().private_session);
+    let active = workspace.active();
+    window.set_context_label(if active.connected() {
+        active.terminal.context.label().into()
+    } else {
+        "".into()
+    });
+    window.set_privilege_boundary(active.connected() && active.terminal.context.boundary());
+    window.set_elevation_private(active.terminal.context.requested());
+    window.set_active_session_private(active.private_session);
     window.set_active_workspace_tab_index(workspace.active_index() as i32);
     window.set_workspace_can_move_left(workspace.active_index() > 0);
     window.set_workspace_can_move_right(workspace.active_index() + 1 < workspace.tabs().len());

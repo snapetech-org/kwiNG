@@ -47,7 +47,7 @@ FocusScope {
         anchors.right: parent.right
         anchors.top: parent.top
         height: item ? item.implicitHeight : 0
-        active: !!content.tab && content.tab.paneCount > 1 && content.session.settings.showPaneHeaders
+        active: !!content.tab && !!content.session && (content.session.privilegeBoundary || (content.tab.paneCount > 1 && content.session.settings.showPaneHeaders))
         sourceComponent: Component {
             PaneHeader {
                 id: header
@@ -157,6 +157,15 @@ FocusScope {
             content.workspace.contextMenuRequested(terminal, position);
         }
         onLinkActivated: url => content.workspace.linkActivated(url)
+    }
+
+    Rectangle {
+        anchors.fill: terminalPane
+        color: "transparent"
+        visible: !!content.session?.privilegeBoundary && content.session.elevationAccent
+        border.width: 2
+        border.color: Kirigami.Theme.negativeTextColor
+        Accessible.ignored: true
     }
 
     PaneDropArea {

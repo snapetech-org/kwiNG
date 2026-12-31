@@ -25,6 +25,9 @@ AC.ActionCollectionManager {
         AC.ActionData { name: "fullscreen"; text: KI18n.i18nc("@action", "Full Screen"); icon.name: "view-fullscreen"; defaultShortcut: "Ctrl+Shift+F11" }
         AC.ActionData { name: "focus_mode"; text: KI18n.i18nc("@action", "Focus Mode"); icon.name: "view-visible"; defaultShortcut: "Ctrl+F12" }
         AC.ActionData { name: "new_tab"; text: KI18n.i18nc("@action", "New Tab"); icon.name: "tab-new"; defaultShortcut: "Ctrl+Shift+T" }
+        AC.ActionData { name: "elevated_tab"; text: KI18n.i18nc("@action", "New Elevated Tab…"); icon.name: "security-high" }
+        AC.ActionData { name: "elevated_split"; text: KI18n.i18nc("@action", "New Elevated Split…"); icon.name: "security-high" }
+        AC.ActionData { name: "protected_edit"; text: KI18n.i18nc("@action", "Edit Protected File…"); icon.name: "document-edit" }
         AC.ActionData { name: "duplicate_tab"; text: KI18n.i18nc("@action", "Duplicate Tab"); icon.name: "tab-duplicate" }
         AC.ActionData { name: "close_tab"; text: KI18n.i18nc("@action", "Close Tab"); icon.name: "tab-close" }
         AC.ActionData { name: "tab_options"; text: KI18n.i18nc("@action", "Tab Options…"); icon.name: "overflow-menu" }

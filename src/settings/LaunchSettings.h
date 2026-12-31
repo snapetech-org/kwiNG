@@ -36,6 +36,8 @@ struct LaunchRequest {
     /** Disengaged uses the preset's container; engaged (even empty) overrides it. */
     std::optional<QString> container{};
     QMap<QString, std::optional<QString>> environmentChanges{};
+    // Internal-only. Never serialized into presets, duplicated or restored.
+    QString elevationRequest{};
 };
 
 [[nodiscard]] bool validateLaunchSettings(const LaunchSettings &settings, QString *error = nullptr);
