@@ -193,9 +193,10 @@ constexpr qsizetype MaxClipboardHistoryCharacters = 32768;
 constexpr qsizetype MaxCommandHistoryEntries = 200;
 constexpr qsizetype MaxCommandHistoryCharacters = 4096;
 constexpr qsizetype MaxCommandHistoryDirectoryCharacters = 4096;
+constexpr qsizetype MaxCommandHistoryRemoteDirectoryCharacters = 4096;
 constexpr qsizetype MaxCommandHistoryUserCharacters = 256;
 constexpr qsizetype MaxCommandHistoryHostCharacters = 512;
-constexpr qsizetype MaxEncodedCommandHistoryCharacters = 65536;
+constexpr qsizetype MaxEncodedCommandHistoryCharacters = 131072;
 const QString CommandHistoryRecordPrefix = QStringLiteral("kwing-history-v1:");
 
 QString safeHistoryScope(QString value, qsizetype maximum)
@@ -322,6 +323,7 @@ void TerminalSettings::readCommandHistoryFromDisk(bool includeMemory)
                 if (object.value(QStringLiteral("version")).toInt() == 1 && command.isString()) {
                     record.command = command.toString();
                     record.directory = safeHistoryScope(object.value(QStringLiteral("directory")).toString(), MaxCommandHistoryDirectoryCharacters);
+                    record.remoteDirectory = safeHistoryScope(object.value(QStringLiteral("remoteDirectory")).toString(), MaxCommandHistoryRemoteDirectoryCharacters);
                     record.sshUser = safeHistoryScope(object.value(QStringLiteral("sshUser")).toString(), MaxCommandHistoryUserCharacters);
                     record.sshHost = safeHistoryScope(object.value(QStringLiteral("sshHost")).toString(), MaxCommandHistoryHostCharacters);
                     decoded = true;
@@ -333,7 +335,7 @@ void TerminalSettings::readCommandHistoryFromDisk(bool includeMemory)
     }
     if (history.size() == m_commandHistoryEntries.size()
         && std::equal(history.cbegin(), history.cend(), m_commandHistoryEntries.cbegin(), [](const auto &left, const auto &right) {
-            return left.command == right.command && left.directory == right.directory
+            return left.command == right.command && left.directory == right.directory && left.remoteDirectory == right.remoteDirectory
                 && left.sshUser == right.sshUser && left.sshHost == right.sshHost;
         })) return;
     m_commandHistoryEntries = std::move(history);
@@ -349,7 +351,8 @@ void TerminalSettings::writeCommandHistoryToDisk()
     encoded.reserve(m_commandHistoryEntries.size());
     for (const auto &entry : m_commandHistoryEntries) {
         const QJsonObject object{{QStringLiteral("version"), 1}, {QStringLiteral("command"), entry.command},
-            {QStringLiteral("directory"), entry.directory}, {QStringLiteral("sshUser"), entry.sshUser},
+            {QStringLiteral("directory"), entry.directory}, {QStringLiteral("remoteDirectory"), entry.remoteDirectory},
+            {QStringLiteral("sshUser"), entry.sshUser},
             {QStringLiteral("sshHost"), entry.sshHost}};
         encoded.append(CommandHistoryRecordPrefix + QString::fromLatin1(
             QJsonDocument(object).toJson(QJsonDocument::Compact).toBase64(QByteArray::Base64UrlEncoding | QByteArray::OmitTrailingEquals)));
@@ -380,17 +383,19 @@ QVariantList TerminalSettings::commandHistoryEntries() const
     result.reserve(m_commandHistoryEntries.size());
     for (const auto &entry : m_commandHistoryEntries) {
         result.append(QVariantMap{{QStringLiteral("command"), entry.command}, {QStringLiteral("directory"), entry.directory},
-            {QStringLiteral("sshUser"), entry.sshUser}, {QStringLiteral("sshHost"), entry.sshHost}});
+            {QStringLiteral("remoteDirectory"), entry.remoteDirectory}, {QStringLiteral("sshUser"), entry.sshUser},
+            {QStringLiteral("sshHost"), entry.sshHost}});
     }
     return result;
 }
 
 void TerminalSettings::rememberCommandHistory(const QString &text, const QString &directory,
-    const QString &sshUser, const QString &sshHost)
+    const QString &sshUser, const QString &sshHost, const QString &remoteDirectory)
 {
     if (text.isEmpty() || text.size() > MaxCommandHistoryCharacters) return;
     if (persistCommandHistory()) readCommandHistoryFromDisk();
     m_commandHistoryEntries.prepend({text, safeHistoryScope(directory, MaxCommandHistoryDirectoryCharacters),
+        safeHistoryScope(remoteDirectory, MaxCommandHistoryRemoteDirectoryCharacters),
         safeHistoryScope(sshUser, MaxCommandHistoryUserCharacters), safeHistoryScope(sshHost, MaxCommandHistoryHostCharacters)});
     while (m_commandHistoryEntries.size() > MaxCommandHistoryEntries) m_commandHistoryEntries.removeLast();
     Q_EMIT commandHistoryChanged();

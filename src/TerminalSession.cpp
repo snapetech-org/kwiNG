@@ -122,6 +122,7 @@ TerminalSession::TerminalSession(TerminalSettings *settings, TerminalPresets *pr
         refreshPrivilege();
     });
     connect(this, &Session::outputChunkReceived, this, [this](const QByteArray &bytes) {
+        m_directoryUrlBeforeChunk = terminal() ? terminal()->workingDirectoryUrl() : QString{};
         if (privatePane() || !m_outputWatchCoprocess || m_outputWatchCoprocessStopping || bytes.isEmpty()) return;
         if (bytes.size() > MaxCoprocessPipeBytes
             || m_outputWatchCoprocess->bytesToWrite() > MaxCoprocessPipeBytes - bytes.size()
@@ -131,6 +132,11 @@ TerminalSession::TerminalSession(TerminalSettings *settings, TerminalPresets *pr
     });
     connect(this, &Session::sshInfoChanged, this, &TerminalSession::refreshPrivilege);
     connect(this, &Session::sshInfoChanged, this, &TerminalSession::updateTitleFormat);
+    connect(this, &Session::sshInfoChanged, this, &TerminalSession::remoteWorkingDirectoryChanged);
+    if (terminal()) {
+        connect(terminal(), &GhosttyQt::Terminal::workingDirectoryChanged,
+            this, &TerminalSession::remoteWorkingDirectoryChanged);
+    }
     connect(this, &Session::sshInfoChanged, this, [this] {
         const auto host = hasSshInfo() ? sshHostName() : QString{};
         const auto user = hasSshInfo() ? sshUserName() : QString{};
@@ -287,7 +293,8 @@ TerminalSession::TerminalSession(TerminalSettings *settings, TerminalPresets *pr
         const bool changed = m_commands.feed(bytes, gridSize(), failed, &promptDetected,
             observesCustomOsc || observesControlStrings ? &customEscapes : nullptr,
             observesCustomOsc, observesControlStrings,
-            remoteSsh ? QString{} : workingDirectory(), remoteSsh ? sshUserName() : QString{}, remoteSsh ? sshHostName() : QString{});
+            remoteSsh ? QString{} : workingDirectory(), remoteSsh ? sshUserName() : QString{}, remoteSsh ? sshHostName() : QString{},
+            m_directoryUrlBeforeChunk, remoteSsh);
         if(promptDetected&&!privatePane())matchEventOutputRules(QStringLiteral("prompt-detected"),{});
         if (!privatePane()) {
             for (const auto &escape : customEscapes) handleCustomEscapeSequence(escape);
@@ -314,7 +321,7 @@ TerminalSession::TerminalSession(TerminalSettings *settings, TerminalPresets *pr
                         && !completed.value(QStringLiteral("privilegeBoundary")).toBool()) {
                         m_settings->rememberCommandHistory(completed.value(QStringLiteral("command")).toString(),
                             completed.value(QStringLiteral("directory")).toString(), completed.value(QStringLiteral("sshUser")).toString(),
-                            completed.value(QStringLiteral("sshHost")).toString());
+                            completed.value(QStringLiteral("sshHost")).toString(), completed.value(QStringLiteral("remoteDirectory")).toString());
                     }
                     const int status=completed.value(QStringLiteral("status")).toInt(-1);
                     const auto value=status<0?QStringLiteral("unknown"):QString::number(status);
@@ -2161,6 +2168,17 @@ void TerminalSession::setCustomTitle(const QString &newTitle)
 QString TerminalSession::launchContainerId() const
 {
     return m_launchContainerId;
+}
+
+QString TerminalSession::remoteWorkingDirectoryUrl() const
+{
+    if (!hasSshInfo() || !terminal()) return {};
+    const QUrl url(terminal()->workingDirectoryUrl(), QUrl::StrictMode);
+    if (!url.isValid() || url.scheme().compare(QLatin1String("file"), Qt::CaseInsensitive) != 0
+        || !url.path().startsWith(QLatin1Char('/')) || !url.userInfo().isEmpty()
+        || !url.query().isEmpty() || !url.fragment().isEmpty()) return {};
+    const QString encoded = url.toString(QUrl::FullyEncoded);
+    return encoded.size() <= 4096 ? encoded : QString{};
 }
 
 void TerminalSession::setLaunchContainerId(const QString &id)

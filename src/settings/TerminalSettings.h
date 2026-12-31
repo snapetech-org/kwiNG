@@ -106,7 +106,7 @@ public:
     [[nodiscard]] QStringList commandHistory() const;
     [[nodiscard]] QVariantList commandHistoryEntries() const;
     Q_INVOKABLE void rememberCommandHistory(const QString &text, const QString &directory = {},
-        const QString &sshUser = {}, const QString &sshHost = {});
+        const QString &sshUser = {}, const QString &sshHost = {}, const QString &remoteDirectory = {});
     Q_INVOKABLE void clearCommandHistory();
     Q_INVOKABLE bool setPalettePinned(const QString &actionId, bool pinned);
     Q_INVOKABLE bool clearPalettePins();
@@ -136,7 +136,7 @@ protected:
 
 private:
     struct CommandHistoryRecord {
-        QString command, directory, sshUser, sshHost;
+        QString command, directory, remoteDirectory, sshUser, sshHost;
     };
     void invalidateFixedWidthFonts();
     void readPalettePins();

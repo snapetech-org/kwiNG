@@ -45,6 +45,32 @@ private Q_SLOTS:
         QVERIFY(!timeline.context().sensitive());
     }
 
+    void directoryContextFollowsOsc7StreamOrder()
+    {
+        CommandTimeline timeline;
+        timeline.start(false, true);
+        bool failed = false;
+        const QByteArray stream("\x1b]133;A\a\x1b]633;E;cd\\x20/opt/new\a\x1b]133;C\a"
+                                "\x1b]7;file://build.example/opt/new\a\x1b]133;D;0\a"
+                                "\x1b]133;A\a\x1b]633;E;pwd\a\x1b]133;C\a\x1b]133;D;0\a");
+        timeline.feed(stream, QSize(80, 24), failed, nullptr, nullptr, true, true, {},
+            QStringLiteral("ops"), QStringLiteral("build.example"),
+            QStringLiteral("file://build.example/opt/old"), true);
+        QVERIFY(!failed);
+        const auto entries = timeline.entries();
+        QCOMPARE(entries.size(), 2);
+        QCOMPARE(entries.at(0).toMap().value(QStringLiteral("remoteDirectory")).toString(),
+            QStringLiteral("file://build.example/opt/new"));
+        QCOMPARE(entries.at(1).toMap().value(QStringLiteral("remoteDirectory")).toString(),
+            QStringLiteral("file://build.example/opt/old"));
+
+        timeline.clear();
+        timeline.feed("\x1b]133;A\a\x1b]133;C\a\x1b]7;https://build.example/elsewhere\a\x1b]133;D;0\a",
+            QSize(80, 24), failed, nullptr, nullptr, true, true, {}, QStringLiteral("ops"),
+            QStringLiteral("build.example"), {}, true);
+        QCOMPARE(timeline.entries().first().toMap().value(QStringLiteral("remoteDirectory")).toString(), QString{});
+    }
+
     void limits()
     {
         CommandTimeline timeline;

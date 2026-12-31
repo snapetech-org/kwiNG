@@ -4,7 +4,11 @@
 #include "ShellHooks.generated.h"
 #include "WorkflowStore.h"
 #include "ReplayBuffer.h"
+#include <QDir>
 #include <QDateTime>
+#include <QFileInfo>
+#include <QSysInfo>
+#include <QUrl>
 #include <QUuid>
 #include <algorithm>
 #include <limits>
@@ -65,6 +69,28 @@ QString safeCommandText(const QByteArray &bytes)
     }
     return result;
 }
+
+QString safeDirectoryUrl(const QUrl &url)
+{
+    if (!url.isValid() || url.scheme().compare(QLatin1String("file"), Qt::CaseInsensitive) != 0
+        || !url.path().startsWith(QLatin1Char('/')) || !url.userInfo().isEmpty()
+        || !url.query().isEmpty() || !url.fragment().isEmpty()) return {};
+    const QString encoded = url.toString(QUrl::FullyEncoded);
+    return encoded.size() <= 4096 ? encoded : QString{};
+}
+
+QString localDirectoryFromUrl(const QString &encodedUrl, const QString &fallback)
+{
+    if (encodedUrl.isEmpty()) return fallback;
+    const QUrl url(encodedUrl, QUrl::StrictMode);
+    const QString host = url.host();
+    if (url.scheme().compare(QLatin1String("file"), Qt::CaseInsensitive) != 0
+        || (!host.isEmpty() && host.compare(QLatin1String("localhost"), Qt::CaseInsensitive) != 0
+            && host.compare(QSysInfo::machineHostName(), Qt::CaseInsensitive) != 0)) return fallback;
+    const QString path = url.toLocalFile();
+    if (!QDir::isAbsolutePath(path) || !QFileInfo(path).isDir()) return fallback;
+    return QDir::cleanPath(QFileInfo(path).absoluteFilePath());
+}
 }
 
 QString CommandTimeline::setupHook(const QString &shell)
@@ -96,6 +122,8 @@ void CommandTimeline::resetParser()
     m_pendingCommand.clear();
     m_pendingPromptKind.clear();
     m_pendingShellId.clear();
+    m_observedDirectoryUrl.clear();
+    m_remoteSsh = false;
     m_pendingPromptKinds.clear();
     m_pendingCommandCaptured = false;
     m_pendingCommandTruncated = false;
@@ -169,6 +197,13 @@ bool CommandTimeline::marker(const QByteArray &token, qsizetype length, QSize gr
             });
             if (validIdentifier) customEscapes->append(CustomEscape{']', identifier, token.mid(separator + 1)});
         }
+    }
+    if (token.startsWith("7;")) {
+        const auto directoryUrl = safeDirectoryUrl(QUrl::fromEncoded(token.mid(2), QUrl::StrictMode));
+        if (!directoryUrl.isEmpty()) m_observedDirectoryUrl = directoryUrl;
+        const bool active = !m_results.isEmpty() && m_results.first().running;
+        if (m_enabled) removeMarker(length);
+        return active;
     }
     if (token.startsWith("3008;")) {
         const auto event = m_context.consume(std::string_view(token.constData(), token.size()));
@@ -296,7 +331,9 @@ bool CommandTimeline::marker(const QByteArray &token, qsizetype length, QSize gr
             .promptKind = m_pendingPromptKind.isEmpty() ? QStringLiteral("i") : m_pendingPromptKind,
             .shellId = shellId.isEmpty() ? m_pendingShellId : shellId,
             .promptKinds = m_pendingPromptKinds.isEmpty() ? QStringList{QStringLiteral("i")} : m_pendingPromptKinds,
-            .directory = directory, .sshUser = sshUser, .sshHost = sshHost,
+            .directory = m_remoteSsh ? QString{} : localDirectoryFromUrl(m_observedDirectoryUrl, directory),
+            .remoteDirectory = m_remoteSsh ? m_observedDirectoryUrl : QString{},
+            .sshUser = sshUser, .sshHost = sshHost,
             .captured = m_capture,
             .commandCaptured = m_pendingCommandCaptured, .commandTruncated = m_pendingCommandTruncated};
         result.boundary = m_localBoundary || m_context.sensitive();
@@ -372,7 +409,8 @@ bool CommandTimeline::marker(const QByteArray &token, qsizetype length, QSize gr
 }
 bool CommandTimeline::feed(const QByteArray &bytes, QSize grid, bool &failed, bool *promptDetected,
     CustomEscapes *customEscapes, bool captureOscEscapes, bool captureControlStrings,
-    const QString &directory, const QString &sshUser, const QString &sshHost)
+    const QString &directory, const QString &sshUser, const QString &sshHost,
+    const QString &directoryUrl, bool remoteSsh)
 {
     failed = false;
     if (promptDetected) *promptDetected = false;
@@ -386,6 +424,9 @@ bool CommandTimeline::feed(const QByteArray &bytes, QSize grid, bool &failed, bo
         resetParser();
         return active;
     }
+    if (m_observedDirectoryUrl.isEmpty() && !directoryUrl.isEmpty())
+        m_observedDirectoryUrl = safeDirectoryUrl(QUrl(directoryUrl, QUrl::StrictMode));
+    m_remoteSsh = remoteSsh;
     bool changed = false;
     for (const char ch : bytes) {
         if (m_enabled) append(ch);
@@ -472,6 +513,7 @@ QVariantList CommandTimeline::entries() const
             {QStringLiteral("command"), entry.command}, {QStringLiteral("commandCaptured"), entry.commandCaptured}, {QStringLiteral("commandTruncated"), entry.commandTruncated},
             {QStringLiteral("promptKind"), entry.promptKind}, {QStringLiteral("promptKinds"), entry.promptKinds},
             {QStringLiteral("shellId"), entry.shellId}, {QStringLiteral("directory"), entry.directory},
+            {QStringLiteral("remoteDirectory"), entry.remoteDirectory},
             {QStringLiteral("sshUser"), entry.sshUser}, {QStringLiteral("sshHost"), entry.sshHost}});
     }
     return result;

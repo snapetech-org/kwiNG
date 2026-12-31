@@ -44,7 +44,8 @@ public:
     }
     bool feed(const QByteArray &bytes, QSize grid, bool &failed, bool *promptDetected = nullptr,
         CustomEscapes *customEscapes = nullptr, bool captureOscEscapes = true, bool captureControlStrings = true,
-        const QString &directory = {}, const QString &sshUser = {}, const QString &sshHost = {});
+        const QString &directory = {}, const QString &sshUser = {}, const QString &sshHost = {},
+        const QString &directoryUrl = {}, bool remoteSsh = false);
     [[nodiscard]] QVariantList entries() const;
     [[nodiscard]] QVariantMap preview(const QString &id) const;
     bool rename(const QString &id, const QString &label);
@@ -56,7 +57,7 @@ private:
         QSize grid;
         QString promptKind{}, shellId{};
         QStringList promptKinds;
-        QString directory{}, sshUser{}, sshHost{};
+        QString directory{}, remoteDirectory{}, sshUser{}, sshHost{};
         QByteArray output{};
         qint64 duration{-1};
         qsizetype streamBytes{};
@@ -82,8 +83,10 @@ private:
     qsizetype m_oscLength{};
     QString m_pendingCommand;
     QString m_pendingPromptKind, m_pendingShellId;
+    QString m_observedDirectoryUrl;
     QStringList m_pendingPromptKinds;
     bool m_overflow{}, m_seenPrompt{}, m_enabled{}, m_capture{}, m_captureCommandText{};
+    bool m_remoteSsh{};
     bool m_pendingCommandCaptured{}, m_pendingCommandTruncated{};
     bool m_otherOverflow{}, m_captureOtherString{};
 };

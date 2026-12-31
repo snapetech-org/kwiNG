@@ -34,7 +34,8 @@ Controls.Dialog {
         savedResults = (session && !session.privatePane ? session.settings.commandHistoryEntries : []).map((entry, index) => ({
             id: "saved-" + index, created: "", label: "", running: false, status: -1, duration: 0,
             privilegeBoundary: false, captured: false, command: entry.command, commandCaptured: true,
-            commandTruncated: false, directory: entry.directory, sshUser: entry.sshUser, sshHost: entry.sshHost, persisted: true
+            commandTruncated: false, directory: entry.directory, remoteDirectory: entry.remoteDirectory ?? "",
+            sshUser: entry.sshUser, sshHost: entry.sshHost, persisted: true
         }));
         if (!selected) {
             selectedId = "";
@@ -108,6 +109,7 @@ Controls.Dialog {
         if (!row) return "";
         const parts = [];
         if (row.directory) parts.push(KI18n.i18nc("@info", "Directory: %1", row.directory));
+        if (row.remoteDirectory) parts.push(KI18n.i18nc("@info", "Remote directory: %1", row.remoteDirectory));
         if (row.sshUser || row.sshHost) parts.push(KI18n.i18nc("@info", "SSH: %1%2",
             row.sshUser ?? "", row.sshHost ? "@" + row.sshHost : ""));
         return parts.join(" · ");
@@ -269,10 +271,10 @@ Controls.Dialog {
                 id: historyScope
                 Layout.fillWidth: true
                 model: [KI18n.i18nc("@item", "All contexts"), KI18n.i18nc("@item", "Current local directory"),
-                    KI18n.i18nc("@item", "Current SSH user"), KI18n.i18nc("@item", "Current SSH host"),
-                    KI18n.i18nc("@item", "Current SSH user and host")]
+                    KI18n.i18nc("@item", "Current remote directory"), KI18n.i18nc("@item", "Current SSH user"),
+                    KI18n.i18nc("@item", "Current SSH host"), KI18n.i18nc("@item", "Current SSH user and host")]
                 Accessible.name: KI18n.i18nc("@info:accessibility", "Scope command history")
-                Accessible.description: KI18n.i18nc("@info:accessibility", "Directory scope uses local working directories. Reported remote working directories are not stored yet.")
+                Accessible.description: KI18n.i18nc("@info:accessibility", "Directory scopes compare the saved local path or shell-reported remote file URL. Remote paths are display and search context only.")
             }
             Controls.Button {
                 text: KI18n.i18nc("@action:button", "Clear timeline")
@@ -302,15 +304,19 @@ Controls.Dialog {
                                 || (filter.currentIndex === 2 && !row.running && row.status === 0) || (filter.currentIndex === 3 && !row.running && row.status < 0);
                         const query = search.text.trim().toLowerCase();
                         const searchable = (row.command + " " + row.label + " " + (row.directory ?? "") + " "
+                            + (row.remoteDirectory ?? "") + " "
                             + (row.sshUser ?? "") + " " + (row.sshHost ?? "")).toLowerCase();
                         const currentDirectory = dialog.session?.workingDirectory ?? "";
+                        const currentRemoteDirectory = dialog.session?.remoteWorkingDirectoryUrl ?? "";
                         const currentUser = dialog.session?.sshUserName ?? "";
                         const currentHost = dialog.session?.sshHostName ?? "";
                         let scopeMatches = true;
                         if (historyScope.currentIndex === 1) scopeMatches = !!currentDirectory && row.directory === currentDirectory;
-                        else if (historyScope.currentIndex === 2) scopeMatches = !!currentUser && row.sshUser === currentUser;
-                        else if (historyScope.currentIndex === 3) scopeMatches = !!currentHost && row.sshHost === currentHost;
-                        else if (historyScope.currentIndex === 4)
+                        else if (historyScope.currentIndex === 2)
+                            scopeMatches = !!currentRemoteDirectory && row.remoteDirectory === currentRemoteDirectory;
+                        else if (historyScope.currentIndex === 3) scopeMatches = !!currentUser && row.sshUser === currentUser;
+                        else if (historyScope.currentIndex === 4) scopeMatches = !!currentHost && row.sshHost === currentHost;
+                        else if (historyScope.currentIndex === 5)
                             scopeMatches = !!currentUser && !!currentHost && row.sshUser === currentUser && row.sshHost === currentHost;
                         return stateMatches && scopeMatches && (!query || searchable.includes(query));
                     })

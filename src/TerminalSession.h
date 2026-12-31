@@ -37,6 +37,7 @@ class TerminalSession final : public Session
     Q_PROPERTY(QString iconName READ iconName NOTIFY iconNameChanged)
     Q_PROPERTY(Kwi::TerminalSettings *settings READ settings CONSTANT)
     Q_PROPERTY(QString currentPresetName READ currentPresetName WRITE setCurrentPreset NOTIFY currentPresetChanged)
+    Q_PROPERTY(QString remoteWorkingDirectoryUrl READ remoteWorkingDirectoryUrl NOTIFY remoteWorkingDirectoryChanged)
     Q_PROPERTY(QString presetColorScheme READ presetColorScheme NOTIFY currentPresetChanged)
     Q_PROPERTY(QString presetLightColorScheme READ presetLightColorScheme NOTIFY currentPresetChanged)
     Q_PROPERTY(QString presetDarkColorScheme READ presetDarkColorScheme NOTIFY currentPresetChanged)
@@ -98,6 +99,7 @@ public:
     Q_INVOKABLE void retryReconnect();
     Q_INVOKABLE void cancelReconnect();
     [[nodiscard]] bool commandTracking() const { return m_commands.enabled(); }
+    [[nodiscard]] QString remoteWorkingDirectoryUrl() const;
     [[nodiscard]] bool commandOutputCapture() const { return m_commands.captureOutput(); }
     [[nodiscard]] bool commandTextCapture() const { return m_commands.captureCommandText(); }
     [[nodiscard]] bool commandFailureWatch() const { return m_commandFailureWatch; }
@@ -231,6 +233,7 @@ Q_SIGNALS:
     void marksChanged();
     void reconnectChanged();
     void commandTimelineChanged();
+    void remoteWorkingDirectoryChanged();
     void attentionNotificationRequested(const QString &kind, const QString &title, const QString &body);
     void exitWatchChanged();
     void outputRulesChanged();
@@ -302,6 +305,7 @@ private:
     QString m_lastForegroundCommandName;
     QString m_lastSshHostName;
     QString m_lastSshUserName;
+    QString m_directoryUrlBeforeChunk;
     bool m_progressBarWasVisible{};
     int m_eventDispatchDepth{};
     std::optional<QString> m_pendingTitle;

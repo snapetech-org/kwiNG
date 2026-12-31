@@ -343,15 +343,19 @@ void TerminalSettingsTest::commandHistoryScopesAndLegacyMigration()
     QCOMPARE(settings.commandHistory(), QStringList{QStringLiteral("legacy command")});
     QCOMPARE(settings.commandHistoryEntries().first().toMap().value(QStringLiteral("command")).toString(),
         QStringLiteral("legacy command"));
-    settings.rememberCommandHistory(QStringLiteral("git status"), QStringLiteral("/srv/project"),
-        QStringLiteral("ops"), QStringLiteral("build.example"));
+    settings.rememberCommandHistory(QStringLiteral("git status"), QStringLiteral("/srv/project"), QString{}, QString{});
     const auto current = settings.commandHistoryEntries().first().toMap();
     QCOMPARE(current.value(QStringLiteral("directory")).toString(), QStringLiteral("/srv/project"));
-    QCOMPARE(current.value(QStringLiteral("sshUser")).toString(), QStringLiteral("ops"));
-    QCOMPARE(current.value(QStringLiteral("sshHost")).toString(), QStringLiteral("build.example"));
-    secondWriter.rememberCommandHistory(QStringLiteral("git log"), QStringLiteral("/srv/project"),
-        QStringLiteral("ops"), QStringLiteral("build.example"));
-    QCOMPARE(secondWriter.commandHistory(), QStringList{QStringLiteral("git log"), QStringLiteral("git status"),
+    QVERIFY(current.value(QStringLiteral("sshUser")).toString().isEmpty());
+    QVERIFY(current.value(QStringLiteral("sshHost")).toString().isEmpty());
+    secondWriter.rememberCommandHistory(QStringLiteral("pwd"), {}, QStringLiteral("ops"),
+        QStringLiteral("build.example"), QStringLiteral("file://build.example/srv/project"));
+    const auto remote = secondWriter.commandHistoryEntries().first().toMap();
+    QVERIFY(remote.value(QStringLiteral("directory")).toString().isEmpty());
+    QCOMPARE(remote.value(QStringLiteral("remoteDirectory")).toString(), QStringLiteral("file://build.example/srv/project"));
+    QCOMPARE(remote.value(QStringLiteral("sshUser")).toString(), QStringLiteral("ops"));
+    QCOMPARE(remote.value(QStringLiteral("sshHost")).toString(), QStringLiteral("build.example"));
+    QCOMPARE(secondWriter.commandHistory(), QStringList{QStringLiteral("pwd"), QStringLiteral("git status"),
         QStringLiteral("legacy command")});
 
     const auto stored = historyGroup.readEntry("Entries", QStringList{});
