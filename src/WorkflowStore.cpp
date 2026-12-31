@@ -196,7 +196,11 @@ std::optional<QJsonObject> workgroupRecipe(const QString &value)
     if (!doc.isObject()) return std::nullopt;
     const auto object = doc.object();
     const auto sessions = object.value(QStringLiteral("sessions")).toArray();
-    if (object.size() != 2 || object.value(QStringLiteral("version")).toInt() != 1
+    const bool autoReviewWhenIdle = object.value(QStringLiteral("autoReviewWhenIdle")).toBool();
+    if (object.size() != 2 + (object.contains(QStringLiteral("autoReviewWhenIdle")) ? 1 : 0)
+        || (object.contains(QStringLiteral("autoReviewWhenIdle"))
+            && !object.value(QStringLiteral("autoReviewWhenIdle")).isBool())
+        || object.value(QStringLiteral("version")).toInt() != 1
         || !object.value(QStringLiteral("sessions")).isArray() || sessions.isEmpty() || sessions.size() > 32) return std::nullopt;
 
     static const QRegularExpression idPattern(QStringLiteral(R"(\A[A-Za-z][A-Za-z0-9_-]{0,31}\z)"));
@@ -205,6 +209,7 @@ std::optional<QJsonObject> workgroupRecipe(const QString &value)
     QSet<QString> names;
     QSet<QString> shortcuts;
     QSet<QString> splitTargets{QStringLiteral("main")};
+    int codeReviewSessions = 0;
     for (const auto &entryValue : sessions) {
         if (!entryValue.isObject()) return std::nullopt;
         const auto entry = entryValue.toObject();
@@ -216,6 +221,7 @@ std::optional<QJsonObject> workgroupRecipe(const QString &value)
         const auto presetName = entry.value(QStringLiteral("presetName"));
         const auto shortcut = entry.value(QStringLiteral("shortcut"));
         const auto mode = entry.value(QStringLiteral("mode"));
+        if (mode.toString() == QLatin1String("code-review")) ++codeReviewSessions;
         if (!kinds.contains(kind) || !idPattern.match(id).hasMatch() || ids.contains(id)
             || !validName(name) || name.size() > 48 || names.contains(name.toCaseFolded())
             || !entry.value(QStringLiteral("command")).isString() || command.toUtf8().size() > 1024
@@ -272,6 +278,7 @@ std::optional<QJsonObject> workgroupRecipe(const QString &value)
         names.insert(name.toCaseFolded());
         if (kind == QLatin1String("split") || kind == QLatin1String("tab")) splitTargets.insert(id);
     }
+    if (autoReviewWhenIdle && codeReviewSessions != 1) return std::nullopt;
     return object;
 }
 
@@ -1412,10 +1419,11 @@ bool removeMacroRecipe(const QString &name,const QString &revision)
 }
 
 QVariantList workgroupRecipes() { return namedRecipes(Kind::Workgroups); }
-bool saveWorkgroupRecipe(const QString &name, const QVariantList &sessions, const QString &revision)
+bool saveWorkgroupRecipe(const QString &name, const QVariantList &sessions, const QString &revision, bool autoReviewWhenIdle)
 {
-    return saveRecipe(Kind::Workgroups, name,
-        {{QStringLiteral("version"), 1}, {QStringLiteral("sessions"), QJsonArray::fromVariantList(sessions)}}, revision);
+    QJsonObject recipe{{QStringLiteral("version"), 1}, {QStringLiteral("sessions"), QJsonArray::fromVariantList(sessions)}};
+    if (autoReviewWhenIdle) recipe.insert(QStringLiteral("autoReviewWhenIdle"), true);
+    return saveRecipe(Kind::Workgroups, name, recipe, revision);
 }
 bool removeWorkgroupRecipe(const QString &name, const QString &revision)
 {

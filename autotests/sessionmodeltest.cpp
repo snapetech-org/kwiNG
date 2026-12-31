@@ -127,6 +127,7 @@ private Q_SLOTS:
     void workgroupLifecycle();
     void workgroupDiffWaitsForChanges();
     void workgroupGitNavigatorAndFileCommand();
+    void workgroupAutomaticReviewStartsOnIdle();
     void workgroupCodeReviewPromptIsShellQuoted();
     void runbookExecutionRecovery();
     void runbookGraphRollback();
@@ -1062,6 +1063,91 @@ void TabModelTest::workgroupGitNavigatorAndFileCommand()
     });
     QVERIFY(recipe != recipes.cend());
     QVERIFY(model.removeWorkgroupRecipe(workgroupName, recipe->toMap().value(QStringLiteral("revision")).toString()));
+}
+
+void TabModelTest::workgroupAutomaticReviewStartsOnIdle()
+{
+#ifdef Q_OS_WIN
+    QSKIP("Automatic Workgroup review currently uses local POSIX shell sessions.");
+#endif
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    TerminalSettings settings;
+    settings.setDefaultPreset(m_shellPreset);
+    TerminalPresets presets{&settings};
+    TabModel model{&settings, &presets};
+    QVERIFY(model.launchTab({.directory = directory.path()}));
+    auto *main = model.currentSession();
+    QTRY_COMPARE(main->state(), Session::State::Running);
+
+    const auto workgroupName = QStringLiteral("Automatic review ") + QUuid::createUuid().toString(QUuid::WithoutBraces);
+    const auto promptName = QStringLiteral("Automatic prompt ") + QUuid::createUuid().toString(QUuid::WithoutBraces);
+    const QString prompt = QStringLiteral("Check the working tree for unsafe path handling.");
+    const auto markerPath = directory.filePath(QStringLiteral("reviews.txt"));
+    const auto reviewCommand = QStringLiteral("sleep 1; printf '%s\\n' \\(codeReviewPrompt) >> %1").arg(KShell::quoteArg(markerPath));
+    const QVariantMap reviewEntry{{QStringLiteral("kind"), QStringLiteral("peer")},
+                                  {QStringLiteral("id"), QStringLiteral("review")},
+                                  {QStringLiteral("name"), QStringLiteral("Review")},
+                                  {QStringLiteral("command"), reviewCommand},
+                                  {QStringLiteral("mode"), QStringLiteral("code-review")}};
+    const auto cleanup = qScopeGuard([&] {
+        if (!model.activeWorkgroup(main).isEmpty()) model.exitWorkgroup(main);
+        const auto recipes = model.workgroupRecipes();
+        const auto recipe = std::find_if(recipes.cbegin(), recipes.cend(), [&](const QVariant &row) {
+            return row.toMap().value(QStringLiteral("name")).toString() == workgroupName;
+        });
+        if (recipe != recipes.cend())
+            model.removeWorkgroupRecipe(workgroupName, recipe->toMap().value(QStringLiteral("revision")).toString());
+        (void)WorkflowStore::removeWorkgroupReviewPrompt(promptName);
+    });
+
+    QVERIFY(WorkflowStore::saveWorkgroupReviewPrompt(promptName, prompt));
+    const QVariantMap regularEntry{{QStringLiteral("kind"), QStringLiteral("peer")},
+                                   {QStringLiteral("id"), QStringLiteral("regular")},
+                                   {QStringLiteral("name"), QStringLiteral("Shell")},
+                                   {QStringLiteral("command"), QStringLiteral("sleep 30")}};
+    QVERIFY(!model.saveWorkgroupRecipe(workgroupName + QStringLiteral(" without review"), {regularEntry}, {}, true));
+    const QVariantMap secondReviewEntry{{QStringLiteral("kind"), QStringLiteral("peer")},
+                                        {QStringLiteral("id"), QStringLiteral("review-two")},
+                                        {QStringLiteral("name"), QStringLiteral("Second review")},
+                                        {QStringLiteral("command"), QStringLiteral("true")},
+                                        {QStringLiteral("mode"), QStringLiteral("code-review")}};
+    QVERIFY(!model.saveWorkgroupRecipe(workgroupName + QStringLiteral(" with two reviews"), {reviewEntry, secondReviewEntry}, {}, true));
+    QVERIFY(model.saveWorkgroupRecipe(workgroupName, {reviewEntry}, {}, true));
+
+    QSignalSpy promptRequests(&model, &TabModel::workgroupReviewPromptRequested);
+    QVERIFY(model.enterWorkgroup(main, workgroupName));
+    QCOMPARE(promptRequests.count(), 0);
+    auto *review = model.tabForSession(main)->paneForSession(main)->peerSessions().at(1).value<TerminalSession *>();
+    QVERIFY(review);
+    QTRY_COMPARE(review->state(), Session::State::Running);
+
+    const auto markerLines = [&] {
+        QFile marker(markerPath);
+        if (!marker.open(QIODevice::ReadOnly)) return QStringList{};
+        return QString::fromUtf8(marker.readAll()).split(QLatin1Char('\n'), Qt::SkipEmptyParts);
+    };
+    QVERIFY(main->sendInput(QStringLiteral("sleep 0.2\n")));
+    QTRY_VERIFY_WITH_TIMEOUT(main->isBusy(), 5000);
+    QTRY_VERIFY_WITH_TIMEOUT(!main->isBusy(), 5000);
+    QTRY_VERIFY_WITH_TIMEOUT(review->isBusy(), 5000);
+
+    // A second main-session idle transition while review is running must not
+    // queue another copy of the same review command.
+    QVERIFY(main->sendInput(QStringLiteral("sleep 0.2\n")));
+    QTRY_VERIFY_WITH_TIMEOUT(main->isBusy(), 5000);
+    QTRY_VERIFY_WITH_TIMEOUT(!main->isBusy(), 5000);
+    QTRY_VERIFY_WITH_TIMEOUT(!review->isBusy(), 10000);
+    QTRY_COMPARE_WITH_TIMEOUT(markerLines().size(), 1, 5000);
+    QCOMPARE(markerLines().constFirst(), prompt);
+
+    QVERIFY(main->sendInput(QStringLiteral("sleep 0.2\n")));
+    QTRY_VERIFY_WITH_TIMEOUT(main->isBusy(), 5000);
+    QTRY_VERIFY_WITH_TIMEOUT(!main->isBusy(), 5000);
+    QTRY_VERIFY_WITH_TIMEOUT(review->isBusy(), 5000);
+    QTRY_VERIFY_WITH_TIMEOUT(!review->isBusy(), 10000);
+    QTRY_COMPARE_WITH_TIMEOUT(markerLines().size(), 2, 5000);
+    QCOMPARE(markerLines(), QStringList({prompt, prompt}));
 }
 
 void TabModelTest::runbookParametersAndParallel()

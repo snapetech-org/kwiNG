@@ -34,7 +34,8 @@ constexpr qsizetype MaxText = 16384;
 [[nodiscard]] bool validMacroRecipe(const QString &value);
 [[nodiscard]] bool validWorkgroupRecipe(const QString &value);
 [[nodiscard]] QVariantList workgroupRecipes();
-[[nodiscard]] bool saveWorkgroupRecipe(const QString &name, const QVariantList &sessions, const QString &revision);
+[[nodiscard]] bool saveWorkgroupRecipe(const QString &name, const QVariantList &sessions, const QString &revision,
+                                       bool autoReviewWhenIdle = false);
 [[nodiscard]] bool removeWorkgroupRecipe(const QString &name, const QString &revision);
 [[nodiscard]] QVariantList workgroupReviewPrompts();
 [[nodiscard]] bool saveWorkgroupReviewPrompt(const QString &name, const QString &text);

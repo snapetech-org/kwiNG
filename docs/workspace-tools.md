@@ -143,6 +143,13 @@ and a remembered model choice are available in the dialog. A command can include
 flag and prompt as shell-quoted arguments. Save definitions separately or transfer
 them through the workflow import/export dialog.
 
+Enable **Automatically request a review when the main session becomes idle** on
+a Workgroup with exactly one Code Review companion. Each local main-session
+busy-to-idle transition sends the most recently saved review prompt to that
+companion, or uses a built-in working-tree review request if no prompt is saved.
+If a review is already running, kwiNG skips that idle event. SSH sessions keep
+the manual prompt flow until remote idle detection is supported.
+
 Entering a Workgroup starts companions in the main session's current directory.
 For an SSH main session, kwiNG reuses its reported host route and remote working
 directory, keeps SSH host-key checks enabled, and does not forward the agent,
@@ -161,7 +168,7 @@ run commands for private, read-only, SSH or container sessions.
 
 Saved review prompts and the last selected model live in application settings;
 unsaved prompt text is transient and is not stored with the recipe. System/settings
-prompt files, idle-triggered reviews, configurable toolbar items, main-session
+prompt files, SSH/container idle detection, configurable toolbar items, main-session
 per-file commands, SSH/container Git navigation and clipping integration remain
 open. Container main sessions and crash recovery of active
 Workgroup membership are not supported yet. SSH peers open new SSH connections

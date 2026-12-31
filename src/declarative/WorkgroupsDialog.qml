@@ -17,6 +17,8 @@ Controls.Dialog {
     property string selectedName: ""
     property string selectedRevision: ""
     property string statusText: ""
+    property bool autoReviewWhenIdle: false
+    property int reviewPeerCount: 0
 
     modal: true
     anchors.centerIn: parent
@@ -34,7 +36,17 @@ Controls.Dialog {
         selectedRevision = ""
         nameField.text = ""
         statusText = ""
+        autoReviewWhenIdle = false
+        reviewPeerCount = 0
         sessions.clear()
+    }
+
+    function updateReviewPeerCount(): void {
+        let count = 0
+        for (let index = 0; index < sessions.count; ++index)
+            if (sessions.get(index).mode === "code-review") ++count
+        reviewPeerCount = count
+        if (count !== 1) autoReviewWhenIdle = false
     }
 
     function loadRecipe(recipe: var): void {
@@ -42,6 +54,8 @@ Controls.Dialog {
         selectedRevision = recipe.revision
         nameField.text = recipe.name
         statusText = ""
+        autoReviewWhenIdle = recipe.autoReviewWhenIdle ?? false
+        reviewPeerCount = 0
         sessions.clear()
         for (const item of recipe.sessions) {
             sessions.append({
@@ -58,6 +72,7 @@ Controls.Dialog {
                 ratio: item.ratio ?? 0.5
             })
         }
+        updateReviewPeerCount()
     }
 
     function addSession(kind: string): void {
@@ -122,6 +137,10 @@ Controls.Dialog {
             statusText = KI18n.i18nc("@info", "Use New to save a Workgroup under a different name.")
             return
         }
+        if (autoReviewWhenIdle && reviewPeerCount !== 1) {
+            statusText = KI18n.i18nc("@info", "Automatic review needs exactly one Code Review companion.")
+            return
+        }
         const entries = []
         for (let index = 0; index < sessions.count; ++index) {
             const item = sessions.get(index)
@@ -148,7 +167,7 @@ Controls.Dialog {
             }
             entries.push(entry)
         }
-        if (!sessionModel.saveWorkgroupRecipe(nameField.text.trim(), entries, selectedRevision)) {
+        if (!sessionModel.saveWorkgroupRecipe(nameField.text.trim(), entries, selectedRevision, autoReviewWhenIdle)) {
             statusText = KI18n.i18nc("@info", "The definition is invalid or changed elsewhere. Review peer shortcuts, session names, parent sessions, and split settings.")
             refreshRecipes()
             return
@@ -294,7 +313,10 @@ Controls.Dialog {
                                 Controls.ToolButton {
                                     text: KI18n.i18nc("@action:button", "Remove")
                                     Accessible.name: KI18n.i18nc("@action:button", "Remove companion session")
-                                    onClicked: sessions.remove(sessionFrame.index)
+                                    onClicked: {
+                                        sessions.remove(sessionFrame.index)
+                                        dialog.updateReviewPeerCount()
+                                    }
                                 }
                             }
                             Controls.TextField {
@@ -331,7 +353,10 @@ Controls.Dialog {
                                 valueRole: "value"
                                 currentIndex: Math.max(0, indexOfValue(sessionFrame.mode))
                                 Accessible.name: KI18n.i18nc("@label", "Workgroup session mode")
-                                onActivated: sessions.setProperty(sessionFrame.index, "mode", currentValue)
+                                onActivated: {
+                                    sessions.setProperty(sessionFrame.index, "mode", currentValue)
+                                    dialog.updateReviewPeerCount()
+                                }
                             }
                             Controls.TextField {
                                 visible: sessionFrame.kind === "peer"
@@ -372,6 +397,18 @@ Controls.Dialog {
                         }
                     }
                 }
+                Controls.CheckBox {
+                    objectName: "workgroupAutoReviewWhenIdle"
+                    text: KI18n.i18nc("@label", "Automatically request a review when the main session becomes idle")
+                    checked: dialog.autoReviewWhenIdle
+                    enabled: dialog.reviewPeerCount === 1
+                    onToggled: dialog.autoReviewWhenIdle = checked
+                }
+                Controls.Label {
+                    Layout.fillWidth: true
+                    wrapMode: Text.WordWrap
+                    text: KI18n.i18nc("@info", "Uses the most recently saved review prompt, or a built-in request. Automatic idle detection currently applies to local sessions; SSH sessions keep the manual prompt, and container main sessions are not supported yet.")
+                }
                 Controls.Label {
                     Layout.fillWidth: true
                     visible: dialog.statusText.length > 0
@@ -395,7 +432,8 @@ Controls.Dialog {
                             && dialog.sessionModel.activeWorkgroup(dialog.sessionModel.currentSession).length === 0
                         onClicked: {
                             if (dialog.selectedNeedsReviewPrompt()) {
-                                dialog.sessionModel.enterWorkgroup(dialog.sessionModel.currentSession, dialog.selectedName)
+                                if (dialog.sessionModel.enterWorkgroup(dialog.sessionModel.currentSession, dialog.selectedName))
+                                    dialog.accept()
                             } else if (dialog.sessionModel.enterWorkgroup(dialog.sessionModel.currentSession, dialog.selectedName)) {
                                 dialog.accept()
                             } else {

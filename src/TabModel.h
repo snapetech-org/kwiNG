@@ -89,7 +89,8 @@ public:
     Q_INVOKABLE bool saveMacroRecipe(const QString &name,const QVariantList &steps,const QString &revision);
     Q_INVOKABLE bool removeMacroRecipe(const QString &name,const QString &revision);
     [[nodiscard]] Q_INVOKABLE QVariantList workgroupRecipes() const;
-    Q_INVOKABLE bool saveWorkgroupRecipe(const QString &name, const QVariantList &sessions, const QString &revision);
+    Q_INVOKABLE bool saveWorkgroupRecipe(const QString &name, const QVariantList &sessions, const QString &revision,
+                                         bool autoReviewWhenIdle = false);
     Q_INVOKABLE bool removeWorkgroupRecipe(const QString &name, const QString &revision);
     [[nodiscard]] Q_INVOKABLE QString activeWorkgroup(Kwi::TerminalSession *session) const;
     [[nodiscard]] QVariantList activePeerShortcuts() const;
@@ -311,6 +312,7 @@ private:
     void moveTabUnchecked(int from, int to);
     void closeProcesses(const QList<TerminalSession *> &sessions);
     void watchSession(TerminalSession &session);
+    void requestAutomaticWorkgroupReview(TerminalSession *mainSession);
     void clearVisibleUnreadOutput();
     void unwatchSession(TerminalSession *session);
     void closeTab(TerminalTab *tab, bool force);
@@ -347,6 +349,13 @@ private:
         QPointer<TerminalSession> main{};
         QString name;
         QList<QPointer<TerminalSession>> companions{};
+        bool autoReviewWhenIdle{false};
+        bool mainWasBusy{false};
+        QPointer<TerminalSession> reviewSession{};
+        QString reviewCommand;
+        QString reviewModel;
+        bool reviewRequestPending{false};
+        bool reviewRequestSawBusy{false};
         QList<PeerShortcut> peerShortcuts{};
         struct FileCommand {
             QPointer<TerminalSession> session{};

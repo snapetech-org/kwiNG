@@ -1002,10 +1002,11 @@ QVariantList TabModel::workgroupRecipes() const
     return WorkflowStore::workgroupRecipes();
 }
 
-bool TabModel::saveWorkgroupRecipe(const QString &name, const QVariantList &sessions, const QString &revision)
+bool TabModel::saveWorkgroupRecipe(const QString &name, const QVariantList &sessions, const QString &revision,
+                                   bool autoReviewWhenIdle)
 {
     if (currentSession() && currentSession()->privatePane()) return false;
-    const bool saved = WorkflowStore::saveWorkgroupRecipe(name, sessions, revision);
+    const bool saved = WorkflowStore::saveWorkgroupRecipe(name, sessions, revision, autoReviewWhenIdle);
     if (saved) Q_EMIT workgroupsChanged();
     return saved;
 }
@@ -2153,6 +2154,24 @@ void TabModel::adoptTab(TerminalTab *tab, int index)
 
 void TabModel::watchSession(TerminalSession &session)
 {
+    connect(&session, &Session::processInfoChanged, this, [this, &session] {
+        for (auto &workgroup : m_workgroups) {
+            if (workgroup.reviewSession == &session && workgroup.reviewRequestPending) {
+                if (session.isBusy()) {
+                    workgroup.reviewRequestSawBusy = true;
+                } else if (workgroup.reviewRequestSawBusy) {
+                    workgroup.reviewRequestPending = false;
+                    workgroup.reviewRequestSawBusy = false;
+                }
+            }
+            if (workgroup.main != &session) continue;
+            const bool busy = session.isBusy();
+            const bool becameIdle = workgroup.mainWasBusy && !busy;
+            workgroup.mainWasBusy = busy;
+            if (becameIdle) requestAutomaticWorkgroupReview(&session);
+            break;
+        }
+    });
     connect(&session, &TerminalSession::outputWatchCredentialVaultRequested, this,
         [this, &session](const QString &label) { Q_EMIT outputWatchCredentialVaultRequested(&session, label); });
     connect(&session, &TerminalSession::outputWatchTextSendRequested, this,
@@ -2380,15 +2399,26 @@ bool TabModel::enterWorkgroupWithReviewPrompt(TerminalSession *session, const QS
     const bool hasReviewPeer = std::ranges::any_of(entries, [](const QVariant &rawEntry) {
         return rawEntry.toMap().value(QStringLiteral("mode")).toString() == QLatin1String("code-review");
     });
-    if (hasReviewPeer && prompt.trimmed().isEmpty()) {
+    const bool autoReviewSupported = !session->privatePane() && !session->isReadOnly() && !session->hasSshInfo()
+        && session->launchContainerId().isEmpty() && session->state() == Session::State::Running;
+    const bool automaticReviewEnabled = hasReviewPeer && recipe.value(QStringLiteral("autoReviewWhenIdle")).toBool()
+        && autoReviewSupported;
+    const bool startReviewOnIdle = automaticReviewEnabled && prompt.trimmed().isEmpty();
+    const QString effectiveModel = model.isEmpty() && automaticReviewEnabled ? WorkflowStore::workgroupReviewModel() : model;
+    if (hasReviewPeer && !startReviewOnIdle && prompt.trimmed().isEmpty()) {
         Q_EMIT workgroupReviewPromptRequested(session, name);
         return false;
     }
     if ((!hasReviewPeer && (!prompt.isEmpty() || !model.isEmpty() || !revision.isEmpty()))
-        || (hasReviewPeer && (recipe.value(QStringLiteral("revision")).toString() != revision
-            || previewWorkgroupReviewCommands(name, prompt, model).isEmpty()))) return false;
+        || (hasReviewPeer && !startReviewOnIdle && (recipe.value(QStringLiteral("revision")).toString() != revision
+            || previewWorkgroupReviewCommands(name, prompt, effectiveModel).isEmpty()))) return false;
 
-    m_workgroups.append({session, name, {}, {}, {}});
+    ActiveWorkgroup active;
+    active.main = session;
+    active.name = name;
+    active.autoReviewWhenIdle = automaticReviewEnabled;
+    active.mainWasBusy = session->isBusy();
+    m_workgroups.append(active);
     const auto fail = [this, session] {
         exitWorkgroup(session);
         return false;
@@ -2419,7 +2449,8 @@ bool TabModel::enterWorkgroupWithReviewPrompt(TerminalSession *session, const QS
         const auto mode = entry.value(QStringLiteral("mode")).toString();
         const bool waitForChanges = mode == QLatin1String("diff");
         const bool codeReview = mode == QLatin1String("code-review");
-        const QString launchCommand = codeReview ? WorkflowStore::workgroupReviewCommand(command, prompt, model) : command;
+        const QString launchCommand = codeReview
+            ? (startReviewOnIdle ? QString{} : WorkflowStore::workgroupReviewCommand(command, prompt, effectiveModel)) : command;
         LaunchRequest request;
         if (session->hasSshInfo()) {
             request.command = WorkflowStore::workgroupSshCommand(remoteDestination, session->sshPort(), remoteDirectory,
@@ -2430,7 +2461,7 @@ bool TabModel::enterWorkgroupWithReviewPrompt(TerminalSession *session, const QS
         } else {
             request.contextDirectory = localDirectory.isEmpty() ? QDir::homePath() : localDirectory;
             request.container = session->launchContainerId();
-            if (!command.isEmpty()) {
+            if (!launchCommand.isEmpty()) {
                 auto shell = QStandardPaths::findExecutable(QStringLiteral("sh"));
                 if (shell.isEmpty()) shell = QStringLiteral("/bin/sh");
                 const QString effectiveCommand = waitForChanges ? WorkflowStore::workgroupWaitForChangesCommand(launchCommand) : launchCommand;
@@ -2476,6 +2507,11 @@ bool TabModel::enterWorkgroupWithReviewPrompt(TerminalSession *session, const QS
         }
         handles.insert(id, created);
         m_workgroups.last().companions.append(created);
+        if (codeReview && automaticReviewEnabled) {
+            m_workgroups.last().reviewSession = created;
+            m_workgroups.last().reviewCommand = command;
+            m_workgroups.last().reviewModel = effectiveModel;
+        }
         if (kind == QLatin1String("peer") && !peerShortcut.isEmpty())
             m_workgroups.last().peerShortcuts.append({created, peerShortcut});
         const auto fileCommand = entry.value(QStringLiteral("fileCommand")).toString();
@@ -2487,8 +2523,37 @@ bool TabModel::enterWorkgroupWithReviewPrompt(TerminalSession *session, const QS
         mainTab->setCurrentSession(session);
     }
     Q_EMIT workgroupChanged();
-    if (hasReviewPeer) (void)WorkflowStore::saveWorkgroupReviewModel(model);
+    if (hasReviewPeer) (void)WorkflowStore::saveWorkgroupReviewModel(effectiveModel);
     return true;
+}
+
+void TabModel::requestAutomaticWorkgroupReview(TerminalSession *mainSession)
+{
+    const auto it = std::ranges::find_if(m_workgroups, [mainSession](const ActiveWorkgroup &workgroup) {
+        return workgroup.main == mainSession;
+    });
+    if (it == m_workgroups.end() || !it->autoReviewWhenIdle || it->reviewRequestPending
+        || !it->main || it->main->privatePane() || it->main->isReadOnly() || it->main->hasSshInfo()
+        || !it->main->launchContainerId().isEmpty() || it->main->state() != Session::State::Running
+        || !it->reviewSession || it->reviewSession->privatePane() || it->reviewSession->isReadOnly()
+        || it->reviewSession->state() != Session::State::Running || it->reviewSession->isBusy()) return;
+
+    QString prompt;
+    const auto savedPrompts = WorkflowStore::workgroupReviewPrompts();
+    if (!savedPrompts.isEmpty()) prompt = savedPrompts.constLast().toMap().value(QStringLiteral("text")).toString();
+    if (prompt.trimmed().isEmpty())
+        prompt = i18nc("@info", "Review the current working tree for correctness, regressions, and missing tests.");
+    const QString command = WorkflowStore::workgroupReviewCommand(it->reviewCommand, prompt, it->reviewModel);
+    if (command.isEmpty()) return;
+
+    it->reviewRequestPending = true;
+    it->reviewRequestSawBusy = false;
+    if (!it->reviewSession->sendInput(command + QLatin1Char('\n'))) {
+        it->reviewRequestPending = false;
+        it->reviewRequestSawBusy = false;
+        return;
+    }
+    if (it->reviewSession->isBusy()) it->reviewRequestSawBusy = true;
 }
 
 bool TabModel::exitWorkgroup(TerminalSession *session)
