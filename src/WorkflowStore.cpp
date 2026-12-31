@@ -1319,7 +1319,8 @@ bool validWatchAction(const QString &action,const QString &valueTemplate,const Q
     if(action==QStringLiteral("open-credential-vault"))return variableName.isEmpty()
         &&(valueTemplate.isEmpty()||(valueTemplate.size()<=80&&validName(valueTemplate)
             &&!valueTemplate.contains(QLatin1Char('{'))&&!valueTemplate.contains(QLatin1Char('}'))));
-    if(action==QStringLiteral("review-send-text"))return !valueTemplate.isEmpty()&&variableName.isEmpty();
+    if(action==QStringLiteral("review-send-text")||action==QStringLiteral("send-text"))
+        return !valueTemplate.isEmpty()&&variableName.isEmpty();
     if(action==QStringLiteral("set-title")||action==QStringLiteral("set-status"))
         return !valueTemplate.isEmpty()&&variableName.isEmpty();
     if(action==QStringLiteral("capture-output"))return valueTemplate.isEmpty()&&variableName.isEmpty();

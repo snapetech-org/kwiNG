@@ -1157,6 +1157,9 @@ void TabModelTest::outputRulePrivacyAndCooldown()
     QVERIFY(session->validOutputWatchAction(QStringLiteral("set-profile-setting"),QStringLiteral("off"),QStringLiteral("monitor-silence")));
     QVERIFY(session->validOutputWatchAction(QStringLiteral("set-profile-setting"),QStringLiteral("on"),QStringLiteral("read-only")));
     QVERIFY(session->validOutputWatchAction(QStringLiteral("set-profile-setting"),QStringLiteral("off"),QStringLiteral("read-only")));
+    QVERIFY(session->validOutputWatchAction(QStringLiteral("send-text"),QStringLiteral("Review {1}"),{}));
+    QVERIFY(!session->validOutputWatchAction(QStringLiteral("send-text"),{},{}));
+    QVERIFY(!session->validOutputWatchAction(QStringLiteral("send-text"),QStringLiteral("line one\nline two"),{}));
     QVERIFY(!session->validOutputWatchAction(QStringLiteral("set-profile-setting"),QStringLiteral("true"),QStringLiteral("program-marks")));
     QVERIFY(!session->validOutputWatchAction(QStringLiteral("set-profile-setting"),QStringLiteral("on"),QStringLiteral("title-format")));
     QVERIFY(session->validOutputWatchAction(QStringLiteral("change-style"),QStringLiteral("fg=#ffbf69;bold=on;underline=off"),{}));
@@ -1349,6 +1352,8 @@ void TabModelTest::outputRulePrivacyAndCooldown()
         silenceMonitorRecipe->toMap().value(QStringLiteral("revision")).toString()));
     QVERIFY(!session->saveConfiguredEventWatchRecipe(QStringLiteral("Session end setting"),QStringLiteral("session-ended"),{},false,
         QStringLiteral("set-profile-setting"),QStringLiteral("on"),QStringLiteral("program-marks"),false,{}));
+    QVERIFY(!session->saveConfiguredEventWatchRecipe(QStringLiteral("Session end send"),QStringLiteral("session-ended"),{},false,
+        QStringLiteral("send-text"),QStringLiteral("Text"),{},false,{}));
     QVERIFY(session->saveConfiguredRegexWatchRecipe(QStringLiteral("Instant job recipe"),actionPattern,true,
         QStringLiteral("notify"),{}, {},false,{},true,QStringLiteral("cmake")));
     const auto instantRecipes=session->outputWatchRecipes();
@@ -1479,6 +1484,20 @@ void TabModelTest::outputRulePrivacyAndCooldown()
     QVERIFY(session->isReadOnly());
     session->feed("read-only-off\r\n");
     QVERIFY(!session->isReadOnly());
+    QSignalSpy sentText(&model, &TabModel::outputWatchTextSendRequested);
+    const auto sendTextPattern=QStringLiteral(R"(^send-text: (.+)\r?$)");
+    QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Send text to terminal"),sendTextPattern,false,
+        QStringLiteral("send-text"),QStringLiteral("open  {1} "),{},false));
+    session->feed("send-text: the selected item\r\n");
+    QCOMPARE(sentText.size(),1);
+    QCOMPARE(sentText.first().at(0).value<TerminalSession *>(),session);
+    QCOMPARE(sentText.first().at(1).toString(),QStringLiteral("open  the selected item "));
+    QVERIFY(session->addConfiguredEventOutputRule(QStringLiteral("Respond to terminal bell"),QStringLiteral("bell"),{},false,
+        QStringLiteral("send-text"),QStringLiteral("acknowledged"),{},false));
+    session->feed("\a");
+    QCOMPARE(sentText.size(),2);
+    QCOMPARE(sentText.last().at(0).value<TerminalSession *>(),session);
+    QCOMPARE(sentText.last().at(1).toString(),QStringLiteral("acknowledged"));
     for(const auto &entry:session->outputRules())session->removeOutputRule(entry.toMap().value(QStringLiteral("id")).toString());
     session->setMonitorActivity(false);
     session->setMonitorSilence(false);

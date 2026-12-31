@@ -1170,6 +1170,8 @@ void TerminalSession::matchOutputRules(const QByteArray &bytes)
             setOutputWatchTabColor(rule.valueTemplate);
         }else if(rule.action==QStringLiteral("review-send-text")){
             queueOutputWatchDraft(rule.name,expandOutputWatchTemplate(rule.valueTemplate,captures,1024));
+        }else if(rule.action==QStringLiteral("send-text")){
+            Q_EMIT outputWatchTextSendRequested(expandOutputWatchTemplate(rule.valueTemplate,captures,1024,true));
         }else if(rule.action==QStringLiteral("highlight-text")||rule.action==QStringLiteral("highlight-line")){
             addOutputWatchHighlight(captures.value(0),QColor(rule.valueTemplate),rule.action==QStringLiteral("highlight-line"));
         }else if(rule.action==QStringLiteral("change-style")){
@@ -1330,6 +1332,8 @@ void TerminalSession::matchEventOutputRules(const QString &eventType, const QStr
             setOutputWatchTabColor(rule.valueTemplate);
         } else if (rule.action == QStringLiteral("review-send-text")) {
             queueOutputWatchDraft(rule.name, expandOutputWatchTemplate(rule.valueTemplate, matches[index].captures, 1024));
+        } else if (rule.action == QStringLiteral("send-text")) {
+            Q_EMIT outputWatchTextSendRequested(expandOutputWatchTemplate(rule.valueTemplate, matches[index].captures, 1024, true));
         } else if (rule.action == QStringLiteral("show-alert")) {
             Q_EMIT outputWatchAlertRequested(rule.name,
                 expandOutputWatchTemplate(rule.valueTemplate, matches[index].captures, 1024),

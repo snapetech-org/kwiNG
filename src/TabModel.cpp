@@ -1985,6 +1985,8 @@ void TabModel::watchSession(TerminalSession &session)
 {
     connect(&session, &TerminalSession::outputWatchCredentialVaultRequested, this,
         [this, &session](const QString &label) { Q_EMIT outputWatchCredentialVaultRequested(&session, label); });
+    connect(&session, &TerminalSession::outputWatchTextSendRequested, this,
+        [this, &session](const QString &text) { Q_EMIT outputWatchTextSendRequested(&session, text); });
     connect(&session, &TerminalSession::outputWatchAlertRequested, this,
         [this, &session](const QString &title, const QString &message, bool sessionEnded) {
             Q_EMIT outputWatchAlertRequested(sessionEnded ? nullptr : &session, title, message);

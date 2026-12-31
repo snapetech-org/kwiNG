@@ -1536,6 +1536,15 @@ Kirigami.AbstractApplicationWindow {
             const vaultDialog = credentialVaultDialog.load();
             if (vaultDialog) vaultDialog.openForWatch(label);
         }
+        function onOutputWatchTextSendRequested(session, text): void {
+            if (!session || root.sessionModel.indexOf(session) < 0 || session.privatePane || session.readOnly || !session.active || !text) {
+                return;
+            }
+            root.sessionModel.activateSession(session);
+            if (root.currentSession === session && root.terminal) {
+                root.terminal.requestPaste(text);
+            }
+        }
         function onOutputWatchAlertRequested(session, title, message): void {
             if (session && root.sessionModel.indexOf(session) < 0) return;
             if (session) root.sessionModel.activateSession(session);

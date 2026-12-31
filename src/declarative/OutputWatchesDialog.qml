@@ -67,6 +67,7 @@ Controls.Dialog {
         { label: KI18n.i18nc("@item", "Highlight matched line"), value: "highlight-line" },
         { label: KI18n.i18nc("@item", "Set session variable"), value: "set-variable" },
         { label: KI18n.i18nc("@item", "Capture matching output or event data"), value: "capture-output" },
+        { label: KI18n.i18nc("@item", "Send text to terminal input"), value: "send-text" },
         { label: KI18n.i18nc("@item", "Prepare text for reviewed insertion"), value: "review-send-text" },
         { label: KI18n.i18nc("@item", "Make matched text a link"), value: "make-hyperlink" },
         { label: KI18n.i18nc("@item", "Annotate matched output"), value: "annotate" },
@@ -451,6 +452,7 @@ Controls.Dialog {
                                 : ruleItem.modelData.action === "ring-bell" ? KI18n.i18nc("@info", "Ring terminal bell")
                                 : ruleItem.modelData.action === "set-tab-color" ? KI18n.i18nc("@info", "Set tab color")
                                 : ruleItem.modelData.action === "review-send-text" ? KI18n.i18nc("@info", "Prepare text for reviewed insertion")
+                                : ruleItem.modelData.action === "send-text" ? KI18n.i18nc("@info", "Send text to terminal input")
                                 : KI18n.i18nc("@info", "Post attention notification")
                         }
                         Controls.Label {
@@ -903,6 +905,9 @@ Controls.Dialog {
                 } else if (currentValue === "report-user-host") {
                     actionValue.text = "{1}";
                     variableNameField.clear();
+                } else if (currentValue === "send-text" || currentValue === "review-send-text") {
+                    actionValue.text = "{0}";
+                    variableNameField.clear();
                 } else if (currentValue !== "set-variable") {
                     variableNameField.clear();
                 }
@@ -961,6 +966,7 @@ Controls.Dialog {
                 : actionMode.currentValue === "open-credential-vault" ? KI18n.i18nc("@info:placeholder", "Optional exact saved credential label")
                 : actionMode.currentValue === "show-alert" ? KI18n.i18nc("@info:placeholder", "Alert text template, such as Build {1} finished")
                 : actionMode.currentValue === "review-send-text" ? KI18n.i18nc("@info:placeholder", "Text template; it will be shown for review before insertion")
+                : actionMode.currentValue === "send-text" ? KI18n.i18nc("@info:placeholder", "Text template; inserted without submitting the command")
                 : KI18n.i18nc("@info:placeholder", "Variable value template")
             Accessible.name: placeholderText
         }

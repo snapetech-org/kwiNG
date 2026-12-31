@@ -234,6 +234,7 @@ Q_SIGNALS:
     void outputWatchTabColorRequested(const QString &color);
     void outputWatchTabColorResetRequested();
     void outputWatchCredentialVaultRequested(const QString &label);
+    void outputWatchTextSendRequested(const QString &text);
     void outputWatchAlertRequested(const QString &title, const QString &message, bool sessionEnded);
 
 private:
