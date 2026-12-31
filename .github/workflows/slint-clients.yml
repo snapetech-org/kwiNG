@@ -233,6 +233,9 @@ jobs:
         if: runner.os == 'Linux'
         run: bash clients/slint/tests/smoke-linux-wayland.sh clients/slint/target/release/kwing-slint
       - name: Launch native client in Windows
+        env:
+          # Disposable Windows guests have no accelerated desktop GPU.
+          SLINT_BACKEND: winit-software
         if: runner.os == 'Windows'
         shell: pwsh
         run: ./clients/slint/tests/smoke-windows.ps1 -Executable ./clients/slint/target/release/kwing-slint.exe
@@ -284,6 +287,8 @@ jobs:
           --architecture "${{ runner.arch }}"
           --output "${{ runner.temp }}/kwing-slint-desktop-bundles"
       - name: Install, upgrade, launch and uninstall Windows bundle
+        env:
+          SLINT_BACKEND: winit-software
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
