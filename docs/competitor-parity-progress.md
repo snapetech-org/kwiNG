@@ -457,8 +457,7 @@ lower-priority actions for the same event or incoming output batch. Regex
 substitutions are bounded and flattened. Captures can be copied, reviewed for
 no-Enter insertion or exported as a revision-checked local snapshot. Private
 mode and session end clear runtime variables, captures, prepared text, text
-styles, highlights, links and watch-set title/status/color. Other shell-variable protocols, the rest of
-iTerm2's action catalog and safe command/coprocess integration remain open.
+styles, highlights, links and watch-set title/status/color. Other shell-variable protocols, named-mark folding, the rest of iTerm2's action catalog, full Workgroup peer-session lifecycle and capability-reviewed scripting remain open.
 
 ### Structured retained-output and selection export
 
@@ -496,7 +495,7 @@ feature.
 | K25 | Selected text and retained history export, redacted literal preview/export, versioned structured records and export-time UTC timestamp | Printing and separately consented timestamped live logging; historical emission times cannot be reconstructed from a retained grid |
 | K33 | Live tmux control-mode authoritative styled snapshots and reviewed literal input/keys, qualified on tmux 3.8a | Continuous raw VT delivery, complete direct keyboard/mouse and graphics/copy-mode integration, other server versions |
 | K37 | Named validated serial framing profiles and explicit device selection; Linux workflow and UI tests passed | Physical serial devices, adapters and native provider interoperability |
-| K41 | Persistent reviewed literal/regex recipes, explicit arm, privacy and revision checks; ordered notification/title/tab-status/session-variable/captured-line actions and batch-scoped Stop Processing | Event watches, captured-output export and follow-up handling, reviewed send-text, safe command/coprocess integration and broader capability-reviewed macros |
+| K41 | Persistent reviewed literal/regex recipes, explicit arm, privacy and revision checks; ordered notification/title/tab-status/session-variable/captured-line actions and batch-scoped Stop Processing | Broader profile checkbox coverage, named-mark folding, other shell-variable protocols, semantic prompt reporting, full Workgroup peer-session lifecycle and capability-reviewed scripting |
 
 The remaining rows from the earlier checklist still apply wherever a later
 entry does not supersede them. In particular, headless comparison is not a

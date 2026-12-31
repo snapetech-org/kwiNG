@@ -576,6 +576,8 @@ public:
     bool send(const QByteArray &bytes);
     bool sendInteractiveInput(const QByteArray &bytes);
     void feed(const QByteArray &bytes);
+    void setTerminalOutputSuppressed(bool suppressed);
+    [[nodiscard]] bool terminalOutputSuppressed() const { return m_terminalOutputSuppressed; }
     bool snapshot(GhosttyQt::Frame &frame);
     void addOutputWatchHighlight(const QString &text, const QColor &background, bool wholeLine);
     void addOutputWatchStyle(const QString &text, const QColor &foreground, const QColor &background,
@@ -641,7 +643,8 @@ Q_SIGNALS:
     void outputReceived();
     // Raw PTY arrival; output only, never input sent to the PTY. May include echoed input.
     void outputChunkReceived(const QByteArray &bytes);
-    // The same output after the terminal parser has applied it to the current frame.
+    // Output after terminal handling. A silent coprocess can divert bytes away
+    // from the visible screen while preserving session event processing.
     void outputChunkProcessed(const QByteArray &bytes);
     void programMarkRequested();
     void historyDiscarded();
@@ -731,6 +734,7 @@ private:
     bool m_inputBuffering{false};
     bool m_inputBufferOverflowed{false};
     QByteArray m_bufferedInput;
+    bool m_terminalOutputSuppressed{false};
     qreal m_zoomOffset{0};
     GhosttyQt::Progress m_progress;
     int m_columns{80};

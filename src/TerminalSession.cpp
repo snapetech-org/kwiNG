@@ -10,12 +10,58 @@
 #include "settings/TerminalSettings.h"
 
 #include <KLocalizedString>
+#include <QProcess>
+#include <QPointer>
+#include <QTimer>
 #include <QVector>
 #include <algorithm>
 #include <utility>
 
 namespace Kwi
 {
+namespace
+{
+constexpr qsizetype MaxCoprocessPipeBytes{64 * 1024};
+constexpr qsizetype MaxCoprocessExpandedBytes{4 * 1024};
+
+std::optional<QStringList> outputWatchProcessArguments(const QString &command, const QStringList &captures)
+{
+    if (command.toUtf8().size() > 1024) return std::nullopt;
+    const auto arguments = QProcess::splitCommand(command);
+    if (arguments.isEmpty() || arguments.size() > 32 || arguments.constFirst().isEmpty()) return std::nullopt;
+    static const QRegularExpression captureToken(QStringLiteral(R"(\{[0-9]\})"));
+    if (captureToken.match(arguments.constFirst()).hasMatch()) return std::nullopt;
+
+    QStringList expanded;
+    expanded.reserve(arguments.size());
+    qsizetype totalBytes = 0;
+    for (const auto &argument : arguments) {
+        QString value;
+        value.reserve(argument.size());
+        for (qsizetype index = 0; index < argument.size(); ++index) {
+            if (argument[index] == QLatin1Char('{') && index + 2 < argument.size()
+                && argument[index + 1] >= QLatin1Char('0') && argument[index + 1] <= QLatin1Char('9')
+                && argument[index + 2] == QLatin1Char('}')) {
+                const auto capture = captures.value(argument[index + 1].digitValue());
+                if (capture.contains(QChar::Null)) return std::nullopt;
+                value.append(capture);
+                index += 2;
+            } else if (argument[index] == QLatin1Char('{') || argument[index] == QLatin1Char('}')) {
+                return std::nullopt;
+            } else {
+                value.append(argument[index]);
+            }
+            if (value.toUtf8().size() > MaxCoprocessExpandedBytes) return std::nullopt;
+        }
+        totalBytes += value.toUtf8().size();
+        if (totalBytes > MaxCoprocessExpandedBytes) return std::nullopt;
+        expanded.append(std::move(value));
+    }
+    if (expanded.constFirst().isEmpty()) return std::nullopt;
+    return expanded;
+}
+}
+
 TerminalSession::TerminalSession(TerminalSettings *settings, TerminalPresets *presets, QObject *parent)
     : Session{parent}
     , m_settings{settings}
@@ -71,8 +117,17 @@ TerminalSession::TerminalSession(TerminalSettings *settings, TerminalPresets *pr
     connect(this, &Session::alternateScreenChanged, this, &TerminalSession::refreshPrivilege);
     connect(this, &Session::stateChanged, this, [this] {
         if (state() == State::Starting || isFinished()) m_commands.resetContext();
+        if (state() == State::Starting || isFinished()) stopOutputWatchCoprocess();
         if (state() == State::Starting) m_progressBarWasVisible = false;
         refreshPrivilege();
+    });
+    connect(this, &Session::outputChunkReceived, this, [this](const QByteArray &bytes) {
+        if (privatePane() || !m_outputWatchCoprocess || m_outputWatchCoprocessStopping || bytes.isEmpty()) return;
+        if (bytes.size() > MaxCoprocessPipeBytes
+            || m_outputWatchCoprocess->bytesToWrite() > MaxCoprocessPipeBytes - bytes.size()
+            || m_outputWatchCoprocess->write(bytes) != bytes.size()) {
+            stopOutputWatchCoprocess();
+        }
     });
     connect(this, &Session::sshInfoChanged, this, &TerminalSession::refreshPrivilege);
     connect(this, &Session::sshInfoChanged, this, &TerminalSession::updateTitleFormat);
@@ -142,6 +197,9 @@ TerminalSession::TerminalSession(TerminalSettings *settings, TerminalPresets *pr
         refreshOutputWatchSilence();
     });
     connect(this, &Session::readOnlyChanged, this, &TerminalSession::iconNameChanged);
+    connect(this, &Session::readOnlyChanged, this, [this] {
+        if (isReadOnly()) stopOutputWatchCoprocess();
+    });
     connect(this, &Session::monitoringChanged, this, &TerminalSession::iconNameChanged);
     connect(this, &Session::monitoringChanged, this, [this] {
         if ((m_activityOnce && !monitorActivity()) || (m_silenceOnce && !monitorSilence())) {
@@ -1203,6 +1261,9 @@ void TerminalSession::matchOutputRules(const QByteArray &bytes)
                 submitted.append('\n');
                 sendInteractiveInput(submitted);
             }
+        }else if(rule.action==QStringLiteral("run-coprocess")||rule.action==QStringLiteral("run-silent-coprocess")){
+            startOutputWatchCoprocess(rule.valueTemplate,captures,
+                rule.action==QStringLiteral("run-silent-coprocess"));
         }else if(rule.action==QStringLiteral("inject-data")){
             const auto data=WorkflowStore::expandOutputWatchInjectedData(rule.valueTemplate,captures);
             if(data&&!data->isEmpty()&&!privatePane())sendInteractiveInput(*data);
@@ -1402,6 +1463,9 @@ void TerminalSession::matchEventOutputRules(const QString &eventType, const QStr
                 submitted.append('\n');
                 sendInteractiveInput(submitted);
             }
+        } else if (rule.action == QStringLiteral("run-coprocess") || rule.action == QStringLiteral("run-silent-coprocess")) {
+            startOutputWatchCoprocess(rule.valueTemplate, matches[index].captures,
+                rule.action == QStringLiteral("run-silent-coprocess"));
         } else if (rule.action == QStringLiteral("inject-data")) {
             const auto data = WorkflowStore::expandOutputWatchInjectedData(rule.valueTemplate, matches[index].captures);
             if (data && !data->isEmpty() && !privatePane()) sendInteractiveInput(*data);
@@ -1621,6 +1685,7 @@ void TerminalSession::clearOutputWatchCaptures()
 
 void TerminalSession::clearOutputWatchEffects()
 {
+    stopOutputWatchCoprocess();
     clearOutputWatchHighlights();
     clearOutputWatchLinks();
     clearOutputWatchTabColor();
@@ -1632,6 +1697,90 @@ void TerminalSession::clearOutputWatchEffects()
     clearOutputWatchUserVariables();
     clearOutputWatchCaptures();
     clearOutputWatchDrafts();
+}
+
+bool TerminalSession::startOutputWatchCoprocess(const QString &command, const QStringList &captures, bool silent)
+{
+    if (privatePane() || isReadOnly() || state() != State::Running || m_outputWatchCoprocess) return false;
+    const auto arguments = outputWatchProcessArguments(command, captures);
+    if (!arguments) return false;
+
+    auto *process = new QProcess(this);
+    process->setProcessChannelMode(QProcess::SeparateChannels);
+    m_outputWatchCoprocess = process;
+    m_outputWatchCoprocessSilent = silent;
+    m_outputWatchCoprocessStopping = false;
+    connect(process, &QProcess::started, this, [this, process] {
+        if (m_outputWatchCoprocess == process && m_outputWatchCoprocessSilent) {
+            setTerminalOutputSuppressed(true);
+        }
+    });
+    connect(process, &QProcess::readyReadStandardOutput, this, &TerminalSession::forwardOutputWatchCoprocessOutput);
+    connect(process, &QProcess::readyReadStandardError, process, [process] {
+        process->readAllStandardError();
+    });
+    connect(process, &QProcess::finished, this,
+        [this, process](int, QProcess::ExitStatus) {
+            if (m_outputWatchCoprocess == process) {
+                forwardOutputWatchCoprocessOutput();
+                finishOutputWatchCoprocess();
+            }
+            process->deleteLater();
+        });
+    connect(process, &QProcess::errorOccurred, this, [this, process](QProcess::ProcessError error) {
+        if (error != QProcess::FailedToStart || m_outputWatchCoprocess != process) return;
+        finishOutputWatchCoprocess();
+        process->deleteLater();
+    });
+
+    Q_EMIT outputWatchCoprocessChanged();
+    Q_EMIT iconNameChanged();
+    process->start(arguments->constFirst(), arguments->mid(1));
+    return true;
+}
+
+void TerminalSession::forwardOutputWatchCoprocessOutput()
+{
+    if (!m_outputWatchCoprocess || m_outputWatchCoprocessStopping) return;
+    const auto bytes = m_outputWatchCoprocess->readAllStandardOutput();
+    if (bytes.isEmpty()) return;
+    if (bytes.size() > MaxCoprocessPipeBytes || privatePane() || isReadOnly()
+        || state() != State::Running || !sendInteractiveInput(bytes)) {
+        stopOutputWatchCoprocess();
+    }
+}
+
+void TerminalSession::finishOutputWatchCoprocess()
+{
+    if (!m_outputWatchCoprocess) return;
+    m_outputWatchCoprocess = nullptr;
+    m_outputWatchCoprocessSilent = false;
+    m_outputWatchCoprocessStopping = false;
+    setTerminalOutputSuppressed(false);
+    Q_EMIT outputWatchCoprocessChanged();
+    Q_EMIT iconNameChanged();
+}
+
+bool TerminalSession::stopOutputWatchCoprocess()
+{
+    auto *process = m_outputWatchCoprocess;
+    if (!process) return false;
+    m_outputWatchCoprocessStopping = true;
+    m_outputWatchCoprocessSilent = false;
+    setTerminalOutputSuppressed(false);
+    if (process->state() == QProcess::Running) {
+        process->terminate();
+        const QPointer<QProcess> guard{process};
+        QTimer::singleShot(1000, this, [guard] {
+            if (guard && guard->state() != QProcess::NotRunning) guard->kill();
+        });
+    } else if (process->state() == QProcess::Starting) {
+        process->kill();
+    } else {
+        finishOutputWatchCoprocess();
+        process->deleteLater();
+    }
+    return true;
 }
 
 void TerminalSession::setProgramMarksEnabled(bool enabled)
@@ -1938,6 +2087,10 @@ QString TerminalSession::iconName() const
 
     if (m_privatePane) {
         return QStringLiteral("security-high");
+    }
+
+    if (m_outputWatchCoprocess) {
+        return QStringLiteral("network-transmit-receive");
     }
 
     if (isReadOnly()) {

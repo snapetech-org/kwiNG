@@ -807,7 +807,7 @@ void Session::feed(const QByteArray &bytes)
         Q_EMIT outputChunkReceived(bytes);
     }
 
-    if (m_terminal && !m_terminal->feed(bytes)) {
+    if (!m_terminalOutputSuppressed && m_terminal && !m_terminal->feed(bytes)) {
         reportError(i18nd("kwi-terminal", "The terminal could not process output."));
     }
 
@@ -840,6 +840,11 @@ void Session::feed(const QByteArray &bytes)
 
         Q_EMIT outputReceived();
     }
+}
+
+void Session::setTerminalOutputSuppressed(bool suppressed)
+{
+    m_terminalOutputSuppressed = suppressed;
 }
 
 bool Session::monitorActivity() const

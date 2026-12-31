@@ -1388,6 +1388,16 @@ bool validWatchAction(const QString &action,const QString &valueTemplate,const Q
         return !valueTemplate.isEmpty()&&variableName.isEmpty();
     if(action==QStringLiteral("run-command"))
         return !valueTemplate.trimmed().isEmpty()&&valueTemplate.toUtf8().size()<=1024&&variableName.isEmpty();
+    if(action==QStringLiteral("run-coprocess")||action==QStringLiteral("run-silent-coprocess")){
+        if(valueTemplate.trimmed().isEmpty()||valueTemplate.toUtf8().size()>1024||!variableName.isEmpty())return false;
+        const auto arguments=QProcess::splitCommand(valueTemplate);
+        if(arguments.isEmpty()||arguments.size()>32||arguments.constFirst().isEmpty())return false;
+        auto sample=valueTemplate;
+        static const QRegularExpression captureToken(QStringLiteral(R"(\{[0-9]\})"));
+        if(captureToken.match(arguments.constFirst()).hasMatch())return false;
+        sample.replace(captureToken,QStringLiteral("capture"));
+        return !sample.contains(QLatin1Char('{'))&&!sample.contains(QLatin1Char('}'));
+    }
     if(action==QStringLiteral("inject-data"))
         return !valueTemplate.isEmpty()&&variableName.isEmpty()
             &&expandOutputWatchInjectedData(valueTemplate, {}).has_value();

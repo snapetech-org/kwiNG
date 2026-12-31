@@ -75,6 +75,8 @@ Controls.Dialog {
         { label: KI18n.i18nc("@item", "Capture matching output or event data"), value: "capture-output" },
         { label: KI18n.i18nc("@item", "Send text to terminal input"), value: "send-text" },
         { label: KI18n.i18nc("@item", "Run command in matching pane"), value: "run-command" },
+        { label: KI18n.i18nc("@item", "Run coprocess"), value: "run-coprocess" },
+        { label: KI18n.i18nc("@item", "Run silent coprocess"), value: "run-silent-coprocess" },
         { label: KI18n.i18nc("@item", "Inject bytes into terminal input"), value: "inject-data" },
         { label: KI18n.i18nc("@item", "Prepare text for reviewed insertion"), value: "review-send-text" },
         { label: KI18n.i18nc("@item", "Make matched text a link"), value: "make-hyperlink" },
@@ -954,6 +956,9 @@ Controls.Dialog {
                 } else if (currentValue === "run-command") {
                     actionValue.clear();
                     variableNameField.clear();
+                } else if (currentValue === "run-coprocess" || currentValue === "run-silent-coprocess") {
+                    actionValue.clear();
+                    variableNameField.clear();
                 } else if (currentValue !== "set-variable") {
                     variableNameField.clear();
                 }
@@ -1030,6 +1035,8 @@ Controls.Dialog {
                 : actionMode.currentValue === "review-send-text" ? KI18n.i18nc("@info:placeholder", "Text template; it will be shown for review before insertion")
                 : actionMode.currentValue === "send-text" ? KI18n.i18nc("@info:placeholder", "Text template; inserted without submitting the command")
                 : actionMode.currentValue === "run-command" ? KI18n.i18nc("@info:placeholder", "Command template to submit to the matching pane")
+                : actionMode.currentValue === "run-coprocess" || actionMode.currentValue === "run-silent-coprocess"
+                    ? KI18n.i18nc("@info:placeholder", "Local program and arguments, such as tr a-z A-Z; captures use {0}–{9}")
                 : actionMode.currentValue === "inject-data" ? KI18n.i18nc("@info:placeholder", "Byte template with escapes, such as \\x1b[31m\\x1b[0m\\n")
                 : KI18n.i18nc("@info:placeholder", "Variable value template")
             Accessible.name: placeholderText
@@ -1045,6 +1052,27 @@ Controls.Dialog {
             visible: actionMode.currentValue === "run-command"
             wrapMode: Text.WordWrap
             text: KI18n.i18nc("@info", "Runs automatically when this watch matches. kwiNG appends Enter in the exact matching pane; keep the command and any capture substitutions scoped to work you intend to run.")
+        }
+        Controls.Label {
+            Layout.fillWidth: true
+            visible: actionMode.currentValue === "run-coprocess" || actionMode.currentValue === "run-silent-coprocess"
+            wrapMode: Text.WordWrap
+            text: actionMode.currentValue === "run-silent-coprocess"
+                ? KI18n.i18nc("@info", "Starts one local program for this pane. Incoming terminal bytes go to its stdin and its stdout is sent to this pane through normal input safeguards. Silent mode hides incoming bytes from the terminal until the process exits; capture values are inserted into one argument without shell evaluation.")
+                : KI18n.i18nc("@info", "Starts one local program for this pane. Incoming terminal bytes go to its stdin and its stdout is sent to this pane through normal input safeguards. Capture values are inserted into one argument without shell evaluation.")
+        }
+        RowLayout {
+            Layout.fillWidth: true
+            visible: !!dialog.target?.outputWatchCoprocessRunning
+            Controls.Label {
+                Layout.fillWidth: true
+                text: KI18n.i18nc("@info", "A coprocess is active for this pane.")
+            }
+            Controls.Button {
+                objectName: "stopOutputWatchCoprocess"
+                text: KI18n.i18nc("@action", "Stop coprocess")
+                onClicked: dialog.target?.stopOutputWatchCoprocess()
+            }
         }
         Controls.Label {
             Layout.fillWidth: true

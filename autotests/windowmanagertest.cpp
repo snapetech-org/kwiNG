@@ -234,6 +234,7 @@ private Q_SLOTS:
     void workspaceLivePanePreview();
     void workspaceSetLiveSwitch();
     void workspaceSetCrashRecovery();
+    void outputWatchCoprocessLifecycle();
     void privatePaneAutomation();
     void attentionHistoryPrivacyAndNavigation();
     void commandDraftSnippetSearch();
@@ -1300,7 +1301,7 @@ void WindowManagerTest::workflowDialogs()
         if(item.first==QLatin1String("outputWatchesAction")){
             auto *watchAction=dialog->findChild<QObject *>(QStringLiteral("outputWatchAction"));
             QVERIFY(watchAction);
-            QCOMPARE(watchAction->property("count").toInt(),29);
+            QCOMPARE(watchAction->property("count").toInt(),31);
             auto *paneSetting=window->findChild<QObject *>(QStringLiteral("outputWatchPaneSetting"));
             auto *paneSettingState=window->findChild<QObject *>(QStringLiteral("outputWatchPaneSettingState"));
             QVERIFY(paneSetting);
@@ -1328,6 +1329,7 @@ void WindowManagerTest::workflowDialogs()
             QVERIFY(dialog->findChild<QObject *>(QStringLiteral("outputWatchPreparedTextView")));
             QVERIFY(dialog->findChild<QObject *>(QStringLiteral("outputWatchReviewedText")));
             QVERIFY(dialog->findChild<QObject *>(QStringLiteral("outputWatchReviewedTextConfirmation")));
+            QVERIFY(dialog->findChild<QObject *>(QStringLiteral("stopOutputWatchCoprocess")));
             QVERIFY(dialog->findChild<QObject *>(QStringLiteral("outputWatchClearTabColor")));
             QVERIFY(dialog->findChild<QObject *>(QStringLiteral("outputWatchClearHighlights")));
             QVERIFY(dialog->findChild<QObject *>(QStringLiteral("outputWatchClearLinks")));
@@ -2417,6 +2419,54 @@ void WindowManagerTest::privatePaneAutomation()
     privateSession->setPrivatePane(false);
     QCOMPARE(fixture.manager.describeSessions().size(), 2);
     QVERIFY(fixture.manager.focusSession(privateSession->id()));
+}
+
+void WindowManagerTest::outputWatchCoprocessLifecycle()
+{
+    Windows fixture;
+    auto *window = fixture.open();
+    QVERIFY(window);
+    auto *session = fixture.manager.sessions(window)->currentSession();
+    QVERIFY(session);
+    QVERIFY(session->validOutputWatchAction(QStringLiteral("run-coprocess"),
+        QStringLiteral("sed -n '/^REMOTE:{1}$/s/^REMOTE:/LOCAL:/p'"), {}));
+    QVERIFY(session->validOutputWatchAction(QStringLiteral("run-silent-coprocess"),
+        QStringLiteral("sed -n 's/^SOURCE:/REPLY:/p'"), {}));
+    QVERIFY(!session->validOutputWatchAction(QStringLiteral("run-coprocess"), QString{}, {}));
+    QVERIFY(!session->validOutputWatchAction(QStringLiteral("run-coprocess"), QStringLiteral("sed {x}"), {}));
+    QVERIFY(!session->validOutputWatchAction(QStringLiteral("run-coprocess"), QStringLiteral("{1} --worker"), {}));
+
+    QSignalSpy rawOutput(session, &Session::outputChunkReceived);
+    QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Start regular coprocess"),
+        QStringLiteral("BEGIN-COPROCESS-(.+)"), false, QStringLiteral("run-coprocess"),
+        QStringLiteral("sed -n '/^REMOTE:{1}$/s/^REMOTE:/LOCAL:/p'"), {}, false));
+    session->feed("BEGIN-COPROCESS-alpha beta\r\n");
+    QTRY_VERIFY_WITH_TIMEOUT(session->outputWatchCoprocessRunning(), 5000);
+    QVERIFY(session->sendInteractiveInput("REMOTE:alpha beta\n"));
+    const auto rawContains = [&rawOutput](const QByteArray &needle) {
+        for (const auto &row : rawOutput) {
+            if (!row.isEmpty() && row.constFirst().toByteArray().contains(needle)) return true;
+        }
+        return false;
+    };
+    QTRY_VERIFY_WITH_TIMEOUT(rawContains("LOCAL:alpha beta"), 5000);
+    QVERIFY(session->stopOutputWatchCoprocess());
+    QTRY_VERIFY_WITH_TIMEOUT(!session->outputWatchCoprocessRunning(), 5000);
+
+    QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Start silent coprocess"),
+        QStringLiteral("BEGIN-SILENT"), false, QStringLiteral("run-silent-coprocess"),
+        QStringLiteral("sed -n 's/^SOURCE:/REPLY:/p'"), {}, false));
+    session->feed("BEGIN-SILENT\r\n");
+    QTRY_VERIFY_WITH_TIMEOUT(session->outputWatchCoprocessRunning() && session->terminalOutputSuppressed(), 5000);
+    rawOutput.clear();
+    session->feed("SOURCE:beta\r\n");
+    QTRY_VERIFY_WITH_TIMEOUT(rawContains("REPLY:beta"), 5000);
+    bool complete = false;
+    QVERIFY(!session->recentHistorySample(complete).contains(QStringLiteral("SOURCE:beta")));
+
+    session->setPrivatePane(true);
+    QTRY_VERIFY_WITH_TIMEOUT(!session->outputWatchCoprocessRunning(), 5000);
+    QVERIFY(!session->terminalOutputSuppressed());
 }
 
 void WindowManagerTest::terminalShortcutPriority()

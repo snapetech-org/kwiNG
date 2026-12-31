@@ -22,6 +22,8 @@
 
 Q_MOC_INCLUDE("settings/TerminalSettings.h")
 
+class QProcess;
+
 namespace Kwi
 {
 class TerminalSettings;
@@ -73,6 +75,7 @@ class TerminalSession final : public Session
     Q_PROPERTY(bool recording READ recording NOTIFY recordingChanged)
     Q_PROPERTY(bool recordingPaused READ recordingPaused NOTIFY recordingChanged)
     Q_PROPERTY(QString recordingStatus READ recordingStatus NOTIFY recordingChanged)
+    Q_PROPERTY(bool outputWatchCoprocessRunning READ outputWatchCoprocessRunning NOTIFY outputWatchCoprocessChanged)
 
 public:
     Q_INVOKABLE QString bellLocation() const;
@@ -81,6 +84,8 @@ public:
     [[nodiscard]] bool recording() const { return m_recording != nullptr; }
     [[nodiscard]] bool recordingPaused() const { return m_recordingPaused; }
     [[nodiscard]] QString recordingStatus() const { return m_recordingStatus; }
+    [[nodiscard]] bool outputWatchCoprocessRunning() const { return m_outputWatchCoprocess != nullptr; }
+    Q_INVOKABLE bool stopOutputWatchCoprocess();
     Q_INVOKABLE bool startRecording();
     Q_INVOKABLE bool startTimestampedLog(bool confirmed);
     Q_INVOKABLE bool startRotatingLog(int segments,bool confirmed);
@@ -232,6 +237,7 @@ Q_SIGNALS:
     void outputWatchUserVariablesChanged();
     void outputWatchCapturesChanged();
     void outputWatchDraftsChanged();
+    void outputWatchCoprocessChanged();
     void outputWatchTabColorRequested(const QString &color);
     void outputWatchTabColorResetRequested();
     void outputWatchCredentialVaultRequested(const QString &label);
@@ -260,6 +266,9 @@ private:
     void reportOutputWatchUserHost(const QString &value);
     void captureOutputWatchLine(const QString &ruleName, const QByteArray &line,
         const QString &annotation = {}, const QString &matchedText = {});
+    bool startOutputWatchCoprocess(const QString &command, const QStringList &captures, bool silent);
+    void finishOutputWatchCoprocess();
+    void forwardOutputWatchCoprocessOutput();
     bool addOutputWatchMark(const QString &name, const QString &note, bool stopScrolling);
     bool createNamedMark(const QString &name, const QString &note, bool activeCursor);
     void clearOutputWatchEffects();
@@ -282,6 +291,9 @@ private:
     QVariantMap m_outputWatchUserVariables;
     QVariantList m_outputWatchCaptures;
     QVariantList m_outputWatchDrafts;
+    QProcess *m_outputWatchCoprocess{};
+    bool m_outputWatchCoprocessSilent{};
+    bool m_outputWatchCoprocessStopping{};
     bool m_suppressOutputWatchBell{};
     QString m_lastForegroundCommandName;
     QString m_lastSshHostName;
