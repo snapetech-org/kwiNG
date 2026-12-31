@@ -70,8 +70,9 @@ gateway itself does not provide user accounts or a persistent identity store.
 
 Protocol-v2 browser sessions can list remote directories, create folders,
 delete reviewed empty folders, and upload or download one file at a time. File
-transfers use 32 KiB WebSocket chunks and are capped at 64 MiB per file. Uploads
-are staged in gateway-owned temporary directories with private Unix permissions;
+transfers use 32 KiB WebSocket chunks, show byte progress in the browser, and
+are capped at 64 MiB per file. Uploads are staged in gateway-owned temporary
+directories with private Unix permissions;
 the staging files are removed when the operation finishes or the session exits.
 Existing SSH transport checks still apply, including host-key pinning and
 remote symlink restrictions. Protocol-v1 clients continue to get terminal

@@ -236,8 +236,9 @@ use a gateway you operate and trust. The browser requires HTTPS for the ticket
 request and WSS for the terminal stream. The gateway must use TLS, explicit
 browser-origin and SSH-target allowlists, and a strong access token. Protocol-v2
 gateway sessions also expose the remote SFTP browser, including reviewed
-single-file upload and download capped at 64 MiB per file. The gateway stages
-browser uploads in private temporary files before forwarding them over SSH.
+single-file upload and download capped at 64 MiB per file, with byte progress
+shown during browser transfers. The gateway stages browser uploads in private
+temporary files before forwarding them over SSH.
 
 The other build entry points are:
 

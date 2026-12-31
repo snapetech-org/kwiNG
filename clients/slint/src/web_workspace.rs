@@ -771,7 +771,7 @@ fn receive_remote_files_message(
                     chunks: Vec::new(),
                 });
                 tab.remote_files_status =
-                    "Receiving the remote file through the secure gateway…".to_owned();
+                    format!("Receiving the remote file: 0 of {} bytes.", message.size);
             }
             Some(tab.remote_files_status.clone())
         }
@@ -796,10 +796,21 @@ fn receive_remote_files_message(
                     return Some(tab.remote_files_status.clone());
                 }
             };
+            let previous_total = download.total;
             download.total += bytes.len() as u64;
             download.next_index = download.next_index.saturating_add(1);
             download.chunks.push(bytes);
-            None
+            if download.total == download.size
+                || download.total / (1024 * 1024) > previous_total / (1024 * 1024)
+            {
+                tab.remote_files_status = format!(
+                    "Receiving the remote file: {} of {} bytes.",
+                    download.total, download.size
+                );
+                Some(tab.remote_files_status.clone())
+            } else {
+                None
+            }
         }
         "download-complete" => {
             let Some(download) = tab.remote_download.take() else {
@@ -975,9 +986,18 @@ fn open_browser_upload_picker(
     Ok(())
 }
 
-async fn send_browser_upload_chunks(socket: WebSocket, id: u64, file: File) -> Result<(), String> {
+async fn send_browser_upload_chunks<F>(
+    socket: WebSocket,
+    id: u64,
+    file: File,
+    mut report_progress: F,
+) -> Result<(), String>
+where
+    F: FnMut(u64, u64),
+{
     let size = file.size();
     let mut offset = 0.0;
+    let mut reported_megabyte = 0.0;
     while offset < size {
         let end = (offset + 32.0 * 1024.0).min(size);
         let blob = file
@@ -998,6 +1018,13 @@ async fn send_browser_upload_chunks(socket: WebSocket, id: u64, file: File) -> R
             .map_err(|_| "The browser upload could not reach the gateway.".to_owned())?;
         offset = end;
         wait_for_websocket_capacity(&socket).await?;
+        if offset == size || offset - reported_megabyte >= 1024.0 * 1024.0 {
+            report_progress(offset as u64, size as u64);
+            reported_megabyte = offset;
+        }
+    }
+    if size == 0.0 {
+        report_progress(0, 0);
     }
     socket
         .send_with_str(&serde_json::json!({ "type": "remote-upload-finish", "id": id }).to_string())
@@ -1275,7 +1302,37 @@ pub fn run(window: &MainWindow) -> slint::Timer {
             let weak_window = remote_transfer_window.clone();
             let active_id = tab_ref.borrow().id;
             spawn_local(async move {
-                if let Err(error) = send_browser_upload_chunks(socket.clone(), id, file).await {
+                let progress_tab = weak_tab.clone();
+                let progress_workspace = weak_workspace.clone();
+                let progress_window = weak_window.clone();
+                if let Err(error) =
+                    send_browser_upload_chunks(socket.clone(), id, file, move |completed, total| {
+                        let status = if total == 0 {
+                            "Uploading an empty file through the secure gateway…".to_owned()
+                        } else {
+                            format!(
+                                "Uploading through the secure gateway: {} of {} bytes.",
+                                completed, total
+                            )
+                        };
+                        let Some(tab_ref) = progress_tab.upgrade() else {
+                            return;
+                        };
+                        let mut tab = tab_ref.borrow_mut();
+                        if tab.remote_files_pending_id != Some(id) {
+                            return;
+                        }
+                        tab.remote_files_status = status;
+                        if progress_workspace
+                            .upgrade()
+                            .is_some_and(|workspace| workspace.borrow().active_id() == active_id)
+                            && let Some(window) = progress_window.upgrade()
+                        {
+                            sync_remote_file_panel(&window, &tab);
+                        }
+                    })
+                    .await
+                {
                     let _ = socket.send_with_str(
                         &serde_json::json!({ "type": "remote-upload-cancel", "id": id })
                             .to_string(),
