@@ -315,6 +315,7 @@ binary data and never follow symbolic links. **Save changes** stages a remote
 temporary file and replaces the reviewed regular file with the SFTP
 `posix-rename` extension. The gateway stages browser uploads in private
 temporary files before forwarding them over SSH.
+The remote file browser can also rename a file or folder within its current parent. Each rename is reviewed, rejects path separators, rechecks the source type, and refuses a destination name that already exists.
 
 The other build entry points are:
 

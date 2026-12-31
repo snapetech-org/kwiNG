@@ -110,6 +110,16 @@ pub trait SessionTransport: Send {
             "remote directory creation is unavailable for this session"
         ))
     }
+    fn rename_remote_entry(
+        &mut self,
+        _path: String,
+        _name: String,
+        _is_directory: bool,
+    ) -> Result<()> {
+        Err(anyhow::anyhow!(
+            "remote file renaming is unavailable for this session"
+        ))
+    }
     fn delete_remote_entry(&mut self, _path: String, _is_directory: bool) -> Result<()> {
         Err(anyhow::anyhow!(
             "remote file deletion is unavailable for this session"
@@ -1284,6 +1294,11 @@ mod ssh {
             parent: String,
             name: String,
         },
+        RenameRemoteEntry {
+            path: String,
+            name: String,
+            is_directory: bool,
+        },
         DeleteRemoteEntry {
             path: String,
             is_directory: bool,
@@ -1315,6 +1330,11 @@ mod ssh {
         CreateDirectory {
             parent: String,
             name: String,
+        },
+        RenameEntry {
+            path: String,
+            name: String,
+            is_directory: bool,
         },
         DeleteEntry {
             path: String,
@@ -1742,6 +1762,26 @@ mod ssh {
             }
             self.commands
                 .try_send(Command::CreateRemoteDirectory { parent, name })
+                .map_err(|error| {
+                    anyhow::anyhow!("remote file request queue is unavailable: {error}")
+                })
+        }
+
+        fn rename_remote_entry(
+            &mut self,
+            path: String,
+            name: String,
+            is_directory: bool,
+        ) -> Result<()> {
+            if self.state() != TransportState::Running {
+                bail!("SSH session is not ready for remote file browsing");
+            }
+            self.commands
+                .try_send(Command::RenameRemoteEntry {
+                    path,
+                    name,
+                    is_directory,
+                })
                 .map_err(|error| {
                     anyhow::anyhow!("remote file request queue is unavailable: {error}")
                 })
@@ -2455,6 +2495,24 @@ mod ssh {
                                 Err(error) => { let _ = remote_output.try_send(Err(error.to_string())); }
                             }
                         }
+                        Some(Command::RenameRemoteEntry { path, name, is_directory }) => {
+                            match ensure_sftp_browser(
+                                &session,
+                                &mut sftp_commands,
+                                remote_output.clone(),
+                                remote_progress.clone(),
+                            )
+                            .await {
+                                Ok(()) => {
+                                    if let Some(sender) = &sftp_commands
+                                        && let Err(error) = sender.try_send(SftpCommand::RenameEntry { path, name, is_directory })
+                                    {
+                                        let _ = remote_output.try_send(Err(format!("Remote file request was not queued: {error}")));
+                                    }
+                                }
+                                Err(error) => { let _ = remote_output.try_send(Err(error.to_string())); }
+                            }
+                        }
                         Some(Command::DeleteRemoteEntry { path, is_directory }) => {
                             match ensure_sftp_browser(
                                 &session,
@@ -2698,6 +2756,11 @@ mod ssh {
                 SftpCommand::CreateDirectory { parent, name } => {
                     create_remote_directory(&sftp, &parent, &name).await
                 }
+                SftpCommand::RenameEntry {
+                    path,
+                    name,
+                    is_directory,
+                } => rename_remote_entry(&sftp, &path, &name, is_directory).await,
                 SftpCommand::DeleteEntry { path, is_directory } => {
                     delete_remote_entry(&sftp, &path, is_directory).await
                 }
@@ -2969,6 +3032,57 @@ mod ssh {
             .map_err(|error| format!("Could not create remote folder: {error}"))?;
         let mut listing = list_remote_directory(sftp, &parent).await?;
         listing.notice = Some("Remote folder created.".to_owned());
+        Ok(listing)
+    }
+
+    async fn rename_remote_entry(
+        sftp: &SftpSession,
+        path: &str,
+        name: &str,
+        expected_directory: bool,
+    ) -> Result<RemoteDirectoryListing, String> {
+        let path = crate::remote_files::validate_renamable_path(path).map_err(str::to_owned)?;
+        let name = crate::remote_files::validate_new_entry_name(name).map_err(str::to_owned)?;
+        let metadata = sftp
+            .symlink_metadata(path)
+            .await
+            .map_err(|error| format!("Could not recheck the reviewed remote entry: {error}"))?;
+        let actual_directory = metadata.file_type().is_dir();
+        if actual_directory != expected_directory {
+            return Err(
+                "The remote entry changed type. Review it again before renaming.".to_owned(),
+            );
+        }
+        let parent = crate::remote_files::parent_directory(path);
+        let parent = sftp
+            .canonicalize(parent)
+            .await
+            .map_err(|error| format!("Could not resolve remote parent directory: {error}"))?
+            .to_string();
+        let destination =
+            crate::remote_files::entry_from_wire(&parent, name, actual_directory, None)
+                .ok_or_else(|| {
+                    "The new remote file name or path is too long or invalid.".to_owned()
+                })?;
+        match sftp.symlink_metadata(destination.path.as_str()).await {
+            Ok(_) => {
+                return Err("A remote item already uses that name. Choose another name.".to_owned());
+            }
+            Err(russh_sftp::client::error::Error::Status(status))
+                if status.status_code == russh_sftp::protocol::StatusCode::NoSuchFile => {}
+            Err(error) => {
+                return Err(format!("Could not check the new remote name: {error}"));
+            }
+        }
+        sftp.rename(path, destination.path.as_str())
+            .await
+            .map_err(|error| format!("Could not rename the remote item: {error}"))?;
+        let mut listing = list_remote_directory(sftp, &parent).await?;
+        listing.notice = Some(if actual_directory {
+            "Remote folder renamed.".to_owned()
+        } else {
+            "Remote file renamed.".to_owned()
+        });
         Ok(listing)
     }
 
@@ -3779,6 +3893,7 @@ mod ssh {
                                             | Command::Resize(_, _)
                                             | Command::BrowseRemote(_)
                                             | Command::CreateRemoteDirectory { .. }
+                                            | Command::RenameRemoteEntry { .. }
                                             | Command::DeleteRemoteEntry { .. }
                                             | Command::UploadRemoteFile { .. }
                                             | Command::DownloadRemoteFile { .. }

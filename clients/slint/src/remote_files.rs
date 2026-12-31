@@ -46,18 +46,24 @@ pub(crate) fn decode_text_preview(bytes: &[u8]) -> Result<String, &'static str> 
     Ok(text.to_owned())
 }
 
-pub(crate) fn validate_new_directory_name(name: &str) -> Result<&str, &'static str> {
+pub(crate) fn validate_new_entry_name(name: &str) -> Result<&str, &'static str> {
     let name = name.trim();
     if name.is_empty() || name == "." || name == ".." {
-        return Err("Enter a remote folder name.");
+        return Err("Enter a remote file or folder name.");
     }
     if name.len() > 255 {
-        return Err("Remote folder names are limited to 255 bytes.");
+        return Err("Remote file and folder names are limited to 255 bytes.");
     }
     if name.chars().any(char::is_control) || name.contains('/') || name.contains('\\') {
-        return Err("Remote folder names cannot contain path separators or control characters.");
+        return Err(
+            "Remote file and folder names cannot contain path separators or control characters.",
+        );
     }
     Ok(name)
+}
+
+pub(crate) fn validate_new_directory_name(name: &str) -> Result<&str, &'static str> {
+    validate_new_entry_name(name)
 }
 
 pub(crate) fn validate_deletable_path(path: &str) -> Result<&str, &'static str> {
@@ -73,6 +79,19 @@ pub(crate) fn validate_deletable_path(path: &str) -> Result<&str, &'static str> 
     Ok(path)
 }
 
+pub(crate) fn validate_renamable_path(path: &str) -> Result<&str, &'static str> {
+    let path = validate_requested_path(path)?;
+    if path == "."
+        || path == "/"
+        || path
+            .split('/')
+            .any(|component| component == "." || component == "..")
+    {
+        return Err("The remote root cannot be renamed.");
+    }
+    Ok(path)
+}
+
 pub(crate) fn parent_directory(path: &str) -> &str {
     let absolute = path.starts_with('/');
     let path = path.trim_end_matches('/');
@@ -82,6 +101,19 @@ pub(crate) fn parent_directory(path: &str) -> &str {
     path.rsplit_once('/')
         .map(|(parent, _)| if parent.is_empty() { "/" } else { parent })
         .unwrap_or(".")
+}
+
+pub(crate) fn renamed_entry_path(
+    path: &str,
+    name: &str,
+    is_directory: bool,
+) -> Result<String, &'static str> {
+    let path = validate_renamable_path(path)?;
+    let name = validate_new_entry_name(name)?;
+    let parent = parent_directory(path);
+    entry_from_wire(parent, name, is_directory, None)
+        .map(|entry| entry.path.to_string())
+        .ok_or("The new remote file name or path is too long or invalid.")
 }
 
 pub(crate) fn entry_from_wire(
@@ -125,8 +157,9 @@ pub(crate) fn entry_from_wire(
 mod tests {
     use super::{
         MAX_REMOTE_TEXT_PREVIEW_BYTES, MAX_REMOTE_TRANSFER_BYTES, decode_text_preview,
-        entry_from_wire, parent_directory, validate_deletable_path, validate_new_directory_name,
-        validate_requested_path, validate_transfer_size,
+        entry_from_wire, parent_directory, renamed_entry_path, validate_deletable_path,
+        validate_new_directory_name, validate_new_entry_name, validate_requested_path,
+        validate_transfer_size,
     };
 
     #[test]
@@ -164,6 +197,7 @@ mod tests {
     #[test]
     fn new_directory_names_cannot_escape_the_reviewed_parent() {
         assert_eq!(validate_new_directory_name(" build "), Ok("build"));
+        assert_eq!(validate_new_entry_name(" renamed.txt "), Ok("renamed.txt"));
         for invalid in [
             "",
             ".",
@@ -175,6 +209,27 @@ mod tests {
             assert!(validate_new_directory_name(invalid).is_err());
         }
         assert!(validate_new_directory_name(&"x".repeat(256)).is_err());
+    }
+
+    #[test]
+    fn renamed_remote_paths_stay_in_the_reviewed_parent() {
+        assert_eq!(
+            renamed_entry_path("/srv/file.txt", "renamed.txt", false),
+            Ok("/srv/renamed.txt".to_owned())
+        );
+        assert_eq!(
+            renamed_entry_path("/", "folder", true),
+            Err("The remote root cannot be renamed.")
+        );
+        for name in ["", ".", "..", "nested/file", "nested\\file", "bad\nname"] {
+            assert!(
+                renamed_entry_path("/srv/file.txt", name, false).is_err(),
+                "{name:?}"
+            );
+        }
+        assert!(renamed_entry_path("/srv/file.txt", &"x".repeat(256), false).is_err());
+        assert!(renamed_entry_path("/srv/file.txt", &"x".repeat(4090), false).is_err());
+        assert!(renamed_entry_path("/srv/../outside", "new", false).is_err());
     }
 
     #[test]

@@ -402,6 +402,7 @@ async fn handle_socket(mut socket: WebSocket, state: GatewayState, _permit: Owne
         authentication,
         None,
         None,
+        true,
         request.rows.clamp(1, 100),
         request.columns.clamp(2, 240),
     ) {
@@ -808,6 +809,27 @@ async fn handle_remote_control(
             };
             transport
                 .create_remote_directory(parent.to_owned(), name.to_owned())
+                .map(|()| PendingRemoteKind::Listing)
+        }
+        "remote-rename" => {
+            let (Some(path), Some(name), Some(is_directory)) = (
+                control.path.as_deref(),
+                control.name.as_deref(),
+                control.is_directory,
+            ) else {
+                return send_remote_error(socket, id, "Choose one remote item and a new name.")
+                    .await;
+            };
+            let path = match validate_remote_delete_path(path) {
+                Ok(path) => path,
+                Err(error) => return send_remote_error(socket, id, error).await,
+            };
+            let name = match validate_remote_name(name) {
+                Ok(name) => name,
+                Err(error) => return send_remote_error(socket, id, error).await,
+            };
+            transport
+                .rename_remote_entry(path.to_owned(), name.to_owned(), is_directory)
                 .map(|()| PendingRemoteKind::Listing)
         }
         "remote-delete" => {
@@ -1550,6 +1572,41 @@ mod tests {
             })
         }
 
+        async fn fstat(
+            &mut self,
+            id: u32,
+            handle: russh_sftp::protocol::SftpHandle,
+        ) -> Result<russh_sftp::protocol::Attrs, Self::Error> {
+            let file = self.files.get(&handle).ok_or(Self::Error::Failure)?;
+            let metadata = file.metadata().map_err(|_| Self::Error::Failure)?;
+            Ok(russh_sftp::protocol::Attrs {
+                id,
+                attrs: russh_sftp::protocol::FileAttributes::from(&metadata),
+            })
+        }
+
+        async fn fsetstat(
+            &mut self,
+            id: u32,
+            handle: russh_sftp::protocol::SftpHandle,
+            attrs: russh_sftp::protocol::FileAttributes,
+        ) -> Result<russh_sftp::protocol::Status, Self::Error> {
+            let file = self.files.get(&handle).ok_or(Self::Error::Failure)?;
+            if let Some(permissions) = attrs.permissions {
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::PermissionsExt;
+                    file.set_permissions(std::fs::Permissions::from_mode(permissions))
+                        .map_err(|_| Self::Error::Failure)?;
+                }
+                #[cfg(not(unix))]
+                {
+                    let _ = permissions;
+                }
+            }
+            Ok(test_sftp_status(id))
+        }
+
         async fn lstat(
             &mut self,
             id: u32,
@@ -1827,6 +1884,30 @@ mod tests {
                 && (expected_state != "listing" || value["final"] == true)
             {
                 return value;
+            }
+        }
+    }
+
+    async fn wait_for_remote_error(
+        socket: &mut tokio_tungstenite::WebSocketStream<
+            tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>,
+        >,
+        id: u64,
+    ) -> String {
+        loop {
+            let message = tokio::time::timeout(Duration::from_secs(5), socket.next())
+                .await
+                .expect("gateway remote-file operation timed out")
+                .expect("gateway closed during remote-file operation")
+                .expect("gateway WebSocket failed during remote-file operation");
+            let WsMessage::Text(text) = message else {
+                continue;
+            };
+            let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) else {
+                continue;
+            };
+            if value["type"] == "remote-files" && value["id"] == id && value["state"] == "error" {
+                return value["message"].as_str().unwrap_or_default().to_owned();
             }
         }
     }
@@ -2307,6 +2388,118 @@ mod tests {
             edited_text.as_bytes()
         );
         wait_for_remote_state(&mut socket, 3, "download-complete").await;
+
+        std::fs::write(root.join("occupied.txt"), b"preserve this file").unwrap();
+        socket
+            .send(WsMessage::Text(
+                serde_json::json!({
+                    "type": "remote-rename",
+                    "id": 6,
+                    "path": "/browser.txt",
+                    "name": "renamed.txt",
+                    "is_directory": false
+                })
+                .to_string()
+                .into(),
+            ))
+            .await
+            .unwrap();
+        let renamed = wait_for_remote_state(&mut socket, 6, "listing").await;
+        assert!(
+            renamed["entries"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|entry| entry["name"] == "renamed.txt")
+        );
+        assert!(!root.join("browser.txt").exists());
+        assert_eq!(
+            std::fs::read_to_string(root.join("renamed.txt")).unwrap(),
+            edited_text
+        );
+
+        socket
+            .send(WsMessage::Text(
+                serde_json::json!({
+                    "type": "remote-rename",
+                    "id": 7,
+                    "path": "/renamed.txt",
+                    "name": "occupied.txt",
+                    "is_directory": false
+                })
+                .to_string()
+                .into(),
+            ))
+            .await
+            .unwrap();
+        assert!(
+            wait_for_remote_error(&mut socket, 7)
+                .await
+                .contains("already uses that name")
+        );
+        assert_eq!(
+            std::fs::read_to_string(root.join("occupied.txt")).unwrap(),
+            "preserve this file"
+        );
+        assert_eq!(
+            std::fs::read_to_string(root.join("renamed.txt")).unwrap(),
+            edited_text
+        );
+
+        std::fs::create_dir_all(root.join("old-folder/nested")).unwrap();
+        std::fs::write(root.join("old-folder/nested/keep.txt"), b"folder contents").unwrap();
+        socket
+            .send(WsMessage::Text(
+                serde_json::json!({
+                    "type": "remote-rename",
+                    "id": 8,
+                    "path": "/old-folder",
+                    "name": "renamed-folder",
+                    "is_directory": true
+                })
+                .to_string()
+                .into(),
+            ))
+            .await
+            .unwrap();
+        let renamed_folder = wait_for_remote_state(&mut socket, 8, "listing").await;
+        assert!(
+            renamed_folder["entries"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|entry| {
+                    entry["name"] == "renamed-folder" && entry["is_directory"] == true
+                })
+        );
+        assert!(!root.join("old-folder").exists());
+        assert_eq!(
+            std::fs::read(root.join("renamed-folder/nested/keep.txt")).unwrap(),
+            b"folder contents"
+        );
+
+        std::fs::create_dir(root.join("occupied-folder")).unwrap();
+        socket
+            .send(WsMessage::Text(
+                serde_json::json!({
+                    "type": "remote-rename",
+                    "id": 9,
+                    "path": "/renamed-folder",
+                    "name": "occupied-folder",
+                    "is_directory": true
+                })
+                .to_string()
+                .into(),
+            ))
+            .await
+            .unwrap();
+        assert!(
+            wait_for_remote_error(&mut socket, 9)
+                .await
+                .contains("already uses that name")
+        );
+        assert!(root.join("renamed-folder/nested/keep.txt").exists());
+        assert!(root.join("occupied-folder").is_dir());
 
         let _ = socket
             .send(WsMessage::Text(r#"{"type":"close"}"#.into()))

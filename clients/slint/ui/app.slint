@@ -667,6 +667,10 @@ export component MainWindow inherits Window {
     in-out property <[RemoteFileEntry]> remote-files-entries: [];
     in-out property <string> remote-files-new-directory-name: "";
     in-out property <bool> remote-files-operation-pending: false;
+    in-out property <bool> remote-files-rename-review-visible: false;
+    in-out property <string> remote-files-rename-path: "";
+    in-out property <string> remote-files-rename-name: "";
+    in-out property <bool> remote-files-rename-is-directory: false;
     in-out property <bool> remote-files-delete-review-visible: false;
     in-out property <string> remote-files-delete-path: "";
     in-out property <bool> remote-files-delete-is-directory: false;
@@ -686,6 +690,7 @@ export component MainWindow inherits Window {
     callback request-remote-files-directory(string);
     callback request-remote-files-parent();
     callback request-remote-files-create-directory(string);
+    callback request-remote-files-rename(string, string, bool);
     callback request-remote-files-delete(string, bool);
     callback request-remote-file-upload();
     callback request-remote-file-download(string, string);
@@ -1236,7 +1241,7 @@ export component MainWindow inherits Window {
     callback cancel-ssh-authentication();
     callback disconnect-session();
     out property <bool> disconnect-review: false;
-    private property <bool> modal-active: root.elevation-visible || root.local-multiplexer-visible || root.settings-visible || root.action-palette-visible || root.command-draft-visible || root.connection-panel-visible || root.telnet-panel-visible || root.mosh-panel-visible || root.sftp-console-panel-visible || root.remote-files-visible || root.remote-files-delete-review-visible || root.remote-files-transfer-review-visible || root.remote-files-transfer-queue-visible || root.remote-files-transfer-queue-discard-review-visible || root.disconnect-review || root.close-tab-review-visible || root.window-close-review-visible || root.terminal-paste-review-visible || root.workspace-recovery-visible || root.review-visible || root.link-review-visible || root.authentication-prompt-visible;
+    private property <bool> modal-active: root.elevation-visible || root.local-multiplexer-visible || root.settings-visible || root.action-palette-visible || root.command-draft-visible || root.connection-panel-visible || root.telnet-panel-visible || root.mosh-panel-visible || root.sftp-console-panel-visible || root.remote-files-visible || root.remote-files-rename-review-visible || root.remote-files-delete-review-visible || root.remote-files-transfer-review-visible || root.remote-files-transfer-queue-visible || root.remote-files-transfer-queue-discard-review-visible || root.disconnect-review || root.close-tab-review-visible || root.window-close-review-visible || root.terminal-paste-review-visible || root.workspace-recovery-visible || root.review-visible || root.link-review-visible || root.authentication-prompt-visible;
 
     changed command-draft-text => {
         if (root.command-draft-visible) { root.review-command-draft(); }
@@ -4846,68 +4851,89 @@ export component MainWindow inherits Window {
                             accessible-label: @tr("No remote entries to show.");
                         }
                         for entry in root.remote-files-entries: Rectangle {
-                            height: 42px;
+                            height: !entry.is_directory && root.remote-file-transfers-supported ? 98px : 68px;
                             border-radius: 4px;
                             border-color: root.border-color;
                             border-width: 1px;
                             background: root.panel-background;
-                            HorizontalLayout {
+                            VerticalLayout {
                                 padding-left: 8px;
                                 padding-right: 8px;
-                                spacing: 8px;
-                                if entry.is_directory: Button {
-                                    horizontal-stretch: 1;
-                                    text: "▸ " + entry.name;
-                                    accessible-id: "remote-files-entry-" + entry.name;
-                                    accessible-label: @tr("Open remote folder, {}", entry.name);
-                                    enabled: !root.remote-files-operation-pending;
-                                    clicked => { root.request-remote-files-directory(entry.path); }
-                                }
-                                if !entry.is_directory: Text {
-                                    horizontal-stretch: 1;
-                                    text: entry.name;
-                                    accessible-id: "remote-files-entry-" + entry.name;
-                                    accessible-label: @tr("Remote file, {}", entry.name);
-                                    color: root.primary-text;
-                                    vertical-alignment: center;
-                                }
-                                Text {
-                                    text: entry.detail;
-                                    color: root.secondary-text;
-                                    font-size: 11px;
-                                    vertical-alignment: center;
-                                }
-                                Button {
-                                    text: @tr("Delete…");
-                                    accessible-id: "remote-files-delete-" + entry.name;
-                                    accessible-label: @tr("Review deletion of remote item, {}", entry.name);
-                                    enabled: !root.remote-files-operation-pending;
-                                    clicked => {
-                                        root.remote-files-delete-path = entry.path;
-                                        root.remote-files-delete-is-directory = entry.is_directory;
-                                        root.remote-files-delete-review-visible = true;
+                                spacing: 2px;
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    if entry.is_directory: Button {
+                                        horizontal-stretch: 1;
+                                        text: "▸ " + entry.name;
+                                        accessible-id: "remote-files-entry-" + entry.name;
+                                        accessible-label: @tr("Open remote folder, {}", entry.name);
+                                        enabled: !root.remote-files-operation-pending;
+                                        clicked => { root.request-remote-files-directory(entry.path); }
+                                    }
+                                    if !entry.is_directory: Text {
+                                        horizontal-stretch: 1;
+                                        text: entry.name;
+                                        accessible-id: "remote-files-entry-" + entry.name;
+                                        accessible-label: @tr("Remote file, {}", entry.name);
+                                        color: root.primary-text;
+                                        vertical-alignment: center;
+                                    }
+                                    Text {
+                                        text: entry.detail;
+                                        color: root.secondary-text;
+                                        font-size: 11px;
+                                        vertical-alignment: center;
                                     }
                                 }
-                                if !entry.is_directory && root.remote-file-transfers-supported: Button {
-                                    text: @tr("Preview");
-                                    accessible-id: "remote-files-preview-" + entry.name;
-                                    accessible-label: @tr("Preview remote text file, {}", entry.name);
-                                    enabled: !root.remote-files-operation-pending;
-                                    clicked => { root.preview-remote-file(entry.path); }
+                                HorizontalLayout {
+                                    spacing: 2px;
+                                    Button {
+                                        text: @tr("Rename…");
+                                        accessible-id: "remote-files-rename-" + entry.name;
+                                        accessible-label: @tr("Review rename of remote item, {}", entry.name);
+                                        enabled: !root.remote-files-operation-pending;
+                                        clicked => {
+                                            root.remote-files-rename-path = entry.path;
+                                            root.remote-files-rename-name = entry.name;
+                                            root.remote-files-rename-is-directory = entry.is_directory;
+                                            root.remote-files-rename-review-visible = true;
+                                        }
+                                    }
+                                    Button {
+                                        text: @tr("Delete…");
+                                        accessible-id: "remote-files-delete-" + entry.name;
+                                        accessible-label: @tr("Review deletion of remote item, {}", entry.name);
+                                        enabled: !root.remote-files-operation-pending;
+                                        clicked => {
+                                            root.remote-files-delete-path = entry.path;
+                                            root.remote-files-delete-is-directory = entry.is_directory;
+                                            root.remote-files-delete-review-visible = true;
+                                        }
+                                    }
                                 }
-                                if !entry.is_directory && root.remote-file-transfers-supported: Button {
-                                    text: @tr("Download…");
-                                    accessible-id: "remote-files-download-" + entry.name;
-                                    accessible-label: @tr("Download remote file, {}", entry.name);
-                                    enabled: !root.remote-files-operation-pending;
-                                    clicked => { root.request-remote-file-download(entry.path, entry.name); }
+                                if !entry.is_directory && root.remote-file-transfers-supported: HorizontalLayout {
+                                    spacing: 2px;
+                                    Button {
+                                        text: @tr("Preview");
+                                        accessible-id: "remote-files-preview-" + entry.name;
+                                        accessible-label: @tr("Preview remote text file, {}", entry.name);
+                                        enabled: !root.remote-files-operation-pending;
+                                        clicked => { root.preview-remote-file(entry.path); }
+                                    }
+                                    Button {
+                                        text: @tr("Download…");
+                                        accessible-id: "remote-files-download-" + entry.name;
+                                        accessible-label: @tr("Download remote file, {}", entry.name);
+                                        enabled: !root.remote-files-operation-pending;
+                                        clicked => { root.request-remote-file-download(entry.path, entry.name); }
+                                    }
                                 }
                             }
                         }
                     }
                 }
                 Text {
-                    text: @tr("Remote folder creation and reviewed deletion are supported. Folder deletion requires an empty folder.");
+                    text: @tr("Remote folders and files can be renamed. Existing names are refused. Folder deletion requires an empty folder.");
                     color: root.subtle-text;
                     font-size: 10px;
                 }
@@ -5060,6 +5086,83 @@ export component MainWindow inherits Window {
                             clicked => {
                                 root.remote-files-text-discard-review-visible = false;
                                 root.close-remote-file-preview();
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if root.remote-files-rename-review-visible: FocusScope {
+            enabled: root.remote-files-rename-review-visible;
+            changed visible => {
+                if (self.visible) { remote-files-rename-name-input.focus(); }
+            }
+            key-pressed(event) => {
+                if (event.text == Key.Escape) {
+                    root.remote-files-rename-review-visible = false;
+                    accept
+                } else { reject }
+            }
+            Rectangle {
+                background: root.modal-scrim;
+                TouchArea { clicked => { root.remote-files-rename-review-visible = false; } }
+            }
+            Rectangle {
+                width: min(440px, root.width - 24px);
+                height: min(290px, root.height - 24px);
+                x: (root.width - self.width) / 2;
+                y: (root.height - self.height) / 2;
+                background: root.raised-background;
+                border-color: root.border-color;
+                border-width: 1px;
+                border-radius: 9px;
+                accessible-role: region;
+                accessible-label: @tr("Review remote rename");
+                VerticalLayout {
+                    padding: 16px;
+                    spacing: 9px;
+                    Text {
+                        text: root.remote-files-rename-is-directory ? @tr("Rename remote folder") : @tr("Rename remote file");
+                        color: root.primary-text;
+                        font-weight: 700;
+                    }
+                    Text {
+                        text: root.remote-files-rename-path;
+                        color: root.secondary-text;
+                        wrap: word-wrap;
+                    }
+                    remote-files-rename-name-input := LineEdit {
+                        text <=> root.remote-files-rename-name;
+                        accessible-id: "remote-files-rename-name";
+                        accessible-label: @tr("New name in the same remote folder");
+                        placeholder-text: @tr("New file or folder name");
+                        enabled: !root.remote-files-operation-pending;
+                        accepted => {
+                            if (!root.remote-files-rename-name.is-empty) {
+                                root.remote-files-rename-review-visible = false;
+                                root.request-remote-files-rename(root.remote-files-rename-path, root.remote-files-rename-name, root.remote-files-rename-is-directory);
+                            }
+                        }
+                    }
+                    Text {
+                        text: @tr("The destination stays in this folder. If that name already exists, the rename is refused.");
+                        color: root.secondary-text;
+                        wrap: word-wrap;
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Button {
+                            text: @tr("Cancel");
+                            accessible-id: "remote-files-rename-cancel";
+                            clicked => { root.remote-files-rename-review-visible = false; }
+                        }
+                        Button {
+                            text: @tr("Rename item");
+                            accessible-id: "remote-files-rename-confirm";
+                            enabled: !root.remote-files-operation-pending && !root.remote-files-rename-name.is-empty;
+                            clicked => {
+                                root.remote-files-rename-review-visible = false;
+                                root.request-remote-files-rename(root.remote-files-rename-path, root.remote-files-rename-name, root.remote-files-rename-is-directory);
                             }
                         }
                     }

@@ -757,6 +757,7 @@ fn show_active_tab(window: &MainWindow, tab: &mut BrowserTab) {
     window.set_remote_files_supported(remote_files_supported);
     window.set_remote_file_transfers_supported(remote_files_supported);
     window.set_remote_files_visible(false);
+    window.set_remote_files_rename_review_visible(false);
     window.set_remote_files_path(tab.remote_files_path.clone().into());
     window.set_remote_files_entries(
         Rc::new(slint::VecModel::from(
@@ -2240,6 +2241,50 @@ pub fn run(window: &MainWindow) -> slint::Timer {
         sync_remote_file_panel(&window, &tab);
     });
 
+    let remote_rename_workspace = Rc::clone(&workspace);
+    let remote_rename_window = window.as_weak();
+    window.on_request_remote_files_rename(move |path, name, is_directory| {
+        let Some(window) = remote_rename_window.upgrade() else {
+            return;
+        };
+        let tab_ref = remote_rename_workspace.borrow().active();
+        let mut tab = tab_ref.borrow_mut();
+        let path = match crate::remote_files::validate_renamable_path(path.as_str()) {
+            Ok(path) => path.to_owned(),
+            Err(error) => {
+                tab.remote_files_status = error.to_owned();
+                window.set_remote_files_rename_review_visible(false);
+                sync_remote_file_panel(&window, &tab);
+                return;
+            }
+        };
+        let name = match crate::remote_files::validate_new_entry_name(name.as_str()) {
+            Ok(name) => name.to_owned(),
+            Err(error) => {
+                tab.remote_files_status = error.to_owned();
+                window.set_remote_files_rename_review_visible(false);
+                sync_remote_file_panel(&window, &tab);
+                return;
+            }
+        };
+        if crate::remote_files::renamed_entry_path(path.as_str(), name.as_str(), is_directory)
+            .is_err()
+        {
+            tab.remote_files_status =
+                "The new remote file name or path is too long or invalid.".to_owned();
+        } else if let Err(error) = send_remote_request(
+            &mut tab,
+            "remote-rename",
+            serde_json::json!({ "path": path, "name": name, "is_directory": is_directory }),
+        ) {
+            tab.remote_files_status = error;
+        } else {
+            tab.remote_files_status = "Renaming the reviewed remote item…".to_owned();
+        }
+        window.set_remote_files_rename_review_visible(false);
+        sync_remote_file_panel(&window, &tab);
+    });
+
     let remote_delete_workspace = Rc::clone(&workspace);
     let remote_delete_window = window.as_weak();
     window.on_request_remote_files_delete(move |path, is_directory| {
@@ -2924,6 +2969,7 @@ pub fn run(window: &MainWindow) -> slint::Timer {
             tab.remote_text_preview_visible = false;
             tab.remote_text_preview_content.clear();
             window.set_remote_files_delete_review_visible(false);
+            window.set_remote_files_rename_review_visible(false);
             window.set_remote_files_transfer_review_visible(false);
             window.set_remote_files_transfer_kind("".into());
         }

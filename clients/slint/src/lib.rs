@@ -2509,6 +2509,14 @@ mod accessibility_tests {
                 "Review deletion of remote item, file.txt",
                 "remote-files-delete-file.txt",
             ),
+            (
+                "Review rename of remote item, config",
+                "remote-files-rename-config",
+            ),
+            (
+                "Review rename of remote item, file.txt",
+                "remote-files-rename-file.txt",
+            ),
             ("Create folder", "remote-files-create-directory"),
             ("Upload file…", "remote-files-upload"),
             (
@@ -2529,6 +2537,22 @@ mod accessibility_tests {
             .next()
             .expect("remote file entry");
         assert_eq!(file.accessible_role(), Some(AccessibleRole::Text));
+        window.window().set_size(slint::PhysicalSize::new(320, 640));
+        for label in [
+            "Review rename of remote item, file.txt",
+            "Review deletion of remote item, file.txt",
+            "Preview remote text file, file.txt",
+            "Download remote file, file.txt",
+        ] {
+            let control = ElementHandle::find_by_accessible_label(&window, label)
+                .next()
+                .unwrap_or_else(|| panic!("narrow remote file control {label}"));
+            assert!(
+                control.absolute_position().x >= 0.0
+                    && control.absolute_position().x + control.size().width <= 320.0,
+                "remote file control fits a 320px viewport: {label}",
+            );
+        }
 
         window.set_remote_files_text_preview_path("/srv/file.txt".into());
         window.set_remote_files_text_preview_content("preview contents".into());
@@ -2593,6 +2617,36 @@ mod accessibility_tests {
         }
 
         window.set_remote_files_delete_review_visible(false);
+        window.set_remote_files_rename_path("/srv/file.txt".into());
+        window.set_remote_files_rename_name("renamed.txt".into());
+        window.set_remote_files_rename_is_directory(false);
+        window.set_remote_files_rename_review_visible(true);
+        let rename_review =
+            ElementHandle::find_by_accessible_label(&window, "Review remote rename")
+                .next()
+                .expect("remote rename review");
+        assert_eq!(
+            rename_review.accessible_role(),
+            Some(AccessibleRole::Region)
+        );
+        let rename_name =
+            ElementHandle::find_by_accessible_label(&window, "New name in the same remote folder")
+                .next()
+                .expect("remote rename name input");
+        assert_eq!(
+            rename_name.accessible_id().unwrap().as_str(),
+            "remote-files-rename-name"
+        );
+        for (label, id) in [
+            ("Cancel", "remote-files-rename-cancel"),
+            ("Rename item", "remote-files-rename-confirm"),
+        ] {
+            let control = ElementHandle::find_by_accessible_label(&window, label)
+                .next()
+                .unwrap_or_else(|| panic!("remote rename control {label}"));
+            assert_eq!(control.accessible_id().unwrap().as_str(), id);
+        }
+        window.set_remote_files_rename_review_visible(false);
         window.set_remote_files_transfer_kind("upload".into());
         window.set_remote_files_transfer_remote_path("/srv/file.txt".into());
         window.set_remote_files_transfer_local_path("/tmp/file.txt".into());

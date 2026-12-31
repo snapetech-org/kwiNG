@@ -922,6 +922,7 @@ fn run_with_layout(
             Ok(()) => {
                 window.set_remote_files_operation_pending(false);
                 window.set_remote_files_new_directory_name("".into());
+                window.set_remote_files_rename_review_visible(false);
                 window.set_remote_files_delete_review_visible(false);
                 window.set_remote_files_transfer_review_visible(false);
                 window.set_remote_files_path(".".into());
@@ -1021,6 +1022,46 @@ fn run_with_layout(
                 window.set_remote_files_operation_pending(false);
                 window.set_remote_files_status(
                     format!("Could not create remote folder: {error}").into(),
+                );
+            }
+        }
+    });
+    let remote_files_rename_window = window.as_weak();
+    let remote_files_rename_workspace = Rc::clone(&workspace);
+    window.on_request_remote_files_rename(move |path, name, is_directory| {
+        let Some(window) = remote_files_rename_window.upgrade() else {
+            return;
+        };
+        if !window.get_remote_files_visible() || window.get_remote_files_operation_pending() {
+            return;
+        }
+        let path = path.to_string();
+        let name = name.to_string();
+        let result =
+            crate::remote_files::renamed_entry_path(path.as_str(), name.as_str(), is_directory)
+                .map(|_| ())
+                .map_err(anyhow::Error::msg)
+                .and_then(|()| {
+                    remote_files_rename_workspace
+                        .borrow_mut()
+                        .active_mut()
+                        .transport
+                        .as_mut()
+                        .ok_or_else(|| anyhow::anyhow!("active SSH session is unavailable"))
+                        .and_then(|transport| {
+                            transport.rename_remote_entry(path, name, is_directory)
+                        })
+                });
+        window.set_remote_files_rename_review_visible(false);
+        match result {
+            Ok(()) => {
+                window.set_remote_files_operation_pending(true);
+                window.set_remote_files_status("Renaming remote item…".into());
+            }
+            Err(error) => {
+                window.set_remote_files_operation_pending(false);
+                window.set_remote_files_status(
+                    format!("Could not rename remote item: {error}").into(),
                 );
             }
         }
@@ -1660,6 +1701,7 @@ fn run_with_layout(
             window.set_remote_files_text_preview_content("".into());
             window.set_remote_files_text_preview_original("".into());
             window.set_remote_files_text_discard_review_visible(false);
+            window.set_remote_files_rename_review_visible(false);
             window.set_remote_files_delete_review_visible(false);
             window.set_remote_files_transfer_review_visible(false);
             window.set_remote_files_transfer_queue_visible(false);
