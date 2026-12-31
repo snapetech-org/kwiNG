@@ -516,34 +516,40 @@ fn select_translation(locale: &'static str) -> bool {
 }
 
 fn detected_locale() -> &'static str {
-    detected_locale_from(sys_locale::get_locale().as_deref())
+    detected_locale_from(sys_locale::get_locales())
 }
 
-fn detected_locale_from(locale: Option<&str>) -> &'static str {
-    let Some(locale) = locale else {
-        return "";
-    };
+fn detected_locale_from<T: AsRef<str>>(locales: impl IntoIterator<Item = T>) -> &'static str {
+    locales
+        .into_iter()
+        .find_map(|locale| locale_for_system_tag(locale.as_ref()))
+        .unwrap_or("")
+}
+
+fn locale_for_system_tag(locale: &str) -> Option<&'static str> {
     let locale = locale.to_ascii_lowercase().replace('_', "-");
     if locale.contains("valencia") {
-        return "ca@valencia";
+        return Some("ca@valencia");
     }
     let parts = locale.split('-').collect::<Vec<_>>();
     let language = parts.first().copied().unwrap_or_default();
     if language == "pt" && parts.iter().any(|part| *part == "br") {
-        return "pt_BR";
+        return Some("pt_BR");
     }
     if language == "zh" {
-        return if parts
-            .iter()
-            .any(|part| matches!(*part, "tw" | "hk" | "mo" | "hant"))
-        {
-            "zh_TW"
-        } else {
-            "zh_CN"
-        };
+        return Some(
+            if parts
+                .iter()
+                .any(|part| matches!(*part, "tw" | "hk" | "mo" | "hant"))
+            {
+                "zh_TW"
+            } else {
+                "zh_CN"
+            },
+        );
     }
     if language == "sr" {
-        return if parts.iter().any(|part| *part == "ijekavian") {
+        return Some(if parts.iter().any(|part| *part == "ijekavian") {
             if parts.iter().any(|part| *part == "latn") {
                 "sr@ijekavianlatin"
             } else {
@@ -553,12 +559,12 @@ fn detected_locale_from(locale: Option<&str>) -> &'static str {
             "sr@latin"
         } else {
             "sr"
-        };
+        });
     }
     LOCALES
         .iter()
         .find(|(code, _)| *code == language)
-        .map_or("", |(code, _)| code)
+        .map(|(code, _)| *code)
 }
 
 pub fn start_locale_monitor(window: &crate::MainWindow) -> slint::Timer {
@@ -712,22 +718,28 @@ mod tests {
     #[test]
     fn detected_locale_maps_regions_and_scripts_to_bundled_catalogs() {
         for (system, expected) in [
-            ("pt-BR", "pt_BR"),
-            ("zh-Hans-CN", "zh_CN"),
-            ("zh-Hant-TW", "zh_TW"),
-            ("sr-Latn-RS", "sr@latin"),
-            ("ca-ES-valencia", "ca@valencia"),
-            ("de-DE", "de"),
-            ("xx-YY", ""),
+            (&["pt-BR"][..], "pt_BR"),
+            (&["zh-Hans-CN"][..], "zh_CN"),
+            (&["zh-Hant-TW"][..], "zh_TW"),
+            (&["sr-Latn-RS"][..], "sr@latin"),
+            (&["ca-ES-valencia"][..], "ca@valencia"),
+            (&["de-DE"][..], "de"),
+            (&["xx-YY"][..], ""),
+            (&["xx-YY", "fr-CA"][..], "fr"),
+            (&["xx-YY", "en-GB"][..], "en"),
         ] {
-            assert_eq!(detected_locale_from(Some(system)), expected, "{system}");
+            assert_eq!(
+                detected_locale_from(system.iter().copied()),
+                expected,
+                "{system:?}"
+            );
         }
-        assert_eq!(detected_locale_from(None), "");
+        assert_eq!(detected_locale_from(std::iter::empty::<&str>()), "");
     }
 
     #[test]
     fn explicit_language_is_not_replaced_by_automatic_locale_refresh() {
-        assert_eq!(detected_locale_from(Some("ja-JP")), "ja");
+        assert_eq!(detected_locale_from(["ja-JP"]), "ja");
         assert!(!should_refresh_auto_locale("fr", Some("fr"), "ja"));
         assert!(should_refresh_auto_locale("auto", Some("en"), "ja"));
         assert!(!should_refresh_auto_locale("auto", Some("ja"), "ja"));
