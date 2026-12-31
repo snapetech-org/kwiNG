@@ -487,6 +487,7 @@ export component MainWindow inherits Window {
     in-out property <bool> command-draft-preview-valid: false;
     in-out property <bool> command-draft-has-secret: false;
     in-out property <bool> command-draft-secrets-revealed: false;
+    in-out property <int> command-draft-secret-context-id: -1;
     callback refresh-command-snippets(string);
     callback edit-command-draft(string, string, string, string);
     callback accept-command-draft-raw(bool);

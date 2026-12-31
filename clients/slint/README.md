@@ -170,13 +170,14 @@ Templates accept `{{name}}` or typed placeholders such as `{{path}}`,
 `{{token:secret}}`. Values must be single-line. Shell arguments use POSIX
 single-word quoting, PowerShell values use PowerShell single quotes, numeric
 types are validated, and raw values require a separate opt-in. Secret fields
-are masked, require a private session and a separate reveal action before the
-exact command can be reviewed, are blocked from **Copy Only**, and are never
-saved with a snippet; enter them for each reviewed draft. Read the exact
-preview before choosing **Paste reviewed text**. The client does not add Enter,
-and its shared paste review still applies to long or risky text. Hiding revealed
-values or leaving the private session clears the secret input and preview.
-Quoting does not validate the rest of a command or its options.
+are masked, bind to the active private terminal tab, require a separate reveal
+action before the exact command can be reviewed, are blocked from **Copy Only**,
+and are never saved with a snippet; enter them for each reviewed draft. Switching
+tabs, hiding revealed values, or leaving the private session clears the secret
+input and preview. Read the exact preview before choosing **Paste reviewed
+text**. The client does not add Enter, and its shared paste review still applies
+to long or risky text. Quoting does not validate the rest of a command or its
+options.
 
 ## Session tabs
 

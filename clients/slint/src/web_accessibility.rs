@@ -572,7 +572,7 @@ use wasm_bindgen::{JsCast, closure::Closure, prelude::*};
         });
     }
 
-    export function updateCommandDraftControls(visible, sessionActive, activeSessionPrivate, name, text, group, tags, query, statusText, preview, previewValid, hasSecret, secretsRevealed, rawAccepted, snippetsJson, parametersJson) {
+    export function updateCommandDraftControls(visible, sessionActive, activeSessionPrivate, name, text, group, tags, query, statusText, preview, previewValid, hasSecret, secretsRevealed, rawAccepted, snippetsJson, parametersJson, secretContextId) {
         const panel = document.getElementById("kwing-command-draft-panel");
         if (!panel) return;
         const dispatch = (eventName, detail = {}) => window.dispatchEvent(
@@ -598,6 +598,12 @@ use wasm_bindgen::{JsCast, closure::Closure, prelude::*};
         const reveal = document.getElementById("kwing-command-draft-reveal-secret");
         const wasSecretsRevealed = panel.dataset.secretsRevealed === "true";
         panel.dataset.secretsRevealed = secretsRevealed ? "true" : "false";
+        const previousSecretContext = panel.dataset.secretContextId;
+        const currentSecretContext = String(secretContextId);
+        const secretContextWasInvalidated = previousSecretContext !== undefined
+            && previousSecretContext !== "-1"
+            && previousSecretContext !== currentSecretContext;
+        panel.dataset.secretContextId = currentSecretContext;
         if (reveal) {
             reveal.disabled = !hasSecret || !activeSessionPrivate;
             if (reveal.checked !== secretsRevealed) reveal.checked = secretsRevealed;
@@ -671,7 +677,8 @@ use wasm_bindgen::{JsCast, closure::Closure, prelude::*};
                 for (const [index, parameter] of rows.entries()) {
                     const input = document.getElementById(`kwing-command-draft-parameter-${index}`);
                     if (input && parameter.kind === "secret"
-                        && (!activeSessionPrivate || wasSecretsRevealed && !secretsRevealed)) {
+                        && (!activeSessionPrivate || secretContextWasInvalidated
+                            || wasSecretsRevealed && !secretsRevealed)) {
                         input.value = "";
                     }
                     if (input && parameter.kind !== "secret" && document.activeElement !== input) {
@@ -1079,6 +1086,7 @@ extern "C" {
         raw_accepted: bool,
         snippets_json: &str,
         parameters_json: &str,
+        secret_context_id: i32,
     );
 
     #[wasm_bindgen(js_name = setSavedHostKey)]
@@ -1587,5 +1595,6 @@ pub fn sync_connection_controls(window: &super::MainWindow) {
         window.get_command_draft_raw_accepted(),
         &snippets_json,
         &parameters_json,
+        window.get_command_draft_secret_context_id(),
     );
 }

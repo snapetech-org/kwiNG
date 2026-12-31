@@ -600,12 +600,25 @@ fn install_snippet_callbacks(window: &MainWindow) {
         let Some(window) = reveal_window.upgrade() else {
             return;
         };
-        if revealed && !window.get_active_session_private() {
+        if revealed && (!window.get_session_active() || !window.get_active_session_private()) {
             window.set_command_draft_secrets_revealed(false);
             window.set_command_draft_status(
-                "Mark the active terminal session private before revealing secret values.".into(),
+                "Connect an active private terminal session before revealing secret values."
+                    .into(),
             );
             return;
+        }
+        if revealed {
+            let active_id = window.get_active_workspace_tab_id();
+            let target_id = window.get_command_draft_secret_context_id();
+            if target_id >= 0 && target_id != active_id {
+                window.invoke_reveal_command_draft_secrets(false);
+                window.set_command_draft_status(
+                    "The active terminal changed. Secret values were cleared; enter them again in the intended private session.".into(),
+                );
+                return;
+            }
+            window.set_command_draft_secret_context_id(active_id);
         }
         window.set_command_draft_secrets_revealed(revealed);
         if !revealed {
@@ -621,6 +634,7 @@ fn install_snippet_callbacks(window: &MainWindow) {
                     .map(draft_parameter_model)
                     .collect::<Vec<_>>(),
             );
+            window.set_command_draft_secret_context_id(-1);
         }
         window.invoke_review_command_draft();
     });
@@ -656,6 +670,7 @@ fn install_snippet_callbacks(window: &MainWindow) {
                     window.set_command_draft_preview_valid(false);
                     window.set_command_draft_has_secret(false);
                     window.set_command_draft_secrets_revealed(false);
+                    window.set_command_draft_secret_context_id(-1);
                     window.set_command_draft_status(
                         "Loaded saved snippet. Review the template before pasting.".into(),
                     );
@@ -758,6 +773,7 @@ fn install_snippet_callbacks(window: &MainWindow) {
                 );
                 if !parsed.iter().any(|parameter| parameter.kind == "secret") {
                     window.set_command_draft_secrets_revealed(false);
+                    window.set_command_draft_secret_context_id(-1);
                 }
                 clear_parameter_values(&mut previous);
                 review_model.set_vec(parsed.iter().map(draft_parameter_model).collect::<Vec<_>>());
@@ -772,6 +788,7 @@ fn install_snippet_callbacks(window: &MainWindow) {
                 window.set_command_draft_preview_valid(false);
                 window.set_command_draft_has_secret(false);
                 window.set_command_draft_secrets_revealed(false);
+                window.set_command_draft_secret_context_id(-1);
                 window.set_command_draft_status(error.into());
             }
         }
@@ -785,13 +802,44 @@ fn install_snippet_callbacks(window: &MainWindow) {
             return;
         };
         let index = index.max(0) as usize;
-        if let Some(parameter) = update_parameters.borrow_mut().get_mut(index) {
+        let mut value = value.to_string();
+        let mut parameters = update_parameters.borrow_mut();
+        if let Some(parameter) = parameters.get_mut(index) {
             if parameter.kind == "secret" {
+                let active_id = window.get_active_workspace_tab_id();
+                let target_id = window.get_command_draft_secret_context_id();
+                if !window.get_session_active() || !window.get_active_session_private() {
+                    value.zeroize();
+                    parameter.value.zeroize();
+                    update_model.set_row_data(index, draft_parameter_model(parameter));
+                    drop(parameters);
+                    update_command_draft_preview(&window, &update_parameters.borrow());
+                    return;
+                }
+                if target_id >= 0 && target_id != active_id {
+                    value.zeroize();
+                    drop(parameters);
+                    window.invoke_reveal_command_draft_secrets(false);
+                    window.set_command_draft_status(
+                        "The active terminal changed. Secret values were cleared; enter them again in the intended private session.".into(),
+                    );
+                    return;
+                }
+                if !value.is_empty() && target_id < 0 {
+                    window.set_command_draft_secret_context_id(active_id);
+                }
                 parameter.value.zeroize();
             }
-            parameter.value = value.to_string();
+            parameter.value = value;
             update_model.set_row_data(index, draft_parameter_model(parameter));
         }
+        let has_secret_value = parameters
+            .iter()
+            .any(|parameter| parameter.kind == "secret" && !parameter.value.is_empty());
+        if !has_secret_value {
+            window.set_command_draft_secret_context_id(-1);
+        }
+        drop(parameters);
         update_command_draft_preview(&window, &update_parameters.borrow());
     });
 
@@ -835,8 +883,17 @@ fn install_snippet_callbacks(window: &MainWindow) {
 
 pub(crate) fn set_active_session_privacy(window: &MainWindow, private: bool) {
     window.set_active_session_private(private);
-    if !private && window.get_command_draft_secrets_revealed() {
+    let target_id = window.get_command_draft_secret_context_id();
+    let context_changed = target_id >= 0 && target_id != window.get_active_workspace_tab_id();
+    if (!private || !window.get_session_active() || context_changed)
+        && (window.get_command_draft_secrets_revealed() || target_id >= 0)
+    {
         window.invoke_reveal_command_draft_secrets(false);
+        if context_changed {
+            window.set_command_draft_status(
+                "The active terminal changed. Secret values were cleared; enter them again in the intended private session.".into(),
+            );
+        }
     }
 }
 
@@ -879,11 +936,20 @@ fn update_command_draft_preview(window: &MainWindow, parameters: &[snippets::Par
         .iter()
         .any(|parameter| parameter.kind == "secret")
     {
-        if !window.get_active_session_private() {
+        if !window.get_session_active() || !window.get_active_session_private() {
             window.set_command_draft_preview("".into());
             window.set_command_draft_preview_valid(false);
             window.set_command_draft_status(
-                "Mark the active terminal session private before using secret values.".into(),
+                "Connect an active private terminal session before using secret values.".into(),
+            );
+            return;
+        }
+        let target_id = window.get_command_draft_secret_context_id();
+        if target_id >= 0 && target_id != window.get_active_workspace_tab_id() {
+            window.set_command_draft_preview("".into());
+            window.set_command_draft_preview_valid(false);
+            window.set_command_draft_status(
+                "The active terminal changed. Secret values were cleared; enter them again in the intended private session.".into(),
             );
             return;
         }
@@ -936,6 +1002,7 @@ fn clear_command_draft_review(
     window.set_command_draft_preview_valid(false);
     window.set_command_draft_has_secret(false);
     window.set_command_draft_secrets_revealed(false);
+    window.set_command_draft_secret_context_id(-1);
     window.set_command_draft_raw_accepted(false);
 }
 
@@ -2290,7 +2357,7 @@ mod accessibility_tests {
     }
 
     #[test]
-    fn command_secret_reveal_requires_a_private_terminal_session() {
+    fn command_secret_reveal_is_private_and_bound_to_active_tab() {
         i_slint_backend_testing::init_no_event_loop();
 
         let window = MainWindow::new().expect("create command secret review window");
@@ -2304,12 +2371,25 @@ mod accessibility_tests {
         assert!(
             window
                 .get_command_draft_status()
-                .contains("Mark the active terminal session private")
+                .contains("Connect an active private terminal session")
+        );
+        window.invoke_update_command_parameter(0, "premature-secret".into());
+        let parameters = window.get_command_draft_parameters();
+        assert_eq!(
+            parameters
+                .row_data(0)
+                .expect("secret parameter exists")
+                .value,
+            "",
+            "secret input is discarded outside an active private session"
         );
 
+        window.set_session_active(true);
+        window.set_active_workspace_tab_id(4);
         set_active_session_privacy(&window, true);
         window.invoke_reveal_command_draft_secrets(true);
         assert!(window.get_command_draft_secrets_revealed());
+        assert_eq!(window.get_command_draft_secret_context_id(), 4);
 
         window.invoke_update_command_parameter(0, "one-time-secret".into());
         assert!(window.get_command_draft_preview_valid());
@@ -2318,6 +2398,25 @@ mod accessibility_tests {
                 .get_command_draft_preview()
                 .contains("one-time-secret")
         );
+
+        window.set_active_workspace_tab_id(5);
+        set_active_session_privacy(&window, true);
+        assert!(!window.get_command_draft_secrets_revealed());
+        assert!(!window.get_command_draft_preview_valid());
+        assert_eq!(window.get_command_draft_secret_context_id(), -1);
+        let parameters = window.get_command_draft_parameters();
+        assert_eq!(
+            parameters
+                .row_data(0)
+                .expect("secret parameter remains")
+                .value,
+            "",
+            "switching private terminal tabs clears the secret value"
+        );
+
+        window.invoke_reveal_command_draft_secrets(true);
+        window.invoke_update_command_parameter(0, "one-time-secret".into());
+        assert!(window.get_command_draft_preview_valid());
 
         set_active_session_privacy(&window, false);
         assert!(!window.get_command_draft_secrets_revealed());
