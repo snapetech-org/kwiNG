@@ -1377,6 +1377,17 @@ bool validWatchEvent(const QString &eventType,const QString &eventFilter)
         }
         return validWatchPattern(eventFilter);
     }
+    if(eventType==QStringLiteral("variable-changed")){
+        const auto prefix=QStringLiteral("variable:");
+        if(!eventFilter.startsWith(prefix))return eventFilter.isEmpty()||validWatchPattern(eventFilter);
+        const auto marker=QStringLiteral(";value:");
+        const auto separator=eventFilter.indexOf(marker,prefix.size());
+        if(separator<0)return false;
+        const auto namePattern=eventFilter.mid(prefix.size(),separator-prefix.size());
+        const auto valuePattern=eventFilter.mid(separator+marker.size());
+        return eventFilter.size()<=512&&validWatchPattern(namePattern)
+            &&(valuePattern.isEmpty()||validWatchPattern(valuePattern));
+    }
     if(eventType==QStringLiteral("bell")||eventType==QStringLiteral("prompt-detected")||eventType==QStringLiteral("session-ended"))
         return eventFilter.isEmpty();
     return eventFilter.isEmpty()||validWatchPattern(eventFilter);

@@ -917,13 +917,27 @@ bool TerminalSession::addConfiguredEventOutputRule(const QString &name, const QS
     }
 
     QRegularExpression expression;
+    QRegularExpression eventNameExpression;
+    QRegularExpression eventValueExpression;
+    const bool structuredVariableFilter = eventType == QLatin1String("variable-changed")
+        && eventFilter.startsWith(QLatin1String("variable:"));
+    if (structuredVariableFilter) {
+        const auto marker = QStringLiteral(";value:");
+        const auto separator = eventFilter.indexOf(marker, QStringLiteral("variable:").size());
+        if (separator < 0) return false;
+        eventNameExpression = regexWatchExpression(eventFilter.mid(QStringLiteral("variable:").size(),
+            separator - QStringLiteral("variable:").size()));
+        const auto valuePattern = eventFilter.mid(separator + marker.size());
+        if (!valuePattern.isEmpty()) eventValueExpression = regexWatchExpression(valuePattern);
+        if (!eventNameExpression.isValid() || (!valuePattern.isEmpty() && !eventValueExpression.isValid())) return false;
+    }
     const bool numericThresholdEvent = eventType == QStringLiteral("silence")
         || eventType == QStringLiteral("activity-after-idle") || eventType == QStringLiteral("long-running-command");
     const bool commandStatusFilter = (eventType == QStringLiteral("command-finished")
         || eventType == QStringLiteral("command-failed")) && isCommandStatusFilter(eventFilter);
     const auto eventPattern = eventType == QStringLiteral("long-running-command")
         ? longRunningCommandPattern(eventFilter) : numericThresholdEvent || commandStatusFilter ? QString{} : eventFilter;
-    if (!eventPattern.isEmpty()) {
+    if (!eventPattern.isEmpty() && !structuredVariableFilter) {
         expression = regexWatchExpression(eventPattern);
         if (!expression.isValid()) return false;
     }
@@ -941,6 +955,8 @@ bool TerminalSession::addConfiguredEventOutputRule(const QString &name, const QS
         .eventType = eventType,
         .eventFilter = eventFilter,
         .eventExpression = std::move(expression),
+        .eventNameExpression = std::move(eventNameExpression),
+        .eventValueExpression = std::move(eventValueExpression),
         .action = action,
         .valueTemplate = valueTemplate,
         .variableName = variableName,
@@ -1255,7 +1271,9 @@ void TerminalSession::matchEventOutputRules(const QString &eventType, const QStr
     struct Match { bool matched{}; QStringList captures; };
     QVector<Match> matches(m_outputRules.size());
     const QByteArray eventBytes = eventType == QStringLiteral("custom-control-string")
-        ? value.toUtf8() + QByteArrayLiteral(":") + secondaryValue.toUtf8() : value.toUtf8();
+        ? value.toUtf8() + QByteArrayLiteral(":") + secondaryValue.toUtf8()
+        : eventType == QStringLiteral("variable-changed")
+            ? value.toUtf8() + QByteArrayLiteral("\n") + secondaryValue.toUtf8() : value.toUtf8();
     if (eventBytes.size() > MaxRegexWatchLine) return;
     for (qsizetype index = 0; index < m_outputRules.size(); ++index) {
         const auto &rule = m_outputRules[index];
@@ -1295,6 +1313,16 @@ void TerminalSession::matchEventOutputRules(const QString &eventType, const QStr
         } else if (eventType == QStringLiteral("custom-control-string")) {
             if (rule.eventFilter.isEmpty()) captures = {value, secondaryValue};
             else captures = regexWatchCaptures(rule.eventExpression, eventBytes);
+        } else if (eventType == QStringLiteral("variable-changed")
+            && rule.eventFilter.startsWith(QLatin1String("variable:"))) {
+            if (regexWatchMatches(rule.eventNameExpression, value.toUtf8())
+                && (rule.eventValueExpression.pattern().isEmpty()
+                    || regexWatchMatches(rule.eventValueExpression, secondaryValue.toUtf8()))) {
+                captures = {secondaryValue, value};
+            }
+        } else if (eventType == QStringLiteral("variable-changed")) {
+            captures = rule.eventFilter.isEmpty() ? QStringList{value + QLatin1Char('\n') + secondaryValue}
+                : regexWatchCaptures(rule.eventExpression, eventBytes);
         } else {
             captures = rule.eventFilter.isEmpty() ? QStringList{value} : regexWatchCaptures(rule.eventExpression, eventBytes);
         }
@@ -1327,6 +1355,8 @@ void TerminalSession::matchEventOutputRules(const QString &eventType, const QStr
                 ? value + QLatin1Char(';') + secondaryValue
                 : eventType == QStringLiteral("custom-control-string")
                     ? value + QLatin1Char(':') + secondaryValue
+                : eventType == QStringLiteral("variable-changed")
+                    ? value + QLatin1Char('\n') + secondaryValue
                 : eventType == QStringLiteral("long-running-command")
                     ? secondaryValue + QStringLiteral(" · ") + value + QStringLiteral(" s")
                 : value;
@@ -1414,7 +1444,7 @@ void TerminalSession::handleCustomEscapeSequence(const CommandTimeline::CustomEs
     const auto decodedValue = QByteArray::fromBase64(encodedValue);
     if (decodedValue.size() > MaxRegexWatchLine || decodedValue.toBase64() != encodedValue) return;
     matchEventOutputRules(QStringLiteral("variable-changed"),
-        QString::fromLatin1(name) + QLatin1Char('\n') + QString::fromUtf8(decodedValue));
+        QString::fromLatin1(name), QString::fromUtf8(decodedValue));
 }
 
 void TerminalSession::setOutputWatchTitle(const QString &title)
@@ -1438,7 +1468,7 @@ void TerminalSession::setOutputWatchUserVariable(const QString &name,const QStri
     if(m_outputWatchUserVariables.value(name).toString()==value)return;
     m_outputWatchUserVariables.insert(name,value);
     Q_EMIT outputWatchUserVariablesChanged();
-    matchEventOutputRules(QStringLiteral("variable-changed"),name+QLatin1Char('\n')+value);
+    matchEventOutputRules(QStringLiteral("variable-changed"),name,value);
 }
 
 void TerminalSession::reportOutputWatchUserHost(const QString &value)

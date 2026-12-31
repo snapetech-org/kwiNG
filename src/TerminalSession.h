@@ -325,6 +325,8 @@ private:
         QString eventType;
         QString eventFilter;
         QRegularExpression eventExpression;
+        QRegularExpression eventNameExpression;
+        QRegularExpression eventValueExpression;
         QString action{QStringLiteral("notify")};
         QString valueTemplate;
         QString variableName;

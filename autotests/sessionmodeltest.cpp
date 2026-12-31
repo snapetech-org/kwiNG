@@ -1801,6 +1801,11 @@ void TabModelTest::outputRulePrivacyAndCooldown()
     QVERIFY(session->validOutputWatchEvent(QStringLiteral("command-finished"),QStringLiteral("exit:255")));
     QVERIFY(session->validOutputWatchEvent(QStringLiteral("command-failed"),QStringLiteral("exit:3")));
     QVERIFY(!session->validOutputWatchEvent(QStringLiteral("command-failed"),QStringLiteral("success")));
+    QVERIFY(session->validOutputWatchEvent(QStringLiteral("variable-changed"),QStringLiteral(R"(variable:^watch\.source$;value:^input-value$)")));
+    QVERIFY(session->validOutputWatchEvent(QStringLiteral("variable-changed"),QStringLiteral(R"(variable:^watch\..+$;value:)")));
+    QVERIFY(session->validOutputWatchEvent(QStringLiteral("variable-changed"),QStringLiteral(R"(^watch\.source\ninput;value$)")));
+    QVERIFY(!session->validOutputWatchEvent(QStringLiteral("variable-changed"),QStringLiteral(R"(variable:;value:^input-value$)")));
+    QVERIFY(!session->validOutputWatchEvent(QStringLiteral("variable-changed"),QStringLiteral(R"(variable:^watch\.source$;value:()")));
     QVERIFY(!session->validOutputWatchEvent(QStringLiteral("command-failed"),QStringLiteral("exit:0")));
     QVERIFY(!session->validOutputWatchEvent(QStringLiteral("command-finished"),QStringLiteral("exit:256")));
     QVERIFY(!session->validOutputWatchEvent(QStringLiteral("command-finished"),QStringLiteral("exit:bad")));
@@ -1869,10 +1874,23 @@ void TabModelTest::outputRulePrivacyAndCooldown()
     QVERIFY(session->addConfiguredEventOutputRule(QStringLiteral("Variable changed"),QStringLiteral("variable-changed"),
         QStringLiteral(R"(^watch\.source\n(.+)$)"),false,QStringLiteral("set-variable"),QStringLiteral("seen-{1}"),
         QStringLiteral("event.variable"),false));
+    QVERIFY(session->addConfiguredEventOutputRule(QStringLiteral("Variable name and value filter"),QStringLiteral("variable-changed"),
+        QStringLiteral(R"(variable:^watch\.source$;value:^input-value$)"),false,QStringLiteral("set-variable"),
+        QStringLiteral("changed-{0}-at-{1}"),QStringLiteral("event.variable.structured"),false));
+    QVERIFY(session->addConfiguredEventOutputRule(QStringLiteral("Variable value mismatch"),QStringLiteral("variable-changed"),
+        QStringLiteral(R"(variable:^watch\.source$;value:^different$)"),false,QStringLiteral("set-variable"),QStringLiteral("wrong"),
+        QStringLiteral("event.variable.wrong-value"),false));
+    QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Set other variable"),QStringLiteral("OTHER_VALUE"),false,
+        QStringLiteral("set-variable"),QStringLiteral("input-value"),QStringLiteral("watch.other"),false));
     QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Set source variable"),QStringLiteral("SOURCE_VALUE"),false,
         QStringLiteral("set-variable"),QStringLiteral("input-value"),QStringLiteral("watch.source"),false));
+    session->feed(QByteArray("OTHER_VALUE\r\n"));
+    QVERIFY(!session->outputWatchUserVariables().contains(QStringLiteral("event.variable.structured")));
     session->feed(QByteArray("SOURCE_VALUE\r\n"));
     QCOMPARE(session->outputWatchUserVariables().value(QStringLiteral("event.variable")).toString(),QStringLiteral("seen-input-value"));
+    QCOMPARE(session->outputWatchUserVariables().value(QStringLiteral("event.variable.structured")).toString(),
+        QStringLiteral("changed-input-value-at-watch.source"));
+    QVERIFY(!session->outputWatchUserVariables().contains(QStringLiteral("event.variable.wrong-value")));
     QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Prepared before private"),QStringLiteral("SECRET"),false,
         QStringLiteral("review-send-text"),QStringLiteral("inspect {0}"),{},false));
     QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Highlight before private"),QStringLiteral("SECRET"),false,
