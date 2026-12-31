@@ -21,6 +21,8 @@ mod credentials;
 ))]
 mod elevation;
 mod host_keys;
+#[cfg(any(target_arch = "wasm32", test))]
+mod kitty_transmit;
 mod multiplexer;
 #[cfg(not(target_arch = "wasm32"))]
 mod native_workspace;

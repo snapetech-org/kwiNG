@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 SnapeTech contributors
 // SPDX-License-Identifier: GPL-3.0-only
 
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD as BASE64;
 use slint::{ComponentHandle, Model};
 use wasm_bindgen::{JsCast, closure::Closure, prelude::*};
 
@@ -239,7 +241,46 @@ use wasm_bindgen::{JsCast, closure::Closure, prelude::*};
             inputPanel.dataset.open = "false";
             inputPanel.hidden = true;
             setValue("kwing-terminal-input", "");
+            const imagePicker = document.getElementById("kwing-terminal-image-file");
+            const imageStatus = document.getElementById("kwing-terminal-image-status");
+            if (imagePicker) imagePicker.value = "";
+            if (imageStatus) imageStatus.textContent = "";
             focusTerminalReturn();
+        });
+        let imagePickerSessionId = "";
+        button("kwing-send-terminal-image", () => {
+            const picker = document.getElementById("kwing-terminal-image-file");
+            const status = document.getElementById("kwing-terminal-image-status");
+            if (!picker) return;
+            imagePickerSessionId = document.getElementById("kwing-terminal-input-panel")?.dataset.sessionId || "";
+            picker.value = "";
+            if (status) status.textContent = "Choose a PNG image up to 700 KiB. It will be sent to the active terminal.";
+            picker.click();
+        });
+        const imagePicker = document.getElementById("kwing-terminal-image-file");
+        if (imagePicker) imagePicker.addEventListener("change", async () => {
+            const status = document.getElementById("kwing-terminal-image-status");
+            const sessionId = imagePickerSessionId;
+            const file = imagePicker.files && imagePicker.files[0];
+            imagePicker.value = "";
+            if (!file) return;
+            if (file.size === 0 || file.size > 700 * 1024) {
+                if (status) status.textContent = "Choose a non-empty PNG image no larger than 700 KiB.";
+                return;
+            }
+            if (status) status.textContent = "Validating PNG image…";
+            try {
+                const bytes = new Uint8Array(await file.arrayBuffer());
+                let binary = "";
+                for (let offset = 0; offset < bytes.length; offset += 0x8000) {
+                    binary += String.fromCharCode(...bytes.subarray(offset, Math.min(offset + 0x8000, bytes.length)));
+                }
+                const detail = { base64: btoa(binary), sessionId, status: "" };
+                dispatch("terminal-image", detail);
+                if (status) status.textContent = detail.status || "The image could not be sent to the active terminal.";
+            } catch {
+                if (status) status.textContent = "The PNG image could not be read or sent.";
+            }
         });
         const terminalInput = document.getElementById("kwing-terminal-input");
         if (terminalInput) {
@@ -750,12 +791,12 @@ use wasm_bindgen::{JsCast, closure::Closure, prelude::*};
     }
 
     export function installConnectionActionEvents(callback) {
-        for (const name of ["open", "reconnect-ssh", "cancel", "submit", "field-update", "lookup-host-key", "disconnect-request", "session-private-toggle", "keep", "confirm-disconnect", "authentication-submit", "authentication-cancel", "history-page", "review-open", "search-open", "search-close", "search-query", "search-next", "zoom", "terminal-text", "terminal-paste", "terminal-key", "terminal-key-repeat", "terminal-key-release", "profile-load", "profile-save", "profile-remove", "profile-export", "profile-transfer-update", "profile-import", "command-open", "command-search", "command-edit", "command-raw", "command-reveal", "command-save", "command-review", "command-parameter", "command-load", "command-remove", "command-paste", "command-close", "command-copy-status", "command-transfer-edit", "command-transfer-replace", "command-transfer-export", "command-transfer-review", "command-transfer-apply"]) {
+        for (const name of ["open", "reconnect-ssh", "cancel", "submit", "field-update", "lookup-host-key", "disconnect-request", "session-private-toggle", "keep", "confirm-disconnect", "authentication-submit", "authentication-cancel", "history-page", "review-open", "search-open", "search-close", "search-query", "search-next", "zoom", "terminal-text", "terminal-paste", "terminal-image", "terminal-key", "terminal-key-repeat", "terminal-key-release", "profile-load", "profile-save", "profile-remove", "profile-export", "profile-transfer-update", "profile-import", "command-open", "command-search", "command-edit", "command-raw", "command-reveal", "command-save", "command-review", "command-parameter", "command-load", "command-remove", "command-paste", "command-close", "command-copy-status", "command-transfer-edit", "command-transfer-replace", "command-transfer-export", "command-transfer-review", "command-transfer-apply"]) {
             window.addEventListener(`kwing-connection-${name}`, callback);
         }
     }
 
-    export function updateConnectionControls(panelVisible, connecting, sessionActive, disconnectReview, reviewVisible, status, portError, sessionTitle, host, port, username, fingerprint, gatewayUrl, keyboardInteractive, authenticationVisible, authenticationName, authenticationInstructions, authenticationPrompt, authenticationEcho, searchVisible, searchQuery, searchStatus, profilesJson = "[]", selectedProfile = "", profileTransferJson = "", activeSessionPrivate = false, sshPrivateSession = false, commandDraftVisible = false, multiplexerEnabled = false, multiplexerProvider = "tmux", multiplexerSession = "", multiplexerCommand = "", reconnectAvailable = false) {
+    export function updateConnectionControls(panelVisible, connecting, sessionActive, disconnectReview, reviewVisible, status, portError, sessionTitle, host, port, username, fingerprint, gatewayUrl, keyboardInteractive, authenticationVisible, authenticationName, authenticationInstructions, authenticationPrompt, authenticationEcho, searchVisible, searchQuery, searchStatus, profilesJson = "[]", selectedProfile = "", profileTransferJson = "", activeSessionPrivate = false, sshPrivateSession = false, commandDraftVisible = false, multiplexerEnabled = false, multiplexerProvider = "tmux", multiplexerSession = "", multiplexerCommand = "", reconnectAvailable = false, activeSessionId = "") {
         const panel = document.getElementById("kwing-connection-panel");
         const disconnectPanel = document.getElementById("kwing-disconnect-panel");
         const authenticationPanel = document.getElementById("kwing-authentication-panel");
@@ -807,6 +848,7 @@ use wasm_bindgen::{JsCast, closure::Closure, prelude::*};
         const transcript = document.getElementById("kwing-terminal-transcript");
         const searchPanel = document.getElementById("kwing-terminal-search");
         const terminalInputPanel = document.getElementById("kwing-terminal-input-panel");
+        if (terminalInputPanel) terminalInputPanel.dataset.sessionId = String(activeSessionId);
         const openTerminalInput = document.getElementById("kwing-open-terminal-input");
         const searchInput = document.getElementById("kwing-search-query");
         const searchStatusElement = document.getElementById("kwing-search-status");
@@ -1151,6 +1193,7 @@ extern "C" {
         multiplexer_session: &str,
         multiplexer_command: &str,
         reconnect_available: bool,
+        active_session_id: &str,
     );
 
     #[wasm_bindgen(js_name = updateCommandDraftControls)]
@@ -1281,6 +1324,51 @@ pub fn install_connection_events(window: &super::MainWindow) {
                     .unwrap_or_default();
                 if !text.is_empty() {
                     window.invoke_send_text(text.into());
+                }
+            }
+            "kwing-connection-terminal-image" => {
+                let status: String;
+                if let Ok(detail) = js_sys::Reflect::get(&event, &"detail".into()) {
+                    let target_id = js_sys::Reflect::get(&detail, &"sessionId".into())
+                        .ok()
+                        .and_then(|value| value.as_string())
+                        .unwrap_or_default();
+                    if target_id.is_empty()
+                        || target_id != window.get_active_workspace_tab_id().to_string()
+                    {
+                        status = "The active terminal changed while the image was being selected. Select the image again.".to_owned();
+                    } else if window.get_connection_panel_visible() || window.get_connecting() {
+                        status = "Connect to a terminal before sending an image.".to_owned();
+                    } else {
+                        let encoded = js_sys::Reflect::get(&detail, &"base64".into())
+                            .ok()
+                            .and_then(|value| value.as_string())
+                            .unwrap_or_default();
+                        if encoded.is_empty() || encoded.len() > 1_000_000 {
+                            status = "Choose a PNG image no larger than 700 KiB.".to_owned();
+                        } else {
+                            match BASE64.decode(encoded) {
+                                Ok(bytes) => match crate::kitty_transmit::transmit_png(&bytes) {
+                                    Ok((command, width, height)) => {
+                                        window.invoke_send_text(command.into());
+                                        status = if window.get_input_error().is_empty() {
+                                            format!(
+                                                "Sent {width} × {height} PNG image using Kitty graphics."
+                                            )
+                                        } else {
+                                            window.get_input_error().to_string()
+                                        };
+                                    }
+                                    Err(error) => status = error,
+                                },
+                                Err(_) => {
+                                    status =
+                                        "The selected PNG image could not be decoded.".to_owned()
+                                }
+                            }
+                        }
+                    }
+                    let _ = js_sys::Reflect::set(&detail, &"status".into(), &status.into());
                 }
             }
             "kwing-connection-terminal-paste" => {
@@ -1695,6 +1783,7 @@ pub fn sync_connection_controls(window: &super::MainWindow) {
         window.get_ssh_multiplexer_session_name().as_str(),
         window.get_ssh_multiplexer_command().as_str(),
         window.get_ssh_reconnect_available(),
+        window.get_active_workspace_tab_id().to_string().as_str(),
     );
     let snippets = window.get_command_snippets();
     let snippets_json = serde_json::to_string(

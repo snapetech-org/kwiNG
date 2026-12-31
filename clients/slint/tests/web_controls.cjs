@@ -76,6 +76,7 @@ const ids = [
     "kwing-close-terminal-input", "kwing-terminal-escape", "kwing-terminal-tab",
     "kwing-terminal-ctrl-c", "kwing-terminal-ctrl-d", "kwing-terminal-up",
     "kwing-terminal-down", "kwing-terminal-left", "kwing-terminal-right",
+    "kwing-send-terminal-image", "kwing-terminal-image-file", "kwing-terminal-image-status",
     "kwing-connection-profile", "kwing-profile-name", "kwing-save-profile", "kwing-remove-profile",
     "kwing-profile-transfer-json", "kwing-replace-profiles", "kwing-export-profiles", "kwing-import-profiles",
     "kwing-copy-profiles",
@@ -93,7 +94,7 @@ const ids = [
     "kwing-command-snippet-apply-import",
 ];
 const elements = Object.fromEntries(ids.map(id => [id, new Element(id)]));
-for (const id of ["kwing-terminal-input", "kwing-search-query", "kwing-review-search", "kwing-review-text", "kwing-ssh-host", "kwing-ssh-port", "kwing-ssh-user", "kwing-ssh-fingerprint", "kwing-ssh-password", "kwing-ssh-keyboard-interactive", "kwing-ssh-private-session", "kwing-ssh-multiplexer-enabled", "kwing-ssh-multiplexer-provider", "kwing-ssh-multiplexer-session", "kwing-ssh-multiplexer-command", "kwing-gateway-url", "kwing-gateway-token", "kwing-profile-name", "kwing-profile-transfer-json", "kwing-command-draft-editor", "kwing-command-draft-preview", "kwing-command-snippet-transfer-json"]) {
+for (const id of ["kwing-terminal-input", "kwing-terminal-image-file", "kwing-search-query", "kwing-review-search", "kwing-review-text", "kwing-ssh-host", "kwing-ssh-port", "kwing-ssh-user", "kwing-ssh-fingerprint", "kwing-ssh-password", "kwing-ssh-keyboard-interactive", "kwing-ssh-private-session", "kwing-ssh-multiplexer-enabled", "kwing-ssh-multiplexer-provider", "kwing-ssh-multiplexer-session", "kwing-ssh-multiplexer-command", "kwing-gateway-url", "kwing-gateway-token", "kwing-profile-name", "kwing-profile-transfer-json", "kwing-command-draft-editor", "kwing-command-draft-preview", "kwing-command-snippet-transfer-json"]) {
     elements[id].tagName = id.endsWith("transfer-json") || id === "kwing-review-text" || id === "kwing-command-draft-editor" || id === "kwing-command-draft-preview" ? "TEXTAREA" : "INPUT";
 }
 for (const id of ["kwing-command-draft-raw", "kwing-command-draft-reveal-secret", "kwing-command-snippet-replace-matching"]) elements[id].type = "checkbox";
@@ -130,7 +131,7 @@ elements["kwing-command-draft-panel"].children = [
 ];
 for (const [parentId, childIds] of [
     ["kwing-browser-controls", ["kwing-open-connection", "kwing-reconnect-ssh", "kwing-cancel-connection", "kwing-request-disconnect", "kwing-toggle-private-session", "kwing-open-terminal-input", "kwing-history-older", "kwing-history-newer", "kwing-zoom-out", "kwing-zoom-in", "kwing-show-terminal-output", "kwing-open-search", "kwing-open-review"]],
-    ["kwing-terminal-input-panel", ["kwing-terminal-input", "kwing-terminal-escape", "kwing-terminal-tab", "kwing-terminal-ctrl-c", "kwing-terminal-ctrl-d", "kwing-terminal-up", "kwing-terminal-down", "kwing-terminal-left", "kwing-terminal-right", "kwing-close-terminal-input"]],
+    ["kwing-terminal-input-panel", ["kwing-terminal-input", "kwing-terminal-escape", "kwing-terminal-tab", "kwing-terminal-ctrl-c", "kwing-terminal-ctrl-d", "kwing-terminal-up", "kwing-terminal-down", "kwing-terminal-left", "kwing-terminal-right", "kwing-send-terminal-image", "kwing-terminal-image-file", "kwing-terminal-image-status", "kwing-close-terminal-input"]],
     ["kwing-terminal-search", ["kwing-search-query", "kwing-search-previous", "kwing-search-next", "kwing-search-close"]],
     ["kwing-connection-panel", ["kwing-connection-profile", "kwing-profile-name", "kwing-save-profile", "kwing-remove-profile", "kwing-profile-transfer-json", "kwing-export-profiles", "kwing-copy-profiles", "kwing-import-profiles", "kwing-gateway-url", "kwing-gateway-token", "kwing-ssh-host", "kwing-ssh-port", "kwing-ssh-user", "kwing-ssh-fingerprint", "kwing-load-host-key", "kwing-ssh-keyboard-interactive", "kwing-ssh-private-session", "kwing-ssh-multiplexer-enabled", "kwing-ssh-multiplexer-provider", "kwing-ssh-multiplexer-session", "kwing-ssh-multiplexer-command", "kwing-ssh-multiplexer-status", "kwing-ssh-multiplexer-provider-label", "kwing-ssh-multiplexer-session-label", "kwing-ssh-password", "kwing-cancel-connection-panel", "kwing-submit-connection"]],
     ["kwing-disconnect-panel", ["kwing-keep-session", "kwing-confirm-disconnect"]],
@@ -144,7 +145,7 @@ const remoteFocusableIds = [
     "kwing-zoom-out", "kwing-zoom-in", "kwing-show-terminal-output", "kwing-open-search", "kwing-open-review",
     "kwing-terminal-input", "kwing-terminal-escape", "kwing-terminal-tab", "kwing-terminal-ctrl-c",
     "kwing-terminal-ctrl-d", "kwing-terminal-up", "kwing-terminal-down", "kwing-terminal-left",
-    "kwing-terminal-right", "kwing-close-terminal-input", "kwing-search-query", "kwing-search-previous",
+    "kwing-terminal-right", "kwing-send-terminal-image", "kwing-close-terminal-input", "kwing-search-query", "kwing-search-previous",
     "kwing-search-next", "kwing-search-close", "kwing-connection-profile", "kwing-profile-name",
     "kwing-save-profile", "kwing-remove-profile", "kwing-profile-transfer-json", "kwing-export-profiles",
     "kwing-copy-profiles", "kwing-import-profiles", "kwing-gateway-url", "kwing-gateway-token",
@@ -178,6 +179,9 @@ const source = fs.readFileSync(path.join(__dirname, "../src/web_accessibility.rs
 const html = fs.readFileSync(path.join(__dirname, "../web/index.html"), "utf8");
 assert.match(html, /id="kwing-open-terminal-input"/);
 assert.match(html, /id="kwing-terminal-input" type="password"/);
+assert.match(html, /id="kwing-terminal-image-file" type="file" accept="image\/png,\.png"/);
+assert.match(html, /id="kwing-send-terminal-image"/);
+assert.match(source, /terminal-image/);
 assert.match(html, /aria-label="Terminal keyboard input"/);
 assert.match(html, /id="kwing-connection-profile"/);
 assert.match(html, /id="kwing-reconnect-ssh"/);
@@ -193,7 +197,7 @@ assert.match(html, /Passwords and gateway tokens are not stored/);
 const match = source.match(/#\[wasm_bindgen\(inline_js = r#"\n([\s\S]*?)\n"#\)\]/);
 assert.ok(match, "inline browser bridge found");
 const script = match[1].replace(/\bexport function /g, "function ");
-const context = vm.createContext({ document, window, CustomEvent: TestEvent, Event: TestEvent, Array });
+const context = vm.createContext({ document, window, CustomEvent: TestEvent, Event: TestEvent, Array, btoa: value => Buffer.from(value, "binary").toString("base64") });
 vm.runInContext(script, context);
 
 const rawUpdateConnectionControls = context.updateConnectionControls;
@@ -397,8 +401,9 @@ assert.equal(actions.has("keep"), true);
 elements["kwing-confirm-disconnect"].click();
 assert.equal(actions.has("confirm-disconnect"), true);
 
-rawUpdateConnectionControls(false, false, false, false, false, "Disconnected", false, "SSH · keith@shell.example:2222", "shell.example", "2222", "keith", "SHA256:key", "https://gateway.example", false, false, "", "", "", false, false, "", "", "[]", "", "", true, true, false, false, "tmux", "", "", true);
+rawUpdateConnectionControls(false, false, false, false, false, "Disconnected", false, "SSH · keith@shell.example:2222", "shell.example", "2222", "keith", "SHA256:key", "https://gateway.example", false, false, "", "", "", false, false, "", "", "[]", "", "", true, true, false, false, "tmux", "", "", true, "7");
 assert.equal(elements["kwing-reconnect-ssh"].hidden, false);
+assert.equal(elements["kwing-terminal-input-panel"].dataset.sessionId, "7");
 
 context.updateConnectionControls(false, true, false, false, false, "Connecting", false, "SSH · keith@shell.example:2222", "", "22", "", "", "", false, "", "");
 assert.equal(elements["kwing-open-connection"].hidden, true);
@@ -560,4 +565,30 @@ window.dispatchEvent(remoteBackFromReview);
 assert.equal(remoteBackFromReview.defaultPrevented, true);
 assert.equal(elements["kwing-terminal-review"].hidden, true);
 
-console.log("browser session and search control tests passed");
+async function verifyTerminalImagePicker() {
+    context.updateConnectionControls(false, false, true, false, false, "Connected", false, "SSH · user@host:22", "host", "22", "user", "SHA256:key", "https://gateway.example", false, "", "");
+    elements["kwing-terminal-input-panel"].dataset.sessionId = "7";
+    elements["kwing-open-terminal-input"].click();
+    elements["kwing-send-terminal-image"].click();
+    elements["kwing-terminal-image-file"].files = [{
+        size: 3,
+        async arrayBuffer() {
+            elements["kwing-terminal-input-panel"].dataset.sessionId = "8";
+            return new Uint8Array([1, 2, 3]).buffer;
+        },
+    }];
+    await elements["kwing-terminal-image-file"].listeners.get("change")[0]();
+    const image = actions.get("terminal-image");
+    assert.equal(image.sessionId, "7", "image pick remains bound to the tab that opened the picker");
+    assert.equal(Buffer.from(image.base64, "base64").toString("binary"), "\x01\x02\x03");
+    assert.equal(elements["kwing-terminal-image-file"].value, "", "selected file reference is cleared immediately");
+    elements["kwing-close-terminal-input"].click();
+    assert.equal(elements["kwing-terminal-image-status"].textContent, "");
+}
+
+verifyTerminalImagePicker().then(() => {
+    console.log("browser session, search, and Kitty image picker tests passed");
+}).catch(error => {
+    console.error(error);
+    process.exitCode = 1;
+});
