@@ -15,6 +15,8 @@ namespace Kwi
 namespace
 {
 constexpr qsizetype MaxOscPayloadBytes = 32768;
+constexpr qsizetype MaxCustomStringPayloadBytes = 4092;
+constexpr qsizetype MaxCustomEscapesPerFeed = 64;
 
 int hexDigit(char value)
 {
@@ -89,10 +91,18 @@ void CommandTimeline::resetParser()
     m_token.clear();
     m_oscLength = 0;
     m_overflow = false;
+    resetOtherString();
     m_seenPrompt = false;
     m_pendingCommand.clear();
     m_pendingCommandCaptured = false;
     m_pendingCommandTruncated = false;
+}
+void CommandTimeline::resetOtherString()
+{
+    m_otherPayload.clear();
+    m_otherIntroducer = 0;
+    m_otherOverflow = false;
+    m_captureOtherString = false;
 }
 void CommandTimeline::start(bool captureOutput, bool captureCommandText)
 {
@@ -147,7 +157,6 @@ bool CommandTimeline::marker(const QByteArray &token, qsizetype length, QSize gr
 {
     // Surface bounded OSC identifier/payload pairs to event watches. Keep the
     // parser's existing shell-integration behavior independent of this feed.
-    constexpr qsizetype MaxCustomEscapesPerFeed = 64;
     if (customEscapes && customEscapes->size() < MaxCustomEscapesPerFeed) {
         const auto separator = token.indexOf(';');
         if (separator > 0 && separator <= 64) {
@@ -155,7 +164,7 @@ bool CommandTimeline::marker(const QByteArray &token, qsizetype length, QSize gr
             const bool validIdentifier = std::all_of(identifier.cbegin(), identifier.cend(), [](char ch) {
                 return ch >= 0x21 && ch <= 0x7e && ch != ';';
             });
-            if (validIdentifier) customEscapes->append(CustomEscape{identifier, token.mid(separator + 1)});
+            if (validIdentifier) customEscapes->append(CustomEscape{']', identifier, token.mid(separator + 1)});
         }
     }
     if (token.startsWith("3008;")) {
@@ -276,7 +285,7 @@ bool CommandTimeline::marker(const QByteArray &token, qsizetype length, QSize gr
     return false;
 }
 bool CommandTimeline::feed(const QByteArray &bytes, QSize grid, bool &failed, bool *promptDetected,
-    CustomEscapes *customEscapes)
+    CustomEscapes *customEscapes, bool captureOscEscapes, bool captureControlStrings)
 {
     failed = false;
     if (promptDetected) *promptDetected = false;
@@ -300,14 +309,21 @@ bool CommandTimeline::feed(const QByteArray &bytes, QSize grid, bool &failed, bo
         case Parse::Escape:
             if (ch == ']') {
                 m_parse = Parse::Osc; m_token.clear(); m_oscLength = 2; m_overflow = false;
-            } else if (ch == 'P' || ch == '_' || ch == '^' || ch == 'X') m_parse = Parse::OtherString;
+            } else if (ch == 'P' || ch == '_' || ch == '^' || ch == 'X') {
+                m_parse = Parse::OtherString;
+                m_otherIntroducer = ch;
+                m_otherPayload.clear();
+                m_otherOverflow = false;
+                m_captureOtherString = customEscapes != nullptr && captureControlStrings;
+            }
             else if (ch != '\x1b') m_parse = Parse::Ground;
             break;
         case Parse::Osc:
             if (m_oscLength < MaxOscPayloadBytes) ++m_oscLength;
             else m_overflow = true;
             if (ch == '\a') {
-                if (!m_overflow) changed |= marker(m_token, m_oscLength, grid, failed, promptDetected, customEscapes);
+                if (!m_overflow) changed |= marker(m_token, m_oscLength, grid, failed, promptDetected,
+                    captureOscEscapes ? customEscapes : nullptr);
                 m_token.clear();
                 m_parse = Parse::Ground;
             } else if (ch == '\x1b') m_parse = Parse::OscEscape;
@@ -318,7 +334,8 @@ bool CommandTimeline::feed(const QByteArray &bytes, QSize grid, bool &failed, bo
             break;
         case Parse::OscEscape:
             if (ch == '\\') {
-                if (!m_overflow) changed |= marker(m_token, m_oscLength + 1, grid, failed, promptDetected, customEscapes);
+                if (!m_overflow) changed |= marker(m_token, m_oscLength + 1, grid, failed, promptDetected,
+                    captureOscEscapes ? customEscapes : nullptr);
                 m_token.clear();
                 m_parse = Parse::Ground;
             } else {
@@ -329,11 +346,29 @@ bool CommandTimeline::feed(const QByteArray &bytes, QSize grid, bool &failed, bo
             break;
         case Parse::OtherString:
             if (ch == '\x1b') m_parse = Parse::OtherEscape;
-            else if (ch == '\x18' || ch == '\x1a') m_parse = Parse::Ground;
+            else if (ch == '\x18' || ch == '\x1a') {
+                m_parse = Parse::Ground;
+                resetOtherString();
+            } else if (m_captureOtherString && !m_otherOverflow) {
+                if (m_otherPayload.size() < MaxCustomStringPayloadBytes) m_otherPayload.append(ch);
+                else m_otherOverflow = true;
+            }
             break;
         case Parse::OtherEscape:
-            if (ch == '\\' || ch == '\x18' || ch == '\x1a') m_parse = Parse::Ground;
-            else if (ch != '\x1b') m_parse = Parse::OtherString;
+            if (ch == '\\') {
+                if (m_captureOtherString && !m_otherOverflow && customEscapes && captureControlStrings
+                    && customEscapes->size() < MaxCustomEscapesPerFeed) {
+                    customEscapes->append(CustomEscape{m_otherIntroducer, {}, m_otherPayload});
+                }
+                m_parse = Parse::Ground;
+                resetOtherString();
+            } else if (ch == '\x18' || ch == '\x1a') {
+                m_parse = Parse::Ground;
+                resetOtherString();
+            } else if (ch != '\x1b') {
+                m_otherOverflow = true;
+                m_parse = Parse::OtherString;
+            }
             break;
         }
     }

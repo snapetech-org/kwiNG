@@ -274,8 +274,10 @@ OSC identifier/payload events, directory and SSH identity changes, foreground
 jobs, long-running commands, idle/activity, bell, terminal notifications,
 progress-bar appearance/disappearance, kwiNG session variables, and iTerm2
 OSC 1337 `SetUserVar` updates. OSC event filters match the identifier and
-expose the payload as an action substitution; non-OSC APC/DCS escape families
-remain outside this slice.
+expose the payload as an action substitution. DCS, APC, PM and SOS control
+strings are matched as bounded, valid UTF-8 `FAMILY:payload` data; sequences
+over 4 KiB or canceled before ST are ignored. Per PTY batch, at most 64 OSC and
+control-string events are surfaced.
 Command and prompt events rely on shell integration marks; long-running command
 thresholds use tracked command duration and can filter by the foreground command
 name or explicitly captured command text. Actions include templated attention
@@ -288,9 +290,8 @@ revision-bound preview. Regex filters and substitutions are bounded; Stop
 Processing suppresses lower-priority actions for the same event or incoming
 output batch. Recipes save definitions only. Runtime values, pending reviewed
 text and the 32-entry capture list clear on private mode and session end.
-Remaining gaps include non-OSC custom escape triggers, other shell-variable
-protocols, prompt-boundary reporting from text triggers, and the rest of the
-iTerm action catalog. iTerm2 also lists annotate,
+Remaining gaps include other shell-variable protocols, prompt-boundary
+reporting from text triggers, and the rest of the iTerm action catalog. iTerm2 also lists annotate,
 dock-icon bounce, input buffering, style/highlight changes, workgroup
 entry/exit, mark folding and naming, hyperlink creation, password-manager
 opening, directory/user/host reporting, command/coprocess/silent-coprocess

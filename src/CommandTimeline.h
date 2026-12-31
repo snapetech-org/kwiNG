@@ -16,6 +16,7 @@ class CommandTimeline
 {
 public:
     struct CustomEscape {
+        char introducer{']'};
         QByteArray identifier;
         QByteArray payload;
     };
@@ -41,7 +42,7 @@ public:
         return true;
     }
     bool feed(const QByteArray &bytes, QSize grid, bool &failed, bool *promptDetected = nullptr,
-        CustomEscapes *customEscapes = nullptr);
+        CustomEscapes *customEscapes = nullptr, bool captureOscEscapes = true, bool captureControlStrings = true);
     [[nodiscard]] QVariantList entries() const;
     [[nodiscard]] QVariantMap preview(const QString &id) const;
     bool rename(const QString &id, const QString &label);
@@ -58,6 +59,7 @@ private:
         bool boundary{}, running{true}, captured{}, truncated{}, commandCaptured{}, commandTruncated{};
     };
     void resetParser();
+    void resetOtherString();
     bool marker(const QByteArray &token, qsizetype length, QSize grid, bool &failed, bool *promptDetected,
         CustomEscapes *customEscapes);
     void finish(int status);
@@ -70,9 +72,12 @@ private:
     bool m_localBoundary{}, m_hasShellMarks{};
     Parse m_parse{Parse::Ground};
     QByteArray m_token;
+    QByteArray m_otherPayload;
+    char m_otherIntroducer{};
     qsizetype m_oscLength{};
     QString m_pendingCommand;
     bool m_overflow{}, m_seenPrompt{}, m_enabled{}, m_capture{}, m_captureCommandText{};
     bool m_pendingCommandCaptured{}, m_pendingCommandTruncated{};
+    bool m_otherOverflow{}, m_captureOtherString{};
 };
 }

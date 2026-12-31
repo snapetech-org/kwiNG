@@ -1248,6 +1248,7 @@ bool validWatchEvent(const QString &eventType,const QString &eventFilter)
         QStringLiteral("foreground-job-ended"),QStringLiteral("host-changed"),QStringLiteral("long-running-command"),
         QStringLiteral("notification-posted"),QStringLiteral("progress-changed"),QStringLiteral("prompt-detected"),
         QStringLiteral("custom-escape-sequence"),
+        QStringLiteral("custom-control-string"),
         QStringLiteral("session-ended"),QStringLiteral("silence"),QStringLiteral("user-changed"),QStringLiteral("variable-changed")};
     if(!eventTypes.contains(eventType))return false;
     if(eventType==QStringLiteral("activity-after-idle")||eventType==QStringLiteral("silence")){

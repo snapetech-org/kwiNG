@@ -1231,6 +1231,55 @@ void TabModelTest::outputRulePrivacyAndCooldown()
     QCOMPARE(session->outputWatchUserVariables().value(QStringLiteral("event.custom-osc.st")).toString(),
         QStringLiteral("payload-split payload"));
     for(const auto &entry:session->outputRules())session->removeOutputRule(entry.toMap().value(QStringLiteral("id")).toString());
+    QVERIFY(session->validOutputWatchEvent(QStringLiteral("custom-control-string"),QStringLiteral(R"(^DCS:q;(.+)$)")));
+    QVERIFY(!session->validOutputWatchEvent(QStringLiteral("custom-control-string"),QStringLiteral("(")));
+    QVERIFY(session->addConfiguredEventOutputRule(QStringLiteral("Custom DCS string"),QStringLiteral("custom-control-string"),
+        QStringLiteral(R"(^DCS:q;(.+)$)"),false,QStringLiteral("set-variable"),QStringLiteral("{0}|{1}"),
+        QStringLiteral("event.custom-dcs"),false));
+    session->feed(QByteArray("\x1bPq;pixel"));
+    QVERIFY(!session->outputWatchUserVariables().contains(QStringLiteral("event.custom-dcs")));
+    session->feed(QByteArray("\x1b\\"));
+    QCOMPARE(session->outputWatchUserVariables().value(QStringLiteral("event.custom-dcs")).toString(),
+        QStringLiteral("DCS:q;pixel|pixel"));
+    QVERIFY(session->addConfiguredEventOutputRule(QStringLiteral("Custom APC string"),QStringLiteral("custom-control-string"),
+        QStringLiteral(R"(^APC:app;(.+)$)"),false,QStringLiteral("set-variable"),QStringLiteral("{1}"),
+        QStringLiteral("event.custom-apc"),false));
+    session->feed(QByteArray("\x1b_app;kitty\x1b\\"));
+    QCOMPARE(session->outputWatchUserVariables().value(QStringLiteral("event.custom-apc")).toString(),QStringLiteral("kitty"));
+    QVERIFY(session->addConfiguredEventOutputRule(QStringLiteral("Custom PM string"),QStringLiteral("custom-control-string"),
+        QStringLiteral(R"(^PM:privacy$)"),false,QStringLiteral("set-variable"),QStringLiteral("seen"),
+        QStringLiteral("event.custom-pm"),false));
+    session->feed(QByteArray("\x1b^privacy\x1b\\"));
+    QCOMPARE(session->outputWatchUserVariables().value(QStringLiteral("event.custom-pm")).toString(),QStringLiteral("seen"));
+    QVERIFY(session->addConfiguredEventOutputRule(QStringLiteral("Custom SOS string"),QStringLiteral("custom-control-string"),
+        QStringLiteral(R"(^SOS:service$)"),false,QStringLiteral("set-variable"),QStringLiteral("seen"),
+        QStringLiteral("event.custom-sos"),false));
+    session->feed(QByteArray("\x1bXservice\x1b\\"));
+    QCOMPARE(session->outputWatchUserVariables().value(QStringLiteral("event.custom-sos")).toString(),QStringLiteral("seen"));
+    QVERIFY(session->addConfiguredEventOutputRule(QStringLiteral("Custom DCS after unrelated OSC burst"),QStringLiteral("custom-control-string"),
+        QStringLiteral(R"(^DCS:q;after-noise$)"),false,QStringLiteral("set-variable"),QStringLiteral("seen"),
+        QStringLiteral("event.custom-dcs-after-noise"),false));
+    QByteArray unrelatedOscBurst;
+    for(int index=0;index<65;++index)unrelatedOscBurst+=QByteArrayLiteral("\x1b]1337;noise\a");
+    unrelatedOscBurst+=QByteArrayLiteral("\x1bPq;after-noise\x1b\\");
+    session->feed(unrelatedOscBurst);
+    QCOMPARE(session->outputWatchUserVariables().value(QStringLiteral("event.custom-dcs-after-noise")).toString(),QStringLiteral("seen"));
+    QVERIFY(session->addConfiguredEventOutputRule(QStringLiteral("Invalid UTF-8 DCS string"),QStringLiteral("custom-control-string"),
+        QStringLiteral(R"(^DCS:invalid$)"),false,QStringLiteral("set-variable"),QStringLiteral("wrong"),
+        QStringLiteral("event.custom-invalid-utf8"),false));
+    session->feed(QByteArray("\x1bP")+QByteArray(1,static_cast<char>(0xff))+QByteArray("\x1b\\"));
+    QVERIFY(!session->outputWatchUserVariables().contains(QStringLiteral("event.custom-invalid-utf8")));
+    QVERIFY(session->addConfiguredEventOutputRule(QStringLiteral("Cancelled DCS string"),QStringLiteral("custom-control-string"),
+        QStringLiteral(R"(^DCS:cancel$)"),false,QStringLiteral("set-variable"),QStringLiteral("wrong"),
+        QStringLiteral("event.custom-cancel"),false));
+    session->feed(QByteArray("\x1bPcancel\x18"));
+    QVERIFY(!session->outputWatchUserVariables().contains(QStringLiteral("event.custom-cancel")));
+    QVERIFY(session->addConfiguredEventOutputRule(QStringLiteral("Oversized DCS string"),QStringLiteral("custom-control-string"),
+        QStringLiteral(R"(^DCS:x+$)"),false,QStringLiteral("set-variable"),QStringLiteral("wrong"),
+        QStringLiteral("event.custom-overflow"),false));
+    session->feed(QByteArray("\x1bP")+QByteArray(4097,'x')+QByteArray("\x1b\\"));
+    QVERIFY(!session->outputWatchUserVariables().contains(QStringLiteral("event.custom-overflow")));
+    for(const auto &entry:session->outputRules())session->removeOutputRule(entry.toMap().value(QStringLiteral("id")).toString());
     QVERIFY(session->addConfiguredEventOutputRule(QStringLiteral("Shell variable changed"),QStringLiteral("variable-changed"),
         QStringLiteral(R"(^remote\.token\n(decoded)$)"),false,QStringLiteral("set-variable"),QStringLiteral("seen-{1}"),
         QStringLiteral("event.shell-variable"),false));

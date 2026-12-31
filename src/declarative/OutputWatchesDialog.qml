@@ -38,6 +38,7 @@ Controls.Dialog {
         { label: KI18n.i18nc("@item", "Command finished"), value: "command-finished" },
         { label: KI18n.i18nc("@item", "Command failed"), value: "command-failed" },
         { label: KI18n.i18nc("@item", "Custom OSC escape sequence"), value: "custom-escape-sequence" },
+        { label: KI18n.i18nc("@item", "Custom DCS/APC/PM/SOS string"), value: "custom-control-string" },
         { label: KI18n.i18nc("@item", "Directory changed"), value: "directory-changed" },
         { label: KI18n.i18nc("@item", "Foreground job started"), value: "foreground-job-started" },
         { label: KI18n.i18nc("@item", "Foreground job ended"), value: "foreground-job-ended" },
@@ -343,7 +344,7 @@ Controls.Dialog {
         Controls.Label {
             Layout.fillWidth: true
             wrapMode: Text.WordWrap
-            text: KI18n.i18nc("@info", "Watch literal phrases in new incoming bytes, use a bounded regular expression at line end, or react to session events: prompts, tracked command completion or failure, custom OSC identifier/payload pairs, directory and SSH identity changes, foreground jobs, long-running commands, idle and resumed activity, bells, notifications, progress, kwiNG session variables, iTerm OSC 1337 SetUserVar updates, and session end. Event data can be filtered with a bounded regular expression; custom OSC filters match the identifier and expose payload as {1}. Long-running filters use seconds and can add a command-name regex after a semicolon. Idle and command thresholds use seconds. Adding a prompt, command or long-running-command watch starts metadata-only command tracking; shell marks must still be available. Session-ended watches can notify only. Rules can notify, ring the terminal bell, set a pane title, tab status or color, create a named mark, set a session variable, capture output, or prepare text for review. Prepared text stays in this pane until you inspect it and explicitly insert it into the current terminal input without sending Enter. Captures and pending text are bounded and clear on private mode or session end. Recipes store definitions only, never sampled output.")
+            text: KI18n.i18nc("@info", "Watch literal phrases in new incoming bytes, use a bounded regular expression at line end, or react to session events: prompts, tracked command completion or failure, custom OSC identifiers and DCS/APC/PM/SOS strings, directory and SSH identity changes, foreground jobs, long-running commands, idle and resumed activity, bells, notifications, progress, kwiNG session variables, iTerm OSC 1337 SetUserVar updates, and session end. Event data can be filtered with a bounded regular expression; custom OSC filters match the identifier and expose payload as {1}. Control-string filters match a family-prefixed sequence such as DCS:q;item and expose family as {0} and payload as {1}. Long-running filters use seconds and can add a command-name regex after a semicolon. Idle and command thresholds use seconds. Adding a prompt, command or long-running-command watch starts metadata-only command tracking; shell marks must still be available. Session-ended watches can notify only. Rules can notify, ring the terminal bell, set a pane title, tab status or color, create a named mark, set a session variable, capture output, or prepare text for review. Prepared text stays in this pane until you inspect it and explicitly insert it into the current terminal input without sending Enter. Captures and pending text are bounded and clear on private mode or session end. Recipes store definitions only, never sampled output.")
         }
         Controls.ScrollView {
             Layout.fillWidth: true
@@ -720,6 +721,8 @@ Controls.Dialog {
                     ? KI18n.i18nc("@info:placeholder", "Seconds (default 60); optional command-name regex after ;")
                 : eventTypeField.currentValue === "custom-escape-sequence"
                     ? KI18n.i18nc("@info:placeholder", "Optional bounded regular expression for OSC identifier")
+                : eventTypeField.currentValue === "custom-control-string"
+                    ? KI18n.i18nc("@info:placeholder", "Optional bounded regular expression for DCS/APC/PM/SOS family and payload")
                 : KI18n.i18nc("@info:placeholder", "Optional bounded regular expression for event data")
             Accessible.name: placeholderText
         }

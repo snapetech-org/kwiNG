@@ -213,13 +213,18 @@ TerminalSession::TerminalSession(TerminalSettings *settings, TerminalPresets *pr
         const auto previousEntries = commandTracking() ? m_commands.entries() : QVariantList{};
         bool promptDetected=false;
         CommandTimeline::CustomEscapes customEscapes;
-        const bool observesEscapes = !privatePane()
+        const bool observesCustomOsc = !privatePane()
             && std::any_of(m_outputRules.cbegin(), m_outputRules.cend(), [](const OutputRule &rule) {
                 return rule.armed && (rule.eventType == QStringLiteral("custom-escape-sequence")
                     || rule.eventType == QStringLiteral("variable-changed"));
             });
+        const bool observesControlStrings = !privatePane()
+            && std::any_of(m_outputRules.cbegin(), m_outputRules.cend(), [](const OutputRule &rule) {
+                return rule.armed && rule.eventType == QStringLiteral("custom-control-string");
+            });
         const bool changed = m_commands.feed(bytes, gridSize(), failed, &promptDetected,
-            observesEscapes ? &customEscapes : nullptr);
+            observesCustomOsc || observesControlStrings ? &customEscapes : nullptr,
+            observesCustomOsc, observesControlStrings);
         if(promptDetected&&!privatePane())matchEventOutputRules(QStringLiteral("prompt-detected"),{});
         if (!privatePane()) {
             for (const auto &escape : customEscapes) handleCustomEscapeSequence(escape);
@@ -1122,7 +1127,9 @@ void TerminalSession::matchEventOutputRules(const QString &eventType, const QStr
     const qint64 now = m_ruleClock.isValid() ? m_ruleClock.elapsed() : 0;
     struct Match { bool matched{}; QStringList captures; };
     QVector<Match> matches(m_outputRules.size());
-    const QByteArray eventBytes = value.toUtf8();
+    const QByteArray eventBytes = eventType == QStringLiteral("custom-control-string")
+        ? value.toUtf8() + QByteArrayLiteral(":") + secondaryValue.toUtf8() : value.toUtf8();
+    if (eventBytes.size() > MaxRegexWatchLine) return;
     for (qsizetype index = 0; index < m_outputRules.size(); ++index) {
         const auto &rule = m_outputRules[index];
         if (rule.eventType != eventType || !rule.armed || (rule.lastAlert >= 0 && now - rule.lastAlert < 5000)) continue;
@@ -1151,6 +1158,9 @@ void TerminalSession::matchEventOutputRules(const QString &eventType, const QStr
             if (rule.eventFilter.isEmpty() || regexWatchMatches(rule.eventExpression, eventBytes)) {
                 captures = {value, secondaryValue};
             }
+        } else if (eventType == QStringLiteral("custom-control-string")) {
+            if (rule.eventFilter.isEmpty()) captures = {value, secondaryValue};
+            else captures = regexWatchCaptures(rule.eventExpression, eventBytes);
         } else {
             captures = rule.eventFilter.isEmpty() ? QStringList{value} : regexWatchCaptures(rule.eventExpression, eventBytes);
         }
@@ -1181,6 +1191,8 @@ void TerminalSession::matchEventOutputRules(const QString &eventType, const QStr
         } else if (rule.action == QStringLiteral("capture-output")) {
             const auto captureValue = eventType == QStringLiteral("custom-escape-sequence")
                 ? value + QLatin1Char(';') + secondaryValue
+                : eventType == QStringLiteral("custom-control-string")
+                    ? value + QLatin1Char(':') + secondaryValue
                 : eventType == QStringLiteral("long-running-command")
                     ? secondaryValue + QStringLiteral(" · ") + value + QStringLiteral(" s")
                 : value;
@@ -1219,6 +1231,15 @@ void TerminalSession::matchEventOutputRules(const QString &eventType, const QStr
 
 void TerminalSession::handleCustomEscapeSequence(const CommandTimeline::CustomEscape &escape)
 {
+    if (escape.introducer != ']') {
+        const auto payload = QString::fromUtf8(escape.payload);
+        if (payload.toUtf8() != escape.payload) return;
+        const auto family = escape.introducer == 'P' ? QStringLiteral("DCS")
+            : escape.introducer == '_' ? QStringLiteral("APC")
+            : escape.introducer == '^' ? QStringLiteral("PM") : QStringLiteral("SOS");
+        matchEventOutputRules(QStringLiteral("custom-control-string"), family, payload);
+        return;
+    }
     const auto identifier = QString::fromLatin1(escape.identifier);
     const auto payload = QString::fromUtf8(escape.payload);
     matchEventOutputRules(QStringLiteral("custom-escape-sequence"), identifier, payload);

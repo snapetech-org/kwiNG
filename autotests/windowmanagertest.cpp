@@ -1304,7 +1304,7 @@ void WindowManagerTest::workflowDialogs()
             QCOMPARE(watchType->property("count").toInt(),3);
             auto *eventType=dialog->findChild<QObject *>(QStringLiteral("outputWatchEventType"));
             QVERIFY(eventType);
-            QCOMPARE(eventType->property("count").toInt(),17);
+            QCOMPARE(eventType->property("count").toInt(),18);
             QVERIFY(dialog->findChild<QObject *>(QStringLiteral("outputWatchEventFilter")));
             QVERIFY(dialog->findChild<QObject *>(QStringLiteral("outputWatchActionTemplate")));
             QVERIFY(dialog->findChild<QObject *>(QStringLiteral("outputWatchVariableName")));
