@@ -66,6 +66,8 @@ Controls.Dialog {
             return KI18n.i18nc("@info:accessibility", "Enter a valid local foreground job name, or leave the gate empty.");
         if (!target.validOutputWatchNotificationTemplate(notificationTemplate()))
             return KI18n.i18nc("@info:accessibility", "Keep the notification template within 256 characters and free of control characters.");
+        if (!target.validOutputWatchSendTextTemplate(sendTextTemplateField.text))
+            return KI18n.i18nc("@info:accessibility", "Keep the text action template within 256 characters and free of control characters.");
         if (!eventMode && phraseField.text.length === 0) return KI18n.i18nc("@info:accessibility", "Enter a phrase to watch for.");
         if (regexMode && !target.validRegexOutputPattern(phraseField.text)) return KI18n.i18nc("@info:accessibility", "Enter a valid bounded regular expression pattern.");
         if (rules.length >= 8) return KI18n.i18nc("@info:accessibility", "This pane already has the maximum of eight watches.");
@@ -104,6 +106,7 @@ Controls.Dialog {
         notificationTemplateField.text = recipe.notificationTemplate ?? "";
         markOnMatchOption.checked = recipe.markOnMatch ?? false;
         captureOutputOption.checked = recipe.captureOutput ?? false;
+        sendTextTemplateField.text = recipe.sendTextTemplate ?? "";
         testField.clear();
         message = KI18n.i18nc("@info", "Recipe loaded for review. It is not armed.");
     }
@@ -116,7 +119,7 @@ Controls.Dialog {
                 revision, jobFilter(), notificationTemplate(), markOnMatchOption.checked)
             : regexMode
                 ? target.saveRegexWatchRecipeWithJobFilter(name, phraseField.text, repeatWatch.checked, instantWatch.checked,
-                    revision, jobFilter(), captureOutputOption.checked, markOnMatchOption.checked)
+                    revision, jobFilter(), captureOutputOption.checked, markOnMatchOption.checked, sendTextTemplateField.text)
                 : target.saveComposedOutputWatchRecipeWithJobFilter(name, selectedTerms(), condition(), repeatWatch.checked, revision, jobFilter());
         if (ok) refreshRecipes();
         message = ok ? KI18n.i18nc("@info", "Recipe saved locally. No watch was armed.")
@@ -137,6 +140,7 @@ Controls.Dialog {
         notificationTemplateField.clear();
         markOnMatchOption.checked = false;
         captureOutputOption.checked = false;
+        sendTextTemplateField.clear();
         repeatWatch.checked = false;
         instantWatch.checked = false;
         refresh();
@@ -160,6 +164,7 @@ Controls.Dialog {
         notificationTemplateField.clear();
         markOnMatchOption.checked = false;
         captureOutputOption.checked = false;
+        sendTextTemplateField.clear();
         repeatWatch.checked = false;
         instantWatch.checked = false;
         message = "";
@@ -213,6 +218,7 @@ Controls.Dialog {
                                 + (ruleItem.modelData.jobFilter ? " · " + KI18n.i18nc("@info", "Job: %1", ruleItem.modelData.jobFilter) : "")
                                 + (ruleItem.modelData.instant ? " · " + KI18n.i18nc("@info", "Instant per-line") : "")
                                 + (ruleItem.modelData.captureOutput ? " · " + KI18n.i18nc("@info", "Captured output") : "")
+                                + (ruleItem.modelData.sendTextTemplate ? " · " + KI18n.i18nc("@info", "Reviewable text action") : "")
                                 + (ruleItem.modelData.skipped > 0 ? " · " + KI18n.i18nc("@info", "%1 line(s) skipped by bounds", ruleItem.modelData.skipped) : "")
                                 + (ruleItem.modelData.lastMatched ? " · " + ruleItem.modelData.lastMatched : "")
                         }
@@ -276,7 +282,7 @@ Controls.Dialog {
             visible: dialog.capturedItems.length > 0
             wrapMode: Text.Wrap
             text: visible
-                ? KI18n.i18nc("@info", "Captured stream lines stay in memory for this window and may contain commands or secrets. Control sequences are removed. Select a line to return to its scrollback position when that mark is still available.")
+                ? KI18n.i18nc("@info", "Captured stream lines stay in memory for this pane and may contain commands or secrets. Control sequences are removed. Select a line to return to its scrollback position when that mark is still available. Any proposed text is shown exactly and is sent only after review and an explicit click, without Enter.")
                 : ""
         }
         ListView {
@@ -319,6 +325,26 @@ Controls.Dialog {
                         maximumLineCount: 3
                         elide: Text.ElideRight
                         text: capturedLine.modelData.text
+                    }
+                    Controls.Label {
+                        Layout.fillWidth: true
+                        visible: !!capturedLine.modelData.proposedText
+                        textFormat: Text.PlainText
+                        wrapMode: Text.Wrap
+                        text: visible
+                            ? KI18n.i18nc("@info", "Proposed text to send (no Enter): %1", capturedLine.modelData.proposedText)
+                            : ""
+                    }
+                    Controls.Button {
+                        visible: !!capturedLine.modelData.proposedText
+                        enabled: capturedLine.modelData.reviewed
+                        text: KI18n.i18nc("@action:button", "Send reviewed text to this pane (no Enter)")
+                        Accessible.description: KI18n.i18nc("@info:accessibility", "Sends the exact text shown above to this pane without appending Enter. Review must be checked first.")
+                        onClicked: if (dialog.target) dialog.target.sendCapturedOutputText(capturedLine.modelData.id)
+                    }
+                    Controls.Label {
+                        visible: capturedLine.modelData.textSent
+                        text: KI18n.i18nc("@info", "Text sent to this pane without Enter.")
                     }
                 }
                 onClicked: {
@@ -412,6 +438,7 @@ Controls.Dialog {
                 phraseField.clear();
                 testField.clear();
                 captureOutputOption.checked = false;
+                sendTextTemplateField.clear();
             }
         }
         Controls.ComboBox {
@@ -425,6 +452,7 @@ Controls.Dialog {
                 phraseField.text = currentIndex === 1 ? "any" : "";
                 testField.clear();
                 dialog.reviewedRecipe = null;
+                sendTextTemplateField.clear();
             }
         }
         Controls.TextField {
@@ -501,6 +529,24 @@ Controls.Dialog {
             visible: dialog.regexMode
             text: KI18n.i18nc("@option:check", "Capture each matching output line")
             Accessible.description: KI18n.i18nc("@info:accessibility", "Keeps up to 64 sanitized matching stream lines in memory and adds a local scrollback mark when the terminal permits it. Captured text may contain commands or secrets and is cleared in private mode.")
+        }
+        Controls.TextField {
+            id: sendTextTemplateField
+            objectName: "outputWatchSendTextTemplate"
+            visible: dialog.regexMode
+            Layout.fillWidth: true
+            maximumLength: 256
+            placeholderText: KI18n.i18nc("@info:placeholder", "Optional text proposal; use {0} for the full match and {1}–{9} for groups")
+            Accessible.name: KI18n.i18nc("@label", "Reviewed text action template")
+            Accessible.description: KI18n.i18nc("@info:accessibility", "A match creates an in-memory proposal. Nothing is sent until you review the exact text and click its send button. The action never appends Enter.")
+        }
+        Controls.Label {
+            Layout.fillWidth: true
+            visible: dialog.regexMode && sendTextTemplateField.text.length > 0
+            wrapMode: Text.Wrap
+            text: visible
+                ? KI18n.i18nc("@info", "Each match creates a proposal in Captured Output. Review the exact expanded text and check Review before sending it to this pane. No Enter is added.")
+                : ""
         }
         Controls.ComboBox {
             id: conditionMode
@@ -597,6 +643,7 @@ Controls.Dialog {
                     && nameField.text.trim().length > 0 && dialog.rules.length < 8
                     && dialog.target.validOutputWatchJobFilter(dialog.jobFilter())
                     && dialog.target.validOutputWatchNotificationTemplate(dialog.notificationTemplate())
+                    && dialog.target.validOutputWatchSendTextTemplate(sendTextTemplateField.text)
                     && (dialog.eventMode ? dialog.target.validEventOutputFilter(dialog.eventType(), phraseField.text)
                         : phraseField.text.length > 0 && (!dialog.regexMode || dialog.target.validRegexOutputPattern(phraseField.text)))
                     && !(dialog.eventMode && ["command-finished", "prompt-detected", "command-started", "long-running-command"].includes(dialog.eventType()) && !dialog.target.commandTracking)
@@ -609,7 +656,7 @@ Controls.Dialog {
                         : dialog.regexMode
                             ? dialog.target.addRegexOutputRuleWithJobFilter(nameField.text.trim(), phraseField.text,
                                 repeatWatch.checked, instantWatch.checked, dialog.jobFilter(), captureOutputOption.checked,
-                                markOnMatchOption.checked)
+                                markOnMatchOption.checked, sendTextTemplateField.text)
                             : dialog.target.addComposedOutputRuleWithJobFilter(nameField.text.trim(), dialog.selectedTerms(), dialog.condition(), repeatWatch.checked, dialog.jobFilter());
                     dialog.message = ok ? KI18n.i18nc("@info", "Watch armed and waiting for its event.") : KI18n.i18nc("@info", "Unable to arm watch. Check the pane, event filter, watch limit and shell integration state.");
                     if (ok) {
@@ -623,6 +670,7 @@ Controls.Dialog {
                         notificationTemplateField.clear();
                         markOnMatchOption.checked = false;
                         captureOutputOption.checked = false;
+                        sendTextTemplateField.clear();
                         repeatWatch.checked = false;
                         instantWatch.checked = false;
                         dialog.reviewedRecipe = null;

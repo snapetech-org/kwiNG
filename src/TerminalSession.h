@@ -156,10 +156,12 @@ public:
     Q_INVOKABLE bool testRegexOutputRule(const QString &pattern, const QString &sample) const;
     Q_INVOKABLE bool addRegexOutputRule(const QString &name, const QString &pattern, bool repeat, bool instant);
     Q_INVOKABLE bool addRegexOutputRuleWithJobFilter(const QString &name, const QString &pattern, bool repeat,
-        bool instant, const QString &jobFilter, bool captureOutput = false, bool markOnMatch = false);
+        bool instant, const QString &jobFilter, bool captureOutput = false, bool markOnMatch = false,
+        const QString &sendTextTemplate = {});
     Q_INVOKABLE bool validEventOutputFilter(const QString &eventType, const QString &filter) const;
     Q_INVOKABLE bool validOutputWatchJobFilter(const QString &filter) const;
     Q_INVOKABLE bool validOutputWatchNotificationTemplate(const QString &text) const;
+    Q_INVOKABLE bool validOutputWatchSendTextTemplate(const QString &text) const;
     Q_INVOKABLE bool testEventOutputRule(const QString &eventType, const QString &filter, const QString &sample) const;
     Q_INVOKABLE bool addEventOutputRule(const QString &name, const QString &eventType, const QString &filter, bool repeat);
     Q_INVOKABLE bool addEventOutputRuleWithJobFilter(const QString &name, const QString &eventType,
@@ -167,13 +169,14 @@ public:
         bool markOnMatch = false);
     Q_INVOKABLE bool saveRegexWatchRecipeWithJobFilter(const QString &name, const QString &pattern, bool repeat,
         bool instant, const QString &revision, const QString &jobFilter, bool captureOutput = false,
-        bool markOnMatch = false);
+        bool markOnMatch = false, const QString &sendTextTemplate = {});
     bool programMarksEnabled() const {return m_programMarksEnabled;}
     void setProgramMarksEnabled(bool enabled);
     Q_INVOKABLE QVariantList marks() const;
     Q_INVOKABLE QVariantList capturedOutput() const;
     Q_INVOKABLE bool jumpToCapturedOutput(const QString &id);
     Q_INVOKABLE bool setCapturedOutputReviewed(const QString &id, bool reviewed);
+    Q_INVOKABLE bool sendCapturedOutputText(const QString &id);
     Q_INVOKABLE bool clearCapturedOutput();
     Q_INVOKABLE bool addMark(const QString &name, const QString &note);
     Q_INVOKABLE bool editMark(const QString &id, const QString &name, const QString &note);
@@ -283,7 +286,8 @@ private:
         const QStringList &captures = {});
     QString addGeneratedProgramMark(const QString &name);
     void scheduleOutputWatchMark(const QString &ruleName);
-    void captureOutputLine(const QString &ruleId, const QString &ruleName, const QByteArray &line, bool markOnMatch);
+    void captureOutputLine(const QString &ruleId, const QString &ruleName, const QByteArray &line,
+                           bool markOnMatch, const QString &proposedText = {});
     void matchOscEvents(const QByteArray &bytes);
     void resetOscEventSequence();
     void observeReportedTerminalIdentity(const QString &user, const QString &host);
@@ -356,6 +360,7 @@ private:
         QString eventFilter;
         QString jobFilter;
         QString notificationTemplate;
+        QString sendTextTemplate;
         QStringList lastCaptures;
         bool markOnMatch{};
         bool captureOutput{};

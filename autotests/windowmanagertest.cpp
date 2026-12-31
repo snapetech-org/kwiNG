@@ -852,7 +852,8 @@ void WindowManagerTest::workflowDialogs()
             QVERIFY(session->removeOutputWatchRecipe(name,session->outputWatchRecipes().first().toMap().value(QStringLiteral("revision")).toString()));
             const auto regexName=QStringLiteral("Saved regex alert");
             const auto pattern=QStringLiteral(R"(failed:\s+\d{3})");
-            QVERIFY(session->saveRegexWatchRecipeWithJobFilter(regexName,pattern,false,true,{}, {},true,true));
+            const auto sendTextTemplate=QStringLiteral("inspect {0}");
+            QVERIFY(session->saveRegexWatchRecipeWithJobFilter(regexName,pattern,false,true,{}, {},true,true,sendTextTemplate));
             QVERIFY(QMetaObject::invokeMethod(dialog,"refreshRecipes"));
             const auto rows=dialog->property("recipes").toList();
             auto regexIndex=-1;
@@ -876,11 +877,16 @@ void WindowManagerTest::workflowDialogs()
             QVERIFY(regexMarkOnMatch);
             QVERIFY(regexMarkOnMatch->property("visible").toBool());
             QVERIFY(regexMarkOnMatch->property("checked").toBool());
+            auto *sendText=dialog->findChild<QObject *>(QStringLiteral("outputWatchSendTextTemplate"));
+            QVERIFY(sendText);
+            QVERIFY(sendText->property("visible").toBool());
+            QCOMPARE(sendText->property("text").toString(),sendTextTemplate);
             const auto savedRows=session->outputWatchRecipes();
             const auto regexRow=std::find_if(savedRows.cbegin(),savedRows.cend(),[&](const QVariant &row){return row.toMap().value(QStringLiteral("name")).toString()==regexName;});
             QVERIFY(regexRow!=savedRows.cend());
             QVERIFY(regexRow->toMap().value(QStringLiteral("captureOutput")).toBool());
             QVERIFY(regexRow->toMap().value(QStringLiteral("markOnMatch")).toBool());
+            QCOMPARE(regexRow->toMap().value(QStringLiteral("sendTextTemplate")).toString(),sendTextTemplate);
             QVERIFY(session->removeOutputWatchRecipe(regexName,regexRow->toMap().value(QStringLiteral("revision")).toString()));
 
             const auto eventName=QStringLiteral("Saved custom escape event");

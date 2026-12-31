@@ -4602,6 +4602,9 @@ void TabModelTest::eventOutputWatches()
     QVERIFY(session->validOutputWatchNotificationTemplate(QStringLiteral("Done: {1} · details: {2}")));
     QVERIFY(!session->validOutputWatchNotificationTemplate(QString(257,QLatin1Char('x'))));
     QVERIFY(!session->validOutputWatchNotificationTemplate(QStringLiteral("bad\x01template")));
+    QVERIFY(session->validOutputWatchSendTextTemplate(QStringLiteral("inspect {1}: {0}")));
+    QVERIFY(!session->validOutputWatchSendTextTemplate(QString(257,QLatin1Char('x'))));
+    QVERIFY(!session->validOutputWatchSendTextTemplate(QStringLiteral("submit\nnow")));
     QVERIFY(session->validEventOutputFilter(QStringLiteral("job-started"),QStringLiteral("sleep")));
     QVERIFY(!session->validEventOutputFilter(QStringLiteral("job-ended"),QString{}));
     QVERIFY(session->validEventOutputFilter(QStringLiteral("variable-changed"),QStringLiteral("user.branch")));
@@ -4813,9 +4816,10 @@ void TabModelTest::eventOutputWatches()
     QVERIFY(generatedMarks.first().toMap().value(QStringLiteral("program")).toBool());
     const auto eventRuleId=templateSession->outputRules().first().toMap().value(QStringLiteral("id")).toString();
     QVERIFY(templateSession->removeOutputRule(eventRuleId));
-    const auto capturePattern=QStringLiteral("error: .+");
+    const auto capturePattern=QStringLiteral("error: (.+)");
+    const auto sendTextTemplate=QStringLiteral("inspect {1} (match {0})");
     QVERIFY(templateSession->saveRegexWatchRecipeWithJobFilter(QStringLiteral("Compiler errors"),capturePattern,
-        false,false,{}, {},true,true));
+        false,false,{}, {},true,true,sendTextTemplate));
     const auto captureRecipes=templateSession->outputWatchRecipes();
     const auto captureRecipe=std::find_if(captureRecipes.cbegin(),captureRecipes.cend(),[](const QVariant &entry){
         return entry.toMap().value(QStringLiteral("name")).toString()==QStringLiteral("Compiler errors");
@@ -4823,12 +4827,15 @@ void TabModelTest::eventOutputWatches()
     QVERIFY(captureRecipe!=captureRecipes.cend());
     QVERIFY(captureRecipe->toMap().value(QStringLiteral("captureOutput")).toBool());
     QVERIFY(captureRecipe->toMap().value(QStringLiteral("markOnMatch")).toBool());
+    QCOMPARE(captureRecipe->toMap().value(QStringLiteral("sendTextTemplate")).toString(),sendTextTemplate);
     QVERIFY(templateSession->addRegexOutputRuleWithJobFilter(QStringLiteral("Compiler errors"),capturePattern,
-        false,false,{},true,true));
+        false,false,{},true,true,sendTextTemplate));
     templateSession->feed(QByteArray("compiler.cpp:42: \x1b[31merror: missing symbol\x1b[0m\n"));
     QTRY_COMPARE(templateSession->capturedOutput().size(),1);
     const auto capturedLine=templateSession->capturedOutput().first().toMap();
     QCOMPARE(capturedLine.value(QStringLiteral("text")).toString(),QStringLiteral("compiler.cpp:42: error: missing symbol"));
+    QCOMPARE(capturedLine.value(QStringLiteral("proposedText")).toString(),
+        QStringLiteral("inspect missing symbol (match error: missing symbol)"));
     QVERIFY(capturedLine.value(QStringLiteral("available")).toBool());
     QCOMPARE(templateSession->marks().size(),2);
     const auto captureMarkId=capturedLine.value(QStringLiteral("markId")).toString();
@@ -4840,8 +4847,12 @@ void TabModelTest::eventOutputWatches()
     QCOMPARE(captureMark->toMap().value(QStringLiteral("name")).toString(),QStringLiteral("Watch: Compiler errors"));
     const auto captureId=capturedLine.value(QStringLiteral("id")).toString();
     QVERIFY(templateSession->jumpToCapturedOutput(captureId));
+    QVERIFY(!templateSession->sendCapturedOutputText(captureId));
     QVERIFY(templateSession->setCapturedOutputReviewed(captureId,true));
     QVERIFY(templateSession->capturedOutput().first().toMap().value(QStringLiteral("reviewed")).toBool());
+    QVERIFY(templateSession->sendCapturedOutputText(captureId));
+    QVERIFY(templateSession->capturedOutput().first().toMap().value(QStringLiteral("textSent")).toBool());
+    QVERIFY(templateSession->capturedOutput().first().toMap().value(QStringLiteral("proposedText")).toString().isEmpty());
     const auto captureWatchId=templateSession->outputRules().first().toMap().value(QStringLiteral("id")).toString();
     QVERIFY(templateSession->removeOutputRule(captureWatchId));
     QCOMPARE(templateSession->capturedOutput().size(),1);
