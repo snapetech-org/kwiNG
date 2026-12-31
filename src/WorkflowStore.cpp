@@ -672,6 +672,9 @@ bool validEventWatch(const QString &eventType,const QString &filter)
         const int threshold=filter.toInt(&ok);
         return ok&&threshold>=1&&threshold<=86400&&QString::number(threshold)==filter;
     }
+    if(eventType==QStringLiteral("progress-changed"))
+        return filter==QStringLiteral("appeared")||filter==QStringLiteral("disappeared")||filter==QStringLiteral("either");
+    if(eventType==QStringLiteral("notification-posted"))return filter.isEmpty()||validWatchPattern(filter);
     if(eventType==QStringLiteral("directory-changed"))return filter.isEmpty()||validWatchPattern(filter);
     if(eventType!=QStringLiteral("command-finished"))return false;
     if(filter==QStringLiteral("any")||filter==QStringLiteral("success")||filter==QStringLiteral("failure"))return true;

@@ -96,6 +96,17 @@ TerminalSession::TerminalSession(TerminalSettings *settings, TerminalPresets *pr
     connect(this,&Session::workingDirectoryChanged,this,[this](const QString &directory){
         matchEventOutputRules(QStringLiteral("directory-changed"),directory);
     });
+    connect(this,&Session::terminalNotificationReceived,this,[this](const QString &title,const QString &body){
+        const QString message=title.isEmpty()?body:title+QLatin1Char('\n')+body;
+        matchEventOutputRules(QStringLiteral("notification-posted"),message);
+    });
+    m_progressWasVisible=progressState()!=ProgressState::None;
+    connect(this,&Session::progressChanged,this,[this]{
+        const bool visible=progressState()!=ProgressState::None;
+        if(visible==m_progressWasVisible)return;
+        m_progressWasVisible=visible;
+        matchEventOutputRules(QStringLiteral("progress-changed"),visible?QStringLiteral("appeared"):QStringLiteral("disappeared"));
+    });
     m_outputIdleClock.start();
     m_idleEventWatchTimer.setInterval(1000);
     connect(&m_idleEventWatchTimer,&QTimer::timeout,this,[this]{
@@ -568,6 +579,12 @@ bool eventWatchMatches(const QString &eventType,const QString &filter,const QReg
         const int threshold=filter.toInt(&ok);
         return ok&&status>=threshold;
     }
+    if(eventType==QStringLiteral("progress-changed"))
+        return filter==QStringLiteral("either")||filter==value;
+    if(eventType==QStringLiteral("notification-posted")){
+        if(value.toUtf8().size()>4096)return false;
+        return filter.isEmpty()||regexWatchMatches(expression,value.toUtf8());
+    }
     if(eventType==QStringLiteral("directory-changed")){
         if(value.toUtf8().size()>4096)return false;
         return filter.isEmpty()||regexWatchMatches(expression,value.toUtf8());
@@ -691,6 +708,14 @@ bool TerminalSession::testEventOutputRule(const QString &eventType,const QString
         const auto expression=filter.isEmpty()?QRegularExpression{}:regexWatchExpression(filter);
         return eventWatchMatches(eventType,filter,expression,sample,-1);
     }
+    if(eventType==QStringLiteral("notification-posted")){
+        if(sample.toUtf8().size()>4096)return false;
+        const auto expression=filter.isEmpty()?QRegularExpression{}:regexWatchExpression(filter);
+        return eventWatchMatches(eventType,filter,expression,sample,-1);
+    }
+    if(eventType==QStringLiteral("progress-changed"))
+        return (sample==QStringLiteral("appeared")||sample==QStringLiteral("disappeared"))
+            &&eventWatchMatches(eventType,filter,{},sample,-1);
     bool ok=false;
     const int status=sample==QStringLiteral("unknown")?-1:sample.toInt(&ok);
     if(sample==QStringLiteral("unknown"))ok=true;
@@ -723,7 +748,7 @@ bool TerminalSession::addEventOutputRule(const QString &name,const QString &even
        ||((eventType==QStringLiteral("command-finished")||eventType==QStringLiteral("prompt-detected")
            ||eventType==QStringLiteral("command-started")||eventType==QStringLiteral("long-running-command"))&&!commandTracking()))return false;
     QRegularExpression expression;
-    if(eventType==QStringLiteral("directory-changed")&&!filter.isEmpty()){
+    if((eventType==QStringLiteral("directory-changed")||eventType==QStringLiteral("notification-posted"))&&!filter.isEmpty()){
         expression=regexWatchExpression(filter);
         if(!expression.isValid())return false;
     }

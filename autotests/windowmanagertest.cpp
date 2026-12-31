@@ -937,6 +937,38 @@ void WindowManagerTest::workflowDialogs()
             const auto idleRow=std::find_if(idleSavedRows.cbegin(),idleSavedRows.cend(),[&](const QVariant &row){return row.toMap().value(QStringLiteral("name")).toString()==idleName;});
             QVERIFY(idleRow!=idleSavedRows.cend());
             QVERIFY(session->removeOutputWatchRecipe(idleName,idleRow->toMap().value(QStringLiteral("revision")).toString()));
+
+            const auto progressName=QStringLiteral("Saved progress event");
+            QVERIFY(session->saveEventWatchRecipe(progressName,QStringLiteral("progress-changed"),QStringLiteral("either"),false,{}));
+            QVERIFY(QMetaObject::invokeMethod(dialog,"refreshRecipes"));
+            const auto progressRows=dialog->property("recipes").toList();
+            auto progressIndex=-1;
+            for(qsizetype i=0;i<progressRows.size();++i)if(progressRows.at(i).toMap().value(QStringLiteral("name")).toString()==progressName)progressIndex=int(i);
+            QVERIFY(progressIndex>=0);
+            QVERIFY(QMetaObject::invokeMethod(dialog,"loadRecipe",Q_ARG(int,progressIndex)));
+            QCOMPARE(watchType->property("currentIndex").toInt(),2);
+            QCOMPARE(eventType->property("currentIndex").toInt(),9);
+            QCOMPARE(editor->property("text").toString(),QStringLiteral("either"));
+            const auto progressSavedRows=session->outputWatchRecipes();
+            const auto progressRow=std::find_if(progressSavedRows.cbegin(),progressSavedRows.cend(),[&](const QVariant &row){return row.toMap().value(QStringLiteral("name")).toString()==progressName;});
+            QVERIFY(progressRow!=progressSavedRows.cend());
+            QVERIFY(session->removeOutputWatchRecipe(progressName,progressRow->toMap().value(QStringLiteral("revision")).toString()));
+
+            const auto notificationName=QStringLiteral("Saved notification event");
+            QVERIFY(session->saveEventWatchRecipe(notificationName,QStringLiteral("notification-posted"),QStringLiteral("Build.*ready"),false,{}));
+            QVERIFY(QMetaObject::invokeMethod(dialog,"refreshRecipes"));
+            const auto notificationRows=dialog->property("recipes").toList();
+            auto notificationIndex=-1;
+            for(qsizetype i=0;i<notificationRows.size();++i)if(notificationRows.at(i).toMap().value(QStringLiteral("name")).toString()==notificationName)notificationIndex=int(i);
+            QVERIFY(notificationIndex>=0);
+            QVERIFY(QMetaObject::invokeMethod(dialog,"loadRecipe",Q_ARG(int,notificationIndex)));
+            QCOMPARE(watchType->property("currentIndex").toInt(),2);
+            QCOMPARE(eventType->property("currentIndex").toInt(),10);
+            QCOMPARE(editor->property("text").toString(),QStringLiteral("Build.*ready"));
+            const auto notificationSavedRows=session->outputWatchRecipes();
+            const auto notificationRow=std::find_if(notificationSavedRows.cbegin(),notificationSavedRows.cend(),[&](const QVariant &row){return row.toMap().value(QStringLiteral("name")).toString()==notificationName;});
+            QVERIFY(notificationRow!=notificationSavedRows.cend());
+            QVERIFY(session->removeOutputWatchRecipe(notificationName,notificationRow->toMap().value(QStringLiteral("revision")).toString()));
         }
         if (item.first == QLatin1String("consoleToolsAction")) {
             const auto name=QStringLiteral("Test framing");

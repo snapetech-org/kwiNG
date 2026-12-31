@@ -295,6 +295,7 @@ private:
     CommandTimeline m_commands;
     QElapsedTimer m_activeCommandClock;
     QElapsedTimer m_outputIdleClock;
+    bool m_progressWasVisible{};
     QTimer m_longRunningCommandWatchTimer;
     QTimer m_idleEventWatchTimer;
     bool m_commandFailureWatch{};

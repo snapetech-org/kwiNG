@@ -4580,12 +4580,19 @@ void TabModelTest::eventOutputWatches()
     QVERIFY(session->validEventOutputFilter(QStringLiteral("idle"),QStringLiteral("2")));
     QVERIFY(session->validEventOutputFilter(QStringLiteral("activity-after-idle"),QStringLiteral("2")));
     QVERIFY(!session->validEventOutputFilter(QStringLiteral("idle"),QStringLiteral("86401")));
+    QVERIFY(session->validEventOutputFilter(QStringLiteral("progress-changed"),QStringLiteral("either")));
+    QVERIFY(!session->validEventOutputFilter(QStringLiteral("progress-changed"),QStringLiteral("started")));
+    QVERIFY(session->validEventOutputFilter(QStringLiteral("notification-posted"),QStringLiteral("Build.*ready")));
+    QVERIFY(!session->validEventOutputFilter(QStringLiteral("notification-posted"),QStringLiteral("(")));
     QVERIFY(session->testEventOutputRule(QStringLiteral("prompt-detected"),QString{},QString{}));
     QVERIFY(session->testEventOutputRule(QStringLiteral("command-started"),QString{},QString{}));
     QVERIFY(session->testEventOutputRule(QStringLiteral("long-running-command"),QStringLiteral("3"),QStringLiteral("4")));
     QVERIFY(!session->testEventOutputRule(QStringLiteral("long-running-command"),QStringLiteral("3"),QStringLiteral("2")));
     QVERIFY(session->testEventOutputRule(QStringLiteral("idle"),QStringLiteral("2"),QStringLiteral("2")));
     QVERIFY(!session->testEventOutputRule(QStringLiteral("activity-after-idle"),QStringLiteral("2"),QStringLiteral("1")));
+    QVERIFY(session->testEventOutputRule(QStringLiteral("progress-changed"),QStringLiteral("appeared"),QStringLiteral("appeared")));
+    QVERIFY(!session->testEventOutputRule(QStringLiteral("progress-changed"),QStringLiteral("disappeared"),QStringLiteral("appeared")));
+    QVERIFY(session->testEventOutputRule(QStringLiteral("notification-posted"),QStringLiteral("ready"),QStringLiteral("Build ready")));
     QVERIFY(session->testEventOutputRule(QStringLiteral("command-finished"),QStringLiteral("failure"),QStringLiteral("3")));
     QVERIFY(!session->testEventOutputRule(QStringLiteral("command-finished"),QStringLiteral("failure"),QStringLiteral("0")));
     QVERIFY(session->testEventOutputRule(QStringLiteral("command-finished"),QStringLiteral("3"),QStringLiteral("3")));
@@ -4668,9 +4675,37 @@ void TabModelTest::eventOutputWatches()
     QCOMPARE(findRule(QStringLiteral("Directory event")).value(QStringLiteral("alerts")).toInt(),1);
     QVERIFY(!findRule(QStringLiteral("Directory event")).value(QStringLiteral("armed")).toBool());
 
+    for(const auto &name:QStringList{QStringLiteral("Long command"),QStringLiteral("Stopped long command"),QStringLiteral("Directory event")}){
+        const auto id=findRule(name).value(QStringLiteral("id")).toString();
+        QVERIFY(!id.isEmpty());
+        QVERIFY(session->removeOutputRule(id));
+    }
+    QVERIFY(session->saveEventWatchRecipe(QStringLiteral("Notification event recipe"),QStringLiteral("notification-posted"),QStringLiteral("Build.*ready"),false,{}));
+    QVERIFY(session->addEventOutputRule(QStringLiteral("Notification event"),QStringLiteral("notification-posted"),QStringLiteral("Build.*ready"),false));
+    QSignalSpy parsedNotifications(session,&Session::terminalNotificationReceived);
+    session->feed(QByteArray("\x1b]777;notify;Build ready;All checks passed\x07"));
+    QCOMPARE(parsedNotifications.size(),1);
+    QCOMPARE(findRule(QStringLiteral("Notification event")).value(QStringLiteral("alerts")).toInt(),1);
+    QVERIFY(!findRule(QStringLiteral("Notification event")).value(QStringLiteral("armed")).toBool());
+
+    QVERIFY(session->addEventOutputRule(QStringLiteral("Progress appeared"),QStringLiteral("progress-changed"),QStringLiteral("appeared"),false));
+    session->feed(QByteArray("\x1b]9;4;1;35\x07"));
+    QCOMPARE(session->progressState(),Session::ProgressState::Normal);
+    QCOMPARE(findRule(QStringLiteral("Progress appeared")).value(QStringLiteral("alerts")).toInt(),1);
+    QVERIFY(!findRule(QStringLiteral("Progress appeared")).value(QStringLiteral("armed")).toBool());
+    QVERIFY(session->addEventOutputRule(QStringLiteral("Progress disappeared"),QStringLiteral("progress-changed"),QStringLiteral("disappeared"),false));
+    session->feed(QByteArray("\x1b]9;4;0;0\x07"));
+    QCOMPARE(session->progressState(),Session::ProgressState::None);
+    QCOMPARE(findRule(QStringLiteral("Progress disappeared")).value(QStringLiteral("alerts")).toInt(),1);
+    QVERIFY(!findRule(QStringLiteral("Progress disappeared")).value(QStringLiteral("armed")).toBool());
+    QVERIFY(session->saveEventWatchRecipe(QStringLiteral("Progress event recipe"),QStringLiteral("progress-changed"),QStringLiteral("either"),false,{}));
+
     QVERIFY(session->removeOutputWatchRecipe(bellRecipeName,bellRevision));
     for(const auto &entry:session->outputWatchRecipes())if(entry.toMap().value(QStringLiteral("name")).toString()==QStringLiteral("Directory event recipe"))
         QVERIFY(session->removeOutputWatchRecipe(QStringLiteral("Directory event recipe"),entry.toMap().value(QStringLiteral("revision")).toString()));
+    for(const auto &name:QStringList{QStringLiteral("Notification event recipe"),QStringLiteral("Progress event recipe")})
+        for(const auto &entry:session->outputWatchRecipes())if(entry.toMap().value(QStringLiteral("name")).toString()==name)
+            QVERIFY(session->removeOutputWatchRecipe(name,entry.toMap().value(QStringLiteral("revision")).toString()));
     session->setPrivatePane(true);
     QVERIFY(session->outputRules().isEmpty());
     QVERIFY(!session->saveEventWatchRecipe(QStringLiteral("Private event"),QStringLiteral("bell"),QString{},false,{}));

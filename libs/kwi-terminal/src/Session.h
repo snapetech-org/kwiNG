@@ -640,6 +640,7 @@ Q_SIGNALS:
      * Both strings come from terminal output and should be treated as plain text.
      */
     void notificationRequested(const QString &title, const QString &body);
+    void terminalNotificationReceived(const QString &title, const QString &body);
     void gridSizeChanged();
 
 private:

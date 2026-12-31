@@ -1013,6 +1013,7 @@ void Session::feed(const QByteArray &bytes)
 
     if (m_terminal) {
         if (const auto notification = m_terminal->takeNotification()) {
+            Q_EMIT terminalNotificationReceived(notification->title, notification->body);
             Q_EMIT notificationRequested(notification->title, notification->body);
         }
     }
