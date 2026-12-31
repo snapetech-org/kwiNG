@@ -67,10 +67,16 @@ async function main() {
             launchOptions.args = ["--no-sandbox", "--use-gl=swiftshader", "--enable-unsafe-swiftshader"];
         }
         if (browserName === "firefox") {
-            // Slint's WebAssembly canvas uses WebGL; enable Firefox's software path on GPU-less CI runners.
+            // Firefox's own headless mode does not expose WebGL 2 on some GPU-less CI hosts.
+            // Use a hidden Xvfb display there so Mesa can provide its software GL implementation.
+            if (process.env.KWING_FIREFOX_XVFB === "1") {
+                assert.ok(process.env.DISPLAY, "Firefox Xvfb mode requires a display");
+                launchOptions.headless = false;
+            }
             launchOptions.firefoxUserPrefs = {
                 "webgl.disabled": false,
                 "webgl.force-enabled": true,
+                "webgl.disable-fail-if-major-performance-caveat": true,
             };
         }
         if (browserName === "chromium" && process.env.KWING_CHROMIUM_EXECUTABLE_PATH) {

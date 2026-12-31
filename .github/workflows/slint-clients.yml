@@ -362,7 +362,12 @@ jobs:
           NODE_PATH: ${{ runner.temp }}/kwing-slint-test/node_modules
         run: |
           for browser in chromium firefox webkit; do
-            KWING_BROWSER="$browser" node tests/browser_smoke.cjs
+            if [[ "$browser" == firefox ]]; then
+              xvfb-run --auto-servernum --server-args='-screen 0 1280x800x24 +extension GLX' \
+                env KWING_BROWSER="$browser" KWING_FIREFOX_XVFB=1 node tests/browser_smoke.cjs
+            else
+              KWING_BROWSER="$browser" node tests/browser_smoke.cjs
+            fi
           done
       - name: Test self-contained TV bundle generation
         run: python3 -m unittest discover -s clients/slint/tests -p 'test_tv_bundle.py' -v

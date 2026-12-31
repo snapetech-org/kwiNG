@@ -26,7 +26,7 @@ jobs:
   linux:
     if: ${{ !inputs.recovery_run && !inputs.recovery_tag }}
     timeout-minutes: 120
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(format('{{"group":"ng-shared-main-jit","labels":["self-hosted","linux","x64","ng-shared-main-kwing","ng-main-run-{0}","gha-{0}-linux"]}}', github.run_id)) }}
     container:
       image: archlinux:base-devel
       options: --cap-add=IPC_LOCK
@@ -147,7 +147,7 @@ jobs:
 
   qmltc:
     timeout-minutes: 120
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(format('{{"group":"ng-shared-main-jit","labels":["self-hosted","linux","x64","ng-shared-main-kwing","ng-main-run-{0}","gha-{0}-qmltc"]}}', github.run_id)) }}
     container:
       image: archlinux:base-devel
     steps:
@@ -190,7 +190,7 @@ jobs:
         (inputs.recovery_run || inputs.recovery_tag)))
     needs: [linux, deb, appimage]
     timeout-minutes: 120
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(format('{{"group":"ng-shared-main-jit","labels":["self-hosted","linux","x64","ng-shared-main-kwing","ng-main-run-{0}","gha-{0}-release"]}}', github.run_id)) }}
     permissions:
       actions: read
       contents: write
