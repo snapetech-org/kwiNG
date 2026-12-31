@@ -237,6 +237,7 @@ Q_SIGNALS:
     void outputWatchTextSendRequested(const QString &text);
     void outputWatchTabGroupRequested(const QString &group);
     void outputWatchAlertRequested(const QString &title, const QString &message, bool sessionEnded);
+    void outputWatchAttentionRequested();
 
 private:
     void refreshPreset();

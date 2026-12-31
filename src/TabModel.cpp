@@ -1996,6 +1996,10 @@ void TabModel::watchSession(TerminalSession &session)
         [this, &session](const QString &title, const QString &message, bool sessionEnded) {
             Q_EMIT outputWatchAlertRequested(sessionEnded ? nullptr : &session, title, message);
         });
+    connect(&session, &TerminalSession::outputWatchAttentionRequested, this, [this, &session] {
+        if (session.privatePane() || session.state() != Session::State::Running || !tabForSession(&session)) return;
+        Q_EMIT outputWatchAttentionRequested();
+    });
     connect(&session, &Session::workingDirectoryChanged, this, [this] { scheduleRecoverySnapshot(); });
     connect(&session, &TerminalSession::privatePaneChanged, this, &TabModel::scheduleRecoverySnapshot);
     connect(&session, &TerminalSession::titleChanged, this, &TabModel::scheduleRecoverySnapshot);

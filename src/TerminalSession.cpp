@@ -1182,6 +1182,8 @@ void TerminalSession::matchOutputRules(const QByteArray &bytes)
                 expandOutputWatchTemplate(rule.valueTemplate,captures,1024),captures.value(0));
         }else if(rule.action==QStringLiteral("ring-bell")){
             ringOutputWatchBell();
+        }else if(rule.action==QStringLiteral("request-attention")){
+            Q_EMIT outputWatchAttentionRequested();
         }else if(rule.action==QStringLiteral("set-tab-color")){
             setOutputWatchTabColor(rule.valueTemplate);
         }else if(rule.action==QStringLiteral("review-send-text")){
@@ -1363,6 +1365,8 @@ void TerminalSession::matchEventOutputRules(const QString &eventType, const QStr
             captureOutputWatchLine(rule.name, captureValue.toUtf8());
         } else if (rule.action == QStringLiteral("ring-bell")) {
             ringOutputWatchBell();
+        } else if (rule.action == QStringLiteral("request-attention")) {
+            Q_EMIT outputWatchAttentionRequested();
         } else if (rule.action == QStringLiteral("set-tab-color")) {
             setOutputWatchTabColor(rule.valueTemplate);
         } else if (rule.action == QStringLiteral("review-send-text")) {

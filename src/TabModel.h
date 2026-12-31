@@ -248,6 +248,7 @@ Q_SIGNALS:
     void outputWatchCredentialVaultRequested(Kwi::TerminalSession *session, const QString &label);
     void outputWatchTextSendRequested(Kwi::TerminalSession *session, const QString &text);
     void outputWatchAlertRequested(Kwi::TerminalSession *session, const QString &title, const QString &message);
+    void outputWatchAttentionRequested();
     void availableContainersChanged();
     void newWindowRequested(const QString &presetName, const QString &contextDirectory, const QString &inheritedContainer);
     void quitRequested(bool force);

@@ -957,6 +957,9 @@ void TabModelTest::outputRulePrivacyAndCooldown()
     auto *session = model.currentSession();
     auto *tab = model.currentTab();
     QTRY_COMPARE(session->state(), Session::State::Running);
+    QVERIFY(session->validOutputWatchAction(QStringLiteral("request-attention"), {}, {}));
+    QVERIFY(!session->validOutputWatchAction(QStringLiteral("request-attention"), QStringLiteral("unexpected"), {}));
+    QVERIFY(!session->validOutputWatchAction(QStringLiteral("request-attention"), {}, QStringLiteral("unexpected")));
     const auto recipeName=QStringLiteral("Reusable alert");
     const auto phrase=QStringLiteral("MATCH");
     QVERIFY(!session->saveOutputWatchRecipe(recipeName, QStringLiteral("bad\nphrase"), false, {}));
@@ -975,7 +978,12 @@ void TabModelTest::outputRulePrivacyAndCooldown()
     QVERIFY(session->addConfiguredComposedOutputRule(QStringLiteral("once"),{QStringLiteral("KWI_RULE_MATCH")},
         QStringLiteral("any"),false,QStringLiteral("notify"),QStringLiteral("Matched {0}"),{},false));
     QVERIFY(session->addOutputRule(QStringLiteral("repeat"), QStringLiteral("KWI_RULE_MATCH"), true));
+    QSignalSpy attentionRequests(&model, &TabModel::outputWatchAttentionRequested);
+    QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Request window attention"),QStringLiteral("KWI_RULE_ATTENTION"),false,
+        QStringLiteral("request-attention"),{}, {},false));
     QSignalSpy notifications(session, &Session::notificationRequested);
+    session->feed("KWI_RULE_ATTENTION\r\n");
+    QCOMPARE(attentionRequests.count(), 1);
     session->feed("KWI_RULE_");
     session->feed("MATCH");
     auto rules = session->outputRules();
@@ -1664,6 +1672,7 @@ void TabModelTest::outputRulePrivacyAndCooldown()
     QSignalSpy eventTabColorSpy(session,&TerminalSession::outputWatchTabColorRequested);
     QSignalSpy tabColorResetSpy(session,&TerminalSession::outputWatchTabColorResetRequested);
     QSignalSpy eventAlertRequests(&model,&TabModel::outputWatchAlertRequested);
+    QSignalSpy eventAttentionRequests(&model,&TabModel::outputWatchAttentionRequested);
     QVERIFY(session->addConfiguredEventOutputRule(QStringLiteral("Ring on bell"),QStringLiteral("bell"),{},false,
         QStringLiteral("ring-bell"),{}, {},false));
     QVERIFY(session->addConfiguredEventOutputRule(QStringLiteral("Set event tab color"),QStringLiteral("bell"),{},false,
@@ -1672,6 +1681,8 @@ void TabModelTest::outputRulePrivacyAndCooldown()
         QStringLiteral("set-profile-setting"),QStringLiteral("on"),QStringLiteral("command-failure-watch"),false));
     QVERIFY(session->addConfiguredEventOutputRule(QStringLiteral("Show bell alert"),QStringLiteral("bell"),{},false,
         QStringLiteral("show-alert"),QStringLiteral("Bell from {0}"),{},false));
+    QVERIFY(session->addConfiguredEventOutputRule(QStringLiteral("Request attention on bell"),QStringLiteral("bell"),{},false,
+        QStringLiteral("request-attention"),{}, {},false));
     QVERIFY(session->addConfiguredEventOutputRule(QStringLiteral("Bell mark"),QStringLiteral("bell"),{},false,
         QStringLiteral("set-mark"),QStringLiteral("Bell note {0}"),{},true));
     QVERIFY(session->addConfiguredEventOutputRule(QStringLiteral("Suppressed bell action"),QStringLiteral("bell"),{},false,
@@ -1685,6 +1696,7 @@ void TabModelTest::outputRulePrivacyAndCooldown()
     QCOMPARE(eventAlertRequests.size(),1);
     QCOMPARE(eventAlertRequests.first().at(0).value<TerminalSession *>(),session);
     QCOMPARE(eventAlertRequests.first().at(1).toString(),QStringLiteral("Show bell alert"));
+    QCOMPARE(eventAttentionRequests.count(), 1);
     QCOMPARE(eventAlertRequests.first().at(2).toString(),QStringLiteral("Bell from bell"));
     QCOMPARE(tab->tabColor(),QStringLiteral("#d04444"));
     QCOMPARE(session->marks().last().toMap().value(QStringLiteral("name")).toString(),QStringLiteral("Bell mark"));
@@ -2006,6 +2018,8 @@ void TabModelTest::marksAndExitWatch()
     QCOMPARE(session->exitWatch(), 3);
     QVERIFY(session->addConfiguredEventOutputRule(QStringLiteral("Session end"),QStringLiteral("session-ended"),{},false,
         QStringLiteral("notify"),{}, {},false));
+    QVERIFY(!session->addConfiguredEventOutputRule(QStringLiteral("Session end attention"),QStringLiteral("session-ended"),{},false,
+        QStringLiteral("request-attention"),{}, {},false));
     QSignalSpy endAlerts(&model, &TabModel::outputWatchAlertRequested);
     QVERIFY(session->addConfiguredEventOutputRule(QStringLiteral("Session end alert"),QStringLiteral("session-ended"),{},false,
         QStringLiteral("show-alert"),QStringLiteral("Session ended cleanly"),{},false));
