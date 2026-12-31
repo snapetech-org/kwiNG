@@ -1155,6 +1155,8 @@ void TabModelTest::outputRulePrivacyAndCooldown()
     QVERIFY(session->validOutputWatchAction(QStringLiteral("set-profile-setting"),QStringLiteral("off"),QStringLiteral("command-failure-watch")));
     QVERIFY(session->validOutputWatchAction(QStringLiteral("set-profile-setting"),QStringLiteral("on"),QStringLiteral("monitor-activity")));
     QVERIFY(session->validOutputWatchAction(QStringLiteral("set-profile-setting"),QStringLiteral("off"),QStringLiteral("monitor-silence")));
+    QVERIFY(session->validOutputWatchAction(QStringLiteral("set-profile-setting"),QStringLiteral("on"),QStringLiteral("read-only")));
+    QVERIFY(session->validOutputWatchAction(QStringLiteral("set-profile-setting"),QStringLiteral("off"),QStringLiteral("read-only")));
     QVERIFY(!session->validOutputWatchAction(QStringLiteral("set-profile-setting"),QStringLiteral("true"),QStringLiteral("program-marks")));
     QVERIFY(!session->validOutputWatchAction(QStringLiteral("set-profile-setting"),QStringLiteral("on"),QStringLiteral("title-format")));
     QVERIFY(session->validOutputWatchAction(QStringLiteral("change-style"),QStringLiteral("fg=#ffbf69;bold=on;underline=off"),{}));
@@ -1460,12 +1462,23 @@ void TabModelTest::outputRulePrivacyAndCooldown()
         QStringLiteral("set-profile-setting"),QStringLiteral("off"),QStringLiteral("monitor-activity"),false));
     QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Disable silence monitoring"),monitorOffPattern,false,
         QStringLiteral("set-profile-setting"),QStringLiteral("off"),QStringLiteral("monitor-silence"),false));
+    const auto readOnlyOnPattern=QStringLiteral(R"(^read-only-on\r?$)");
+    const auto readOnlyOffPattern=QStringLiteral(R"(^read-only-off\r?$)");
+    QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Enable read-only input"),readOnlyOnPattern,false,
+        QStringLiteral("set-profile-setting"),QStringLiteral("on"),QStringLiteral("read-only"),false));
+    QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Disable read-only input"),readOnlyOffPattern,false,
+        QStringLiteral("set-profile-setting"),QStringLiteral("off"),QStringLiteral("read-only"),false));
     session->feed("monitor-on\r\n");
     QVERIFY(session->monitorActivity());
     QVERIFY(session->monitorSilence());
     session->feed("monitor-off\r\n");
     QVERIFY(!session->monitorActivity());
     QVERIFY(!session->monitorSilence());
+    session->setReadOnly(false);
+    session->feed("read-only-on\r\n");
+    QVERIFY(session->isReadOnly());
+    session->feed("read-only-off\r\n");
+    QVERIFY(!session->isReadOnly());
     for(const auto &entry:session->outputRules())session->removeOutputRule(entry.toMap().value(QStringLiteral("id")).toString());
     session->setMonitorActivity(false);
     session->setMonitorSilence(false);

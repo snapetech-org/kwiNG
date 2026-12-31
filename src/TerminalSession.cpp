@@ -1586,6 +1586,10 @@ bool TerminalSession::applyOutputWatchProfileSetting(const QString &setting, boo
         setMonitorSilence(enabled);
         return monitorSilence() == enabled;
     }
+    if (setting == QLatin1String("read-only")) {
+        setReadOnly(enabled);
+        return isReadOnly() == enabled;
+    }
     return false;
 }
 

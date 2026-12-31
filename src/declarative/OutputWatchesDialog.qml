@@ -80,7 +80,8 @@ Controls.Dialog {
         { label: KI18n.i18nc("@item", "Command failure alerts"), value: "command-failure-watch" },
         { label: KI18n.i18nc("@item", "Command completion alerts"), value: "command-completion-watch" },
         { label: KI18n.i18nc("@item", "Monitor activity"), value: "monitor-activity" },
-        { label: KI18n.i18nc("@item", "Monitor silence"), value: "monitor-silence" }
+        { label: KI18n.i18nc("@item", "Monitor silence"), value: "monitor-silence" },
+        { label: KI18n.i18nc("@item", "Read-only input"), value: "read-only" }
     ]
     readonly property var paneSettingStateOptions: [
         { label: KI18n.i18nc("@item", "On"), value: "on" },
