@@ -4573,8 +4573,13 @@ void TabModelTest::eventOutputWatches()
     QVERIFY(!session->validEventOutputFilter(QStringLiteral("directory-changed"),QStringLiteral("(")));
     QVERIFY(session->validEventOutputFilter(QStringLiteral("prompt-detected"),QString{}));
     QVERIFY(!session->validEventOutputFilter(QStringLiteral("prompt-detected"),QStringLiteral("unexpected")));
+    QVERIFY(session->validEventOutputFilter(QStringLiteral("long-running-command"),QStringLiteral("1")));
+    QVERIFY(!session->validEventOutputFilter(QStringLiteral("long-running-command"),QStringLiteral("0")));
+    QVERIFY(!session->validEventOutputFilter(QStringLiteral("long-running-command"),QStringLiteral("01")));
     QVERIFY(session->testEventOutputRule(QStringLiteral("prompt-detected"),QString{},QString{}));
     QVERIFY(session->testEventOutputRule(QStringLiteral("command-started"),QString{},QString{}));
+    QVERIFY(session->testEventOutputRule(QStringLiteral("long-running-command"),QStringLiteral("3"),QStringLiteral("4")));
+    QVERIFY(!session->testEventOutputRule(QStringLiteral("long-running-command"),QStringLiteral("3"),QStringLiteral("2")));
     QVERIFY(session->testEventOutputRule(QStringLiteral("command-finished"),QStringLiteral("failure"),QStringLiteral("3")));
     QVERIFY(!session->testEventOutputRule(QStringLiteral("command-finished"),QStringLiteral("failure"),QStringLiteral("0")));
     QVERIFY(session->testEventOutputRule(QStringLiteral("command-finished"),QStringLiteral("3"),QStringLiteral("3")));
@@ -4595,6 +4600,7 @@ void TabModelTest::eventOutputWatches()
     QVERIFY(session->addEventOutputRule(QStringLiteral("Failed command"),QStringLiteral("command-finished"),QStringLiteral("failure"),false));
     QVERIFY(session->addEventOutputRule(QStringLiteral("Prompt event"),QStringLiteral("prompt-detected"),QString{},false));
     QVERIFY(session->addEventOutputRule(QStringLiteral("Started command"),QStringLiteral("command-started"),QString{},false));
+    QVERIFY(session->addEventOutputRule(QStringLiteral("Long command"),QStringLiteral("long-running-command"),QStringLiteral("1"),false));
     QSignalSpy eventAlerts(session,&TerminalSession::attentionNotificationRequested);
     const auto findRule=[&](const QString &name){
         const auto rules=session->outputRules();
@@ -4610,6 +4616,11 @@ void TabModelTest::eventOutputWatches()
     QVERIFY(!findRule(QStringLiteral("Bell event")).value(QStringLiteral("armed")).toBool());
     QCOMPARE(eventAlerts.size(),1); // Shared notification cooldown coalesces nearby event matches.
 
+    session->feed(QByteArray("\x1b]133;A\a\x1b]133;C\a"));
+    QTRY_COMPARE_WITH_TIMEOUT(findRule(QStringLiteral("Long command")).value(QStringLiteral("alerts")).toInt(),1,2500);
+    QCOMPARE(findRule(QStringLiteral("Started command")).value(QStringLiteral("alerts")).toInt(),1);
+    session->feed(QByteArray("\x1b]133;D;0\a"));
+
     session->feed(QByteArray("\x1b]133;A\a\x1b]133;C\a\x1b]133;D;0\a"));
     QCOMPARE(findRule(QStringLiteral("Failed command")).value(QStringLiteral("alerts")).toInt(),0);
     QVERIFY(findRule(QStringLiteral("Failed command")).value(QStringLiteral("armed")).toBool());
@@ -4619,6 +4630,13 @@ void TabModelTest::eventOutputWatches()
 
     QCOMPARE(findRule(QStringLiteral("Started command")).value(QStringLiteral("alerts")).toInt(),1);
     QVERIFY(!findRule(QStringLiteral("Started command")).value(QStringLiteral("armed")).toBool());
+
+    QVERIFY(session->addEventOutputRule(QStringLiteral("Stopped long command"),QStringLiteral("long-running-command"),QStringLiteral("5"),false));
+    session->feed(QByteArray("\x1b]133;A\a\x1b]133;C\a"));
+    QVERIFY(findRule(QStringLiteral("Stopped long command")).value(QStringLiteral("armed")).toBool());
+    session->stopCommandTracking();
+    QVERIFY(!findRule(QStringLiteral("Stopped long command")).value(QStringLiteral("armed")).toBool());
+    QCOMPARE(findRule(QStringLiteral("Stopped long command")).value(QStringLiteral("alerts")).toInt(),0);
 
     QTemporaryDir changedDirectory;
     QVERIFY(changedDirectory.isValid());

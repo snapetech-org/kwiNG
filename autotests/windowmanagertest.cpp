@@ -889,6 +889,22 @@ void WindowManagerTest::workflowDialogs()
             const auto eventRow=std::find_if(currentRows.cbegin(),currentRows.cend(),[&](const QVariant &row){return row.toMap().value(QStringLiteral("name")).toString()==eventName;});
             QVERIFY(eventRow!=currentRows.cend());
             QVERIFY(session->removeOutputWatchRecipe(eventName,eventRow->toMap().value(QStringLiteral("revision")).toString()));
+
+            const auto longName=QStringLiteral("Saved long-running event");
+            QVERIFY(session->saveEventWatchRecipe(longName,QStringLiteral("long-running-command"),QStringLiteral("2"),false,{}));
+            QVERIFY(QMetaObject::invokeMethod(dialog,"refreshRecipes"));
+            const auto longRows=dialog->property("recipes").toList();
+            auto longIndex=-1;
+            for(qsizetype i=0;i<longRows.size();++i)if(longRows.at(i).toMap().value(QStringLiteral("name")).toString()==longName)longIndex=int(i);
+            QVERIFY(longIndex>=0);
+            QVERIFY(QMetaObject::invokeMethod(dialog,"loadRecipe",Q_ARG(int,longIndex)));
+            QCOMPARE(watchType->property("currentIndex").toInt(),2);
+            QCOMPARE(eventType->property("currentIndex").toInt(),5);
+            QCOMPARE(editor->property("text").toString(),QStringLiteral("2"));
+            const auto latestRows=session->outputWatchRecipes();
+            const auto longRow=std::find_if(latestRows.cbegin(),latestRows.cend(),[&](const QVariant &row){return row.toMap().value(QStringLiteral("name")).toString()==longName;});
+            QVERIFY(longRow!=latestRows.cend());
+            QVERIFY(session->removeOutputWatchRecipe(longName,longRow->toMap().value(QStringLiteral("revision")).toString()));
         }
         if (item.first == QLatin1String("consoleToolsAction")) {
             const auto name=QStringLiteral("Test framing");

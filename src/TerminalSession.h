@@ -257,6 +257,7 @@ private:
     void finishRecording(bool limited);
     void matchOutputRules(const QByteArray &bytes);
     void matchEventOutputRules(const QString &eventType, const QString &value = {}, int status = -1);
+    void updateLongRunningCommandWatchTimer();
     void updateCommandCompletionWatch(const QString &previousLatestId);
     void clearOutputRules();
     void resetWatchProgress();
@@ -291,6 +292,8 @@ private:
     bool m_programMarksEnabled{};
     quint64 m_programMarkSequence{};
     CommandTimeline m_commands;
+    QElapsedTimer m_activeCommandClock;
+    QTimer m_longRunningCommandWatchTimer;
     bool m_commandFailureWatch{};
     bool m_commandCompletionWatch{};
     QString m_commandCompletionWatchId;

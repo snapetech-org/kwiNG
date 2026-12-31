@@ -38,13 +38,13 @@ Controls.Dialog {
         return ["any", "any", "all", "ordered"][conditionMode.currentIndex];
     }
     function eventType(): string {
-        return ["bell", "command-finished", "directory-changed", "prompt-detected", "command-started"][eventTypeMode.currentIndex];
+        return ["bell", "command-finished", "directory-changed", "prompt-detected", "command-started", "long-running-command"][eventTypeMode.currentIndex];
     }
     function paneActionReason(): string {
         if (!target) return KI18n.i18nc("@info:accessibility", "Open a terminal pane first.");
         if (target.privatePane) return KI18n.i18nc("@info:accessibility", "Output watches are unavailable in a private pane.");
         if (!target.active) return KI18n.i18nc("@info:accessibility", "The target pane must have a running process.");
-        if (eventMode && ["command-finished", "prompt-detected", "command-started"].includes(eventType()) && !target.commandTracking)
+        if (eventMode && ["command-finished", "prompt-detected", "command-started", "long-running-command"].includes(eventType()) && !target.commandTracking)
             return KI18n.i18nc("@info:accessibility", "Start Command Timeline shell integration to watch shell events.");
         return "";
     }
@@ -77,7 +77,7 @@ Controls.Dialog {
         reviewedRecipe = recipe;
         nameField.text = recipe.name;
         watchType.currentIndex = recipe.matchType === "regex" ? 1 : recipe.matchType === "event" ? 2 : 0;
-        eventTypeMode.currentIndex = recipe.eventType === "command-finished" ? 1 : recipe.eventType === "directory-changed" ? 2 : recipe.eventType === "prompt-detected" ? 3 : recipe.eventType === "command-started" ? 4 : 0;
+        eventTypeMode.currentIndex = recipe.eventType === "command-finished" ? 1 : recipe.eventType === "directory-changed" ? 2 : recipe.eventType === "prompt-detected" ? 3 : recipe.eventType === "command-started" ? 4 : recipe.eventType === "long-running-command" ? 5 : 0;
         phraseField.text = recipe.matchType === "event" ? recipe.filter : recipe.phrase;
         const terms = recipe.terms ?? [recipe.phrase];
         conditionMode.currentIndex = terms.length <= 1 ? 0 : recipe.mode === "all" ? 2 : recipe.mode === "ordered" ? 3 : 1;
@@ -150,7 +150,7 @@ Controls.Dialog {
         Controls.Label {
             Layout.fillWidth: true
             wrapMode: Text.WordWrap
-            text: KI18n.i18nc("@info", "Watch literal phrases and bounded regular expressions in incoming bytes, or watch shell prompts, command starts and completion, working-directory changes and terminal bells. Shell events require Command Timeline shell integration; directory changes use OSC 7. Regex watches can optionally fire once per physical line before newline. Text matching is limited to 4 KiB lines and 64 checked lines per incoming batch. Every watch only calls attention and never executes a command. Saved recipes stay inert until explicitly added and armed. Private mode removes active rules; never save secret phrases.")
+            text: KI18n.i18nc("@info", "Watch literal phrases and bounded regular expressions in incoming bytes, or watch shell prompts, command starts and completion, long-running commands, working-directory changes and terminal bells. Shell events require Command Timeline shell integration; directory changes use OSC 7. Regex watches can optionally fire once per physical line before newline. Text matching is limited to 4 KiB lines and 64 checked lines per incoming batch. Every watch only calls attention and never executes a command. Saved recipes stay inert until explicitly added and armed. Private mode removes active rules; never save secret phrases.")
         }
         Controls.ScrollView {
             Layout.fillWidth: true
@@ -193,7 +193,7 @@ Controls.Dialog {
             Controls.Button {
                 text: dialog.selectedRule?.armed ? KI18n.i18nc("@action:button", "Disarm") : KI18n.i18nc("@action:button", "Arm Again")
                 enabled: !!dialog.selectedRule && !!dialog.target && dialog.target.active && !dialog.target.privatePane
-                    && !(dialog.selectedRule.matchType === "event" && ["command-finished", "prompt-detected", "command-started"].includes(dialog.selectedRule.eventType) && !dialog.target.commandTracking)
+                    && !(dialog.selectedRule.matchType === "event" && ["command-finished", "prompt-detected", "command-started", "long-running-command"].includes(dialog.selectedRule.eventType) && !dialog.target.commandTracking)
                 Accessible.description: enabled ? "" : dialog.selectedWatchReason()
                 onClicked: dialog.target.armOutputRule(dialog.selectedId, !dialog.selectedRule.armed)
             }
@@ -296,7 +296,7 @@ Controls.Dialog {
             objectName: "eventWatchType"
             visible: dialog.eventMode
             Layout.fillWidth: true
-            model: [KI18n.i18nc("@item", "Terminal bell"), KI18n.i18nc("@item", "Shell command finished"), KI18n.i18nc("@item", "Working directory changed"), KI18n.i18nc("@item", "Shell prompt detected"), KI18n.i18nc("@item", "Shell command started")]
+            model: [KI18n.i18nc("@item", "Terminal bell"), KI18n.i18nc("@item", "Shell command finished"), KI18n.i18nc("@item", "Working directory changed"), KI18n.i18nc("@item", "Shell prompt detected"), KI18n.i18nc("@item", "Shell command started"), KI18n.i18nc("@item", "Long-running command")]
             Accessible.name: KI18n.i18nc("@label", "Terminal event")
             onActivated: {
                 phraseField.text = currentIndex === 1 ? "any" : "";
@@ -307,13 +307,15 @@ Controls.Dialog {
         Controls.TextField {
             id: phraseField
             objectName: "outputRecipePhrase"
-            visible: !dialog.eventMode || eventTypeMode.currentIndex === 1 || eventTypeMode.currentIndex === 2
+            visible: !dialog.eventMode || eventTypeMode.currentIndex === 1 || eventTypeMode.currentIndex === 2 || eventTypeMode.currentIndex === 5
             Layout.fillWidth: true
             maximumLength: 256
             placeholderText: dialog.eventMode && eventTypeMode.currentIndex === 1
                 ? KI18n.i18nc("@info:placeholder", "Exit filter: any, success, failure or status 0–255")
                 : dialog.eventMode && eventTypeMode.currentIndex === 2
                     ? KI18n.i18nc("@info:placeholder", "Optional bounded regular expression for the new directory")
+                : dialog.eventMode && eventTypeMode.currentIndex === 5
+                    ? KI18n.i18nc("@info:placeholder", "Threshold in seconds (1–86,400)")
                 : dialog.regexMode ? KI18n.i18nc("@info:placeholder", "Regular expression matched within one output line")
                 : KI18n.i18nc("@info:placeholder", "Literal phrase to find")
             Accessible.name: placeholderText
@@ -351,6 +353,8 @@ Controls.Dialog {
                             ? KI18n.i18nc("@info:placeholder", "No sample needed for prompt events")
                             : dialog.eventMode && eventTypeMode.currentIndex === 4
                                 ? KI18n.i18nc("@info:placeholder", "No sample needed for command start")
+                            : dialog.eventMode && eventTypeMode.currentIndex === 5
+                                ? KI18n.i18nc("@info:placeholder", "Current command age in seconds")
                         : KI18n.i18nc("@info:placeholder", "Optional sample for a dry run")
                 Accessible.name: placeholderText
             }
@@ -393,7 +397,7 @@ Controls.Dialog {
                     && nameField.text.trim().length > 0 && dialog.rules.length < 8
                     && (dialog.eventMode ? dialog.target.validEventOutputFilter(dialog.eventType(), phraseField.text)
                         : phraseField.text.length > 0 && (!dialog.regexMode || dialog.target.validRegexOutputPattern(phraseField.text)))
-                    && !(dialog.eventMode && ["command-finished", "prompt-detected", "command-started"].includes(dialog.eventType()) && !dialog.target.commandTracking)
+                    && !(dialog.eventMode && ["command-finished", "prompt-detected", "command-started", "long-running-command"].includes(dialog.eventType()) && !dialog.target.commandTracking)
                 Accessible.description: enabled ? "" : dialog.addWatchReason()
                 onClicked: {
                     const ok = dialog.eventMode
