@@ -869,6 +869,26 @@ void WindowManagerTest::workflowDialogs()
             const auto regexRow=std::find_if(savedRows.cbegin(),savedRows.cend(),[&](const QVariant &row){return row.toMap().value(QStringLiteral("name")).toString()==regexName;});
             QVERIFY(regexRow!=savedRows.cend());
             QVERIFY(session->removeOutputWatchRecipe(regexName,regexRow->toMap().value(QStringLiteral("revision")).toString()));
+
+            const auto eventName=QStringLiteral("Saved bell event");
+            QVERIFY(session->saveEventWatchRecipe(eventName,QStringLiteral("command-started"),QString{},false,{}));
+            QVERIFY(QMetaObject::invokeMethod(dialog,"refreshRecipes"));
+            const auto eventRows=dialog->property("recipes").toList();
+            auto eventIndex=-1;
+            for(qsizetype i=0;i<eventRows.size();++i)if(eventRows.at(i).toMap().value(QStringLiteral("name")).toString()==eventName)eventIndex=int(i);
+            QVERIFY(eventIndex>=0);
+            QVERIFY(QMetaObject::invokeMethod(dialog,"loadRecipe",Q_ARG(int,eventIndex)));
+            QCOMPARE(watchType->property("currentIndex").toInt(),2);
+            auto *eventType=dialog->findChild<QObject *>(QStringLiteral("eventWatchType"));
+            QVERIFY(eventType);
+            QCOMPARE(eventType->property("currentIndex").toInt(),4);
+            QVERIFY(eventType->property("visible").toBool());
+            QVERIFY(editor->property("text").toString().isEmpty());
+            QVERIFY(session->outputRules().isEmpty()); // Loading a saved event never arms it.
+            const auto currentRows=session->outputWatchRecipes();
+            const auto eventRow=std::find_if(currentRows.cbegin(),currentRows.cend(),[&](const QVariant &row){return row.toMap().value(QStringLiteral("name")).toString()==eventName;});
+            QVERIFY(eventRow!=currentRows.cend());
+            QVERIFY(session->removeOutputWatchRecipe(eventName,eventRow->toMap().value(QStringLiteral("revision")).toString()));
         }
         if (item.first == QLatin1String("consoleToolsAction")) {
             const auto name=QStringLiteral("Test framing");

@@ -134,6 +134,8 @@ public:
     Q_INVOKABLE QVariantList outputWatchRecipes() const;
     Q_INVOKABLE bool saveOutputWatchRecipe(const QString &name, const QString &phrase, bool repeat, const QString &revision);
     Q_INVOKABLE bool saveRegexWatchRecipe(const QString &name, const QString &pattern, bool repeat, bool instant, const QString &revision);
+    Q_INVOKABLE bool saveEventWatchRecipe(const QString &name, const QString &eventType, const QString &filter,
+                                          bool repeat, const QString &revision);
     Q_INVOKABLE bool removeOutputWatchRecipe(const QString &name, const QString &revision);
     Q_INVOKABLE bool addComposedOutputRule(const QString &name, const QStringList &terms, const QString &mode, bool repeat);
     Q_INVOKABLE bool testComposedOutputRule(const QStringList &terms, const QString &mode, const QString &sample) const;
@@ -145,6 +147,9 @@ public:
     Q_INVOKABLE bool validRegexOutputPattern(const QString &pattern) const;
     Q_INVOKABLE bool testRegexOutputRule(const QString &pattern, const QString &sample) const;
     Q_INVOKABLE bool addRegexOutputRule(const QString &name, const QString &pattern, bool repeat, bool instant);
+    Q_INVOKABLE bool validEventOutputFilter(const QString &eventType, const QString &filter) const;
+    Q_INVOKABLE bool testEventOutputRule(const QString &eventType, const QString &filter, const QString &sample) const;
+    Q_INVOKABLE bool addEventOutputRule(const QString &name, const QString &eventType, const QString &filter, bool repeat);
     bool programMarksEnabled() const {return m_programMarksEnabled;}
     void setProgramMarksEnabled(bool enabled);
     Q_INVOKABLE QVariantList marks() const;
@@ -251,6 +256,7 @@ private:
     bool beginRecording(bool wallClock,int segments=1);
     void finishRecording(bool limited);
     void matchOutputRules(const QByteArray &bytes);
+    void matchEventOutputRules(const QString &eventType, const QString &value = {}, int status = -1);
     void updateCommandCompletionWatch(const QString &previousLatestId);
     void clearOutputRules();
     void resetWatchProgress();
@@ -296,9 +302,12 @@ private:
         QString pattern;
         QRegularExpression expression;
         QString mode;
+        QString eventType;
+        QString eventFilter;
         QList<qint64> starts{}, ends{};
         bool repeat{};
         bool regex{};
+        bool event{};
         bool instant{};
         bool instantMatched{};
         bool armed{true};

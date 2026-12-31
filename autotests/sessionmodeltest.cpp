@@ -90,6 +90,7 @@ private Q_SLOTS:
     void remoteFileUrlAndQueuePolicy();
     void commandTimelineSemantics();
     void commandCompletionAttention();
+    void eventOutputWatches();
     void remoteSystemSnapshotPolicy();
     void liveRemoteWorkflows();
     void sshAgentPolicy();
@@ -4555,6 +4556,87 @@ void TabModelTest::commandCompletionAttention()
     session->setPrivatePane(true);
     QVERIFY(!session->commandCompletionWatch());
     QVERIFY(!session->commandTracking());
+    model.closeAll(true);
+}
+
+void TabModelTest::eventOutputWatches()
+{
+    TerminalSettings settings;
+    settings.setDefaultPreset(m_shellPreset);
+    TerminalPresets presets{&settings};
+    TabModel model{&settings,&presets};
+    QVERIFY(model.launchTab({.directory=QDir::tempPath()}));
+    auto *session=model.currentSession();
+    QTRY_COMPARE(session->state(),Session::State::Running);
+    QVERIFY(session->startCommandTracking(false,false));
+    QVERIFY(!session->validEventOutputFilter(QStringLiteral("command-finished"),QStringLiteral("256")));
+    QVERIFY(!session->validEventOutputFilter(QStringLiteral("directory-changed"),QStringLiteral("(")));
+    QVERIFY(session->validEventOutputFilter(QStringLiteral("prompt-detected"),QString{}));
+    QVERIFY(!session->validEventOutputFilter(QStringLiteral("prompt-detected"),QStringLiteral("unexpected")));
+    QVERIFY(session->testEventOutputRule(QStringLiteral("prompt-detected"),QString{},QString{}));
+    QVERIFY(session->testEventOutputRule(QStringLiteral("command-started"),QString{},QString{}));
+    QVERIFY(session->testEventOutputRule(QStringLiteral("command-finished"),QStringLiteral("failure"),QStringLiteral("3")));
+    QVERIFY(!session->testEventOutputRule(QStringLiteral("command-finished"),QStringLiteral("failure"),QStringLiteral("0")));
+    QVERIFY(session->testEventOutputRule(QStringLiteral("command-finished"),QStringLiteral("3"),QStringLiteral("3")));
+    QVERIFY(session->testEventOutputRule(QStringLiteral("bell"),QString{},QString{}));
+
+    const auto bellRecipeName=QStringLiteral("Bell event recipe");
+    QVERIFY(session->saveEventWatchRecipe(bellRecipeName,QStringLiteral("bell"),QString{},false,{}));
+    const auto savedRecipes=session->outputWatchRecipes();
+    const auto savedBell=std::find_if(savedRecipes.cbegin(),savedRecipes.cend(),[&](const QVariant &entry){
+        return entry.toMap().value(QStringLiteral("name")).toString()==bellRecipeName;
+    });
+    QVERIFY(savedBell!=savedRecipes.cend());
+    QCOMPARE(savedBell->toMap().value(QStringLiteral("matchType")).toString(),QStringLiteral("event"));
+    QCOMPARE(savedBell->toMap().value(QStringLiteral("eventType")).toString(),QStringLiteral("bell"));
+    const auto bellRevision=savedBell->toMap().value(QStringLiteral("revision")).toString();
+
+    QVERIFY(session->addEventOutputRule(QStringLiteral("Bell event"),QStringLiteral("bell"),QString{},false));
+    QVERIFY(session->addEventOutputRule(QStringLiteral("Failed command"),QStringLiteral("command-finished"),QStringLiteral("failure"),false));
+    QVERIFY(session->addEventOutputRule(QStringLiteral("Prompt event"),QStringLiteral("prompt-detected"),QString{},false));
+    QVERIFY(session->addEventOutputRule(QStringLiteral("Started command"),QStringLiteral("command-started"),QString{},false));
+    QSignalSpy eventAlerts(session,&TerminalSession::attentionNotificationRequested);
+    const auto findRule=[&](const QString &name){
+        const auto rules=session->outputRules();
+        const auto found=std::find_if(rules.cbegin(),rules.cend(),[&](const QVariant &entry){return entry.toMap().value(QStringLiteral("name")).toString()==name;});
+        return found==rules.cend()?QVariantMap{}:found->toMap();
+    };
+    session->feed(QByteArray("\x1b]133;A\a"));
+    QCOMPARE(findRule(QStringLiteral("Prompt event")).value(QStringLiteral("alerts")).toInt(),1);
+    QVERIFY(!findRule(QStringLiteral("Prompt event")).value(QStringLiteral("armed")).toBool());
+    QCOMPARE(eventAlerts.size(),1);
+    session->feed(QByteArray("\a"));
+    QCOMPARE(findRule(QStringLiteral("Bell event")).value(QStringLiteral("alerts")).toInt(),1);
+    QVERIFY(!findRule(QStringLiteral("Bell event")).value(QStringLiteral("armed")).toBool());
+    QCOMPARE(eventAlerts.size(),1); // Shared notification cooldown coalesces nearby event matches.
+
+    session->feed(QByteArray("\x1b]133;A\a\x1b]133;C\a\x1b]133;D;0\a"));
+    QCOMPARE(findRule(QStringLiteral("Failed command")).value(QStringLiteral("alerts")).toInt(),0);
+    QVERIFY(findRule(QStringLiteral("Failed command")).value(QStringLiteral("armed")).toBool());
+    session->feed(QByteArray("\x1b]133;A\a\x1b]133;C\a\x1b]133;D;3\a"));
+    QCOMPARE(findRule(QStringLiteral("Failed command")).value(QStringLiteral("alerts")).toInt(),1);
+    QVERIFY(!findRule(QStringLiteral("Failed command")).value(QStringLiteral("armed")).toBool());
+
+    QCOMPARE(findRule(QStringLiteral("Started command")).value(QStringLiteral("alerts")).toInt(),1);
+    QVERIFY(!findRule(QStringLiteral("Started command")).value(QStringLiteral("armed")).toBool());
+
+    QTemporaryDir changedDirectory;
+    QVERIFY(changedDirectory.isValid());
+    const auto pathFilter=QRegularExpression::escape(changedDirectory.path());
+    QVERIFY(session->saveEventWatchRecipe(QStringLiteral("Directory event recipe"),QStringLiteral("directory-changed"),pathFilter,false,{}));
+    QVERIFY(session->addEventOutputRule(QStringLiteral("Directory event"),QStringLiteral("directory-changed"),pathFilter,false));
+    const auto directoryUrl=QUrl::fromLocalFile(changedDirectory.path()).toString(QUrl::FullyEncoded).toUtf8();
+    session->feed(QByteArray("\x1b]7;")+directoryUrl+QByteArray("\a"));
+    QCOMPARE(session->workingDirectory(),changedDirectory.path());
+    QCOMPARE(findRule(QStringLiteral("Directory event")).value(QStringLiteral("alerts")).toInt(),1);
+    QVERIFY(!findRule(QStringLiteral("Directory event")).value(QStringLiteral("armed")).toBool());
+
+    QVERIFY(session->removeOutputWatchRecipe(bellRecipeName,bellRevision));
+    for(const auto &entry:session->outputWatchRecipes())if(entry.toMap().value(QStringLiteral("name")).toString()==QStringLiteral("Directory event recipe"))
+        QVERIFY(session->removeOutputWatchRecipe(QStringLiteral("Directory event recipe"),entry.toMap().value(QStringLiteral("revision")).toString()));
+    session->setPrivatePane(true);
+    QVERIFY(session->outputRules().isEmpty());
+    QVERIFY(!session->saveEventWatchRecipe(QStringLiteral("Private event"),QStringLiteral("bell"),QString{},false,{}));
     model.closeAll(true);
 }
 

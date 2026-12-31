@@ -134,11 +134,12 @@ void CommandTimeline::removeMarker(qsizetype length)
     result.streamBytes = actual;
     result.truncated = actual > MaxOutputBytes;
 }
-bool CommandTimeline::marker(const QByteArray &token, qsizetype length, QSize grid, bool &failed)
+bool CommandTimeline::marker(const QByteArray &token, qsizetype length, QSize grid, bool &failed, bool *promptDetected, bool *commandStarted)
 {
     if ((!token.startsWith("133;") && !token.startsWith("633;")) || token.size() < 5 || (token.size() > 5 && token.at(5) != ';')) return false;
     const char kind = token.at(4);
     if (kind == 'A') {
+        if(promptDetected)*promptDetected=true;
         const bool active = !m_results.isEmpty() && m_results.first().running;
         if (active) { removeMarker(length); finish(-1); }
         m_pendingCommand.clear();
@@ -150,6 +151,7 @@ bool CommandTimeline::marker(const QByteArray &token, qsizetype length, QSize gr
     if (kind == 'B') return false;
     if (kind == 'C') {
         if (!m_seenPrompt) return false;
+        if(commandStarted)*commandStarted=true;
         const bool active = !m_results.isEmpty() && m_results.first().running;
         if (active) { removeMarker(length); finish(-1); }
         m_seenPrompt = false;
@@ -217,9 +219,11 @@ bool CommandTimeline::marker(const QByteArray &token, qsizetype length, QSize gr
     }
     return false;
 }
-bool CommandTimeline::feed(const QByteArray &bytes, QSize grid, bool &failed)
+bool CommandTimeline::feed(const QByteArray &bytes, QSize grid, bool &failed, bool *promptDetected, bool *commandStarted)
 {
     failed = false;
+    if(promptDetected)*promptDetected=false;
+    if(commandStarted)*commandStarted=false;
     if (!m_enabled || bytes.isEmpty()) return false;
     // Preserve bounded memory even for exceptional bulk feeds. A discontinuity is
     // marked unknown rather than inferring a command result from incomplete data.
@@ -246,7 +250,7 @@ bool CommandTimeline::feed(const QByteArray &bytes, QSize grid, bool &failed)
             if (m_oscLength < MaxOscPayloadBytes) ++m_oscLength;
             else m_overflow = true;
             if (ch == '\a') {
-                if (!m_overflow) changed |= marker(m_token, m_oscLength, grid, failed);
+                if (!m_overflow) changed |= marker(m_token, m_oscLength, grid, failed, promptDetected, commandStarted);
                 m_parse = Parse::Ground;
             } else if (ch == '\x1b') m_parse = Parse::OscEscape;
             else if (ch == '\x18' || ch == '\x1a') m_parse = Parse::Ground;
@@ -255,7 +259,7 @@ bool CommandTimeline::feed(const QByteArray &bytes, QSize grid, bool &failed)
             break;
         case Parse::OscEscape:
             if (ch == '\\') {
-                if (!m_overflow) changed |= marker(m_token, m_oscLength + 1, grid, failed);
+                if (!m_overflow) changed |= marker(m_token, m_oscLength + 1, grid, failed, promptDetected, commandStarted);
                 m_parse = Parse::Ground;
             } else {
                 // A string containing another escape is not a trusted marker.

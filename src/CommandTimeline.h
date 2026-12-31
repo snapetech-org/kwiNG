@@ -23,7 +23,7 @@ public:
     [[nodiscard]] bool enabled() const { return m_enabled; }
     [[nodiscard]] bool captureOutput() const { return m_capture; }
     [[nodiscard]] bool captureCommandText() const { return m_captureCommandText; }
-    bool feed(const QByteArray &bytes, QSize grid, bool &failed);
+    bool feed(const QByteArray &bytes, QSize grid, bool &failed, bool *promptDetected = nullptr, bool *commandStarted = nullptr);
     [[nodiscard]] QVariantList entries() const;
     [[nodiscard]] QVariantMap preview(const QString &id) const;
     bool rename(const QString &id, const QString &label);
@@ -40,7 +40,7 @@ private:
         bool running{true}, captured{}, truncated{}, commandCaptured{}, commandTruncated{};
     };
     void resetParser();
-    bool marker(const QByteArray &token, qsizetype length, QSize grid, bool &failed);
+    bool marker(const QByteArray &token, qsizetype length, QSize grid, bool &failed, bool *promptDetected, bool *commandStarted);
     void finish(int status);
     void append(char byte);
     void removeMarker(qsizetype length);

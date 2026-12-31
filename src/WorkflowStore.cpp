@@ -126,13 +126,19 @@ std::optional<QJsonObject> watchRecipe(const QString &value)
     const auto object = doc.object();
     if (!object.value(QStringLiteral("repeat")).isBool())return std::nullopt;
     if(object.contains(QStringLiteral("matchType"))){
-        const bool hasInstant=object.contains(QStringLiteral("instant"));
-        if((object.size()!=3&&object.size()!=4)||(object.size()==4&&!hasInstant)
-           ||(hasInstant&&!object.value(QStringLiteral("instant")).isBool())
-           ||!object.value(QStringLiteral("matchType")).isString()
-           ||object.value(QStringLiteral("matchType")).toString()!=QStringLiteral("regex")
-           ||!object.value(QStringLiteral("phrase")).isString()||!validWatchPattern(object.value(QStringLiteral("phrase")).toString()))return std::nullopt;
-        return object;
+        if(!object.value(QStringLiteral("matchType")).isString())return std::nullopt;
+        const auto type=object.value(QStringLiteral("matchType")).toString();
+        if(type==QStringLiteral("regex")){
+            const bool hasInstant=object.contains(QStringLiteral("instant"));
+            if((object.size()!=3&&object.size()!=4)||(object.size()==4&&!hasInstant)
+               ||(hasInstant&&!object.value(QStringLiteral("instant")).isBool())
+               ||!object.value(QStringLiteral("phrase")).isString()||!validWatchPattern(object.value(QStringLiteral("phrase")).toString()))return std::nullopt;
+            return object;
+        }
+        if(type==QStringLiteral("event")&&object.size()==4
+           &&object.value(QStringLiteral("eventType")).isString()&&object.value(QStringLiteral("filter")).isString()
+           &&validEventWatch(object.value(QStringLiteral("eventType")).toString(),object.value(QStringLiteral("filter")).toString()))return object;
+        return std::nullopt;
     }
     if(!validWatchPhrase(object.value(QStringLiteral("phrase")).toString()))return std::nullopt;
     if(object.size()==2)return object;
@@ -648,6 +654,19 @@ bool validWatchPattern(const QString &pattern)
        ||pattern.contains(QStringLiteral("(*")))return false;
     const QRegularExpression expression(QStringLiteral("(*LIMIT_MATCH=25000)(*LIMIT_DEPTH=64)(?:")+pattern+QLatin1Char(')'));
     return expression.isValid();
+}
+
+bool validEventWatch(const QString &eventType,const QString &filter)
+{
+    if(eventType==QStringLiteral("bell"))return filter.isEmpty();
+    if(eventType==QStringLiteral("prompt-detected"))return filter.isEmpty();
+    if(eventType==QStringLiteral("command-started"))return filter.isEmpty();
+    if(eventType==QStringLiteral("directory-changed"))return filter.isEmpty()||validWatchPattern(filter);
+    if(eventType!=QStringLiteral("command-finished"))return false;
+    if(filter==QStringLiteral("any")||filter==QStringLiteral("success")||filter==QStringLiteral("failure"))return true;
+    bool ok=false;
+    const int status=filter.toInt(&ok);
+    return ok&&status>=0&&status<=255&&QString::number(status)==filter;
 }
 
 bool validName(const QString &name)
@@ -1966,6 +1985,13 @@ bool saveRegexWatchRecipe(const QString &name,const QString &pattern,bool repeat
     if(!validWatchPattern(pattern))return false;
     return saveRecipe(Kind::OutputWatchRecipes,name,{{QStringLiteral("matchType"),QStringLiteral("regex")},
         {QStringLiteral("phrase"),pattern},{QStringLiteral("repeat"),repeat},{QStringLiteral("instant"),instant}},revision);
+}
+
+bool saveEventWatchRecipe(const QString &name,const QString &eventType,const QString &filter,bool repeat,const QString &revision)
+{
+    if(!validEventWatch(eventType,filter))return false;
+    return saveRecipe(Kind::OutputWatchRecipes,name,{{QStringLiteral("matchType"),QStringLiteral("event")},
+        {QStringLiteral("eventType"),eventType},{QStringLiteral("filter"),filter},{QStringLiteral("repeat"),repeat}},revision);
 }
 
 bool removeOutputWatchRecipe(const QString &name, const QString &revision)

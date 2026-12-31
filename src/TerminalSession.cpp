@@ -92,6 +92,10 @@ TerminalSession::TerminalSession(TerminalSettings *settings, TerminalPresets *pr
             setAttention(true);
         }
     });
+    connect(this,&Session::bell,this,[this]{matchEventOutputRules(QStringLiteral("bell"));});
+    connect(this,&Session::workingDirectoryChanged,this,[this](const QString &directory){
+        matchEventOutputRules(QStringLiteral("directory-changed"),directory);
+    });
     connect(this, &TerminalSession::attentionChanged, this, &TerminalSession::iconNameChanged);
     connect(&m_titleFormatter, &SessionTitleFormatter::textChanged, this, [this] {
         if (m_customTitle.isEmpty() && (!m_pendingTitle || hasApplicationTitle())) {
@@ -142,9 +146,23 @@ TerminalSession::TerminalSession(TerminalSettings *settings, TerminalPresets *pr
         if (!privatePane() && commandTracking()) {
             const auto before = m_commands.entries();
             const QString previousLatestId = before.isEmpty() ? QString{} : before.first().toMap().value(QStringLiteral("id")).toString();
-            bool failed = false;
-            const bool changed = m_commands.feed(bytes, gridSize(), failed);
-            if (changed) updateCommandCompletionWatch(previousLatestId);
+            bool failed = false, promptDetected=false, commandStarted=false;
+            const bool changed = m_commands.feed(bytes, gridSize(), failed,&promptDetected,&commandStarted);
+            if(promptDetected)matchEventOutputRules(QStringLiteral("prompt-detected"));
+            if(commandStarted)matchEventOutputRules(QStringLiteral("command-started"));
+            if (changed) {
+                const auto after=m_commands.entries();
+                for(const auto &entry:after){
+                    const auto result=entry.toMap();
+                    if(result.value(QStringLiteral("running")).toBool())continue;
+                    const auto previous=std::ranges::find_if(before,[&](const QVariant &item){
+                        return item.toMap().value(QStringLiteral("id")).toString()==result.value(QStringLiteral("id")).toString();
+                    });
+                    if(previous==before.cend()||previous->toMap().value(QStringLiteral("running")).toBool())
+                        matchEventOutputRules(QStringLiteral("command-finished"),{},result.value(QStringLiteral("status")).toInt());
+                }
+                updateCommandCompletionWatch(previousLatestId);
+            }
             if (failed && m_commandFailureWatch) {
                 m_commandFailureWatch = false;
                 setAttention(true);
@@ -264,6 +282,15 @@ void TerminalSession::stopCommandTracking()
     m_commandFailureWatch = false;
     m_commandCompletionWatch = false;
     m_commandCompletionWatchId.clear();
+    bool disarmedEventWatches=false;
+    for(auto &rule:m_outputRules){
+        if(rule.event&&(rule.eventType==QStringLiteral("command-finished")||rule.eventType==QStringLiteral("prompt-detected")
+                        ||rule.eventType==QStringLiteral("command-started"))&&rule.armed){
+            rule.armed=false;
+            disarmedEventWatches=true;
+        }
+    }
+    if(disarmedEventWatches)Q_EMIT outputRulesChanged();
     Q_EMIT commandTimelineChanged();
     Q_EMIT iconNameChanged();
 }
@@ -447,6 +474,11 @@ bool TerminalSession::saveRegexWatchRecipe(const QString &name,const QString &pa
     return !privatePane()&&WorkflowStore::saveRegexWatchRecipe(name,pattern,repeat,instant,revision);
 }
 
+bool TerminalSession::saveEventWatchRecipe(const QString &name,const QString &eventType,const QString &filter,bool repeat,const QString &revision)
+{
+    return !privatePane()&&WorkflowStore::saveEventWatchRecipe(name,eventType,filter,repeat,revision);
+}
+
 bool TerminalSession::removeOutputWatchRecipe(const QString &name, const QString &revision)
 {
     return !privatePane() && WorkflowStore::removeOutputWatchRecipe(name, revision);
@@ -467,6 +499,24 @@ QRegularExpression regexWatchExpression(const QString &pattern)
 bool regexWatchMatches(const QRegularExpression &expression,const QByteArray &line)
 {
     return expression.match(QString::fromUtf8(line)).hasMatch();
+}
+bool eventWatchMatches(const QString &eventType,const QString &filter,const QRegularExpression &expression,
+    const QString &value,int status)
+{
+    if(eventType==QStringLiteral("bell"))return true;
+    if(eventType==QStringLiteral("prompt-detected"))return true;
+    if(eventType==QStringLiteral("command-started"))return true;
+    if(eventType==QStringLiteral("directory-changed")){
+        if(value.toUtf8().size()>4096)return false;
+        return filter.isEmpty()||regexWatchMatches(expression,value.toUtf8());
+    }
+    if(eventType!=QStringLiteral("command-finished"))return false;
+    if(filter==QStringLiteral("any"))return true;
+    if(filter==QStringLiteral("success"))return status==0;
+    if(filter==QStringLiteral("failure"))return status>0;
+    bool ok=false;
+    const int expected=filter.toInt(&ok);
+    return ok&&status==expected;
 }
 bool matchConditions(const QList<QByteArray> &terms,const QString &mode,QList<qint64> &starts,QList<qint64> &ends,
     const QByteArray &data,qsizetype overlap,qint64 base)
@@ -525,8 +575,9 @@ QVariantList TerminalSession::outputRules() const
         for(const auto &term:rule.terms)terms.append(QString::fromUtf8(term));
         if(rule.regex)terms={rule.pattern};
         result.append(QVariantMap{{QStringLiteral("id"), rule.id}, {QStringLiteral("name"), rule.name},
-            {QStringLiteral("phrase"), rule.regex?rule.pattern:terms.value(0)}, {QStringLiteral("terms"),terms},
-            {QStringLiteral("matchType"),rule.regex?QStringLiteral("regex"):QStringLiteral("literal")},
+            {QStringLiteral("phrase"), rule.event?rule.eventFilter:rule.regex?rule.pattern:terms.value(0)}, {QStringLiteral("terms"),terms},
+            {QStringLiteral("matchType"),rule.event?QStringLiteral("event"):rule.regex?QStringLiteral("regex"):QStringLiteral("literal")},
+            {QStringLiteral("eventType"),rule.eventType},{QStringLiteral("filter"),rule.eventFilter},
             {QStringLiteral("mode"),rule.mode}, {QStringLiteral("repeat"), rule.repeat},
             {QStringLiteral("instant"),rule.instant},
             {QStringLiteral("armed"), rule.armed}, {QStringLiteral("alerts"), QVariant::fromValue(rule.alerts)},
@@ -557,6 +608,25 @@ bool TerminalSession::testRegexOutputRule(const QString &pattern,const QString &
     const auto lines=sample.toUtf8().split('\n');
     return std::any_of(lines.cbegin(),lines.cend(),[&](const QByteArray &line){return regexWatchMatches(expression,line);});
 }
+bool TerminalSession::validEventOutputFilter(const QString &eventType,const QString &filter) const
+{
+    return !privatePane()&&WorkflowStore::validEventWatch(eventType,filter);
+}
+bool TerminalSession::testEventOutputRule(const QString &eventType,const QString &filter,const QString &sample) const
+{
+    if(privatePane()||!WorkflowStore::validEventWatch(eventType,filter))return false;
+    if(eventType==QStringLiteral("bell")||eventType==QStringLiteral("prompt-detected")||eventType==QStringLiteral("command-started"))return sample.isEmpty();
+    if(eventType==QStringLiteral("directory-changed")){
+        if(sample.isEmpty()||sample.toUtf8().size()>4096)return false;
+        const auto expression=filter.isEmpty()?QRegularExpression{}:regexWatchExpression(filter);
+        return eventWatchMatches(eventType,filter,expression,sample,-1);
+    }
+    bool ok=false;
+    const int status=sample==QStringLiteral("unknown")?-1:sample.toInt(&ok);
+    if(sample==QStringLiteral("unknown"))ok=true;
+    if(!ok||status < -1||status>255||(QString::number(status)!=sample&&sample!=QStringLiteral("unknown")))return false;
+    return eventWatchMatches(eventType,filter,{},QString{},status);
+}
 bool TerminalSession::addOutputRule(const QString &name,const QString &phrase,bool repeat)
 {
     return addComposedOutputRule(name,{phrase},QStringLiteral("any"),repeat);
@@ -569,7 +639,27 @@ bool TerminalSession::addRegexOutputRule(const QString &name,const QString &patt
     if(!expression.isValid())return false;
     m_outputRules.append(OutputRule{.id=QUuid::createUuid().toString(QUuid::WithoutBraces),.name=name,
         .terms={},.pattern=pattern,.expression=std::move(expression),.mode=QStringLiteral("any"),
-        .repeat=repeat,.regex=true,.instant=instant});
+        .eventType={},.eventFilter={},.repeat=repeat,.regex=true,.instant=instant});
+    resetWatchProgress();
+    if(!m_ruleClock.isValid())m_ruleClock.start();
+    Q_EMIT outputRulesChanged();
+    Q_EMIT iconNameChanged();
+    return true;
+}
+bool TerminalSession::addEventOutputRule(const QString &name,const QString &eventType,const QString &filter,bool repeat)
+{
+    if(privatePane()||state()!=State::Running||m_outputRules.size()>=8||!WorkflowStore::validName(name)
+       ||!WorkflowStore::validEventWatch(eventType,filter)
+       ||((eventType==QStringLiteral("command-finished")||eventType==QStringLiteral("prompt-detected")
+           ||eventType==QStringLiteral("command-started"))&&!commandTracking()))return false;
+    QRegularExpression expression;
+    if(eventType==QStringLiteral("directory-changed")&&!filter.isEmpty()){
+        expression=regexWatchExpression(filter);
+        if(!expression.isValid())return false;
+    }
+    m_outputRules.append(OutputRule{.id=QUuid::createUuid().toString(QUuid::WithoutBraces),.name=name,
+        .terms={},.pattern=filter,.expression=std::move(expression),.mode=QStringLiteral("any"),
+        .eventType=eventType,.eventFilter=filter,.repeat=repeat,.event=true});
     resetWatchProgress();
     if(!m_ruleClock.isValid())m_ruleClock.start();
     Q_EMIT outputRulesChanged();
@@ -581,7 +671,7 @@ bool TerminalSession::addComposedOutputRule(const QString &name,const QStringLis
     if(privatePane() || state()!=State::Running || m_outputRules.size()>=8 ||
        !WorkflowStore::validName(name) || !WorkflowStore::validWatchConditions(terms,mode))return false;
     m_outputRules.append(OutputRule{.id=QUuid::createUuid().toString(QUuid::WithoutBraces),.name=name,
-        .terms=watchBytes(terms),.pattern={},.expression={},.mode=mode,.repeat=repeat,.regex=false});
+        .terms=watchBytes(terms),.pattern={},.expression={},.mode=mode,.eventType={},.eventFilter={},.repeat=repeat,.regex=false});
     resetWatchProgress();
     if(!m_ruleClock.isValid())m_ruleClock.start();
     Q_EMIT outputRulesChanged();
@@ -613,6 +703,8 @@ bool TerminalSession::armOutputRule(const QString &id, bool enabled)
     if (privatePane() || (enabled && state() != State::Running)) return false;
     for (auto &rule : m_outputRules) {
         if (rule.id == id) {
+            if(enabled&&rule.event&&(rule.eventType==QStringLiteral("command-finished")||rule.eventType==QStringLiteral("prompt-detected")
+                                     ||rule.eventType==QStringLiteral("command-started"))&&!commandTracking())return false;
             rule.armed = enabled;
             rule.lastAlert = -1;
             resetWatchProgress();
@@ -657,7 +749,7 @@ void TerminalSession::matchOutputRules(const QByteArray &bytes)
         m_ruleBytes+=chunk.size();
         m_ruleTail=combined.right(255);
         for(auto &rule:m_outputRules){
-            if(rule.regex||!rule.armed || (rule.lastAlert>=0&&now-rule.lastAlert<5000))continue;
+            if(rule.event||rule.regex||!rule.armed || (rule.lastAlert>=0&&now-rule.lastAlert<5000))continue;
             if(!matchConditions(rule.terms,rule.mode,rule.starts,rule.ends,combined,overlap,base))continue;
             fire(rule);
         }
@@ -718,6 +810,36 @@ void TerminalSession::matchOutputRules(const QByteArray &bytes)
         Q_EMIT outputRulesChanged();
         Q_EMIT iconNameChanged();
     }
+}
+
+void TerminalSession::matchEventOutputRules(const QString &eventType,const QString &value,int status)
+{
+    if(privatePane()||state()!=State::Running
+       ||((eventType==QStringLiteral("command-finished")||eventType==QStringLiteral("prompt-detected")
+           ||eventType==QStringLiteral("command-started"))&&!commandTracking()))return;
+    const qint64 now=m_ruleClock.isValid()?m_ruleClock.elapsed():0;
+    bool changed=false;
+    for(auto &rule:m_outputRules){
+        if(!rule.event||!rule.armed||rule.eventType!=eventType
+           ||(rule.lastAlert>=0&&now-rule.lastAlert<5000))continue;
+        if(!eventWatchMatches(rule.eventType,rule.eventFilter,rule.expression,value,status))continue;
+        ++rule.alerts;
+        rule.lastAlert=now;
+        rule.lastMatched=QDateTime::currentDateTime().toString(Qt::ISODate);
+        if(!rule.repeat)rule.armed=false;
+        changed=true;
+    }
+    if(!changed)return;
+    setAttention(true);
+    if(m_lastRuleNotification<0||now-m_lastRuleNotification>=5000){
+        m_lastRuleNotification=now;
+        const auto title=i18n("Terminal event watch matched");
+        const auto body=i18n("A reviewed terminal event watch matched. Review the pane for details.");
+        Q_EMIT notificationRequested(title,body);
+        Q_EMIT attentionNotificationRequested(QStringLiteral("output-watch"),title,body);
+    }
+    Q_EMIT outputRulesChanged();
+    Q_EMIT iconNameChanged();
 }
 
 void TerminalSession::setProgramMarksEnabled(bool enabled)
