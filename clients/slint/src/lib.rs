@@ -1439,10 +1439,14 @@ fn install_runbook_callbacks(window: &MainWindow) {
         window.set_runbook_author_step_label(step.label.clone().into());
         window.set_runbook_author_step_kind(runbooks::kind_index(step.kind));
         window.set_runbook_author_step_text(step.text.clone().into());
+        match runbooks::step_advanced_json(json.as_str(), name.as_str(), index.max(0) as usize) {
+            Ok(advanced) => window.set_runbook_author_step_advanced(advanced.into()),
+            Err(error) => window.set_runbook_status(error.into()),
+        }
     });
 
     let append_window = window.as_weak();
-    window.on_append_runbook_step(move |json, name, label, kind_index, text| {
+    window.on_append_runbook_step(move |json, name, label, kind_index, text, advanced| {
         let Some(window) = append_window.upgrade() else {
             return "".into();
         };
@@ -1456,6 +1460,7 @@ fn install_runbook_callbacks(window: &MainWindow) {
             label.as_str(),
             kind,
             text.as_str(),
+            advanced.as_str(),
         ) {
             Ok(updated) => updated.into(),
             Err(error) => {
@@ -1466,33 +1471,36 @@ fn install_runbook_callbacks(window: &MainWindow) {
     });
 
     let replace_step_window = window.as_weak();
-    window.on_replace_runbook_step(move |json, name, index, label, kind_index, text| {
-        let Some(window) = replace_step_window.upgrade() else {
-            return "".into();
-        };
-        let Some(kind) = step_kind_from_index(kind_index) else {
-            window.set_runbook_status("Choose a valid runbook step type.".into());
-            return "".into();
-        };
-        let Ok(index) = usize::try_from(index) else {
-            window.set_runbook_status("Select a runbook step to update.".into());
-            return "".into();
-        };
-        match runbooks::replace_step(
-            json.as_str(),
-            name.as_str(),
-            index,
-            label.as_str(),
-            kind,
-            text.as_str(),
-        ) {
-            Ok(updated) => updated.into(),
-            Err(error) => {
-                window.set_runbook_status(error.into());
-                "".into()
+    window.on_replace_runbook_step(
+        move |json, name, index, label, kind_index, text, advanced| {
+            let Some(window) = replace_step_window.upgrade() else {
+                return "".into();
+            };
+            let Some(kind) = step_kind_from_index(kind_index) else {
+                window.set_runbook_status("Choose a valid runbook step type.".into());
+                return "".into();
+            };
+            let Ok(index) = usize::try_from(index) else {
+                window.set_runbook_status("Select a runbook step to update.".into());
+                return "".into();
+            };
+            match runbooks::replace_step(
+                json.as_str(),
+                name.as_str(),
+                index,
+                label.as_str(),
+                kind,
+                text.as_str(),
+                advanced.as_str(),
+            ) {
+                Ok(updated) => updated.into(),
+                Err(error) => {
+                    window.set_runbook_status(error.into());
+                    "".into()
+                }
             }
-        }
-    });
+        },
+    );
 
     let remove_step_window = window.as_weak();
     window.on_remove_runbook_step(move |json, name, index| {

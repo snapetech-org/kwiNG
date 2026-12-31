@@ -542,6 +542,7 @@ export component MainWindow inherits Window {
     in-out property <string> runbook-author-step-label: "First step";
     in-out property <int> runbook-author-step-kind: 3;
     in-out property <string> runbook-author-step-text: "pwd";
+    in-out property <string> runbook-author-step-advanced: "";
     in-out property <[RunbookStepRow]> runbook-step-rows: [];
     in-out property <int> runbook-selected-step: -1;
     private property <[string]> runbook-kind-labels: [@tr("Draft"), @tr("Copy"), @tr("Note"), @tr("Command"), @tr("Wait")];
@@ -554,10 +555,10 @@ export component MainWindow inherits Window {
     callback refresh-runbook-count() -> int;
     callback export-runbooks() -> string;
     callback load-runbook(string) -> string;
-    callback append-runbook-step(string, string, string, int, string) -> string;
+    callback append-runbook-step(string, string, string, int, string, string) -> string;
     callback refresh-runbook-steps(string, string);
     callback select-runbook-step(string, string, int);
-    callback replace-runbook-step(string, string, int, string, int, string) -> string;
+    callback replace-runbook-step(string, string, int, string, int, string, string) -> string;
     callback remove-runbook-step(string, string, int) -> string;
     callback move-runbook-step(string, string, int, int) -> string;
     callback review-runbook-removal(string) -> string;
@@ -572,6 +573,7 @@ export component MainWindow inherits Window {
             root.runbook-author-step-label = "";
             root.runbook-author-step-kind = 3;
             root.runbook-author-step-text = "";
+            root.runbook-author-step-advanced = "";
             root.runbook-import-ready = false;
             root.runbook-review-token = "";
             root.runbook-remove-name = "";
@@ -583,6 +585,7 @@ export component MainWindow inherits Window {
     public function open-runbooks() {
         if (!root.modal-active) {
             root.runbook-transfer-json = "";
+            root.runbook-author-step-advanced = "";
             root.runbook-status = "";
             root.runbook-import-ready = false;
             root.runbook-review-token = "";
@@ -3807,6 +3810,7 @@ export component MainWindow inherits Window {
                                     root.runbook-author-step-label = "";
                                     root.runbook-author-step-kind = 3;
                                     root.runbook-author-step-text = "";
+                                    root.runbook-author-step-advanced = "";
                                     root.runbook-selected-step = -1;
                                     root.runbook-remove-name = "";
                                     root.runbook-remove-token = "";
@@ -3875,6 +3879,7 @@ export component MainWindow inherits Window {
                         accessible-label: @tr("Name for the runbook being edited");
                         edited(text) => {
                             root.runbook-selected-step = -1;
+                            root.runbook-author-step-advanced = "";
                             root.refresh-runbook-steps(root.runbook-transfer-json, text);
                         }
                     }
@@ -3898,6 +3903,18 @@ export component MainWindow inherits Window {
                     accessible-id: "runbooks-author-step-text";
                     accessible-label: @tr("Text or command for the next runbook step");
                 }
+                Text {
+                    text: @tr("Advanced step options JSON: id, requires, rollback, timeoutSeconds, rollbackTimeoutSeconds, inputs, successExitCodes");
+                    color: root.subtle-text;
+                    font-size: 11px;
+                    wrap: word-wrap;
+                }
+                TextEdit {
+                    text <=> root.runbook-author-step-advanced;
+                    height: 36px;
+                    accessible-id: "runbooks-author-step-advanced";
+                    accessible-label: @tr("Advanced JSON options for the selected runbook step");
+                }
                 HorizontalLayout {
                     spacing: 6px;
                     Button {
@@ -3912,6 +3929,7 @@ export component MainWindow inherits Window {
                                     root.runbook-author-step-label,
                                     root.runbook-author-step-kind,
                                     root.runbook-author-step-text,
+                                    root.runbook-author-step-advanced,
                                 );
                                 root.commit-runbook-draft(updated, @tr("Updated the step in the draft. Review and apply it to save the runbook."));
                             } else {
@@ -3921,6 +3939,7 @@ export component MainWindow inherits Window {
                                     root.runbook-author-step-label,
                                     root.runbook-author-step-kind,
                                     root.runbook-author-step-text,
+                                    root.runbook-author-step-advanced,
                                 );
                                 root.commit-runbook-draft(updated, @tr("Added step to the draft. Review and apply it to save the runbook."));
                             }
@@ -3988,6 +4007,7 @@ export component MainWindow inherits Window {
                     accessible-label: @tr("Versioned runbook JSON for export or reviewed import");
                     changed text => {
                         root.runbook-selected-step = -1;
+                        root.runbook-author-step-advanced = "";
                         root.refresh-runbook-steps(root.runbook-transfer-json, root.runbook-author-name);
                         root.runbook-import-ready = false;
                         root.runbook-review-token = "";
@@ -4023,6 +4043,7 @@ export component MainWindow inherits Window {
                             root.runbook-author-step-label = "First step";
                             root.runbook-author-step-kind = 3;
                             root.runbook-author-step-text = "pwd";
+                            root.runbook-author-step-advanced = "";
                             root.runbook-selected-step = -1;
                             root.refresh-runbook-steps(root.runbook-transfer-json, root.runbook-author-name);
                             root.runbook-import-ready = false;

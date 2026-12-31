@@ -225,7 +225,13 @@ load one recipe, then append draft, copy, note, command or wait steps in the
 form. Select a step to update, remove or reorder it; dependency-bound steps
 cannot be removed until their references are edited. Saved definitions can be
 removed after a second confirmation bound to the current saved revision.
-Dependencies, typed inputs, timeouts and rollback remain editable in the JSON.
+The selected step has a separate advanced-options JSON editor for dependency
+IDs, typed inputs, timeouts, accepted exit codes, and rollback commands. It
+validates the edited step with the whole dependency graph before updating the
+draft, while the full portable document remains available for transfer.
+For example, `{"id":"build","requires":["checkout"],"timeoutSeconds":300,"inputs":{"ROOT":"path"}}`
+sets a step ID, dependency, command timeout, and typed path input. Every step
+in a dependency graph needs an ID and a `requires` list.
 This screen stores and transfers definitions; it does not execute steps yet.
 
 ## Session tabs

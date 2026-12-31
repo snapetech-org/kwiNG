@@ -71,6 +71,25 @@ pub struct Step {
     pub success_exit_codes: Option<Vec<u8>>,
 }
 
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct StepAdvanced {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    requires: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    rollback: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    timeout_seconds: Option<u16>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    rollback_timeout_seconds: Option<u16>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    inputs: Option<BTreeMap<String, InputKind>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    success_exit_codes: Option<Vec<u8>>,
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct Document {
@@ -438,12 +457,80 @@ pub fn steps(contents: &str, name: &str) -> Result<Vec<Step>, &'static str> {
         .unwrap_or_default())
 }
 
+pub fn step_advanced_json(
+    contents: &str,
+    name: &str,
+    index: usize,
+) -> Result<String, &'static str> {
+    let runbooks = parse_portable(contents)?;
+    let step = runbooks
+        .get(name)
+        .and_then(|runbook| runbook.steps.get(index))
+        .ok_or("The selected runbook step no longer exists.")?;
+    serde_json::to_string(&StepAdvanced {
+        id: step.id.clone(),
+        requires: step.requires.clone(),
+        rollback: step.rollback.clone(),
+        timeout_seconds: step.timeout_seconds,
+        rollback_timeout_seconds: step.rollback_timeout_seconds,
+        inputs: step.inputs.clone(),
+        success_exit_codes: step.success_exit_codes.clone(),
+    })
+    .map_err(|_| "Could not encode the selected step options.")
+}
+
+fn parse_step_advanced(contents: &str) -> Result<StepAdvanced, &'static str> {
+    if contents.len() > MAX_STEP_TEXT_UNITS {
+        return Err("Advanced step options exceed the 4096-byte limit.");
+    }
+    if contents.trim().is_empty() {
+        return Ok(StepAdvanced::default());
+    }
+    serde_json::from_str(contents)
+        .map_err(|_| "Advanced options must be a JSON object with supported step fields.")
+}
+
+fn apply_step_advanced(step: &mut Step, advanced: StepAdvanced) {
+    step.id = advanced.id;
+    step.requires = advanced.requires;
+    step.rollback = advanced.rollback;
+    step.timeout_seconds = advanced.timeout_seconds;
+    step.rollback_timeout_seconds = advanced.rollback_timeout_seconds;
+    step.inputs = advanced.inputs;
+    step.success_exit_codes = advanced.success_exit_codes;
+}
+
+fn merge_new_step_advanced(step: &mut Step, advanced: StepAdvanced) {
+    if advanced.id.is_some() {
+        step.id = advanced.id;
+    }
+    if advanced.requires.is_some() {
+        step.requires = advanced.requires;
+    }
+    if advanced.rollback.is_some() {
+        step.rollback = advanced.rollback;
+    }
+    if advanced.timeout_seconds.is_some() {
+        step.timeout_seconds = advanced.timeout_seconds;
+    }
+    if advanced.rollback_timeout_seconds.is_some() {
+        step.rollback_timeout_seconds = advanced.rollback_timeout_seconds;
+    }
+    if advanced.inputs.is_some() {
+        step.inputs = advanced.inputs;
+    }
+    if advanced.success_exit_codes.is_some() {
+        step.success_exit_codes = advanced.success_exit_codes;
+    }
+}
+
 pub fn append_step(
     contents: &str,
     name: &str,
     label: &str,
     kind: StepKind,
     text: &str,
+    advanced_json: &str,
 ) -> Result<String, &'static str> {
     let mut runbooks = if contents.trim().is_empty() {
         BTreeMap::new()
@@ -496,7 +583,7 @@ pub fn append_step(
     } else {
         (None, None)
     };
-    runbook.steps.push(Step {
+    let mut step = Step {
         id,
         label: label.to_owned(),
         kind,
@@ -507,7 +594,9 @@ pub fn append_step(
         rollback_timeout_seconds: None,
         inputs: None,
         success_exit_codes: None,
-    });
+    };
+    merge_new_step_advanced(&mut step, parse_step_advanced(advanced_json)?);
+    runbook.steps.push(step);
     validate(runbook)?;
     portable_json(&runbooks)
 }
@@ -519,6 +608,7 @@ pub fn replace_step(
     label: &str,
     kind: StepKind,
     text: &str,
+    advanced_json: &str,
 ) -> Result<String, &'static str> {
     let mut runbooks = parse_portable(contents)?;
     let runbook = runbooks
@@ -537,6 +627,13 @@ pub fn replace_step(
         step.rollback_timeout_seconds = None;
         step.inputs = None;
         step.success_exit_codes = None;
+    }
+    let advanced = parse_step_advanced(advanced_json)?;
+    if kind == StepKind::Command {
+        apply_step_advanced(step, advanced);
+    } else {
+        step.id = advanced.id;
+        step.requires = advanced.requires;
     }
     validate(runbook)?;
     portable_json(&runbooks)
