@@ -31,6 +31,19 @@ pub struct RemoteDirectoryListing {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RemoteTransferDirection {
+    Upload,
+    Download,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RemoteTransferProgress {
+    pub direction: RemoteTransferDirection,
+    pub transferred_bytes: u64,
+    pub total_bytes: Option<u64>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AuthenticationMethod {
     Password,
     PasswordOnly,
@@ -93,6 +106,9 @@ pub trait SessionTransport: Send {
         ))
     }
     fn drain_remote_directory_updates(&mut self) -> Vec<Result<RemoteDirectoryListing, String>> {
+        Vec::new()
+    }
+    fn drain_remote_transfer_progress(&mut self) -> Vec<RemoteTransferProgress> {
         Vec::new()
     }
     fn respond_to_authentication(&mut self, _response: String) -> Result<()> {
@@ -376,8 +392,8 @@ pub fn spawn_local_shell(rows: u16, columns: u16) -> Result<Box<dyn SessionTrans
 #[cfg(not(target_arch = "wasm32"))]
 mod ssh {
     use super::{
-        AuthenticationMethod, AuthenticationPrompt, RemoteDirectoryListing, SessionTransport,
-        TransportState,
+        AuthenticationMethod, AuthenticationPrompt, RemoteDirectoryListing,
+        RemoteTransferDirection, RemoteTransferProgress, SessionTransport, TransportState,
     };
     use anyhow::{Context, Result, bail};
     use russh::client::{self, AuthResult, Handler, KeyboardInteractiveAuthResponse};
@@ -490,6 +506,7 @@ mod ssh {
         output: mpsc::Receiver<Vec<u8>>,
         pending_output: Option<Vec<u8>>,
         remote_output: mpsc::Receiver<Result<RemoteDirectoryListing, String>>,
+        remote_progress: mpsc::UnboundedReceiver<RemoteTransferProgress>,
         state: Arc<Mutex<TransportState>>,
         cancelled: watch::Sender<bool>,
         closed: bool,
@@ -555,6 +572,7 @@ mod ssh {
             let (command_tx, command_rx) = mpsc::channel(INPUT_QUEUE_CAPACITY);
             let (output_tx, output_rx) = mpsc::channel(OUTPUT_QUEUE_CAPACITY);
             let (remote_output_tx, remote_output) = mpsc::channel(REMOTE_FILE_EVENT_CAPACITY);
+            let (remote_progress_tx, remote_progress) = mpsc::unbounded_channel();
             let (cancel_tx, cancel_rx) = watch::channel(false);
             let state = Arc::new(Mutex::new(TransportState::Connecting));
             let worker_state = Arc::clone(&state);
@@ -579,6 +597,7 @@ mod ssh {
                             command_rx,
                             output_tx,
                             remote_output_tx,
+                            remote_progress_tx,
                             Arc::clone(&worker_state),
                             cancel_rx,
                         )),
@@ -597,6 +616,7 @@ mod ssh {
                 output: output_rx,
                 pending_output: None,
                 remote_output,
+                remote_progress,
                 state,
                 cancelled: cancel_tx,
                 closed: false,
@@ -742,6 +762,14 @@ mod ssh {
             updates
         }
 
+        fn drain_remote_transfer_progress(&mut self) -> Vec<RemoteTransferProgress> {
+            let mut progress = Vec::new();
+            while let Ok(update) = self.remote_progress.try_recv() {
+                progress.push(update);
+            }
+            progress
+        }
+
         fn respond_to_authentication(&mut self, response: String) -> Result<()> {
             if !matches!(self.state(), TransportState::AwaitingAuthentication(_)) {
                 bail!("SSH session is not waiting for authentication input");
@@ -786,6 +814,7 @@ mod ssh {
         mut commands: mpsc::Receiver<Command>,
         output: mpsc::Sender<Vec<u8>>,
         remote_output: mpsc::Sender<Result<RemoteDirectoryListing, String>>,
+        remote_progress: mpsc::UnboundedSender<RemoteTransferProgress>,
         state: Arc<Mutex<TransportState>>,
         mut cancelled: watch::Receiver<bool>,
     ) -> Result<()> {
@@ -950,7 +979,13 @@ mod ssh {
                             channel.window_change(u32::from(columns), u32::from(rows), 0, 0).await?;
                         }
                         Some(Command::BrowseRemote(path)) => {
-                            match ensure_sftp_browser(&session, &mut sftp_commands, remote_output.clone()).await {
+                            match ensure_sftp_browser(
+                                &session,
+                                &mut sftp_commands,
+                                remote_output.clone(),
+                                remote_progress.clone(),
+                            )
+                            .await {
                                 Ok(()) => {
                                     if let Some(sender) = &sftp_commands
                                         && let Err(error) = sender.try_send(SftpCommand::Browse(path))
@@ -962,7 +997,13 @@ mod ssh {
                             }
                         }
                         Some(Command::CreateRemoteDirectory { parent, name }) => {
-                            match ensure_sftp_browser(&session, &mut sftp_commands, remote_output.clone()).await {
+                            match ensure_sftp_browser(
+                                &session,
+                                &mut sftp_commands,
+                                remote_output.clone(),
+                                remote_progress.clone(),
+                            )
+                            .await {
                                 Ok(()) => {
                                     if let Some(sender) = &sftp_commands
                                         && let Err(error) = sender.try_send(SftpCommand::CreateDirectory { parent, name })
@@ -974,7 +1015,13 @@ mod ssh {
                             }
                         }
                         Some(Command::DeleteRemoteEntry { path, is_directory }) => {
-                            match ensure_sftp_browser(&session, &mut sftp_commands, remote_output.clone()).await {
+                            match ensure_sftp_browser(
+                                &session,
+                                &mut sftp_commands,
+                                remote_output.clone(),
+                                remote_progress.clone(),
+                            )
+                            .await {
                                 Ok(()) => {
                                     if let Some(sender) = &sftp_commands
                                         && let Err(error) = sender.try_send(SftpCommand::DeleteEntry { path, is_directory })
@@ -986,7 +1033,13 @@ mod ssh {
                             }
                         }
                         Some(Command::UploadRemoteFile { parent, name, local_path, overwrite, cleanup_local }) => {
-                            match ensure_sftp_browser(&session, &mut sftp_commands, remote_output.clone()).await {
+                            match ensure_sftp_browser(
+                                &session,
+                                &mut sftp_commands,
+                                remote_output.clone(),
+                                remote_progress.clone(),
+                            )
+                            .await {
                                 Ok(()) => {
                                     if let Some(sender) = &sftp_commands
                                         && let Err(error) = sender.try_send(SftpCommand::UploadFile { parent, name, local_path, overwrite, cleanup_local })
@@ -998,7 +1051,13 @@ mod ssh {
                             }
                         }
                         Some(Command::DownloadRemoteFile { remote_path, local_path, overwrite }) => {
-                            match ensure_sftp_browser(&session, &mut sftp_commands, remote_output.clone()).await {
+                            match ensure_sftp_browser(
+                                &session,
+                                &mut sftp_commands,
+                                remote_output.clone(),
+                                remote_progress.clone(),
+                            )
+                            .await {
                                 Ok(()) => {
                                     if let Some(sender) = &sftp_commands
                                         && let Err(error) = sender.try_send(SftpCommand::DownloadFile { remote_path, local_path, overwrite })
@@ -1046,13 +1105,14 @@ mod ssh {
         session: &client::Handle<VerifyPinnedHostKey>,
         sftp_commands: &mut Option<mpsc::Sender<SftpCommand>>,
         remote_output: mpsc::Sender<Result<RemoteDirectoryListing, String>>,
+        remote_progress: mpsc::UnboundedSender<RemoteTransferProgress>,
     ) -> std::result::Result<(), String> {
         if sftp_commands.is_some() {
             return Ok(());
         }
         let sender = tokio::time::timeout(
             SFTP_START_TIMEOUT,
-            start_sftp_browser(session, remote_output),
+            start_sftp_browser(session, remote_output, remote_progress),
         )
         .await
         .map_err(|_| "SFTP startup timed out.".to_owned())?
@@ -1064,6 +1124,7 @@ mod ssh {
     async fn start_sftp_browser(
         session: &client::Handle<VerifyPinnedHostKey>,
         remote_output: mpsc::Sender<Result<RemoteDirectoryListing, String>>,
+        remote_progress: mpsc::UnboundedSender<RemoteTransferProgress>,
     ) -> Result<mpsc::Sender<SftpCommand>> {
         let mut channel = session
             .channel_open_session()
@@ -1094,7 +1155,12 @@ mod ssh {
             .await
             .context("could not initialize the SFTP subsystem")?;
         let (command_tx, command_rx) = mpsc::channel(REMOTE_FILE_COMMAND_CAPACITY);
-        tokio::spawn(run_sftp_browser(sftp, command_rx, remote_output));
+        tokio::spawn(run_sftp_browser(
+            sftp,
+            command_rx,
+            remote_output,
+            remote_progress,
+        ));
         Ok(command_tx)
     }
 
@@ -1102,6 +1168,7 @@ mod ssh {
         sftp: SftpSession,
         mut commands: mpsc::Receiver<SftpCommand>,
         remote_output: mpsc::Sender<Result<RemoteDirectoryListing, String>>,
+        remote_progress: mpsc::UnboundedSender<RemoteTransferProgress>,
     ) {
         while let Some(command) = commands.recv().await {
             let result = match command {
@@ -1119,14 +1186,31 @@ mod ssh {
                     overwrite,
                     cleanup_local,
                 } => {
-                    upload_remote_file(&sftp, &parent, &name, &local_path, overwrite, cleanup_local)
-                        .await
+                    upload_remote_file(
+                        &sftp,
+                        &parent,
+                        &name,
+                        &local_path,
+                        overwrite,
+                        cleanup_local,
+                        &remote_progress,
+                    )
+                    .await
                 }
                 SftpCommand::DownloadFile {
                     remote_path,
                     local_path,
                     overwrite,
-                } => download_remote_file(&sftp, &remote_path, &local_path, overwrite).await,
+                } => {
+                    download_remote_file(
+                        &sftp,
+                        &remote_path,
+                        &local_path,
+                        overwrite,
+                        &remote_progress,
+                    )
+                    .await
+                }
             };
             if remote_output.send(result).await.is_err() {
                 break;
@@ -1306,6 +1390,7 @@ mod ssh {
         local_path: &PathBuf,
         overwrite: bool,
         cleanup_local: bool,
+        remote_progress: &mpsc::UnboundedSender<RemoteTransferProgress>,
     ) -> Result<RemoteDirectoryListing, String> {
         let _cleanup = RemoveLocalFileOnDrop(cleanup_local.then(|| local_path.clone()));
         let parent = crate::remote_files::validate_requested_path(parent).map_err(str::to_owned)?;
@@ -1353,6 +1438,7 @@ mod ssh {
                 .await
                 .map_err(|error| format!("Could not create a temporary remote file: {error}"))?;
             let mut total = 0_u64;
+            let mut reported = 0_u64;
             let mut buffer = [0_u8; 64 * 1024];
             loop {
                 let count = input
@@ -1369,6 +1455,14 @@ mod ssh {
                 remote.write_all(&buffer[..count]).await.map_err(|error| {
                     format!("Could not write the temporary remote file: {error}")
                 })?;
+                if total == local_metadata.len() || total.saturating_sub(reported) >= 1024 * 1024 {
+                    let _ = remote_progress.send(RemoteTransferProgress {
+                        direction: RemoteTransferDirection::Upload,
+                        transferred_bytes: total,
+                        total_bytes: Some(local_metadata.len()),
+                    });
+                    reported = total;
+                }
             }
             remote
                 .close()
@@ -1427,6 +1521,7 @@ mod ssh {
         remote_path: &str,
         local_path: &PathBuf,
         overwrite: bool,
+        remote_progress: &mpsc::UnboundedSender<RemoteTransferProgress>,
     ) -> Result<RemoteDirectoryListing, String> {
         let remote_path =
             crate::remote_files::validate_deletable_path(remote_path).map_err(str::to_owned)?;
@@ -1481,6 +1576,7 @@ mod ssh {
                     format!("Could not create a temporary local download file: {error}")
                 })?;
             let mut total = 0_u64;
+            let mut reported = 0_u64;
             let mut buffer = [0_u8; 64 * 1024];
             loop {
                 let count = remote
@@ -1498,6 +1594,16 @@ mod ssh {
                     .write_all(&buffer[..count])
                     .await
                     .map_err(|error| format!("Could not write the local download file: {error}"))?;
+                if metadata.size.is_some_and(|size| total == size)
+                    || total.saturating_sub(reported) >= 1024 * 1024
+                {
+                    let _ = remote_progress.send(RemoteTransferProgress {
+                        direction: RemoteTransferDirection::Download,
+                        transferred_bytes: total,
+                        total_bytes: metadata.size,
+                    });
+                    reported = total;
+                }
             }
             remote
                 .close()

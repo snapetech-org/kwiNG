@@ -90,6 +90,12 @@ struct GatewayRemoteFilesMessage {
     index: u32,
     #[serde(default)]
     data: String,
+    #[serde(default)]
+    direction: String,
+    #[serde(default)]
+    transferred: u64,
+    #[serde(default)]
+    total: Option<u64>,
 }
 
 enum BrowserPendingTransfer {
@@ -721,6 +727,18 @@ fn receive_remote_files_message(
     }
     match message.state.as_str() {
         "upload-ready" => None,
+        "transfer-progress" => {
+            let action = if message.direction == "upload" {
+                "Uploading to the remote host"
+            } else {
+                "Downloading from the remote host"
+            };
+            tab.remote_files_status = match message.total {
+                Some(total) => format!("{action}: {} of {total} bytes.", message.transferred),
+                None => format!("{action}: {} bytes.", message.transferred),
+            };
+            Some(tab.remote_files_status.clone())
+        }
         "listing" => {
             tab.remote_files_listing_entries.extend(message.entries);
             if !message.final_batch {

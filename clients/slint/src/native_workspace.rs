@@ -1,7 +1,9 @@
 // SPDX-FileCopyrightText: 2026 SnapeTech contributors
 // SPDX-License-Identifier: GPL-3.0-only
 
-use crate::session::{SessionTransport, TransportState};
+use crate::session::{
+    RemoteTransferDirection, RemoteTransferProgress, SessionTransport, TransportState,
+};
 use crate::{
     MainWindow, WorkspaceDivider, WorkspacePane, WorkspaceTab, host_keys, pane_layout::Direction,
     pane_layout::Orientation, pane_layout::PaneTemplate, private_key_import,
@@ -2690,6 +2692,13 @@ fn run_with_layout(
                     let previous_state = tab.previous_state.clone();
                     let mut state = None;
                     if let Some(transport) = tab.transport.as_mut() {
+                        for progress in transport.drain_remote_transfer_progress() {
+                            if tab.id == active_id && window.get_remote_files_visible() {
+                                window.set_remote_files_status(
+                                    native_transfer_progress_status(progress).into(),
+                                );
+                            }
+                        }
                         for update in transport.drain_remote_directory_updates() {
                             match update {
                                 Ok(listing) => {
@@ -2998,9 +3007,21 @@ fn open_child_window(
         parent.set_status(format!("Could not show the new workspace window: {error}").into());
         return None;
     }
+
     child_windows.borrow_mut().push((child.as_weak(), timer));
     save_recovery_snapshot();
     Some(())
+}
+
+fn native_transfer_progress_status(progress: RemoteTransferProgress) -> String {
+    let action = match progress.direction {
+        RemoteTransferDirection::Upload => "Uploading to the remote host",
+        RemoteTransferDirection::Download => "Downloading from the remote host",
+    };
+    match progress.total_bytes {
+        Some(total) => format!("{action}: {} of {total} bytes.", progress.transferred_bytes),
+        None => format!("{action}: {} bytes.", progress.transferred_bytes),
+    }
 }
 
 fn close_sessions(

@@ -10,8 +10,8 @@ use axum::{Json, Router};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use kwing_slint_client::session::{
-    AuthenticationMethod, AuthenticationPrompt, RemoteDirectoryListing, SessionTransport,
-    TransportState, spawn_ssh_session,
+    AuthenticationMethod, AuthenticationPrompt, RemoteDirectoryListing, RemoteTransferDirection,
+    RemoteTransferProgress, SessionTransport, TransportState, spawn_ssh_session,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
@@ -507,6 +507,13 @@ async fn handle_socket(mut socket: WebSocket, state: GatewayState, _permit: Owne
                 }
                 for chunk in transport.drain_output(MAX_OUTPUT_PER_TICK) {
                     if socket.send(Message::Binary(chunk.into())).await.is_err() {
+                        break 'session;
+                    }
+                }
+                for progress in transport.drain_remote_transfer_progress() {
+                    if let Some(request) = &pending_remote
+                        && send_remote_transfer_progress(&mut socket, request.id, progress).await.is_err()
+                    {
                         break 'session;
                     }
                 }
@@ -1055,6 +1062,29 @@ async fn send_remote_error(
         socket,
         serde_json::json!({
             "type": "remote-files", "id": id, "state": "error", "message": message
+        }),
+    )
+    .await
+}
+
+async fn send_remote_transfer_progress(
+    socket: &mut WebSocket,
+    id: u64,
+    progress: RemoteTransferProgress,
+) -> Result<(), axum::Error> {
+    let direction = match progress.direction {
+        RemoteTransferDirection::Upload => "upload",
+        RemoteTransferDirection::Download => "download",
+    };
+    send_remote_event(
+        socket,
+        serde_json::json!({
+            "type": "remote-files",
+            "id": id,
+            "state": "transfer-progress",
+            "direction": direction,
+            "transferred": progress.transferred_bytes,
+            "total": progress.total_bytes,
         }),
     )
     .await
@@ -2093,6 +2123,10 @@ mod tests {
             ))
             .await
             .unwrap();
+        let progress = wait_for_remote_state(&mut socket, 2, "transfer-progress").await;
+        assert_eq!(progress["direction"], "upload");
+        assert_eq!(progress["transferred"], upload_bytes.len() as u64);
+        assert_eq!(progress["total"], upload_bytes.len() as u64);
         let listing = wait_for_remote_state(&mut socket, 2, "listing").await;
         assert_eq!(listing["entries"][0]["name"], "browser.txt");
         assert_eq!(
@@ -2112,6 +2146,10 @@ mod tests {
             ))
             .await
             .unwrap();
+        let progress = wait_for_remote_state(&mut socket, 3, "transfer-progress").await;
+        assert_eq!(progress["direction"], "download");
+        assert_eq!(progress["transferred"], upload_bytes.len() as u64);
+        assert_eq!(progress["total"], upload_bytes.len() as u64);
         let download = wait_for_remote_state(&mut socket, 3, "download-start").await;
         assert_eq!(download["size"], upload_bytes.len() as u64);
         let chunk = wait_for_remote_state(&mut socket, 3, "download-chunk").await;
