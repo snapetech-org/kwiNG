@@ -1578,6 +1578,14 @@ bool TerminalSession::applyOutputWatchProfileSetting(const QString &setting, boo
         setCommandCompletionWatch(enabled);
         return m_commandCompletionWatch == enabled;
     }
+    if (setting == QLatin1String("monitor-activity")) {
+        setMonitorActivity(enabled);
+        return monitorActivity() == enabled;
+    }
+    if (setting == QLatin1String("monitor-silence")) {
+        setMonitorSilence(enabled);
+        return monitorSilence() == enabled;
+    }
     return false;
 }
 

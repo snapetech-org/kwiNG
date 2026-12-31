@@ -1153,6 +1153,8 @@ void TabModelTest::outputRulePrivacyAndCooldown()
     QVERIFY(!session->validOutputWatchAction(QStringLiteral("show-alert"),{},{}));
     QVERIFY(session->validOutputWatchAction(QStringLiteral("set-profile-setting"),QStringLiteral("on"),QStringLiteral("program-marks")));
     QVERIFY(session->validOutputWatchAction(QStringLiteral("set-profile-setting"),QStringLiteral("off"),QStringLiteral("command-failure-watch")));
+    QVERIFY(session->validOutputWatchAction(QStringLiteral("set-profile-setting"),QStringLiteral("on"),QStringLiteral("monitor-activity")));
+    QVERIFY(session->validOutputWatchAction(QStringLiteral("set-profile-setting"),QStringLiteral("off"),QStringLiteral("monitor-silence")));
     QVERIFY(!session->validOutputWatchAction(QStringLiteral("set-profile-setting"),QStringLiteral("true"),QStringLiteral("program-marks")));
     QVERIFY(!session->validOutputWatchAction(QStringLiteral("set-profile-setting"),QStringLiteral("on"),QStringLiteral("title-format")));
     QVERIFY(session->validOutputWatchAction(QStringLiteral("change-style"),QStringLiteral("fg=#ffbf69;bold=on;underline=off"),{}));
@@ -1324,6 +1326,25 @@ void TabModelTest::outputRulePrivacyAndCooldown()
         QStringLiteral("program-marks"));
     QVERIFY(session->removeOutputWatchRecipe(QStringLiteral("Enable program marks"),
         settingRecipe->toMap().value(QStringLiteral("revision")).toString()));
+    QVERIFY(session->saveConfiguredRegexWatchRecipe(QStringLiteral("Enable activity monitor"),actionPattern,false,
+        QStringLiteral("set-profile-setting"),QStringLiteral("on"),QStringLiteral("monitor-activity"),false,{}));
+    QVERIFY(session->saveConfiguredRegexWatchRecipe(QStringLiteral("Enable silence monitor"),actionPattern,false,
+        QStringLiteral("set-profile-setting"),QStringLiteral("on"),QStringLiteral("monitor-silence"),false,{}));
+    const auto monitorSettingRecipes=session->outputWatchRecipes();
+    const auto activityMonitorRecipe=std::find_if(monitorSettingRecipes.cbegin(),monitorSettingRecipes.cend(),
+        [](const QVariant &entry){return entry.toMap().value(QStringLiteral("name")).toString()==QStringLiteral("Enable activity monitor");});
+    const auto silenceMonitorRecipe=std::find_if(monitorSettingRecipes.cbegin(),monitorSettingRecipes.cend(),
+        [](const QVariant &entry){return entry.toMap().value(QStringLiteral("name")).toString()==QStringLiteral("Enable silence monitor");});
+    QVERIFY(activityMonitorRecipe!=monitorSettingRecipes.cend());
+    QVERIFY(silenceMonitorRecipe!=monitorSettingRecipes.cend());
+    QCOMPARE(activityMonitorRecipe->toMap().value(QStringLiteral("action")).toMap().value(QStringLiteral("variableName")).toString(),
+        QStringLiteral("monitor-activity"));
+    QCOMPARE(silenceMonitorRecipe->toMap().value(QStringLiteral("action")).toMap().value(QStringLiteral("variableName")).toString(),
+        QStringLiteral("monitor-silence"));
+    QVERIFY(session->removeOutputWatchRecipe(QStringLiteral("Enable activity monitor"),
+        activityMonitorRecipe->toMap().value(QStringLiteral("revision")).toString()));
+    QVERIFY(session->removeOutputWatchRecipe(QStringLiteral("Enable silence monitor"),
+        silenceMonitorRecipe->toMap().value(QStringLiteral("revision")).toString()));
     QVERIFY(!session->saveConfiguredEventWatchRecipe(QStringLiteral("Session end setting"),QStringLiteral("session-ended"),{},false,
         QStringLiteral("set-profile-setting"),QStringLiteral("on"),QStringLiteral("program-marks"),false,{}));
     QVERIFY(session->saveConfiguredRegexWatchRecipe(QStringLiteral("Instant job recipe"),actionPattern,true,
@@ -1427,6 +1448,27 @@ void TabModelTest::outputRulePrivacyAndCooldown()
     QCOMPARE(session->outputWatchUserVariables().value(QStringLiteral("reported.ssh.user")).toString(),QStringLiteral("operator"));
     QCOMPARE(session->outputWatchUserVariables().value(QStringLiteral("reported.ssh.host")).toString(),QStringLiteral("build-worker"));
     for(const auto &entry:session->outputRules())session->removeOutputRule(entry.toMap().value(QStringLiteral("id")).toString());
+    session->setMonitorActivity(false);
+    session->setMonitorSilence(false);
+    const auto monitorOnPattern=QStringLiteral(R"(^monitor-on\r?$)");
+    const auto monitorOffPattern=QStringLiteral(R"(^monitor-off\r?$)");
+    QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Enable activity monitoring"),monitorOnPattern,false,
+        QStringLiteral("set-profile-setting"),QStringLiteral("on"),QStringLiteral("monitor-activity"),false));
+    QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Enable silence monitoring"),monitorOnPattern,false,
+        QStringLiteral("set-profile-setting"),QStringLiteral("on"),QStringLiteral("monitor-silence"),false));
+    QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Disable activity monitoring"),monitorOffPattern,false,
+        QStringLiteral("set-profile-setting"),QStringLiteral("off"),QStringLiteral("monitor-activity"),false));
+    QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Disable silence monitoring"),monitorOffPattern,false,
+        QStringLiteral("set-profile-setting"),QStringLiteral("off"),QStringLiteral("monitor-silence"),false));
+    session->feed("monitor-on\r\n");
+    QVERIFY(session->monitorActivity());
+    QVERIFY(session->monitorSilence());
+    session->feed("monitor-off\r\n");
+    QVERIFY(!session->monitorActivity());
+    QVERIFY(!session->monitorSilence());
+    for(const auto &entry:session->outputRules())session->removeOutputRule(entry.toMap().value(QStringLiteral("id")).toString());
+    session->setMonitorActivity(false);
+    session->setMonitorSilence(false);
     QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Highlight matched text"),actionPattern,false,
         QStringLiteral("highlight-text"),QStringLiteral("#ffd166"),{},false));
     QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Highlight matched line"),actionPattern,false,

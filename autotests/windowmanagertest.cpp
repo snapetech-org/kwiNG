@@ -1303,7 +1303,7 @@ void WindowManagerTest::workflowDialogs()
             auto *paneSettingState=window->findChild<QObject *>(QStringLiteral("outputWatchPaneSettingState"));
             QVERIFY(paneSetting);
             QVERIFY(paneSettingState);
-            QCOMPARE(paneSetting->property("count").toInt(),3);
+            QCOMPARE(paneSetting->property("count").toInt(),5);
             QCOMPARE(paneSettingState->property("count").toInt(),2);
             QVERIFY(window->findChild<QObject *>(QStringLiteral("outputWatchAlertDialogLoader")));
             auto *watchType=dialog->findChild<QObject *>(QStringLiteral("outputWatchType"));
