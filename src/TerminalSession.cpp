@@ -206,6 +206,8 @@ TerminalSession::TerminalSession(TerminalSettings *settings, TerminalPresets *pr
                 Q_EMIT recordingChanged();
             }
         }
+    });
+    connect(this, &Session::outputChunkProcessed, this, [this](const QByteArray &bytes) {
         matchOutputRules(bytes);
         const auto previousContext = m_commands.context().revision;
         const auto previousEntriesIntoPrivilege = m_commands.context().privilegeEntries;

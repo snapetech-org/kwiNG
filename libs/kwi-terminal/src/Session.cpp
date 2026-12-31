@@ -736,6 +736,8 @@ void Session::feed(const QByteArray &bytes)
         reportError(i18nd("kwi-terminal", "The terminal could not process output."));
     }
 
+    if (!bytes.isEmpty()) Q_EMIT outputChunkProcessed(bytes);
+
     updateProgress();
 
     if (alternateScreen() != wasAlternateScreen) {
