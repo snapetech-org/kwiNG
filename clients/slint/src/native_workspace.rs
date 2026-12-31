@@ -3027,7 +3027,7 @@ fn run_with_layout(
     {
         let mosh_workspace = Rc::clone(&workspace);
         let mosh_window = window.as_weak();
-        window.on_connect_mosh(move |host, username, ssh_port, server_path| {
+        window.on_connect_mosh(move |host, username, ssh_port, server_path, udp_port_range| {
             let Some(window) = mosh_window.upgrade() else {
                 return false;
             };
@@ -3053,6 +3053,7 @@ fn run_with_layout(
             let username = username.to_string();
             let ssh_port = ssh_port.to_string();
             let server_path = server_path.to_string();
+            let udp_port_range = udp_port_range.to_string();
             let (rows, columns) = terminal_grid(&window);
             let transport = match crate::session::spawn_local_mosh(
                 rows,
@@ -3061,6 +3062,7 @@ fn run_with_layout(
                 username.as_str(),
                 ssh_port.as_str(),
                 server_path.as_str(),
+                udp_port_range.as_str(),
             ) {
                 Ok(transport) => transport,
                 Err(error) => {
