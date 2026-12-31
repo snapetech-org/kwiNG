@@ -3306,6 +3306,7 @@ dependencies = [
  "android-native-keyring-store",
  "anyhow",
  "apple-native-keyring-store",
+ "base64 0.22.1",
  "ghostty-vt",
  "i-slint-backend-testing",
  "i-slint-core",

@@ -7,7 +7,9 @@ use crate::{
     terminal_grid, update_history, update_review, update_terminal_view, web_accessibility,
     workspace_layouts, workspace_order,
 };
-use js_sys::ArrayBuffer;
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD as BASE64;
+use js_sys::{ArrayBuffer, Promise};
 use slint::ComponentHandle;
 use std::cell::RefCell;
 use std::collections::VecDeque;
@@ -17,8 +19,8 @@ use wasm_bindgen::JsCast;
 use wasm_bindgen::closure::Closure;
 use wasm_bindgen_futures::{JsFuture, spawn_local};
 use web_sys::{
-    AbortController, BinaryType, CloseEvent, Event, Headers, MessageEvent, Request, RequestInit,
-    Response, Url, WebSocket,
+    AbortController, BinaryType, CloseEvent, Event, File, Headers, HtmlInputElement, MessageEvent,
+    Request, RequestInit, Response, Url, WebSocket,
 };
 use zeroize::{Zeroize, Zeroizing};
 
@@ -36,6 +38,8 @@ enum BrowserState {
 
 #[derive(serde::Deserialize)]
 struct GatewayStatus {
+    #[serde(rename = "type")]
+    kind: String,
     state: String,
     #[serde(default)]
     message: String,
@@ -47,6 +51,65 @@ struct GatewayStatus {
     prompt: String,
     #[serde(default)]
     echo: Option<bool>,
+    #[serde(default)]
+    remote_files: Option<bool>,
+}
+
+#[derive(Clone, Debug, serde::Deserialize)]
+struct GatewayRemoteFileEntry {
+    name: String,
+    path: String,
+    is_directory: bool,
+    size_bytes: i32,
+    detail: String,
+}
+
+#[derive(serde::Deserialize)]
+struct GatewayRemoteFilesMessage {
+    #[serde(rename = "type")]
+    kind: String,
+    id: u64,
+    state: String,
+    #[serde(default)]
+    message: String,
+    #[serde(default)]
+    path: String,
+    #[serde(default)]
+    entries: Vec<GatewayRemoteFileEntry>,
+    #[serde(default)]
+    truncated: bool,
+    #[serde(default)]
+    notice: Option<String>,
+    #[serde(rename = "final", default)]
+    final_batch: bool,
+    #[serde(default)]
+    name: String,
+    #[serde(default)]
+    size: u64,
+    #[serde(default)]
+    index: u32,
+    #[serde(default)]
+    data: String,
+}
+
+enum BrowserPendingTransfer {
+    Upload {
+        file: File,
+        parent: String,
+        name: String,
+        overwrite: bool,
+    },
+    Download {
+        remote_path: String,
+    },
+}
+
+struct BrowserDownload {
+    name: String,
+    size: u64,
+    next_index: u32,
+    total: u64,
+    chunks: Vec<Vec<u8>>,
 }
 
 #[derive(serde::Serialize)]
@@ -86,6 +149,17 @@ struct BrowserTab {
     reported_size: Option<(u16, u16)>,
     abort: Option<AbortController>,
     private_session: bool,
+    remote_files_supported: bool,
+    remote_files_path: String,
+    remote_files_entries: Vec<GatewayRemoteFileEntry>,
+    remote_files_status: String,
+    remote_files_pending_id: Option<u64>,
+    remote_files_next_id: u64,
+    remote_files_listing_entries: Vec<GatewayRemoteFileEntry>,
+    pending_remote_transfer: Option<BrowserPendingTransfer>,
+    remote_download: Option<BrowserDownload>,
+    upload_input: Option<HtmlInputElement>,
+    upload_handler: Option<Closure<dyn FnMut(Event)>>,
 }
 
 impl BrowserTab {
@@ -105,6 +179,17 @@ impl BrowserTab {
             reported_size: None,
             abort: None,
             private_session: false,
+            remote_files_supported: false,
+            remote_files_path: ".".to_owned(),
+            remote_files_entries: Vec::new(),
+            remote_files_status: String::new(),
+            remote_files_pending_id: None,
+            remote_files_next_id: 1,
+            remote_files_listing_entries: Vec::new(),
+            pending_remote_transfer: None,
+            remote_download: None,
+            upload_input: None,
+            upload_handler: None,
         }
     }
 
@@ -116,6 +201,17 @@ impl BrowserTab {
             detach(socket);
         }
         self.handlers.take();
+        if let Some(input) = self.upload_input.take() {
+            input.set_onchange(None);
+            input.remove();
+        }
+        self.upload_handler.take();
+        self.pending_remote_transfer.take();
+        self.remote_download.take();
+        self.remote_files_pending_id = None;
+        self.remote_files_supported = false;
+        self.remote_files_entries.clear();
+        self.remote_files_listing_entries.clear();
     }
 
     fn apply_queued_output(&mut self) {
@@ -403,6 +499,15 @@ fn detach(socket: WebSocket) {
 
 fn refresh_tabs(window: &MainWindow, workspace: &BrowserWorkspace) {
     let active_id = workspace.active_id();
+    let active = workspace.active();
+    let active = active.borrow();
+    let remote_files_supported =
+        active.state == BrowserState::Running && active.remote_files_supported;
+    window.set_remote_files_supported(remote_files_supported);
+    window.set_remote_file_transfers_supported(remote_files_supported);
+    if !remote_files_supported {
+        window.set_remote_files_visible(false);
+    }
     let tabs: Vec<WorkspaceTab> = workspace
         .tabs
         .iter()
@@ -517,11 +622,409 @@ fn show_active_tab(window: &MainWindow, tab: &mut BrowserTab) {
     window.set_history_offset(tab.terminal.history_state().0.min(i32::MAX as usize) as i32);
     window.set_search_query(tab.search_query.clone().into());
     window.set_search_status("".into());
+    let remote_files_supported = tab.state == BrowserState::Running && tab.remote_files_supported;
+    window.set_remote_files_supported(remote_files_supported);
+    window.set_remote_file_transfers_supported(remote_files_supported);
+    window.set_remote_files_visible(false);
+    window.set_remote_files_path(tab.remote_files_path.clone().into());
+    window.set_remote_files_entries(
+        Rc::new(slint::VecModel::from(
+            tab.remote_files_entries
+                .iter()
+                .map(|entry| crate::RemoteFileEntry {
+                    name: entry.name.clone().into(),
+                    path: entry.path.clone().into(),
+                    is_directory: entry.is_directory,
+                    size_bytes: entry.size_bytes,
+                    detail: entry.detail.clone().into(),
+                })
+                .collect::<Vec<_>>(),
+        ))
+        .into(),
+    );
+    window.set_remote_files_status(tab.remote_files_status.clone().into());
+    window.set_remote_files_operation_pending(tab.remote_files_pending_id.is_some());
+    window.set_remote_files_transfer_review_visible(false);
     if let Err(error) = update_terminal_view(window, &mut tab.terminal) {
         window.set_status(format!("Terminal render failed: {error}").into());
     }
     window.invoke_dismiss_review();
     web_accessibility::update(window.get_terminal_accessible_text().as_str());
+}
+
+fn send_remote_request(
+    tab: &mut BrowserTab,
+    kind: &str,
+    fields: serde_json::Value,
+) -> Result<u64, String> {
+    if tab.state != BrowserState::Running || !tab.remote_files_supported {
+        return Err("Connect through a gateway with remote file support first.".to_owned());
+    }
+    if tab.remote_files_pending_id.is_some() {
+        return Err("Another remote file operation is in progress.".to_owned());
+    }
+    let id = tab.remote_files_next_id;
+    tab.remote_files_next_id = tab.remote_files_next_id.wrapping_add(1).max(1);
+    let mut request = match fields {
+        serde_json::Value::Object(fields) => fields,
+        _ => serde_json::Map::new(),
+    };
+    request.insert("type".to_owned(), kind.into());
+    request.insert("id".to_owned(), id.into());
+    let message = serde_json::Value::Object(request).to_string();
+    let socket = tab
+        .socket
+        .as_ref()
+        .filter(|socket| socket.ready_state() == WebSocket::OPEN)
+        .ok_or_else(|| "The secure gateway connection is unavailable.".to_owned())?;
+    socket
+        .send_with_str(&message)
+        .map_err(|_| "The remote file request could not reach the gateway.".to_owned())?;
+    tab.remote_files_pending_id = Some(id);
+    tab.remote_files_listing_entries.clear();
+    Ok(id)
+}
+
+fn sync_remote_file_panel(window: &MainWindow, tab: &BrowserTab) {
+    let supported = tab.state == BrowserState::Running && tab.remote_files_supported;
+    window.set_remote_files_supported(supported);
+    window.set_remote_file_transfers_supported(supported);
+    if !supported {
+        window.set_remote_files_visible(false);
+    }
+    window.set_remote_files_path(tab.remote_files_path.clone().into());
+    window.set_remote_files_entries(
+        Rc::new(slint::VecModel::from(
+            tab.remote_files_entries
+                .iter()
+                .map(|entry| crate::RemoteFileEntry {
+                    name: entry.name.clone().into(),
+                    path: entry.path.clone().into(),
+                    is_directory: entry.is_directory,
+                    size_bytes: entry.size_bytes,
+                    detail: entry.detail.clone().into(),
+                })
+                .collect::<Vec<_>>(),
+        ))
+        .into(),
+    );
+    window.set_remote_files_status(tab.remote_files_status.clone().into());
+    window.set_remote_files_operation_pending(tab.remote_files_pending_id.is_some());
+}
+
+fn receive_remote_files_message(
+    tab: &mut BrowserTab,
+    message: GatewayRemoteFilesMessage,
+) -> Option<String> {
+    if message.kind != "remote-files" || tab.remote_files_pending_id != Some(message.id) {
+        return None;
+    }
+    match message.state.as_str() {
+        "upload-ready" => None,
+        "listing" => {
+            tab.remote_files_listing_entries.extend(message.entries);
+            if !message.final_batch {
+                return None;
+            }
+            tab.remote_files_entries = std::mem::take(&mut tab.remote_files_listing_entries);
+            tab.remote_files_path = message.path;
+            tab.remote_files_pending_id = None;
+            tab.pending_remote_transfer = None;
+            tab.remote_files_status = if let Some(notice) = message.notice {
+                format!(
+                    "{notice} {} remote entries.",
+                    tab.remote_files_entries.len()
+                )
+            } else if message.truncated {
+                format!(
+                    "Showing the first {} entries. Narrow the directory for more results.",
+                    tab.remote_files_entries.len()
+                )
+            } else {
+                format!("{} remote entries.", tab.remote_files_entries.len())
+            };
+            Some(tab.remote_files_status.clone())
+        }
+        "error" => {
+            tab.remote_files_pending_id = None;
+            tab.remote_download = None;
+            tab.pending_remote_transfer = None;
+            tab.remote_files_status = if message.message.is_empty() {
+                "The remote file operation failed.".to_owned()
+            } else {
+                message.message
+            };
+            Some(tab.remote_files_status.clone())
+        }
+        "download-start" => {
+            if message.size > crate::remote_files::MAX_REMOTE_TRANSFER_BYTES {
+                tab.remote_download = None;
+                tab.remote_files_pending_id = None;
+                tab.remote_files_status =
+                    "Remote file transfers are limited to 64 MiB per file.".to_owned();
+            } else {
+                tab.remote_download = Some(BrowserDownload {
+                    name: message.name,
+                    size: message.size,
+                    next_index: 0,
+                    total: 0,
+                    chunks: Vec::new(),
+                });
+                tab.remote_files_status =
+                    "Receiving the remote file through the secure gateway…".to_owned();
+            }
+            Some(tab.remote_files_status.clone())
+        }
+        "download-chunk" => {
+            let Some(download) = tab.remote_download.as_mut() else {
+                return None;
+            };
+            let bytes = match BASE64.decode(message.data) {
+                Ok(bytes)
+                    if message.index == download.next_index
+                        && !bytes.is_empty()
+                        && bytes.len() <= 32 * 1024
+                        && download.total.saturating_add(bytes.len() as u64) <= download.size =>
+                {
+                    bytes
+                }
+                _ => {
+                    tab.remote_download = None;
+                    tab.remote_files_pending_id = None;
+                    tab.remote_files_status =
+                        "The gateway sent an invalid download chunk.".to_owned();
+                    return Some(tab.remote_files_status.clone());
+                }
+            };
+            download.total += bytes.len() as u64;
+            download.next_index = download.next_index.saturating_add(1);
+            download.chunks.push(bytes);
+            None
+        }
+        "download-complete" => {
+            let Some(download) = tab.remote_download.take() else {
+                tab.remote_files_pending_id = None;
+                tab.remote_files_status =
+                    "The gateway closed the download before it completed.".to_owned();
+                return Some(tab.remote_files_status.clone());
+            };
+            tab.remote_files_pending_id = None;
+            tab.remote_files_status = if download.total != download.size {
+                "The downloaded file did not match its advertised size.".to_owned()
+            } else {
+                match save_browser_download(&download.name, &download.chunks) {
+                    Ok(()) => format!("Downloaded {} through the browser.", download.name),
+                    Err(error) => {
+                        format!("The download finished, but the browser could not save it: {error}")
+                    }
+                }
+            };
+            Some(tab.remote_files_status.clone())
+        }
+        _ => None,
+    }
+}
+
+fn save_browser_download(name: &str, chunks: &[Vec<u8>]) -> Result<(), String> {
+    let window = web_sys::window().ok_or_else(|| "Browser window is unavailable.".to_owned())?;
+    let document = window
+        .document()
+        .ok_or_else(|| "Browser document is unavailable.".to_owned())?;
+    let parts = js_sys::Array::new();
+    for chunk in chunks {
+        parts.push(&js_sys::Uint8Array::from(chunk.as_slice()));
+    }
+    let blob = web_sys::Blob::new_with_u8_array_sequence(&parts)
+        .map_err(|_| "Could not assemble the downloaded file.".to_owned())?;
+    let url = Url::create_object_url_with_blob(&blob)
+        .map_err(|_| "Could not create a browser download URL.".to_owned())?;
+    let anchor = document
+        .create_element("a")
+        .map_err(|_| "Could not prepare the browser download.".to_owned())?
+        .dyn_into::<web_sys::HtmlAnchorElement>()
+        .map_err(|_| "Could not prepare the browser download.".to_owned())?;
+    anchor.set_href(&url);
+    anchor.set_download(name);
+    anchor.set_hidden(true);
+    let body = document
+        .body()
+        .ok_or_else(|| "Browser document has no body.".to_owned())?;
+    body.append_child(&anchor)
+        .map_err(|_| "Could not prepare the browser download.".to_owned())?;
+    anchor.click();
+    anchor.remove();
+    let revoke_url = url.clone();
+    let callback = Closure::once_into_js(move || {
+        let _ = Url::revoke_object_url(&revoke_url);
+    });
+    let _ = window
+        .set_timeout_with_callback_and_timeout_and_arguments_0(callback.unchecked_ref(), 1_000);
+    Ok(())
+}
+
+fn request_browser_remote_directory(tab: &mut BrowserTab, path: &str) -> Result<(), String> {
+    let path = crate::remote_files::validate_requested_path(path)
+        .map_err(str::to_owned)?
+        .to_owned();
+    send_remote_request(tab, "remote-list", serde_json::json!({ "path": path }))?;
+    tab.remote_files_status = "Loading remote directory…".to_owned();
+    Ok(())
+}
+
+fn open_browser_upload_picker(
+    tab_ref: &Rc<RefCell<BrowserTab>>,
+    workspace: &Rc<RefCell<BrowserWorkspace>>,
+    window: &MainWindow,
+) -> Result<(), String> {
+    let document = web_sys::window()
+        .and_then(|window| window.document())
+        .ok_or_else(|| "Browser document is unavailable.".to_owned())?;
+    let input = document
+        .create_element("input")
+        .map_err(|_| "Could not open the browser file picker.".to_owned())?
+        .dyn_into::<HtmlInputElement>()
+        .map_err(|_| "Could not open the browser file picker.".to_owned())?;
+    input.set_type("file");
+    input.set_hidden(true);
+    let body = document
+        .body()
+        .ok_or_else(|| "Browser document has no body.".to_owned())?;
+    body.append_child(&input)
+        .map_err(|_| "Could not open the browser file picker.".to_owned())?;
+
+    let tab_id = tab_ref.borrow().id;
+    let parent = window.get_remote_files_path().to_string();
+    let weak_tab = Rc::downgrade(tab_ref);
+    let weak_workspace = Rc::downgrade(workspace);
+    let weak_window = window.as_weak();
+    let picker_input = input.clone();
+    let handler = Closure::<dyn FnMut(Event)>::new(move |_| {
+        let Some(file) = picker_input.files().and_then(|files| files.get(0)) else {
+            return;
+        };
+        let Some(tab_ref) = weak_tab.upgrade() else {
+            return;
+        };
+        let Some(workspace) = weak_workspace.upgrade() else {
+            return;
+        };
+        let Some(window) = weak_window.upgrade() else {
+            return;
+        };
+        if workspace.borrow().active_id() != tab_id || !window.get_remote_files_visible() {
+            return;
+        }
+        if file.size() > crate::remote_files::MAX_REMOTE_TRANSFER_BYTES as f64 {
+            window.set_remote_files_status(
+                "Remote file transfers are limited to 64 MiB per file.".into(),
+            );
+            return;
+        }
+        let name = match crate::remote_files::validate_new_directory_name(&file.name()) {
+            Ok(name) => name.to_owned(),
+            Err(error) => {
+                window.set_remote_files_status(error.into());
+                return;
+            }
+        };
+        if crate::remote_files::entry_from_wire(&parent, &name, false, None).is_none() {
+            window.set_remote_files_status("The remote file name or path is too long.".into());
+            return;
+        }
+        let mut tab = tab_ref.borrow_mut();
+        let existing = tab
+            .remote_files_entries
+            .iter()
+            .find(|entry| entry.name == name);
+        if existing.is_some_and(|entry| entry.is_directory) {
+            window.set_remote_files_status(
+                "A remote folder already uses this name. Choose another local file name.".into(),
+            );
+            return;
+        }
+        let overwrite = existing.is_some();
+        tab.pending_remote_transfer = Some(BrowserPendingTransfer::Upload {
+            file,
+            parent: parent.clone(),
+            name: name.clone(),
+            overwrite,
+        });
+        window.set_remote_files_transfer_kind("upload".into());
+        window.set_remote_files_transfer_remote_path(
+            crate::remote_files::entry_from_wire(&parent, &name, false, None)
+                .map(|entry| entry.path)
+                .unwrap_or_default(),
+        );
+        window.set_remote_files_transfer_local_path("Selected in the browser".into());
+        window.set_remote_files_transfer_overwrite(overwrite);
+        window.set_remote_files_transfer_review_visible(true);
+        window.set_remote_files_operation_pending(true);
+    });
+    input.set_onchange(Some(handler.as_ref().unchecked_ref()));
+    {
+        let mut tab = tab_ref.borrow_mut();
+        if let Some(previous) = tab.upload_input.take() {
+            previous.set_onchange(None);
+            previous.remove();
+        }
+        tab.upload_handler.take();
+        tab.upload_input = Some(input.clone());
+        tab.upload_handler = Some(handler);
+    }
+    input.click();
+    Ok(())
+}
+
+async fn send_browser_upload_chunks(socket: WebSocket, id: u64, file: File) -> Result<(), String> {
+    let size = file.size();
+    let mut offset = 0.0;
+    while offset < size {
+        let end = (offset + 32.0 * 1024.0).min(size);
+        let blob = file
+            .slice_with_f64_and_f64(offset, end)
+            .map_err(|_| "Could not read the selected browser file.".to_owned())?;
+        let value = JsFuture::from(blob.array_buffer())
+            .await
+            .map_err(|_| "Could not read the selected browser file.".to_owned())?;
+        let bytes = js_sys::Uint8Array::new(&value).to_vec();
+        let message = serde_json::json!({
+            "type": "remote-upload-chunk",
+            "id": id,
+            "data": BASE64.encode(bytes),
+        })
+        .to_string();
+        socket
+            .send_with_str(&message)
+            .map_err(|_| "The browser upload could not reach the gateway.".to_owned())?;
+        offset = end;
+        wait_for_websocket_capacity(&socket).await?;
+    }
+    socket
+        .send_with_str(&serde_json::json!({ "type": "remote-upload-finish", "id": id }).to_string())
+        .map_err(|_| "The browser upload could not finish at the gateway.".to_owned())
+}
+
+async fn wait_for_websocket_capacity(socket: &WebSocket) -> Result<(), String> {
+    while socket.buffered_amount() > 1024 * 1024 {
+        let window =
+            web_sys::window().ok_or_else(|| "Browser window is unavailable.".to_owned())?;
+        let promise = Promise::new(&mut |resolve, _reject| {
+            let resolver = resolve.clone();
+            let callback = Closure::once_into_js(move || {
+                let _ = resolver.call0(&wasm_bindgen::JsValue::UNDEFINED);
+            });
+            if window
+                .set_timeout_with_callback_and_timeout_and_arguments_0(callback.unchecked_ref(), 10)
+                .is_err()
+            {
+                let _ = resolve.call0(&wasm_bindgen::JsValue::UNDEFINED);
+            }
+        });
+        JsFuture::from(promise)
+            .await
+            .map_err(|_| "Could not wait for the browser upload queue.".to_owned())?;
+    }
+    Ok(())
 }
 
 pub fn run(window: &MainWindow) -> slint::Timer {
@@ -552,6 +1055,281 @@ pub fn run(window: &MainWindow) -> slint::Timer {
     let pending_close_tab = Rc::new(RefCell::new(None::<i32>));
     window.set_workspace_tabs_supported(true);
     window.set_session_title("No session".into());
+
+    let remote_open_workspace = Rc::clone(&workspace);
+    let remote_open_window = window.as_weak();
+    window.on_open_remote_files(move || {
+        let Some(window) = remote_open_window.upgrade() else {
+            return;
+        };
+        let tab_ref = remote_open_workspace.borrow().active();
+        let mut tab = tab_ref.borrow_mut();
+        if tab.state != BrowserState::Running || !tab.remote_files_supported {
+            window.set_status("Connect through a gateway with remote file support first.".into());
+            return;
+        }
+        window.set_remote_files_visible(true);
+        if let Err(error) = request_browser_remote_directory(&mut tab, ".") {
+            tab.remote_files_status = error;
+        }
+        sync_remote_file_panel(&window, &tab);
+    });
+
+    let remote_browse_workspace = Rc::clone(&workspace);
+    let remote_browse_window = window.as_weak();
+    window.on_request_remote_files_directory(move |path| {
+        let Some(window) = remote_browse_window.upgrade() else {
+            return;
+        };
+        if !window.get_remote_files_visible() {
+            return;
+        }
+        let tab_ref = remote_browse_workspace.borrow().active();
+        let mut tab = tab_ref.borrow_mut();
+        if let Err(error) = request_browser_remote_directory(&mut tab, path.as_str()) {
+            tab.remote_files_status = error;
+        }
+        sync_remote_file_panel(&window, &tab);
+    });
+
+    let remote_parent_workspace = Rc::clone(&workspace);
+    let remote_parent_window = window.as_weak();
+    window.on_request_remote_files_parent(move || {
+        let Some(window) = remote_parent_window.upgrade() else {
+            return;
+        };
+        let tab_ref = remote_parent_workspace.borrow().active();
+        let parent =
+            crate::remote_files::parent_directory(&tab_ref.borrow().remote_files_path).to_owned();
+        let mut tab = tab_ref.borrow_mut();
+        if let Err(error) = request_browser_remote_directory(&mut tab, &parent) {
+            tab.remote_files_status = error;
+        }
+        sync_remote_file_panel(&window, &tab);
+    });
+
+    let remote_create_workspace = Rc::clone(&workspace);
+    let remote_create_window = window.as_weak();
+    window.on_request_remote_files_create_directory(move |name| {
+        let Some(window) = remote_create_window.upgrade() else {
+            return;
+        };
+        let tab_ref = remote_create_workspace.borrow().active();
+        let mut tab = tab_ref.borrow_mut();
+        let parent = window.get_remote_files_path().to_string();
+        let name = match crate::remote_files::validate_new_directory_name(name.as_str()) {
+            Ok(name) => name.to_owned(),
+            Err(error) => {
+                tab.remote_files_status = error.to_owned();
+                sync_remote_file_panel(&window, &tab);
+                return;
+            }
+        };
+        if crate::remote_files::entry_from_wire(&parent, &name, true, None).is_none() {
+            tab.remote_files_status = "The remote folder name or path is too long.".to_owned();
+        } else if let Err(error) = send_remote_request(
+            &mut tab,
+            "remote-mkdir",
+            serde_json::json!({ "parent": parent, "name": name }),
+        ) {
+            tab.remote_files_status = error;
+        } else {
+            tab.remote_files_status = "Creating remote folder…".to_owned();
+        }
+        sync_remote_file_panel(&window, &tab);
+    });
+
+    let remote_delete_workspace = Rc::clone(&workspace);
+    let remote_delete_window = window.as_weak();
+    window.on_request_remote_files_delete(move |path, is_directory| {
+        let Some(window) = remote_delete_window.upgrade() else {
+            return;
+        };
+        let tab_ref = remote_delete_workspace.borrow().active();
+        let mut tab = tab_ref.borrow_mut();
+        let path = match crate::remote_files::validate_deletable_path(path.as_str()) {
+            Ok(path) => path.to_owned(),
+            Err(error) => {
+                tab.remote_files_status = error.to_owned();
+                sync_remote_file_panel(&window, &tab);
+                return;
+            }
+        };
+        if let Err(error) = send_remote_request(
+            &mut tab,
+            "remote-delete",
+            serde_json::json!({ "path": path, "is_directory": is_directory }),
+        ) {
+            tab.remote_files_status = error;
+        } else {
+            tab.remote_files_status = "Deleting the reviewed remote item…".to_owned();
+        }
+        window.set_remote_files_delete_review_visible(false);
+        sync_remote_file_panel(&window, &tab);
+    });
+
+    let remote_upload_workspace = Rc::clone(&workspace);
+    let remote_upload_window = window.as_weak();
+    window.on_request_remote_file_upload(move || {
+        let Some(window) = remote_upload_window.upgrade() else {
+            return;
+        };
+        let tab_ref = remote_upload_workspace.borrow().active();
+        if let Err(error) = open_browser_upload_picker(&tab_ref, &remote_upload_workspace, &window)
+        {
+            window.set_remote_files_status(error.into());
+        }
+    });
+
+    let remote_download_workspace = Rc::clone(&workspace);
+    let remote_download_window = window.as_weak();
+    window.on_request_remote_file_download(move |remote_path, _name| {
+        let Some(window) = remote_download_window.upgrade() else {
+            return;
+        };
+        let remote_path = match crate::remote_files::validate_deletable_path(remote_path.as_str()) {
+            Ok(path) => path.to_owned(),
+            Err(error) => {
+                window.set_remote_files_status(error.into());
+                return;
+            }
+        };
+        let tab_ref = remote_download_workspace.borrow().active();
+        let mut tab = tab_ref.borrow_mut();
+        tab.pending_remote_transfer = Some(BrowserPendingTransfer::Download {
+            remote_path: remote_path.clone(),
+        });
+        window.set_remote_files_transfer_kind("download".into());
+        window.set_remote_files_transfer_remote_path(remote_path.into());
+        window.set_remote_files_transfer_local_path("Browser download".into());
+        window.set_remote_files_transfer_overwrite(false);
+        window.set_remote_files_transfer_review_visible(true);
+        window.set_remote_files_operation_pending(true);
+        window.set_remote_files_status("Review the remote download.".into());
+    });
+
+    let remote_transfer_workspace = Rc::clone(&workspace);
+    let remote_transfer_window = window.as_weak();
+    window.on_confirm_remote_file_transfer(move || {
+        let Some(window) = remote_transfer_window.upgrade() else {
+            return;
+        };
+        let tab_ref = remote_transfer_workspace.borrow().active();
+        let transfer = tab_ref.borrow_mut().pending_remote_transfer.take();
+        let Some(transfer) = transfer else {
+            window.set_remote_files_transfer_review_visible(false);
+            window.set_remote_files_operation_pending(false);
+            window.set_remote_files_status("The pending file transfer expired.".into());
+            return;
+        };
+        let result = {
+            let mut tab = tab_ref.borrow_mut();
+            match transfer {
+                BrowserPendingTransfer::Upload {
+                    file,
+                    parent,
+                    name,
+                    overwrite,
+                } => {
+                    let result = send_remote_request(
+                        &mut tab,
+                        "remote-upload-start",
+                        serde_json::json!({
+                            "parent": parent,
+                            "name": name,
+                            "overwrite": overwrite,
+                        }),
+                    );
+                    match result {
+                        Ok(id) => tab.socket.clone().map(|socket| (id, socket, file)),
+                        Err(error) => {
+                            tab.remote_files_status = error;
+                            None
+                        }
+                    }
+                }
+                BrowserPendingTransfer::Download { remote_path } => {
+                    if let Err(error) = send_remote_request(
+                        &mut tab,
+                        "remote-download",
+                        serde_json::json!({ "path": remote_path }),
+                    ) {
+                        tab.remote_files_status = error;
+                    } else {
+                        tab.remote_files_status =
+                            "Downloading through the secure gateway…".to_owned();
+                    }
+                    None
+                }
+            }
+        };
+        window.set_remote_files_transfer_review_visible(false);
+        window.set_remote_files_transfer_kind("".into());
+        {
+            let tab = tab_ref.borrow();
+            sync_remote_file_panel(&window, &tab);
+        }
+        if let Some((id, socket, file)) = result {
+            let weak_tab = Rc::downgrade(&tab_ref);
+            let weak_workspace = Rc::downgrade(&remote_transfer_workspace);
+            let weak_window = remote_transfer_window.clone();
+            let active_id = tab_ref.borrow().id;
+            spawn_local(async move {
+                if let Err(error) = send_browser_upload_chunks(socket.clone(), id, file).await {
+                    let _ = socket.send_with_str(
+                        &serde_json::json!({ "type": "remote-upload-cancel", "id": id })
+                            .to_string(),
+                    );
+                    if let Some(tab_ref) = weak_tab.upgrade() {
+                        let mut tab = tab_ref.borrow_mut();
+                        if tab.remote_files_pending_id == Some(id) {
+                            tab.remote_files_pending_id = None;
+                            tab.remote_files_status = error;
+                        }
+                        if weak_workspace
+                            .upgrade()
+                            .is_some_and(|workspace| workspace.borrow().active_id() == active_id)
+                            && let Some(window) = weak_window.upgrade()
+                        {
+                            sync_remote_file_panel(&window, &tab);
+                        }
+                    }
+                }
+            });
+        }
+    });
+
+    let remote_cancel_workspace = Rc::clone(&workspace);
+    let remote_cancel_window = window.as_weak();
+    window.on_cancel_remote_file_transfer(move || {
+        let Some(window) = remote_cancel_window.upgrade() else {
+            return;
+        };
+        let tab_ref = remote_cancel_workspace.borrow().active();
+        let mut tab = tab_ref.borrow_mut();
+        tab.pending_remote_transfer = None;
+        window.set_remote_files_transfer_review_visible(false);
+        window.set_remote_files_transfer_kind("".into());
+        window.set_remote_files_operation_pending(false);
+        tab.remote_files_status = "File transfer cancelled.".to_owned();
+        sync_remote_file_panel(&window, &tab);
+    });
+
+    let remote_close_workspace = Rc::clone(&workspace);
+    let remote_close_window = window.as_weak();
+    window.on_close_remote_files(move || {
+        if let Some(window) = remote_close_window.upgrade() {
+            remote_close_workspace
+                .borrow()
+                .active()
+                .borrow_mut()
+                .pending_remote_transfer = None;
+            window.set_remote_files_visible(false);
+            window.set_remote_files_delete_review_visible(false);
+            window.set_remote_files_transfer_review_visible(false);
+            window.set_remote_files_transfer_kind("".into());
+        }
+    });
 
     let save_layout_workspace = Rc::clone(&workspace);
     let save_layout_window = window.as_weak();
@@ -1183,7 +1961,8 @@ pub fn run(window: &MainWindow) -> slint::Timer {
                     "password": password.as_str(),
                     "authentication": if use_keyboard_interactive { "keyboard-interactive" } else { "password" },
                     "rows": rows,
-                    "columns": columns
+                    "columns": columns,
+                    "protocol_version": 2
                 })) {
                     Ok(value) => zeroize::Zeroizing::new(value),
                     Err(_) => {
@@ -1209,9 +1988,14 @@ pub fn run(window: &MainWindow) -> slint::Timer {
                 let message_socket = ws.clone();
                 let onmessage = Closure::<dyn FnMut(MessageEvent)>::new(move |event: MessageEvent| {
                     if let Some(text) = event.data().as_string() {
-                        if let Ok(status) = serde_json::from_str::<GatewayStatus>(&text) {
+                        if let Ok(status) = serde_json::from_str::<GatewayStatus>(&text)
+                            && status.kind == "status"
+                        {
                             {
                                 let mut tab = message_tab.borrow_mut();
+                                if let Some(remote_files) = status.remote_files {
+                                    tab.remote_files_supported = remote_files;
+                                }
                                 match status.state.as_str() {
                                     "connecting" => tab.state = BrowserState::Connecting,
                                     "running" => {
@@ -1240,6 +2024,7 @@ pub fn run(window: &MainWindow) -> slint::Timer {
                                         } else { status.message.clone() });
                                         tab.authentication = None;
                                     }
+                                    "capabilities" => {}
                                     _ => {}
                                 }
                             }
@@ -1264,7 +2049,27 @@ pub fn run(window: &MainWindow) -> slint::Timer {
                                     window.set_authentication_prompt_visible(false);
                                     window.set_authentication_response("".into());
                                     window.set_status(format!("SSH gateway: {}", status.message).into());
+                                } else if status.state == "capabilities" {
+                                    let supported = message_tab.borrow().remote_files_supported
+                                        && message_tab.borrow().state == BrowserState::Running;
+                                    window.set_remote_files_supported(supported);
+                                    window.set_remote_file_transfers_supported(supported);
+                                    if !supported {
+                                        window.set_remote_files_visible(false);
+                                    }
                                 }
+                            }
+                        } else if let Ok(remote) = serde_json::from_str::<GatewayRemoteFilesMessage>(&text)
+                            && let Some(status) = receive_remote_files_message(&mut message_tab.borrow_mut(), remote)
+                            && message_workspace.borrow().active_id() == tab_id
+                            && let Some(window) = message_window.upgrade()
+                        {
+                            let tab = message_tab.borrow();
+                            sync_remote_file_panel(&window, &tab);
+                            window.set_remote_files_status(status.into());
+                            if tab.remote_files_pending_id.is_none() {
+                                window.set_remote_files_transfer_review_visible(false);
+                                window.set_remote_files_transfer_kind("".into());
                             }
                         }
                     } else if let Ok(buffer) = event.data().dyn_into::<ArrayBuffer>() {

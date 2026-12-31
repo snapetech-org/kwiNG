@@ -4,10 +4,12 @@
 use crate::RemoteFileEntry;
 
 pub(crate) const MAX_REMOTE_PATH_BYTES: usize = 4096;
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) const MAX_REMOTE_DIRECTORY_ENTRIES: usize = 4096;
 pub(crate) const MAX_REMOTE_TRANSFER_BYTES: u64 = 64 * 1024 * 1024;
 const MAX_REMOTE_NAME_CHARS: usize = 1024;
 
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn validate_transfer_size(size: u64) -> Result<(), &'static str> {
     if size > MAX_REMOTE_TRANSFER_BYTES {
         Err("Remote file transfers are limited to 64 MiB per file.")

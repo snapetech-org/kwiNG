@@ -234,7 +234,10 @@ The WebAssembly build connects through the separately hosted gateway in
 manually supplied host-key fingerprint. It receives the SSH password, so only
 use a gateway you operate and trust. The browser requires HTTPS for the ticket
 request and WSS for the terminal stream. The gateway must use TLS, explicit
-browser-origin and SSH-target allowlists, and a strong access token.
+browser-origin and SSH-target allowlists, and a strong access token. Protocol-v2
+gateway sessions also expose the remote SFTP browser, including reviewed
+single-file upload and download capped at 64 MiB per file. The gateway stages
+browser uploads in private temporary files before forwarding them over SSH.
 
 The other build entry points are:
 
@@ -293,7 +296,7 @@ and network errors.
 | BSD desktop | Hosted release builds and unit tests run on FreeBSD 15.2, NetBSD 11.1 and OpenBSD 8.0; tests exercise POSIX PTY shell output and resize; the hosted workflow generates generic user-install tarballs | Local PTY; pinned SSH password, imported private key, keyboard-interactive/MFA, and SSH agent through `SSH_AUTH_SOCK`; interactive PTY, compositor, input, native package-manager format and device qualification pending |
 | Android | NativeActivity and Gradle project; Slint Android backend; min API 26, target API 36; `armeabi-v7a`, `arm64-v8a`, `x86`, and `x86_64`; hosted Android 16 x86_64 emulator installs and launches its ABI APK | Pinned SSH password, imported private key, or keyboard-interactive/MFA; touch keyboard input |
 | iOS | XcodeGen app project; Slint Winit backend; iOS 15+; hosted simulator and unsigned arm64 device builds | Pinned SSH password, imported private key, or keyboard-interactive/MFA; touch keyboard input |
-| WebAssembly | Slint Winit canvas backend, HTML host and authenticated WebSocket gateway client; host tests cover authorization, one-use tickets, target allowlisting, password plus MFA, keyboard-interactive MFA, and terminal I/O through local SSH servers; hosted Chromium, Firefox, and WebKit launch the built app and check responsive canvas layout, accessible SSH setup and MFA dialogs, masked challenge responses, Escape behavior, Tizen-style D-pad focus and TV Back | Deployed gateway and multi-session qualification pending |
+| WebAssembly | Slint Winit canvas backend, HTML host and authenticated WebSocket gateway client; host tests cover authorization, one-use tickets, target allowlisting, protocol-v2 capability negotiation, password plus MFA, keyboard-interactive MFA, and terminal I/O through local SSH servers; hosted Chromium, Firefox, and WebKit launch the built app and check responsive canvas layout, accessible SSH setup and MFA dialogs, masked challenge responses, Escape behavior, Tizen-style D-pad focus and TV Back; browser SFTP transfers use the authenticated gateway | Deployed gateway, real SFTP server, and multi-session qualification pending |
 | Samsung Tizen TV | Tizen TV manifest and WGT packaging script embed the shared WebAssembly build into one HTML file | Requires a local Samsung TV certificate profile and its 10-character distributor package ID; package, D-pad, text-entry, signing and TV qualification pending |
 | LG webOS TV | Official webOS CLI packages a self-contained HTML entry point generated from the Slint WebAssembly build; minimum target webOS TV 5.0 | Hosted artifact, D-pad and text-entry behavior, and TV qualification pending |
 | Amazon Fire TV (Fire OS) | Android TV remote navigation and Leanback launcher metadata; ABI-split `armeabi-v7a` and `arm64-v8a` APKs; min API 26 | Fire OS 5 and 6 expose only API 22 and 25, below Slint's minimum; qualify Fire OS 7+ install and lifecycle, remote text entry and VoiceView, and signed Appstore package |

@@ -3,17 +3,23 @@
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{Query, State};
 use axum::http::header::{AUTHORIZATION, CACHE_CONTROL, ORIGIN};
-use axum::http::{HeaderMap, HeaderValue, Method, Request, StatusCode};
+use axum::http::{HeaderMap, HeaderValue, Method, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD as BASE64;
 use kwing_slint_client::session::{
-    AuthenticationMethod, AuthenticationPrompt, SessionTransport, TransportState, spawn_ssh_session,
+    AuthenticationMethod, AuthenticationPrompt, RemoteDirectoryListing, SessionTransport,
+    TransportState, spawn_ssh_session,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::env;
+use std::fs::{self, File, OpenOptions};
+use std::io::{Read, Write};
 use std::net::SocketAddr;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::sync::{Mutex, OwnedSemaphorePermit, Semaphore};
@@ -25,6 +31,9 @@ const MAX_TICKETS: usize = 128;
 const MAX_ACTIVE_SESSIONS: usize = 8;
 const TICKET_LIFETIME: Duration = Duration::from_secs(45);
 const MAX_OUTPUT_PER_TICK: usize = 256 * 1024;
+const MAX_REMOTE_TRANSFER_BYTES: u64 = 64 * 1024 * 1024;
+const MAX_REMOTE_TRANSFER_CHUNK_BYTES: usize = 32 * 1024;
+const MAX_REMOTE_CONTROL_BATCH_BYTES: usize = 48 * 1024;
 
 #[derive(Clone)]
 struct GatewayState {
@@ -56,6 +65,8 @@ struct ConnectRequest {
     authentication: Option<String>,
     rows: u16,
     columns: u16,
+    #[serde(default)]
+    protocol_version: u16,
 }
 
 #[derive(Deserialize)]
@@ -65,6 +76,13 @@ struct ControlRequest {
     rows: Option<u16>,
     columns: Option<u16>,
     response: Option<String>,
+    id: Option<u64>,
+    path: Option<String>,
+    parent: Option<String>,
+    name: Option<String>,
+    is_directory: Option<bool>,
+    overwrite: Option<bool>,
+    data: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -81,6 +99,96 @@ struct StatusMessage<'a> {
     prompt: Option<&'a str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     echo: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    remote_files: Option<bool>,
+}
+
+#[derive(Serialize)]
+struct RemoteFileEntryMessage<'a> {
+    name: &'a str,
+    path: &'a str,
+    is_directory: bool,
+    size_bytes: i32,
+    detail: &'a str,
+}
+
+struct PendingRemoteRequest {
+    id: u64,
+    kind: PendingRemoteKind,
+    temporary: Option<GatewayTempFile>,
+}
+
+enum PendingRemoteKind {
+    Listing,
+    Upload,
+    Download { name: String },
+}
+
+struct ActiveUpload {
+    id: u64,
+    parent: String,
+    name: String,
+    overwrite: bool,
+    temporary: GatewayTempFile,
+    file: File,
+    total: u64,
+}
+
+struct GatewayTempFile {
+    directory: PathBuf,
+    path: PathBuf,
+}
+
+impl GatewayTempFile {
+    fn create(
+        prefix: &str,
+        filename: &str,
+        create_file: bool,
+    ) -> std::io::Result<(Self, Option<File>)> {
+        let directory = std::env::temp_dir().join(format!(
+            "kwing-gateway-{prefix}-{}",
+            uuid::Uuid::new_v4().simple()
+        ));
+        fs::create_dir(&directory)?;
+        let result = (|| {
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                fs::set_permissions(&directory, fs::Permissions::from_mode(0o700))?;
+            }
+            let path = directory.join(filename);
+            let file = if create_file {
+                let mut options = OpenOptions::new();
+                options.write(true).create_new(true);
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::OpenOptionsExt;
+                    options.mode(0o600);
+                }
+                Some(options.open(&path)?)
+            } else {
+                None
+            };
+            Ok((
+                Self {
+                    directory: directory.clone(),
+                    path,
+                },
+                file,
+            ))
+        })();
+        if result.is_err() {
+            let _ = fs::remove_dir_all(&directory);
+        }
+        result
+    }
+}
+
+impl Drop for GatewayTempFile {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.path);
+        let _ = fs::remove_dir(&self.directory);
+    }
 }
 
 #[tokio::main]
@@ -243,6 +351,7 @@ async fn handle_socket(mut socket: WebSocket, state: GatewayState, _permit: Owne
             return;
         }
     };
+    let remote_files_supported = request.protocol_version >= 2;
     if !state.targets.contains(&format!(
         "{}:{}",
         request.host.to_ascii_lowercase(),
@@ -308,6 +417,8 @@ async fn handle_socket(mut socket: WebSocket, state: GatewayState, _permit: Owne
     .await;
     let mut interval = tokio::time::interval(Duration::from_millis(20));
     let mut previous_state = TransportState::Connecting;
+    let mut pending_remote: Option<PendingRemoteRequest> = None;
+    let mut active_upload: Option<ActiveUpload> = None;
 
     'session: loop {
         tokio::select! {
@@ -340,6 +451,21 @@ async fn handle_socket(mut socket: WebSocket, state: GatewayState, _permit: Owne
                                     break 'session;
                                 }
                             }
+                            Ok(control) if control.kind.starts_with("remote-") => {
+                                if !remote_files_supported {
+                                    if send_remote_error(&mut socket, control.id.unwrap_or(0), "This gateway connection does not support remote files.").await.is_err() {
+                                        break 'session;
+                                    }
+                                } else if handle_remote_control(
+                                    &mut socket,
+                                    transport.as_mut(),
+                                    control,
+                                    &mut pending_remote,
+                                    &mut active_upload,
+                                ).await.is_err() {
+                                    break 'session;
+                                }
+                            }
                             _ => {
                                 let _ = send_status(&mut socket, "failed", "unsupported gateway control message").await;
                                 break 'session;
@@ -356,6 +482,9 @@ async fn handle_socket(mut socket: WebSocket, state: GatewayState, _permit: Owne
                     match &current_state {
                         TransportState::Running => {
                             if send_status(&mut socket, "running", "SSH host key matched and authentication succeeded").await.is_err() {
+                                break 'session;
+                            }
+                            if send_capabilities(&mut socket, remote_files_supported).await.is_err() {
                                 break 'session;
                             }
                         }
@@ -381,6 +510,27 @@ async fn handle_socket(mut socket: WebSocket, state: GatewayState, _permit: Owne
                         break 'session;
                     }
                 }
+                for update in transport.drain_remote_directory_updates() {
+                    let Some(request) = pending_remote.take() else { continue };
+                    match (request.kind, update) {
+                        (PendingRemoteKind::Download { name }, Ok(listing)) => {
+                            let result = send_remote_download(&mut socket, request.id, &name, &listing, request.temporary.as_ref()).await;
+                            if result.is_err() {
+                                break 'session;
+                            }
+                        }
+                        (PendingRemoteKind::Listing | PendingRemoteKind::Upload, Ok(listing)) => {
+                            if send_remote_listing(&mut socket, request.id, &listing).await.is_err() {
+                                break 'session;
+                            }
+                        }
+                        (_, Err(error)) => {
+                            if send_remote_error(&mut socket, request.id, &error).await.is_err() {
+                                break 'session;
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -400,6 +550,7 @@ async fn send_status(
         instructions: None,
         prompt: None,
         echo: None,
+        remote_files: None,
     })
     .unwrap_or_else(|_| {
         "{\"type\":\"status\",\"state\":\"failed\",\"message\":\"status encoding failed\"}"
@@ -420,12 +571,500 @@ async fn send_authentication_prompt(
         instructions: Some(&prompt.instructions),
         prompt: Some(&prompt.prompt),
         echo: Some(prompt.echo),
+        remote_files: None,
     })
     .unwrap_or_else(|_| {
         "{\"type\":\"status\",\"state\":\"failed\",\"message\":\"status encoding failed\"}"
             .to_owned()
     });
     socket.send(Message::Text(payload.into())).await
+}
+
+async fn send_capabilities(socket: &mut WebSocket, remote_files: bool) -> Result<(), axum::Error> {
+    let payload = serde_json::json!({
+        "type": "status",
+        "state": "capabilities",
+        "message": "Gateway capabilities are ready",
+        "remote_files": remote_files,
+    });
+    socket.send(Message::Text(payload.to_string().into())).await
+}
+
+async fn handle_remote_control(
+    socket: &mut WebSocket,
+    transport: &mut dyn SessionTransport,
+    control: ControlRequest,
+    pending: &mut Option<PendingRemoteRequest>,
+    active_upload: &mut Option<ActiveUpload>,
+) -> Result<(), axum::Error> {
+    let id = control.id.unwrap_or(0);
+    if id == 0 {
+        return send_remote_error(socket, id, "Remote file request is missing its id.").await;
+    }
+    match control.kind.as_str() {
+        "remote-upload-chunk" => {
+            let Some(upload) = active_upload.as_mut().filter(|upload| upload.id == id) else {
+                return send_remote_error(socket, id, "The upload request is no longer active.")
+                    .await;
+            };
+            let Some(data) = control.data.as_deref() else {
+                active_upload.take();
+                return send_remote_error(socket, id, "The upload chunk is missing its data.")
+                    .await;
+            };
+            let bytes = match BASE64.decode(data) {
+                Ok(bytes)
+                    if !bytes.is_empty() && bytes.len() <= MAX_REMOTE_TRANSFER_CHUNK_BYTES =>
+                {
+                    bytes
+                }
+                _ => {
+                    active_upload.take();
+                    return send_remote_error(
+                        socket,
+                        id,
+                        "The upload chunk is invalid or too large.",
+                    )
+                    .await;
+                }
+            };
+            upload.total = upload.total.saturating_add(bytes.len() as u64);
+            if upload.total > MAX_REMOTE_TRANSFER_BYTES {
+                active_upload.take();
+                return send_remote_error(
+                    socket,
+                    id,
+                    "Remote file transfers are limited to 64 MiB per file.",
+                )
+                .await;
+            }
+            if upload.file.write_all(&bytes).is_err() {
+                active_upload.take();
+                return send_remote_error(
+                    socket,
+                    id,
+                    "Could not stage the browser upload on the gateway.",
+                )
+                .await;
+            }
+            return Ok(());
+        }
+        "remote-upload-finish" => {
+            if !active_upload.as_ref().is_some_and(|upload| upload.id == id) {
+                return send_remote_error(socket, id, "The upload request is no longer active.")
+                    .await;
+            }
+            let Some(upload) = active_upload.take() else {
+                return Ok(());
+            };
+            let ActiveUpload {
+                parent,
+                name,
+                overwrite,
+                temporary,
+                mut file,
+                ..
+            } = upload;
+            if file.flush().and_then(|()| file.sync_all()).is_err() {
+                return send_remote_error(
+                    socket,
+                    id,
+                    "Could not finish staging the browser upload.",
+                )
+                .await;
+            }
+            drop(file);
+            if let Err(error) =
+                transport.upload_remote_file(parent, name, temporary.path.clone(), overwrite, false)
+            {
+                return send_remote_error(socket, id, &error.to_string()).await;
+            }
+            *pending = Some(PendingRemoteRequest {
+                id,
+                kind: PendingRemoteKind::Upload,
+                temporary: Some(temporary),
+            });
+            return Ok(());
+        }
+        "remote-upload-cancel" => {
+            if active_upload.as_ref().is_some_and(|upload| upload.id == id) {
+                active_upload.take();
+                return send_remote_event(
+                    socket,
+                    serde_json::json!({
+                        "type": "remote-files", "id": id, "state": "cancelled"
+                    }),
+                )
+                .await;
+            }
+            return send_remote_error(socket, id, "The upload can no longer be cancelled.").await;
+        }
+        "remote-upload-start" => {
+            if pending.is_some() || active_upload.is_some() {
+                return send_remote_error(
+                    socket,
+                    id,
+                    "Another remote file operation is in progress.",
+                )
+                .await;
+            }
+            let (Some(parent), Some(name)) = (control.parent.as_deref(), control.name.as_deref())
+            else {
+                return send_remote_error(
+                    socket,
+                    id,
+                    "Choose a remote upload folder and file name.",
+                )
+                .await;
+            };
+            let parent = match validate_remote_path(parent) {
+                Ok(parent) => parent.to_owned(),
+                Err(error) => return send_remote_error(socket, id, error).await,
+            };
+            let name = match validate_remote_name(name) {
+                Ok(name) => name.to_owned(),
+                Err(error) => return send_remote_error(socket, id, error).await,
+            };
+            let (temporary, file) = match GatewayTempFile::create("upload", "upload.bin", true) {
+                Ok((temporary, Some(file))) => (temporary, file),
+                _ => {
+                    return send_remote_error(
+                        socket,
+                        id,
+                        "Could not stage the browser upload on the gateway.",
+                    )
+                    .await;
+                }
+            };
+            *active_upload = Some(ActiveUpload {
+                id,
+                parent,
+                name,
+                overwrite: control.overwrite.unwrap_or(false),
+                temporary,
+                file,
+                total: 0,
+            });
+            return send_remote_event(
+                socket,
+                serde_json::json!({
+                    "type": "remote-files", "id": id, "state": "upload-ready"
+                }),
+            )
+            .await;
+        }
+        _ => {}
+    }
+
+    if pending.is_some() || active_upload.is_some() {
+        return send_remote_error(socket, id, "Another remote file operation is in progress.")
+            .await;
+    }
+    let result = match control.kind.as_str() {
+        "remote-list" => {
+            let Some(path) = control.path.as_deref() else {
+                return send_remote_error(socket, id, "Choose a remote directory path.").await;
+            };
+            let path = match validate_remote_path(path) {
+                Ok(path) => path,
+                Err(error) => return send_remote_error(socket, id, error).await,
+            };
+            transport
+                .request_remote_directory(path.to_owned())
+                .map(|()| PendingRemoteKind::Listing)
+        }
+        "remote-mkdir" => {
+            let (Some(parent), Some(name)) = (control.parent.as_deref(), control.name.as_deref())
+            else {
+                return send_remote_error(socket, id, "Choose a remote folder name.").await;
+            };
+            let parent = match validate_remote_path(parent) {
+                Ok(parent) => parent,
+                Err(error) => return send_remote_error(socket, id, error).await,
+            };
+            let name = match validate_remote_name(name) {
+                Ok(name) => name,
+                Err(error) => return send_remote_error(socket, id, error).await,
+            };
+            transport
+                .create_remote_directory(parent.to_owned(), name.to_owned())
+                .map(|()| PendingRemoteKind::Listing)
+        }
+        "remote-delete" => {
+            let (Some(path), Some(is_directory)) = (control.path.as_deref(), control.is_directory)
+            else {
+                return send_remote_error(socket, id, "Choose one remote item to delete.").await;
+            };
+            let path = match validate_remote_delete_path(path) {
+                Ok(path) => path,
+                Err(error) => return send_remote_error(socket, id, error).await,
+            };
+            transport
+                .delete_remote_entry(path.to_owned(), is_directory)
+                .map(|()| PendingRemoteKind::Listing)
+        }
+        "remote-download" => {
+            let Some(path) = control.path.as_deref() else {
+                return send_remote_error(socket, id, "Choose a remote file to download.").await;
+            };
+            let path = match validate_remote_delete_path(path) {
+                Ok(path) => path,
+                Err(error) => return send_remote_error(socket, id, error).await,
+            };
+            let Some(name) = Path::new(path).file_name().and_then(|name| name.to_str()) else {
+                return send_remote_error(socket, id, "The remote file name is invalid.").await;
+            };
+            let (temporary, _) = match GatewayTempFile::create("download", "download.bin", false) {
+                Ok(temporary) => temporary,
+                Err(_) => {
+                    return send_remote_error(socket, id, "Could not stage the gateway download.")
+                        .await;
+                }
+            };
+            match transport.download_remote_file(path.to_owned(), temporary.path.clone(), false) {
+                Ok(()) => {
+                    *pending = Some(PendingRemoteRequest {
+                        id,
+                        kind: PendingRemoteKind::Download {
+                            name: name.to_owned(),
+                        },
+                        temporary: Some(temporary),
+                    });
+                    return Ok(());
+                }
+                Err(error) => Err(error),
+            }
+        }
+        _ => return send_remote_error(socket, id, "Unsupported remote file operation.").await,
+    };
+    match result {
+        Ok(kind) => {
+            *pending = Some(PendingRemoteRequest {
+                id,
+                kind,
+                temporary: None,
+            });
+            Ok(())
+        }
+        Err(error) => send_remote_error(socket, id, &error.to_string()).await,
+    }
+}
+
+fn validate_remote_path(value: &str) -> Result<&str, &'static str> {
+    let path = value.trim();
+    if path.len() > 4096 || path.chars().any(char::is_control) {
+        return Err("The remote path is invalid or too long.");
+    }
+    Ok(if path.is_empty() { "." } else { path })
+}
+
+fn validate_remote_name(value: &str) -> Result<&str, &'static str> {
+    let name = value.trim();
+    if name.is_empty()
+        || name == "."
+        || name == ".."
+        || name.len() > 255
+        || name.chars().any(char::is_control)
+        || name.contains('/')
+        || name.contains('\\')
+    {
+        return Err("The remote file name is invalid.");
+    }
+    Ok(name)
+}
+
+fn validate_remote_delete_path(value: &str) -> Result<&str, &'static str> {
+    let path = validate_remote_path(value)?;
+    if path == "." || path == "/" || path.split('/').any(|part| part == "." || part == "..") {
+        return Err("The remote root cannot be changed or deleted.");
+    }
+    Ok(path)
+}
+
+async fn send_remote_listing(
+    socket: &mut WebSocket,
+    id: u64,
+    listing: &RemoteDirectoryListing,
+) -> Result<(), axum::Error> {
+    let mut batch = Vec::new();
+    for entry in &listing.entries {
+        batch.push(RemoteFileEntryMessage {
+            name: entry.name.as_str(),
+            path: entry.path.as_str(),
+            is_directory: entry.is_directory,
+            size_bytes: entry.size_bytes,
+            detail: entry.detail.as_str(),
+        });
+        let payload = remote_listing_payload(id, listing, &batch, false);
+        if payload.len() > MAX_REMOTE_CONTROL_BATCH_BYTES {
+            let last = batch.pop().expect("the latest entry exists");
+            if batch.is_empty() {
+                return send_remote_error(
+                    socket,
+                    id,
+                    "A remote directory entry is too large to display.",
+                )
+                .await;
+            }
+            let payload = remote_listing_payload(id, listing, &batch, false);
+            socket
+                .send(Message::Text(
+                    String::from_utf8_lossy(&payload).into_owned().into(),
+                ))
+                .await?;
+            batch.clear();
+            batch.push(last);
+        }
+    }
+    let payload = remote_listing_payload(id, listing, &batch, true);
+    if payload.len() > MAX_REMOTE_CONTROL_BATCH_BYTES {
+        return send_remote_error(
+            socket,
+            id,
+            "A remote directory entry is too large to display.",
+        )
+        .await;
+    }
+    socket
+        .send(Message::Text(
+            String::from_utf8_lossy(&payload).into_owned().into(),
+        ))
+        .await
+}
+
+fn remote_listing_payload(
+    id: u64,
+    listing: &RemoteDirectoryListing,
+    entries: &[RemoteFileEntryMessage<'_>],
+    final_batch: bool,
+) -> Vec<u8> {
+    serde_json::to_vec(&serde_json::json!({
+        "type": "remote-files",
+        "id": id,
+        "state": "listing",
+        "path": listing.path,
+        "truncated": listing.truncated,
+        "notice": listing.notice,
+        "entries": entries,
+        "final": final_batch,
+    }))
+    .unwrap_or_default()
+}
+
+async fn send_remote_download(
+    socket: &mut WebSocket,
+    id: u64,
+    name: &str,
+    listing: &RemoteDirectoryListing,
+    temporary: Option<&GatewayTempFile>,
+) -> Result<(), axum::Error> {
+    let Some(path) = listing.completed_download.as_ref() else {
+        return send_remote_error(
+            socket,
+            id,
+            "The gateway did not receive a completed download.",
+        )
+        .await;
+    };
+    if temporary.is_none_or(|temporary| temporary.path != *path) {
+        return send_remote_error(socket, id, "The gateway download staging path is invalid.")
+            .await;
+    }
+    let metadata = match fs::metadata(path) {
+        Ok(metadata) if metadata.is_file() && metadata.len() <= MAX_REMOTE_TRANSFER_BYTES => {
+            metadata
+        }
+        Ok(_) => {
+            return send_remote_error(
+                socket,
+                id,
+                "Remote file transfers are limited to 64 MiB per file.",
+            )
+            .await;
+        }
+        Err(_) => {
+            return send_remote_error(
+                socket,
+                id,
+                "The gateway could not read the completed download.",
+            )
+            .await;
+        }
+    };
+    send_remote_event(
+        socket,
+        serde_json::json!({
+            "type": "remote-files", "id": id, "state": "download-start", "name": name,
+            "size": metadata.len()
+        }),
+    )
+    .await?;
+    let mut file = match File::open(path) {
+        Ok(file) => file,
+        Err(_) => {
+            return send_remote_error(
+                socket,
+                id,
+                "The gateway could not open the completed download.",
+            )
+            .await;
+        }
+    };
+    let mut buffer = [0_u8; MAX_REMOTE_TRANSFER_CHUNK_BYTES];
+    let mut index = 0_u32;
+    loop {
+        let count = match file.read(&mut buffer) {
+            Ok(count) => count,
+            Err(_) => {
+                return send_remote_error(
+                    socket,
+                    id,
+                    "The gateway could not read the completed download.",
+                )
+                .await;
+            }
+        };
+        if count == 0 {
+            break;
+        }
+        send_remote_event(
+            socket,
+            serde_json::json!({
+                "type": "remote-files", "id": id, "state": "download-chunk", "index": index,
+                "data": BASE64.encode(&buffer[..count])
+            }),
+        )
+        .await?;
+        index = index.saturating_add(1);
+    }
+    send_remote_event(
+        socket,
+        serde_json::json!({
+            "type": "remote-files", "id": id, "state": "download-complete"
+        }),
+    )
+    .await
+}
+
+async fn send_remote_error(
+    socket: &mut WebSocket,
+    id: u64,
+    message: &str,
+) -> Result<(), axum::Error> {
+    send_remote_event(
+        socket,
+        serde_json::json!({
+            "type": "remote-files", "id": id, "state": "error", "message": message
+        }),
+    )
+    .await
+}
+
+async fn send_remote_event(
+    socket: &mut WebSocket,
+    payload: serde_json::Value,
+) -> Result<(), axum::Error> {
+    socket.send(Message::Text(payload.to_string().into())).await
 }
 
 fn origin_is_allowed(headers: &HeaderMap, origins: &HashSet<String>) -> bool {
@@ -451,6 +1090,7 @@ fn constant_time_equal(left: &[u8], right: &[u8]) -> bool {
 mod tests {
     use super::*;
     use axum::body::{Body, to_bytes};
+    use axum::http::Request;
     use futures_util::{SinkExt, StreamExt};
     use russh::keys::ssh_key::HashAlg;
     use russh::keys::{Algorithm, PrivateKey};
@@ -684,6 +1324,47 @@ mod tests {
         assert!(!constant_time_equal(b"gateway-token", b"gateway-t0ken"));
     }
 
+    #[test]
+    fn remote_paths_and_names_are_bounded_and_cannot_escape_their_parent() {
+        assert_eq!(validate_remote_path(" /srv/logs "), Ok("/srv/logs"));
+        assert_eq!(validate_remote_path(""), Ok("."));
+        assert!(validate_remote_path(&"x".repeat(4097)).is_err());
+        assert!(validate_remote_path("/srv/\u{1b}[2J").is_err());
+        assert!(validate_remote_name("file.txt").is_ok());
+        for invalid in ["", ".", "..", "nested/file", "nested\\file", "bad\nname"] {
+            assert!(validate_remote_name(invalid).is_err());
+        }
+        for invalid in [".", "/", "..", "/srv/../outside", "/srv/."] {
+            assert!(validate_remote_delete_path(invalid).is_err());
+        }
+    }
+
+    #[test]
+    fn gateway_temp_uploads_use_private_files_and_remove_their_staging_directory() {
+        let (temporary, file) = GatewayTempFile::create("upload-test", "file.bin", true)
+            .expect("gateway upload staging should be created");
+        let mut file = file.expect("upload staging file should be created");
+        file.write_all(b"sensitive test bytes").unwrap();
+        let path = temporary.path.clone();
+        let directory = temporary.directory.clone();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(
+                fs::metadata(&directory).unwrap().permissions().mode() & 0o777,
+                0o700
+            );
+            assert_eq!(
+                fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+                0o600
+            );
+        }
+        drop(file);
+        drop(temporary);
+        assert!(!path.exists());
+        assert!(!directory.exists());
+    }
+
     #[tokio::test]
     async fn ticket_endpoint_rejects_untrusted_origins_and_tokens() {
         let state = test_state();
@@ -831,7 +1512,8 @@ mod tests {
                     "expected_fingerprint": fingerprint,
                     "password": TEST_SSH_PASSWORD,
                     "rows": 28,
-                    "columns": 96
+                    "columns": 96,
+                    "protocol_version": 2
                 })
                 .to_string()
                 .into(),
@@ -841,7 +1523,9 @@ mod tests {
 
         let mut initial_output = Vec::new();
         let mut reached_running = false;
+        let mut remote_files_supported = false;
         while !reached_running
+            || !remote_files_supported
             || !initial_output
                 .windows(b"gateway-e2e-ready".len())
                 .any(|part| part == b"gateway-e2e-ready")
@@ -856,11 +1540,14 @@ mod tests {
                     let status: serde_json::Value = serde_json::from_str(&text).unwrap();
                     assert_ne!(status["state"], "failed", "{}", status["message"]);
                     reached_running |= status["state"] == "running";
+                    remote_files_supported |=
+                        status["state"] == "capabilities" && status["remote_files"] == true;
                 }
                 WsMessage::Binary(bytes) => initial_output.extend_from_slice(&bytes),
                 _ => {}
             }
         }
+        assert!(remote_files_supported);
 
         socket
             .send(WsMessage::Binary(b"browser-input".to_vec().into()))

@@ -10,6 +10,7 @@ publish = false
 [dependencies]
 anyhow = "1"
 axum = { version = "0.8", features = ["ws"] }
+base64 = "=0.22.1"
 kwing-slint-client = { path = ".." }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
