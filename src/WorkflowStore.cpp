@@ -212,18 +212,21 @@ std::optional<QJsonObject> workgroupRecipe(const QString &value)
         const auto id = entry.value(QStringLiteral("id")).toString();
         const auto name = entry.value(QStringLiteral("name")).toString();
         const auto command = entry.value(QStringLiteral("command")).toString();
+        const auto presetName = entry.value(QStringLiteral("presetName"));
         if (!kinds.contains(kind) || !idPattern.match(id).hasMatch() || ids.contains(id)
             || !validName(name) || name.size() > 48 || names.contains(name.toCaseFolded())
             || !entry.value(QStringLiteral("command")).isString() || command.toUtf8().size() > 1024
-            || !validText(command)) return std::nullopt;
+            || !validText(command)
+            || (entry.contains(QStringLiteral("presetName"))
+                && (!presetName.isString() || presetName.toString().size() > 128 || !validText(presetName.toString())))) return std::nullopt;
 
         if (kind == QLatin1String("peer") || kind == QLatin1String("tab")) {
-            if (entry.size() != 4) return std::nullopt;
+            if (entry.size() != 4 + (entry.contains(QStringLiteral("presetName")) ? 1 : 0)) return std::nullopt;
         } else {
             const auto parentId = entry.value(QStringLiteral("parentId")).toString();
             const auto side = entry.value(QStringLiteral("side")).toString();
             const auto ratio = entry.value(QStringLiteral("ratio"));
-            if (entry.size() != 7 || !splitTargets.contains(parentId)
+            if (entry.size() != 7 + (entry.contains(QStringLiteral("presetName")) ? 1 : 0) || !splitTargets.contains(parentId)
                 || (side != QLatin1String("left") && side != QLatin1String("right")
                     && side != QLatin1String("top") && side != QLatin1String("bottom"))
                 || !ratio.isDouble() || ratio.toDouble() < 0.1 || ratio.toDouble() > 0.9) return std::nullopt;

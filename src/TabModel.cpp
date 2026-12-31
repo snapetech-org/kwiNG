@@ -2162,6 +2162,7 @@ bool TabModel::enterWorkgroup(TerminalSession *session, const QString &name)
         const auto id = entry.value(QStringLiteral("id")).toString();
         const auto title = entry.value(QStringLiteral("name")).toString();
         const auto command = entry.value(QStringLiteral("command")).toString();
+        const auto companionPresetName = entry.value(QStringLiteral("presetName")).toString();
         LaunchRequest request;
         if (session->hasSshInfo()) {
             request.command = WorkflowStore::workgroupSshCommand(remoteDestination, session->sshPort(), remoteDirectory, command);
@@ -2178,7 +2179,13 @@ bool TabModel::enterWorkgroup(TerminalSession *session, const QString &name)
             }
         }
 
-        auto companion = makeSession(m_settings, m_presets, request, session->currentPresetName(), m_containers,
+        QString presetName = session->currentPresetName();
+        if (!companionPresetName.isEmpty()) {
+            const auto preset = m_presets->preset(companionPresetName);
+            if (!preset) return fail();
+            presetName = preset->name;
+        }
+        auto companion = makeSession(m_settings, m_presets, request, presetName, m_containers,
                                      session->launchContainerId());
         if (!companion) return fail();
         companion->setCustomTitle(title);

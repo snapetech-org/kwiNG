@@ -101,6 +101,8 @@ public:
 
     Q_INVOKABLE void focusPane(Qt::Edge edge);
     Q_INVOKABLE void cyclePane(bool backwards = false);
+    Q_INVOKABLE bool activatePeer(int index);
+    Q_INVOKABLE bool cyclePeer(bool backwards = false);
     Q_INVOKABLE void resizePane(Qt::Edge edge, qreal amount = 0.05);
     Q_INVOKABLE void equalize();
 

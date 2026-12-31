@@ -88,6 +88,17 @@ AC.ActionCollectionManager {
         AC.ActionData { name: "pane_to_tab"; text: KI18n.i18nc("@action", "Move Pane to New Tab"); icon.name: "tab-new" }
         AC.ActionData { name: "next_pane"; text: KI18n.i18nc("@action", "Next Pane"); icon.name: "go-next"; defaultShortcut: "Ctrl+F11" }
         AC.ActionData { name: "previous_pane"; text: KI18n.i18nc("@action", "Previous Pane"); icon.name: "go-previous" }
+        AC.ActionData { name: "next_peer"; text: KI18n.i18nc("@action", "Next Peer"); icon.name: "go-next"; defaultShortcut: "Ctrl+Alt+Shift+Right" }
+        AC.ActionData { name: "previous_peer"; text: KI18n.i18nc("@action", "Previous Peer"); icon.name: "go-previous"; defaultShortcut: "Ctrl+Alt+Shift+Left" }
+        AC.ActionData { name: "peer_1"; text: KI18n.i18nc("@action", "Switch to Peer %1", 1); defaultShortcut: "Ctrl+Alt+Shift+1" }
+        AC.ActionData { name: "peer_2"; text: KI18n.i18nc("@action", "Switch to Peer %1", 2); defaultShortcut: "Ctrl+Alt+Shift+2" }
+        AC.ActionData { name: "peer_3"; text: KI18n.i18nc("@action", "Switch to Peer %1", 3); defaultShortcut: "Ctrl+Alt+Shift+3" }
+        AC.ActionData { name: "peer_4"; text: KI18n.i18nc("@action", "Switch to Peer %1", 4); defaultShortcut: "Ctrl+Alt+Shift+4" }
+        AC.ActionData { name: "peer_5"; text: KI18n.i18nc("@action", "Switch to Peer %1", 5); defaultShortcut: "Ctrl+Alt+Shift+5" }
+        AC.ActionData { name: "peer_6"; text: KI18n.i18nc("@action", "Switch to Peer %1", 6); defaultShortcut: "Ctrl+Alt+Shift+6" }
+        AC.ActionData { name: "peer_7"; text: KI18n.i18nc("@action", "Switch to Peer %1", 7); defaultShortcut: "Ctrl+Alt+Shift+7" }
+        AC.ActionData { name: "peer_8"; text: KI18n.i18nc("@action", "Switch to Peer %1", 8); defaultShortcut: "Ctrl+Alt+Shift+8" }
+        AC.ActionData { name: "peer_9"; text: KI18n.i18nc("@action", "Switch to Peer %1", 9); defaultShortcut: "Ctrl+Alt+Shift+9" }
         AC.ActionData { name: "focus_pane_left"; text: KI18n.i18nc("@action", "Focus Pane Left"); icon.name: "go-previous"; defaultShortcut: "Ctrl+Shift+Left" }
         AC.ActionData { name: "focus_pane_right"; text: KI18n.i18nc("@action", "Focus Pane Right"); icon.name: "go-next"; defaultShortcut: "Ctrl+Shift+Right" }
         AC.ActionData { name: "focus_pane_up"; text: KI18n.i18nc("@action", "Focus Pane Up"); icon.name: "go-up"; defaultShortcut: "Ctrl+Shift+Up" }

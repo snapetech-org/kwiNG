@@ -720,9 +720,16 @@ void TabModelTest::workgroupLifecycle()
     QTRY_COMPARE(main->state(), Session::State::Running);
 
     const auto name = QStringLiteral("Workgroup ") + QUuid::createUuid().toString(QUuid::WithoutBraces);
+    const auto companionPresetName = QStringLiteral("Workgroup preset ") + QUuid::createUuid().toString(QUuid::WithoutBraces);
+    QVERIFY(presets.savePreset(companionPresetName,
+        {.command = {QStringLiteral("/bin/sh"), QStringLiteral("-i")},
+         .environment = {QStringLiteral("ENV="), QStringLiteral("BASH_ENV=")}}));
+    const auto companionPreset = presets.preset(companionPresetName);
+    QVERIFY(companionPreset);
     const QVariantList entries{
         QVariantMap{{QStringLiteral("kind"), QStringLiteral("peer")}, {QStringLiteral("id"), QStringLiteral("review")},
-            {QStringLiteral("name"), QStringLiteral("Review")}, {QStringLiteral("command"), QStringLiteral("sleep 30")}},
+            {QStringLiteral("name"), QStringLiteral("Review")}, {QStringLiteral("command"), QStringLiteral("sleep 30")},
+            {QStringLiteral("presetName"), companionPreset->name}},
         QVariantMap{{QStringLiteral("kind"), QStringLiteral("split")}, {QStringLiteral("id"), QStringLiteral("diff")},
             {QStringLiteral("name"), QStringLiteral("Diff")}, {QStringLiteral("command"), QStringLiteral("sleep 30")},
             {QStringLiteral("parentId"), QStringLiteral("main")}, {QStringLiteral("side"), QStringLiteral("right")},
@@ -752,7 +759,16 @@ void TabModelTest::workgroupLifecycle()
     QCOMPARE(mainTab->paneCount(), 2);
     auto *peer = mainTab->paneForSession(main)->peerSessions().at(1).value<TerminalSession *>();
     QCOMPARE(model.activeWorkgroup(peer), name);
+    QCOMPARE(peer->currentPresetName(), companionPresetName);
     QCOMPARE(mainTab->currentSession(), main);
+    QVERIFY(mainTab->cyclePeer());
+    QCOMPARE(mainTab->currentSession(), peer);
+    QVERIFY(mainTab->cyclePeer(true));
+    QCOMPARE(mainTab->currentSession(), main);
+    QVERIFY(mainTab->activatePeer(1));
+    QCOMPARE(mainTab->currentSession(), peer);
+    QVERIFY(!mainTab->activatePeer(2));
+    QVERIFY(mainTab->activatePeer(0));
 
     QVERIFY(model.exitWorkgroup(peer));
     QCOMPARE(model.count(), 1);
@@ -761,6 +777,22 @@ void TabModelTest::workgroupLifecycle()
     QCOMPARE(mainTab->paneCount(), 1);
     QCOMPARE(mainTab->allSessions(), QList<TerminalSession *>({main}));
     QVERIFY(model.activeWorkgroup(main).isEmpty());
+
+    auto unavailablePresetEntries = entries;
+    auto unavailablePresetPeer = unavailablePresetEntries.first().toMap();
+    unavailablePresetPeer.insert(QStringLiteral("presetName"), QStringLiteral("missing Workgroup preset"));
+    unavailablePresetEntries[0] = unavailablePresetPeer;
+    const auto unavailablePresetGroup = name + QStringLiteral(" missing preset");
+    QVERIFY(model.saveWorkgroupRecipe(unavailablePresetGroup, unavailablePresetEntries, {}));
+    QVERIFY(!model.enterWorkgroup(main, unavailablePresetGroup));
+    QCOMPARE(model.sessionSnapshot().size(), 1);
+    QVERIFY(model.activeWorkgroup(main).isEmpty());
+    const auto allRecipes = model.workgroupRecipes();
+    const auto unavailablePresetRecipe = std::find_if(allRecipes.cbegin(), allRecipes.cend(),
+        [&](const QVariant &row) { return row.toMap().value(QStringLiteral("name")).toString() == unavailablePresetGroup; });
+    QVERIFY(unavailablePresetRecipe != allRecipes.cend());
+    QVERIFY(model.removeWorkgroupRecipe(unavailablePresetGroup,
+        unavailablePresetRecipe->toMap().value(QStringLiteral("revision")).toString()));
 
     QTemporaryDir portable;
     QVERIFY(portable.isValid());

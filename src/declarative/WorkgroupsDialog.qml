@@ -12,6 +12,7 @@ Controls.Dialog {
     id: dialog
     objectName: "workgroupsDialog"
     required property TabModel sessionModel
+    required property PresetCatalog terminalPresets
     property var recipeRows: []
     property string selectedName: ""
     property string selectedRevision: ""
@@ -48,6 +49,7 @@ Controls.Dialog {
                 sessionId: item.id,
                 name: item.name,
                 command: item.command,
+                presetName: item.presetName ?? "",
                 parentId: item.parentId ?? "main",
                 side: item.side ?? "right",
                 ratio: item.ratio ?? 0.5
@@ -65,6 +67,7 @@ Controls.Dialog {
                 : kind === "split" ? KI18n.i18nc("@item:inlistbox", "Split %1", index)
                 : KI18n.i18nc("@item:inlistbox", "Tab %1", index),
             command: "",
+            presetName: "",
             parentId: "main",
             side: "right",
             ratio: 0.5
@@ -81,6 +84,13 @@ Controls.Dialog {
         return choices
     }
 
+    function presetChoices(): var {
+        const choices = [{ name: "", label: KI18n.i18nc("@item:inlistbox", "Main session preset") }]
+        for (const preset of terminalPresets.entries)
+            choices.push({ name: preset.name, label: preset.label })
+        return choices
+    }
+
     function saveRecipe(): void {
         if (nameField.text.trim().length === 0 || sessions.count === 0) {
             statusText = KI18n.i18nc("@info", "Give the Workgroup a name and add at least one companion session.")
@@ -93,7 +103,11 @@ Controls.Dialog {
         const entries = []
         for (let index = 0; index < sessions.count; ++index) {
             const item = sessions.get(index)
-            const entry = { kind: item.kind, id: item.sessionId, name: item.name, command: item.command }
+            if (!presetChoices().some(preset => preset.name === item.presetName)) {
+                statusText = KI18n.i18nc("@info", "A selected terminal preset is no longer available. Choose an available preset before saving.")
+                return
+            }
+            const entry = { kind: item.kind, id: item.sessionId, name: item.name, command: item.command, presetName: item.presetName }
             if (item.kind === "split") {
                 entry.parentId = item.parentId
                 entry.side = item.side
@@ -217,6 +231,7 @@ Controls.Dialog {
                         required property string sessionId
                         required property string name
                         required property string command
+                        required property string presetName
                         required property string parentId
                         required property string side
                         required property real ratio
@@ -247,6 +262,15 @@ Controls.Dialog {
                                 text: sessionFrame.command
                                 placeholderText: KI18n.i18nc("@label", "Command (leave blank for the preset shell)")
                                 onEditingFinished: sessions.setProperty(sessionFrame.index, "command", text)
+                            }
+                            Controls.ComboBox {
+                                Layout.fillWidth: true
+                                model: dialog.presetChoices()
+                                textRole: "label"
+                                valueRole: "name"
+                                currentIndex: Math.max(0, indexOfValue(sessionFrame.presetName))
+                                Accessible.name: KI18n.i18nc("@label", "Terminal preset for this companion")
+                                onActivated: sessions.setProperty(sessionFrame.index, "presetName", currentValue)
                             }
                             RowLayout {
                                 visible: sessionFrame.kind === "split"

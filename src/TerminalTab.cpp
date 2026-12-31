@@ -676,6 +676,26 @@ void TerminalTab::cyclePane(bool backwards)
     }
 }
 
+bool TerminalTab::activatePeer(int index)
+{
+    auto *pane = paneForSession(m_currentSession);
+    if (!pane || index < 0 || index >= pane->peerCount()) return false;
+
+    setCurrentSession(pane->allSessions().at(index));
+    return true;
+}
+
+bool TerminalTab::cyclePeer(bool backwards)
+{
+    auto *pane = paneForSession(m_currentSession);
+    if (!pane || pane->peerCount() < 2) return false;
+
+    const int count = pane->peerCount();
+    const int current = pane->peerIndex(m_currentSession);
+    const int next = (current + (backwards ? count - 1 : 1)) % count;
+    return activatePeer(next);
+}
+
 void TerminalTab::resizePane(Qt::Edge edge, qreal amount)
 {
     if (!validEdge(edge) || !std::isfinite(amount) || amount <= 0) {

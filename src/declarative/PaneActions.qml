@@ -17,6 +17,7 @@ QtObject {
     required property bool enabled
     readonly property TerminalTab currentTab: sessionModel.currentTab
     readonly property TerminalSession currentSession: currentTab ? currentTab.currentSession : null
+    readonly property PaneNode activePaneNode: currentTab && currentSession ? currentTab.paneForSession(currentSession) : null
     readonly property bool multiplePanesEnabled: enabled && currentTab && currentTab.paneCount > 1
 
     signal focusRequested
@@ -151,6 +152,49 @@ QtObject {
         onTriggered: {
             root.currentTab.cyclePane(true);
             root.focusRequested();
+        }
+    }
+
+    readonly property Kirigami.Action nextPeer: Kirigami.Action {
+        objectName: "nextPeerAction"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.panes"
+        AC.ActionCollection.action: "next_peer"
+        enabled: root.enabled && root.activePaneNode && root.activePaneNode.peerCount > 1
+
+        onTriggered: {
+            root.currentTab.cyclePeer();
+            root.focusRequested();
+        }
+    }
+
+    readonly property Kirigami.Action previousPeer: Kirigami.Action {
+        objectName: "previousPeerAction"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.panes"
+        AC.ActionCollection.action: "previous_peer"
+        enabled: root.enabled && root.activePaneNode && root.activePaneNode.peerCount > 1
+
+        onTriggered: {
+            root.currentTab.cyclePeer(true);
+            root.focusRequested();
+        }
+    }
+
+    Instantiator {
+        model: 9
+
+        delegate: Kirigami.Action {
+            required property int index
+
+            objectName: "switchToPeer" + (index + 1) + "Action"
+            AC.ActionCollection.collection: "io.github.snapetech_org.kwing.panes"
+            AC.ActionCollection.action: "peer_" + (index + 1)
+            enabled: root.enabled && root.activePaneNode
+                && (index === 8 ? root.activePaneNode.peerCount >= 10 : root.activePaneNode.peerCount > index + 1)
+
+            onTriggered: {
+                root.currentTab.activatePeer(index === 8 ? root.activePaneNode.peerCount - 1 : index + 1);
+                root.focusRequested();
+            }
         }
     }
 

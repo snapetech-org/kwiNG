@@ -1450,7 +1450,7 @@ Kirigami.AbstractApplicationWindow {
     DialogLoader {
         id: workgroupsDialog
         source: Qt.resolvedUrl("WorkgroupsDialog.qml")
-        initialProperties: ({ parent: Controls.Overlay.overlay, sessionModel: root.sessionModel })
+        initialProperties: ({ parent: Controls.Overlay.overlay, sessionModel: root.sessionModel, terminalPresets: root.terminalPresets })
         returnFocusOnClose: true
     }
 

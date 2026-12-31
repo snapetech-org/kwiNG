@@ -128,9 +128,11 @@ the two most recently active groups and can be assigned a keyboard shortcut.
 
 Open **Terminal Workgroups…** from the File menu to save or enter a named
 Workgroup. A definition keeps the current session as its main session and adds
-peer, split and tab companions in order. Peers share a pane and switch in place;
-splits let you choose an earlier split or tab as parent, a side and a size.
-Optional commands run when the Workgroup starts. Save definitions separately or
+peer, split and tab companions in order. Peers share a pane and switch in place
+with previous/next and numbered keyboard actions; splits let you choose an
+earlier split or tab as parent, a side and a size.
+Each companion can select its own terminal preset and launch command; commands
+run when the Workgroup starts. Save definitions separately or
 transfer them through the workflow import/export dialog.
 
 Entering a Workgroup starts companions in the main session's current directory.
