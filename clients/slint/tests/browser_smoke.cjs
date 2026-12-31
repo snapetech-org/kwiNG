@@ -319,6 +319,7 @@ async function main() {
             type: "auth-response",
             response: "843921",
         });
+        await authenticationDialog.waitFor({ state: "hidden" });
         assert.match(await page.locator("#kwing-session-status").textContent(), /Private session/);
         assert.equal(await page.evaluate(() => localStorage.getItem("kwing-slint.known-host-keys")), null);
         const privateToggle = page.getByRole("button", { name: "Private session", exact: true });
@@ -362,7 +363,6 @@ async function main() {
         const restoredPrivateToggle = page.getByRole("button", { name: "Private session", exact: true });
         await restoredPrivateToggle.waitFor({ state: "visible" });
         assert.equal(await restoredPrivateToggle.getAttribute("aria-pressed"), "true");
-        await authenticationDialog.waitFor({ state: "hidden" });
 
         const tvPage = await browser.newPage({
             viewport: { width: 1280, height: 800 },

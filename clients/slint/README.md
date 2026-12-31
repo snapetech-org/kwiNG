@@ -256,8 +256,15 @@ existing staged bytes before resuming. Marking a session private disables queue
 persistence, and removing a queue row leaves its partial stage alone. If the
 saved journal is unreadable, the queue offers a separate review before removing
 that endpoint's journal; the review never deletes partial transfer files.
-Browser and TV transfers still use their platform-specific one-shot review
-flows.
+Browser and TV WebView clients keep reviewed transfers in an endpoint-scoped
+IndexedDB queue. It stores upload file data and completed downloads until you
+choose **Export** and confirm the browser saved the file; remove the queue row
+after you confirm. Recovered work stays paused until you start it. The browser
+queue is limited to 128 items, 128 MiB of staged file data, and 64 MiB per
+file. An interrupted download starts again from the remote file. Browser
+storage can be unavailable or cleared by the device, so the queue reports
+storage errors and keeps transfer data out of local storage and connection
+profiles.
 Select **Preview** beside a remote
 file to inspect or edit UTF-8 text up to 1 MiB in the client; previews reject
 binary data and never follow symbolic links. **Save changes** stages a remote

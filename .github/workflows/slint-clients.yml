@@ -420,6 +420,7 @@ jobs:
             else
               KWING_BROWSER="$browser" node tests/browser_smoke.cjs
             fi
+            KWING_BROWSER="$browser" node tests/web_transfer_queue_store.cjs
           done
       - name: Test self-contained TV bundle generation
         run: python3 -m unittest discover -s clients/slint/tests -p 'test_tv_bundle.py' -v

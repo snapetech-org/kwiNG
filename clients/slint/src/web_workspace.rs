@@ -19,8 +19,8 @@ use wasm_bindgen::JsCast;
 use wasm_bindgen::closure::Closure;
 use wasm_bindgen_futures::{JsFuture, spawn_local};
 use web_sys::{
-    AbortController, BinaryType, CloseEvent, Event, File, Headers, HtmlInputElement, MessageEvent,
-    Request, RequestInit, Response, Url, WebSocket,
+    AbortController, BinaryType, Blob, CloseEvent, Event, File, Headers, HtmlInputElement,
+    MessageEvent, Request, RequestInit, Response, Url, WebSocket,
 };
 use zeroize::{Zeroize, Zeroizing};
 
@@ -118,6 +118,7 @@ struct BrowserDownload {
     next_index: u32,
     total: u64,
     chunks: Vec<Vec<u8>>,
+    queue_id: Option<String>,
 }
 
 #[derive(serde::Serialize)]
@@ -172,6 +173,17 @@ struct BrowserTab {
     remote_download: Option<BrowserDownload>,
     upload_input: Option<HtmlInputElement>,
     upload_handler: Option<Closure<dyn FnMut(Event)>>,
+    transfer_queue_endpoint: Option<String>,
+    transfer_queue_owner: String,
+    transfer_queue_entries: Vec<crate::web_transfer_queue::Entry>,
+    transfer_queue_payloads: Vec<(String, Blob)>,
+    transfer_queue_ready: bool,
+    transfer_queue_loading: bool,
+    transfer_queue_active_id: Option<String>,
+    transfer_queue_lock_held: bool,
+    transfer_queue_operation_pending: bool,
+    transfer_queue_status: String,
+    transfer_queue_last_renewal: f64,
 }
 
 impl BrowserTab {
@@ -222,10 +234,33 @@ impl BrowserTab {
             remote_download: None,
             upload_input: None,
             upload_handler: None,
+            transfer_queue_endpoint: None,
+            transfer_queue_owner: crate::web_transfer_queue::owner(),
+            transfer_queue_entries: Vec::new(),
+            transfer_queue_payloads: Vec::new(),
+            transfer_queue_ready: false,
+            transfer_queue_loading: false,
+            transfer_queue_active_id: None,
+            transfer_queue_lock_held: false,
+            transfer_queue_operation_pending: false,
+            transfer_queue_status: String::new(),
+            transfer_queue_last_renewal: 0.0,
         }
     }
 
     fn shutdown(&mut self) {
+        if self.transfer_queue_lock_held
+            && let Some(endpoint) = self.transfer_queue_endpoint.clone()
+        {
+            let owner = self.transfer_queue_owner.clone();
+            spawn_local(async move {
+                let _ = crate::web_transfer_queue::release(&endpoint, &owner).await;
+            });
+        }
+        self.transfer_queue_lock_held = false;
+        self.transfer_queue_active_id = None;
+        self.transfer_queue_operation_pending = false;
+        self.transfer_queue_payloads.clear();
         if let Some(controller) = self.abort.take() {
             controller.abort();
         }
@@ -268,6 +303,15 @@ impl BrowserTab {
         self.search_query.clear();
         self.reported_size = None;
         self.private_session = false;
+        self.transfer_queue_endpoint = None;
+        self.transfer_queue_owner = crate::web_transfer_queue::owner();
+        self.transfer_queue_entries.clear();
+        self.transfer_queue_payloads.clear();
+        self.transfer_queue_ready = false;
+        self.transfer_queue_loading = false;
+        self.transfer_queue_operation_pending = false;
+        self.transfer_queue_status.clear();
+        self.transfer_queue_last_renewal = 0.0;
     }
 }
 
@@ -303,6 +347,10 @@ impl BrowserWorkspace {
 
     fn active_id(&self) -> i32 {
         self.tabs[self.active].borrow().id
+    }
+
+    fn is_active(&self, tab: &Rc<RefCell<BrowserTab>>) -> bool {
+        Rc::ptr_eq(&self.tabs[self.active], tab)
     }
 
     fn active_index(&self) -> usize {
@@ -647,6 +695,7 @@ fn show_active_tab(window: &MainWindow, tab: &mut BrowserTab) {
     tab.remote_text_preview_original.clear();
     window.set_session_title(tab.title.clone().into());
     window.set_active_session_private(tab.private_session);
+    sync_browser_transfer_queue(window, tab);
     window.set_connecting(tab.state == BrowserState::Connecting || tab.authentication.is_some());
     window.set_session_active(tab.state == BrowserState::Running);
     if let Some(prompt) = &tab.authentication {
@@ -731,6 +780,719 @@ fn send_remote_request(
     Ok(id)
 }
 
+fn browser_transfer_queue_endpoint(
+    host: &str,
+    port: u16,
+    username: &str,
+    fingerprint: &str,
+) -> String {
+    let identity = serde_json::to_vec(&(host, port, username, fingerprint))
+        .expect("the browser transfer endpoint is JSON serializable");
+    BASE64.encode(identity)
+}
+
+fn browser_queue_entries_and_payloads(
+    records: Vec<(crate::web_transfer_queue::Entry, Option<Blob>)>,
+) -> (Vec<crate::web_transfer_queue::Entry>, Vec<(String, Blob)>) {
+    let mut entries = Vec::with_capacity(records.len());
+    let mut payloads = Vec::new();
+    for (entry, blob) in records {
+        if entry.state == "export_pending"
+            && let Some(blob) = blob
+        {
+            payloads.push((entry.id.clone(), blob));
+        }
+        entries.push(entry);
+    }
+    (entries, payloads)
+}
+
+fn load_browser_transfer_queue(
+    tab_ref: Rc<RefCell<BrowserTab>>,
+    workspace: Rc<RefCell<BrowserWorkspace>>,
+    window: slint::Weak<MainWindow>,
+    force: bool,
+) {
+    let (endpoint, owner) = {
+        let mut tab = tab_ref.borrow_mut();
+        if tab.private_session
+            || tab.transfer_queue_endpoint.is_none()
+            || tab.transfer_queue_loading
+            || (!force && tab.transfer_queue_ready)
+            || tab.transfer_queue_lock_held
+        {
+            return;
+        }
+        let endpoint = tab
+            .transfer_queue_endpoint
+            .clone()
+            .expect("checked transfer queue endpoint");
+        tab.transfer_queue_loading = true;
+        (endpoint, tab.transfer_queue_owner.clone())
+    };
+    spawn_local(async move {
+        let result = crate::web_transfer_queue::list(&endpoint).await;
+        let mut other_window_active = false;
+        let (mut entries, payloads) = match result {
+            Ok(records) => browser_queue_entries_and_payloads(records),
+            Err(error) => {
+                let mut tab = tab_ref.borrow_mut();
+                tab.transfer_queue_loading = false;
+                tab.transfer_queue_ready = false;
+                tab.transfer_queue_status = error;
+                if workspace.borrow().is_active(&tab_ref)
+                    && let Some(window) = window.upgrade()
+                {
+                    sync_browser_transfer_queue(&window, &tab);
+                }
+                return;
+            }
+        };
+        if entries.iter().any(|entry| entry.state == "transferring") {
+            match crate::web_transfer_queue::acquire(&endpoint, &owner).await {
+                Ok(true) => {
+                    for entry in &mut entries {
+                        if entry.state == "transferring" {
+                            entry.state = "interrupted".to_owned();
+                            entry.error = Some(
+                                "The browser closed while this transfer was running.".to_owned(),
+                            );
+                            if let Err(error) = crate::web_transfer_queue::put_locked(
+                                &endpoint, entry, None, &owner,
+                            )
+                            .await
+                            {
+                                entry.state = "failed".to_owned();
+                                entry.error = Some(error);
+                            }
+                        }
+                    }
+                    let _ = crate::web_transfer_queue::release(&endpoint, &owner).await;
+                }
+                Ok(false) => other_window_active = true,
+                Err(error) => {
+                    let mut tab = tab_ref.borrow_mut();
+                    tab.transfer_queue_loading = false;
+                    tab.transfer_queue_ready = false;
+                    tab.transfer_queue_status = error;
+                    if workspace.borrow().is_active(&tab_ref)
+                        && let Some(window) = window.upgrade()
+                    {
+                        sync_browser_transfer_queue(&window, &tab);
+                    }
+                    return;
+                }
+            }
+        }
+        let mut tab = tab_ref.borrow_mut();
+        if tab.transfer_queue_endpoint.as_deref() != Some(endpoint.as_str()) {
+            return;
+        }
+        tab.transfer_queue_entries = entries;
+        tab.transfer_queue_payloads = payloads;
+        tab.transfer_queue_loading = false;
+        tab.transfer_queue_ready = true;
+        tab.transfer_queue_status = if other_window_active {
+            "Another kwiNG window is using this endpoint's transfer queue. Try again after its transfer finishes.".to_owned()
+        } else if tab.transfer_queue_entries.is_empty() {
+            String::new()
+        } else {
+            format!(
+                "{} saved browser transfer(s) for this endpoint. Recovered work stays paused until you start it.",
+                tab.transfer_queue_entries.len()
+            )
+        };
+        if workspace.borrow().is_active(&tab_ref)
+            && let Some(window) = window.upgrade()
+        {
+            sync_browser_transfer_queue(&window, &tab);
+        }
+    });
+}
+
+fn sync_browser_transfer_queue(window: &MainWindow, tab: &BrowserTab) {
+    let supported = tab.transfer_queue_ready && !tab.private_session && tab.remote_files_supported;
+    let startable = tab
+        .transfer_queue_entries
+        .iter()
+        .any(|entry| entry.state == "queued")
+        && !tab
+            .transfer_queue_entries
+            .iter()
+            .any(|entry| entry.state == "export_pending" || entry.state == "transferring")
+        && !tab.transfer_queue_lock_held
+        && tab.remote_files_pending_id.is_none()
+        && !tab.transfer_queue_operation_pending;
+    let items = tab
+        .transfer_queue_entries
+        .iter()
+        .map(|entry| crate::RemoteTransferQueueItem {
+            id: entry.id.clone().into(),
+            direction: entry.direction.clone().into(),
+            remote_path: entry.remote_path.clone().into(),
+            local_path: format!("Browser storage · {}", entry.local_name).into(),
+            state: entry.state.clone().into(),
+            error: entry.error.clone().unwrap_or_default().into(),
+            overwrite: entry.overwrite,
+        })
+        .collect::<Vec<_>>();
+    window.set_remote_files_transfer_queue_supported(supported);
+    window.set_remote_files_transfer_queue_startable(supported && startable);
+    window.set_remote_files_transfer_queue_recovery_available(false);
+    window.set_remote_files_transfer_queue_status(tab.transfer_queue_status.clone().into());
+    window.set_remote_files_transfer_queue(Rc::new(slint::VecModel::from(items)).into());
+}
+
+fn persist_browser_queue_entry(
+    tab_ref: Rc<RefCell<BrowserTab>>,
+    workspace: Rc<RefCell<BrowserWorkspace>>,
+    window: slint::Weak<MainWindow>,
+    endpoint: String,
+    entry: crate::web_transfer_queue::Entry,
+    blob: Option<Blob>,
+    start_after_save: bool,
+) {
+    spawn_local(async move {
+        let result = crate::web_transfer_queue::put(&endpoint, &entry, blob.as_ref()).await;
+        let mut tab = tab_ref.borrow_mut();
+        if tab.transfer_queue_endpoint.as_deref() != Some(endpoint.as_str()) {
+            return;
+        }
+        tab.transfer_queue_operation_pending = false;
+        match result {
+            Ok(()) => {
+                if let Some(saved) = tab
+                    .transfer_queue_entries
+                    .iter_mut()
+                    .find(|saved| saved.id == entry.id)
+                {
+                    *saved = entry;
+                } else {
+                    tab.transfer_queue_entries.push(entry);
+                }
+                tab.transfer_queue_status.clear();
+            }
+            Err(error) => {
+                tab.transfer_queue_status = format!("The transfer was not saved: {error}");
+                tab.remote_files_status = tab.transfer_queue_status.clone();
+                if workspace.borrow().is_active(&tab_ref)
+                    && let Some(window) = window.upgrade()
+                {
+                    sync_remote_file_panel(&window, &tab);
+                }
+                return;
+            }
+        }
+        let active = workspace.borrow().is_active(&tab_ref);
+        if active && let Some(window) = window.upgrade() {
+            sync_remote_file_panel(&window, &tab);
+        }
+        drop(tab);
+        if start_after_save {
+            start_browser_transfer_queue(tab_ref, workspace, window);
+        }
+    });
+}
+
+fn release_browser_queue_lock(tab_ref: &Rc<RefCell<BrowserTab>>, endpoint: &str, owner: &str) {
+    let endpoint = endpoint.to_owned();
+    let owner = owner.to_owned();
+    let tab_ref = Rc::clone(tab_ref);
+    spawn_local(async move {
+        let result = crate::web_transfer_queue::release(&endpoint, &owner).await;
+        let mut tab = tab_ref.borrow_mut();
+        if tab.transfer_queue_endpoint.as_deref() == Some(endpoint.as_str())
+            && tab.transfer_queue_owner == owner
+        {
+            tab.transfer_queue_lock_held = false;
+            if let Err(error) = result {
+                tab.transfer_queue_status = error;
+            }
+        }
+    });
+}
+
+fn renew_browser_queue_lock(
+    tab_ref: &Rc<RefCell<BrowserTab>>,
+    workspace: &Rc<RefCell<BrowserWorkspace>>,
+    window: slint::Weak<MainWindow>,
+) {
+    let values = {
+        let mut tab = tab_ref.borrow_mut();
+        let now = js_sys::Date::now();
+        if !tab.transfer_queue_lock_held
+            || tab.transfer_queue_active_id.is_none()
+            || now - tab.transfer_queue_last_renewal < 20000.0
+        {
+            None
+        } else {
+            tab.transfer_queue_last_renewal = now;
+            match (
+                tab.transfer_queue_endpoint.clone(),
+                tab.transfer_queue_active_id.clone(),
+            ) {
+                (Some(endpoint), Some(id)) => {
+                    Some((endpoint, tab.transfer_queue_owner.clone(), id))
+                }
+                _ => None,
+            }
+        }
+    };
+    let Some((endpoint, owner, id)) = values else {
+        return;
+    };
+    let tab_ref = Rc::clone(tab_ref);
+    let workspace = Rc::clone(workspace);
+    spawn_local(async move {
+        let result = crate::web_transfer_queue::renew(&endpoint, &owner).await;
+        if result == Ok(true) {
+            return;
+        }
+        finish_browser_queue_transfer(
+            tab_ref,
+            workspace,
+            window,
+            endpoint,
+            owner,
+            id,
+            Err(result.err().unwrap_or_else(|| {
+                "The browser transfer queue lock expired. Review before retrying.".to_owned()
+            })),
+        );
+    });
+}
+
+fn finish_browser_queue_transfer(
+    tab_ref: Rc<RefCell<BrowserTab>>,
+    workspace: Rc<RefCell<BrowserWorkspace>>,
+    window: slint::Weak<MainWindow>,
+    endpoint: String,
+    owner: String,
+    id: String,
+    result: Result<(), String>,
+) {
+    spawn_local(async move {
+        let entry = {
+            let tab = tab_ref.borrow();
+            tab.transfer_queue_entries
+                .iter()
+                .find(|entry| entry.id == id)
+                .cloned()
+        };
+        let Some(mut entry) = entry else {
+            release_browser_queue_lock(&tab_ref, &endpoint, &owner);
+            return;
+        };
+        let succeeded = result.is_ok();
+        let saved = if succeeded {
+            crate::web_transfer_queue::remove_locked(&endpoint, &id, &owner).await
+        } else {
+            entry.state = "failed".to_owned();
+            entry.error = result.err();
+            crate::web_transfer_queue::put_locked(&endpoint, &entry, None, &owner).await
+        };
+        let mut tab = tab_ref.borrow_mut();
+        tab.transfer_queue_active_id = None;
+        tab.remote_files_pending_id = None;
+        tab.transfer_queue_operation_pending = false;
+        if succeeded && saved.is_ok() {
+            tab.transfer_queue_entries.retain(|entry| entry.id != id);
+            tab.transfer_queue_status.clear();
+        } else {
+            if succeeded {
+                entry.state = "failed".to_owned();
+                entry.error = saved.as_ref().err().cloned();
+            }
+            if let Some(existing) = tab
+                .transfer_queue_entries
+                .iter_mut()
+                .find(|existing| existing.id == id)
+            {
+                *existing = entry.clone();
+            }
+            tab.transfer_queue_status = entry
+                .error
+                .clone()
+                .unwrap_or_else(|| "Could not update the saved transfer queue.".to_owned());
+        }
+        tab.transfer_queue_payloads
+            .retain(|(payload_id, _)| payload_id != &id);
+        let active = workspace.borrow().is_active(&tab_ref);
+        if active && let Some(window) = window.upgrade() {
+            tab.remote_files_status = if succeeded && saved.is_ok() {
+                "Queued upload finished.".to_owned()
+            } else {
+                format!(
+                    "Transfer failed and remains in the queue: {}",
+                    entry.error.as_deref().unwrap_or("queue update failed")
+                )
+            };
+            sync_remote_file_panel(&window, &tab);
+        }
+        if succeeded && saved.is_ok() {
+            drop(tab);
+            start_browser_transfer_queue(tab_ref, workspace, window);
+        } else {
+            tab.transfer_queue_lock_held = false;
+            drop(tab);
+            let _ = crate::web_transfer_queue::release(&endpoint, &owner).await;
+        }
+    });
+}
+
+fn start_browser_transfer_queue(
+    tab_ref: Rc<RefCell<BrowserTab>>,
+    workspace: Rc<RefCell<BrowserWorkspace>>,
+    window: slint::Weak<MainWindow>,
+) {
+    let (endpoint, owner, already_locked) = {
+        let mut tab = tab_ref.borrow_mut();
+        if tab.private_session
+            || !tab.transfer_queue_ready
+            || tab.remote_files_pending_id.is_some()
+            || tab.transfer_queue_active_id.is_some()
+            || tab.transfer_queue_operation_pending
+        {
+            return;
+        }
+        let Some(endpoint) = tab.transfer_queue_endpoint.clone() else {
+            return;
+        };
+        tab.transfer_queue_operation_pending = true;
+        (
+            endpoint,
+            tab.transfer_queue_owner.clone(),
+            tab.transfer_queue_lock_held,
+        )
+    };
+    spawn_local(async move {
+        if !already_locked {
+            match crate::web_transfer_queue::acquire(&endpoint, &owner).await {
+                Ok(true) => {}
+                Ok(false) => {
+                    let mut tab = tab_ref.borrow_mut();
+                    tab.transfer_queue_operation_pending = false;
+                    tab.transfer_queue_status =
+                        "Another kwiNG window is using this endpoint's transfer queue.".to_owned();
+                    if workspace.borrow().is_active(&tab_ref)
+                        && let Some(window) = window.upgrade()
+                    {
+                        sync_remote_file_panel(&window, &tab);
+                    }
+                    return;
+                }
+                Err(error) => {
+                    let mut tab = tab_ref.borrow_mut();
+                    tab.transfer_queue_operation_pending = false;
+                    tab.transfer_queue_status = error;
+                    if workspace.borrow().is_active(&tab_ref)
+                        && let Some(window) = window.upgrade()
+                    {
+                        sync_remote_file_panel(&window, &tab);
+                    }
+                    return;
+                }
+            }
+        }
+        let listed = crate::web_transfer_queue::list(&endpoint).await;
+        let (mut entries, payloads) = match listed {
+            Ok(records) => browser_queue_entries_and_payloads(records),
+            Err(error) => {
+                let _ = crate::web_transfer_queue::release(&endpoint, &owner).await;
+                let mut tab = tab_ref.borrow_mut();
+                tab.transfer_queue_lock_held = false;
+                tab.transfer_queue_operation_pending = false;
+                tab.transfer_queue_status = error;
+                return;
+            }
+        };
+        let mut changed = false;
+        for entry in &mut entries {
+            if entry.state == "transferring" {
+                entry.state = "interrupted".to_owned();
+                entry.error =
+                    Some("The browser closed while this transfer was running.".to_owned());
+                if let Err(error) =
+                    crate::web_transfer_queue::put_locked(&endpoint, entry, None, &owner).await
+                {
+                    entry.state = "failed".to_owned();
+                    entry.error = Some(error);
+                }
+                changed = true;
+            }
+        }
+        if entries.iter().any(|entry| entry.state == "export_pending") {
+            let mut tab = tab_ref.borrow_mut();
+            tab.transfer_queue_entries = entries;
+            tab.transfer_queue_operation_pending = false;
+            tab.transfer_queue_status =
+                "Export the completed download before starting more queued transfers.".to_owned();
+            tab.transfer_queue_lock_held = false;
+            if workspace.borrow().is_active(&tab_ref)
+                && let Some(window) = window.upgrade()
+            {
+                sync_remote_file_panel(&window, &tab);
+            }
+            drop(tab);
+            let _ = crate::web_transfer_queue::release(&endpoint, &owner).await;
+            return;
+        }
+        let next = entries
+            .iter()
+            .find(|entry| entry.state == "queued")
+            .cloned();
+        {
+            let mut tab = tab_ref.borrow_mut();
+            tab.transfer_queue_entries = entries;
+            tab.transfer_queue_payloads = payloads;
+            tab.transfer_queue_lock_held = true;
+            tab.transfer_queue_last_renewal = js_sys::Date::now();
+            tab.transfer_queue_status.clear();
+            if workspace.borrow().is_active(&tab_ref)
+                && let Some(window) = window.upgrade()
+            {
+                sync_remote_file_panel(&window, &tab);
+            }
+        }
+        let Some(mut entry) = next else {
+            release_browser_queue_lock(&tab_ref, &endpoint, &owner);
+            return;
+        };
+        if changed {
+            let mut tab = tab_ref.borrow_mut();
+            if let Some(existing) = tab
+                .transfer_queue_entries
+                .iter_mut()
+                .find(|existing| existing.id == entry.id)
+            {
+                entry = existing.clone();
+            }
+        }
+        if entry.direction == "upload" {
+            let blob = match crate::web_transfer_queue::blob(&endpoint, &entry.id).await {
+                Ok(blob) if blob.size() as u64 == entry.size_bytes => blob,
+                Ok(_) => {
+                    finish_browser_queue_transfer(
+                        tab_ref,
+                        workspace,
+                        window,
+                        endpoint,
+                        owner,
+                        entry.id,
+                        Err("The staged upload size changed. Select the file again.".to_owned()),
+                    );
+                    return;
+                }
+                Err(error) => {
+                    finish_browser_queue_transfer(
+                        tab_ref,
+                        workspace,
+                        window,
+                        endpoint,
+                        owner,
+                        entry.id,
+                        Err(error),
+                    );
+                    return;
+                }
+            };
+            let Some((parent, name)) = split_remote_file_path(&entry.remote_path) else {
+                finish_browser_queue_transfer(
+                    tab_ref,
+                    workspace,
+                    window,
+                    endpoint,
+                    owner,
+                    entry.id,
+                    Err("The saved remote upload path is invalid.".to_owned()),
+                );
+                return;
+            };
+            entry.state = "transferring".to_owned();
+            entry.error = None;
+            if let Err(error) =
+                crate::web_transfer_queue::put_locked(&endpoint, &entry, None, &owner).await
+            {
+                finish_browser_queue_transfer(
+                    tab_ref,
+                    workspace,
+                    window,
+                    endpoint,
+                    owner,
+                    entry.id,
+                    Err(error),
+                );
+                return;
+            }
+            let request = {
+                let mut tab = tab_ref.borrow_mut();
+                tab.transfer_queue_active_id = Some(entry.id.clone());
+                if let Some(existing) = tab
+                    .transfer_queue_entries
+                    .iter_mut()
+                    .find(|existing| existing.id == entry.id)
+                {
+                    *existing = entry.clone();
+                }
+                let request = send_remote_request(
+                    &mut tab,
+                    "remote-upload-start",
+                    serde_json::json!({ "parent": parent, "name": name, "overwrite": entry.overwrite }),
+                )
+                .and_then(|id| {
+                    tab.socket
+                        .clone()
+                        .map(|socket| (id, socket))
+                        .ok_or_else(|| "The secure gateway connection is unavailable.".to_owned())
+                });
+                if request.is_ok() {
+                    tab.transfer_queue_operation_pending = false;
+                    tab.remote_files_status = "Uploading through the secure gateway…".to_owned();
+                    if workspace.borrow().is_active(&tab_ref)
+                        && let Some(window) = window.upgrade()
+                    {
+                        sync_remote_file_panel(&window, &tab);
+                    }
+                }
+                request
+            };
+            match request {
+                Ok((gateway_id, socket)) => {
+                    let progress_tab = Rc::clone(&tab_ref);
+                    let progress_workspace = Rc::clone(&workspace);
+                    let progress_window = window.clone();
+                    let progress_endpoint = endpoint.clone();
+                    let progress_owner = owner.clone();
+                    let queue_id = entry.id.clone();
+                    if let Err(error) = send_browser_upload_chunks(
+                        socket.clone(),
+                        gateway_id,
+                        blob,
+                        move |completed, total| {
+                            let mut tab = progress_tab.borrow_mut();
+                            if tab.transfer_queue_active_id.as_deref() != Some(queue_id.as_str()) {
+                                return;
+                            }
+                            tab.remote_files_status = format!(
+                                "Uploading through the secure gateway: {completed} of {total} bytes."
+                            );
+                            let should_renew = js_sys::Date::now() - tab.transfer_queue_last_renewal >= 20000.0;
+                            if should_renew { tab.transfer_queue_last_renewal = js_sys::Date::now(); }
+                            if progress_workspace.borrow().is_active(&progress_tab)
+                                && let Some(window) = progress_window.upgrade()
+                            {
+                                sync_remote_file_panel(&window, &tab);
+                            }
+                            drop(tab);
+                            if should_renew {
+                                let tab_ref = Rc::clone(&progress_tab);
+                                let endpoint = progress_endpoint.clone();
+                                let owner = progress_owner.clone();
+                                spawn_local(async move {
+                                    if !crate::web_transfer_queue::renew(&endpoint, &owner).await.unwrap_or(false) {
+                                        tab_ref.borrow_mut().transfer_queue_status =
+                                            "The browser transfer queue lock expired. Review before retrying.".to_owned();
+                                    }
+                                });
+                            }
+                        },
+                    )
+                    .await
+                    {
+                        let _ = socket.send_with_str(
+                            &serde_json::json!({ "type": "remote-upload-cancel", "id": gateway_id })
+                                .to_string(),
+                        );
+                        finish_browser_queue_transfer(
+                            tab_ref,
+                            workspace,
+                            window,
+                            endpoint,
+                            owner,
+                            entry.id,
+                            Err(error),
+                        );
+                    }
+                }
+                Err(error) => finish_browser_queue_transfer(
+                    tab_ref,
+                    workspace,
+                    window,
+                    endpoint,
+                    owner,
+                    entry.id,
+                    Err(error),
+                ),
+            }
+        } else {
+            entry.state = "transferring".to_owned();
+            entry.error = None;
+            if let Err(error) =
+                crate::web_transfer_queue::put_locked(&endpoint, &entry, None, &owner).await
+            {
+                finish_browser_queue_transfer(
+                    tab_ref,
+                    workspace,
+                    window,
+                    endpoint,
+                    owner,
+                    entry.id,
+                    Err(error),
+                );
+                return;
+            }
+            let request = {
+                let mut tab = tab_ref.borrow_mut();
+                tab.transfer_queue_active_id = Some(entry.id.clone());
+                if let Some(existing) = tab
+                    .transfer_queue_entries
+                    .iter_mut()
+                    .find(|existing| existing.id == entry.id)
+                {
+                    *existing = entry.clone();
+                }
+                let request = send_remote_request(
+                    &mut tab,
+                    "remote-download",
+                    serde_json::json!({ "path": entry.remote_path }),
+                );
+                if request.is_ok() {
+                    tab.transfer_queue_operation_pending = false;
+                    tab.remote_files_status = "Downloading through the secure gateway…".to_owned();
+                    if workspace.borrow().is_active(&tab_ref)
+                        && let Some(window) = window.upgrade()
+                    {
+                        sync_remote_file_panel(&window, &tab);
+                    }
+                }
+                request
+            };
+            if let Err(error) = request {
+                finish_browser_queue_transfer(
+                    tab_ref,
+                    workspace,
+                    window,
+                    endpoint,
+                    owner,
+                    entry.id,
+                    Err(error),
+                );
+            }
+        }
+    });
+}
+
+fn split_remote_file_path(path: &str) -> Option<(String, String)> {
+    let (parent, name) = path.rsplit_once('/')?;
+    if name.is_empty() {
+        return None;
+    }
+    Some((
+        if parent.is_empty() { "/" } else { parent }.to_owned(),
+        name.to_owned(),
+    ))
+}
+
 fn sync_remote_file_panel(window: &MainWindow, tab: &BrowserTab) {
     let supported = tab.state == BrowserState::Running && tab.remote_files_supported;
     window.set_remote_files_supported(supported);
@@ -755,11 +1517,14 @@ fn sync_remote_file_panel(window: &MainWindow, tab: &BrowserTab) {
         .into(),
     );
     window.set_remote_files_status(tab.remote_files_status.clone().into());
-    window.set_remote_files_operation_pending(tab.remote_files_pending_id.is_some());
+    window.set_remote_files_operation_pending(
+        tab.remote_files_pending_id.is_some() || tab.transfer_queue_operation_pending,
+    );
     window.set_remote_files_text_preview_path(tab.remote_text_preview_path.clone().into());
     window.set_remote_files_text_preview_content(tab.remote_text_preview_content.clone().into());
     window.set_remote_files_text_preview_original(tab.remote_text_preview_original.clone().into());
     window.set_remote_files_text_preview_visible(supported && tab.remote_text_preview_visible);
+    sync_browser_transfer_queue(window, tab);
 }
 
 fn receive_remote_files_message(
@@ -851,6 +1616,7 @@ fn receive_remote_files_message(
                     next_index: 0,
                     total: 0,
                     chunks: Vec::new(),
+                    queue_id: tab.transfer_queue_active_id.clone(),
                 });
                 tab.remote_files_status =
                     format!("Receiving the remote file: 0 of {} bytes.", message.size);
@@ -918,17 +1684,202 @@ fn receive_remote_files_message(
     }
 }
 
+fn handle_browser_remote_file_message(
+    tab_ref: Rc<RefCell<BrowserTab>>,
+    workspace: Rc<RefCell<BrowserWorkspace>>,
+    window: slint::Weak<MainWindow>,
+    message: GatewayRemoteFilesMessage,
+) {
+    let state = message.state.clone();
+    if !matches!(state.as_str(), "listing" | "error" | "download-complete") {
+        renew_browser_queue_lock(&tab_ref, &workspace, window.clone());
+    }
+    let queued_download = {
+        let mut tab = tab_ref.borrow_mut();
+        if message.kind != "remote-files" || tab.remote_files_pending_id != Some(message.id) {
+            return;
+        }
+        if state == "download-complete"
+            && let Some(download) = tab.remote_download.as_ref()
+            && let Some(queue_id) = download.queue_id.clone()
+        {
+            let download = tab.remote_download.take().expect("download was present");
+            tab.remote_files_pending_id = None;
+            let entry = tab
+                .transfer_queue_entries
+                .iter()
+                .find(|entry| entry.id == queue_id)
+                .cloned();
+            match (entry, download.total == download.size) {
+                (Some(entry), true) => Some((entry, download)),
+                (Some(entry), false) => {
+                    tab.transfer_queue_active_id = None;
+                    tab.remote_files_status =
+                        "The downloaded file did not match its advertised size.".to_owned();
+                    Some((entry, download))
+                }
+                (None, _) => {
+                    tab.remote_files_status =
+                        "The queued download is missing from browser storage.".to_owned();
+                    None
+                }
+            }
+        } else {
+            None
+        }
+    };
+    if let Some((mut entry, download)) = queued_download {
+        let blob = if download.total == download.size {
+            let parts = js_sys::Array::new();
+            for chunk in &download.chunks {
+                parts.push(&js_sys::Uint8Array::from(chunk.as_slice()));
+            }
+            web_sys::Blob::new_with_u8_array_sequence(&parts)
+                .map_err(|_| "Could not assemble the downloaded file.".to_owned())
+        } else {
+            Err("The downloaded file did not match its advertised size.".to_owned())
+        };
+        let Some((endpoint, owner)) = ({
+            let tab = tab_ref.borrow();
+            tab.transfer_queue_endpoint
+                .clone()
+                .map(|endpoint| (endpoint, tab.transfer_queue_owner.clone()))
+        }) else {
+            return;
+        };
+        match blob {
+            Ok(blob) => {
+                entry.state = "export_pending".to_owned();
+                entry.error = None;
+                entry.size_bytes = download.total;
+                spawn_local(async move {
+                    let saved = crate::web_transfer_queue::put_locked(
+                        &endpoint,
+                        &entry,
+                        Some(&blob),
+                        &owner,
+                    )
+                    .await;
+                    let mut tab = tab_ref.borrow_mut();
+                    tab.transfer_queue_active_id = None;
+                    tab.remote_files_status = match &saved {
+                        Ok(()) => {
+                            "Download finished. Choose Export to save it from browser storage."
+                                .to_owned()
+                        }
+                        Err(error) => {
+                            format!("The download could not be saved in browser storage: {error}")
+                        }
+                    };
+                    if saved.is_ok() {
+                        if let Some(existing) = tab
+                            .transfer_queue_entries
+                            .iter_mut()
+                            .find(|existing| existing.id == entry.id)
+                        {
+                            *existing = entry.clone();
+                        }
+                        tab.transfer_queue_payloads
+                            .retain(|(payload_id, _)| payload_id != &entry.id);
+                        tab.transfer_queue_payloads
+                            .push((entry.id.clone(), blob.clone()));
+                    } else if let Some(existing) = tab
+                        .transfer_queue_entries
+                        .iter_mut()
+                        .find(|existing| existing.id == entry.id)
+                    {
+                        existing.state = "failed".to_owned();
+                        existing.error = saved.err();
+                    }
+                    tab.transfer_queue_lock_held = false;
+                    if workspace.borrow().is_active(&tab_ref)
+                        && let Some(window) = window.upgrade()
+                    {
+                        sync_remote_file_panel(&window, &tab);
+                    }
+                    drop(tab);
+                    let _ = crate::web_transfer_queue::release(&endpoint, &owner).await;
+                });
+            }
+            Err(error) => finish_browser_queue_transfer(
+                tab_ref,
+                workspace,
+                window,
+                endpoint,
+                owner,
+                entry.id,
+                Err(error),
+            ),
+        }
+        return;
+    }
+
+    let (status, completion) = {
+        let mut tab = tab_ref.borrow_mut();
+        let status = receive_remote_files_message(&mut tab, message);
+        let completion =
+            if tab.remote_files_pending_id.is_none() && tab.transfer_queue_active_id.is_some() {
+                tab.transfer_queue_active_id.take().map(|id| {
+                    let result = if state == "listing" {
+                        Ok(())
+                    } else {
+                        Err(tab.remote_files_status.clone())
+                    };
+                    (id, result)
+                })
+            } else {
+                None
+            };
+        (status, completion)
+    };
+    if let Some((id, result)) = completion {
+        let pair = {
+            let tab = tab_ref.borrow();
+            tab.transfer_queue_endpoint
+                .clone()
+                .map(|endpoint| (endpoint, tab.transfer_queue_owner.clone()))
+        };
+        if let Some((endpoint, owner)) = pair {
+            finish_browser_queue_transfer(
+                Rc::clone(&tab_ref),
+                Rc::clone(&workspace),
+                window.clone(),
+                endpoint,
+                owner,
+                id,
+                result,
+            );
+        }
+    }
+    if let Some(status) = status
+        && workspace.borrow().active_id() == tab_ref.borrow().id
+        && let Some(window) = window.upgrade()
+    {
+        let tab = tab_ref.borrow();
+        sync_remote_file_panel(&window, &tab);
+        window.set_remote_files_status(status.into());
+        if tab.remote_files_pending_id.is_none() {
+            window.set_remote_files_transfer_review_visible(false);
+            window.set_remote_files_transfer_kind("".into());
+        }
+    }
+}
+
 fn save_browser_download(name: &str, chunks: &[Vec<u8>]) -> Result<(), String> {
-    let window = web_sys::window().ok_or_else(|| "Browser window is unavailable.".to_owned())?;
-    let document = window
-        .document()
-        .ok_or_else(|| "Browser document is unavailable.".to_owned())?;
     let parts = js_sys::Array::new();
     for chunk in chunks {
         parts.push(&js_sys::Uint8Array::from(chunk.as_slice()));
     }
     let blob = web_sys::Blob::new_with_u8_array_sequence(&parts)
         .map_err(|_| "Could not assemble the downloaded file.".to_owned())?;
+    save_browser_download_blob(name, &blob)
+}
+
+fn save_browser_download_blob(name: &str, blob: &Blob) -> Result<(), String> {
+    let window = web_sys::window().ok_or_else(|| "Browser window is unavailable.".to_owned())?;
+    let document = window
+        .document()
+        .ok_or_else(|| "Browser document is unavailable.".to_owned())?;
     let url = Url::create_object_url_with_blob(&blob)
         .map_err(|_| "Could not create a browser download URL.".to_owned())?;
     let anchor = document
@@ -1071,7 +2022,7 @@ fn open_browser_upload_picker(
 async fn send_browser_upload_chunks<F>(
     socket: WebSocket,
     id: u64,
-    file: File,
+    file: Blob,
     mut report_progress: F,
 ) -> Result<(), String>
 where
@@ -1379,6 +2330,25 @@ pub fn run(window: &MainWindow) -> slint::Timer {
         };
         let tab_ref = remote_download_workspace.borrow().active();
         let mut tab = tab_ref.borrow_mut();
+        if let Some(entry) = tab
+            .remote_files_entries
+            .iter()
+            .find(|entry| entry.path == remote_path)
+        {
+            if entry.is_directory {
+                window
+                    .set_remote_files_status("Only regular remote files can be downloaded.".into());
+                return;
+            }
+            if entry.size_bytes >= 0
+                && entry.size_bytes as u64 > crate::remote_files::MAX_REMOTE_TRANSFER_BYTES
+            {
+                window.set_remote_files_status(
+                    "Remote file transfers are limited to 64 MiB per file.".into(),
+                );
+                return;
+            }
+        }
         tab.pending_remote_transfer = Some(BrowserPendingTransfer::Download {
             remote_path: remote_path.clone(),
         });
@@ -1405,6 +2375,97 @@ pub fn run(window: &MainWindow) -> slint::Timer {
             window.set_remote_files_status("The pending file transfer expired.".into());
             return;
         };
+        let queue_item = {
+            let mut tab = tab_ref.borrow_mut();
+            if tab.private_session || !tab.transfer_queue_ready {
+                None
+            } else {
+                if let Some(endpoint) = tab.transfer_queue_endpoint.clone() {
+                    match &transfer {
+                        BrowserPendingTransfer::Upload {
+                            file,
+                            parent,
+                            name,
+                            overwrite,
+                        } => {
+                            let remote_path = if parent == "." {
+                                name.clone()
+                            } else if parent == "/" {
+                                format!("/{name}")
+                            } else {
+                                format!("{parent}/{name}")
+                            };
+                            let entry = crate::web_transfer_queue::Entry {
+                                id: format!("q{}", crate::web_transfer_queue::owner()),
+                                direction: "upload".to_owned(),
+                                remote_path,
+                                local_name: name.clone(),
+                                overwrite: *overwrite,
+                                size_bytes: file.size() as u64,
+                                state: "queued".to_owned(),
+                                error: None,
+                            };
+                            let blob = file.clone().unchecked_into::<Blob>();
+                            tab.transfer_queue_operation_pending = true;
+                            Some((endpoint, entry, Some(blob)))
+                        }
+                        BrowserPendingTransfer::Download { remote_path } => {
+                            let local_name = remote_path
+                                .rsplit('/')
+                                .next()
+                                .filter(|name| !name.is_empty())
+                                .unwrap_or("remote-download")
+                                .to_owned();
+                            let size_bytes = tab
+                                .remote_files_entries
+                                .iter()
+                                .find(|candidate| candidate.path == *remote_path)
+                                .map(|candidate| candidate.size_bytes.max(0) as u64)
+                                .unwrap_or(0);
+                            if size_bytes > crate::remote_files::MAX_REMOTE_TRANSFER_BYTES {
+                                window.set_remote_files_status(
+                                    "Remote file transfers are limited to 64 MiB per file.".into(),
+                                );
+                                None
+                            } else {
+                                let entry = crate::web_transfer_queue::Entry {
+                                    id: format!("q{}", crate::web_transfer_queue::owner()),
+                                    direction: "download".to_owned(),
+                                    remote_path: remote_path.clone(),
+                                    local_name,
+                                    overwrite: false,
+                                    size_bytes,
+                                    state: "queued".to_owned(),
+                                    error: None,
+                                };
+                                tab.transfer_queue_operation_pending = true;
+                                Some((endpoint, entry, None))
+                            }
+                        }
+                    }
+                } else {
+                    tab.transfer_queue_status =
+                        "The browser transfer queue is not available for this endpoint.".to_owned();
+                    None
+                }
+            }
+        };
+        if let Some((endpoint, entry, blob)) = queue_item {
+            window.set_remote_files_transfer_review_visible(false);
+            window.set_remote_files_transfer_kind("".into());
+            window
+                .set_remote_files_status("Saving the reviewed transfer in browser storage…".into());
+            persist_browser_queue_entry(
+                Rc::clone(&tab_ref),
+                Rc::clone(&remote_transfer_workspace),
+                remote_transfer_window.clone(),
+                endpoint,
+                entry,
+                blob,
+                true,
+            );
+            return;
+        }
         let result = {
             let mut tab = tab_ref.borrow_mut();
             match transfer {
@@ -1456,13 +2517,15 @@ pub fn run(window: &MainWindow) -> slint::Timer {
             let weak_tab = Rc::downgrade(&tab_ref);
             let weak_workspace = Rc::downgrade(&remote_transfer_workspace);
             let weak_window = remote_transfer_window.clone();
-            let active_id = tab_ref.borrow().id;
             spawn_local(async move {
                 let progress_tab = weak_tab.clone();
                 let progress_workspace = weak_workspace.clone();
                 let progress_window = weak_window.clone();
-                if let Err(error) =
-                    send_browser_upload_chunks(socket.clone(), id, file, move |completed, total| {
+                if let Err(error) = send_browser_upload_chunks(
+                    socket.clone(),
+                    id,
+                    file.unchecked_into::<Blob>(),
+                    move |completed, total| {
                         let status = if total == 0 {
                             "Uploading an empty file through the secure gateway…".to_owned()
                         } else {
@@ -1481,13 +2544,14 @@ pub fn run(window: &MainWindow) -> slint::Timer {
                         tab.remote_files_status = status;
                         if progress_workspace
                             .upgrade()
-                            .is_some_and(|workspace| workspace.borrow().active_id() == active_id)
+                            .is_some_and(|workspace| workspace.borrow().is_active(&tab_ref))
                             && let Some(window) = progress_window.upgrade()
                         {
                             sync_remote_file_panel(&window, &tab);
                         }
-                    })
-                    .await
+                    },
+                )
+                .await
                 {
                     let _ = socket.send_with_str(
                         &serde_json::json!({ "type": "remote-upload-cancel", "id": id })
@@ -1501,7 +2565,7 @@ pub fn run(window: &MainWindow) -> slint::Timer {
                         }
                         if weak_workspace
                             .upgrade()
-                            .is_some_and(|workspace| workspace.borrow().active_id() == active_id)
+                            .is_some_and(|workspace| workspace.borrow().is_active(&tab_ref))
                             && let Some(window) = weak_window.upgrade()
                         {
                             sync_remote_file_panel(&window, &tab);
@@ -1509,6 +2573,278 @@ pub fn run(window: &MainWindow) -> slint::Timer {
                     }
                 }
             });
+        }
+    });
+
+    let transfer_queue_open_workspace = Rc::clone(&workspace);
+    let transfer_queue_open_window = window.as_weak();
+    window.on_open_remote_file_transfer_queue(move || {
+        let Some(window) = transfer_queue_open_window.upgrade() else {
+            return;
+        };
+        let tab_ref = transfer_queue_open_workspace.borrow().active();
+        let supported = tab_ref.borrow().transfer_queue_ready;
+        load_browser_transfer_queue(
+            Rc::clone(&tab_ref),
+            Rc::clone(&transfer_queue_open_workspace),
+            transfer_queue_open_window.clone(),
+            true,
+        );
+        window.set_remote_files_transfer_queue_visible(supported);
+        if !supported {
+            let tab = tab_ref.borrow();
+            window.set_remote_files_status(if tab.transfer_queue_loading {
+                "Loading the private browser transfer queue…".into()
+            } else if tab.transfer_queue_status.is_empty() {
+                "The browser transfer queue is not available for this session.".into()
+            } else {
+                tab.transfer_queue_status.clone().into()
+            });
+        }
+    });
+
+    let transfer_queue_start_workspace = Rc::clone(&workspace);
+    let transfer_queue_start_window = window.as_weak();
+    window.on_start_remote_file_transfer_queue(move || {
+        start_browser_transfer_queue(
+            transfer_queue_start_workspace.borrow().active(),
+            Rc::clone(&transfer_queue_start_workspace),
+            transfer_queue_start_window.clone(),
+        );
+    });
+
+    let transfer_queue_retry_workspace = Rc::clone(&workspace);
+    let transfer_queue_retry_window = window.as_weak();
+    window.on_retry_remote_file_transfer(move |id| {
+        let tab_ref = transfer_queue_retry_workspace.borrow().active();
+        let (endpoint, owner, id) = {
+            let mut tab = tab_ref.borrow_mut();
+            if tab.transfer_queue_lock_held || tab.transfer_queue_operation_pending {
+                return;
+            }
+            let Some(endpoint) = tab.transfer_queue_endpoint.clone() else {
+                return;
+            };
+            let Some(entry) = tab
+                .transfer_queue_entries
+                .iter()
+                .find(|entry| entry.id == id.as_str())
+            else {
+                return;
+            };
+            if !matches!(entry.state.as_str(), "failed" | "interrupted") {
+                tab.transfer_queue_status =
+                    "Only failed or interrupted browser transfers can be retried.".to_owned();
+                if let Some(window) = transfer_queue_retry_window.upgrade() {
+                    sync_remote_file_panel(&window, &tab);
+                }
+                return;
+            }
+            tab.transfer_queue_operation_pending = true;
+            (endpoint, tab.transfer_queue_owner.clone(), id.to_string())
+        };
+        let tab_ref = Rc::clone(&tab_ref);
+        let workspace = Rc::clone(&transfer_queue_retry_workspace);
+        let weak_window = transfer_queue_retry_window.clone();
+        spawn_local(async move {
+            let acquired = crate::web_transfer_queue::acquire(&endpoint, &owner).await;
+            let result = if matches!(acquired, Ok(true)) {
+                let result = async {
+                    let (mut entries, payloads) = browser_queue_entries_and_payloads(
+                        crate::web_transfer_queue::list(&endpoint).await?,
+                    );
+                    let Some(index) = entries.iter().position(|entry| entry.id == id) else {
+                        return Err(
+                            "The saved browser transfer was removed in another window.".to_owned()
+                        );
+                    };
+                    if !matches!(entries[index].state.as_str(), "failed" | "interrupted") {
+                        return Err(
+                            "Only failed or interrupted browser transfers can be retried."
+                                .to_owned(),
+                        );
+                    }
+                    entries[index].state = "queued".to_owned();
+                    entries[index].error = None;
+                    crate::web_transfer_queue::put_locked(&endpoint, &entries[index], None, &owner)
+                        .await?;
+                    Ok((entries, payloads))
+                }
+                .await;
+                let released = crate::web_transfer_queue::release(&endpoint, &owner).await;
+                match (result, released) {
+                    (Ok(entries), Ok(())) => Ok(entries),
+                    (Err(error), _) => Err(error),
+                    (Ok(_), Err(error)) => Err(error),
+                }
+            } else {
+                Err(match acquired {
+                    Ok(false) => {
+                        "Another kwiNG window is using this endpoint's transfer queue.".to_owned()
+                    }
+                    Err(error) => error,
+                    Ok(true) => String::new(),
+                })
+            };
+            let mut tab = tab_ref.borrow_mut();
+            tab.transfer_queue_operation_pending = false;
+            match result {
+                Ok((entries, payloads)) => {
+                    tab.transfer_queue_entries = entries;
+                    tab.transfer_queue_payloads = payloads;
+                    tab.transfer_queue_status.clear();
+                }
+                Err(error) => tab.transfer_queue_status = error,
+            }
+            if workspace.borrow().is_active(&tab_ref)
+                && let Some(window) = weak_window.upgrade()
+            {
+                sync_remote_file_panel(&window, &tab);
+            }
+        });
+    });
+
+    let transfer_queue_remove_workspace = Rc::clone(&workspace);
+    let transfer_queue_remove_window = window.as_weak();
+    window.on_remove_remote_file_transfer(move |id| {
+        let tab_ref = transfer_queue_remove_workspace.borrow().active();
+        let (endpoint, owner, id) = {
+            let mut tab = tab_ref.borrow_mut();
+            if tab.transfer_queue_lock_held || tab.transfer_queue_operation_pending {
+                return;
+            }
+            let Some(endpoint) = tab.transfer_queue_endpoint.clone() else {
+                return;
+            };
+            let Some(entry) = tab
+                .transfer_queue_entries
+                .iter()
+                .find(|entry| entry.id == id.as_str())
+                .cloned()
+            else {
+                return;
+            };
+            if entry.state == "transferring"
+                || tab.transfer_queue_active_id.as_deref() == Some(id.as_str())
+            {
+                return;
+            }
+            tab.transfer_queue_operation_pending = true;
+            (endpoint, tab.transfer_queue_owner.clone(), id.to_string())
+        };
+        let tab_ref = Rc::clone(&tab_ref);
+        let workspace = Rc::clone(&transfer_queue_remove_workspace);
+        let weak_window = transfer_queue_remove_window.clone();
+        spawn_local(async move {
+            let acquired = crate::web_transfer_queue::acquire(&endpoint, &owner).await;
+            let result = if matches!(acquired, Ok(true)) {
+                let result = async {
+                    let (mut entries, mut payloads) = browser_queue_entries_and_payloads(
+                        crate::web_transfer_queue::list(&endpoint).await?,
+                    );
+                    if entries
+                        .iter()
+                        .any(|entry| entry.id == id && entry.state == "transferring")
+                    {
+                        return Err(
+                            "This transfer is active or waiting for recovery in another window."
+                                .to_owned(),
+                        );
+                    }
+                    crate::web_transfer_queue::remove_locked(&endpoint, &id, &owner).await?;
+                    entries.retain(|entry| entry.id != id);
+                    payloads.retain(|(payload_id, _)| payload_id != &id);
+                    Ok((entries, payloads))
+                }
+                .await;
+                let released = crate::web_transfer_queue::release(&endpoint, &owner).await;
+                match (result, released) {
+                    (Ok(entries), Ok(())) => Ok(entries),
+                    (Err(error), _) => Err(error),
+                    (Ok(_), Err(error)) => Err(error),
+                }
+            } else {
+                Err(match acquired {
+                    Ok(false) => {
+                        "Another kwiNG window is using this endpoint's transfer queue.".to_owned()
+                    }
+                    Err(error) => error,
+                    Ok(true) => String::new(),
+                })
+            };
+            let mut tab = tab_ref.borrow_mut();
+            tab.transfer_queue_operation_pending = false;
+            match result {
+                Ok((entries, payloads)) => {
+                    tab.transfer_queue_entries = entries;
+                    tab.transfer_queue_payloads = payloads;
+                }
+                Err(error) => tab.transfer_queue_status = error,
+            }
+            let active = workspace.borrow().is_active(&tab_ref);
+            if active && let Some(window) = weak_window.upgrade() {
+                sync_remote_file_panel(&window, &tab);
+            }
+        });
+    });
+
+    let transfer_queue_export_workspace = Rc::clone(&workspace);
+    let transfer_queue_export_window = window.as_weak();
+    window.on_export_remote_file_transfer(move |id| {
+        let tab_ref = transfer_queue_export_workspace.borrow().active();
+        let (entry, blob) = {
+            let mut tab = tab_ref.borrow_mut();
+            if tab.transfer_queue_operation_pending {
+                return;
+            }
+            if tab.transfer_queue_endpoint.is_none() {
+                return;
+            }
+            let Some(entry) = tab
+                .transfer_queue_entries
+                .iter()
+                .find(|entry| entry.id == id.as_str())
+                .filter(|entry| entry.state == "export_pending")
+                .cloned()
+            else {
+                return;
+            };
+            let Some(blob) = tab
+                .transfer_queue_payloads
+                .iter()
+                .find(|(payload_id, _)| payload_id == &entry.id)
+                .map(|(_, blob)| blob.clone())
+            else {
+                tab.transfer_queue_status =
+                    "The saved browser download is unavailable. Remove this item and retry the download."
+                        .to_owned();
+                if let Some(window) = transfer_queue_export_window.upgrade() {
+                    sync_remote_file_panel(&window, &tab);
+                }
+                return;
+            };
+            (entry, blob)
+        };
+        let result = save_browser_download_blob(&entry.local_name, &blob);
+        let mut tab = tab_ref.borrow_mut();
+        tab.transfer_queue_status = match result {
+            Ok(()) => {
+                "The browser download was requested. Confirm that the file was saved, then remove this queue item."
+                    .to_owned()
+            }
+            Err(error) => error,
+        };
+        if transfer_queue_export_workspace.borrow().is_active(&tab_ref)
+            && let Some(window) = transfer_queue_export_window.upgrade()
+        {
+            sync_remote_file_panel(&window, &tab);
+        }
+    });
+
+    let transfer_queue_close_window = window.as_weak();
+    window.on_close_remote_file_transfer_queue(move || {
+        if let Some(window) = transfer_queue_close_window.upgrade() {
+            window.set_remote_files_transfer_queue_visible(false);
         }
     });
 
@@ -2116,6 +3452,12 @@ pub fn run(window: &MainWindow) -> slint::Timer {
                     theme.as_str(),
                 );
             target.borrow_mut().private_session = private_session;
+            target.borrow_mut().transfer_queue_endpoint = Some(browser_transfer_queue_endpoint(
+                &host,
+                port,
+                &username,
+                &expected_fingerprint,
+            ));
             target.borrow_mut().abort = Some(controller);
             window.set_session_title(label.into());
             window.set_connecting(true);
@@ -2295,18 +3637,47 @@ pub fn run(window: &MainWindow) -> slint::Timer {
                                     }
                                 }
                             }
-                        } else if let Ok(remote) = serde_json::from_str::<GatewayRemoteFilesMessage>(&text)
-                            && let Some(status) = receive_remote_files_message(&mut message_tab.borrow_mut(), remote)
-                            && message_workspace.borrow().active_id() == tab_id
-                            && let Some(window) = message_window.upgrade()
-                        {
-                            let tab = message_tab.borrow();
-                            sync_remote_file_panel(&window, &tab);
-                            window.set_remote_files_status(status.into());
-                            if tab.remote_files_pending_id.is_none() {
-                                window.set_remote_files_transfer_review_visible(false);
-                                window.set_remote_files_transfer_kind("".into());
+                            if status.state == "running" {
+                                load_browser_transfer_queue(
+                                    Rc::clone(&message_tab),
+                                    Rc::clone(&message_workspace),
+                                    message_window.clone(),
+                                    false,
+                                );
+                            } else if matches!(status.state.as_str(), "closed" | "failed") {
+                                let queue_context = {
+                                    let mut tab = message_tab.borrow_mut();
+                                    tab.remote_files_pending_id = None;
+                                    tab.transfer_queue_active_id.take().and_then(|id| {
+                                        tab.transfer_queue_endpoint.clone().map(|endpoint| {
+                                            (id, endpoint, tab.transfer_queue_owner.clone())
+                                        })
+                                    })
+                                };
+                                if let Some((id, endpoint, owner)) = queue_context {
+                                    finish_browser_queue_transfer(
+                                        Rc::clone(&message_tab),
+                                        Rc::clone(&message_workspace),
+                                        message_window.clone(),
+                                        endpoint,
+                                        owner,
+                                        id,
+                                        Err(if status.message.is_empty() {
+                                            "The gateway session ended during the transfer."
+                                                .to_owned()
+                                        } else {
+                                            status.message.clone()
+                                        }),
+                                    );
+                                }
                             }
+                        } else if let Ok(remote) = serde_json::from_str::<GatewayRemoteFilesMessage>(&text) {
+                            handle_browser_remote_file_message(
+                                Rc::clone(&message_tab),
+                                Rc::clone(&message_workspace),
+                                message_window.clone(),
+                                remote,
+                            );
                         }
                     } else if let Ok(buffer) = event.data().dyn_into::<ArrayBuffer>() {
                         let bytes = js_sys::Uint8Array::new(&buffer).to_vec();
@@ -2388,6 +3759,18 @@ pub fn run(window: &MainWindow) -> slint::Timer {
             window.set_status("Connect a session before changing its privacy.".into());
             return;
         }
+        if private
+            && (!tab.transfer_queue_ready
+                || tab.transfer_queue_loading
+                || !tab.transfer_queue_entries.is_empty()
+                || tab.transfer_queue_lock_held)
+        {
+            window.set_status(
+                "Finish or remove the saved transfer queue before making this session private."
+                    .into(),
+            );
+            return;
+        }
         tab.private_session = private;
         window.set_active_session_private(private);
         window.set_status(if private {
@@ -2395,7 +3778,18 @@ pub fn run(window: &MainWindow) -> slint::Timer {
         } else {
             "Private session disabled.".into()
         });
+        let tab_ref = privacy_workspace.borrow().active();
+        let endpoint = tab.transfer_queue_endpoint.is_some();
+        sync_remote_file_panel(&window, &tab);
         drop(tab);
+        if !private && endpoint {
+            load_browser_transfer_queue(
+                tab_ref,
+                Rc::clone(&privacy_workspace),
+                privacy_window.clone(),
+                false,
+            );
+        }
         refresh_tabs(&window, &privacy_workspace.borrow());
     });
 

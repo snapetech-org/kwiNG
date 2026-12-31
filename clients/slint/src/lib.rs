@@ -39,6 +39,8 @@ pub(crate) mod transfer_queue;
 #[cfg(target_arch = "wasm32")]
 mod web_accessibility;
 #[cfg(target_arch = "wasm32")]
+mod web_transfer_queue;
+#[cfg(target_arch = "wasm32")]
 mod web_workspace;
 mod workspace_layouts;
 mod workspace_order;
