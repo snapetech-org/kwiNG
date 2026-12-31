@@ -52,6 +52,8 @@ public:
     [[nodiscard]] QString program() const;
     [[nodiscard]] qint64 foregroundProcessId() const;
     [[nodiscard]] QString foregroundProcessName() const;
+    [[nodiscard]] QString foregroundHelper() const;
+    [[nodiscard]] bool safeForPasteHistory(bool bracketed) const;
     [[nodiscard]] SshProcessInfo sshProcessInfo() const;
 
     void refreshProcessInfo(std::function<void()> callback = {});

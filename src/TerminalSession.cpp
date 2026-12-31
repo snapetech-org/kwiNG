@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
 
 #include "TerminalSession.h"
+#include <QSettings>
 #include "PaneNode.h"
 #include "WorkflowStore.h"
 #include <QDateTime>
@@ -55,6 +56,14 @@ TerminalSession::TerminalSession(TerminalSettings *settings, TerminalPresets *pr
     connect(settings, &TerminalSettings::screenTitleModeChanged, this, updateScreenTitleMode);
     updateScreenTitleMode();
     connect(presets, &TerminalPresets::changed, this, &TerminalSession::refreshPreset);
+    m_elevationAccent = QSettings().value(QStringLiteral("Elevation/accent"), true).toBool();
+    connect(this, &Session::foregroundCommandChanged, this, &TerminalSession::refreshPrivilege);
+    connect(this, &Session::alternateScreenChanged, this, &TerminalSession::refreshPrivilege);
+    connect(this, &Session::stateChanged, this, [this] {
+        if (state() == State::Starting || isFinished()) m_commands.resetContext();
+        refreshPrivilege();
+    });
+    connect(this, &Session::sshInfoChanged, this, &TerminalSession::refreshPrivilege);
     connect(this, &Session::sshInfoChanged, this, &TerminalSession::updateTitleFormat);
     connect(this, &Session::exitStatusChanged, this, &TerminalSession::iconNameChanged);
     connect(this, &Session::progressChanged, this, &TerminalSession::iconNameChanged);
@@ -124,11 +133,16 @@ TerminalSession::TerminalSession(TerminalSettings *settings, TerminalPresets *pr
             }
         }
         matchOutputRules(bytes);
+        const auto previousContext = m_commands.context().revision;
+        const auto previousEntriesIntoPrivilege = m_commands.context().privilegeEntries;
+        bool failed = false;
+        const auto previousEntries = commandTracking() ? m_commands.entries() : QVariantList{};
+        const bool changed = m_commands.feed(bytes, gridSize(), failed);
+        if (m_commands.context().privilegeEntries != previousEntriesIntoPrivilege) Q_EMIT privilegeEntered();
+        if (m_commands.context().revision != previousContext) refreshPrivilege();
         if (!privatePane() && commandTracking()) {
-            const auto before = m_commands.entries();
+            const auto &before = previousEntries;
             const QString previousLatestId = before.isEmpty() ? QString{} : before.first().toMap().value(QStringLiteral("id")).toString();
-            bool failed = false;
-            const bool changed = m_commands.feed(bytes, gridSize(), failed);
             if (changed) updateCommandCompletionWatch(previousLatestId);
             if (failed && m_commandFailureWatch) {
                 m_commandFailureWatch = false;
@@ -1079,6 +1093,55 @@ void TerminalSession::setUnreadOutput(bool unread)
     Q_EMIT unreadOutputChanged();
 }
 
+void TerminalSession::setElevationAccent(bool on)
+{
+    if (m_elevationAccent == on) return;
+    m_elevationAccent = on;
+    Q_EMIT privilegeChanged();
+}
+
+void TerminalSession::markElevationRequest(const QString &label)
+{
+    m_requestedElevation = label;
+    setPrivatePane(true);
+    refreshPrivilege();
+}
+
+void TerminalSession::refreshPrivilege()
+{
+    ++m_revision;
+    m_provider.clear();
+    if (state() == State::Running) {
+        const auto program = foregroundHelper();
+        if (!program.isEmpty()) m_provider = program;
+    }
+    if (m_commands.setLocalBoundary(!m_provider.isEmpty() || !m_requestedElevation.isEmpty()))
+        Q_EMIT commandTimelineChanged();
+    Q_EMIT privilegeChanged();
+}
+
+bool TerminalSession::privilegeBoundary() const
+{
+    return !isFinished() && (!m_requestedElevation.isEmpty() || !m_provider.isEmpty() || m_commands.context().sensitive());
+}
+
+QString TerminalSession::privilegeLabel() const
+{
+    if (isFinished()) return {};
+    QStringList parts;
+    if (!m_requestedElevation.isEmpty()) parts << m_requestedElevation;
+    else if (!m_provider.isEmpty()) parts << i18n("%1 active", m_provider);
+    const auto reported = m_commands.context().trail();
+    if (!reported.empty()) parts << i18n("Reported %1", QString::fromStdString(reported));
+    return parts.join(QStringLiteral(" · "));
+}
+
+bool TerminalSession::mayRememberPaste() const
+{
+    return !privatePane() && state() == State::Running && !privilegeBoundary() && !isBusy()
+        && !hasSshInfo() && launchContainerId().isEmpty() && !alternateScreen() && safeForPasteHistory();
+}
+
 bool TerminalSession::privatePane() const
 {
     return m_privatePane;
@@ -1092,7 +1155,10 @@ QString TerminalSession::bellLocation() const
 
 void TerminalSession::setPrivatePane(bool enabled)
 {
+    if (!enabled && !m_requestedElevation.isEmpty()) return;
     if (m_privatePane != enabled) {
+        ++m_revision;
+        Q_EMIT privilegeChanged();
         if (enabled) {
             if (m_recording) {
                 finishRecording(false);

@@ -41,6 +41,7 @@ TerminalComponents.Terminal {
     view.Accessible.description: [
         root.selecting ? root.selectionHint : "",
         applicationSession ? (activePane ? KI18n.i18nc("@info:accessibility", "Active pane") : KI18n.i18nc("@info:accessibility", "Inactive pane")) : "",
+        applicationSession?.privilegeLabel ?? "",
         applicationSession && applicationSession.readOnly ? KI18n.i18nc("@info:accessibility", "Read-only terminal") : "",
         applicationSession && applicationSession.privatePane ? KI18n.i18nc("@info:accessibility", "Private pane. Excluded from cross-pane tools, automatic capture, and saved layouts.") : "",
         applicationSession && applicationSession.backgroundTransparencySuppressed ? KI18n.i18nc("@info:accessibility", "Terminal background transparency is temporarily off.") : "",
@@ -63,7 +64,7 @@ TerminalComponents.Terminal {
     view.padding: settings ? settings.padding : 1
     view.cursorStyle: settings ? settings.cursorStyle : "block"
     view.cursorBlinking: settings ? settings.cursorBlinking : false
-    view.confirmMultilinePaste: settings ? settings.confirmMultilinePaste : true
+    view.confirmMultilinePaste: !!applicationSession?.privilegeBoundary || !settings || settings.confirmMultilinePaste
     view.copyOnSelect: settings ? settings.copyOnSelect : false
     view.shortcutMode: settings ? settings.shortcutMode : 0
     view.requireCtrlForLinks: settings ? settings.requireCtrlForLinks : true

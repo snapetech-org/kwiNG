@@ -360,7 +360,19 @@ or choose **Paste** / use Ctrl+Shift+V (Command+V on macOS). On mobile, the
 input field and **Paste** control sit beside the terminal key controls. Short
 plain text is sent directly; multiline, control-containing, or large paste
 opens a review with non-printing characters shown as escapes before you choose
-to send it.
+to send it. Paste follows the application's bracketed paste mode. The client
+drops escape and other control characters except tabs and line endings, and
+rejects a pending paste if its session, privilege context, screen or paste
+mode changes. Ordinary typed input uses the normal keyboard path.
+
+On Unix desktops **Admin…** opens a local review for a private tab, split or
+protected file edit. Check the provider, target account and exact arguments.
+Auto prefers run0 on systemd hosts, followed by sudo and doas. Editing uses
+sudo -e with one absolute local path. The system handles authentication.
+The PRIV badge and optional accent show a local request, a recognized Linux
+foreground helper or a reported privilege change. OSC 3008 labels can arrive
+from remote sessions and are unverified. See [local administrator sessions](../../docs/workspace-tools.md#local-administrator-sessions).
+
 In a browser session, paste with the browser shortcut while terminal input is
 focused. **Type to terminal** opens a masked DOM text field so touch keyboards
 can send text to the canvas terminal. Characters and completed IME compositions

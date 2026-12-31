@@ -125,6 +125,8 @@ QString PtyProcess::workingDirectory() const { return m_portableDirectory; }
 qint64 PtyProcess::processId() const { return m_portableRunning ? m_portablePid : -1; }
 QString PtyProcess::program() const { return m_portableProgram; }
 qint64 PtyProcess::foregroundProcessId() const { return -1; }
+bool PtyProcess::safeForPasteHistory(bool) const { return false; }
+QString PtyProcess::foregroundHelper() const { return {}; }
 QString PtyProcess::foregroundProcessName() const { return {}; }
 SshProcessInfo PtyProcess::sshProcessInfo() const { return {}; }
 void PtyProcess::refreshProcessInfo(std::function<void()> callback) { if (callback) callback(); }

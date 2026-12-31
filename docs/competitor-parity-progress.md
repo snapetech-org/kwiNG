@@ -95,7 +95,7 @@ See [Workspace tools](workspace-tools.md) for usage. The separate [desktop autom
 | K12 | Panes | Existing split/move/resize; exact-pane chooser; Duplicate Pane opens a fresh pane with the current preset and working-directory context, disabled for private panes | Template layouts, spatial hints, richer drag/drop affordances, multi-window search and build/runtime qualification. |
 | K13 | Appearance | Presets can override color scheme, font family/size, background opacity and separate light/dark palettes; empty settings inherit application defaults; application and preset palette pairs follow Qt-reported system appearance; a per-pane action temporarily hides/restores transparency; reviewed export, encrypted transfer and profile sync carry saved overrides; application palettes import/export Konsole `.colorscheme` files; searchable browser shows installed schemes, previews them in live terminal windows, commits the current appearance choice or rolls it back, and keeps eight recent choices | Runtime/platform transparency and mixed-DPI qualification, focus/activity distinction, appearance-change qualification, broader remote theme-source discovery and bulk import. |
 | K14 | Profiles | Preset editor, stable ID-based restore, reviewed portable/legacy import/export without environment values | Broader per-profile keyboard/transport options, profile review UX and external format interoperability. |
-| K15 | Context | SSH/client and local process metadata | Container and privilege provenance, verified remote identity and context changes. |
+| K15 | Context | SSH/client and local process metadata, reported OSC 3008 context stacks, privilege indicators and reviewed local administrator sessions | Verified remote identity, independent privilege and container provenance, context expiry across transports. |
 | K16 | Touch/compact | Existing touch toolbar, adaptive file/transfer/help layouts | Full compact dialog sweep, swipe/gesture and mobile keyboard qualification. |
 | K17 | Attention | One-shot activity/silence, terminal-process exit and output watches; literal and bounded single-line regular-expression triggers with per-line, match-engine and per-batch limits; shell-reported next-failure and next-command-completion watches; per-event desktop notification filters and configurable focused-pane delivery; 100-entry per-window in-memory attention history with event type/time, arrow-key recency navigation, Enter-to-return, individual dismissal and private-mode clearing | Platform notification-delivery qualification and large-line/provider stress verification. |
 | K18 | Quick terminal | Reusable dedicated quick terminal, CLI summon, KDE Plasma global F12 shortcut with System Settings configuration, selectable active/pointer/primary display, configurable width/height and optional hide-on-focus-loss, screen-top X11 placement | Global shortcut integration on non-KDE desktops, Wayland compositor-specific dropdown/activation, workspace targeting, animation, focus edge cases and runtime qualification. |
@@ -2261,3 +2261,38 @@ The stream fixture checks the new mark event separately from unchanged VT bytes.
   `/home/keith/.codex/task-scratch/kwing-fullscope-20261224-f709952/k01-first-search-paired-ec76-to-f03-20261230.json`;
   the CTest log is at
   `/home/keith/.codex/task-scratch/kwing-fullscope-20261224-f709952/k01-first-search-ctest-20261230.log`.
+
+### December 30 100-tab scale and multi-pane submission correction
+
+- The background-tab benchmark now accepts up to 100 tabs (panes remain capped
+  at 20), allows a bounded 600-second workload timeout, and caches the owned
+  process objects between samples. Sampling no longer walks the full process
+  tree on every 25 ms tick; each controlled PTY worker and its descendants are
+  excluded from application RSS and CPU attribution. The headless benchmark
+  tests passed **13/13**.
+- Two single-trial Linux Xvfb/software-rendering text workloads completed with
+  Kitty image frames disabled. At 10 tabs, nine background writers processed
+  450 kB: all-idle median RSS was **127.7 MiB**, settled RSS **129.3 MiB**, and
+  sampled write peak **135.6 MiB**; writer p50/p95 was **1.29/1.94 ms**, with
+  all **9/9** cursor replies. At 100 tabs, 99 writers processed **49.5 MB**:
+  all-idle median RSS was **232.6 MiB**, settled RSS **247.1 MiB**, and sampled
+  write peak **634.7 MiB**; writer p50/p95 was **464/470 ms**, with all
+  **99/99** cursor replies. These are scale checks, not paired performance
+  comparisons. The idle windows were under one second and cannot establish the
+  plan's below-one-percent-of-one-core idle target. Cursor replies acknowledge
+  parsing of preceding bytes; the headless software display provides no
+  compositor or physical-presentation fence. No 10% K01 win is claimed.
+- The full headless Release CTest run first exposed a `groupInputSubmit`
+  regression: after a reviewed paste was accepted, its PTY metadata marked the
+  shell busy and the post-paste safety check refused to send Enter. The
+  post-paste check now permits that expected pending-input busy state while
+  retaining the process identity, input revision, privacy, read-only,
+  privilege, helper and alternate-screen checks. The focused test passed
+  **1/1**, then the full suite passed **68/68** under Xvfb, Openbox and a private
+  D-Bus session. The disposable `remote-workflows-live` fixture remains
+  excluded from personal-host testing.
+- K01 still needs the long idle and soak budgets, open/close cycles, native GPU
+  and compositor measurements, and the broader supported hardware matrix.
+  Final benchmark JSON and logs, the corrected CTest log, and the first-failure
+  record are retained under
+  `/home/keith/.codex/task-scratch/kwing-k01-scale-20261230/`.

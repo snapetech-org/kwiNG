@@ -35,7 +35,7 @@ function(kwi_add_application_test name)
     add_test(NAME ${name} COMMAND ${DBUS_RUN_SESSION_EXECUTABLE} -- $<TARGET_FILE:${name}>)
 endfunction()
 
-set(policy_tests containerparsingtest containerregistrytest launchsettingstest terminalpresetstest terminalsettingstest sessionmodeltest terminaltabtest)
+set(policy_tests terminalcontexttest containerparsingtest containerregistrytest launchsettingstest terminalpresetstest terminalsettingstest sessionmodeltest terminaltabtest)
 foreach(test IN LISTS policy_tests)
     kwi_add_application_test(${test} kwi-core)
 endforeach()

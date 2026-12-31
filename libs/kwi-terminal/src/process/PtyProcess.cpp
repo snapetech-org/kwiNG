@@ -9,6 +9,8 @@
 
 #include <KLocalizedString>
 #include <KPtyDevice>
+#include <QFile>
+#include <unistd.h>
 #include <KSandbox>
 #include <QPointer>
 #include <algorithm>
@@ -389,6 +391,36 @@ QString PtyProcess::program() const
 qint64 PtyProcess::foregroundProcessId() const
 {
     return isRunning() ? m_process->processInfo().foregroundPid : -1;
+}
+
+bool PtyProcess::safeForPasteHistory(bool bracketed) const
+{
+    if (!isRunning() || isBusy() || !device() || processId() <= 0) return false;
+    // Check the live foreground group at paste time, not just the cached title.
+    // Readline commonly clears ECHO and ICANON together while enabling
+    // bracketed paste. Skip hidden reads without that additional prompt hint.
+    termios mode{};
+    return tcgetpgrp(device()->masterFd()) == processId() && device()->tcGetAttr(&mode)
+        && ((mode.c_lflag & ECHO) || (bracketed && !(mode.c_lflag & ICANON)));
+}
+
+QString PtyProcess::foregroundHelper() const
+{
+    if (!isRunning() || !device()) return {};
+    QString program = foregroundProcessName();
+#ifdef Q_OS_LINUX
+    // /proc/PID/exe is often unavailable for setuid clients. comm is a hint
+    // only. Never use OSC-provided PIDs or assume systemd-run means run0.
+    const auto group = tcgetpgrp(device()->masterFd());
+    if (group > 0) {
+        QFile comm(QStringLiteral("/proc/%1/comm").arg(group));
+        if (comm.open(QIODevice::ReadOnly)) program = QString::fromLocal8Bit(comm.read(64).trimmed());
+    }
+#endif
+    for (const auto helper : {"sudo", "sudo-rs", "sudoedit", "su", "run0", "doas", "pkexec"}) {
+        if (program == QLatin1String(helper)) return program;
+    }
+    return {};
 }
 
 QString PtyProcess::foregroundProcessName() const

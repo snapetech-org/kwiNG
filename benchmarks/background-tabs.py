@@ -169,27 +169,28 @@ def kitty_image_packet(image_id, payload=None, chunk_size=4096):
     return b"".join(packets) + b"\r\n"
 
 
-def sample(proc, worker_pids):
+def sample(processes, excluded_pids):
     import psutil
     started = time.monotonic_ns()
-    root = psutil.Process(proc.pid)
-    descendants = root.children(recursive=True)
-    excluded = set(worker_pids)
-    for child in descendants:
-        if child.pid in worker_pids:
-            excluded.update(item.pid for item in child.children(recursive=True))
     rss = cpu = 0
-    for child in [root] + descendants:
-        if child.pid in excluded:
+    for process in processes:
+        if process.pid in excluded_pids:
             continue
         try:
-            rss += child.memory_info().rss
-            times = child.cpu_times()
+            with process.oneshot():
+                rss += process.memory_info().rss
+                times = process.cpu_times()
             cpu += times.user + times.system
         except psutil.NoSuchProcess:
             pass
     return {"rss_mib": rss / 1048576, "cpu_s": cpu,
             "sample_ms": (time.monotonic_ns() - started) / 1e6}
+
+
+def worker_process_ids(worker):
+    pids = {worker.pid}
+    pids.update(child.pid for child in worker.children(recursive=True))
+    return pids
 
 
 def summarise(samples):
@@ -241,13 +242,24 @@ def verify_layout_sessions(executable, env, expected_ids, layout):
     return rows
 
 
-def observe(proc, pids, seconds):
+def validate_terminal_count(layout, count):
+    if layout == "tabs":
+        maximum = 100
+    elif layout == "panes":
+        maximum = 20
+    else:
+        raise ValueError(f"unknown terminal layout: {layout}")
+    if not 2 <= count <= maximum:
+        raise ValueError(f"{layout} count must be between 2 and {maximum}")
+
+
+def observe(proc, processes, excluded_pids, seconds):
     end = time.monotonic() + seconds
     rows = []
     while time.monotonic() < end:
         if proc.poll() is not None:
             raise RuntimeError("terminal exited during measurement")
-        rows.append(sample(proc, pids))
+        rows.append(sample(processes.values(), excluded_pids))
         time.sleep(0.025)
     return summarise(rows)
 
@@ -261,7 +273,8 @@ def run_trial(args):
             folder = root / dirname
             folder.mkdir(mode=0o700)
             env[var] = str(folder)
-        pids = set()
+        tracked_processes = {}
+        excluded_worker_pids = set()
         sessions = set()
         launches = []
         panes = []
@@ -296,10 +309,12 @@ def run_trial(args):
                 path = root / f"ready-{number}.json"
                 wait_for(path.exists, deadline, "PTY worker did not start")
                 record = json.loads(path.read_text())
-                members = {item.pid for item in psutil.Process(proc.pid).children(recursive=True)}
+                members = {item.pid: item for item in psutil.Process(proc.pid).children(recursive=True)}
                 if record["pid"] not in members or not record["session"] or record["session"] in sessions:
                     raise RuntimeError("could not attribute a unique session to the original GUI tree")
-                pids.add(record["pid"])
+                tracked_processes[proc.pid] = psutil.Process(proc.pid)
+                tracked_processes.update(members)
+                excluded_worker_pids.update(worker_process_ids(members[record["pid"]]))
                 sessions.add(record["session"])
                 if layout == "panes":
                     if number == 0:
@@ -311,22 +326,22 @@ def run_trial(args):
                 launches.append((time.monotonic_ns() - before) / 1e6)
 
             launch(0)
-            one_idle = observe(proc, pids, idle_observation_seconds)
+            one_idle = observe(proc, tracked_processes, excluded_worker_pids, idle_observation_seconds)
             for number in range(1, count):
                 launch(number)
             layout_rows = verify_layout_sessions(args.executable, env, sessions, layout)
-            all_idle = observe(proc, pids, idle_observation_seconds)
+            all_idle = observe(proc, tracked_processes, excluded_worker_pids, idle_observation_seconds)
             (root / "go").touch()
             writing = []
             while not all((root / f"end-{n}.json").exists() for n in range(count)):
                 if time.monotonic() >= deadline or proc.poll() is not None:
                     raise TimeoutError("background terminal writers did not complete")
-                writing.append(sample(proc, pids))
+                writing.append(sample(tracked_processes.values(), excluded_worker_pids))
                 time.sleep(0.025)
-            writing.append(sample(proc, pids))
+            writing.append(sample(tracked_processes.values(), excluded_worker_pids))
             # Let terminal processing/compression settle without claiming a render fence.
             time.sleep(1.5)
-            settled = observe(proc, pids, idle_observation_seconds)
+            settled = observe(proc, tracked_processes, excluded_worker_pids, idle_observation_seconds)
             records = [json.loads((root / f"end-{n}.json").read_text()) for n in range(count)]
             result = {"layout": layout, "terminal_count": count, "background_writers": count-1,
                       "lines_per_writer": args.lines, "one_idle": one_idle, "all_idle": all_idle,
@@ -360,8 +375,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, required=True)
     layout_count = parser.add_mutually_exclusive_group()
-    layout_count.add_argument("--tabs", type=int, default=10, help="terminal tabs (default workload)")
-    layout_count.add_argument("--panes", type=int, help="visible terminal panes in one tab")
+    layout_count.add_argument("--tabs", type=int, default=10, help="terminal tabs (2-100; default 10)")
+    layout_count.add_argument("--panes", type=int, help="visible terminal panes in one tab (2-20)")
     parser.add_argument("--lines", type=int, default=100000)
     parser.add_argument("--image-frames", type=int, default=8,
                         help="generated Kitty PNG frames per writing terminal (default: 8)")
@@ -370,9 +385,14 @@ def main():
     parser.add_argument("--isolated", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
     count = args.panes if args.panes is not None else args.tabs
-    if (not 2 <= count <= 20 or not 1 <= args.lines <= 500000
-            or not 0 <= args.image_frames <= 64 or not 15 <= args.timeout <= 150):
-        parser.error("bounded terminal count, lines, image frames and timeout required")
+    layout = "panes" if args.panes is not None else "tabs"
+    try:
+        validate_terminal_count(layout, count)
+    except ValueError as exc:
+        parser.error(str(exc))
+    if (not 1 <= args.lines <= 500000 or not 0 <= args.image_frames <= 64
+            or not 15 <= args.timeout <= 600):
+        parser.error("lines, image frames or timeout are outside their supported bounds")
     if not sys.platform.startswith("linux") or not shutil.which("dbus-run-session"):
         parser.error("Linux and dbus-run-session are required")
     if not args.isolated:

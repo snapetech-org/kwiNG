@@ -11,22 +11,22 @@ permissions:
   contents: read
 
 concurrency:
-  group: check-rpm-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'pull_request_target' || (github.event_name == 'push' && github.ref_type == 'branch') }}
+  group: check-rpm-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}-${{ github.run_id }}
+  cancel-in-progress: false
 
 jobs:
   rawhide:
     timeout-minutes: 60
-    runs-on: ${{ matrix.runner }}
+    runs-on: ${{ fromJSON(format('{{"group":"ng-shared-main-jit","labels":["self-hosted","linux","{0}","ng-shared-main-kwing","ng-main-run-{1}","gha-{1}-{2}-rawhide"]}}', matrix.runner_arch, github.run_id, strategy.job-index)) }}
     strategy:
       fail-fast: false
       max-parallel: 2
       matrix:
         include:
           - arch: x86_64
-            runner: ubuntu-24.04
+            runner_arch: x64
           - arch: aarch64
-            runner: ubuntu-24.04-arm
+            runner_arch: arm64
     container: fedora:rawhide
     defaults:
       run:

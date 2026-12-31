@@ -536,6 +536,34 @@ export component MainWindow inherits Window {
     in-out property <string> search-query: "";
     in-out property <string> search-status: "";
     in-out property <string> status: "";
+    in property <bool> elevation-supported: false;
+    in property <bool> elevation-private: false;
+    in-out property <int> elevation-provider: 0;
+    private property <int> elevation-mode: 0;
+    private property <bool> elevation-visible: false;
+    private property <int> elevation-origin: 0;
+    pure callback elevation-preview(string, string, string) -> string;
+    callback open-elevation(string, string, string, int, string, bool);
+    public function review-elevation(mode: int) {
+        if (!root.elevation-supported || root.connecting) { return; }
+        root.elevation-origin = root.active-workspace-tab-id;
+        root.elevation-mode = mode;
+        elevation-account.text = "root";
+        elevation-file.text = "";
+        elevation-method.current-index = root.elevation-provider;
+        elevation-highlight.checked = root.elevation-accent;
+        root.elevation-visible = true;
+        elevation-account.focus();
+    }
+    public function dismiss-elevation() {
+        root.elevation-visible = false;
+        elevation-file.text = "";
+        elevation-account.text = "";
+        terminal-area.focus();
+    }
+    in property <string> context-label: "";
+    in property <bool> privilege-boundary: false;
+    in-out property <bool> elevation-accent: true;
     in-out property <string> session-title: "Local shell";
     in property <bool> workspace-tabs-supported: false;
     in-out property <[WorkspaceTab]> workspace-tabs: [];
@@ -1094,7 +1122,7 @@ export component MainWindow inherits Window {
     callback cancel-ssh-authentication();
     callback disconnect-session();
     out property <bool> disconnect-review: false;
-    private property <bool> modal-active: root.settings-visible || root.action-palette-visible || root.connection-panel-visible || root.remote-files-visible || root.remote-files-delete-review-visible || root.remote-files-transfer-review-visible || root.remote-files-transfer-queue-visible || root.remote-files-transfer-queue-discard-review-visible || root.disconnect-review || root.close-tab-review-visible || root.window-close-review-visible || root.terminal-paste-review-visible || root.workspace-recovery-visible || root.review-visible || root.link-review-visible || root.authentication-prompt-visible;
+    private property <bool> modal-active: root.elevation-visible || root.settings-visible || root.action-palette-visible || root.connection-panel-visible || root.remote-files-visible || root.remote-files-delete-review-visible || root.remote-files-transfer-review-visible || root.remote-files-transfer-queue-visible || root.remote-files-transfer-queue-discard-review-visible || root.disconnect-review || root.close-tab-review-visible || root.window-close-review-visible || root.terminal-paste-review-visible || root.workspace-recovery-visible || root.review-visible || root.link-review-visible || root.authentication-prompt-visible;
 
     public function open-action-palette() {
         if (!root.modal-active) { root.action-palette-visible = true; }
@@ -1214,7 +1242,7 @@ export component MainWindow inherits Window {
                         clicked => { root.settings-visible = true; }
                     }
                     if root.session-active: Button {
-                        enabled: !root.modal-active;
+                        enabled: !root.modal-active && !root.elevation-private;
                         text: root.active-session-private ? @tr("Private") : @tr("Mark private");
                         accessible-id: "session-private-toggle";
                         accessible-label: root.active-session-private ? @tr("Private session is enabled") : @tr("Mark this session private");
@@ -1291,7 +1319,7 @@ export component MainWindow inherits Window {
                             spacing: 9px;
                             Text { text: "●"; color: root.connecting ? root.warning-color : root.session-active ? root.success-color : root.idle-color; vertical-alignment: center; }
                             Text {
-                                text: root.session-title;
+                                text: root.context-label == "" ? root.session-title : root.context-label + " · " + root.session-title;
                                 min-width: 0px;
                                 overflow: elide;
                                 color: root.primary-text;
@@ -1386,6 +1414,13 @@ export component MainWindow inherits Window {
                                     accessible-label: @tr("Open a new terminal tab");
                                     enabled: !root.modal-active && !root.connecting;
                                     clicked => { root.new-workspace-tab(); terminal-area.focus(); }
+                                }
+                                if root.elevation-supported: Button {
+                                    text: @tr("Admin…");
+                                    accessible-id: "workspace-elevation";
+                                    accessible-label: @tr("New elevated local session");
+                                    enabled: !root.modal-active && !root.connecting;
+                                    clicked => { root.review-elevation(0); }
                                 }
                                 Button {
                                     width: 38px;
@@ -1575,14 +1610,16 @@ export component MainWindow inherits Window {
                             edited(text) => {
                                 if (!root.input-ready) { self.text = ""; return; }
                                 if (!text.is-empty) {
-                                    root.request-terminal-paste(text);
+                                    if (text.character-count == 1) { root.send-text(text); }
+                                    else { root.request-terminal-paste(text); }
                                     self.text = "";
                                 }
                             }
                             accepted(text) => {
                                 if (!root.input-ready) { self.text = ""; return; }
                                 if (!text.is-empty) {
-                                    root.request-terminal-paste(text);
+                                    if (text.character-count == 1) { root.send-text(text); }
+                                    else { root.request-terminal-paste(text); }
                                     self.text = "";
                                     return;
                                 }
@@ -1710,6 +1747,23 @@ export component MainWindow inherits Window {
                                 accessible-label: @tr("Right arrow");
                                 clicked => { root.tap-terminal-key("", "right", false, false, false); }
                             }
+                        }
+                    }
+                    if root.privilege-boundary: Rectangle {
+                        height: 26px;
+                        background: root.elevation-accent ? root.warning-color.transparentize(0.87) : root.panel-background;
+                        border-color: root.elevation-accent ? root.warning-color : root.border-color;
+                        border-width: 1px;
+                        accessible-role: region;
+                        accessible-label: root.context-label;
+                        Text {
+                            x: 8px;
+                            width: max(0px, parent.width - 16px);
+                            text: root.context-label;
+                            color: root.elevation-accent ? root.warning-color : root.primary-text;
+                            font-weight: 700;
+                            vertical-alignment: center;
+                            overflow: elide;
                         }
                     }
                     terminal-area := FocusScope {
@@ -2300,6 +2354,84 @@ export component MainWindow inherits Window {
     }
 
     FocusScope {
+        visible: root.elevation-visible;
+        enabled: root.elevation-visible;
+        key-pressed(event) => {
+            if (event.text == Key.Escape) { root.dismiss-elevation(); accept }
+            else { reject }
+        }
+        Rectangle { background: root.modal-scrim; TouchArea {} }
+        local-review := Rectangle {
+            width: min(490px, root.width - 24px);
+            height: min(440px, root.height - 24px);
+            x: (root.width - self.width) / 2;
+            y: (root.height - self.height) / 2;
+            background: root.raised-background;
+            border-color: root.border-color;
+            border-width: 1px;
+            border-radius: 9px;
+            accessible-role: region;
+            accessible-label: @tr("Review local elevation");
+            private property <string> reviewed: root.elevation-visible && (root.elevation-mode != 2 || !elevation-file.text.is-empty)
+                ? root.elevation-preview(elevation-method.current-value, elevation-account.text, root.elevation-mode == 2 ? elevation-file.text : "") : "";
+            VerticalLayout {
+                padding: 18px;
+                spacing: 9px;
+                Text { text: @tr("Local administrator session"); color: root.primary-text; font-weight: 700; }
+                Text {
+                    text: @tr("Opens a private session on this computer, even from an SSH tab. The operating system handles authentication.");
+                    wrap: word-wrap;
+                    color: root.secondary-text;
+                }
+                ComboBox {
+                    model: [@tr("New elevated tab"), @tr("New elevated split"), @tr("Edit protected file")];
+                    current-index <=> root.elevation-mode;
+                    accessible-label: @tr("Local action");
+                }
+                elevation-method := ComboBox {
+                    visible: root.elevation-mode != 2;
+                    model: ["auto", "run0", "sudo", "doas"];
+                    accessible-label: @tr("Preferred elevation provider");
+                }
+                elevation-account := LineEdit {
+                    placeholder-text: @tr("Target account");
+                    accessible-label: @tr("Target account");
+                }
+                elevation-file := LineEdit {
+                    visible: root.elevation-mode == 2;
+                    placeholder-text: @tr("Absolute local path for sudoedit");
+                    accessible-label: @tr("Local protected file");
+                }
+                elevation-highlight := CheckBox {
+                    text: @tr("Highlight privilege changes");
+                }
+                Text {
+                    text: local-review.reviewed.is-empty ? @tr("Check the account and path, or select an installed provider.") : local-review.reviewed;
+                    wrap: char-wrap;
+                    color: root.warning-color;
+                    overflow: elide;
+                }
+                HorizontalLayout {
+                    Button { text: @tr("Cancel"); accessible-id: "elevation-cancel"; clicked => { root.dismiss-elevation(); } }
+                    Button {
+                        text: @tr("Open locally");
+                        accessible-id: "elevation-confirm";
+                        enabled: !local-review.reviewed.is-empty && root.elevation-origin == root.active-workspace-tab-id
+                            && !root.connecting && (root.elevation-mode != 1 || root.workspace-can-split);
+                        clicked => {
+                            if (root.elevation-mode != 2) { root.elevation-provider = elevation-method.current-index; }
+                            root.open-elevation(elevation-method.current-value, elevation-account.text,
+                                root.elevation-mode == 2 ? elevation-file.text : "", root.elevation-mode,
+                                local-review.reviewed, elevation-highlight.checked);
+                            root.dismiss-elevation();
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    FocusScope {
         visible: root.terminal-paste-review-visible;
         enabled: root.terminal-paste-review-visible;
         changed visible => { if (self.visible) { terminal-paste-cancel-button.focus(); } }
@@ -2324,7 +2456,7 @@ export component MainWindow inherits Window {
                 spacing: 9px;
                 Text { text: @tr("Review terminal paste"); color: root.primary-text; font-weight: 700; }
                 Text {
-                    text: @tr("This paste contains control characters, multiple lines, or a large amount of text. Review it before sending it to the active terminal.");
+                    text: (root.privilege-boundary ? root.context-label + " · " : "") + @tr("This paste contains control characters, multiple lines, or a large amount of text. Review it before sending it to the active terminal.");
                     color: root.warning-color;
                     wrap: word-wrap;
                 }

@@ -67,10 +67,16 @@ async function main() {
             launchOptions.args = ["--no-sandbox", "--use-gl=swiftshader", "--enable-unsafe-swiftshader"];
         }
         if (browserName === "firefox") {
-            // Slint's WebAssembly canvas uses WebGL; enable Firefox's software path on GPU-less CI runners.
+            // Firefox's own headless mode does not expose WebGL 2 on some GPU-less CI hosts.
+            // Use a hidden Xvfb display there so Mesa can provide its software GL implementation.
+            if (process.env.KWING_FIREFOX_XVFB === "1") {
+                assert.ok(process.env.DISPLAY, "Firefox Xvfb mode requires a display");
+                launchOptions.headless = false;
+            }
             launchOptions.firefoxUserPrefs = {
                 "webgl.disabled": false,
                 "webgl.force-enabled": true,
+                "webgl.disable-fail-if-major-performance-caveat": true,
             };
         }
         if (browserName === "chromium" && process.env.KWING_CHROMIUM_EXECUTABLE_PATH) {
@@ -338,7 +344,24 @@ async function main() {
         await publicToggle.waitFor({ state: "visible" });
         assert.equal(await publicToggle.getAttribute("aria-pressed"), "false");
         await publicToggle.click();
-        await page.getByRole("button", { name: "Private session", exact: true }).waitFor({ state: "visible" });
+        try {
+            await page.waitForFunction(() => {
+                const toggle = document.getElementById("kwing-toggle-private-session");
+                return toggle && !toggle.hidden && toggle.textContent === "Private session"
+                    && toggle.getAttribute("aria-pressed") === "true";
+            });
+        } catch (error) {
+            const privateToggleState = await page.locator("#kwing-toggle-private-session").evaluate(toggle => ({
+                hidden: toggle.hidden,
+                text: toggle.textContent,
+                pressed: toggle.getAttribute("aria-pressed"),
+                html: toggle.outerHTML,
+            })).catch(() => null);
+            throw new Error(`${error.message}; private session toggle state=${JSON.stringify(privateToggleState)}`);
+        }
+        const restoredPrivateToggle = page.getByRole("button", { name: "Private session", exact: true });
+        await restoredPrivateToggle.waitFor({ state: "visible" });
+        assert.equal(await restoredPrivateToggle.getAttribute("aria-pressed"), "true");
         await authenticationDialog.waitFor({ state: "hidden" });
 
         const tvPage = await browser.newPage({

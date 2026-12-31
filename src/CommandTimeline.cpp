@@ -75,8 +75,16 @@ QString CommandTimeline::setupHook(const QString &shell)
     if(shell==QLatin1String("elvish"))return ShellHooks::elvish();
     return {};
 }
+void CommandTimeline::resetContext()
+{
+    m_context.clear();
+    m_hasShellMarks = false;
+    m_localBoundary = false;
+    resetParser();
+}
 void CommandTimeline::resetParser()
 {
+    m_contextCommand.clear();
     m_parse = Parse::Ground;
     m_token.clear();
     m_oscLength = 0;
@@ -136,9 +144,43 @@ void CommandTimeline::removeMarker(qsizetype length)
 }
 bool CommandTimeline::marker(const QByteArray &token, qsizetype length, QSize grid, bool &failed)
 {
+    if (token.startsWith("3008;")) {
+        const auto event = m_context.consume(std::string_view(token.constData(), token.size()));
+        if (!m_enabled) return false;
+        removeMarker(length); // Keep command metadata out of captured output.
+        bool changed = false;
+        if (!m_results.isEmpty() && m_results.first().running && m_context.sensitive()) {
+            m_results.first().boundary = true;
+            changed = true;
+        }
+        if (!m_contextCommand.empty() && !m_context.contains(m_contextCommand)) {
+            finish(event.status);
+            failed |= event.status > 0;
+            m_contextCommand.clear();
+            changed = true;
+        }
+        // Explicit shell integration owns marks if both protocols are present.
+        if (!m_hasShellMarks && !event.command.empty() && m_contextCommand.empty()) {
+            Result result;
+            result.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+            result.created = QDateTime::currentDateTime().toString(Qt::ISODate);
+            result.grid = grid.boundedTo(QSize(240, 100)).expandedTo(QSize(10, 4));
+            result.captured = m_capture;
+            result.boundary = m_localBoundary || m_context.sensitive();
+            m_results.prepend(std::move(result));
+            if (m_results.size() > MaxResults) m_results.removeLast();
+            m_contextCommand = event.command;
+            m_clock.start();
+            changed = true;
+        }
+        return changed;
+    }
+    if (!m_enabled) return false;
     if ((!token.startsWith("133;") && !token.startsWith("633;")) || token.size() < 5 || (token.size() > 5 && token.at(5) != ';')) return false;
     const char kind = token.at(4);
     if (kind == 'A') {
+        m_hasShellMarks = true;
+        m_contextCommand.clear();
         const bool active = !m_results.isEmpty() && m_results.first().running;
         if (active) { removeMarker(length); finish(-1); }
         m_pendingCommand.clear();
@@ -157,6 +199,7 @@ bool CommandTimeline::marker(const QByteArray &token, qsizetype length, QSize gr
             .created = QDateTime::currentDateTime().toString(Qt::ISODate), .command = m_pendingCommand,
             .grid = QSize(qBound(10, grid.width(), 240), qBound(4, grid.height(), 100)), .captured = m_capture,
             .commandCaptured = m_pendingCommandCaptured, .commandTruncated = m_pendingCommandTruncated};
+        result.boundary = m_localBoundary || m_context.sensitive();
         m_results.prepend(std::move(result));
         m_pendingCommand.clear();
         m_pendingCommandCaptured = false;
@@ -220,7 +263,8 @@ bool CommandTimeline::marker(const QByteArray &token, qsizetype length, QSize gr
 bool CommandTimeline::feed(const QByteArray &bytes, QSize grid, bool &failed)
 {
     failed = false;
-    if (!m_enabled || bytes.isEmpty()) return false;
+    if (bytes.isEmpty()) return false;
+    if (!m_enabled && m_parse == Parse::Ground && !bytes.contains('\x1b')) return false;
     // Preserve bounded memory even for exceptional bulk feeds. A discontinuity is
     // marked unknown rather than inferring a command result from incomplete data.
     if (bytes.size() > 1024 * 1024) {
@@ -231,7 +275,7 @@ bool CommandTimeline::feed(const QByteArray &bytes, QSize grid, bool &failed)
     }
     bool changed = false;
     for (const char ch : bytes) {
-        append(ch);
+        if (m_enabled) append(ch);
         switch (m_parse) {
         case Parse::Ground:
             if (ch == '\x1b') m_parse = Parse::Escape;
@@ -247,15 +291,18 @@ bool CommandTimeline::feed(const QByteArray &bytes, QSize grid, bool &failed)
             else m_overflow = true;
             if (ch == '\a') {
                 if (!m_overflow) changed |= marker(m_token, m_oscLength, grid, failed);
+                m_token.clear();
                 m_parse = Parse::Ground;
             } else if (ch == '\x1b') m_parse = Parse::OscEscape;
             else if (ch == '\x18' || ch == '\x1a') m_parse = Parse::Ground;
+            else if (!m_enabled && m_token.size() >= 5 && !m_token.startsWith("3008;")) m_overflow = true;
             else if (m_token.size() < MaxOscPayloadBytes) m_token.append(ch);
             else m_overflow = true;
             break;
         case Parse::OscEscape:
             if (ch == '\\') {
                 if (!m_overflow) changed |= marker(m_token, m_oscLength + 1, grid, failed);
+                m_token.clear();
                 m_parse = Parse::Ground;
             } else {
                 // A string containing another escape is not a trusted marker.
@@ -281,7 +328,7 @@ QVariantList CommandTimeline::entries() const
     for (const auto &entry : m_results) {
         result.append(QVariantMap{{QStringLiteral("id"), entry.id}, {QStringLiteral("created"), entry.created},
             {QStringLiteral("label"), entry.label}, {QStringLiteral("running"), entry.running},
-            {QStringLiteral("status"), entry.status}, {QStringLiteral("duration"), entry.running && m_clock.isValid() ? m_clock.elapsed() : entry.duration},
+            {QStringLiteral("privilegeBoundary"), entry.boundary}, {QStringLiteral("status"), entry.status}, {QStringLiteral("duration"), entry.running && m_clock.isValid() ? m_clock.elapsed() : entry.duration},
             {QStringLiteral("captured"), entry.captured}, {QStringLiteral("bytes"), entry.output.size()}, {QStringLiteral("truncated"), entry.truncated},
             {QStringLiteral("command"), entry.command}, {QStringLiteral("commandCaptured"), entry.commandCaptured}, {QStringLiteral("commandTruncated"), entry.commandTruncated}});
     }

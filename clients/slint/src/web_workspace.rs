@@ -175,6 +175,22 @@ struct BrowserTab {
 }
 
 impl BrowserTab {
+    fn display_title(&self) -> slint::SharedString {
+        let mut title = self.title.clone();
+        if self.state == BrowserState::Running && self.terminal.context.boundary() {
+            let label = self.terminal.context.label();
+            title = if label == title {
+                format!("[PRIV] {title}")
+            } else {
+                format!("[PRIV] {label} · {title}")
+            };
+        }
+        if self.private_session {
+            title.push_str(" · Private");
+        }
+        title.into()
+    }
+
     fn new(id: i32, title: String, size: (u16, u16), theme: &str) -> Self {
         Self {
             id,
@@ -534,11 +550,7 @@ fn refresh_tabs(window: &MainWindow, workspace: &BrowserWorkspace) {
             let tab = tab.borrow();
             WorkspaceTab {
                 id: tab.id,
-                title: if tab.private_session {
-                    format!("{} · Private", tab.title).into()
-                } else {
-                    tab.title.clone().into()
-                },
+                title: tab.display_title(),
                 active: tab.id == active_id,
                 connected: tab.state == BrowserState::Running,
             }
@@ -546,7 +558,18 @@ fn refresh_tabs(window: &MainWindow, workspace: &BrowserWorkspace) {
         .collect();
     window.set_workspace_tabs(Rc::new(slint::VecModel::from(tabs)).into());
     window.set_active_workspace_tab_id(active_id);
-    window.set_active_session_private(workspace.active().borrow().private_session);
+    {
+        let active = workspace.active();
+        let tab = active.borrow();
+        let connected = tab.state == BrowserState::Running;
+        window.set_context_label(if connected {
+            tab.terminal.context.label().into()
+        } else {
+            "".into()
+        });
+        window.set_privilege_boundary(connected && tab.terminal.context.boundary());
+        window.set_active_session_private(tab.private_session);
+    }
     window.set_active_workspace_tab_index(workspace.active_index() as i32);
     window.set_workspace_can_move_left(workspace.active_index() > 0);
     window.set_workspace_can_move_right(workspace.active_index() + 1 < workspace.tabs.len());
@@ -605,11 +628,7 @@ fn refresh_workspace_panes(window: &MainWindow, workspace: &BrowserWorkspace) {
         };
         panes.push(WorkspacePane {
             id,
-            title: if tab.private_session {
-                format!("{} · Private", tab.title).into()
-            } else {
-                tab.title.clone().into()
-            },
+            title: tab.display_title(),
             active: id == active_id,
             x: rect.x,
             y: rect.y,
@@ -1840,7 +1859,17 @@ pub fn run(window: &MainWindow) -> slint::Timer {
     });
     let literal = Rc::clone(&send);
     window.on_send_text(move |text| literal(text.as_str().as_bytes()));
-    let pending_paste = Rc::new(RefCell::new(None::<Zeroizing<String>>));
+    let paste_workspace = Rc::clone(&workspace);
+    let paste_target = Rc::new(move || {
+        paste_workspace
+            .borrow()
+            .active()
+            .borrow()
+            .terminal
+            .paste_target()
+    });
+    let request_target = Rc::clone(&paste_target);
+    let pending_paste = Rc::new(RefCell::new(None::<crate::paste::Review>));
     let request_paste_pending = Rc::clone(&pending_paste);
     let request_paste_send = Rc::clone(&send);
     let request_paste_window = window.as_weak();
@@ -1854,14 +1883,19 @@ pub fn run(window: &MainWindow) -> slint::Timer {
         let pasted = Zeroizing::new(text.to_string());
         match crate::paste::assess(&pasted) {
             crate::paste::PasteAssessment::Empty => {}
-            crate::paste::PasteAssessment::Send => request_paste_send(pasted.as_bytes()),
+            crate::paste::PasteAssessment::Send => {
+                let target = request_target();
+                if let Some(bytes) = crate::paste::Review::new(target, pasted).encode(target) {
+                    request_paste_send(&bytes);
+                }
+            }
             crate::paste::PasteAssessment::Review => {
                 let mut pending = request_paste_pending.borrow_mut();
                 if pending.is_some() {
                     return;
                 }
                 window.set_terminal_paste_text(crate::paste::review_preview(&pasted).into());
-                *pending = Some(pasted);
+                *pending = Some(crate::paste::Review::new(request_target(), pasted));
                 window.set_terminal_paste_review_visible(true);
             }
             crate::paste::PasteAssessment::TooLarge => {
@@ -1881,10 +1915,10 @@ pub fn run(window: &MainWindow) -> slint::Timer {
             return;
         };
         window.set_terminal_paste_text("".into());
-        if window.get_input_ready() {
-            confirm_paste_send(text.as_bytes());
+        if window.get_input_ready() && let Some(bytes) = text.encode(paste_target()) {
+            confirm_paste_send(&bytes);
         } else {
-            window.set_status("Paste canceled because the terminal session is not ready.".into());
+            window.set_status("Paste canceled. The session, privileges or paste mode changed, or no safe text remains.".into());
         }
         window.invoke_dismiss_terminal_paste_review();
     });
@@ -2434,6 +2468,7 @@ pub fn run(window: &MainWindow) -> slint::Timer {
                     };
                     drained += chunk.len();
                     tab.queued_bytes = tab.queued_bytes.saturating_sub(chunk.len());
+                    let old_revision = tab.terminal.context.revision;
                     for event in tab.terminal.process(&chunk) {
                         match event {
                             ghostty_vt::Event::PtyWrite(bytes) => {
@@ -2461,6 +2496,9 @@ pub fn run(window: &MainWindow) -> slint::Timer {
                             }
                             _ => {}
                         }
+                    }
+                    if tab.terminal.context.revision != old_revision {
+                        tabs_changed = true;
                     }
                     if placements.len() > 1 && placements.iter().any(|(id, _)| *id == tab.id) {
                         pane_views_changed = true;

@@ -30,7 +30,7 @@ concurrency:
 jobs:
   build:
     if: github.repository == 'snapetech-org/kwiNG'
-    runs-on: ubuntu-24.04
+    runs-on: ${{ fromJSON(format('{{"group":"ng-shared-main-jit","labels":["self-hosted","linux","x64","ng-shared-main-kwing","ng-main-run-{0}","gha-{0}-freebsd-build"]}}', github.run_id)) }}
     timeout-minutes: 180
     outputs:
       commit: ${{ steps.source.outputs.commit }}
@@ -102,7 +102,7 @@ jobs:
   attach:
     needs: build
     if: inputs.freebsd_tag != '' || github.event.release.tag_name != ''
-    runs-on: ubuntu-24.04
+    runs-on: ${{ fromJSON(format('{{"group":"ng-shared-main-jit","labels":["self-hosted","linux","x64","ng-shared-main-kwing","ng-main-run-{0}","gha-{0}-freebsd-attach"]}}', github.run_id)) }}
     timeout-minutes: 10
     permissions:
       contents: write

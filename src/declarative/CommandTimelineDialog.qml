@@ -13,6 +13,7 @@ Controls.Dialog {
     objectName: "commandTimelineDialog"
     required property TabModel sessionModel
     property TerminalSession session: null
+    property string reviewedContext: ""
     property bool showHook: false
     readonly property string shellHook: dialog.sessionModel.commandTimelineHook(hookShell.currentValue ?? "bash")
     property var results: []
@@ -39,6 +40,7 @@ Controls.Dialog {
         }
     }
     onAboutToShow: {
+        reviewedContext = session?.contextRevision ?? "";
         selectedId = "";
         preview = null;
         message = "";
@@ -75,7 +77,7 @@ Controls.Dialog {
     contentItem: ColumnLayout {
         Controls.Label {
             Layout.fillWidth: true
-            text: KI18n.i18nc("@info", "Track results reported by shell integration (OSC 133 or OSC 633). Tracking begins at the next marked prompt; without shell marks, no command appears. Marks can be emitted by any terminal program; they are not verified process results. The timeline retains command text and output only when separately selected; both may contain secrets. Other active recordings can also preserve shell integration data.")
+            text: KI18n.i18nc("@info", "Track results reported by shell integration (OSC 133, 633 or 3008). Tracking begins at the next marked prompt or reported command. Any program can emit marks. Command text and output capture are separate options, and both may contain secrets. Other active recordings can also preserve shell integration data.")
             wrapMode: Text.WordWrap
         }
         Controls.Button {
@@ -241,7 +243,8 @@ Controls.Dialog {
                         width: ListView.view.width
                         highlighted: dialog.selectedId === modelData.id
                         Accessible.selected: highlighted
-                        text: modelData.label.length ? modelData.label : (modelData.commandCaptured && modelData.command.length ? modelData.command : modelData.created)
+                        text: (modelData.privilegeBoundary ? KI18n.i18nc("@info", "[Privilege change] ") : "")
+                            + (modelData.label.length ? modelData.label : (modelData.commandCaptured && modelData.command.length ? modelData.command : modelData.created))
                         Accessible.description: dialog.state(modelData) + " · " + Math.max(0, modelData.duration) + " ms"
                         contentItem: ColumnLayout {
                             Controls.Label { Layout.fillWidth: true; text: result.text; elide: Text.ElideRight; textFormat: Text.PlainText; font.bold: true }
@@ -319,6 +322,7 @@ Controls.Dialog {
                 Controls.Button {
                     text: KI18n.i18nc("@action:button", "Insert as unsubmitted draft")
                     enabled: !!dialog.selected?.commandCaptured && !!dialog.selected?.command.length
+                        && dialog.session?.contextRevision === dialog.reviewedContext && !dialog.session?.privilegeBoundary
                         && dialog.sessionModel.currentSession === dialog.session && !dialog.session?.readOnly && !dialog.session?.privatePane
                     onClicked: {
                         if (dialog.sessionModel.pasteDraft(dialog.sessionModel.currentPaneId(), dialog.selected.command))

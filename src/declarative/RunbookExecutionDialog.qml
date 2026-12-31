@@ -124,7 +124,7 @@ Controls.Dialog {
                 dialog.checkpoint = ({})
                 dialog.inputValues = ({}); dialog.inputSchema = ({})
                 if (directory) directory.clear()
-                if (dialog.visible) dialog.close()
+                if (dialog.visible && !runner.running) dialog.close()
             }
         }
     }

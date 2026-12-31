@@ -52,6 +52,7 @@ struct SixelPlacement {
 /// Per-session terminal state shared by the native and WebAssembly clients.
 /// All libghostty handles stay on the Slint event-loop thread.
 pub struct TerminalCore {
+    pub context: crate::terminal_context::Context,
     // Tracked references must be dropped before the terminal that owns them.
     sixel_placements: Vec<SixelPlacement>,
     sixel_decoder: SixelDecoder,
@@ -128,6 +129,7 @@ impl TerminalCore {
         let mouse_encoder =
             MouseEncoder::new().expect("libghostty-vt mouse encoder allocation failed");
         Self {
+            context: crate::terminal_context::Context::new(),
             sixel_placements: Vec::new(),
             sixel_decoder: SixelDecoder::new().expect("Sixel palette initialization failed"),
             sixel_input: SixelInputAdapter::default(),
@@ -169,7 +171,20 @@ impl TerminalCore {
         Ok(())
     }
 
+    pub fn paste_target(&self) -> crate::paste::Target {
+        crate::paste::Target {
+            revision: self.context.revision,
+            alternate_screen: self.is_alternate_screen(),
+            bracketed: self
+                .terminal
+                .mode(ghostty_vt::terminal::Mode::BRACKETED_PASTE)
+                .unwrap_or(false),
+            boundary: self.context.boundary(),
+        }
+    }
+
     pub fn process(&mut self, bytes: &[u8]) -> Vec<Event> {
+        self.context.feed(bytes);
         let mut events = Vec::new();
         for segment in self.sixel_input.feed(bytes) {
             match segment {

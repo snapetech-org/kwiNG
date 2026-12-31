@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
 
 #include "TabModel.h"
+#include "Elevation.h"
+#include <QSettings>
 #include "CommandTimeline.h"
 #include "WorkflowStore.h"
 #include "LocalFiles.h"
@@ -205,28 +207,30 @@ bool localShellRecipe(const TerminalSession &session, bool forLayout = false)
         && std::ranges::all_of(arguments, [](const QString &arg) { return interactiveOptions.contains(arg); });
 }
 
-QString groupInputBlocker(const TerminalSession &session)
+QString groupInputBlocker(const TerminalSession &session, bool allowPendingInput = false)
 {
+    if (session.privilegeBoundary() || !session.foregroundHelper().isEmpty())
+        return i18n("Privilege changes exclude this pane from group input.");
     if (!localShellRecipe(session)) return i18n("Requires an interactive local shell.");
     if (session.state() != Session::State::Running) return i18n("The shell is not running.");
     if (session.isReadOnly()) return i18n("This pane is read-only.");
     if (session.alternateScreen()) return i18n("Leave the full-screen program first.");
-    if (session.isBusy()) return i18n("Wait for the current command to finish.");
+    if (!allowPendingInput && session.isBusy()) return i18n("Wait for the current command to finish.");
     if (session.processId() <= 0 || (session.foregroundCommandId() >= 0 && session.foregroundCommandId() != session.processId()))
         return i18n("Cannot verify the foreground shell.");
     return {};
 }
 
-bool acceptsGroupInput(const TerminalSession &session)
+bool acceptsGroupInput(const TerminalSession &session, bool allowPendingInput = false)
 {
-    return groupInputBlocker(session).isEmpty();
+    return groupInputBlocker(session, allowPendingInput).isEmpty();
 }
 
 QString inputRevision(const TerminalSession &session)
 {
     const auto bytes = QJsonDocument(QJsonArray{session.id().toString(QUuid::WithoutBraces), QString::number(session.processId()),
                                                QString::number(session.foregroundCommandId()), session.workingDirectory(),
-                                               session.executable(), session.currentPresetName()}).toJson(QJsonDocument::Compact);
+                                               session.executable(), session.currentPresetName(), session.contextRevision()}).toJson(QJsonDocument::Compact);
     return revisionOf(bytes);
 }
 
@@ -570,6 +574,7 @@ std::unique_ptr<TerminalSession> makeSession(TerminalSettings *settings,
         }
     }
 
+    if (!request.elevationRequest.isEmpty()) session->markElevationRequest(request.elevationRequest);
     session->setHoldOpen(hold);
     if(sshReconnect)session->setSshReconnect(launch);
     if (startImmediately) {
@@ -957,6 +962,36 @@ bool TabModel::removeSshHost(const QString &name)
     return WorkflowStore::remove(WorkflowStore::Kind::Hosts, name);
 }
 
+QVariantMap TabModel::elevationSettings() const
+{
+    QSettings settings;
+    return {{QStringLiteral("provider"), settings.value(QStringLiteral("Elevation/provider"), QStringLiteral("auto"))},
+            {QStringLiteral("accent"), settings.value(QStringLiteral("Elevation/accent"), true)}};
+}
+
+QStringList TabModel::elevationCommand(const QString &provider, const QString &account, const QString &file) const
+{
+    return Elevation::command(provider, account, file);
+}
+
+bool TabModel::openElevation(const QString &provider, const QString &account, const QString &file,
+                             bool split, bool accent, const QStringList &reviewed)
+{
+    const auto command = elevationCommand(provider, account, file);
+    if (command.isEmpty() || command != reviewed || (split && !currentSession())) return false;
+    const QString title = i18n("Local %1 → %2", file.isEmpty() ? QFileInfo(command.first()).fileName() : QStringLiteral("sudoedit"), account);
+    const LaunchRequest request{.command = command, .directory = QDir::homePath(), .container = QString{}, .elevationRequest = title};
+    const auto preset = TerminalPresets::builtinPresetName();
+    const bool opened = split ? splitPane(currentSession(), Qt::RightEdge, request, preset)
+                              : launchTab(request, preset, false, title);
+    if (!opened) return false;
+    QSettings settings;
+    if (file.isEmpty()) settings.setValue(QStringLiteral("Elevation/provider"), provider);
+    settings.setValue(QStringLiteral("Elevation/accent"), accent);
+    for (const auto &pane : sessionSnapshot()) if (pane) pane->setElevationAccent(accent);
+    return true;
+}
+
 bool TabModel::launchReviewedProvider(const QStringList &args,const QString &title) { return launchProvider(args,title); }
 
 bool TabModel::launchProvider(QStringList command, const QString &title)
@@ -1176,7 +1211,8 @@ bool TabModel::pasteDraft(const QString &paneId, const QString &text)
 {
     auto *session = currentSession();
     if (!session || paneId != currentPaneId() || session->state() != Session::State::Running
-        || session->isReadOnly() || session->alternateScreen() || !validDraft(text) || text.isEmpty()) {
+        || session->isReadOnly() || session->alternateScreen() || session->privilegeBoundary()
+        || !session->foregroundHelper().isEmpty() || !validDraft(text) || text.isEmpty()) {
         return false;
     }
     // The draft dialog explicitly reviews all text and the pinned target.
@@ -1215,7 +1251,7 @@ QVariantMap TabModel::pasteToPanes(const QVariantList &recipients, const QString
         return QVariantMap{{QStringLiteral("accepted"), 0}, {QStringLiteral("failed"), 0}, {QStringLiteral("error"), message}};
     };
     if (recipients.isEmpty() || recipients.size() > 16 || text.isEmpty() || text.size() > 1024
-        || !WorkflowStore::validText(text) || text.contains(QLatin1Char('\n')) || text.contains(QLatin1Char('\t'))) {
+        || !WorkflowStore::validText(text) || text.contains(QLatin1Char('\r')) || text.contains(QLatin1Char('\n')) || text.contains(QLatin1Char('\t'))) {
         return failure(i18nc("@info", "Select up to 16 eligible panes and enter a single line of text without tabs."));
     }
     const auto sessions = sessionSnapshot();
@@ -1234,8 +1270,11 @@ QVariantMap TabModel::pasteToPanes(const QVariantList &recipients, const QString
     // All targets have passed preflight. PTY writes are not transactional:
     // report rejections individually and never send an implicit newline.
     int accepted = 0;
-    for (const auto &target : targets) {
-        if (target && acceptsGroupInput(*target) && target->pasteApprovedText(text)) {
+    for (qsizetype i = 0; i < targets.size(); ++i) {
+        const auto &target = targets.at(i);
+        if (!target || !acceptsGroupInput(*target)
+            || inputRevision(*target) != recipients.at(i).toMap().value(QStringLiteral("revision")).toString()) break;
+        if (target->pasteApprovedText(text)) {
             ++accepted;
         }
     }
@@ -1293,7 +1332,10 @@ QVariantMap TabModel::submitToPanes(const QVariantList &recipients, const QStrin
             ++failed;
             continue;
         }
-        if (!target->sendInput(QStringLiteral("\r"))) {
+        // The accepted paste itself marks process metadata busy before Enter is sent.
+        // Permit that expected state while retaining the identity and context checks.
+        if (!target || !acceptsGroupInput(*target, true) || inputRevision(*target) != revisions.at(i)
+            || !target->sendInput(QStringLiteral("\r"))) {
             ++failed;
             ++partial;
             continue;

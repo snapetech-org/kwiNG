@@ -18,6 +18,7 @@ Controls.Dialog {
     property string snippetQuery: ""
     property var selectedSnippetGroup: null
     property string targetId: ""
+    property string reviewedContext: ""
     property string targetLabel: ""
     property string message: ""
     property bool deleting: false
@@ -35,6 +36,8 @@ Controls.Dialog {
     readonly property bool reviewed: filling && expansion.valid && (!templateInfo.hasSecret || revealSecret)
     readonly property string finalText: filling ? (reviewed ? expansion.text : "") : editor.text
     readonly property bool canPaste: validDraft && (filling ? reviewed : !unresolved) && finalText.length > 0
+        && sessionModel.currentSession?.contextRevision === reviewedContext
+        && !sessionModel.currentSession?.privilegeBoundary
         && targetId.length > 0 && sessionModel.currentPaneId() === targetId
     readonly property var snippetGroups: {
         const groups = Array.from(new Set(records.map(record => (record.group || "").trim()))).sort((a, b) => a.localeCompare(b));
@@ -189,6 +192,7 @@ Controls.Dialog {
 
     onAboutToShow: {
         targetId = sessionModel.currentPaneId();
+        reviewedContext = sessionModel.currentSession?.contextRevision ?? "";
         const target = sessionModel.paneEntries().find(entry => entry.id === targetId);
         targetLabel = target ? target.label + " · " + target.context : "";
         refresh();
@@ -322,6 +326,7 @@ Controls.Dialog {
         sessionModel: dialog.sessionModel
         onDraftRequested: text => review.before(dialog.draftDirty, () => {
             dialog.targetId = dialog.sessionModel.currentPaneId()
+            dialog.reviewedContext = dialog.sessionModel.currentSession?.contextRevision ?? ""
             const target = dialog.sessionModel.paneEntries().find(entry => entry.id === dialog.targetId)
             dialog.targetLabel = target ? target.label + " · " + target.context : ""
             dialog.literalBraces = false
@@ -369,6 +374,8 @@ Controls.Dialog {
         readonly property bool graphEnabled: steps.length > 0 && !!steps[0].id
         property string status: ""
         readonly property bool eligible: dialog.sessionModel.currentPaneId() === dialog.targetId
+            && dialog.sessionModel.currentSession?.contextRevision === dialog.reviewedContext
+            && !dialog.sessionModel.currentSession?.privilegeBoundary
             && !!dialog.sessionModel.currentSession && !dialog.sessionModel.currentSession.privatePane
         function refresh(): void {
             recipes = eligible ? dialog.sessionModel.macroRecipes() : [];
@@ -775,6 +782,13 @@ Controls.Dialog {
             elide: Text.ElideRight
             Accessible.description: dialog.targetLabel
         }
+        Controls.Label {
+            Layout.fillWidth: true
+            visible: !!dialog.sessionModel.currentSession?.privilegeBoundary
+                || dialog.sessionModel.currentSession?.contextRevision !== dialog.reviewedContext
+            wrapMode: Text.Wrap
+            text: KI18n.i18nc("@info", "Draft insertion is paused. Reopen the draft in a pane with an unchanged, unprivileged context.")
+        }
 
         RowLayout {
             Layout.fillWidth: true
@@ -846,7 +860,7 @@ Controls.Dialog {
             }
             Controls.Button {
                 text: KI18n.i18nc("@action:button","Run macros…")
-                enabled: !!dialog.sessionModel.currentSession && !dialog.sessionModel.currentSession.privatePane && !dialog.sessionModel.currentSession.alternateScreen
+                enabled: !!dialog.sessionModel.currentSession && !dialog.sessionModel.currentSession.privatePane && !dialog.sessionModel.currentSession.alternateScreen && !dialog.sessionModel.currentSession.privilegeBoundary
                 onClicked: execution.open()
             }
             Controls.Button {

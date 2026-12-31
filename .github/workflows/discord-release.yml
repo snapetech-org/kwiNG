@@ -33,7 +33,7 @@ concurrency:
 jobs:
   announce:
     if: github.repository == 'snapetech-org/kwiNG' && (github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main')
-    runs-on: ubuntu-24.04
+    runs-on: ${{ fromJSON(format('{{"group":"ng-shared-main-jit","labels":["self-hosted","linux","x64","ng-shared-main-kwing","ng-main-run-{0}","gha-{0}-announce"]}}', github.run_id)) }}
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4

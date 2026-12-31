@@ -66,7 +66,7 @@ Kirigami.AbstractApplicationWindow {
     property bool focusMode: false
     property bool gettingStartedHintEligible: false
     property string pendingRecovery: ""
-    readonly property bool terminalActionsEnabled: root.terminal !== null && !root.desktopIntegration.windowBlocked && !reviewLoader.showing && !closeLoader.showing && !pasteLoader.showing && !clipboardHistoryLoader.showing && !renameLoader.showing && !tabColorLoader.item?.visible && !chooserLoader.showing && !quickSelectLoader.showing && !quickSelectFileLoader.showing && !actionPickerLoader.showing && !panePickerLoader.showing && !detailsDialog.showing && !draftDialog.showing && !sshDialog.showing && !workspacesDialog.showing && !paneHistoryDialog.showing && !groupInputDialog.showing && !redactedOutputDialog.showing && !consoleToolsDialog.showing && !recordingDialog.showing && !marksDialog.showing && !localFilesDialog.showing && !outputWatchesDialog.showing && !workflowTransferDialog.showing && !localSystemDialog.showing && !workflowHelpDialog.showing && !gettingStartedDialog.showing && !tabOrganizer.showing && !managedTunnelDialog.showing && !remoteFilesDialog.showing && !commandTimelineDialog.showing && !attentionHistoryDialog.showing && !remoteSystemDialog.showing && !sshAgentDialog.showing && !credentialVaultDialog.showing && !teamTransferDialog.showing && !projectToolsDialog.showing && !sessionShareDialog.showing && !root.saveDialog?.visible && !layoutErrorLoader.showing && !settingsView.configViewItem
+    readonly property bool terminalActionsEnabled: root.terminal !== null && !root.desktopIntegration.windowBlocked && !elevationDialog.visible && !reviewLoader.showing && !closeLoader.showing && !pasteLoader.showing && !clipboardHistoryLoader.showing && !renameLoader.showing && !tabColorLoader.item?.visible && !chooserLoader.showing && !quickSelectLoader.showing && !quickSelectFileLoader.showing && !actionPickerLoader.showing && !panePickerLoader.showing && !detailsDialog.showing && !draftDialog.showing && !sshDialog.showing && !workspacesDialog.showing && !paneHistoryDialog.showing && !groupInputDialog.showing && !redactedOutputDialog.showing && !consoleToolsDialog.showing && !recordingDialog.showing && !marksDialog.showing && !localFilesDialog.showing && !outputWatchesDialog.showing && !workflowTransferDialog.showing && !localSystemDialog.showing && !workflowHelpDialog.showing && !gettingStartedDialog.showing && !tabOrganizer.showing && !managedTunnelDialog.showing && !remoteFilesDialog.showing && !commandTimelineDialog.showing && !attentionHistoryDialog.showing && !remoteSystemDialog.showing && !sshAgentDialog.showing && !credentialVaultDialog.showing && !teamTransferDialog.showing && !projectToolsDialog.showing && !sessionShareDialog.showing && !root.saveDialog?.visible && !layoutErrorLoader.showing && !settingsView.configViewItem
     readonly property bool historyScrollActionsEnabled: root.terminalActionsEnabled && root.currentSession && root.terminal.activeFocus && !root.currentSession.alternateScreen && !root.terminal.keyboardSelectionMode
     readonly property bool tabBarVisible: !root.focusMode && (!root.appSettings.autoHideTabBar || root.sessionModel.count > 1)
     readonly property bool tabsOnLeft: root.appSettings.tabBarPosition === AppSettings.Left
@@ -486,7 +486,7 @@ Kirigami.AbstractApplicationWindow {
     property bool clipboardHistoryEnabled: false
 
     function rememberClipboardHistory(text: string): void {
-        if (!clipboardHistoryEnabled || root.currentSession?.privatePane || text.length === 0 || text.length > 32768)
+        if (!clipboardHistoryEnabled || !root.currentSession || root.currentSession.privilegeBoundary || root.currentSession.privatePane || text.length === 0 || text.length > 32768)
             return;
 
         const entries = root.clipboardHistory.filter(entry => entry !== text);
@@ -506,6 +506,8 @@ Kirigami.AbstractApplicationWindow {
     }
 
     function showClipboardHistory(): void {
+        if (root.currentSession?.privilegeBoundary)
+            return;
         if (!root.currentSession || root.currentSession.privatePane) {
             root.clearClipboardHistory(true);
             return;
@@ -513,6 +515,7 @@ Kirigami.AbstractApplicationWindow {
 
         const dialog = clipboardHistoryLoader.load() as ClipboardHistoryDialog;
         dialog.targetSession = root.currentSession;
+        dialog.reviewedContext = root.currentSession.contextRevision;
         dialog.entries = root.clipboardHistory.slice();
         dialog.open();
     }
@@ -533,7 +536,7 @@ Kirigami.AbstractApplicationWindow {
         const targetSession = dialog.targetSession;
         dialog.close();
 
-        if (targetSession !== root.currentSession || targetSession?.privatePane || targetSession?.readOnly) {
+        if (!targetSession || targetSession !== root.currentSession || targetSession.contextRevision !== dialog.reviewedContext || targetSession.privilegeBoundary || targetSession.privatePane || targetSession?.readOnly) {
             root.showPassiveNotification(KI18n.i18nc("@info", "The target pane changed or cannot accept paste."));
             return;
         }
@@ -551,6 +554,8 @@ Kirigami.AbstractApplicationWindow {
         if (action === root.windowActions?.defaultFontSizeAction || action === root.windowActions?.saveFontSizeAction || action === root.windowActions?.resetZoomAction)
             return KI18n.i18nc("@info:keywords", "appearance terminal text font size points zoom default new windows tabs panes");
         if (action === root.windowActions?.settingsAction) return KI18n.i18nc("@info:keywords", "preferences appearance behavior default window size rows columns grid font");
+        if (action === root.windowActions?.elevatedTabAction || action === root.windowActions?.elevatedSplitAction || action === root.windowActions?.protectedEditAction)
+            return KI18n.i18nc("@info:keywords", "sudo run0 doas sudoedit root administrator local run as another user")
         if (action === root.windowActions?.commandTimelineAction) return KI18n.i18nc("@info:keywords", "command shell result exit runtime failure timeline OSC history");
         if (action === root.windowActions?.attentionHistoryAction) return KI18n.i18nc("@info:keywords", "attention alerts notifications bell activity silence output watch process exit history");
         if (action === root.windowActions?.saveOutputAction || action === root.windowActions?.saveSelectedOutputAction || action === root.windowActions?.saveRedactedOutputAction || action === root.windowActions?.printSelectionAction) return KI18n.i18nc("@info:keywords", "save export redact sensitive literal output selected text transcript JSONL timestamp");
@@ -816,7 +821,7 @@ Kirigami.AbstractApplicationWindow {
         const dialog = actionPickerLoader.load() as ActionPicker;
         const bindings = root.windowManager.appliedShortcutNames();
         const groups = [
-            [KI18n.i18nc("@title:group", "Window and tabs"), [root.windowActions?.newWindowAction, root.windowActions?.quickTerminalAction, root.windowActions?.newTabAction, root.windowActions?.duplicateTabAction, root.windowActions?.closeTabAction, root.windowActions?.focusTabBarAction, root.windowActions?.focusToolbarAction,
+            [KI18n.i18nc("@title:group", "Window and tabs"), [root.windowActions?.newWindowAction, root.windowActions?.quickTerminalAction, root.windowActions?.newTabAction, root.windowActions?.elevatedTabAction, root.windowActions?.elevatedSplitAction, root.windowActions?.protectedEditAction, root.windowActions?.duplicateTabAction, root.windowActions?.closeTabAction, root.windowActions?.focusTabBarAction, root.windowActions?.focusToolbarAction,
                 root.windowActions?.renameTabAction, root.windowActions?.tabOptionsAction, root.windowActions?.tabBarOptionsAction, root.windowActions?.organizeTabsAction, root.windowActions?.nextTabAction, root.windowActions?.previousTabAction, root.windowActions?.lastUsedTabAction, root.windowActions?.lastUsedTabReverseAction, root.windowActions?.workspacesAction, root.windowActions?.previousWorkspaceAction, root.windowActions?.moveTabLeftAction,
                 root.windowActions?.moveTabRightAction, root.windowActions?.detachTabAction, root.windowActions?.searchTabsAction, root.windowActions?.searchPanesAction, root.windowActions?.fullscreenAction,
                 root.windowActions?.autoHideTabBarAction, root.windowActions?.focusModeAction].concat(root.windowActions?.numberedTabActions ?? [])],
@@ -1080,6 +1085,17 @@ Kirigami.AbstractApplicationWindow {
     Connections {
         target: root.currentSession
 
+        function onPrivilegeChanged(): void {
+            const pending = pasteLoader.dialog as PasteDialog;
+            if (pending?.visible && pending.reviewedContext !== root.currentSession?.contextRevision) {
+                pending.reject();
+                root.showPassiveNotification(KI18n.i18nc("@info", "Paste canceled because the terminal context changed."));
+            }
+            const history = clipboardHistoryLoader.dialog as ClipboardHistoryDialog;
+            if (history?.visible && history.reviewedContext !== root.currentSession?.contextRevision)
+                history.reject();
+        }
+
         function onPrivatePaneChanged(): void {
             if (root.currentSession?.privatePane)
                 root.clearClipboardHistory(true);
@@ -1094,7 +1110,8 @@ Kirigami.AbstractApplicationWindow {
         }
 
         function onPasteAccepted(text: string): void {
-            root.rememberClipboardHistory(text);
+            if (root.currentSession?.mayRememberPaste())
+                root.rememberClipboardHistory(text);
         }
     }
 
@@ -1725,6 +1742,9 @@ Kirigami.AbstractApplicationWindow {
         title: KI18n.i18nc("@title:menu", "File")
 
         Controls.MenuItem { action: root.windowActions?.newTabAction ?? null }
+        Controls.MenuItem { action: root.windowActions?.elevatedTabAction ?? null }
+        Controls.MenuItem { action: root.windowActions?.elevatedSplitAction ?? null }
+        Controls.MenuItem { action: root.windowActions?.protectedEditAction ?? null }
         NewTabPresetMenu {}
         Controls.MenuItem { action: root.windowActions?.newWindowAction ?? null }
         Controls.MenuItem { action: root.windowActions?.quickTerminalAction ?? null }
@@ -1950,6 +1970,9 @@ Kirigami.AbstractApplicationWindow {
             Platform.Menu {
                 title: KI18n.i18nc("@title:menu", "File")
                 NativeMenuItem { action: root.windowActions?.newTabAction ?? null }
+                NativeMenuItem { action: root.windowActions?.elevatedTabAction ?? null }
+                NativeMenuItem { action: root.windowActions?.elevatedSplitAction ?? null }
+                NativeMenuItem { action: root.windowActions?.protectedEditAction ?? null }
                 Platform.Menu {
                     id: nativePresetsMenu
 
@@ -2740,6 +2763,8 @@ Kirigami.AbstractApplicationWindow {
                     const pasteDialog = pasteLoader.load() as PasteDialog;
                     if (pasteDialog.visible || origin !== root.currentSession) return;
                     pasteDialog.targetSession = origin;
+                    pasteDialog.reviewedContext = origin.contextRevision;
+                    pasteDialog.reviewedMode = origin.pasteContext();
                     pasteDialog.pasteContent = text;
                     pasteDialog.open();
                 }
@@ -3110,11 +3135,102 @@ Kirigami.AbstractApplicationWindow {
         sourceComponent: ClipboardHistoryDialog {}
     }
 
+    function reviewElevation(mode: int): void {
+        const preferences = root.sessionModel.elevationSettings();
+        elevationDialog.mode = mode;
+        elevationDialog.origin = root.currentSession;
+        elevationDialog.revision = root.currentSession?.contextRevision ?? "";
+        elevationUser.text = "root";
+        protectedFile.clear();
+        elevationProvider.currentIndex = Math.max(0, elevationProvider.model.indexOf(preferences.provider));
+        elevationAccent.checked = preferences.accent;
+        elevationDialog.open();
+    }
+
+    Controls.Dialog {
+        id: elevationDialog
+        parent: Controls.Overlay.overlay
+        anchors.centerIn: parent
+        modal: true
+        width: Math.min(parent.width - 24, Kirigami.Units.gridUnit * 31)
+        property int mode: 0
+        property TerminalSession origin: null
+        property string revision
+        readonly property bool editing: mode === 2
+        readonly property string file: editing ? protectedFile.text : ""
+        readonly property var argv: editing && !file.length ? []
+            : root.sessionModel.elevationCommand(elevationProvider.currentText, elevationUser.text, file)
+        title: editing ? KI18n.i18nc("@title:window", "Edit Protected File")
+            : mode === 1 ? KI18n.i18nc("@title:window", "New Elevated Split") : KI18n.i18nc("@title:window", "New Elevated Tab")
+        contentItem: ColumnLayout {
+            Controls.Label {
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                text: KI18n.i18nc("@info", "Open a private session on this computer. Authentication and access are controlled by the system, even if the current pane is remote.")
+            }
+            Controls.ComboBox {
+                id: elevationProvider
+                visible: !elevationDialog.editing
+                model: ["auto", "run0", "sudo", "doas"]
+                Accessible.name: KI18n.i18nc("@label", "Preferred local elevation provider")
+                Layout.fillWidth: true
+            }
+            Controls.TextField {
+                id: elevationUser
+                placeholderText: KI18n.i18nc("@label", "Target account")
+                Accessible.name: placeholderText
+                Layout.fillWidth: true
+                maximumLength: 64
+            }
+            Controls.TextField {
+                id: protectedFile
+                visible: elevationDialog.editing
+                placeholderText: KI18n.i18nc("@label", "Absolute local file path for sudoedit")
+                Accessible.name: placeholderText
+                Layout.fillWidth: true
+                maximumLength: 4096
+            }
+            Controls.CheckBox {
+                id: elevationAccent
+                text: KI18n.i18nc("@option:check", "Highlight privilege changes with an accent border")
+            }
+            Controls.Label {
+                Layout.fillWidth: true
+                wrapMode: Text.WrapAnywhere
+                textFormat: Text.PlainText
+                text: elevationDialog.argv.length ? JSON.stringify(elevationDialog.argv)
+                    : KI18n.i18nc("@info", "Check the account and path, or choose an installed provider.")
+            }
+        }
+        footer: Controls.DialogButtonBox {
+            standardButtons: Controls.DialogButtonBox.Cancel
+            Controls.Button {
+                text: KI18n.i18nc("@action:button", "Open Locally")
+                enabled: elevationDialog.argv.length > 0 && elevationDialog.origin === root.currentSession
+                    && elevationDialog.revision === (root.currentSession?.contextRevision ?? "")
+                Controls.DialogButtonBox.buttonRole: Controls.DialogButtonBox.AcceptRole
+            }
+        }
+        onOpened: elevationUser.forceActiveFocus()
+        onAccepted: {
+            if (origin !== root.currentSession || revision !== (root.currentSession?.contextRevision ?? "")
+                    || !root.sessionModel.openElevation(elevationProvider.currentText, elevationUser.text, file, mode === 1, elevationAccent.checked, argv))
+                root.showPassiveNotification(KI18n.i18nc("@info", "The target or provider changed. Review the local request again."));
+        }
+        onClosed: {
+            protectedFile.clear();
+            elevationUser.clear();
+            root.focusTerminal();
+        }
+    }
+
     component PasteDialog: Kirigami.PromptDialog {
         id: pasteDialog
 
         objectName: "pasteConfirmation"
 
+        property string reviewedContext
+        property string reviewedMode
         property string pasteContent
         property int page: 0
         property bool stripEnding: false
@@ -3147,13 +3263,14 @@ Kirigami.AbstractApplicationWindow {
                 text: KI18n.i18nc("@action:button", "Paste")
                 icon.name: "edit-paste"
 
-                enabled: pasteDialog.approved.length > 0 && !!pasteDialog.targetSession && !pasteDialog.targetSession.readOnly
+                enabled: pasteDialog.approved.length > 0 && pasteDialog.targetSession?.contextRevision === pasteDialog.reviewedContext && !!pasteDialog.targetSession && !pasteDialog.targetSession.readOnly
                 onTriggered: pasteDialog.accept()
             }
 
             leadingComponent: Controls.CheckBox {
                 objectName: "pasteDoNotAskAgain"
                 text: KI18n.i18nc("@option:check", "Do not ask again")
+                visible: !pasteDialog.targetSession?.privilegeBoundary
                 enabled: !root.appSettings.isConfirmMultilinePasteImmutable
                 checked: pasteDialog.doNotAskAgain
 
@@ -3168,7 +3285,8 @@ Kirigami.AbstractApplicationWindow {
             Controls.Label {
                 Layout.fillWidth: true
                 textFormat: Text.PlainText
-                text: KI18n.i18nc("@info", "Pasting into “%1” may run commands.", TextFormatting.escapeBidiControls(pasteDialog.targetSession?.title ?? ""))
+                text: (pasteDialog.targetSession?.privilegeBoundary ? pasteDialog.targetSession.privilegeLabel + " · " : "")
+                        + KI18n.i18nc("@info", "Pasting into “%1” may run commands.", TextFormatting.escapeBidiControls(pasteDialog.targetSession?.title ?? ""))
                     + " " + KI18n.i18ncp("@info", "%1 line.", "%1 lines.", pasteDialog.lineCount)
                 maximumLineCount: 3
                 elide: Text.ElideMiddle
@@ -3240,7 +3358,10 @@ Kirigami.AbstractApplicationWindow {
         onOpened: pasteDialogFooter.focusCancel()
         onClosed: root.focusTerminal()
         onAccepted: {
-            if (targetSession && root.terminal && targetSession === root.terminal.session) {
+            if (!targetSession || !root.terminal || targetSession !== root.terminal.session
+                    || targetSession.contextRevision !== reviewedContext || targetSession.pasteContext() !== reviewedMode) {
+                root.showPassiveNotification(KI18n.i18nc("@info", "Paste canceled because the terminal context changed."));
+            } else {
                 if (!approved.length || !targetSession.pasteApprovedText(approved)) {
                     root.showPassiveNotification(KI18n.i18nc("@info", "Paste failed. Check that the terminal is connected and writable."));
                 } else {
@@ -3285,6 +3406,7 @@ Kirigami.AbstractApplicationWindow {
 
     component ClipboardHistoryDialog: KirigamiDialogs.SearchDialog {
         id: clipboardHistoryDialog
+        property string reviewedContext
 
         objectName: "clipboardHistoryDialog"
         property var entries: []

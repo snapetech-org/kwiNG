@@ -2,8 +2,9 @@
 The native desktop preset builds the actual Qt/Kirigami app with ConPTY on
 Windows and POSIX PTYs on macOS, not a CLI surrogate. The standalone
 `native-pty.yml` CI workflow independently tests native transport and the OS
-credential provider. The native installer workflow requires approved existing
-SDK-capable runners; it will not provision a new paid runner.
+credential provider. The native installer workflow requests private one-job
+JIT runners on `main`. Workflow or native packaging changes build and qualify
+unsigned installers; a main-branch dispatch can request signed output.
 
 ## SDK and runner preflight
 Prepare native Qt 6.11+, KF6 6.29+, Kirigami Addons 1.11+,
@@ -12,10 +13,14 @@ Ninja and a C++23 compiler from audited/redistributable packages (e.g. an
 organization-managed KDE Craft SDK). Use a consistent architecture and
 compiler ABI, including Ghostty and all Qt/KDE dependencies; populate the
 specified SDK prefix with their CMake files, libraries, QML modules and
-runtime plugins. The Windows runner needs an activated Visual Studio x64
+runtime plugins. Make the approved SDK available to the private JIT guest and
+set `KWI_NATIVE_SDK_PREFIX` in that guest's environment. Keep the Windows x64
+route in the `packer-windows` group and the macOS ARM64 route in
+`private-apple-builds`; do not register a persistent runner for this workflow.
+The Windows runner needs an activated Visual Studio x64
 developer environment, Inno Setup (`KWI_ISCC` absolute compiler path), ECM native icon tool (png2ico), SDK
 SignTool (`KWI_SIGNTOOL` absolute path). macOS needs Xcode command line tools
-and matching architecture SDK. Set `KWI_NATIVE_SDK_PREFIX` on each runner.
+and matching architecture SDK.
 Use the [KDE Craft Windows setup guide](https://develop.kde.org/docs/getting-started/building/craft/craft-windows/)
 and [Craft project](https://github.com/KDE/craft) as the dependency manager
 where supported. Confirm actual Qt/KF/Kirigami versions against the project's

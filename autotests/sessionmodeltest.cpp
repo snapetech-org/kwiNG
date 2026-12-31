@@ -111,6 +111,7 @@ private Q_SLOTS:
     void workspaceReviewAndRestore();
     void workspaceCrashRecovery();
     void crossPaneSearchAndOneShotWatch();
+    void privilegeInputPolicy();
     void groupInputPreflight();
     void groupInputSubmit();
     void recordingPrivacyAndReplay();
@@ -1157,6 +1158,37 @@ void TabModelTest::marksAndExitWatch()
     QVERIFY(session->attention());
     QCOMPARE(notice.size(), 1);
     QCOMPARE(model.currentSession(), session);
+}
+
+void TabModelTest::privilegeInputPolicy()
+{
+    TerminalSettings settings;
+    settings.setDefaultPreset(m_shellPreset);
+    TerminalPresets presets{&settings};
+    TabModel model{&settings, &presets};
+    QVERIFY(model.launchTab({.directory = QDir::tempPath()}));
+    auto *session = model.currentSession();
+    QTRY_COMPARE(session->state(), Session::State::Running);
+    QTRY_VERIFY(!model.inputRecipients().isEmpty() && model.inputRecipients().first().toMap().value(QStringLiteral("eligible")).toBool());
+    const auto recipient = model.inputRecipients().first();
+    const auto revision = session->contextRevision();
+    const auto draft = QStringLiteral("echo test");
+    session->feed("\x1b]3008;start=host;type=remote;targethost=lab\a\x1b]3008;start=admin;type=elevate\a");
+    QVERIFY(session->privilegeBoundary());
+    QVERIFY(session->privilegeLabel().contains(QStringLiteral("lab")));
+    QVERIFY(!session->mayRememberPaste());
+    QVERIFY(!model.inputRecipients().first().toMap().value(QStringLiteral("eligible")).toBool());
+    QVERIFY(!model.pasteDraft(model.currentPaneId(), draft));
+    QVERIFY(!model.submitToPanes({recipient}, draft).value(QStringLiteral("error")).toString().isEmpty());
+    session->feed("\x1b]3008;end=host\a");
+    QVERIFY(!session->privilegeBoundary());
+    QVERIFY(session->contextRevision() != revision);
+    SessionShare share;
+    QVERIFY(share.host(&model, false, true));
+    session->feed("\x1b]3008;start=brief;type=elevate\a\x1b]3008;end=brief\a");
+    QVERIFY(!share.hosting());
+    QVERIFY(!session->privilegeBoundary());
+    QVERIFY(!model.pasteToPanes({recipient}, draft).value(QStringLiteral("error")).toString().isEmpty());
 }
 
 void TabModelTest::groupInputPreflight()

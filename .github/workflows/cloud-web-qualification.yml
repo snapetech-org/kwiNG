@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: CC0-1.0
+# ng-runner-policy: private-jit-only-v1
 name: Optional embedded cloud console
 on:
   push:
@@ -17,13 +18,13 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: check-cloud-web-qualification-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'pull_request_target' || (github.event_name == 'push' && github.ref_type == 'branch') }}
+  group: check-cloud-web-qualification-${{ github.event_name }}-${{ github.ref }}-${{ github.run_id }}
+  cancel-in-progress: false
 
 jobs:
   build-and-policy:
     timeout-minutes: 120
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(format('{{"group":"ng-shared-main-jit","labels":["self-hosted","linux","x64","ng-shared-main-kwing","ng-main-run-{0}","gha-{0}-build-and-policy"]}}', github.run_id)) }}
     container: archlinux:base-devel
     steps:
       - name: Install optional WebEngine SDK and desktop dependencies

@@ -146,6 +146,10 @@ public:
     [[nodiscard]] Q_INVOKABLE QVariantMap searchPaneHistory(const QString &query, bool matchCase, bool wholeWord);
     [[nodiscard]] QList<QPointer<TerminalSession>> sessionSnapshot() const;
 
+    Q_INVOKABLE QVariantMap elevationSettings() const;
+    Q_INVOKABLE QStringList elevationCommand(const QString &provider, const QString &account, const QString &file) const;
+    Q_INVOKABLE bool openElevation(const QString &provider, const QString &account, const QString &file,
+                                   bool split, bool accent, const QStringList &reviewed);
     bool launchReviewedProvider(const QStringList &args,const QString &title);
     bool launchTab(const LaunchRequest &request,
                    const QString &presetName = {},

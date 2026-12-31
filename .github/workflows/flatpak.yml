@@ -16,8 +16,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: check-flatpak-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || 'automatic' }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'pull_request_target' || (github.event_name == 'push' && github.ref_type == 'branch') }}
+  group: check-flatpak-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}-${{ github.run_id }}
+  cancel-in-progress: false
 
 jobs:
   bundle:
@@ -26,12 +26,12 @@ jobs:
       matrix:
         include:
           - arch: x86_64
-            runner: ubuntu-24.04
+            runner_arch: x64
           - arch: aarch64
-            runner: ubuntu-24.04-arm
+            runner_arch: arm64
       fail-fast: false
     timeout-minutes: 60
-    runs-on: ${{ matrix.runner }}
+    runs-on: ${{ fromJSON(format('{{"group":"ng-shared-main-jit","labels":["self-hosted","linux","{0}","ng-shared-main-kwing","ng-main-run-{1}","gha-{1}-{2}-bundle"]}}', matrix.runner_arch, github.run_id, strategy.job-index)) }}
     container:
       image: ghcr.io/flathub-infra/flatpak-github-actions:kde-6.11
       options: --privileged

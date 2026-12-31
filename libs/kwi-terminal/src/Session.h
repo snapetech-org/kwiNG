@@ -419,6 +419,9 @@ public:
     [[nodiscard]] qint64 processId() const;
     [[nodiscard]] qint64 foregroundCommandId() const;
     [[nodiscard]] QString foregroundCommandName() const;
+    [[nodiscard]] QString foregroundHelper() const;
+    [[nodiscard]] bool safeForPasteHistory() const;
+    Q_INVOKABLE QString pasteContext() const;
     [[nodiscard]] bool isBusy() const;
     /*!
      * \qmlmethod void Session::refreshProcessInfo()

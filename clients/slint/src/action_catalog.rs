@@ -184,6 +184,27 @@ const ACTIONS: &[ActionDefinition] = &[
         search_terms: "forget remove erase identity auth",
     },
     ActionDefinition {
+        id: "workspace.elevate.tab",
+        label: "New elevated tab",
+        description: "Review the provider and account before opening a private local session.",
+        shortcut: "",
+        search_terms: "sudo run0 doas sudoedit root administrator run as user",
+    },
+    ActionDefinition {
+        id: "workspace.elevate.split",
+        label: "New elevated split",
+        description: "Review the provider and account before opening a private local session.",
+        shortcut: "",
+        search_terms: "sudo run0 doas sudoedit root administrator run as user",
+    },
+    ActionDefinition {
+        id: "workspace.elevate.edit",
+        label: "Edit protected file",
+        description: "Review the provider and account before opening a private local session.",
+        shortcut: "",
+        search_terms: "sudo run0 doas sudoedit root administrator run as user",
+    },
+    ActionDefinition {
         id: "workspace.tab.new",
         label: "Open a new terminal tab",
         description: "Create an independent terminal session tab.",
@@ -341,6 +362,7 @@ struct ActionContext {
     search_query_empty: bool,
     connecting: bool,
     local_supported: bool,
+    elevation_supported: bool,
     ssh_supported: bool,
     gateway_supported: bool,
     remote_files_supported: bool,
@@ -370,6 +392,7 @@ impl ActionContext {
             search_open: window.get_search_visible(),
             search_query_empty: search_query_empty(window.get_search_query().as_str()),
             connecting: window.get_connecting(),
+            elevation_supported: window.get_elevation_supported(),
             local_supported: window.get_local_supported(),
             ssh_supported: window.get_ssh_supported(),
             gateway_supported: window.get_gateway_supported(),
@@ -552,6 +575,23 @@ impl ActionContext {
                     ""
                 },
             ),
+            "workspace.elevate.tab" | "workspace.elevate.split" | "workspace.elevate.edit" => {
+                let available = self.elevation_supported
+                    && !self.connecting
+                    && (id != "workspace.elevate.split" || self.workspace_can_split);
+                (
+                    available,
+                    if available {
+                        ""
+                    } else if !self.elevation_supported {
+                        "Requires a local Unix desktop."
+                    } else if self.connecting {
+                        "Wait for the connection to finish."
+                    } else {
+                        "The pane limit has been reached."
+                    },
+                )
+            }
             "workspace.tab.new" | "workspace.tab.close" => (
                 self.workspace_tabs_supported && !self.connecting,
                 if !self.workspace_tabs_supported {
@@ -738,6 +778,37 @@ mod tests {
             search_with_context("named settings profile", ActionContext::default());
         assert_eq!(named_settings.len(), 1);
         assert_eq!(named_settings[0].id.as_str(), "appearance.settings");
+    }
+
+    #[test]
+    fn elevation_requires_a_supported_idle_desktop_and_split_capacity() {
+        let unsupported = search_with_context("run0", ActionContext::default());
+        assert_eq!(unsupported.len(), 3);
+        assert!(unsupported.iter().all(|action| !action.enabled));
+        let desktop = ActionContext {
+            elevation_supported: true,
+            ..Default::default()
+        };
+        assert!(desktop.availability("workspace.elevate.tab").0);
+        assert!(desktop.availability("workspace.elevate.edit").0);
+        assert!(!desktop.availability("workspace.elevate.split").0);
+        assert!(
+            ActionContext {
+                workspace_can_split: true,
+                ..desktop
+            }
+            .availability("workspace.elevate.split")
+            .0
+        );
+        let busy = ActionContext {
+            connecting: true,
+            ..desktop
+        };
+        assert!(
+            search_with_context("sudo", busy)
+                .iter()
+                .all(|action| !action.enabled)
+        );
     }
 
     #[test]

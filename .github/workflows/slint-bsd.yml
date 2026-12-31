@@ -1,8 +1,24 @@
+# ng-runner-policy: private-jit-only-v1
 # SPDX-FileCopyrightText: 2026 SnapeTech contributors
 # SPDX-License-Identifier: CC0-1.0
 name: Slint BSD clients
 
+run-name: ${{ github.event_name == 'workflow_dispatch' && format('action:{0}:pool:{1}', inputs.action_tag, inputs.runner_pool_tag) || github.workflow }}
 on:
+  workflow_dispatch:
+    inputs:
+      action_tag:
+        description: Validate this workflow on the reviewed main revision
+        required: true
+        type: choice
+        options: [ci]
+        default: ci
+      runner_pool_tag:
+        description: Private ephemeral JIT runners only
+        required: true
+        type: choice
+        options: [private]
+        default: private
   pull_request:
     paths:
       - 'clients/slint/Cargo.toml'
@@ -32,9 +48,16 @@ concurrency:
   group: check-slint-bsd-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: false
 
+# The VM actions download their launcher with Node HTTPS on proxy-only JIT guests.
+env:
+  NODE_USE_ENV_PROXY: "1"
+  HTTP_PROXY: http://10.0.2.100:3128
+  HTTPS_PROXY: http://10.0.2.100:3128
+  NO_PROXY: localhost,127.0.0.1
+
 jobs:
   freebsd:
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event_name == 'pull_request' && (fromJSON(format('{{"group":"public-fork-jit","labels":["self-hosted","linux","x64","public-pr-kwing","ng-public-run-{0}","gha-{0}-freebsd"]}}', github.run_id))) || (fromJSON(format('{{"group":"ng-shared-main-jit","labels":["self-hosted","linux","x64","ng-shared-main-kwing","ng-main-run-{0}","gha-{0}-freebsd"]}}', github.run_id))) }}
     timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
@@ -80,7 +103,7 @@ jobs:
 
   netbsd:
     needs: freebsd
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event_name == 'pull_request' && (fromJSON(format('{{"group":"public-fork-jit","labels":["self-hosted","linux","x64","public-pr-kwing","ng-public-run-{0}","gha-{0}-netbsd"]}}', github.run_id))) || (fromJSON(format('{{"group":"ng-shared-main-jit","labels":["self-hosted","linux","x64","ng-shared-main-kwing","ng-main-run-{0}","gha-{0}-netbsd"]}}', github.run_id))) }}
     timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
@@ -130,7 +153,7 @@ jobs:
 
   openbsd:
     needs: netbsd
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event_name == 'pull_request' && (fromJSON(format('{{"group":"public-fork-jit","labels":["self-hosted","linux","x64","public-pr-kwing","ng-public-run-{0}","gha-{0}-openbsd"]}}', github.run_id))) || (fromJSON(format('{{"group":"ng-shared-main-jit","labels":["self-hosted","linux","x64","ng-shared-main-kwing","ng-main-run-{0}","gha-{0}-openbsd"]}}', github.run_id))) }}
     timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
