@@ -849,7 +849,7 @@ void WindowManagerTest::workflowDialogs()
             QVERIFY(session->removeOutputWatchRecipe(name,session->outputWatchRecipes().first().toMap().value(QStringLiteral("revision")).toString()));
             const auto regexName=QStringLiteral("Saved regex alert");
             const auto pattern=QStringLiteral(R"(failed:\s+\d{3})");
-            QVERIFY(session->saveRegexWatchRecipe(regexName,pattern,false,{}));
+            QVERIFY(session->saveRegexWatchRecipe(regexName,pattern,false,true,{}));
             QVERIFY(QMetaObject::invokeMethod(dialog,"refreshRecipes"));
             const auto rows=dialog->property("recipes").toList();
             auto regexIndex=-1;
@@ -862,6 +862,9 @@ void WindowManagerTest::workflowDialogs()
             QCOMPARE(editor->property("text").toString(),pattern);
             auto *condition=dialog->findChild<QObject *>(QStringLiteral("watchCondition"));
             QVERIFY(!condition||!condition->property("enabled").toBool());
+            auto *instant=dialog->findChild<QObject *>(QStringLiteral("instantWatchOption"));
+            QVERIFY(instant);
+            QVERIFY(instant->property("checked").toBool());
             const auto savedRows=session->outputWatchRecipes();
             const auto regexRow=std::find_if(savedRows.cbegin(),savedRows.cend(),[&](const QVariant &row){return row.toMap().value(QStringLiteral("name")).toString()==regexName;});
             QVERIFY(regexRow!=savedRows.cend());

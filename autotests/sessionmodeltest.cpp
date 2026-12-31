@@ -1475,14 +1475,15 @@ void TabModelTest::outputRulePrivacyAndCooldown()
     QVERIFY(session->testRegexOutputRule(regexPattern,QStringLiteral("build error: 503")));
     QVERIFY(!session->testRegexOutputRule(regexPattern,QStringLiteral("build error: unknown")));
     const QString regexRecipeName=QStringLiteral("Regex recipe");
-    QVERIFY(session->saveRegexWatchRecipe(regexRecipeName,regexPattern,true,{}));
+    QVERIFY(session->saveRegexWatchRecipe(regexRecipeName,regexPattern,true,false,{}));
     auto regexRecipes=session->outputWatchRecipes();
     const auto savedRegex=std::find_if(regexRecipes.cbegin(),regexRecipes.cend(),[&](const QVariant &entry){return entry.toMap().value(QStringLiteral("name")).toString()==regexRecipeName;});
     QVERIFY(savedRegex!=regexRecipes.cend());
     QCOMPARE(savedRegex->toMap().value(QStringLiteral("matchType")).toString(),QStringLiteral("regex"));
     QCOMPARE(savedRegex->toMap().value(QStringLiteral("phrase")).toString(),regexPattern);
+    QVERIFY(!savedRegex->toMap().value(QStringLiteral("instant")).toBool());
     const auto regexRevision=savedRegex->toMap().value(QStringLiteral("revision")).toString();
-    QVERIFY(session->addRegexOutputRule(QStringLiteral("Regex alert"),regexPattern,false));
+    QVERIFY(session->addRegexOutputRule(QStringLiteral("Regex alert"),regexPattern,false,false));
     session->feed("build error: ");
     session->feed("503");
     auto activeRules=session->outputRules();
@@ -1495,7 +1496,44 @@ void TabModelTest::outputRulePrivacyAndCooldown()
     QVERIFY(activeRegex!=activeRules.cend());
     QCOMPARE(activeRegex->toMap().value(QStringLiteral("alerts")).toInt(),1);
     QVERIFY(!activeRegex->toMap().value(QStringLiteral("armed")).toBool());
-    QVERIFY(session->addRegexOutputRule(QStringLiteral("Bounded line"),QStringLiteral("end"),false));
+    QVERIFY(session->saveRegexWatchRecipe(QStringLiteral("Instant regex recipe"),QStringLiteral("Password:"),false,true,{}));
+    const auto instantRecipes=session->outputWatchRecipes();
+    const auto instantRecipe=std::find_if(instantRecipes.cbegin(),instantRecipes.cend(),[](const QVariant &entry){
+        return entry.toMap().value(QStringLiteral("name")).toString()==QStringLiteral("Instant regex recipe");
+    });
+    QVERIFY(instantRecipe!=instantRecipes.cend());
+    QVERIFY(instantRecipe->toMap().value(QStringLiteral("instant")).toBool());
+    const auto instantRevision=instantRecipe->toMap().value(QStringLiteral("revision")).toString();
+    QVERIFY(session->addRegexOutputRule(QStringLiteral("Prompt alert"),QStringLiteral("Password:"),true,true));
+    session->feed("Pass");
+    session->feed("word:"); // instant mode does not wait for a newline
+    activeRules=session->outputRules();
+    activeRegex=std::find_if(activeRules.cbegin(),activeRules.cend(),[](const QVariant &entry){return entry.toMap().value(QStringLiteral("name")).toString()==QStringLiteral("Prompt alert");});
+    QVERIFY(activeRegex!=activeRules.cend());
+    QCOMPARE(activeRegex->toMap().value(QStringLiteral("alerts")).toInt(),1);
+    QVERIFY(activeRegex->toMap().value(QStringLiteral("armed")).toBool());
+    QVERIFY(activeRegex->toMap().value(QStringLiteral("instant")).toBool());
+    session->feed(" Password:"); // one instant firing per unfinished physical line
+    activeRules=session->outputRules();
+    activeRegex=std::find_if(activeRules.cbegin(),activeRules.cend(),[](const QVariant &entry){return entry.toMap().value(QStringLiteral("name")).toString()==QStringLiteral("Prompt alert");});
+    QCOMPARE(activeRegex->toMap().value(QStringLiteral("alerts")).toInt(),1);
+    session->feed("\nPassword:"); // newline resets the per-line match state
+    activeRules=session->outputRules();
+    activeRegex=std::find_if(activeRules.cbegin(),activeRules.cend(),[](const QVariant &entry){return entry.toMap().value(QStringLiteral("name")).toString()==QStringLiteral("Prompt alert");});
+    QCOMPARE(activeRegex->toMap().value(QStringLiteral("alerts")).toInt(),1); // repeat cooldown still applies
+    QVERIFY(session->addRegexOutputRule(QStringLiteral("Instant bounded"),QStringLiteral("tail-token"),false,true));
+    session->feed(QByteArray(4097,'x')+QByteArray("tail-token"));
+    activeRules=session->outputRules();
+    activeRegex=std::find_if(activeRules.cbegin(),activeRules.cend(),[](const QVariant &entry){return entry.toMap().value(QStringLiteral("name")).toString()==QStringLiteral("Instant bounded");});
+    QVERIFY(activeRegex!=activeRules.cend());
+    QCOMPARE(activeRegex->toMap().value(QStringLiteral("alerts")).toInt(),0);
+    session->feed("\ntail-token"); // an overlong line is skipped; the next line can match instantly
+    activeRules=session->outputRules();
+    activeRegex=std::find_if(activeRules.cbegin(),activeRules.cend(),[](const QVariant &entry){return entry.toMap().value(QStringLiteral("name")).toString()==QStringLiteral("Instant bounded");});
+    QVERIFY(activeRegex!=activeRules.cend());
+    QCOMPARE(activeRegex->toMap().value(QStringLiteral("alerts")).toInt(),1);
+    QCOMPARE(activeRegex->toMap().value(QStringLiteral("skipped")).toULongLong(),1ULL);
+    QVERIFY(session->addRegexOutputRule(QStringLiteral("Bounded line"),QStringLiteral("end"),false,false));
     session->feed(QByteArray(4097,'x')+QByteArray("end\n"));
     activeRules=session->outputRules();
     activeRegex=std::find_if(activeRules.cbegin(),activeRules.cend(),[](const QVariant &entry){return entry.toMap().value(QStringLiteral("name")).toString()==QStringLiteral("Bounded line");});
@@ -1508,7 +1546,7 @@ void TabModelTest::outputRulePrivacyAndCooldown()
     QVERIFY(activeRegex!=activeRules.cend());
     QCOMPARE(activeRegex->toMap().value(QStringLiteral("alerts")).toInt(),1);
     QCOMPARE(activeRegex->toMap().value(QStringLiteral("skipped")).toULongLong(),1ULL);
-    QVERIFY(session->addRegexOutputRule(QStringLiteral("Batch limited"),QStringLiteral("target"),false));
+    QVERIFY(session->addRegexOutputRule(QStringLiteral("Batch limited"),QStringLiteral("target"),false,false));
     QByteArray noisyBatch;
     for(int i=0;i<65;++i)noisyBatch.append("other\n");
     noisyBatch.append("target\n");
@@ -1523,7 +1561,20 @@ void TabModelTest::outputRulePrivacyAndCooldown()
     activeRegex=std::find_if(activeRules.cbegin(),activeRules.cend(),[](const QVariant &entry){return entry.toMap().value(QStringLiteral("name")).toString()==QStringLiteral("Batch limited");});
     QVERIFY(activeRegex!=activeRules.cend());
     QCOMPARE(activeRegex->toMap().value(QStringLiteral("alerts")).toInt(),1);
+    QVERIFY(session->addRegexOutputRule(QStringLiteral("Instant batch limited"),QStringLiteral("target"),false,true));
+    session->feed(noisyBatch);
+    activeRules=session->outputRules();
+    activeRegex=std::find_if(activeRules.cbegin(),activeRules.cend(),[](const QVariant &entry){return entry.toMap().value(QStringLiteral("name")).toString()==QStringLiteral("Instant batch limited");});
+    QVERIFY(activeRegex!=activeRules.cend());
+    QCOMPARE(activeRegex->toMap().value(QStringLiteral("alerts")).toInt(),0);
+    QCOMPARE(activeRegex->toMap().value(QStringLiteral("skipped")).toULongLong(),2ULL);
+    session->feed("target");
+    activeRules=session->outputRules();
+    activeRegex=std::find_if(activeRules.cbegin(),activeRules.cend(),[](const QVariant &entry){return entry.toMap().value(QStringLiteral("name")).toString()==QStringLiteral("Instant batch limited");});
+    QVERIFY(activeRegex!=activeRules.cend());
+    QCOMPARE(activeRegex->toMap().value(QStringLiteral("alerts")).toInt(),1);
     QVERIFY(session->removeOutputWatchRecipe(regexRecipeName,regexRevision));
+    QVERIFY(session->removeOutputWatchRecipe(QStringLiteral("Instant regex recipe"),instantRevision));
     const QVariantList steps{
         QVariantMap{{QStringLiteral("label"),QStringLiteral("Check")},{QStringLiteral("kind"),QStringLiteral("draft")},{QStringLiteral("text"),QStringLiteral("printf %s {{value}}")}},
         QVariantMap{{QStringLiteral("label"),QStringLiteral("Read")},{QStringLiteral("kind"),QStringLiteral("note")},{QStringLiteral("text"),QStringLiteral("Review the result first")}}};

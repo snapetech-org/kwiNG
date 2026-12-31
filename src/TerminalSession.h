@@ -133,7 +133,7 @@ public:
     Q_INVOKABLE QVariantList outputRules() const;
     Q_INVOKABLE QVariantList outputWatchRecipes() const;
     Q_INVOKABLE bool saveOutputWatchRecipe(const QString &name, const QString &phrase, bool repeat, const QString &revision);
-    Q_INVOKABLE bool saveRegexWatchRecipe(const QString &name, const QString &pattern, bool repeat, const QString &revision);
+    Q_INVOKABLE bool saveRegexWatchRecipe(const QString &name, const QString &pattern, bool repeat, bool instant, const QString &revision);
     Q_INVOKABLE bool removeOutputWatchRecipe(const QString &name, const QString &revision);
     Q_INVOKABLE bool addComposedOutputRule(const QString &name, const QStringList &terms, const QString &mode, bool repeat);
     Q_INVOKABLE bool testComposedOutputRule(const QStringList &terms, const QString &mode, const QString &sample) const;
@@ -144,7 +144,7 @@ public:
     Q_INVOKABLE bool testOutputRule(const QString &phrase, const QString &sample) const;
     Q_INVOKABLE bool validRegexOutputPattern(const QString &pattern) const;
     Q_INVOKABLE bool testRegexOutputRule(const QString &pattern, const QString &sample) const;
-    Q_INVOKABLE bool addRegexOutputRule(const QString &name, const QString &pattern, bool repeat);
+    Q_INVOKABLE bool addRegexOutputRule(const QString &name, const QString &pattern, bool repeat, bool instant);
     bool programMarksEnabled() const {return m_programMarksEnabled;}
     void setProgramMarksEnabled(bool enabled);
     Q_INVOKABLE QVariantList marks() const;
@@ -299,6 +299,8 @@ private:
         QList<qint64> starts{}, ends{};
         bool repeat{};
         bool regex{};
+        bool instant{};
+        bool instantMatched{};
         bool armed{true};
         quint64 alerts{};
         quint64 skipped{};

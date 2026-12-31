@@ -442,9 +442,9 @@ bool TerminalSession::saveOutputWatchRecipe(const QString &name, const QString &
     return !privatePane() && WorkflowStore::saveOutputWatchRecipe(name, phrase, repeat, revision);
 }
 
-bool TerminalSession::saveRegexWatchRecipe(const QString &name,const QString &pattern,bool repeat,const QString &revision)
+bool TerminalSession::saveRegexWatchRecipe(const QString &name,const QString &pattern,bool repeat,bool instant,const QString &revision)
 {
-    return !privatePane()&&WorkflowStore::saveRegexWatchRecipe(name,pattern,repeat,revision);
+    return !privatePane()&&WorkflowStore::saveRegexWatchRecipe(name,pattern,repeat,instant,revision);
 }
 
 bool TerminalSession::removeOutputWatchRecipe(const QString &name, const QString &revision)
@@ -528,6 +528,7 @@ QVariantList TerminalSession::outputRules() const
             {QStringLiteral("phrase"), rule.regex?rule.pattern:terms.value(0)}, {QStringLiteral("terms"),terms},
             {QStringLiteral("matchType"),rule.regex?QStringLiteral("regex"):QStringLiteral("literal")},
             {QStringLiteral("mode"),rule.mode}, {QStringLiteral("repeat"), rule.repeat},
+            {QStringLiteral("instant"),rule.instant},
             {QStringLiteral("armed"), rule.armed}, {QStringLiteral("alerts"), QVariant::fromValue(rule.alerts)},
             {QStringLiteral("skipped"), QVariant::fromValue(rule.skipped)},
             {QStringLiteral("lastMatched"), rule.lastMatched}});
@@ -560,14 +561,15 @@ bool TerminalSession::addOutputRule(const QString &name,const QString &phrase,bo
 {
     return addComposedOutputRule(name,{phrase},QStringLiteral("any"),repeat);
 }
-bool TerminalSession::addRegexOutputRule(const QString &name,const QString &pattern,bool repeat)
+bool TerminalSession::addRegexOutputRule(const QString &name,const QString &pattern,bool repeat,bool instant)
 {
     if(privatePane()||state()!=State::Running||m_outputRules.size()>=8||!WorkflowStore::validName(name)
        ||!WorkflowStore::validWatchPattern(pattern))return false;
     auto expression=regexWatchExpression(pattern);
     if(!expression.isValid())return false;
     m_outputRules.append(OutputRule{.id=QUuid::createUuid().toString(QUuid::WithoutBraces),.name=name,
-        .terms={},.pattern=pattern,.expression=std::move(expression),.mode=QStringLiteral("any"),.repeat=repeat,.regex=true});
+        .terms={},.pattern=pattern,.expression=std::move(expression),.mode=QStringLiteral("any"),
+        .repeat=repeat,.regex=true,.instant=instant});
     resetWatchProgress();
     if(!m_ruleClock.isValid())m_ruleClock.start();
     Q_EMIT outputRulesChanged();
@@ -592,6 +594,7 @@ void TerminalSession::resetWatchProgress()
     for(auto &rule:m_outputRules){
         rule.starts=QList<qint64>(rule.terms.size(),-1);
         rule.ends=QList<qint64>(rule.terms.size(),-1);
+        rule.instantMatched=false;
     }
 }
 
@@ -662,22 +665,45 @@ void TerminalSession::matchOutputRules(const QByteArray &bytes)
     const bool regexArmed=std::any_of(m_outputRules.cbegin(),m_outputRules.cend(),[](const OutputRule &rule){return rule.regex&&rule.armed;});
     if(regexArmed){
         QList<int> regexChecks(m_outputRules.size(),0);
+        const auto evaluateInstantLine=[&]{
+            for(qsizetype index=0;index<m_outputRules.size();++index){
+                auto &rule=m_outputRules[index];
+                if(!rule.regex||!rule.instant||!rule.armed||rule.instantMatched
+                   ||(rule.lastAlert>=0&&now-rule.lastAlert<5000))continue;
+                if(m_ruleLineOverflowed)continue; // count this line once when its newline arrives
+                if(regexChecks[index]>=MaxRegexWatchLinesPerFeed){++rule.skipped;continue;}
+                ++regexChecks[index];
+                if(regexWatchMatches(rule.expression,m_ruleLine)){
+                    fire(rule);
+                    if(rule.instant)rule.instantMatched=true;
+                }
+            }
+        };
+        bool segmentHasOutput=false;
         for(const char byte:bytes){
             if(byte=='\n'){
+                // A non-instant regex waits for newline. Instant regexes get
+                // one last check for this line, then cannot fire again on it.
                 for(qsizetype index=0;index<m_outputRules.size();++index){
                     auto &rule=m_outputRules[index];
                     if(!rule.regex||!rule.armed||(rule.lastAlert>=0&&now-rule.lastAlert<5000))continue;
+                    if(rule.instant&&rule.instantMatched)continue;
                     if(m_ruleLineOverflowed||regexChecks[index]>=MaxRegexWatchLinesPerFeed){++rule.skipped;continue;}
                     ++regexChecks[index];
-                    if(regexWatchMatches(rule.expression,m_ruleLine))fire(rule);
+                    if(regexWatchMatches(rule.expression,m_ruleLine)){
+                        fire(rule);
+                        if(rule.instant)rule.instantMatched=true;
+                    }
                 }
-                m_ruleLine.clear();m_ruleLineOverflowed=false;
+                m_ruleLine.clear();m_ruleLineOverflowed=false;segmentHasOutput=false;
+                for(auto &rule:m_outputRules)rule.instantMatched=false;
                 if(!hasArmedOutputRule())break;
             }else if(!m_ruleLineOverflowed){
-                if(m_ruleLine.size()<MaxRegexWatchLine)m_ruleLine.append(byte);
-                else {m_ruleLine.clear();m_ruleLineOverflowed=true;}
-            }
+                if(m_ruleLine.size()<MaxRegexWatchLine){m_ruleLine.append(byte);segmentHasOutput=true;}
+                else {m_ruleLine.clear();m_ruleLineOverflowed=true;segmentHasOutput=true;}
+            }else segmentHasOutput=true;
         }
+        if(hasArmedOutputRule()&&segmentHasOutput)evaluateInstantLine();
     }
     if(!hasArmedOutputRule())resetWatchProgress();
     if (changed) {

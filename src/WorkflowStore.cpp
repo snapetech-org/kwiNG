@@ -126,7 +126,11 @@ std::optional<QJsonObject> watchRecipe(const QString &value)
     const auto object = doc.object();
     if (!object.value(QStringLiteral("repeat")).isBool())return std::nullopt;
     if(object.contains(QStringLiteral("matchType"))){
-        if(object.size()!=3||object.value(QStringLiteral("matchType")).toString()!=QStringLiteral("regex")
+        const bool hasInstant=object.contains(QStringLiteral("instant"));
+        if((object.size()!=3&&object.size()!=4)||(object.size()==4&&!hasInstant)
+           ||(hasInstant&&!object.value(QStringLiteral("instant")).isBool())
+           ||!object.value(QStringLiteral("matchType")).isString()
+           ||object.value(QStringLiteral("matchType")).toString()!=QStringLiteral("regex")
            ||!object.value(QStringLiteral("phrase")).isString()||!validWatchPattern(object.value(QStringLiteral("phrase")).toString()))return std::nullopt;
         return object;
     }
@@ -1957,11 +1961,11 @@ bool saveOutputWatchRecipe(const QString &name, const QString &phrase, bool repe
         {{QStringLiteral("phrase"), phrase}, {QStringLiteral("repeat"), repeat}}, revision);
 }
 
-bool saveRegexWatchRecipe(const QString &name,const QString &pattern,bool repeat,const QString &revision)
+bool saveRegexWatchRecipe(const QString &name,const QString &pattern,bool repeat,bool instant,const QString &revision)
 {
     if(!validWatchPattern(pattern))return false;
     return saveRecipe(Kind::OutputWatchRecipes,name,{{QStringLiteral("matchType"),QStringLiteral("regex")},
-        {QStringLiteral("phrase"),pattern},{QStringLiteral("repeat"),repeat}},revision);
+        {QStringLiteral("phrase"),pattern},{QStringLiteral("repeat"),repeat},{QStringLiteral("instant"),instant}},revision);
 }
 
 bool removeOutputWatchRecipe(const QString &name, const QString &revision)

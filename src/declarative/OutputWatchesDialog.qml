@@ -74,6 +74,7 @@ Controls.Dialog {
         conditionMode.currentIndex = terms.length <= 1 ? 0 : recipe.mode === "all" ? 2 : recipe.mode === "ordered" ? 3 : 1;
         extraTerms.text = terms.slice(1).join("\n");
         repeatWatch.checked = recipe.repeat;
+        instantWatch.checked = recipe.instant ?? false;
         testField.clear();
         message = KI18n.i18nc("@info", "Recipe loaded for review. It is not armed.");
     }
@@ -82,7 +83,7 @@ Controls.Dialog {
         const name = nameField.text.trim();
         const revision = reviewedRecipe?.name === name ? reviewedRecipe.revision : "";
         const ok = regexMode
-            ? target.saveRegexWatchRecipe(name, phraseField.text, repeatWatch.checked, revision)
+            ? target.saveRegexWatchRecipe(name, phraseField.text, repeatWatch.checked, instantWatch.checked, revision)
             : target.saveComposedOutputWatchRecipe(name, selectedTerms(), condition(), repeatWatch.checked, revision);
         if (ok) refreshRecipes();
         message = ok ? KI18n.i18nc("@info", "Recipe saved locally. No watch was armed.")
@@ -99,6 +100,7 @@ Controls.Dialog {
         extraTerms.clear();
         testField.clear();
         repeatWatch.checked = false;
+        instantWatch.checked = false;
         refresh();
         refreshRecipes();
     }
@@ -115,6 +117,7 @@ Controls.Dialog {
         conditionMode.currentIndex = 0;
         extraTerms.clear();
         testField.clear();
+        instantWatch.checked = false;
         message = "";
     }
     Connections {
@@ -133,7 +136,7 @@ Controls.Dialog {
         Controls.Label {
             Layout.fillWidth: true
             wrapMode: Text.WordWrap
-            text: KI18n.i18nc("@info", "Watch literal phrases in new incoming bytes, including echoed input, or use a bounded regular expression matched at line end (maximum 4 KiB per line, bounded engine steps, 64 checked lines per incoming batch). Overlong and over-budget lines are skipped and counted. Literal watches combine up to four terms using any, all, or ordered matching within 4 KiB. Watches only call attention; they never execute commands. Named recipes save patterns locally. Private mode removes active rules; never save secret phrases.")
+            text: KI18n.i18nc("@info", "Watch literal phrases in new incoming bytes, including echoed input, or use a bounded regular expression matched at line end. Regex watches can optionally fire as soon as a match appears, once per line, without waiting for newline. Regex input is limited to 4 KiB per line, bounded engine steps and 64 checked lines per incoming batch; overlong and over-budget lines are skipped and counted. Literal watches combine up to four terms using any, all, or ordered matching within 4 KiB. Watches only call attention; they never execute commands. Named recipes save patterns locally. Private mode removes active rules; never save secret phrases.")
         }
         Controls.ScrollView {
             Layout.fillWidth: true
@@ -161,6 +164,7 @@ Controls.Dialog {
                             elide: Text.ElideRight
                             text: (ruleItem.modelData.armed ? KI18n.i18nc("@info", "Armed") : KI18n.i18nc("@info", "Disarmed"))
                                 + " · " + KI18n.i18nc("@info", "%1 alert(s)", ruleItem.modelData.alerts)
+                                + (ruleItem.modelData.instant ? " · " + KI18n.i18nc("@info", "Instant per-line") : "")
                                 + (ruleItem.modelData.skipped > 0 ? " · " + KI18n.i18nc("@info", "%1 line(s) skipped by bounds", ruleItem.modelData.skipped) : "")
                                 + (ruleItem.modelData.lastMatched ? " · " + ruleItem.modelData.lastMatched : "")
                         }
@@ -322,6 +326,13 @@ Controls.Dialog {
                 Layout.fillWidth: true
                 text: KI18n.i18nc("@option:check", "Repeat (at most once every 5 seconds)")
             }
+            Controls.CheckBox {
+                id: instantWatch
+                objectName: "instantWatchOption"
+                visible: dialog.regexMode
+                text: KI18n.i18nc("@option:check", "Fire on match, before newline (once per line)")
+                Accessible.description: KI18n.i18nc("@info:accessibility", "Only applies to regular expression watches. A match can fire on an unfinished line, including a prompt without a newline.")
+            }
             Controls.Button {
                 text: KI18n.i18nc("@action:button", "Add and Arm Watch")
                 enabled: !!dialog.target && dialog.target.active && !dialog.target.privatePane
@@ -330,7 +341,7 @@ Controls.Dialog {
                 Accessible.description: enabled ? "" : dialog.addWatchReason()
                 onClicked: {
                     const ok = dialog.regexMode
-                        ? dialog.target.addRegexOutputRule(nameField.text.trim(), phraseField.text, repeatWatch.checked)
+                        ? dialog.target.addRegexOutputRule(nameField.text.trim(), phraseField.text, repeatWatch.checked, instantWatch.checked)
                         : dialog.target.addComposedOutputRule(nameField.text.trim(), dialog.selectedTerms(), dialog.condition(), repeatWatch.checked);
                     dialog.message = ok ? KI18n.i18nc("@info", "Waiting for new output.") : KI18n.i18nc("@info", "Unable to arm watch. Check the pane, watch limit and phrase length (256 UTF-8 bytes).");
                     if (ok) {
@@ -341,6 +352,7 @@ Controls.Dialog {
                         extraTerms.clear();
                         testField.clear();
                         repeatWatch.checked = false;
+                        instantWatch.checked = false;
                         dialog.reviewedRecipe = null;
                         recipeBox.currentIndex = -1;
                     }
