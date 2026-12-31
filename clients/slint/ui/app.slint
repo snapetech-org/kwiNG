@@ -157,6 +157,15 @@ export struct RunbookStepRow {
     kind-index: int,
 }
 
+export struct RunbookExecutionStepRow {
+    index: int,
+    label: string,
+    kind-index: int,
+    state: string,
+    exit-code: int,
+    blocked-by: string,
+}
+
 export struct WorkspaceDivider {
     id: int,
     vertical: bool,
@@ -552,6 +561,22 @@ export component MainWindow inherits Window {
     in-out property <string> runbook-review-token: "";
     in-out property <bool> runbook-replace-matching: false;
     in-out property <bool> runbook-import-ready: false;
+    in-out property <bool> runbook-execution-supported: false;
+    in-out property <bool> runbook-execution-open: false;
+    in-out property <bool> runbook-execution-busy: false;
+    in-out property <string> runbook-execution-directory: "";
+    in-out property <string> runbook-execution-input-json: "{}";
+    in-out property <string> runbook-execution-status: "";
+    in-out property <string> runbook-execution-command: "";
+    in-out property <string> runbook-execution-output: "";
+    in-out property <int> runbook-execution-selected-kind: -1;
+    in-out property <[RunbookExecutionStepRow]> runbook-execution-step-rows: [];
+    in-out property <int> runbook-execution-selected-step: -1;
+    in-out property <string> runbook-execution-review-token: "";
+    in-out property <bool> runbook-execution-checkpoint-exists: false;
+    in-out property <bool> runbook-execution-checkpoint-valid: true;
+    in-out property <string> runbook-execution-checkpoint-summary: "";
+    in-out property <bool> runbook-execution-discard-ready: false;
     callback refresh-runbook-count() -> int;
     callback export-runbooks() -> string;
     callback load-runbook(string) -> string;
@@ -566,6 +591,15 @@ export component MainWindow inherits Window {
     callback remove-runbook(string, string);
     callback review-runbook-import(string, bool);
     callback apply-runbook-import(string, bool, string);
+    callback review-runbook-execution(string, string, string) -> string;
+    callback open-runbook-execution(string, string, string, string) -> bool;
+    callback refresh-runbook-execution(string);
+    callback select-runbook-execution-step(int);
+    callback run-runbook-step(int);
+    callback resolve-runbook-step(int, string);
+    callback cancel-runbook-step();
+    callback release-runbook-execution();
+    callback discard-runbook-checkpoint(string, string);
     callback close-runbooks();
     public function commit-runbook-draft(updated: string, message: string) {
         if !updated.is-empty {
@@ -593,7 +627,11 @@ export component MainWindow inherits Window {
             root.runbook-review-token = "";
             root.runbook-remove-name = "";
             root.runbook-remove-token = "";
+            root.runbook-execution-input-json = "{}";
+            root.runbook-execution-review-token = "";
+            root.runbook-execution-discard-ready = false;
             root.runbook-count = root.refresh-runbook-count();
+            root.refresh-runbook-execution(root.runbook-author-name);
             root.runbook-visible = true;
         }
     }
@@ -3776,7 +3814,7 @@ export component MainWindow inherits Window {
                     }
                 }
                 Text {
-                    text: @tr("{} saved runbook(s). Import is reviewed against the current device before saving. This screen does not run steps.", root.runbook-count);
+                    text: @tr("{} saved runbook(s). Imports are reviewed before saving. Native desktop can run reviewed steps with a local checkpoint.", root.runbook-count);
                     color: root.secondary-text;
                     wrap: word-wrap;
                     max-height: 30px;
@@ -3787,6 +3825,196 @@ export component MainWindow inherits Window {
                     font-size: 12px;
                     wrap: word-wrap;
                     max-height: 30px;
+                }
+                Rectangle {
+                    height: root.runbook-execution-open ? 185px : 142px;
+                    background: root.raised-background;
+                    border-color: root.border-color;
+                    border-width: 1px;
+                    border-radius: 5px;
+                    accessible-role: region;
+                    accessible-label: @tr("Runbook execution checkpoint");
+                    VerticalLayout {
+                        padding: 5px;
+                        spacing: 3px;
+                        if !root.runbook-execution-supported: Text {
+                            text: @tr("Execution is available on native desktop only. Browser, TV and mobile clients can still author and transfer definitions.");
+                            color: root.secondary-text;
+                            wrap: word-wrap;
+                            vertical-stretch: 1;
+                        }
+                        if root.runbook-execution-supported && !root.runbook-execution-open: VerticalLayout {
+                            spacing: 3px;
+                            Text {
+                                text: @tr("Execution stays on this device. Each command needs an explicit step action; interrupted work is marked uncertain.");
+                                color: root.secondary-text;
+                                font-size: 11px;
+                                wrap: word-wrap;
+                            }
+                            HorizontalLayout {
+                                spacing: 4px;
+                                LineEdit {
+                                    horizontal-stretch: 1;
+                                    text <=> root.runbook-execution-directory;
+                                    placeholder-text: @tr("Absolute working directory");
+                                    accessible-id: "runbooks-execution-directory";
+                                    accessible-label: @tr("Local directory for runbook commands");
+                                    edited => { root.runbook-execution-review-token = ""; }
+                                }
+                                Button {
+                                    text: root.runbook-execution-review-token.is-empty ? @tr("Review checkpoint") : @tr("Open reviewed checkpoint");
+                                    accessible-id: "runbooks-execution-review-open";
+                                    enabled: !root.runbook-author-name.is-empty;
+                                    clicked => {
+                                        if root.runbook-execution-review-token.is-empty {
+                                            root.runbook-execution-review-token = root.review-runbook-execution(
+                                                root.runbook-author-name,
+                                                root.runbook-execution-directory,
+                                                root.runbook-execution-input-json,
+                                            );
+                                        } else if root.open-runbook-execution(
+                                            root.runbook-author-name,
+                                            root.runbook-execution-directory,
+                                            root.runbook-execution-input-json,
+                                            root.runbook-execution-review-token,
+                                        ) {
+                                            root.runbook-execution-input-json = "{}";
+                                            root.runbook-execution-review-token = "";
+                                        }
+                                    }
+                                }
+                                if root.runbook-execution-checkpoint-exists && !root.runbook-execution-review-token.is-empty: Button {
+                                    text: @tr("Discard reviewed checkpoint");
+                                    accessible-id: "runbooks-execution-discard";
+                                    clicked => {
+                                        root.discard-runbook-checkpoint(root.runbook-author-name, root.runbook-execution-review-token);
+                                        root.runbook-execution-review-token = "";
+                                    }
+                                }
+                            }
+                            TextEdit {
+                                text <=> root.runbook-execution-input-json;
+                                height: 32px;
+                                accessible-id: "runbooks-execution-inputs";
+                                accessible-label: @tr("Transient typed input values as a JSON string map; values are not saved to the checkpoint");
+                                changed text => { root.runbook-execution-review-token = ""; }
+                            }
+                            ScrollView {
+                                height: 30px;
+                                vertical-scrollbar-policy: ScrollBarPolicy.as-needed;
+                                horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+                                Text {
+                                    text: root.runbook-execution-checkpoint-summary.is-empty
+                                        ? root.runbook-execution-status
+                                        : root.runbook-execution-checkpoint-summary + " · " + root.runbook-execution-status;
+                                    color: root.secondary-text;
+                                    font-size: 11px;
+                                    wrap: word-wrap;
+                                    accessible-role: text;
+                                    accessible-label: root.runbook-execution-checkpoint-summary + " " + root.runbook-execution-status;
+                                }
+                            }
+                        }
+                        if root.runbook-execution-supported && root.runbook-execution-open: VerticalLayout {
+                            spacing: 3px;
+                            HorizontalLayout {
+                                spacing: 4px;
+                                Text {
+                                    text: root.runbook-author-name;
+                                    color: root.primary-text;
+                                    font-weight: 700;
+                                    horizontal-stretch: 1;
+                                }
+                                Button {
+                                    text: @tr("Cancel active step");
+                                    enabled: root.runbook-execution-busy;
+                                    accessible-id: "runbooks-execution-cancel";
+                                    clicked => { root.cancel-runbook-step(); }
+                                }
+                                Button {
+                                    text: @tr("Release checkpoint");
+                                    enabled: !root.runbook-execution-busy;
+                                    accessible-id: "runbooks-execution-release";
+                                    clicked => { root.release-runbook-execution(); }
+                                }
+                            }
+                            ScrollView {
+                                height: 58px;
+                                vertical-scrollbar-policy: ScrollBarPolicy.as-needed;
+                                horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+                                VerticalLayout {
+                                    spacing: 2px;
+                                    for step in root.runbook-execution-step-rows: Button {
+                                        text: @tr("{}. {} · {}", step.index + 1, step.label, step.state);
+                                        accessible-id: "runbooks-execution-step-" + step.index;
+                                        accessible-label: @tr("Step {}: {}, state {}", step.index + 1, step.label, step.state);
+                                        clicked => {
+                                            root.runbook-execution-selected-step = step.index;
+                                            root.select-runbook-execution-step(step.index);
+                                        }
+                                    }
+                                }
+                            }
+                            HorizontalLayout {
+                                spacing: 3px;
+                                Button {
+                                    text: @tr("Run selected step");
+                                    enabled: root.runbook-execution-selected-step >= 0 && !root.runbook-execution-busy;
+                                    accessible-id: "runbooks-execution-run-step";
+                                    clicked => { root.run-runbook-step(root.runbook-execution-selected-step); }
+                                }
+                                Button {
+                                    text: @tr("Mark done");
+                                    enabled: root.runbook-execution-selected-step >= 0 && !root.runbook-execution-busy;
+                                    accessible-id: "runbooks-execution-mark-done";
+                                    clicked => { root.resolve-runbook-step(root.runbook-execution-selected-step, "done"); }
+                                }
+                                Button {
+                                    text: @tr("Retry");
+                                    enabled: root.runbook-execution-selected-step >= 0 && !root.runbook-execution-busy;
+                                    accessible-id: "runbooks-execution-retry";
+                                    clicked => { root.resolve-runbook-step(root.runbook-execution-selected-step, "retry"); }
+                                }
+                                Button {
+                                    text: @tr("Skip");
+                                    enabled: root.runbook-execution-selected-step >= 0 && !root.runbook-execution-busy;
+                                    accessible-id: "runbooks-execution-skip";
+                                    clicked => { root.resolve-runbook-step(root.runbook-execution-selected-step, "skip"); }
+                                }
+                                Button {
+                                    text: @tr("Copy step text");
+                                    visible: root.runbook-execution-selected-kind == 1 || root.runbook-execution-selected-kind == 0;
+                                    enabled: !root.runbook-execution-output.is-empty;
+                                    accessible-id: "runbooks-execution-copy-text";
+                                    clicked => {
+                                        runbook-execution-output-editor.select-all();
+                                        runbook-execution-output-editor.copy();
+                                        root.runbook-execution-status = @tr("Copied the reviewed step text. No terminal input was sent.");
+                                    }
+                                }
+                            }
+                            Text {
+                                text: root.runbook-execution-command.is-empty
+                                    ? root.runbook-execution-status
+                                    : root.runbook-execution-command;
+                                color: root.secondary-text;
+                                font-family: "monospace";
+                                font-size: 11px;
+                                wrap: word-wrap;
+                                max-height: 24px;
+                                accessible-role: text;
+                                accessible-label: @tr("Selected runbook step text");
+                            }
+                            runbook-execution-output-editor := TextEdit {
+                                text <=> root.runbook-execution-output;
+                                read-only: true;
+                                height: 26px;
+                                visible: !root.runbook-execution-output.is-empty;
+                                accessible-id: "runbooks-execution-output";
+                                accessible-label: @tr("Transient runbook output or reviewed draft text");
+                            }
+                        }
+                    }
                 }
                 ScrollView {
                     height: 42px;
@@ -3804,6 +4032,7 @@ export component MainWindow inherits Window {
                             Button {
                                 horizontal-stretch: 1;
                                 text: name;
+                                enabled: !root.runbook-execution-open;
                                 accessible-id: "runbooks-load-" + name;
                                 accessible-label: @tr("Load runbook {} into the portable editor", name);
                                 clicked => {
@@ -3817,6 +4046,9 @@ export component MainWindow inherits Window {
                                     root.runbook-remove-name = "";
                                     root.runbook-remove-token = "";
                                     root.refresh-runbook-steps(root.runbook-transfer-json, name);
+                                    root.runbook-execution-review-token = "";
+                                    root.runbook-execution-input-json = "{}";
+                                    root.refresh-runbook-execution(name);
                                     root.runbook-replace-matching = false;
                                     root.runbook-import-ready = false;
                                     root.runbook-review-token = "";
@@ -3827,6 +4059,7 @@ export component MainWindow inherits Window {
                             Button {
                                 text: root.runbook-remove-name == name && !root.runbook-remove-token.is-empty
                                     ? @tr("Confirm") : @tr("Remove");
+                                enabled: !root.runbook-execution-open;
                                 accessible-id: "runbooks-remove-" + name;
                                 accessible-label: root.runbook-remove-name == name && !root.runbook-remove-token.is-empty
                                     ? @tr("Confirm removal of runbook {}", name)
@@ -3875,6 +4108,7 @@ export component MainWindow inherits Window {
                     spacing: 6px;
                     LineEdit {
                         horizontal-stretch: 1;
+                        enabled: !root.runbook-execution-open;
                         text <=> root.runbook-author-name;
                         placeholder-text: @tr("Runbook name");
                         accessible-id: "runbooks-author-name";
@@ -3883,6 +4117,10 @@ export component MainWindow inherits Window {
                             root.runbook-selected-step = -1;
                             root.runbook-author-step-advanced = "";
                             root.refresh-runbook-steps(root.runbook-transfer-json, text);
+                            root.runbook-execution-input-json = "{}";
+                            root.runbook-execution-review-token = "";
+                            root.runbook-execution-discard-ready = false;
+                            root.refresh-runbook-execution(text);
                         }
                     }
                     LineEdit {
@@ -4054,6 +4292,7 @@ export component MainWindow inherits Window {
                     spacing: 7px;
                     Button {
                         text: @tr("New template");
+                        enabled: !root.runbook-execution-open;
                         accessible-id: "runbooks-new-template";
                         clicked => {
                             root.runbook-transfer-json = "{\"format\":\"kwing-workflow\",\"version\":1,\"kind\":\"macro-recipes\",\"entries\":{\"New runbook\":\"{\\\"steps\\\":[{\\\"label\\\":\\\"First step\\\",\\\"kind\\\":\\\"command\\\",\\\"text\\\":\\\"pwd\\\"}]}\"}}";
@@ -4063,6 +4302,9 @@ export component MainWindow inherits Window {
                             root.runbook-author-step-text = "pwd";
                             root.runbook-author-step-advanced = "";
                             root.runbook-selected-step = -1;
+                            root.runbook-execution-review-token = "";
+                            root.runbook-execution-input-json = "{}";
+                            root.runbook-execution-discard-ready = false;
                             root.refresh-runbook-steps(root.runbook-transfer-json, root.runbook-author-name);
                             root.runbook-import-ready = false;
                             root.runbook-review-token = "";

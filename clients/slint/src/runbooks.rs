@@ -13,6 +13,13 @@ const MAX_STEPS: usize = 16;
 const MAX_TEXT_UNITS: usize = 16_384;
 const MAX_STEP_TEXT_UNITS: usize = 4096;
 
+#[cfg(all(
+    not(target_arch = "wasm32"),
+    not(target_os = "android"),
+    not(target_os = "ios")
+))]
+pub mod execution;
+
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Runbook {

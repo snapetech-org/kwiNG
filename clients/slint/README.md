@@ -234,7 +234,31 @@ step IDs and empty dependency lists; dependencies can then be edited per step.
 For example, `{"id":"build","requires":["checkout"],"timeoutSeconds":300,"inputs":{"ROOT":"path"}}`
 sets a step ID, dependency, command timeout, and typed path input. Every step
 in a dependency graph needs an ID and a `requires` list.
-This screen stores and transfers definitions; it does not execute steps yet.
+On native desktop, the lower execution panel opens a progress-only checkpoint
+after a separate review of the saved recipe revision, working directory, shell,
+and typed inputs. It requires an active non-private local shell outside
+alternate-screen and elevated contexts. Each step is started explicitly and
+the dependency graph is honored; no sequence or parallel batch runs
+automatically. Draft and copy text stays in the panel for review, notes and
+waits have explicit controls, and command steps run as non-interactive local
+shell processes with captured output held in memory only. Declared values are
+passed as `KWI_INPUT_NAME` environment variables and never interpolated into
+command text. Input values are not saved; a digest binds a checkpoint to the
+values entered when it was opened.
+
+The private checkpoint stores the recipe revision, directory, shell, run ID,
+and per-step states only. A running step recovered after interruption becomes
+**uncertain** and must be inspected before retry, completion, or skip. Failed
+and cancelled steps also require an explicit resolution. Releasing a
+checkpoint leaves its progress on the device; discarding it requires reviewing
+the exact checkpoint first. Browser, TV and mobile clients continue to author
+and transfer definitions but do not execute them. Automatic sequences,
+parallel execution and rollback are not available in the Slint executor yet.
+Cancellation terminates the runner-owned Unix process group or Windows job.
+If a Unix command deliberately detaches a descendant that keeps an output pipe
+open, the executor stops waiting after a bounded drain period and marks the
+step uncertain; a process detached outside the group may continue and needs
+separate inspection.
 
 ## Session tabs
 

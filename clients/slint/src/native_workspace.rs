@@ -892,6 +892,8 @@ fn run_with_layout(
         not(target_os = "ios")
     ))]
     window.set_sftp_console_supported(crate::session::local_sftp_available());
+    #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
+    let runbook_execution = install_native_runbook_execution_callbacks(window, &workspace);
     window.set_remote_files_entries(
         Rc::new(slint::VecModel::from(Vec::<crate::RemoteFileEntry>::new())).into(),
     );
@@ -3784,6 +3786,8 @@ fn run_with_layout(
 
     let weak_window = window.as_weak();
     let timer_workspace = Rc::clone(&workspace);
+    #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
+    let timer_runbook_execution = Rc::clone(&runbook_execution);
     let timer_pending = Rc::clone(&pending);
     let timer_search_request = Rc::clone(&search_request);
     let timer_private_key = Rc::clone(&selected_private_key);
@@ -3807,6 +3811,11 @@ fn run_with_layout(
             let Some(window) = weak_window.upgrade() else {
                 return;
             };
+            #[cfg(all(
+                not(target_os = "android"),
+                not(target_os = "ios")
+            ))]
+            poll_native_runbook_execution(&window, &timer_runbook_execution);
             let mut changed = false;
             let mut tabs_changed = false;
             let mut pane_views_changed = false;
@@ -4642,6 +4651,702 @@ fn native_transfer_progress_status(progress: RemoteTransferProgress) -> String {
         Some(total) => format!("{action}: {} of {total} bytes.", progress.transferred_bytes),
         None => format!("{action}: {} bytes.", progress.transferred_bytes),
     }
+}
+
+#[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
+struct NativeRunbookWorker {
+    index: usize,
+    cancel: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    receiver: std::sync::mpsc::Receiver<NativeRunbookWorkerResult>,
+}
+
+#[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
+enum NativeRunbookWorkerResult {
+    Command(Result<crate::runbooks::execution::CommandOutcome, String>),
+    Wait { cancelled: bool },
+}
+
+#[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
+struct NativeRunbookExecution {
+    execution: Option<crate::runbooks::execution::Execution>,
+    worker: Option<NativeRunbookWorker>,
+    selected_index: Option<usize>,
+    session_id: Option<i32>,
+    status: String,
+    output: String,
+}
+
+#[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
+impl Drop for NativeRunbookExecution {
+    fn drop(&mut self) {
+        if let Some(worker) = &self.worker {
+            worker
+                .cancel
+                .store(true, std::sync::atomic::Ordering::Release);
+        }
+    }
+}
+
+#[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
+fn native_runbook_context(workspace: &NativeWorkspace) -> bool {
+    let tab = workspace.active();
+    let elevated_helper = tab
+        .transport
+        .as_ref()
+        .is_some_and(|transport| !transport.foreground_helper().is_empty());
+    tab.connected()
+        && tab.is_local_shell()
+        && !tab.private_session
+        && !tab.terminal.is_alternate_screen()
+        && !tab.terminal.context.boundary()
+        && !tab.terminal.context.requested()
+        && !elevated_helper
+}
+
+#[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
+fn parse_runbook_bindings(
+    json: &str,
+) -> Result<std::collections::BTreeMap<String, String>, &'static str> {
+    if json.len() > 64 * 1024 {
+        return Err("Runbook input JSON exceeds 64 KiB.");
+    }
+    if json.trim().is_empty() {
+        return Ok(std::collections::BTreeMap::new());
+    }
+    serde_json::from_str(json)
+        .map_err(|_| "Runbook inputs must be a JSON object whose values are strings.")
+}
+
+#[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
+fn refresh_native_runbook_ui(window: &MainWindow, state: &Rc<RefCell<NativeRunbookExecution>>) {
+    let state = state.borrow();
+    window.set_runbook_execution_open(state.execution.is_some());
+    window.set_runbook_execution_busy(state.worker.is_some());
+    window.set_runbook_execution_status(state.status.clone().into());
+    window.set_runbook_execution_output(state.output.clone().into());
+    let Some(execution) = state.execution.as_ref() else {
+        window.set_runbook_execution_step_rows(
+            Rc::new(slint::VecModel::from(
+                Vec::<crate::RunbookExecutionStepRow>::new(),
+            ))
+            .into(),
+        );
+        window.set_runbook_execution_selected_step(-1);
+        window.set_runbook_execution_selected_kind(-1);
+        window.set_runbook_execution_command("".into());
+        return;
+    };
+    let progress = execution.progress();
+    let rows = progress
+        .iter()
+        .map(|row| crate::RunbookExecutionStepRow {
+            index: row.index.min(i32::MAX as usize) as i32,
+            label: row.label.clone().into(),
+            kind_index: crate::runbooks::kind_index(row.kind),
+            state: format!("{:?}", row.state).to_lowercase().into(),
+            exit_code: row.exit_code,
+            blocked_by: row.blocked_by.join(", ").into(),
+        })
+        .collect::<Vec<_>>();
+    window.set_runbook_execution_step_rows(Rc::new(slint::VecModel::from(rows)).into());
+    let selected = state
+        .selected_index
+        .filter(|index| *index < progress.len())
+        .or_else(|| execution.next_index())
+        .or_else(|| (!progress.is_empty()).then_some(0));
+    let Some(index) = selected else {
+        window.set_runbook_execution_selected_step(-1);
+        window.set_runbook_execution_selected_kind(-1);
+        window.set_runbook_execution_command("".into());
+        return;
+    };
+    let step = &execution.runbook().steps[index];
+    window.set_runbook_execution_selected_step(index.min(i32::MAX as usize) as i32);
+    window.set_runbook_execution_selected_kind(crate::runbooks::kind_index(step.kind));
+    window.set_runbook_execution_command(step.text.clone().into());
+}
+
+#[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
+fn set_native_runbook_status(
+    window: &slint::Weak<MainWindow>,
+    state: &Rc<RefCell<NativeRunbookExecution>>,
+    message: impl Into<String>,
+) {
+    let message = message.into();
+    state.borrow_mut().status = message.clone();
+    if let Some(window) = window.upgrade() {
+        window.set_runbook_execution_status(message.into());
+    }
+}
+
+#[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
+fn install_native_runbook_execution_callbacks(
+    window: &MainWindow,
+    workspace: &Rc<RefCell<NativeWorkspace>>,
+) -> Rc<RefCell<NativeRunbookExecution>> {
+    use crate::runbooks::execution::{Execution, StepState, review_token};
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::{Arc, mpsc};
+
+    let state = Rc::new(RefCell::new(NativeRunbookExecution {
+        execution: None,
+        worker: None,
+        selected_index: None,
+        session_id: None,
+        status: "No checkpoint is open. Review a saved runbook before starting.".into(),
+        output: String::new(),
+    }));
+    window.set_runbook_execution_supported(true);
+    window.set_runbook_execution_directory(
+        std::env::current_dir()
+            .unwrap_or_else(|_| std::path::PathBuf::from("."))
+            .to_string_lossy()
+            .into_owned()
+            .into(),
+    );
+
+    let review_state = Rc::clone(&state);
+    let review_window = window.as_weak();
+    window.on_review_runbook_execution(move |name, directory, input_json| {
+        let bindings = match parse_runbook_bindings(input_json.as_str()) {
+            Ok(bindings) => bindings,
+            Err(error) => {
+                set_native_runbook_status(&review_window, &review_state, error);
+                return "".into();
+            }
+        };
+        let Some(runbook) = crate::runbooks::list()
+            .ok()
+            .and_then(|items| items.into_iter().find(|item| item.name == name.as_str()))
+        else {
+            set_native_runbook_status(
+                &review_window,
+                &review_state,
+                "Save and select the exact runbook revision before execution.",
+            );
+            return "".into();
+        };
+        let preview = match Execution::checkpoint_preview(name.as_str()) {
+            Ok(preview) => preview,
+            Err(error) => {
+                set_native_runbook_status(&review_window, &review_state, error);
+                return "".into();
+            }
+        };
+        let token = match review_token(
+            &runbook,
+            std::path::Path::new(directory.as_str()),
+            &bindings,
+        ) {
+            Ok(token) => token,
+            Err(error) => {
+                set_native_runbook_status(&review_window, &review_state, error);
+                return "".into();
+            }
+        };
+        let mut state = review_state.borrow_mut();
+        state.status = if preview.as_ref().is_some_and(|record| !record.valid) {
+            "The checkpoint is unreadable. Review it before archiving; it cannot be resumed.".into()
+        } else if preview.is_some() {
+            "Checkpoint reviewed. Open it to resume; interrupted work will require a decision."
+                .into()
+        } else {
+            "No checkpoint exists. Open to create a progress-only checkpoint; no step will run."
+                .into()
+        };
+        state.output.clear();
+        let checkpoint_exists = preview.is_some();
+        let checkpoint_valid = preview.as_ref().is_none_or(|record| record.valid);
+        let checkpoint_summary = match preview {
+            Some(record) => {
+                if record.valid {
+                    let uncertain = record
+                        .states
+                        .iter()
+                        .filter(|state| **state == StepState::Uncertain)
+                        .count();
+                    format!(
+                        "Saved binding: recipe revision {} · directory {} · shell {} · {} step(s), {uncertain} uncertain",
+                        &record.revision[..12],
+                        record.directory,
+                        record.shell,
+                        record.states.len(),
+                    )
+                } else {
+                    "Existing checkpoint: unreadable".to_owned()
+                }
+            }
+            None => crate::runbooks::execution::default_shell()
+                .map(|shell| format!("New checkpoint binding: shell {}", shell.display()))
+                .unwrap_or_else(|_| "No checkpoint exists.".to_owned()),
+        };
+        drop(state);
+        if let Some(window) = review_window.upgrade() {
+            window.set_runbook_execution_checkpoint_exists(checkpoint_exists);
+            window.set_runbook_execution_checkpoint_valid(checkpoint_valid);
+            window.set_runbook_execution_discard_ready(checkpoint_exists);
+            window.set_runbook_execution_checkpoint_summary(checkpoint_summary.into());
+            window.set_runbook_execution_status(review_state.borrow().status.clone().into());
+        }
+        token.into()
+    });
+
+    let open_state = Rc::clone(&state);
+    let open_workspace = Rc::clone(workspace);
+    let open_window = window.as_weak();
+    window.on_open_runbook_execution(move |name, directory, input_json, reviewed_token| {
+        if reviewed_token.is_empty() || open_state.borrow().execution.is_some() {
+            set_native_runbook_status(&open_window, &open_state, "Review this exact runbook before opening its checkpoint.");
+            return false;
+        }
+        if !native_runbook_context(&open_workspace.borrow()) {
+            set_native_runbook_status(&open_window, &open_state, "Execution requires a non-private local shell outside alternate-screen or elevated contexts.");
+            return false;
+        }
+        let bindings = match parse_runbook_bindings(input_json.as_str()) {
+            Ok(bindings) => bindings,
+            Err(error) => {
+                set_native_runbook_status(&open_window, &open_state, error);
+                return false;
+            }
+        };
+        let Some(runbook) = crate::runbooks::list()
+            .ok()
+            .and_then(|items| items.into_iter().find(|item| item.name == name.as_str()))
+        else {
+            set_native_runbook_status(&open_window, &open_state, "The saved runbook changed or was removed. Review it again.");
+            return false;
+        };
+        let current_token = match review_token(
+            &runbook,
+            std::path::Path::new(directory.as_str()),
+            &bindings,
+        ) {
+            Ok(token) => token,
+            Err(error) => {
+                set_native_runbook_status(&open_window, &open_state, error);
+                return false;
+            }
+        };
+        if current_token != reviewed_token.as_str() {
+            set_native_runbook_status(&open_window, &open_state, "The runbook, checkpoint, directory or inputs changed. Review again.");
+            if let Some(window) = open_window.upgrade() {
+                window.set_runbook_execution_review_token("".into());
+                window.invoke_refresh_runbook_execution(name);
+            }
+            return false;
+        }
+        match Execution::open(
+            runbook,
+            std::path::Path::new(directory.as_str()),
+            bindings,
+            reviewed_token.as_str(),
+        ) {
+            Ok((execution, recovered)) => {
+                let mut state = open_state.borrow_mut();
+                state.selected_index = execution.next_index().or(Some(0));
+                state.session_id = Some(open_workspace.borrow().active_id());
+                state.status = if recovered {
+                    "Recovered interrupted work as uncertain. Inspect effects before retrying or resolving it.".into()
+                } else {
+                    "Checkpoint opened. No step ran automatically.".into()
+                };
+                state.output.clear();
+                state.execution = Some(execution);
+                if let Some(window) = open_window.upgrade() {
+                    window.set_runbook_author_name(name);
+                    window.set_runbook_execution_review_token("".into());
+                    window.set_runbook_execution_input_json("{}".into());
+                    window.set_runbook_execution_checkpoint_summary("".into());
+                    window.set_runbook_execution_checkpoint_exists(false);
+                    window.set_runbook_execution_discard_ready(false);
+                    refresh_native_runbook_ui(&window, &open_state);
+                }
+                true
+            }
+            Err(error) => {
+                set_native_runbook_status(&open_window, &open_state, error);
+                if let Some(window) = open_window.upgrade() {
+                    window.set_runbook_execution_review_token("".into());
+                    window.invoke_refresh_runbook_execution(name);
+                }
+                false
+            }
+        }
+    });
+
+    let refresh_state = Rc::clone(&state);
+    let refresh_window = window.as_weak();
+    window.on_refresh_runbook_execution(move |name| {
+        let Some(window) = refresh_window.upgrade() else {
+            return;
+        };
+        match Execution::checkpoint_preview(name.as_str()) {
+            Ok(Some(record)) => {
+                window.set_runbook_execution_checkpoint_exists(true);
+                window.set_runbook_execution_checkpoint_valid(record.valid);
+                window.set_runbook_execution_checkpoint_summary(if record.valid {
+                    format!("Existing checkpoint: {} step(s)", record.states.len()).into()
+                } else {
+                    "Existing checkpoint is unreadable and must be archived.".into()
+                });
+            }
+            Ok(None) => {
+                window.set_runbook_execution_checkpoint_exists(false);
+                window.set_runbook_execution_checkpoint_valid(true);
+                window.set_runbook_execution_checkpoint_summary("".into());
+            }
+            Err(error) => window.set_runbook_execution_status(error.into()),
+        }
+        if refresh_state.borrow().execution.is_some() {
+            refresh_native_runbook_ui(&window, &refresh_state);
+        }
+    });
+
+    let select_state = Rc::clone(&state);
+    let select_window = window.as_weak();
+    window.on_select_runbook_execution_step(move |index| {
+        let Ok(index) = usize::try_from(index) else {
+            return;
+        };
+        let mut state = select_state.borrow_mut();
+        state.selected_index = Some(index);
+        state.output.clear();
+        if let Some(execution) = state.execution.as_ref()
+            && let Some(step) = execution.runbook().steps.get(index)
+            && let Some(window) = select_window.upgrade()
+        {
+            window.set_runbook_execution_command(step.text.clone().into());
+            window.set_runbook_execution_selected_kind(crate::runbooks::kind_index(step.kind));
+            window.set_runbook_execution_output("".into());
+        }
+    });
+
+    let run_state = Rc::clone(&state);
+    let run_workspace = Rc::clone(workspace);
+    let run_window = window.as_weak();
+    window.on_run_runbook_step(move |index| {
+        let Ok(index) = usize::try_from(index) else { return };
+        if run_state.borrow().worker.is_some() {
+            run_state.borrow_mut().status = "Wait for the active step before starting another one.".into();
+            if let Some(window) = run_window.upgrade() {
+                refresh_native_runbook_ui(&window, &run_state);
+            }
+            return;
+        }
+        if !native_runbook_context(&run_workspace.borrow()) {
+            run_state.borrow_mut().status = "Execution stopped: the active session is private, remote, elevated or in alternate-screen mode.".into();
+            if let Some(window) = run_window.upgrade() { refresh_native_runbook_ui(&window, &run_state); }
+            return;
+        }
+        let runbook_is_fresh = {
+            let state = run_state.borrow();
+            let Some(execution) = state.execution.as_ref() else { return };
+            state.session_id == Some(run_workspace.borrow().active_id())
+                && crate::runbooks::list().ok().is_some_and(|items| {
+                    items.iter().any(|item| item.name == execution.runbook().name
+                        && crate::runbooks::revision(item).as_deref() == Some(execution.revision()))
+                })
+        };
+        if !runbook_is_fresh {
+            run_state.borrow_mut().status = "The active shell or saved recipe revision changed. Review it again before continuing.".into();
+            if let Some(window) = run_window.upgrade() { refresh_native_runbook_ui(&window, &run_state); }
+            return;
+        }
+        let step = {
+            let mut state = run_state.borrow_mut();
+            let Some(execution) = state.execution.as_mut() else { return };
+            match execution.begin_step(index) {
+                Ok(step) => step,
+                Err(error) => {
+                    state.status = error.into();
+                    if let Some(window) = run_window.upgrade() { refresh_native_runbook_ui(&window, &run_state); }
+                    return;
+                }
+            }
+        };
+        {
+            let mut state = run_state.borrow_mut();
+            state.selected_index = Some(index);
+            state.output.clear();
+            match step.kind {
+                crate::runbooks::StepKind::Note => {
+                    let result = state.execution.as_mut().expect("opened runbook").finish_step(index, 0);
+                    state.status = result.map_or_else(|error| error.into(), |_| "Note acknowledged.".into());
+                }
+                crate::runbooks::StepKind::Draft | crate::runbooks::StepKind::Copy => {
+                    let result = state.execution.as_mut().expect("opened runbook").mark_awaiting_review(index);
+                    state.output = step.text;
+                    state.status = result.map_or_else(|error| error.into(), |_| "Review or copy this text, then mark the step done after checking its effect.".into());
+                }
+                crate::runbooks::StepKind::Wait => {
+                    let seconds = match step.text.parse::<u16>() {
+                        Ok(seconds) if (1..=3600).contains(&seconds) => seconds,
+                        _ => {
+                            let _ = state.execution.as_mut().expect("opened runbook").fail_step(index);
+                            state.status = "The wait duration is invalid.".into();
+                            if let Some(window) = run_window.upgrade() { refresh_native_runbook_ui(&window, &run_state); }
+                            return;
+                        }
+                    };
+                    let cancel = Arc::new(AtomicBool::new(false));
+                    let worker_cancel = Arc::clone(&cancel);
+                    let (sender, receiver) = mpsc::channel();
+                    match std::thread::Builder::new().name("kwing-runbook-wait".into()).spawn(move || {
+                        let until = std::time::Instant::now() + Duration::from_secs(seconds as u64);
+                        while std::time::Instant::now() < until && !worker_cancel.load(Ordering::Acquire) {
+                            std::thread::sleep(Duration::from_millis(50));
+                        }
+                        let _ = sender.send(NativeRunbookWorkerResult::Wait {
+                            cancelled: worker_cancel.load(Ordering::Acquire),
+                        });
+                    }) {
+                        Ok(_) => {
+                            state.worker = Some(NativeRunbookWorker { index, cancel, receiver });
+                            state.status = format!("Wait step running for {seconds} seconds.");
+                        }
+                        Err(_) => {
+                            let _ = state.execution.as_mut().expect("opened runbook").fail_step(index);
+                            state.status = "Could not start the runbook wait.".into();
+                        }
+                    }
+                }
+                crate::runbooks::StepKind::Command => {
+                    let invocation = match state.execution.as_ref().expect("opened runbook").command_invocation(index, &step) {
+                        Ok(invocation) => invocation,
+                        Err(error) => {
+                            let _ = state.execution.as_mut().expect("opened runbook").fail_step(index);
+                            state.status = error.into();
+                            if let Some(window) = run_window.upgrade() { refresh_native_runbook_ui(&window, &run_state); }
+                            return;
+                        }
+                    };
+                    let cancel = Arc::new(AtomicBool::new(false));
+                    let worker_cancel = Arc::clone(&cancel);
+                    let (sender, receiver) = mpsc::channel();
+                    match std::thread::Builder::new().name("kwing-runbook-command".into()).spawn(move || {
+                        let result = invocation.run(&worker_cancel).map_err(str::to_owned);
+                        let _ = sender.send(NativeRunbookWorkerResult::Command(result));
+                    }) {
+                        Ok(_) => {
+                            state.worker = Some(NativeRunbookWorker { index, cancel, receiver });
+                            state.status = "Command launched in a separate local process. Inspect output and effects before resolving failures.".into();
+                            state.output.clear();
+                        }
+                        Err(_) => {
+                            let _ = state.execution.as_mut().expect("opened runbook").fail_step(index);
+                            state.status = "Could not start the command worker.".into();
+                        }
+                    }
+                }
+            }
+        }
+        if let Some(window) = run_window.upgrade() { refresh_native_runbook_ui(&window, &run_state); }
+    });
+
+    let resolve_state = Rc::clone(&state);
+    let resolve_window = window.as_weak();
+    window.on_resolve_runbook_step(move |index, decision| {
+        let Ok(index) = usize::try_from(index) else {
+            return;
+        };
+        let mut state = resolve_state.borrow_mut();
+        if state.worker.is_some() {
+            state.status = "Wait for the active step to stop before resolving it.".into();
+        } else if let Some(execution) = state.execution.as_mut() {
+            state.status = match execution.resolve(index, decision.as_str()) {
+                Ok(()) => "Resolution recorded. No additional step ran.".into(),
+                Err(error) => error.into(),
+            };
+        }
+        drop(state);
+        if let Some(window) = resolve_window.upgrade() {
+            refresh_native_runbook_ui(&window, &resolve_state);
+        }
+    });
+
+    let cancel_state = Rc::clone(&state);
+    let cancel_window = window.as_weak();
+    window.on_cancel_runbook_step(move || {
+        let cancel = cancel_state
+            .borrow()
+            .worker
+            .as_ref()
+            .map(|worker| Arc::clone(&worker.cancel));
+        if let Some(cancel) = cancel {
+            cancel.store(true, Ordering::Release);
+            cancel_state.borrow_mut().status = "Stopping the runner-owned command or wait.".into();
+            if let Some(window) = cancel_window.upgrade() {
+                window.set_runbook_execution_status(cancel_state.borrow().status.clone().into());
+            }
+        }
+    });
+
+    let release_state = Rc::clone(&state);
+    let release_window = window.as_weak();
+    window.on_release_runbook_execution(move || {
+        let mut state = release_state.borrow_mut();
+        if state.worker.is_some() {
+            state.status =
+                "Stop the active step and wait for its result before releasing this checkpoint."
+                    .into();
+        } else {
+            state.execution.take();
+            state.session_id = None;
+            state.selected_index = None;
+            state.output.clear();
+            state.status = "Checkpoint released. Saved progress remains on this device.".into();
+        }
+        drop(state);
+        if let Some(window) = release_window.upgrade() {
+            refresh_native_runbook_ui(&window, &release_state);
+        }
+    });
+
+    let discard_window = window.as_weak();
+    let discard_state = Rc::clone(&state);
+    window.on_discard_runbook_checkpoint(move |name, token| {
+        let Some(window) = discard_window.upgrade() else {
+            return;
+        };
+        if let Some(record) = discard_state.borrow().execution.as_ref()
+            && record.runbook().name == name.as_str()
+        {
+            window.set_runbook_execution_status(
+                "Release the open checkpoint before discarding it.".into(),
+            );
+            return;
+        }
+        match Execution::discard(name.as_str(), token.as_str()) {
+            Ok(archived) => window.set_runbook_execution_status(if archived {
+                "Unreadable checkpoint archived. No terminal work was undone.".into()
+            } else {
+                "Checkpoint discarded. No terminal work was undone.".into()
+            }),
+            Err(error) => window.set_runbook_execution_status(error.into()),
+        }
+        window.set_runbook_execution_review_token("".into());
+        window.set_runbook_execution_discard_ready(false);
+        window.invoke_refresh_runbook_execution(name);
+    });
+
+    let close_state = Rc::clone(&state);
+    let close_window = window.as_weak();
+    window.on_close_runbooks(move || {
+        let mut state = close_state.borrow_mut();
+        if state.worker.is_some() {
+            state.status =
+                "Stop the active runbook step and wait for it to finish before closing.".into();
+            drop(state);
+            if let Some(window) = close_window.upgrade() {
+                window.set_runbook_execution_status(close_state.borrow().status.clone().into());
+            }
+            return;
+        }
+        state.execution.take();
+        state.session_id = None;
+        state.selected_index = None;
+        state.output.clear();
+        state.status = "Checkpoint released. Saved progress remains on this device.".into();
+        drop(state);
+        if let Some(window) = close_window.upgrade() {
+            window.set_runbook_visible(false);
+            window.set_runbook_import_ready(false);
+            window.set_runbook_review_token("".into());
+            window.set_runbook_remove_name("".into());
+            window.set_runbook_remove_token("".into());
+            window.set_runbook_execution_input_json("{}".into());
+            window.set_runbook_execution_review_token("".into());
+            refresh_native_runbook_ui(&window, &close_state);
+        }
+    });
+    state
+}
+
+#[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
+fn poll_native_runbook_execution(
+    window: &MainWindow,
+    controller: &Rc<RefCell<NativeRunbookExecution>>,
+) {
+    let completed = {
+        let state = controller.borrow();
+        state
+            .worker
+            .as_ref()
+            .and_then(|worker| match worker.receiver.try_recv() {
+                Ok(result) => Some((worker.index, result)),
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => Some((
+                    worker.index,
+                    NativeRunbookWorkerResult::Command(Err(
+                        "The runbook worker stopped unexpectedly.".into(),
+                    )),
+                )),
+                Err(std::sync::mpsc::TryRecvError::Empty) => None,
+            })
+    };
+    let Some((index, result)) = completed else {
+        return;
+    };
+    let mut state = controller.borrow_mut();
+    state.worker.take();
+    let NativeRunbookExecution {
+        execution,
+        output,
+        status,
+        ..
+    } = &mut *state;
+    if let Some(execution) = execution.as_mut() {
+        match result {
+            NativeRunbookWorkerResult::Command(Ok(outcome)) => {
+                *output = format!(
+                    "{}{}{}",
+                    outcome.stdout,
+                    if outcome.stdout.is_empty() || outcome.stderr.is_empty() {
+                        ""
+                    } else {
+                        "\n"
+                    },
+                    outcome.stderr,
+                );
+                let finish = if outcome.output_incomplete {
+                    execution.mark_uncertain(index)
+                } else if outcome.timed_out || outcome.cancelled {
+                    execution.fail_step(index)
+                } else {
+                    execution.finish_step(index, outcome.exit_code)
+                };
+                *status = match finish {
+                    Ok(()) if outcome.output_incomplete => "Command output remained open after its owned process group ended. The step is uncertain; inspect for detached descendants before resolving it.".into(),
+                    Ok(()) if outcome.timed_out => "Command reached its reviewed timeout. Inspect effects before retrying or resolving.".into(),
+                    Ok(()) if outcome.cancelled => "Command was stopped. Its side effects may be partial; inspect before resolving.".into(),
+                    Ok(()) if outcome.exit_code == 0 => "Command finished with exit code 0.".into(),
+                    Ok(()) => format!("Command finished with exit code {}. Inspect effects before retrying or resolving.", outcome.exit_code),
+                    Err(error) => error.into(),
+                };
+            }
+            NativeRunbookWorkerResult::Command(Err(error)) => {
+                let _ = execution.fail_step(index);
+                *status = error;
+                output.clear();
+            }
+            NativeRunbookWorkerResult::Wait { cancelled } => {
+                let result = if cancelled {
+                    execution.fail_step(index)
+                } else {
+                    execution.finish_step(index, 0)
+                };
+                *status = match result {
+                    Ok(()) if cancelled => {
+                        "Wait was cancelled. Resolve the step before continuing.".into()
+                    }
+                    Ok(()) => "Wait finished.".into(),
+                    Err(error) => error.into(),
+                };
+            }
+        }
+    }
+    drop(state);
+    refresh_native_runbook_ui(window, controller);
 }
 
 fn close_sessions(
