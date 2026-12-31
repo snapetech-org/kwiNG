@@ -1587,10 +1587,11 @@ export component MainWindow inherits Window {
                             clicked => { root.close-terminal-text-input(); }
                         }
                     }
-                    ScrollView {
+                    mobile-key-strip-scroll := ScrollView {
                         min-width: 0px;
                         visible: root.mobile-input-supported;
                         height: root.mobile-input-supported ? 50px : 0px;
+                        mouse-drag-pan-enabled: true;
                         horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
                         vertical-scrollbar-policy: ScrollBarPolicy.always-off;
                         HorizontalLayout {
