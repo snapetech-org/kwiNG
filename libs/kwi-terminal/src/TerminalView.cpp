@@ -1695,6 +1695,15 @@ bool TerminalView::copyCommandOutput()
     return true;
 }
 
+bool TerminalView::selectCommandOutput(int newestIndex)
+{
+    if (!m_session || !m_session->terminal() || !m_session->terminal()->selectCommandOutput(newestIndex))
+        return false;
+    setKeyboardSelectionMode(false);
+    refresh();
+    return true;
+}
+
 void TerminalView::reportPasteAccepted(const QString &text, Kwi::Session *origin)
 {
     if (origin && origin == m_session && !origin->isReadOnly()) {

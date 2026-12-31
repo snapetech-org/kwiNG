@@ -442,6 +442,21 @@ Controls.Dialog {
                         else dialog.message = KI18n.i18nc("@info", "Output preview is unavailable.");
                     }
                 }
+                Controls.Button {
+                    objectName: "commandTimelineCopyOutput"
+                    text: KI18n.i18nc("@action:button", "Copy captured output")
+                    enabled: !!dialog.selected?.captured && !dialog.selected.persisted && !dialog.selected.running
+                    onClicked: {
+                        const result = dialog.session.commandResultPreview(dialog.selectedId);
+                        if (!result.ok) {
+                            dialog.message = KI18n.i18nc("@info", "Output preview is unavailable.");
+                            return;
+                        }
+                        dialog.message = dialog.sessionModel.copyDraft(result.text)
+                            ? KI18n.i18nc("@info", "Captured output copied as text.")
+                            : KI18n.i18nc("@info", "Output could not be copied.");
+                    }
+                }
                 Controls.Label {
                     Layout.fillWidth: true
                     visible: dialog.preview !== null

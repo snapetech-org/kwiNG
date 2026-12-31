@@ -430,6 +430,8 @@ public:
      * Otherwise returns false and leaves the clipboard unchanged.
      */
     Q_INVOKABLE bool copyCommandOutput();
+    /*! Selects a retained shell-marked command output, newest first. */
+    Q_INVOKABLE bool selectCommandOutput(int newestIndex = 1);
     /*!
      * \qmlmethod void TerminalView::reportPasteAccepted(string text, Session origin)
      * Reports an already-approved paste for app-owned transient history. The

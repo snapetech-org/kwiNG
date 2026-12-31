@@ -914,6 +914,12 @@ void Part::setupActions()
         }
     });
 
+    add("select-output", i18ndc("kwi", "@action", "Select Last Command Output"), "edit-select-all", {}, [this] {
+        if (activeWidget() && !activeWidget()->terminalView()->selectCommandOutput()) {
+            KMessageBox::information(widget()->window(), i18ndc("kwi", "@info", "No marked command output is available in retained history."));
+        }
+    });
+
     auto *paste = collection->addAction(KStandardActions::Paste, this, [this] {
         if (activeWidget()) {
             activeWidget()->terminalView()->paste();
@@ -1405,6 +1411,7 @@ void Part::contextMenu(QPoint position, const QUrl &link)
 
     add("edit_copy");
     add("copy-output");
+    add("select-output");
     add("edit_paste");
     add("edit_select_all");
     add("selection-mode");

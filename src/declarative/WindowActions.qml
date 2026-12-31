@@ -105,6 +105,7 @@ Item {
         previousPromptAction: previousPromptAction,
         nextPromptAction: nextPromptAction,
         copyCommandOutputAction: copyCommandOutputAction,
+        selectCommandOutputAction: selectCommandOutputAction,
         openDirectoryAction: openDirectoryAction,
         openLinkChooserAction: openLinkChooserAction,
         quickSelectAction: quickSelectAction,
@@ -965,6 +966,20 @@ Item {
         onTriggered: {
             if (!appWindow.terminal.copyCommandOutput())
                 appWindow.showPassiveNotification(KI18n.i18nc("@info", "No command output is marked by the shell in retained history."));
+        }
+    }
+
+    Kirigami.Action {
+        id: selectCommandOutputAction
+
+        objectName: "selectCommandOutputAction"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.terminal"
+        AC.ActionCollection.action: "select_command_output"
+        enabled: appWindow.terminalActionsEnabled && appWindow.currentSession && !appWindow.currentSession.alternateScreen
+
+        onTriggered: {
+            if (!appWindow.terminal.selectCommandOutput())
+                appWindow.showPassiveNotification(KI18n.i18nc("@info", "No marked command output is available in retained history."));
         }
     }
 

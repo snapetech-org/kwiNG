@@ -88,8 +88,8 @@ the current documentation snapshot and does not pin a tested product build.
 - foot: [maintainer repository](https://codeberg.org/dnkl/foot) (project server/client mode and keyboard URL hints are documented in its README).
 - XTerm: [current manual](https://invisible-island.net/xterm/manpage/xterm.html) and [control-sequence reference](https://invisible-island.net/xterm/ctlseqs/ctlseqs.html). DEC's [VT330/VT340 graphics programmer reference](https://bitsavers.org/pdf/dec/terminal/vt340/EK-VT3XX-GP-001_VT330_VT340_Graphics_Programming_Mar87.pdf) is the source for the 16-entry VT340 color map.
 - tmux: [control mode](https://github.com/tmux/tmux/wiki/Control-Mode) and [current manual](https://github.com/tmux/tmux/blob/master/tmux.1).
-- Ghostty: [features](https://ghostty.org/docs/features), [shell integration](https://ghostty.org/docs/features/shell-integration), and [1.4.0 release notes](https://ghostty.org/docs/install/release-notes/1-4-0).
-- iTerm2: [one-page documentation](https://iterm2.com/documentation-one-page.html), [shell integration](https://iterm2.com/documentation-shell-integration.html), [profile advanced settings](https://iterm2.com/documentation-preferences-profiles-advanced.html), and [copy/paste history preferences](https://iterm2.com/3.7/documentation-preferences-general.html). Its documented alert events include silence, activity after idle, session end, bell and long-running commands.
+- Ghostty: [features](https://ghostty.org/docs/features), [shell integration](https://ghostty.org/docs/features/shell-integration) (checked 2026-12-31 for shell-marked command-output selection), and [1.4.0 release notes](https://ghostty.org/docs/install/release-notes/1-4-0).
+- iTerm2: [one-page documentation](https://iterm2.com/documentation-one-page.html), [command selection](https://iterm2.com/documentation-command-selection.html), [shell integration](https://iterm2.com/documentation-shell-integration.html), [profile advanced settings](https://iterm2.com/documentation-preferences-profiles-advanced.html), and [copy/paste history preferences](https://iterm2.com/3.7/documentation-preferences-general.html). Its documented alert events include silence, activity after idle, session end, bell and long-running commands.
 - Windows Terminal: [shell integration](https://learn.microsoft.com/en-us/windows/terminal/tutorials/shell-integration) (checked 2026-12-31 for OSC 9;9 syntax, quoted PowerShell paths, and BEL/ST termination), [actions](https://learn.microsoft.com/en-us/windows/terminal/customize-settings/actions), [startup](https://learn.microsoft.com/en-us/windows/terminal/customize-settings/startup), [profile bell and scroll-mark settings](https://learn.microsoft.com/en-us/windows/terminal/customize-settings/profile-advanced), and [tips](https://learn.microsoft.com/en-us/windows/terminal/tips-and-tricks).
 - WezTerm: [notification handling](https://wezterm.org/config/lua/config/notification_handling.html), [bell events](https://wezterm.org/config/lua/window-events/bell.html), and [toast notifications](https://wezterm.org/config/lua/window/toast_notification.html).
 - Yakuake and Guake: [KDE Yakuake feature page](https://apps.kde.org/yakuake/), [Yakuake shortcut setup](https://wiki.archlinux.org/title/Yakuake), and [Guake user manual](https://guake.readthedocs.io/en/stable/).
@@ -269,6 +269,11 @@ Command text is a separate opt-in capped at 4 KiB per result; output is a
 separate opt-in capped at 32 KiB. At most 32 in-memory results are kept. Search
 matches command text and labels, selected commands can be copied or inserted as
 unsubmitted drafts, and prompt navigation moves between shell-marked commands.
+Completed captured output can be previewed or copied as text from its selected
+history entry; graphics and exact visual formatting are not restored. The terminal
+can select the latest marked command output as a native screen range; associating
+every retained timeline entry with an independently navigable grid range remains
+open.
 Reviewed temporary setup is available for Bash, Zsh, Fish, PowerShell, Nushell
 and Elvish. Nushell's native OSC 133/633 integration is enabled by default, with
 OSC 7 enabled by default on non-Windows. Elvish exception status remains unknown
@@ -278,8 +283,8 @@ Terminal/ConEmu OSC 9;9 filesystem paths at their observed stream position,
 including quoted paths and BEL/ST terminators. Current-directory history scope
 uses the latest valid shell report when available and otherwise follows kwiNG's
 current local directory; remote OSC 7 URLs remain distinct inert context. Shell
-matrix coverage, command-range anchors and verified status provenance remain
-open. Active terminal recordings may separately preserve shell integration
+matrix coverage, historical command-range anchors and verified status provenance
+remain open. Active terminal recordings may separately preserve shell integration
 data.
 
 ## Implementation slice: attention history

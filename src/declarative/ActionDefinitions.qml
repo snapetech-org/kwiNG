@@ -136,6 +136,8 @@ AC.ActionCollectionManager {
         AC.ActionData { name: "previous_prompt"; text: KI18n.i18nc("@action", "Previous Prompt"); icon.name: "go-up" }
         AC.ActionData { name: "next_prompt"; text: KI18n.i18nc("@action", "Next Prompt"); icon.name: "go-down" }
         AC.ActionData { name: "copy_command_output"; text: KI18n.i18nc("@action", "Copy Last Command Output"); icon.name: "edit-copy" }
+        AC.ActionData { name: "select_command_output"; text: KI18n.i18nc("@action", "Select Last Command Output"); icon.name: "edit-select-all" }
+        AC.ActionData { name: "toggle_input_buffering"; text: KI18n.i18nc("@action", "Buffer Typed Input"); icon.name: "media-playback-pause" }
         AC.ActionData { name: "open_directory"; text: KI18n.i18nc("@action", "Open Current Directory"); icon.name: "folder-open" }
         AC.ActionData { name: "open_link_chooser"; text: KI18n.i18nc("@action", "Open Link…"); icon.name: "insert-link" }
         AC.ActionData { name: "quick_select_text"; text: KI18n.i18nc("@action", "Quick Select Visible Text…"); icon.name: "edit-select-all"; defaultShortcut: "Ctrl+Shift+Space" }

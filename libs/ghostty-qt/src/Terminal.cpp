@@ -2554,6 +2554,13 @@ std::optional<std::pair<QPoint,QPoint>> Terminal::latestCommandRange(int newestI
     return {};
 }
 
+bool Terminal::selectCommandOutput(int newestIndex)
+{
+    d->assertThread();
+    const auto range = latestCommandRange(newestIndex);
+    return range && selectHistoryGrid(range->first, range->second);
+}
+
 QString Terminal::linkAt(QPoint cell) const
 {
     d->assertThread();

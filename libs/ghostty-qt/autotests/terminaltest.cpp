@@ -1387,6 +1387,24 @@ private Q_SLOTS:
         QVERIFY(terminal.commandOutput().isEmpty());
     }
 
+    void selectRetainedCommandOutput()
+    {
+        Terminal terminal{80, 8};
+        terminal.feed(
+            "\x1b]133;A\x07$ \x1b]133;B\x07first\r\n\x1b]133;C\x07older output\r\n\x1b]133;D;0\x07"
+            "\x1b]133;A\x07$ \x1b]133;B\x07second\r\n\x1b]133;C\x07latest output\x1b]133;D;0\x07"
+            "\x1b]133;A\x07$ \x1b]133;B\x07");
+
+        QVERIFY(terminal.selectCommandOutput());
+        QCOMPARE(terminal.selectionText(), QStringLiteral("latest output"));
+        QVERIFY(terminal.selectCommandOutput(2));
+        QCOMPARE(terminal.selectionText(), QStringLiteral("older output"));
+        QVERIFY(!terminal.selectCommandOutput(3));
+        QVERIFY(!terminal.selectCommandOutput(0));
+        terminal.feed("\x1b[?1049h");
+        QVERIFY(!terminal.selectCommandOutput());
+    }
+
     // Fragmented input preserves Unicode styling, and resize or reset keeps the selected scrollback policy.
     void fragmentedInputAndUnlimitedHistory()
     {
