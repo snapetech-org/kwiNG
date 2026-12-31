@@ -20,6 +20,7 @@ Controls.Dialog {
     property bool autoReviewWhenIdle: false
     property bool autoSendClippingsWhenIdle: false
     property var mainToolbarItems: ["peer-switcher", "git-navigator", "clippings"]
+    property var mainToolbarShortcuts: ({})
     property int reviewPeerCount: 0
 
     modal: true
@@ -41,6 +42,7 @@ Controls.Dialog {
         autoReviewWhenIdle = false
         autoSendClippingsWhenIdle = false
         mainToolbarItems = ["peer-switcher", "git-navigator", "clippings"]
+        mainToolbarShortcuts = ({})
         reviewPeerCount = 0
         sessions.clear()
     }
@@ -71,6 +73,7 @@ Controls.Dialog {
         autoReviewWhenIdle = recipe.autoReviewWhenIdle ?? false
         autoSendClippingsWhenIdle = recipe.autoSendClippingsWhenIdle ?? false
         mainToolbarItems = recipe.mainToolbarItems ?? ["peer-switcher", "git-navigator", "clippings"]
+        mainToolbarShortcuts = recipe.mainToolbarShortcuts ?? ({})
         reviewPeerCount = 0
         sessions.clear()
         for (const item of recipe.sessions) {
@@ -84,6 +87,7 @@ Controls.Dialog {
                 shortcut: item.shortcut ?? "",
                 mode: item.mode ?? "regular",
                 toolbarItems: item.toolbarItems ?? dialog.defaultToolbarItems(item.kind, item.mode ?? "regular"),
+                toolbarShortcuts: item.toolbarShortcuts ?? ({}),
                 parentId: item.parentId ?? "main",
                 side: item.side ?? "right",
                 ratio: item.ratio ?? 0.5
@@ -107,6 +111,7 @@ Controls.Dialog {
             shortcut: "",
             mode: "regular",
             toolbarItems: defaultToolbarItems(kind, "regular"),
+            toolbarShortcuts: ({}),
             parentId: "main",
             side: "right",
             ratio: 0.5
@@ -176,6 +181,7 @@ Controls.Dialog {
             }
             const entry = { kind: item.kind, id: item.sessionId, name: item.name, command: item.command, presetName: item.presetName }
             entry.toolbarItems = item.toolbarItems
+            if (Object.keys(item.toolbarShortcuts).length > 0) entry.toolbarShortcuts = item.toolbarShortcuts
             if (item.fileCommand.trim().length > 0) entry.fileCommand = item.fileCommand
             if (item.kind === "peer" && item.shortcut.length > 0) entry.shortcut = item.shortcut
             if (item.mode !== "regular") entry.mode = item.mode
@@ -188,8 +194,8 @@ Controls.Dialog {
         }
         if (!sessionModel.saveWorkgroupRecipe(nameField.text.trim(), entries, selectedRevision,
                                                autoReviewWhenIdle, autoSendClippingsWhenIdle,
-                                               mainToolbarItems, true)) {
-            statusText = KI18n.i18nc("@info", "The definition is invalid or changed elsewhere. Review toolbar items, peer shortcuts, session names, parent sessions, and split settings.")
+                                               mainToolbarItems, true, mainToolbarShortcuts)) {
+            statusText = KI18n.i18nc("@info", "The definition is invalid or changed elsewhere. Review toolbar items and shortcuts, peer shortcuts, session names, parent sessions, and split settings.")
             refreshRecipes()
             return
         }
@@ -390,6 +396,8 @@ Controls.Dialog {
                                 Layout.fillWidth: true
                                 itemIds: sessionFrame.toolbarItems
                                 onEdited: nextItemIds => sessions.setProperty(sessionFrame.index, "toolbarItems", nextItemIds)
+                                shortcutMap: sessionFrame.toolbarShortcuts
+                                onShortcutsEdited: nextShortcuts => sessions.setProperty(sessionFrame.index, "toolbarShortcuts", nextShortcuts)
                             }
                             Controls.TextField {
                                 visible: sessionFrame.kind === "peer"
@@ -436,6 +444,8 @@ Controls.Dialog {
                     Layout.fillWidth: true
                     itemIds: dialog.mainToolbarItems
                     onEdited: nextItemIds => dialog.mainToolbarItems = nextItemIds
+                    shortcutMap: dialog.mainToolbarShortcuts
+                    onShortcutsEdited: nextShortcuts => dialog.mainToolbarShortcuts = nextShortcuts
                 }
                 Controls.CheckBox {
                     objectName: "workgroupAutoReviewWhenIdle"

@@ -884,12 +884,23 @@ void TabModelTest::workgroupToolbarItemsPersistPerSession()
         {QStringLiteral("id"), QStringLiteral("review")}, {QStringLiteral("name"), QStringLiteral("Review")},
         {QStringLiteral("command"), QStringLiteral("printf %s \\(codeReviewPrompt) >> %1").arg(KShell::quoteArg(markerPath))},
         {QStringLiteral("mode"), QStringLiteral("code-review")},
-        {QStringLiteral("toolbarItems"), QStringList{QStringLiteral("review-prompt"), QStringLiteral("clippings")}}};
+        {QStringLiteral("toolbarItems"), QStringList{QStringLiteral("review-prompt"), QStringLiteral("clippings"),
+                                                       QStringLiteral("git-navigator")}},
+        {QStringLiteral("toolbarShortcuts"), QVariantMap{{QStringLiteral("git-previous"), QStringLiteral("Ctrl+Alt+Left")},
+                                                          {QStringLiteral("git-next"), QStringLiteral("Ctrl+Alt+Right")}}}};
     const auto mainItems = QStringList{QStringLiteral("clippings"), QStringLiteral("spacer"), QStringLiteral("git-navigator")};
+    const QVariantMap mainToolbarShortcuts{{QStringLiteral("git-refresh"), QStringLiteral("Ctrl+Alt+F5")}};
     auto duplicateItemsPeer = peer;
     duplicateItemsPeer.insert(QStringLiteral("toolbarItems"), QStringList{QStringLiteral("clippings"), QStringLiteral("clippings")});
     QVERIFY(!model.saveWorkgroupRecipe(name + QStringLiteral(" invalid"), {duplicateItemsPeer}, {}, false, false, mainItems, true));
-    QVERIFY(model.saveWorkgroupRecipe(name, {peer}, {}, false, false, mainItems, true));
+    auto duplicateShortcutPeer = peer;
+    duplicateShortcutPeer.insert(QStringLiteral("shortcut"), QStringLiteral("Ctrl+Alt+F5"));
+    QVERIFY(!model.saveWorkgroupRecipe(name + QStringLiteral(" duplicate toolbar shortcut"), {duplicateShortcutPeer}, {},
+                                       false, false, mainItems, true, mainToolbarShortcuts));
+    auto unavailableShortcutPeer = peer;
+    unavailableShortcutPeer.insert(QStringLiteral("toolbarItems"), QStringList{QStringLiteral("clippings")});
+    QVERIFY(!model.saveWorkgroupRecipe(name + QStringLiteral(" shortcut without navigator"), {unavailableShortcutPeer}, {}));
+    QVERIFY(model.saveWorkgroupRecipe(name, {peer}, {}, false, false, mainItems, true, mainToolbarShortcuts));
 
     const auto recipes = model.workgroupRecipes();
     const auto recipe = std::find_if(recipes.cbegin(), recipes.cend(), [&](const QVariant &row) {
@@ -897,6 +908,9 @@ void TabModelTest::workgroupToolbarItemsPersistPerSession()
     });
     QVERIFY(recipe != recipes.cend());
     QCOMPARE(recipe->toMap().value(QStringLiteral("mainToolbarItems")).toStringList(), mainItems);
+    QCOMPARE(recipe->toMap().value(QStringLiteral("mainToolbarShortcuts")).toMap(), mainToolbarShortcuts);
+    QCOMPARE(recipe->toMap().value(QStringLiteral("sessions")).toList().first().toMap()
+                 .value(QStringLiteral("toolbarShortcuts")).toMap(), peer.value(QStringLiteral("toolbarShortcuts")).toMap());
     const auto revision = recipe->toMap().value(QStringLiteral("revision")).toString();
     QVERIFY(model.enterWorkgroupWithReviewPrompt(main, name, QStringLiteral("first"), {}, revision));
     auto *peerSession = model.tabForSession(main)->paneForSession(main)->peerSessions().at(1).value<TerminalSession *>();
@@ -904,7 +918,31 @@ void TabModelTest::workgroupToolbarItemsPersistPerSession()
     QTRY_COMPARE(peerSession->state(), Session::State::Running);
     QCOMPARE(model.workgroupToolbarItems(main), mainItems);
     QCOMPARE(model.workgroupToolbarItems(peerSession),
-             QStringList({QStringLiteral("review-prompt"), QStringLiteral("clippings")}));
+             QStringList({QStringLiteral("review-prompt"), QStringLiteral("clippings"), QStringLiteral("git-navigator")}));
+    const auto activeToolbarShortcuts = model.activeWorkgroupToolbarShortcuts();
+    QCOMPARE(activeToolbarShortcuts.size(), 3);
+    QVERIFY(std::ranges::any_of(activeToolbarShortcuts, [main, &mainToolbarShortcuts](const QVariant &entry) {
+        const auto value = entry.toMap();
+        return value.value(QStringLiteral("session")).value<TerminalSession *>() == main
+            && value.value(QStringLiteral("action")).toString() == QLatin1String("git-refresh")
+            && value.value(QStringLiteral("sequence")).toString() == mainToolbarShortcuts.value(QStringLiteral("git-refresh")).toString();
+    }));
+    QVERIFY(std::ranges::any_of(activeToolbarShortcuts, [peerSession](const QVariant &entry) {
+        const auto value = entry.toMap();
+        return value.value(QStringLiteral("session")).value<TerminalSession *>() == peerSession
+            && value.value(QStringLiteral("action")).toString() == QLatin1String("git-previous");
+    }));
+    QSignalSpy toolbarActions(&model, &TabModel::workgroupGitNavigatorActionRequested);
+    model.requestWorkgroupGitNavigatorAction(peerSession, QStringLiteral("git-next"));
+    QCOMPARE(toolbarActions.count(), 1);
+    QCOMPARE(toolbarActions.constFirst().at(0).value<TerminalSession *>(), peerSession);
+    QCOMPARE(toolbarActions.constFirst().at(1).toString(), QStringLiteral("git-next"));
+    model.requestWorkgroupGitNavigatorAction(peerSession, QStringLiteral("git-refresh"));
+    QCOMPARE(toolbarActions.count(), 2);
+    QCOMPARE(toolbarActions.constLast().at(0).value<TerminalSession *>(), peerSession);
+    QCOMPARE(toolbarActions.constLast().at(1).toString(), QStringLiteral("git-refresh"));
+    model.requestWorkgroupGitNavigatorAction(peerSession, QStringLiteral("git-exit"));
+    QCOMPARE(toolbarActions.count(), 2);
     const auto readReviewPrompts = [&] {
         QFile file(markerPath);
         if (!file.open(QIODevice::ReadOnly)) return QByteArray{};

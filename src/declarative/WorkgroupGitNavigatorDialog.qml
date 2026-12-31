@@ -19,6 +19,7 @@ Controls.Dialog {
     property var snapshot: ({})
     property int requestId: 0
     property bool refreshing: false
+    property string pendingNavigationAction: ""
 
     modal: true
     anchors.centerIn: parent
@@ -37,12 +38,14 @@ Controls.Dialog {
             snapshot = ({})
             requestId = 0
             refreshing = false
+            pendingNavigationAction = ""
             return
         }
         const nextRequest = sessionModel.refreshWorkgroupGitSnapshot(targetSession, selectedBase)
         if (nextRequest === 0) {
             statusText = KI18n.i18nc("@info", "The session is no longer an active Workgroup member.")
             refreshing = false
+            pendingNavigationAction = ""
             return
         }
         requestId = nextRequest
@@ -50,12 +53,23 @@ Controls.Dialog {
         statusText = KI18n.i18nc("@info", "Reading Git status…")
     }
 
-    function openForSession(session: TerminalSession): void {
+    function openForSession(session: TerminalSession, action: string): void {
+        if (!session) return
+        action = action ?? "open"
+        if (visible && targetSession === session) {
+            if (action === "git-refresh") refresh()
+            else if (action === "git-previous" || action === "git-next") {
+                if (refreshing) pendingNavigationAction = action
+                else selectOffset(action === "git-previous" ? -1 : 1)
+            }
+            return
+        }
         targetSession = session
         selectedBase = "HEAD"
         selectedFile = ""
         snapshot = ({})
         statusText = ""
+        pendingNavigationAction = action === "git-previous" || action === "git-next" ? action : ""
         open()
         refresh()
     }
@@ -78,9 +92,15 @@ Controls.Dialog {
                 dialog.statusText = KI18n.i18nc("@info", "%1 · %2 changed files", result.branch, result.changedCount)
                 if (!dialog.files.includes(dialog.selectedFile)) dialog.selectedFile = dialog.files.length > 0 ? dialog.files[0] : ""
                 changedFilePicker.currentIndex = dialog.files.indexOf(dialog.selectedFile)
+                if (dialog.pendingNavigationAction.length > 0) {
+                    const offset = dialog.pendingNavigationAction === "git-previous" ? -1 : 1
+                    dialog.pendingNavigationAction = ""
+                    dialog.selectOffset(offset)
+                }
             } else {
                 dialog.statusText = result.message ?? KI18n.i18nc("@info", "Could not read Git status.")
                 dialog.selectedFile = ""
+                dialog.pendingNavigationAction = ""
             }
         }
     }
@@ -191,5 +211,6 @@ Controls.Dialog {
         statusText = ""
         requestId = 0
         refreshing = false
+        pendingNavigationAction = ""
     }
 }

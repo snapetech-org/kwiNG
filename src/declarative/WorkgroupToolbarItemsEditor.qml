@@ -10,7 +10,9 @@ import org.kde.kirigami as Kirigami
 Controls.Frame {
     id: editor
     property var itemIds: []
+    property var shortcutMap: ({})
     signal edited(var nextItemIds)
+    signal shortcutsEdited(var nextShortcuts)
 
     function labelFor(itemId: string): string {
         switch (itemId) {
@@ -35,8 +37,16 @@ Controls.Frame {
 
     function removeAt(index: int): void {
         const next = itemIds.slice()
-        next.splice(index, 1)
+        const removed = next.splice(index, 1)[0]
         edited(next)
+        if (removed === "git-navigator") shortcutsEdited({})
+    }
+
+    function setShortcut(action: string, value: string): void {
+        const next = Object.assign({}, shortcutMap)
+        if (value.trim().length === 0) delete next[action]
+        else next[action] = value.trim()
+        shortcutsEdited(next)
     }
 
     function move(index: int, offset: int): void {
@@ -79,30 +89,60 @@ Controls.Frame {
 
         Repeater {
             model: editor.itemIds
-            delegate: RowLayout {
+            delegate: ColumnLayout {
                 required property string modelData
                 required property int index
 
-                Controls.Label {
-                    Layout.fillWidth: true
-                    text: editor.labelFor(modelData)
+                RowLayout {
+                    Controls.Label {
+                        Layout.fillWidth: true
+                        text: editor.labelFor(modelData)
+                    }
+                    Controls.ToolButton {
+                        text: "↑"
+                        Accessible.name: KI18n.i18nc("@action:button", "Move %1 earlier", editor.labelFor(modelData))
+                        enabled: index > 0
+                        onClicked: editor.move(index, -1)
+                    }
+                    Controls.ToolButton {
+                        text: "↓"
+                        Accessible.name: KI18n.i18nc("@action:button", "Move %1 later", editor.labelFor(modelData))
+                        enabled: index + 1 < editor.itemIds.length
+                        onClicked: editor.move(index, 1)
+                    }
+                    Controls.ToolButton {
+                        icon.name: "edit-delete"
+                        Accessible.name: KI18n.i18nc("@action:button", "Remove %1 from toolbar", editor.labelFor(modelData))
+                        onClicked: editor.removeAt(index)
+                    }
                 }
-                Controls.ToolButton {
-                    text: "↑"
-                    Accessible.name: KI18n.i18nc("@action:button", "Move %1 earlier", editor.labelFor(modelData))
-                    enabled: index > 0
-                    onClicked: editor.move(index, -1)
-                }
-                Controls.ToolButton {
-                    text: "↓"
-                    Accessible.name: KI18n.i18nc("@action:button", "Move %1 later", editor.labelFor(modelData))
-                    enabled: index + 1 < editor.itemIds.length
-                    onClicked: editor.move(index, 1)
-                }
-                Controls.ToolButton {
-                    icon.name: "edit-delete"
-                    Accessible.name: KI18n.i18nc("@action:button", "Remove %1 from toolbar", editor.labelFor(modelData))
-                    onClicked: editor.removeAt(index)
+
+                RowLayout {
+                    visible: modelData === "git-navigator"
+                    Controls.TextField {
+                        Layout.fillWidth: true
+                        text: editor.shortcutMap["git-previous"] ?? ""
+                        maximumLength: 64
+                        placeholderText: KI18n.i18nc("@label", "Previous file shortcut")
+                        Accessible.name: KI18n.i18nc("@label:textbox", "Optional Git Navigator shortcut for the previous changed file")
+                        onEditingFinished: editor.setShortcut("git-previous", text)
+                    }
+                    Controls.TextField {
+                        Layout.fillWidth: true
+                        text: editor.shortcutMap["git-next"] ?? ""
+                        maximumLength: 64
+                        placeholderText: KI18n.i18nc("@label", "Next file shortcut")
+                        Accessible.name: KI18n.i18nc("@label:textbox", "Optional Git Navigator shortcut for the next changed file")
+                        onEditingFinished: editor.setShortcut("git-next", text)
+                    }
+                    Controls.TextField {
+                        Layout.fillWidth: true
+                        text: editor.shortcutMap["git-refresh"] ?? ""
+                        maximumLength: 64
+                        placeholderText: KI18n.i18nc("@label", "Refresh shortcut")
+                        Accessible.name: KI18n.i18nc("@label:textbox", "Optional Git Navigator shortcut to refresh Git status")
+                        onEditingFinished: editor.setShortcut("git-refresh", text)
+                    }
                 }
             }
         }

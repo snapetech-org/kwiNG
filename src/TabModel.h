@@ -49,6 +49,7 @@ class TabModel final : public QAbstractListModel
     Q_PROPERTY(Kwi::TerminalTab *currentTab READ currentTab NOTIFY currentIndexChanged)
     Q_PROPERTY(Kwi::TerminalSession *currentSession READ currentSession NOTIFY currentSessionChanged)
     Q_PROPERTY(QVariantList activePeerShortcuts READ activePeerShortcuts NOTIFY workgroupChanged)
+    Q_PROPERTY(QVariantList activeWorkgroupToolbarShortcuts READ activeWorkgroupToolbarShortcuts NOTIFY workgroupChanged)
 
 public:
     enum Roles {
@@ -91,7 +92,8 @@ public:
     [[nodiscard]] Q_INVOKABLE QVariantList workgroupRecipes() const;
     Q_INVOKABLE bool saveWorkgroupRecipe(const QString &name, const QVariantList &sessions, const QString &revision,
                                          bool autoReviewWhenIdle = false, bool autoSendClippingsWhenIdle = false,
-                                         const QStringList &mainToolbarItems = {}, bool configureMainToolbar = false);
+                                         const QStringList &mainToolbarItems = {}, bool configureMainToolbar = false,
+                                         const QVariantMap &mainToolbarShortcuts = {});
     Q_INVOKABLE bool removeWorkgroupRecipe(const QString &name, const QString &revision);
     [[nodiscard]] Q_INVOKABLE QString activeWorkgroup(Kwi::TerminalSession *session) const;
     [[nodiscard]] Q_INVOKABLE QStringList workgroupToolbarItems(Kwi::TerminalSession *session) const;
@@ -102,6 +104,7 @@ public:
     Q_INVOKABLE bool setWorkgroupAutoReviewWhenIdle(Kwi::TerminalSession *session, bool enabled);
     Q_INVOKABLE bool setWorkgroupAutoSendClippingsWhenIdle(Kwi::TerminalSession *session, bool enabled);
     [[nodiscard]] QVariantList activePeerShortcuts() const;
+    [[nodiscard]] QVariantList activeWorkgroupToolbarShortcuts() const;
     [[nodiscard]] Q_INVOKABLE QVariantList workgroupClippings(Kwi::TerminalSession *session) const;
     [[nodiscard]] Q_INVOKABLE QVariantMap workgroupClippingArchiveStatus(Kwi::TerminalSession *session) const;
     Q_INVOKABLE QString addWorkgroupClipping(Kwi::TerminalSession *session, const QString &title, const QString &detail);
@@ -122,6 +125,7 @@ public:
     [[nodiscard]] Q_INVOKABLE QVariantList previewWorkgroupReviewCommands(const QString &name, const QString &prompt, const QString &model) const;
     Q_INVOKABLE void requestWorkgroupGitNavigator(Kwi::TerminalSession *session);
     [[nodiscard]] Q_INVOKABLE bool workgroupGitSupported(Kwi::TerminalSession *session) const;
+    Q_INVOKABLE void requestWorkgroupGitNavigatorAction(Kwi::TerminalSession *session, const QString &action);
     [[nodiscard]] Q_INVOKABLE quint64 refreshWorkgroupGitSnapshot(Kwi::TerminalSession *session, const QString &base);
     [[nodiscard]] Q_INVOKABLE QString previewWorkgroupFileCommand(Kwi::TerminalSession *session, const QString &file, const QString &baseRevision) const;
     Q_INVOKABLE bool runWorkgroupFileCommand(Kwi::TerminalSession *session, const QString &file, const QString &baseRevision);
@@ -295,6 +299,7 @@ Q_SIGNALS:
     void workgroupChanged();
     void workgroupReviewPromptRequested(Kwi::TerminalSession *session, const QString &name);
     void workgroupGitNavigatorRequested(Kwi::TerminalSession *session);
+    void workgroupGitNavigatorActionRequested(Kwi::TerminalSession *session, const QString &action);
     void workgroupClippingsRequested(Kwi::TerminalSession *session);
     void workgroupClippingsChanged(const QString &name);
     void workgroupGitSnapshotReady(Kwi::TerminalSession *session, quint64 requestId, const QVariantMap &snapshot);
@@ -375,9 +380,11 @@ private:
         QString name;
         QString recipeRevision;
         QStringList mainToolbarItems{};
+        QVariantMap mainToolbarShortcuts{};
         struct SessionToolbarItems {
             QPointer<TerminalSession> session{};
             QStringList items{};
+            QVariantMap shortcuts{};
         };
         QList<SessionToolbarItems> sessionToolbarItems{};
         struct ReviewPeer {

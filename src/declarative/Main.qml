@@ -1496,7 +1496,15 @@ Kirigami.AbstractApplicationWindow {
         target: root.sessionModel
         function onWorkgroupGitNavigatorRequested(session): void {
             if (!session || root.sessionModel.indexOf(session) < 0 || workgroupGitNavigatorLoader.showing) return;
-            workgroupGitNavigatorLoader.load().openForSession(session);
+            workgroupGitNavigatorLoader.load().openForSession(session, "open");
+        }
+    }
+
+    Connections {
+        target: root.sessionModel
+        function onWorkgroupGitNavigatorActionRequested(session, action): void {
+            if (!session || root.sessionModel.indexOf(session) < 0) return;
+            workgroupGitNavigatorLoader.load().openForSession(session, action);
         }
     }
 
@@ -1520,6 +1528,27 @@ Kirigami.AbstractApplicationWindow {
             }
             onActivatedAmbiguously: root.showPassiveNotification(
                 KI18n.i18nc("@info", "This Workgroup shortcut conflicts with another active shortcut."))
+        }
+    }
+
+    Instantiator {
+        model: root.sessionModel.activeWorkgroupToolbarShortcuts
+
+        delegate: Shortcut {
+            required property var modelData
+
+            sequence: modelData.sequence
+            context: Qt.WindowShortcut
+            enabled: root.terminalActionsEnabled
+                && root.sessionModel.tabForSession(modelData.session) === root.sessionModel.currentTab
+
+            onActivated: {
+                const tab = root.sessionModel.tabForSession(modelData.session)
+                if (tab && tab === root.sessionModel.currentTab)
+                    root.sessionModel.requestWorkgroupGitNavigatorAction(modelData.session, modelData.action)
+            }
+            onActivatedAmbiguously: root.showPassiveNotification(
+                KI18n.i18nc("@info", "This Workgroup toolbar shortcut conflicts with another active shortcut."))
         }
     }
 

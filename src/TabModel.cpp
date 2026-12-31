@@ -1005,11 +1005,12 @@ QVariantList TabModel::workgroupRecipes() const
 
 bool TabModel::saveWorkgroupRecipe(const QString &name, const QVariantList &sessions, const QString &revision,
                                    bool autoReviewWhenIdle, bool autoSendClippingsWhenIdle,
-                                   const QStringList &mainToolbarItems, bool configureMainToolbar)
+                                   const QStringList &mainToolbarItems, bool configureMainToolbar,
+                                   const QVariantMap &mainToolbarShortcuts)
 {
     if (currentSession() && currentSession()->privatePane()) return false;
     const bool saved = WorkflowStore::saveWorkgroupRecipe(name, sessions, revision, autoReviewWhenIdle,
-        autoSendClippingsWhenIdle, mainToolbarItems, configureMainToolbar);
+        autoSendClippingsWhenIdle, mainToolbarItems, configureMainToolbar, mainToolbarShortcuts);
     if (saved) {
         Q_EMIT workgroupsChanged();
         Q_EMIT workgroupChanged();
@@ -1153,7 +1154,7 @@ bool TabModel::setWorkgroupAutomaticOption(TerminalSession *session, bool review
     const bool autoSend = reviewOption ? recipe.value(QStringLiteral("autoSendClippingsWhenIdle")).toBool() : enabled;
     if (!WorkflowStore::saveWorkgroupRecipe(it->name, recipe.value(QStringLiteral("sessions")).toList(), it->recipeRevision,
             autoReview, autoSend, recipe.value(QStringLiteral("mainToolbarItems")).toStringList(),
-            recipe.contains(QStringLiteral("mainToolbarItems")))) return false;
+            recipe.contains(QStringLiteral("mainToolbarItems")), recipe.value(QStringLiteral("mainToolbarShortcuts")).toMap())) return false;
 
     const auto updatedRecipes = WorkflowStore::workgroupRecipes();
     const auto updated = std::ranges::find_if(updatedRecipes, [it](const QVariant &entry) {
@@ -1436,6 +1437,29 @@ QVariantList TabModel::activePeerShortcuts() const
                 {QStringLiteral("session"), QVariant::fromValue(shortcut.session.data())},
                 {QStringLiteral("sequence"), shortcut.sequence},
             });
+        }
+    }
+    return result;
+}
+
+QVariantList TabModel::activeWorkgroupToolbarShortcuts() const
+{
+    QVariantList result;
+    const auto append = [&result](TerminalSession *session, const QStringList &items, const QVariantMap &shortcuts) {
+        if (!session || session->privatePane() || !items.contains(QStringLiteral("git-navigator"))) return;
+        for (auto item = shortcuts.cbegin(); item != shortcuts.cend(); ++item) {
+            if (item.key() != QLatin1String("git-previous") && item.key() != QLatin1String("git-next")
+                && item.key() != QLatin1String("git-refresh")) continue;
+            result.append(QVariantMap{{QStringLiteral("session"), QVariant::fromValue(session)},
+                {QStringLiteral("action"), item.key()}, {QStringLiteral("sequence"), item.value().toString()}});
+        }
+    };
+    for (const auto &workgroup : m_workgroups) {
+        if (workgroup.main && workgroupGitSupported(workgroup.main))
+            append(workgroup.main, workgroup.mainToolbarItems, workgroup.mainToolbarShortcuts);
+        for (const auto &toolbar : workgroup.sessionToolbarItems) {
+            if (toolbar.session && workgroupGitSupported(toolbar.session))
+                append(toolbar.session, toolbar.items, toolbar.shortcuts);
         }
     }
     return result;
@@ -2745,6 +2769,15 @@ void TabModel::requestWorkgroupGitNavigator(TerminalSession *session)
     if (session && !session->privatePane() && !activeWorkgroup(session).isEmpty()) Q_EMIT workgroupGitNavigatorRequested(session);
 }
 
+void TabModel::requestWorkgroupGitNavigatorAction(TerminalSession *session, const QString &action)
+{
+    if (!session || !workgroupGitSupported(session)
+        || (action != QLatin1String("git-previous") && action != QLatin1String("git-next")
+            && action != QLatin1String("git-refresh"))
+        || !workgroupToolbarItems(session).contains(QStringLiteral("git-navigator"))) return;
+    Q_EMIT workgroupGitNavigatorActionRequested(session, action);
+}
+
 bool TabModel::workgroupGitSupported(TerminalSession *session) const
 {
     if (!session) session = currentSession();
@@ -2891,6 +2924,7 @@ bool TabModel::enterWorkgroupWithReviewPrompt(TerminalSession *session, const QS
     active.mainToolbarItems = recipe.contains(QStringLiteral("mainToolbarItems"))
         ? recipe.value(QStringLiteral("mainToolbarItems")).toStringList()
         : QStringList{QStringLiteral("peer-switcher"), QStringLiteral("git-navigator"), QStringLiteral("clippings")};
+    active.mainToolbarShortcuts = recipe.value(QStringLiteral("mainToolbarShortcuts")).toMap();
     active.autoReviewWhenIdle = automaticReviewEnabled;
     active.autoSendClippingsWhenIdle = automaticClippingSendEnabled;
     active.mainWasBusy = session->isBusy();
@@ -2991,7 +3025,8 @@ bool TabModel::enterWorkgroupWithReviewPrompt(TerminalSession *session, const QS
         }
         handles.insert(id, created);
         m_workgroups.last().companions.append(created);
-        m_workgroups.last().sessionToolbarItems.append({created, toolbarItems});
+        m_workgroups.last().sessionToolbarItems.append({created, toolbarItems,
+            entry.value(QStringLiteral("toolbarShortcuts")).toMap()});
         if (codeReview) {
             m_workgroups.last().reviewPeers.append({created, command});
             m_workgroups.last().reviewSession = created;

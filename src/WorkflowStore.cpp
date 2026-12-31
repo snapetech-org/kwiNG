@@ -199,6 +199,8 @@ std::optional<QJsonObject> workgroupRecipe(const QString &value)
     const bool autoReviewWhenIdle = object.value(QStringLiteral("autoReviewWhenIdle")).toBool();
     const bool autoSendClippingsWhenIdle = object.value(QStringLiteral("autoSendClippingsWhenIdle")).toBool();
     const bool hasMainToolbarItems = object.contains(QStringLiteral("mainToolbarItems"));
+    const bool hasMainToolbarShortcuts = object.contains(QStringLiteral("mainToolbarShortcuts"));
+    QSet<QString> shortcuts;
     const auto validToolbarItems = [](const QJsonValue &value) {
         if (!value.isArray() || value.toArray().size() > 7) return false;
         static const QSet<QString> allowedItems{QStringLiteral("peer-switcher"), QStringLiteral("git-navigator"),
@@ -211,13 +213,40 @@ std::optional<QJsonObject> workgroupRecipe(const QString &value)
         }
         return true;
     };
+    const auto validToolbarShortcuts = [&shortcuts](const QJsonValue &value, const QJsonValue &items) {
+        if (!value.isObject() || !items.isArray() || !items.toArray().contains(QStringLiteral("git-navigator")))
+            return false;
+        const auto toolbarShortcuts = value.toObject();
+        if (toolbarShortcuts.size() > 3) return false;
+        static const QSet<QString> allowedActions{QStringLiteral("git-previous"), QStringLiteral("git-next"),
+            QStringLiteral("git-refresh")};
+        for (auto item = toolbarShortcuts.cbegin(); item != toolbarShortcuts.cend(); ++item) {
+            const QString text = item.value().toString();
+            const QKeySequence sequence = QKeySequence::fromString(text, QKeySequence::PortableText);
+            const QString canonical = sequence.toString(QKeySequence::PortableText);
+            if (!allowedActions.contains(item.key()) || !item.value().isString() || text.size() > 64
+                || canonical.isEmpty() || sequence.count() != 1 || canonical.compare(text, Qt::CaseInsensitive) != 0)
+                return false;
+            const auto modifiers = sequence[0].keyboardModifiers();
+            const int chordModifiers = int(modifiers.testFlag(Qt::ControlModifier))
+                + int(modifiers.testFlag(Qt::AltModifier)) + int(modifiers.testFlag(Qt::MetaModifier))
+                + int(modifiers.testFlag(Qt::ShiftModifier));
+            const QString shortcutKey = canonical.toCaseFolded();
+            if (chordModifiers < 2 || shortcuts.contains(shortcutKey)) return false;
+            shortcuts.insert(shortcutKey);
+        }
+        return true;
+    };
     const int optionalFields = int(object.contains(QStringLiteral("autoReviewWhenIdle")))
-        + int(object.contains(QStringLiteral("autoSendClippingsWhenIdle"))) + int(hasMainToolbarItems);
+        + int(object.contains(QStringLiteral("autoSendClippingsWhenIdle"))) + int(hasMainToolbarItems)
+        + int(hasMainToolbarShortcuts);
     if (object.size() != 2 + optionalFields
         || (object.contains(QStringLiteral("autoReviewWhenIdle")) && !object.value(QStringLiteral("autoReviewWhenIdle")).isBool())
         || (object.contains(QStringLiteral("autoSendClippingsWhenIdle"))
             && !object.value(QStringLiteral("autoSendClippingsWhenIdle")).isBool())
         || (hasMainToolbarItems && !validToolbarItems(object.value(QStringLiteral("mainToolbarItems"))))
+        || (hasMainToolbarShortcuts && !validToolbarShortcuts(object.value(QStringLiteral("mainToolbarShortcuts")),
+            object.value(QStringLiteral("mainToolbarItems"))))
         || object.value(QStringLiteral("version")).toInt() != 1
         || !object.value(QStringLiteral("sessions")).isArray() || sessions.isEmpty() || sessions.size() > 32) return std::nullopt;
 
@@ -225,7 +254,6 @@ std::optional<QJsonObject> workgroupRecipe(const QString &value)
     static const QSet<QString> kinds{QStringLiteral("peer"), QStringLiteral("split"), QStringLiteral("tab")};
     QSet<QString> ids;
     QSet<QString> names;
-    QSet<QString> shortcuts;
     QSet<QString> splitTargets{QStringLiteral("main")};
     int codeReviewSessions = 0;
     for (const auto &entryValue : sessions) {
@@ -240,6 +268,7 @@ std::optional<QJsonObject> workgroupRecipe(const QString &value)
         const auto shortcut = entry.value(QStringLiteral("shortcut"));
         const auto mode = entry.value(QStringLiteral("mode"));
         const auto toolbarItems = entry.value(QStringLiteral("toolbarItems"));
+        const auto toolbarShortcuts = entry.value(QStringLiteral("toolbarShortcuts"));
         if (mode.toString() == QLatin1String("code-review")) ++codeReviewSessions;
         if (!kinds.contains(kind) || !idPattern.match(id).hasMatch() || ids.contains(id)
             || !validName(name) || name.size() > 48 || names.contains(name.toCaseFolded())
@@ -256,6 +285,8 @@ std::optional<QJsonObject> workgroupRecipe(const QString &value)
                 && (kind != QLatin1String("peer") || !shortcut.isString() || shortcut.toString().size() > 64
                     || !validText(shortcut.toString()) || shortcut.toString().isEmpty()))) return std::nullopt;
         if (entry.contains(QStringLiteral("toolbarItems")) && !validToolbarItems(toolbarItems)) return std::nullopt;
+        if (entry.contains(QStringLiteral("toolbarShortcuts"))
+            && !validToolbarShortcuts(toolbarShortcuts, toolbarItems)) return std::nullopt;
         if (entry.contains(QStringLiteral("fileCommand"))) {
             const auto fileText = fileCommand.toString();
             if (!fileCommand.isString() || fileText.trimmed().isEmpty() || fileText.toUtf8().size() > 1024
@@ -282,7 +313,8 @@ std::optional<QJsonObject> workgroupRecipe(const QString &value)
                 + (entry.contains(QStringLiteral("shortcut")) ? 1 : 0)
                 + (entry.contains(QStringLiteral("mode")) ? 1 : 0)
                 + (entry.contains(QStringLiteral("fileCommand")) ? 1 : 0)
-                + (entry.contains(QStringLiteral("toolbarItems")) ? 1 : 0)) return std::nullopt;
+                + (entry.contains(QStringLiteral("toolbarItems")) ? 1 : 0)
+                + (entry.contains(QStringLiteral("toolbarShortcuts")) ? 1 : 0)) return std::nullopt;
         } else {
             const auto parentId = entry.value(QStringLiteral("parentId")).toString();
             const auto side = entry.value(QStringLiteral("side")).toString();
@@ -291,7 +323,8 @@ std::optional<QJsonObject> workgroupRecipe(const QString &value)
                 + (entry.contains(QStringLiteral("shortcut")) ? 1 : 0)
                 + (entry.contains(QStringLiteral("mode")) ? 1 : 0)
                 + (entry.contains(QStringLiteral("fileCommand")) ? 1 : 0)
-                + (entry.contains(QStringLiteral("toolbarItems")) ? 1 : 0) || !splitTargets.contains(parentId)
+                + (entry.contains(QStringLiteral("toolbarItems")) ? 1 : 0)
+                + (entry.contains(QStringLiteral("toolbarShortcuts")) ? 1 : 0) || !splitTargets.contains(parentId)
                 || (side != QLatin1String("left") && side != QLatin1String("right")
                     && side != QLatin1String("top") && side != QLatin1String("bottom"))
                 || !ratio.isDouble() || ratio.toDouble() < 0.1 || ratio.toDouble() > 0.9) return std::nullopt;
@@ -1443,7 +1476,8 @@ bool removeMacroRecipe(const QString &name,const QString &revision)
 QVariantList workgroupRecipes() { return namedRecipes(Kind::Workgroups); }
 bool saveWorkgroupRecipe(const QString &name, const QVariantList &sessions, const QString &revision,
                          bool autoReviewWhenIdle, bool autoSendClippingsWhenIdle,
-                         const QStringList &mainToolbarItems, bool configureMainToolbar)
+                         const QStringList &mainToolbarItems, bool configureMainToolbar,
+                         const QVariantMap &mainToolbarShortcuts)
 {
     QJsonObject recipe{{QStringLiteral("version"), 1}, {QStringLiteral("sessions"), QJsonArray::fromVariantList(sessions)}};
     if (autoReviewWhenIdle) recipe.insert(QStringLiteral("autoReviewWhenIdle"), true);
@@ -1453,6 +1487,8 @@ bool saveWorkgroupRecipe(const QString &name, const QVariantList &sessions, cons
         for (const auto &item : mainToolbarItems) items.append(item);
         recipe.insert(QStringLiteral("mainToolbarItems"), items);
     }
+    if (!mainToolbarShortcuts.isEmpty())
+        recipe.insert(QStringLiteral("mainToolbarShortcuts"), QJsonObject::fromVariantMap(mainToolbarShortcuts));
     return saveRecipe(Kind::Workgroups, name, recipe, revision);
 }
 bool removeWorkgroupRecipe(const QString &name, const QString &revision)
