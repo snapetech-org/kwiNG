@@ -91,6 +91,7 @@ private Q_SLOTS:
     void commandTimelineSemantics();
     void commandCompletionAttention();
     void eventOutputWatches();
+    void foregroundJobEventWatches();
     void sessionEndedOutputWatch();
     void remoteSystemSnapshotPolicy();
     void liveRemoteWorkflows();
@@ -1415,7 +1416,12 @@ void TabModelTest::outputRulePrivacyAndCooldown()
     const auto phrase=QStringLiteral("MATCH");
     QVERIFY(!session->saveOutputWatchRecipe(recipeName, QStringLiteral("bad\nphrase"), false, {}));
     QVERIFY(session->saveOutputWatchRecipe(recipeName, phrase, false, {}));
-    const auto recipe=session->outputWatchRecipes().first().toMap();
+    auto watchRecipes=session->outputWatchRecipes();
+    auto savedRecipe=std::find_if(watchRecipes.cbegin(),watchRecipes.cend(),[&](const QVariant &entry){
+        return entry.toMap().value(QStringLiteral("name")).toString()==recipeName;
+    });
+    QVERIFY(savedRecipe!=watchRecipes.cend());
+    const auto recipe=savedRecipe->toMap();
     QCOMPARE(recipe.value(QStringLiteral("phrase")).toString(),phrase);
     QVERIFY(!recipe.contains(QStringLiteral("alerts")));
     QVERIFY(!recipe.contains(QStringLiteral("lastMatched")));
@@ -1465,7 +1471,12 @@ void TabModelTest::outputRulePrivacyAndCooldown()
     QVERIFY(!session->saveOutputWatchRecipe(recipeName, phrase, true, {}));
     QVERIFY(!session->removeOutputWatchRecipe(recipeName, revision));
     session->setPrivatePane(false);
-    const auto updated=session->outputWatchRecipes().first().toMap();
+    watchRecipes=session->outputWatchRecipes();
+    savedRecipe=std::find_if(watchRecipes.cbegin(),watchRecipes.cend(),[&](const QVariant &entry){
+        return entry.toMap().value(QStringLiteral("name")).toString()==recipeName;
+    });
+    QVERIFY(savedRecipe!=watchRecipes.cend());
+    const auto updated=savedRecipe->toMap();
     QVERIFY(updated.value(QStringLiteral("repeat")).toBool());
     QVERIFY(session->outputRules().isEmpty());
     QVERIFY(session->removeOutputWatchRecipe(recipeName, updated.value(QStringLiteral("revision")).toString()));
@@ -4586,6 +4597,8 @@ void TabModelTest::eventOutputWatches()
     QVERIFY(!session->validEventOutputFilter(QStringLiteral("notification-posted"),QStringLiteral("(")));
     QVERIFY(session->validEventOutputFilter(QStringLiteral("custom-osc-sequence"),QStringLiteral("^1337$")));
     QVERIFY(!session->validEventOutputFilter(QStringLiteral("custom-osc-sequence"),QStringLiteral("(")));
+    QVERIFY(session->validEventOutputFilter(QStringLiteral("job-started"),QStringLiteral("sleep")));
+    QVERIFY(!session->validEventOutputFilter(QStringLiteral("job-ended"),QString{}));
     QVERIFY(session->testEventOutputRule(QStringLiteral("prompt-detected"),QString{},QString{}));
     QVERIFY(session->testEventOutputRule(QStringLiteral("command-started"),QString{},QString{}));
     QVERIFY(session->testEventOutputRule(QStringLiteral("long-running-command"),QStringLiteral("3"),QStringLiteral("4")));
@@ -4596,6 +4609,8 @@ void TabModelTest::eventOutputWatches()
     QVERIFY(!session->testEventOutputRule(QStringLiteral("progress-changed"),QStringLiteral("disappeared"),QStringLiteral("appeared")));
     QVERIFY(session->testEventOutputRule(QStringLiteral("notification-posted"),QStringLiteral("ready"),QStringLiteral("Build ready")));
     QVERIFY(session->testEventOutputRule(QStringLiteral("custom-osc-sequence"),QStringLiteral("^1337$"),QStringLiteral("1337")));
+    QVERIFY(session->testEventOutputRule(QStringLiteral("job-started"),QStringLiteral("sleep"),QStringLiteral("SLEEP")));
+    QVERIFY(!session->testEventOutputRule(QStringLiteral("job-ended"),QStringLiteral("sleep"),QStringLiteral("ssh")));
     QVERIFY(session->testEventOutputRule(QStringLiteral("command-finished"),QStringLiteral("failure"),QStringLiteral("3")));
     QVERIFY(!session->testEventOutputRule(QStringLiteral("command-finished"),QStringLiteral("failure"),QStringLiteral("0")));
     QVERIFY(session->testEventOutputRule(QStringLiteral("command-finished"),QStringLiteral("3"),QStringLiteral("3")));
@@ -4709,7 +4724,6 @@ void TabModelTest::eventOutputWatches()
     session->feed(QByteArray("\x1b\\"));
     QCOMPARE(findRule(QStringLiteral("Custom OSC event")).value(QStringLiteral("alerts")).toInt(),1);
     QVERIFY(!findRule(QStringLiteral("Custom OSC event")).value(QStringLiteral("armed")).toBool());
-
     QVERIFY(session->removeOutputWatchRecipe(bellRecipeName,bellRevision));
     for(const auto &entry:session->outputWatchRecipes())if(entry.toMap().value(QStringLiteral("name")).toString()==QStringLiteral("Directory event recipe"))
         QVERIFY(session->removeOutputWatchRecipe(QStringLiteral("Directory event recipe"),entry.toMap().value(QStringLiteral("revision")).toString()));
@@ -4724,6 +4738,24 @@ void TabModelTest::eventOutputWatches()
     QCOMPARE(eventAlerts.size(),alertsBeforePrivacy);
     QVERIFY(session->outputRules().isEmpty());
     QVERIFY(!session->saveEventWatchRecipe(QStringLiteral("Private event"),QStringLiteral("bell"),QString{},false,{}));
+    model.closeAll(true);
+}
+
+void TabModelTest::foregroundJobEventWatches()
+{
+    TerminalSettings settings;
+    settings.setDefaultPreset(m_shellPreset);
+    TerminalPresets presets{&settings};
+    TabModel model{&settings,&presets};
+    QVERIFY(model.launchTab({.directory=QDir::tempPath()}));
+    auto *session=model.currentSession();
+    QTRY_COMPARE_WITH_TIMEOUT(session->state(),Session::State::Running,5000);
+    QVERIFY(session->addEventOutputRule(QStringLiteral("Sleep job started"),QStringLiteral("job-started"),QStringLiteral("sleep"),false));
+    QVERIFY(session->addEventOutputRule(QStringLiteral("Sleep job ended"),QStringLiteral("job-ended"),QStringLiteral("sleep"),false));
+    QVERIFY(session->send(QByteArray("sleep 2\n")));
+    QTRY_COMPARE_WITH_TIMEOUT(session->foregroundCommandName(),QStringLiteral("sleep"),5000);
+    QTRY_COMPARE_WITH_TIMEOUT(session->outputRules().at(0).toMap().value(QStringLiteral("alerts")).toInt(),1,5000);
+    QTRY_COMPARE_WITH_TIMEOUT(session->outputRules().at(1).toMap().value(QStringLiteral("alerts")).toInt(),1,5000);
     model.closeAll(true);
 }
 

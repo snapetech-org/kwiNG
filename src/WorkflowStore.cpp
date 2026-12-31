@@ -674,6 +674,7 @@ bool validEventWatch(const QString &eventType,const QString &filter)
     }
     if(eventType==QStringLiteral("progress-changed"))
         return filter==QStringLiteral("appeared")||filter==QStringLiteral("disappeared")||filter==QStringLiteral("either");
+    if(eventType==QStringLiteral("job-started")||eventType==QStringLiteral("job-ended"))return validWatchPhrase(filter);
     if(eventType==QStringLiteral("notification-posted"))return filter.isEmpty()||validWatchPattern(filter);
     if(eventType==QStringLiteral("custom-osc-sequence"))return filter.isEmpty()||validWatchPattern(filter);
     if(eventType==QStringLiteral("directory-changed"))return filter.isEmpty()||validWatchPattern(filter);

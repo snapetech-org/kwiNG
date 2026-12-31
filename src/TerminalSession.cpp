@@ -96,6 +96,24 @@ TerminalSession::TerminalSession(TerminalSettings *settings, TerminalPresets *pr
     connect(this,&Session::workingDirectoryChanged,this,[this](const QString &directory){
         matchEventOutputRules(QStringLiteral("directory-changed"),directory);
     });
+    m_observedForegroundJobId=foregroundCommandId();
+    m_observedForegroundJob=foregroundCommandName();
+    m_foregroundJobWatchTimer.setInterval(250);
+    m_foregroundJobWatchTimer.setTimerType(Qt::CoarseTimer);
+    connect(&m_foregroundJobWatchTimer,&QTimer::timeout,this,[this]{refreshProcessInfo();});
+    connect(this,&Session::foregroundCommandChanged,this,[this]{
+        const qint64 currentId=foregroundCommandId();
+        const QString current=foregroundCommandName();
+        if(currentId==m_observedForegroundJobId&&current==m_observedForegroundJob)return;
+        const qint64 previousId=m_observedForegroundJobId;
+        const QString previous=m_observedForegroundJob;
+        m_observedForegroundJobId=currentId;
+        m_observedForegroundJob=current;
+        if(m_foregroundJobBaselinePending)return;
+        if(privatePane()||state()!=State::Running)return;
+        if(previousId>0&&!previous.isEmpty())matchEventOutputRules(QStringLiteral("job-ended"),previous);
+        if(currentId>0&&!current.isEmpty())matchEventOutputRules(QStringLiteral("job-started"),current);
+    });
     connect(this,&Session::terminalNotificationReceived,this,[this](const QString &title,const QString &body){
         const QString message=title.isEmpty()?body:title+QLatin1Char('\n')+body;
         matchEventOutputRules(QStringLiteral("notification-posted"),message);
@@ -259,6 +277,7 @@ TerminalSession::TerminalSession(TerminalSettings *settings, TerminalPresets *pr
             Q_EMIT iconNameChanged();
         }
         updateIdleEventWatchTimer();
+        updateForegroundJobWatchTimer();
     });
 
     connect(this, &Session::historyDiscarded, this, &TerminalSession::clearCommandTimeline);
@@ -583,6 +602,8 @@ bool eventWatchMatches(const QString &eventType,const QString &filter,const QReg
     }
     if(eventType==QStringLiteral("progress-changed"))
         return filter==QStringLiteral("either")||filter==value;
+    if(eventType==QStringLiteral("job-started")||eventType==QStringLiteral("job-ended"))
+        return QString::compare(filter,value,Qt::CaseInsensitive)==0;
     if(eventType==QStringLiteral("notification-posted")){
         if(value.toUtf8().size()>4096)return false;
         return filter.isEmpty()||regexWatchMatches(expression,value.toUtf8());
@@ -722,6 +743,8 @@ bool TerminalSession::testEventOutputRule(const QString &eventType,const QString
         const auto expression=filter.isEmpty()?QRegularExpression{}:regexWatchExpression(filter);
         return eventWatchMatches(eventType,filter,expression,sample,-1);
     }
+    if(eventType==QStringLiteral("job-started")||eventType==QStringLiteral("job-ended"))
+        return !sample.isEmpty()&&sample.toUtf8().size()<=256&&eventWatchMatches(eventType,filter,{},sample,-1);
     if(eventType==QStringLiteral("progress-changed"))
         return (sample==QStringLiteral("appeared")||sample==QStringLiteral("disappeared"))
             &&eventWatchMatches(eventType,filter,{},sample,-1);
@@ -770,6 +793,7 @@ bool TerminalSession::addEventOutputRule(const QString &name,const QString &even
     if(!m_ruleClock.isValid())m_ruleClock.start();
     updateLongRunningCommandWatchTimer();
     updateIdleEventWatchTimer();
+    updateForegroundJobWatchTimer();
     Q_EMIT outputRulesChanged();
     Q_EMIT iconNameChanged();
     return true;
@@ -804,6 +828,7 @@ bool TerminalSession::removeOutputRule(const QString &id)
     resetWatchProgress();
     updateLongRunningCommandWatchTimer();
     updateIdleEventWatchTimer();
+    updateForegroundJobWatchTimer();
     Q_EMIT outputRulesChanged();
     Q_EMIT iconNameChanged();
     return true;
@@ -822,6 +847,7 @@ bool TerminalSession::armOutputRule(const QString &id, bool enabled)
             resetWatchProgress();
             updateLongRunningCommandWatchTimer();
             updateIdleEventWatchTimer();
+            updateForegroundJobWatchTimer();
             Q_EMIT outputRulesChanged();
             Q_EMIT iconNameChanged();
             return true;
@@ -837,6 +863,7 @@ void TerminalSession::clearOutputRules()
     resetWatchProgress();
     updateLongRunningCommandWatchTimer();
     updateIdleEventWatchTimer();
+    updateForegroundJobWatchTimer();
     m_lastRuleNotification = -1;
     m_ruleClock.invalidate();
     Q_EMIT outputRulesChanged();
@@ -949,6 +976,7 @@ void TerminalSession::matchEventOutputRules(const QString &eventType,const QStri
     if(!changed)return;
     updateLongRunningCommandWatchTimer();
     updateIdleEventWatchTimer();
+    updateForegroundJobWatchTimer();
     setAttention(true);
     if(m_lastRuleNotification<0||now-m_lastRuleNotification>=5000){
         m_lastRuleNotification=now;
@@ -984,6 +1012,29 @@ void TerminalSession::updateIdleEventWatchTimer()
     }
     if(!m_outputIdleClock.isValid())m_outputIdleClock.start();
     if(!m_idleEventWatchTimer.isActive())m_idleEventWatchTimer.start();
+}
+
+void TerminalSession::updateForegroundJobWatchTimer()
+{
+    const bool armed=std::any_of(m_outputRules.cbegin(),m_outputRules.cend(),[](const OutputRule &rule){
+        return rule.event&&rule.armed&&(rule.eventType==QStringLiteral("job-started")||rule.eventType==QStringLiteral("job-ended"));
+    });
+    if(!armed||privatePane()||state()!=State::Running){
+        m_foregroundJobWatchTimer.stop();
+        m_foregroundJobBaselinePending=false;
+        ++m_foregroundJobBaselineGeneration;
+        return;
+    }
+    if(m_foregroundJobWatchTimer.isActive())return;
+    m_foregroundJobWatchTimer.start();
+    m_foregroundJobBaselinePending=true;
+    const quint64 generation=++m_foregroundJobBaselineGeneration;
+    refreshProcessInfo([this,generation]{
+        if(generation!=m_foregroundJobBaselineGeneration||!m_foregroundJobBaselinePending)return;
+        m_observedForegroundJobId=foregroundCommandId();
+        m_observedForegroundJob=foregroundCommandName();
+        m_foregroundJobBaselinePending=false;
+    });
 }
 
 void TerminalSession::matchCustomOscEvents(const QByteArray &bytes)
@@ -1673,6 +1724,8 @@ void TerminalSession::setPrivatePane(bool enabled)
             m_programMarksEnabled=false;
         }
         m_privatePane = enabled;
+        m_observedForegroundJobId=foregroundCommandId();
+        m_observedForegroundJob=foregroundCommandName();
         m_outputIdleClock.restart();
         Q_EMIT marksChanged();
         Q_EMIT privatePaneChanged();

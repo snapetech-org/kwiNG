@@ -985,6 +985,38 @@ void WindowManagerTest::workflowDialogs()
             const auto customRow=std::find_if(customSavedRows.cbegin(),customSavedRows.cend(),[&](const QVariant &row){return row.toMap().value(QStringLiteral("name")).toString()==customName;});
             QVERIFY(customRow!=customSavedRows.cend());
             QVERIFY(session->removeOutputWatchRecipe(customName,customRow->toMap().value(QStringLiteral("revision")).toString()));
+
+            const auto jobStartName=QStringLiteral("Saved job-start event");
+            QVERIFY(session->saveEventWatchRecipe(jobStartName,QStringLiteral("job-started"),QStringLiteral("sleep"),false,{}));
+            QVERIFY(QMetaObject::invokeMethod(dialog,"refreshRecipes"));
+            const auto jobStartRows=dialog->property("recipes").toList();
+            auto jobStartIndex=-1;
+            for(qsizetype i=0;i<jobStartRows.size();++i)if(jobStartRows.at(i).toMap().value(QStringLiteral("name")).toString()==jobStartName)jobStartIndex=int(i);
+            QVERIFY(jobStartIndex>=0);
+            QVERIFY(QMetaObject::invokeMethod(dialog,"loadRecipe",Q_ARG(int,jobStartIndex)));
+            QCOMPARE(watchType->property("currentIndex").toInt(),2);
+            QCOMPARE(eventType->property("currentIndex").toInt(),12);
+            QCOMPARE(editor->property("text").toString(),QStringLiteral("sleep"));
+            const auto jobStartSavedRows=session->outputWatchRecipes();
+            const auto jobStartRow=std::find_if(jobStartSavedRows.cbegin(),jobStartSavedRows.cend(),[&](const QVariant &row){return row.toMap().value(QStringLiteral("name")).toString()==jobStartName;});
+            QVERIFY(jobStartRow!=jobStartSavedRows.cend());
+            QVERIFY(session->removeOutputWatchRecipe(jobStartName,jobStartRow->toMap().value(QStringLiteral("revision")).toString()));
+
+            const auto jobEndName=QStringLiteral("Saved job-end event");
+            QVERIFY(session->saveEventWatchRecipe(jobEndName,QStringLiteral("job-ended"),QStringLiteral("sleep"),false,{}));
+            QVERIFY(QMetaObject::invokeMethod(dialog,"refreshRecipes"));
+            const auto jobEndRows=dialog->property("recipes").toList();
+            auto jobEndIndex=-1;
+            for(qsizetype i=0;i<jobEndRows.size();++i)if(jobEndRows.at(i).toMap().value(QStringLiteral("name")).toString()==jobEndName)jobEndIndex=int(i);
+            QVERIFY(jobEndIndex>=0);
+            QVERIFY(QMetaObject::invokeMethod(dialog,"loadRecipe",Q_ARG(int,jobEndIndex)));
+            QCOMPARE(watchType->property("currentIndex").toInt(),2);
+            QCOMPARE(eventType->property("currentIndex").toInt(),13);
+            QCOMPARE(editor->property("text").toString(),QStringLiteral("sleep"));
+            const auto jobEndSavedRows=session->outputWatchRecipes();
+            const auto jobEndRow=std::find_if(jobEndSavedRows.cbegin(),jobEndSavedRows.cend(),[&](const QVariant &row){return row.toMap().value(QStringLiteral("name")).toString()==jobEndName;});
+            QVERIFY(jobEndRow!=jobEndSavedRows.cend());
+            QVERIFY(session->removeOutputWatchRecipe(jobEndName,jobEndRow->toMap().value(QStringLiteral("revision")).toString()));
         }
         if (item.first == QLatin1String("consoleToolsAction")) {
             const auto name=QStringLiteral("Test framing");

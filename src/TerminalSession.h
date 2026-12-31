@@ -261,6 +261,7 @@ private:
     void resetCustomOscSequence();
     void updateLongRunningCommandWatchTimer();
     void updateIdleEventWatchTimer();
+    void updateForegroundJobWatchTimer();
     void updateCommandCompletionWatch(const QString &previousLatestId);
     void clearOutputRules();
     void resetWatchProgress();
@@ -295,6 +296,8 @@ private:
     bool m_programMarksEnabled{};
     quint64 m_programMarkSequence{};
     CommandTimeline m_commands;
+    qint64 m_observedForegroundJobId{-1};
+    QString m_observedForegroundJob;
     QElapsedTimer m_activeCommandClock;
     QElapsedTimer m_outputIdleClock;
     bool m_progressWasVisible{};
@@ -304,6 +307,9 @@ private:
     bool m_eventOscOverflow{};
     QTimer m_longRunningCommandWatchTimer;
     QTimer m_idleEventWatchTimer;
+    QTimer m_foregroundJobWatchTimer;
+    quint64 m_foregroundJobBaselineGeneration{};
+    bool m_foregroundJobBaselinePending{};
     bool m_commandFailureWatch{};
     bool m_commandCompletionWatch{};
     QString m_commandCompletionWatchId;
