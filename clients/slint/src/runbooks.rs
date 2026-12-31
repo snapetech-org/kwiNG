@@ -417,6 +417,80 @@ pub fn portable_entry(name: &str) -> Result<Option<String>, &'static str> {
     portable_json(&single).map(Some)
 }
 
+pub fn append_step(
+    contents: &str,
+    name: &str,
+    label: &str,
+    kind: StepKind,
+    text: &str,
+) -> Result<String, &'static str> {
+    let mut runbooks = if contents.trim().is_empty() {
+        BTreeMap::new()
+    } else {
+        parse_portable(contents)?
+    };
+    let runbook = runbooks.entry(name.to_owned()).or_insert_with(|| Runbook {
+        name: name.to_owned(),
+        steps: Vec::new(),
+    });
+    if runbook.steps.len() >= MAX_STEPS {
+        return Err("A runbook can contain at most sixteen steps.");
+    }
+    let graph = runbook
+        .steps
+        .iter()
+        .any(|step| step.id.is_some() || step.requires.is_some());
+    let (id, requires) = if graph {
+        let terminal_steps = runbook
+            .steps
+            .iter()
+            .filter_map(|step| step.id.as_deref())
+            .filter(|candidate| {
+                !runbook.steps.iter().any(|step| {
+                    step.requires
+                        .as_deref()
+                        .unwrap_or_default()
+                        .iter()
+                        .any(|dependency| dependency.as_str() == *candidate)
+                })
+            })
+            .map(str::to_owned)
+            .collect::<Vec<_>>();
+        if terminal_steps.is_empty() {
+            return Err("The existing dependency graph is invalid.");
+        }
+        let mut suffix = runbook.steps.len() + 1;
+        let new_id = loop {
+            let candidate = format!("slint-step-{suffix}");
+            if runbook
+                .steps
+                .iter()
+                .all(|step| step.id.as_deref() != Some(candidate.as_str()))
+            {
+                break candidate;
+            }
+            suffix += 1;
+        };
+        (Some(new_id), Some(terminal_steps))
+    } else {
+        (None, None)
+    };
+    runbook.steps.push(Step {
+        id,
+        label: label.to_owned(),
+        kind,
+        text: text.to_owned(),
+        requires,
+        rollback: None,
+        timeout_seconds: None,
+        rollback_timeout_seconds: None,
+        inputs: None,
+        success_exit_codes: None,
+    });
+    validate(runbook)?;
+    portable_json(&runbooks)
+}
+
 pub fn save(runbook: Runbook, expected_revision: Option<&str>) -> Result<String, &'static str> {
     validate(&runbook)?;
     let _lock =

@@ -532,6 +532,10 @@ export component MainWindow inherits Window {
     in-out property <int> runbook-count: 0;
     in-out property <[string]> runbook-names: [];
     in-out property <string> runbook-transfer-json: "";
+    in-out property <string> runbook-author-name: "New runbook";
+    in-out property <string> runbook-author-step-label: "First step";
+    in-out property <int> runbook-author-step-kind: 3;
+    in-out property <string> runbook-author-step-text: "pwd";
     in-out property <string> runbook-status: "";
     in-out property <string> runbook-review-token: "";
     in-out property <bool> runbook-replace-matching: false;
@@ -539,6 +543,7 @@ export component MainWindow inherits Window {
     callback refresh-runbook-count() -> int;
     callback export-runbooks() -> string;
     callback load-runbook(string) -> string;
+    callback append-runbook-step(string, string, string, int, string) -> string;
     callback review-runbook-import(string, bool);
     callback apply-runbook-import(string, bool, string);
     callback close-runbooks();
@@ -3374,11 +3379,6 @@ export component MainWindow inherits Window {
                         horizontal-stretch: 1;
                     }
                     Button {
-                        text: @tr("Refresh");
-                        accessible-id: "runbooks-refresh";
-                        clicked => { root.runbook-count = root.refresh-runbook-count(); }
-                    }
-                    Button {
                         text: root.command-draft-transfer-visible ? @tr("Hide JSON") : @tr("Transfer JSON");
                         accessible-id: "command-snippet-transfer-toggle";
                         accessible-label: root.command-draft-transfer-visible
@@ -3700,7 +3700,7 @@ export component MainWindow inherits Window {
         }
         Rectangle {
             width: min(760px, root.width - 24px);
-            height: min(540px, root.height - 24px);
+            height: min(620px, root.height - 24px);
             x: (root.width - self.width) / 2;
             y: (root.height - self.height) / 2;
             background: root.raised-background;
@@ -3719,6 +3719,11 @@ export component MainWindow inherits Window {
                         font-size: 18px;
                         font-weight: 700;
                         horizontal-stretch: 1;
+                    }
+                    Button {
+                        text: @tr("Refresh");
+                        accessible-id: "runbooks-refresh";
+                        clicked => { root.runbook-count = root.refresh-runbook-count(); }
                     }
                     Button {
                         text: @tr("Close");
@@ -3740,7 +3745,7 @@ export component MainWindow inherits Window {
                     max-height: 48px;
                 }
                 ScrollView {
-                    height: 76px;
+                    height: 56px;
                     vertical-scrollbar-policy: ScrollBarPolicy.as-needed;
                     horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
                     VerticalLayout {
@@ -3756,6 +3761,10 @@ export component MainWindow inherits Window {
                             accessible-label: @tr("Load runbook {} into the portable editor", name);
                             clicked => {
                                 root.runbook-transfer-json = root.load-runbook(name);
+                                root.runbook-author-name = name;
+                                root.runbook-author-step-label = "";
+                                root.runbook-author-step-kind = 3;
+                                root.runbook-author-step-text = "";
                                 root.runbook-replace-matching = false;
                                 root.runbook-import-ready = false;
                                 root.runbook-review-token = "";
@@ -3763,6 +3772,65 @@ export component MainWindow inherits Window {
                                 runbook-transfer-editor.focus();
                             }
                         }
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 6px;
+                    LineEdit {
+                        horizontal-stretch: 1;
+                        text <=> root.runbook-author-name;
+                        placeholder-text: @tr("Runbook name");
+                        accessible-id: "runbooks-author-name";
+                        accessible-label: @tr("Name for the runbook being edited");
+                    }
+                    LineEdit {
+                        horizontal-stretch: 1;
+                        text <=> root.runbook-author-step-label;
+                        placeholder-text: @tr("Step label");
+                        accessible-id: "runbooks-author-step-label";
+                        accessible-label: @tr("Label for the next runbook step");
+                    }
+                }
+                ComboBox {
+                    model: [@tr("Draft"), @tr("Copy"), @tr("Note"), @tr("Command"), @tr("Wait")];
+                    current-index <=> root.runbook-author-step-kind;
+                    accessible-id: "runbooks-author-step-kind";
+                    accessible-label: @tr("Next runbook step type");
+                }
+                TextEdit {
+                    text <=> root.runbook-author-step-text;
+                    height: 58px;
+                    accessible-id: "runbooks-author-step-text";
+                    accessible-label: @tr("Text or command for the next runbook step");
+                }
+                HorizontalLayout {
+                    spacing: 6px;
+                    Button {
+                        text: @tr("Add step to draft");
+                        accessible-id: "runbooks-add-step";
+                        clicked => {
+                            let updated = root.append-runbook-step(
+                                root.runbook-transfer-json,
+                                root.runbook-author-name,
+                                root.runbook-author-step-label,
+                                root.runbook-author-step-kind,
+                                root.runbook-author-step-text,
+                            );
+                            if !updated.is-empty {
+                                root.runbook-transfer-json = updated;
+                                root.runbook-import-ready = false;
+                                root.runbook-review-token = "";
+                                root.runbook-replace-matching = false;
+                                root.runbook-status = @tr("Added step to the draft. Review and apply it to save the runbook.");
+                            }
+                        }
+                    }
+                    Text {
+                        text: @tr("For dependencies, typed inputs, timeouts and rollback, edit the JSON below.");
+                        color: root.subtle-text;
+                        font-size: 11px;
+                        wrap: word-wrap;
+                        horizontal-stretch: 1;
                     }
                 }
                 runbook-transfer-editor := TextEdit {
@@ -3801,6 +3869,10 @@ export component MainWindow inherits Window {
                         accessible-id: "runbooks-new-template";
                         clicked => {
                             root.runbook-transfer-json = "{\"format\":\"kwing-workflow\",\"version\":1,\"kind\":\"macro-recipes\",\"entries\":{\"New runbook\":\"{\\\"steps\\\":[{\\\"label\\\":\\\"First step\\\",\\\"kind\\\":\\\"command\\\",\\\"text\\\":\\\"pwd\\\"}]}\"}}";
+                            root.runbook-author-name = "New runbook";
+                            root.runbook-author-step-label = "First step";
+                            root.runbook-author-step-kind = 3;
+                            root.runbook-author-step-text = "pwd";
                             root.runbook-import-ready = false;
                             root.runbook-review-token = "";
                             root.runbook-status = @tr("Edit the example, then review and apply it to save the definition.");

@@ -1400,6 +1400,37 @@ fn install_runbook_callbacks(window: &MainWindow) {
             .into()
     });
 
+    let append_window = window.as_weak();
+    window.on_append_runbook_step(move |json, name, label, kind_index, text| {
+        let Some(window) = append_window.upgrade() else {
+            return "".into();
+        };
+        let kind = match kind_index {
+            0 => runbooks::StepKind::Draft,
+            1 => runbooks::StepKind::Copy,
+            2 => runbooks::StepKind::Note,
+            3 => runbooks::StepKind::Command,
+            4 => runbooks::StepKind::Wait,
+            _ => {
+                window.set_runbook_status("Choose a valid runbook step type.".into());
+                return "".into();
+            }
+        };
+        match runbooks::append_step(
+            json.as_str(),
+            name.as_str(),
+            label.as_str(),
+            kind,
+            text.as_str(),
+        ) {
+            Ok(updated) => updated.into(),
+            Err(error) => {
+                window.set_runbook_status(error.into());
+                "".into()
+            }
+        }
+    });
+
     let review_window = window.as_weak();
     window.on_review_runbook_import(move |json, replace_matching| {
         let Some(window) = review_window.upgrade() else {
