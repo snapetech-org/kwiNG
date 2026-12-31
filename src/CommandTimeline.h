@@ -30,6 +30,8 @@ public:
     void start(bool captureOutput, bool captureCommandText);
     void stop();
     void clear();
+    void reportRemoteDirectoryUrl(const QString &directoryUrl);
+    void clearRemoteDirectoryUrl();
     [[nodiscard]] bool enabled() const { return m_enabled; }
     [[nodiscard]] bool captureOutput() const { return m_capture; }
     [[nodiscard]] bool captureCommandText() const { return m_captureCommandText; }

@@ -273,6 +273,7 @@ private:
     void refreshOutputWatchSilence();
     void setOutputWatchTitle(const QString &title);
     void setOutputWatchStatus(const QString &status);
+    void reportRemoteWorkingDirectory(const QString &path);
     void setOutputWatchUserVariable(const QString &name, const QString &value);
     void reportOutputWatchUserHost(const QString &value);
     void captureOutputWatchLine(const QString &ruleName, const QByteArray &line,
@@ -311,6 +312,7 @@ private:
     QString m_lastSshHostName;
     QString m_lastSshUserName;
     QString m_directoryUrlBeforeChunk;
+    QString m_reportedRemoteDirectoryUrl;
     QString m_localDirectoryBeforeChunk;
     QString m_lastReportedLocalDirectory;
     bool m_progressBarWasVisible{};

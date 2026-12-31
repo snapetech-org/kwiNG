@@ -4474,6 +4474,17 @@ void TabModelTest::liveRemoteWorkflows()
         QVERIFY(model.connectSshWithReconnect(alias));
         QPointer<TerminalSession> shell{model.currentSession()};
         QTRY_VERIFY_WITH_TIMEOUT(shell && shell->state() == Session::State::Running, 5000);
+        QVERIFY(shell->addConfiguredRegexOutputRule(QStringLiteral("Report remote directory"),
+            QStringLiteral(R"(KWI_REMOTE_DIR:([^'\r\n]+))"), true, QStringLiteral("report-directory"),
+            QStringLiteral("{1}"), {}, false));
+        QVERIFY(shell->addConfiguredEventOutputRule(QStringLiteral("Observe remote directory"),
+            QStringLiteral("directory-changed"), {}, false, QStringLiteral("set-variable"),
+            QStringLiteral("{0}"), QStringLiteral("test.remote.directory"), false));
+        QVERIFY(shell->send(QByteArray("printf 'KWI_REMOTE_DIR:/tmp/kwiNG remote dir\\n'\n")));
+        QTRY_VERIFY_WITH_TIMEOUT(shell && QUrl(shell->remoteWorkingDirectoryUrl()).path() == QStringLiteral("/tmp/kwiNG remote dir"), 5000);
+        QVERIFY(shell->commandHistoryDirectory().isEmpty());
+        QCOMPARE(shell->outputWatchUserVariables().value(QStringLiteral("test.remote.directory")).toString(),
+            QStringLiteral("/tmp/kwiNG remote dir"));
         QVERIFY(shell->send(QByteArray("printf 'BEFORE_%s\\n' RETRY; sleep 11; exit 255\n")));
         QTRY_VERIFY_WITH_TIMEOUT(shell && shell->reconnectPending(), 20000);
         QVERIFY(shell->canRetryReconnect());
@@ -4836,6 +4847,21 @@ void TabModelTest::commandTimelineSemantics()
     QVERIFY(timeline.feed(QByteArray("\x1b]133;A\a\x1b]633;E;bad\\qescape\a\x1b]133;C\a\x1b]133;D;0\a"), QSize(80, 24), failed));
     result = timeline.entries().first().toMap();
     QVERIFY(!result.value(QStringLiteral("commandCaptured")).toBool());
+
+    timeline.stop();
+    timeline.start(false, false);
+    timeline.reportRemoteDirectoryUrl(QStringLiteral("https://example.test/not-a-file-url"));
+    timeline.reportRemoteDirectoryUrl(QStringLiteral("file://kwi-live-fixture/srv/kwiNG%20remote%20dir"));
+    QVERIFY(timeline.feed(QByteArray("\x1b]133;A\a\x1b]133;C\a"), QSize(80, 24), failed,
+        nullptr, nullptr, false, false, QString{}, QStringLiteral("fixture-user"), QStringLiteral("fixture-host"), QString{}, true));
+    result = timeline.entries().first().toMap();
+    QCOMPARE(result.value(QStringLiteral("remoteDirectory")).toString(),
+        QStringLiteral("file://kwi-live-fixture/srv/kwiNG%20remote%20dir"));
+    timeline.clearRemoteDirectoryUrl();
+    QVERIFY(timeline.feed(QByteArray("\x1b]133;A\a\x1b]133;C\a"), QSize(80, 24), failed,
+        nullptr, nullptr, false, false, QString{}, QStringLiteral("fixture-user"), QStringLiteral("fixture-host"), QString{}, true));
+    QVERIFY(timeline.entries().first().toMap().value(QStringLiteral("remoteDirectory")).toString().isEmpty());
+    timeline.stop();
 
     TerminalSettings settings;
     settings.setDefaultPreset(m_shellPreset);

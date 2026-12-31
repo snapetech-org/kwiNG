@@ -175,6 +175,15 @@ void CommandTimeline::clear()
     m_clock.invalidate();
     resetParser();
 }
+void CommandTimeline::reportRemoteDirectoryUrl(const QString &directoryUrl)
+{
+    const auto safe = safeDirectoryUrl(QUrl(directoryUrl, QUrl::StrictMode));
+    if (!safe.isEmpty()) m_observedDirectoryUrl = safe;
+}
+void CommandTimeline::clearRemoteDirectoryUrl()
+{
+    m_observedDirectoryUrl.clear();
+}
 void CommandTimeline::finish(int status)
 {
     if (m_results.isEmpty() || !m_results.first().running) return;

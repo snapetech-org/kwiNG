@@ -60,6 +60,35 @@ std::optional<QStringList> outputWatchProcessArguments(const QString &command, c
     if (expanded.constFirst().isEmpty()) return std::nullopt;
     return expanded;
 }
+
+QString safeRemoteDirectoryPath(const QString &path)
+{
+    if (path.isEmpty() || path.toUtf8().size() > 4096 || !path.startsWith(QLatin1Char('/'))) return {};
+    for (const QChar character : path) {
+        if (character.isNull() || character.isNonCharacter() || character.category() == QChar::Other_Control
+            || character.category() == QChar::Other_Format) return {};
+    }
+    const auto components = path.split(QLatin1Char('/'));
+    if (components.contains(QStringLiteral(".")) || components.contains(QStringLiteral(".."))) return {};
+    return path;
+}
+
+QString remoteDirectoryUrl(const QString &path, const QString &host)
+{
+    if (host.isEmpty() || host.contains(QLatin1Char('/')) || host.contains(QLatin1Char('@'))) return {};
+    for (const QChar character : host) {
+        if (character.isNull() || character.isNonCharacter() || character.category() == QChar::Other_Control
+            || character.category() == QChar::Other_Format) return {};
+    }
+    QUrl url;
+    url.setScheme(QStringLiteral("file"));
+    url.setHost(host);
+    url.setPath(path);
+    if (!url.isValid() || url.host().isEmpty() || !url.userInfo().isEmpty()
+        || !url.query().isEmpty() || !url.fragment().isEmpty()) return {};
+    const auto encoded = url.toString(QUrl::FullyEncoded);
+    return encoded.size() <= 4096 ? encoded : QString{};
+}
 }
 
 TerminalSession::TerminalSession(TerminalSettings *settings, TerminalPresets *presets, QObject *parent)
@@ -116,14 +145,21 @@ TerminalSession::TerminalSession(TerminalSettings *settings, TerminalPresets *pr
     });
     connect(this, &Session::alternateScreenChanged, this, &TerminalSession::refreshPrivilege);
     connect(this, &Session::stateChanged, this, [this] {
-        if (state() == State::Starting || isFinished()) m_commands.resetContext();
+        if (state() == State::Starting || isFinished()) {
+            m_commands.resetContext();
+            if (!m_reportedRemoteDirectoryUrl.isEmpty()) {
+                m_reportedRemoteDirectoryUrl.clear();
+                Q_EMIT remoteWorkingDirectoryChanged();
+            }
+        }
         if (state() == State::Starting) m_lastReportedLocalDirectory = workingDirectory();
         if (state() == State::Starting || isFinished()) stopOutputWatchCoprocess();
         if (state() == State::Starting) m_progressBarWasVisible = false;
         refreshPrivilege();
     });
     connect(this, &Session::outputChunkReceived, this, [this](const QByteArray &bytes) {
-        m_directoryUrlBeforeChunk = terminal() ? terminal()->workingDirectoryUrl() : QString{};
+        m_directoryUrlBeforeChunk = !m_reportedRemoteDirectoryUrl.isEmpty() ? m_reportedRemoteDirectoryUrl
+            : terminal() ? terminal()->workingDirectoryUrl() : QString{};
         m_localDirectoryBeforeChunk = commandHistoryDirectory();
         if (privatePane() || !m_outputWatchCoprocess || m_outputWatchCoprocessStopping || bytes.isEmpty()) return;
         if (bytes.size() > MaxCoprocessPipeBytes
@@ -137,13 +173,20 @@ TerminalSession::TerminalSession(TerminalSettings *settings, TerminalPresets *pr
     connect(this, &Session::sshInfoChanged, this, &TerminalSession::remoteWorkingDirectoryChanged);
     connect(this, &Session::sshInfoChanged, this, &TerminalSession::commandTimelineChanged);
     if (terminal()) {
-        connect(terminal(), &GhosttyQt::Terminal::workingDirectoryChanged,
-            this, &TerminalSession::remoteWorkingDirectoryChanged);
+        connect(terminal(), &GhosttyQt::Terminal::workingDirectoryChanged, this, [this] {
+            m_reportedRemoteDirectoryUrl.clear();
+            m_commands.clearRemoteDirectoryUrl();
+            Q_EMIT remoteWorkingDirectoryChanged();
+        });
     }
     connect(this, &Session::sshInfoChanged, this, [this] {
         const auto host = hasSshInfo() ? sshHostName() : QString{};
         const auto user = hasSshInfo() ? sshUserName() : QString{};
         if (host != m_lastSshHostName) {
+            if (!m_reportedRemoteDirectoryUrl.isEmpty()) {
+                m_reportedRemoteDirectoryUrl.clear();
+                m_commands.clearRemoteDirectoryUrl();
+            }
             m_lastSshHostName = host;
             if (!host.isEmpty()) matchEventOutputRules(QStringLiteral("host-changed"), host);
         }
@@ -1335,7 +1378,10 @@ void TerminalSession::matchOutputRules(const QByteArray &bytes)
             applyOutputWatchProfileSetting(rule.variableName, rule.valueTemplate == QLatin1String("on"));
         }else if(rule.action==QStringLiteral("report-directory")){
             const auto directory = expandOutputWatchTemplate(rule.valueTemplate, captures, 1024, true);
-            if (!privatePane() && !hasSshInfo()) reportLocalWorkingDirectory(directory);
+            if (!privatePane()) {
+                if (hasSshInfo()) reportRemoteWorkingDirectory(directory);
+                else reportLocalWorkingDirectory(directory);
+            }
         }else if(rule.action==QStringLiteral("report-user-host")){
             reportOutputWatchUserHost(expandOutputWatchTemplate(rule.valueTemplate, captures, 512));
         }else if(rule.action==QStringLiteral("report-prompt")){
@@ -1629,6 +1675,22 @@ void TerminalSession::reportOutputWatchUserHost(const QString &value)
         setOutputWatchUserVariable(hostVariable, host);
         matchEventOutputRules(QStringLiteral("host-changed"), host);
     }
+}
+
+void TerminalSession::reportRemoteWorkingDirectory(const QString &path)
+{
+    if (privatePane() || !hasSshInfo()) return;
+    const auto safePath = safeRemoteDirectoryPath(path);
+    if (safePath.isEmpty()) return;
+    const auto url = remoteDirectoryUrl(safePath, sshHostName());
+    if (url.isEmpty() || url == m_reportedRemoteDirectoryUrl) return;
+
+    m_reportedRemoteDirectoryUrl = url;
+    m_directoryUrlBeforeChunk = url;
+    m_commands.reportRemoteDirectoryUrl(url);
+    Q_EMIT remoteWorkingDirectoryChanged();
+    Q_EMIT commandTimelineChanged();
+    matchEventOutputRules(QStringLiteral("directory-changed"), safePath);
 }
 
 void TerminalSession::clearOutputWatchStatus()
@@ -2216,7 +2278,9 @@ QString TerminalSession::launchContainerId() const
 
 QString TerminalSession::remoteWorkingDirectoryUrl() const
 {
-    if (!hasSshInfo() || !terminal()) return {};
+    if (!hasSshInfo()) return {};
+    if (!m_reportedRemoteDirectoryUrl.isEmpty()) return m_reportedRemoteDirectoryUrl;
+    if (!terminal()) return {};
     const QUrl url(terminal()->workingDirectoryUrl(), QUrl::StrictMode);
     if (!url.isValid() || url.scheme().compare(QLatin1String("file"), Qt::CaseInsensitive) != 0
         || !url.path().startsWith(QLatin1Char('/')) || !url.userInfo().isEmpty()
@@ -2354,6 +2418,11 @@ void TerminalSession::setPrivatePane(bool enabled)
         if (enabled) {
             discardInputBuffer();
             m_outputWatchNotificationOverrides.clear();
+            if (!m_reportedRemoteDirectoryUrl.isEmpty()) {
+                m_reportedRemoteDirectoryUrl.clear();
+                m_commands.clearRemoteDirectoryUrl();
+                Q_EMIT remoteWorkingDirectoryChanged();
+            }
             if (m_recording) {
                 finishRecording(false);
             }
