@@ -200,9 +200,10 @@ std::optional<QJsonObject> workgroupRecipe(const QString &value)
     const bool autoSendClippingsWhenIdle = object.value(QStringLiteral("autoSendClippingsWhenIdle")).toBool();
     const bool hasMainToolbarItems = object.contains(QStringLiteral("mainToolbarItems"));
     const auto validToolbarItems = [](const QJsonValue &value) {
-        if (!value.isArray() || value.toArray().size() > 5) return false;
+        if (!value.isArray() || value.toArray().size() > 7) return false;
         static const QSet<QString> allowedItems{QStringLiteral("peer-switcher"), QStringLiteral("git-navigator"),
-            QStringLiteral("clippings"), QStringLiteral("review-prompt"), QStringLiteral("spacer")};
+            QStringLiteral("clippings"), QStringLiteral("review-prompt"), QStringLiteral("auto-review"),
+            QStringLiteral("auto-send-clippings"), QStringLiteral("spacer")};
         QSet<QString> seen;
         for (const auto &item : value.toArray()) {
             if (!item.isString() || !allowedItems.contains(item.toString()) || seen.contains(item.toString())) return false;

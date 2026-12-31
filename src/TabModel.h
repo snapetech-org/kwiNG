@@ -95,6 +95,12 @@ public:
     Q_INVOKABLE bool removeWorkgroupRecipe(const QString &name, const QString &revision);
     [[nodiscard]] Q_INVOKABLE QString activeWorkgroup(Kwi::TerminalSession *session) const;
     [[nodiscard]] Q_INVOKABLE QStringList workgroupToolbarItems(Kwi::TerminalSession *session) const;
+    [[nodiscard]] Q_INVOKABLE bool workgroupAutoReviewWhenIdle(Kwi::TerminalSession *session) const;
+    [[nodiscard]] Q_INVOKABLE bool workgroupAutoSendClippingsWhenIdle(Kwi::TerminalSession *session) const;
+    [[nodiscard]] Q_INVOKABLE bool canSetWorkgroupAutoReviewWhenIdle(Kwi::TerminalSession *session) const;
+    [[nodiscard]] Q_INVOKABLE bool canSetWorkgroupAutoSendClippingsWhenIdle(Kwi::TerminalSession *session) const;
+    Q_INVOKABLE bool setWorkgroupAutoReviewWhenIdle(Kwi::TerminalSession *session, bool enabled);
+    Q_INVOKABLE bool setWorkgroupAutoSendClippingsWhenIdle(Kwi::TerminalSession *session, bool enabled);
     [[nodiscard]] QVariantList activePeerShortcuts() const;
     [[nodiscard]] Q_INVOKABLE QVariantList workgroupClippings(Kwi::TerminalSession *session) const;
     [[nodiscard]] Q_INVOKABLE QVariantMap workgroupClippingArchiveStatus(Kwi::TerminalSession *session) const;
@@ -329,6 +335,7 @@ private:
     void moveTabUnchecked(int from, int to);
     void closeProcesses(const QList<TerminalSession *> &sessions);
     void watchSession(TerminalSession &session);
+    bool setWorkgroupAutomaticOption(TerminalSession *session, bool reviewOption, bool enabled);
     void requestAutomaticWorkgroupReview(TerminalSession *mainSession);
     void requestAutomaticWorkgroupClippings(TerminalSession *reviewSession);
     void clearVisibleUnreadOutput();

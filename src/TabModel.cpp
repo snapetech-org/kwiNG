@@ -1010,7 +1010,10 @@ bool TabModel::saveWorkgroupRecipe(const QString &name, const QVariantList &sess
     if (currentSession() && currentSession()->privatePane()) return false;
     const bool saved = WorkflowStore::saveWorkgroupRecipe(name, sessions, revision, autoReviewWhenIdle,
         autoSendClippingsWhenIdle, mainToolbarItems, configureMainToolbar);
-    if (saved) Q_EMIT workgroupsChanged();
+    if (saved) {
+        Q_EMIT workgroupsChanged();
+        Q_EMIT workgroupChanged();
+    }
     return saved;
 }
 
@@ -1018,7 +1021,10 @@ bool TabModel::removeWorkgroupRecipe(const QString &name, const QString &revisio
 {
     if (currentSession() && currentSession()->privatePane()) return false;
     const bool removed = WorkflowStore::removeWorkgroupRecipe(name, revision);
-    if (removed) Q_EMIT workgroupsChanged();
+    if (removed) {
+        Q_EMIT workgroupsChanged();
+        Q_EMIT workgroupChanged();
+    }
     return removed;
 }
 
@@ -1047,6 +1053,126 @@ QStringList TabModel::workgroupToolbarItems(TerminalSession *session) const
         return entry.session == session;
     });
     return toolbar == it->sessionToolbarItems.end() ? QStringList{} : toolbar->items;
+}
+
+bool TabModel::workgroupAutoReviewWhenIdle(TerminalSession *session) const
+{
+    if (!session || session->privatePane()) return false;
+    const auto it = std::ranges::find_if(m_workgroups, [session](const ActiveWorkgroup &workgroup) {
+        return workgroup.main == session;
+    });
+    return it != m_workgroups.end() && it->autoReviewWhenIdle;
+}
+
+bool TabModel::workgroupAutoSendClippingsWhenIdle(TerminalSession *session) const
+{
+    if (!session || session->privatePane()) return false;
+    const auto it = std::ranges::find_if(m_workgroups, [session](const ActiveWorkgroup &workgroup) {
+        return workgroup.reviewSession == session;
+    });
+    return it != m_workgroups.end() && it->autoSendClippingsWhenIdle;
+}
+
+bool TabModel::canSetWorkgroupAutoReviewWhenIdle(TerminalSession *session) const
+{
+    if (!session || session->privatePane()) return false;
+    const auto it = std::ranges::find_if(m_workgroups, [session](const ActiveWorkgroup &workgroup) {
+        return workgroup.main == session;
+    });
+    if (it == m_workgroups.end() || it->reviewPeers.size() != 1 || !it->main || !it->reviewSession) return false;
+    const auto recipes = WorkflowStore::workgroupRecipes();
+    const auto recipe = std::ranges::find_if(recipes, [it](const QVariant &entry) {
+        const auto value = entry.toMap();
+        return value.value(QStringLiteral("name")).toString() == it->name
+            && value.value(QStringLiteral("revision")).toString() == it->recipeRevision;
+    });
+    if (recipe == recipes.cend()) return false;
+    if (it->autoReviewWhenIdle) return true;
+    const auto *main = it->main.data();
+    const auto *review = it->reviewSession.data();
+    return !main->privatePane() && !main->isReadOnly() && !main->hasSshInfo() && main->launchContainerId().isEmpty()
+        && main->state() == Session::State::Running && !review->privatePane() && !review->isReadOnly()
+        && review->state() == Session::State::Running;
+}
+
+bool TabModel::canSetWorkgroupAutoSendClippingsWhenIdle(TerminalSession *session) const
+{
+    if (!session || session->privatePane()) return false;
+    const auto it = std::ranges::find_if(m_workgroups, [session](const ActiveWorkgroup &workgroup) {
+        return workgroup.reviewSession == session;
+    });
+    if (it == m_workgroups.end() || it->reviewPeers.size() != 1 || !it->main || !it->reviewSession) return false;
+    const auto recipes = WorkflowStore::workgroupRecipes();
+    const auto recipe = std::ranges::find_if(recipes, [it](const QVariant &entry) {
+        const auto value = entry.toMap();
+        return value.value(QStringLiteral("name")).toString() == it->name
+            && value.value(QStringLiteral("revision")).toString() == it->recipeRevision;
+    });
+    if (recipe == recipes.cend()) return false;
+    if (it->autoSendClippingsWhenIdle) return true;
+    const auto *main = it->main.data();
+    const auto *review = it->reviewSession.data();
+    return !main->privatePane() && !main->isReadOnly() && main->state() == Session::State::Running
+        && !review->privatePane() && !review->isReadOnly() && review->state() == Session::State::Running;
+}
+
+bool TabModel::setWorkgroupAutoReviewWhenIdle(TerminalSession *session, bool enabled)
+{
+    return setWorkgroupAutomaticOption(session, true, enabled);
+}
+
+bool TabModel::setWorkgroupAutoSendClippingsWhenIdle(TerminalSession *session, bool enabled)
+{
+    return setWorkgroupAutomaticOption(session, false, enabled);
+}
+
+bool TabModel::setWorkgroupAutomaticOption(TerminalSession *session, bool reviewOption, bool enabled)
+{
+    if (!session || session->privatePane()) return false;
+    auto it = std::ranges::find_if(m_workgroups, [session, reviewOption](const ActiveWorkgroup &workgroup) {
+        return reviewOption ? workgroup.main == session : workgroup.reviewSession == session;
+    });
+    if (it == m_workgroups.end() || it->reviewPeers.size() != 1 || !it->main || !it->reviewSession) return false;
+
+    const auto recipes = WorkflowStore::workgroupRecipes();
+    const auto recipeIt = std::ranges::find_if(recipes, [it](const QVariant &entry) {
+        const auto value = entry.toMap();
+        return value.value(QStringLiteral("name")).toString() == it->name;
+    });
+    if (recipeIt == recipes.cend()) return false;
+    const auto recipe = recipeIt->toMap();
+    if (recipe.value(QStringLiteral("revision")).toString() != it->recipeRevision) return false;
+
+    if (enabled && !(reviewOption ? canSetWorkgroupAutoReviewWhenIdle(session)
+                                  : canSetWorkgroupAutoSendClippingsWhenIdle(session))) return false;
+
+    const bool storedValue = reviewOption ? recipe.value(QStringLiteral("autoReviewWhenIdle")).toBool()
+                                          : recipe.value(QStringLiteral("autoSendClippingsWhenIdle")).toBool();
+    if (storedValue == enabled) return true;
+    const bool autoReview = reviewOption ? enabled : recipe.value(QStringLiteral("autoReviewWhenIdle")).toBool();
+    const bool autoSend = reviewOption ? recipe.value(QStringLiteral("autoSendClippingsWhenIdle")).toBool() : enabled;
+    if (!WorkflowStore::saveWorkgroupRecipe(it->name, recipe.value(QStringLiteral("sessions")).toList(), it->recipeRevision,
+            autoReview, autoSend, recipe.value(QStringLiteral("mainToolbarItems")).toStringList(),
+            recipe.contains(QStringLiteral("mainToolbarItems")))) return false;
+
+    const auto updatedRecipes = WorkflowStore::workgroupRecipes();
+    const auto updated = std::ranges::find_if(updatedRecipes, [it](const QVariant &entry) {
+        return entry.toMap().value(QStringLiteral("name")).toString() == it->name;
+    });
+    if (updated == updatedRecipes.cend()) return false;
+    it->recipeRevision = updated->toMap().value(QStringLiteral("revision")).toString();
+    const auto *main = it->main.data();
+    const auto *review = it->reviewSession.data();
+    const bool reviewSupported = !main->privatePane() && !main->isReadOnly() && !main->hasSshInfo()
+        && main->launchContainerId().isEmpty() && main->state() == Session::State::Running
+        && !review->privatePane() && !review->isReadOnly() && review->state() == Session::State::Running;
+    const bool clippingSupported = !main->privatePane() && !main->isReadOnly() && main->state() == Session::State::Running
+        && !review->privatePane() && !review->isReadOnly() && review->state() == Session::State::Running;
+    it->autoReviewWhenIdle = autoReview && reviewSupported;
+    it->autoSendClippingsWhenIdle = autoSend && clippingSupported;
+    Q_EMIT workgroupsChanged();
+    Q_EMIT workgroupChanged();
+    return true;
 }
 
 QVariantList TabModel::workgroupClippings(TerminalSession *session) const
@@ -2477,8 +2603,15 @@ void TabModel::watchSession(TerminalSession &session)
         Q_EMIT outputWatchAttentionRequested();
     });
     connect(&session, &Session::workingDirectoryChanged, this, [this] { scheduleRecoverySnapshot(); });
+    connect(&session, &Session::stateChanged, this, [this, &session] {
+        if (!activeWorkgroup(&session).isEmpty()) Q_EMIT workgroupChanged();
+    });
+    connect(&session, &Session::readOnlyChanged, this, [this, &session] {
+        if (!activeWorkgroup(&session).isEmpty()) Q_EMIT workgroupChanged();
+    });
     connect(&session, &TerminalSession::privatePaneChanged, this, [this, &session] {
         scheduleRecoverySnapshot();
+        Q_EMIT workgroupChanged();
         if (!session.privatePane()) return;
         for (auto &workgroup : m_workgroups) {
             bool changed{false};

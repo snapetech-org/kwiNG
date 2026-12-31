@@ -1153,7 +1153,9 @@ void TabModelTest::workgroupAutomaticReviewStartsOnIdle()
                                   {QStringLiteral("id"), QStringLiteral("review")},
                                   {QStringLiteral("name"), QStringLiteral("Review")},
                                   {QStringLiteral("command"), reviewCommand},
-                                  {QStringLiteral("mode"), QStringLiteral("code-review")}};
+                                  {QStringLiteral("mode"), QStringLiteral("code-review")},
+                                  {QStringLiteral("toolbarItems"), QStringList{QStringLiteral("auto-send-clippings")}}};
+    const QStringList mainToolbarItems{QStringLiteral("peer-switcher"), QStringLiteral("auto-review")};
     const auto cleanup = qScopeGuard([&] {
         if (!model.activeWorkgroup(main).isEmpty()) model.exitWorkgroup(main);
         const auto recipes = model.workgroupRecipes();
@@ -1177,7 +1179,7 @@ void TabModelTest::workgroupAutomaticReviewStartsOnIdle()
                                         {QStringLiteral("command"), QStringLiteral("true")},
                                         {QStringLiteral("mode"), QStringLiteral("code-review")}};
     QVERIFY(!model.saveWorkgroupRecipe(workgroupName + QStringLiteral(" with two reviews"), {reviewEntry, secondReviewEntry}, {}, true));
-    QVERIFY(model.saveWorkgroupRecipe(workgroupName, {reviewEntry}, {}, true));
+    QVERIFY(model.saveWorkgroupRecipe(workgroupName, {reviewEntry}, {}, true, false, mainToolbarItems, true));
 
     QSignalSpy promptRequests(&model, &TabModel::workgroupReviewPromptRequested);
     QVERIFY(model.enterWorkgroup(main, workgroupName));
@@ -1185,6 +1187,27 @@ void TabModelTest::workgroupAutomaticReviewStartsOnIdle()
     auto *review = model.tabForSession(main)->paneForSession(main)->peerSessions().at(1).value<TerminalSession *>();
     QVERIFY(review);
     QTRY_COMPARE(review->state(), Session::State::Running);
+    QCOMPARE(model.workgroupToolbarItems(main), mainToolbarItems);
+    QCOMPARE(model.workgroupToolbarItems(review), QStringList{QStringLiteral("auto-send-clippings")});
+    QVERIFY(model.workgroupAutoReviewWhenIdle(main));
+    QVERIFY(!model.workgroupAutoSendClippingsWhenIdle(review));
+    QVERIFY(model.canSetWorkgroupAutoReviewWhenIdle(main));
+    QVERIFY(model.canSetWorkgroupAutoSendClippingsWhenIdle(review));
+    QVERIFY(model.setWorkgroupAutoReviewWhenIdle(main, false));
+    QVERIFY(!model.workgroupAutoReviewWhenIdle(main));
+    QVERIFY(model.setWorkgroupAutoReviewWhenIdle(main, true));
+    QVERIFY(model.workgroupAutoReviewWhenIdle(main));
+    QVERIFY(model.setWorkgroupAutoSendClippingsWhenIdle(review, true));
+    QVERIFY(model.workgroupAutoSendClippingsWhenIdle(review));
+    QVERIFY(model.setWorkgroupAutoSendClippingsWhenIdle(review, false));
+    QVERIFY(!model.workgroupAutoSendClippingsWhenIdle(review));
+    auto updatedRecipe = model.workgroupRecipes();
+    auto savedRecipe = std::find_if(updatedRecipe.cbegin(), updatedRecipe.cend(), [&](const QVariant &entry) {
+        return entry.toMap().value(QStringLiteral("name")).toString() == workgroupName;
+    });
+    QVERIFY(savedRecipe != updatedRecipe.cend());
+    QVERIFY(savedRecipe->toMap().value(QStringLiteral("autoReviewWhenIdle")).toBool());
+    QVERIFY(!savedRecipe->toMap().value(QStringLiteral("autoSendClippingsWhenIdle")).toBool());
 
     const auto markerLines = [&] {
         QFile marker(markerPath);
@@ -1212,6 +1235,18 @@ void TabModelTest::workgroupAutomaticReviewStartsOnIdle()
     QTRY_VERIFY_WITH_TIMEOUT(!review->isBusy(), 10000);
     QTRY_COMPARE_WITH_TIMEOUT(markerLines().size(), 2, 5000);
     QCOMPARE(markerLines(), QStringList({prompt, prompt}));
+
+    updatedRecipe = model.workgroupRecipes();
+    savedRecipe = std::find_if(updatedRecipe.cbegin(), updatedRecipe.cend(), [&](const QVariant &entry) {
+        return entry.toMap().value(QStringLiteral("name")).toString() == workgroupName;
+    });
+    QVERIFY(savedRecipe != updatedRecipe.cend());
+    const QStringList externallyUpdatedToolbar{QStringLiteral("peer-switcher"), QStringLiteral("auto-review"),
+                                               QStringLiteral("clippings")};
+    QVERIFY(model.saveWorkgroupRecipe(workgroupName, {reviewEntry}, savedRecipe->toMap().value(QStringLiteral("revision")).toString(),
+                                      true, false, externallyUpdatedToolbar, true));
+    QVERIFY(!model.canSetWorkgroupAutoReviewWhenIdle(main));
+    QVERIFY(!model.setWorkgroupAutoReviewWhenIdle(main, false)); // An external recipe edit makes the active revision stale.
 }
 
 void TabModelTest::workgroupClippingsShareAndAutoSendOnce()

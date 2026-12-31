@@ -22,7 +22,9 @@ FocusScope {
     readonly property TerminalTab tab: workspace ? workspace.tab : null
     readonly property alias terminalPane: terminalPane
     readonly property bool selected: content.tab && content.tab.currentSession === session
-    readonly property var workgroupToolbarItems: workspace && session ? workspace.sessions.workgroupToolbarItems(session) : []
+    readonly property var activePeerShortcuts: workspace ? workspace.sessions.activePeerShortcuts : []
+    readonly property var workgroupToolbarItems: workspace && session && activePeerShortcuts
+        ? workspace.sessions.workgroupToolbarItems(session) : []
 
     parent: workspace ? workspace.holderFor(pane) : null
     anchors.fill: parent
@@ -143,7 +145,8 @@ FocusScope {
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.top: messages.bottom
-        visible: content.workspace && content.session && content.workspace.sessions.activeWorkgroup(content.session).length > 0
+        visible: content.activePeerShortcuts && content.workspace && content.session
+            && content.workspace.sessions.activeWorkgroup(content.session).length > 0
             && content.workgroupToolbarItems.length > 0
         height: visible ? implicitHeight : 0
         spacing: Kirigami.Units.smallSpacing
@@ -183,18 +186,42 @@ FocusScope {
                     visible: modelData !== "spacer" && modelData !== "peer-switcher"
                     text: modelData === "git-navigator" ? KI18n.i18nc("@action:button", "Git Navigator…")
                         : modelData === "clippings" ? KI18n.i18nc("@action:button", "Clippings…")
-                        : modelData === "review-prompt" ? KI18n.i18nc("@action:button", "Review Prompt…") : ""
+                        : modelData === "review-prompt" ? KI18n.i18nc("@action:button", "Review Prompt…")
+                        : modelData === "auto-review" ? KI18n.i18nc("@action:button", "Auto Review")
+                        : modelData === "auto-send-clippings" ? KI18n.i18nc("@action:button", "Auto Send") : ""
                     icon.name: modelData === "git-navigator" ? "vcs-diff"
                         : modelData === "clippings" ? "edit-copy"
-                        : modelData === "review-prompt" ? "document-edit" : ""
+                        : modelData === "review-prompt" ? "document-edit"
+                        : modelData === "auto-review" ? "view-refresh"
+                        : modelData === "auto-send-clippings" ? "mail-send" : ""
+                    checkable: modelData === "auto-review" || modelData === "auto-send-clippings"
+                    checked: content.activePeerShortcuts && (modelData === "auto-review"
+                        ? content.workspace.sessions.workgroupAutoReviewWhenIdle(content.session)
+                        : modelData === "auto-send-clippings"
+                            ? content.workspace.sessions.workgroupAutoSendClippingsWhenIdle(content.session) : false)
+                    enabled: content.activePeerShortcuts && (modelData === "auto-review"
+                        ? content.workspace.sessions.canSetWorkgroupAutoReviewWhenIdle(content.session)
+                        : modelData === "auto-send-clippings"
+                            ? content.workspace.sessions.canSetWorkgroupAutoSendClippingsWhenIdle(content.session) : true)
                     Accessible.name: modelData === "git-navigator"
                         ? KI18n.i18nc("@action:button", "Open this Workgroup session's Git navigator")
                         : modelData === "clippings" ? KI18n.i18nc("@action:button", "Open shared Workgroup clippings")
-                        : modelData === "review-prompt" ? KI18n.i18nc("@action:button", "Edit the Workgroup review prompt and model") : ""
+                        : modelData === "review-prompt" ? KI18n.i18nc("@action:button", "Edit the Workgroup review prompt and model")
+                        : modelData === "auto-review" ? KI18n.i18nc("@action:button", "Toggle automatic review when the main session becomes idle")
+                        : modelData === "auto-send-clippings" ? KI18n.i18nc("@action:button", "Toggle sending review clippings when both sessions become idle") : ""
+                    Controls.ToolTip.text: modelData === "auto-review"
+                        ? KI18n.i18nc("@tooltip", "Request a review when the main session becomes idle")
+                        : modelData === "auto-send-clippings"
+                            ? KI18n.i18nc("@tooltip", "Send new review clippings when both sessions become idle") : ""
+                    Controls.ToolTip.visible: hovered || activeFocus
                     onClicked: {
                         if (modelData === "git-navigator") content.workspace.sessions.requestWorkgroupGitNavigator(content.session)
                         else if (modelData === "clippings") content.workspace.sessions.requestWorkgroupClippings(content.session)
                         else if (modelData === "review-prompt") content.workspace.sessions.requestWorkgroupReviewPrompt(content.session)
+                    }
+                    onToggled: {
+                        if (modelData === "auto-review") content.workspace.sessions.setWorkgroupAutoReviewWhenIdle(content.session, checked)
+                        else if (modelData === "auto-send-clippings") content.workspace.sessions.setWorkgroupAutoSendClippingsWhenIdle(content.session, checked)
                     }
                 }
             }

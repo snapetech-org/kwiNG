@@ -18,6 +18,8 @@ Controls.Frame {
         case "git-navigator": return KI18n.i18nc("@label", "Git navigator")
         case "clippings": return KI18n.i18nc("@label", "Clippings")
         case "review-prompt": return KI18n.i18nc("@label", "Review prompt and model")
+        case "auto-review": return KI18n.i18nc("@label", "Auto-Request Review When Idle")
+        case "auto-send-clippings": return KI18n.i18nc("@label", "Auto-Send Clippings When Idle")
         case "spacer": return KI18n.i18nc("@label", "Flexible spacer")
         default: return itemId
         }
@@ -59,6 +61,8 @@ Controls.Frame {
                     { value: "git-navigator", label: KI18n.i18nc("@label", "Git navigator") },
                     { value: "clippings", label: KI18n.i18nc("@label", "Clippings") },
                     { value: "review-prompt", label: KI18n.i18nc("@label", "Review prompt and model") },
+                    { value: "auto-review", label: KI18n.i18nc("@label", "Auto-Request Review When Idle") },
+                    { value: "auto-send-clippings", label: KI18n.i18nc("@label", "Auto-Send Clippings When Idle") },
                     { value: "spacer", label: KI18n.i18nc("@label", "Flexible spacer") }
                 ]
                 textRole: "label"
