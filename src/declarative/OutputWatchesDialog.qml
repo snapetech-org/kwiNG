@@ -38,7 +38,7 @@ Controls.Dialog {
         return ["any", "any", "all", "ordered"][conditionMode.currentIndex];
     }
     function eventType(): string {
-        return ["bell", "command-finished", "directory-changed", "prompt-detected", "command-started", "long-running-command"][eventTypeMode.currentIndex];
+        return ["bell", "command-finished", "directory-changed", "prompt-detected", "command-started", "long-running-command", "session-ended"][eventTypeMode.currentIndex];
     }
     function paneActionReason(): string {
         if (!target) return KI18n.i18nc("@info:accessibility", "Open a terminal pane first.");
@@ -77,7 +77,7 @@ Controls.Dialog {
         reviewedRecipe = recipe;
         nameField.text = recipe.name;
         watchType.currentIndex = recipe.matchType === "regex" ? 1 : recipe.matchType === "event" ? 2 : 0;
-        eventTypeMode.currentIndex = recipe.eventType === "command-finished" ? 1 : recipe.eventType === "directory-changed" ? 2 : recipe.eventType === "prompt-detected" ? 3 : recipe.eventType === "command-started" ? 4 : recipe.eventType === "long-running-command" ? 5 : 0;
+        eventTypeMode.currentIndex = recipe.eventType === "command-finished" ? 1 : recipe.eventType === "directory-changed" ? 2 : recipe.eventType === "prompt-detected" ? 3 : recipe.eventType === "command-started" ? 4 : recipe.eventType === "long-running-command" ? 5 : recipe.eventType === "session-ended" ? 6 : 0;
         phraseField.text = recipe.matchType === "event" ? recipe.filter : recipe.phrase;
         const terms = recipe.terms ?? [recipe.phrase];
         conditionMode.currentIndex = terms.length <= 1 ? 0 : recipe.mode === "all" ? 2 : recipe.mode === "ordered" ? 3 : 1;
@@ -296,7 +296,7 @@ Controls.Dialog {
             objectName: "eventWatchType"
             visible: dialog.eventMode
             Layout.fillWidth: true
-            model: [KI18n.i18nc("@item", "Terminal bell"), KI18n.i18nc("@item", "Shell command finished"), KI18n.i18nc("@item", "Working directory changed"), KI18n.i18nc("@item", "Shell prompt detected"), KI18n.i18nc("@item", "Shell command started"), KI18n.i18nc("@item", "Long-running command")]
+            model: [KI18n.i18nc("@item", "Terminal bell"), KI18n.i18nc("@item", "Shell command finished"), KI18n.i18nc("@item", "Working directory changed"), KI18n.i18nc("@item", "Shell prompt detected"), KI18n.i18nc("@item", "Shell command started"), KI18n.i18nc("@item", "Long-running command"), KI18n.i18nc("@item", "Terminal session ended")]
             Accessible.name: KI18n.i18nc("@label", "Terminal event")
             onActivated: {
                 phraseField.text = currentIndex === 1 ? "any" : "";
@@ -355,6 +355,8 @@ Controls.Dialog {
                                 ? KI18n.i18nc("@info:placeholder", "No sample needed for command start")
                             : dialog.eventMode && eventTypeMode.currentIndex === 5
                                 ? KI18n.i18nc("@info:placeholder", "Current command age in seconds")
+                                : dialog.eventMode && eventTypeMode.currentIndex === 6
+                                    ? KI18n.i18nc("@info:placeholder", "No sample needed for session end")
                         : KI18n.i18nc("@info:placeholder", "Optional sample for a dry run")
                 Accessible.name: placeholderText
             }
@@ -362,7 +364,7 @@ Controls.Dialog {
                 text: dialog.eventMode ? KI18n.i18nc("@action:button", "Test Event") : KI18n.i18nc("@action:button", "Test Match")
                 enabled: !!dialog.target && (dialog.eventMode
                     ? dialog.target.validEventOutputFilter(dialog.eventType(), phraseField.text)
-                        && ([0, 3, 4].includes(eventTypeMode.currentIndex) || testField.text.length > 0)
+                        && ([0, 3, 4, 6].includes(eventTypeMode.currentIndex) || testField.text.length > 0)
                     : phraseField.text.length > 0 && testField.text.length > 0)
                 Accessible.description: enabled ? "" : !dialog.target
                     ? KI18n.i18nc("@info:accessibility", "Open a terminal pane first.")

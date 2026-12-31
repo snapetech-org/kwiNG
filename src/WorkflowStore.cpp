@@ -661,6 +661,7 @@ bool validEventWatch(const QString &eventType,const QString &filter)
     if(eventType==QStringLiteral("bell"))return filter.isEmpty();
     if(eventType==QStringLiteral("prompt-detected"))return filter.isEmpty();
     if(eventType==QStringLiteral("command-started"))return filter.isEmpty();
+    if(eventType==QStringLiteral("session-ended"))return filter.isEmpty();
     if(eventType==QStringLiteral("long-running-command")){
         bool ok=false;
         const int threshold=filter.toInt(&ok);

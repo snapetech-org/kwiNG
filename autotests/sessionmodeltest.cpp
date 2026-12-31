@@ -91,6 +91,7 @@ private Q_SLOTS:
     void commandTimelineSemantics();
     void commandCompletionAttention();
     void eventOutputWatches();
+    void sessionEndedOutputWatch();
     void remoteSystemSnapshotPolicy();
     void liveRemoteWorkflows();
     void sshAgentPolicy();
@@ -4655,6 +4656,28 @@ void TabModelTest::eventOutputWatches()
     session->setPrivatePane(true);
     QVERIFY(session->outputRules().isEmpty());
     QVERIFY(!session->saveEventWatchRecipe(QStringLiteral("Private event"),QStringLiteral("bell"),QString{},false,{}));
+    model.closeAll(true);
+}
+
+void TabModelTest::sessionEndedOutputWatch()
+{
+    TerminalSettings settings;
+    settings.setDefaultPreset(m_shellPreset);
+    TerminalPresets presets{&settings};
+    TabModel model{&settings,&presets};
+    QVERIFY(model.launchTab({.command=QStringList{QStringLiteral("/bin/sh"),QStringLiteral("-c"),QStringLiteral("sleep 1")},
+                             .directory=QDir::tempPath()}));
+    auto *session=model.currentSession();
+    QTRY_COMPARE(session->state(),Session::State::Running);
+    QVERIFY(session->addEventOutputRule(QStringLiteral("Session ended"),QStringLiteral("session-ended"),QString{},false));
+    QTRY_VERIFY_WITH_TIMEOUT(session->isFinished(),3000);
+    const auto rules=session->outputRules();
+    const auto ended=std::find_if(rules.cbegin(),rules.cend(),[](const QVariant &entry){
+        return entry.toMap().value(QStringLiteral("name")).toString()==QStringLiteral("Session ended");
+    });
+    QVERIFY(ended!=rules.cend());
+    QCOMPARE(ended->toMap().value(QStringLiteral("alerts")).toInt(),1);
+    QVERIFY(!ended->toMap().value(QStringLiteral("armed")).toBool());
     model.closeAll(true);
 }
 

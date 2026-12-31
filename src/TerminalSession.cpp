@@ -208,6 +208,8 @@ TerminalSession::TerminalSession(TerminalSettings *settings, TerminalPresets *pr
         }
     });
     connect(this, &Session::stateChanged, this, [this] {
+        if(state()==State::Exited||state()==State::Failed)
+            matchEventOutputRules(QStringLiteral("session-ended"));
         if (state() != State::Running && commandTracking()) stopCommandTracking();
         if (state() != State::Running && m_recording) {
             finishRecording(false);
@@ -216,7 +218,10 @@ TerminalSession::TerminalSession(TerminalSettings *settings, TerminalPresets *pr
             setExitWatch(0);
         }
         if (state() != State::Running && hasArmedOutputRule()) {
-            for (auto &rule : m_outputRules) rule.armed = false;
+            for (auto &rule : m_outputRules) {
+                if(state()==State::Closing&&rule.event&&rule.eventType==QStringLiteral("session-ended"))continue;
+                rule.armed = false;
+            }
             resetWatchProgress();
             Q_EMIT outputRulesChanged();
             Q_EMIT iconNameChanged();
@@ -530,6 +535,7 @@ bool eventWatchMatches(const QString &eventType,const QString &filter,const QReg
     if(eventType==QStringLiteral("bell"))return true;
     if(eventType==QStringLiteral("prompt-detected"))return true;
     if(eventType==QStringLiteral("command-started"))return true;
+    if(eventType==QStringLiteral("session-ended"))return true;
     if(eventType==QStringLiteral("long-running-command")){
         bool ok=false;
         const int threshold=filter.toInt(&ok);
@@ -644,7 +650,8 @@ bool TerminalSession::validEventOutputFilter(const QString &eventType,const QStr
 bool TerminalSession::testEventOutputRule(const QString &eventType,const QString &filter,const QString &sample) const
 {
     if(privatePane()||!WorkflowStore::validEventWatch(eventType,filter))return false;
-    if(eventType==QStringLiteral("bell")||eventType==QStringLiteral("prompt-detected")||eventType==QStringLiteral("command-started"))return sample.isEmpty();
+    if(eventType==QStringLiteral("bell")||eventType==QStringLiteral("prompt-detected")
+       ||eventType==QStringLiteral("command-started")||eventType==QStringLiteral("session-ended"))return sample.isEmpty();
     if(eventType==QStringLiteral("long-running-command")){
         bool ok=false;
         const int elapsed=sample.toInt(&ok);
@@ -853,7 +860,7 @@ void TerminalSession::matchOutputRules(const QByteArray &bytes)
 
 void TerminalSession::matchEventOutputRules(const QString &eventType,const QString &value,int status)
 {
-    if(privatePane()||state()!=State::Running
+    if(privatePane()||(state()!=State::Running&&eventType!=QStringLiteral("session-ended"))
        ||((eventType==QStringLiteral("command-finished")||eventType==QStringLiteral("prompt-detected")
            ||eventType==QStringLiteral("command-started")||eventType==QStringLiteral("long-running-command"))&&!commandTracking()))return;
     const qint64 now=m_ruleClock.isValid()?m_ruleClock.elapsed():0;
