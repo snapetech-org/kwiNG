@@ -137,9 +137,11 @@ Each companion can select its own terminal preset, launch command and mode.
 Regular starts immediately. Diff shows a waiting message in Git repositories and
 starts when staged, unstaged or untracked changes appear; outside Git it starts
 immediately. Code Review asks for a multiline prompt, shows the exact resulting
-commands, then starts them after you choose Start Review. A command can include
-`\(codeReviewPrompt)` to receive the prompt as one shell-quoted argument. Save
-definitions separately or transfer them through the workflow import/export dialog.
+commands, then starts them after you choose Start Review. Reusable named prompts
+and a remembered model choice are available in the dialog. A command can include
+`\(codeReviewModelFlag)` and `\(codeReviewPrompt)` to receive the optional model
+flag and prompt as shell-quoted arguments. Save definitions separately or transfer
+them through the workflow import/export dialog.
 
 Entering a Workgroup starts companions in the main session's current directory.
 For an SSH main session, kwiNG reuses its reported host route and remote working
@@ -149,9 +151,10 @@ the original main session. Closing the main session also closes its companions;
 closing a companion removes only that member. Output watches can enter a named
 saved Workgroup or exit the active one.
 
-Code Review prompts and commands are transient and are not stored with the recipe.
-Model selection, saved prompt menus, per-session toolbars and review clipping
-integration remain open. Container main sessions and crash recovery of active
+Saved review prompts and the last selected model live in application settings;
+unsaved prompt text is transient and is not stored with the recipe. System/settings
+prompt files, idle-triggered reviews, per-session toolbars and clipping integration
+remain open. Container main sessions and crash recovery of active
 Workgroup membership are not supported yet. SSH peers open new SSH connections
 using the host's existing OpenSSH configuration and authentication path.
 

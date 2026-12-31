@@ -2131,7 +2131,27 @@ bool TabModel::splitPane(TerminalSession *target, Qt::Edge edge, const LaunchReq
     return true;
 }
 
-QVariantList TabModel::previewWorkgroupReviewCommands(const QString &name, const QString &prompt) const
+QVariantList TabModel::workgroupReviewPrompts() const
+{
+    return WorkflowStore::workgroupReviewPrompts();
+}
+
+bool TabModel::saveWorkgroupReviewPrompt(const QString &name, const QString &text)
+{
+    return (!currentSession() || !currentSession()->privatePane()) && WorkflowStore::saveWorkgroupReviewPrompt(name, text);
+}
+
+bool TabModel::removeWorkgroupReviewPrompt(const QString &name)
+{
+    return (!currentSession() || !currentSession()->privatePane()) && WorkflowStore::removeWorkgroupReviewPrompt(name);
+}
+
+QString TabModel::workgroupReviewModel() const
+{
+    return WorkflowStore::workgroupReviewModel();
+}
+
+QVariantList TabModel::previewWorkgroupReviewCommands(const QString &name, const QString &prompt, const QString &model) const
 {
     if (!WorkflowStore::validName(name) || prompt.trimmed().isEmpty()) return {};
     for (const auto &candidate : WorkflowStore::workgroupRecipes()) {
@@ -2142,10 +2162,10 @@ QVariantList TabModel::previewWorkgroupReviewCommands(const QString &name, const
             const auto entry = rawEntry.toMap();
             if (entry.value(QStringLiteral("mode")).toString() != QLatin1String("code-review")) continue;
             const QString command = WorkflowStore::workgroupReviewCommand(
-                entry.value(QStringLiteral("command")).toString(), prompt);
+                entry.value(QStringLiteral("command")).toString(), prompt, model);
             if (command.isEmpty()) return {};
             previews.append(QVariantMap{{QStringLiteral("name"), entry.value(QStringLiteral("name"))},
-                {QStringLiteral("command"), command}});
+                {QStringLiteral("command"), command}, {QStringLiteral("revision"), recipe.value(QStringLiteral("revision"))}});
         }
         return previews;
     }
@@ -2154,10 +2174,11 @@ QVariantList TabModel::previewWorkgroupReviewCommands(const QString &name, const
 
 bool TabModel::enterWorkgroup(TerminalSession *session, const QString &name)
 {
-    return enterWorkgroupWithReviewPrompt(session, name, {});
+    return enterWorkgroupWithReviewPrompt(session, name, {}, {}, {});
 }
 
-bool TabModel::enterWorkgroupWithReviewPrompt(TerminalSession *session, const QString &name, const QString &prompt)
+bool TabModel::enterWorkgroupWithReviewPrompt(TerminalSession *session, const QString &name, const QString &prompt, const QString &model,
+                                               const QString &revision)
 {
     if (!session || session->privatePane() || session->state() != Session::State::Running || indexOf(session) < 0
         || !session->launchContainerId().isEmpty() || !WorkflowStore::validName(name)) return false;
@@ -2183,8 +2204,9 @@ bool TabModel::enterWorkgroupWithReviewPrompt(TerminalSession *session, const QS
         Q_EMIT workgroupReviewPromptRequested(session, name);
         return false;
     }
-    if ((!hasReviewPeer && !prompt.isEmpty())
-        || (hasReviewPeer && previewWorkgroupReviewCommands(name, prompt).isEmpty())) return false;
+    if ((!hasReviewPeer && (!prompt.isEmpty() || !model.isEmpty() || !revision.isEmpty()))
+        || (hasReviewPeer && (recipe.value(QStringLiteral("revision")).toString() != revision
+            || previewWorkgroupReviewCommands(name, prompt, model).isEmpty()))) return false;
 
     m_workgroups.append({session, name, {}});
     const auto fail = [this, session] {
@@ -2217,7 +2239,7 @@ bool TabModel::enterWorkgroupWithReviewPrompt(TerminalSession *session, const QS
         const auto mode = entry.value(QStringLiteral("mode")).toString();
         const bool waitForChanges = mode == QLatin1String("diff");
         const bool codeReview = mode == QLatin1String("code-review");
-        const QString launchCommand = codeReview ? WorkflowStore::workgroupReviewCommand(command, prompt) : command;
+        const QString launchCommand = codeReview ? WorkflowStore::workgroupReviewCommand(command, prompt, model) : command;
         LaunchRequest request;
         if (session->hasSshInfo()) {
             request.command = WorkflowStore::workgroupSshCommand(remoteDestination, session->sshPort(), remoteDirectory,
@@ -2283,6 +2305,7 @@ bool TabModel::enterWorkgroupWithReviewPrompt(TerminalSession *session, const QS
         mainTab->setCurrentSession(session);
     }
     Q_EMIT workgroupChanged();
+    if (hasReviewPeer) (void)WorkflowStore::saveWorkgroupReviewModel(model);
     return true;
 }
 

@@ -720,6 +720,8 @@ void TabModelTest::workgroupLifecycle()
     QVERIFY(model.launchTab({.directory = directory.path()}));
     auto *main = model.currentSession();
     QTRY_COMPARE(main->state(), Session::State::Running);
+    const auto previousReviewModel = WorkflowStore::workgroupReviewModel();
+    const auto restoreReviewModel = qScopeGuard([previousReviewModel] { (void)WorkflowStore::saveWorkgroupReviewModel(previousReviewModel); });
 
     const auto name = QStringLiteral("Workgroup ") + QUuid::createUuid().toString(QUuid::WithoutBraces);
     const auto companionPresetName = QStringLiteral("Workgroup preset ") + QUuid::createUuid().toString(QUuid::WithoutBraces);
@@ -739,7 +741,7 @@ void TabModelTest::workgroupLifecycle()
             {QStringLiteral("ratio"), 0.35}},
         QVariantMap{{QStringLiteral("kind"), QStringLiteral("tab")}, {QStringLiteral("id"), QStringLiteral("monitor")},
             {QStringLiteral("name"), QStringLiteral("Code Review")},
-            {QStringLiteral("command"), QStringLiteral("printf 'REVIEW_PROMPT:'; printf %s \\(codeReviewPrompt); sleep 30")},
+            {QStringLiteral("command"), QStringLiteral("printf 'REVIEW_PROMPT:'; printf %s \\(codeReviewModelFlag) \\(codeReviewPrompt); sleep 30")},
             {QStringLiteral("mode"), QStringLiteral("code-review")}}};
     auto invalidEntries = entries;
     invalidEntries[1] = QVariantMap{{QStringLiteral("kind"), QStringLiteral("split")}, {QStringLiteral("id"), QStringLiteral("diff")},
@@ -782,10 +784,15 @@ void TabModelTest::workgroupLifecycle()
     QVERIFY(!model.enterWorkgroup(main, name));
     QCOMPARE(reviewPromptRequests.count(), 1);
     QCOMPARE(model.sessionSnapshot().size(), 1);
-    const auto promptPreview = model.previewWorkgroupReviewCommands(name, QStringLiteral("Review the current change"));
+    const auto promptPreview = model.previewWorkgroupReviewCommands(name, QStringLiteral("Review the current change"), QStringLiteral("sonnet"));
     QCOMPARE(promptPreview.size(), 1);
     QVERIFY(promptPreview.first().toMap().value(QStringLiteral("command")).toString().contains(QStringLiteral("Review the current change")));
-    QVERIFY(model.enterWorkgroupWithReviewPrompt(main, name, QStringLiteral("Review the current change")));
+    QVERIFY(promptPreview.first().toMap().value(QStringLiteral("command")).toString().contains(QStringLiteral("--model 'sonnet'")));
+    QVERIFY(!model.enterWorkgroupWithReviewPrompt(main, name, QStringLiteral("Review the current change"), QStringLiteral("sonnet"),
+                                                   QStringLiteral("stale revision")));
+    QCOMPARE(model.sessionSnapshot().size(), 1);
+    QVERIFY(model.enterWorkgroupWithReviewPrompt(main, name, QStringLiteral("Review the current change"), QStringLiteral("sonnet"), revision));
+    QCOMPARE(model.workgroupReviewModel(), QStringLiteral("sonnet"));
     QTRY_COMPARE(model.sessionSnapshot().size(), 4);
     auto *mainTab = model.tabForSession(main);
     QVERIFY(mainTab);
@@ -911,6 +918,13 @@ void TabModelTest::workgroupCodeReviewPromptIsShellQuoted()
     const auto command = WorkflowStore::workgroupReviewCommand(QStringLiteral("printf %s \\(codeReviewPrompt)"), prompt);
     QVERIFY(!command.isEmpty());
     QVERIFY(command.contains(QStringLiteral("'\\''")));
+    const auto modeled = WorkflowStore::workgroupReviewCommand(
+        QStringLiteral("review-tool \\(codeReviewModelFlag) \\(codeReviewPrompt)"), QStringLiteral("review this"), QStringLiteral("sonnet"));
+    QCOMPARE(modeled, QStringLiteral("review-tool --model 'sonnet' 'review this'"));
+    const auto defaultModel = WorkflowStore::workgroupReviewCommand(
+        QStringLiteral("review-tool \\(codeReviewModelFlag) \\(codeReviewPrompt)"), QStringLiteral("review this"));
+    QCOMPARE(defaultModel, QStringLiteral("review-tool  'review this'"));
+    QVERIFY(WorkflowStore::workgroupReviewCommand(QStringLiteral("review-tool"), QStringLiteral("review this"), QStringLiteral("bad model")).isEmpty());
     QVERIFY(WorkflowStore::workgroupReviewCommand(QStringLiteral("review-tool"), QString{}).isEmpty());
     QVERIFY(WorkflowStore::workgroupReviewCommand(QStringLiteral("review-tool"), QString(4097, QLatin1Char('x'))).isEmpty());
     QVERIFY(WorkflowStore::workgroupReviewCommand(QStringLiteral("review-tool"), QStringLiteral("bad") + QChar(0x202e) + QStringLiteral(" prompt")).isEmpty());
@@ -922,6 +936,22 @@ void TabModelTest::workgroupCodeReviewPromptIsShellQuoted()
     QCOMPARE(worker.exitCode(), 0);
     QCOMPARE(QString::fromUtf8(worker.readAllStandardOutput()), prompt);
     QVERIFY(!QFileInfo::exists(sideEffect));
+
+    const auto promptName = QStringLiteral("Prompt store ") + QUuid::createUuid().toString(QUuid::WithoutBraces);
+    const auto removePrompt = qScopeGuard([promptName] { (void)WorkflowStore::removeWorkgroupReviewPrompt(promptName); });
+    QVERIFY(WorkflowStore::saveWorkgroupReviewPrompt(promptName, prompt));
+    const auto storedPrompts = WorkflowStore::workgroupReviewPrompts();
+    QVERIFY(std::any_of(storedPrompts.cbegin(), storedPrompts.cend(), [&](const QVariant &entry) {
+        return entry.toMap().value(QStringLiteral("name")).toString() == promptName
+            && entry.toMap().value(QStringLiteral("text")).toString() == prompt;
+    }));
+    QVERIFY(WorkflowStore::removeWorkgroupReviewPrompt(promptName));
+    QVERIFY(!WorkflowStore::removeWorkgroupReviewPrompt(promptName));
+    const auto previousModel = WorkflowStore::workgroupReviewModel();
+    const auto restoreModel = qScopeGuard([previousModel] { (void)WorkflowStore::saveWorkgroupReviewModel(previousModel); });
+    QVERIFY(WorkflowStore::saveWorkgroupReviewModel(QStringLiteral("opus")));
+    QCOMPARE(WorkflowStore::workgroupReviewModel(), QStringLiteral("opus"));
+    QVERIFY(WorkflowStore::saveWorkgroupReviewModel(previousModel));
 }
 
 void TabModelTest::runbookParametersAndParallel()

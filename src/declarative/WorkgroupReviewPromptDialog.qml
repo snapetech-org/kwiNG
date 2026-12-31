@@ -15,9 +15,13 @@ Kirigami.PromptDialog {
     property TerminalSession targetSession: null
     property string workgroupName: ""
     property string errorText: ""
-    readonly property var commandPreviews: sessionModel.previewWorkgroupReviewCommands(workgroupName, promptField.text)
+    property var savedPrompts: []
+    readonly property var commandPreviews: sessionModel.previewWorkgroupReviewCommands(workgroupName, promptField.text, modelField.text)
+    readonly property string reviewedRevision: commandPreviews.length > 0 ? commandPreviews[0].revision : ""
     readonly property bool validPrompt: promptField.text.trim().length > 0 && promptField.text.length <= 4096
         && sessionModel.validDraft(promptField.text)
+    readonly property bool validModel: modelField.text.length === 0
+        || (modelField.text.length <= 128 && /^[A-Za-z0-9._:\/-]{1,128}$/.test(modelField.text))
 
     parent: Controls.Overlay.overlay
     preferredWidth: Math.min(parent.width - Kirigami.Units.largeSpacing * 2, Kirigami.Units.gridUnit * 40)
@@ -28,10 +32,11 @@ Kirigami.PromptDialog {
         action: Kirigami.Action {
             text: KI18n.i18nc("@action:button", "Start Review")
             icon.name: "system-run"
-            enabled: dialog.validPrompt && dialog.commandPreviews.length > 0
+            enabled: dialog.validPrompt && dialog.validModel && dialog.commandPreviews.length > 0
                 && dialog.targetSession && dialog.sessionModel.indexOf(dialog.targetSession) >= 0
             onTriggered: {
-                if (dialog.sessionModel.enterWorkgroupWithReviewPrompt(dialog.targetSession, dialog.workgroupName, promptField.text)) {
+                if (dialog.sessionModel.enterWorkgroupWithReviewPrompt(dialog.targetSession, dialog.workgroupName, promptField.text,
+                        modelField.text, dialog.reviewedRevision)) {
                     dialog.accept()
                 } else {
                     dialog.errorText = KI18n.i18nc("@info", "The Workgroup changed or the review command is no longer valid. Review the definition and try again.")
@@ -43,14 +48,49 @@ Kirigami.PromptDialog {
     function openForWorkgroup(session: TerminalSession, name: string): void {
         targetSession = session
         workgroupName = name
+        savedPrompts = sessionModel.workgroupReviewPrompts()
+        modelField.text = sessionModel.workgroupReviewModel()
         promptField.clear()
+        savedPrompt.currentIndex = -1
+        promptName.clear()
         errorText = ""
         open()
+    }
+
+    function savePrompt(): void {
+        if (!validPrompt || promptName.text.trim().length === 0) {
+            errorText = KI18n.i18nc("@info", "Enter a prompt and a name before saving it.")
+            return
+        }
+        const name = promptName.text.trim()
+        if (!sessionModel.saveWorkgroupReviewPrompt(name, promptField.text)) {
+            errorText = KI18n.i18nc("@info", "The prompt could not be saved. Check its name, length and privacy state.")
+            return
+        }
+        savedPrompts = sessionModel.workgroupReviewPrompts()
+        for (let index = 0; index < savedPrompts.length; ++index) {
+            if (savedPrompts[index].name === name) savedPrompt.currentIndex = index
+        }
+        promptName.clear()
+        errorText = KI18n.i18nc("@info", "Review prompt saved.")
+    }
+
+    function removePrompt(): void {
+        if (savedPrompt.currentIndex < 0 || savedPrompt.currentIndex >= savedPrompts.length) return
+        if (!sessionModel.removeWorkgroupReviewPrompt(savedPrompts[savedPrompt.currentIndex].name)) {
+            errorText = KI18n.i18nc("@info", "The saved prompt could not be removed.")
+            return
+        }
+        savedPrompts = sessionModel.workgroupReviewPrompts()
+        savedPrompt.currentIndex = -1
+        errorText = ""
     }
 
     onOpened: promptField.forceActiveFocus(Qt.PopupFocusReason)
     onClosed: {
         promptField.clear()
+        savedPrompts = []
+        modelField.clear()
         targetSession = null
         workgroupName = ""
         errorText = ""
@@ -76,6 +116,60 @@ Kirigami.PromptDialog {
             placeholderText: KI18n.i18nc("@info:placeholder", "Review the changes for correctness, regressions, and missing tests")
             Accessible.name: KI18n.i18nc("@label:textbox", "Code review prompt")
             onTextChanged: dialog.errorText = ""
+        }
+        RowLayout {
+            Layout.fillWidth: true
+            Controls.ComboBox {
+                id: savedPrompt
+                objectName: "savedReviewPromptPicker"
+                Layout.fillWidth: true
+                model: dialog.savedPrompts
+                textRole: "name"
+                valueRole: "text"
+                Accessible.name: KI18n.i18nc("@label", "Saved review prompts")
+                onActivated: promptField.text = currentValue
+            }
+            Controls.Button {
+                text: KI18n.i18nc("@action:button", "Remove Saved Prompt")
+                enabled: savedPrompt.currentIndex >= 0
+                onClicked: dialog.removePrompt()
+            }
+        }
+        RowLayout {
+            Layout.fillWidth: true
+            Controls.TextField {
+                id: promptName
+                objectName: "savedPromptName"
+                Layout.fillWidth: true
+                maximumLength: 48
+                placeholderText: KI18n.i18nc("@info:placeholder", "Name this prompt")
+                Accessible.name: KI18n.i18nc("@label:textbox", "Saved prompt name")
+            }
+            Controls.Button {
+                text: KI18n.i18nc("@action:button", "Save Prompt")
+                enabled: dialog.validPrompt && promptName.text.trim().length > 0
+                onClicked: dialog.savePrompt()
+            }
+        }
+        Controls.Label {
+            Layout.fillWidth: true
+            text: KI18n.i18nc("@label", "Code Review model (optional)")
+        }
+        Controls.TextField {
+            id: modelField
+            objectName: "workgroupReviewModel"
+            Layout.fillWidth: true
+            maximumLength: 128
+            placeholderText: KI18n.i18nc("@info:placeholder", "Leave empty to use the command's default model")
+            Accessible.name: KI18n.i18nc("@label:textbox", "Code Review model")
+            onTextChanged: dialog.errorText = ""
+        }
+        Controls.Label {
+            Layout.fillWidth: true
+            visible: modelField.text.length > 0 && !dialog.validModel
+            text: KI18n.i18nc("@info", "Use only letters, numbers, period, underscore, colon, slash or hyphen in a model name.")
+            wrapMode: Text.WordWrap
+            Accessible.role: Accessible.StatusBar
         }
         Controls.Label {
             Layout.fillWidth: true

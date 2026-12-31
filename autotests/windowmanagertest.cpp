@@ -1586,16 +1586,48 @@ void WindowManagerTest::workflowDialogs()
     QVERIFY(model->saveWorkgroupRecipe(reviewWorkgroup, {QVariantMap{
         {QStringLiteral("kind"), QStringLiteral("peer")}, {QStringLiteral("id"), QStringLiteral("review")},
         {QStringLiteral("name"), QStringLiteral("Review")},
-        {QStringLiteral("command"), QStringLiteral("printf %s \\(codeReviewPrompt)")},
+        {QStringLiteral("command"), QStringLiteral("printf %s \\(codeReviewModelFlag) \\(codeReviewPrompt)")},
         {QStringLiteral("mode"), QStringLiteral("code-review")}}}, {}));
     QVERIFY(!model->enterWorkgroup(model->currentSession(), reviewWorkgroup));
     auto *reviewPrompt = window->findChild<QObject *>(QStringLiteral("workgroupReviewPromptDialog"));
     QTRY_VERIFY(reviewPrompt && reviewPrompt->property("visible").toBool());
     auto *reviewText = reviewPrompt->findChild<QObject *>(QStringLiteral("workgroupReviewPrompt"));
     auto *reviewCommand = reviewPrompt->findChild<QObject *>(QStringLiteral("workgroupReviewCommandPreview"));
-    QVERIFY(reviewText && reviewCommand);
+    auto *reviewModel = reviewPrompt->findChild<QObject *>(QStringLiteral("workgroupReviewModel"));
+    auto *savedPromptName = reviewPrompt->findChild<QObject *>(QStringLiteral("savedPromptName"));
+    auto *savedPromptPicker = reviewPrompt->findChild<QObject *>(QStringLiteral("savedReviewPromptPicker"));
+    QVERIFY(reviewText && reviewCommand && reviewModel && savedPromptName && savedPromptPicker);
     QVERIFY(reviewText->setProperty("text", QStringLiteral("Review this change")));
+    QVERIFY(reviewModel->setProperty("text", QStringLiteral("sonnet")));
     QTRY_VERIFY(reviewCommand->property("text").toString().contains(QStringLiteral("Review this change")));
+    QTRY_VERIFY(reviewCommand->property("text").toString().contains(QStringLiteral("--model 'sonnet'")));
+    const auto savedReviewPromptName = QStringLiteral("Review prompt UI ") + QUuid::createUuid().toString(QUuid::WithoutBraces);
+    const auto removeSavedReviewPrompt = qScopeGuard([model, savedReviewPromptName] {
+        (void)model->removeWorkgroupReviewPrompt(savedReviewPromptName);
+    });
+    QVERIFY(savedPromptName->setProperty("text", savedReviewPromptName));
+    QVERIFY(QMetaObject::invokeMethod(reviewPrompt, "savePrompt"));
+    QVariantList savedPromptRows;
+    QTRY_VERIFY(([&] {
+        savedPromptRows = reviewPrompt->property("savedPrompts").toList();
+        return std::any_of(savedPromptRows.cbegin(), savedPromptRows.cend(), [&](const QVariant &row) {
+            return row.toMap().value(QStringLiteral("name")).toString() == savedReviewPromptName;
+        });
+    })());
+    int savedReviewPromptIndex = -1;
+    for (qsizetype index = 0; index < savedPromptRows.size(); ++index) {
+        if (savedPromptRows.at(index).toMap().value(QStringLiteral("name")).toString() == savedReviewPromptName)
+            savedReviewPromptIndex = int(index);
+    }
+    QVERIFY(savedReviewPromptIndex >= 0);
+    QVERIFY(savedPromptPicker->setProperty("currentIndex", savedReviewPromptIndex));
+    QVERIFY(QMetaObject::invokeMethod(reviewPrompt, "removePrompt"));
+    QTRY_VERIFY(([&] {
+        const auto remaining = reviewPrompt->property("savedPrompts").toList();
+        return std::none_of(remaining.cbegin(), remaining.cend(), [&](const QVariant &row) {
+            return row.toMap().value(QStringLiteral("name")).toString() == savedReviewPromptName;
+        });
+    })());
     QVERIFY(QMetaObject::invokeMethod(reviewPrompt, "reject"));
     QTRY_VERIFY(!reviewPrompt->property("visible").toBool());
     const auto savedReviewRecipes = model->workgroupRecipes();

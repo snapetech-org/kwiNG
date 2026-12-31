@@ -21,15 +21,13 @@
 #include <QHash>
 #include <QRegularExpression>
 #include <QSaveFile>
+#include <QSettings>
 #include <QStandardPaths>
 #include <QUrl>
 #include <algorithm>
 #include <optional>
 #if defined(Q_OS_LINUX) || defined(Q_OS_MACOS)
 #include <sys/stat.h>
-#endif
-#ifdef Q_OS_WIN
-#include <QSettings>
 #endif
 
 namespace Kwi::WorkflowStore
@@ -940,15 +938,24 @@ QString workgroupWaitForChangesCommand(const QString &command)
                           "exec /bin/sh -lc ") + quote(command);
 }
 
-QString workgroupReviewCommand(const QString &command, const QString &prompt)
+QString workgroupReviewCommand(const QString &command, const QString &prompt, const QString &model)
 {
     if (command.trimmed().isEmpty() || command.toUtf8().size() > 1024 || !validText(command)
         || prompt.trimmed().isEmpty() || prompt.toUtf8().size() > 4096 || !validText(prompt)) return {};
+    static const QRegularExpression modelPattern(QStringLiteral(R"(\A[A-Za-z0-9._:/-]{1,128}\z)"));
+    if (!model.isEmpty() && !modelPattern.match(model).hasMatch()) return {};
     QString quotedPrompt = prompt;
     quotedPrompt.replace(QLatin1Char('\''), QStringLiteral("'\\''"));
     quotedPrompt = QLatin1Char('\'') + quotedPrompt + QLatin1Char('\'');
     auto expanded = command;
     expanded.replace(QStringLiteral("\\(codeReviewPrompt)"), quotedPrompt);
+    QString modelFlag;
+    if (!model.isEmpty()) {
+        QString quotedModel = model;
+        quotedModel.replace(QLatin1Char('\''), QStringLiteral("'\\''"));
+        modelFlag = QStringLiteral("--model '") + quotedModel + QLatin1Char('\'');
+    }
+    expanded.replace(QStringLiteral("\\(codeReviewModelFlag)"), modelFlag);
     return expanded.toUtf8().size() <= 8192 ? expanded : QString{};
 }
 
@@ -1382,6 +1389,87 @@ bool saveWorkgroupRecipe(const QString &name, const QVariantList &sessions, cons
 bool removeWorkgroupRecipe(const QString &name, const QString &revision)
 {
     return removeRecipe(Kind::Workgroups, name, revision);
+}
+
+QVariantList workgroupReviewPrompts()
+{
+    QSettings settings;
+    settings.beginGroup(QStringLiteral("WorkgroupReview"));
+    const auto stored = settings.value(QStringLiteral("Prompts")).toList();
+    settings.endGroup();
+    QVariantList prompts;
+    QSet<QString> names;
+    for (const auto &entry : stored) {
+        const auto prompt = entry.toMap();
+        const auto name = prompt.value(QStringLiteral("name")).toString();
+        const auto text = prompt.value(QStringLiteral("text")).toString();
+        const auto key = name.toCaseFolded();
+        if (!validName(name) || name.size() > 48 || text.trimmed().isEmpty() || text.toUtf8().size() > 4096 || !validText(text)
+            || names.contains(key) || prompts.size() >= 32) continue;
+        names.insert(key);
+        prompts.append(QVariantMap{{QStringLiteral("name"), name}, {QStringLiteral("text"), text}});
+    }
+    return prompts;
+}
+
+bool saveWorkgroupReviewPrompt(const QString &name, const QString &text)
+{
+    if (!validName(name) || name.size() > 48 || text.trimmed().isEmpty() || text.toUtf8().size() > 4096 || !validText(text)) return false;
+    auto prompts = workgroupReviewPrompts();
+    const auto key = name.toCaseFolded();
+    const auto existing = std::find_if(prompts.begin(), prompts.end(), [&](const QVariant &entry) {
+        return entry.toMap().value(QStringLiteral("name")).toString().toCaseFolded() == key;
+    });
+    if (existing != prompts.end()) prompts.erase(existing);
+    else if (prompts.size() >= 32) return false;
+    prompts.append(QVariantMap{{QStringLiteral("name"), name}, {QStringLiteral("text"), text}});
+    QSettings settings;
+    settings.beginGroup(QStringLiteral("WorkgroupReview"));
+    settings.setValue(QStringLiteral("Prompts"), prompts);
+    settings.endGroup();
+    settings.sync();
+    return settings.status() == QSettings::NoError;
+}
+
+bool removeWorkgroupReviewPrompt(const QString &name)
+{
+    if (!validName(name)) return false;
+    auto prompts = workgroupReviewPrompts();
+    const auto key = name.toCaseFolded();
+    const auto existing = std::find_if(prompts.begin(), prompts.end(), [&](const QVariant &entry) {
+        return entry.toMap().value(QStringLiteral("name")).toString().toCaseFolded() == key;
+    });
+    if (existing == prompts.end()) return false;
+    prompts.erase(existing);
+    QSettings settings;
+    settings.beginGroup(QStringLiteral("WorkgroupReview"));
+    settings.setValue(QStringLiteral("Prompts"), prompts);
+    settings.endGroup();
+    settings.sync();
+    return settings.status() == QSettings::NoError;
+}
+
+QString workgroupReviewModel()
+{
+    QSettings settings;
+    settings.beginGroup(QStringLiteral("WorkgroupReview"));
+    const auto model = settings.value(QStringLiteral("Model")).toString();
+    settings.endGroup();
+    static const QRegularExpression pattern(QStringLiteral(R"(\A[A-Za-z0-9._:/-]{1,128}\z)"));
+    return pattern.match(model).hasMatch() ? model : QString{};
+}
+
+bool saveWorkgroupReviewModel(const QString &model)
+{
+    static const QRegularExpression pattern(QStringLiteral(R"(\A[A-Za-z0-9._:/-]{1,128}\z)"));
+    if (!model.isEmpty() && !pattern.match(model).hasMatch()) return false;
+    QSettings settings;
+    settings.beginGroup(QStringLiteral("WorkgroupReview"));
+    if (model.isEmpty()) settings.remove(QStringLiteral("Model"));
+    else settings.setValue(QStringLiteral("Model"), model);
+    settings.endGroup();
+    settings.sync();
+    return settings.status() == QSettings::NoError;
 }
 
 QVariantList outputWatchRecipes() { return namedRecipes(Kind::OutputWatchRecipes); }

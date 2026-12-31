@@ -93,9 +93,14 @@ public:
     Q_INVOKABLE bool removeWorkgroupRecipe(const QString &name, const QString &revision);
     [[nodiscard]] Q_INVOKABLE QString activeWorkgroup(Kwi::TerminalSession *session) const;
     [[nodiscard]] QVariantList activePeerShortcuts() const;
-    [[nodiscard]] Q_INVOKABLE QVariantList previewWorkgroupReviewCommands(const QString &name, const QString &prompt) const;
+    [[nodiscard]] Q_INVOKABLE QVariantList workgroupReviewPrompts() const;
+    Q_INVOKABLE bool saveWorkgroupReviewPrompt(const QString &name, const QString &text);
+    Q_INVOKABLE bool removeWorkgroupReviewPrompt(const QString &name);
+    [[nodiscard]] Q_INVOKABLE QString workgroupReviewModel() const;
+    [[nodiscard]] Q_INVOKABLE QVariantList previewWorkgroupReviewCommands(const QString &name, const QString &prompt, const QString &model) const;
     Q_INVOKABLE bool enterWorkgroup(Kwi::TerminalSession *session, const QString &name);
-    Q_INVOKABLE bool enterWorkgroupWithReviewPrompt(Kwi::TerminalSession *session, const QString &name, const QString &prompt);
+    Q_INVOKABLE bool enterWorkgroupWithReviewPrompt(Kwi::TerminalSession *session, const QString &name, const QString &prompt,
+                                                     const QString &model, const QString &revision);
     Q_INVOKABLE bool exitWorkgroup(Kwi::TerminalSession *session);
     Q_INVOKABLE bool saveSnippet(const QString &name, const QString &text, const QString &group = {}, const QStringList &tags = {});
     Q_INVOKABLE bool removeSnippet(const QString &name);
