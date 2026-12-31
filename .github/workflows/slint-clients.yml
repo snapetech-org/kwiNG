@@ -50,7 +50,7 @@ jobs:
         os: [linux-x64, linux-arm64, windows-x64, windows-arm64, macos-arm64]
         exclude: ${{ fromJSON(inputs.windows_arm64_only && '[{"os":"linux-x64"},{"os":"linux-arm64"},{"os":"windows-x64"},{"os":"macos-arm64"}]' || '[]') }}
     runs-on: ${{ github.event_name == 'pull_request' && (matrix.os == 'windows-arm64' && fromJSON(format('{{"group":"public-fork-jit","labels":["self-hosted","Windows","ARM64","public-pr-kwing","ng-public-run-{0}","gha-{0}-{1}-desktop"]}}', github.run_id, strategy.job-index)) || matrix.os == 'windows-x64' && fromJSON(format('{{"group":"public-fork-jit","labels":["self-hosted","Windows","X64","public-pr-kwing","ng-public-run-{0}","gha-{0}-{1}-desktop"]}}', github.run_id, strategy.job-index)) || matrix.os == 'macos-arm64' && fromJSON(format('{{"group":"public-fork-jit","labels":["self-hosted","macOS","ARM64","private-apple","public-pr-kwing","ng-public-run-{0}","gha-{0}-{1}-desktop"]}}', github.run_id, strategy.job-index)) || matrix.os == 'linux-arm64' && fromJSON(format('{{"group":"public-fork-jit","labels":["self-hosted","linux","arm64","public-pr-kwing","ng-public-run-{0}","gha-{0}-{1}-desktop"]}}', github.run_id, strategy.job-index)) || fromJSON(format('{{"group":"public-fork-jit","labels":["self-hosted","linux","x64","public-pr-kwing","ng-public-run-{0}","gha-{0}-{1}-desktop"]}}', github.run_id, strategy.job-index))) || (matrix.os == 'windows-arm64' && fromJSON(format('{{"group":"packer-windows","labels":["self-hosted","Windows","ARM64","on-demand","packer-windows","kwiNG","gha-{0}-{1}-desktop"]}}', github.run_id, strategy.job-index)) || matrix.os == 'windows-x64' && fromJSON(format('{{"group":"packer-windows","labels":["self-hosted","Windows","X64","on-demand","packer-windows","kwiNG","gha-{0}-{1}-desktop"]}}', github.run_id, strategy.job-index)) || matrix.os == 'macos-arm64' && fromJSON(format('{{"group":"private-apple-builds","labels":["self-hosted","macOS","ARM64","private-apple","ng-shared-main-kwing","ng-main-run-{0}","gha-{0}-{1}-desktop"]}}', github.run_id, strategy.job-index)) || matrix.os == 'linux-arm64' && fromJSON(format('{{"group":"ng-shared-main-jit","labels":["self-hosted","linux","arm64","ng-shared-main-kwing","ng-main-run-{0}","gha-{0}-{1}-desktop"]}}', github.run_id, strategy.job-index)) || fromJSON(format('{{"group":"ng-shared-main-jit","labels":["self-hosted","linux","x64","ng-shared-main-kwing","ng-main-run-{0}","gha-{0}-{1}-desktop"]}}', github.run_id, strategy.job-index))) }}
-    timeout-minutes: 90
+    timeout-minutes: ${{ matrix.os == 'windows-arm64' && 180 || 90 }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -70,6 +70,32 @@ jobs:
       - name: Verify native Windows ARM64 Python
         if: matrix.os == 'windows-arm64'
         run: python -c "import sysconfig; assert sysconfig.get_platform() == 'win-arm64', sysconfig.get_platform()"
+      - name: Verify Ghostty source and dependencies before the Windows build
+        if: runner.os == 'Windows'
+        shell: python
+        run: |
+          import hashlib, os, pathlib, shutil, ssl, tempfile, urllib.request
+          from pip._vendor import certifi
+          # Fresh Windows guests may lack the release site's issuer in their local root store.
+          tls = ssl.create_default_context(cafile=certifi.where())
+          lock = pathlib.Path("clients/slint/vendor/ghostty-vt-sys/GHOSTTY.lock")
+          fields = dict(line.split(" = ", 1) for line in lock.read_text().splitlines()
+                        if line and not line.startswith("#"))
+          dest = pathlib.Path(tempfile.mkdtemp(prefix="ghostty-", dir=os.environ["RUNNER_TEMP"]))
+          base = "https://release.files.ghostty.org/libghostty-vt/" + fields["version"]
+          for name, digest in [(fields["url"].rsplit("/", 1)[1], fields["sha256"]),
+                               (fields["deps"], fields["deps_sha256"])]:
+              if pathlib.Path(name).name != name or not name.endswith(".tar.gz"):
+                  raise SystemExit("Unexpected Ghostty archive name")
+              request = urllib.request.Request(f"{base}/{name}", headers={"User-Agent": "kwiNG-Slint-CI/1.0"})
+              with urllib.request.urlopen(request, timeout=180, context=tls) as response, (dest / name).open("xb+") as f:
+                  shutil.copyfileobj(response, f)
+                  f.seek(0)
+                  if hashlib.file_digest(f, "sha256").hexdigest() != digest:
+                      raise SystemExit(f"Checksum mismatch for {name}")
+              print(f"Verified {name}")
+          with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env:
+              print(f"GHOSTTY_RELEASE_DIR={dest}", file=env)
       - name: Install verified Rust bootstrap for native Windows
         if: runner.os == 'Windows'
         shell: python
@@ -103,8 +129,65 @@ jobs:
           if ($LASTEXITCODE -ne 0 -or $version -notcontains 'host: aarch64-pc-windows-msvc') {
             throw 'Expected the native Windows ARM64 MSVC Rust toolchain'
           }
+      - name: Provide native clang-cl for ARM64 assembly
+        if: matrix.os == 'windows-arm64'
+        shell: python
+        run: |
+          import hashlib, os, pathlib, shutil, subprocess, tarfile, tempfile, urllib.request
+          version = "23.1.8"
+          name = f"clang+llvm-{version}-aarch64-pc-windows-msvc"
+          url = f"https://github.com/llvm/llvm-project/releases/download/llvmorg-{version}/{name.replace('+', '%2B')}.tar.xz"
+          digest = "1c2350c8fee3bfc566683404e48f8c6362cf7c708c7024a4f3dde231dadc5514"
+          dest = pathlib.Path(tempfile.mkdtemp(prefix="llvm-", dir=os.environ["RUNNER_TEMP"]))
+          with tempfile.TemporaryFile(dir=dest) as download:
+              with urllib.request.urlopen(url, timeout=300) as response:
+                  shutil.copyfileobj(response, download, 1024 * 1024)
+              download.seek(0)
+              if hashlib.file_digest(download, "sha256").hexdigest() != digest:
+                  raise SystemExit("LLVM archive checksum mismatch")
+              download.seek(0)
+              with tarfile.open(fileobj=download, mode="r|xz", bufsize=1024 * 1024) as archive:
+                  for item in archive:
+                      if item.isfile() and (item.name == f"{name}/bin/clang-cl.exe"
+                                            or item.name.startswith(f"{name}/lib/clang/23/include/")):
+                          archive.extract(item, dest, filter="data")
+          binary = dest / name / "bin" / "clang-cl.exe"
+          info = subprocess.check_output([binary, "--version"], text=True)
+          print(info)
+          if "aarch64-pc-windows-msvc" not in info:
+              raise SystemExit("Expected the ARM64 MSVC Clang target")
+          with open(os.environ["GITHUB_PATH"], "a", encoding="utf-8") as path:
+              print(binary.parent, file=path)
+      - name: Install verified native Windows Zig
+        if: runner.os == 'Windows'
+        shell: python
+        run: |
+          import hashlib, os, pathlib, shutil, subprocess, tempfile, urllib.request, zipfile
+          version = "0.17.1"
+          targets = {
+              "ARM64": ("aarch64", "4789895bdb1e312a2ea73b2a7c0a0cc8d2ab62ba6976e834a7c54cf443377c15"),
+              "X64": ("x86_64", "b03f477a1943673e02aca0f570e8030dffd536ce1f45cbc4d3326ec31159562e"),
+          }
+          arch, digest = targets[os.environ["RUNNER_ARCH"]]
+          folder = f"zig-{arch}-windows-{version}"
+          dest = pathlib.Path(tempfile.mkdtemp(prefix="zig-", dir=os.environ["RUNNER_TEMP"]))
+          url = f"https://ziglang.org/download/{version}/{folder}.zip"
+          with tempfile.TemporaryFile(dir=dest) as download:
+              with urllib.request.urlopen(url, timeout=180) as response:
+                  shutil.copyfileobj(response, download)
+              download.seek(0)
+              if hashlib.file_digest(download, "sha256").hexdigest() != digest:
+                  raise SystemExit("Zig archive checksum mismatch")
+              download.seek(0)
+              with zipfile.ZipFile(download) as archive:
+                  archive.extractall(dest)
+          binary = dest / folder / "zig.exe"
+          if subprocess.check_output([binary, "version"], text=True).strip() != version:
+              raise SystemExit("Unexpected Zig version")
+          with open(os.environ["GITHUB_PATH"], "a", encoding="utf-8") as path:
+              print(binary.parent, file=path)
       - uses: mlugg/setup-zig@v2
-        if: runner.os == 'Linux' || runner.os == 'Windows'
+        if: runner.os == 'Linux'
         with:
           version: 0.17.1
       - name: Install Slint Linux build dependencies
@@ -150,6 +233,9 @@ jobs:
         if: runner.os == 'Linux'
         run: bash clients/slint/tests/smoke-linux-wayland.sh clients/slint/target/release/kwing-slint
       - name: Launch native client in Windows
+        env:
+          # Disposable Windows guests have no accelerated desktop GPU.
+          SLINT_BACKEND: winit-software
         if: runner.os == 'Windows'
         shell: pwsh
         run: ./clients/slint/tests/smoke-windows.ps1 -Executable ./clients/slint/target/release/kwing-slint.exe
@@ -201,6 +287,8 @@ jobs:
           --architecture "${{ runner.arch }}"
           --output "${{ runner.temp }}/kwing-slint-desktop-bundles"
       - name: Install, upgrade, launch and uninstall Windows bundle
+        env:
+          SLINT_BACKEND: winit-software
         if: runner.os == 'Windows'
         shell: pwsh
         run: |

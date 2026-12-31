@@ -2,15 +2,21 @@
 # SPDX-License-Identifier: GPL-3.0-only
 param(
     [Parameter(Mandatory = $true)]
-    [string] $Executable
+    [string] $Executable,
+    [ValidateRange(1, 300)]
+    [int] $TimeoutSeconds = 120
 )
 
 $ErrorActionPreference = 'Stop'
 $resolvedExecutable = (Resolve-Path -LiteralPath $Executable).Path
-$process = Start-Process -FilePath $resolvedExecutable -PassThru
+$stderr = [IO.Path]::GetTempFileName()
+$process = $null
 
 try {
-    for ($attempt = 0; $attempt -lt 40; $attempt++) {
+    # Share the console so only the application's own window can satisfy the test.
+    $process = Start-Process -FilePath $resolvedExecutable -NoNewWindow -RedirectStandardError $stderr -PassThru
+    $timer = [Diagnostics.Stopwatch]::StartNew()
+    while ($timer.Elapsed.TotalSeconds -lt $TimeoutSeconds) {
         $process.Refresh()
         if ($process.HasExited) {
             throw "Slint client exited before opening a window (exit code $($process.ExitCode))."
@@ -30,12 +36,20 @@ try {
         Start-Sleep -Milliseconds 250
     }
 
-    throw 'Slint client did not open a Windows window within 10 seconds.'
+    throw "No titled kwiNG window after ${TimeoutSeconds}s (session $($process.SessionId), handle $($process.MainWindowHandle), backend $env:SLINT_BACKEND)."
+}
+catch {
+    Get-Content -LiteralPath $stderr -Tail 15 -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "Slint stderr | $_" }
+    throw
 }
 finally {
-    $process.Refresh()
-    if (-not $process.HasExited) {
-        Stop-Process -Id $process.Id -Force
-        [void] $process.WaitForExit(5000)
+    if ($null -ne $process) {
+        $process.Refresh()
+        if (-not $process.HasExited) {
+            Stop-Process -InputObject $process -Force
+            [void] $process.WaitForExit(5000)
+        }
+        $process.Dispose()
     }
+    Remove-Item -LiteralPath $stderr -Force -ErrorAction SilentlyContinue
 }
