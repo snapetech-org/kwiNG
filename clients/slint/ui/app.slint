@@ -168,6 +168,8 @@ export struct WorkspaceAction {
     shortcut: string,
     enabled: bool,
     unavailable-reason: string,
+    pinned: bool,
+    recent: bool,
 }
 
 export struct CommandSnippet {
@@ -471,6 +473,7 @@ export component MainWindow inherits Window {
     in-out property <bool> workspace-actions-empty: true;
     callback refresh-action-items(string);
     callback run-workspace-action(string);
+    callback toggle-workspace-action-pin(string);
     in-out property <bool> command-draft-visible: false;
     in-out property <string> command-draft-name: "";
     in-out property <string> command-draft-group: "";
@@ -4645,6 +4648,11 @@ export component MainWindow inherits Window {
                     font-size: 11px;
                     visible: root.app-shortcuts;
                 }
+                Text {
+                    text: @tr("Pinned actions and recent actions appear first.");
+                    color: root.subtle-text;
+                    font-size: 11px;
+                }
                 ScrollView {
                     min-height: 0px;
                     vertical-stretch: 1;
@@ -4670,6 +4678,7 @@ export component MainWindow inherits Window {
                                 padding-bottom: 3px;
                                 spacing: 0px;
                                 HorizontalLayout {
+                                    spacing: 4px;
                                     Button {
                                         horizontal-stretch: 1;
                                         text: action.label;
@@ -4683,6 +4692,14 @@ export component MainWindow inherits Window {
                                             root.run-workspace-action(action.id);
                                         }
                                     }
+                                    Button {
+                                        text: action.pinned ? "★" : "☆";
+                                        accessible-id: "action-pin-" + action.id;
+                                        accessible-label: action.pinned
+                                            ? @tr("Unpin action, {}", action.label)
+                                            : @tr("Pin action, {}", action.label);
+                                        clicked => { root.toggle-workspace-action-pin(action.id); }
+                                    }
                                     Text {
                                         text: action.shortcut;
                                         color: root.secondary-text;
@@ -4690,11 +4707,21 @@ export component MainWindow inherits Window {
                                         vertical-alignment: center;
                                     }
                                 }
-                                Text {
-                                    text: action.enabled ? action.description : action.unavailable-reason;
-                                    color: action.enabled ? root.secondary-text : root.warning-color;
-                                    font-size: 11px;
-                                    wrap: word-wrap;
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    Text {
+                                        horizontal-stretch: 1;
+                                        text: action.enabled ? action.description : action.unavailable-reason;
+                                        color: action.enabled ? root.secondary-text : root.warning-color;
+                                        font-size: 11px;
+                                        wrap: word-wrap;
+                                    }
+                                    Text {
+                                        text: action.recent && !action.pinned ? @tr("Recently used") : "";
+                                        color: root.subtle-text;
+                                        font-size: 10px;
+                                        vertical-alignment: center;
+                                    }
                                 }
                             }
                         }

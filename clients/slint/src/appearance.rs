@@ -651,7 +651,7 @@ pub(crate) mod store {
 }
 
 #[cfg(target_arch = "wasm32")]
-mod store {
+pub(crate) mod store {
     use wasm_bindgen::prelude::*;
 
     #[wasm_bindgen(inline_js = r#"

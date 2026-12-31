@@ -81,7 +81,7 @@ match navigation, review, history,
 text size, shortcut mode, session, and tab actions. It can reset text size or
 save the current size as the device default. Profile import/export opens the
 secret-free transfer editor; private-key actions are available only on
-supporting native platforms. It shows why a platform or session-dependent
+supporting native platforms. Pin an action with its star; up to 32 pins and the 12 most recently used actions stay on this device and appear first. It shows why a platform or session-dependent
 action is unavailable before you select it.
 
 In App shortcut mode, use **Ctrl+Shift+T** to open a tab and **Ctrl+Shift+W**

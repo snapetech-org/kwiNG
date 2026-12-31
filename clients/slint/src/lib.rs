@@ -12,6 +12,7 @@ thread_local! {
 }
 
 mod action_catalog;
+mod action_preferences;
 mod appearance;
 #[cfg(not(target_arch = "wasm32"))]
 mod credentials;
@@ -1366,6 +1367,24 @@ fn install_action_callbacks(window: &MainWindow) {
         }
     });
 
+    let pin_window = window.as_weak();
+    window.on_toggle_workspace_action_pin(move |id| {
+        let Some(window) = pin_window.upgrade() else {
+            return;
+        };
+        let id = id.to_string();
+        if !action_catalog::contains_action_id(&id) {
+            return;
+        }
+        let status = match action_preferences::toggle_pin(&id) {
+            Ok(true) => "Action pinned.",
+            Ok(false) => "Action unpinned.",
+            Err(error) => error,
+        };
+        window.set_status(appearance::translate(status).into());
+        window.invoke_refresh_action_items(window.get_action_query());
+    });
+
     let action_window = window.as_weak();
     window.on_run_workspace_action(move |id| {
         let Some(window) = action_window.upgrade() else {
@@ -1382,6 +1401,7 @@ fn install_action_callbacks(window: &MainWindow) {
             window.set_status(action.unavailable_reason);
             return;
         }
+        let _ = action_preferences::record_used(&action_id);
         if let Some(index) = action_id
             .strip_prefix("workspace.tab.select-")
             .and_then(|number| number.parse::<usize>().ok())
@@ -2208,6 +2228,8 @@ mod accessibility_tests {
                 shortcut: "".into(),
                 enabled: true,
                 unavailable_reason: "".into(),
+                pinned: true,
+                recent: true,
             }]))
             .into(),
         );
@@ -2236,6 +2258,20 @@ mod accessibility_tests {
             .expect("terminal find action");
         assert_eq!(action.accessible_role(), Some(AccessibleRole::Button));
         assert_eq!(action.accessible_id().unwrap().as_str(), "terminal.find");
+        let pin =
+            ElementHandle::find_by_accessible_label(&window, "Unpin action, Find in scrollback")
+                .next()
+                .expect("pinned action control");
+        assert_eq!(
+            pin.accessible_id().unwrap().as_str(),
+            "action-pin-terminal.find"
+        );
+        window.window().set_size(slint::PhysicalSize::new(320, 640));
+        assert!(
+            pin.absolute_position().x >= 0.0
+                && pin.absolute_position().x + pin.size().width <= 320.0,
+            "action pin control stays inside a 320px viewport",
+        );
     }
 
     #[test]

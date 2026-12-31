@@ -207,9 +207,9 @@ const ACTIONS: &[ActionDefinition] = &[
     ActionDefinition {
         id: "files.remote-browse",
         label: "Browse remote files",
-        description: "Open the SFTP browser to browse remote directories, preview and edit bounded UTF-8 text files, create folders, review deletion, and transfer files over the active verified SSH connection.",
+        description: "Open the SFTP browser to browse remote directories, preview and edit bounded UTF-8 text files, create folders, rename and review deletion of remote items, and transfer files over the active verified SSH connection.",
         shortcut: "",
-        search_terms: "remote files sftp browse folder directory server create delete remove upload download transfer",
+        search_terms: "remote files sftp browse folder directory server create rename delete remove upload download transfer",
     },
     ActionDefinition {
         id: "ssh.key.import",
@@ -849,21 +849,41 @@ fn search_query_empty(query: &str) -> bool {
 }
 
 pub fn search(query: &str, window: &MainWindow) -> Vec<WorkspaceAction> {
-    search_with_context(query, ActionContext::from_window(window))
+    search_with_preferences(
+        query,
+        ActionContext::from_window(window),
+        &crate::action_preferences::load(),
+    )
 }
 
+#[cfg(test)]
 fn search_with_context(query: &str, context: ActionContext) -> Vec<WorkspaceAction> {
+    search_with_preferences(
+        query,
+        context,
+        &crate::action_preferences::ActionPreferences::default(),
+    )
+}
+
+fn search_with_preferences(
+    query: &str,
+    context: ActionContext,
+    preferences: &crate::action_preferences::ActionPreferences,
+) -> Vec<WorkspaceAction> {
     let query = query.trim().to_lowercase();
-    ACTIONS
+    let mut results: Vec<_> = ACTIONS
         .iter()
+        .enumerate()
         .map(|action| {
+            let (index, action) = action;
             (
+                index,
                 action,
                 crate::appearance::translate(action.label),
                 crate::appearance::translate(action.description),
             )
         })
-        .filter(|(action, label, description)| {
+        .filter(|(_, action, label, description)| {
             query.is_empty()
                 || query.split_whitespace().all(|term| {
                     label.to_lowercase().contains(term)
@@ -872,7 +892,7 @@ fn search_with_context(query: &str, context: ActionContext) -> Vec<WorkspaceActi
                         || action.search_terms.contains(term)
                 })
         })
-        .map(|(action, label, description)| {
+        .map(|(index, action, label, description)| {
             let (enabled, reason) = context.availability(action.id);
             let shortcut = if action.id == "terminal.paste" && context.macos {
                 "⌘+V".to_owned()
@@ -889,16 +909,45 @@ fn search_with_context(query: &str, context: ActionContext) -> Vec<WorkspaceActi
             } else {
                 action.shortcut.to_owned()
             };
-            WorkspaceAction {
-                id: action.id.into(),
-                label: label.into(),
-                description: description.into(),
-                shortcut: shortcut.into(),
-                enabled,
-                unavailable_reason: crate::appearance::translate(reason).into(),
-            }
+            let pinned = preferences.pinned.iter().any(|id| id == action.id);
+            let recent = preferences.recent.iter().any(|id| id == action.id);
+            (
+                index,
+                WorkspaceAction {
+                    id: action.id.into(),
+                    label: label.into(),
+                    description: description.into(),
+                    shortcut: shortcut.into(),
+                    enabled,
+                    unavailable_reason: crate::appearance::translate(reason).into(),
+                    pinned,
+                    recent,
+                },
+            )
         })
-        .collect()
+        .collect();
+    results.sort_by_key(|(catalog_index, action)| {
+        if let Some(index) = preferences
+            .pinned
+            .iter()
+            .position(|id| id == action.id.as_str())
+        {
+            (0, index, *catalog_index)
+        } else if let Some(index) = preferences
+            .recent
+            .iter()
+            .position(|id| id == action.id.as_str())
+        {
+            (1, index, *catalog_index)
+        } else {
+            (2, *catalog_index, *catalog_index)
+        }
+    });
+    results.into_iter().map(|(_, action)| action).collect()
+}
+
+pub fn contains_action_id(id: &str) -> bool {
+    ACTIONS.iter().any(|action| action.id == id)
 }
 
 #[cfg(test)]
@@ -929,6 +978,33 @@ mod tests {
         assert_eq!(mux.len(), 1);
         assert_eq!(mux[0].id.as_str(), "session.attach-multiplexer");
         assert!(!mux[0].enabled);
+    }
+
+    #[test]
+    fn pinned_and_recent_actions_keep_their_saved_order_ahead_of_other_results() {
+        let preferences = crate::action_preferences::ActionPreferences {
+            version: 1,
+            pinned: vec![
+                "session.connect-ssh".to_owned(),
+                "appearance.settings".to_owned(),
+            ],
+            recent: vec!["terminal.find".to_owned(), "session.connect-ssh".to_owned()],
+        };
+        let actions = search_with_preferences("", ActionContext::default(), &preferences);
+        assert_eq!(actions[0].id.as_str(), "session.connect-ssh");
+        assert!(actions[0].pinned && actions[0].recent);
+        assert_eq!(actions[1].id.as_str(), "appearance.settings");
+        assert!(actions[1].pinned);
+        assert_eq!(actions[2].id.as_str(), "terminal.find");
+        assert!(!actions[2].pinned && actions[2].recent);
+
+        let filtered = search_with_preferences(
+            "session.connect-ssh",
+            ActionContext::default(),
+            &preferences,
+        );
+        assert_eq!(filtered.len(), 1);
+        assert_eq!(filtered[0].id.as_str(), "session.connect-ssh");
     }
 
     #[test]
