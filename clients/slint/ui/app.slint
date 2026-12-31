@@ -1582,6 +1582,18 @@ export component MainWindow inherits Window {
                                 Button {
                                     visible: root.workspace-panes.length > 1;
                                     width: 34px;
+                                    text: "×";
+                                    accessible-id: "workspace-pane-close";
+                                    accessible-label: @tr("Close focused pane");
+                                    enabled: !root.modal-active && !root.connecting;
+                                    clicked => {
+                                        root.request-close-workspace-tab(root.active-workspace-tab-id);
+                                        terminal-area.focus();
+                                    }
+                                }
+                                Button {
+                                    visible: root.workspace-panes.length > 1;
+                                    width: 34px;
                                     text: "⇔";
                                     accessible-id: "workspace-pane-equalize";
                                     accessible-label: @tr("Equalize pane sizes");

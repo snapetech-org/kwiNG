@@ -340,6 +340,13 @@ const ACTIONS: &[ActionDefinition] = &[
         search_terms: "resize pane divider shorter rows",
     },
     ActionDefinition {
+        id: "workspace.pane.close",
+        label: "Close focused pane",
+        description: "Review and close the focused session pane, retaining its terminal output for restoration.",
+        shortcut: "",
+        search_terms: "close remove pane split session terminal tab",
+    },
+    ActionDefinition {
         id: "workspace.pane.equalize",
         label: "Equalize pane sizes",
         description: "Balance visible panes while preserving nested split directions.",
@@ -688,6 +695,7 @@ impl ActionContext {
             | "workspace.pane.resize-vertical"
             | "workspace.pane.shrink-horizontal"
             | "workspace.pane.shrink-vertical"
+            | "workspace.pane.close"
             | "workspace.pane.equalize" => (
                 self.workspace_tabs_supported && self.workspace_pane_count > 1 && !self.connecting,
                 if !self.workspace_tabs_supported {
@@ -1365,6 +1373,7 @@ mod tests {
         };
         assert!(search_with_context("focus pane left", split)[0].enabled);
         assert!(search_with_context("expand current pane horizontally", split)[0].enabled);
+        assert!(search_with_context("close focused pane", split)[0].enabled);
         assert!(search_with_context("equalize pane sizes", split)[0].enabled);
 
         let full = ActionContext {

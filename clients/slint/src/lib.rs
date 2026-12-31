@@ -1454,6 +1454,12 @@ fn install_action_callbacks(window: &MainWindow) {
             "workspace.pane.resize-vertical" => window.invoke_resize_workspace_pane(1, 0.05),
             "workspace.pane.shrink-horizontal" => window.invoke_resize_workspace_pane(0, -0.05),
             "workspace.pane.shrink-vertical" => window.invoke_resize_workspace_pane(1, -0.05),
+            "workspace.pane.close" => {
+                let active_id = window.get_active_workspace_tab_id();
+                if active_id > 0 {
+                    window.invoke_request_close_workspace_tab(active_id);
+                }
+            }
             "workspace.pane.equalize" => window.invoke_equalize_workspace_panes(),
             "workspace.layout.manage" => window.set_settings_visible(true),
             "workspace.window.new" => window.invoke_new_workspace_window(),
@@ -2140,6 +2146,7 @@ mod accessibility_tests {
             ("Restore recently closed tab", "workspace-tab-restore"),
             ("Split pane right", "workspace-pane-split-right"),
             ("Split pane down", "workspace-pane-split-down"),
+            ("Close focused pane", "workspace-pane-close"),
             ("Equalize pane sizes", "workspace-pane-equalize"),
         ] {
             let control = ElementHandle::find_by_accessible_label(&window, label)
