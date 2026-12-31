@@ -1124,68 +1124,75 @@ export component MainWindow inherits Window {
         Rectangle {
             height: 48px;
             background: root.panel-background;
-            HorizontalLayout {
-                padding-left: root.width >= 720px ? 18px : 6px;
-                padding-right: root.width >= 720px ? 18px : 6px;
-                spacing: root.width >= 720px ? 12px : 4px;
-                Text {
-                    text: "kwiNG";
-                    color: root.primary-text;
-                    font-size: 18px;
-                    font-weight: 700;
-                    vertical-alignment: center;
-                }
-                Button {
-                    text: @tr("Settings");
-                    accessible-id: "settings-open";
-                    accessible-label: @tr("Open appearance settings");
-                    enabled: !root.modal-active;
-                    clicked => { root.settings-visible = true; }
-                }
-                if root.session-active: Button {
-                    enabled: !root.modal-active;
-                    text: root.active-session-private ? @tr("Private") : @tr("Mark private");
-                    accessible-id: "session-private-toggle";
-                    accessible-label: root.active-session-private ? @tr("Private session is enabled") : @tr("Mark this session private");
-                    clicked => { root.set-active-session-private(!root.active-session-private); }
-                }
-                if root.width >= 720px: Text {
-                    text: @tr("Cross-platform client · Slint");
-                    color: root.secondary-text;
-                    font-size: 13px;
-                    vertical-alignment: center;
-                }
-                Rectangle { horizontal-stretch: 1; }
-                if root.width >= 720px: Text {
-                    text: root.connecting ? @tr("CONNECTING") : root.session-active ? @tr("CONNECTED") : @tr("DISCONNECTED");
-                    color: root.connecting ? root.warning-color : root.session-active ? root.success-color : root.idle-color;
-                    font-size: 11px;
-                    font-weight: 700;
-                    vertical-alignment: center;
-                }
-                if root.local-supported && !root.session-active && !root.connecting: Button {
-                    enabled: !root.modal-active;
-                    text: @tr("Local shell");
-                    accessible-id: "session-local-shell";
-                    clicked => { root.open-local(); terminal-area.focus(); }
-                }
-                if root.ssh-supported: Button {
-                    enabled: !root.modal-active && !root.connecting && !(root.gateway-supported && root.session-active);
-                    text: @tr("Connect SSH");
-                    accessible-id: "session-connect-ssh";
-                    clicked => { root.open-panel(); }
-                }
-                if root.ssh-supported: Button {
-                    enabled: !root.modal-active && (root.connecting || root.session-active);
-                    text: root.connecting ? @tr("Cancel") : @tr("Disconnect");
-                    accessible-id: "session-disconnect";
-                    clicked => {
-                        if (root.connecting) {
-                            root.disconnect-session();
-                            terminal-area.focus();
-                        } else {
-                            root.disconnect-review = true;
-                            keep.focus();
+            session-toolbar-scroll := ScrollView {
+                width: root.width;
+                height: parent.height;
+                mouse-drag-pan-enabled: true;
+                horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+                vertical-scrollbar-policy: ScrollBarPolicy.always-off;
+                HorizontalLayout {
+                    padding-left: root.width >= 720px ? 18px : 6px;
+                    padding-right: root.width >= 720px ? 18px : 6px;
+                    spacing: root.width >= 720px ? 12px : 4px;
+                    Text {
+                        text: "kwiNG";
+                        color: root.primary-text;
+                        font-size: 18px;
+                        font-weight: 700;
+                        vertical-alignment: center;
+                    }
+                    Button {
+                        text: @tr("Settings");
+                        accessible-id: "settings-open";
+                        accessible-label: @tr("Open appearance settings");
+                        enabled: !root.modal-active;
+                        clicked => { root.settings-visible = true; }
+                    }
+                    if root.session-active: Button {
+                        enabled: !root.modal-active;
+                        text: root.active-session-private ? @tr("Private") : @tr("Mark private");
+                        accessible-id: "session-private-toggle";
+                        accessible-label: root.active-session-private ? @tr("Private session is enabled") : @tr("Mark this session private");
+                        clicked => { root.set-active-session-private(!root.active-session-private); }
+                    }
+                    if root.width >= 720px: Text {
+                        text: @tr("Cross-platform client · Slint");
+                        color: root.secondary-text;
+                        font-size: 13px;
+                        vertical-alignment: center;
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                    if root.width >= 720px: Text {
+                        text: root.connecting ? @tr("CONNECTING") : root.session-active ? @tr("CONNECTED") : @tr("DISCONNECTED");
+                        color: root.connecting ? root.warning-color : root.session-active ? root.success-color : root.idle-color;
+                        font-size: 11px;
+                        font-weight: 700;
+                        vertical-alignment: center;
+                    }
+                    if root.local-supported && !root.session-active && !root.connecting: Button {
+                        enabled: !root.modal-active;
+                        text: @tr("Local shell");
+                        accessible-id: "session-local-shell";
+                        clicked => { root.open-local(); terminal-area.focus(); }
+                    }
+                    if root.ssh-supported: Button {
+                        enabled: !root.modal-active && !root.connecting && !(root.gateway-supported && root.session-active);
+                        text: @tr("Connect SSH");
+                        accessible-id: "session-connect-ssh";
+                        clicked => { root.open-panel(); }
+                    }
+                    if root.ssh-supported: Button {
+                        enabled: !root.modal-active && (root.connecting || root.session-active);
+                        text: root.connecting ? @tr("Cancel") : @tr("Disconnect");
+                        accessible-id: "session-disconnect";
+                        clicked => {
+                            if (root.connecting) {
+                                root.disconnect-session();
+                                terminal-area.focus();
+                            } else {
+                                root.disconnect-review = true;
+                                keep.focus();
+                            }
                         }
                     }
                 }
@@ -1263,177 +1270,191 @@ export component MainWindow inherits Window {
                         visible: root.workspace-tabs-supported;
                         height: root.workspace-tabs-supported ? 40px : 0px;
                         background: root.toolbar-background;
-                        HorizontalLayout {
-                            padding-left: 8px;
-                            padding-right: 8px;
-                            spacing: 4px;
-                            Button {
-                                width: 34px;
-                                text: "←";
-                                accessible-id: "workspace-tab-move-left";
-                                accessible-label: @tr("Move current tab left");
-                                enabled: root.workspace-can-move-left && !root.modal-active && !root.connecting;
-                                clicked => { root.move-workspace-tab(-1); terminal-area.focus(); }
-                            }
-                            Button {
-                                width: 34px;
-                                text: "→";
-                                accessible-id: "workspace-tab-move-right";
-                                accessible-label: @tr("Move current tab right");
-                                enabled: root.workspace-can-move-right && !root.modal-active && !root.connecting;
-                                clicked => { root.move-workspace-tab(1); terminal-area.focus(); }
-                            }
-                            for tab in root.workspace-tabs: HorizontalLayout {
-                                spacing: 2px;
+                        workspace-tab-toolbar-scroll := ScrollView {
+                            width: parent.width;
+                            height: parent.height;
+                            mouse-drag-pan-enabled: true;
+                            horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+                            vertical-scrollbar-policy: ScrollBarPolicy.always-off;
+                            HorizontalLayout {
+                                padding-left: 8px;
+                                padding-right: 8px;
+                                spacing: 4px;
                                 Button {
-                                    enabled: !tab.active && !root.modal-active && !root.connecting;
-                                    text: (tab.active ? "◆ " : tab.connected ? "● " : "○ ") + tab.title;
-                                    accessible-id: "workspace-tab-" + tab.id;
-                                    accessible-label: tab.active ? @tr("Current tab, {}", tab.title) : @tr("Switch to tab, {}", tab.title);
-                                    clicked => { root.select-workspace-tab(tab.id); terminal-area.focus(); }
+                                    width: 34px;
+                                    text: "←";
+                                    accessible-id: "workspace-tab-move-left";
+                                    accessible-label: @tr("Move current tab left");
+                                    enabled: root.workspace-can-move-left && !root.modal-active && !root.connecting;
+                                    clicked => { root.move-workspace-tab(-1); terminal-area.focus(); }
                                 }
                                 Button {
-                                    width: 32px;
-                                    text: "×";
-                                    accessible-id: "workspace-tab-close-" + tab.id;
-                                    accessible-label: @tr("Close tab, {}", tab.title);
+                                    width: 34px;
+                                    text: "→";
+                                    accessible-id: "workspace-tab-move-right";
+                                    accessible-label: @tr("Move current tab right");
+                                    enabled: root.workspace-can-move-right && !root.modal-active && !root.connecting;
+                                    clicked => { root.move-workspace-tab(1); terminal-area.focus(); }
+                                }
+                                for tab in root.workspace-tabs: HorizontalLayout {
+                                    spacing: 2px;
+                                    Button {
+                                        enabled: !tab.active && !root.modal-active && !root.connecting;
+                                        text: (tab.active ? "◆ " : tab.connected ? "● " : "○ ") + tab.title;
+                                        accessible-id: "workspace-tab-" + tab.id;
+                                        accessible-label: tab.active ? @tr("Current tab, {}", tab.title) : @tr("Switch to tab, {}", tab.title);
+                                        clicked => { root.select-workspace-tab(tab.id); terminal-area.focus(); }
+                                    }
+                                    Button {
+                                        width: 32px;
+                                        text: "×";
+                                        accessible-id: "workspace-tab-close-" + tab.id;
+                                        accessible-label: @tr("Close tab, {}", tab.title);
+                                        enabled: !root.modal-active && !root.connecting;
+                                        clicked => { root.request-close-workspace-tab(tab.id); }
+                                    }
+                                }
+                                Button {
+                                    width: 42px;
+                                    text: "+";
+                                    accessible-id: "workspace-tab-new";
+                                    accessible-label: @tr("Open a new terminal tab");
                                     enabled: !root.modal-active && !root.connecting;
-                                    clicked => { root.request-close-workspace-tab(tab.id); }
+                                    clicked => { root.new-workspace-tab(); terminal-area.focus(); }
                                 }
-                            }
-                            Button {
-                                width: 42px;
-                                text: "+";
-                                accessible-id: "workspace-tab-new";
-                                accessible-label: @tr("Open a new terminal tab");
-                                enabled: !root.modal-active && !root.connecting;
-                                clicked => { root.new-workspace-tab(); terminal-area.focus(); }
-                            }
-                            Button {
-                                width: 38px;
-                                text: "↶";
-                                accessible-id: "workspace-tab-restore";
-                                accessible-label: @tr("Restore recently closed tab");
-                                enabled: root.workspace-can-restore && !root.modal-active && !root.connecting;
-                                clicked => { root.restore-closed-workspace-tab(); terminal-area.focus(); }
-                            }
-                            Button {
-                                width: 34px;
-                                text: "▣→";
-                                accessible-id: "workspace-pane-split-right";
-                                accessible-label: @tr("Split pane right");
-                                enabled: root.workspace-can-split && !root.modal-active && !root.connecting;
-                                clicked => { root.split-workspace-pane(0); terminal-area.focus(); }
-                            }
-                            Button {
-                                width: 34px;
-                                text: "▣↓";
-                                accessible-id: "workspace-pane-split-down";
-                                accessible-label: @tr("Split pane down");
-                                enabled: root.workspace-can-split && !root.modal-active && !root.connecting;
-                                clicked => { root.split-workspace-pane(1); terminal-area.focus(); }
-                            }
-                            Button {
-                                visible: root.workspace-windows-supported;
-                                width: 34px;
-                                text: "↗";
-                                accessible-id: "workspace-window-new";
-                                accessible-label: @tr("Open a new workspace window");
-                                enabled: !root.connecting;
-                                clicked => { root.new-workspace-window(); }
+                                Button {
+                                    width: 38px;
+                                    text: "↶";
+                                    accessible-id: "workspace-tab-restore";
+                                    accessible-label: @tr("Restore recently closed tab");
+                                    enabled: root.workspace-can-restore && !root.modal-active && !root.connecting;
+                                    clicked => { root.restore-closed-workspace-tab(); terminal-area.focus(); }
+                                }
+                                Button {
+                                    width: 34px;
+                                    text: "▣→";
+                                    accessible-id: "workspace-pane-split-right";
+                                    accessible-label: @tr("Split pane right");
+                                    enabled: root.workspace-can-split && !root.modal-active && !root.connecting;
+                                    clicked => { root.split-workspace-pane(0); terminal-area.focus(); }
+                                }
+                                Button {
+                                    width: 34px;
+                                    text: "▣↓";
+                                    accessible-id: "workspace-pane-split-down";
+                                    accessible-label: @tr("Split pane down");
+                                    enabled: root.workspace-can-split && !root.modal-active && !root.connecting;
+                                    clicked => { root.split-workspace-pane(1); terminal-area.focus(); }
+                                }
+                                Button {
+                                    visible: root.workspace-windows-supported;
+                                    width: 34px;
+                                    text: "↗";
+                                    accessible-id: "workspace-window-new";
+                                    accessible-label: @tr("Open a new workspace window");
+                                    enabled: !root.connecting;
+                                    clicked => { root.new-workspace-window(); }
+                                }
                             }
                         }
                     }
                     Rectangle {
                         height: 38px;
                         background: root.toolbar-background;
-                        HorizontalLayout {
-                            padding-left: 14px;
-                            padding-right: 14px;
-                            spacing: 4px;
-                            Button {
-                                text: "−";
-                                width: 34px;
-                                accessible-id: "terminal-zoom-out";
-                                accessible-label: @tr("Decrease terminal font size");
-                                enabled: !root.modal-active && root.font-pt > 6;
-                                clicked => { root.zoom(-0.5); }
-                            }
-                            Button {
-                                enabled: !root.modal-active;
-                                text: root.font-pt + " pt";
-                                width: 68px;
-                                accessible-id: "terminal-zoom-reset";
-                                accessible-label: @tr("Reset zoom to {} points", root.default-font-pt);
-                                clicked => { root.zoom(root.default-font-pt - root.font-pt); }
-                            }
-                            Button {
-                                text: "+";
-                                width: 34px;
-                                accessible-id: "terminal-zoom-in";
-                                accessible-label: @tr("Increase terminal font size");
-                                enabled: !root.modal-active && root.font-pt < 72;
-                                clicked => { root.zoom(0.5); }
-                            }
-                            Button {
-                                text: root.save-failed ? @tr("Retry Save") : root.font-pt == root.default-font-pt ? @tr("Default") : @tr("Set Default");
-                                enabled: !root.modal-active && root.font-pt != root.default-font-pt;
-                                accessible-id: "terminal-font-set-default";
-                                accessible-label: @tr("Use {} points as the default font size", root.font-pt);
-                                clicked => { root.save-font-as-default(); }
-                            }
-                            Button {
-                                enabled: !root.modal-active;
-                                text: root.shortcut-save-failed ? @tr("Retry save") : root.app-shortcuts ? @tr("App") : "CLI";
-                                accessible-id: "terminal-shortcut-mode";
-                                accessible-label: root.shortcut-save-failed
-                                    ? @tr("Shortcut mode was not saved. Retry saving the current mode")
-                                    : root.app-shortcuts
-                                        ? @tr("App shortcuts active. Switch to terminal input")
-                                        : @tr("Terminal input active. Enable zoom and scrollback shortcuts");
-                                clicked => {
-                                    root.toggle-app-shortcuts();
+                        terminal-actions-toolbar-scroll := ScrollView {
+                            width: parent.width;
+                            height: parent.height;
+                            mouse-drag-pan-enabled: true;
+                            horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+                            vertical-scrollbar-policy: ScrollBarPolicy.always-off;
+                            HorizontalLayout {
+                                padding-left: 14px;
+                                padding-right: 14px;
+                                spacing: 4px;
+                                Button {
+                                    text: "−";
+                                    width: 34px;
+                                    accessible-id: "terminal-zoom-out";
+                                    accessible-label: @tr("Decrease terminal font size");
+                                    enabled: !root.modal-active && root.font-pt > 6;
+                                    clicked => { root.zoom(-0.5); }
                                 }
-                            }
-                            Button {
-                                enabled: !root.modal-active;
-                                text: @tr("Find");
-                                accessible-id: "terminal-find-open";
-                                accessible-label: @tr("Find text in terminal scrollback");
-                                clicked => { root.open-search(); }
-                            }
-                            Button {
-                                visible: !root.gateway-supported && !root.mobile-input-supported;
-                                enabled: root.input-ready && !root.modal-active;
-                                text: @tr("Paste");
-                                accessible-id: "terminal-paste";
-                                accessible-label: @tr("Paste text from the system clipboard into the terminal");
-                                clicked => { root.paste-from-clipboard(); }
-                            }
-                            Button {
-                                visible: !root.gateway-supported && !root.mobile-input-supported;
-                                enabled: root.input-ready && !root.modal-active;
-                                text: @tr("Type");
-                                accessible-id: "terminal-text-input-open";
-                                accessible-label: @tr("Open terminal text input for input methods");
-                                clicked => { root.open-terminal-text-input(); }
-                            }
-                            Button {
-                                enabled: !root.modal-active;
-                                text: root.width < 720px ? "⋯" : @tr("Actions");
-                                width: root.width < 720px ? 34px : 68px;
-                                accessible-id: "terminal-actions-open";
-                                accessible-label: @tr("Open searchable terminal actions");
-                                clicked => { root.open-action-palette(); }
-                            }
-                            Rectangle { horizontal-stretch: 1; }
-                            if root.width >= 880px: Text {
-                                text: root.app-shortcuts
-                                    ? @tr("Shift+PageUp/PageDown scrolls history")
-                                    : @tr("Keyboard input goes to the terminal");
-                                color: root.idle-color;
-                                font-size: 11px;
-                                vertical-alignment: center;
+                                Button {
+                                    enabled: !root.modal-active;
+                                    text: root.font-pt + " pt";
+                                    width: 68px;
+                                    accessible-id: "terminal-zoom-reset";
+                                    accessible-label: @tr("Reset zoom to {} points", root.default-font-pt);
+                                    clicked => { root.zoom(root.default-font-pt - root.font-pt); }
+                                }
+                                Button {
+                                    text: "+";
+                                    width: 34px;
+                                    accessible-id: "terminal-zoom-in";
+                                    accessible-label: @tr("Increase terminal font size");
+                                    enabled: !root.modal-active && root.font-pt < 72;
+                                    clicked => { root.zoom(0.5); }
+                                }
+                                Button {
+                                    text: root.save-failed ? @tr("Retry Save") : root.font-pt == root.default-font-pt ? @tr("Default") : @tr("Set Default");
+                                    enabled: !root.modal-active && root.font-pt != root.default-font-pt;
+                                    accessible-id: "terminal-font-set-default";
+                                    accessible-label: @tr("Use {} points as the default font size", root.font-pt);
+                                    clicked => { root.save-font-as-default(); }
+                                }
+                                Button {
+                                    enabled: !root.modal-active;
+                                    text: root.shortcut-save-failed ? @tr("Retry save") : root.app-shortcuts ? @tr("App") : "CLI";
+                                    accessible-id: "terminal-shortcut-mode";
+                                    accessible-label: root.shortcut-save-failed
+                                        ? @tr("Shortcut mode was not saved. Retry saving the current mode")
+                                        : root.app-shortcuts
+                                            ? @tr("App shortcuts active. Switch to terminal input")
+                                            : @tr("Terminal input active. Enable zoom and scrollback shortcuts");
+                                    clicked => {
+                                        root.toggle-app-shortcuts();
+                                    }
+                                }
+                                Button {
+                                    enabled: !root.modal-active;
+                                    text: @tr("Find");
+                                    accessible-id: "terminal-find-open";
+                                    accessible-label: @tr("Find text in terminal scrollback");
+                                    clicked => { root.open-search(); }
+                                }
+                                Button {
+                                    visible: !root.gateway-supported && !root.mobile-input-supported;
+                                    enabled: root.input-ready && !root.modal-active;
+                                    text: @tr("Paste");
+                                    accessible-id: "terminal-paste";
+                                    accessible-label: @tr("Paste text from the system clipboard into the terminal");
+                                    clicked => { root.paste-from-clipboard(); }
+                                }
+                                Button {
+                                    visible: !root.gateway-supported && !root.mobile-input-supported;
+                                    enabled: root.input-ready && !root.modal-active;
+                                    text: @tr("Type");
+                                    accessible-id: "terminal-text-input-open";
+                                    accessible-label: @tr("Open terminal text input for input methods");
+                                    clicked => { root.open-terminal-text-input(); }
+                                }
+                                Button {
+                                    enabled: !root.modal-active;
+                                    text: root.width < 720px ? "⋯" : @tr("Actions");
+                                    width: root.width < 720px ? 34px : 68px;
+                                    accessible-id: "terminal-actions-open";
+                                    accessible-label: @tr("Open searchable terminal actions");
+                                    clicked => { root.open-action-palette(); }
+                                }
+                                Rectangle { horizontal-stretch: 1; }
+                                if root.width >= 880px: Text {
+                                    text: root.app-shortcuts
+                                        ? @tr("Shift+PageUp/PageDown scrolls history")
+                                        : @tr("Keyboard input goes to the terminal");
+                                    color: root.idle-color;
+                                    font-size: 11px;
+                                    vertical-alignment: center;
+                                }
                             }
                         }
                     }

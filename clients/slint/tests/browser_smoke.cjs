@@ -319,11 +319,21 @@ async function main() {
         await privateToggle.waitFor({ state: "visible" });
         assert.equal(await privateToggle.getAttribute("aria-pressed"), "true");
         await privateToggle.click();
-        await page.waitForFunction(() => {
-            const toggle = document.getElementById("kwing-toggle-private-session");
-            return toggle && !toggle.hidden && toggle.textContent === "Mark session private"
-                && toggle.getAttribute("aria-pressed") === "false";
-        });
+        try {
+            await page.waitForFunction(() => {
+                const toggle = document.getElementById("kwing-toggle-private-session");
+                return toggle && !toggle.hidden && toggle.textContent === "Mark session private"
+                    && toggle.getAttribute("aria-pressed") === "false";
+            });
+        } catch (error) {
+            const privateToggleState = await page.locator("#kwing-toggle-private-session").evaluate(toggle => ({
+                hidden: toggle.hidden,
+                text: toggle.textContent,
+                pressed: toggle.getAttribute("aria-pressed"),
+                html: toggle.outerHTML,
+            })).catch(() => null);
+            throw new Error(`${error.message}; private session toggle state=${JSON.stringify(privateToggleState)}`);
+        }
         const publicToggle = page.getByRole("button", { name: "Mark session private", exact: true });
         await publicToggle.waitFor({ state: "visible" });
         assert.equal(await publicToggle.getAttribute("aria-pressed"), "false");
