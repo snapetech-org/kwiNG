@@ -21,6 +21,7 @@ Controls.Dialog {
     property bool autoSendClippingsWhenIdle: false
     property var mainToolbarItems: ["peer-switcher", "git-navigator", "clippings"]
     property var mainToolbarShortcuts: ({})
+    property string mainFileCommand: ""
     property int reviewPeerCount: 0
 
     modal: true
@@ -43,6 +44,7 @@ Controls.Dialog {
         autoSendClippingsWhenIdle = false
         mainToolbarItems = ["peer-switcher", "git-navigator", "clippings"]
         mainToolbarShortcuts = ({})
+        mainFileCommand = ""
         reviewPeerCount = 0
         sessions.clear()
     }
@@ -74,6 +76,7 @@ Controls.Dialog {
         autoSendClippingsWhenIdle = recipe.autoSendClippingsWhenIdle ?? false
         mainToolbarItems = recipe.mainToolbarItems ?? ["peer-switcher", "git-navigator", "clippings"]
         mainToolbarShortcuts = recipe.mainToolbarShortcuts ?? ({})
+        mainFileCommand = recipe.mainFileCommand ?? ""
         reviewPeerCount = 0
         sessions.clear()
         for (const item of recipe.sessions) {
@@ -194,8 +197,8 @@ Controls.Dialog {
         }
         if (!sessionModel.saveWorkgroupRecipe(nameField.text.trim(), entries, selectedRevision,
                                                autoReviewWhenIdle, autoSendClippingsWhenIdle,
-                                               mainToolbarItems, true, mainToolbarShortcuts)) {
-            statusText = KI18n.i18nc("@info", "The definition is invalid or changed elsewhere. Review toolbar items and shortcuts, peer shortcuts, session names, parent sessions, and split settings.")
+                                               mainToolbarItems, true, mainToolbarShortcuts, mainFileCommand)) {
+            statusText = KI18n.i18nc("@info", "The definition is invalid or changed elsewhere. Review toolbar items and shortcuts, file commands, peer shortcuts, session names, parent sessions, and split settings.")
             refreshRecipes()
             return
         }
@@ -319,6 +322,7 @@ Controls.Dialog {
                         required property string shortcut
                         required property string mode
                         required property var toolbarItems
+                        required property var toolbarShortcuts
                         required property string parentId
                         required property string side
                         required property real ratio
@@ -358,6 +362,7 @@ Controls.Dialog {
                                 onEditingFinished: sessions.setProperty(sessionFrame.index, "command", text)
                             }
                             Controls.TextField {
+                                visible: sessionFrame.toolbarItems.includes("git-navigator")
                                 Layout.fillWidth: true
                                 text: sessionFrame.fileCommand
                                 maximumLength: 1024
@@ -395,7 +400,11 @@ Controls.Dialog {
                             WorkgroupToolbarItemsEditor {
                                 Layout.fillWidth: true
                                 itemIds: sessionFrame.toolbarItems
-                                onEdited: nextItemIds => sessions.setProperty(sessionFrame.index, "toolbarItems", nextItemIds)
+                                onEdited: nextItemIds => {
+                                    sessions.setProperty(sessionFrame.index, "toolbarItems", nextItemIds)
+                                    if (!nextItemIds.includes("git-navigator"))
+                                        sessions.setProperty(sessionFrame.index, "fileCommand", "")
+                                }
                                 shortcutMap: sessionFrame.toolbarShortcuts
                                 onShortcutsEdited: nextShortcuts => sessions.setProperty(sessionFrame.index, "toolbarShortcuts", nextShortcuts)
                             }
@@ -443,9 +452,22 @@ Controls.Dialog {
                     objectName: "workgroupMainToolbarItems"
                     Layout.fillWidth: true
                     itemIds: dialog.mainToolbarItems
-                    onEdited: nextItemIds => dialog.mainToolbarItems = nextItemIds
+                    onEdited: nextItemIds => {
+                        dialog.mainToolbarItems = nextItemIds
+                        if (!nextItemIds.includes("git-navigator")) dialog.mainFileCommand = ""
+                    }
                     shortcutMap: dialog.mainToolbarShortcuts
                     onShortcutsEdited: nextShortcuts => dialog.mainToolbarShortcuts = nextShortcuts
+                }
+                Controls.TextField {
+                    objectName: "workgroupMainFileCommand"
+                    visible: dialog.mainToolbarItems.includes("git-navigator")
+                    Layout.fillWidth: true
+                    text: dialog.mainFileCommand
+                    maximumLength: 1024
+                    placeholderText: KI18n.i18nc("@label", "Main-session file command (use \\(file) and optionally \\(gitBase))")
+                    Accessible.name: KI18n.i18nc("@label", "Main-session changed-file command")
+                    onEditingFinished: dialog.mainFileCommand = text.trim()
                 }
                 Controls.CheckBox {
                     objectName: "workgroupAutoReviewWhenIdle"

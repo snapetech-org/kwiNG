@@ -176,7 +176,9 @@ Each saved Workgroup also lets you choose and order toolbar items independently
 for the main session and every companion. The available tools are the peer
 switcher, Git Navigator, Clippings, Review Prompt/model, Auto-Request Review, Auto-Send Clippings, and a flexible spacer.
 Git Navigator keeps status, base selection, changed-file navigation, and refresh
-together in one panel. You can assign per-session shortcuts to Previous File, Next
+together in one panel. Each session can define a per-file command; the main
+session and companions show its shell-quoted preview before running it in that
+exact live session. You can assign per-session shortcuts to Previous File, Next
 File, and Refresh; conflicting chords within a Workgroup recipe are rejected. Review Prompt/model opens the existing prompt editor; when
 the Workgroup is already active, submitting a new request sends its previewed
 command to each configured Code Review companion. Auto-Request Review toggles
@@ -203,7 +205,7 @@ run commands for private, read-only, SSH or container sessions.
 Saved review prompts and the last selected model live in application settings;
 unsaved prompt text is transient and is not stored with the recipe. System/settings
 prompt files, SSH/container idle detection, the provider-specific AI usage gauge,
-main-session per-file commands, SSH/container Git navigation, SSH/tmux clipping delivery and auto-send remain
+SSH/container Git navigation, SSH/tmux clipping delivery and auto-send remain
 open. Container main sessions and crash recovery of active
 Workgroup membership are not supported yet. SSH peers open new SSH connections
 using the host's existing OpenSSH configuration and authentication path.

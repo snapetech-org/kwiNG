@@ -200,6 +200,7 @@ std::optional<QJsonObject> workgroupRecipe(const QString &value)
     const bool autoSendClippingsWhenIdle = object.value(QStringLiteral("autoSendClippingsWhenIdle")).toBool();
     const bool hasMainToolbarItems = object.contains(QStringLiteral("mainToolbarItems"));
     const bool hasMainToolbarShortcuts = object.contains(QStringLiteral("mainToolbarShortcuts"));
+    const bool hasMainFileCommand = object.contains(QStringLiteral("mainFileCommand"));
     QSet<QString> shortcuts;
     const auto validToolbarItems = [](const QJsonValue &value) {
         if (!value.isArray() || value.toArray().size() > 7) return false;
@@ -213,9 +214,21 @@ std::optional<QJsonObject> workgroupRecipe(const QString &value)
         }
         return true;
     };
-    const auto validToolbarShortcuts = [&shortcuts](const QJsonValue &value, const QJsonValue &items) {
-        if (!value.isObject() || !items.isArray() || !items.toArray().contains(QStringLiteral("git-navigator")))
-            return false;
+    const auto hasGitNavigator = [](const QJsonValue &value) {
+        if (!value.isArray()) return false;
+        for (const auto &item : value.toArray()) {
+            if (item.isString() && item.toString() == QLatin1String("git-navigator")) return true;
+        }
+        return false;
+    };
+    const auto validFileCommand = [](const QJsonValue &value) {
+        const auto text = value.toString();
+        return value.isString() && !text.trimmed().isEmpty() && text.toUtf8().size() <= 1024
+            && validText(text) && !text.contains(QLatin1Char('\n')) && !text.contains(QLatin1Char('\r'))
+            && !text.contains(QLatin1Char('\t')) && text.contains(QStringLiteral("\\(file)"));
+    };
+    const auto validToolbarShortcuts = [&shortcuts, &hasGitNavigator](const QJsonValue &value, const QJsonValue &items) {
+        if (!value.isObject() || !hasGitNavigator(items)) return false;
         const auto toolbarShortcuts = value.toObject();
         if (toolbarShortcuts.size() > 3) return false;
         static const QSet<QString> allowedActions{QStringLiteral("git-previous"), QStringLiteral("git-next"),
@@ -239,7 +252,7 @@ std::optional<QJsonObject> workgroupRecipe(const QString &value)
     };
     const int optionalFields = int(object.contains(QStringLiteral("autoReviewWhenIdle")))
         + int(object.contains(QStringLiteral("autoSendClippingsWhenIdle"))) + int(hasMainToolbarItems)
-        + int(hasMainToolbarShortcuts);
+        + int(hasMainToolbarShortcuts) + int(hasMainFileCommand);
     if (object.size() != 2 + optionalFields
         || (object.contains(QStringLiteral("autoReviewWhenIdle")) && !object.value(QStringLiteral("autoReviewWhenIdle")).isBool())
         || (object.contains(QStringLiteral("autoSendClippingsWhenIdle"))
@@ -247,6 +260,8 @@ std::optional<QJsonObject> workgroupRecipe(const QString &value)
         || (hasMainToolbarItems && !validToolbarItems(object.value(QStringLiteral("mainToolbarItems"))))
         || (hasMainToolbarShortcuts && !validToolbarShortcuts(object.value(QStringLiteral("mainToolbarShortcuts")),
             object.value(QStringLiteral("mainToolbarItems"))))
+        || (hasMainFileCommand && (!validFileCommand(object.value(QStringLiteral("mainFileCommand")))
+            || (hasMainToolbarItems && !hasGitNavigator(object.value(QStringLiteral("mainToolbarItems"))))))
         || object.value(QStringLiteral("version")).toInt() != 1
         || !object.value(QStringLiteral("sessions")).isArray() || sessions.isEmpty() || sessions.size() > 32) return std::nullopt;
 
@@ -288,10 +303,8 @@ std::optional<QJsonObject> workgroupRecipe(const QString &value)
         if (entry.contains(QStringLiteral("toolbarShortcuts"))
             && !validToolbarShortcuts(toolbarShortcuts, toolbarItems)) return std::nullopt;
         if (entry.contains(QStringLiteral("fileCommand"))) {
-            const auto fileText = fileCommand.toString();
-            if (!fileCommand.isString() || fileText.trimmed().isEmpty() || fileText.toUtf8().size() > 1024
-                || !validText(fileText) || fileText.contains(QLatin1Char('\n')) || fileText.contains(QLatin1Char('\r'))
-                || fileText.contains(QLatin1Char('\t')) || !fileText.contains(QStringLiteral("\\(file)"))) return std::nullopt;
+            if (!validFileCommand(fileCommand)
+                || (entry.contains(QStringLiteral("toolbarItems")) && !hasGitNavigator(toolbarItems))) return std::nullopt;
         }
 
         if (entry.contains(QStringLiteral("shortcut"))) {
@@ -1477,7 +1490,7 @@ QVariantList workgroupRecipes() { return namedRecipes(Kind::Workgroups); }
 bool saveWorkgroupRecipe(const QString &name, const QVariantList &sessions, const QString &revision,
                          bool autoReviewWhenIdle, bool autoSendClippingsWhenIdle,
                          const QStringList &mainToolbarItems, bool configureMainToolbar,
-                         const QVariantMap &mainToolbarShortcuts)
+                         const QVariantMap &mainToolbarShortcuts, const QString &mainFileCommand)
 {
     QJsonObject recipe{{QStringLiteral("version"), 1}, {QStringLiteral("sessions"), QJsonArray::fromVariantList(sessions)}};
     if (autoReviewWhenIdle) recipe.insert(QStringLiteral("autoReviewWhenIdle"), true);
@@ -1489,6 +1502,7 @@ bool saveWorkgroupRecipe(const QString &name, const QVariantList &sessions, cons
     }
     if (!mainToolbarShortcuts.isEmpty())
         recipe.insert(QStringLiteral("mainToolbarShortcuts"), QJsonObject::fromVariantMap(mainToolbarShortcuts));
+    if (!mainFileCommand.trimmed().isEmpty()) recipe.insert(QStringLiteral("mainFileCommand"), mainFileCommand);
     return saveRecipe(Kind::Workgroups, name, recipe, revision);
 }
 bool removeWorkgroupRecipe(const QString &name, const QString &revision)

@@ -1115,11 +1115,27 @@ void TabModelTest::workgroupGitNavigatorAndFileCommand()
     invalidFileCommand.insert(QStringLiteral("fileCommand"), QStringLiteral("git diff \\(gitBase)"));
     invalidSessions[0] = invalidFileCommand;
     QVERIFY(!model.saveWorkgroupRecipe(workgroupName + QStringLiteral(" invalid"), invalidSessions, {}));
-    QVERIFY(model.saveWorkgroupRecipe(workgroupName, sessions, {}));
+    auto hiddenFileCommand = sessions;
+    auto hiddenFileEntry = hiddenFileCommand.first().toMap();
+    hiddenFileEntry.insert(QStringLiteral("toolbarItems"), QStringList{QStringLiteral("clippings")});
+    hiddenFileCommand[0] = hiddenFileEntry;
+    QVERIFY(!model.saveWorkgroupRecipe(workgroupName + QStringLiteral(" hidden file command"), hiddenFileCommand, {}));
+    const QStringList mainToolbarItems{QStringLiteral("peer-switcher"), QStringLiteral("git-navigator"), QStringLiteral("clippings")};
+    const auto mainCommandMarker = directory.filePath(QStringLiteral("main file-command output.txt"));
+    const auto mainFileCommand = QStringLiteral("printf main:%s \\(file) >> %1").arg(KShell::quoteArg(mainCommandMarker));
+    QVERIFY(!model.saveWorkgroupRecipe(workgroupName + QStringLiteral(" file command without navigator"), sessions, {},
+        false, false, {QStringLiteral("clippings")}, true, {}, mainFileCommand));
+    QVERIFY(model.saveWorkgroupRecipe(workgroupName, sessions, {}, false, false, mainToolbarItems, true, {}, mainFileCommand));
     QVERIFY(model.enterWorkgroup(main, workgroupName));
     auto *peer = model.tabForSession(main)->paneForSession(main)->peerSessions().at(1).value<TerminalSession *>();
     QVERIFY(peer);
     QTRY_COMPARE(peer->state(), Session::State::Running);
+    const auto savedRecipes = model.workgroupRecipes();
+    const auto savedRecipe = std::find_if(savedRecipes.cbegin(), savedRecipes.cend(), [&](const QVariant &row) {
+        return row.toMap().value(QStringLiteral("name")).toString() == workgroupName;
+    });
+    QVERIFY(savedRecipe != savedRecipes.cend());
+    QVERIFY(!savedRecipe->toMap().value(QStringLiteral("mainFileCommand")).toString().isEmpty());
     QSignalSpy snapshots(&model, &TabModel::workgroupGitSnapshotReady);
     const auto request = model.refreshWorkgroupGitSnapshot(peer, QStringLiteral("HEAD"));
     QVERIFY(request > 0);
@@ -1147,7 +1163,16 @@ void TabModelTest::workgroupGitNavigatorAndFileCommand()
     QVERIFY(quotedFileWorker.waitForFinished(5000));
     QCOMPARE(QString::fromUtf8(quotedFileWorker.readAllStandardOutput()), hostileFile);
     QVERIFY(!QFileInfo::exists(sideEffect));
-    QVERIFY(model.previewWorkgroupFileCommand(main, trackedPath, baseOid).isEmpty());
+    const auto mainPreview = model.previewWorkgroupFileCommand(main, trackedPath, baseOid);
+    QVERIFY(mainPreview.startsWith(QStringLiteral("printf main:%s ")));
+    QVERIFY(mainPreview.contains(KShell::quoteArg(trackedPath)));
+    QVERIFY(model.runWorkgroupFileCommand(main, trackedPath, baseOid));
+    const auto readMainCommandOutput = [&] {
+        QFile file(mainCommandMarker);
+        if (!file.open(QIODevice::ReadOnly)) return QString{};
+        return QString::fromUtf8(file.readAll());
+    };
+    QTRY_COMPARE_WITH_TIMEOUT(readMainCommandOutput(), QStringLiteral("main:") + trackedPath, 10000);
     QVERIFY(WorkflowStore::workgroupFileCommand(QStringLiteral("git show \\(file)"), QStringLiteral("../escape"), baseOid).isEmpty());
     QVERIFY(WorkflowStore::workgroupFileCommand(QStringLiteral("git show \\(file)"), trackedPath, QStringLiteral("HEAD")).isEmpty());
     peer->setReadOnly(true);

@@ -93,7 +93,8 @@ public:
     Q_INVOKABLE bool saveWorkgroupRecipe(const QString &name, const QVariantList &sessions, const QString &revision,
                                          bool autoReviewWhenIdle = false, bool autoSendClippingsWhenIdle = false,
                                          const QStringList &mainToolbarItems = {}, bool configureMainToolbar = false,
-                                         const QVariantMap &mainToolbarShortcuts = {});
+                                         const QVariantMap &mainToolbarShortcuts = {},
+                                         const QString &mainFileCommand = {});
     Q_INVOKABLE bool removeWorkgroupRecipe(const QString &name, const QString &revision);
     [[nodiscard]] Q_INVOKABLE QString activeWorkgroup(Kwi::TerminalSession *session) const;
     [[nodiscard]] Q_INVOKABLE QStringList workgroupToolbarItems(Kwi::TerminalSession *session) const;

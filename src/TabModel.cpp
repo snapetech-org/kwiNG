@@ -1006,11 +1006,11 @@ QVariantList TabModel::workgroupRecipes() const
 bool TabModel::saveWorkgroupRecipe(const QString &name, const QVariantList &sessions, const QString &revision,
                                    bool autoReviewWhenIdle, bool autoSendClippingsWhenIdle,
                                    const QStringList &mainToolbarItems, bool configureMainToolbar,
-                                   const QVariantMap &mainToolbarShortcuts)
+                                   const QVariantMap &mainToolbarShortcuts, const QString &mainFileCommand)
 {
     if (currentSession() && currentSession()->privatePane()) return false;
     const bool saved = WorkflowStore::saveWorkgroupRecipe(name, sessions, revision, autoReviewWhenIdle,
-        autoSendClippingsWhenIdle, mainToolbarItems, configureMainToolbar, mainToolbarShortcuts);
+        autoSendClippingsWhenIdle, mainToolbarItems, configureMainToolbar, mainToolbarShortcuts, mainFileCommand);
     if (saved) {
         Q_EMIT workgroupsChanged();
         Q_EMIT workgroupChanged();
@@ -1154,7 +1154,8 @@ bool TabModel::setWorkgroupAutomaticOption(TerminalSession *session, bool review
     const bool autoSend = reviewOption ? recipe.value(QStringLiteral("autoSendClippingsWhenIdle")).toBool() : enabled;
     if (!WorkflowStore::saveWorkgroupRecipe(it->name, recipe.value(QStringLiteral("sessions")).toList(), it->recipeRevision,
             autoReview, autoSend, recipe.value(QStringLiteral("mainToolbarItems")).toStringList(),
-            recipe.contains(QStringLiteral("mainToolbarItems")), recipe.value(QStringLiteral("mainToolbarShortcuts")).toMap())) return false;
+            recipe.contains(QStringLiteral("mainToolbarItems")), recipe.value(QStringLiteral("mainToolbarShortcuts")).toMap(),
+            recipe.value(QStringLiteral("mainFileCommand")).toString())) return false;
 
     const auto updatedRecipes = WorkflowStore::workgroupRecipes();
     const auto updated = std::ranges::find_if(updatedRecipes, [it](const QVariant &entry) {
@@ -2809,7 +2810,7 @@ quint64 TabModel::refreshWorkgroupGitSnapshot(TerminalSession *session, const QS
 QString TabModel::previewWorkgroupFileCommand(TerminalSession *session, const QString &file, const QString &baseRevision) const
 {
     if (!session || session->privatePane() || session->hasSshInfo() || !session->launchContainerId().isEmpty()
-        || activeWorkgroup(session).isEmpty()) return {};
+        || activeWorkgroup(session).isEmpty() || !workgroupToolbarItems(session).contains(QStringLiteral("git-navigator"))) return {};
     for (const auto &workgroup : m_workgroups) {
         if (workgroup.main != session && !std::ranges::any_of(workgroup.companions, [session](const auto &companion) {
                 return companion == session;
@@ -2929,6 +2930,8 @@ bool TabModel::enterWorkgroupWithReviewPrompt(TerminalSession *session, const QS
     active.autoSendClippingsWhenIdle = automaticClippingSendEnabled;
     active.mainWasBusy = session->isBusy();
     m_workgroups.append(active);
+    const auto mainFileCommand = recipe.value(QStringLiteral("mainFileCommand")).toString();
+    if (!mainFileCommand.isEmpty()) m_workgroups.last().fileCommands.append({session, mainFileCommand});
     const auto fail = [this, session] {
         exitWorkgroup(session);
         return false;
