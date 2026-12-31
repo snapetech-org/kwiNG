@@ -1711,6 +1711,7 @@ bool TerminalSession::startOutputWatchCoprocess(const QString &command, const QS
 
     auto *process = new QProcess(this);
     process->setProcessChannelMode(QProcess::SeparateChannels);
+    process->setReadBufferSize(MaxCoprocessPipeBytes);
     m_outputWatchCoprocess = process;
     m_outputWatchCoprocessSilent = silent;
     m_outputWatchCoprocessStopping = false;
