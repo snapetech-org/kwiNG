@@ -6,7 +6,8 @@ param(
     [ValidateRange(1, 300)]
     [int] $TimeoutSeconds = 120,
     [switch] $DesktopWorker,
-    [string] $ResultFile
+    [string] $ResultFile,
+    [string] $SlintBackend
 )
 
 $ErrorActionPreference = 'Stop'
@@ -87,6 +88,9 @@ function Invoke-WindowSmoke {
 
 if ($DesktopWorker) {
     try {
+        if (-not [string]::IsNullOrWhiteSpace($SlintBackend)) {
+            $env:SLINT_BACKEND = $SlintBackend
+        }
         $result = Invoke-WindowSmoke
         Write-Host "Slint Windows window appeared with title '$($result.windowTitle)' in interactive session $($result.sessionId) after $($result.elapsedMilliseconds) ms."
         Write-WorkerResult -Result $result
@@ -137,7 +141,8 @@ $resultFile = Join-Path $env:RUNNER_TEMP "$taskName.json"
 $scriptPath = (Resolve-Path -LiteralPath $PSCommandPath).Path
 $workingDirectory = (Get-Location).Path
 $powerShellPath = (Get-Command pwsh.exe -ErrorAction Stop).Source
-$arguments = "-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$scriptPath`" -Executable `"$resolvedExecutable`" -TimeoutSeconds $TimeoutSeconds -DesktopWorker -ResultFile `"$resultFile`""
+$backendArguments = if ([string]::IsNullOrWhiteSpace($env:SLINT_BACKEND)) { '' } else { "-SlintBackend `"$env:SLINT_BACKEND`"" }
+$arguments = "-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$scriptPath`" -Executable `"$resolvedExecutable`" -TimeoutSeconds $TimeoutSeconds -DesktopWorker -ResultFile `"$resultFile`" $backendArguments"
 $action = New-ScheduledTaskAction -Execute $powerShellPath -Argument $arguments -WorkingDirectory $workingDirectory
 $principal = New-ScheduledTaskPrincipal -UserId $currentAccount -LogonType Interactive -RunLevel Limited
 $settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit (New-TimeSpan -Minutes 4) -StartWhenAvailable
