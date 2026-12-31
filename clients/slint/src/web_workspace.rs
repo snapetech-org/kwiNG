@@ -96,6 +96,8 @@ struct GatewayRemoteFilesMessage {
     transferred: u64,
     #[serde(default)]
     total: Option<u64>,
+    #[serde(default)]
+    text: String,
 }
 
 enum BrowserPendingTransfer {
@@ -159,6 +161,10 @@ struct BrowserTab {
     remote_files_path: String,
     remote_files_entries: Vec<GatewayRemoteFileEntry>,
     remote_files_status: String,
+    remote_text_preview_path: String,
+    remote_text_preview_content: String,
+    remote_text_preview_original: String,
+    remote_text_preview_visible: bool,
     remote_files_pending_id: Option<u64>,
     remote_files_next_id: u64,
     remote_files_listing_entries: Vec<GatewayRemoteFileEntry>,
@@ -189,6 +195,10 @@ impl BrowserTab {
             remote_files_path: ".".to_owned(),
             remote_files_entries: Vec::new(),
             remote_files_status: String::new(),
+            remote_text_preview_path: String::new(),
+            remote_text_preview_content: String::new(),
+            remote_text_preview_original: String::new(),
+            remote_text_preview_visible: false,
             remote_files_pending_id: None,
             remote_files_next_id: 1,
             remote_files_listing_entries: Vec::new(),
@@ -218,6 +228,9 @@ impl BrowserTab {
         self.remote_files_supported = false;
         self.remote_files_entries.clear();
         self.remote_files_listing_entries.clear();
+        self.remote_text_preview_visible = false;
+        self.remote_text_preview_content.clear();
+        self.remote_text_preview_original.clear();
     }
 
     fn apply_queued_output(&mut self) {
@@ -610,6 +623,9 @@ fn refresh_workspace_panes(window: &MainWindow, workspace: &BrowserWorkspace) {
 }
 
 fn show_active_tab(window: &MainWindow, tab: &mut BrowserTab) {
+    tab.remote_text_preview_visible = false;
+    tab.remote_text_preview_content.clear();
+    tab.remote_text_preview_original.clear();
     window.set_session_title(tab.title.clone().into());
     window.set_active_session_private(tab.private_session);
     window.set_connecting(tab.state == BrowserState::Connecting || tab.authentication.is_some());
@@ -650,6 +666,11 @@ fn show_active_tab(window: &MainWindow, tab: &mut BrowserTab) {
     );
     window.set_remote_files_status(tab.remote_files_status.clone().into());
     window.set_remote_files_operation_pending(tab.remote_files_pending_id.is_some());
+    window.set_remote_files_text_preview_path(tab.remote_text_preview_path.clone().into());
+    window.set_remote_files_text_preview_content(tab.remote_text_preview_content.clone().into());
+    window.set_remote_files_text_preview_original(tab.remote_text_preview_original.clone().into());
+    window.set_remote_files_text_preview_visible(false);
+    window.set_remote_files_text_discard_review_visible(false);
     window.set_remote_files_transfer_review_visible(false);
     if let Err(error) = update_terminal_view(window, &mut tab.terminal) {
         window.set_status(format!("Terminal render failed: {error}").into());
@@ -716,6 +737,10 @@ fn sync_remote_file_panel(window: &MainWindow, tab: &BrowserTab) {
     );
     window.set_remote_files_status(tab.remote_files_status.clone().into());
     window.set_remote_files_operation_pending(tab.remote_files_pending_id.is_some());
+    window.set_remote_files_text_preview_path(tab.remote_text_preview_path.clone().into());
+    window.set_remote_files_text_preview_content(tab.remote_text_preview_content.clone().into());
+    window.set_remote_files_text_preview_original(tab.remote_text_preview_original.clone().into());
+    window.set_remote_files_text_preview_visible(supported && tab.remote_text_preview_visible);
 }
 
 fn receive_remote_files_message(
@@ -737,6 +762,26 @@ fn receive_remote_files_message(
                 Some(total) => format!("{action}: {} of {total} bytes.", message.transferred),
                 None => format!("{action}: {} bytes.", message.transferred),
             };
+            Some(tab.remote_files_status.clone())
+        }
+        "text-preview" | "text-saved" => {
+            match crate::remote_files::decode_text_preview(message.text.as_bytes()) {
+                Ok(text) => {
+                    tab.remote_text_preview_path = message.path;
+                    tab.remote_text_preview_content = text.clone();
+                    tab.remote_text_preview_original = text;
+                    tab.remote_text_preview_visible = true;
+                    tab.remote_files_status = if message.state == "text-saved" {
+                        "Remote text file saved.".to_owned()
+                    } else {
+                        "Remote text preview loaded.".to_owned()
+                    };
+                }
+                Err(error) => {
+                    tab.remote_files_status = error.to_owned();
+                }
+            }
+            tab.remote_files_pending_id = None;
             Some(tab.remote_files_status.clone())
         }
         "listing" => {
@@ -1213,6 +1258,80 @@ pub fn run(window: &MainWindow) -> slint::Timer {
         sync_remote_file_panel(&window, &tab);
     });
 
+    let remote_preview_workspace = Rc::clone(&workspace);
+    let remote_preview_window = window.as_weak();
+    window.on_preview_remote_file(move |path| {
+        let Some(window) = remote_preview_window.upgrade() else {
+            return;
+        };
+        let path = match crate::remote_files::validate_deletable_path(path.as_str()) {
+            Ok(path) => path.to_owned(),
+            Err(error) => {
+                window.set_remote_files_status(error.into());
+                return;
+            }
+        };
+        let tab_ref = remote_preview_workspace.borrow().active();
+        let mut tab = tab_ref.borrow_mut();
+        match send_remote_request(
+            &mut tab,
+            "remote-preview",
+            serde_json::json!({ "path": path }),
+        ) {
+            Ok(_) => {
+                tab.remote_files_status = "Loading remote text preview…".to_owned();
+            }
+            Err(error) => tab.remote_files_status = error,
+        }
+        sync_remote_file_panel(&window, &tab);
+    });
+
+    let remote_text_save_workspace = Rc::clone(&workspace);
+    let remote_text_save_window = window.as_weak();
+    window.on_save_remote_text_preview(move |path, text| {
+        let Some(window) = remote_text_save_window.upgrade() else {
+            return;
+        };
+        let path = match crate::remote_files::validate_deletable_path(path.as_str()) {
+            Ok(path) => path.to_owned(),
+            Err(error) => {
+                window.set_remote_files_status(error.into());
+                return;
+            }
+        };
+        let text = text.to_string();
+        if let Err(error) = crate::remote_files::decode_text_preview(text.as_bytes()) {
+            window.set_remote_files_status(error.into());
+            return;
+        }
+        let tab_ref = remote_text_save_workspace.borrow().active();
+        let mut tab = tab_ref.borrow_mut();
+        match send_remote_request(
+            &mut tab,
+            "remote-text-save",
+            serde_json::json!({ "path": path, "text": text }),
+        ) {
+            Ok(_) => tab.remote_files_status = "Saving the remote text file…".to_owned(),
+            Err(error) => tab.remote_files_status = error,
+        }
+        sync_remote_file_panel(&window, &tab);
+    });
+
+    let remote_preview_close_workspace = Rc::clone(&workspace);
+    let remote_preview_close_window = window.as_weak();
+    window.on_close_remote_file_preview(move || {
+        let Some(window) = remote_preview_close_window.upgrade() else {
+            return;
+        };
+        let tab_ref = remote_preview_close_workspace.borrow().active();
+        let mut tab = tab_ref.borrow_mut();
+        tab.remote_text_preview_visible = false;
+        tab.remote_text_preview_content.clear();
+        tab.remote_text_preview_original.clear();
+        window.set_remote_files_text_discard_review_visible(false);
+        sync_remote_file_panel(&window, &tab);
+    });
+
     let remote_upload_workspace = Rc::clone(&workspace);
     let remote_upload_window = window.as_weak();
     window.on_request_remote_file_upload(move || {
@@ -1400,6 +1519,14 @@ pub fn run(window: &MainWindow) -> slint::Timer {
                 .borrow_mut()
                 .pending_remote_transfer = None;
             window.set_remote_files_visible(false);
+            window.set_remote_files_text_preview_visible(false);
+            window.set_remote_files_text_preview_content("".into());
+            window.set_remote_files_text_preview_original("".into());
+            window.set_remote_files_text_discard_review_visible(false);
+            let tab_ref = remote_close_workspace.borrow().active();
+            let mut tab = tab_ref.borrow_mut();
+            tab.remote_text_preview_visible = false;
+            tab.remote_text_preview_content.clear();
             window.set_remote_files_delete_review_visible(false);
             window.set_remote_files_transfer_review_visible(false);
             window.set_remote_files_transfer_kind("".into());

@@ -28,6 +28,14 @@ pub struct RemoteDirectoryListing {
     pub truncated: bool,
     pub notice: Option<String>,
     pub completed_download: Option<std::path::PathBuf>,
+    pub completed_text_preview: Option<RemoteTextPreview>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RemoteTextPreview {
+    pub path: String,
+    pub text: String,
+    pub saved: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -103,6 +111,16 @@ pub trait SessionTransport: Send {
     ) -> Result<()> {
         Err(anyhow::anyhow!(
             "remote file download is unavailable for this session"
+        ))
+    }
+    fn preview_remote_text(&mut self, _remote_path: String) -> Result<()> {
+        Err(anyhow::anyhow!(
+            "remote text preview is unavailable for this session"
+        ))
+    }
+    fn save_remote_text_preview(&mut self, _remote_path: String, _text: String) -> Result<()> {
+        Err(anyhow::anyhow!(
+            "remote text editing is unavailable for this session"
         ))
     }
     fn drain_remote_directory_updates(&mut self) -> Vec<Result<RemoteDirectoryListing, String>> {
@@ -392,7 +410,7 @@ pub fn spawn_local_shell(rows: u16, columns: u16) -> Result<Box<dyn SessionTrans
 #[cfg(not(target_arch = "wasm32"))]
 mod ssh {
     use super::{
-        AuthenticationMethod, AuthenticationPrompt, RemoteDirectoryListing,
+        AuthenticationMethod, AuthenticationPrompt, RemoteDirectoryListing, RemoteTextPreview,
         RemoteTransferDirection, RemoteTransferProgress, SessionTransport, TransportState,
     };
     use anyhow::{Context, Result, bail};
@@ -445,6 +463,11 @@ mod ssh {
             local_path: PathBuf,
             overwrite: bool,
         },
+        PreviewRemoteText(String),
+        SaveRemoteTextPreview {
+            path: String,
+            text: String,
+        },
         Close,
     }
 
@@ -469,6 +492,11 @@ mod ssh {
             remote_path: String,
             local_path: PathBuf,
             overwrite: bool,
+        },
+        PreviewText(String),
+        SaveTextPreview {
+            path: String,
+            text: String,
         },
     }
 
@@ -746,6 +774,33 @@ mod ssh {
                     remote_path,
                     local_path,
                     overwrite,
+                })
+                .map_err(|error| {
+                    anyhow::anyhow!("remote file request queue is unavailable: {error}")
+                })
+        }
+
+        fn preview_remote_text(&mut self, remote_path: String) -> Result<()> {
+            if self.state() != TransportState::Running {
+                bail!("SSH session is not ready for remote file browsing");
+            }
+            self.commands
+                .try_send(Command::PreviewRemoteText(remote_path))
+                .map_err(|error| {
+                    anyhow::anyhow!("remote file request queue is unavailable: {error}")
+                })
+        }
+
+        fn save_remote_text_preview(&mut self, remote_path: String, text: String) -> Result<()> {
+            if self.state() != TransportState::Running {
+                bail!("SSH session is not ready for remote file editing");
+            }
+            crate::remote_files::decode_text_preview(text.as_bytes())
+                .map_err(|error| anyhow::anyhow!(error))?;
+            self.commands
+                .try_send(Command::SaveRemoteTextPreview {
+                    path: remote_path,
+                    text,
                 })
                 .map_err(|error| {
                     anyhow::anyhow!("remote file request queue is unavailable: {error}")
@@ -1068,6 +1123,42 @@ mod ssh {
                                 Err(error) => { let _ = remote_output.try_send(Err(error)); }
                             }
                         }
+                        Some(Command::PreviewRemoteText(path)) => {
+                            match ensure_sftp_browser(
+                                &session,
+                                &mut sftp_commands,
+                                remote_output.clone(),
+                                remote_progress.clone(),
+                            )
+                            .await {
+                                Ok(()) => {
+                                    if let Some(sender) = &sftp_commands
+                                        && let Err(error) = sender.try_send(SftpCommand::PreviewText(path))
+                                    {
+                                        let _ = remote_output.try_send(Err(format!("Remote file request was not queued: {error}")));
+                                    }
+                                }
+                                Err(error) => { let _ = remote_output.try_send(Err(error.to_string())); }
+                            }
+                        }
+                        Some(Command::SaveRemoteTextPreview { path, text }) => {
+                            match ensure_sftp_browser(
+                                &session,
+                                &mut sftp_commands,
+                                remote_output.clone(),
+                                remote_progress.clone(),
+                            )
+                            .await {
+                                Ok(()) => {
+                                    if let Some(sender) = &sftp_commands
+                                        && let Err(error) = sender.try_send(SftpCommand::SaveTextPreview { path, text })
+                                    {
+                                        let _ = remote_output.try_send(Err(format!("Remote file request was not queued: {error}")));
+                                    }
+                                }
+                                Err(error) => { let _ = remote_output.try_send(Err(error.to_string())); }
+                            }
+                        }
                         Some(Command::AuthenticationResponse(_)) => {}
                         Some(Command::Close) | None => {
                             let _ = channel.eof().await;
@@ -1211,6 +1302,10 @@ mod ssh {
                     )
                     .await
                 }
+                SftpCommand::PreviewText(path) => preview_remote_text(&sftp, &path).await,
+                SftpCommand::SaveTextPreview { path, text } => {
+                    save_remote_text_preview(&sftp, &path, &text).await
+                }
             };
             if remote_output.send(result).await.is_err() {
                 break;
@@ -1290,7 +1385,132 @@ mod ssh {
             truncated,
             notice: None,
             completed_download: None,
+            completed_text_preview: None,
         })
+    }
+
+    async fn preview_remote_text(
+        sftp: &SftpSession,
+        remote_path: &str,
+    ) -> Result<RemoteDirectoryListing, String> {
+        let path =
+            crate::remote_files::validate_deletable_path(remote_path).map_err(str::to_owned)?;
+        let metadata = sftp
+            .symlink_metadata(path)
+            .await
+            .map_err(|error| format!("Could not inspect the remote text file: {error}"))?;
+        if !metadata.file_type().is_file() {
+            return Err(
+                "Only regular remote files can be previewed; symbolic links are not followed."
+                    .to_owned(),
+            );
+        }
+        if metadata
+            .size
+            .is_some_and(|size| size > crate::remote_files::MAX_REMOTE_TEXT_PREVIEW_BYTES as u64)
+        {
+            return Err("Remote text previews are limited to 1 MiB.".to_owned());
+        }
+        let remote = sftp
+            .open(path)
+            .await
+            .map_err(|error| format!("Could not open the remote text file: {error}"))?;
+        let mut bytes = Vec::new();
+        remote
+            .take((crate::remote_files::MAX_REMOTE_TEXT_PREVIEW_BYTES + 1) as u64)
+            .read_to_end(&mut bytes)
+            .await
+            .map_err(|error| format!("Could not read the remote text file: {error}"))?;
+        let text = crate::remote_files::decode_text_preview(&bytes).map_err(str::to_owned)?;
+        let parent = crate::remote_files::parent_directory(path).to_owned();
+        let mut listing = list_remote_directory(sftp, &parent).await?;
+        listing.completed_text_preview = Some(RemoteTextPreview {
+            path: path.to_owned(),
+            text,
+            saved: false,
+        });
+        Ok(listing)
+    }
+
+    async fn save_remote_text_preview(
+        sftp: &SftpSession,
+        remote_path: &str,
+        text: &str,
+    ) -> Result<RemoteDirectoryListing, String> {
+        let path =
+            crate::remote_files::validate_deletable_path(remote_path).map_err(str::to_owned)?;
+        crate::remote_files::decode_text_preview(text.as_bytes()).map_err(str::to_owned)?;
+        let metadata = sftp
+            .symlink_metadata(path)
+            .await
+            .map_err(|error| format!("Could not inspect the remote text file: {error}"))?;
+        if !metadata.file_type().is_file() {
+            return Err(
+                "Only regular remote files can be edited; symbolic links are not followed."
+                    .to_owned(),
+            );
+        }
+        let parent = crate::remote_files::parent_directory(path).to_owned();
+        let temp_name = format!(".{}", next_transfer_suffix());
+        let temp_path = crate::remote_files::entry_from_wire(&parent, &temp_name, false, None)
+            .ok_or_else(|| "Could not create a safe temporary remote path.".to_owned())?
+            .path
+            .to_string();
+        let transfer = async {
+            let mut remote = sftp
+                .open_with_flags(
+                    temp_path.as_str(),
+                    OpenFlags::CREATE | OpenFlags::WRITE | OpenFlags::EXCLUDE,
+                )
+                .await
+                .map_err(|error| format!("Could not create a temporary remote file: {error}"))?;
+            remote
+                .write_all(text.as_bytes())
+                .await
+                .map_err(|error| format!("Could not write the remote text file: {error}"))?;
+            remote
+                .close()
+                .await
+                .map_err(|error| format!("Could not finish the remote text file: {error}"))?;
+            Ok::<_, String>(())
+        }
+        .await;
+        if let Err(error) = transfer {
+            let _ = sftp.remove_file(temp_path.as_str()).await;
+            return Err(error);
+        }
+        let current = sftp
+            .symlink_metadata(path)
+            .await
+            .map_err(|error| format!("Could not recheck the remote text file: {error}"))?;
+        if !current.file_type().is_file() {
+            let _ = sftp.remove_file(temp_path.as_str()).await;
+            return Err("The remote item changed type. Review it again before saving.".to_owned());
+        }
+        match sftp.posix_rename(temp_path.as_str(), path).await {
+            Ok(true) => {}
+            Ok(false) => {
+                let _ = sftp.remove_file(temp_path.as_str()).await;
+                return Err(
+                    "The SSH server does not support safe replacement of this remote file."
+                        .to_owned(),
+                );
+            }
+            Err(error) => {
+                let _ = sftp.remove_file(temp_path.as_str()).await;
+                return Err(format!(
+                    "Could not safely replace the remote text file: {error}"
+                ));
+            }
+        }
+        let mut listing = list_remote_directory(sftp, &parent).await?;
+        listing.notice = Some("Remote text file saved.".to_owned());
+        listing.completed_text_preview = Some(RemoteTextPreview {
+            path: path.to_owned(),
+            text: text.to_owned(),
+            saved: true,
+        });
+        Ok(listing)
     }
 
     async fn create_remote_directory(
@@ -1844,7 +2064,9 @@ mod ssh {
                                             | Command::CreateRemoteDirectory { .. }
                                             | Command::DeleteRemoteEntry { .. }
                                             | Command::UploadRemoteFile { .. }
-                                            | Command::DownloadRemoteFile { .. },
+                                            | Command::DownloadRemoteFile { .. }
+                                            | Command::PreviewRemoteText(_)
+                                            | Command::SaveRemoteTextPreview { .. },
                                         ) => {}
                                     }
                                 }

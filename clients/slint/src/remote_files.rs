@@ -7,6 +7,7 @@ pub(crate) const MAX_REMOTE_PATH_BYTES: usize = 4096;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) const MAX_REMOTE_DIRECTORY_ENTRIES: usize = 4096;
 pub(crate) const MAX_REMOTE_TRANSFER_BYTES: u64 = 64 * 1024 * 1024;
+pub(crate) const MAX_REMOTE_TEXT_PREVIEW_BYTES: usize = 1024 * 1024;
 const MAX_REMOTE_NAME_CHARS: usize = 1024;
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -30,6 +31,20 @@ pub(crate) fn validate_requested_path(path: &str) -> Result<&str, &'static str> 
         return Err("Remote path contains a control character.");
     }
     Ok(path)
+}
+
+pub(crate) fn decode_text_preview(bytes: &[u8]) -> Result<String, &'static str> {
+    if bytes.len() > MAX_REMOTE_TEXT_PREVIEW_BYTES {
+        return Err("Remote text previews are limited to 1 MiB.");
+    }
+    let text =
+        std::str::from_utf8(bytes).map_err(|_| "This remote file is not valid UTF-8 text.")?;
+    if text.chars().any(|character| {
+        character == '\0' || (character.is_control() && !matches!(character, '\n' | '\r' | '\t'))
+    }) {
+        return Err("This remote file contains binary or unsupported control data.");
+    }
+    Ok(text.to_owned())
 }
 
 pub(crate) fn validate_new_directory_name(name: &str) -> Result<&str, &'static str> {
@@ -110,8 +125,9 @@ pub(crate) fn entry_from_wire(
 #[cfg(test)]
 mod tests {
     use super::{
-        MAX_REMOTE_TRANSFER_BYTES, entry_from_wire, parent_directory, validate_deletable_path,
-        validate_new_directory_name, validate_requested_path, validate_transfer_size,
+        MAX_REMOTE_TEXT_PREVIEW_BYTES, MAX_REMOTE_TRANSFER_BYTES, decode_text_preview,
+        entry_from_wire, parent_directory, validate_deletable_path, validate_new_directory_name,
+        validate_requested_path, validate_transfer_size,
     };
 
     #[test]
@@ -187,5 +203,17 @@ mod tests {
         assert!(validate_transfer_size(0).is_ok());
         assert!(validate_transfer_size(MAX_REMOTE_TRANSFER_BYTES).is_ok());
         assert!(validate_transfer_size(MAX_REMOTE_TRANSFER_BYTES + 1).is_err());
+    }
+
+    #[test]
+    fn text_previews_are_utf8_bounded_and_reject_binary_controls() {
+        assert_eq!(
+            decode_text_preview(b"first line\nsecond\tline").unwrap(),
+            "first line\nsecond\tline"
+        );
+        assert!(decode_text_preview(&[0xff]).is_err());
+        assert!(decode_text_preview(b"binary\0data").is_err());
+        assert!(decode_text_preview(b"text\x1b[31m").is_err());
+        assert!(decode_text_preview(&vec![b'x'; MAX_REMOTE_TEXT_PREVIEW_BYTES + 1]).is_err());
     }
 }

@@ -237,8 +237,12 @@ request and WSS for the terminal stream. The gateway must use TLS, explicit
 browser-origin and SSH-target allowlists, and a strong access token. Protocol-v2
 gateway sessions also expose the remote SFTP browser, including reviewed
 single-file upload and download capped at 64 MiB per file, with byte progress
-shown during native and browser transfers. The gateway stages browser uploads
-in private temporary files before forwarding them over SSH.
+shown during native and browser transfers. Select **Preview** beside a remote
+file to inspect or edit UTF-8 text up to 1 MiB in the client; previews reject
+binary data and never follow symbolic links. **Save changes** stages a remote
+temporary file and replaces the reviewed regular file with the SFTP
+`posix-rename` extension. The gateway stages browser uploads in private
+temporary files before forwarding them over SSH.
 
 The other build entry points are:
 

@@ -31,7 +31,8 @@ and keyboard-interactive SSH sessions through the WebSocket gateway. The
 session tests use in-process SSH servers and verify terminal output, input
 forwarding, and an MFA challenge response without external services. An
 in-process SSH/SFTP fixture also exercises browser-protocol directory listing,
-upload and download through the gateway and checks the transferred bytes.
+upload, download, bounded text preview, and atomic text replacement through
+the gateway and checks the exact transferred and saved bytes.
 
 Set a strong token, the exact origins allowed to request tickets, and the
 exact SSH `host:port` targets the gateway may contact:

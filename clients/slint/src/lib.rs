@@ -1466,6 +1466,10 @@ mod accessibility_tests {
                 "Download remote file, file.txt",
                 "remote-files-download-file.txt",
             ),
+            (
+                "Preview remote text file, file.txt",
+                "remote-files-preview-file.txt",
+            ),
         ] {
             let control = ElementHandle::find_by_accessible_label(&window, label)
                 .next()
@@ -1476,6 +1480,51 @@ mod accessibility_tests {
             .next()
             .expect("remote file entry");
         assert_eq!(file.accessible_role(), Some(AccessibleRole::Text));
+
+        window.set_remote_files_text_preview_path("/srv/file.txt".into());
+        window.set_remote_files_text_preview_content("preview contents".into());
+        window.set_remote_files_text_preview_original("preview contents".into());
+        window.set_remote_files_text_preview_visible(true);
+        let preview = ElementHandle::find_by_accessible_label(&window, "Remote text preview")
+            .next()
+            .expect("remote text preview dialog");
+        assert_eq!(preview.accessible_role(), Some(AccessibleRole::Region));
+        let preview_content =
+            ElementHandle::find_by_accessible_label(&window, "Remote text file contents")
+                .next()
+                .expect("remote text preview contents");
+        assert_eq!(
+            preview_content.accessible_id().unwrap().as_str(),
+            "remote-files-preview-content"
+        );
+        let save_button = ElementHandle::find_by_accessible_label(&window, "Save changes")
+            .next()
+            .expect("remote text save button");
+        assert_eq!(
+            save_button.accessible_id().unwrap().as_str(),
+            "remote-files-preview-save"
+        );
+        window.set_remote_files_text_preview_content("edited contents".into());
+        window.set_remote_files_text_discard_review_visible(true);
+        let discard_review =
+            ElementHandle::find_by_accessible_label(&window, "Review unsaved remote text changes")
+                .next()
+                .expect("unsaved remote text review");
+        assert_eq!(
+            discard_review.accessible_role(),
+            Some(AccessibleRole::Region)
+        );
+        for (label, id) in [
+            ("Keep editing", "remote-files-preview-keep-editing"),
+            ("Discard changes", "remote-files-preview-discard"),
+        ] {
+            let control = ElementHandle::find_by_accessible_label(&window, label)
+                .next()
+                .unwrap_or_else(|| panic!("unsaved remote text review control {label}"));
+            assert_eq!(control.accessible_id().unwrap().as_str(), id);
+        }
+        window.set_remote_files_text_discard_review_visible(false);
+        window.set_remote_files_text_preview_visible(false);
 
         window.set_remote_files_delete_path("/srv/config".into());
         window.set_remote_files_delete_is_directory(true);

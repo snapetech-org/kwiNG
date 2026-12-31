@@ -858,6 +858,79 @@ fn run_with_layout(
             }
         }
     });
+    let remote_preview_window = window.as_weak();
+    let remote_preview_workspace = Rc::clone(&workspace);
+    window.on_preview_remote_file(move |path| {
+        let Some(window) = remote_preview_window.upgrade() else {
+            return;
+        };
+        if !window.get_remote_files_visible() || window.get_remote_files_operation_pending() {
+            return;
+        }
+        let path = path.to_string();
+        let result = remote_preview_workspace
+            .borrow_mut()
+            .active_mut()
+            .transport
+            .as_mut()
+            .ok_or_else(|| anyhow::anyhow!("active SSH session is unavailable"))
+            .and_then(|transport| transport.preview_remote_text(path.clone()));
+        match result {
+            Ok(()) => {
+                window.set_remote_files_operation_pending(true);
+                window.set_remote_files_text_preview_path(path.into());
+                window.set_remote_files_status("Loading remote text preview…".into());
+            }
+            Err(error) => {
+                window.set_remote_files_operation_pending(false);
+                window.set_remote_files_status(
+                    format!("Could not preview remote file: {error}").into(),
+                );
+            }
+        }
+    });
+    let remote_text_save_window = window.as_weak();
+    let remote_text_save_workspace = Rc::clone(&workspace);
+    window.on_save_remote_text_preview(move |path, text| {
+        let Some(window) = remote_text_save_window.upgrade() else {
+            return;
+        };
+        if !window.get_remote_files_text_preview_visible()
+            || window.get_remote_files_operation_pending()
+        {
+            return;
+        }
+        let path = path.to_string();
+        let text = text.to_string();
+        let result = remote_text_save_workspace
+            .borrow_mut()
+            .active_mut()
+            .transport
+            .as_mut()
+            .ok_or_else(|| anyhow::anyhow!("active SSH session is unavailable"))
+            .and_then(|transport| transport.save_remote_text_preview(path, text));
+        match result {
+            Ok(()) => {
+                window.set_remote_files_operation_pending(true);
+                window.set_remote_files_status("Saving the remote text file…".into());
+            }
+            Err(error) => {
+                window.set_remote_files_operation_pending(false);
+                window.set_remote_files_status(
+                    format!("Could not save remote text file: {error}").into(),
+                );
+            }
+        }
+    });
+    let close_remote_preview_window = window.as_weak();
+    window.on_close_remote_file_preview(move || {
+        if let Some(window) = close_remote_preview_window.upgrade() {
+            window.set_remote_files_text_preview_visible(false);
+            window.set_remote_files_text_preview_content("".into());
+            window.set_remote_files_text_preview_original("".into());
+            window.set_remote_files_text_discard_review_visible(false);
+        }
+    });
     let remote_upload_window = window.as_weak();
     #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
     let remote_upload_pending = Rc::clone(&pending_remote_transfer);
@@ -1129,6 +1202,10 @@ fn run_with_layout(
         }
         if let Some(window) = remote_files_close_window.upgrade() {
             window.set_remote_files_visible(false);
+            window.set_remote_files_text_preview_visible(false);
+            window.set_remote_files_text_preview_content("".into());
+            window.set_remote_files_text_preview_original("".into());
+            window.set_remote_files_text_discard_review_visible(false);
             window.set_remote_files_delete_review_visible(false);
             window.set_remote_files_transfer_review_visible(false);
             window.set_remote_files_operation_pending(false);
@@ -2704,6 +2781,7 @@ fn run_with_layout(
                                 Ok(listing) => {
                                     let count = listing.entries.len();
                                     let notice = listing.notice;
+                                    let completed_text_preview = listing.completed_text_preview;
                                     #[cfg(any(target_os = "android", target_os = "ios"))]
                                     let platform_export_status = if let Some(path) =
                                         listing.completed_download.as_ref()
@@ -2741,7 +2819,16 @@ fn run_with_layout(
                                         window.set_remote_files_operation_pending(false);
                                         window.set_remote_files_transfer_kind("".into());
                                         window.set_remote_files_status(
-                                            if let Some(status) = platform_export_status {
+                                            if completed_text_preview.is_some() {
+                                                if completed_text_preview
+                                                    .as_ref()
+                                                    .is_some_and(|preview| preview.saved)
+                                                {
+                                                    "Remote text file saved.".to_owned()
+                                                } else {
+                                                    "Remote text preview loaded.".to_owned()
+                                                }
+                                            } else if let Some(status) = platform_export_status {
                                                 status
                                             } else if let Some(notice) = notice {
                                                 if listing.truncated {
@@ -2756,6 +2843,19 @@ fn run_with_layout(
                                             }
                                             .into(),
                                         );
+                                        if let Some(preview) = completed_text_preview {
+                                            window.set_remote_files_text_preview_path(
+                                                preview.path.into(),
+                                            );
+                                            window.set_remote_files_text_preview_content(
+                                                preview.text.clone().into(),
+                                            );
+                                            window.set_remote_files_text_preview_original(
+                                                preview.text.into(),
+                                            );
+                                            window.set_remote_files_text_preview_visible(true);
+                                            window.set_remote_files_text_discard_review_visible(false);
+                                        }
                                     } else if let Some(status) = platform_export_status {
                                         window.set_remote_files_status(status.into());
                                     }
@@ -3067,6 +3167,10 @@ fn refresh_tabs(window: &MainWindow, workspace: &mut NativeWorkspace) {
     window.set_remote_file_transfers_supported(remote_files_supported);
     if !remote_files_supported {
         window.set_remote_files_visible(false);
+        window.set_remote_files_text_preview_visible(false);
+        window.set_remote_files_text_preview_content("".into());
+        window.set_remote_files_text_preview_original("".into());
+        window.set_remote_files_text_discard_review_visible(false);
     }
     refresh_workspace_panes(window, workspace);
 }

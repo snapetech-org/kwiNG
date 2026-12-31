@@ -83,6 +83,7 @@ struct ControlRequest {
     is_directory: Option<bool>,
     overwrite: Option<bool>,
     data: Option<String>,
+    text: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -122,6 +123,8 @@ enum PendingRemoteKind {
     Listing,
     Upload,
     Download { name: String },
+    TextPreview,
+    TextSave,
 }
 
 struct ActiveUpload {
@@ -531,6 +534,16 @@ async fn handle_socket(mut socket: WebSocket, state: GatewayState, _permit: Owne
                                 break 'session;
                             }
                         }
+                        (PendingRemoteKind::TextPreview, Ok(listing)) => {
+                            if send_remote_text_preview(&mut socket, request.id, &listing).await.is_err() {
+                                break 'session;
+                            }
+                        }
+                        (PendingRemoteKind::TextSave, Ok(listing)) => {
+                            if send_remote_text_preview(&mut socket, request.id, &listing).await.is_err() {
+                                break 'session;
+                            }
+                        }
                         (_, Err(error)) => {
                             if send_remote_error(&mut socket, request.id, &error).await.is_err() {
                                 break 'session;
@@ -842,6 +855,37 @@ async fn handle_remote_control(
                 Err(error) => Err(error),
             }
         }
+        "remote-preview" => {
+            let Some(path) = control.path.as_deref() else {
+                return send_remote_error(socket, id, "Choose one remote text file to preview.")
+                    .await;
+            };
+            let path = match validate_remote_delete_path(path) {
+                Ok(path) => path,
+                Err(error) => return send_remote_error(socket, id, error).await,
+            };
+            transport
+                .preview_remote_text(path.to_owned())
+                .map(|()| PendingRemoteKind::TextPreview)
+        }
+        "remote-text-save" => {
+            let (Some(path), Some(text)) = (control.path.as_deref(), control.text.as_deref())
+            else {
+                return send_remote_error(
+                    socket,
+                    id,
+                    "Choose one remote text file and its reviewed contents.",
+                )
+                .await;
+            };
+            let path = match validate_remote_delete_path(path) {
+                Ok(path) => path,
+                Err(error) => return send_remote_error(socket, id, error).await,
+            };
+            transport
+                .save_remote_text_preview(path.to_owned(), text.to_owned())
+                .map(|()| PendingRemoteKind::TextSave)
+        }
         _ => return send_remote_error(socket, id, "Unsupported remote file operation.").await,
     };
     match result {
@@ -855,6 +899,27 @@ async fn handle_remote_control(
         }
         Err(error) => send_remote_error(socket, id, &error.to_string()).await,
     }
+}
+
+async fn send_remote_text_preview(
+    socket: &mut WebSocket,
+    id: u64,
+    listing: &RemoteDirectoryListing,
+) -> Result<(), axum::Error> {
+    let Some(preview) = listing.completed_text_preview.as_ref() else {
+        return send_remote_error(socket, id, "The gateway did not receive a text preview.").await;
+    };
+    send_remote_event(
+        socket,
+        serde_json::json!({
+            "type": "remote-files",
+            "id": id,
+            "state": if preview.saved { "text-saved" } else { "text-preview" },
+            "path": preview.path,
+            "text": preview.text,
+        }),
+    )
+    .await
 }
 
 fn validate_remote_path(value: &str) -> Result<&str, &'static str> {
@@ -1428,6 +1493,39 @@ mod tests {
             russh_sftp::protocol::StatusCode::OpUnsupported
         }
 
+        async fn init(
+            &mut self,
+            _version: u32,
+            _extensions: HashMap<String, String>,
+        ) -> Result<russh_sftp::protocol::Version, Self::Error> {
+            let mut version = russh_sftp::protocol::Version::new();
+            version
+                .extensions
+                .insert("posix-rename@openssh.com".to_owned(), "1".to_owned());
+            Ok(version)
+        }
+
+        async fn extended(
+            &mut self,
+            id: u32,
+            request: String,
+            data: Vec<u8>,
+        ) -> Result<russh_sftp::protocol::Packet, Self::Error> {
+            if request != "posix-rename@openssh.com" {
+                return Err(Self::Error::OpUnsupported);
+            }
+            let mut offset = 0;
+            let oldpath = take_sftp_string(&data, &mut offset).ok_or(Self::Error::BadMessage)?;
+            let newpath = take_sftp_string(&data, &mut offset).ok_or(Self::Error::BadMessage)?;
+            if offset != data.len() {
+                return Err(Self::Error::BadMessage);
+            }
+            let (_, oldpath) = self.resolve(&oldpath)?;
+            let (_, newpath) = self.resolve(&newpath)?;
+            std::fs::rename(oldpath, newpath).map_err(|_| Self::Error::Failure)?;
+            Ok(russh_sftp::protocol::Packet::Status(test_sftp_status(id)))
+        }
+
         async fn realpath(
             &mut self,
             id: u32,
@@ -1611,6 +1709,18 @@ mod tests {
             std::fs::rename(oldpath, newpath).map_err(|_| Self::Error::Failure)?;
             Ok(test_sftp_status(id))
         }
+    }
+
+    fn take_sftp_string(data: &[u8], offset: &mut usize) -> Option<String> {
+        let length_end = offset.checked_add(4)?;
+        let length = u32::from_be_bytes(data.get(*offset..length_end)?.try_into().ok()?) as usize;
+        *offset = length_end;
+        let string_end = offset.checked_add(length)?;
+        let value = std::str::from_utf8(data.get(*offset..string_end)?)
+            .ok()?
+            .to_owned();
+        *offset = string_end;
+        Some(value)
     }
 
     fn test_sftp_status(id: u32) -> russh_sftp::protocol::Status {
@@ -2137,6 +2247,44 @@ mod tests {
         socket
             .send(WsMessage::Text(
                 serde_json::json!({
+                    "type": "remote-preview",
+                    "id": 4,
+                    "path": "/browser.txt"
+                })
+                .to_string()
+                .into(),
+            ))
+            .await
+            .unwrap();
+        let preview = wait_for_remote_state(&mut socket, 4, "text-preview").await;
+        assert_eq!(preview["path"], "/browser.txt");
+        assert_eq!(preview["text"], std::str::from_utf8(upload_bytes).unwrap());
+
+        let edited_text = "edited through the browser preview";
+        socket
+            .send(WsMessage::Text(
+                serde_json::json!({
+                    "type": "remote-text-save",
+                    "id": 5,
+                    "path": "/browser.txt",
+                    "text": edited_text
+                })
+                .to_string()
+                .into(),
+            ))
+            .await
+            .unwrap();
+        let saved = wait_for_remote_state(&mut socket, 5, "text-saved").await;
+        assert_eq!(saved["path"], "/browser.txt");
+        assert_eq!(saved["text"], edited_text);
+        assert_eq!(
+            std::fs::read_to_string(root.join("browser.txt")).unwrap(),
+            edited_text
+        );
+
+        socket
+            .send(WsMessage::Text(
+                serde_json::json!({
                     "type": "remote-download",
                     "id": 3,
                     "path": "/browser.txt"
@@ -2148,15 +2296,15 @@ mod tests {
             .unwrap();
         let progress = wait_for_remote_state(&mut socket, 3, "transfer-progress").await;
         assert_eq!(progress["direction"], "download");
-        assert_eq!(progress["transferred"], upload_bytes.len() as u64);
-        assert_eq!(progress["total"], upload_bytes.len() as u64);
+        assert_eq!(progress["transferred"], edited_text.len() as u64);
+        assert_eq!(progress["total"], edited_text.len() as u64);
         let download = wait_for_remote_state(&mut socket, 3, "download-start").await;
-        assert_eq!(download["size"], upload_bytes.len() as u64);
+        assert_eq!(download["size"], edited_text.len() as u64);
         let chunk = wait_for_remote_state(&mut socket, 3, "download-chunk").await;
         assert_eq!(chunk["index"], 0);
         assert_eq!(
             BASE64.decode(chunk["data"].as_str().unwrap()).unwrap(),
-            upload_bytes
+            edited_text.as_bytes()
         );
         wait_for_remote_state(&mut socket, 3, "download-complete").await;
 
