@@ -73,6 +73,7 @@ Controls.Dialog {
         { label: KI18n.i18nc("@item", "Set session variable"), value: "set-variable" },
         { label: KI18n.i18nc("@item", "Capture matching output or event data"), value: "capture-output" },
         { label: KI18n.i18nc("@item", "Send text to terminal input"), value: "send-text" },
+        { label: KI18n.i18nc("@item", "Inject bytes into terminal input"), value: "inject-data" },
         { label: KI18n.i18nc("@item", "Prepare text for reviewed insertion"), value: "review-send-text" },
         { label: KI18n.i18nc("@item", "Make matched text a link"), value: "make-hyperlink" },
         { label: KI18n.i18nc("@item", "Annotate matched output"), value: "annotate" },
@@ -942,6 +943,9 @@ Controls.Dialog {
                 } else if (currentValue === "send-text" || currentValue === "review-send-text") {
                     actionValue.text = "{0}";
                     variableNameField.clear();
+                } else if (currentValue === "inject-data") {
+                    actionValue.clear();
+                    variableNameField.clear();
                 } else if (currentValue !== "set-variable") {
                     variableNameField.clear();
                 }
@@ -1016,8 +1020,15 @@ Controls.Dialog {
                 : actionMode.currentValue === "show-alert" ? KI18n.i18nc("@info:placeholder", "Alert text template, such as Build {1} finished")
                 : actionMode.currentValue === "review-send-text" ? KI18n.i18nc("@info:placeholder", "Text template; it will be shown for review before insertion")
                 : actionMode.currentValue === "send-text" ? KI18n.i18nc("@info:placeholder", "Text template; inserted without submitting the command")
+                : actionMode.currentValue === "inject-data" ? KI18n.i18nc("@info:placeholder", "Byte template with escapes, such as \\x1b[31m\\x1b[0m\\n")
                 : KI18n.i18nc("@info:placeholder", "Variable value template")
             Accessible.name: placeholderText
+        }
+        Controls.Label {
+            Layout.fillWidth: true
+            visible: actionMode.currentValue === "inject-data"
+            wrapMode: Text.WordWrap
+            text: KI18n.i18nc("@info", "Use \\0–\\9 for captures and \\a, \\b, \\e, \\n, \\r, \\t, or \\xNN for bytes. Expanded input is capped at 1 KiB and follows the pane's private, read-only, and input-buffer rules.")
         }
         Controls.Label {
             Layout.fillWidth: true

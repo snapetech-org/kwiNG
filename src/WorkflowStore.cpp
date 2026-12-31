@@ -1279,6 +1279,59 @@ std::optional<OutputWatchStyle> parseOutputWatchStyle(const QString &value)
     return seen.isEmpty() ? std::nullopt : std::optional<OutputWatchStyle>(style);
 }
 
+std::optional<QByteArray> expandOutputWatchInjectedData(const QString &valueTemplate, const QStringList &captures)
+{
+    constexpr qsizetype MaxExpandedBytes = 1024;
+    if (valueTemplate.size() > MaxExpandedBytes || !validText(valueTemplate)
+        || valueTemplate.contains(QLatin1Char('\n')) || valueTemplate.contains(QLatin1Char('\r'))) {
+        return std::nullopt;
+    }
+
+    QByteArray bytes;
+    const auto append = [&bytes](const QByteArray &part) {
+        if (part.size() > MaxExpandedBytes - bytes.size()) return false;
+        bytes.append(part);
+        return true;
+    };
+    for (qsizetype index = 0; index < valueTemplate.size();) {
+        if (valueTemplate[index] != QLatin1Char('\\')) {
+            const auto escape = valueTemplate.indexOf(QLatin1Char('\\'), index);
+            const auto length = escape < 0 ? valueTemplate.size() - index : escape - index;
+            if (!append(valueTemplate.mid(index, length).toUtf8())) return std::nullopt;
+            index += length;
+            continue;
+        }
+
+        if (++index >= valueTemplate.size()) return std::nullopt;
+        const QChar code = valueTemplate[index++];
+        if (code.isDigit() && code.unicode() <= QLatin1Char('9').unicode()) {
+            if (!append(captures.value(code.digitValue()).toUtf8())) return std::nullopt;
+            continue;
+        }
+        switch (code.unicode()) {
+        case 'a': bytes.append('\a'); break;
+        case 'b': bytes.append('\b'); break;
+        case 'e': bytes.append(char(0x1b)); break;
+        case 'n': bytes.append('\n'); break;
+        case 'r': bytes.append('\r'); break;
+        case 't': bytes.append('\t'); break;
+        case '\\': bytes.append('\\'); break;
+        case 'x': {
+            if (index + 1 >= valueTemplate.size()) return std::nullopt;
+            bool valid = false;
+            const int value = valueTemplate.mid(index, 2).toInt(&valid, 16);
+            if (!valid) return std::nullopt;
+            bytes.append(char(value));
+            index += 2;
+            break;
+        }
+        default: return std::nullopt;
+        }
+        if (bytes.size() > MaxExpandedBytes) return std::nullopt;
+    }
+    return bytes;
+}
+
 bool validWatchAction(const QString &action,const QString &valueTemplate,const QString &variableName)
 {
     if(valueTemplate.size()>1024||!validText(valueTemplate)
@@ -1325,6 +1378,9 @@ bool validWatchAction(const QString &action,const QString &valueTemplate,const Q
             &&!valueTemplate.contains(QLatin1Char('{'))&&!valueTemplate.contains(QLatin1Char('}'))));
     if(action==QStringLiteral("review-send-text")||action==QStringLiteral("send-text"))
         return !valueTemplate.isEmpty()&&variableName.isEmpty();
+    if(action==QStringLiteral("inject-data"))
+        return !valueTemplate.isEmpty()&&variableName.isEmpty()
+            &&expandOutputWatchInjectedData(valueTemplate, {}).has_value();
     if(action==QStringLiteral("enter-tab-group")){
         if(valueTemplate.isEmpty()||!variableName.isEmpty())return false;
         auto sample=valueTemplate;

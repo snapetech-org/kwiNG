@@ -1193,6 +1193,9 @@ void TerminalSession::matchOutputRules(const QByteArray &bytes)
             queueOutputWatchDraft(rule.name,expandOutputWatchTemplate(rule.valueTemplate,captures,1024));
         }else if(rule.action==QStringLiteral("send-text")){
             Q_EMIT outputWatchTextSendRequested(expandOutputWatchTemplate(rule.valueTemplate,captures,1024,true));
+        }else if(rule.action==QStringLiteral("inject-data")){
+            const auto data=WorkflowStore::expandOutputWatchInjectedData(rule.valueTemplate,captures);
+            if(data&&!data->isEmpty()&&!privatePane())sendInteractiveInput(*data);
         }else if(rule.action==QStringLiteral("enter-tab-group")){
             const auto group=expandOutputWatchTemplate(rule.valueTemplate,captures,49);
             if(!group.isEmpty())Q_EMIT outputWatchTabGroupRequested(group);
@@ -1379,6 +1382,9 @@ void TerminalSession::matchEventOutputRules(const QString &eventType, const QStr
             queueOutputWatchDraft(rule.name, expandOutputWatchTemplate(rule.valueTemplate, matches[index].captures, 1024));
         } else if (rule.action == QStringLiteral("send-text")) {
             Q_EMIT outputWatchTextSendRequested(expandOutputWatchTemplate(rule.valueTemplate, matches[index].captures, 1024, true));
+        } else if (rule.action == QStringLiteral("inject-data")) {
+            const auto data = WorkflowStore::expandOutputWatchInjectedData(rule.valueTemplate, matches[index].captures);
+            if (data && !data->isEmpty() && !privatePane()) sendInteractiveInput(*data);
         } else if (rule.action == QStringLiteral("enter-tab-group")) {
             const auto group = expandOutputWatchTemplate(rule.valueTemplate, matches[index].captures, 49);
             if (!group.isEmpty()) Q_EMIT outputWatchTabGroupRequested(group);

@@ -46,6 +46,7 @@ constexpr qsizetype MaxText = 16384;
 [[nodiscard]] bool validWatchJobFilter(const QString &jobName);
 [[nodiscard]] bool validWatchConditions(const QStringList &phrases, const QString &mode);
 [[nodiscard]] std::optional<OutputWatchStyle> parseOutputWatchStyle(const QString &value);
+[[nodiscard]] std::optional<QByteArray> expandOutputWatchInjectedData(const QString &valueTemplate, const QStringList &captures);
 [[nodiscard]] bool validWatchAction(const QString &action, const QString &valueTemplate, const QString &variableName);
 [[nodiscard]] bool validWatchEvent(const QString &eventType, const QString &eventFilter);
 [[nodiscard]] bool saveComposedWatchRecipe(const QString &name, const QStringList &phrases, const QString &mode, bool repeat, const QString &revision);

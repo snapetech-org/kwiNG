@@ -118,6 +118,7 @@ private Q_SLOTS:
     void marksAndExitWatch();
     void outputRulePrivacyAndCooldown();
     void inputBuffering();
+    void outputWatchInjectedData();
     void workflowImportReview();
     void runbookExecutionRecovery();
     void runbookGraphRollback();
@@ -1018,6 +1019,54 @@ void TabModelTest::inputBuffering()
     QTRY_VERIFY(session->isFinished());
     QVERIFY(!session->inputBuffering());
     QCOMPARE(session->bufferedInputBytes(), 0ULL);
+}
+
+void TabModelTest::outputWatchInjectedData()
+{
+    const auto decoded = WorkflowStore::expandOutputWatchInjectedData(
+        QString::fromLatin1(R"(\a\b\e\n\r\t\x00\\\0:\1)"), {QStringLiteral("MATCH"), QStringLiteral("café")});
+    QVERIFY(decoded.has_value());
+    QByteArray expected;
+    expected.append(char(7));
+    expected.append(char(8));
+    expected.append(char(0x1b));
+    expected.append('\n');
+    expected.append('\r');
+    expected.append('\t');
+    expected.append('\0');
+    expected.append('\\');
+    expected.append("MATCH:");
+    expected.append(QStringLiteral("café").toUtf8());
+    QCOMPARE(*decoded, expected);
+    QVERIFY(WorkflowStore::validWatchAction(QStringLiteral("inject-data"), QStringLiteral(R"(\x1b[31m\x1b[0m\n)"), {}));
+    QVERIFY(!WorkflowStore::validWatchAction(QStringLiteral("inject-data"), QStringLiteral(R"(\q)"), {}));
+    QVERIFY(!WorkflowStore::validWatchAction(QStringLiteral("inject-data"), QStringLiteral(R"(\x1g)"), {}));
+    QVERIFY(!WorkflowStore::expandOutputWatchInjectedData(QStringLiteral(R"(\9)"), {QString(1025, QLatin1Char('x'))}).has_value());
+
+    TerminalSettings settings;
+    settings.setDefaultPreset(m_shellPreset);
+    TerminalPresets presets{&settings};
+    TabModel model{&settings, &presets};
+    QVERIFY(model.launchTab({.directory = QDir::tempPath()}));
+    auto *session = model.currentSession();
+    QVERIFY(session);
+    QTRY_COMPARE(session->state(), Session::State::Running);
+    QSignalSpy output(session, &Session::outputChunkReceived);
+    QVERIFY(session->setInputBuffering(true));
+    const auto pattern = QStringLiteral(R"(^INJECT_DATA: ([A-Z]+)\r?$)");
+    const auto valueTemplate = QStringLiteral("printf 'KWI_INJECTED_%s\\\\n' '\\1'\\n");
+    QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Inject bytes from match"), pattern, false,
+        QStringLiteral("inject-data"), valueTemplate, {}, false));
+    session->feed(QByteArrayLiteral("INJECT_DATA: READY\r\n"));
+    const QByteArray expectedCommand("printf 'KWI_INJECTED_%s\\n' 'READY'\n");
+    QTRY_COMPARE(session->bufferedInputBytes(), qulonglong(expectedCommand.size()));
+    QVERIFY(session->setInputBuffering(false));
+    QTRY_VERIFY([&output] {
+        for (const auto &arguments : output) {
+            if (arguments.first().toByteArray().contains("KWI_INJECTED_READY")) return true;
+        }
+        return false;
+    }());
 }
 
 void TabModelTest::outputRulePrivacyAndCooldown()

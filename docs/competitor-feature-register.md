@@ -286,7 +286,8 @@ explicitly captured command text. Actions include templated attention
 notification, pane title, tab status and tab color; terminal bell; named mark;
 session-local variable; session-local captured output or event data; text
 prepared for a visible review before it can be inserted into the current
-terminal input without Enter; regex hyperlinks that bind visible matched text
+terminal input without Enter; escaped byte injection into the matching
+session's input stream; regex hyperlinks that bind visible matched text
 to a bounded HTTP(S) URL template; and regex annotations that attach a bounded
 note and exact match to the captured output line. Annotations appear in the
 watch review list and revision-bound export. Hyperlinks follow current screen
@@ -305,12 +306,17 @@ Processing suppresses lower-priority actions for the same event or incoming
 output batch. Recipes save definitions only. Runtime values, pending reviewed
 text and the 32-entry capture list clear on private mode and session end.
 Variable Changed uses variable:name-regex;value:value-regex, with {0} for new value and {1} for variable name, while existing combined-regex filters remain compatible. Remaining gaps include other shell-variable protocols, semantic prompt-boundary
-reporting from text triggers, and the remaining trigger actions: mark folding and
-naming, safe command/coprocess/silent-coprocess
+reporting from text triggers, and the remaining trigger actions: mark folding,
+safe command/coprocess/silent-coprocess
 execution, and broader profile checkbox coverage. Enter/Exit Workgroup maps to
 automatic entry into or exit from a named kwiNG tab group for the matching tab.
 It does not define or spawn iTerm Workgroup peer sessions, split panes or tabs;
 that layout and session lifecycle remain open.
+**Inject Data** accepts UTF-8 literals, \a, \b, \e, \n, \r, \t, \xNN, \\, and
+\0 through \9 capture substitutions. Expanded input is limited to 1 KiB and
+goes through the per-session interactive-input path, so read-only panes reject
+it and active input buffering stores the exact bytes under the existing 64 KiB
+cap. Private panes cannot run watches.
 Change Style maps to bounded screen-aware foreground, background and
 text-attribute overrides for visible matched cells. Show Alert maps to a local
 bounded queue of user-authored messages. Live-pane alerts close on privacy or
