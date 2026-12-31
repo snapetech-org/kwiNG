@@ -1062,7 +1062,7 @@ mod tests {
     }
 
     #[test]
-    fn remote_file_action_requires_an_active_native_ssh_session() {
+    fn remote_file_action_requires_an_active_session_with_file_support() {
         let unavailable = search_with_context("remote file browser", ActionContext::default())
             .into_iter()
             .next()
@@ -1084,6 +1084,12 @@ mod tests {
             ..ActionContext::default()
         };
         assert!(!search_with_context("remote file browser", gateway)[0].enabled);
+
+        let gateway_with_remote_files = ActionContext {
+            remote_files_supported: true,
+            ..gateway
+        };
+        assert!(search_with_context("remote file browser", gateway_with_remote_files)[0].enabled);
     }
 
     #[test]
