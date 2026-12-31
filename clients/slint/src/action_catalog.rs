@@ -156,6 +156,13 @@ const ACTIONS: &[ActionDefinition] = &[
         search_terms: "shell command prompt local",
     },
     ActionDefinition {
+        id: "session.attach-multiplexer",
+        label: "Attach to a local multiplexer session",
+        description: "Review and attach to an existing local tmux, Zellij, or GNU Screen session in a new private tab.",
+        shortcut: "",
+        search_terms: "tmux zellij screen multiplexer reattach persistent session resume",
+    },
+    ActionDefinition {
         id: "session.connect-ssh",
         label: "Connect to an SSH host",
         description: "Open the pinned-host SSH connection form.",
@@ -369,6 +376,7 @@ struct ActionContext {
     search_query_empty: bool,
     connecting: bool,
     local_supported: bool,
+    local_multiplexer_supported: bool,
     elevation_supported: bool,
     ssh_supported: bool,
     gateway_supported: bool,
@@ -401,6 +409,7 @@ impl ActionContext {
             connecting: window.get_connecting(),
             elevation_supported: window.get_elevation_supported(),
             local_supported: window.get_local_supported(),
+            local_multiplexer_supported: window.get_local_multiplexer_supported(),
             ssh_supported: window.get_ssh_supported(),
             gateway_supported: window.get_gateway_supported(),
             remote_files_supported: window.get_remote_files_supported(),
@@ -524,6 +533,16 @@ impl ActionContext {
                     "Wait for the current connection attempt to finish."
                 } else if self.session_active {
                     "Disconnect the current session before opening a local shell."
+                } else {
+                    ""
+                },
+            ),
+            "session.attach-multiplexer" => (
+                self.local_multiplexer_supported && !self.connecting,
+                if !self.local_multiplexer_supported {
+                    "Local multiplexer attachment is unavailable on this platform."
+                } else if self.connecting {
+                    "Wait for the current connection attempt to finish."
                 } else {
                     ""
                 },
@@ -785,6 +804,11 @@ mod tests {
             search_with_context("named settings profile", ActionContext::default());
         assert_eq!(named_settings.len(), 1);
         assert_eq!(named_settings[0].id.as_str(), "appearance.settings");
+
+        let mux = search_with_context("reattach persistent tmux", ActionContext::default());
+        assert_eq!(mux.len(), 1);
+        assert_eq!(mux[0].id.as_str(), "session.attach-multiplexer");
+        assert!(!mux[0].enabled);
     }
 
     #[test]
@@ -843,6 +867,33 @@ mod tests {
         .expect("local shell action");
         assert!(local.enabled);
         assert_eq!(local.unavailable_reason.as_str(), "");
+
+        let mux = search_with_context("attach to local multiplexer", context)
+            .into_iter()
+            .next()
+            .expect("multiplexer attach action");
+        assert!(!mux.enabled);
+        assert_eq!(
+            mux.unavailable_reason.as_str(),
+            "Local multiplexer attachment is unavailable on this platform."
+        );
+        let available_mux = search_with_context(
+            "attach to local multiplexer",
+            ActionContext {
+                local_multiplexer_supported: true,
+                ..context
+            },
+        );
+        assert!(available_mux[0].enabled);
+        let busy_mux = search_with_context(
+            "attach to local multiplexer",
+            ActionContext {
+                local_multiplexer_supported: true,
+                connecting: true,
+                ..context
+            },
+        );
+        assert!(!busy_mux[0].enabled);
     }
 
     #[test]

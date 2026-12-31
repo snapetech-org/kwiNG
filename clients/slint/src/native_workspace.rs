@@ -739,6 +739,11 @@ fn run_with_layout(
     window: &MainWindow,
     restore_layout: Option<workspace_sets::WindowLayout>,
 ) -> anyhow::Result<slint::Timer> {
+    #[cfg(all(
+        unix,
+        not(any(target_arch = "wasm32", target_os = "android", target_os = "ios"))
+    ))]
+    use crate::session::spawn_local_multiplexer;
     #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
     use crate::session::spawn_local_shell;
     use crate::session::{AuthenticationMethod, spawn_ssh_session};
@@ -2606,6 +2611,14 @@ fn run_with_layout(
     #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
     {
         window.set_local_supported(true);
+        window.set_local_multiplexer_supported(cfg!(all(
+            unix,
+            not(any(
+                target_arch = "wasm32",
+                target_os = "android",
+                target_os = "ios"
+            ))
+        )));
         let local_pending = Rc::clone(&pending);
         let local_workspace = Rc::clone(&workspace);
         let local_window = window.as_weak();
@@ -2635,6 +2648,65 @@ fn run_with_layout(
                     window.set_input_error(format!("Could not start local shell: {error}").into())
                 }
             }
+        });
+    }
+
+    #[cfg(all(
+        unix,
+        not(any(target_arch = "wasm32", target_os = "android", target_os = "ios"))
+    ))]
+    {
+        window.on_local_multiplexer_preview(|provider, name| {
+            crate::session::local_multiplexer_command(provider.as_str(), name.as_str())
+                .map(|argv| argv.join(" "))
+                .unwrap_or_default()
+                .into()
+        });
+        let attach_workspace = Rc::clone(&workspace);
+        let attach_window = window.as_weak();
+        window.on_attach_local_multiplexer(move |provider, name, reviewed| {
+            let Some(window) = attach_window.upgrade() else {
+                return;
+            };
+            if window.get_connecting() {
+                return;
+            }
+            let (rows, columns) = terminal_grid(&window);
+            let transport = match spawn_local_multiplexer(
+                rows,
+                columns,
+                provider.as_str(),
+                name.as_str(),
+                reviewed.as_str(),
+            ) {
+                Ok(transport) => transport,
+                Err(error) => {
+                    window.set_status(
+                        format!("Could not attach to the local multiplexer: {error}").into(),
+                    );
+                    return;
+                }
+            };
+            let title = format!("{} · {}", provider.as_str(), name.as_str());
+            let mut workspace = attach_workspace.borrow_mut();
+            workspace.create_tab(title, Some(transport), (rows, columns));
+            workspace.active_mut().private_session = true;
+            let active = workspace.active();
+            window.set_session_title(active.title.clone().into());
+            window.set_session_active(true);
+            window.set_history_offset(0);
+            window.set_search_query("".into());
+            window.invoke_dismiss_review();
+            if let Err(error) = update_terminal_view(&window, &mut workspace.active_mut().terminal)
+            {
+                window.set_status(format!("Terminal render failed: {error}").into());
+            }
+            crate::set_active_session_privacy(&window, true);
+            refresh_tabs(&window, &mut workspace);
+            window.set_status(
+                "Attached to the local multiplexer. The new terminal tab is private.".into(),
+            );
+            save_recovery_snapshot();
         });
     }
 

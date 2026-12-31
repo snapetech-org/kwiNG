@@ -1409,6 +1409,7 @@ fn install_action_callbacks(window: &MainWindow) {
             }
             "terminal.shortcut-mode" => window.invoke_toggle_app_shortcuts(),
             "session.local" => window.invoke_open_local(),
+            "session.attach-multiplexer" => window.invoke_review_local_multiplexer(),
             "session.connect-ssh" => window.invoke_open_panel(),
             "files.remote-browse" => window.invoke_open_remote_files(),
             "session.disconnect" => {

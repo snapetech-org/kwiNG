@@ -524,6 +524,109 @@ pub fn spawn_local_shell(rows: u16, columns: u16) -> Result<Box<dyn SessionTrans
     unix,
     not(any(target_arch = "wasm32", target_os = "android", target_os = "ios"))
 ))]
+pub fn local_multiplexer_command(provider: &str, name: &str) -> Option<Vec<String>> {
+    let mut characters = name.chars();
+    let first = characters.next()?;
+    if name.len() > 128
+        || !first.is_ascii_alphanumeric()
+        || !characters.all(|character| {
+            character.is_ascii_alphanumeric() || matches!(character, '.' | '_' | '-')
+        })
+    {
+        return None;
+    }
+
+    let argv = match provider {
+        "tmux" => vec!["tmux", "attach-session", "-t", name],
+        "zellij" => vec!["zellij", "attach", name],
+        "screen" => vec!["screen", "-r", name],
+        _ => return None,
+    };
+    Some(argv.into_iter().map(str::to_owned).collect())
+}
+
+#[cfg(all(
+    unix,
+    not(any(target_arch = "wasm32", target_os = "android", target_os = "ios"))
+))]
+pub fn spawn_local_multiplexer(
+    rows: u16,
+    columns: u16,
+    provider: &str,
+    name: &str,
+    reviewed: &str,
+) -> Result<Box<dyn SessionTransport>> {
+    let argv = local_multiplexer_command(provider, name)
+        .ok_or_else(|| anyhow::anyhow!("Review a supported multiplexer and session name."))?;
+    anyhow::ensure!(
+        argv.join(" ") == reviewed,
+        "The multiplexer request changed. Review it again."
+    );
+    Ok(Box::new(LocalPtyTransport::spawn_with(
+        rows,
+        columns,
+        Some(&argv),
+    )?))
+}
+
+#[cfg(all(
+    test,
+    unix,
+    not(any(target_arch = "wasm32", target_os = "android", target_os = "ios"))
+))]
+mod local_multiplexer_tests {
+    use super::{local_multiplexer_command, spawn_local_multiplexer};
+
+    #[test]
+    fn multiplexer_attach_commands_are_fixed_and_keep_the_session_as_one_argument() {
+        assert_eq!(
+            local_multiplexer_command("tmux", "build-42.prod"),
+            Some(vec![
+                "tmux".into(),
+                "attach-session".into(),
+                "-t".into(),
+                "build-42.prod".into(),
+            ])
+        );
+        assert_eq!(
+            local_multiplexer_command("zellij", "build-42.prod"),
+            Some(vec![
+                "zellij".into(),
+                "attach".into(),
+                "build-42.prod".into()
+            ])
+        );
+        assert_eq!(
+            local_multiplexer_command("screen", "1234.pts-2.host"),
+            Some(vec!["screen".into(), "-r".into(), "1234.pts-2.host".into()])
+        );
+    }
+
+    #[test]
+    fn multiplexer_attach_rejects_unsupported_providers_and_ambiguous_names() {
+        for provider in ["", "bash", "TMUX"] {
+            assert_eq!(local_multiplexer_command(provider, "safe"), None);
+        }
+        for name in ["", "-option", "two words", "bad;name", "line\nbreak"] {
+            assert_eq!(local_multiplexer_command("tmux", name), None);
+        }
+        assert_eq!(local_multiplexer_command("tmux", &"a".repeat(129)), None);
+    }
+
+    #[test]
+    fn multiplexer_attach_requires_the_exact_reviewed_command() {
+        assert!(
+            spawn_local_multiplexer(24, 80, "tmux", "safe", "tmux attach-session -t changed")
+                .is_err()
+        );
+        assert!(spawn_local_multiplexer(24, 80, "unsupported", "safe", "anything").is_err());
+    }
+}
+
+#[cfg(all(
+    unix,
+    not(any(target_arch = "wasm32", target_os = "android", target_os = "ios"))
+))]
 pub(crate) fn spawn_elevation(
     rows: u16,
     columns: u16,

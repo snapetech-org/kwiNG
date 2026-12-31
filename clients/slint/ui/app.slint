@@ -604,6 +604,22 @@ export component MainWindow inherits Window {
     private property <int> elevation-origin: 0;
     pure callback elevation-preview(string, string, string) -> string;
     callback open-elevation(string, string, string, int, string, bool);
+    in property <bool> local-multiplexer-supported: false;
+    private property <bool> local-multiplexer-visible: false;
+    pure callback local-multiplexer-preview(string, string) -> string;
+    callback attach-local-multiplexer(string, string, string);
+    public function review-local-multiplexer() {
+        if (!root.local-multiplexer-supported || root.connecting || root.local-multiplexer-visible) { return; }
+        multiplexer-provider.current-index = 0;
+        multiplexer-session.text = "";
+        root.local-multiplexer-visible = true;
+        multiplexer-session.focus();
+    }
+    public function dismiss-local-multiplexer() {
+        root.local-multiplexer-visible = false;
+        multiplexer-session.text = "";
+        terminal-area.focus();
+    }
     public function review-elevation(mode: int) {
         if (!root.elevation-supported || root.connecting) { return; }
         root.elevation-origin = root.active-workspace-tab-id;
@@ -1185,7 +1201,7 @@ export component MainWindow inherits Window {
     callback cancel-ssh-authentication();
     callback disconnect-session();
     out property <bool> disconnect-review: false;
-    private property <bool> modal-active: root.elevation-visible || root.settings-visible || root.action-palette-visible || root.command-draft-visible || root.connection-panel-visible || root.remote-files-visible || root.remote-files-delete-review-visible || root.remote-files-transfer-review-visible || root.remote-files-transfer-queue-visible || root.remote-files-transfer-queue-discard-review-visible || root.disconnect-review || root.close-tab-review-visible || root.window-close-review-visible || root.terminal-paste-review-visible || root.workspace-recovery-visible || root.review-visible || root.link-review-visible || root.authentication-prompt-visible;
+    private property <bool> modal-active: root.elevation-visible || root.local-multiplexer-visible || root.settings-visible || root.action-palette-visible || root.command-draft-visible || root.connection-panel-visible || root.remote-files-visible || root.remote-files-delete-review-visible || root.remote-files-transfer-review-visible || root.remote-files-transfer-queue-visible || root.remote-files-transfer-queue-discard-review-visible || root.disconnect-review || root.close-tab-review-visible || root.window-close-review-visible || root.terminal-paste-review-visible || root.workspace-recovery-visible || root.review-visible || root.link-review-visible || root.authentication-prompt-visible;
 
     changed command-draft-text => {
         if (root.command-draft-visible) { root.review-command-draft(); }
@@ -2421,6 +2437,72 @@ export component MainWindow inherits Window {
                         text: @tr("Close kwiNG");
                         accessible-id: "window-close-confirm";
                         clicked => { root.window-close-review-visible = false; root.confirm-window-close(); }
+                    }
+                }
+            }
+        }
+    }
+
+    FocusScope {
+        visible: root.local-multiplexer-visible;
+        enabled: root.local-multiplexer-visible;
+        key-pressed(event) => {
+            if (event.text == Key.Escape) { root.dismiss-local-multiplexer(); accept }
+            else { reject }
+        }
+        Rectangle { background: root.modal-scrim; TouchArea {} }
+        local-multiplexer-review := Rectangle {
+            width: min(520px, root.width - 24px);
+            height: min(390px, root.height - 24px);
+            x: (root.width - self.width) / 2;
+            y: (root.height - self.height) / 2;
+            background: root.raised-background;
+            border-color: root.border-color;
+            border-width: 1px;
+            border-radius: 9px;
+            accessible-role: region;
+            accessible-label: @tr("Review multiplexer reattachment");
+            private property <string> reviewed: root.local-multiplexer-visible
+                ? root.local-multiplexer-preview(multiplexer-provider.current-value, multiplexer-session.text) : "";
+            VerticalLayout {
+                padding: 18px;
+                spacing: 9px;
+                Text { text: @tr("Attach to a local multiplexer session"); color: root.primary-text; font-weight: 700; }
+                Text {
+                    text: @tr("The selected multiplexer must already have a running session on this computer.");
+                    wrap: word-wrap;
+                    color: root.secondary-text;
+                }
+                multiplexer-provider := ComboBox {
+                    model: ["tmux", "zellij", "screen"];
+                    accessible-label: @tr("Multiplexer");
+                }
+                multiplexer-session := LineEdit {
+                    placeholder-text: @tr("Session name");
+                    accessible-label: @tr("Existing multiplexer session name");
+                }
+                Text {
+                    text: local-multiplexer-review.reviewed.is-empty
+                        ? @tr("Use a session name with letters, numbers, dots, underscores or hyphens; maximum 128 characters.")
+                        : @tr("Reviewed command: {}", local-multiplexer-review.reviewed);
+                    wrap: char-wrap;
+                    color: root.warning-color;
+                }
+                Text {
+                    text: @tr("The new tab starts private. kwiNG cannot inspect commands or privilege changes inside an existing multiplexer session.");
+                    wrap: word-wrap;
+                    color: root.secondary-text;
+                }
+                HorizontalLayout {
+                    Button { text: @tr("Cancel"); accessible-id: "multiplexer-cancel"; clicked => { root.dismiss-local-multiplexer(); } }
+                    Button {
+                        text: @tr("Attach in a new private tab");
+                        accessible-id: "multiplexer-attach";
+                        enabled: !local-multiplexer-review.reviewed.is-empty && root.local-multiplexer-supported && !root.connecting;
+                        clicked => {
+                            root.attach-local-multiplexer(multiplexer-provider.current-value, multiplexer-session.text, local-multiplexer-review.reviewed);
+                            root.dismiss-local-multiplexer();
+                        }
                     }
                 }
             }
