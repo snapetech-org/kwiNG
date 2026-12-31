@@ -135,12 +135,18 @@ claim.
 
 ## Implementation slice: clipboard history
 
-iTerm2 documents an opt-in disk-backed list of recent copied and pasted text.
-kwiNG's first version is opt-in and per-window but stays in memory: it captures
-only explicit terminal copy and accepted-paste operations, retains at most 20
-entries capped at 32,768 characters each, and never polls the system clipboard.
-Opening a private pane clears the list and turns capture off. Selecting an entry
-uses kwiNG's existing read-only and multiline-paste policy.
+iTerm2 documents an opt-in disk-backed list of recent copied and pasted text,
+retaining the last 20 values and erasing saved information when the option is
+turned off. kwiNG now captures only explicit terminal copy and accepted-paste
+operations, retains at most 20 entries capped at 32,768 characters each, and
+never polls the system clipboard. Collection is enabled per window; the
+in-memory list is shared across kwiNG windows in the process. A separate,
+off-by-default setting keeps that bounded list in the local settings file
+across restarts. Turning persistence off erases the saved entries, and Clear
+History erases both the saved and in-memory list. Opening a private pane clears
+history and stops collection in that window. Selecting an entry uses kwiNG's
+existing read-only and multiline-paste policy. Shell-integrated command,
+directory and host history remain outside this feature.
 
 ## Implementation slice: duplicate pane
 

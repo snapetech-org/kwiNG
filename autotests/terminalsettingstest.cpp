@@ -38,6 +38,7 @@ private Q_SLOTS:
     void attentionNotificationFiltersPersist();
     void palettePinsPersistAndValidate();
     void quickSelectAlphabetPersistsAndValidates();
+    void persistentClipboardHistoryIsOptInBoundedAndErased();
     void sixelScrollsRightPersistsAndTracksDefaults();
 };
 
@@ -265,6 +266,38 @@ void TerminalSettingsTest::quickSelectAlphabetPersistsAndValidates()
     QVERIFY(reopened.canResetAppearance());
     reopened.resetAppearanceDefaults();
     QCOMPARE(reopened.quickSelectAlphabet(), QStringLiteral("ASDFGHJKLQWERTYUIOPZXCVBNM"));
+}
+
+void TerminalSettingsTest::persistentClipboardHistoryIsOptInBoundedAndErased()
+{
+    TerminalSettings settings;
+    QVERIFY(!settings.persistClipboardHistory());
+    settings.rememberClipboardHistory(QStringLiteral("memory only"));
+    QCOMPARE(settings.clipboardHistory(), QStringList{QStringLiteral("memory only")});
+    TerminalSettings memoryOnly;
+    QVERIFY(memoryOnly.clipboardHistory().isEmpty());
+
+    settings.setPersistClipboardHistory(true);
+    QVERIFY(settings.saveChanges());
+    for (int index = 0; index < 21; ++index) {
+        settings.rememberClipboardHistory(QStringLiteral("entry-%1").arg(index));
+    }
+    QCOMPARE(settings.clipboardHistory().size(), 20);
+    settings.rememberClipboardHistory(QStringLiteral("entry-5"));
+    QCOMPARE(settings.clipboardHistory().first(), QStringLiteral("entry-5"));
+    QCOMPARE(settings.clipboardHistory().size(), 20);
+    settings.rememberClipboardHistory(QString(32769, QLatin1Char('x')));
+    QCOMPARE(settings.clipboardHistory().size(), 20);
+
+    TerminalSettings restored;
+    QCOMPARE(restored.clipboardHistory(), settings.clipboardHistory());
+    restored.setPersistClipboardHistory(false);
+    QVERIFY(restored.saveChanges());
+    TerminalSettings erased;
+    QVERIFY(erased.clipboardHistory().isEmpty());
+
+    restored.clearClipboardHistory();
+    QVERIFY(restored.clipboardHistory().isEmpty());
 }
 
 void TerminalSettingsTest::sixelScrollsRightPersistsAndTracksDefaults()

@@ -112,6 +112,7 @@ TerminalSettings::TerminalSettings(QObject *parent)
                                 &TerminalPreferences::confirmCloseRunningChanged,
                                 &TerminalPreferences::confirmMultilinePasteChanged,
                                 &TerminalPreferences::copyOnSelectChanged,
+                                &TerminalPreferences::persistClipboardHistoryChanged,
                                 &TerminalPreferences::visualBellChanged,
                                 &TerminalPreferences::notifyOnBellChanged,
                                 &TerminalPreferences::notifyOnActivityChanged,
@@ -139,10 +140,23 @@ TerminalSettings::TerminalSettings(QObject *parent)
     connect(this, &TerminalPreferences::lightColorSchemeChanged, this, &TerminalSettings::activeColorSchemeChanged);
     connect(this, &TerminalPreferences::darkColorSchemeChanged, this, &TerminalSettings::activeColorSchemeChanged);
     connect(qGuiApp->styleHints(), &QStyleHints::colorSchemeChanged, this, &TerminalSettings::activeColorSchemeChanged);
+    connect(this, &TerminalPreferences::persistClipboardHistoryChanged, this, [this] {
+        if (persistClipboardHistory()) {
+            readClipboardHistoryFromDisk();
+            writeClipboardHistoryToDisk();
+        } else {
+            eraseClipboardHistoryFromDisk();
+        }
+    });
 
     read();
     readPalettePins();
     readRecentColorSchemes();
+    if (persistClipboardHistory()) {
+        readClipboardHistoryFromDisk();
+    } else {
+        eraseClipboardHistoryFromDisk();
+    }
     m_watcher = KConfigWatcher::create(sharedConfig());
     connect(m_watcher.data(), &KConfigWatcher::configChanged, this, [this] {
         read();
@@ -155,6 +169,8 @@ TerminalSettings::TerminalSettings(QObject *parent)
 namespace {
 constexpr qsizetype MaxPalettePins = 32;
 constexpr qsizetype MaxRecentColorSchemes = 8;
+constexpr qsizetype MaxClipboardHistoryEntries = 20;
+constexpr qsizetype MaxClipboardHistoryCharacters = 32768;
 bool validPaletteId(const QString &id)
 {
     // Persist identities only: built-in action object names and stable
@@ -188,6 +204,66 @@ void TerminalSettings::readRecentColorSchemes()
     if (recent == m_recentColorSchemes) return;
     m_recentColorSchemes = recent;
     Q_EMIT recentColorSchemesChanged();
+}
+
+void TerminalSettings::readClipboardHistoryFromDisk()
+{
+    const KConfigGroup group(sharedConfig(), QStringLiteral("ClipboardHistory"));
+    QStringList history;
+    for (const auto &entry : m_clipboardHistory) {
+        if (history.size() >= MaxClipboardHistoryEntries) break;
+        if (!entry.isEmpty() && entry.size() <= MaxClipboardHistoryCharacters && !history.contains(entry)) {
+            history.append(entry);
+        }
+    }
+    for (const auto &entry : group.readEntry("Entries", QStringList{})) {
+        if (history.size() >= MaxClipboardHistoryEntries) break;
+        if (!entry.isEmpty() && entry.size() <= MaxClipboardHistoryCharacters && !history.contains(entry)) {
+            history.append(entry);
+        }
+    }
+    if (history == m_clipboardHistory) return;
+    m_clipboardHistory = history;
+    Q_EMIT clipboardHistoryChanged();
+}
+
+void TerminalSettings::writeClipboardHistoryToDisk()
+{
+    if (!persistClipboardHistory()) return;
+    KConfigGroup group(sharedConfig(), QStringLiteral("ClipboardHistory"));
+    if (group.isEntryImmutable(QStringLiteral("Entries"))) return;
+    group.writeEntry("Entries", m_clipboardHistory, KConfig::Persistent | KConfig::Notify);
+    syncConfig(*sharedConfig());
+}
+
+void TerminalSettings::eraseClipboardHistoryFromDisk()
+{
+    KConfigGroup group(sharedConfig(), QStringLiteral("ClipboardHistory"));
+    if (!group.hasKey(QStringLiteral("Entries")) || group.isEntryImmutable(QStringLiteral("Entries"))) return;
+    group.deleteEntry(QStringLiteral("Entries"));
+    syncConfig(*sharedConfig());
+}
+
+void TerminalSettings::rememberClipboardHistory(const QString &text)
+{
+    if (text.isEmpty() || text.size() > MaxClipboardHistoryCharacters) return;
+    auto history = m_clipboardHistory;
+    history.removeAll(text);
+    history.prepend(text);
+    while (history.size() > MaxClipboardHistoryEntries) history.removeLast();
+    if (history == m_clipboardHistory) return;
+    m_clipboardHistory = history;
+    Q_EMIT clipboardHistoryChanged();
+    writeClipboardHistoryToDisk();
+}
+
+void TerminalSettings::clearClipboardHistory()
+{
+    if (!m_clipboardHistory.isEmpty()) {
+        m_clipboardHistory.clear();
+        Q_EMIT clipboardHistoryChanged();
+    }
+    eraseClipboardHistoryFromDisk();
 }
 
 bool TerminalSettings::rememberColorScheme(const QString &id)

@@ -538,22 +538,17 @@ Kirigami.AbstractApplicationWindow {
         dialog.close();
     }
 
-    property var clipboardHistory: []
     property bool clipboardHistoryEnabled: false
 
     function rememberClipboardHistory(text: string): void {
         if (!clipboardHistoryEnabled || !root.currentSession || root.currentSession.privilegeBoundary || root.currentSession.privatePane || text.length === 0 || text.length > 32768)
             return;
 
-        const entries = root.clipboardHistory.filter(entry => entry !== text);
-        entries.unshift(text);
-        while (entries.length > 20)
-            entries.pop();
-        root.clipboardHistory = entries;
+        root.appSettings.rememberClipboardHistory(text);
     }
 
     function clearClipboardHistory(stopRemembering: bool): void {
-        root.clipboardHistory = [];
+        root.appSettings.clearClipboardHistory();
         if (stopRemembering)
             root.clipboardHistoryEnabled = false;
         const dialog = clipboardHistoryLoader.dialog as ClipboardHistoryDialog;
@@ -572,7 +567,7 @@ Kirigami.AbstractApplicationWindow {
         const dialog = clipboardHistoryLoader.load() as ClipboardHistoryDialog;
         dialog.targetSession = root.currentSession;
         dialog.reviewedContext = root.currentSession.contextRevision;
-        dialog.entries = root.clipboardHistory.slice();
+        dialog.entries = root.appSettings.clipboardHistory.slice();
         dialog.open();
     }
 
@@ -606,7 +601,7 @@ Kirigami.AbstractApplicationWindow {
     function actionKeywords(action): string {
         if (action === root.windowActions?.focusModeAction) return KI18n.i18nc("@info:keywords", "focus zen hide chrome titlebar tabs distraction minimal view");
         if (action === root.windowActions?.quickSelectAction || action === root.windowActions?.quickSelectWordsAction) return KI18n.i18nc("@info:keywords", "quick select hint regex custom pattern word path file line URL address IP hash commit copy visible output");
-        if (action === root.windowActions?.pasteHistoryAction) return KI18n.i18nc("@info:keywords", "paste history clipboard recent copy paste command local memory");
+        if (action === root.windowActions?.pasteHistoryAction) return KI18n.i18nc("@info:keywords", "paste history clipboard recent copy paste command local memory disk persistent erase private");
         if (action === root.windowActions?.defaultFontSizeAction || action === root.windowActions?.saveFontSizeAction || action === root.windowActions?.resetZoomAction)
             return KI18n.i18nc("@info:keywords", "appearance terminal text font size points zoom default new windows tabs panes");
         if (action === root.windowActions?.settingsAction) return KI18n.i18nc("@info:keywords", "preferences appearance behavior default window size rows columns grid font");
@@ -812,7 +807,7 @@ Kirigami.AbstractApplicationWindow {
             [root.windowActions?.attentionHistoryAction, KI18n.i18nc("@info", "Review recent terminal bells, activity, silence, output watch matches, process exits, and shell command completion or failure. The per-window history stores event kind and time only, never terminal output, command text or notification bodies. Show an open pane or dismiss individual events."), "workspace-tools.md#attention-history"],
             [root.windowActions?.quickSelectAction, KI18n.i18nc("@info", "Find visible web addresses, paths, file-and-line locations, IPv4 addresses, hexadecimal IDs or configured regular-expression matches. Select up to 64 targets, join them with line breaks, spaces, comma-space, no separator, JSON or an automatic separator based on target type, or choose one target by its 1-based screen-order position. Choose whether the result gets a trailing space. Copy or insert through the normal paste policy. Open a URL explicitly, or review a local file and editor before jumping to its line. SSH and container paths are not opened as local files."), "workspace-tools.md#output-local-files-and-portability"],
             [root.windowActions?.quickSelectWordsAction, KI18n.i18nc("@info", "Choose visible words or configured regular-expression matches. Filter the list or use keyboard labels; select up to 64 targets for an ordered copy or guarded batch insert, or use one screen-order index from that selection. Hint labels use the configurable alphabet from Appearance settings. A batch never sends Enter."), "workspace-tools.md#output-local-files-and-portability"],
-            [root.windowActions?.pasteHistoryAction, KI18n.i18nc("@info", "Opt in to a per-window in-memory history of text copied from or pasted into this terminal. It keeps at most 20 bounded entries, never watches unrelated clipboard changes, and clears when a private pane is entered."), "workspace-tools.md#output-local-files-and-portability"],
+            [root.windowActions?.pasteHistoryAction, KI18n.i18nc("@info", "Opt in to remembering explicit copies and accepted pastes from this window. Keep up to 20 bounded entries in memory or optionally on this device across restarts. Persistence is disabled by default and turning it off erases the saved list; private panes clear history."), "workspace-tools.md#output-local-files-and-portability"],
             [root.windowActions?.saveOutputAction, KI18n.i18nc("@info", "Save complete retained text or choose structured JSON Lines with an export-time timestamp and ordered text chunks. Select text and use Save Selected Text As to export only that reviewed selection. Times are export times, not historical command times. Use Print Selected Text for a native print review of the non-private selection."), "workspace-tools.md#output-local-files-and-portability"],
             [root.windowActions?.recordingsAction, KI18n.i18nc("@info", "Explicitly start recording incoming output only. Pause or stop at any time. Review styled graphical playback or accessible text in a standalone viewer with adjustable speed and no attached PTY. Separately start a timestamped log to preserve UTC receipt times and new incoming bytes for JSON Lines export. Select up to eight segments for bounded rotation and export the listed consecutive saved segments together. Output may contain secrets, so recordings stay local."), "workspace-tools.md#output-local-files-and-portability"],
             [root.windowActions?.paneMarksAction, KI18n.i18nc("@info", "Mark the selected text's starting row or the viewport's top row, name it and add a note. Positions can expire. A process-exit watch retains the pane on a matching result; it is not a per-command watch."), "workspace-tools.md#output-local-files-and-portability"],
@@ -1172,6 +1167,16 @@ Kirigami.AbstractApplicationWindow {
         function onPasteAccepted(text: string): void {
             if (root.currentSession?.mayRememberPaste())
                 root.rememberClipboardHistory(text);
+        }
+    }
+
+    Connections {
+        target: root.appSettings
+
+        function onClipboardHistoryChanged(): void {
+            const dialog = clipboardHistoryLoader.dialog as ClipboardHistoryDialog;
+            if (dialog?.visible)
+                dialog.entries = root.appSettings.clipboardHistory.slice();
         }
     }
 
@@ -3565,9 +3570,22 @@ Kirigami.AbstractApplicationWindow {
         footer: RowLayout {
             Controls.CheckBox {
                 objectName: "rememberClipboardHistoryCheckBox"
-                text: KI18n.i18nc("@option:check", "Remember in this window")
+                text: KI18n.i18nc("@option:check", "Remember copies and pastes here")
                 checked: root.clipboardHistoryEnabled
                 onToggled: root.clipboardHistoryEnabled = checked
+            }
+
+            Controls.CheckBox {
+                objectName: "persistClipboardHistoryCheckBox"
+                text: KI18n.i18nc("@option:check", "Keep on this device after restart")
+                enabled: !root.appSettings.isPersistClipboardHistoryImmutable
+                checked: root.appSettings.persistClipboardHistory
+                Accessible.description: KI18n.i18nc("@info:accessibility", "Stores up to 20 copied or pasted values in the local kwiNG settings file. Turning this off removes saved history.")
+                onToggled: {
+                    root.appSettings.persistClipboardHistory = checked;
+                    if (!root.appSettings.saveChanges())
+                        root.showPassiveNotification(KI18n.i18nc("@info", "Clipboard history settings could not be saved."));
+                }
             }
 
             Item { Layout.fillWidth: true }
@@ -3578,7 +3596,7 @@ Kirigami.AbstractApplicationWindow {
                 icon.name: "edit-clear-history"
                 enabled: clipboardHistoryDialog.entries.length > 0
                 onClicked: {
-                    root.clipboardHistory = [];
+                    root.appSettings.clearClipboardHistory();
                     clipboardHistoryDialog.entries = [];
                     clipboardHistoryDialog.text = "";
                 }
