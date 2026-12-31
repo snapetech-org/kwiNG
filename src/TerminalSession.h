@@ -95,6 +95,7 @@ class TerminalSession final : public Session
     Q_PROPERTY(QString reconnectStatus READ reconnectStatus NOTIFY reconnectChanged)
     Q_PROPERTY(bool programMarksEnabled READ programMarksEnabled WRITE setProgramMarksEnabled NOTIFY marksChanged)
     Q_PROPERTY(QVariantList capturedOutput READ capturedOutput NOTIFY capturedOutputChanged)
+    Q_PROPERTY(QVariantList outputWatchHighlightRules READ outputWatchHighlightRules NOTIFY outputRulesChanged)
     Q_PROPERTY(bool recording READ recording NOTIFY recordingChanged)
     Q_PROPERTY(bool recordingPaused READ recordingPaused NOTIFY recordingChanged)
     Q_PROPERTY(QString recordingStatus READ recordingStatus NOTIFY recordingChanged)
@@ -132,6 +133,7 @@ public:
     [[nodiscard]] int exitWatch() const { return m_exitWatch; }
     void setExitWatch(int mode);
     Q_INVOKABLE QVariantList outputRules() const;
+    [[nodiscard]] QVariantList outputWatchHighlightRules() const;
     Q_INVOKABLE QVariantList outputWatchRecipes() const;
     Q_INVOKABLE bool saveOutputWatchRecipe(const QString &name, const QString &phrase, bool repeat, const QString &revision);
     Q_INVOKABLE bool saveRegexWatchRecipe(const QString &name, const QString &pattern, bool repeat, bool instant, const QString &revision);
@@ -158,11 +160,14 @@ public:
     Q_INVOKABLE bool addRegexOutputRule(const QString &name, const QString &pattern, bool repeat, bool instant);
     Q_INVOKABLE bool addRegexOutputRuleWithJobFilter(const QString &name, const QString &pattern, bool repeat,
         bool instant, const QString &jobFilter, bool captureOutput = false, bool markOnMatch = false,
-        const QString &sendTextTemplate = {});
+        const QString &sendTextTemplate = {}, const QString &highlightMode = {},
+        const QString &highlightForegroundColor = {}, const QString &highlightBackgroundColor = {});
     Q_INVOKABLE bool validEventOutputFilter(const QString &eventType, const QString &filter) const;
     Q_INVOKABLE bool validOutputWatchJobFilter(const QString &filter) const;
     Q_INVOKABLE bool validOutputWatchNotificationTemplate(const QString &text) const;
     Q_INVOKABLE bool validOutputWatchSendTextTemplate(const QString &text) const;
+    Q_INVOKABLE bool validOutputWatchHighlightMode(const QString &mode) const;
+    Q_INVOKABLE bool validOutputWatchHighlightColor(const QString &color) const;
     Q_INVOKABLE bool testEventOutputRule(const QString &eventType, const QString &filter, const QString &sample) const;
     Q_INVOKABLE bool addEventOutputRule(const QString &name, const QString &eventType, const QString &filter, bool repeat);
     Q_INVOKABLE bool addEventOutputRuleWithJobFilter(const QString &name, const QString &eventType,
@@ -170,7 +175,8 @@ public:
         bool markOnMatch = false, const QString &sendTextTemplate = {});
     Q_INVOKABLE bool saveRegexWatchRecipeWithJobFilter(const QString &name, const QString &pattern, bool repeat,
         bool instant, const QString &revision, const QString &jobFilter, bool captureOutput = false,
-        bool markOnMatch = false, const QString &sendTextTemplate = {});
+        bool markOnMatch = false, const QString &sendTextTemplate = {}, const QString &highlightMode = {},
+        const QString &highlightForegroundColor = {}, const QString &highlightBackgroundColor = {});
     bool programMarksEnabled() const {return m_programMarksEnabled;}
     void setProgramMarksEnabled(bool enabled);
     Q_INVOKABLE QVariantList marks() const;
@@ -367,12 +373,16 @@ private:
         QStringList lastCaptures;
         bool markOnMatch{};
         bool captureOutput{};
+        QString highlightMode;
+        QString highlightForegroundColor;
+        QString highlightBackgroundColor;
         QList<qint64> starts{}, ends{};
         bool repeat{};
         bool regex{};
         bool event{};
         bool instant{};
         bool instantMatched{};
+        bool highlightActivated{};
         bool armed{true};
         quint64 alerts{};
         quint64 skipped{};

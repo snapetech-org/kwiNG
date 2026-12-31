@@ -631,6 +631,7 @@ public:
         QRectF backgroundBounds;
         QVector<Cell> cells;
         QRegion searchMatches;
+        QList<TerminalNode::Options::OutputWatchHighlight> outputWatchHighlights;
         QRegion hoveredLink;
         std::array<quint64, 2> identity{};
         quint64 version{0};
@@ -845,6 +846,25 @@ public:
             for (int column{link.left()}; column <= link.right(); ++column) {
                 auto &cell = cells[column];
                 cell.underline = cell.underline == 1 || (!cell.underline && (cell.flags & Underline)) ? 2 : 1;
+            }
+        }
+
+        for (const auto &highlight : row.outputWatchHighlights) {
+            const QColor foreground{highlight.foreground.isValid() ? highlight.foreground : options.outputWatchHighlightForeground};
+            const QColor accent{highlight.background.isValid() ? highlight.background
+                : highlight.foreground.isValid() ? highlight.foreground : options.outputWatchHighlightAccent};
+            const bool applyBackground{highlight.background.isValid() || !highlight.foreground.isValid()};
+            const QColor background{highlight.background.isValid() ? highlight.background : options.outputWatchHighlightBackground};
+            for (const QRect &match : highlight.cells) {
+                for (int column{match.left()}; column <= match.right(); ++column) {
+                    auto &cell = cells[column];
+                    cell.foreground = foreground.rgb();
+                    if(applyBackground){
+                        cell.background = background.rgb();
+                        cell.defaultBackground = false;
+                    }
+                    cell.underlineColor = accent.rgb();
+                }
             }
         }
 
@@ -1225,7 +1245,10 @@ void TerminalNode::prepare(const Frame &frame, const Options &options)
         || frame.selectionForeground != d->frame.selectionForeground || frame.selectionBackground != d->frame.selectionBackground
         || options.backgroundOpacity != d->options.backgroundOpacity || options.backgroundImageVisible != d->options.backgroundImageVisible
         || options.searchForeground != d->options.searchForeground
-        || options.searchBackground != d->options.searchBackground;
+        || options.searchBackground != d->options.searchBackground
+        || options.outputWatchHighlightForeground != d->options.outputWatchHighlightForeground
+        || options.outputWatchHighlightBackground != d->options.outputWatchHighlightBackground
+        || options.outputWatchHighlightAccent != d->options.outputWatchHighlightAccent;
     const bool cursorChanged = frame.cursor != d->frame.cursor || frame.cursorStyle != d->frame.cursorStyle || frame.cursorVisible != d->frame.cursorVisible
         || frame.cursorBlinking != d->frame.cursorBlinking || frame.cursorWideTail != d->frame.cursorWideTail
         || frame.cursorHeight != d->frame.cursorHeight || options.cursorShapeOverrideWhenUnfocused != d->options.cursorShapeOverrideWhenUnfocused
@@ -1393,6 +1416,11 @@ void TerminalNode::prepare(const Frame &frame, const Options &options)
         const bool cursorRowChanged{row.cursorColumn != cursorColumn || (cursorChanged && cursorColumn >= 0)};
         const QRect rowRect{0, y, int(frame.rows[y].size()), 1};
         const QRegion matches{options.searchMatches.isEmpty() ? QRegion{} : options.searchMatches.intersected(rowRect).translated(0, -y)};
+        QList<TerminalNode::Options::OutputWatchHighlight> watchHighlights;
+        for(const auto &highlight:options.outputWatchHighlights){
+            const QRegion cells=highlight.cells.intersected(rowRect).translated(0,-y);
+            if(!cells.isEmpty())watchHighlights.append({cells,highlight.foreground,highlight.background});
+        }
         const QRegion link{options.hoveredLink.isEmpty() ? QRegion{} : options.hoveredLink.intersected(rowRect).translated(0, -y)};
 
         const QPointF position{options.contentRect.x(), options.contentRect.y() + y * d->metrics.cellSize.height()};
@@ -1403,9 +1431,11 @@ void TerminalNode::prepare(const Frame &frame, const Options &options)
         const bool backgroundChanged{row.backgroundBounds != backgroundBounds};
         row.backgroundBounds = backgroundBounds;
 
-        if (appearanceChanged || cursorRowChanged || (blinkChanged && row.blink) || row.searchMatches != matches || row.hoveredLink != link
+        if (appearanceChanged || cursorRowChanged || (blinkChanged && row.blink) || row.searchMatches != matches
+            || row.outputWatchHighlights != watchHighlights || row.hoveredLink != link
             || ((version != row.version || row.cells.isEmpty()) && row.cells != frame.rows[y])) {
             row.searchMatches = matches;
+            row.outputWatchHighlights = watchHighlights;
             row.hoveredLink = link;
             d->rebuildRow(row, frame.rows[y], cursorColumn);
             cursorContentChanged |= y == frame.cursor.y();

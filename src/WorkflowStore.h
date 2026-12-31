@@ -42,6 +42,8 @@ constexpr qsizetype MaxText = 16384;
 [[nodiscard]] bool validWatchJobFilter(const QString &filter);
 [[nodiscard]] bool validWatchNotificationTemplate(const QString &text);
 [[nodiscard]] bool validWatchSendTextTemplate(const QString &text);
+[[nodiscard]] bool validWatchHighlightMode(const QString &mode);
+[[nodiscard]] bool validWatchHighlightColor(const QString &color);
 [[nodiscard]] bool validEventWatch(const QString &eventType, const QString &filter);
 [[nodiscard]] bool validWatchConditions(const QStringList &phrases, const QString &mode);
 [[nodiscard]] bool saveComposedWatchRecipe(const QString &name, const QStringList &phrases, const QString &mode, bool repeat, const QString &revision, const QString &jobFilter = {});
@@ -61,7 +63,9 @@ constexpr qsizetype MaxText = 16384;
 [[nodiscard]] bool saveRegexWatchRecipe(const QString &name, const QString &pattern, bool repeat, bool instant,
                                         const QString &revision, const QString &jobFilter = {},
                                         bool captureOutput = false, bool markOnMatch = false,
-                                        const QString &sendTextTemplate = {});
+                                        const QString &sendTextTemplate = {}, const QString &highlightMode = {},
+                                        const QString &highlightForegroundColor = {},
+                                        const QString &highlightBackgroundColor = {});
 [[nodiscard]] bool saveEventWatchRecipe(const QString &name, const QString &eventType, const QString &filter,
                                         bool repeat, const QString &revision, const QString &jobFilter = {},
                                         const QString &notificationTemplate = {}, bool markOnMatch = false,

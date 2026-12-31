@@ -798,7 +798,7 @@ gates. The full expanded capability backlog is not a claim of complete parity.
 | K12/K22 | Exact indexed full-history literal/regex/word/case search and bounded marked-command ranges | Million-line multi-window responsiveness, native mixed-script/reflow qualification and latest revision CI |
 | K25 | Reviewed print, selected/retained structured and literal-redacted exports, and opt-in live UTC JSONL | Physical printer qualification, larger log rotation and richer formats |
 | K33 | Real tmux keyboard, SGR/UTF-8/classic mouse and copy-mode search/selection with reviewed paste-buffer copy | Older/newer tmux releases, graphics and other key protocols; native Attach compatibility path |
-| K41 | Reviewed compound literal/regex watches over incoming bytes, portable recipes, optional instant per-line regex matching, explicit local command/delay sequences, dependency order and recoverable compensation checkpoints; prompt, command start/completion, long-running command, session-end, idle-duration, activity-after-idle, bell, OSC 7 directory-change, terminal-notification, progress-transition, bounded custom OSC identifier, iTerm-style OSC 1337 custom escape identity/payload captures, exact case-insensitive foreground-job gates across literal, regex and event watches, local foreground-job start/end, OSC 1337 user-variable-change, and shell-reported host/user-change event watches; optional saved desktop-notification templates with bounded `{1}`–`{9}` substitutions for available event captures, including opt-in user-variable values; optional labeled scrollback marks on event and regex matches; optional bounded regex capture of sanitized stream lines with review and scrollback navigation; reviewed regex and event Send Text proposals with bounded match/event value expansion, explicit review and no automatic Enter; optional labeled marks on regex matches | Terminal-screen/cursor semantics; broader event sources and capture coverage; screen-aware highlighting; Run Command/Coprocess actions; scheduled/conditional orchestration, cross-device recovery and native accessibility qualification |
+| K41 | Reviewed compound literal/regex watches over incoming bytes, portable recipes, optional instant per-line regex matching, explicit local command/delay sequences, dependency order and recoverable compensation checkpoints; prompt, command start/completion, long-running command, session-end, idle-duration, activity-after-idle, bell, OSC 7 directory-change, terminal-notification, progress-transition, bounded custom OSC identifier, iTerm-style OSC 1337 custom escape identity/payload captures, exact case-insensitive foreground-job gates across literal, regex and event watches, local foreground-job start/end, OSC 1337 user-variable-change, and shell-reported host/user-change event watches; optional saved desktop-notification templates with bounded `{1}`–`{9}` substitutions for available event captures, including opt-in user-variable values; optional labeled scrollback marks on event and regex matches; optional bounded regex capture of sanitized stream lines with review and scrollback navigation; reviewed regex and event Send Text proposals with bounded match/event value expansion, explicit review and no automatic Enter; optional labeled marks on regex matches; optional regex Highlight Text/Line overlays computed from visible cell rows, including soft-wrapped logical lines, viewport scrolling and reflow | Terminal-screen/cursor semantics; broader event sources and capture coverage; Run Command/Coprocess actions; scheduled/conditional orchestration, cross-device recovery and native accessibility qualification |
 | K37/K49 | Native platform/provider code and automated tests | Physical serial, NVDA/VoiceOver/Orca, actual trusted installers and authorized relay deployment |
 
 Other capability backlog rows are not declared closed by this continuation.
@@ -1750,8 +1750,8 @@ The stream fixture checks the new mark event separately from unchanged VT bytes.
   the encoded value is discarded. Private mode clears watches and captures.
 - The focused event watch test, full `sessionmodeltest` suite and headless
   `windowmanagertest workflowDialogs` passed. Broader event sources and capture
-  coverage, screen-aware highlighting, Run Command/Coprocess actions,
-  scheduled actions and durable recovery remain open K41 work.
+  coverage, Run Command/Coprocess actions, scheduled actions and durable
+  recovery remain open K41 work.
   [iTerm2 trigger actions and captures](https://iterm2.com/documentation-triggers.html).
 
 
@@ -1768,14 +1768,37 @@ The stream fixture checks the new mark event separately from unchanged VT bytes.
   Captured lines never enter saved recipes, may contain commands or secrets,
   and clear with private mode or explicit clear.
 - ANSI control sequences are removed from stored display text. This action
-  captures the matched input stream line; terminal-screen reconstruction and
-  screen-aware Highlight Text/Line remain open parity gaps.
+  captures the matched input stream line. A later screen-aware Highlight
+  Text/Line slice computes overlays from the live visible grid.
 - The focused event watch and dialog tests passed. The full sessionmodeltest
   suite also passed after the saved recipe fixture was cleaned up; coverage
   includes captured-output navigation, retention after watch removal, shared
   capture/mark behavior, and a stand-alone regex mark action.
   [iTerm2 triggers and captured output](https://iterm2.com/documentation-triggers.html),
   [Captured Output behavior](https://iterm2.com/documentation-one-page.html).
+
+## December 30 continuation: screen-aware Highlight Text and Highlight Line
+
+- Regex recipes can opt into a screen highlight action. The action activates on
+  the watch's first match and compiles at most eight bounded regex rules into
+  the terminal view. It scans only the visible rendered cell grid, rather than
+  treating incoming bytes as cell positions. A pass scans at most 262,144 UTF-16
+  units across all rules and draws at most 512 match ranges per rule.
+- Highlight Text overlays exact matched cell spans. Highlight Line overlays the
+  whole visible logical line, joining soft-wrapped rows. Both follow scrolling,
+  live screen edits and resize/reflow; they add no captured text or persistence.
+  Disarming or removing a watch clears its overlay, and private mode revokes it.
+- Each watch can keep theme text/accent colors or independently choose custom
+  six-digit foreground and background colors. Both optional colors round-trip
+  through revision-checked recipes and travel with each match region so
+  simultaneous watches keep their own styles.
+- Headless `terminalsearchtest` covers exact text spans, whole-line bounds,
+  wrapped logical lines, scroll tracking and clear behavior. The full
+  `sessionmodeltest` and focused `windowmanagertest workflowDialogs` suites
+  passed with recipe persistence and dialog control coverage.
+  [iTerm2 trigger action semantics](https://iterm2.com/documentation-triggers.html),
+  [iTerm2 trigger color parameter format](https://iterm2.com/documentation-dynamic-profiles.html),
+  [Ghostty rendered terminal grid](https://lib.ghostty.org/vt/group__api__screen.html).
 
 ## December 30 continuation: reviewed regex and event Send Text proposals
 

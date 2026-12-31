@@ -133,6 +133,7 @@ private Q_SLOTS:
     void navigationSurvivesOutput();
     void implicitScrollingNavigatesBothDirections();
     void liveSearchUpdatesPreserveManualViewport();
+    void screenHighlightsFollowGridAndScroll();
     void reflowKeepsValidSelection();
     void prunedHistoryDropsOldMatches();
     void resetAndAlternateScreen();
@@ -331,6 +332,76 @@ void TerminalSearchTest::liveSearchUpdatesPreserveManualViewport()
     QCOMPARE(fixture.visibleText(), visible);
     QCOMPARE(fixture.viewportOffset(), offset);
     QCOMPARE(fixture.view.selectedText(), QStringLiteral("marker"));
+}
+
+// Trigger highlights are derived from the visible grid, preserve logical-line wrapping, and follow scrolling.
+void TerminalSearchTest::screenHighlightsFollowGridAndScroll()
+{
+    ViewportFixture fixture;
+    QVERIFY(fixture.prepare());
+    fixture.session.feed("prefix alert: missing symbol suffix\r\n");
+    const QVariantMap textRule{{QStringLiteral("pattern"),QStringLiteral("alert: missing")},
+        {QStringLiteral("mode"),QStringLiteral("text")},{QStringLiteral("foregroundColor"),QStringLiteral("#d02040")},
+        {QStringLiteral("backgroundColor"),QStringLiteral("#102030")}};
+    fixture.view.setOutputWatchHighlightRules({textRule});
+    QTRY_VERIFY(!fixture.view.outputWatchHighlightMatches().isEmpty());
+    QCOMPARE(fixture.view.outputWatchHighlightRules().first().toMap().value(QStringLiteral("foregroundColor")).toString(),QStringLiteral("#d02040"));
+    QCOMPARE(fixture.view.outputWatchHighlightRules().first().toMap().value(QStringLiteral("backgroundColor")).toString(),QStringLiteral("#102030"));
+
+    GhosttyQt::Frame frame;
+    QVERIFY(fixture.session.snapshot(frame));
+    int matchingRow=-1;
+    int alertColumn=-1;
+    int prefixColumn=-1;
+    for(int y=0;y<frame.rows.size();++y){
+        QString rowText;
+        for(const auto &cell:frame.rows.at(y))if(cell.width>0)rowText+=cell.text.isEmpty()?QStringLiteral(" "):cell.text;
+        if(!rowText.contains(QStringLiteral("prefix alert: missing")))continue;
+        matchingRow=y;
+        alertColumn=rowText.indexOf(QStringLiteral("alert:"));
+        prefixColumn=rowText.indexOf(QStringLiteral("prefix"));
+        break;
+    }
+    QVERIFY(matchingRow>=0);
+    QVERIFY(fixture.view.outputWatchHighlightMatches().contains(QPoint(alertColumn,matchingRow)));
+    QVERIFY(!fixture.view.outputWatchHighlightMatches().contains(QPoint(prefixColumn,matchingRow)));
+
+    const QVariantMap lineRule{{QStringLiteral("pattern"),QStringLiteral("alert: missing")},
+        {QStringLiteral("mode"),QStringLiteral("line")}};
+    fixture.view.setOutputWatchHighlightRules({lineRule});
+    QTRY_VERIFY(fixture.view.outputWatchHighlightMatches().contains(QPoint(0,matchingRow)));
+    QVERIFY(fixture.view.outputWatchHighlightMatches().contains(QPoint(frame.columns-1,matchingRow)));
+
+    ViewportFixture wrappedFixture;
+    QVERIFY(wrappedFixture.prepare());
+    wrappedFixture.session.feed((QString(45,QLatin1Char('x'))+QStringLiteral(" needle tail\r\n")).toUtf8());
+    GhosttyQt::Frame wrappedFrame;
+    int needleRow=-1;
+    QTRY_VERIFY([&]{
+        if(!wrappedFixture.session.snapshot(wrappedFrame))return false;
+        for(int y=0;y<wrappedFrame.rows.size();++y){
+            QString rowText;
+            for(const auto &cell:wrappedFrame.rows.at(y))if(cell.width>0)rowText+=cell.text.isEmpty()?QStringLiteral(" "):cell.text;
+            if(rowText.contains(QStringLiteral("needle"))){needleRow=y;return true;}
+        }
+        return false;
+    }());
+    QVERIFY(needleRow>0);
+    QVERIFY(wrappedFrame.rowWrapped.value(needleRow-1));
+    wrappedFixture.view.setOutputWatchHighlightRules({QVariantMap{{QStringLiteral("pattern"),QStringLiteral("needle")},
+        {QStringLiteral("mode"),QStringLiteral("line")}}});
+    QTRY_VERIFY(wrappedFixture.view.outputWatchHighlightMatches().contains(QPoint(0,needleRow-1)));
+    QVERIFY(wrappedFixture.view.outputWatchHighlightMatches().contains(QPoint(wrappedFrame.columns-1,needleRow)));
+
+    fixture.session.feed(numberedOutput({{5,QStringLiteral("marker")}}));
+    fixture.view.setOutputWatchHighlightRules({QVariantMap{{QStringLiteral("pattern"),QStringLiteral("marker")},
+        {QStringLiteral("mode"),QStringLiteral("text")}}});
+    QTRY_VERIFY(fixture.view.outputWatchHighlightMatches().isEmpty());
+    fixture.view.scrollTo(0);
+    QTRY_VERIFY(fixture.visibleText().contains(QStringLiteral("row-005 marker")));
+    QTRY_VERIFY(!fixture.view.outputWatchHighlightMatches().isEmpty());
+    fixture.view.setOutputWatchHighlightRules({});
+    QTRY_VERIFY(fixture.view.outputWatchHighlightMatches().isEmpty());
 }
 
 // Searching after reflow still selects the complete Unicode match.

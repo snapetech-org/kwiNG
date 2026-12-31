@@ -27,6 +27,7 @@ TerminalComponents.Terminal {
     backgroundImageAcrossWindow: profileBackgroundImageAcrossWindow
 
     session: applicationSession
+    view.outputWatchHighlightRules: applicationSession ? applicationSession.outputWatchHighlightRules : []
     showScrollBar: applicationSession?.presetScrollbarState.length
         ? applicationSession.presetScrollbarState !== "hidden" : settings ? settings.showScrollBar : true
     autoHideScrollBar: applicationSession?.presetScrollbarState === "always" ? false

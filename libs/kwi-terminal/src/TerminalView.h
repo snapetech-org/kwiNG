@@ -14,6 +14,7 @@
 #include <QPointF>
 #include <QPointer>
 #include <QQuickItem>
+#include <QRegularExpression>
 #include <QRectF>
 #include <QRegion>
 #include <QSet>
@@ -274,6 +275,13 @@ class KWI_TERMINAL_EXPORT TerminalView : public QQuickItem
      */
     Q_PROPERTY(qsizetype searchMatchCount READ searchMatchCount NOTIFY searchStatusChanged)
     /*!
+     * \qmlproperty var TerminalView::outputWatchHighlightRules
+     * Bounded regex screen-highlight rules supplied by the embedding app.
+     * Matching reads the visible rendered grid and updates when it scrolls,
+     * reflows or changes. Each entry has a pattern and a text or line mode.
+     */
+    Q_PROPERTY(QVariantList outputWatchHighlightRules READ outputWatchHighlightRules WRITE setOutputWatchHighlightRules NOTIFY outputWatchHighlightRulesChanged)
+    /*!
      * \qmlproperty string TerminalView::inlineGraphicsDescription
      * \readonly
      * A translated accessibility description of the visible inline terminal
@@ -395,6 +403,9 @@ public:
     [[nodiscard]] QString searchStatus() const;
     [[nodiscard]] bool isSearchBusy() const;
     [[nodiscard]] qsizetype searchMatchCount() const;
+    [[nodiscard]] QVariantList outputWatchHighlightRules() const;
+    void setOutputWatchHighlightRules(const QVariantList &rules);
+    [[nodiscard]] QRegion outputWatchHighlightMatches() const;
     [[nodiscard]] QString inlineGraphicsDescription() const;
 
     [[nodiscard]] qreal scrollPosition() const;
@@ -623,6 +634,7 @@ Q_SIGNALS:
     /*! Emitted after this view's session accepts the requested paste. */
     void pasteAccepted(const QString &text);
     void searchStatusChanged();
+    void outputWatchHighlightRulesChanged();
     void inlineGraphicsDescriptionChanged();
     void scrollChanged();
     /*!
@@ -751,6 +763,23 @@ private:
     TerminalSearch *ensureSearch();
     TerminalSearch *m_search{};
     QRegion m_searchMatches;
+    struct OutputWatchHighlightRule {
+        QRegularExpression expression;
+        bool wholeLine{};
+        QColor foregroundColor;
+        QColor backgroundColor;
+    };
+    struct OutputWatchHighlightRegion {
+        QRegion cells;
+        QColor foregroundColor;
+        QColor backgroundColor;
+        bool operator==(const OutputWatchHighlightRegion &) const = default;
+    };
+    QVariantList m_outputWatchHighlightRuleValues;
+    QList<OutputWatchHighlightRule> m_outputWatchHighlightRules;
+    QRegion m_outputWatchHighlightMatches;
+    QList<OutputWatchHighlightRegion> m_outputWatchHighlightRegions;
+    void updateOutputWatchHighlights();
     QString m_preedit;
     QList<QInputMethodEvent::Attribute> m_preeditAttributes;
 

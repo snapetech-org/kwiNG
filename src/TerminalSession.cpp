@@ -620,10 +620,11 @@ bool TerminalSession::saveEventWatchRecipe(const QString &name,const QString &ev
 
 bool TerminalSession::saveRegexWatchRecipeWithJobFilter(const QString &name,const QString &pattern,bool repeat,
     bool instant,const QString &revision,const QString &jobFilter,bool captureOutput,bool markOnMatch,
-    const QString &sendTextTemplate)
+    const QString &sendTextTemplate,const QString &highlightMode,const QString &highlightForegroundColor,
+    const QString &highlightBackgroundColor)
 {
     return !privatePane()&&WorkflowStore::saveRegexWatchRecipe(name,pattern,repeat,instant,revision,jobFilter,
-        captureOutput,markOnMatch,sendTextTemplate);
+        captureOutput,markOnMatch,sendTextTemplate,highlightMode,highlightForegroundColor,highlightBackgroundColor);
 }
 
 bool TerminalSession::saveEventWatchRecipeWithJobFilter(const QString &name,const QString &eventType,
@@ -858,12 +859,30 @@ QVariantList TerminalSession::outputRules() const
             {QStringLiteral("sendTextTemplate"),rule.sendTextTemplate},
             {QStringLiteral("markOnMatch"),rule.markOnMatch},
             {QStringLiteral("captureOutput"),rule.captureOutput},
+            {QStringLiteral("highlightMode"),rule.highlightMode},
+            {QStringLiteral("highlightForegroundColor"),rule.highlightForegroundColor},
+            {QStringLiteral("highlightBackgroundColor"),rule.highlightBackgroundColor},
+            {QStringLiteral("highlightActivated"),rule.highlightActivated},
             {QStringLiteral("lastCaptures"),rule.lastCaptures},
             {QStringLiteral("mode"),rule.mode}, {QStringLiteral("repeat"), rule.repeat},
             {QStringLiteral("instant"),rule.instant},
             {QStringLiteral("armed"), rule.armed}, {QStringLiteral("alerts"), QVariant::fromValue(rule.alerts)},
             {QStringLiteral("skipped"), QVariant::fromValue(rule.skipped)},
             {QStringLiteral("lastMatched"), rule.lastMatched}});
+    }
+    return result;
+}
+
+QVariantList TerminalSession::outputWatchHighlightRules() const
+{
+    if(privatePane())return {};
+    QVariantList result;
+    for(const auto &rule:m_outputRules){
+        if(!rule.regex||!rule.highlightActivated||rule.highlightMode.isEmpty())continue;
+        result.append(QVariantMap{{QStringLiteral("pattern"),rule.pattern},
+            {QStringLiteral("mode"),rule.highlightMode},
+            {QStringLiteral("foregroundColor"),rule.highlightForegroundColor},
+            {QStringLiteral("backgroundColor"),rule.highlightBackgroundColor}});
     }
     return result;
 }
@@ -905,6 +924,14 @@ bool TerminalSession::validOutputWatchNotificationTemplate(const QString &text) 
 bool TerminalSession::validOutputWatchSendTextTemplate(const QString &text) const
 {
     return !privatePane()&&WorkflowStore::validWatchSendTextTemplate(text);
+}
+bool TerminalSession::validOutputWatchHighlightMode(const QString &mode) const
+{
+    return !privatePane()&&WorkflowStore::validWatchHighlightMode(mode);
+}
+bool TerminalSession::validOutputWatchHighlightColor(const QString &color) const
+{
+    return !privatePane()&&WorkflowStore::validWatchHighlightColor(color);
 }
 bool TerminalSession::testEventOutputRule(const QString &eventType,const QString &filter,const QString &sample) const
 {
@@ -971,17 +998,24 @@ bool TerminalSession::addRegexOutputRule(const QString &name,const QString &patt
     return addRegexOutputRuleWithJobFilter(name,pattern,repeat,instant,{});
 }
 bool TerminalSession::addRegexOutputRuleWithJobFilter(const QString &name,const QString &pattern,bool repeat,
-    bool instant,const QString &jobFilter,bool captureOutput,bool markOnMatch,const QString &sendTextTemplate)
+    bool instant,const QString &jobFilter,bool captureOutput,bool markOnMatch,const QString &sendTextTemplate,
+    const QString &highlightMode,const QString &highlightForegroundColor,const QString &highlightBackgroundColor)
 {
     if(privatePane()||state()!=State::Running||m_outputRules.size()>=8||!WorkflowStore::validName(name)
        ||!WorkflowStore::validWatchPattern(pattern)||!WorkflowStore::validWatchJobFilter(jobFilter)
-       ||!WorkflowStore::validWatchSendTextTemplate(sendTextTemplate))return false;
+       ||!WorkflowStore::validWatchSendTextTemplate(sendTextTemplate)
+       ||!WorkflowStore::validWatchHighlightMode(highlightMode)
+       ||!WorkflowStore::validWatchHighlightColor(highlightForegroundColor)
+       ||!WorkflowStore::validWatchHighlightColor(highlightBackgroundColor)
+       ||((!highlightForegroundColor.isEmpty()||!highlightBackgroundColor.isEmpty())&&highlightMode.isEmpty()))return false;
     auto expression=regexWatchExpression(pattern);
     if(!expression.isValid())return false;
     m_outputRules.append(OutputRule{.id=QUuid::createUuid().toString(QUuid::WithoutBraces),.name=name,
         .terms={},.pattern=pattern,.expression=std::move(expression),.mode=QStringLiteral("any"),
         .eventType={},.eventFilter={},.jobFilter=jobFilter,.notificationTemplate={},.sendTextTemplate=sendTextTemplate,.lastCaptures={},
-        .markOnMatch=markOnMatch,.captureOutput=captureOutput,.repeat=repeat,.regex=true,.instant=instant});
+        .markOnMatch=markOnMatch,.captureOutput=captureOutput,.highlightMode=highlightMode,
+        .highlightForegroundColor=highlightForegroundColor.toLower(),.highlightBackgroundColor=highlightBackgroundColor.toLower(),
+        .repeat=repeat,.regex=true,.instant=instant});
     resetWatchProgress();
     if(!m_ruleClock.isValid())m_ruleClock.start();
     updateForegroundJobWatchTimer();
@@ -1019,7 +1053,7 @@ bool TerminalSession::addEventOutputRuleWithJobFilter(const QString &name,const 
         .terms={},.pattern=filter,.expression=std::move(expression),.mode=QStringLiteral("any"),
         .eventType=eventType,.eventFilter=filter,.jobFilter=jobFilter,.notificationTemplate=notificationTemplate,
         .sendTextTemplate=sendTextTemplate,
-        .lastCaptures={},.markOnMatch=markOnMatch,.repeat=repeat,.event=true});
+        .lastCaptures={},.markOnMatch=markOnMatch,.highlightMode={},.highlightForegroundColor={},.highlightBackgroundColor={},.repeat=repeat,.event=true});
     resetOscEventSequence();
     resetWatchProgress();
     if(!m_ruleClock.isValid())m_ruleClock.start();
@@ -1042,7 +1076,8 @@ bool TerminalSession::addComposedOutputRuleWithJobFilter(const QString &name,con
        ||!WorkflowStore::validWatchJobFilter(jobFilter))return false;
     m_outputRules.append(OutputRule{.id=QUuid::createUuid().toString(QUuid::WithoutBraces),.name=name,
         .terms=watchBytes(terms),.pattern={},.expression={},.mode=mode,.eventType={},.eventFilter={},.jobFilter=jobFilter,
-        .notificationTemplate={},.sendTextTemplate={},.lastCaptures={},.markOnMatch=false,.repeat=repeat,.regex=false});
+        .notificationTemplate={},.sendTextTemplate={},.lastCaptures={},.markOnMatch=false,.highlightMode={},
+        .highlightForegroundColor={},.highlightBackgroundColor={},.repeat=repeat,.regex=false});
     resetWatchProgress();
     if(!m_ruleClock.isValid())m_ruleClock.start();
     updateForegroundJobWatchTimer();
@@ -1094,6 +1129,7 @@ bool TerminalSession::armOutputRule(const QString &id, bool enabled)
             if(enabled&&!identityWatchWasArmed&&rule.event
                &&(rule.eventType==QStringLiteral("host-changed")||rule.eventType==QStringLiteral("user-changed")))
                 m_terminalIdentityBaselinePending=true;
+            if(!enabled)rule.highlightActivated=false;
             rule.armed = enabled;
             rule.lastAlert = -1;
             resetOscEventSequence();
@@ -1133,6 +1169,7 @@ void TerminalSession::matchOutputRules(const QByteArray &bytes)
         ++rule.alerts;rule.lastAlert=now;
         rule.lastMatched=QDateTime::currentDateTime().toString(Qt::ISODate);
         rule.starts.fill(-1);rule.ends.fill(-1);
+        if(rule.regex&&!rule.highlightMode.isEmpty())rule.highlightActivated=true;
         if(!rule.repeat)rule.armed=false;
         changed=true;
     };

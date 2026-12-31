@@ -10,6 +10,7 @@
 #include <QFont>
 #include <QInputMethodEvent>
 #include <QList>
+#include <QPair>
 #include <QRectF>
 #include <QRegion>
 #include <QSGNode>
@@ -23,6 +24,12 @@ class TerminalNode final : public QSGNode
 {
 public:
     struct Options {
+        struct OutputWatchHighlight {
+            QRegion cells;
+            QColor foreground;
+            QColor background;
+            bool operator==(const OutputWatchHighlight &) const = default;
+        };
         QRectF rect;
         QRectF contentRect;
         QFont font;
@@ -34,9 +41,13 @@ public:
         bool cursorBlinkVisible{true};
         bool textBlinkVisible{true};
         QRegion searchMatches; // Viewport cell coordinates.
+        QList<OutputWatchHighlight> outputWatchHighlights; // Viewport cell coordinates with optional foreground/background colors.
         QRegion hoveredLink; // Viewport cell coordinates.
         QColor searchForeground;
         QColor searchBackground;
+        QColor outputWatchHighlightForeground;
+        QColor outputWatchHighlightBackground;
+        QColor outputWatchHighlightAccent;
         QString preedit;
         QList<QInputMethodEvent::Attribute> preeditAttributes;
     };

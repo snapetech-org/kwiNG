@@ -37,6 +37,7 @@
 #include <QKeyEvent>
 #include <QMimeData>
 #include <QMouseEvent>
+#include <QMap>
 #include <QPalette>
 #include <QQmlInfo>
 #include <QQuickWindow>
@@ -346,6 +347,7 @@ void TerminalView::changeSession(Session *newSession)
         Q_EMIT inlineGraphicsDescriptionChanged();
     }
     m_searchMatches = {};
+    m_outputWatchHighlightMatches = {};
     m_hasBlinkingText = false;
     updateBlinkTimers();
     ++m_frameRevision;
@@ -818,6 +820,164 @@ qsizetype TerminalView::searchMatchCount() const
     return m_search ? m_search->matchCount() : -1;
 }
 
+QVariantList TerminalView::outputWatchHighlightRules() const
+{
+    return m_outputWatchHighlightRuleValues;
+}
+
+void TerminalView::setOutputWatchHighlightRules(const QVariantList &rules)
+{
+    QList<OutputWatchHighlightRule> compiled;
+    QVariantList accepted;
+    for(const auto &item:rules){
+        if(compiled.size()>=8)break;
+        const auto entry=item.toMap();
+        const auto pattern=entry.value(QStringLiteral("pattern")).toString();
+        const auto mode=entry.value(QStringLiteral("mode")).toString();
+        const auto foregroundColorText=entry.value(QStringLiteral("foregroundColor")).toString();
+        const auto backgroundColorText=entry.value(QStringLiteral("backgroundColor")).toString();
+        if(pattern.isEmpty()||pattern.toUtf8().size()>256||(mode!=QStringLiteral("text")&&mode!=QStringLiteral("line")))continue;
+        QColor foregroundColor;
+        QColor backgroundColor;
+        if(!foregroundColorText.isEmpty()){
+            foregroundColor=QColor(foregroundColorText);
+            if(!foregroundColor.isValid()||foregroundColor.name(QColor::HexRgb).compare(foregroundColorText,Qt::CaseInsensitive)!=0)continue;
+        }
+        if(!backgroundColorText.isEmpty()){
+            backgroundColor=QColor(backgroundColorText);
+            if(!backgroundColor.isValid()||backgroundColor.name(QColor::HexRgb).compare(backgroundColorText,Qt::CaseInsensitive)!=0)continue;
+        }
+        QRegularExpression expression(QStringLiteral("(*LIMIT_MATCH=25000)(*LIMIT_DEPTH=64)(?:")+pattern+QLatin1Char(')'));
+        if(!expression.isValid())continue;
+        compiled.append({std::move(expression),mode==QStringLiteral("line"),foregroundColor,backgroundColor});
+        accepted.append(QVariantMap{{QStringLiteral("pattern"),pattern},{QStringLiteral("mode"),mode},
+            {QStringLiteral("foregroundColor"),foregroundColor.isValid()?foregroundColor.name(QColor::HexRgb):QString{}},
+            {QStringLiteral("backgroundColor"),backgroundColor.isValid()?backgroundColor.name(QColor::HexRgb):QString{}}});
+    }
+    if(m_outputWatchHighlightRuleValues==accepted)return;
+    m_outputWatchHighlightRuleValues=std::move(accepted);
+    m_outputWatchHighlightRules=std::move(compiled);
+    updateOutputWatchHighlights();
+    Q_EMIT outputWatchHighlightRulesChanged();
+    polish();
+}
+
+QRegion TerminalView::outputWatchHighlightMatches() const
+{
+    return m_outputWatchHighlightMatches;
+}
+
+void TerminalView::updateOutputWatchHighlights()
+{
+    QRegion matches;
+    if(m_outputWatchHighlightRules.isEmpty()||m_frame.rows.isEmpty()){
+        if(m_outputWatchHighlightMatches!=matches||!m_outputWatchHighlightRegions.isEmpty()){
+            m_outputWatchHighlightMatches=matches;
+            m_outputWatchHighlightRegions.clear();
+            update();
+        }
+        return;
+    }
+    QVector<QRegion> matchesByRule(m_outputWatchHighlightRules.size());
+
+    struct CellPosition {int x;int y;int width;};
+    QString logicalLine;
+    QVector<CellPosition> positions;
+    int firstRow=0;
+    int lastRow=-1;
+    bool lineStarted=false;
+    bool lineOverflow=false;
+    constexpr qsizetype MaxLogicalLineChars{16384};
+    constexpr int MaxScannedCharactersPerFrame{262144};
+    constexpr int MaxMatchesPerRule{512};
+    int rowsSinceStart=0;
+    int scannedCharacters=0;
+    bool scanLimitReached=false;
+    QVector<int> matchCounts(m_outputWatchHighlightRules.size(),0);
+
+    const auto appendCurrentLine=[&]{
+        if(lineStarted&&!lineOverflow&&!logicalLine.isEmpty()){
+            for(qsizetype ruleIndex=0;ruleIndex<m_outputWatchHighlightRules.size();++ruleIndex){
+                if(matchCounts.at(ruleIndex)>=MaxMatchesPerRule)continue;
+                if(scannedCharacters+logicalLine.size()>MaxScannedCharactersPerFrame){
+                    scanLimitReached=true;
+                    break;
+                }
+                scannedCharacters+=logicalLine.size();
+                const auto &rule=m_outputWatchHighlightRules.at(ruleIndex);
+                auto iterator=rule.expression.globalMatch(logicalLine);
+                while(iterator.hasNext()&&matchCounts.at(ruleIndex)<MaxMatchesPerRule){
+                    const auto match=iterator.next();
+                    const int start=match.capturedStart();
+                    const int length=match.capturedLength();
+                    if(start<0||length<=0||start+length>positions.size())continue;
+                    ++matchCounts[ruleIndex];
+                    if(rule.wholeLine){
+                        for(int row=firstRow;row<=lastRow;++row){
+                            if(row>=0&&row<m_frame.rows.size()&&!m_frame.rows.at(row).isEmpty())
+                                matchesByRule[ruleIndex]+=QRect(0,row,m_frame.rows.at(row).size(),1);
+                        }
+                        continue;
+                    }
+                    QMap<int,QPair<int,int>> rowRanges;
+                    for(int offset=start;offset<start+length;++offset){
+                        const auto &position=positions.at(offset);
+                        auto it=rowRanges.find(position.y);
+                        if(it==rowRanges.end())rowRanges.insert(position.y,{position.x,position.x+position.width-1});
+                        else {
+                            it->first=qMin(it->first,position.x);
+                            it->second=qMax(it->second,position.x+position.width-1);
+                        }
+                    }
+                    for(auto it=rowRanges.cbegin();it!=rowRanges.cend();++it)
+                        matchesByRule[ruleIndex]+=QRect(it.value().first,it.key(),it.value().second-it.value().first+1,1);
+                }
+            }
+        }
+        logicalLine.clear();
+        positions.clear();
+        lineStarted=false;
+        lineOverflow=false;
+        rowsSinceStart=0;
+    };
+
+    for(int y=0;y<m_frame.rows.size();++y){
+        const auto &row=m_frame.rows.at(y);
+        const bool wrapped=m_frame.rowWrapped.value(y);
+        qsizetype length=row.size();
+        if(!wrapped)while(length>0&&row.at(length-1).text.isEmpty())--length;
+        if(!lineStarted){firstRow=y;lineStarted=true;}
+        lastRow=y;
+        if(++rowsSinceStart>1024)lineOverflow=true;
+        if(!lineOverflow){
+            for(qsizetype x=0;x<length;++x){
+                const auto &cell=row.at(x);
+                if(cell.width==0)continue;
+                const QString cellText=(cell.flags&GhosttyQt::ImagePlaceholder)?QStringLiteral(" ")
+                    :cell.text.isEmpty()?QStringLiteral(" "):cell.text;
+                if(logicalLine.size()+cellText.size()>MaxLogicalLineChars){lineOverflow=true;break;}
+                logicalLine+=cellText;
+                for(qsizetype offset=0;offset<cellText.size();++offset)
+                    positions.append({int(x),y,qMax(1,int(cell.width))});
+            }
+        }
+        if(!wrapped||y+1==m_frame.rows.size())appendCurrentLine();
+        if(scanLimitReached)break;
+    }
+    QList<OutputWatchHighlightRegion> highlightRegions;
+    for(qsizetype i=0;i<matchesByRule.size();++i){
+        if(matchesByRule.at(i).isEmpty())continue;
+        const auto &rule=m_outputWatchHighlightRules.at(i);
+        highlightRegions.append({matchesByRule.at(i),rule.foregroundColor,rule.backgroundColor});
+        matches+=matchesByRule.at(i);
+    }
+    if(m_outputWatchHighlightMatches!=matches||m_outputWatchHighlightRegions!=highlightRegions){
+        m_outputWatchHighlightMatches=std::move(matches);
+        m_outputWatchHighlightRegions=std::move(highlightRegions);
+        update();
+    }
+}
+
 QString TerminalView::inlineGraphicsDescription() const
 {
     const auto count = m_frame.images.size();
@@ -897,6 +1057,7 @@ void TerminalView::updatePolish()
             Q_EMIT inlineGraphicsDescriptionChanged();
         }
         m_searchMatches = m_search ? m_search->viewportMatches(previousOffset != m_frame.scrollOffset) : QRegion();
+        updateOutputWatchHighlights();
         ++m_frameRevision;
 
         if (m_frame.foreground != previousForeground || m_frame.background != previousBackground) {
@@ -1148,10 +1309,16 @@ QSGNode *TerminalView::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData *)
     options.preedit = m_preedit;
     options.preeditAttributes = m_preeditAttributes;
     options.searchMatches = m_searchMatches;
+    for(const auto &highlight:m_outputWatchHighlightRegions)
+        options.outputWatchHighlights.append({highlight.cells,highlight.foregroundColor,highlight.backgroundColor});
     options.hoveredLink = m_highlightedLink;
     const QPalette palette{QGuiApplication::palette()};
     options.searchForeground = palette.color(QPalette::Active, QPalette::Text);
     options.searchBackground = KColorUtils::mix(palette.color(QPalette::Active, QPalette::Base), palette.color(QPalette::Active, QPalette::Highlight), 0.35);
+    options.outputWatchHighlightForeground = palette.color(QPalette::Active, QPalette::Text);
+    options.outputWatchHighlightBackground = KColorUtils::mix(palette.color(QPalette::Active, QPalette::Base),
+        palette.color(QPalette::Active, QPalette::Link),0.3);
+    options.outputWatchHighlightAccent = palette.color(QPalette::Active, QPalette::Link);
     node->synchronize(m_frame, options);
 
     return node;

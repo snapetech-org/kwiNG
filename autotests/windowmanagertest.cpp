@@ -853,7 +853,8 @@ void WindowManagerTest::workflowDialogs()
             const auto regexName=QStringLiteral("Saved regex alert");
             const auto pattern=QStringLiteral(R"(failed:\s+\d{3})");
             const auto sendTextTemplate=QStringLiteral("inspect {0}");
-            QVERIFY(session->saveRegexWatchRecipeWithJobFilter(regexName,pattern,false,true,{}, {},true,true,sendTextTemplate));
+            QVERIFY(session->saveRegexWatchRecipeWithJobFilter(regexName,pattern,false,true,{}, {},true,true,
+                sendTextTemplate,QStringLiteral("line"),QStringLiteral("#e08020"),QStringLiteral("#201010")));
             QVERIFY(QMetaObject::invokeMethod(dialog,"refreshRecipes"));
             const auto rows=dialog->property("recipes").toList();
             auto regexIndex=-1;
@@ -881,12 +882,27 @@ void WindowManagerTest::workflowDialogs()
             QVERIFY(sendText);
             QVERIFY(sendText->property("visible").toBool());
             QCOMPARE(sendText->property("text").toString(),sendTextTemplate);
+            auto *highlightMode=dialog->findChild<QObject *>(QStringLiteral("outputWatchHighlightMode"));
+            QVERIFY(highlightMode);
+            QVERIFY(highlightMode->property("visible").toBool());
+            QCOMPARE(highlightMode->property("currentIndex").toInt(),2);
+            auto *highlightForegroundColor=dialog->findChild<QObject *>(QStringLiteral("outputWatchHighlightForegroundColor"));
+            QVERIFY(highlightForegroundColor);
+            QVERIFY(highlightForegroundColor->property("visible").toBool());
+            QVERIFY(highlightForegroundColor->property("text").toString().contains(QStringLiteral("#e08020")));
+            auto *highlightBackgroundColor=dialog->findChild<QObject *>(QStringLiteral("outputWatchHighlightBackgroundColor"));
+            QVERIFY(highlightBackgroundColor);
+            QVERIFY(highlightBackgroundColor->property("visible").toBool());
+            QVERIFY(highlightBackgroundColor->property("text").toString().contains(QStringLiteral("#201010")));
             const auto savedRows=session->outputWatchRecipes();
             const auto regexRow=std::find_if(savedRows.cbegin(),savedRows.cend(),[&](const QVariant &row){return row.toMap().value(QStringLiteral("name")).toString()==regexName;});
             QVERIFY(regexRow!=savedRows.cend());
             QVERIFY(regexRow->toMap().value(QStringLiteral("captureOutput")).toBool());
             QVERIFY(regexRow->toMap().value(QStringLiteral("markOnMatch")).toBool());
             QCOMPARE(regexRow->toMap().value(QStringLiteral("sendTextTemplate")).toString(),sendTextTemplate);
+            QCOMPARE(regexRow->toMap().value(QStringLiteral("highlightMode")).toString(),QStringLiteral("line"));
+            QCOMPARE(regexRow->toMap().value(QStringLiteral("highlightForegroundColor")).toString(),QStringLiteral("#e08020"));
+            QCOMPARE(regexRow->toMap().value(QStringLiteral("highlightBackgroundColor")).toString(),QStringLiteral("#201010"));
             QVERIFY(session->removeOutputWatchRecipe(regexName,regexRow->toMap().value(QStringLiteral("revision")).toString()));
 
             const auto eventName=QStringLiteral("Saved custom escape event");

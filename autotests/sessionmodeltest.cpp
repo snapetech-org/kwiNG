@@ -4605,6 +4605,12 @@ void TabModelTest::eventOutputWatches()
     QVERIFY(session->validOutputWatchSendTextTemplate(QStringLiteral("inspect {1}: {0}")));
     QVERIFY(!session->validOutputWatchSendTextTemplate(QString(257,QLatin1Char('x'))));
     QVERIFY(!session->validOutputWatchSendTextTemplate(QStringLiteral("submit\nnow")));
+    QVERIFY(session->validOutputWatchHighlightMode(QStringLiteral("text")));
+    QVERIFY(session->validOutputWatchHighlightMode(QStringLiteral("line")));
+    QVERIFY(!session->validOutputWatchHighlightMode(QStringLiteral("screen")));
+    QVERIFY(session->validOutputWatchHighlightColor(QStringLiteral("#3a91e8")));
+    QVERIFY(!session->validOutputWatchHighlightColor(QStringLiteral("red")));
+    QVERIFY(!session->validOutputWatchHighlightColor(QStringLiteral("#3a91e8ff")));
     QVERIFY(session->validEventOutputFilter(QStringLiteral("job-started"),QStringLiteral("sleep")));
     QVERIFY(!session->validEventOutputFilter(QStringLiteral("job-ended"),QString{}));
     QVERIFY(session->validEventOutputFilter(QStringLiteral("variable-changed"),QStringLiteral("user.branch")));
@@ -4839,7 +4845,7 @@ void TabModelTest::eventOutputWatches()
     const auto capturePattern=QStringLiteral("error: (.+)");
     const auto sendTextTemplate=QStringLiteral("inspect {1} (match {0})");
     QVERIFY(templateSession->saveRegexWatchRecipeWithJobFilter(QStringLiteral("Compiler errors"),capturePattern,
-        false,false,{}, {},true,true,sendTextTemplate));
+        false,false,{}, {},true,true,sendTextTemplate,QStringLiteral("text"),QStringLiteral("#3a91e8"),QStringLiteral("#102030")));
     const auto captureRecipes=templateSession->outputWatchRecipes();
     const auto captureRecipe=std::find_if(captureRecipes.cbegin(),captureRecipes.cend(),[](const QVariant &entry){
         return entry.toMap().value(QStringLiteral("name")).toString()==QStringLiteral("Compiler errors");
@@ -4848,8 +4854,11 @@ void TabModelTest::eventOutputWatches()
     QVERIFY(captureRecipe->toMap().value(QStringLiteral("captureOutput")).toBool());
     QVERIFY(captureRecipe->toMap().value(QStringLiteral("markOnMatch")).toBool());
     QCOMPARE(captureRecipe->toMap().value(QStringLiteral("sendTextTemplate")).toString(),sendTextTemplate);
+    QCOMPARE(captureRecipe->toMap().value(QStringLiteral("highlightMode")).toString(),QStringLiteral("text"));
+    QCOMPARE(captureRecipe->toMap().value(QStringLiteral("highlightForegroundColor")).toString(),QStringLiteral("#3a91e8"));
+    QCOMPARE(captureRecipe->toMap().value(QStringLiteral("highlightBackgroundColor")).toString(),QStringLiteral("#102030"));
     QVERIFY(templateSession->addRegexOutputRuleWithJobFilter(QStringLiteral("Compiler errors"),capturePattern,
-        false,false,{},true,true,sendTextTemplate));
+        false,false,{},true,true,sendTextTemplate,QStringLiteral("text"),QStringLiteral("#3a91e8"),QStringLiteral("#102030")));
     templateSession->feed(QByteArray("compiler.cpp:42: \x1b[31merror: missing symbol\x1b[0m\n"));
     QTRY_COMPARE(templateSession->capturedOutput().size(),1);
     const auto capturedLine=templateSession->capturedOutput().first().toMap();
@@ -4857,6 +4866,11 @@ void TabModelTest::eventOutputWatches()
     QCOMPARE(capturedLine.value(QStringLiteral("proposedText")).toString(),
         QStringLiteral("inspect missing symbol (match error: missing symbol)"));
     QVERIFY(capturedLine.value(QStringLiteral("available")).toBool());
+    QCOMPARE(templateSession->outputWatchHighlightRules().size(),1);
+    QCOMPARE(templateSession->outputWatchHighlightRules().first().toMap().value(QStringLiteral("pattern")).toString(),capturePattern);
+    QCOMPARE(templateSession->outputWatchHighlightRules().first().toMap().value(QStringLiteral("mode")).toString(),QStringLiteral("text"));
+    QCOMPARE(templateSession->outputWatchHighlightRules().first().toMap().value(QStringLiteral("foregroundColor")).toString(),QStringLiteral("#3a91e8"));
+    QCOMPARE(templateSession->outputWatchHighlightRules().first().toMap().value(QStringLiteral("backgroundColor")).toString(),QStringLiteral("#102030"));
     QCOMPARE(templateSession->marks().size(),2);
     const auto captureMarkId=capturedLine.value(QStringLiteral("markId")).toString();
     const auto captureMarks=templateSession->marks();
@@ -4873,6 +4887,9 @@ void TabModelTest::eventOutputWatches()
     QVERIFY(templateSession->sendCapturedOutputText(captureId));
     QVERIFY(templateSession->capturedOutput().first().toMap().value(QStringLiteral("textSent")).toBool());
     QVERIFY(templateSession->capturedOutput().first().toMap().value(QStringLiteral("proposedText")).toString().isEmpty());
+    const auto captureRuleId=templateSession->outputRules().first().toMap().value(QStringLiteral("id")).toString();
+    QVERIFY(templateSession->armOutputRule(captureRuleId,false));
+    QVERIFY(templateSession->outputWatchHighlightRules().isEmpty());
     const auto captureWatchId=templateSession->outputRules().first().toMap().value(QStringLiteral("id")).toString();
     QVERIFY(templateSession->removeOutputRule(captureWatchId));
     QCOMPARE(templateSession->capturedOutput().size(),1);
