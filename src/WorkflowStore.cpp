@@ -1297,7 +1297,7 @@ bool validWatchAction(const QString &action,const QString &valueTemplate,const Q
         if(variableName.size()||valueTemplate.isEmpty())return false;
         auto sample=valueTemplate;
         static const QRegularExpression captureToken(QStringLiteral(R"(\{[0-9]\})"));
-        sample.replace(captureToken,QStringLiteral("capture"));
+        sample.replace(captureToken,QStringLiteral("x"));
         if(sample.contains(QLatin1Char('{'))||sample.contains(QLatin1Char('}')))return false;
         const QUrl url(sample,QUrl::StrictMode);
         const auto scheme=url.scheme().toLower();
@@ -1321,6 +1321,15 @@ bool validWatchAction(const QString &action,const QString &valueTemplate,const Q
             &&!valueTemplate.contains(QLatin1Char('{'))&&!valueTemplate.contains(QLatin1Char('}'))));
     if(action==QStringLiteral("review-send-text")||action==QStringLiteral("send-text"))
         return !valueTemplate.isEmpty()&&variableName.isEmpty();
+    if(action==QStringLiteral("enter-tab-group")){
+        if(valueTemplate.isEmpty()||!variableName.isEmpty())return false;
+        auto sample=valueTemplate;
+        static const QRegularExpression captureToken(QStringLiteral(R"(\{[0-9]\})"));
+        sample.replace(captureToken,QStringLiteral("capture"));
+        return !sample.contains(QLatin1Char('{'))&&!sample.contains(QLatin1Char('}'))
+            &&sample.size()<=48&&validName(sample);
+    }
+    if(action==QStringLiteral("exit-tab-group"))return valueTemplate.isEmpty()&&variableName.isEmpty();
     if(action==QStringLiteral("set-title")||action==QStringLiteral("set-status"))
         return !valueTemplate.isEmpty()&&variableName.isEmpty();
     if(action==QStringLiteral("capture-output"))return valueTemplate.isEmpty()&&variableName.isEmpty();

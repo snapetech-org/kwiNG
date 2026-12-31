@@ -1157,6 +1157,13 @@ void TabModelTest::outputRulePrivacyAndCooldown()
     QVERIFY(session->validOutputWatchAction(QStringLiteral("set-profile-setting"),QStringLiteral("off"),QStringLiteral("monitor-silence")));
     QVERIFY(session->validOutputWatchAction(QStringLiteral("set-profile-setting"),QStringLiteral("on"),QStringLiteral("read-only")));
     QVERIFY(session->validOutputWatchAction(QStringLiteral("set-profile-setting"),QStringLiteral("off"),QStringLiteral("read-only")));
+    QVERIFY(session->validOutputWatchAction(QStringLiteral("enter-tab-group"),QStringLiteral("Build {1}"),{}));
+    QVERIFY(session->validOutputWatchAction(QStringLiteral("enter-tab-group"),QString(47,QLatin1Char('x'))+QStringLiteral("{1}"),{}));
+    QVERIFY(!session->validOutputWatchAction(QStringLiteral("enter-tab-group"),QString(49,QLatin1Char('x')),{}));
+    QVERIFY(!session->validOutputWatchAction(QStringLiteral("enter-tab-group"),QStringLiteral("Build {10}"),{}));
+    QVERIFY(!session->validOutputWatchAction(QStringLiteral("enter-tab-group"),{},{}));
+    QVERIFY(session->validOutputWatchAction(QStringLiteral("exit-tab-group"),{},{}));
+    QVERIFY(!session->validOutputWatchAction(QStringLiteral("exit-tab-group"),QStringLiteral("Build"),{}));
     QVERIFY(session->validOutputWatchAction(QStringLiteral("send-text"),QStringLiteral("Review {1}"),{}));
     QVERIFY(!session->validOutputWatchAction(QStringLiteral("send-text"),{},{}));
     QVERIFY(!session->validOutputWatchAction(QStringLiteral("send-text"),QStringLiteral("line one\nline two"),{}));
@@ -1354,6 +1361,8 @@ void TabModelTest::outputRulePrivacyAndCooldown()
         QStringLiteral("set-profile-setting"),QStringLiteral("on"),QStringLiteral("program-marks"),false,{}));
     QVERIFY(!session->saveConfiguredEventWatchRecipe(QStringLiteral("Session end send"),QStringLiteral("session-ended"),{},false,
         QStringLiteral("send-text"),QStringLiteral("Text"),{},false,{}));
+    QVERIFY(!session->saveConfiguredEventWatchRecipe(QStringLiteral("Session end group"),QStringLiteral("session-ended"),{},false,
+        QStringLiteral("exit-tab-group"),{}, {},false,{}));
     QVERIFY(session->saveConfiguredRegexWatchRecipe(QStringLiteral("Instant job recipe"),actionPattern,true,
         QStringLiteral("notify"),{}, {},false,{},true,QStringLiteral("cmake")));
     const auto instantRecipes=session->outputWatchRecipes();
@@ -1498,6 +1507,29 @@ void TabModelTest::outputRulePrivacyAndCooldown()
     QCOMPARE(sentText.size(),2);
     QCOMPARE(sentText.last().at(0).value<TerminalSession *>(),session);
     QCOMPARE(sentText.last().at(1).toString(),QStringLiteral("acknowledged"));
+    QSignalSpy groupRequests(session,&TerminalSession::outputWatchTabGroupRequested);
+    const auto groupPattern=QStringLiteral(R"(^group: (.+)\r?$)");
+    QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Enter build group"),groupPattern,false,
+        QStringLiteral("enter-tab-group"),QStringLiteral("Build {1}"),{},false));
+    session->feed("group: worker\r\n");
+    QCOMPARE(tab->group(),QStringLiteral("Build worker"));
+    QCOMPARE(groupRequests.size(),1);
+    QCOMPARE(groupRequests.first().first().toString(),QStringLiteral("Build worker"));
+    QVERIFY(session->addConfiguredEventOutputRule(QStringLiteral("Enter operations group"),QStringLiteral("bell"),{},false,
+        QStringLiteral("enter-tab-group"),QStringLiteral("Operations"),{},false));
+    session->feed("\a");
+    QCOMPARE(tab->group(),QStringLiteral("Operations"));
+    QVERIFY(session->addConfiguredEventOutputRule(QStringLiteral("Exit operations group"),QStringLiteral("bell"),{},false,
+        QStringLiteral("exit-tab-group"),{}, {},false));
+    session->feed("\a");
+    QVERIFY(tab->group().isEmpty());
+    QCOMPARE(groupRequests.size(),3);
+    QCOMPARE(groupRequests.last().first().toString(),QString{});
+    QVERIFY(model.setTabGroup(tab,QStringLiteral("Private guard")));
+    session->setPrivatePane(true);
+    Q_EMIT session->outputWatchTabGroupRequested(QStringLiteral("Private leak"));
+    QCOMPARE(tab->group(),QStringLiteral("Private guard"));
+    session->setPrivatePane(false);
     for(const auto &entry:session->outputRules())session->removeOutputRule(entry.toMap().value(QStringLiteral("id")).toString());
     session->setMonitorActivity(false);
     session->setMonitorSilence(false);

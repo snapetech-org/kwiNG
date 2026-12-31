@@ -1987,6 +1987,11 @@ void TabModel::watchSession(TerminalSession &session)
         [this, &session](const QString &label) { Q_EMIT outputWatchCredentialVaultRequested(&session, label); });
     connect(&session, &TerminalSession::outputWatchTextSendRequested, this,
         [this, &session](const QString &text) { Q_EMIT outputWatchTextSendRequested(&session, text); });
+    connect(&session, &TerminalSession::outputWatchTabGroupRequested, this,
+        [this, &session](const QString &group) {
+            if (session.privatePane() || session.state() != Session::State::Running) return;
+            if (auto *tab = tabForSession(&session)) setTabGroup(tab, group);
+        });
     connect(&session, &TerminalSession::outputWatchAlertRequested, this,
         [this, &session](const QString &title, const QString &message, bool sessionEnded) {
             Q_EMIT outputWatchAlertRequested(sessionEnded ? nullptr : &session, title, message);
