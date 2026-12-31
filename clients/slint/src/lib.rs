@@ -1502,6 +1502,20 @@ fn install_runbook_callbacks(window: &MainWindow) {
         },
     );
 
+    let enable_graph_window = window.as_weak();
+    window.on_enable_runbook_dependency_graph(move |json, name| {
+        let Some(window) = enable_graph_window.upgrade() else {
+            return "".into();
+        };
+        match runbooks::enable_dependency_graph(json.as_str(), name.as_str()) {
+            Ok(updated) => updated.into(),
+            Err(error) => {
+                window.set_runbook_status(error.into());
+                "".into()
+            }
+        }
+    });
+
     let remove_step_window = window.as_weak();
     window.on_remove_runbook_step(move |json, name, index| {
         let Some(window) = remove_step_window.upgrade() else {

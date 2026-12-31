@@ -479,6 +479,26 @@ pub fn step_advanced_json(
     .map_err(|_| "Could not encode the selected step options.")
 }
 
+pub fn enable_dependency_graph(contents: &str, name: &str) -> Result<String, &'static str> {
+    let mut runbooks = parse_portable(contents)?;
+    let runbook = runbooks
+        .get_mut(name)
+        .ok_or("Choose a runbook before enabling dependencies.")?;
+    if runbook
+        .steps
+        .iter()
+        .any(|step| step.id.is_some() || step.requires.is_some())
+    {
+        return Err("This runbook already has a dependency graph.");
+    }
+    for (index, step) in runbook.steps.iter_mut().enumerate() {
+        step.id = Some(format!("slint-step-{}", index + 1));
+        step.requires = Some(Vec::new());
+    }
+    validate(runbook)?;
+    portable_json(&runbooks)
+}
+
 fn parse_step_advanced(contents: &str) -> Result<StepAdvanced, &'static str> {
     if contents.len() > MAX_STEP_TEXT_UNITS {
         return Err("Advanced step options exceed the 4096-byte limit.");

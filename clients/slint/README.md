@@ -228,7 +228,9 @@ removed after a second confirmation bound to the current saved revision.
 The selected step has a separate advanced-options JSON editor for dependency
 IDs, typed inputs, timeouts, accepted exit codes, and rollback commands. It
 validates the edited step with the whole dependency graph before updating the
-draft, while the full portable document remains available for transfer.
+draft, while the full portable document remains available for transfer. A
+control can promote a plain step sequence into a dependency graph by assigning
+step IDs and empty dependency lists; dependencies can then be edited per step.
 For example, `{"id":"build","requires":["checkout"],"timeoutSeconds":300,"inputs":{"ROOT":"path"}}`
 sets a step ID, dependency, command timeout, and typed path input. Every step
 in a dependency graph needs an ID and a `requires` list.
