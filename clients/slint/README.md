@@ -222,10 +222,11 @@ command-input declarations, timeouts and accepted exit codes before saving.
 Existing names require the separate replacement option. Apply is bound to the
 exact JSON and local saved revision that were reviewed. Choose a saved name to
 load one recipe, then append draft, copy, note, command or wait steps in the
-form. Saved definitions can be removed after a second confirmation bound to the
-current saved revision. Dependencies, typed inputs, timeouts and rollback
-remain editable in the JSON. This screen stores and transfers definitions; it
-does not execute steps yet.
+form. Select a step to update, remove or reorder it; dependency-bound steps
+cannot be removed until their references are edited. Saved definitions can be
+removed after a second confirmation bound to the current saved revision.
+Dependencies, typed inputs, timeouts and rollback remain editable in the JSON.
+This screen stores and transfers definitions; it does not execute steps yet.
 
 ## Session tabs
 

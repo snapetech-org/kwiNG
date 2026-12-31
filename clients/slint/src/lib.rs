@@ -1400,21 +1400,55 @@ fn install_runbook_callbacks(window: &MainWindow) {
             .into()
     });
 
+    let step_list_window = window.as_weak();
+    window.on_refresh_runbook_steps(move |json, name| {
+        let Some(window) = step_list_window.upgrade() else {
+            return;
+        };
+        let rows = runbooks::steps(json.as_str(), name.as_str())
+            .unwrap_or_default()
+            .into_iter()
+            .enumerate()
+            .map(|(index, step)| RunbookStepRow {
+                index: index.min(i32::MAX as usize) as i32,
+                label: step.label.into(),
+                kind_index: runbooks::kind_index(step.kind),
+            })
+            .collect::<Vec<_>>();
+        let selected = window.get_runbook_selected_step();
+        if selected < 0 || selected as usize >= rows.len() {
+            window.set_runbook_selected_step(-1);
+        }
+        window.set_runbook_step_rows(std::rc::Rc::new(slint::VecModel::from(rows)).into());
+    });
+
+    let select_step_window = window.as_weak();
+    window.on_select_runbook_step(move |json, name, index| {
+        let Some(window) = select_step_window.upgrade() else {
+            return;
+        };
+        let Ok(steps) = runbooks::steps(json.as_str(), name.as_str()) else {
+            return;
+        };
+        let Some(step) = usize::try_from(index)
+            .ok()
+            .and_then(|index| steps.get(index))
+        else {
+            return;
+        };
+        window.set_runbook_author_step_label(step.label.clone().into());
+        window.set_runbook_author_step_kind(runbooks::kind_index(step.kind));
+        window.set_runbook_author_step_text(step.text.clone().into());
+    });
+
     let append_window = window.as_weak();
     window.on_append_runbook_step(move |json, name, label, kind_index, text| {
         let Some(window) = append_window.upgrade() else {
             return "".into();
         };
-        let kind = match kind_index {
-            0 => runbooks::StepKind::Draft,
-            1 => runbooks::StepKind::Copy,
-            2 => runbooks::StepKind::Note,
-            3 => runbooks::StepKind::Command,
-            4 => runbooks::StepKind::Wait,
-            _ => {
-                window.set_runbook_status("Choose a valid runbook step type.".into());
-                return "".into();
-            }
+        let Some(kind) = step_kind_from_index(kind_index) else {
+            window.set_runbook_status("Choose a valid runbook step type.".into());
+            return "".into();
         };
         match runbooks::append_step(
             json.as_str(),
@@ -1423,6 +1457,71 @@ fn install_runbook_callbacks(window: &MainWindow) {
             kind,
             text.as_str(),
         ) {
+            Ok(updated) => updated.into(),
+            Err(error) => {
+                window.set_runbook_status(error.into());
+                "".into()
+            }
+        }
+    });
+
+    let replace_step_window = window.as_weak();
+    window.on_replace_runbook_step(move |json, name, index, label, kind_index, text| {
+        let Some(window) = replace_step_window.upgrade() else {
+            return "".into();
+        };
+        let Some(kind) = step_kind_from_index(kind_index) else {
+            window.set_runbook_status("Choose a valid runbook step type.".into());
+            return "".into();
+        };
+        let Ok(index) = usize::try_from(index) else {
+            window.set_runbook_status("Select a runbook step to update.".into());
+            return "".into();
+        };
+        match runbooks::replace_step(
+            json.as_str(),
+            name.as_str(),
+            index,
+            label.as_str(),
+            kind,
+            text.as_str(),
+        ) {
+            Ok(updated) => updated.into(),
+            Err(error) => {
+                window.set_runbook_status(error.into());
+                "".into()
+            }
+        }
+    });
+
+    let remove_step_window = window.as_weak();
+    window.on_remove_runbook_step(move |json, name, index| {
+        let Some(window) = remove_step_window.upgrade() else {
+            return "".into();
+        };
+        let Ok(index) = usize::try_from(index) else {
+            window.set_runbook_status("Select a runbook step to remove.".into());
+            return "".into();
+        };
+        match runbooks::remove_step(json.as_str(), name.as_str(), index) {
+            Ok(updated) => updated.into(),
+            Err(error) => {
+                window.set_runbook_status(error.into());
+                "".into()
+            }
+        }
+    });
+
+    let move_step_window = window.as_weak();
+    window.on_move_runbook_step(move |json, name, from, to| {
+        let Some(window) = move_step_window.upgrade() else {
+            return "".into();
+        };
+        let (Ok(from), Ok(to)) = (usize::try_from(from), usize::try_from(to)) else {
+            window.set_runbook_status("Select a runbook step to move.".into());
+            return "".into();
+        };
+        match runbooks::move_step(json.as_str(), name.as_str(), from, to) {
             Ok(updated) => updated.into(),
             Err(error) => {
                 window.set_runbook_status(error.into());
@@ -1550,6 +1649,17 @@ fn install_runbook_callbacks(window: &MainWindow) {
             window.set_runbook_remove_token("".into());
         }
     });
+}
+
+fn step_kind_from_index(index: i32) -> Option<runbooks::StepKind> {
+    match index {
+        0 => Some(runbooks::StepKind::Draft),
+        1 => Some(runbooks::StepKind::Copy),
+        2 => Some(runbooks::StepKind::Note),
+        3 => Some(runbooks::StepKind::Command),
+        4 => Some(runbooks::StepKind::Wait),
+        _ => None,
+    }
 }
 
 fn refresh_snippet_model(window: &MainWindow, query: &str) {

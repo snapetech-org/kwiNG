@@ -30,6 +30,16 @@ pub enum StepKind {
     Wait,
 }
 
+pub fn kind_index(kind: StepKind) -> i32 {
+    match kind {
+        StepKind::Draft => 0,
+        StepKind::Copy => 1,
+        StepKind::Note => 2,
+        StepKind::Command => 3,
+        StepKind::Wait => 4,
+    }
+}
+
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum InputKind {
@@ -417,6 +427,17 @@ pub fn portable_entry(name: &str) -> Result<Option<String>, &'static str> {
     portable_json(&single).map(Some)
 }
 
+pub fn steps(contents: &str, name: &str) -> Result<Vec<Step>, &'static str> {
+    if contents.trim().is_empty() {
+        return Ok(Vec::new());
+    }
+    let runbooks = parse_portable(contents)?;
+    Ok(runbooks
+        .get(name)
+        .map(|runbook| runbook.steps.clone())
+        .unwrap_or_default())
+}
+
 pub fn append_step(
     contents: &str,
     name: &str,
@@ -487,6 +508,86 @@ pub fn append_step(
         inputs: None,
         success_exit_codes: None,
     });
+    validate(runbook)?;
+    portable_json(&runbooks)
+}
+
+pub fn replace_step(
+    contents: &str,
+    name: &str,
+    index: usize,
+    label: &str,
+    kind: StepKind,
+    text: &str,
+) -> Result<String, &'static str> {
+    let mut runbooks = parse_portable(contents)?;
+    let runbook = runbooks
+        .get_mut(name)
+        .ok_or("The runbook is missing from the draft.")?;
+    let step = runbook
+        .steps
+        .get_mut(index)
+        .ok_or("The selected runbook step no longer exists.")?;
+    step.label = label.to_owned();
+    step.kind = kind;
+    step.text = text.to_owned();
+    if kind != StepKind::Command {
+        step.rollback = None;
+        step.timeout_seconds = None;
+        step.rollback_timeout_seconds = None;
+        step.inputs = None;
+        step.success_exit_codes = None;
+    }
+    validate(runbook)?;
+    portable_json(&runbooks)
+}
+
+pub fn remove_step(contents: &str, name: &str, index: usize) -> Result<String, &'static str> {
+    let mut runbooks = parse_portable(contents)?;
+    let runbook = runbooks
+        .get_mut(name)
+        .ok_or("The runbook is missing from the draft.")?;
+    if runbook.steps.len() <= 1 {
+        return Err("A runbook needs at least one step. Remove the saved runbook instead.");
+    }
+    let step = runbook
+        .steps
+        .get(index)
+        .ok_or("The selected runbook step no longer exists.")?;
+    if let Some(id) = step.id.as_deref()
+        && runbook.steps.iter().any(|other| {
+            other
+                .requires
+                .as_deref()
+                .unwrap_or_default()
+                .iter()
+                .any(|dependency| dependency == id)
+        })
+    {
+        return Err(
+            "Other steps depend on this step. Update their dependencies before removing it.",
+        );
+    }
+    runbook.steps.remove(index);
+    validate(runbook)?;
+    portable_json(&runbooks)
+}
+
+pub fn move_step(
+    contents: &str,
+    name: &str,
+    from: usize,
+    to: usize,
+) -> Result<String, &'static str> {
+    let mut runbooks = parse_portable(contents)?;
+    let runbook = runbooks
+        .get_mut(name)
+        .ok_or("The runbook is missing from the draft.")?;
+    if from >= runbook.steps.len() || to >= runbook.steps.len() {
+        return Err("The selected runbook step no longer exists.");
+    }
+    let step = runbook.steps.remove(from);
+    runbook.steps.insert(to, step);
     validate(runbook)?;
     portable_json(&runbooks)
 }

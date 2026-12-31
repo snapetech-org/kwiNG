@@ -151,6 +151,12 @@ export struct WorkspacePane {
     images: [TerminalImage],
 }
 
+export struct RunbookStepRow {
+    index: int,
+    label: string,
+    kind-index: int,
+}
+
 export struct WorkspaceDivider {
     id: int,
     vertical: bool,
@@ -536,6 +542,9 @@ export component MainWindow inherits Window {
     in-out property <string> runbook-author-step-label: "First step";
     in-out property <int> runbook-author-step-kind: 3;
     in-out property <string> runbook-author-step-text: "pwd";
+    in-out property <[RunbookStepRow]> runbook-step-rows: [];
+    in-out property <int> runbook-selected-step: -1;
+    private property <[string]> runbook-kind-labels: [@tr("Draft"), @tr("Copy"), @tr("Note"), @tr("Command"), @tr("Wait")];
     in-out property <string> runbook-remove-name: "";
     in-out property <string> runbook-remove-token: "";
     in-out property <string> runbook-status: "";
@@ -546,11 +555,31 @@ export component MainWindow inherits Window {
     callback export-runbooks() -> string;
     callback load-runbook(string) -> string;
     callback append-runbook-step(string, string, string, int, string) -> string;
+    callback refresh-runbook-steps(string, string);
+    callback select-runbook-step(string, string, int);
+    callback replace-runbook-step(string, string, int, string, int, string) -> string;
+    callback remove-runbook-step(string, string, int) -> string;
+    callback move-runbook-step(string, string, int, int) -> string;
     callback review-runbook-removal(string) -> string;
     callback remove-runbook(string, string);
     callback review-runbook-import(string, bool);
     callback apply-runbook-import(string, bool, string);
     callback close-runbooks();
+    public function commit-runbook-draft(updated: string, message: string) {
+        if !updated.is-empty {
+            root.runbook-transfer-json = updated;
+            root.runbook-selected-step = -1;
+            root.runbook-author-step-label = "";
+            root.runbook-author-step-kind = 3;
+            root.runbook-author-step-text = "";
+            root.runbook-import-ready = false;
+            root.runbook-review-token = "";
+            root.runbook-remove-name = "";
+            root.runbook-remove-token = "";
+            root.runbook-replace-matching = false;
+            root.runbook-status = message;
+        }
+    }
     public function open-runbooks() {
         if (!root.modal-active) {
             root.runbook-transfer-json = "";
@@ -3716,8 +3745,8 @@ export component MainWindow inherits Window {
             accessible-role: region;
             accessible-label: @tr("Portable runbook review");
             VerticalLayout {
-                padding: 16px;
-                spacing: 9px;
+                padding: 10px;
+                spacing: 4px;
                 HorizontalLayout {
                     Text {
                         text: @tr("Runbooks");
@@ -3745,17 +3774,17 @@ export component MainWindow inherits Window {
                     text: @tr("{} saved runbook(s). Import is reviewed against the current device before saving. This screen does not run steps.", root.runbook-count);
                     color: root.secondary-text;
                     wrap: word-wrap;
-                    max-height: 42px;
+                    max-height: 30px;
                 }
                 Text {
                     text: @tr("A runbook document has a version and named recipes. Each recipe contains one to sixteen ordered draft, copy, note, command or wait steps, with optional dependencies and typed command inputs.");
                     color: root.secondary-text;
                     font-size: 12px;
                     wrap: word-wrap;
-                    max-height: 48px;
+                    max-height: 30px;
                 }
                 ScrollView {
-                    height: 56px;
+                    height: 42px;
                     vertical-scrollbar-policy: ScrollBarPolicy.as-needed;
                     horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
                     VerticalLayout {
@@ -3778,8 +3807,10 @@ export component MainWindow inherits Window {
                                     root.runbook-author-step-label = "";
                                     root.runbook-author-step-kind = 3;
                                     root.runbook-author-step-text = "";
+                                    root.runbook-selected-step = -1;
                                     root.runbook-remove-name = "";
                                     root.runbook-remove-token = "";
+                                    root.refresh-runbook-steps(root.runbook-transfer-json, name);
                                     root.runbook-replace-matching = false;
                                     root.runbook-import-ready = false;
                                     root.runbook-review-token = "";
@@ -3812,6 +3843,28 @@ export component MainWindow inherits Window {
                         }
                     }
                 }
+                ScrollView {
+                    height: 48px;
+                    vertical-scrollbar-policy: ScrollBarPolicy.as-needed;
+                    horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+                    VerticalLayout {
+                        spacing: 4px;
+                        if root.runbook-step-rows.length == 0: Text {
+                            text: @tr("Choose a saved runbook or add its first step below.");
+                            color: root.secondary-text;
+                            vertical-alignment: center;
+                        }
+                        for step in root.runbook-step-rows: Button {
+                            text: @tr("{}. {} · {}", step.index + 1, root.runbook-kind-labels[step.kind-index], step.label);
+                            accessible-id: "runbooks-step-" + step.index;
+                            accessible-label: @tr("Select step {}: {} ({})", step.index + 1, step.label, root.runbook-kind-labels[step.kind-index]);
+                            clicked => {
+                                root.runbook-selected-step = step.index;
+                                root.select-runbook-step(root.runbook-transfer-json, root.runbook-author-name, step.index);
+                            }
+                        }
+                    }
+                }
                 HorizontalLayout {
                     spacing: 6px;
                     LineEdit {
@@ -3820,6 +3873,10 @@ export component MainWindow inherits Window {
                         placeholder-text: @tr("Runbook name");
                         accessible-id: "runbooks-author-name";
                         accessible-label: @tr("Name for the runbook being edited");
+                        edited(text) => {
+                            root.runbook-selected-step = -1;
+                            root.refresh-runbook-steps(root.runbook-transfer-json, text);
+                        }
                     }
                     LineEdit {
                         horizontal-stretch: 1;
@@ -3837,29 +3894,35 @@ export component MainWindow inherits Window {
                 }
                 TextEdit {
                     text <=> root.runbook-author-step-text;
-                    height: 58px;
+                    height: 40px;
                     accessible-id: "runbooks-author-step-text";
                     accessible-label: @tr("Text or command for the next runbook step");
                 }
                 HorizontalLayout {
                     spacing: 6px;
                     Button {
-                        text: @tr("Add step to draft");
+                        text: root.runbook-selected-step >= 0 ? @tr("Update selected step") : @tr("Add step to draft");
                         accessible-id: "runbooks-add-step";
                         clicked => {
-                            let updated = root.append-runbook-step(
-                                root.runbook-transfer-json,
-                                root.runbook-author-name,
-                                root.runbook-author-step-label,
-                                root.runbook-author-step-kind,
-                                root.runbook-author-step-text,
-                            );
-                            if !updated.is-empty {
-                                root.runbook-transfer-json = updated;
-                                root.runbook-import-ready = false;
-                                root.runbook-review-token = "";
-                                root.runbook-replace-matching = false;
-                                root.runbook-status = @tr("Added step to the draft. Review and apply it to save the runbook.");
+                            if root.runbook-selected-step >= 0 {
+                                let updated = root.replace-runbook-step(
+                                    root.runbook-transfer-json,
+                                    root.runbook-author-name,
+                                    root.runbook-selected-step,
+                                    root.runbook-author-step-label,
+                                    root.runbook-author-step-kind,
+                                    root.runbook-author-step-text,
+                                );
+                                root.commit-runbook-draft(updated, @tr("Updated the step in the draft. Review and apply it to save the runbook."));
+                            } else {
+                                let updated = root.append-runbook-step(
+                                    root.runbook-transfer-json,
+                                    root.runbook-author-name,
+                                    root.runbook-author-step-label,
+                                    root.runbook-author-step-kind,
+                                    root.runbook-author-step-text,
+                                );
+                                root.commit-runbook-draft(updated, @tr("Added step to the draft. Review and apply it to save the runbook."));
                             }
                         }
                     }
@@ -3871,12 +3934,61 @@ export component MainWindow inherits Window {
                         horizontal-stretch: 1;
                     }
                 }
+                HorizontalLayout {
+                    spacing: 6px;
+                    Button {
+                        text: @tr("Remove step");
+                        enabled: root.runbook-selected-step >= 0;
+                        accessible-id: "runbooks-remove-step";
+                        accessible-label: @tr("Remove selected step from the draft");
+                        clicked => {
+                            let updated = root.remove-runbook-step(
+                                root.runbook-transfer-json,
+                                root.runbook-author-name,
+                                root.runbook-selected-step,
+                            );
+                            root.commit-runbook-draft(updated, @tr("Removed the step from the draft. Review and apply it to save the runbook."));
+                        }
+                    }
+                    Button {
+                        text: "↑";
+                        enabled: root.runbook-selected-step > 0;
+                        accessible-id: "runbooks-move-step-earlier";
+                        accessible-label: @tr("Move selected step earlier");
+                        clicked => {
+                            let target = root.runbook-selected-step - 1;
+                            let updated = root.move-runbook-step(root.runbook-transfer-json, root.runbook-author-name, root.runbook-selected-step, target);
+                            root.commit-runbook-draft(updated, @tr("Moved the step earlier. Review and apply it to save the runbook."));
+                            if !updated.is-empty {
+                                root.runbook-selected-step = target;
+                                root.select-runbook-step(root.runbook-transfer-json, root.runbook-author-name, target);
+                            }
+                        }
+                    }
+                    Button {
+                        text: "↓";
+                        enabled: root.runbook-selected-step >= 0 && root.runbook-selected-step + 1 < root.runbook-step-rows.length;
+                        accessible-id: "runbooks-move-step-later";
+                        accessible-label: @tr("Move selected step later");
+                        clicked => {
+                            let target = root.runbook-selected-step + 1;
+                            let updated = root.move-runbook-step(root.runbook-transfer-json, root.runbook-author-name, root.runbook-selected-step, target);
+                            root.commit-runbook-draft(updated, @tr("Moved the step later. Review and apply it to save the runbook."));
+                            if !updated.is-empty {
+                                root.runbook-selected-step = target;
+                                root.select-runbook-step(root.runbook-transfer-json, root.runbook-author-name, target);
+                            }
+                        }
+                    }
+                }
                 runbook-transfer-editor := TextEdit {
                     text <=> root.runbook-transfer-json;
                     vertical-stretch: 1;
                     accessible-id: "runbooks-transfer-json";
                     accessible-label: @tr("Versioned runbook JSON for export or reviewed import");
                     changed text => {
+                        root.runbook-selected-step = -1;
+                        root.refresh-runbook-steps(root.runbook-transfer-json, root.runbook-author-name);
                         root.runbook-import-ready = false;
                         root.runbook-review-token = "";
                         root.runbook-status = "";
@@ -3896,7 +4008,7 @@ export component MainWindow inherits Window {
                     text: root.runbook-status;
                     color: root.secondary-text;
                     wrap: word-wrap;
-                    max-height: 48px;
+                    max-height: 24px;
                     accessible-role: text;
                     accessible-label: root.runbook-status;
                 }
@@ -3911,6 +4023,8 @@ export component MainWindow inherits Window {
                             root.runbook-author-step-label = "First step";
                             root.runbook-author-step-kind = 3;
                             root.runbook-author-step-text = "pwd";
+                            root.runbook-selected-step = -1;
+                            root.refresh-runbook-steps(root.runbook-transfer-json, root.runbook-author-name);
                             root.runbook-import-ready = false;
                             root.runbook-review-token = "";
                             root.runbook-remove-name = "";
