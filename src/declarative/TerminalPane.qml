@@ -44,6 +44,7 @@ TerminalComponents.Terminal {
         applicationSession?.privilegeLabel ?? "",
         applicationSession && applicationSession.readOnly ? KI18n.i18nc("@info:accessibility", "Read-only terminal") : "",
         applicationSession && applicationSession.privatePane ? KI18n.i18nc("@info:accessibility", "Private pane. Excluded from cross-pane tools, automatic capture, and saved layouts.") : "",
+        applicationSession?.inputBuffering ? KI18n.i18nc("@info:accessibility", "Input buffering is active. %1 bytes are held and not yet sent.", applicationSession.bufferedInputBytes) : "",
         applicationSession && applicationSession.backgroundTransparencySuppressed ? KI18n.i18nc("@info:accessibility", "Terminal background transparency is temporarily off.") : "",
         !applicationSession ? KI18n.i18nc("@info:accessibility", "Terminal output and command input.") : "",
         view.inlineGraphicsDescription
@@ -68,4 +69,29 @@ TerminalComponents.Terminal {
     view.copyOnSelect: settings ? settings.copyOnSelect : false
     view.shortcutMode: settings ? settings.shortcutMode : 0
     view.requireCtrlForLinks: settings ? settings.requireCtrlForLinks : true
+
+    Rectangle {
+        id: inputBufferBadge
+        objectName: "inputBufferBadge"
+        visible: root.applicationSession?.inputBuffering ?? false
+        z: 10
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        anchors.margins: 8
+        radius: 4
+        color: "#9a3412"
+        implicitWidth: inputBufferBadgeText.implicitWidth + 16
+        implicitHeight: inputBufferBadgeText.implicitHeight + 8
+        Accessible.role: Accessible.AlertMessage
+        Accessible.name: KI18n.i18nc("@info:accessibility", "Buffered terminal input")
+        Accessible.description: KI18n.i18nc("@info:accessibility", "%1 bytes held in memory", root.applicationSession?.bufferedInputBytes ?? 0)
+
+        Text {
+            id: inputBufferBadgeText
+            anchors.centerIn: parent
+            color: "white"
+            text: KI18n.i18nc("@info", "Input buffered · %1 B", root.applicationSession?.bufferedInputBytes ?? 0)
+            font.bold: true
+        }
+    }
 }

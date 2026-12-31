@@ -142,6 +142,7 @@ public:
     Q_INVOKABLE bool moveOutputRule(const QString &id, int direction);
     Q_INVOKABLE bool validOutputWatchAction(const QString &action, const QString &valueTemplate, const QString &variableName) const;
     Q_INVOKABLE bool validOutputWatchEvent(const QString &eventType,const QString &eventFilter) const;
+    Q_INVOKABLE bool setInputBuffering(bool enabled) override;
     bool applyOutputWatchProfileSetting(const QString &setting, bool enabled);
     [[nodiscard]] QString outputWatchStatus() const { return m_outputWatchStatus; }
     [[nodiscard]] QString outputWatchTabColor() const { return privatePane() ? QString{} : m_outputWatchTabColor; }

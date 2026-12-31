@@ -677,6 +677,10 @@ Kirigami.AbstractApplicationWindow {
             return KI18n.i18nc("@info:status", "Unavailable in a private pane");
         if ((action === root.windowActions?.copyAction || action === root.windowActions?.saveSelectedOutputAction || action === root.windowActions?.printSelectionAction) && !root.terminal?.hasSelection)
             return KI18n.i18nc("@info:status", "Select terminal text first");
+        if (action === root.windowActions?.inputBufferAction && root.currentSession.readOnly)
+            return KI18n.i18nc("@info:status", "Pane is read-only");
+        if (action === root.windowActions?.inputBufferAction && root.currentSession.privatePane)
+            return KI18n.i18nc("@info:status", "Input buffering is unavailable in a private pane");
         if ((action === root.windowActions?.pasteAction || action === root.windowActions?.pasteSelectionAction) && root.currentSession.readOnly)
             return KI18n.i18nc("@info:status", "Pane is read-only");
         if (action === root.windowActions?.toggleBackgroundOpacityAction && root.currentSession && !root.currentSession.backgroundTransparencySuppressed)
@@ -812,7 +816,7 @@ Kirigami.AbstractApplicationWindow {
             [root.windowActions?.saveOutputAction, KI18n.i18nc("@info", "Save complete retained text or choose structured JSON Lines with an export-time timestamp and ordered text chunks. Select text and use Save Selected Text As to export only that reviewed selection. Times are export times, not historical command times. Use Print Selected Text for a native print review of the non-private selection."), "workspace-tools.md#output-local-files-and-portability"],
             [root.windowActions?.recordingsAction, KI18n.i18nc("@info", "Explicitly start recording incoming output only. Pause or stop at any time. Review styled graphical playback or accessible text in a standalone viewer with adjustable speed and no attached PTY. Separately start a timestamped log to preserve UTC receipt times and new incoming bytes for JSON Lines export. Select up to eight segments for bounded rotation and export the listed consecutive saved segments together. Output may contain secrets, so recordings stay local."), "workspace-tools.md#output-local-files-and-portability"],
             [root.windowActions?.paneMarksAction, KI18n.i18nc("@info", "Mark the selected text's starting row or the viewport's top row, name it and add a note. Positions can expire. A process-exit watch retains the pane on a matching result; it is not a per-command watch."), "workspace-tools.md#output-local-files-and-portability"],
-            [root.windowActions?.outputWatchesAction, KI18n.i18nc("@info", "Watch bounded output matches and session events, including shell commands, OSC and DCS/APC/PM/SOS strings, directory changes, foreground jobs, idle, bells, notifications and progress. Long-running command watches can filter by command name; command-finished/failed events can filter success, failure, unknown status or an exact exit code. Rules can post notifications or user-authored in-window alerts, request native window attention without activating the window, ring the bell, set title/status/tab color, add marks or variables, highlight or restyle matched text, create hyperlinks, annotate output, open the credential vault for a private reviewed paste, capture output, or prepare text for explicit review before insertion without Enter; set program marks, command failure/completion alerts, or pane activity/silence monitors on or off. The alert queue holds eight pending messages and reports overflow; live-pane alerts close on privacy or pane removal, while session-ended alerts remain one-shot. Review captures before exporting a local snapshot. Move rules to set priority and stop lower-priority actions. Recipes store definitions only; private mode and session exit clear runtime watch data."), "workspace-tools.md#output-local-files-and-portability"],
+            [root.windowActions?.outputWatchesAction, KI18n.i18nc("@info", "Watch bounded output matches and session events, including shell commands, OSC and DCS/APC/PM/SOS strings, directory changes, foreground jobs, idle, bells, notifications and progress. Long-running command watches can filter by command name; command-finished/failed events can filter success, failure, unknown status or an exact exit code. Rules can post notifications or user-authored in-window alerts, request native window attention without activating the window, buffer typed input per pane and send the exact bytes when buffering stops, ring the bell, set title/status/tab color, add marks or variables, highlight or restyle matched text, create hyperlinks, annotate output, open the credential vault for a private reviewed paste, capture output, or prepare text for explicit review before insertion without Enter; set program marks, command failure/completion alerts, or pane activity/silence monitors on or off. The alert queue holds eight pending messages and reports overflow; live-pane alerts close on privacy or pane removal, while session-ended alerts remain one-shot. Review captures before exporting a local snapshot. Move rules to set priority and stop lower-priority actions. Recipes store definitions only; private mode and session exit clear runtime watch data."), "workspace-tools.md#output-local-files-and-portability"],
             [root.windowActions?.sessionShareAction, KI18n.i18nc("@info","Share the current graphical viewport with up to eight separately invited peers. For remote guests, first establish an authenticated SSH forward. Retained history is opt-in. Independently grant draft suggestions, revoke guests or pause the stream; resume only after reviewing the viewport. No remote keyboard control."), "workspace-tools.md#secure-session-sharing"],
             [root.windowActions?.projectToolsAction, KI18n.i18nc("@info","Discover Git worktrees, project issues, tmux, Screen and Zellij sessions. In tmux Control Workspace, review the live layout and explicitly enable direct input for one pane; copy mode has separate controls. Choose the exact provider account, resource or container for cloud sessions and logs. Review signed sandboxed extensions and their one-time proposed actions. Native and web console availability depends on installed providers."), "workspace-tools.md#projects-consoles-and-extensions"],
             [root.windowActions?.teamTransferAction, KI18n.i18nc("@info","Review and encrypt presets, layouts, snippets and hosts for sharing. Synchronize eligible launch profiles continuously across devices through a folder or your HTTPS relay account; recover missing profiles and review conflicting edits. Remember credentials only through the native keychain. Local credentials, environment and profile deletion do not propagate."), "workspace-tools.md#continuous-encrypted-profile-synchronization"],
@@ -888,7 +892,7 @@ Kirigami.AbstractApplicationWindow {
                 paneActions?.focusDivider, paneActions?.resizeLeft, paneActions?.resizeRight,
                 paneActions?.resizeUp, paneActions?.resizeDown]],
             [KI18n.i18nc("@title:group", "Terminal"), [root.windowActions?.copyAction, root.windowActions?.pasteAction, root.windowActions?.pasteSelectionAction, root.windowActions?.pasteHistoryAction,
-                root.windowActions?.selectAllAction, root.windowActions?.selectionModeAction, root.windowActions?.readOnlyAction, root.windowActions?.findAction, root.windowActions?.findNextAction,
+                root.windowActions?.selectAllAction, root.windowActions?.selectionModeAction, root.windowActions?.readOnlyAction, root.windowActions?.inputBufferAction, root.windowActions?.findAction, root.windowActions?.findNextAction,
                 root.windowActions?.findPreviousAction, root.windowActions?.scrollLineUpAction, root.windowActions?.scrollLineDownAction, root.windowActions?.scrollPageUpAction, root.windowActions?.scrollPageDownAction,
                 root.windowActions?.zoomInAction, root.windowActions?.zoomOutAction, root.windowActions?.resetZoomAction, root.windowActions?.defaultFontSizeAction, root.windowActions?.saveFontSizeAction,
                 root.windowActions?.saveOutputAction, root.windowActions?.saveSelectedOutputAction, root.windowActions?.saveRedactedOutputAction, root.windowActions?.printSelectionAction, root.windowActions?.toggleBackgroundOpacityAction,
@@ -1886,6 +1890,7 @@ Kirigami.AbstractApplicationWindow {
         Controls.MenuItem { action: root.windowActions?.selectAllAction ?? null }
         Controls.MenuItem { action: root.windowActions?.selectionModeAction ?? null }
         Controls.MenuItem { action: root.windowActions?.readOnlyAction ?? null }
+        Controls.MenuItem { action: root.windowActions?.inputBufferAction ?? null }
         Controls.MenuSeparator {}
         Controls.MenuItem { action: root.windowActions?.findAction ?? null }
         Controls.MenuItem { action: root.windowActions?.findNextAction ?? null }
@@ -2133,7 +2138,7 @@ Kirigami.AbstractApplicationWindow {
             NativeMenu {
                 title: KI18n.i18nc("@title:menu", "Edit")
                 actions: [root.windowActions?.copyAction, root.windowActions?.pasteAction, root.windowActions?.pasteSelectionAction, root.windowActions?.pasteHistoryAction, root.windowActions?.draftAction, root.windowActions?.runMacrosAction, root.windowActions?.menuSeparator,
-                          root.windowActions?.selectAllAction, root.windowActions?.selectionModeAction, root.windowActions?.readOnlyAction, root.windowActions?.menuSeparator,
+                          root.windowActions?.selectAllAction, root.windowActions?.selectionModeAction, root.windowActions?.readOnlyAction, root.windowActions?.inputBufferAction, root.windowActions?.menuSeparator,
                           root.windowActions?.findAction, root.windowActions?.findNextAction, root.windowActions?.findPreviousAction, root.windowActions?.paneHistoryAction]
             }
 
@@ -2679,6 +2684,34 @@ Kirigami.AbstractApplicationWindow {
                             Kirigami.Action {
                                 text: KI18n.i18nc("@action", "Dismiss")
                                 onTriggered: root.dismissGettingStarted()
+                            }
+                        ]
+                    }
+                }
+
+                Loader {
+                    id: inputBufferStatusLoader
+                    objectName: "inputBufferStatusLoader"
+                    Layout.fillWidth: true
+                    visible: root.currentSession?.inputBuffering ?? false
+                    active: (root.currentSession?.inputBuffering ?? false) || item !== null
+                    sourceComponent: Kirigami.InlineMessage {
+                        objectName: "inputBufferStatusMessage"
+                        visible: root.currentSession?.inputBuffering ?? false
+                        type: Kirigami.MessageType.Warning
+                        text: root.currentSession?.inputBufferOverflowed
+                            ? KI18n.i18nc("@info", "Input buffer is full. New input is blocked until you send or discard the buffered bytes.")
+                            : KI18n.i18nc("@info", "Input is held for this pane in memory (%1 bytes). Sending releases it exactly as typed.", root.currentSession?.bufferedInputBytes ?? 0)
+                        actions: [
+                            Kirigami.Action {
+                                text: KI18n.i18nc("@action", "Send buffered input")
+                                enabled: root.currentSession?.state === TerminalComponents.Session.Running
+                                    && !root.currentSession?.readOnly
+                                onTriggered: root.currentSession?.setInputBuffering(false)
+                            },
+                            Kirigami.Action {
+                                text: KI18n.i18nc("@action", "Discard")
+                                onTriggered: root.currentSession?.discardInputBuffer()
                             }
                         ]
                     }

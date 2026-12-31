@@ -56,6 +56,7 @@ Controls.Dialog {
     readonly property var actionOptions: [
         { label: KI18n.i18nc("@item", "Post attention notification"), value: "notify" },
         { label: KI18n.i18nc("@item", "Request window attention"), value: "request-attention" },
+        { label: KI18n.i18nc("@item", "Buffer input"), value: "buffer-input" },
         { label: KI18n.i18nc("@item", "Ring terminal bell"), value: "ring-bell" },
         { label: KI18n.i18nc("@item", "Set pane title"), value: "set-title" },
         { label: KI18n.i18nc("@item", "Report directory"), value: "report-directory" },
@@ -91,6 +92,10 @@ Controls.Dialog {
         { label: KI18n.i18nc("@item", "On"), value: "on" },
         { label: KI18n.i18nc("@item", "Off"), value: "off" }
     ]
+    readonly property var bufferInputStateOptions: [
+        { label: KI18n.i18nc("@item", "Start buffering"), value: "start" },
+        { label: KI18n.i18nc("@item", "Stop and send buffered input"), value: "stop" }
+    ]
     modal: true
     anchors.centerIn: parent
     width: Math.min(parent.width - Kirigami.Units.largeSpacing * 2, Kirigami.Units.gridUnit * 39)
@@ -112,10 +117,12 @@ Controls.Dialog {
         return event ? event.label : type;
     }
     function actionValueTemplate(): string {
-        return actionMode.currentValue === "set-profile-setting" ? paneSettingStateField.currentValue : actionValue.text;
+        return actionMode.currentValue === "set-profile-setting" ? paneSettingStateField.currentValue
+            : actionMode.currentValue === "buffer-input" ? bufferInputStateField.currentValue : actionValue.text;
     }
     function actionVariableName(): string {
-        return actionMode.currentValue === "set-profile-setting" ? paneSettingField.currentValue : variableNameField.text;
+        return actionMode.currentValue === "set-profile-setting" ? paneSettingField.currentValue
+            : actionMode.currentValue === "buffer-input" ? "" : variableNameField.text;
     }
     function paneSettingLabel(setting: string): string {
         const option = dialog.paneSettingOptions.find(entry => entry.value === setting);
@@ -404,7 +411,7 @@ Controls.Dialog {
         Controls.Label {
             Layout.fillWidth: true
             wrapMode: Text.WordWrap
-            text: KI18n.i18nc("@info", "Watch literal phrases in new incoming bytes, use a bounded regular expression at line end or immediately as it matches, or react to session events: prompts, tracked command completion or failure, custom OSC identifiers and DCS/APC/PM/SOS strings, directory and SSH identity changes, foreground jobs, long-running commands, idle and resumed activity, bells, notifications, progress, kwiNG session variables, iTerm OSC 1337 SetUserVar updates, and session end. Regex watches can be gated to an exact foreground job name, matched without case sensitivity. Command-finished and command-failed events can filter success, known failure, unknown status, or one exact exit code with `exit:N`; bounded regular-expression filters remain available. Other event data can be filtered with a bounded regular expression; custom OSC filters match the identifier and expose payload as {1}. Variable Changed accepts variable:<name-regex>;value:<optional-value-regex> and exposes the new value as {0} and variable name as {1}; leave the value regex empty to match every value for names that match. Control-string filters match a family-prefixed sequence such as DCS:q;item and expose family as {0} and payload as {1}. Long-running filters use seconds and can add a command-name regex after a semicolon. Idle and command thresholds use seconds. Adding a prompt, command or long-running-command watch starts metadata-only command tracking; shell marks must still be available. Session-ended watches can notify or show an alert; they cannot change pane settings. Rules can notify, show an in-app alert, request native window attention without activating the window, set program marks, command failure/completion alerts, or pane activity/silence monitors on or off, ring the terminal bell, set a pane title, tab status or color, report a validated existing local directory or user/host identity from a regex capture, or emit an app-level prompt-detected event from a regex match. Prompt reports notify other watches but do not create semantic shell prompt marks. Other actions can create a named mark, highlight matched text or its visible line, change matched text foreground/background and bold/italic/underline/strike style with a bounded `fg=#rrggbb;bg=#rrggbb;bold=on;italic=off` definition, make matched text a safe HTTP or HTTPS link, annotate a matched line with a note, open the credential vault with an optional static saved label, set a session variable, capture output, or prepare text for review. Directory reports are ignored in detected SSH sessions and never accept relative, missing, or non-directory paths. User and host reports update session-local context and their change events without changing the actual SSH connection identity. Alert text is a user-authored template shown in this window and queued in memory. The vault action opens the pane that matched and fixes the target; the pane must be private and the user still confirms the authenticated paste. Prepared text stays in this pane until you inspect it and explicitly insert it into the current terminal input without sending Enter. Captures, annotations, highlights, text styles, links and pending text are bounded and clear on private mode or session end. Recipes store definitions only, never sampled output.")
+            text: KI18n.i18nc("@info", "Watch literal phrases in new incoming bytes, use a bounded regular expression at line end or immediately as it matches, or react to session events: prompts, tracked command completion or failure, custom OSC identifiers and DCS/APC/PM/SOS strings, directory and SSH identity changes, foreground jobs, long-running commands, idle and resumed activity, bells, notifications, progress, kwiNG session variables, iTerm OSC 1337 SetUserVar updates, and session end. Regex watches can be gated to an exact foreground job name, matched without case sensitivity. Command-finished and command-failed events can filter success, known failure, unknown status, or one exact exit code with `exit:N`; bounded regular-expression filters remain available. Other event data can be filtered with a bounded regular expression; custom OSC filters match the identifier and expose payload as {1}. Variable Changed accepts variable:<name-regex>;value:<optional-value-regex> and exposes the new value as {0} and variable name as {1}; leave the value regex empty to match every value for names that match. Control-string filters match a family-prefixed sequence such as DCS:q;item and expose family as {0} and payload as {1}. Long-running filters use seconds and can add a command-name regex after a semicolon. Idle and command thresholds use seconds. Adding a prompt, command or long-running-command watch starts metadata-only command tracking; shell marks must still be available. Session-ended watches can notify or show an alert; they cannot change pane settings. Rules can notify, show an in-app alert, request native window attention without activating the window, start or stop typed-input buffering for the matching pane, set program marks, command failure/completion alerts, or pane activity/silence monitors on or off, ring the terminal bell, set a pane title, tab status or color, report a validated existing local directory or user/host identity from a regex capture, or emit an app-level prompt-detected event from a regex match. Prompt reports notify other watches but do not create semantic shell prompt marks. Other actions can create a named mark, highlight matched text or its visible line, change matched text foreground/background and bold/italic/underline/strike style with a bounded `fg=#rrggbb;bg=#rrggbb;bold=on;italic=off` definition, make matched text a safe HTTP or HTTPS link, annotate a matched line with a note, open the credential vault with an optional static saved label, set a session variable, capture output, or prepare text for review. Directory reports are ignored in detected SSH sessions and never accept relative, missing, or non-directory paths. User and host reports update session-local context and their change events without changing the actual SSH connection identity. Alert text is a user-authored template shown in this window and queued in memory. The vault action opens the pane that matched and fixes the target; the pane must be private and the user still confirms the authenticated paste. Prepared text stays in this pane until you inspect it and explicitly insert it into the current terminal input without sending Enter. Captures, annotations, highlights, text styles, links and pending text are bounded and clear on private mode or session end. Recipes store definitions only, never sampled output.")
         }
         Controls.ScrollView {
             Layout.fillWidth: true
@@ -450,6 +457,8 @@ Controls.Dialog {
                                 : ruleItem.modelData.action === "open-credential-vault" ? KI18n.i18nc("@info", "Open credential vault")
                                 : ruleItem.modelData.action === "show-alert" ? KI18n.i18nc("@info", "Show alert")
                                 : ruleItem.modelData.action === "request-attention" ? KI18n.i18nc("@info", "Request window attention")
+                                : ruleItem.modelData.action === "buffer-input" ? KI18n.i18nc("@info", "Buffer input: %1",
+                                    ruleItem.modelData.valueTemplate === "start" ? KI18n.i18nc("@item", "Start") : KI18n.i18nc("@item", "Stop and send"))
                                 : ruleItem.modelData.action === "set-profile-setting" ? KI18n.i18nc("@info", "%1: %2",
                                     dialog.paneSettingLabel(ruleItem.modelData.variableName),
                                     ruleItem.modelData.valueTemplate === "on" ? KI18n.i18nc("@item", "On") : KI18n.i18nc("@item", "Off"))
@@ -910,6 +919,10 @@ Controls.Dialog {
                     variableNameField.clear();
                     paneSettingField.currentIndex = 0;
                     paneSettingStateField.currentIndex = 0;
+                } else if (currentValue === "buffer-input") {
+                    actionValue.clear();
+                    variableNameField.clear();
+                    bufferInputStateField.currentIndex = 0;
                 } else if (currentValue === "report-directory") {
                     actionValue.text = "{1}";
                     variableNameField.clear();
@@ -955,11 +968,23 @@ Controls.Dialog {
             valueRole: "value"
             Accessible.name: KI18n.i18nc("@label", "Set pane setting")
         }
+        Controls.ComboBox {
+            id: bufferInputStateField
+            objectName: "outputWatchBufferInputState"
+            visible: actionMode.currentValue === "buffer-input"
+            Layout.fillWidth: true
+            currentIndex: 0
+            model: dialog.bufferInputStateOptions
+            textRole: "label"
+            valueRole: "value"
+            Accessible.name: KI18n.i18nc("@label", "Buffer input action")
+        }
         Controls.TextField {
             id: actionValue
             objectName: "outputWatchActionTemplate"
             visible: actionMode.currentValue !== "capture-output" && actionMode.currentValue !== "ring-bell"
                 && actionMode.currentValue !== "request-attention"
+                && actionMode.currentValue !== "buffer-input"
                 && actionMode.currentValue !== "set-profile-setting" && actionMode.currentValue !== "report-prompt"
                 && actionMode.currentValue !== "exit-tab-group"
             Layout.fillWidth: true

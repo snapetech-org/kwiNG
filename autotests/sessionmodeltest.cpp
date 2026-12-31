@@ -117,6 +117,7 @@ private Q_SLOTS:
     void recordingPrivacyAndReplay();
     void marksAndExitWatch();
     void outputRulePrivacyAndCooldown();
+    void inputBuffering();
     void workflowImportReview();
     void runbookExecutionRecovery();
     void runbookGraphRollback();
@@ -945,6 +946,78 @@ void TabModelTest::runbookGraphRollback()
     QVERIFY(runner.release());
     QVERIFY(runner.discard(timeoutName,runner.checkpoint(timeoutName).value(QStringLiteral("token")).toString(),true));
     QVERIFY(model.removeMacroRecipe(timeoutName,timeoutRevision));
+}
+
+void TabModelTest::inputBuffering()
+{
+    TerminalSettings settings;
+    settings.setDefaultPreset(m_shellPreset);
+    TerminalPresets presets{&settings};
+    TabModel model{&settings, &presets};
+    QVERIFY(model.launchTab({.directory = QDir::tempPath()}));
+    auto *session = model.currentSession();
+    QTRY_COMPARE(session->state(), Session::State::Running);
+
+    QVERIFY(session->validOutputWatchAction(QStringLiteral("buffer-input"), QStringLiteral("start"), {}));
+    QVERIFY(session->validOutputWatchAction(QStringLiteral("buffer-input"), QStringLiteral("stop"), {}));
+    QVERIFY(!session->validOutputWatchAction(QStringLiteral("buffer-input"), QStringLiteral("toggle"), {}));
+    QVERIFY(!session->validOutputWatchAction(QStringLiteral("buffer-input"), QStringLiteral("start"), QStringLiteral("input")));
+    QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Start buffering"),QStringLiteral("BUFFER_START"),false,
+        QStringLiteral("buffer-input"),QStringLiteral("start"),{},false));
+    QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Stop buffering"),QStringLiteral("BUFFER_STOP"),false,
+        QStringLiteral("buffer-input"),QStringLiteral("stop"),{},false));
+
+    QSignalSpy output(session, &Session::outputChunkReceived);
+    session->feed(QByteArrayLiteral("BUFFER_START\r\n"));
+    QVERIFY(session->inputBuffering());
+    const QString command = QStringLiteral("printf 'KWI_INPUT_BUFFER_FLUSHED\\n'\n");
+    QVERIFY(session->sendInput(command));
+    QCOMPARE(session->bufferedInputBytes(), qulonglong(command.toUtf8().size()));
+    session->feed(QByteArrayLiteral("BUFFER_STOP\r\n"));
+    QVERIFY(!session->inputBuffering());
+    QCOMPARE(session->bufferedInputBytes(), 0ULL);
+    QTRY_VERIFY([&output] {
+        for (const auto &arguments : output) {
+            if (arguments.first().toByteArray().contains("KWI_INPUT_BUFFER_FLUSHED")) return true;
+        }
+        return false;
+    }());
+
+    QVERIFY(session->setInputBuffering(true));
+    QVERIFY(!session->sendInput(QString(64 * 1024 + 1, QLatin1Char('x'))));
+    QCOMPARE(session->bufferedInputBytes(), 64ULL * 1024ULL);
+    QVERIFY(session->inputBufferOverflowed());
+    session->discardInputBuffer();
+    QVERIFY(!session->inputBuffering());
+    QCOMPARE(session->bufferedInputBytes(), 0ULL);
+    QVERIFY(!session->inputBufferOverflowed());
+    QVERIFY(session->addConfiguredEventOutputRule(QStringLiteral("Start buffering on bell"),QStringLiteral("bell"),{},false,
+        QStringLiteral("buffer-input"),QStringLiteral("start"),{},false));
+    Q_EMIT session->bell();
+    QVERIFY(session->inputBuffering());
+    QVERIFY(session->setInputBuffering(false));
+
+    QVERIFY(session->setInputBuffering(true));
+    QVERIFY(session->sendInput(QStringLiteral("private input")));
+    session->setPrivatePane(true);
+    QVERIFY(!session->inputBuffering());
+    QCOMPARE(session->bufferedInputBytes(), 0ULL);
+    session->setPrivatePane(false);
+
+    QVERIFY(session->setInputBuffering(true));
+    QVERIFY(session->sendInput(QStringLiteral("read-only input")));
+    session->setReadOnly(true);
+    QVERIFY(!session->inputBuffering());
+    QCOMPARE(session->bufferedInputBytes(), 0ULL);
+    QVERIFY(!session->setInputBuffering(true));
+    session->setReadOnly(false);
+    session->setHoldOpen(true);
+    QVERIFY(session->setInputBuffering(true));
+    QVERIFY(session->sendInput(QStringLiteral("pending until exit")));
+    session->close();
+    QTRY_VERIFY(session->isFinished());
+    QVERIFY(!session->inputBuffering());
+    QCOMPARE(session->bufferedInputBytes(), 0ULL);
 }
 
 void TabModelTest::outputRulePrivacyAndCooldown()

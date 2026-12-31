@@ -1839,7 +1839,7 @@ void TerminalView::encodeKey(QKeyEvent *event)
         {.capsLock = modifierKeyInfo()->isKeyLocked(Qt::Key_CapsLock), .numLock = modifierKeyInfo()->isKeyLocked(Qt::Key_NumLock)});
 
     if (!output.isEmpty()) {
-        m_session->send(output);
+        m_session->sendInteractiveInput(output);
 
         if (event->type() != QEvent::KeyRelease) {
             m_session->terminal()->scrollBottom();
@@ -2104,7 +2104,7 @@ void TerminalView::inputMethodEvent(QInputMethodEvent *event)
     }
 
     if (!event->commitString().isEmpty()) {
-        m_session->send(event->commitString().toUtf8());
+        m_session->sendInteractiveInput(event->commitString().toUtf8());
     }
 
     if (!event->commitString().isEmpty() || !event->preeditString().isEmpty()) {

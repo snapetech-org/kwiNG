@@ -391,6 +391,7 @@ void Session::finish(int code, QProcess::ExitStatus status)
 
     const bool crashed{status == QProcess::CrashExit && !m_closeRequested};
     const State result{crashed || (!m_started && !m_error.isEmpty()) ? State::Failed : State::Exited};
+    discardInputBuffer();
     m_exitCode = code;
     m_progress = {};
 
@@ -631,7 +632,7 @@ void Session::setSilenceSeconds(int seconds)
 
 bool Session::sendInput(const QString &text)
 {
-    return send(text.toUtf8());
+    return sendInteractiveInput(text.toUtf8());
 }
 
 bool Session::pasteApprovedText(const QString &text)
@@ -649,7 +650,7 @@ bool Session::pasteApprovedText(const QString &text)
         return (code < 0x20 && code != '\t' && code != '\r') || (code >= 0x7f && code <= 0x9f);
     });
 
-    const bool accepted{send(m_terminal->encodePaste(clean.toUtf8()))};
+    const bool accepted{sendInteractiveInput(m_terminal->encodePaste(clean.toUtf8()))};
 
     if (accepted) {
         m_terminal->scrollBottom();
@@ -752,6 +753,51 @@ void Session::resize(int columns, int rows, QSize cellPixels)
 bool Session::send(const QByteArray &bytes)
 {
     return !m_readOnly && m_process.write(bytes);
+}
+
+bool Session::sendInteractiveInput(const QByteArray &bytes)
+{
+    if (m_readOnly || !m_process.isRunning() || m_closeRequested) return false;
+    if (!m_inputBuffering) return send(bytes);
+    if (bytes.isEmpty()) return true;
+    if (bytes.size() > MaxInputBufferBytes - m_bufferedInput.size()) {
+        if (!m_inputBufferOverflowed) {
+            m_inputBufferOverflowed = true;
+            Q_EMIT inputBufferChanged();
+        }
+        return false;
+    }
+    m_bufferedInput.append(bytes);
+    Q_EMIT inputBufferChanged();
+    return true;
+}
+
+bool Session::setInputBuffering(bool enabled)
+{
+    if (enabled) {
+        if (m_state != State::Running || m_readOnly || m_closeRequested) return false;
+        if (m_inputBuffering) return true;
+        m_bufferedInput.reserve(MaxInputBufferBytes);
+        m_inputBuffering = true;
+        m_inputBufferOverflowed = false;
+        Q_EMIT inputBufferChanged();
+        return true;
+    }
+    if (!m_inputBuffering) return true;
+    if (m_state != State::Running || m_closeRequested) return false;
+    if (!m_bufferedInput.isEmpty() && !send(m_bufferedInput)) return false;
+    discardInputBuffer();
+    return true;
+}
+
+void Session::discardInputBuffer()
+{
+    const bool changed = m_inputBuffering || !m_bufferedInput.isEmpty() || m_inputBufferOverflowed;
+    m_inputBuffering = false;
+    if (!m_bufferedInput.isEmpty()) m_bufferedInput.fill('\0');
+    m_bufferedInput.clear();
+    m_inputBufferOverflowed = false;
+    if (changed) Q_EMIT inputBufferChanged();
 }
 
 void Session::feed(const QByteArray &bytes)
@@ -1077,6 +1123,7 @@ void Session::setReadOnly(bool readOnly)
     }
 
     m_readOnly = readOnly;
+    if (m_readOnly) discardInputBuffer();
 
     Q_EMIT readOnlyChanged();
 }

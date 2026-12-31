@@ -1184,6 +1184,8 @@ void TerminalSession::matchOutputRules(const QByteArray &bytes)
             ringOutputWatchBell();
         }else if(rule.action==QStringLiteral("request-attention")){
             Q_EMIT outputWatchAttentionRequested();
+        }else if(rule.action==QStringLiteral("buffer-input")){
+            setInputBuffering(rule.valueTemplate==QLatin1String("start"));
         }else if(rule.action==QStringLiteral("set-tab-color")){
             setOutputWatchTabColor(rule.valueTemplate);
         }else if(rule.action==QStringLiteral("review-send-text")){
@@ -1367,6 +1369,8 @@ void TerminalSession::matchEventOutputRules(const QString &eventType, const QStr
             ringOutputWatchBell();
         } else if (rule.action == QStringLiteral("request-attention")) {
             Q_EMIT outputWatchAttentionRequested();
+        } else if (rule.action == QStringLiteral("buffer-input")) {
+            setInputBuffering(rule.valueTemplate == QLatin1String("start"));
         } else if (rule.action == QStringLiteral("set-tab-color")) {
             setOutputWatchTabColor(rule.valueTemplate);
         } else if (rule.action == QStringLiteral("review-send-text")) {
@@ -2060,6 +2064,7 @@ void TerminalSession::setPrivatePane(bool enabled)
         ++m_revision;
         Q_EMIT privilegeChanged();
         if (enabled) {
+            discardInputBuffer();
             if (m_recording) {
                 finishRecording(false);
             }
@@ -2081,6 +2086,15 @@ void TerminalSession::setPrivatePane(bool enabled)
         Q_EMIT privatePaneChanged();
         Q_EMIT iconNameChanged();
     }
+}
+
+bool TerminalSession::setInputBuffering(bool enabled)
+{
+    if (privatePane()) return false;
+    const bool wasBuffering = inputBuffering();
+    if (!Session::setInputBuffering(enabled)) return false;
+    if (wasBuffering != inputBuffering()) Q_EMIT iconNameChanged();
+    return true;
 }
 
 bool TerminalSession::activityOnce() const

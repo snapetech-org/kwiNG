@@ -275,6 +275,22 @@ class KWI_TERMINAL_EXPORT Session : public QObject
      */
     Q_PROPERTY(bool readOnly READ isReadOnly WRITE setReadOnly NOTIFY readOnlyChanged)
     /*!
+     * \qmlproperty bool Session::inputBuffering
+     * Whether user-originated input is held in memory instead of being sent.
+     * Buffered input is bounded and is cleared when the session ends or becomes read-only.
+     */
+    Q_PROPERTY(bool inputBuffering READ inputBuffering NOTIFY inputBufferChanged)
+    /*!
+     * \qmlproperty qulonglong Session::bufferedInputBytes
+     * Number of UTF-8/protocol bytes waiting in the input buffer.
+     */
+    Q_PROPERTY(qulonglong bufferedInputBytes READ bufferedInputBytes NOTIFY inputBufferChanged)
+    /*!
+     * \qmlproperty bool Session::inputBufferOverflowed
+     * Whether the buffer reached its limit and rejected additional user input.
+     */
+    Q_PROPERTY(bool inputBufferOverflowed READ inputBufferOverflowed NOTIFY inputBufferChanged)
+    /*!
      * \qmlproperty bool Session::alternateScreen
      * \readonly
      * Whether the process is using the alternate screen, which has no scrollback.
@@ -460,6 +476,21 @@ public:
 
     [[nodiscard]] bool isReadOnly() const;
     void setReadOnly(bool readOnly);
+    [[nodiscard]] bool inputBuffering() const { return m_inputBuffering; }
+    [[nodiscard]] qulonglong bufferedInputBytes() const { return qulonglong(m_bufferedInput.size()); }
+    [[nodiscard]] bool inputBufferOverflowed() const { return m_inputBufferOverflowed; }
+    /*!
+     * \qmlmethod bool Session::setInputBuffering(bool enabled)
+     * Holds subsequent user-originated input while enabled. Disabling sends the
+     * exact buffered bytes in order. Returns false if the session cannot accept
+     * the state change or if buffered input could not be written.
+     */
+    Q_INVOKABLE virtual bool setInputBuffering(bool enabled);
+    /*!
+     * \qmlmethod void Session::discardInputBuffer()
+     * Stops buffering and clears all held input without sending it.
+     */
+    Q_INVOKABLE void discardInputBuffer();
     [[nodiscard]] bool alternateScreen() const;
     [[nodiscard]] int scrollbackLines() const;
     void setScrollbackLines(int lines);
@@ -543,6 +574,7 @@ public:
     void resize(int columns, int rows, QSize cellPixels = {});
     void setCellScale(qreal devicePixelRatio);
     bool send(const QByteArray &bytes);
+    bool sendInteractiveInput(const QByteArray &bytes);
     void feed(const QByteArray &bytes);
     bool snapshot(GhosttyQt::Frame &frame);
     void addOutputWatchHighlight(const QString &text, const QColor &background, bool wholeLine);
@@ -595,6 +627,7 @@ Q_SIGNALS:
      */
     void processInfoRefreshed();
     void readOnlyChanged();
+    void inputBufferChanged();
     void alternateScreenChanged();
     void scrollbackLinesChanged();
     void monitoringChanged();
@@ -694,6 +727,10 @@ private:
     bool m_monitorSilence{false};
     int m_silenceSeconds{10};
     bool m_readOnly{false};
+    static constexpr qsizetype MaxInputBufferBytes{64 * 1024};
+    bool m_inputBuffering{false};
+    bool m_inputBufferOverflowed{false};
+    QByteArray m_bufferedInput;
     qreal m_zoomOffset{0};
     GhosttyQt::Progress m_progress;
     int m_columns{80};

@@ -110,6 +110,7 @@ Item {
         quickSelectAction: quickSelectAction,
         quickSelectWordsAction: quickSelectWordsAction,
         readOnlyAction: readOnlyAction,
+        inputBufferAction: inputBufferAction,
         toggleBackgroundOpacityAction: toggleBackgroundOpacityAction,
         monitorActivityAction: monitorActivityAction,
         monitorSilenceAction: monitorSilenceAction,
@@ -1022,6 +1023,29 @@ Item {
         checked: appWindow.currentSession ? appWindow.currentSession.readOnly : false
 
         onTriggered: appWindow.currentSession.readOnly = !appWindow.currentSession.readOnly
+    }
+
+    Kirigami.Action {
+        id: inputBufferAction
+
+        objectName: "inputBufferAction"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.terminal"
+        AC.ActionCollection.action: "toggle_input_buffering"
+        text: appWindow.currentSession?.inputBuffering
+            ? KI18n.i18nc("@action", "Stop Buffering and Send")
+            : KI18n.i18nc("@action", "Buffer Typed Input")
+        enabled: appWindow.terminalActionsEnabled && appWindow.currentSession?.state === TerminalComponents.Session.Running
+            && !appWindow.currentSession?.readOnly && !appWindow.currentSession?.privatePane
+        checkable: true
+        checked: appWindow.currentSession?.inputBuffering ?? false
+        Accessible.description: checked
+            ? KI18n.i18nc("@info:accessibility", "%1 bytes are held in this pane", appWindow.currentSession?.bufferedInputBytes ?? 0)
+            : ""
+
+        onTriggered: {
+            const session = appWindow.currentSession;
+            if (session) session.setInputBuffering(!session.inputBuffering);
+        }
     }
 
     Kirigami.Action {
