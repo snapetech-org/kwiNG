@@ -19,6 +19,10 @@ on:
         type: choice
         options: [private]
         default: private
+      windows_arm64_only:
+        description: Qualify only the native Windows ARM64 desktop guest
+        type: boolean
+        default: false
   pull_request:
     paths:
       - 'clients/slint/**'
@@ -44,6 +48,7 @@ jobs:
       matrix:
         # Keep the Linux package build on 24.04 for the Flatpak runtime ABI baseline.
         os: [linux-x64, linux-arm64, windows-x64, windows-arm64, macos-arm64]
+        exclude: ${{ fromJSON(inputs.windows_arm64_only && '[{"os":"linux-x64"},{"os":"linux-arm64"},{"os":"windows-x64"},{"os":"macos-arm64"}]' || '[]') }}
     runs-on: ${{ github.event_name == 'pull_request' && (matrix.os == 'windows-arm64' && fromJSON(format('{{"group":"public-fork-jit","labels":["self-hosted","Windows","ARM64","public-pr-kwing","ng-public-run-{0}","gha-{0}-{1}-desktop"]}}', github.run_id, strategy.job-index)) || matrix.os == 'windows-x64' && fromJSON(format('{{"group":"public-fork-jit","labels":["self-hosted","Windows","X64","public-pr-kwing","ng-public-run-{0}","gha-{0}-{1}-desktop"]}}', github.run_id, strategy.job-index)) || matrix.os == 'macos-arm64' && fromJSON(format('{{"group":"public-fork-jit","labels":["self-hosted","macOS","ARM64","private-apple","public-pr-kwing","ng-public-run-{0}","gha-{0}-{1}-desktop"]}}', github.run_id, strategy.job-index)) || matrix.os == 'linux-arm64' && fromJSON(format('{{"group":"public-fork-jit","labels":["self-hosted","linux","arm64","public-pr-kwing","ng-public-run-{0}","gha-{0}-{1}-desktop"]}}', github.run_id, strategy.job-index)) || fromJSON(format('{{"group":"public-fork-jit","labels":["self-hosted","linux","x64","public-pr-kwing","ng-public-run-{0}","gha-{0}-{1}-desktop"]}}', github.run_id, strategy.job-index))) || (matrix.os == 'windows-arm64' && fromJSON(format('{{"group":"packer-windows","labels":["self-hosted","Windows","ARM64","on-demand","packer-windows","kwiNG","gha-{0}-{1}-desktop"]}}', github.run_id, strategy.job-index)) || matrix.os == 'windows-x64' && fromJSON(format('{{"group":"packer-windows","labels":["self-hosted","Windows","X64","on-demand","packer-windows","kwiNG","gha-{0}-{1}-desktop"]}}', github.run_id, strategy.job-index)) || matrix.os == 'macos-arm64' && fromJSON(format('{{"group":"private-apple-builds","labels":["self-hosted","macOS","ARM64","private-apple","ng-shared-main-kwing","ng-main-run-{0}","gha-{0}-{1}-desktop"]}}', github.run_id, strategy.job-index)) || matrix.os == 'linux-arm64' && fromJSON(format('{{"group":"ng-shared-main-jit","labels":["self-hosted","linux","arm64","ng-shared-main-kwing","ng-main-run-{0}","gha-{0}-{1}-desktop"]}}', github.run_id, strategy.job-index)) || fromJSON(format('{{"group":"ng-shared-main-jit","labels":["self-hosted","linux","x64","ng-shared-main-kwing","ng-main-run-{0}","gha-{0}-{1}-desktop"]}}', github.run_id, strategy.job-index))) }}
     timeout-minutes: 90
     steps:
@@ -314,6 +319,7 @@ jobs:
           retention-days: 14
 
   rpm:
+    if: ${{ !inputs.windows_arm64_only }}
     needs: desktop
     strategy:
       fail-fast: true
@@ -362,6 +368,7 @@ jobs:
           retention-days: 14
 
   webassembly:
+    if: ${{ !inputs.windows_arm64_only }}
     runs-on: ${{ github.event_name == 'pull_request' && (fromJSON(format('{{"group":"public-fork-jit","labels":["self-hosted","linux","x64","public-pr-kwing","ng-public-run-{0}","gha-{0}-webassembly"]}}', github.run_id))) || (fromJSON(format('{{"group":"ng-shared-main-jit","labels":["self-hosted","linux","x64","ng-shared-main-kwing","ng-main-run-{0}","gha-{0}-webassembly"]}}', github.run_id))) }}
     timeout-minutes: 45
     steps:
@@ -495,6 +502,7 @@ jobs:
           retention-days: 14
 
   gateway:
+    if: ${{ !inputs.windows_arm64_only }}
     env:
       AWS_LC_SYS_USE_SYSTEM: '0'
     runs-on: ${{ github.event_name == 'pull_request' && (fromJSON(format('{{"group":"public-fork-jit","labels":["self-hosted","linux","x64","public-pr-kwing","ng-public-run-{0}","gha-{0}-gateway"]}}', github.run_id))) || (fromJSON(format('{{"group":"ng-shared-main-jit","labels":["self-hosted","linux","x64","ng-shared-main-kwing","ng-main-run-{0}","gha-{0}-gateway"]}}', github.run_id))) }}
@@ -522,6 +530,7 @@ jobs:
           retention-days: 14
 
   android:
+    if: ${{ !inputs.windows_arm64_only }}
     env:
       AWS_LC_SYS_USE_SYSTEM: '0'
     runs-on: ${{ github.event_name == 'pull_request' && (fromJSON(format('{{"group":"public-fork-jit","labels":["self-hosted","linux","x64","public-pr-kwing","ng-public-run-{0}","gha-{0}-android"]}}', github.run_id))) || (fromJSON(format('{{"group":"ng-shared-main-jit","labels":["self-hosted","linux","x64","ng-shared-main-kwing","ng-main-run-{0}","gha-{0}-android"]}}', github.run_id))) }}
@@ -619,6 +628,7 @@ jobs:
           retention-days: 14
 
   ios:
+    if: ${{ !inputs.windows_arm64_only }}
     env:
       AWS_LC_SYS_USE_SYSTEM: '0'
     runs-on: ${{ github.event_name == 'pull_request' && (fromJSON(format('{{"group":"public-fork-jit","labels":["self-hosted","macOS","ARM64","private-apple","public-pr-kwing","ng-public-run-{0}","gha-{0}-ios"]}}', github.run_id))) || (fromJSON(format('{{"group":"private-apple-builds","labels":["self-hosted","macOS","ARM64","private-apple","ng-shared-main-kwing","ng-main-run-{0}","gha-{0}-ios"]}}', github.run_id))) }}
