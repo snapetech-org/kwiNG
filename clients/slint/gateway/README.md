@@ -29,8 +29,9 @@ allowlisting, protocol-v2 capability negotiation, bounded remote paths and
 names, private upload staging permissions and cleanup, and complete password
 and keyboard-interactive SSH sessions through the WebSocket gateway. The
 session tests use in-process SSH servers and verify terminal output, input
-forwarding, and an MFA challenge response without external services. They do
-not yet exercise file operations against a live SFTP subsystem.
+forwarding, and an MFA challenge response without external services. An
+in-process SSH/SFTP fixture also exercises browser-protocol directory listing,
+upload and download through the gateway and checks the transferred bytes.
 
 Set a strong token, the exact origins allowed to request tickets, and the
 exact SSH `host:port` targets the gateway may contact:
@@ -83,8 +84,7 @@ gateway session per tab. Browser clients can use password authentication with
 server-requested MFA, or keyboard-interactive authentication; MFA responses
 remain in memory and are not logged or stored. The gateway does not provide
 key-based SSH authentication, account management, durable host-key records,
-audit storage, or multi-user policy. SFTP operation behavior still needs
-end-to-end qualification against real SSH/SFTP servers, and a browser
-deployment needs its own CSP, accessible interaction surface, reconnect
-behavior, and real-browser qualification. Do not expose the service without
-TLS.
+audit storage, or multi-user policy. SFTP behavior still needs qualification
+against deployed SSH/SFTP servers, and a browser deployment needs its own CSP,
+accessible interaction surface, reconnect behavior, and real-browser
+qualification. Do not expose the service without TLS.

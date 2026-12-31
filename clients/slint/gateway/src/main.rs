@@ -1107,6 +1107,23 @@ mod tests {
     const TEST_SSH_PASSWORD: &str = "gateway-test-password";
     const TEST_SSH_MFA_RESPONSE: &str = "843921";
 
+    struct TestDirectory(PathBuf);
+
+    impl TestDirectory {
+        fn create(prefix: &str) -> Self {
+            let path =
+                std::env::temp_dir().join(format!("{prefix}-{}", uuid::Uuid::new_v4().simple()));
+            fs::create_dir(&path).unwrap();
+            Self(path)
+        }
+    }
+
+    impl Drop for TestDirectory {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
     #[derive(Clone, Default)]
     struct TestSshServer {
         password_requires_mfa: bool,
@@ -1215,6 +1232,366 @@ mod tests {
         }
     }
 
+    #[derive(Clone)]
+    struct TestSftpServer {
+        root: PathBuf,
+    }
+
+    struct TestSftpConnection {
+        root: PathBuf,
+        channels: HashMap<ChannelId, Channel<Msg>>,
+    }
+
+    impl server::Server for TestSftpServer {
+        type Handler = TestSftpConnection;
+
+        fn new_client(&mut self, _peer_addr: Option<SocketAddr>) -> Self::Handler {
+            TestSftpConnection {
+                root: self.root.clone(),
+                channels: HashMap::new(),
+            }
+        }
+    }
+
+    impl server::Handler for TestSftpConnection {
+        type Error = anyhow::Error;
+
+        async fn auth_password(
+            &mut self,
+            username: &str,
+            password: &str,
+        ) -> Result<server::Auth, Self::Error> {
+            Ok(
+                if username == TEST_SSH_USERNAME && password == TEST_SSH_PASSWORD {
+                    server::Auth::Accept
+                } else {
+                    server::Auth::reject()
+                },
+            )
+        }
+
+        async fn channel_open_session(
+            &mut self,
+            channel: Channel<Msg>,
+            reply: server::ChannelOpenHandle,
+            _session: &mut Session,
+        ) -> Result<(), Self::Error> {
+            self.channels.insert(channel.id(), channel);
+            reply.accept().await;
+            Ok(())
+        }
+
+        async fn pty_request(
+            &mut self,
+            channel: ChannelId,
+            _term: &str,
+            _col_width: u32,
+            _row_height: u32,
+            _pix_width: u32,
+            _pix_height: u32,
+            _modes: &[(russh::Pty, u32)],
+            session: &mut Session,
+        ) -> Result<(), Self::Error> {
+            session.channel_success(channel)?;
+            Ok(())
+        }
+
+        async fn shell_request(
+            &mut self,
+            channel: ChannelId,
+            session: &mut Session,
+        ) -> Result<(), Self::Error> {
+            session.channel_success(channel)?;
+            Ok(())
+        }
+
+        async fn subsystem_request(
+            &mut self,
+            channel_id: ChannelId,
+            name: &str,
+            session: &mut Session,
+        ) -> Result<(), Self::Error> {
+            if name != "sftp" {
+                session.channel_failure(channel_id)?;
+                return Ok(());
+            }
+            let Some(channel) = self.channels.remove(&channel_id) else {
+                session.channel_failure(channel_id)?;
+                return Ok(());
+            };
+            session.channel_success(channel_id)?;
+            russh_sftp::server::run(
+                channel.into_stream(),
+                TestSftpFilesystem::new(self.root.clone()),
+            )
+            .await;
+            Ok(())
+        }
+
+        async fn channel_eof(
+            &mut self,
+            channel: ChannelId,
+            session: &mut Session,
+        ) -> Result<(), Self::Error> {
+            session.close(channel)?;
+            Ok(())
+        }
+    }
+
+    struct TestSftpFilesystem {
+        root: PathBuf,
+        files: HashMap<russh_sftp::protocol::SftpHandle, File>,
+        directories: HashMap<russh_sftp::protocol::SftpHandle, (PathBuf, usize)>,
+    }
+
+    impl TestSftpFilesystem {
+        fn new(root: PathBuf) -> Self {
+            Self {
+                root,
+                files: HashMap::new(),
+                directories: HashMap::new(),
+            }
+        }
+
+        fn resolve(
+            &self,
+            path: &str,
+        ) -> Result<(String, PathBuf), russh_sftp::protocol::StatusCode> {
+            let mut parts = Vec::new();
+            for part in path.split('/') {
+                match part {
+                    "" | "." => {}
+                    ".." => return Err(russh_sftp::protocol::StatusCode::PermissionDenied),
+                    part => parts.push(part),
+                }
+            }
+            let remote = if parts.is_empty() {
+                "/".to_owned()
+            } else {
+                format!("/{}", parts.join("/"))
+            };
+            Ok((remote, self.root.join(parts.join("/"))))
+        }
+
+        fn metadata(
+            &self,
+            path: &str,
+            follow_symlinks: bool,
+        ) -> Result<std::fs::Metadata, russh_sftp::protocol::StatusCode> {
+            let (_, path) = self.resolve(path)?;
+            if follow_symlinks {
+                std::fs::metadata(path)
+            } else {
+                std::fs::symlink_metadata(path)
+            }
+            .map_err(|error| match error.kind() {
+                std::io::ErrorKind::NotFound => russh_sftp::protocol::StatusCode::NoSuchFile,
+                _ => russh_sftp::protocol::StatusCode::Failure,
+            })
+        }
+    }
+
+    impl russh_sftp::server::Handler for TestSftpFilesystem {
+        type Error = russh_sftp::protocol::StatusCode;
+
+        fn unimplemented(&self) -> Self::Error {
+            russh_sftp::protocol::StatusCode::OpUnsupported
+        }
+
+        async fn realpath(
+            &mut self,
+            id: u32,
+            path: String,
+        ) -> Result<russh_sftp::protocol::Name, Self::Error> {
+            let (remote, _) = self.resolve(&path)?;
+            self.metadata(&remote, false)?;
+            Ok(russh_sftp::protocol::Name {
+                id,
+                files: vec![russh_sftp::protocol::File::dummy(remote)],
+            })
+        }
+
+        async fn stat(
+            &mut self,
+            id: u32,
+            path: String,
+        ) -> Result<russh_sftp::protocol::Attrs, Self::Error> {
+            Ok(russh_sftp::protocol::Attrs {
+                id,
+                attrs: russh_sftp::protocol::FileAttributes::from(&self.metadata(&path, true)?),
+            })
+        }
+
+        async fn lstat(
+            &mut self,
+            id: u32,
+            path: String,
+        ) -> Result<russh_sftp::protocol::Attrs, Self::Error> {
+            Ok(russh_sftp::protocol::Attrs {
+                id,
+                attrs: russh_sftp::protocol::FileAttributes::from(&self.metadata(&path, false)?),
+            })
+        }
+
+        async fn open(
+            &mut self,
+            id: u32,
+            filename: String,
+            pflags: russh_sftp::protocol::OpenFlags,
+            _attrs: russh_sftp::protocol::FileAttributes,
+        ) -> Result<russh_sftp::protocol::Handle, Self::Error> {
+            let (_, path) = self.resolve(&filename)?;
+            let options: std::fs::OpenOptions = pflags.into();
+            let file = options.open(path).map_err(|_| Self::Error::Failure)?;
+            let handle = russh_sftp::protocol::SftpHandle::from(format!("file-{id}"));
+            self.files.insert(handle.clone(), file);
+            Ok(russh_sftp::protocol::Handle { id, handle })
+        }
+
+        async fn close(
+            &mut self,
+            id: u32,
+            handle: russh_sftp::protocol::SftpHandle,
+        ) -> Result<russh_sftp::protocol::Status, Self::Error> {
+            self.files.remove(&handle);
+            self.directories.remove(&handle);
+            Ok(test_sftp_status(id))
+        }
+
+        async fn read(
+            &mut self,
+            id: u32,
+            handle: russh_sftp::protocol::SftpHandle,
+            offset: u64,
+            len: u32,
+        ) -> Result<russh_sftp::protocol::Data, Self::Error> {
+            use std::io::{Read as _, Seek as _, SeekFrom};
+            let file = self.files.get_mut(&handle).ok_or(Self::Error::Failure)?;
+            file.seek(SeekFrom::Start(offset))
+                .map_err(|_| Self::Error::Failure)?;
+            let mut data = vec![0; len.min(64 * 1024) as usize];
+            let count = file.read(&mut data).map_err(|_| Self::Error::Failure)?;
+            data.truncate(count);
+            if data.is_empty() {
+                return Err(Self::Error::Eof);
+            }
+            Ok(russh_sftp::protocol::Data { id, data })
+        }
+
+        async fn write(
+            &mut self,
+            id: u32,
+            handle: russh_sftp::protocol::SftpHandle,
+            offset: u64,
+            data: Vec<u8>,
+        ) -> Result<russh_sftp::protocol::Status, Self::Error> {
+            use std::io::{Seek as _, SeekFrom, Write as _};
+            let file = self.files.get_mut(&handle).ok_or(Self::Error::Failure)?;
+            file.seek(SeekFrom::Start(offset))
+                .map_err(|_| Self::Error::Failure)?;
+            file.write_all(&data).map_err(|_| Self::Error::Failure)?;
+            Ok(test_sftp_status(id))
+        }
+
+        async fn opendir(
+            &mut self,
+            id: u32,
+            path: String,
+        ) -> Result<russh_sftp::protocol::Handle, Self::Error> {
+            let (_, path) = self.resolve(&path)?;
+            if !std::fs::metadata(&path)
+                .map_err(|_| Self::Error::NoSuchFile)?
+                .is_dir()
+            {
+                return Err(Self::Error::Failure);
+            }
+            let handle = russh_sftp::protocol::SftpHandle::from(format!("directory-{id}"));
+            self.directories.insert(handle.clone(), (path, 0));
+            Ok(russh_sftp::protocol::Handle { id, handle })
+        }
+
+        async fn readdir(
+            &mut self,
+            id: u32,
+            handle: russh_sftp::protocol::SftpHandle,
+        ) -> Result<russh_sftp::protocol::Name, Self::Error> {
+            let (path, index) = self
+                .directories
+                .get_mut(&handle)
+                .ok_or(Self::Error::Failure)?;
+            let mut entries = std::fs::read_dir(&*path)
+                .map_err(|_| Self::Error::Failure)?
+                .map(|entry| entry.map_err(|_| Self::Error::Failure))
+                .collect::<Result<Vec<_>, _>>()?;
+            entries.sort_by_key(|entry| entry.file_name());
+            let Some(entry) = entries.get(*index) else {
+                return Err(Self::Error::Eof);
+            };
+            *index += 1;
+            let metadata =
+                std::fs::symlink_metadata(entry.path()).map_err(|_| Self::Error::Failure)?;
+            Ok(russh_sftp::protocol::Name {
+                id,
+                files: vec![russh_sftp::protocol::File::new(
+                    entry.file_name().to_string_lossy().into_owned(),
+                    russh_sftp::protocol::FileAttributes::from(&metadata),
+                )],
+            })
+        }
+
+        async fn mkdir(
+            &mut self,
+            id: u32,
+            path: String,
+            _attrs: russh_sftp::protocol::FileAttributes,
+        ) -> Result<russh_sftp::protocol::Status, Self::Error> {
+            let (_, path) = self.resolve(&path)?;
+            std::fs::create_dir(path).map_err(|_| Self::Error::Failure)?;
+            Ok(test_sftp_status(id))
+        }
+
+        async fn remove(
+            &mut self,
+            id: u32,
+            filename: String,
+        ) -> Result<russh_sftp::protocol::Status, Self::Error> {
+            let (_, path) = self.resolve(&filename)?;
+            std::fs::remove_file(path).map_err(|_| Self::Error::Failure)?;
+            Ok(test_sftp_status(id))
+        }
+
+        async fn rmdir(
+            &mut self,
+            id: u32,
+            path: String,
+        ) -> Result<russh_sftp::protocol::Status, Self::Error> {
+            let (_, path) = self.resolve(&path)?;
+            std::fs::remove_dir(path).map_err(|_| Self::Error::Failure)?;
+            Ok(test_sftp_status(id))
+        }
+
+        async fn rename(
+            &mut self,
+            id: u32,
+            oldpath: String,
+            newpath: String,
+        ) -> Result<russh_sftp::protocol::Status, Self::Error> {
+            let (_, oldpath) = self.resolve(&oldpath)?;
+            let (_, newpath) = self.resolve(&newpath)?;
+            std::fs::rename(oldpath, newpath).map_err(|_| Self::Error::Failure)?;
+            Ok(test_sftp_status(id))
+        }
+    }
+
+    fn test_sftp_status(id: u32) -> russh_sftp::protocol::Status {
+        russh_sftp::protocol::Status {
+            id,
+            status_code: russh_sftp::protocol::StatusCode::Ok,
+            error_message: "OK".to_owned(),
+            language_tag: "en-US".to_owned(),
+        }
+    }
+
     fn test_state() -> GatewayState {
         GatewayState {
             token: Arc::new(Zeroizing::new(TEST_TOKEN.to_owned())),
@@ -1279,6 +1656,39 @@ mod tests {
         tokio_tungstenite::connect_async(request)
             .await
             .map(|(socket, _)| socket)
+    }
+
+    async fn wait_for_remote_state(
+        socket: &mut tokio_tungstenite::WebSocketStream<
+            tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>,
+        >,
+        id: u64,
+        expected_state: &str,
+    ) -> serde_json::Value {
+        loop {
+            let message = tokio::time::timeout(Duration::from_secs(5), socket.next())
+                .await
+                .expect("gateway remote-file operation timed out")
+                .expect("gateway closed during remote-file operation")
+                .expect("gateway WebSocket failed during remote-file operation");
+            let WsMessage::Text(text) = message else {
+                continue;
+            };
+            let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) else {
+                continue;
+            };
+            if value["type"] != "remote-files" || value["id"] != id {
+                continue;
+            }
+            if value["state"] == "error" {
+                panic!("gateway remote-file operation failed: {}", value["message"]);
+            }
+            if value["state"] == expected_state
+                && (expected_state != "listing" || value["final"] == true)
+            {
+                return value;
+            }
+        }
     }
 
     async fn read_http_rejection(address: SocketAddr, ticket: &str, origin: &str) -> StatusCode {
@@ -1564,6 +1974,157 @@ mod tests {
             .send(WsMessage::Text(r#"{"type":"close"}"#.into()))
             .await
             .unwrap();
+        gateway.abort();
+        ssh.abort();
+    }
+
+    #[tokio::test]
+    async fn browser_gateway_streams_sftp_upload_and_download() {
+        let test_directory = TestDirectory::create("kwing-gateway-sftp-test");
+        let root = test_directory.0.clone();
+
+        let ssh_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let ssh_address = ssh_listener.local_addr().unwrap();
+        let host_key = PrivateKey::random(&mut rand::rng(), Algorithm::Ed25519).unwrap();
+        let fingerprint = host_key
+            .public_key()
+            .fingerprint(HashAlg::Sha256)
+            .to_string();
+        let mut ssh_config = server::Config::default();
+        ssh_config.keys.push(host_key);
+        let ssh_root = root.clone();
+        let ssh = tokio::spawn(async move {
+            let mut server = TestSftpServer { root: ssh_root };
+            server
+                .run_on_socket(Arc::new(ssh_config), &ssh_listener)
+                .await
+                .unwrap();
+        });
+
+        let mut state = test_state();
+        state.targets = Arc::new(HashSet::from([format!("127.0.0.1:{}", ssh_address.port())]));
+        let (gateway_address, gateway) = start_test_server(state.clone()).await;
+        let (ticket_status, _, ticket_body) = request_ticket(test_app(state)).await;
+        assert_eq!(ticket_status, StatusCode::OK);
+        let ticket: TicketResponse = serde_json::from_slice(&ticket_body).unwrap();
+        let mut socket = connect_with_ticket(gateway_address, &ticket.ticket, TEST_ORIGIN)
+            .await
+            .unwrap();
+        socket
+            .send(WsMessage::Text(
+                serde_json::json!({
+                    "host": "127.0.0.1",
+                    "port": ssh_address.port(),
+                    "username": TEST_SSH_USERNAME,
+                    "expected_fingerprint": fingerprint,
+                    "password": TEST_SSH_PASSWORD,
+                    "rows": 28,
+                    "columns": 96,
+                    "protocol_version": 2
+                })
+                .to_string()
+                .into(),
+            ))
+            .await
+            .unwrap();
+        let mut running = false;
+        let mut remote_files_supported = false;
+        while !running || !remote_files_supported {
+            let message = tokio::time::timeout(Duration::from_secs(5), socket.next())
+                .await
+                .expect("gateway did not finish the test SSH session startup")
+                .expect("gateway closed during test SSH session startup")
+                .expect("gateway WebSocket failed during test SSH session startup");
+            let WsMessage::Text(text) = message else {
+                continue;
+            };
+            let status: serde_json::Value = serde_json::from_str(&text).unwrap();
+            assert_ne!(status["state"], "failed", "{}", status["message"]);
+            running |= status["state"] == "running";
+            remote_files_supported |=
+                status["state"] == "capabilities" && status["remote_files"] == true;
+        }
+
+        socket
+            .send(WsMessage::Text(
+                serde_json::json!({ "type": "remote-list", "id": 1, "path": "." })
+                    .to_string()
+                    .into(),
+            ))
+            .await
+            .unwrap();
+        let listing = wait_for_remote_state(&mut socket, 1, "listing").await;
+        assert_eq!(listing["path"], "/");
+        assert!(listing["entries"].as_array().unwrap().is_empty());
+
+        let upload_bytes = b"browser upload through the gateway";
+        socket
+            .send(WsMessage::Text(
+                serde_json::json!({
+                    "type": "remote-upload-start",
+                    "id": 2,
+                    "parent": ".",
+                    "name": "browser.txt",
+                    "overwrite": false
+                })
+                .to_string()
+                .into(),
+            ))
+            .await
+            .unwrap();
+        wait_for_remote_state(&mut socket, 2, "upload-ready").await;
+        socket
+            .send(WsMessage::Text(
+                serde_json::json!({
+                    "type": "remote-upload-chunk",
+                    "id": 2,
+                    "data": BASE64.encode(upload_bytes)
+                })
+                .to_string()
+                .into(),
+            ))
+            .await
+            .unwrap();
+        socket
+            .send(WsMessage::Text(
+                serde_json::json!({ "type": "remote-upload-finish", "id": 2 })
+                    .to_string()
+                    .into(),
+            ))
+            .await
+            .unwrap();
+        let listing = wait_for_remote_state(&mut socket, 2, "listing").await;
+        assert_eq!(listing["entries"][0]["name"], "browser.txt");
+        assert_eq!(
+            std::fs::read(root.join("browser.txt")).unwrap(),
+            upload_bytes
+        );
+
+        socket
+            .send(WsMessage::Text(
+                serde_json::json!({
+                    "type": "remote-download",
+                    "id": 3,
+                    "path": "/browser.txt"
+                })
+                .to_string()
+                .into(),
+            ))
+            .await
+            .unwrap();
+        let download = wait_for_remote_state(&mut socket, 3, "download-start").await;
+        assert_eq!(download["size"], upload_bytes.len() as u64);
+        let chunk = wait_for_remote_state(&mut socket, 3, "download-chunk").await;
+        assert_eq!(chunk["index"], 0);
+        assert_eq!(
+            BASE64.decode(chunk["data"].as_str().unwrap()).unwrap(),
+            upload_bytes
+        );
+        wait_for_remote_state(&mut socket, 3, "download-complete").await;
+
+        let _ = socket
+            .send(WsMessage::Text(r#"{"type":"close"}"#.into()))
+            .await;
         gateway.abort();
         ssh.abort();
     }

@@ -25,6 +25,7 @@ zeroize = "1"
 futures-util = "0.3"
 rand = "0.10"
 russh = { version = "=0.67.1", default-features = false, features = ["aws-lc-rs", "cipher-aes-cbc", "cipher-aes-ctr", "cipher-aes-gcm", "hash-sha1", "kex-dh", "kex-ecdh", "key-ecdsa", "key-encryption", "key-rsa"] }
+russh-sftp = "4.0.0"
 tokio-tungstenite = "0.29"
 tower = { version = "0.5", features = ["util"] }
 

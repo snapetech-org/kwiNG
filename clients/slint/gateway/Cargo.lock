@@ -3470,6 +3470,7 @@ dependencies = [
  "kwing-slint-client",
  "rand 0.10.5",
  "russh",
+ "russh-sftp",
  "serde",
  "serde_json",
  "tokio",
