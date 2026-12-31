@@ -142,14 +142,14 @@ pub fn save(snippet: Snippet, replace: bool) -> Result<(), &'static str> {
     }
 }
 
-pub fn remove(name: &str) -> Result<bool, &'static str> {
+pub fn remove(name: &str) -> Result<Option<Snippet>, &'static str> {
     let mut snippets = load()?;
-    if snippets.remove(name).is_none() {
-        return Ok(false);
-    }
+    let Some(removed) = snippets.remove(name) else {
+        return Ok(None);
+    };
     let contents = encode(&snippets).ok_or("The saved snippets would exceed the storage limit.")?;
     if storage::write(&contents) {
-        Ok(true)
+        Ok(Some(removed))
     } else {
         Err("Could not remove the saved snippet.")
     }

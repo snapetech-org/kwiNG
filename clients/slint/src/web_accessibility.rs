@@ -664,7 +664,7 @@ use wasm_bindgen::{JsCast, closure::Closure, prelude::*};
                     input.autocapitalize = "off";
                     input.autocorrect = "off";
                     input.setAttribute("aria-label", parameter.kind === "secret"
-                        ? `Secret value for ${parameter.name}. It is not saved.`
+                        ? `Secret value for ${parameter.name}. Not saved in the snippet.`
                         : `Value for ${parameter.name} (${parameter.kind})`);
                     if (parameter.kind === "choice") input.placeholder = `Choose one: ${parameter.choices}`;
                     if (parameter.kind !== "secret") input.value = parameter.value || "";

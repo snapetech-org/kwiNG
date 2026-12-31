@@ -174,10 +174,14 @@ are masked, bind to the active private terminal tab, require a separate reveal
 action before the exact command can be reviewed, are blocked from **Copy Only**,
 and are never saved with a snippet; enter them for each reviewed draft. Switching
 tabs, hiding revealed values, or leaving the private session clears the secret
-input and preview. Read the exact preview before choosing **Paste reviewed
-text**. The client does not add Enter, and its shared paste review still applies
-to long or risky text. Quoting does not validate the rest of a command or its
-options.
+input and preview. Native clients can explicitly save, load, or forget a named
+secret parameter in the platform credential store; browser and TV clients keep
+secret values transient. Removing a snippet or replacing its secret placeholders
+also forgets their saved vault entries. Choose **Copy Only** to copy a valid
+non-secret preview without sending terminal input, or read the exact preview
+before choosing **Paste reviewed text**. The client does not add Enter, and its
+shared paste review still applies to long or risky text. Quoting does not
+validate the rest of a command or its options.
 
 ## Session tabs
 

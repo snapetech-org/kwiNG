@@ -108,6 +108,8 @@ pub extern "system" fn Java_io_github_snapetech_1org_kwing_MainActivity_nativeBa
 
 pub(crate) fn initialize_window(window: &MainWindow) {
     appearance::select_initial_locale();
+    #[cfg(not(target_arch = "wasm32"))]
+    window.set_command_draft_vault_supported(true);
     install_snippet_callbacks(window);
     refresh_saved_settings_profiles(window);
     window.set_locale_names(
@@ -639,6 +641,118 @@ fn install_snippet_callbacks(window: &MainWindow) {
         window.invoke_review_command_draft();
     });
 
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let save_vault_window = window.as_weak();
+        let save_vault_parameters = std::rc::Rc::clone(&parameters);
+        window.on_save_command_draft_secret(move |snippet_name, parameter_name| {
+        let Some(window) = save_vault_window.upgrade() else {
+            return;
+        };
+        if !window.get_session_active() || !window.get_active_session_private() {
+            window.set_command_draft_status(
+                "Connect an active private terminal session before saving a secret.".into(),
+            );
+            return;
+        }
+        if window.get_command_draft_secret_context_id() != window.get_active_workspace_tab_id() {
+            window.set_command_draft_status(
+                "Enter the secret in the active private terminal session before saving it.".into(),
+            );
+            return;
+        }
+        let parameters = save_vault_parameters.borrow();
+        let Some(parameter) = parameters.iter().find(|parameter| {
+            parameter.kind == "secret" && parameter.name == parameter_name.as_str()
+        }) else {
+            window.set_command_draft_status("Review this secret placeholder first.".into());
+            return;
+        };
+        if parameter.value.is_empty() {
+            window.set_command_draft_status(
+                "Enter a secret value before saving it to the device credential store.".into(),
+            );
+            return;
+        }
+        match credentials::save_snippet_secret(
+            snippet_name.as_str(),
+            parameter_name.as_str(),
+            &parameter.value,
+        ) {
+            Ok(()) => window.set_command_draft_status(
+                "Saved this secret in the device credential store for the named snippet parameter.".into(),
+            ),
+            Err(error) => window.set_command_draft_status(
+                format!("Could not save this secret in device credential storage: {error}").into(),
+            ),
+        }
+    });
+
+        let load_vault_window = window.as_weak();
+        let load_vault_parameters = std::rc::Rc::clone(&parameters);
+        let load_vault_model = std::rc::Rc::clone(&parameter_model);
+        window.on_load_command_draft_secret(move |snippet_name, parameter_name| {
+        let Some(window) = load_vault_window.upgrade() else {
+            return;
+        };
+        if !window.get_session_active() || !window.get_active_session_private() {
+            window.set_command_draft_status(
+                "Connect an active private terminal session before loading a secret.".into(),
+            );
+            return;
+        }
+        match credentials::load_snippet_secret(snippet_name.as_str(), parameter_name.as_str()) {
+            Ok(Some(secret)) => {
+                if window.get_command_draft_secrets_revealed() {
+                    window.invoke_reveal_command_draft_secrets(false);
+                }
+                let mut parameters = load_vault_parameters.borrow_mut();
+                let Some((index, parameter)) = parameters
+                    .iter_mut()
+                    .enumerate()
+                    .find(|(_, parameter)| {
+                        parameter.kind == "secret" && parameter.name == parameter_name.as_str()
+                    })
+                else {
+                    window.set_command_draft_status("Review this secret placeholder first.".into());
+                    return;
+                };
+                parameter.value.zeroize();
+                parameter.value = secret.to_string();
+                load_vault_model.set_row_data(index, draft_parameter_model(parameter));
+                window.set_command_draft_secret_context_id(window.get_active_workspace_tab_id());
+                drop(parameters);
+                update_command_draft_preview(&window, &load_vault_parameters.borrow());
+                window.set_command_draft_status(
+                    "Loaded a masked secret from device credential storage. Review and reveal it in this private terminal session.".into(),
+                );
+            }
+            Ok(None) => window.set_command_draft_status(
+                "No saved device credential exists for this snippet parameter.".into(),
+            ),
+            Err(error) => window.set_command_draft_status(
+                format!("Could not load this secret from device credential storage: {error}").into(),
+            ),
+        }
+    });
+
+        let forget_vault_window = window.as_weak();
+        window.on_forget_command_draft_secret(move |snippet_name, parameter_name| {
+            let Some(window) = forget_vault_window.upgrade() else {
+                return;
+            };
+            match credentials::forget_snippet_secret(snippet_name.as_str(), parameter_name.as_str())
+            {
+                Ok(()) => window.set_command_draft_status(
+                    "Forgot the saved device credential for this snippet parameter.".into(),
+                ),
+                Err(error) => window.set_command_draft_status(
+                    format!("Could not forget this device credential: {error}").into(),
+                ),
+            }
+        });
+    }
+
     let copy_status_window = window.as_weak();
     window.on_set_command_draft_status(move |status| {
         if let Some(window) = copy_status_window.upgrade() {
@@ -688,6 +802,30 @@ fn install_snippet_callbacks(window: &MainWindow) {
         let Some(window) = save_window.upgrade() else {
             return;
         };
+        #[cfg(not(target_arch = "wasm32"))]
+        let previous_secret_names = snippets::list()
+            .ok()
+            .and_then(|items| {
+                items
+                    .into_iter()
+                    .find(|item| item.name == name.as_str())
+            })
+            .and_then(|item| snippets::inspect(&item.text).ok())
+            .map(|parameters| {
+                parameters
+                    .into_iter()
+                    .filter(|parameter| parameter.kind == "secret")
+                    .map(|parameter| parameter.name)
+                    .collect::<Vec<_>>()
+            });
+        #[cfg(not(target_arch = "wasm32"))]
+        let next_secret_names = snippets::inspect(text.as_str()).ok().map(|parameters| {
+            parameters
+                .into_iter()
+                .filter(|parameter| parameter.kind == "secret")
+                .map(|parameter| parameter.name)
+                .collect::<Vec<_>>()
+        });
         let tags = tags
             .as_str()
             .split(',')
@@ -705,9 +843,38 @@ fn install_snippet_callbacks(window: &MainWindow) {
             true,
         ) {
             Ok(()) => {
+                #[cfg(not(target_arch = "wasm32"))]
+                let failed_secret_forgets = match (&previous_secret_names, &next_secret_names) {
+                    (Some(previous), Some(next)) => previous
+                        .iter()
+                        .filter(|parameter| {
+                            !next.contains(parameter)
+                                && credentials::forget_snippet_secret(
+                                    name.as_str(),
+                                    parameter,
+                                )
+                                .is_err()
+                        })
+                        .count(),
+                    _ => 0,
+                };
                 save_pending_remove.borrow_mut().clear();
                 window.set_command_draft_delete_pending("".into());
                 refresh_snippet_model(&window, window.get_command_draft_query().as_str());
+                #[cfg(not(target_arch = "wasm32"))]
+                if failed_secret_forgets > 0 {
+                    window.set_command_draft_status(
+                        format!(
+                            "Saved the snippet, but could not forget {failed_secret_forgets} replaced device credential(s)."
+                        )
+                        .into(),
+                    );
+                } else {
+                    window.set_command_draft_status(
+                        "Saved locally. Do not store passwords, tokens or other credentials in snippets.".into(),
+                    );
+                }
+                #[cfg(target_arch = "wasm32")]
                 window.set_command_draft_status(
                     "Saved locally. Do not store passwords, tokens or other credentials in snippets.".into(),
                 );
@@ -733,7 +900,23 @@ fn install_snippet_callbacks(window: &MainWindow) {
         remove_pending_name.borrow_mut().clear();
         window.set_command_draft_delete_pending("".into());
         match snippets::remove(name.as_str()) {
-            Ok(true) => {
+            Ok(Some(removed)) => {
+                #[cfg(target_arch = "wasm32")]
+                let _ = removed;
+                #[cfg(not(target_arch = "wasm32"))]
+                let secret_names = snippets::inspect(&removed.text)
+                    .unwrap_or_default()
+                    .into_iter()
+                    .filter(|parameter| parameter.kind == "secret")
+                    .map(|parameter| parameter.name)
+                    .collect::<Vec<_>>();
+                #[cfg(not(target_arch = "wasm32"))]
+                let failed_secret_forgets = secret_names
+                    .iter()
+                    .filter(|parameter| {
+                        credentials::forget_snippet_secret(name.as_str(), parameter).is_err()
+                    })
+                    .count();
                 if window.get_command_draft_name().as_str() == name.as_str() {
                     window.set_command_draft_name("".into());
                     window.set_command_draft_group("".into());
@@ -741,9 +924,21 @@ fn install_snippet_callbacks(window: &MainWindow) {
                     window.set_command_draft_text("".into());
                 }
                 refresh_snippet_model(&window, window.get_command_draft_query().as_str());
+                #[cfg(not(target_arch = "wasm32"))]
+                if failed_secret_forgets > 0 {
+                    window.set_command_draft_status(
+                        format!(
+                            "Removed the snippet, but could not forget {failed_secret_forgets} saved device credential(s)."
+                        )
+                        .into(),
+                    );
+                } else {
+                    window.set_command_draft_status("Removed saved snippet and its saved secrets.".into());
+                }
+                #[cfg(target_arch = "wasm32")]
                 window.set_command_draft_status("Removed saved snippet.".into());
             }
-            Ok(false) => window.set_command_draft_status("Saved snippet was not found.".into()),
+            Ok(None) => window.set_command_draft_status("Saved snippet was not found.".into()),
             Err(error) => window.set_command_draft_status(error.into()),
         }
     });
@@ -2317,7 +2512,16 @@ mod accessibility_tests {
         i_slint_backend_testing::init_no_event_loop();
 
         let window = MainWindow::new().expect("create command snippet accessibility test window");
+        install_snippet_callbacks(&window);
+        window.set_command_draft_vault_supported(true);
+        window.set_command_draft_name("Deploy".into());
+        window.set_command_draft_text("login --token {{token:secret}}".into());
+        window.set_session_active(true);
+        window.set_active_session_private(true);
         window.set_command_draft_visible(true);
+        window.invoke_review_command_draft();
+        window.invoke_update_command_parameter(0, "masked-test-credential".into());
+        window.invoke_reveal_command_draft_secrets(true);
         let panel = ElementHandle::find_by_accessible_label(
             &window,
             "Saved command snippets and reviewed draft",
@@ -2343,8 +2547,24 @@ mod accessibility_tests {
                 "command-draft-secrets-revealed",
             ),
             (
+                "Load saved secret for token from the device credential store",
+                "command-draft-secret-load-token",
+            ),
+            (
+                "Save secret for token in the device credential store",
+                "command-draft-secret-save-token",
+            ),
+            (
+                "Forget saved secret for token from the device credential store",
+                "command-draft-secret-forget-token",
+            ),
+            (
                 "Exact command text for review before paste",
                 "command-draft-preview",
+            ),
+            (
+                "Copy reviewed text only. No terminal input is sent.",
+                "command-draft-copy-only",
             ),
             ("Paste reviewed text", "command-draft-paste"),
         ] {
@@ -2354,6 +2574,26 @@ mod accessibility_tests {
                 "command snippet control {label}"
             );
         }
+
+        assert!(window.get_command_draft_preview_valid());
+        let copy_only = ElementHandle::find_by_accessible_label(
+            &window,
+            "Copy reviewed text only. No terminal input is sent.",
+        )
+        .next()
+        .expect("secret-bearing command copy control");
+        assert_eq!(copy_only.accessible_enabled(), Some(false));
+
+        window.set_command_draft_text("echo reviewed".into());
+        window.invoke_review_command_draft();
+        assert!(window.get_command_draft_preview_valid());
+        let copy_only = ElementHandle::find_by_accessible_label(
+            &window,
+            "Copy reviewed text only. No terminal input is sent.",
+        )
+        .next()
+        .expect("non-secret command copy control");
+        assert_eq!(copy_only.accessible_enabled(), Some(true));
     }
 
     #[test]

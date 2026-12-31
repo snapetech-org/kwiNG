@@ -488,10 +488,14 @@ export component MainWindow inherits Window {
     in-out property <bool> command-draft-has-secret: false;
     in-out property <bool> command-draft-secrets-revealed: false;
     in-out property <int> command-draft-secret-context-id: -1;
+    in-out property <bool> command-draft-vault-supported: false;
     callback refresh-command-snippets(string);
     callback edit-command-draft(string, string, string, string);
     callback accept-command-draft-raw(bool);
     callback reveal-command-draft-secrets(bool);
+    callback save-command-draft-secret(string, string);
+    callback load-command-draft-secret(string, string);
+    callback forget-command-draft-secret(string, string);
     callback set-command-draft-status(string);
     callback load-command-snippet(string);
     callback save-command-snippet(string, string, string, string);
@@ -2686,27 +2690,54 @@ export component MainWindow inherits Window {
                             horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
                             VerticalLayout {
                                 spacing: 5px;
-                                for parameter[index] in root.command-draft-parameters: HorizontalLayout {
-                                    spacing: 7px;
-                                    Text {
-                                        width: 118px;
-                                        text: parameter.name + " · " + parameter.kind;
-                                        color: root.secondary-text;
-                                        vertical-alignment: center;
-                                        overflow: elide;
+                                for parameter[index] in root.command-draft-parameters: VerticalLayout {
+                                    spacing: 4px;
+                                    HorizontalLayout {
+                                        spacing: 7px;
+                                        Text {
+                                            width: 118px;
+                                            text: parameter.name + " · " + parameter.kind;
+                                            color: root.secondary-text;
+                                            vertical-alignment: center;
+                                            overflow: elide;
+                                        }
+                                        LineEdit {
+                                            horizontal-stretch: 1;
+                                            text: parameter.value;
+                                            input-type: parameter.kind == "secret" ? password : text;
+                                            placeholder-text: parameter.kind == "choice"
+                                                ? @tr("Choose one: {}", parameter.choices)
+                                                : @tr("Enter a single-line value");
+                                            accessible-id: "command-draft-parameter-" + parameter.name;
+                                            accessible-label: parameter.kind == "secret"
+                                                ? @tr("Secret value for {}. Not saved in the snippet.", parameter.name)
+                                                : @tr("Value for {} ({})", parameter.name, parameter.kind);
+                                            edited(value) => { root.update-command-parameter(index, value); }
+                                        }
                                     }
-                                    LineEdit {
-                                        horizontal-stretch: 1;
-                                        text: parameter.value;
-                                        input-type: parameter.kind == "secret" ? password : text;
-                                        placeholder-text: parameter.kind == "choice"
-                                            ? @tr("Choose one: {}", parameter.choices)
-                                            : @tr("Enter a single-line value");
-                                        accessible-id: "command-draft-parameter-" + parameter.name;
-                                        accessible-label: parameter.kind == "secret"
-                                            ? @tr("Secret value for {}. It is not saved.", parameter.name)
-                                            : @tr("Value for {} ({})", parameter.name, parameter.kind);
-                                        edited(value) => { root.update-command-parameter(index, value); }
+                                    if parameter.kind == "secret" && root.command-draft-vault-supported: HorizontalLayout {
+                                        spacing: 5px;
+                                        Button {
+                                            text: @tr("Load saved");
+                                            enabled: root.session-active && root.active-session-private && !root.command-draft-name.is-empty;
+                                            accessible-id: "command-draft-secret-load-" + parameter.name;
+                                            accessible-label: @tr("Load saved secret for {} from the device credential store", parameter.name);
+                                            clicked => { root.load-command-draft-secret(root.command-draft-name, parameter.name); }
+                                        }
+                                        Button {
+                                            text: @tr("Save to vault");
+                                            enabled: root.session-active && root.active-session-private && !root.command-draft-name.is-empty && !parameter.value.is-empty;
+                                            accessible-id: "command-draft-secret-save-" + parameter.name;
+                                            accessible-label: @tr("Save secret for {} in the device credential store", parameter.name);
+                                            clicked => { root.save-command-draft-secret(root.command-draft-name, parameter.name); }
+                                        }
+                                        Button {
+                                            text: @tr("Forget saved");
+                                            enabled: !root.command-draft-name.is-empty;
+                                            accessible-id: "command-draft-secret-forget-" + parameter.name;
+                                            accessible-label: @tr("Forget saved secret for {} from the device credential store", parameter.name);
+                                            clicked => { root.forget-command-draft-secret(root.command-draft-name, parameter.name); }
+                                        }
                                     }
                                 }
                             }
@@ -2726,7 +2757,7 @@ export component MainWindow inherits Window {
                             accessible-label: @tr("Reveal secret values only in a private terminal session");
                             changed checked => { root.reveal-command-draft-secrets(root.command-draft-secrets-revealed); }
                         }
-                        TextEdit {
+                        command-draft-preview-editor := TextEdit {
                             text: root.command-draft-preview;
                             read-only: true;
                             height: 92px;
@@ -2769,6 +2800,17 @@ export component MainWindow inherits Window {
                         clicked => { root.review-command-draft(); }
                     }
                     Rectangle { horizontal-stretch: 1; }
+                    Button {
+                        text: @tr("Copy reviewed text only");
+                        enabled: root.command-draft-preview-valid && !root.command-draft-has-secret;
+                        accessible-id: "command-draft-copy-only";
+                        accessible-label: @tr("Copy reviewed text only. No terminal input is sent.");
+                        clicked => {
+                            command-draft-preview-editor.select-all();
+                            command-draft-preview-editor.copy();
+                            root.set-command-draft-status(@tr("Copied reviewed text. No terminal input was sent."));
+                        }
+                    }
                     Button {
                         text: @tr("Paste reviewed text");
                         enabled: root.command-draft-preview-valid && root.session-active;
