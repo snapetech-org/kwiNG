@@ -92,7 +92,8 @@ Controls.Dialog {
         { label: KI18n.i18nc("@item", "Command completion alerts"), value: "command-completion-watch" },
         { label: KI18n.i18nc("@item", "Monitor activity"), value: "monitor-activity" },
         { label: KI18n.i18nc("@item", "Monitor silence"), value: "monitor-silence" },
-        { label: KI18n.i18nc("@item", "Read-only input"), value: "read-only" }
+        { label: KI18n.i18nc("@item", "Read-only input"), value: "read-only" },
+        { label: KI18n.i18nc("@item", "Text watches in interactive apps"), value: "interactive-app-output-watches" }
     ]
     readonly property var paneSettingStateOptions: [
         { label: KI18n.i18nc("@item", "On"), value: "on" },
@@ -983,6 +984,13 @@ Controls.Dialog {
             textRole: "label"
             valueRole: "value"
             Accessible.name: KI18n.i18nc("@label", "Pane setting")
+        }
+        Controls.Label {
+            visible: actionMode.currentValue === "set-profile-setting"
+                && paneSettingField.currentValue === "interactive-app-output-watches"
+            Layout.fillWidth: true
+            wrapMode: Text.WordWrap
+            text: KI18n.i18nc("@info", "On, text watches also inspect output in alternate-screen apps. Event watches run either way.")
         }
         Controls.ComboBox {
             id: paneSettingStateField

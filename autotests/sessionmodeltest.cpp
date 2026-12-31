@@ -121,6 +121,7 @@ private Q_SLOTS:
     void outputWatchInjectedData();
     void outputWatchRunCommand();
     void outputWatchNamedMarks();
+    void outputWatchInteractiveAppSetting();
     void workflowImportReview();
     void runbookExecutionRecovery();
     void runbookGraphRollback();
@@ -1129,6 +1130,54 @@ void TabModelTest::outputWatchNamedMarks()
     const auto marks = session->marks();
     QVERIFY(!marks.isEmpty());
     QCOMPARE(marks.constLast().toMap().value(QStringLiteral("name")).toString(), QStringLiteral("Build RELEASE_42"));
+}
+
+void TabModelTest::outputWatchInteractiveAppSetting()
+{
+    TerminalSettings settings;
+    settings.setDefaultPreset(m_shellPreset);
+    TerminalPresets presets{&settings};
+    TabModel model{&settings, &presets};
+    QVERIFY(model.launchTab({.directory = QDir::tempPath()}));
+    auto *session = model.currentSession();
+    QVERIFY(session);
+    QTRY_COMPARE(session->state(), Session::State::Running);
+
+    QVERIFY(session->outputWatchesInInteractiveApps());
+    QVERIFY(session->validOutputWatchAction(QStringLiteral("set-profile-setting"), QStringLiteral("off"),
+        QStringLiteral("interactive-app-output-watches")));
+    QVERIFY(session->validOutputWatchAction(QStringLiteral("set-profile-setting"), QStringLiteral("on"),
+        QStringLiteral("interactive-app-output-watches")));
+    QVERIFY(!session->validOutputWatchAction(QStringLiteral("set-profile-setting"), QStringLiteral("off"),
+        QStringLiteral("all-triggers")));
+
+    QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Disable interactive-app text watches"),
+        QStringLiteral("NO_ALT_WATCHES"), false, QStringLiteral("set-profile-setting"),
+        QStringLiteral("off"), QStringLiteral("interactive-app-output-watches"), false));
+    QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Record text watch"),
+        QStringLiteral("ALT_WATCH"), false, QStringLiteral("set-variable"),
+        QStringLiteral("seen"), QStringLiteral("test.alt.output"), false));
+    QVERIFY(session->addConfiguredEventOutputRule(QStringLiteral("Keep event watch active"),
+        QStringLiteral("bell"), {}, false, QStringLiteral("set-variable"), QStringLiteral("seen"),
+        QStringLiteral("test.alt.event"), false));
+
+    session->feed(QByteArrayLiteral("NO_ALT_WATCHES\r\n"));
+    QVERIFY(!session->outputWatchesInInteractiveApps());
+    session->feed(QByteArrayLiteral("\x1b[?1049h"));
+    session->feed(QByteArrayLiteral("ALT_WATCH\r\n\a"));
+    QVERIFY(!session->outputWatchUserVariables().contains(QStringLiteral("test.alt.output")));
+    QCOMPARE(session->outputWatchUserVariables().value(QStringLiteral("test.alt.event")).toString(), QStringLiteral("seen"));
+    session->feed(QByteArrayLiteral("\x1b[?1049l"));
+    session->feed(QByteArrayLiteral("ALT_WATCH\r\n"));
+    QCOMPARE(session->outputWatchUserVariables().value(QStringLiteral("test.alt.output")).toString(), QStringLiteral("seen"));
+
+    QVERIFY(session->applyOutputWatchProfileSetting(QStringLiteral("interactive-app-output-watches"), true));
+    QVERIFY(session->outputWatchesInInteractiveApps());
+    QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Record enabled interactive-app watch"),
+        QStringLiteral("ALT_ENABLED"), false, QStringLiteral("set-variable"),
+        QStringLiteral("seen"), QStringLiteral("test.alt.enabled"), false));
+    session->feed(QByteArrayLiteral("\x1b[?1049hALT_ENABLED\r\n"));
+    QCOMPARE(session->outputWatchUserVariables().value(QStringLiteral("test.alt.enabled")).toString(), QStringLiteral("seen"));
 }
 
 void TabModelTest::outputRulePrivacyAndCooldown()

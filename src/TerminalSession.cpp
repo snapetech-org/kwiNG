@@ -1147,6 +1147,10 @@ void TerminalSession::matchOutputRules(const QByteArray &bytes)
         return rule.eventType.isEmpty()&&rule.armed;
     });
     if (privatePane() || state() != State::Running || !textRuleArmed || bytes.isEmpty()) return;
+    if (alternateScreen() && !m_outputWatchesInInteractiveApps) {
+        resetWatchProgress();
+        return;
+    }
     constexpr qsizetype maxChunk=65536;
     const qint64 now=m_ruleClock.elapsed();
     const bool needsForegroundName=std::any_of(m_outputRules.cbegin(),m_outputRules.cend(),[](const OutputRule &rule){
@@ -1793,6 +1797,14 @@ void TerminalSession::setProgramMarksEnabled(bool enabled)
 bool TerminalSession::applyOutputWatchProfileSetting(const QString &setting, bool enabled)
 {
     if (privatePane() || state() != State::Running) return false;
+    if (setting == QLatin1String("interactive-app-output-watches")) {
+        if (m_outputWatchesInInteractiveApps != enabled) {
+            m_outputWatchesInInteractiveApps = enabled;
+            if (!enabled) resetWatchProgress();
+            Q_EMIT outputWatchSettingsChanged();
+        }
+        return m_outputWatchesInInteractiveApps == enabled;
+    }
     if (setting == QLatin1String("program-marks")) {
         setProgramMarksEnabled(enabled);
         return m_programMarksEnabled == enabled;

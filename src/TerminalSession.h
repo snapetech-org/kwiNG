@@ -76,6 +76,7 @@ class TerminalSession final : public Session
     Q_PROPERTY(bool recordingPaused READ recordingPaused NOTIFY recordingChanged)
     Q_PROPERTY(QString recordingStatus READ recordingStatus NOTIFY recordingChanged)
     Q_PROPERTY(bool outputWatchCoprocessRunning READ outputWatchCoprocessRunning NOTIFY outputWatchCoprocessChanged)
+    Q_PROPERTY(bool outputWatchesInInteractiveApps READ outputWatchesInInteractiveApps NOTIFY outputWatchSettingsChanged)
 
 public:
     Q_INVOKABLE QString bellLocation() const;
@@ -85,6 +86,7 @@ public:
     [[nodiscard]] bool recordingPaused() const { return m_recordingPaused; }
     [[nodiscard]] QString recordingStatus() const { return m_recordingStatus; }
     [[nodiscard]] bool outputWatchCoprocessRunning() const { return m_outputWatchCoprocess != nullptr; }
+    [[nodiscard]] bool outputWatchesInInteractiveApps() const { return m_outputWatchesInInteractiveApps; }
     Q_INVOKABLE bool stopOutputWatchCoprocess();
     Q_INVOKABLE bool startRecording();
     Q_INVOKABLE bool startTimestampedLog(bool confirmed);
@@ -238,6 +240,7 @@ Q_SIGNALS:
     void outputWatchCapturesChanged();
     void outputWatchDraftsChanged();
     void outputWatchCoprocessChanged();
+    void outputWatchSettingsChanged();
     void outputWatchTabColorRequested(const QString &color);
     void outputWatchTabColorResetRequested();
     void outputWatchCredentialVaultRequested(const QString &label);
@@ -294,6 +297,7 @@ private:
     QProcess *m_outputWatchCoprocess{};
     bool m_outputWatchCoprocessSilent{};
     bool m_outputWatchCoprocessStopping{};
+    bool m_outputWatchesInInteractiveApps{true};
     bool m_suppressOutputWatchBell{};
     QString m_lastForegroundCommandName;
     QString m_lastSshHostName;
