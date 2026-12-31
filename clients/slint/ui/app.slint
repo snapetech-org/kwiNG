@@ -726,6 +726,7 @@ export component MainWindow inherits Window {
     callback split-workspace-pane(int);
     callback focus-workspace-pane(int);
     callback resize-workspace-pane(int, float);
+    callback equalize-workspace-panes();
     callback drag-workspace-divider(int, float);
     callback save-workspace-layout(string);
     callback restore-workspace-layout(string);
@@ -1577,6 +1578,15 @@ export component MainWindow inherits Window {
                                     accessible-label: @tr("Split pane down");
                                     enabled: root.workspace-can-split && !root.modal-active && !root.connecting;
                                     clicked => { root.split-workspace-pane(1); terminal-area.focus(); }
+                                }
+                                Button {
+                                    visible: root.workspace-panes.length > 1;
+                                    width: 34px;
+                                    text: "⇔";
+                                    accessible-id: "workspace-pane-equalize";
+                                    accessible-label: @tr("Equalize pane sizes");
+                                    enabled: !root.modal-active && !root.connecting;
+                                    clicked => { root.equalize-workspace-panes(); terminal-area.focus(); }
                                 }
                                 Button {
                                     visible: root.workspace-windows-supported;

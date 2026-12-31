@@ -340,6 +340,13 @@ const ACTIONS: &[ActionDefinition] = &[
         search_terms: "resize pane divider shorter rows",
     },
     ActionDefinition {
+        id: "workspace.pane.equalize",
+        label: "Equalize pane sizes",
+        description: "Balance visible panes while preserving nested split directions.",
+        shortcut: "",
+        search_terms: "balance panes equal size layout split",
+    },
+    ActionDefinition {
         id: "workspace.layout.manage",
         label: "Manage saved pane layouts",
         description: "Save the current split, or open a saved split as fresh sessions.",
@@ -680,7 +687,8 @@ impl ActionContext {
             | "workspace.pane.resize-horizontal"
             | "workspace.pane.resize-vertical"
             | "workspace.pane.shrink-horizontal"
-            | "workspace.pane.shrink-vertical" => (
+            | "workspace.pane.shrink-vertical"
+            | "workspace.pane.equalize" => (
                 self.workspace_tabs_supported && self.workspace_pane_count > 1 && !self.connecting,
                 if !self.workspace_tabs_supported {
                     "Session tabs are unavailable on this platform."
@@ -1357,6 +1365,7 @@ mod tests {
         };
         assert!(search_with_context("focus pane left", split)[0].enabled);
         assert!(search_with_context("expand current pane horizontally", split)[0].enabled);
+        assert!(search_with_context("equalize pane sizes", split)[0].enabled);
 
         let full = ActionContext {
             workspace_can_split: false,

@@ -1454,6 +1454,7 @@ fn install_action_callbacks(window: &MainWindow) {
             "workspace.pane.resize-vertical" => window.invoke_resize_workspace_pane(1, 0.05),
             "workspace.pane.shrink-horizontal" => window.invoke_resize_workspace_pane(0, -0.05),
             "workspace.pane.shrink-vertical" => window.invoke_resize_workspace_pane(1, -0.05),
+            "workspace.pane.equalize" => window.invoke_equalize_workspace_panes(),
             "workspace.layout.manage" => window.set_settings_visible(true),
             "workspace.window.new" => window.invoke_new_workspace_window(),
             "workspace.window-set.manage" => window.set_settings_visible(true),
@@ -2100,6 +2101,35 @@ mod accessibility_tests {
         window.set_workspace_can_move_right(true);
         window.set_workspace_can_restore(true);
         window.set_workspace_can_split(true);
+        window.set_workspace_panes(
+            std::rc::Rc::new(slint::VecModel::from(vec![
+                WorkspacePane {
+                    id: 7,
+                    title: "Production".into(),
+                    active: true,
+                    x: 0.0,
+                    y: 0.0,
+                    width: 0.5,
+                    height: 1.0,
+                    rows: std::rc::Rc::new(slint::VecModel::from(Vec::<TerminalRow>::new())).into(),
+                    images: std::rc::Rc::new(slint::VecModel::from(Vec::<TerminalImage>::new()))
+                        .into(),
+                },
+                WorkspacePane {
+                    id: 8,
+                    title: "Build".into(),
+                    active: false,
+                    x: 0.5,
+                    y: 0.0,
+                    width: 0.5,
+                    height: 1.0,
+                    rows: std::rc::Rc::new(slint::VecModel::from(Vec::<TerminalRow>::new())).into(),
+                    images: std::rc::Rc::new(slint::VecModel::from(Vec::<TerminalImage>::new()))
+                        .into(),
+                },
+            ]))
+            .into(),
+        );
 
         for (label, accessible_id) in [
             ("Move current tab left", "workspace-tab-move-left"),
@@ -2110,6 +2140,7 @@ mod accessibility_tests {
             ("Restore recently closed tab", "workspace-tab-restore"),
             ("Split pane right", "workspace-pane-split-right"),
             ("Split pane down", "workspace-pane-split-down"),
+            ("Equalize pane sizes", "workspace-pane-equalize"),
         ] {
             let control = ElementHandle::find_by_accessible_label(&window, label)
                 .next()

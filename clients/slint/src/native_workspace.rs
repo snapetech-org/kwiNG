@@ -692,6 +692,10 @@ impl NativeWorkspace {
         self.pane_layout.adjust_active_split(direction, amount)
     }
 
+    pub fn equalize_panes(&mut self) -> bool {
+        self.pane_layout.equalize()
+    }
+
     fn allocate_tab_id(&mut self) -> i32 {
         let id = self.next_id;
         self.next_id = self.next_id.saturating_add(1).max(1);
@@ -2364,6 +2368,23 @@ fn run_with_layout(
             return;
         }
         refresh_tabs(&window, &mut workspace);
+    });
+
+    let equalize_workspace = Rc::clone(&workspace);
+    let equalize_window = window.as_weak();
+    window.on_equalize_workspace_panes(move || {
+        let Some(window) = equalize_window.upgrade() else {
+            return;
+        };
+        if window.get_connecting() {
+            return;
+        }
+        let mut workspace = equalize_workspace.borrow_mut();
+        if !workspace.equalize_panes() {
+            return;
+        }
+        refresh_tabs(&window, &mut workspace);
+        window.set_status(crate::appearance::translate("Equalized pane sizes.").into());
     });
 
     let drag_workspace = Rc::clone(&workspace);
