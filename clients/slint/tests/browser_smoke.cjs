@@ -344,7 +344,24 @@ async function main() {
         await publicToggle.waitFor({ state: "visible" });
         assert.equal(await publicToggle.getAttribute("aria-pressed"), "false");
         await publicToggle.click();
-        await page.getByRole("button", { name: "Private session", exact: true }).waitFor({ state: "visible" });
+        try {
+            await page.waitForFunction(() => {
+                const toggle = document.getElementById("kwing-toggle-private-session");
+                return toggle && !toggle.hidden && toggle.textContent === "Private session"
+                    && toggle.getAttribute("aria-pressed") === "true";
+            });
+        } catch (error) {
+            const privateToggleState = await page.locator("#kwing-toggle-private-session").evaluate(toggle => ({
+                hidden: toggle.hidden,
+                text: toggle.textContent,
+                pressed: toggle.getAttribute("aria-pressed"),
+                html: toggle.outerHTML,
+            })).catch(() => null);
+            throw new Error(`${error.message}; private session toggle state=${JSON.stringify(privateToggleState)}`);
+        }
+        const restoredPrivateToggle = page.getByRole("button", { name: "Private session", exact: true });
+        await restoredPrivateToggle.waitFor({ state: "visible" });
+        assert.equal(await restoredPrivateToggle.getAttribute("aria-pressed"), "true");
         await authenticationDialog.waitFor({ state: "hidden" });
 
         const tvPage = await browser.newPage({
