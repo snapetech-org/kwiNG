@@ -1312,7 +1312,11 @@ void WindowManagerTest::workflowDialogs()
             auto *eventType=dialog->findChild<QObject *>(QStringLiteral("outputWatchEventType"));
             QVERIFY(eventType);
             QCOMPARE(eventType->property("count").toInt(),18);
-            QVERIFY(dialog->findChild<QObject *>(QStringLiteral("outputWatchEventFilter")));
+            auto *eventFilter=dialog->findChild<QObject *>(QStringLiteral("outputWatchEventFilter"));
+            QVERIFY(eventFilter);
+            watchType->setProperty("currentIndex",2);
+            eventType->setProperty("currentIndex",1);
+            QTRY_VERIFY(eventFilter->property("placeholderText").toString().contains(QStringLiteral("exit:3")));
             QVERIFY(dialog->findChild<QObject *>(QStringLiteral("outputWatchActionTemplate")));
             QVERIFY(dialog->findChild<QObject *>(QStringLiteral("outputWatchVariableName")));
             QVERIFY(dialog->findChild<QObject *>(QStringLiteral("outputWatchStopProcessing")));

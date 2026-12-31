@@ -688,6 +688,29 @@ QString longRunningCommandPattern(const QString &filter)
     const auto separator=filter.indexOf(QLatin1Char(';'));
     return separator<0?QString{}:filter.mid(separator+1);
 }
+bool isCommandStatusFilter(const QString &filter)
+{
+    return filter == QLatin1String("success") || filter == QLatin1String("failure")
+        || filter == QLatin1String("unknown") || filter.startsWith(QLatin1String("exit:"));
+}
+bool matchesCommandStatusFilter(const QString &eventType, const QString &filter, const QString &value)
+{
+    if (filter == QLatin1String("success")) return eventType == QLatin1String("command-finished") && value == QLatin1String("0");
+    if (filter == QLatin1String("failure")) {
+        bool valid = false;
+        const int status = value.toInt(&valid);
+        return valid && status > 0;
+    }
+    if (filter == QLatin1String("unknown")) return value == QLatin1String("unknown");
+    if (filter.startsWith(QLatin1String("exit:"))) {
+        bool expectedValid = false;
+        bool actualValid = false;
+        const int expected = filter.mid(QStringLiteral("exit:").size()).toInt(&expectedValid);
+        const int actual = value.toInt(&actualValid);
+        return expectedValid && actualValid && actual == expected;
+    }
+    return false;
+}
 QString expandOutputWatchTemplate(const QString &valueTemplate,const QStringList &captures,qsizetype limit)
 {
     QString expanded;
@@ -887,8 +910,10 @@ bool TerminalSession::addConfiguredEventOutputRule(const QString &name, const QS
     QRegularExpression expression;
     const bool numericThresholdEvent = eventType == QStringLiteral("silence")
         || eventType == QStringLiteral("activity-after-idle") || eventType == QStringLiteral("long-running-command");
+    const bool commandStatusFilter = (eventType == QStringLiteral("command-finished")
+        || eventType == QStringLiteral("command-failed")) && isCommandStatusFilter(eventFilter);
     const auto eventPattern = eventType == QStringLiteral("long-running-command")
-        ? longRunningCommandPattern(eventFilter) : numericThresholdEvent ? QString{} : eventFilter;
+        ? longRunningCommandPattern(eventFilter) : numericThresholdEvent || commandStatusFilter ? QString{} : eventFilter;
     if (!eventPattern.isEmpty()) {
         expression = regexWatchExpression(eventPattern);
         if (!expression.isValid()) return false;
@@ -1231,6 +1256,13 @@ void TerminalSession::matchEventOutputRules(const QString &eventType, const QStr
                 } else {
                     captures = {QString::number(elapsed)};
                 }
+            }
+        } else if (eventType == QStringLiteral("command-finished") || eventType == QStringLiteral("command-failed")) {
+            if (rule.eventFilter.isEmpty() || (isCommandStatusFilter(rule.eventFilter)
+                    && matchesCommandStatusFilter(eventType, rule.eventFilter, value))) {
+                captures = {value};
+            } else if (!isCommandStatusFilter(rule.eventFilter)) {
+                captures = regexWatchCaptures(rule.eventExpression, eventBytes);
             }
         } else if (eventType == QStringLiteral("custom-escape-sequence")) {
             if (rule.eventFilter.isEmpty() || regexWatchMatches(rule.eventExpression, eventBytes)) {

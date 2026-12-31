@@ -1348,6 +1348,19 @@ bool validWatchEvent(const QString &eventType,const QString &eventFilter)
         return valid&&seconds>=1&&seconds<=3600
             &&(commandPattern.isEmpty()||validWatchPattern(commandPattern));
     }
+    if(eventType==QStringLiteral("command-finished")||eventType==QStringLiteral("command-failed")){
+        if(eventFilter.isEmpty()||eventFilter==QLatin1String("failure")||eventFilter==QLatin1String("unknown"))return true;
+        if(eventFilter==QLatin1String("success"))return eventType==QLatin1String("command-finished");
+        if(eventFilter.startsWith(QLatin1String("exit:"))){
+            const auto codeText=eventFilter.mid(QStringLiteral("exit:").size());
+            static const QRegularExpression codePattern(QStringLiteral(R"(\A[0-9]{1,3}\z)"));
+            if(!codePattern.match(codeText).hasMatch())return false;
+            bool valid=false;
+            const int code=codeText.toInt(&valid);
+            return valid&&code<=255&&(eventType!=QLatin1String("command-failed")||code>0);
+        }
+        return validWatchPattern(eventFilter);
+    }
     if(eventType==QStringLiteral("bell")||eventType==QStringLiteral("prompt-detected")||eventType==QStringLiteral("session-ended"))
         return eventFilter.isEmpty();
     return eventFilter.isEmpty()||validWatchPattern(eventFilter);

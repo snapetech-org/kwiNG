@@ -1411,6 +1411,15 @@ void TabModelTest::outputRulePrivacyAndCooldown()
     QVERIFY(eventRecipe!=eventRecipes.cend());
     QCOMPARE(eventRecipe->toMap().value(QStringLiteral("matchType")).toString(),QStringLiteral("event"));
     QCOMPARE(eventRecipe->toMap().value(QStringLiteral("eventType")).toString(),QStringLiteral("directory-changed"));
+    QVERIFY(session->saveConfiguredEventWatchRecipe(QStringLiteral("Exact exit status"),QStringLiteral("command-failed"),
+        QStringLiteral("exit:3"),false,QStringLiteral("notify"),{}, {},false,{}));
+    const auto exitStatusRecipes=session->outputWatchRecipes();
+    const auto exitStatusRecipe=std::find_if(exitStatusRecipes.cbegin(),exitStatusRecipes.cend(),
+        [](const QVariant &entry){return entry.toMap().value(QStringLiteral("name")).toString()==QStringLiteral("Exact exit status");});
+    QVERIFY(exitStatusRecipe!=exitStatusRecipes.cend());
+    QCOMPARE(exitStatusRecipe->toMap().value(QStringLiteral("eventFilter")).toString(),QStringLiteral("exit:3"));
+    QVERIFY(session->removeOutputWatchRecipe(QStringLiteral("Exact exit status"),
+        exitStatusRecipe->toMap().value(QStringLiteral("revision")).toString()));
     QVERIFY(!session->saveConfiguredEventWatchRecipe(QStringLiteral("Invalid end action"),QStringLiteral("session-ended"),{},false,
         QStringLiteral("set-title"),QStringLiteral("Ended"),{},false,{}));
     QVERIFY(session->saveConfiguredEventWatchRecipe(QStringLiteral("Session end alert"),QStringLiteral("session-ended"),{},false,
@@ -1539,12 +1548,35 @@ void TabModelTest::outputRulePrivacyAndCooldown()
     for(const auto &entry:session->outputRules())session->removeOutputRule(entry.toMap().value(QStringLiteral("id")).toString());
     QVERIFY(session->addConfiguredEventOutputRule(QStringLiteral("Command finished"),QStringLiteral("command-finished"),
         QStringLiteral("^0$"),false,QStringLiteral("set-variable"),QStringLiteral("status-{0}"),QStringLiteral("event.command"),false));
+    QVERIFY(session->validOutputWatchEvent(QStringLiteral("command-finished"),QStringLiteral("success")));
+    QVERIFY(session->validOutputWatchEvent(QStringLiteral("command-finished"),QStringLiteral("failure")));
+    QVERIFY(session->validOutputWatchEvent(QStringLiteral("command-finished"),QStringLiteral("unknown")));
+    QVERIFY(session->validOutputWatchEvent(QStringLiteral("command-finished"),QStringLiteral("exit:255")));
+    QVERIFY(session->validOutputWatchEvent(QStringLiteral("command-failed"),QStringLiteral("exit:3")));
+    QVERIFY(!session->validOutputWatchEvent(QStringLiteral("command-failed"),QStringLiteral("success")));
+    QVERIFY(!session->validOutputWatchEvent(QStringLiteral("command-failed"),QStringLiteral("exit:0")));
+    QVERIFY(!session->validOutputWatchEvent(QStringLiteral("command-finished"),QStringLiteral("exit:256")));
+    QVERIFY(!session->validOutputWatchEvent(QStringLiteral("command-finished"),QStringLiteral("exit:bad")));
+    QVERIFY(session->addConfiguredEventOutputRule(QStringLiteral("Command success"),QStringLiteral("command-finished"),
+        QStringLiteral("success"),false,QStringLiteral("set-variable"),QStringLiteral("success-{0}"),QStringLiteral("event.command.success"),false));
+    QVERIFY(session->addConfiguredEventOutputRule(QStringLiteral("Command known failure"),QStringLiteral("command-finished"),
+        QStringLiteral("failure"),false,QStringLiteral("set-variable"),QStringLiteral("failure-{0}"),QStringLiteral("event.command.failure"),false));
+    QVERIFY(session->addConfiguredEventOutputRule(QStringLiteral("Command exact status"),QStringLiteral("command-finished"),
+        QStringLiteral("exit:3"),false,QStringLiteral("set-variable"),QStringLiteral("exact-{0}"),QStringLiteral("event.command.exact"),false));
+    QVERIFY(session->addConfiguredEventOutputRule(QStringLiteral("Command unknown status"),QStringLiteral("command-finished"),
+        QStringLiteral("unknown"),false,QStringLiteral("set-variable"),QStringLiteral("unknown-{0}"),QStringLiteral("event.command.unknown"),false));
     session->feed(QByteArray("\x1b]133;C\a\x1b]133;D;0\a"));
     QCOMPARE(session->outputWatchUserVariables().value(QStringLiteral("event.command")).toString(),QStringLiteral("status-0"));
+    QCOMPARE(session->outputWatchUserVariables().value(QStringLiteral("event.command.success")).toString(),QStringLiteral("success-0"));
     QVERIFY(session->addConfiguredEventOutputRule(QStringLiteral("Command failed"),QStringLiteral("command-failed"),
         QStringLiteral("^3$"),false,QStringLiteral("set-variable"),QStringLiteral("status-{0}"),QStringLiteral("event.failure"),false));
     session->feed(QByteArray("\x1b]133;A\a\x1b]133;C\a\x1b]133;D;3\a"));
     QCOMPARE(session->outputWatchUserVariables().value(QStringLiteral("event.failure")).toString(),QStringLiteral("status-3"));
+    QCOMPARE(session->outputWatchUserVariables().value(QStringLiteral("event.command.failure")).toString(),QStringLiteral("failure-3"));
+    QCOMPARE(session->outputWatchUserVariables().value(QStringLiteral("event.command.exact")).toString(),QStringLiteral("exact-3"));
+    QVERIFY(!session->outputWatchUserVariables().contains(QStringLiteral("event.command.unknown")));
+    session->feed(QByteArray("\x1b]133;C\a\x1b]133;D\a"));
+    QCOMPARE(session->outputWatchUserVariables().value(QStringLiteral("event.command.unknown")).toString(),QStringLiteral("unknown-unknown"));
     session->stopCommandTracking();
     QVERIFY(session->startCommandTracking(false,true));
     QVERIFY(session->addConfiguredEventOutputRule(QStringLiteral("Long cargo command"),QStringLiteral("long-running-command"),
