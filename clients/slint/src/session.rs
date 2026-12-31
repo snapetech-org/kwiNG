@@ -69,6 +69,27 @@ pub trait SessionTransport: Send {
             "remote file deletion is unavailable for this session"
         ))
     }
+    fn upload_remote_file(
+        &mut self,
+        _parent: String,
+        _name: String,
+        _local_path: std::path::PathBuf,
+        _overwrite: bool,
+    ) -> Result<()> {
+        Err(anyhow::anyhow!(
+            "remote file upload is unavailable for this session"
+        ))
+    }
+    fn download_remote_file(
+        &mut self,
+        _remote_path: String,
+        _local_path: std::path::PathBuf,
+        _overwrite: bool,
+    ) -> Result<()> {
+        Err(anyhow::anyhow!(
+            "remote file download is unavailable for this session"
+        ))
+    }
     fn drain_remote_directory_updates(&mut self) -> Vec<Result<RemoteDirectoryListing, String>> {
         Vec::new()
     }
@@ -362,8 +383,11 @@ mod ssh {
     use russh::keys::{PrivateKeyWithHashAlg, PublicKeyOrCertificate, ssh_key::HashAlg};
     use russh::{ChannelMsg, Disconnect};
     use russh_sftp::client::SftpSession;
+    use russh_sftp::protocol::OpenFlags;
+    use std::path::PathBuf;
     use std::sync::{Arc, Mutex};
     use std::time::Duration;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::sync::{mpsc, watch};
 
     const CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
@@ -383,15 +407,49 @@ mod ssh {
         Resize(u16, u16),
         AuthenticationResponse(String),
         BrowseRemote(String),
-        CreateRemoteDirectory { parent: String, name: String },
-        DeleteRemoteEntry { path: String, is_directory: bool },
+        CreateRemoteDirectory {
+            parent: String,
+            name: String,
+        },
+        DeleteRemoteEntry {
+            path: String,
+            is_directory: bool,
+        },
+        UploadRemoteFile {
+            parent: String,
+            name: String,
+            local_path: PathBuf,
+            overwrite: bool,
+        },
+        DownloadRemoteFile {
+            remote_path: String,
+            local_path: PathBuf,
+            overwrite: bool,
+        },
         Close,
     }
 
     enum SftpCommand {
         Browse(String),
-        CreateDirectory { parent: String, name: String },
-        DeleteEntry { path: String, is_directory: bool },
+        CreateDirectory {
+            parent: String,
+            name: String,
+        },
+        DeleteEntry {
+            path: String,
+            is_directory: bool,
+        },
+        UploadFile {
+            parent: String,
+            name: String,
+            local_path: PathBuf,
+            overwrite: bool,
+        },
+        DownloadFile {
+            remote_path: String,
+            local_path: PathBuf,
+            overwrite: bool,
+        },
     }
 
     enum AgentAuthOutcome {
@@ -621,6 +679,48 @@ mod ssh {
             }
             self.commands
                 .try_send(Command::DeleteRemoteEntry { path, is_directory })
+                .map_err(|error| {
+                    anyhow::anyhow!("remote file request queue is unavailable: {error}")
+                })
+        }
+
+        fn upload_remote_file(
+            &mut self,
+            parent: String,
+            name: String,
+            local_path: PathBuf,
+            overwrite: bool,
+        ) -> Result<()> {
+            if self.state() != TransportState::Running {
+                bail!("SSH session is not ready for remote file transfer");
+            }
+            self.commands
+                .try_send(Command::UploadRemoteFile {
+                    parent,
+                    name,
+                    local_path,
+                    overwrite,
+                })
+                .map_err(|error| {
+                    anyhow::anyhow!("remote file request queue is unavailable: {error}")
+                })
+        }
+
+        fn download_remote_file(
+            &mut self,
+            remote_path: String,
+            local_path: PathBuf,
+            overwrite: bool,
+        ) -> Result<()> {
+            if self.state() != TransportState::Running {
+                bail!("SSH session is not ready for remote file transfer");
+            }
+            self.commands
+                .try_send(Command::DownloadRemoteFile {
+                    remote_path,
+                    local_path,
+                    overwrite,
+                })
                 .map_err(|error| {
                     anyhow::anyhow!("remote file request queue is unavailable: {error}")
                 })
@@ -879,6 +979,30 @@ mod ssh {
                                 Err(error) => { let _ = remote_output.try_send(Err(error.to_string())); }
                             }
                         }
+                        Some(Command::UploadRemoteFile { parent, name, local_path, overwrite }) => {
+                            match ensure_sftp_browser(&session, &mut sftp_commands, remote_output.clone()).await {
+                                Ok(()) => {
+                                    if let Some(sender) = &sftp_commands
+                                        && let Err(error) = sender.try_send(SftpCommand::UploadFile { parent, name, local_path, overwrite })
+                                    {
+                                        let _ = remote_output.try_send(Err(format!("Remote file request was not queued: {error}")));
+                                    }
+                                }
+                                Err(error) => { let _ = remote_output.try_send(Err(error)); }
+                            }
+                        }
+                        Some(Command::DownloadRemoteFile { remote_path, local_path, overwrite }) => {
+                            match ensure_sftp_browser(&session, &mut sftp_commands, remote_output.clone()).await {
+                                Ok(()) => {
+                                    if let Some(sender) = &sftp_commands
+                                        && let Err(error) = sender.try_send(SftpCommand::DownloadFile { remote_path, local_path, overwrite })
+                                    {
+                                        let _ = remote_output.try_send(Err(format!("Remote file request was not queued: {error}")));
+                                    }
+                                }
+                                Err(error) => { let _ = remote_output.try_send(Err(error)); }
+                            }
+                        }
                         Some(Command::AuthenticationResponse(_)) => {}
                         Some(Command::Close) | None => {
                             let _ = channel.eof().await;
@@ -982,6 +1106,17 @@ mod ssh {
                 SftpCommand::DeleteEntry { path, is_directory } => {
                     delete_remote_entry(&sftp, &path, is_directory).await
                 }
+                SftpCommand::UploadFile {
+                    parent,
+                    name,
+                    local_path,
+                    overwrite,
+                } => upload_remote_file(&sftp, &parent, &name, &local_path, overwrite).await,
+                SftpCommand::DownloadFile {
+                    remote_path,
+                    local_path,
+                    overwrite,
+                } => download_remote_file(&sftp, &remote_path, &local_path, overwrite).await,
             };
             if remote_output.send(result).await.is_err() {
                 break;
@@ -1119,6 +1254,292 @@ mod ssh {
         } else {
             "Remote file deleted.".to_owned()
         });
+        Ok(listing)
+    }
+
+    fn next_transfer_suffix() -> String {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static SEQUENCE: AtomicU64 = AtomicU64::new(1);
+        format!(
+            "kwing-transfer-{}-{}",
+            std::process::id(),
+            SEQUENCE.fetch_add(1, Ordering::Relaxed)
+        )
+    }
+
+    async fn upload_remote_file(
+        sftp: &SftpSession,
+        parent: &str,
+        name: &str,
+        local_path: &PathBuf,
+        overwrite: bool,
+    ) -> Result<RemoteDirectoryListing, String> {
+        let parent = crate::remote_files::validate_requested_path(parent).map_err(str::to_owned)?;
+        let name = crate::remote_files::validate_new_directory_name(name).map_err(str::to_owned)?;
+        let parent = sftp
+            .canonicalize(parent)
+            .await
+            .map_err(|error| format!("Could not resolve remote upload folder: {error}"))?
+            .to_string();
+        let target = crate::remote_files::entry_from_wire(&parent, name, false, None)
+            .ok_or_else(|| "The remote upload path is too long or invalid.".to_owned())?
+            .path
+            .to_string();
+        let local_metadata = tokio::fs::metadata(local_path)
+            .await
+            .map_err(|error| format!("Could not inspect the selected local file: {error}"))?;
+        if !local_metadata.is_file() {
+            return Err("Select a regular local file to upload.".to_owned());
+        }
+        crate::remote_files::validate_transfer_size(local_metadata.len()).map_err(str::to_owned)?;
+        let target_exists = sftp
+            .try_exists(target.as_str())
+            .await
+            .map_err(|error| format!("Could not check the remote upload destination: {error}"))?;
+        if target_exists && !overwrite {
+            return Err(
+                "A remote item with this name already exists. Review replacement first.".to_owned(),
+            );
+        }
+
+        let temp_name = format!(".{}", next_transfer_suffix());
+        let temp_path = crate::remote_files::entry_from_wire(&parent, &temp_name, false, None)
+            .ok_or_else(|| "Could not create a safe temporary remote path.".to_owned())?
+            .path
+            .to_string();
+        let transfer = async {
+            let mut input = tokio::fs::File::open(local_path)
+                .await
+                .map_err(|error| format!("Could not open the selected local file: {error}"))?;
+            let mut remote = sftp
+                .open_with_flags(
+                    temp_path.as_str(),
+                    OpenFlags::CREATE | OpenFlags::WRITE | OpenFlags::EXCLUDE,
+                )
+                .await
+                .map_err(|error| format!("Could not create a temporary remote file: {error}"))?;
+            let mut total = 0_u64;
+            let mut buffer = [0_u8; 64 * 1024];
+            loop {
+                let count = input
+                    .read(&mut buffer)
+                    .await
+                    .map_err(|error| format!("Could not read the selected local file: {error}"))?;
+                if count == 0 {
+                    break;
+                }
+                total += count as u64;
+                if total > crate::remote_files::MAX_REMOTE_TRANSFER_BYTES {
+                    return Err("Remote file transfers are limited to 64 MiB per file.".to_owned());
+                }
+                remote.write_all(&buffer[..count]).await.map_err(|error| {
+                    format!("Could not write the temporary remote file: {error}")
+                })?;
+            }
+            remote
+                .close()
+                .await
+                .map_err(|error| format!("Could not finish the remote file: {error}"))?;
+            Ok::<_, String>(())
+        }
+        .await;
+        if let Err(error) = transfer {
+            let _ = sftp.remove_file(temp_path.as_str()).await;
+            return Err(error);
+        }
+
+        let target_exists = match sftp.try_exists(target.as_str()).await {
+            Ok(exists) => exists,
+            Err(error) => {
+                let _ = sftp.remove_file(temp_path.as_str()).await;
+                return Err(format!(
+                    "Could not recheck the remote upload destination: {error}"
+                ));
+            }
+        };
+        if target_exists && !overwrite {
+            let _ = sftp.remove_file(temp_path.as_str()).await;
+            return Err(
+                "A remote item with this name appeared during upload. Review replacement first."
+                    .to_owned(),
+            );
+        }
+        if target_exists {
+            match sftp.posix_rename(temp_path.as_str(), target.as_str()).await {
+                Ok(true) => {}
+                Ok(false) => {
+                    let _ = sftp.remove_file(temp_path.as_str()).await;
+                    return Err("The SSH server does not support safe replacement of an existing remote file.".to_owned());
+                }
+                Err(error) => {
+                    let _ = sftp.remove_file(temp_path.as_str()).await;
+                    return Err(format!(
+                        "Could not replace the reviewed remote file: {error}"
+                    ));
+                }
+            }
+        } else if let Err(error) = sftp.rename(temp_path.as_str(), target.as_str()).await {
+            let _ = sftp.remove_file(temp_path.as_str()).await;
+            return Err(format!("Could not place the uploaded remote file: {error}"));
+        }
+
+        let mut listing = list_remote_directory(sftp, &parent).await?;
+        listing.notice = Some("Remote file uploaded.".to_owned());
+        Ok(listing)
+    }
+
+    async fn download_remote_file(
+        sftp: &SftpSession,
+        remote_path: &str,
+        local_path: &PathBuf,
+        overwrite: bool,
+    ) -> Result<RemoteDirectoryListing, String> {
+        let remote_path =
+            crate::remote_files::validate_deletable_path(remote_path).map_err(str::to_owned)?;
+        let metadata = sftp
+            .symlink_metadata(remote_path)
+            .await
+            .map_err(|error| format!("Could not recheck the remote download item: {error}"))?;
+        if !metadata.file_type().is_file() {
+            return Err(
+                "Only regular remote files can be downloaded; symbolic links are not followed."
+                    .to_owned(),
+            );
+        }
+        if let Some(size) = metadata.size {
+            crate::remote_files::validate_transfer_size(size).map_err(str::to_owned)?;
+        }
+        let target_metadata = match tokio::fs::symlink_metadata(local_path).await {
+            Ok(metadata) => Some(metadata),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+            Err(error) => {
+                return Err(format!(
+                    "Could not inspect the local download destination: {error}"
+                ));
+            }
+        };
+        if target_metadata
+            .as_ref()
+            .is_some_and(|metadata| metadata.is_dir())
+        {
+            return Err("Choose a file path, not a folder, for the download.".to_owned());
+        }
+        if target_metadata.is_some() && !overwrite {
+            return Err(
+                "A local file with this name already exists. Review replacement first.".to_owned(),
+            );
+        }
+        let local_name = local_path
+            .file_name()
+            .ok_or_else(|| "Choose a valid local file name for the download.".to_owned())?;
+        let temp_path = local_path.with_file_name(format!(".{}.part", next_transfer_suffix()));
+        let transfer = async {
+            let mut remote = sftp
+                .open(remote_path)
+                .await
+                .map_err(|error| format!("Could not open the remote file: {error}"))?;
+            let mut output = tokio::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&temp_path)
+                .await
+                .map_err(|error| {
+                    format!("Could not create a temporary local download file: {error}")
+                })?;
+            let mut total = 0_u64;
+            let mut buffer = [0_u8; 64 * 1024];
+            loop {
+                let count = remote
+                    .read(&mut buffer)
+                    .await
+                    .map_err(|error| format!("Could not read the remote file: {error}"))?;
+                if count == 0 {
+                    break;
+                }
+                total += count as u64;
+                if total > crate::remote_files::MAX_REMOTE_TRANSFER_BYTES {
+                    return Err("Remote file transfers are limited to 64 MiB per file.".to_owned());
+                }
+                output
+                    .write_all(&buffer[..count])
+                    .await
+                    .map_err(|error| format!("Could not write the local download file: {error}"))?;
+            }
+            remote
+                .close()
+                .await
+                .map_err(|error| format!("Could not finish reading the remote file: {error}"))?;
+            output.flush().await.map_err(|error| {
+                format!("Could not finish writing the local download file: {error}")
+            })?;
+            output
+                .sync_all()
+                .await
+                .map_err(|error| format!("Could not sync the local download file: {error}"))?;
+            drop(output);
+            Ok::<_, String>(())
+        }
+        .await;
+        if let Err(error) = transfer {
+            let _ = tokio::fs::remove_file(&temp_path).await;
+            return Err(error);
+        }
+
+        let target_metadata = match tokio::fs::symlink_metadata(local_path).await {
+            Ok(metadata) => Some(metadata),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+            Err(error) => {
+                let _ = tokio::fs::remove_file(&temp_path).await;
+                return Err(format!(
+                    "Could not recheck the local download destination: {error}"
+                ));
+            }
+        };
+        if target_metadata
+            .as_ref()
+            .is_some_and(|metadata| metadata.is_dir())
+        {
+            let _ = tokio::fs::remove_file(&temp_path).await;
+            return Err("The local download destination became a folder.".to_owned());
+        }
+        if target_metadata.is_some() && overwrite {
+            let backup_path =
+                local_path.with_file_name(format!(".{}.backup", next_transfer_suffix()));
+            tokio::fs::rename(local_path, &backup_path)
+                .await
+                .map_err(|error| {
+                    format!("Could not move the reviewed local destination aside: {error}")
+                })?;
+            if let Err(error) = tokio::fs::rename(&temp_path, local_path).await {
+                let _ = tokio::fs::rename(&backup_path, local_path).await;
+                let _ = tokio::fs::remove_file(&temp_path).await;
+                return Err(format!("Could not install the downloaded file: {error}"));
+            }
+            tokio::fs::remove_file(backup_path)
+                .await
+                .map_err(|error| format!("The download completed, but the previous local file could not be removed: {error}"))?;
+        } else {
+            tokio::fs::hard_link(&temp_path, local_path)
+                .await
+                .map_err(|error| {
+                    let _ = std::fs::remove_file(&temp_path);
+                    format!(
+                        "Could not install the download without replacing a local file: {error}"
+                    )
+                })?;
+            tokio::fs::remove_file(&temp_path).await.map_err(|error| {
+                format!(
+                    "The download completed, but its temporary file could not be removed: {error}"
+                )
+            })?;
+        }
+
+        let parent = crate::remote_files::parent_directory(remote_path);
+        let mut listing = list_remote_directory(sftp, parent).await?;
+        listing.notice = Some(format!(
+            "Downloaded {} locally.",
+            local_name.to_string_lossy()
+        ));
         Ok(listing)
     }
 
@@ -1280,7 +1701,9 @@ mod ssh {
                                             | Command::Resize(_, _)
                                             | Command::BrowseRemote(_)
                                             | Command::CreateRemoteDirectory { .. }
-                                            | Command::DeleteRemoteEntry { .. },
+                                            | Command::DeleteRemoteEntry { .. }
+                                            | Command::UploadRemoteFile { .. }
+                                            | Command::DownloadRemoteFile { .. },
                                         ) => {}
                                     }
                                 }

@@ -5,7 +5,16 @@ use crate::RemoteFileEntry;
 
 pub(crate) const MAX_REMOTE_PATH_BYTES: usize = 4096;
 pub(crate) const MAX_REMOTE_DIRECTORY_ENTRIES: usize = 4096;
+pub(crate) const MAX_REMOTE_TRANSFER_BYTES: u64 = 64 * 1024 * 1024;
 const MAX_REMOTE_NAME_CHARS: usize = 1024;
+
+pub(crate) fn validate_transfer_size(size: u64) -> Result<(), &'static str> {
+    if size > MAX_REMOTE_TRANSFER_BYTES {
+        Err("Remote file transfers are limited to 64 MiB per file.")
+    } else {
+        Ok(())
+    }
+}
 
 pub(crate) fn validate_requested_path(path: &str) -> Result<&str, &'static str> {
     let path = path.trim();
@@ -99,8 +108,8 @@ pub(crate) fn entry_from_wire(
 #[cfg(test)]
 mod tests {
     use super::{
-        entry_from_wire, parent_directory, validate_deletable_path, validate_new_directory_name,
-        validate_requested_path,
+        MAX_REMOTE_TRANSFER_BYTES, entry_from_wire, parent_directory, validate_deletable_path,
+        validate_new_directory_name, validate_requested_path, validate_transfer_size,
     };
 
     #[test]
@@ -169,5 +178,12 @@ mod tests {
         for unsafe_path in ["", ".", "/", "..", "/srv/..", "/srv/.", "/srv/../outside"] {
             assert!(validate_deletable_path(unsafe_path).is_err());
         }
+    }
+
+    #[test]
+    fn remote_file_transfer_size_is_bounded() {
+        assert!(validate_transfer_size(0).is_ok());
+        assert!(validate_transfer_size(MAX_REMOTE_TRANSFER_BYTES).is_ok());
+        assert!(validate_transfer_size(MAX_REMOTE_TRANSFER_BYTES + 1).is_err());
     }
 }

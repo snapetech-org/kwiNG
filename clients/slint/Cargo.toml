@@ -27,7 +27,7 @@ slint = { version = "=1.19.1", default-features = false, features = ["backend-wi
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 russh = { version = "=0.67.1", default-features = false, features = ["aws-lc-rs", "cipher-aes-cbc", "cipher-aes-ctr", "cipher-aes-gcm", "hash-sha1", "kex-dh", "kex-ecdh", "key-ecdsa", "key-encryption", "key-rsa"] }
 russh-sftp = "=4.0.0"
-tokio = { version = "1", features = ["macros", "net", "rt", "sync", "time"] }
+tokio = { version = "1", features = ["fs", "io-util", "macros", "net", "rt", "sync", "time"] }
 zeroize = "1"
 
 [target.'cfg(all(not(target_arch = "wasm32"), not(target_os = "android"), not(target_os = "ios")))'.dependencies]

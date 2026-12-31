@@ -539,6 +539,7 @@ export component MainWindow inherits Window {
     in-out property <bool> workspace-can-split: false;
     in-out property <bool> workspace-windows-supported: false;
     in-out property <bool> remote-files-supported: false;
+    in-out property <bool> remote-file-transfers-supported: false;
     in-out property <bool> remote-files-visible: false;
     in-out property <string> remote-files-path: ".";
     in-out property <string> remote-files-status: "";
@@ -548,10 +549,19 @@ export component MainWindow inherits Window {
     in-out property <bool> remote-files-delete-review-visible: false;
     in-out property <string> remote-files-delete-path: "";
     in-out property <bool> remote-files-delete-is-directory: false;
+    in-out property <bool> remote-files-transfer-review-visible: false;
+    in-out property <string> remote-files-transfer-kind: "";
+    in-out property <string> remote-files-transfer-remote-path: "";
+    in-out property <string> remote-files-transfer-local-path: "";
+    in-out property <bool> remote-files-transfer-overwrite: false;
     callback request-remote-files-directory(string);
     callback request-remote-files-parent();
     callback request-remote-files-create-directory(string);
     callback request-remote-files-delete(string, bool);
+    callback request-remote-file-upload();
+    callback request-remote-file-download(string, string);
+    callback confirm-remote-file-transfer();
+    callback cancel-remote-file-transfer();
     callback open-remote-files();
     callback close-remote-files();
     private property <string> handled-workspace-tab-shortcut: "";
@@ -1054,7 +1064,7 @@ export component MainWindow inherits Window {
     callback cancel-ssh-authentication();
     callback disconnect-session();
     out property <bool> disconnect-review: false;
-    private property <bool> modal-active: root.settings-visible || root.action-palette-visible || root.connection-panel-visible || root.remote-files-visible || root.remote-files-delete-review-visible || root.disconnect-review || root.close-tab-review-visible || root.window-close-review-visible || root.terminal-paste-review-visible || root.workspace-recovery-visible || root.review-visible || root.link-review-visible || root.authentication-prompt-visible;
+    private property <bool> modal-active: root.settings-visible || root.action-palette-visible || root.connection-panel-visible || root.remote-files-visible || root.remote-files-delete-review-visible || root.remote-files-transfer-review-visible || root.disconnect-review || root.close-tab-review-visible || root.window-close-review-visible || root.terminal-paste-review-visible || root.workspace-recovery-visible || root.review-visible || root.link-review-visible || root.authentication-prompt-visible;
 
     public function open-action-palette() {
         if (!root.modal-active) { root.action-palette-visible = true; }
@@ -3560,6 +3570,13 @@ export component MainWindow inherits Window {
                         }
                     }
                 }
+                Button {
+                    text: @tr("Upload file…");
+                    accessible-id: "remote-files-upload";
+                    visible: root.remote-file-transfers-supported;
+                    enabled: !root.remote-files-operation-pending;
+                    clicked => { root.request-remote-file-upload(); }
+                }
                 Text {
                     accessible-id: "remote-files-status";
                     accessible-label: @tr("Remote file browser status");
@@ -3621,6 +3638,13 @@ export component MainWindow inherits Window {
                                         root.remote-files-delete-is-directory = entry.is_directory;
                                         root.remote-files-delete-review-visible = true;
                                     }
+                                }
+                                if !entry.is_directory && root.remote-file-transfers-supported: Button {
+                                    text: @tr("Download…");
+                                    accessible-id: "remote-files-download-" + entry.name;
+                                    accessible-label: @tr("Download remote file, {}", entry.name);
+                                    enabled: !root.remote-files-operation-pending;
+                                    clicked => { root.request-remote-file-download(entry.path, entry.name); }
                                 }
                             }
                         }
@@ -3691,6 +3715,70 @@ export component MainWindow inherits Window {
                                 root.remote-files-delete-review-visible = false;
                                 root.request-remote-files-delete(root.remote-files-delete-path, root.remote-files-delete-is-directory);
                             }
+                        }
+                    }
+                }
+            }
+        }
+        if root.remote-files-transfer-review-visible: FocusScope {
+            enabled: root.remote-files-transfer-review-visible;
+            key-pressed(event) => {
+                if (event.text == Key.Escape) {
+                    root.cancel-remote-file-transfer();
+                    accept
+                } else { reject }
+            }
+            Rectangle {
+                background: root.modal-scrim;
+                TouchArea { clicked => { root.cancel-remote-file-transfer(); } }
+            }
+            Rectangle {
+                width: min(460px, root.width - 24px);
+                height: min(280px, root.height - 24px);
+                x: (root.width - self.width) / 2;
+                y: (root.height - self.height) / 2;
+                background: root.raised-background;
+                border-color: root.border-color;
+                border-width: 1px;
+                border-radius: 9px;
+                accessible-role: region;
+                accessible-label: @tr("Review remote file transfer");
+                VerticalLayout {
+                    padding: 16px;
+                    spacing: 9px;
+                    Text {
+                        text: root.remote-files-transfer-kind == "upload" ? @tr("Review file upload") : @tr("Review file download");
+                        color: root.primary-text;
+                        font-weight: 700;
+                    }
+                    Text {
+                        text: @tr("Remote path: {}", root.remote-files-transfer-remote-path);
+                        color: root.warning-color;
+                        wrap: word-wrap;
+                    }
+                    Text {
+                        text: @tr("Local path: {}", root.remote-files-transfer-local-path);
+                        color: root.secondary-text;
+                        wrap: word-wrap;
+                    }
+                    Text {
+                        text: root.remote-files-transfer-overwrite
+                            ? @tr("A file at the destination will be replaced after the transfer completes.")
+                            : @tr("The destination must not already exist.");
+                        color: root.secondary-text;
+                        wrap: word-wrap;
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Button {
+                            text: @tr("Cancel transfer");
+                            accessible-id: "remote-files-transfer-cancel";
+                            clicked => { root.cancel-remote-file-transfer(); }
+                        }
+                        Button {
+                            text: @tr("Start transfer");
+                            accessible-id: "remote-files-transfer-confirm";
+                            clicked => { root.confirm-remote-file-transfer(); }
                         }
                     }
                 }

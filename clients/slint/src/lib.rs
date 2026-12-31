@@ -1415,6 +1415,7 @@ mod accessibility_tests {
         let window = MainWindow::new().expect("create remote file browser test window");
         window.set_remote_files_visible(true);
         window.set_remote_files_supported(true);
+        window.set_remote_file_transfers_supported(true);
         window.set_remote_files_path("/srv".into());
         window.set_remote_files_new_directory_name("reports".into());
         window.set_remote_files_status("1 remote entry.".into());
@@ -1459,6 +1460,11 @@ mod accessibility_tests {
                 "remote-files-delete-file.txt",
             ),
             ("Create folder", "remote-files-create-directory"),
+            ("Upload file…", "remote-files-upload"),
+            (
+                "Download remote file, file.txt",
+                "remote-files-download-file.txt",
+            ),
         ] {
             let control = ElementHandle::find_by_accessible_label(&window, label)
                 .next()
@@ -1484,6 +1490,30 @@ mod accessibility_tests {
             let control = ElementHandle::find_by_accessible_label(&window, label)
                 .next()
                 .unwrap_or_else(|| panic!("remote deletion review control {label}"));
+            assert_eq!(control.accessible_id().unwrap().as_str(), id);
+        }
+
+        window.set_remote_files_delete_review_visible(false);
+        window.set_remote_files_transfer_kind("upload".into());
+        window.set_remote_files_transfer_remote_path("/srv/file.txt".into());
+        window.set_remote_files_transfer_local_path("/tmp/file.txt".into());
+        window.set_remote_files_transfer_overwrite(true);
+        window.set_remote_files_transfer_review_visible(true);
+        let transfer_review =
+            ElementHandle::find_by_accessible_label(&window, "Review remote file transfer")
+                .next()
+                .expect("remote transfer review");
+        assert_eq!(
+            transfer_review.accessible_role(),
+            Some(AccessibleRole::Region)
+        );
+        for (label, id) in [
+            ("Cancel transfer", "remote-files-transfer-cancel"),
+            ("Start transfer", "remote-files-transfer-confirm"),
+        ] {
+            let control = ElementHandle::find_by_accessible_label(&window, label)
+                .next()
+                .unwrap_or_else(|| panic!("remote transfer review control {label}"));
             assert_eq!(control.accessible_id().unwrap().as_str(), id);
         }
     }
