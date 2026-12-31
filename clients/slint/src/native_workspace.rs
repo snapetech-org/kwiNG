@@ -628,6 +628,9 @@ fn run_with_layout(
         }
         match transport.request_remote_directory(".".to_owned()) {
             Ok(()) => {
+                window.set_remote_files_operation_pending(false);
+                window.set_remote_files_new_directory_name("".into());
+                window.set_remote_files_delete_review_visible(false);
                 window.set_remote_files_path(".".into());
                 window.set_remote_files_entries(
                     Rc::new(slint::VecModel::from(Vec::<crate::RemoteFileEntry>::new())).into(),
@@ -655,8 +658,12 @@ fn run_with_layout(
             .ok_or_else(|| anyhow::anyhow!("active SSH session is unavailable"))
             .and_then(|transport| transport.request_remote_directory(path.to_string()));
         match result {
-            Ok(()) => window.set_remote_files_status("Loading remote directory…".into()),
+            Ok(()) => {
+                window.set_remote_files_operation_pending(false);
+                window.set_remote_files_status("Loading remote directory…".into());
+            }
             Err(error) => {
+                window.set_remote_files_operation_pending(false);
                 window.set_remote_files_status(format!("Could not open directory: {error}").into())
             }
         }
@@ -684,9 +691,73 @@ fn run_with_layout(
             .ok_or_else(|| anyhow::anyhow!("active SSH session is unavailable"))
             .and_then(|transport| transport.request_remote_directory(parent.to_owned()));
         match result {
-            Ok(()) => window.set_remote_files_status("Loading remote directory…".into()),
+            Ok(()) => {
+                window.set_remote_files_operation_pending(false);
+                window.set_remote_files_status("Loading remote directory…".into());
+            }
             Err(error) => {
+                window.set_remote_files_operation_pending(false);
                 window.set_remote_files_status(format!("Could not open directory: {error}").into())
+            }
+        }
+    });
+    let remote_files_create_window = window.as_weak();
+    let remote_files_create_workspace = Rc::clone(&workspace);
+    window.on_request_remote_files_create_directory(move |name| {
+        let Some(window) = remote_files_create_window.upgrade() else {
+            return;
+        };
+        if !window.get_remote_files_visible() || window.get_remote_files_operation_pending() {
+            return;
+        }
+        let parent = window.get_remote_files_path().to_string();
+        let result = remote_files_create_workspace
+            .borrow_mut()
+            .active_mut()
+            .transport
+            .as_mut()
+            .ok_or_else(|| anyhow::anyhow!("active SSH session is unavailable"))
+            .and_then(|transport| transport.create_remote_directory(parent, name.to_string()));
+        match result {
+            Ok(()) => {
+                window.set_remote_files_operation_pending(true);
+                window.set_remote_files_new_directory_name("".into());
+                window.set_remote_files_status("Creating remote folder…".into());
+            }
+            Err(error) => {
+                window.set_remote_files_operation_pending(false);
+                window.set_remote_files_status(
+                    format!("Could not create remote folder: {error}").into(),
+                );
+            }
+        }
+    });
+    let remote_files_delete_window = window.as_weak();
+    let remote_files_delete_workspace = Rc::clone(&workspace);
+    window.on_request_remote_files_delete(move |path, is_directory| {
+        let Some(window) = remote_files_delete_window.upgrade() else {
+            return;
+        };
+        if !window.get_remote_files_visible() || window.get_remote_files_operation_pending() {
+            return;
+        }
+        let result = remote_files_delete_workspace
+            .borrow_mut()
+            .active_mut()
+            .transport
+            .as_mut()
+            .ok_or_else(|| anyhow::anyhow!("active SSH session is unavailable"))
+            .and_then(|transport| transport.delete_remote_entry(path.to_string(), is_directory));
+        match result {
+            Ok(()) => {
+                window.set_remote_files_operation_pending(true);
+                window.set_remote_files_status("Deleting remote item…".into());
+            }
+            Err(error) => {
+                window.set_remote_files_operation_pending(false);
+                window.set_remote_files_status(
+                    format!("Could not delete remote item: {error}").into(),
+                );
             }
         }
     });
@@ -694,6 +765,8 @@ fn run_with_layout(
     window.on_close_remote_files(move || {
         if let Some(window) = remote_files_close_window.upgrade() {
             window.set_remote_files_visible(false);
+            window.set_remote_files_delete_review_visible(false);
+            window.set_remote_files_operation_pending(false);
             window.set_remote_files_status("".into());
         }
     });
@@ -2137,12 +2210,20 @@ fn run_with_layout(
                                 match update {
                                     Ok(listing) => {
                                         let count = listing.entries.len();
+                                        let notice = listing.notice;
                                         window.set_remote_files_path(listing.path.into());
                                         window.set_remote_files_entries(
                                             Rc::new(slint::VecModel::from(listing.entries)).into(),
                                         );
+                                        window.set_remote_files_operation_pending(false);
                                         window.set_remote_files_status(
-                                            if listing.truncated {
+                                            if let Some(notice) = notice {
+                                                if listing.truncated {
+                                                    format!("{notice} Showing the first {count} entries. Narrow the directory for more results.")
+                                                } else {
+                                                    format!("{notice} {count} remote entries.")
+                                                }
+                                            } else if listing.truncated {
                                                 format!("Showing the first {count} entries. Narrow the directory for more results.")
                                             } else {
                                                 format!("{count} remote entries.")
@@ -2151,6 +2232,7 @@ fn run_with_layout(
                                         );
                                     }
                                     Err(error) => {
+                                        window.set_remote_files_operation_pending(false);
                                         window.set_remote_files_entries(
                                             Rc::new(slint::VecModel::from(
                                                 Vec::<crate::RemoteFileEntry>::new(),

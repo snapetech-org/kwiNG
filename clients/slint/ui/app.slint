@@ -543,8 +543,15 @@ export component MainWindow inherits Window {
     in-out property <string> remote-files-path: ".";
     in-out property <string> remote-files-status: "";
     in-out property <[RemoteFileEntry]> remote-files-entries: [];
+    in-out property <string> remote-files-new-directory-name: "";
+    in-out property <bool> remote-files-operation-pending: false;
+    in-out property <bool> remote-files-delete-review-visible: false;
+    in-out property <string> remote-files-delete-path: "";
+    in-out property <bool> remote-files-delete-is-directory: false;
     callback request-remote-files-directory(string);
     callback request-remote-files-parent();
+    callback request-remote-files-create-directory(string);
+    callback request-remote-files-delete(string, bool);
     callback open-remote-files();
     callback close-remote-files();
     private property <string> handled-workspace-tab-shortcut: "";
@@ -1047,7 +1054,7 @@ export component MainWindow inherits Window {
     callback cancel-ssh-authentication();
     callback disconnect-session();
     out property <bool> disconnect-review: false;
-    private property <bool> modal-active: root.settings-visible || root.action-palette-visible || root.connection-panel-visible || root.remote-files-visible || root.disconnect-review || root.close-tab-review-visible || root.window-close-review-visible || root.terminal-paste-review-visible || root.workspace-recovery-visible || root.review-visible || root.link-review-visible || root.authentication-prompt-visible;
+    private property <bool> modal-active: root.settings-visible || root.action-palette-visible || root.connection-panel-visible || root.remote-files-visible || root.remote-files-delete-review-visible || root.disconnect-review || root.close-tab-review-visible || root.window-close-review-visible || root.terminal-paste-review-visible || root.workspace-recovery-visible || root.review-visible || root.link-review-visible || root.authentication-prompt-visible;
 
     public function open-action-palette() {
         if (!root.modal-active) { root.action-palette-visible = true; }
@@ -3504,12 +3511,13 @@ export component MainWindow inherits Window {
                         text: @tr("Up");
                         accessible-id: "remote-files-parent";
                         accessible-label: @tr("Open parent remote directory");
-                        enabled: root.remote-files-path != "." && root.remote-files-path != "/";
+                        enabled: !root.remote-files-operation-pending && root.remote-files-path != "." && root.remote-files-path != "/";
                         clicked => { root.request-remote-files-parent(); }
                     }
                     remote-files-path-input := LineEdit {
                         text <=> root.remote-files-path;
                         horizontal-stretch: 1;
+                        enabled: !root.remote-files-operation-pending;
                         accessible-id: "remote-files-path";
                         accessible-label: @tr("Remote directory path");
                         placeholder-text: @tr("Remote directory path");
@@ -3518,12 +3526,38 @@ export component MainWindow inherits Window {
                     Button {
                         text: @tr("Open");
                         accessible-id: "remote-files-open-path";
+                        enabled: !root.remote-files-operation-pending;
                         clicked => { root.request-remote-files-directory(root.remote-files-path); }
                     }
                     Button {
                         text: @tr("Refresh");
                         accessible-id: "remote-files-refresh";
+                        enabled: !root.remote-files-operation-pending;
                         clicked => { root.request-remote-files-directory(root.remote-files-path); }
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 6px;
+                    remote-files-new-directory-input := LineEdit {
+                        text <=> root.remote-files-new-directory-name;
+                        horizontal-stretch: 1;
+                        accessible-id: "remote-files-new-directory-name";
+                        accessible-label: @tr("New remote folder name");
+                        placeholder-text: @tr("New folder name");
+                        enabled: !root.remote-files-operation-pending;
+                        accepted => {
+                            if (!root.remote-files-new-directory-name.is-empty) {
+                                root.request-remote-files-create-directory(root.remote-files-new-directory-name);
+                            }
+                        }
+                    }
+                    Button {
+                        text: @tr("Create folder");
+                        accessible-id: "remote-files-create-directory";
+                        enabled: !root.remote-files-operation-pending && !root.remote-files-new-directory-name.is-empty;
+                        clicked => {
+                            root.request-remote-files-create-directory(root.remote-files-new-directory-name);
+                        }
                     }
                 }
                 Text {
@@ -3560,6 +3594,7 @@ export component MainWindow inherits Window {
                                     text: "▸ " + entry.name;
                                     accessible-id: "remote-files-entry-" + entry.name;
                                     accessible-label: @tr("Open remote folder, {}", entry.name);
+                                    enabled: !root.remote-files-operation-pending;
                                     clicked => { root.request-remote-files-directory(entry.path); }
                                 }
                                 if !entry.is_directory: Text {
@@ -3576,14 +3611,88 @@ export component MainWindow inherits Window {
                                     font-size: 11px;
                                     vertical-alignment: center;
                                 }
+                                Button {
+                                    text: @tr("Delete…");
+                                    accessible-id: "remote-files-delete-" + entry.name;
+                                    accessible-label: @tr("Review deletion of remote item, {}", entry.name);
+                                    enabled: !root.remote-files-operation-pending;
+                                    clicked => {
+                                        root.remote-files-delete-path = entry.path;
+                                        root.remote-files-delete-is-directory = entry.is_directory;
+                                        root.remote-files-delete-review-visible = true;
+                                    }
+                                }
                             }
                         }
                     }
                 }
                 Text {
-                    text: @tr("Only directory browsing is available in this first step.");
+                    text: @tr("Remote folder creation and reviewed deletion are supported. Folder deletion requires an empty folder.");
                     color: root.subtle-text;
                     font-size: 10px;
+                }
+            }
+        }
+        if root.remote-files-delete-review-visible: FocusScope {
+            enabled: root.remote-files-delete-review-visible;
+            changed visible => {
+                if (self.visible) { remote-files-delete-cancel.focus(); }
+            }
+            key-pressed(event) => {
+                if (event.text == Key.Escape) {
+                    root.remote-files-delete-review-visible = false;
+                    accept
+                } else { reject }
+            }
+            Rectangle {
+                background: root.modal-scrim;
+                TouchArea { clicked => { root.remote-files-delete-review-visible = false; } }
+            }
+            Rectangle {
+                width: min(440px, root.width - 24px);
+                height: min(230px, root.height - 24px);
+                x: (root.width - self.width) / 2;
+                y: (root.height - self.height) / 2;
+                background: root.raised-background;
+                border-color: root.border-color;
+                border-width: 1px;
+                border-radius: 9px;
+                accessible-role: region;
+                accessible-label: @tr("Review remote deletion");
+                VerticalLayout {
+                    padding: 16px;
+                    spacing: 9px;
+                    Text {
+                        text: root.remote-files-delete-is-directory ? @tr("Delete remote folder?") : @tr("Delete remote item?");
+                        color: root.primary-text;
+                        font-weight: 700;
+                    }
+                    Text {
+                        text: root.remote-files-delete-path;
+                        color: root.warning-color;
+                        wrap: word-wrap;
+                    }
+                    Text {
+                        text: @tr("This permanently removes the selected item. A folder must be empty. Symbolic links are removed without following them.");
+                        color: root.secondary-text;
+                        wrap: word-wrap;
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        remote-files-delete-cancel := Button {
+                            text: @tr("Cancel");
+                            accessible-id: "remote-files-delete-cancel";
+                            clicked => { root.remote-files-delete-review-visible = false; }
+                        }
+                        Button {
+                            text: @tr("Delete permanently");
+                            accessible-id: "remote-files-delete-confirm";
+                            clicked => {
+                                root.remote-files-delete-review-visible = false;
+                                root.request-remote-files-delete(root.remote-files-delete-path, root.remote-files-delete-is-directory);
+                            }
+                        }
+                    }
                 }
             }
         }

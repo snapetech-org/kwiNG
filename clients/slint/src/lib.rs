@@ -1416,6 +1416,7 @@ mod accessibility_tests {
         window.set_remote_files_visible(true);
         window.set_remote_files_supported(true);
         window.set_remote_files_path("/srv".into());
+        window.set_remote_files_new_directory_name("reports".into());
         window.set_remote_files_status("1 remote entry.".into());
         window.set_remote_files_entries(
             std::rc::Rc::new(slint::VecModel::from(vec![
@@ -1445,9 +1446,19 @@ mod accessibility_tests {
         for (label, id) in [
             ("Remote directory path", "remote-files-path"),
             ("Remote file browser status", "remote-files-status"),
+            ("New remote folder name", "remote-files-new-directory-name"),
             ("Open parent remote directory", "remote-files-parent"),
             ("Open remote folder, config", "remote-files-entry-config"),
             ("Remote file, file.txt", "remote-files-entry-file.txt"),
+            (
+                "Review deletion of remote item, config",
+                "remote-files-delete-config",
+            ),
+            (
+                "Review deletion of remote item, file.txt",
+                "remote-files-delete-file.txt",
+            ),
+            ("Create folder", "remote-files-create-directory"),
         ] {
             let control = ElementHandle::find_by_accessible_label(&window, label)
                 .next()
@@ -1458,6 +1469,23 @@ mod accessibility_tests {
             .next()
             .expect("remote file entry");
         assert_eq!(file.accessible_role(), Some(AccessibleRole::Text));
+
+        window.set_remote_files_delete_path("/srv/config".into());
+        window.set_remote_files_delete_is_directory(true);
+        window.set_remote_files_delete_review_visible(true);
+        let review = ElementHandle::find_by_accessible_label(&window, "Review remote deletion")
+            .next()
+            .expect("remote deletion review");
+        assert_eq!(review.accessible_role(), Some(AccessibleRole::Region));
+        for (label, id) in [
+            ("Cancel", "remote-files-delete-cancel"),
+            ("Delete permanently", "remote-files-delete-confirm"),
+        ] {
+            let control = ElementHandle::find_by_accessible_label(&window, label)
+                .next()
+                .unwrap_or_else(|| panic!("remote deletion review control {label}"));
+            assert_eq!(control.accessible_id().unwrap().as_str(), id);
+        }
     }
 
     #[test]

@@ -165,9 +165,9 @@ const ACTIONS: &[ActionDefinition] = &[
     ActionDefinition {
         id: "files.remote-browse",
         label: "Browse remote files",
-        description: "Open the SFTP browser on the active verified SSH connection.",
+        description: "Open the SFTP browser to browse remote directories, create folders, and review each remote deletion over the active verified SSH connection.",
         shortcut: "",
-        search_terms: "remote files sftp browse folder directory server download upload",
+        search_terms: "remote files sftp browse folder directory server create delete remove",
     },
     ActionDefinition {
         id: "ssh.key.import",

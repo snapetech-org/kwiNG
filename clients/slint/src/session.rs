@@ -26,6 +26,7 @@ pub struct RemoteDirectoryListing {
     pub path: String,
     pub entries: Vec<crate::RemoteFileEntry>,
     pub truncated: bool,
+    pub notice: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -56,6 +57,16 @@ pub trait SessionTransport: Send {
     fn request_remote_directory(&mut self, _path: String) -> Result<()> {
         Err(anyhow::anyhow!(
             "remote file browsing is unavailable for this session"
+        ))
+    }
+    fn create_remote_directory(&mut self, _parent: String, _name: String) -> Result<()> {
+        Err(anyhow::anyhow!(
+            "remote directory creation is unavailable for this session"
+        ))
+    }
+    fn delete_remote_entry(&mut self, _path: String, _is_directory: bool) -> Result<()> {
+        Err(anyhow::anyhow!(
+            "remote file deletion is unavailable for this session"
         ))
     }
     fn drain_remote_directory_updates(&mut self) -> Vec<Result<RemoteDirectoryListing, String>> {
@@ -372,7 +383,15 @@ mod ssh {
         Resize(u16, u16),
         AuthenticationResponse(String),
         BrowseRemote(String),
+        CreateRemoteDirectory { parent: String, name: String },
+        DeleteRemoteEntry { path: String, is_directory: bool },
         Close,
+    }
+
+    enum SftpCommand {
+        Browse(String),
+        CreateDirectory { parent: String, name: String },
+        DeleteEntry { path: String, is_directory: bool },
     }
 
     enum AgentAuthOutcome {
@@ -580,6 +599,28 @@ mod ssh {
             }
             self.commands
                 .try_send(Command::BrowseRemote(path))
+                .map_err(|error| {
+                    anyhow::anyhow!("remote file request queue is unavailable: {error}")
+                })
+        }
+
+        fn create_remote_directory(&mut self, parent: String, name: String) -> Result<()> {
+            if self.state() != TransportState::Running {
+                bail!("SSH session is not ready for remote file browsing");
+            }
+            self.commands
+                .try_send(Command::CreateRemoteDirectory { parent, name })
+                .map_err(|error| {
+                    anyhow::anyhow!("remote file request queue is unavailable: {error}")
+                })
+        }
+
+        fn delete_remote_entry(&mut self, path: String, is_directory: bool) -> Result<()> {
+            if self.state() != TransportState::Running {
+                bail!("SSH session is not ready for remote file browsing");
+            }
+            self.commands
+                .try_send(Command::DeleteRemoteEntry { path, is_directory })
                 .map_err(|error| {
                     anyhow::anyhow!("remote file request queue is unavailable: {error}")
                 })
@@ -803,26 +844,39 @@ mod ssh {
                             channel.window_change(u32::from(columns), u32::from(rows), 0, 0).await?;
                         }
                         Some(Command::BrowseRemote(path)) => {
-                            if sftp_commands.is_none() {
-                                match tokio::time::timeout(
-                                    SFTP_START_TIMEOUT,
-                                    start_sftp_browser(&session, remote_output.clone()),
-                                ).await {
-                                    Ok(Ok(sender)) => sftp_commands = Some(sender),
-                                    Ok(Err(error)) => {
-                                        let _ = remote_output.try_send(Err(format!("SFTP could not start: {error}")));
-                                        continue;
-                                    }
-                                    Err(_) => {
-                                        let _ = remote_output.try_send(Err("SFTP startup timed out.".to_owned()));
-                                        continue;
+                            match ensure_sftp_browser(&session, &mut sftp_commands, remote_output.clone()).await {
+                                Ok(()) => {
+                                    if let Some(sender) = &sftp_commands
+                                        && let Err(error) = sender.try_send(SftpCommand::Browse(path))
+                                    {
+                                        let _ = remote_output.try_send(Err(format!("Remote file request was not queued: {error}")));
                                     }
                                 }
+                                Err(error) => { let _ = remote_output.try_send(Err(error.to_string())); }
                             }
-                            if let Some(sender) = &sftp_commands
-                                && let Err(error) = sender.try_send(path)
-                            {
-                                let _ = remote_output.try_send(Err(format!("Remote file request was not queued: {error}")));
+                        }
+                        Some(Command::CreateRemoteDirectory { parent, name }) => {
+                            match ensure_sftp_browser(&session, &mut sftp_commands, remote_output.clone()).await {
+                                Ok(()) => {
+                                    if let Some(sender) = &sftp_commands
+                                        && let Err(error) = sender.try_send(SftpCommand::CreateDirectory { parent, name })
+                                    {
+                                        let _ = remote_output.try_send(Err(format!("Remote file request was not queued: {error}")));
+                                    }
+                                }
+                                Err(error) => { let _ = remote_output.try_send(Err(error.to_string())); }
+                            }
+                        }
+                        Some(Command::DeleteRemoteEntry { path, is_directory }) => {
+                            match ensure_sftp_browser(&session, &mut sftp_commands, remote_output.clone()).await {
+                                Ok(()) => {
+                                    if let Some(sender) = &sftp_commands
+                                        && let Err(error) = sender.try_send(SftpCommand::DeleteEntry { path, is_directory })
+                                    {
+                                        let _ = remote_output.try_send(Err(format!("Remote file request was not queued: {error}")));
+                                    }
+                                }
+                                Err(error) => { let _ = remote_output.try_send(Err(error.to_string())); }
                             }
                         }
                         Some(Command::AuthenticationResponse(_)) => {}
@@ -858,10 +912,29 @@ mod ssh {
         Ok(())
     }
 
+    async fn ensure_sftp_browser(
+        session: &client::Handle<VerifyPinnedHostKey>,
+        sftp_commands: &mut Option<mpsc::Sender<SftpCommand>>,
+        remote_output: mpsc::Sender<Result<RemoteDirectoryListing, String>>,
+    ) -> std::result::Result<(), String> {
+        if sftp_commands.is_some() {
+            return Ok(());
+        }
+        let sender = tokio::time::timeout(
+            SFTP_START_TIMEOUT,
+            start_sftp_browser(session, remote_output),
+        )
+        .await
+        .map_err(|_| "SFTP startup timed out.".to_owned())?
+        .map_err(|error| format!("SFTP could not start: {error}"))?;
+        *sftp_commands = Some(sender);
+        Ok(())
+    }
+
     async fn start_sftp_browser(
         session: &client::Handle<VerifyPinnedHostKey>,
         remote_output: mpsc::Sender<Result<RemoteDirectoryListing, String>>,
-    ) -> Result<mpsc::Sender<String>> {
+    ) -> Result<mpsc::Sender<SftpCommand>> {
         let mut channel = session
             .channel_open_session()
             .await
@@ -897,11 +970,19 @@ mod ssh {
 
     async fn run_sftp_browser(
         sftp: SftpSession,
-        mut commands: mpsc::Receiver<String>,
+        mut commands: mpsc::Receiver<SftpCommand>,
         remote_output: mpsc::Sender<Result<RemoteDirectoryListing, String>>,
     ) {
-        while let Some(path) = commands.recv().await {
-            let result = list_remote_directory(&sftp, &path).await;
+        while let Some(command) = commands.recv().await {
+            let result = match command {
+                SftpCommand::Browse(path) => list_remote_directory(&sftp, &path).await,
+                SftpCommand::CreateDirectory { parent, name } => {
+                    create_remote_directory(&sftp, &parent, &name).await
+                }
+                SftpCommand::DeleteEntry { path, is_directory } => {
+                    delete_remote_entry(&sftp, &path, is_directory).await
+                }
+            };
             if remote_output.send(result).await.is_err() {
                 break;
             }
@@ -978,7 +1059,67 @@ mod ssh {
             path,
             entries,
             truncated,
+            notice: None,
         })
+    }
+
+    async fn create_remote_directory(
+        sftp: &SftpSession,
+        parent: &str,
+        name: &str,
+    ) -> Result<RemoteDirectoryListing, String> {
+        let parent = crate::remote_files::validate_requested_path(parent).map_err(str::to_owned)?;
+        let name = crate::remote_files::validate_new_directory_name(name).map_err(str::to_owned)?;
+        let parent = sftp
+            .canonicalize(parent)
+            .await
+            .map_err(|error| format!("Could not resolve remote parent directory: {error}"))?
+            .to_string();
+        let entry = crate::remote_files::entry_from_wire(&parent, name, true, None)
+            .ok_or_else(|| "The new remote folder path is too long or invalid.".to_owned())?;
+        sftp.create_dir(entry.path.as_str())
+            .await
+            .map_err(|error| format!("Could not create remote folder: {error}"))?;
+        let mut listing = list_remote_directory(sftp, &parent).await?;
+        listing.notice = Some("Remote folder created.".to_owned());
+        Ok(listing)
+    }
+
+    async fn delete_remote_entry(
+        sftp: &SftpSession,
+        path: &str,
+        expected_directory: bool,
+    ) -> Result<RemoteDirectoryListing, String> {
+        let path = crate::remote_files::validate_deletable_path(path).map_err(str::to_owned)?;
+        let metadata = sftp
+            .symlink_metadata(path)
+            .await
+            .map_err(|error| format!("Could not recheck the reviewed remote entry: {error}"))?;
+        let actual_directory = metadata.file_type().is_dir();
+        if actual_directory != expected_directory {
+            return Err(
+                "The remote entry changed type. Review it again before deleting.".to_owned(),
+            );
+        }
+        if actual_directory {
+            sftp.remove_dir(path)
+                .await
+                .map_err(|error| format!("Could not delete remote folder: {error}"))?;
+        } else {
+            sftp.remove_file(path)
+                .await
+                .map_err(|error| format!("Could not delete remote file: {error}"))?;
+        }
+        let parent = crate::remote_files::parent_directory(path).to_owned();
+        let mut listing = list_remote_directory(sftp, &parent).await?;
+        listing.notice = Some(if actual_directory {
+            "Remote folder deleted.".to_owned()
+        } else if metadata.file_type().is_symlink() {
+            "Remote symbolic link deleted without following it.".to_owned()
+        } else {
+            "Remote file deleted.".to_owned()
+        });
+        Ok(listing)
     }
 
     #[cfg(unix)]
@@ -1137,7 +1278,9 @@ mod ssh {
                                         Some(
                                             Command::Input(_)
                                             | Command::Resize(_, _)
-                                            | Command::BrowseRemote(_),
+                                            | Command::BrowseRemote(_)
+                                            | Command::CreateRemoteDirectory { .. }
+                                            | Command::DeleteRemoteEntry { .. },
                                         ) => {}
                                     }
                                 }

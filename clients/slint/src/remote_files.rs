@@ -21,6 +21,44 @@ pub(crate) fn validate_requested_path(path: &str) -> Result<&str, &'static str> 
     Ok(path)
 }
 
+pub(crate) fn validate_new_directory_name(name: &str) -> Result<&str, &'static str> {
+    let name = name.trim();
+    if name.is_empty() || name == "." || name == ".." {
+        return Err("Enter a remote folder name.");
+    }
+    if name.len() > 255 {
+        return Err("Remote folder names are limited to 255 bytes.");
+    }
+    if name.chars().any(char::is_control) || name.contains('/') || name.contains('\\') {
+        return Err("Remote folder names cannot contain path separators or control characters.");
+    }
+    Ok(name)
+}
+
+pub(crate) fn validate_deletable_path(path: &str) -> Result<&str, &'static str> {
+    let path = validate_requested_path(path)?;
+    if path == "."
+        || path == "/"
+        || path
+            .split('/')
+            .any(|component| component == "." || component == "..")
+    {
+        return Err("The remote root cannot be deleted.");
+    }
+    Ok(path)
+}
+
+pub(crate) fn parent_directory(path: &str) -> &str {
+    let absolute = path.starts_with('/');
+    let path = path.trim_end_matches('/');
+    if path.is_empty() && absolute {
+        return "/";
+    }
+    path.rsplit_once('/')
+        .map(|(parent, _)| if parent.is_empty() { "/" } else { parent })
+        .unwrap_or(".")
+}
+
 pub(crate) fn entry_from_wire(
     path: &str,
     name: &str,
@@ -60,7 +98,10 @@ pub(crate) fn entry_from_wire(
 
 #[cfg(test)]
 mod tests {
-    use super::{entry_from_wire, validate_requested_path};
+    use super::{
+        entry_from_wire, parent_directory, validate_deletable_path, validate_new_directory_name,
+        validate_requested_path,
+    };
 
     #[test]
     fn requested_paths_are_bounded_and_terminal_controls_are_rejected() {
@@ -92,5 +133,41 @@ mod tests {
     fn remote_entry_paths_are_bounded() {
         let parent = format!("/{}", "x".repeat(4091));
         assert!(entry_from_wire(&parent, "file", false, None).is_none());
+    }
+
+    #[test]
+    fn new_directory_names_cannot_escape_the_reviewed_parent() {
+        assert_eq!(validate_new_directory_name(" build "), Ok("build"));
+        for invalid in [
+            "",
+            ".",
+            "..",
+            "nested/folder",
+            "nested\\folder",
+            "line\nbreak",
+        ] {
+            assert!(validate_new_directory_name(invalid).is_err());
+        }
+        assert!(validate_new_directory_name(&"x".repeat(256)).is_err());
+    }
+
+    #[test]
+    fn parent_paths_keep_remote_root_and_relative_paths_valid() {
+        assert_eq!(parent_directory("/"), "/");
+        assert_eq!(parent_directory("/srv/logs"), "/srv");
+        assert_eq!(parent_directory("/srv"), "/");
+        assert_eq!(parent_directory("relative/path"), "relative");
+        assert_eq!(parent_directory("home"), ".");
+    }
+
+    #[test]
+    fn remote_deletion_cannot_target_the_current_or_parent_directory() {
+        assert_eq!(
+            validate_deletable_path("/srv/file.txt"),
+            Ok("/srv/file.txt")
+        );
+        for unsafe_path in ["", ".", "/", "..", "/srv/..", "/srv/.", "/srv/../outside"] {
+            assert!(validate_deletable_path(unsafe_path).is_err());
+        }
     }
 }
