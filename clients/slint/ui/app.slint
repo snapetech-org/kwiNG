@@ -592,6 +592,7 @@ export component MainWindow inherits Window {
     callback review-runbook-import(string, bool);
     callback apply-runbook-import(string, bool, string);
     callback review-runbook-execution(string, string, string) -> string;
+    callback choose-runbook-execution-directory();
     callback open-runbook-execution(string, string, string, string) -> bool;
     callback refresh-runbook-execution(string);
     callback select-runbook-execution-step(int);
@@ -3860,6 +3861,12 @@ export component MainWindow inherits Window {
                                     accessible-id: "runbooks-execution-directory";
                                     accessible-label: @tr("Local directory for runbook commands");
                                     edited => { root.runbook-execution-review-token = ""; }
+                                }
+                                Button {
+                                    text: @tr("Choose…");
+                                    accessible-id: "runbooks-execution-choose-directory";
+                                    accessible-label: @tr("Choose the local working directory for runbook commands");
+                                    clicked => { root.choose-runbook-execution-directory(); }
                                 }
                                 Button {
                                     text: root.runbook-execution-review-token.is-empty ? @tr("Review checkpoint") : @tr("Open reviewed checkpoint");

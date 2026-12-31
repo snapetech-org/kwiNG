@@ -4805,6 +4805,44 @@ fn install_native_runbook_execution_callbacks(
             .into(),
     );
 
+    let directory_window = window.as_weak();
+    window.on_choose_runbook_execution_directory(move || {
+        let Some(window) = directory_window.upgrade() else {
+            return;
+        };
+        let initial_directory =
+            std::path::PathBuf::from(window.get_runbook_execution_directory().as_str());
+        let picker_window = window.as_weak();
+        if let Err(error) = slint::spawn_local(async move {
+            let mut picker =
+                rfd::AsyncFileDialog::new().set_title("Choose runbook working directory");
+            if initial_directory.is_dir() {
+                picker = picker.set_directory(initial_directory);
+            }
+            let Some(directory) = picker.pick_folder().await else {
+                if let Some(window) = picker_window.upgrade() {
+                    window.set_runbook_execution_status(
+                        "Working directory selection cancelled.".into(),
+                    );
+                }
+                return;
+            };
+            if let Some(window) = picker_window.upgrade() {
+                window.set_runbook_execution_directory(
+                    directory.path().to_string_lossy().into_owned().into(),
+                );
+                window.set_runbook_execution_review_token("".into());
+                window.set_runbook_execution_status(
+                    "Working directory selected. Review the checkpoint before opening it.".into(),
+                );
+            }
+        }) {
+            window.set_runbook_execution_status(
+                format!("Could not open the working directory picker: {error}").into(),
+            );
+        }
+    });
+
     let review_state = Rc::clone(&state);
     let review_window = window.as_weak();
     window.on_review_runbook_execution(move |name, directory, input_json| {
