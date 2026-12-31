@@ -70,6 +70,29 @@ jobs:
       - name: Verify native Windows ARM64 Python
         if: matrix.os == 'windows-arm64'
         run: python -c "import sysconfig; assert sysconfig.get_platform() == 'win-arm64', sysconfig.get_platform()"
+      - name: Verify Ghostty source and dependencies before the Windows build
+        if: runner.os == 'Windows'
+        shell: python
+        run: |
+          import hashlib, os, pathlib, shutil, tempfile, urllib.request
+          lock = pathlib.Path("clients/slint/vendor/ghostty-vt-sys/GHOSTTY.lock")
+          fields = dict(line.split(" = ", 1) for line in lock.read_text().splitlines()
+                        if line and not line.startswith("#"))
+          dest = pathlib.Path(tempfile.mkdtemp(prefix="ghostty-", dir=os.environ["RUNNER_TEMP"]))
+          base = "https://release.files.ghostty.org/libghostty-vt/" + fields["version"]
+          for name, digest in [(fields["url"].rsplit("/", 1)[1], fields["sha256"]),
+                               (fields["deps"], fields["deps_sha256"])]:
+              if pathlib.Path(name).name != name or not name.endswith(".tar.gz"):
+                  raise SystemExit("Unexpected Ghostty archive name")
+              request = urllib.request.Request(f"{base}/{name}", headers={"User-Agent": "kwiNG-Slint-CI/1.0"})
+              with urllib.request.urlopen(request, timeout=180) as response, (dest / name).open("xb+") as f:
+                  shutil.copyfileobj(response, f)
+                  f.seek(0)
+                  if hashlib.file_digest(f, "sha256").hexdigest() != digest:
+                      raise SystemExit(f"Checksum mismatch for {name}")
+              print(f"Verified {name}")
+          with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env:
+              print(f"GHOSTTY_RELEASE_DIR={dest}", file=env)
       - name: Install verified Rust bootstrap for native Windows
         if: runner.os == 'Windows'
         shell: python
