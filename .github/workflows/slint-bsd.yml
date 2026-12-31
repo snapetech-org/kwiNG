@@ -51,6 +51,9 @@ concurrency:
 # The VM actions download their launcher with Node HTTPS on proxy-only JIT guests.
 env:
   NODE_USE_ENV_PROXY: "1"
+  HTTP_PROXY: http://10.0.2.100:3128
+  HTTPS_PROXY: http://10.0.2.100:3128
+  NO_PROXY: localhost,127.0.0.1
 
 jobs:
   freebsd:
