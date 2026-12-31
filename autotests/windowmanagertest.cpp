@@ -873,8 +873,11 @@ void WindowManagerTest::workflowDialogs()
             QVERIFY(regexRow!=savedRows.cend());
             QVERIFY(session->removeOutputWatchRecipe(regexName,regexRow->toMap().value(QStringLiteral("revision")).toString()));
 
-            const auto eventName=QStringLiteral("Saved bell event");
-            QVERIFY(session->saveEventWatchRecipe(eventName,QStringLiteral("command-started"),QString{},false,{}));
+            const auto eventName=QStringLiteral("Saved custom escape event");
+            const auto eventFilter=QStringLiteral("^private-shared$");
+            const auto notificationTemplate=QStringLiteral("Received {2} from {1}");
+            QVERIFY(session->saveEventWatchRecipeWithJobFilter(eventName,QStringLiteral("custom-escape-sequence"),
+                eventFilter,false,{}, {},notificationTemplate));
             QVERIFY(QMetaObject::invokeMethod(dialog,"refreshRecipes"));
             const auto eventRows=dialog->property("recipes").toList();
             auto eventIndex=-1;
@@ -884,9 +887,13 @@ void WindowManagerTest::workflowDialogs()
             QCOMPARE(watchType->property("currentIndex").toInt(),2);
             auto *eventType=dialog->findChild<QObject *>(QStringLiteral("eventWatchType"));
             QVERIFY(eventType);
-            QCOMPARE(eventType->property("currentIndex").toInt(),4);
+            QCOMPARE(eventType->property("currentIndex").toInt(),17);
             QVERIFY(eventType->property("visible").toBool());
-            QVERIFY(editor->property("text").toString().isEmpty());
+            QCOMPARE(editor->property("text").toString(),eventFilter);
+            auto *notificationTemplateEditor=dialog->findChild<QObject *>(QStringLiteral("outputWatchNotificationTemplate"));
+            QVERIFY(notificationTemplateEditor);
+            QCOMPARE(notificationTemplateEditor->property("text").toString(),notificationTemplate);
+            QVERIFY(notificationTemplateEditor->property("visible").toBool());
             QVERIFY(session->outputRules().isEmpty()); // Loading a saved event never arms it.
             const auto currentRows=session->outputWatchRecipes();
             const auto eventRow=std::find_if(currentRows.cbegin(),currentRows.cend(),[&](const QVariant &row){return row.toMap().value(QStringLiteral("name")).toString()==eventName;});

@@ -40,6 +40,9 @@ Controls.Dialog {
     function jobFilter(): string {
         return jobGateField.text.trim();
     }
+    function notificationTemplate(): string {
+        return eventMode ? notificationTemplateField.text.trim() : "";
+    }
     function eventType(): string {
         return ["bell", "command-finished", "directory-changed", "prompt-detected", "command-started", "long-running-command", "session-ended", "idle", "activity-after-idle", "progress-changed", "notification-posted", "custom-osc-sequence", "job-started", "job-ended", "variable-changed", "host-changed", "user-changed", "custom-escape-sequence"][eventTypeMode.currentIndex];
     }
@@ -59,6 +62,8 @@ Controls.Dialog {
             return KI18n.i18nc("@info:accessibility", "Enter a valid event filter for the selected event.");
         if (!target.validOutputWatchJobFilter(jobFilter()))
             return KI18n.i18nc("@info:accessibility", "Enter a valid local foreground job name, or leave the gate empty.");
+        if (!target.validOutputWatchNotificationTemplate(notificationTemplate()))
+            return KI18n.i18nc("@info:accessibility", "Keep the notification template within 256 characters and free of control characters.");
         if (!eventMode && phraseField.text.length === 0) return KI18n.i18nc("@info:accessibility", "Enter a phrase to watch for.");
         if (regexMode && !target.validRegexOutputPattern(phraseField.text)) return KI18n.i18nc("@info:accessibility", "Enter a valid bounded regular expression pattern.");
         if (rules.length >= 8) return KI18n.i18nc("@info:accessibility", "This pane already has the maximum of eight watches.");
@@ -90,6 +95,7 @@ Controls.Dialog {
         repeatWatch.checked = recipe.repeat;
         instantWatch.checked = recipe.instant ?? false;
         jobGateField.text = recipe.jobFilter ?? "";
+        notificationTemplateField.text = recipe.notificationTemplate ?? "";
         testField.clear();
         message = KI18n.i18nc("@info", "Recipe loaded for review. It is not armed.");
     }
@@ -98,7 +104,8 @@ Controls.Dialog {
         const name = nameField.text.trim();
         const revision = reviewedRecipe?.name === name ? reviewedRecipe.revision : "";
         const ok = eventMode
-            ? target.saveEventWatchRecipeWithJobFilter(name, eventType(), phraseField.text, repeatWatch.checked, revision, jobFilter())
+            ? target.saveEventWatchRecipeWithJobFilter(name, eventType(), phraseField.text, repeatWatch.checked,
+                revision, jobFilter(), notificationTemplate())
             : regexMode
                 ? target.saveRegexWatchRecipeWithJobFilter(name, phraseField.text, repeatWatch.checked, instantWatch.checked, revision, jobFilter())
                 : target.saveComposedOutputWatchRecipeWithJobFilter(name, selectedTerms(), condition(), repeatWatch.checked, revision, jobFilter());
@@ -118,6 +125,7 @@ Controls.Dialog {
         extraTerms.clear();
         testField.clear();
         jobGateField.clear();
+        notificationTemplateField.clear();
         repeatWatch.checked = false;
         instantWatch.checked = false;
         refresh();
@@ -138,6 +146,7 @@ Controls.Dialog {
         extraTerms.clear();
         testField.clear();
         jobGateField.clear();
+        notificationTemplateField.clear();
         repeatWatch.checked = false;
         instantWatch.checked = false;
         message = "";
@@ -229,8 +238,17 @@ Controls.Dialog {
             wrapMode: Text.Wrap
             textFormat: Text.PlainText
             text: visible
-                ? KI18n.i18nc("@info", "Last custom-event captures (in memory): identity %1 · payload %2",
-                    dialog.selectedRule.lastCaptures[0], dialog.selectedRule.lastCaptures[1] ?? "")
+                ? KI18n.i18nc("@info", "Last event captures (in memory): %1",
+                    dialog.selectedRule.lastCaptures.join(" · "))
+                : ""
+        }
+        Controls.Label {
+            Layout.fillWidth: true
+            visible: !!dialog.selectedRule?.notificationTemplate
+            wrapMode: Text.Wrap
+            textFormat: Text.PlainText
+            text: visible
+                ? KI18n.i18nc("@info", "Desktop notification template: %1", dialog.selectedRule.notificationTemplate)
                 : ""
         }
         RowLayout {
@@ -286,6 +304,7 @@ Controls.Dialog {
                     && (dialog.eventMode ? dialog.target.validEventOutputFilter(dialog.eventType(), phraseField.text)
                         : phraseField.text.length > 0 && (!dialog.regexMode || dialog.target.validRegexOutputPattern(phraseField.text)))
                     && dialog.target.validOutputWatchJobFilter(dialog.jobFilter())
+                    && dialog.target.validOutputWatchNotificationTemplate(dialog.notificationTemplate())
                 Accessible.description: enabled ? "" : !dialog.target
                     ? KI18n.i18nc("@info:accessibility", "Open a terminal pane first.")
                     : dialog.target.privatePane ? KI18n.i18nc("@info:accessibility", "Recipes cannot be saved from a private pane.")
@@ -368,6 +387,22 @@ Controls.Dialog {
             visible: dialog.eventMode && eventTypeMode.currentIndex === 17
             wrapMode: Text.Wrap
             text: KI18n.i18nc("@info", "The identity is a shared secret. Saving this recipe stores it locally; keep the recipe private.")
+        }
+        Controls.TextField {
+            id: notificationTemplateField
+            objectName: "outputWatchNotificationTemplate"
+            visible: dialog.eventMode
+            Layout.fillWidth: true
+            maximumLength: 256
+            placeholderText: KI18n.i18nc("@info:placeholder", "Optional desktop notification body; use {1}, {2}, etc. for event values")
+            Accessible.name: KI18n.i18nc("@label", "Desktop notification template")
+            Accessible.description: KI18n.i18nc("@info:accessibility", "Optional event capture substitutions in a desktop notification. Captured values can appear in operating system notification history.")
+        }
+        Controls.Label {
+            Layout.fillWidth: true
+            visible: dialog.eventMode && notificationTemplate().length > 0
+            wrapMode: Text.Wrap
+            text: KI18n.i18nc("@info", "Opting in can surface captured terminal values in system notifications. Leave blank to keep the generic notice.")
         }
         Controls.ComboBox {
             id: conditionMode
@@ -463,13 +498,15 @@ Controls.Dialog {
                 enabled: !!dialog.target && dialog.target.active && !dialog.target.privatePane
                     && nameField.text.trim().length > 0 && dialog.rules.length < 8
                     && dialog.target.validOutputWatchJobFilter(dialog.jobFilter())
+                    && dialog.target.validOutputWatchNotificationTemplate(dialog.notificationTemplate())
                     && (dialog.eventMode ? dialog.target.validEventOutputFilter(dialog.eventType(), phraseField.text)
                         : phraseField.text.length > 0 && (!dialog.regexMode || dialog.target.validRegexOutputPattern(phraseField.text)))
                     && !(dialog.eventMode && ["command-finished", "prompt-detected", "command-started", "long-running-command"].includes(dialog.eventType()) && !dialog.target.commandTracking)
                 Accessible.description: enabled ? "" : dialog.addWatchReason()
                 onClicked: {
                     const ok = dialog.eventMode
-                        ? dialog.target.addEventOutputRuleWithJobFilter(nameField.text.trim(), dialog.eventType(), phraseField.text, repeatWatch.checked, dialog.jobFilter())
+                        ? dialog.target.addEventOutputRuleWithJobFilter(nameField.text.trim(), dialog.eventType(),
+                            phraseField.text, repeatWatch.checked, dialog.jobFilter(), dialog.notificationTemplate())
                         : dialog.regexMode
                             ? dialog.target.addRegexOutputRuleWithJobFilter(nameField.text.trim(), phraseField.text, repeatWatch.checked, instantWatch.checked, dialog.jobFilter())
                             : dialog.target.addComposedOutputRuleWithJobFilter(nameField.text.trim(), dialog.selectedTerms(), dialog.condition(), repeatWatch.checked, dialog.jobFilter());
@@ -482,6 +519,7 @@ Controls.Dialog {
                         extraTerms.clear();
                         testField.clear();
                         jobGateField.clear();
+                        notificationTemplateField.clear();
                         repeatWatch.checked = false;
                         instantWatch.checked = false;
                         dialog.reviewedRecipe = null;

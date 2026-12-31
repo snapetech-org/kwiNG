@@ -798,7 +798,7 @@ gates. The full expanded capability backlog is not a claim of complete parity.
 | K12/K22 | Exact indexed full-history literal/regex/word/case search and bounded marked-command ranges | Million-line multi-window responsiveness, native mixed-script/reflow qualification and latest revision CI |
 | K25 | Reviewed print, selected/retained structured and literal-redacted exports, and opt-in live UTC JSONL | Physical printer qualification, larger log rotation and richer formats |
 | K33 | Real tmux keyboard, SGR/UTF-8/classic mouse and copy-mode search/selection with reviewed paste-buffer copy | Older/newer tmux releases, graphics and other key protocols; native Attach compatibility path |
-| K41 | Reviewed compound literal/regex watches over incoming bytes, portable recipes, optional instant per-line regex matching, explicit local command/delay sequences, dependency order and recoverable compensation checkpoints; prompt, command start/completion, long-running command, session-end, idle-duration, activity-after-idle, bell, OSC 7 directory-change, terminal-notification, progress-transition, bounded custom OSC identifier, iTerm-style OSC 1337 custom escape identity/payload captures, exact case-insensitive foreground-job gates across literal, regex and event watches, local foreground-job start/end, OSC 1337 user-variable-change, and shell-reported host/user-change event watches | Terminal-screen/cursor semantics; broader event sources, capture substitutions for trigger actions, reviewed visual/notification actions, scheduled/conditional orchestration, cross-device recovery and native accessibility qualification |
+| K41 | Reviewed compound literal/regex watches over incoming bytes, portable recipes, optional instant per-line regex matching, explicit local command/delay sequences, dependency order and recoverable compensation checkpoints; prompt, command start/completion, long-running command, session-end, idle-duration, activity-after-idle, bell, OSC 7 directory-change, terminal-notification, progress-transition, bounded custom OSC identifier, iTerm-style OSC 1337 custom escape identity/payload captures, exact case-insensitive foreground-job gates across literal, regex and event watches, local foreground-job start/end, OSC 1337 user-variable-change, and shell-reported host/user-change event watches; optional saved desktop-notification templates with bounded `{1}`–`{9}` substitutions for available event captures, including opt-in user-variable values | Terminal-screen/cursor semantics; broader event sources and capture coverage; reviewed highlight/mark actions and consented command/text actions; scheduled/conditional orchestration, cross-device recovery and native accessibility qualification |
 | K37/K49 | Native platform/provider code and automated tests | Physical serial, NVDA/VoiceOver/Orca, actual trusted installers and authorized relay deployment |
 
 Other capability backlog rows are not declared closed by this continuation.
@@ -1734,3 +1734,22 @@ The stream fixture checks the new mark event separately from unchanged VT bytes.
   `windowmanager-fullWorkspaceHistorySearch`. Large-history stress and native
   accessibility qualification remain open.
   [WezTerm searchable scrollback](https://wezterm.org/scrollback.html).
+
+## December 30 continuation: capture-aware event notifications
+
+- Event watch recipes can store an optional desktop-notification body template
+  with `{1}`–`{9}` placeholders. The UI warns that configured values can appear
+  in system notification history; recipe loading stays inert and arming remains
+  explicit. Rendered bodies are capped at 512 characters.
+- Event values currently include command exit status, working directory, host
+  and user, idle duration, posted notification title/body, progress transition,
+  local job name, OSC identifier, and custom escape identity/payload. Long
+  command text is only included when the separate Command Timeline capture
+  option already retained it. A user-variable value is decoded and kept in
+  memory only when a matching notification template requests it; otherwise
+  the encoded value is discarded. Private mode clears watches and captures.
+- The focused event watch test, full `sessionmodeltest` suite and headless
+  `windowmanagertest workflowDialogs` passed. Broader event sources and capture
+  coverage, highlight/mark actions, consented command/text actions, scheduled
+  actions and durable recovery remain open K41 work.
+  [iTerm2 trigger actions and captures](https://iterm2.com/documentation-triggers.html).

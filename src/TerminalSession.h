@@ -137,7 +137,8 @@ public:
     Q_INVOKABLE bool saveEventWatchRecipe(const QString &name, const QString &eventType, const QString &filter,
                                           bool repeat, const QString &revision);
     Q_INVOKABLE bool saveEventWatchRecipeWithJobFilter(const QString &name, const QString &eventType,
-        const QString &filter, bool repeat, const QString &revision, const QString &jobFilter);
+        const QString &filter, bool repeat, const QString &revision, const QString &jobFilter,
+        const QString &notificationTemplate = {});
     Q_INVOKABLE bool removeOutputWatchRecipe(const QString &name, const QString &revision);
     Q_INVOKABLE bool addComposedOutputRule(const QString &name, const QStringList &terms, const QString &mode, bool repeat);
     Q_INVOKABLE bool addComposedOutputRuleWithJobFilter(const QString &name, const QStringList &terms,
@@ -157,10 +158,11 @@ public:
         bool instant, const QString &jobFilter);
     Q_INVOKABLE bool validEventOutputFilter(const QString &eventType, const QString &filter) const;
     Q_INVOKABLE bool validOutputWatchJobFilter(const QString &filter) const;
+    Q_INVOKABLE bool validOutputWatchNotificationTemplate(const QString &text) const;
     Q_INVOKABLE bool testEventOutputRule(const QString &eventType, const QString &filter, const QString &sample) const;
     Q_INVOKABLE bool addEventOutputRule(const QString &name, const QString &eventType, const QString &filter, bool repeat);
     Q_INVOKABLE bool addEventOutputRuleWithJobFilter(const QString &name, const QString &eventType,
-        const QString &filter, bool repeat, const QString &jobFilter);
+        const QString &filter, bool repeat, const QString &jobFilter, const QString &notificationTemplate = {});
     Q_INVOKABLE bool saveRegexWatchRecipeWithJobFilter(const QString &name, const QString &pattern, bool repeat,
         bool instant, const QString &revision, const QString &jobFilter);
     bool programMarksEnabled() const {return m_programMarksEnabled;}
@@ -342,6 +344,7 @@ private:
         QString eventType;
         QString eventFilter;
         QString jobFilter;
+        QString notificationTemplate;
         QStringList lastCaptures;
         QList<qint64> starts{}, ends{};
         bool repeat{};

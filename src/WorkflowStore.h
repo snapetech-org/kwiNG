@@ -40,6 +40,7 @@ constexpr qsizetype MaxText = 16384;
 [[nodiscard]] bool validWatchPhrase(const QString &phrase);
 [[nodiscard]] bool validWatchPattern(const QString &pattern);
 [[nodiscard]] bool validWatchJobFilter(const QString &filter);
+[[nodiscard]] bool validWatchNotificationTemplate(const QString &text);
 [[nodiscard]] bool validEventWatch(const QString &eventType, const QString &filter);
 [[nodiscard]] bool validWatchConditions(const QStringList &phrases, const QString &mode);
 [[nodiscard]] bool saveComposedWatchRecipe(const QString &name, const QStringList &phrases, const QString &mode, bool repeat, const QString &revision, const QString &jobFilter = {});
@@ -58,7 +59,8 @@ constexpr qsizetype MaxText = 16384;
 [[nodiscard]] bool saveOutputWatchRecipe(const QString &name, const QString &phrase, bool repeat, const QString &revision, const QString &jobFilter = {});
 [[nodiscard]] bool saveRegexWatchRecipe(const QString &name, const QString &pattern, bool repeat, bool instant, const QString &revision, const QString &jobFilter = {});
 [[nodiscard]] bool saveEventWatchRecipe(const QString &name, const QString &eventType, const QString &filter,
-                                        bool repeat, const QString &revision, const QString &jobFilter = {});
+                                        bool repeat, const QString &revision, const QString &jobFilter = {},
+                                        const QString &notificationTemplate = {});
 [[nodiscard]] bool removeOutputWatchRecipe(const QString &name, const QString &revision);
 // Inspect and expand explicitly typed command parameters.
 [[nodiscard]] QVariantMap templateInfo(const QString &text);
