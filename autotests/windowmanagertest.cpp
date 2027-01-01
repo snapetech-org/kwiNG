@@ -228,6 +228,7 @@ private Q_SLOTS:
     void workflowDialogs();
     void quickSelectBatchJoiners();
     void quickSelectHintLabels();
+    void quickSelectUppercaseHints();
     void workspaceSetRoundTrip();
     void workspaceSetPortableTemplate();
     void workspacePlanMultiplexerReattach();
@@ -1791,6 +1792,40 @@ void WindowManagerTest::quickSelectHintLabels()
     QCOMPARE(hint(2, 3, QStringLiteral("ab")), QStringLiteral("ba"));
     QCOMPARE(hint(4, 5, QStringLiteral("abc")), QStringLiteral("bb"));
     QCOMPARE(hint(5, 5, QStringLiteral("abc")), QString{});
+}
+
+void WindowManagerTest::quickSelectUppercaseHints()
+{
+    Windows fixture;
+    auto *window = fixture.open();
+    QVERIFY(window);
+    const QVariantList entries{
+        QVariantMap{{QStringLiteral("hint"), QStringLiteral("a")}},
+        QVariantMap{{QStringLiteral("hint"), QStringLiteral("bb")}},
+        QVariantMap{{QStringLiteral("hint"), QStringLiteral("c1")}},
+        QVariantMap{{QStringLiteral("hint"), QStringLiteral("D")}}
+    };
+    const auto targetIndex = [window](const QVariantList &candidates, const QString &typed) {
+        int result = -1;
+        const bool invoked = QMetaObject::invokeMethod(window, "quickSelectUppercaseTargetIndex", Q_RETURN_ARG(int, result),
+                                                       Q_ARG(QVariant, QVariant::fromValue(candidates)), Q_ARG(QString, typed));
+        return invoked ? result : -2;
+    };
+
+    QCOMPARE(targetIndex(entries, QStringLiteral("A")), 0);
+    QCOMPARE(targetIndex(entries, QStringLiteral("BB")), 1);
+    QCOMPARE(targetIndex(entries, QStringLiteral("C1")), 2);
+    QCOMPARE(targetIndex(entries, QStringLiteral("A1")), -1);
+    QCOMPARE(targetIndex(entries, QStringLiteral("B")), -1);
+    QCOMPARE(targetIndex(entries, QStringLiteral("bB")), -1);
+    QCOMPARE(targetIndex(entries, QStringLiteral("a")), -1);
+    QCOMPARE(targetIndex(entries, QStringLiteral("D")), -1);
+
+    const QVariantList caseAmbiguousEntries{
+        QVariantMap{{QStringLiteral("hint"), QStringLiteral("a")}},
+        QVariantMap{{QStringLiteral("hint"), QStringLiteral("A")}}
+    };
+    QCOMPARE(targetIndex(caseAmbiguousEntries, QStringLiteral("A")), -1);
 }
 
 void WindowManagerTest::workspaceSetRoundTrip()

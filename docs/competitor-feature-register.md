@@ -438,6 +438,18 @@ paste path, which never sends Enter. Kitty's custom Python match/action
 processing and configurable hint alphabet remain open. [kitty Hints](https://sw.kovidgoyal.net/kitty/kittens/hints/)
 documents the modes, separator rules and index-based selection.
 
+### Implementation slice: Quick Select uppercase hints
+
+WezTerm copies when a Quick Select hint is typed and copies plus pastes when
+its full uppercase form is typed. kwiNG now accepts that full uppercase form
+as a one-target copy-and-insert action through the current pane's normal paste
+policy. Exact configured hint labels remain copy-only, partial text filters
+cannot insert, and read-only panes keep the copied target without attempting
+terminal input. Headless coverage checks full labels, multi-character labels,
+partial input, mixed case, digit-bearing labels, and case-colliding alphabets.
+[WezTerm Quick Select](https://wezterm.org/quickselect.html) documents the
+uppercase behavior.
+
 ## Remaining research queue
 
 This first pass is not the 141-profile inventory. Continue with exact releases,

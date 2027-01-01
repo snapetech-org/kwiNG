@@ -428,7 +428,17 @@ Kirigami.AbstractApplicationWindow {
         return characters.join("");
     }
 
-    function chooseQuickSelectHint(entry): void {
+    function quickSelectUppercaseTargetIndex(entries: var, typed: string): int {
+        if (typed.length === 0 || typed !== typed.toUpperCase()) return -1;
+        if (entries.some(entry => entry.hint === typed)) return -1;
+
+        const matches = entries
+            .map((entry, index) => ({ entry, index }))
+            .filter(item => item.entry.hint !== item.entry.hint.toUpperCase() && item.entry.hint.toUpperCase() === typed);
+        return matches.length === 1 ? matches[0].index : -1;
+    }
+
+    function chooseQuickSelectHint(entry, pasteAfterCopy: bool = false): void {
         const dialog = quickSelectLoader.dialog as QuickSelectDialog;
         const targetSession = dialog.targetSession;
         dialog.close();
@@ -439,6 +449,14 @@ Kirigami.AbstractApplicationWindow {
         }
 
         root.terminal.copy();
+        if (pasteAfterCopy) {
+            if (targetSession.readOnly) {
+                root.showPassiveNotification(KI18n.i18nc("@info", "Selected text copied. The terminal is read-only, so it was not inserted."));
+                return;
+            }
+            root.terminal.requestPaste(entry.text);
+            return;
+        }
         root.showPassiveNotification(KI18n.i18nc("@info", "Selected text copied to the clipboard."));
     }
 
@@ -805,8 +823,8 @@ Kirigami.AbstractApplicationWindow {
             [root.windowActions?.draftAction, KI18n.i18nc("@info", "Review text before paste or copy. Use {{name}} for a quoted POSIX argument, :int for digits, :secret for a masked field and :raw for explicit raw syntax. For common errors, review a redacted non-private output preview and request an offline diagnostic draft. Use Edit macros to create command, delay, draft, note and clipboard steps. Run macros opens a local execution checkpoint; reviewed command steps run in new terminal tabs and stop at failures or manual review. Use explicit prerequisites to block dependent steps when a prerequisite is skipped. Author optional compensation commands; review and run rollback separately. Find named runbooks in the action palette. Recover uncertain steps only after inspecting their effects. The shell may echo pasted values or store them in history."), "workspace-tools.md#runbooks-and-shortcut-conflicts"],
             [root.windowActions?.commandTimelineAction, KI18n.i18nc("@info", "Use OSC 133 or OSC 633 shell marks from Bash, Zsh, Fish, PowerShell, Nushell, Elvish, tcsh or Xonsh. Move between marked commands, select the latest marked command output, search the timeline, and opt in separately to bounded shell-reported command text or output. Optionally keep up to 200 captured commands with local directories from OSC 7 or Windows Terminal/ConEmu OSC 9;9 reports, remote OSC 7/9;9 or Report Directory URLs when a host is available, and active or regex-reported nested SSH user/host context in the local settings file across restarts. Scope saved commands by local directory, remote directory or SSH identity; remote URLs are inert context. Copy a command or insert it as an unsubmitted draft; preview or copy captured output as text. Track duration and reported exit status, and arm one-shot failure or command-completion alerts. Shell marks are not verified process results."), "workspace-tools.md#output-local-files-and-portability"],
             [root.windowActions?.attentionHistoryAction, KI18n.i18nc("@info", "Review recent terminal bells, activity, silence, output watch matches, process exits, and shell command completion or failure. The per-window history stores event kind and time only, never terminal output, command text or notification bodies. Show an open pane or dismiss individual events."), "workspace-tools.md#attention-history"],
-            [root.windowActions?.quickSelectAction, KI18n.i18nc("@info", "Find visible web addresses, paths, file-and-line locations, IPv4 addresses, hexadecimal IDs or configured regular-expression matches. Select up to 64 targets, join them with line breaks, spaces, comma-space, no separator, JSON or an automatic separator based on target type, or choose one target by its 1-based screen-order position. Choose whether the result gets a trailing space. Copy or insert through the normal paste policy. Open a URL explicitly, or review a local file and editor before jumping to its line. SSH and container paths are not opened as local files."), "workspace-tools.md#output-local-files-and-portability"],
-            [root.windowActions?.quickSelectWordsAction, KI18n.i18nc("@info", "Choose visible words or configured regular-expression matches. Filter the list or use keyboard labels; select up to 64 targets for an ordered copy or guarded batch insert, or use one screen-order index from that selection. Hint labels use the configurable alphabet from Appearance settings. A batch never sends Enter."), "workspace-tools.md#output-local-files-and-portability"],
+            [root.windowActions?.quickSelectAction, KI18n.i18nc("@info", "Find visible web addresses, paths, file-and-line locations, IPv4 addresses, hexadecimal IDs or configured regular-expression matches. Select up to 64 targets, join them with line breaks, spaces, comma-space, no separator, JSON or an automatic separator based on target type, or choose one target by its 1-based screen-order position. Choose whether the result gets a trailing space. Copy or insert through the normal paste policy. A full uppercase hint copies and inserts its target through that policy. Open a URL explicitly, or review a local file and editor before jumping to its line. SSH and container paths are not opened as local files."), "workspace-tools.md#output-local-files-and-portability"],
+            [root.windowActions?.quickSelectWordsAction, KI18n.i18nc("@info", "Choose visible words or configured regular-expression matches. Filter the list or use keyboard labels; select up to 64 targets for an ordered copy or guarded batch insert, or use one screen-order index from that selection. Hint labels use the configurable alphabet from Appearance settings. Typing a full uppercase hint copies and inserts its exact target through the normal paste policy; partial filters never insert. A batch never sends Enter."), "workspace-tools.md#output-local-files-and-portability"],
             [root.windowActions?.pasteHistoryAction, KI18n.i18nc("@info", "Opt in to remembering explicit copies and accepted pastes from this window. Keep up to 20 bounded entries in memory or optionally on this device across restarts. Persistence is disabled by default and turning it off erases the saved list; private panes clear history."), "workspace-tools.md#output-local-files-and-portability"],
             [root.windowActions?.saveOutputAction, KI18n.i18nc("@info", "Save complete retained text or choose structured JSON Lines with an export-time timestamp and ordered text chunks. Select text and use Save Selected Text As to export only that reviewed selection. Times are export times, not historical command times. Use Print Selected Text for a native print review of the non-private selection."), "workspace-tools.md#output-local-files-and-portability"],
             [root.windowActions?.recordingsAction, KI18n.i18nc("@info", "Explicitly start recording incoming output only. Pause or stop at any time. Review styled graphical playback or accessible text in a standalone viewer with adjustable speed and no attached PTY. Separately start a timestamped log to preserve UTC receipt times and new incoming bytes for JSON Lines export. Select up to eight segments for bounded rotation and export the listed consecutive saved segments together. Output may contain secrets, so recordings stay local."), "workspace-tools.md#output-local-files-and-portability"],
@@ -4411,7 +4429,7 @@ Kirigami.AbstractApplicationWindow {
             const hintMatches = entries.filter(entry => entry.hint.toLocaleLowerCase().startsWith(query));
             return hintMatches.length > 0 ? hintMatches : entries.filter(entry => entry.text.toLocaleLowerCase().includes(query));
         }
-        searchFieldPlaceholderText: KI18n.i18nc("@info:placeholder", "Type a hint or filter visible text…")
+        searchFieldPlaceholderText: KI18n.i18nc("@info:placeholder", "Type a hint to copy, uppercase it to insert, or filter visible text…")
         emptyText: entries.length === 0 ? KI18n.i18nc("@info", "No quick-select targets are visible.") : KI18n.i18nc("@info", "No matching targets.")
 
         delegate: QuickSelectDelegate {
@@ -4519,6 +4537,16 @@ Kirigami.AbstractApplicationWindow {
         }
 
         onAccepted: {
+            const exactHintIndex = entries.findIndex(entry => entry.hint === text);
+            if (exactHintIndex >= 0) {
+                root.chooseQuickSelectHint(entries[exactHintIndex]);
+                return;
+            }
+            const uppercaseIndex = root.quickSelectUppercaseTargetIndex(entries, text);
+            if (uppercaseIndex >= 0) {
+                root.chooseQuickSelectHint(entries[uppercaseIndex], true);
+                return;
+            }
             if (currentItem)
                 root.chooseQuickSelectHint((currentItem as QuickSelectDelegate).modelData);
         }
