@@ -2693,3 +2693,16 @@ no local test or build was run.
 - Added headless regression coverage for leader-only exit, archive persistence,
   recipe revision checks, owner-only file permissions and privacy cleanup. No
   local build or test was run; private JIT validation is pending.
+
+
+### December 31 shared Sixel palette parity
+
+- Shared `?1070` mode now keeps each Sixel image's register index and drawn
+  pixel mask. Successful register changes recolor every retained shared image,
+  including when a valid Sixel DCS only defines a color and draws no pixels.
+- Private-register images remain independent. Retained metadata is bounded to
+  64 MiB and tied to the native Kitty image generation, so replacement or
+  eviction cannot apply an old Sixel palette to another image.
+- Added headless coverage for shared recoloring across images, palette-only
+  updates and private-palette isolation. No local build or test was run; private
+  JIT validation is pending.

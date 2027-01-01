@@ -60,6 +60,7 @@ enum class ImageLayer {
 struct ImagePlacement {
     quint32 imageId{0};
     quint32 placementId{0};
+    quint64 imageGeneration{0}; // Native image revision before any frame-local remapping.
     quint64 generation{0}; // Opaque pixel revision, unique across screen switches and resets.
     ImageLayer layer{ImageLayer::AboveText};
     qint32 z{0};

@@ -1128,6 +1128,41 @@ private Q_SLOTS:
         QVERIFY(replies.isEmpty());
     }
 
+    void legacySixelSharedPaletteRecolorsEarlierImages()
+    {
+        const QByteArray redImage="\x1bP0;1q#1;2;100;0;0~\x1b\\";
+        const QByteArray blueImage="\x1bP0;1q#1;2;0;0;100~\x1b\\";
+
+        Terminal shared{10,5};
+        QVERIFY(shared.resize(10,5,{10,20}));
+        QVERIFY(shared.feed("\x1b[?1070l")); // VT340 shared registers.
+        QVERIFY(shared.feed(QByteArray("\x1b[1;1H")+redImage));
+        QVERIFY(shared.feed(QByteArray("\x1b[3;1H")+blueImage));
+        Frame frame;
+        QVERIFY(shared.snapshot(frame));
+        QCOMPARE(frame.images.size(),2);
+        QCOMPARE(frame.images.at(0).image.pixelColor(0,0),QColor(Qt::blue));
+        QCOMPARE(frame.images.at(1).image.pixelColor(0,0),QColor(Qt::blue));
+
+        // A valid palette-only DCS changes the live register without placing
+        // another bitmap, and therefore recolors every earlier shared image.
+        QVERIFY(shared.feed("\x1bP0;1q#1;2;0;100;0\x1b\\"));
+        QVERIFY(shared.snapshot(frame));
+        QCOMPARE(frame.images.size(),2);
+        QCOMPARE(frame.images.at(0).image.pixelColor(0,0),QColor(Qt::green));
+        QCOMPARE(frame.images.at(1).image.pixelColor(0,0),QColor(Qt::green));
+
+        Terminal privateRegisters{10,5};
+        QVERIFY(privateRegisters.resize(10,5,{10,20}));
+        QVERIFY(privateRegisters.feed("\x1b[?1070h")); // Each image owns its register set.
+        QVERIFY(privateRegisters.feed(QByteArray("\x1b[1;1H")+redImage));
+        QVERIFY(privateRegisters.feed(QByteArray("\x1b[3;1H")+blueImage));
+        QVERIFY(privateRegisters.snapshot(frame));
+        QCOMPARE(frame.images.size(),2);
+        QCOMPARE(frame.images.at(0).image.pixelColor(0,0),QColor(Qt::red));
+        QCOMPARE(frame.images.at(1).image.pixelColor(0,0),QColor(Qt::blue));
+    }
+
     void sixelScrollsRightPreferenceAndModeOverride()
     {
         Terminal terminal{5,8};

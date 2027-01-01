@@ -36,6 +36,7 @@
 #include <cstring>
 #include <limits>
 #include <mutex>
+#include <optional>
 #include <utility>
 
 namespace GhosttyQt
@@ -69,7 +70,17 @@ public:
 };
 
 constexpr size_t ImageLimit = 64 * 1024 * 1024;
+constexpr size_t SharedSixelPalettePixelLimit = 64 * 1024 * 1024;
+constexpr quint32 FirstSharedSixelImageId = 0x80000000u;
 constexpr uint32_t WordSeparators[]{0, ' ', '\t', '!', '"', '$', '\'', '(', ')', '*', ',', ';', '<', '>', '[', '\\', ']', '^', '`', '{', '|', '}', U'\u2502'};
+
+struct SharedSixelRaster {
+    quint64 imageGeneration{};
+    QSize size;
+    QByteArray palettePixels;
+    std::optional<std::array<QRgb,256>> appliedPalette;
+    quint64 remappedImageRevision{};
+};
 
 struct CellBitField {
     int lsb{0};
@@ -459,6 +470,16 @@ QByteArray formattedPendingWrapRestore(GhosttyTerminal terminal, QPoint cursor)
     const QByteArray result(reinterpret_cast<const char *>(bytes), qsizetype(length));
     ghostty_free(nullptr, bytes, length);
     return result;
+}
+
+bool tagKittyRaster(QByteArray &raster,quint32 imageId)
+{
+    if(!imageId||!raster.startsWith("\x1b_Ga=T,"))return false;
+    const auto marker=raster.indexOf(",m=");
+    const auto terminator=raster.indexOf("\x1b\\");
+    if(marker<0||terminator<0||marker>terminator)return false;
+    raster.insert(marker,",i="+QByteArray::number(imageId));
+    return true;
 }
 
 }
@@ -868,6 +889,31 @@ public:
         return result;
     }
 
+    quint32 allocateSharedSixelImageId()
+    {
+        const auto storage=graphics();
+        // The high half keeps adapter IDs away from the conventional small
+        // IDs used by applications. Still check native storage before use.
+        for(quint64 attempt=0;attempt<quint64(std::numeric_limits<quint32>::max())-FirstSharedSixelImageId;++attempt){
+            const quint32 id=nextSharedSixelImageId++;
+            if(nextSharedSixelImageId<FirstSharedSixelImageId)nextSharedSixelImageId=FirstSharedSixelImageId;
+            if(id>=FirstSharedSixelImageId&&(!storage||!ghostty_kitty_graphics_image(storage,id)))return id;
+        }
+        return 0;
+    }
+
+    std::optional<quint64> graphicsImageGeneration(quint32 id) const
+    {
+        const auto data=ghostty_kitty_graphics_image(graphics(),id);
+        if(!data)return {};
+        uint64_t generation{};
+        const GhosttyKittyGraphicsImageData key=GHOSTTY_KITTY_GRAPHICS_IMAGE_DATA_GENERATION;
+        void *value=&generation;
+        if(ghostty_kitty_graphics_image_get_multi(data,1,&key,&value,nullptr)!=GHOSTTY_SUCCESS)
+            return {};
+        return quint64(generation);
+    }
+
     bool capture()
     {
         if (!terminal || ghostty_render_state_update(render, terminal) != GHOSTTY_SUCCESS)
@@ -1175,6 +1221,8 @@ public:
                 if (ghostty_render_state_image_get_multi(imageIterator, std::size(imageKeys), imageKeys, imageValues, nullptr) != GHOSTTY_SUCCESS)
                     continue;
 
+                placement.imageGeneration=placement.generation;
+
                 switch (layer) {
                 case GHOSTTY_IMAGE_LAYER_BELOW_BACKGROUND:
                     placement.layer = ImageLayer::BelowBackground;
@@ -1279,6 +1327,9 @@ public:
     QTimer compressionTimer;
     QElapsedTimer clock;
     QHash<quint32, std::pair<quint64, QImage>> imageCache;
+    QHash<quint32, SharedSixelRaster> sharedSixelRasters;
+    size_t sharedSixelRasterBytes{};
+    quint32 nextSharedSixelImageId{FirstSharedSixelImageId};
     QHash<quint64, GhosttyTrackedGridRef> marks;
     quint64 nextMark{1};
 };
@@ -1576,7 +1627,40 @@ bool Terminal::feedImpl(QByteArrayView bytes,bool preserveLegacyCursor)
         write(bytes.sliced(offset,reply.offset-offset));
         offset=reply.offset;
         if(reply.mark)Q_EMIT programMarkRequested();
+        else if(reply.paletteChanged&&!reply.terminalInput){
+            // A register-only DCS changes earlier shared-palette placements
+            // without writing a Kitty image or moving the text cursor.
+            wroteTerminalInput=true;
+        }
         else if(reply.terminalInput){
+            QByteArray rasterBytes=reply.bytes;
+            quint32 sharedSixelImageId{};
+            if(!reply.sharedSixelPalettePixels.isEmpty()&&!rasterBytes.isEmpty()){
+                const auto imageId=d->allocateSharedSixelImageId();
+                if(imageId&&tagKittyRaster(rasterBytes,imageId))sharedSixelImageId=imageId;
+            }
+            const auto writeRaster=[&]{
+                write(rasterBytes);
+                if(!sharedSixelImageId)return;
+                const auto generation=d->graphicsImageGeneration(sharedSixelImageId);
+                if(!generation)return;
+                const auto retainedBytes=size_t(reply.sharedSixelPalettePixels.size());
+                if(!retainedBytes||retainedBytes>SharedSixelPalettePixelLimit)return;
+                for(auto it=d->sharedSixelRasters.begin();it!=d->sharedSixelRasters.end();){
+                    const auto current=d->graphicsImageGeneration(it.key());
+                    if(!current||*current!=it->imageGeneration){
+                        d->sharedSixelRasterBytes-=size_t(it->palettePixels.size());
+                        it=d->sharedSixelRasters.erase(it);
+                    }else ++it;
+                }
+                if(const auto prior=d->sharedSixelRasters.find(sharedSixelImageId);prior!=d->sharedSixelRasters.end()){
+                    d->sharedSixelRasterBytes-=size_t(prior->palettePixels.size());
+                    d->sharedSixelRasters.erase(prior);
+                }
+                if(retainedBytes>SharedSixelPalettePixelLimit-d->sharedSixelRasterBytes)return;
+                d->sharedSixelRasters.insert(sharedSixelImageId,{*generation,reply.sixelPixelSize,reply.sharedSixelPalettePixels});
+                d->sharedSixelRasterBytes+=retainedBytes;
+            };
             if(reply.fixedSixelPosition){
                 uint16_t x{},y{};
                 if(ghostty_terminal_get(d->terminal,GHOSTTY_TERMINAL_DATA_CURSOR_X,&x)==GHOSTTY_SUCCESS
@@ -1589,14 +1673,14 @@ bool Terminal::feedImpl(QByteArrayView bytes,bool preserveLegacyCursor)
                     // If the native formatter cannot restore delayed wrap, keep
                     // the cursor untouched and place this image at the cursor.
                     if(!pendingWrapKnown||(pendingWrap&&pendingRestore.isEmpty())){
-                        write(reply.bytes);
+                        writeRaster();
                         wroteTerminalInput=true;
                         continue;
                     }
                     const bool originMode=d->mode(GHOSTTY_MODE_ORIGIN);
                     if(originMode)write("\x1b[?6l");
                     write("\x1b[1;1H");
-                    write(reply.bytes);
+                    writeRaster();
                     if(originMode){
                         write("\x1b[?6h");
                         // Re-entering DECOM homes to the active margins.
@@ -1632,7 +1716,7 @@ bool Terminal::feedImpl(QByteArrayView bytes,bool preserveLegacyCursor)
                     wroteTerminalInput=true;
                 }
             }else{
-                write(reply.bytes);
+                writeRaster();
                 if(reply.sixelAdvanceColumns){
                     // XTerm/RLogin mode 8452 ends at the image's last row.
                     // Move down first, then right; a clamped horizontal move
@@ -1661,6 +1745,10 @@ bool Terminal::feedImpl(QByteArrayView bytes,bool preserveLegacyCursor)
     }
     write(bytes.sliced(offset));
     d->feeding = false;
+    if(!d->legacyGraphics.sharedSixelPalette()){
+        d->sharedSixelRasters.clear();
+        d->sharedSixelRasterBytes=0;
+    }
     if(!bytes.isEmpty()||wroteTerminalInput){
         d->tickImages();
         d->invalidateFrame();
@@ -1720,6 +1808,35 @@ bool Terminal::snapshot(Frame &frame)
     if (!isValid() || (!d->held && d->snapshotPending && !d->capture()))
         return false;
 
+    if(const auto palette=d->legacyGraphics.sharedSixelPalette()){
+        for(auto &placement:d->frame.images){
+            auto it=d->sharedSixelRasters.find(placement.imageId);
+            if(it==d->sharedSixelRasters.cend())continue;
+            auto &retained=it.value();
+            const qsizetype expected=qsizetype(retained.size.width())*retained.size.height()*2;
+            if(placement.imageGeneration!=retained.imageGeneration||placement.image.size()!=retained.size
+                ||expected<0||expected!=retained.palettePixels.size())continue;
+            if(retained.appliedPalette&&*retained.appliedPalette==*palette
+                &&retained.remappedImageRevision==placement.generation)continue;
+            auto remapped=placement.image.convertToFormat(QImage::Format_ARGB32);
+            if(remapped.isNull())continue;
+            for(int y=0;y<retained.size.height();++y){
+                auto *line=reinterpret_cast<QRgb *>(remapped.scanLine(y));
+                const qsizetype rowOffset=qsizetype(y)*retained.size.width()*2;
+                for(int x=0;x<retained.size.width();++x){
+                    const qsizetype offset=rowOffset+qsizetype(x)*2;
+                    if(retained.palettePixels.at(offset+1)!='\0'){
+                        const auto index=quint8(retained.palettePixels.at(offset));
+                        line[x]=(*palette)[index];
+                    }
+                }
+            }
+            placement.image=std::move(remapped);
+            placement.generation=quint64(placement.image.cacheKey());
+            retained.appliedPalette=*palette;
+            retained.remappedImageRevision=placement.generation;
+        }
+    }
     frame = d->frame;
 
     return true;
@@ -2606,6 +2723,9 @@ void Terminal::reset()
     d->clearMarks();
     clearSelection();
     d->legacyGraphics.reset();
+    d->sharedSixelRasters.clear();
+    d->sharedSixelRasterBytes=0;
+    d->nextSharedSixelImageId=FirstSharedSixelImageId;
     ghostty_terminal_reset(d->terminal);
     d->progress = {};
     d->notification.reset();

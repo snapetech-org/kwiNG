@@ -26,9 +26,13 @@ public:
         bool fixedSixelPosition{};
         int sixelAdvanceLines{};
         int sixelAdvanceColumns{};
+        bool paletteChanged{};
+        QSize sixelPixelSize;
+        QByteArray sharedSixelPalettePixels; // Register index and drawn mask per source pixel.
     };
     std::optional<QByteArray> translate(QByteArrayView input,QSize grid,QSize cellPixels,QColor background,
                                         QList<Reply> *replies=nullptr,bool preserveCursor=false,qreal cellScale=1.0);
+    [[nodiscard]] std::optional<std::array<QRgb,256>> sharedSixelPalette() const;
     void setSixelScrollsRight(bool enabled);
     void reset();
 private:
