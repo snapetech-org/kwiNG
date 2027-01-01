@@ -53,10 +53,13 @@ class TabModel final : public QAbstractListModel
     Q_PROPERTY(bool inputBroadcastPaused READ inputBroadcastPaused NOTIFY inputBroadcastChanged)
     Q_PROPERTY(QString inputBroadcastStatus READ inputBroadcastStatus NOTIFY inputBroadcastChanged)
     Q_PROPERTY(QStringList inputBroadcastRecipientIds READ inputBroadcastRecipientIds NOTIFY inputBroadcastChanged)
+    Q_PROPERTY(int inputBroadcastRecipientLimit READ inputBroadcastRecipientLimit CONSTANT)
     Q_PROPERTY(QVariantList activePeerShortcuts READ activePeerShortcuts NOTIFY workgroupChanged)
     Q_PROPERTY(QVariantList activeWorkgroupToolbarShortcuts READ activeWorkgroupToolbarShortcuts NOTIFY workgroupChanged)
 
 public:
+    static constexpr int MaxInputBroadcastRecipients = 256;
+
     enum Roles {
         TabRole = Qt::UserRole + 1
     };
@@ -205,6 +208,7 @@ public:
     [[nodiscard]] bool inputBroadcastPaused() const { return m_inputBroadcastPaused; }
     [[nodiscard]] QString inputBroadcastStatus() const { return m_inputBroadcastStatus; }
     [[nodiscard]] QStringList inputBroadcastRecipientIds() const;
+    [[nodiscard]] int inputBroadcastRecipientLimit() const { return MaxInputBroadcastRecipients; }
     Q_INVOKABLE bool startInputBroadcast(const QVariantList &recipients, bool acknowledgeRemoteRisk = false);
     Q_INVOKABLE bool pauseInputBroadcast();
     Q_INVOKABLE bool resumeInputBroadcast();

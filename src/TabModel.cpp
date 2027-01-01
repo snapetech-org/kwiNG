@@ -2148,6 +2148,7 @@ QVariantList TabModel::inputRecipients() const
         const bool eligible = reason.isEmpty();
         const QString broadcastReason = inputBroadcastBlocker(*session);
         const bool broadcastEligible = broadcastReason.isEmpty();
+        const auto *tab = tabForSession(session.data());
         result.append(QVariantMap{{QStringLiteral("id"), session->id().toString(QUuid::WithoutBraces)},
                                   {QStringLiteral("label"), session->title()},
                                   {QStringLiteral("context"), session->workingDirectory()},
@@ -2158,7 +2159,8 @@ QVariantList TabModel::inputRecipients() const
                                   {QStringLiteral("broadcastReason"), broadcastReason},
                                   {QStringLiteral("broadcastRevision"), broadcastEligible ? inputBroadcastRevision(*session) : QString{}},
                                   {QStringLiteral("remote"), session->hasSshInfo()},
-                                  {QStringLiteral("broadcastContext"), inputBroadcastContext(*session)}});
+                                  {QStringLiteral("broadcastContext"), inputBroadcastContext(*session)},
+                                  {QStringLiteral("tabGroup"), tab ? tab->group() : QString{}}});
     }
     return result;
 }
@@ -2183,8 +2185,8 @@ bool TabModel::startInputBroadcast(const QVariantList &recipients, bool acknowle
     };
     auto *source = currentSession();
     if (!source) return reject(i18nc("@info", "Select a running interactive shell before starting live input broadcast."));
-    if (recipients.size() < 2 || recipients.size() > 16)
-        return reject(i18nc("@info", "Select between 2 and 16 eligible panes for live input broadcast."));
+    if (recipients.size() < 2 || recipients.size() > MaxInputBroadcastRecipients)
+        return reject(i18nc("@info", "Select between 2 and %1 eligible panes for live input broadcast.", MaxInputBroadcastRecipients));
 
     const auto sessions = sessionSnapshot();
     QList<InputBroadcastRecipient> reviewed;

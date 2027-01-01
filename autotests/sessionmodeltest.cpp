@@ -3742,12 +3742,17 @@ void TabModelTest::liveInputBroadcast()
     QVERIFY(model.launchTab({.directory = QDir::tempPath()}));
     auto *source = model.currentSession();
     QTRY_COMPARE(source->state(), Session::State::Running);
+    QVERIFY(model.setTabGroup(model.tabAt(0), QStringLiteral("broadcast-review")));
 
     QTRY_VERIFY(std::ranges::all_of(model.inputRecipients(), [](const QVariant &recipient) {
         return recipient.toMap().value(QStringLiteral("eligible")).toBool();
     }));
     const auto recipients = model.inputRecipients();
     QCOMPARE(recipients.size(), 3);
+    QCOMPARE(model.inputBroadcastRecipientLimit(), 256);
+    QVERIFY(std::ranges::any_of(recipients, [](const QVariant &recipient) {
+        return recipient.toMap().value(QStringLiteral("tabGroup")).toString() == QStringLiteral("broadcast-review");
+    }));
     const auto sourceId = model.currentPaneId();
     QVariantList withoutSource;
     for (const auto &recipient : recipients) {

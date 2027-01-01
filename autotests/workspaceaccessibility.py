@@ -149,7 +149,9 @@ ApplicationWindow {
   property bool inputBroadcastActive: false
   property var inputBroadcastRecipientIds: []
   property string inputBroadcastStatus: ""
+  property int inputBroadcastRecipientLimit: 16
   function currentPaneId(){return "a"}
+  function tabGroups(){return ["build", "run"]}
   function startInputBroadcast(recipients, acknowledgeRemoteRisk){return acknowledgeRemoteRisk}
   function previewLocalFile(path){return {ok:true, text:version===1?"from disk":"external",revision:version,editable:true}}
   function saveLocalFile(...args){version++; return {ok:false, conflict:true, error:"File changed"}}
@@ -164,7 +166,7 @@ ApplicationWindow {
     const rows=[{name:"hello",path:"/hello",directory:true},{name:"readme",size:52,path:"/readme",previewable:true}]
     localFilesReady({ok:true, path:path,parent:"/",entries:rows.filter(e=>e.name.includes(filter.toLowerCase())),before:0,after:0,total:2})
   }
-  function inputRecipients(){return [{label:"Shell 1",context:"Host A",eligible:true,broadcastEligible:true,remote:false,broadcastContext:"Host A",id:"a"},{label:"Shell 2",context:"Host B",eligible:true,broadcastEligible:true,remote:false,broadcastContext:"Host B",id:"b"}]}
+  function inputRecipients(){return [{label:"Shell 1",context:"Host A",eligible:true,broadcastEligible:true,remote:false,broadcastContext:"Host A",tabGroup:"build",id:"a"},{label:"Shell 2",context:"Host B",eligible:true,broadcastEligible:true,remote:false,broadcastContext:"Host B",tabGroup:"build",id:"b"}]}
  }
  TerminalSearchBar {
   objectName: "inlineFind"
@@ -386,13 +388,19 @@ group.setProperty(
     "records",
     [
         {"label": "Local", "context": "/tmp", "eligible": True, "broadcastEligible": True,
-         "remote": False, "broadcastContext": "/tmp", "id": "a"},
+         "remote": False, "broadcastContext": "/tmp", "tabGroup": "build", "id": "a"},
         {"label": "Remote", "context": "", "eligible": False, "broadcastEligible": True,
-         "remote": True, "broadcastContext": "alice@example.test:22 (SSH alias: build)", "id": "remote"},
+         "remote": True, "broadcastContext": "alice@example.test:22 (SSH alias: build)", "tabGroup": "build", "id": "remote"},
+        {"label": "Other", "context": "/srv", "eligible": True, "broadcastEligible": True,
+         "remote": False, "broadcastContext": "/srv", "tabGroup": "run", "id": "other"},
     ],
 )
-group.setProperty("selectedIds", ["a", "remote"])
+group.selectAllEligibleRecipients()
 wait()
+assert props(group, "selectedIds") == ["a", "remote", "other"]
+group.selectTabGroup("build")
+wait()
+assert props(group, "selectedIds") == ["a", "remote"]
 assert props(group, "hasRemoteBroadcastRecipients")
 assert not props(group, "validBroadcastSelection")
 ack = find("groupRemoteBroadcastAcknowledgement")

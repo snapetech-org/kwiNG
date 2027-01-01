@@ -19,11 +19,14 @@ Controls.Dialog {
     property var selectedIds: []
     property string message: ""
     property bool remoteBroadcastAcknowledged: false
+    readonly property int oneShotRecipientLimit: 16
     readonly property bool validInput: inputField.text.length > 0 && inputField.text.length <= 1024 && sessionModel.validDraft(inputField.text)
         && !/[\n\r\t]/.test(inputField.text)
     readonly property var selectedRecords: records.filter(record => selectedIds.includes(record.id))
     readonly property bool hasRemoteBroadcastRecipients: selectedRecords.some(record => record.remote)
-    readonly property bool validBroadcastSelection: selectedIds.length >= 2 && selectedIds.length <= 16
+    readonly property bool validOneShotSelection: selectedIds.length > 0 && selectedIds.length <= oneShotRecipientLimit
+        && selectedRecords.length === selectedIds.length && selectedRecords.every(record => record.eligible)
+    readonly property bool validBroadcastSelection: selectedIds.length >= 2 && selectedIds.length <= sessionModel.inputBroadcastRecipientLimit
         && selectedIds.includes(sessionModel.currentPaneId())
         && selectedRecords.length === selectedIds.length && selectedRecords.every(record => record.broadcastEligible)
         && (!hasRemoteBroadcastRecipients || remoteBroadcastAcknowledged)
@@ -39,6 +42,34 @@ Controls.Dialog {
         records = sessionModel.inputRecipients();
         selectedIds = sessionModel.inputBroadcastActive ? sessionModel.inputBroadcastRecipientIds : [];
         remoteBroadcastAcknowledged = false;
+        tabGroupSelector.currentIndex = -1;
+    }
+
+    function selectAllEligibleRecipients(): void {
+        const eligible = records.filter(record => record.broadcastEligible);
+        if (eligible.length > sessionModel.inputBroadcastRecipientLimit) {
+            message = KI18n.i18nc("@info", "This window has more eligible panes than the live broadcast limit of %1.")
+                .arg(sessionModel.inputBroadcastRecipientLimit);
+            return;
+        }
+        selectedIds = eligible.map(record => record.id);
+        remoteBroadcastAcknowledged = false;
+        message = "";
+        tabGroupSelector.currentIndex = -1;
+    }
+
+    function selectTabGroup(group: string): void {
+        const sourceId = sessionModel.currentPaneId();
+        const eligible = records.filter(record => record.broadcastEligible && (record.tabGroup === group || record.id === sourceId));
+        if (eligible.length > sessionModel.inputBroadcastRecipientLimit) {
+            message = KI18n.i18nc("@info", "This group and focused pane exceed the live broadcast limit of %1.")
+                .arg(sessionModel.inputBroadcastRecipientLimit);
+            return;
+        }
+        selectedIds = eligible.map(record => record.id);
+        remoteBroadcastAcknowledged = false;
+        message = "";
+        tabGroupSelector.currentIndex = -1;
     }
 
     onAboutToShow: {
@@ -78,6 +109,26 @@ Controls.Dialog {
             }
         }
 
+        RowLayout {
+            Layout.fillWidth: true
+            Controls.Button {
+                objectName: "groupInputSelectAllEligible"
+                text: KI18n.i18nc("@action:button", "Select All Eligible in This Window")
+                onClicked: dialog.selectAllEligibleRecipients()
+            }
+            Controls.ComboBox {
+                id: tabGroupSelector
+                objectName: "groupInputTabGroupSelector"
+                Layout.fillWidth: true
+                visible: count > 0
+                model: dialog.sessionModel.tabGroups()
+                currentIndex: -1
+                displayText: currentIndex < 0 ? KI18n.i18nc("@info:placeholder", "Select a tab group…") : currentText
+                Accessible.name: KI18n.i18nc("@info:accessibility", "Select all eligible members of a tab group and include the focused pane")
+                onActivated: index => dialog.selectTabGroup(model[index])
+            }
+        }
+
         Controls.ScrollView {
             Layout.fillWidth: true
             Layout.fillHeight: true
@@ -92,11 +143,13 @@ Controls.Dialog {
                         ? modelData.broadcastContext : modelData.context)
                     readonly property string reason: !modelData.broadcastEligible && !modelData.eligible
                             ? (modelData.broadcastReason || modelData.reason || KI18n.i18nc("@info", "Not an eligible recipient"))
-                        : !checked && dialog.selectedIds.length >= 16 ? KI18n.i18nc("@info", "Limit reached. Uncheck another pane first.") : ""
+                        : !checked && dialog.selectedIds.length >= dialog.sessionModel.inputBroadcastRecipientLimit
+                            ? KI18n.i18nc("@info", "The live broadcast recipient limit is reached. Uncheck another pane first.") : ""
                     required property var modelData
                     width: ListView.view.width
                     checked: dialog.selectedIds.includes(modelData.id)
-                    enabled: (modelData.eligible || modelData.broadcastEligible || checked) && (checked || dialog.selectedIds.length < 16)
+                    enabled: (modelData.eligible || modelData.broadcastEligible || checked)
+                        && (checked || dialog.selectedIds.length < dialog.sessionModel.inputBroadcastRecipientLimit)
                     text: TextFormatting.escapeBidiControls(modelData.label)
                     Accessible.description: recipientContext + (reason.length > 0 ? " — " + reason : "")
                     contentItem: ColumnLayout {
@@ -174,6 +227,8 @@ Controls.Dialog {
             Accessible.description: !dialog.selectedIds.includes(dialog.sessionModel.currentPaneId())
                 ? KI18n.i18nc("@info", "Include the focused pane and at least one other eligible pane.")
                 : dialog.selectedIds.length < 2 ? KI18n.i18nc("@info", "Select at least two eligible panes.")
+                : dialog.selectedIds.length > dialog.sessionModel.inputBroadcastRecipientLimit
+                    ? KI18n.i18nc("@info", "Select no more than %1 eligible panes.").arg(dialog.sessionModel.inputBroadcastRecipientLimit)
                 : dialog.selectedRecords.length !== dialog.selectedIds.length || !dialog.selectedRecords.every(record => record.broadcastEligible)
                     ? KI18n.i18nc("@info", "Refresh or remove every pane that is no longer eligible.")
                 : dialog.hasRemoteBroadcastRecipients && !dialog.remoteBroadcastAcknowledged
@@ -241,8 +296,9 @@ Controls.Dialog {
             Controls.Button {
                 objectName: "groupSubmitConfirmButton"
                 text: KI18n.i18ncp("@action:button", "Submit to %1 Pane", "Submit to %1 Panes", dialog.selectedIds.length)
-                enabled: dialog.validInput && dialog.selectedIds.length > 0
-                    && dialog.selectedRecords.length === dialog.selectedIds.length && dialog.selectedRecords.every(record => record.eligible)
+                enabled: dialog.validInput && dialog.validOneShotSelection
+                Accessible.description: dialog.selectedIds.length > dialog.oneShotRecipientLimit
+                    ? KI18n.i18nc("@info", "One-shot command submission supports up to 16 local shells. Remove recipients first.") : ""
                 onClicked: {
                     const selected = dialog.records.filter(record => dialog.selectedIds.includes(record.id));
                     const result = dialog.sessionModel.submitToPanes(selected, inputField.text);
@@ -275,9 +331,10 @@ Controls.Dialog {
             objectName: "groupPasteButton"
             text: KI18n.i18ncp("@action:button", "Paste to %1 Pane", "Paste to %1 Panes", dialog.selectedIds.length)
             Controls.DialogButtonBox.buttonRole: Controls.DialogButtonBox.ActionRole
-            enabled: dialog.validInput && dialog.selectedIds.length > 0
-                && dialog.selectedRecords.length === dialog.selectedIds.length && dialog.selectedRecords.every(record => record.eligible)
+            enabled: dialog.validInput && dialog.validOneShotSelection
             Accessible.description: !dialog.selectedIds.length ? KI18n.i18nc("@info", "Select at least one eligible pane.")
+                : dialog.selectedIds.length > dialog.oneShotRecipientLimit
+                    ? KI18n.i18nc("@info", "One-shot paste supports up to 16 local shells. Remove recipients first.")
                 : !dialog.validInput ? KI18n.i18nc("@info", "Enter one line of text without tabs.") : ""
             onClicked: {
                 const selected = dialog.records.filter(record => dialog.selectedIds.includes(record.id));
@@ -295,7 +352,9 @@ Controls.Dialog {
             objectName: "groupSubmitButton"
             text: KI18n.i18ncp("@action:button", "Review and Submit to %1 Pane…", "Review and Submit to %1 Panes…", dialog.selectedIds.length)
             Controls.DialogButtonBox.buttonRole: Controls.DialogButtonBox.ActionRole
-            enabled: dialog.validInput && dialog.selectedIds.length > 0
+            enabled: dialog.validInput && dialog.validOneShotSelection
+            Accessible.description: dialog.selectedIds.length > dialog.oneShotRecipientLimit
+                ? KI18n.i18nc("@info", "One-shot command submission supports up to 16 local shells. Remove recipients first.") : ""
             onClicked: submitReview.open()
         }
     }
