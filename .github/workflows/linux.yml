@@ -275,7 +275,7 @@ jobs:
         env:
           QT_QPA_PLATFORM: offscreen
           QT_QUICK_BACKEND: software
-        run: dbus-run-session -- env QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software "$PWD/build/bin/sessionmodeltest" groupInputSubmit groupCommandHistory
+        run: dbus-run-session -- env QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software "$PWD/build/bin/sessionmodeltest" groupInputSubmit groupCommandHistory inputRecipientTargetScopes
       - name: Qualify pane-scoped notification profile settings
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         env:

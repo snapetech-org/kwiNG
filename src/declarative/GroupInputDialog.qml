@@ -40,13 +40,18 @@ Controls.Dialog {
     title: KI18n.i18nc("@title:window", "Send Text to Selected Panes")
 
     function refresh(): void {
-        records = sessionModel.inputRecipients();
+        refreshRecipients();
         selectedIds = sessionModel.inputBroadcastActive ? sessionModel.inputBroadcastRecipientIds : [];
         remoteBroadcastAcknowledged = false;
         tabGroupSelector.currentIndex = -1;
     }
 
+    function refreshRecipients(): void {
+        records = sessionModel.inputRecipients();
+    }
+
     function selectAllEligibleRecipients(): void {
+        refreshRecipients();
         const eligible = records.filter(record => record.broadcastEligible);
         if (eligible.length > sessionModel.inputBroadcastRecipientLimit) {
             message = KI18n.i18nc("@info", "This window has more eligible panes than the live broadcast limit of %1.")
@@ -59,7 +64,37 @@ Controls.Dialog {
         tabGroupSelector.currentIndex = -1;
     }
 
+    function selectCurrentTabRecipients(): void {
+        refreshRecipients();
+        const eligible = records.filter(record => record.broadcastEligible && record.activeInTab
+            && record.tabIndex === sessionModel.currentIndex);
+        if (eligible.length > sessionModel.inputBroadcastRecipientLimit) {
+            message = KI18n.i18nc("@info", "The current tab has more eligible panes than the live broadcast limit of %1.")
+                .arg(sessionModel.inputBroadcastRecipientLimit);
+            return;
+        }
+        selectedIds = eligible.map(record => record.id);
+        remoteBroadcastAcknowledged = false;
+        message = "";
+        tabGroupSelector.currentIndex = -1;
+    }
+
+    function selectVisibleRecipients(): void {
+        refreshRecipients();
+        const eligible = records.filter(record => record.broadcastEligible && record.visible);
+        if (eligible.length > sessionModel.inputBroadcastRecipientLimit) {
+            message = KI18n.i18nc("@info", "There are more visible eligible panes than the live broadcast limit of %1.")
+                .arg(sessionModel.inputBroadcastRecipientLimit);
+            return;
+        }
+        selectedIds = eligible.map(record => record.id);
+        remoteBroadcastAcknowledged = false;
+        message = "";
+        tabGroupSelector.currentIndex = -1;
+    }
+
     function selectTabGroup(group: string): void {
+        refreshRecipients();
         const sourceId = sessionModel.currentPaneId();
         const eligible = records.filter(record => record.broadcastEligible && (record.tabGroup === group || record.id === sourceId));
         if (eligible.length > sessionModel.inputBroadcastRecipientLimit) {
@@ -118,9 +153,25 @@ Controls.Dialog {
             Layout.fillWidth: true
             Controls.Button {
                 objectName: "groupInputSelectAllEligible"
-                text: KI18n.i18nc("@action:button", "Select All Eligible in This Window")
+                text: KI18n.i18nc("@action:button", "All in Window")
+                Accessible.name: KI18n.i18nc("@action:button", "Select All Eligible in This Window")
                 onClicked: dialog.selectAllEligibleRecipients()
             }
+            Controls.Button {
+                objectName: "groupInputSelectCurrentTab"
+                text: KI18n.i18nc("@action:button", "Current Tab")
+                Accessible.description: KI18n.i18nc("@info", "Select eligible active panes in the current tab, including panes hidden by maximize mode.")
+                onClicked: dialog.selectCurrentTabRecipients()
+            }
+            Controls.Button {
+                objectName: "groupInputSelectVisible"
+                text: KI18n.i18nc("@action:button", "Visible Panes")
+                Accessible.description: KI18n.i18nc("@info", "Select eligible panes currently visible in the active tab layout.")
+                onClicked: dialog.selectVisibleRecipients()
+            }
+        }
+        RowLayout {
+            Layout.fillWidth: true
             Controls.ComboBox {
                 id: tabGroupSelector
                 objectName: "groupInputTabGroupSelector"

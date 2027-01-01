@@ -2185,7 +2185,10 @@ QVariantList TabModel::inputRecipients() const
         const bool oneShotEligible = oneShotReason.isEmpty();
         const QString broadcastReason = inputBroadcastBlocker(*session);
         const bool broadcastEligible = broadcastReason.isEmpty();
-        const auto *tab = tabForSession(session.data());
+        auto *tab = tabForSession(session.data());
+        const bool activeInTab = tab && tab->sessions().contains(session.data());
+        const bool visible = activeInTab && (!tab->maximized() || tab->currentSession() == session.data());
+        const int tabIndex = tab ? m_tabs.indexOf(tab) : -1;
         result.append(QVariantMap{{QStringLiteral("id"), session->id().toString(QUuid::WithoutBraces)},
                                   {QStringLiteral("label"), session->title()},
                                   {QStringLiteral("context"), session->workingDirectory()},
@@ -2200,6 +2203,9 @@ QVariantList TabModel::inputRecipients() const
                                   {QStringLiteral("broadcastRevision"), broadcastEligible ? inputBroadcastRevision(*session) : QString{}},
                                   {QStringLiteral("remote"), session->hasSshInfo()},
                                   {QStringLiteral("broadcastContext"), inputBroadcastContext(*session)},
+                                  {QStringLiteral("tabIndex"), tabIndex},
+                                  {QStringLiteral("activeInTab"), activeInTab},
+                                  {QStringLiteral("visible"), visible},
                                   {QStringLiteral("tabGroup"), tab ? tab->group() : QString{}}});
     }
     return result;

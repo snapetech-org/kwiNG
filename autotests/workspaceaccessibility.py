@@ -151,7 +151,9 @@ ApplicationWindow {
   property var inputBroadcastRecipientIds: []
   property string inputBroadcastStatus: ""
   property int inputBroadcastRecipientLimit: 16
+  property int currentIndex: 0
   property var groupCommandHistory: []
+  property var inputRecipientFixture: []
   function currentPaneId(){return "a"}
   function tabGroups(){return ["build", "run"]}
   function addGroupCommandToHistory(command){groupCommandHistory=[command,...groupCommandHistory.filter(item=>item!==command)].slice(0,20);return true}
@@ -172,7 +174,7 @@ ApplicationWindow {
     const rows=[{name:"hello",path:"/hello",directory:true},{name:"readme",size:52,path:"/readme",previewable:true}]
     localFilesReady({ok:true, path:path,parent:"/",entries:rows.filter(e=>e.name.includes(filter.toLowerCase())),before:0,after:0,total:2})
   }
-  function inputRecipients(){return [{label:"Shell 1",context:"Host A",eligible:true,oneShotEligible:true,broadcastEligible:true,remote:false,broadcastContext:"Host A",tabGroup:"build",id:"a"},{label:"Shell 2",context:"Host B",eligible:true,oneShotEligible:true,broadcastEligible:true,remote:false,broadcastContext:"Host B",tabGroup:"build",id:"b"}]}
+  function inputRecipients(){return inputRecipientFixture.length?inputRecipientFixture:[{label:"Shell 1",context:"Host A",eligible:true,oneShotEligible:true,broadcastEligible:true,remote:false,broadcastContext:"Host A",tabIndex:0,activeInTab:true,visible:true,tabGroup:"build",id:"a"},{label:"Shell 2",context:"Host B",eligible:true,oneShotEligible:true,broadcastEligible:true,remote:false,broadcastContext:"Host B",tabIndex:1,activeInTab:true,visible:false,tabGroup:"build",id:"b"}]}
  }
  TerminalSearchBar {
   objectName: "inlineFind"
@@ -390,20 +392,31 @@ assert current_name() == "Shell 1" and props(group, "selectedIds") == ["b"]
 group.refresh()
 wait()
 assert props(group, "selectedIds") == []
-group.setProperty(
-    "records",
+sample = find("sample")
+sample.setProperty(
+    "inputRecipientFixture",
     [
         {"label": "Local", "context": "/tmp", "eligible": True, "oneShotEligible": True, "broadcastEligible": True,
+         "tabIndex": 0, "activeInTab": True, "visible": True,
          "remote": False, "broadcastContext": "/tmp", "tabGroup": "build", "id": "a"},
         {"label": "Remote", "context": "", "eligible": False, "oneShotEligible": True, "broadcastEligible": True,
+         "tabIndex": 0, "activeInTab": True, "visible": False,
          "remote": True, "broadcastContext": "alice@example.test:22 (SSH alias: build)", "tabGroup": "build", "id": "remote"},
         {"label": "Other", "context": "/srv", "eligible": True, "oneShotEligible": True, "broadcastEligible": True,
+         "tabIndex": 1, "activeInTab": True, "visible": False,
          "remote": False, "broadcastContext": "/srv", "tabGroup": "run", "id": "other"},
     ],
 )
+group.refresh()
 group.selectAllEligibleRecipients()
 wait()
 assert props(group, "selectedIds") == ["a", "remote", "other"]
+group.selectCurrentTabRecipients()
+wait()
+assert props(group, "selectedIds") == ["a", "remote"]
+group.selectVisibleRecipients()
+wait()
+assert props(group, "selectedIds") == ["a"]
 group.selectTabGroup("build")
 wait()
 assert props(group, "selectedIds") == ["a", "remote"]
@@ -428,7 +441,6 @@ wait()
 assert not props(find("rememberGroupCommand"), "checked")
 find("groupSubmitConfirmButton").click()
 wait()
-sample = find("sample")
 assert props(sample, "groupCommandHistory") == []
 group.setProperty("selectedIds", ["a"])
 find("groupInputText").setProperty("text", "printf 'REMEMBERED_GROUP_COMMAND'")
@@ -447,14 +459,16 @@ assert props(find("groupInputText"), "text") == "printf 'REMEMBERED_GROUP_COMMAN
 find("clearGroupCommandHistory").forceActiveFocus()
 key(Qt.Key_Space)
 assert props(find("groupCommandHistory"), "visible") is False
-group.setProperty(
-    "records",
+sample.setProperty(
+    "inputRecipientFixture",
     [
         {"label": f"Pane {i}", "context": "Local", "eligible": True, "oneShotEligible": True,
-         "broadcastEligible": True, "remote": False, "id": str(i)}
+         "broadcastEligible": True, "remote": False, "tabIndex": 0, "activeInTab": True,
+         "visible": True, "id": str(i)}
         for i in range(17)
     ],
 )
+group.refresh()
 wait()
 reach("Pane 0")
 for i in range(16):

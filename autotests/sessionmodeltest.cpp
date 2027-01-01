@@ -140,6 +140,7 @@ private Q_SLOTS:
     void groupInputPreflight();
     void groupInputSubmit();
     void groupCommandHistory();
+    void inputRecipientTargetScopes();
     void liveInputBroadcast();
     void recordingPrivacyAndReplay();
     void marksAndExitWatch();
@@ -3709,6 +3710,21 @@ void TabModelTest::groupInputSubmit()
     }));
     const auto recipients = model.inputRecipients();
     QCOMPARE(recipients.size(), 2);
+    QCOMPARE(model.currentIndex(), 1);
+    for (const auto &recipient : recipients) {
+        const auto row = recipient.toMap();
+        if (row.value(QStringLiteral("id")).toString() == first->id().toString(QUuid::WithoutBraces)) {
+            QCOMPARE(row.value(QStringLiteral("tabIndex")).toInt(), 0);
+            QVERIFY(row.value(QStringLiteral("activeInTab")).toBool());
+            QVERIFY(!row.value(QStringLiteral("visible")).toBool());
+        } else if (row.value(QStringLiteral("id")).toString() == second->id().toString(QUuid::WithoutBraces)) {
+            QCOMPARE(row.value(QStringLiteral("tabIndex")).toInt(), 1);
+            QVERIFY(row.value(QStringLiteral("activeInTab")).toBool());
+            QVERIFY(row.value(QStringLiteral("visible")).toBool());
+        } else {
+            QFAIL("Unexpected group-input recipient");
+        }
+    }
     const auto command = QStringLiteral("printf 'KWI_GROUP_SUBMIT_OK\\n'");
     const auto submitted = model.submitToPanes(recipients, command);
     QVERIFY2(submitted.value(QStringLiteral("error")).toString().isEmpty(),
@@ -3749,6 +3765,46 @@ void TabModelTest::groupCommandHistory()
     QVERIFY(model.groupCommandHistory().first().contains(QStringLiteral("GROUP_HISTORY_10")));
     model.clearGroupCommandHistory();
     QVERIFY(model.groupCommandHistory().isEmpty());
+}
+
+void TabModelTest::inputRecipientTargetScopes()
+{
+    TerminalSettings settings;
+    settings.setDefaultPreset(m_shellPreset);
+    TerminalPresets presets{&settings};
+    TabModel model{&settings, &presets};
+    QVERIFY(model.launchTab({.directory = QDir::tempPath()}));
+    QTRY_COMPARE(model.currentSession()->state(), Session::State::Running);
+    QVERIFY(model.splitPane(Qt::RightEdge));
+    QTRY_COMPARE(model.currentTab()->paneCount(), 2);
+    QTRY_VERIFY(std::ranges::all_of(model.inputRecipients(), [](const QVariant &recipient) {
+        return recipient.toMap().value(QStringLiteral("broadcastEligible")).toBool();
+    }));
+
+    const auto visibleRecipients = model.inputRecipients();
+    QCOMPARE(visibleRecipients.size(), 2);
+    for (const auto &recipient : visibleRecipients) {
+        const auto row = recipient.toMap();
+        QCOMPARE(row.value(QStringLiteral("tabIndex")).toInt(), model.currentIndex());
+        QVERIFY(row.value(QStringLiteral("activeInTab")).toBool());
+        QVERIFY(row.value(QStringLiteral("visible")).toBool());
+    }
+
+    model.currentTab()->setMaximized(true);
+    const auto maximizedRecipients = model.inputRecipients();
+    QCOMPARE(maximizedRecipients.size(), 2);
+    int visibleCount = 0;
+    int currentVisibleCount = 0;
+    for (const auto &recipient : maximizedRecipients) {
+        const auto row = recipient.toMap();
+        QVERIFY(row.value(QStringLiteral("activeInTab")).toBool());
+        if (row.value(QStringLiteral("visible")).toBool()) {
+            ++visibleCount;
+            if (row.value(QStringLiteral("id")).toString() == model.currentPaneId()) ++currentVisibleCount;
+        }
+    }
+    QCOMPARE(visibleCount, 1);
+    QCOMPARE(currentVisibleCount, 1);
 }
 
 void TabModelTest::liveInputBroadcast()
