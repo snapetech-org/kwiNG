@@ -29,8 +29,8 @@ _startup_pair = load_module("startup_pair_qualification", "startup-pair-qualific
 BASE_METRICS = (
     "first_prompt_ms",
     "first_prompt_to_frame_ms",
-    "process_to_first_input_response_ms",
-    "first_prompt_to_input_response_ms",
+    "process_to_worker_input_response_ms",
+    "worker_prompt_to_input_response_ms",
     "first_input_round_trip_ms",
 )
 WAYLAND_METRIC = "wayland_frame_callback_ms"
@@ -66,7 +66,10 @@ def validate_trial(record: dict[str, object], wayland_frame_callback: bool) -> N
             value = float(record[metric])
         except (KeyError, TypeError, ValueError) as error:
             raise ValueError(f"prompt trial is missing numeric {metric}") from error
-        if value <= 0:
+        if metric == "prompt_to_input_dispatch_ms":
+            if value < 0:
+                raise ValueError("prompt_to_input_dispatch_ms must not be negative")
+        elif value <= 0:
             raise ValueError(f"{metric} must be positive")
     try:
         input_dispatch = float(record["prompt_to_input_dispatch_ms"])
@@ -151,6 +154,7 @@ def main() -> int:
             options.timeout,
             wayland_frame_callback=options.wayland_frame_callback,
             input_dwell_ms=options.input_dwell_ms,
+            trace_input_response=False,
         )
         warmups.append({"revision": label, **measured})
         try:
@@ -169,6 +173,7 @@ def main() -> int:
                     options.timeout,
                     wayland_frame_callback=options.wayland_frame_callback,
                     input_dwell_ms=options.input_dwell_ms,
+                    trace_input_response=False,
                 )
                 pair[label] = measured
                 try:
@@ -196,16 +201,17 @@ def main() -> int:
             f"The {options.repeats}-pair design balances first-run order "
             f"{options.repeats // 2}/{options.repeats // 2}. One randomized warmup per "
             "binary is retained and excluded. Each fresh kwiNG process receives one "
-            f"controlled interactive /bin/sh prompt and controlled command after a {options.input_dwell_ms} ms dwell."
+            f"controlled interactive /bin/sh prompt and controlled command after a {options.input_dwell_ms} ms dwell; "
+            "the worker leaves the shell open for 100 ms after response so the app can emit its next frame trace."
         ),
         "measurement": (
             "first_prompt_ms ends when kwiNG receives prompt bytes; "
             "first_prompt_to_frame_ms is the app's next QQuickWindow::frameSwapped; "
-            "process_to_first_input_response_ms ends when kwiNG receives a unique output marker "
-            "from the first controlled shell command; after the configured dwell, the worker sends it "
-            "as soon as its PTY read observes the prompt and records prompt_to_input_dispatch_ms separately; "
-            "first_prompt_to_input_response_ms is the app-traced interval from prompt receipt to that response; "
-            "first_input_round_trip_ms begins when the benchmark worker sends the command; "
+            "process_to_worker_input_response_ms ends when the worker observes the unique output marker "
+            "from the first controlled shell command; worker_prompt_to_input_response_ms starts when the worker "
+            "observes the prompt; after the configured dwell, it sends the command and records "
+            "prompt_to_input_dispatch_ms; first_input_round_trip_ms begins at worker dispatch. These worker-side "
+            "metrics use the same measurement boundary for both builds, including builds without app input tracing; "
             "wayland_frame_callback_ms is the matched wl_surface.frame callback after commit. "
             "process_to_prompt_frame_ms adds first_prompt_ms and first_prompt_to_frame_ms within each trial; "
             "process_to_wayland_frame_callback_ms adds first_prompt_ms and wayland_frame_callback_ms within each trial."
@@ -217,6 +223,7 @@ def main() -> int:
         "repeats": options.repeats,
         "timeout_seconds": options.timeout,
         "input_dwell_ms": options.input_dwell_ms,
+        "post_response_frame_settle_ms": 100,
         "wayland_frame_callback": options.wayland_frame_callback,
         "before": {
             "revision": options.before_revision,
@@ -236,8 +243,8 @@ def main() -> int:
         "complete": complete,
         "caveat": (
             "The first command response is a headless functional-use proxy after the configured dwell "
-            "(zero by default) and dispatch when the benchmark worker observes the prompt; "
-            "prompt_to_input_dispatch_ms captures the worker's own observation and dispatch delay. "
+            "(zero by default) and dispatch when the benchmark worker observes the prompt; paired response and "
+            "dispatch metrics are worker-observed on both builds. "
             "not proof that prompt glyphs were physically presented. "
             "frameSwapped is app-internal. A Wayland frame callback is compositor pacing acknowledgment, "
             "not wp_presentation feedback or physical scanout. Cumulative metrics are paired sums of "

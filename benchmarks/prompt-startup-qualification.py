@@ -44,8 +44,10 @@ def summarize(records: list[dict[str, object]], *, wayland_frame_callback: bool 
         "first_prompt_ms",
         "first_prompt_to_frame_ms",
         "process_to_first_input_response_ms",
+        "process_to_worker_input_response_ms",
         "prompt_to_input_dispatch_ms",
         "first_prompt_to_input_response_ms",
+        "worker_prompt_to_input_response_ms",
         "first_input_round_trip_ms",
     ]
     if wayland_frame_callback:
@@ -79,6 +81,7 @@ def run_one(
     *,
     wayland_frame_callback: bool = False,
     input_dwell_ms: int = 0,
+    trace_input_response: bool = True,
 ) -> dict[str, object]:
     try:
         return _qualification.run(
@@ -89,6 +92,7 @@ def run_one(
             timeout,
             attributable=True,
             trace_prompt=True,
+            trace_input_response=trace_input_response,
             trace_wayland_frame=wayland_frame_callback,
             prompt_input_dwell_ms=input_dwell_ms,
         )
@@ -137,17 +141,18 @@ def main() -> int:
     except ValueError:
         summary = None
     output = {
-        "protocol": f"One controlled /bin/sh -i prompt per fresh application process. The prompt is PS1=KWI_FIRST_PROMPT_READY>; after an input dwell of {options.input_dwell_ms} ms, the benchmark worker sends one controlled printf command as soon as its PTY read observes the prompt. It records the worker's prompt-to-dispatch interval and unique command response marker, which is absent from the echoed command text. The app records the prompt and first command-response markers, the prompt-to-next-QQuickWindow::frameSwapped interval, and the app-process-to-first-command-response interval. With --wayland-frame-callback, WAYLAND_DEBUG records the initial kwiNG surface's next attached-buffer commit and matching compositor wl_surface.frame callback. P95 uses the nearest-rank method.",
+        "protocol": f"One controlled /bin/sh -i prompt per fresh application process. The prompt is PS1=KWI_FIRST_PROMPT_READY>; after an input dwell of {options.input_dwell_ms} ms, the benchmark worker sends one controlled printf command as soon as its PTY read observes the prompt. It records the worker's prompt-to-dispatch and prompt-to-response intervals plus the unique command response marker, which is absent from the echoed command text. The worker leaves the shell open for 100 ms after the response so the app can emit its next frame trace before clean exit. The app records the prompt and first command-response markers, the prompt-to-next-QQuickWindow::frameSwapped interval, and the app-process-to-first-command-response interval. With --wayland-frame-callback, WAYLAND_DEBUG records the initial kwiNG surface's next attached-buffer commit and matching compositor wl_surface.frame callback. P95 uses the nearest-rank method.",
         "platform": platform.platform(),
         "machine": platform.machine(),
         "python": sys.version,
         "repeats": options.repeats,
         "timeout_seconds": options.timeout,
         "input_dwell_ms": options.input_dwell_ms,
+        "post_response_frame_settle_ms": 100,
         "binary": {"path": str(binary), "sha256": sha256(binary)},
         "records": records,
         "summary": summary,
-        "caveat": "The first command-response marker shows that a controlled shell accepted and completed input after the configured dwell (zero by default) once the benchmark worker observed the prompt. The worker dispatch interval is reported separately; this remains a headless functional-use proxy, not proof that prompt glyphs were physically presented. frameSwapped is app-internal. Wayland frame callback completion is compositor pacing/acknowledgment after the corresponding buffer commit, not wp_presentation feedback or proof of physical scanout. A headless Weston result does not qualify a native display, named reference, or physical scanout.",
+        "caveat": "The first command-response marker shows that a controlled shell accepted and completed input after the configured dwell (zero by default) once the benchmark worker observed the prompt. Worker-observed and app-traced response intervals are reported separately; this remains a headless functional-use proxy, not proof that prompt glyphs were physically presented. frameSwapped is app-internal. Wayland frame callback completion is compositor pacing/acknowledgment after the corresponding buffer commit, not wp_presentation feedback or proof of physical scanout. A headless Weston result does not qualify a native display, named reference, or physical scanout.",
     }
     options.out.parent.mkdir(parents=True, exist_ok=True)
     options.out.write_text(json.dumps(output, indent=2) + "\n")

@@ -2974,6 +2974,20 @@ no local test or build was run.
   comparative win is claimed. Corrected records are at
   `/home/keith/.codex/task-scratch/kwing-k01-scale-20261230/first-usable-prompt-wayland-20270101-attempt6/evidence.json` and
   `/home/keith/.codex/task-scratch/kwing-k01-scale-20261230/first-usable-prompt-wayland-20270101-attempt7/evidence.json`.
+- A 30-pair randomized headless Weston comparison of baseline `18e7c71` and
+  the `a58aa2a6` application source completed all pairs, with first-run order
+  balanced 15/15. Paired response timings use the worker's marker observation
+  on both builds; the older baseline does not have the app's input-response
+  trace. First-prompt p50 changed **+2.26%** (95% bootstrap interval
+  **[+0.12%, +3.64%]**), prompt-to-app-frame changed **+0.39%**
+  (**[-3.33%, +1.52%]**), process-to-worker-response changed **+1.97%**
+  (**[+0.26%, +3.50%]**), worker prompt-to-response changed **+4.14%**
+  (**[-1.47%, +10.81%]**), and the Wayland frame callback changed **-0.15%**
+  (**[-1.28%, +1.26%]**). None establishes a 10% improvement. The worker
+  response measures controlled shell output, and the compositor callback is
+  pacing acknowledgment; neither establishes physical key-to-presentation
+  latency or scanout. Full pairs are at
+  `/home/keith/.codex/task-scratch/kwing-k01-scale-20261230/first-usable-prompt-paired-wayland-20270101-attempt7/paired-startup.json`.
 - The Release build, benchmark tests (**74/74**) and full headless CTest suite
   (**69/69**) passed. The baseline 24-hour soak against `18e7c71` and candidate
   72-hour soak against `4464514b` are both active. K01 remains open for soak

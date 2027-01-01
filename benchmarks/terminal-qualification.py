@@ -32,6 +32,7 @@ ADAPTERS = {
 # These use an existing or separate server not reliably attributable to the
 # launcher PID. Never report their client-process RSS as emulator RSS.
 SERVER = {"gnome-terminal", "windows-terminal"}
+PROMPT_FRAME_SETTLE_MS = 100
 
 def worker(directory, workload, count):
     marker = Path(directory)
@@ -276,6 +277,7 @@ def prompt_worker(marker, input_dwell_ms=0):
     input_sent_ns = None
     prompt_to_input_dispatch_ns = None
     input_response_ns = None
+    input_exit_deadline_ns = None
     exit_sent = False
     forwarded = 0
     child_exited = False
@@ -295,7 +297,8 @@ def prompt_worker(marker, input_dwell_ms=0):
 
     try:
         while time.monotonic() < deadline:
-            readable, _, _ = select.select([terminal], [], [], 0.005 if input_response_ns is None else 0.05)
+            poll_timeout = 0.005 if input_response_ns is None or not exit_sent else 0.05
+            readable, _, _ = select.select([terminal], [], [], poll_timeout)
             if readable:
                 try:
                     data = os.read(terminal, 4096)
@@ -322,6 +325,7 @@ def prompt_worker(marker, input_dwell_ms=0):
                         pending_input.extend(data)
                         if input_response in pending_input:
                             input_response_ns = time.monotonic_ns()
+                            input_exit_deadline_ns = input_response_ns + PROMPT_FRAME_SETTLE_MS * 1_000_000
                         elif len(pending_input) >= len(input_response):
                             del pending_input[:-len(input_response) + 1]
                 elif child_exited:
@@ -332,7 +336,11 @@ def prompt_worker(marker, input_dwell_ms=0):
                 prompt_to_input_dispatch_ns = input_sent_ns - prompt_ns
                 write_terminal(input_command)
 
-            if input_response_ns is not None and not exit_sent:
+            if (
+                input_response_ns is not None
+                and not exit_sent
+                and time.monotonic_ns() >= input_exit_deadline_ns
+            ):
                 write_terminal(b"exit\n")
                 exit_sent = True
 
@@ -360,6 +368,7 @@ def prompt_worker(marker, input_dwell_ms=0):
     result = {
         "writer_ns": prompt_ns - started,
         "input_dwell_ms": input_dwell_ms,
+        "post_response_frame_settle_ms": PROMPT_FRAME_SETTLE_MS,
         "prompt_to_input_dispatch_ns": prompt_to_input_dispatch_ns,
         "prompt_to_input_response_ns": input_response_ns - prompt_ns,
         "input_round_trip_ns": input_response_ns - input_sent_ns,
@@ -408,6 +417,7 @@ def run(
     profile=False,
     trace_startup=False,
     trace_prompt=False,
+    trace_input_response=True,
     trace_wayland_frame=False,
     extra_environment=None,
     prompt_input_dwell_ms=0,
@@ -554,27 +564,38 @@ def run(
                     if row["first_prompt_ms"] <= 0 or prompt_to_frame_ms <= 0:
                         raise ValueError("first prompt and prompt-to-frame timings must be positive")
                     row["first_prompt_to_frame_ms"] = prompt_to_frame_ms
-                    row["process_to_first_input_response_ms"] = startup_trace_elapsed_ms(
-                        trace_output, "first-input-response"
-                    )
-                    row["first_prompt_to_input_response_ms"] = startup_trace_duration_ms(
-                        trace_output, "first-prompt-to-input-response"
-                    )
                     try:
                         input_dispatch_ns = int(result["prompt_to_input_dispatch_ns"])
+                        input_response_ns = int(result["prompt_to_input_response_ns"])
                         input_round_trip_ns = int(result["input_round_trip_ns"])
                     except (KeyError, TypeError, ValueError) as error:
-                        raise ValueError("prompt worker did not report numeric first-input dispatch and round-trip intervals") from error
+                        raise ValueError("prompt worker did not report numeric first-input dispatch, response and round-trip intervals") from error
                     if (
-                        row["process_to_first_input_response_ms"] <= 0
-                        or row["first_prompt_to_input_response_ms"] <= 0
-                        or input_dispatch_ns < 0
+                        input_dispatch_ns < 0
+                        or input_response_ns <= 0
                         or input_round_trip_ns <= 0
                     ):
                         raise ValueError("first input response timings must be positive")
                     row["input_dwell_ms"] = int(result["input_dwell_ms"])
+                    row["post_response_frame_settle_ms"] = int(result["post_response_frame_settle_ms"])
                     row["prompt_to_input_dispatch_ms"] = input_dispatch_ns / 1e6
+                    row["worker_prompt_to_input_response_ms"] = input_response_ns / 1e6
+                    row["process_to_worker_input_response_ms"] = (
+                        row["startup_to_child_ms"] + row["writer_ms"] + input_response_ns / 1e6
+                    )
                     row["first_input_round_trip_ms"] = input_round_trip_ns / 1e6
+                    if trace_input_response:
+                        row["process_to_first_input_response_ms"] = startup_trace_elapsed_ms(
+                            trace_output, "first-input-response"
+                        )
+                        row["first_prompt_to_input_response_ms"] = startup_trace_duration_ms(
+                            trace_output, "first-prompt-to-input-response"
+                        )
+                        if (
+                            row["process_to_first_input_response_ms"] <= 0
+                            or row["first_prompt_to_input_response_ms"] <= 0
+                        ):
+                            raise ValueError("app-traced first input response timings must be positive")
                     if trace_wayland_frame:
                         row["wayland_frame_callback_ms"] = wayland_frame_callback_elapsed_ms(trace_output)
             except ValueError as error:

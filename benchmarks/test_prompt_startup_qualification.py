@@ -28,8 +28,10 @@ class PromptStartupQualificationTest(unittest.TestCase):
                 "first_prompt_ms": value,
                 "first_prompt_to_frame_ms": value / 10,
                 "process_to_first_input_response_ms": value + 260,
+                "process_to_worker_input_response_ms": value + 260,
                 "prompt_to_input_dispatch_ms": 0.4,
                 "first_prompt_to_input_response_ms": 260,
+                "worker_prompt_to_input_response_ms": 260,
                 "first_input_round_trip_ms": 10,
             }
             for value in values
@@ -39,8 +41,10 @@ class PromptStartupQualificationTest(unittest.TestCase):
         self.assertEqual(summary["first_prompt_ms"]["p95_ms"], 29)
         self.assertEqual(summary["first_prompt_to_frame_ms"]["p95_ms"], 2.9)
         self.assertEqual(summary["process_to_first_input_response_ms"]["p95_ms"], 289)
+        self.assertEqual(summary["process_to_worker_input_response_ms"]["p95_ms"], 289)
         self.assertEqual(summary["prompt_to_input_dispatch_ms"]["p50_ms"], 0.4)
         self.assertEqual(summary["first_prompt_to_input_response_ms"]["p50_ms"], 260)
+        self.assertEqual(summary["worker_prompt_to_input_response_ms"]["p50_ms"], 260)
         self.assertEqual(summary["first_input_round_trip_ms"]["p95_ms"], 10)
         self.assertEqual(summary["first_prompt_to_frame_ms"]["trials"], 30)
 
@@ -51,8 +55,10 @@ class PromptStartupQualificationTest(unittest.TestCase):
                 "first_prompt_ms": 300,
                 "first_prompt_to_frame_ms": 16,
                 "process_to_first_input_response_ms": 590,
+                "process_to_worker_input_response_ms": 590,
                 "prompt_to_input_dispatch_ms": 0,
                 "first_prompt_to_input_response_ms": 290,
+                "worker_prompt_to_input_response_ms": 290,
                 "first_input_round_trip_ms": 12,
                 "wayland_frame_callback_ms": 33,
             }
@@ -75,6 +81,7 @@ class PromptStartupQualificationTest(unittest.TestCase):
         worker = Path(__file__).with_name("terminal-qualification.py")
         with tempfile.TemporaryDirectory(prefix="kwing-prompt-worker-test-") as directory:
             master, slave = pty.openpty()
+            started = time.monotonic()
             process = subprocess.Popen(
                 [sys.executable, str(worker), "--worker", directory, "prompt", "0"],
                 stdin=slave,
@@ -114,6 +121,8 @@ class PromptStartupQualificationTest(unittest.TestCase):
             result = json.loads((Path(directory) / "result.json").read_text())
             self.assertGreater(result["writer_ns"], 0)
             self.assertEqual(result["input_dwell_ms"], 0)
+            self.assertEqual(result["post_response_frame_settle_ms"], 100)
+            self.assertGreaterEqual(time.monotonic() - started, 0.08)
             self.assertGreaterEqual(result["prompt_to_input_dispatch_ns"], 0)
             self.assertLess(result["prompt_to_input_dispatch_ns"], 250_000_000)
             self.assertGreater(result["prompt_to_input_response_ns"], result["prompt_to_input_dispatch_ns"])

@@ -27,9 +27,9 @@ class PromptStartupPairQualificationTest(unittest.TestCase):
             "status": "ok",
             "first_prompt_ms": 200.0,
             "first_prompt_to_frame_ms": 10.0,
-            "process_to_first_input_response_ms": 500.0,
+            "process_to_worker_input_response_ms": 500.0,
+            "worker_prompt_to_input_response_ms": 300.0,
             "prompt_to_input_dispatch_ms": 0.0,
-            "first_prompt_to_input_response_ms": 300.0,
             "first_input_round_trip_ms": 20.0,
             "wayland_frame_callback_ms": 20.0,
         }
@@ -40,10 +40,10 @@ class PromptStartupPairQualificationTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "first_prompt_ms"):
             pair.validate_trial(record, wayland_frame_callback=False)
         record["first_prompt_ms"] = 200.0
-        record.pop("process_to_first_input_response_ms")
-        with self.assertRaisesRegex(ValueError, "process_to_first_input_response_ms"):
+        record.pop("process_to_worker_input_response_ms")
+        with self.assertRaisesRegex(ValueError, "process_to_worker_input_response_ms"):
             pair.validate_trial(record, wayland_frame_callback=False)
-        record["process_to_first_input_response_ms"] = 500.0
+        record["process_to_worker_input_response_ms"] = 500.0
         record["prompt_to_input_dispatch_ms"] = -1.0
         with self.assertRaisesRegex(ValueError, "prompt_to_input_dispatch_ms"):
             pair.validate_trial(record, wayland_frame_callback=False)
@@ -56,27 +56,30 @@ class PromptStartupPairQualificationTest(unittest.TestCase):
                     "before": {
                         "first_prompt_ms": 100.0,
                         "first_prompt_to_frame_ms": 10.0,
-                        "process_to_first_input_response_ms": 350.0,
-                        "first_prompt_to_input_response_ms": 280.0,
+                        "process_to_worker_input_response_ms": 350.0,
+                        "worker_prompt_to_input_response_ms": 280.0,
+                        "prompt_to_input_dispatch_ms": 1.0,
                         "first_input_round_trip_ms": 20.0,
                         "wayland_frame_callback_ms": 20.0,
                     },
                     "after": {
                         "first_prompt_ms": 84.0,
                         "first_prompt_to_frame_ms": 8.0,
-                        "process_to_first_input_response_ms": 300.0,
-                        "first_prompt_to_input_response_ms": 230.0,
+                        "process_to_worker_input_response_ms": 300.0,
+                        "worker_prompt_to_input_response_ms": 230.0,
+                        "prompt_to_input_dispatch_ms": 1.0,
                         "first_input_round_trip_ms": 16.0,
                         "wayland_frame_callback_ms": 16.0,
                     },
                 }
             )
         summary = pair.summarize_pairs(pairs, wayland_frame_callback=True, seed=1)
+        self.assertNotIn("prompt_to_input_dispatch_ms", summary)
         self.assertAlmostEqual(summary["first_prompt_ms"]["paired_median_percent_change"], -16.0)
         self.assertTrue(summary["first_prompt_ms"]["at_least_10_percent_better_with_95_ci"])
         self.assertTrue(summary["first_prompt_to_frame_ms"]["at_least_10_percent_better_with_95_ci"])
-        self.assertTrue(summary["process_to_first_input_response_ms"]["at_least_10_percent_better_with_95_ci"])
-        self.assertTrue(summary["first_prompt_to_input_response_ms"]["at_least_10_percent_better_with_95_ci"])
+        self.assertTrue(summary["process_to_worker_input_response_ms"]["at_least_10_percent_better_with_95_ci"])
+        self.assertTrue(summary["worker_prompt_to_input_response_ms"]["at_least_10_percent_better_with_95_ci"])
         self.assertTrue(summary["first_input_round_trip_ms"]["at_least_10_percent_better_with_95_ci"])
         self.assertTrue(summary["wayland_frame_callback_ms"]["at_least_10_percent_better_with_95_ci"])
         self.assertTrue(summary["process_to_prompt_frame_ms"]["at_least_10_percent_better_with_95_ci"])
@@ -90,16 +93,18 @@ class PromptStartupPairQualificationTest(unittest.TestCase):
                     "before": {
                         "first_prompt_ms": 100.0 + iteration,
                         "first_prompt_to_frame_ms": 4.0 + (iteration % 5),
-                        "process_to_first_input_response_ms": 360.0 + iteration,
-                        "first_prompt_to_input_response_ms": 280.0 + (iteration % 6),
+                        "process_to_worker_input_response_ms": 360.0 + iteration,
+                        "worker_prompt_to_input_response_ms": 280.0 + (iteration % 6),
+                        "prompt_to_input_dispatch_ms": 1.0 + (iteration % 2),
                         "first_input_round_trip_ms": 20.0 + (iteration % 4),
                         "wayland_frame_callback_ms": 18.0 + (iteration % 7),
                     },
                     "after": {
                         "first_prompt_ms": 96.0 + iteration * 0.8,
                         "first_prompt_to_frame_ms": 8.0 + (iteration % 3),
-                        "process_to_first_input_response_ms": 345.0 + iteration * 0.8,
-                        "first_prompt_to_input_response_ms": 260.0 + (iteration % 3),
+                        "process_to_worker_input_response_ms": 345.0 + iteration * 0.8,
+                        "worker_prompt_to_input_response_ms": 260.0 + (iteration % 3),
+                        "prompt_to_input_dispatch_ms": 0.5 + (iteration % 2),
                         "first_input_round_trip_ms": 17.0 + (iteration % 3),
                         "wayland_frame_callback_ms": 22.0 + (iteration % 4),
                     },
@@ -128,15 +133,17 @@ class PromptStartupPairQualificationTest(unittest.TestCase):
                 "before": {
                     "first_prompt_ms": 100.0,
                     "first_prompt_to_frame_ms": 10.0,
-                    "process_to_first_input_response_ms": 380.0,
-                    "first_prompt_to_input_response_ms": 280.0,
+                    "process_to_worker_input_response_ms": 380.0,
+                    "worker_prompt_to_input_response_ms": 280.0,
+                    "prompt_to_input_dispatch_ms": 1.0,
                     "first_input_round_trip_ms": 20.0,
                 },
                 "after": {
                     "first_prompt_ms": 95.0,
                     "first_prompt_to_frame_ms": 12.0,
-                    "process_to_first_input_response_ms": 365.0,
-                    "first_prompt_to_input_response_ms": 270.0,
+                    "process_to_worker_input_response_ms": 365.0,
+                    "worker_prompt_to_input_response_ms": 270.0,
+                    "prompt_to_input_dispatch_ms": 1.0,
                     "first_input_round_trip_ms": 18.0,
                 },
             }
@@ -145,8 +152,8 @@ class PromptStartupPairQualificationTest(unittest.TestCase):
         summary = pair.summarize_pairs(pairs, wayland_frame_callback=False, seed=1)
         self.assertEqual(summary["process_to_prompt_frame_ms"]["before_median"], 110.0)
         self.assertEqual(summary["process_to_prompt_frame_ms"]["after_median"], 107.0)
-        self.assertEqual(summary["process_to_first_input_response_ms"]["before_median"], 380.0)
-        self.assertEqual(summary["process_to_first_input_response_ms"]["after_median"], 365.0)
+        self.assertEqual(summary["process_to_worker_input_response_ms"]["before_median"], 380.0)
+        self.assertEqual(summary["process_to_worker_input_response_ms"]["after_median"], 365.0)
         self.assertNotIn("process_to_wayland_frame_callback_ms", summary)
 
 
