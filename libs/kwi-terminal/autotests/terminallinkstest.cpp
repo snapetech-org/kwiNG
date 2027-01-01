@@ -44,6 +44,7 @@ private Q_SLOTS:
     void fileLinks();
     void explicitHyperlinkHints();
     void quickSelectNumericTargets();
+    void quickSelectCompilerLocationHints();
 };
 
 // File links resolve to the expected paths.
@@ -198,6 +199,37 @@ void TerminalLinksTest::quickSelectNumericTargets()
     QCOMPARE(numbers, (QStringList{QStringLiteral("22"), QStringLiteral("-1.25"), QStringLiteral("2e3"), QStringLiteral("-7")}));
     QVERIFY(sawAddress);
     QVERIFY(sawHash);
+}
+
+// Quick Select recognizes compiler and managed-runtime file locations as editor targets.
+void TerminalLinksTest::quickSelectCompilerLocationHints()
+{
+    Session session;
+    QQuickWindow window;
+    TerminalView view{window.contentItem()};
+    window.resize(1280, 400);
+    view.setSize(QSizeF(window.size()));
+    view.setSession(&session);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    QVERIFY(QQuickTest::qWaitForPolish(&view));
+
+    session.feed("C:/Build Output/source file.cpp(23,7): error C2143\n"
+                 "src/Feature Module/test file.cpp(5): error\n"
+                 "at Demo.Run() in /tmp/My Project/Program.cs:line 41");
+    QVERIFY(QQuickTest::qWaitForPolish(&view));
+
+    QStringList locations;
+    for (const auto &entry : view.quickSelectHints()) {
+        const auto hint = entry.toMap();
+        if (hint.value(QStringLiteral("kind")).toString() == QLatin1String("path-line")) {
+            locations.append(hint.value(QStringLiteral("text")).toString());
+        }
+    }
+
+    QCOMPARE(locations, (QStringList{QStringLiteral("C:/Build Output/source file.cpp(23,7)"),
+                                    QStringLiteral("src/Feature Module/test file.cpp(5)"),
+                                    QStringLiteral("/tmp/My Project/Program.cs:line 41")}));
 }
 
 int main(int argc, char **argv)

@@ -1366,8 +1366,12 @@ QVariantList TerminalView::quickSelectHints(bool includeWords, const QString &cu
         QStringLiteral(R"((?:"[^"\r\n]+"|'[^'\r\n]+'):\d+(?::\d+)?)")};
     static const QRegularExpression spacedPathLinePattern{
         QStringLiteral(R"((?:[A-Za-z]:[\\/]|~?/|\.{1,2}/|[\p{L}\p{N}_.@+-]+/)[^\r\n<>"'`]*?[\p{L}\p{N}_+-][\p{L}\p{N}_.+-]*\.[\p{L}\p{N}_+-]{1,16}:\d+(?::\d+)?)")};
+    static const QRegularExpression parenthesizedPathLinePattern{
+        QStringLiteral(R"((?:"[^"\r\n]+"|'[^'\r\n]+'|(?:[A-Za-z]:[\\/]|~?/|\.{1,2}/|[\p{L}\p{N}_.@+-]+/)[^\r\n<>"'`]*?[\p{L}\p{N}_+-][\p{L}\p{N}_.+-]*\.[\p{L}\p{N}_+-]{1,16}|[\p{L}\p{N}_@+-][\p{L}\p{N}_.@+-]*\.[\p{L}\p{N}_+-]{1,16})\(\d+(?:,\d+)?\))")};
     static const QRegularExpression pathLinePattern{
         QStringLiteral(R"((?:(?:[A-Za-z]:[\\/]|~?/|\.{1,2}/)[^\s<>"'`]+|[\p{L}\p{N}_.@+-]+(?:/[\p{L}\p{N}_.@+-]+)+|[\p{L}\p{N}_@+-][\p{L}\p{N}_.@+-]*\.[\p{L}\p{N}_+-]{1,16}):\d+(?::\d+)?)")};
+    static const QRegularExpression dotNetPathLinePattern{
+        QStringLiteral(R"((?:(?:[A-Za-z]:[\\/]|~?/|\.{1,2}/|[\p{L}\p{N}_.@+-]+/)[^\r\n<>"'`]*?[\p{L}\p{N}_+-][\p{L}\p{N}_.+-]*\.[\p{L}\p{N}_+-]{1,16}|[\p{L}\p{N}_@+-][\p{L}\p{N}_.@+-]*\.[\p{L}\p{N}_+-]{1,16}):\s*line\s+[1-9]\d{0,8})")};
     static const QRegularExpression pathPattern{
         QStringLiteral(R"((?:[A-Za-z]:[\\/]|~?/|\.{1,2}/)[^\s<>"'`]+|[\p{L}\p{N}_.@+-]+(?:/[\p{L}\p{N}_.@+-]+)+|[\p{L}\p{N}_@+-][\p{L}\p{N}_.@+-]*\.[\p{L}\p{N}_+-]{1,16})")};
     static const QRegularExpression ipPattern{
@@ -1378,12 +1382,14 @@ QVariantList TerminalView::quickSelectHints(bool includeWords, const QString &cu
         QStringLiteral(R"((?<![0-9A-Fa-f])[0-9A-Fa-f]{7,40}(?![0-9A-Fa-f]))")};
     static const QRegularExpression wordPattern{
         QStringLiteral(R"((?<![\p{L}\p{N}_])[\p{L}\p{N}_]+(?:[-'][\p{L}\p{N}_]+)*(?![\p{L}\p{N}_]))")};
-    const std::array<std::pair<QString, const QRegularExpression *>, 10> patterns{{
+    const std::array<std::pair<QString, const QRegularExpression *>, 12> patterns{{
         {QStringLiteral("url"), &urlPattern},
         {QStringLiteral("path-line"), &pythonPathLinePattern},
         {QStringLiteral("path-line"), &quotedPathLinePattern},
         {QStringLiteral("path-line"), &spacedPathLinePattern},
+        {QStringLiteral("path-line"), &parenthesizedPathLinePattern},
         {QStringLiteral("path-line"), &pathLinePattern},
+        {QStringLiteral("path-line"), &dotNetPathLinePattern},
         {QStringLiteral("path"), &pathPattern},
         {QStringLiteral("ip"), &ipPattern},
         {QStringLiteral("number"), &numberPattern},
@@ -1463,7 +1469,11 @@ QVariantList TerminalView::quickSelectHints(bool includeWords, const QString &cu
 
             while (iterator.hasNext()) {
                 const auto match = iterator.next();
-                const QString text{trimLinkPunctuation(match.captured())};
+                const QString captured{match.captured()};
+                QString text{trimLinkPunctuation(captured)};
+                if (kind == QLatin1String("path-line") && captured.endsWith(QLatin1Char(')')) && !text.endsWith(QLatin1Char(')'))) {
+                    text.append(QLatin1Char(')'));
+                }
                 const qsizetype start{match.capturedStart()};
                 const qsizetype length{text.size()};
 

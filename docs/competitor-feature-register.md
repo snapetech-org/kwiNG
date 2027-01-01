@@ -451,6 +451,21 @@ candidate hidden by that filter. Headless coverage checks the supported kinds
 and the filter predicate. [kitty Hints](https://sw.kovidgoyal.net/kitty/kittens/hints/)
 documents the typed matching modes.
 
+### Implementation slice: Quick Select compiler locations
+
+Compiler and runtime traces use more than the `path:line[:column]` format.
+kwiNG now recognizes MSVC-style `path(line[,column])` locations, including
+paths with spaces, and .NET `path:line N` frames alongside the existing quoted
+locations and Python `File "path", line N` tracebacks. The editor review parser
+preserves line and column values before resolving the path. The existing
+review still canonicalizes local paths and refuses private, SSH and container
+sessions. Headless regression coverage checks target extraction and parsing
+for MSVC, .NET, Python and colon-separated references. Microsoft documents
+parenthesized source locations in [MSVC diagnostics](https://learn.microsoft.com/en-us/cpp/c-language/translation-diagnostics?view=msvc-170)
+and [full-path diagnostics](https://learn.microsoft.com/en-us/cpp/build/reference/fc-full-path-of-source-code-file-in-diagnostics?view=msvc-180);
+Python documents formatted file and line traceback entries in its
+[traceback module](https://docs.python.org/3/library/traceback.html).
+
 ### Implementation slice: Quick Select numbers
 
 WezTerm lists numbers among its built-in Quick Select targets. kwiNG now

@@ -4,6 +4,7 @@
 #include "WindowManager.h"
 #include "WorkspaceHistorySearch.h"
 #include "DesktopIntegration.h"
+#include "QuickSelectFileReference.h"
 #include "PaneNode.h"
 #include "SessionShare.h"
 #include "SettingsTestSupport.h"
@@ -230,6 +231,7 @@ private Q_SLOTS:
     void quickSelectHintLabels();
     void quickSelectUppercaseHints();
     void quickSelectTargetKindFilters();
+    void quickSelectFileReferenceParsing();
     void workspaceSetRoundTrip();
     void workspaceSetPortableTemplate();
     void workspacePlanMultiplexerReattach();
@@ -1858,6 +1860,34 @@ void WindowManagerTest::quickSelectTargetKindFilters()
     QVERIFY(matchesKind(urlEntry, QStringLiteral("url")));
     QVERIFY(matchesKind(numberEntry, QStringLiteral("number")));
     QVERIFY(!matchesKind(numberEntry, QStringLiteral("url")));
+}
+
+void WindowManagerTest::quickSelectFileReferenceParsing()
+{
+    const auto msvc = parseQuickSelectFileReference(QStringLiteral("C:/Build Output/source file.cpp(23,7)"));
+    QCOMPARE(msvc.path, QStringLiteral("C:/Build Output/source file.cpp"));
+    QCOMPARE(msvc.line, 23);
+    QCOMPARE(msvc.column, 7);
+
+    const auto relative = parseQuickSelectFileReference(QStringLiteral("src/Feature Module/test file.cpp(5)"));
+    QCOMPARE(relative.path, QStringLiteral("src/Feature Module/test file.cpp"));
+    QCOMPARE(relative.line, 5);
+    QCOMPARE(relative.column, 0);
+
+    const auto dotNet = parseQuickSelectFileReference(QStringLiteral("/tmp/My Project/Program.cs:line 41"));
+    QCOMPARE(dotNet.path, QStringLiteral("/tmp/My Project/Program.cs"));
+    QCOMPARE(dotNet.line, 41);
+    QCOMPARE(dotNet.column, 0);
+
+    const auto python = parseQuickSelectFileReference(QStringLiteral("File '/tmp/My Project/app.py', line 31"));
+    QCOMPARE(python.path, QStringLiteral("/tmp/My Project/app.py"));
+    QCOMPARE(python.line, 31);
+    QCOMPARE(python.column, 0);
+
+    const auto colon = parseQuickSelectFileReference(QStringLiteral("src/main.cpp:11:4"));
+    QCOMPARE(colon.path, QStringLiteral("src/main.cpp"));
+    QCOMPARE(colon.line, 11);
+    QCOMPARE(colon.column, 4);
 }
 
 void WindowManagerTest::workspaceSetRoundTrip()
