@@ -137,6 +137,7 @@ private Q_SLOTS:
     void presetApplicationTitlePolicyAppliesToLiveSessions();
     void presetMouseReportingPoliciesApplyToLiveSessions();
     void presetAlternateScrollPoliciesApplyToLiveSessions();
+    void presetTerminalInteractionPoliciesApplyToLiveSessions();
     void workspaceReviewAndRestore();
     void workspaceCrashRecovery();
     void crossPaneSearchAndOneShotWatch();
@@ -6000,6 +6001,25 @@ void TabModelTest::sixelPreferenceAppliesToExistingSessions()
     GhosttyQt::Frame frame;
     QVERIFY(session.snapshot(frame));
     QCOMPARE(frame.cursor, QPoint(0, 2));
+
+    const QString name = QStringLiteral("Sixel cursor policy ") + QUuid::createUuid().toString(QUuid::WithoutBraces);
+    const LaunchSettings recipe{.command = {QStringLiteral("/bin/sh")}};
+    TerminalPresetInteraction interaction{};
+    interaction.sixelScrollsRight = 0;
+    QVERIFY(presets.savePreset(name, recipe, true, {}, {}, 0, -1, {}, {}, {}, -1, -2,
+                               -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, interaction));
+    QVERIFY(presets.setDefaultPreset(name));
+
+    session.feed(image);
+    QVERIFY(session.snapshot(frame));
+    QCOMPARE(frame.cursor, QPoint(3, 1)); // The preset disables the global rightward-advance setting.
+
+    interaction.sixelScrollsRight = 1;
+    QVERIFY(presets.savePreset(name, recipe, true, {}, {}, 0, -1, {}, {}, {}, -1, -2,
+                               -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, interaction));
+    session.feed(image);
+    QVERIFY(session.snapshot(frame));
+    QCOMPARE(frame.cursor, QPoint(0, 2)); // Editing the preset updates this existing terminal session.
 }
 
 void TabModelTest::presetApplicationTitlePolicyAppliesToLiveSessions()
@@ -6130,6 +6150,44 @@ void TabModelTest::presetAlternateScrollPoliciesApplyToLiveSessions()
 
     session.feed("\x1b[?1049l");
     QVERIFY(session.selectionAutoscrollEnabled());
+}
+
+void TabModelTest::presetTerminalInteractionPoliciesApplyToLiveSessions()
+{
+    TerminalSettings settings;
+    TerminalPresets presets{&settings};
+    const QString name = QStringLiteral("Interaction policy ") + QUuid::createUuid().toString(QUuid::WithoutBraces);
+    const LaunchSettings recipe{.command = {QStringLiteral("/bin/sh")}};
+    const TerminalPresetInteraction interaction{1, 0, 1, 0, 1, 0, 1, 0, 1};
+    QVERIFY(presets.savePreset(name, recipe, true, {}, {}, 0, -1, {}, {}, {}, -1, -2,
+                               -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, interaction));
+    QVERIFY(presets.setDefaultPreset(name));
+
+    TerminalSession session{&settings, &presets};
+    const auto effective = session.presetProfileSettings();
+    QCOMPARE(effective.value(QStringLiteral("show-scrollbar")).toBool(), true);
+    QCOMPARE(effective.value(QStringLiteral("auto-hide-scrollbar")).toBool(), false);
+    QCOMPARE(effective.value(QStringLiteral("visual-bell")).toBool(), true);
+    QCOMPARE(effective.value(QStringLiteral("bold-font")).toBool(), false);
+    QCOMPARE(effective.value(QStringLiteral("bold-bright-colors")).toBool(), true);
+    QCOMPARE(effective.value(QStringLiteral("sixel-scrolls-right")).toBool(), false);
+    QCOMPARE(effective.value(QStringLiteral("confirm-multiline-paste")).toBool(), true);
+    QCOMPARE(effective.value(QStringLiteral("copy-on-select")).toBool(), false);
+    QCOMPARE(effective.value(QStringLiteral("require-ctrl-for-links")).toBool(), true);
+
+    const TerminalPresetInteraction updated{0, 1, 0, 1, 0, 1, 0, 1, -1};
+    QVERIFY(presets.savePreset(name, recipe, true, {}, {}, 0, -1, {}, {}, {}, -1, -2,
+                               -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, updated));
+    const auto changed = session.presetProfileSettings();
+    QCOMPARE(changed.value(QStringLiteral("show-scrollbar")).toBool(), false);
+    QCOMPARE(changed.value(QStringLiteral("auto-hide-scrollbar")).toBool(), true);
+    QCOMPARE(changed.value(QStringLiteral("visual-bell")).toBool(), false);
+    QCOMPARE(changed.value(QStringLiteral("bold-font")).toBool(), true);
+    QCOMPARE(changed.value(QStringLiteral("bold-bright-colors")).toBool(), false);
+    QCOMPARE(changed.value(QStringLiteral("sixel-scrolls-right")).toBool(), true);
+    QCOMPARE(changed.value(QStringLiteral("confirm-multiline-paste")).toBool(), false);
+    QCOMPARE(changed.value(QStringLiteral("copy-on-select")).toBool(), true);
+    QVERIFY(!changed.contains(QStringLiteral("require-ctrl-for-links")));
 }
 
 void TabModelTest::credentialVaultPolicy()

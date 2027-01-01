@@ -26,6 +26,10 @@ SettingsPage {
         const entry = root.presetColorSchemes.find(item => item.id === id);
         return entry ? entry.name : id;
     }
+
+    function interactionPolicySummary(value: int, enabledText: string, disabledText: string): string {
+        return value === 1 ? enabledText : value === 0 ? disabledText : KI18n.i18nc("@info", "Application setting");
+    }
     readonly property var presetFontFamilies: [{family: "", label: KI18n.i18nc("@item:inlistbox", "Follow application setting")}].concat(
         root.appSettings.fixedWidthFonts.map(family => ({family: family, label: family})))
 
@@ -665,6 +669,159 @@ SettingsPage {
             }
 
             Forms.FormEntry {
+                title: KI18n.i18nc("@label:listbox", "Scrollbar visibility:")
+                contentItem: Controls.ComboBox {
+                    objectName: "presetShowScrollbar"
+                    Layout.fillWidth: true
+                    textRole: "label"
+                    valueRole: "value"
+                    model: [
+                        { label: KI18n.i18nc("@item", "Application setting"), value: -1 },
+                        { label: KI18n.i18nc("@item", "Show"), value: 1 },
+                        { label: KI18n.i18nc("@item", "Hide"), value: 0 }
+                    ]
+                    currentIndex: Math.max(0, model.findIndex(entry => entry.value === root.editor.showScrollbar))
+                    onActivated: index => root.editor.showScrollbar = model[index].value
+                }
+            }
+
+            Forms.FormEntry {
+                title: KI18n.i18nc("@label:listbox", "Scrollbar auto-hide:")
+                contentItem: Controls.ComboBox {
+                    objectName: "presetAutoHideScrollbar"
+                    Layout.fillWidth: true
+                    textRole: "label"
+                    valueRole: "value"
+                    model: [
+                        { label: KI18n.i18nc("@item", "Application setting"), value: -1 },
+                        { label: KI18n.i18nc("@item", "Auto-hide"), value: 1 },
+                        { label: KI18n.i18nc("@item", "Always show"), value: 0 }
+                    ]
+                    currentIndex: Math.max(0, model.findIndex(entry => entry.value === root.editor.autoHideScrollbar))
+                    onActivated: index => root.editor.autoHideScrollbar = model[index].value
+                }
+            }
+
+            Forms.FormEntry {
+                title: KI18n.i18nc("@label:listbox", "Visual bell:")
+                contentItem: Controls.ComboBox {
+                    objectName: "presetVisualBell"
+                    Layout.fillWidth: true
+                    textRole: "label"
+                    valueRole: "value"
+                    model: [
+                        { label: KI18n.i18nc("@item", "Application setting"), value: -1 },
+                        { label: KI18n.i18nc("@item", "On"), value: 1 },
+                        { label: KI18n.i18nc("@item", "Off"), value: 0 }
+                    ]
+                    currentIndex: Math.max(0, model.findIndex(entry => entry.value === root.editor.visualBell))
+                    onActivated: index => root.editor.visualBell = model[index].value
+                }
+            }
+
+            Forms.FormEntry {
+                title: KI18n.i18nc("@label:listbox", "Bold text font:")
+                contentItem: Controls.ComboBox {
+                    objectName: "presetBoldFont"
+                    Layout.fillWidth: true
+                    textRole: "label"
+                    valueRole: "value"
+                    model: [
+                        { label: KI18n.i18nc("@item", "Application setting"), value: -1 },
+                        { label: KI18n.i18nc("@item", "Use bold font"), value: 1 },
+                        { label: KI18n.i18nc("@item", "Use regular font"), value: 0 }
+                    ]
+                    currentIndex: Math.max(0, model.findIndex(entry => entry.value === root.editor.boldFont))
+                    onActivated: index => root.editor.boldFont = model[index].value
+                }
+            }
+
+            Forms.FormEntry {
+                title: KI18n.i18nc("@label:listbox", "Bright colors for bold text:")
+                contentItem: Controls.ComboBox {
+                    objectName: "presetBoldBrightColors"
+                    Layout.fillWidth: true
+                    textRole: "label"
+                    valueRole: "value"
+                    model: [
+                        { label: KI18n.i18nc("@item", "Application setting"), value: -1 },
+                        { label: KI18n.i18nc("@item", "Use bright colors"), value: 1 },
+                        { label: KI18n.i18nc("@item", "Use normal colors"), value: 0 }
+                    ]
+                    currentIndex: Math.max(0, model.findIndex(entry => entry.value === root.editor.boldBrightColors))
+                    onActivated: index => root.editor.boldBrightColors = model[index].value
+                }
+            }
+
+            Forms.FormEntry {
+                title: KI18n.i18nc("@label:listbox", "Sixel images:")
+                contentItem: Controls.ComboBox {
+                    objectName: "presetSixelScrollsRight"
+                    Layout.fillWidth: true
+                    textRole: "label"
+                    valueRole: "value"
+                    model: [
+                        { label: KI18n.i18nc("@item", "Application setting"), value: -1 },
+                        { label: KI18n.i18nc("@item", "Advance cursor to the right"), value: 1 },
+                        { label: KI18n.i18nc("@item", "Keep cursor in place"), value: 0 }
+                    ]
+                    currentIndex: Math.max(0, model.findIndex(entry => entry.value === root.editor.sixelScrollsRight))
+                    onActivated: index => root.editor.sixelScrollsRight = model[index].value
+                }
+            }
+
+            Forms.FormEntry {
+                title: KI18n.i18nc("@label:listbox", "Multiline paste confirmation:")
+                contentItem: Controls.ComboBox {
+                    objectName: "presetConfirmMultilinePaste"
+                    Layout.fillWidth: true
+                    textRole: "label"
+                    valueRole: "value"
+                    model: [
+                        { label: KI18n.i18nc("@item", "Application setting"), value: -1 },
+                        { label: KI18n.i18nc("@item", "Confirm"), value: 1 },
+                        { label: KI18n.i18nc("@item", "Do not confirm"), value: 0 }
+                    ]
+                    currentIndex: Math.max(0, model.findIndex(entry => entry.value === root.editor.confirmMultilinePaste))
+                    onActivated: index => root.editor.confirmMultilinePaste = model[index].value
+                }
+            }
+
+            Forms.FormEntry {
+                title: KI18n.i18nc("@label:listbox", "Copy on selection:")
+                contentItem: Controls.ComboBox {
+                    objectName: "presetCopyOnSelect"
+                    Layout.fillWidth: true
+                    textRole: "label"
+                    valueRole: "value"
+                    model: [
+                        { label: KI18n.i18nc("@item", "Application setting"), value: -1 },
+                        { label: KI18n.i18nc("@item", "Copy selection"), value: 1 },
+                        { label: KI18n.i18nc("@item", "Do not copy"), value: 0 }
+                    ]
+                    currentIndex: Math.max(0, model.findIndex(entry => entry.value === root.editor.copyOnSelect))
+                    onActivated: index => root.editor.copyOnSelect = model[index].value
+                }
+            }
+
+            Forms.FormEntry {
+                title: KI18n.i18nc("@label:listbox", "Open links:")
+                contentItem: Controls.ComboBox {
+                    objectName: "presetRequireCtrlForLinks"
+                    Layout.fillWidth: true
+                    textRole: "label"
+                    valueRole: "value"
+                    model: [
+                        { label: KI18n.i18nc("@item", "Application setting"), value: -1 },
+                        { label: KI18n.i18nc("@item", "Require Ctrl-click"), value: 1 },
+                        { label: KI18n.i18nc("@item", "Open on click"), value: 0 }
+                    ]
+                    currentIndex: Math.max(0, model.findIndex(entry => entry.value === root.editor.requireCtrlForLinks))
+                    onActivated: index => root.editor.requireCtrlForLinks = model[index].value
+                }
+            }
+
+            Forms.FormEntry {
                 title: KI18n.i18nc("@label:listbox", "Scrollback retention:")
                 contentItem: ColumnLayout {
                     Controls.ComboBox {
@@ -706,7 +863,7 @@ SettingsPage {
 
             Controls.Label {
                 Layout.fillWidth: true
-                text: KI18n.i18nc("@info", "Leave appearance, mouse reporting, application title and scrollback settings at their application defaults to inherit. Presets can separately allow or suppress application mouse tracking, wheel events, clicks and drags, and alternate scrolling. They can auto-enable alternate scrolling in full-screen apps, allow horizontal arrow keys, and disable edge autoscroll while selecting in the alternate screen. Output Watch per-pane settings take precedence for alternate scrolling. Scrollback can be disabled, unlimited, or capped at 100,000 lines. Font sizes are 6–48 pt, or 0 to follow the application. Missing fonts or color schemes use platform fallback.")
+                text: KI18n.i18nc("@info", "Leave appearance, mouse reporting, interaction, application title and scrollback settings at their application defaults to inherit. Presets can separately allow or suppress mouse tracking, wheel events, clicks and drags, and alternate scrolling. They can auto-enable alternate scrolling in full-screen apps, allow horizontal arrow keys, disable edge autoscroll while selecting in the alternate screen, and set scrollbar, bell, bold text, Sixel, paste, copy and link behavior. Output Watch per-pane settings take precedence where available. Privilege-boundary panes always require multiline paste confirmation. Scrollback can be disabled, unlimited, or capped at 100,000 lines. Font sizes are 6–48 pt, or 0 to follow the application. Missing fonts or color schemes use platform fallback.")
                 wrapMode: Text.WordWrap
             }
 
@@ -1154,13 +1311,13 @@ SettingsPage {
                 }
                 Controls.CheckBox {
                     id: includeAppearance
-                    text: KI18n.i18nc("@option:check", "Include terminal appearance, mouse, scrolling, title and scrollback overrides")
+                    text: KI18n.i18nc("@option:check", "Include terminal appearance and interaction settings")
                     enabled: transferReview.review.valid && transferReview.review.hasAppearance
                     Accessible.description: !transferReview.review.valid
                         ? KI18n.i18nc("@info:accessibility", "The source preset could not be read.")
                         : !enabled
-                            ? KI18n.i18nc("@info:accessibility", "This preset follows the application appearance, mouse, scrolling, title and scrollback settings and has no overrides to include.")
-                            : KI18n.i18nc("@info:accessibility", "Review color, font, opacity, cursor, mouse, scrolling, title and scrollback settings before including them.")
+                            ? KI18n.i18nc("@info:accessibility", "This preset inherits all terminal appearance and interaction settings from the application.")
+                            : KI18n.i18nc("@info:accessibility", "Review color, font, cursor, mouse, scrolling, title, paste, copy, link and scrollback settings before including them.")
                 }
                 Controls.Label {
                     Layout.fillWidth: true
@@ -1211,7 +1368,25 @@ SettingsPage {
                                : KI18n.i18nc("@info", "Vertical alternate scrolling only"),
                            transferReview.review.disableAlternateScreenDragAutoscroll === 1 ? KI18n.i18nc("@info", "Alternate-screen drag autoscroll disabled")
                                : transferReview.review.disableAlternateScreenDragAutoscroll === 0 ? KI18n.i18nc("@info", "Alternate-screen drag autoscroll enabled")
-                               : KI18n.i18nc("@info", "Alternate-screen drag autoscroll inherited")].join(" · ")
+                               : KI18n.i18nc("@info", "Alternate-screen drag autoscroll inherited"),
+                           root.interactionPolicySummary(transferReview.review.showScrollbar,
+                               KI18n.i18nc("@info", "Scrollbar shown"), KI18n.i18nc("@info", "Scrollbar hidden")),
+                           root.interactionPolicySummary(transferReview.review.autoHideScrollbar,
+                               KI18n.i18nc("@info", "Scrollbar auto-hides"), KI18n.i18nc("@info", "Scrollbar stays visible")),
+                           root.interactionPolicySummary(transferReview.review.visualBell,
+                               KI18n.i18nc("@info", "Visual bell on"), KI18n.i18nc("@info", "Visual bell off")),
+                           root.interactionPolicySummary(transferReview.review.boldFont,
+                               KI18n.i18nc("@info", "Bold font on"), KI18n.i18nc("@info", "Bold font off")),
+                           root.interactionPolicySummary(transferReview.review.boldBrightColors,
+                               KI18n.i18nc("@info", "Bright colors for bold text"), KI18n.i18nc("@info", "Normal colors for bold text")),
+                           root.interactionPolicySummary(transferReview.review.sixelScrollsRight,
+                               KI18n.i18nc("@info", "Sixel advances cursor"), KI18n.i18nc("@info", "Sixel keeps cursor")),
+                           root.interactionPolicySummary(transferReview.review.confirmMultilinePaste,
+                               KI18n.i18nc("@info", "Multiline paste confirmation on"), KI18n.i18nc("@info", "Multiline paste confirmation off")),
+                           root.interactionPolicySummary(transferReview.review.copyOnSelect,
+                               KI18n.i18nc("@info", "Copy on selection on"), KI18n.i18nc("@info", "Copy on selection off")),
+                           root.interactionPolicySummary(transferReview.review.requireCtrlForLinks,
+                               KI18n.i18nc("@info", "Ctrl required for links"), KI18n.i18nc("@info", "Links open on click"))].join(" · ")
                     textFormat: Text.PlainText
                     wrapMode: Text.WrapAnywhere
                 }

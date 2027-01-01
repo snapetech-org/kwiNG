@@ -16,7 +16,10 @@ TerminalComponents.Terminal {
     readonly property alias terminal: root.view
     function profileSetting(name, fallback) {
         const overrides = applicationSession?.outputWatchProfileSettings ?? ({})
-        return overrides[name] === undefined ? fallback : overrides[name]
+        if (overrides[name] !== undefined)
+            return overrides[name]
+        const preset = applicationSession?.presetProfileSettings ?? ({})
+        return preset[name] === undefined ? fallback : preset[name]
     }
 
     session: applicationSession

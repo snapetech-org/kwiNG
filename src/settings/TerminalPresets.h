@@ -21,6 +21,20 @@ namespace Kwi
 {
 class TerminalSettings;
 
+struct TerminalPresetInteraction {
+    int showScrollbar{-1};
+    int autoHideScrollbar{-1};
+    int visualBell{-1};
+    int boldFont{-1};
+    int boldBrightColors{-1};
+    int sixelScrollsRight{-1};
+    int confirmMultilinePaste{-1};
+    int copyOnSelect{-1};
+    int requireCtrlForLinks{-1};
+
+    friend bool operator==(const TerminalPresetInteraction &, const TerminalPresetInteraction &) = default;
+};
+
 struct TerminalPreset {
     QString id{};
     QString name{};
@@ -46,6 +60,7 @@ struct TerminalPreset {
     int automaticAlternateScroll{-1};
     int restrictAlternateScrollToVertical{-1};
     int disableAlternateScreenDragAutoscroll{-1};
+    TerminalPresetInteraction interaction{};
 };
 
 class TerminalPresets : public QObject
@@ -78,14 +93,16 @@ public:
                     int cursorBlinking = -1, int scrollbackLines = -2, int applicationTitleChanges = -1, int titleReporting = -1,
                     int mouseReporting = -1, int mouseWheelReporting = -1, int mouseClickReporting = -1,
                     int mouseAlternateScreenOnly = -1, int alternateScroll = -1, int automaticAlternateScroll = -1,
-                    int restrictAlternateScrollToVertical = -1, int disableAlternateScreenDragAutoscroll = -1);
+                    int restrictAlternateScrollToVertical = -1, int disableAlternateScreenDragAutoscroll = -1,
+                    TerminalPresetInteraction interaction = {});
     bool updatePreset(const QString &name, const QString &newName, const LaunchSettings &launch, const QString &colorScheme = {},
                       const QString &fontFamily = {}, qreal fontPointSize = 0, qreal backgroundOpacity = -1,
                       const QString &lightColorScheme = {}, const QString &darkColorScheme = {}, const QString &cursorStyle = {},
                       int cursorBlinking = -1, int scrollbackLines = -2, int applicationTitleChanges = -1, int titleReporting = -1,
                       int mouseReporting = -1, int mouseWheelReporting = -1, int mouseClickReporting = -1,
                       int mouseAlternateScreenOnly = -1, int alternateScroll = -1, int automaticAlternateScroll = -1,
-                      int restrictAlternateScrollToVertical = -1, int disableAlternateScreenDragAutoscroll = -1);
+                      int restrictAlternateScrollToVertical = -1, int disableAlternateScreenDragAutoscroll = -1,
+                      TerminalPresetInteraction interaction = {});
     bool removePreset(const QString &name);
     Q_INVOKABLE bool importPreset(const QUrl &url);
     [[nodiscard]] Q_INVOKABLE QVariantMap reviewPresetImport(const QUrl &url) const;

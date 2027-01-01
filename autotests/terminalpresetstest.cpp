@@ -29,6 +29,17 @@
 
 using namespace Kwi;
 
+namespace {
+void removeInteractionPolicies(QJsonObject &appearance)
+{
+    for (const auto &key : {QStringLiteral("showScrollbar"), QStringLiteral("autoHideScrollbar"), QStringLiteral("visualBell"),
+                            QStringLiteral("boldFont"), QStringLiteral("boldBrightColors"), QStringLiteral("sixelScrollsRight"),
+                            QStringLiteral("confirmMultilinePaste"), QStringLiteral("copyOnSelect"), QStringLiteral("requireCtrlForLinks")}) {
+        appearance.remove(key);
+    }
+}
+}
+
 class TerminalPresetsTest : public QObject
 {
     Q_OBJECT
@@ -47,6 +58,7 @@ private Q_SLOTS:
     void presetApplicationTitlePolicy();
     void presetMouseReportingPolicy();
     void presetAlternateScrollPolicy();
+    void presetTerminalInteractionPolicies();
 };
 
 void TerminalPresetsTest::init()
@@ -242,7 +254,7 @@ void TerminalPresetsTest::presetCursorAppearance()
 
     const QByteArray portable = reopened.portablePreset(QStringLiteral("Cursor profile"), true, true, true, true);
     const auto document = QJsonDocument::fromJson(portable).object();
-    QCOMPARE(document.value(QStringLiteral("version")).toInt(), 10);
+    QCOMPARE(document.value(QStringLiteral("version")).toInt(), 11);
     const auto review = reopened.reviewPortablePreset(portable);
     QVERIFY(review.value(QStringLiteral("valid")).toBool());
     QCOMPARE(review.value(QStringLiteral("cursorStyle")).toString(), QStringLiteral("underline"));
@@ -272,6 +284,7 @@ void TerminalPresetsTest::presetCursorAppearance()
     legacyAppearance.remove(QStringLiteral("automaticAlternateScroll"));
     legacyAppearance.remove(QStringLiteral("restrictAlternateScrollToVertical"));
     legacyAppearance.remove(QStringLiteral("disableAlternateScreenDragAutoscroll"));
+    removeInteractionPolicies(legacyAppearance);
     legacy.insert(QStringLiteral("appearance"), legacyAppearance);
     const auto legacyBytes = QJsonDocument(legacy).toJson(QJsonDocument::Compact);
     const auto legacyReview = reopened.reviewPortablePreset(legacyBytes);
@@ -316,7 +329,7 @@ void TerminalPresetsTest::presetScrollbackRetention()
     QVERIFY(saved);
     QCOMPARE(saved->scrollbackLines, 42000);
     const KConfig config{saved->path, KConfig::SimpleConfig};
-    QCOMPARE(KConfigGroup(&config, QStringLiteral("General")).readEntry("Version", 0), 10);
+    QCOMPARE(KConfigGroup(&config, QStringLiteral("General")).readEntry("Version", 0), 11);
     QCOMPARE(KConfigGroup(&config, QStringLiteral("Appearance")).readEntry("ScrollbackLines", -2), 42000);
 
     const QString legacyPath = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation)
@@ -336,7 +349,7 @@ void TerminalPresetsTest::presetScrollbackRetention()
     QCOMPARE(reopened.preset(QStringLiteral("Long build"))->scrollbackLines, 42000);
     const QByteArray portable = reopened.portablePreset(QStringLiteral("Long build"), true, true, true, true);
     const auto document = QJsonDocument::fromJson(portable).object();
-    QCOMPARE(document.value(QStringLiteral("version")).toInt(), 10);
+    QCOMPARE(document.value(QStringLiteral("version")).toInt(), 11);
     const auto review = reopened.reviewPortablePreset(portable);
     QVERIFY(review.value(QStringLiteral("valid")).toBool());
     QCOMPARE(review.value(QStringLiteral("scrollbackLines")).toInt(), 42000);
@@ -366,6 +379,7 @@ void TerminalPresetsTest::presetScrollbackRetention()
     legacyAppearance.remove(QStringLiteral("automaticAlternateScroll"));
     legacyAppearance.remove(QStringLiteral("restrictAlternateScrollToVertical"));
     legacyAppearance.remove(QStringLiteral("disableAlternateScreenDragAutoscroll"));
+    removeInteractionPolicies(legacyAppearance);
     legacy.insert(QStringLiteral("appearance"), legacyAppearance);
     const auto legacyBytes = QJsonDocument(legacy).toJson(QJsonDocument::Compact);
     const auto legacyReview = reopened.reviewPortablePreset(legacyBytes);
@@ -401,7 +415,7 @@ void TerminalPresetsTest::presetApplicationTitlePolicy()
     QCOMPARE(saved->applicationTitleChanges, 0);
     QCOMPARE(saved->titleReporting, 1);
     const KConfig local{saved->path, KConfig::SimpleConfig};
-    QCOMPARE(KConfigGroup(&local, QStringLiteral("General")).readEntry("Version", 0), 10);
+    QCOMPARE(KConfigGroup(&local, QStringLiteral("General")).readEntry("Version", 0), 11);
     QCOMPARE(KConfigGroup(&local, QStringLiteral("Appearance")).readEntry("ApplicationTitleChanges", -1), 0);
     QCOMPARE(KConfigGroup(&local, QStringLiteral("Appearance")).readEntry("TitleReporting", -1), 1);
 
@@ -422,7 +436,7 @@ void TerminalPresetsTest::presetApplicationTitlePolicy()
     TerminalPresets reopened{&reopenedSettings};
     const QByteArray portable = reopened.portablePreset(QStringLiteral("Quiet title"), true, true, true, true);
     const auto document = QJsonDocument::fromJson(portable).object();
-    QCOMPARE(document.value(QStringLiteral("version")).toInt(), 10);
+    QCOMPARE(document.value(QStringLiteral("version")).toInt(), 11);
     const auto review = reopened.reviewPortablePreset(portable);
     QVERIFY(review.value(QStringLiteral("valid")).toBool());
     QCOMPARE(review.value(QStringLiteral("applicationTitleChanges")).toInt(), 0);
@@ -449,6 +463,7 @@ void TerminalPresetsTest::presetApplicationTitlePolicy()
     legacyAppearance.remove(QStringLiteral("automaticAlternateScroll"));
     legacyAppearance.remove(QStringLiteral("restrictAlternateScrollToVertical"));
     legacyAppearance.remove(QStringLiteral("disableAlternateScreenDragAutoscroll"));
+    removeInteractionPolicies(legacyAppearance);
     legacy.insert(QStringLiteral("appearance"), legacyAppearance);
     const auto legacyReview = reopened.reviewPortablePreset(QJsonDocument(legacy).toJson(QJsonDocument::Compact));
     QVERIFY(legacyReview.value(QStringLiteral("valid")).toBool());
@@ -467,6 +482,7 @@ void TerminalPresetsTest::presetApplicationTitlePolicy()
     legacyV7Appearance.remove(QStringLiteral("automaticAlternateScroll"));
     legacyV7Appearance.remove(QStringLiteral("restrictAlternateScrollToVertical"));
     legacyV7Appearance.remove(QStringLiteral("disableAlternateScreenDragAutoscroll"));
+    removeInteractionPolicies(legacyV7Appearance);
     legacyV7.insert(QStringLiteral("appearance"), legacyV7Appearance);
     const auto legacyV7Review = reopened.reviewPortablePreset(QJsonDocument(legacyV7).toJson(QJsonDocument::Compact));
     QVERIFY(legacyV7Review.value(QStringLiteral("valid")).toBool());
@@ -474,7 +490,7 @@ void TerminalPresetsTest::presetApplicationTitlePolicy()
     QCOMPARE(legacyV7Review.value(QStringLiteral("titleReporting")).toInt(), -1);
     const auto legacyV7Merge = ProfileSync::merge(legacyV7, {legacyV7});
     QVERIFY(legacyV7Merge.ok);
-    QCOMPARE(legacyV7Merge.document.value(QStringLiteral("version")).toInt(), 10);
+    QCOMPARE(legacyV7Merge.document.value(QStringLiteral("version")).toInt(), 11);
     QCOMPARE(legacyV7Merge.document.value(QStringLiteral("appearance")).toObject().value(QStringLiteral("titleReporting")).toInt(), -1);
 
     auto invalid = document;
@@ -546,7 +562,7 @@ void TerminalPresetsTest::presetMouseReportingPolicy()
     QCOMPARE(saved->restrictAlternateScrollToVertical, 0);
     QCOMPARE(saved->disableAlternateScreenDragAutoscroll, 1);
     const KConfig local{saved->path, KConfig::SimpleConfig};
-    QCOMPARE(KConfigGroup(&local, QStringLiteral("General")).readEntry("Version", 0), 10);
+    QCOMPARE(KConfigGroup(&local, QStringLiteral("General")).readEntry("Version", 0), 11);
     const auto appearance = KConfigGroup(&local, QStringLiteral("Appearance"));
     QCOMPARE(appearance.readEntry("MouseReporting", -1), 0);
     QCOMPARE(appearance.readEntry("MouseWheelReporting", -1), 1);
@@ -561,7 +577,7 @@ void TerminalPresetsTest::presetMouseReportingPolicy()
     TerminalPresets reopened{&reopenedSettings};
     const QByteArray portable = reopened.portablePreset(QStringLiteral("Mouse profile"), true, true, true, true);
     const auto document = QJsonDocument::fromJson(portable).object();
-    QCOMPARE(document.value(QStringLiteral("version")).toInt(), 10);
+    QCOMPARE(document.value(QStringLiteral("version")).toInt(), 11);
     const auto review = reopened.reviewPortablePreset(portable);
     QVERIFY(review.value(QStringLiteral("valid")).toBool());
     QCOMPARE(review.value(QStringLiteral("mouseReporting")).toInt(), 0);
@@ -608,6 +624,7 @@ void TerminalPresetsTest::presetMouseReportingPolicy()
     legacyAppearance.remove(QStringLiteral("automaticAlternateScroll"));
     legacyAppearance.remove(QStringLiteral("restrictAlternateScrollToVertical"));
     legacyAppearance.remove(QStringLiteral("disableAlternateScreenDragAutoscroll"));
+    removeInteractionPolicies(legacyAppearance);
     legacyV8.insert(QStringLiteral("appearance"), legacyAppearance);
     const auto legacyReview = reopened.reviewPortablePreset(QJsonDocument(legacyV8).toJson(QJsonDocument::Compact));
     QVERIFY(legacyReview.value(QStringLiteral("valid")).toBool());
@@ -617,7 +634,7 @@ void TerminalPresetsTest::presetMouseReportingPolicy()
     QCOMPARE(legacyReview.value(QStringLiteral("mouseAlternateScreenOnly")).toInt(), -1);
     const auto legacyMerge = ProfileSync::merge(legacyV8, {legacyV8});
     QVERIFY(legacyMerge.ok);
-    QCOMPARE(legacyMerge.document.value(QStringLiteral("version")).toInt(), 10);
+    QCOMPARE(legacyMerge.document.value(QStringLiteral("version")).toInt(), 11);
 
     auto wheelChange = document;
     auto wheelAppearance = wheelChange.value(QStringLiteral("appearance")).toObject();
@@ -691,10 +708,146 @@ void TerminalPresetsTest::presetAlternateScrollPolicy()
     legacyAppearance.remove(QStringLiteral("automaticAlternateScroll"));
     legacyAppearance.remove(QStringLiteral("restrictAlternateScrollToVertical"));
     legacyAppearance.remove(QStringLiteral("disableAlternateScreenDragAutoscroll"));
+    removeInteractionPolicies(legacyAppearance);
     legacy.insert(QStringLiteral("appearance"), legacyAppearance);
     const auto legacyReview = presets.reviewPortablePreset(QJsonDocument(legacy).toJson(QJsonDocument::Compact));
     QVERIFY(legacyReview.value(QStringLiteral("valid")).toBool());
     QCOMPARE(legacyReview.value(QStringLiteral("automaticAlternateScroll")).toInt(), -1);
+}
+
+void TerminalPresetsTest::presetTerminalInteractionPolicies()
+{
+    TerminalSettings settings;
+    TerminalPresets presets{&settings};
+    const LaunchSettings recipe{.command = {QStringLiteral("/bin/sh")}};
+    const TerminalPresetInteraction policies{1, 0, 1, 0, 1, 0, 1, 0, 1};
+    QVERIFY(!presets.savePreset(QStringLiteral("Invalid interaction"), recipe, true, {}, {}, 0, -1, {}, {}, {}, -1, -2,
+                                -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
+                                TerminalPresetInteraction{2, -1, -1, -1, -1, -1, -1, -1, -1}));
+    const QString name = QStringLiteral("Interaction profile");
+    QVERIFY(presets.savePreset(name, recipe, true, {}, {}, 0, -1, {}, {}, {}, -1, -2,
+                               -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, policies));
+    const auto saved = presets.preset(name);
+    QVERIFY(saved);
+    QCOMPARE(saved->interaction.showScrollbar, 1);
+    QCOMPARE(saved->interaction.autoHideScrollbar, 0);
+    QCOMPARE(saved->interaction.visualBell, 1);
+    QCOMPARE(saved->interaction.boldFont, 0);
+    QCOMPARE(saved->interaction.boldBrightColors, 1);
+    QCOMPARE(saved->interaction.sixelScrollsRight, 0);
+    QCOMPARE(saved->interaction.confirmMultilinePaste, 1);
+    QCOMPARE(saved->interaction.copyOnSelect, 0);
+    QCOMPARE(saved->interaction.requireCtrlForLinks, 1);
+    const KConfig local{saved->path, KConfig::SimpleConfig};
+    QCOMPARE(KConfigGroup(&local, QStringLiteral("General")).readEntry("Version", 0), 11);
+    const KConfigGroup appearance{&local, QStringLiteral("Appearance")};
+    QCOMPARE(appearance.readEntry("ShowScrollbar", -1), 1);
+    QCOMPARE(appearance.readEntry("AutoHideScrollbar", -1), 0);
+    QCOMPARE(appearance.readEntry("VisualBell", -1), 1);
+    QCOMPARE(appearance.readEntry("BoldFont", -1), 0);
+    QCOMPARE(appearance.readEntry("BoldBrightColors", -1), 1);
+    QCOMPARE(appearance.readEntry("SixelScrollsRight", -1), 0);
+    QCOMPARE(appearance.readEntry("ConfirmMultilinePaste", -1), 1);
+    QCOMPARE(appearance.readEntry("CopyOnSelect", -1), 0);
+    QCOMPARE(appearance.readEntry("RequireCtrlForLinks", -1), 1);
+
+    TerminalSettings reopenedSettings;
+    TerminalPresets reopened{&reopenedSettings};
+    const auto persisted = reopened.preset(name);
+    QVERIFY(persisted);
+    QCOMPARE(persisted->interaction.showScrollbar, 1);
+    QCOMPARE(persisted->interaction.autoHideScrollbar, 0);
+    QCOMPARE(persisted->interaction.visualBell, 1);
+    QCOMPARE(persisted->interaction.boldFont, 0);
+    QCOMPARE(persisted->interaction.boldBrightColors, 1);
+    QCOMPARE(persisted->interaction.sixelScrollsRight, 0);
+    QCOMPARE(persisted->interaction.confirmMultilinePaste, 1);
+    QCOMPARE(persisted->interaction.copyOnSelect, 0);
+    QCOMPARE(persisted->interaction.requireCtrlForLinks, 1);
+
+    const auto document = QJsonDocument::fromJson(reopened.portablePreset(name, true, true, true, true)).object();
+    QCOMPARE(document.value(QStringLiteral("version")).toInt(), 11);
+    const auto jsonAppearance = document.value(QStringLiteral("appearance")).toObject();
+    QCOMPARE(jsonAppearance.size(), 28);
+    QCOMPARE(jsonAppearance.value(QStringLiteral("showScrollbar")).toInt(), 1);
+    QCOMPARE(jsonAppearance.value(QStringLiteral("autoHideScrollbar")).toInt(), 0);
+    QCOMPARE(jsonAppearance.value(QStringLiteral("visualBell")).toInt(), 1);
+    QCOMPARE(jsonAppearance.value(QStringLiteral("boldFont")).toInt(), 0);
+    QCOMPARE(jsonAppearance.value(QStringLiteral("boldBrightColors")).toInt(), 1);
+    QCOMPARE(jsonAppearance.value(QStringLiteral("sixelScrollsRight")).toInt(), 0);
+    QCOMPARE(jsonAppearance.value(QStringLiteral("confirmMultilinePaste")).toInt(), 1);
+    QCOMPARE(jsonAppearance.value(QStringLiteral("copyOnSelect")).toInt(), 0);
+    QCOMPARE(jsonAppearance.value(QStringLiteral("requireCtrlForLinks")).toInt(), 1);
+    const auto review = reopened.reviewPortablePreset(QJsonDocument(document).toJson(QJsonDocument::Compact));
+    QVERIFY(review.value(QStringLiteral("valid")).toBool());
+    QVERIFY(reopened.importPortablePreset(QJsonDocument(document).toJson(QJsonDocument::Compact),
+                                          review.value(QStringLiteral("revision")).toString(),
+                                          QStringLiteral("Imported interaction"), true, true, true, true));
+    const auto imported = reopened.preset(QStringLiteral("Imported interaction"));
+    QVERIFY(imported);
+    QCOMPARE(imported->interaction.showScrollbar, 1);
+    QCOMPARE(imported->interaction.autoHideScrollbar, 0);
+    QCOMPARE(imported->interaction.visualBell, 1);
+    QCOMPARE(imported->interaction.boldFont, 0);
+    QCOMPARE(imported->interaction.boldBrightColors, 1);
+    QCOMPARE(imported->interaction.sixelScrollsRight, 0);
+    QCOMPARE(imported->interaction.confirmMultilinePaste, 1);
+    QCOMPARE(imported->interaction.copyOnSelect, 0);
+    QCOMPARE(imported->interaction.requireCtrlForLinks, 1);
+    QVERIFY(reopened.importPortablePreset(QJsonDocument(document).toJson(QJsonDocument::Compact),
+                                          review.value(QStringLiteral("revision")).toString(),
+                                          QStringLiteral("Inherited interaction"), true, true, true, false));
+    const auto inherited = reopened.preset(QStringLiteral("Inherited interaction"));
+    QVERIFY(inherited);
+    QCOMPARE(inherited->interaction.showScrollbar, -1);
+    QCOMPARE(inherited->interaction.autoHideScrollbar, -1);
+    QCOMPARE(inherited->interaction.visualBell, -1);
+    QCOMPARE(inherited->interaction.boldFont, -1);
+    QCOMPARE(inherited->interaction.boldBrightColors, -1);
+    QCOMPARE(inherited->interaction.sixelScrollsRight, -1);
+    QCOMPARE(inherited->interaction.confirmMultilinePaste, -1);
+    QCOMPARE(inherited->interaction.copyOnSelect, -1);
+    QCOMPARE(inherited->interaction.requireCtrlForLinks, -1);
+
+    auto legacyV10 = document;
+    legacyV10.insert(QStringLiteral("version"), 10);
+    auto legacyAppearance = legacyV10.value(QStringLiteral("appearance")).toObject();
+    removeInteractionPolicies(legacyAppearance);
+    legacyV10.insert(QStringLiteral("appearance"), legacyAppearance);
+    const auto legacyBytes = QJsonDocument(legacyV10).toJson(QJsonDocument::Compact);
+    const auto legacyReview = reopened.reviewPortablePreset(legacyBytes);
+    QVERIFY(legacyReview.value(QStringLiteral("valid")).toBool());
+    QCOMPARE(legacyReview.value(QStringLiteral("showScrollbar")).toInt(), -1);
+    QCOMPARE(legacyReview.value(QStringLiteral("requireCtrlForLinks")).toInt(), -1);
+    const auto legacyMerge = ProfileSync::merge(legacyV10, {legacyV10});
+    QVERIFY(legacyMerge.ok);
+    QCOMPARE(legacyMerge.document.value(QStringLiteral("version")).toInt(), 11);
+
+    auto scrollbar = document;
+    auto scrollbarAppearance = scrollbar.value(QStringLiteral("appearance")).toObject();
+    scrollbarAppearance.insert(QStringLiteral("showScrollbar"), 0);
+    scrollbar.insert(QStringLiteral("appearance"), scrollbarAppearance);
+    auto copy = document;
+    auto copyAppearance = copy.value(QStringLiteral("appearance")).toObject();
+    copyAppearance.insert(QStringLiteral("copyOnSelect"), 1);
+    copy.insert(QStringLiteral("appearance"), copyAppearance);
+    const auto merged = ProfileSync::merge(document, {scrollbar, copy});
+    QVERIFY(merged.ok);
+    const auto mergedAppearance = merged.document.value(QStringLiteral("appearance")).toObject();
+    QCOMPARE(mergedAppearance.value(QStringLiteral("showScrollbar")).toInt(), 0);
+    QCOMPARE(mergedAppearance.value(QStringLiteral("copyOnSelect")).toInt(), 1);
+
+    for (const auto &key : {QStringLiteral("showScrollbar"), QStringLiteral("autoHideScrollbar"), QStringLiteral("visualBell"),
+                            QStringLiteral("boldFont"), QStringLiteral("boldBrightColors"), QStringLiteral("sixelScrollsRight"),
+                            QStringLiteral("confirmMultilinePaste"), QStringLiteral("copyOnSelect"), QStringLiteral("requireCtrlForLinks")}) {
+        auto invalid = document;
+        auto invalidAppearance = invalid.value(QStringLiteral("appearance")).toObject();
+        invalidAppearance.insert(key, 2);
+        invalid.insert(QStringLiteral("appearance"), invalidAppearance);
+        QVERIFY(!reopened.reviewPortablePreset(QJsonDocument(invalid).toJson(QJsonDocument::Compact))
+                     .value(QStringLiteral("valid")).toBool());
+        QVERIFY(!ProfileSync::merge(invalid, {invalid}).ok);
+    }
 }
 
 int main(int argc, char **argv)

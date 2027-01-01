@@ -70,7 +70,7 @@ bool validAppearance(const QString &colorScheme, const QString &fontFamily, qrea
                      int applicationTitleChanges = -1, int titleReporting = -1,
                      int mouseReporting = -1, int mouseWheelReporting = -1, int mouseClickReporting = -1, int mouseAlternateScreenOnly = -1,
                      int alternateScroll = -1, int automaticAlternateScroll = -1, int restrictAlternateScrollToVertical = -1,
-                     int disableAlternateScreenDragAutoscroll = -1)
+                     int disableAlternateScreenDragAutoscroll = -1, const TerminalPresetInteraction &interaction = {})
 {
     const auto hasUnsafeCharacter = [](const QString &value) {
         return std::any_of(value.cbegin(), value.cend(), [](QChar character) {
@@ -90,6 +90,15 @@ bool validAppearance(const QString &colorScheme, const QString &fontFamily, qrea
         || alternateScroll < -1 || alternateScroll > 1 || automaticAlternateScroll < -1 || automaticAlternateScroll > 1
         || restrictAlternateScrollToVertical < -1 || restrictAlternateScrollToVertical > 1
         || disableAlternateScreenDragAutoscroll < -1 || disableAlternateScreenDragAutoscroll > 1
+        || interaction.showScrollbar < -1 || interaction.showScrollbar > 1
+        || interaction.autoHideScrollbar < -1 || interaction.autoHideScrollbar > 1
+        || interaction.visualBell < -1 || interaction.visualBell > 1
+        || interaction.boldFont < -1 || interaction.boldFont > 1
+        || interaction.boldBrightColors < -1 || interaction.boldBrightColors > 1
+        || interaction.sixelScrollsRight < -1 || interaction.sixelScrollsRight > 1
+        || interaction.confirmMultilinePaste < -1 || interaction.confirmMultilinePaste > 1
+        || interaction.copyOnSelect < -1 || interaction.copyOnSelect > 1
+        || interaction.requireCtrlForLinks < -1 || interaction.requireCtrlForLinks > 1
         || !validPaletteReference(colorScheme) || !validPaletteReference(lightColorScheme) || !validPaletteReference(darkColorScheme)) {
         return false;
     }
@@ -111,7 +120,7 @@ std::optional<TerminalPreset> readPreset(const QString &path)
     const KConfigGroup general{&config, QStringLiteral("General")};
 
     const int version{general.readEntry("Version", 0)};
-    if (general.readEntry("Format", QString{}) != QLatin1String("KwiLaunchPreset") || (version < 1 || version > 10)) {
+    if (general.readEntry("Format", QString{}) != QLatin1String("KwiLaunchPreset") || (version < 1 || version > 11)) {
         return {};
     }
 
@@ -160,12 +169,23 @@ std::optional<TerminalPreset> readPreset(const QString &path)
             preset.restrictAlternateScrollToVertical = appearance.readEntry("RestrictAlternateScrollToVertical", -1);
             preset.disableAlternateScreenDragAutoscroll = appearance.readEntry("DisableAlternateScreenDragAutoscroll", -1);
         }
+        if (version >= 11) {
+            preset.interaction.showScrollbar = appearance.readEntry("ShowScrollbar", -1);
+            preset.interaction.autoHideScrollbar = appearance.readEntry("AutoHideScrollbar", -1);
+            preset.interaction.visualBell = appearance.readEntry("VisualBell", -1);
+            preset.interaction.boldFont = appearance.readEntry("BoldFont", -1);
+            preset.interaction.boldBrightColors = appearance.readEntry("BoldBrightColors", -1);
+            preset.interaction.sixelScrollsRight = appearance.readEntry("SixelScrollsRight", -1);
+            preset.interaction.confirmMultilinePaste = appearance.readEntry("ConfirmMultilinePaste", -1);
+            preset.interaction.copyOnSelect = appearance.readEntry("CopyOnSelect", -1);
+            preset.interaction.requireCtrlForLinks = appearance.readEntry("RequireCtrlForLinks", -1);
+        }
         if (!validAppearance(preset.colorScheme, preset.fontFamily, preset.fontPointSize, preset.backgroundOpacity,
                              preset.lightColorScheme, preset.darkColorScheme, preset.cursorStyle, preset.cursorBlinking,
                              preset.scrollbackLines, preset.applicationTitleChanges, preset.titleReporting, preset.mouseReporting,
                              preset.mouseWheelReporting, preset.mouseClickReporting, preset.mouseAlternateScreenOnly,
                              preset.alternateScroll, preset.automaticAlternateScroll, preset.restrictAlternateScrollToVertical,
-                             preset.disableAlternateScreenDragAutoscroll)) return {};
+                             preset.disableAlternateScreenDragAutoscroll, preset.interaction)) return {};
     }
     const QString mode{launch.readEntry("DirectoryMode", QStringLiteral("Current"))};
 
@@ -189,14 +209,14 @@ bool writePreset(const QString &path, const QString &name, const LaunchSettings 
                  int applicationTitleChanges = -1, int titleReporting = -1,
                  int mouseReporting = -1, int mouseWheelReporting = -1, int mouseClickReporting = -1, int mouseAlternateScreenOnly = -1,
                  int alternateScroll = -1, int automaticAlternateScroll = -1, int restrictAlternateScrollToVertical = -1,
-                 int disableAlternateScreenDragAutoscroll = -1)
+                 int disableAlternateScreenDragAutoscroll = -1, const TerminalPresetInteraction &interaction = {})
 {
     if (QFileInfo(path).isSymLink() || (QFileInfo::exists(path) && !QFileInfo(path).isFile())
         || !validAppearance(colorScheme, fontFamily, fontPointSize, backgroundOpacity, lightColorScheme, darkColorScheme,
                             cursorStyle, cursorBlinking, scrollbackLines, applicationTitleChanges, titleReporting,
                             mouseReporting, mouseWheelReporting, mouseClickReporting, mouseAlternateScreenOnly,
                             alternateScroll, automaticAlternateScroll, restrictAlternateScrollToVertical,
-                            disableAlternateScreenDragAutoscroll)) return false;
+                            disableAlternateScreenDragAutoscroll, interaction)) return false;
     QTemporaryFile scratch;
     if (!scratch.open() || !scratch.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner)) return false;
     const auto scratchPath = scratch.fileName();
@@ -204,7 +224,7 @@ bool writePreset(const QString &path, const QString &name, const LaunchSettings 
     KConfig config{scratchPath, KConfig::SimpleConfig};
     KConfigGroup general{&config, QStringLiteral("General")};
     general.writeEntry("Format", QStringLiteral("KwiLaunchPreset"));
-    general.writeEntry("Version", 10);
+    general.writeEntry("Version", 11);
     general.writeEntry("Name", name);
     KConfigGroup values{&config, QStringLiteral("Launch")};
     values.writeEntry("Command", launch.command);
@@ -236,6 +256,15 @@ bool writePreset(const QString &path, const QString &name, const LaunchSettings 
     appearance.writeEntry("AutomaticAlternateScroll", automaticAlternateScroll);
     appearance.writeEntry("RestrictAlternateScrollToVertical", restrictAlternateScrollToVertical);
     appearance.writeEntry("DisableAlternateScreenDragAutoscroll", disableAlternateScreenDragAutoscroll);
+    appearance.writeEntry("ShowScrollbar", interaction.showScrollbar);
+    appearance.writeEntry("AutoHideScrollbar", interaction.autoHideScrollbar);
+    appearance.writeEntry("VisualBell", interaction.visualBell);
+    appearance.writeEntry("BoldFont", interaction.boldFont);
+    appearance.writeEntry("BoldBrightColors", interaction.boldBrightColors);
+    appearance.writeEntry("SixelScrollsRight", interaction.sixelScrollsRight);
+    appearance.writeEntry("ConfirmMultilinePaste", interaction.confirmMultilinePaste);
+    appearance.writeEntry("CopyOnSelect", interaction.copyOnSelect);
+    appearance.writeEntry("RequireCtrlForLinks", interaction.requireCtrlForLinks);
 
     if (!syncConfig(config)) return false;
     QFile source(scratchPath);
@@ -284,6 +313,7 @@ struct Import {
     int automaticAlternateScroll{-1};
     int restrictAlternateScrollToVertical{-1};
     int disableAlternateScreenDragAutoscroll{-1};
+    TerminalPresetInteraction interaction{};
     int environmentCount{};
 };
 std::optional<Import> decodeImport(const QByteArray &bytes)
@@ -292,7 +322,7 @@ std::optional<Import> decodeImport(const QByteArray &bytes)
     const auto object = QJsonDocument::fromJson(bytes).object();
     if (object.value(QStringLiteral("format")).toString() == QLatin1String("kwiNG-launch-preset")) {
         const int version{object.value(QStringLiteral("version")).toInt()};
-        if (version < 1 || version > 10) return std::nullopt;
+        if (version < 1 || version > 11) return std::nullopt;
         Import result;
         result.name = object.value(QStringLiteral("name")).toString();
         const auto launch = object.value(QStringLiteral("launch")).toObject();
@@ -392,12 +422,31 @@ std::optional<Import> decodeImport(const QByteArray &bytes)
                     || !readPolicy(QStringLiteral("restrictAlternateScrollToVertical"), result.restrictAlternateScrollToVertical)
                     || !readPolicy(QStringLiteral("disableAlternateScreenDragAutoscroll"), result.disableAlternateScreenDragAutoscroll)) return std::nullopt;
             }
+            if (version >= 11) {
+                const auto readPolicy = [&appearance](const QString &key, int &target) {
+                    const auto value = appearance.value(key);
+                    const double number = value.toDouble();
+                    if (!value.isDouble() || !std::isfinite(number) || number < -1 || number > 1
+                        || std::floor(number) != number) return false;
+                    target = value.toInt();
+                    return true;
+                };
+                if (!readPolicy(QStringLiteral("showScrollbar"), result.interaction.showScrollbar)
+                    || !readPolicy(QStringLiteral("autoHideScrollbar"), result.interaction.autoHideScrollbar)
+                    || !readPolicy(QStringLiteral("visualBell"), result.interaction.visualBell)
+                    || !readPolicy(QStringLiteral("boldFont"), result.interaction.boldFont)
+                    || !readPolicy(QStringLiteral("boldBrightColors"), result.interaction.boldBrightColors)
+                    || !readPolicy(QStringLiteral("sixelScrollsRight"), result.interaction.sixelScrollsRight)
+                    || !readPolicy(QStringLiteral("confirmMultilinePaste"), result.interaction.confirmMultilinePaste)
+                    || !readPolicy(QStringLiteral("copyOnSelect"), result.interaction.copyOnSelect)
+                    || !readPolicy(QStringLiteral("requireCtrlForLinks"), result.interaction.requireCtrlForLinks)) return std::nullopt;
+            }
             if (!validAppearance(result.colorScheme, result.fontFamily, result.fontPointSize, result.backgroundOpacity,
                                  result.lightColorScheme, result.darkColorScheme, result.cursorStyle, result.cursorBlinking,
                                  result.scrollbackLines, result.applicationTitleChanges, result.titleReporting, result.mouseReporting,
                                  result.mouseWheelReporting, result.mouseClickReporting, result.mouseAlternateScreenOnly,
                                  result.alternateScroll, result.automaticAlternateScroll, result.restrictAlternateScrollToVertical,
-                                 result.disableAlternateScreenDragAutoscroll)) return std::nullopt;
+                                 result.disableAlternateScreenDragAutoscroll, result.interaction)) return std::nullopt;
         }
         // Portable documents never accept environment data, even when an untrusted source includes it.
         result.environmentCount = launch.value(QStringLiteral("environment")).toArray().size();
@@ -424,6 +473,7 @@ std::optional<Import> decodeImport(const QByteArray &bytes)
                   preset->automaticAlternateScroll,
                   preset->restrictAlternateScrollToVertical,
                   preset->disableAlternateScreenDragAutoscroll,
+                  preset->interaction,
                   static_cast<int>(preset->launch.environment.size())};
     result.launch.environment.clear();
     return result;
@@ -449,7 +499,7 @@ QVariantMap summary(const QString &name, const LaunchSettings &launch, int ignor
                     int applicationTitleChanges = -1, int titleReporting = -1,
                     int mouseReporting = -1, int mouseWheelReporting = -1, int mouseClickReporting = -1, int mouseAlternateScreenOnly = -1,
                     int alternateScroll = -1, int automaticAlternateScroll = -1, int restrictAlternateScrollToVertical = -1,
-                    int disableAlternateScreenDragAutoscroll = -1)
+                    int disableAlternateScreenDragAutoscroll = -1, const TerminalPresetInteraction &interaction = {})
 {
     // Arguments are separate rows in a plain-text preview; no shell quoting is inferred.
     return {{QStringLiteral("valid"), true}, {QStringLiteral("name"), name}, {QStringLiteral("command"), launch.command},
@@ -466,12 +516,20 @@ QVariantMap summary(const QString &name, const LaunchSettings &launch, int ignor
         {QStringLiteral("alternateScroll"), alternateScroll}, {QStringLiteral("automaticAlternateScroll"), automaticAlternateScroll},
         {QStringLiteral("restrictAlternateScrollToVertical"), restrictAlternateScrollToVertical},
         {QStringLiteral("disableAlternateScreenDragAutoscroll"), disableAlternateScreenDragAutoscroll},
+        {QStringLiteral("showScrollbar"), interaction.showScrollbar}, {QStringLiteral("autoHideScrollbar"), interaction.autoHideScrollbar},
+        {QStringLiteral("visualBell"), interaction.visualBell}, {QStringLiteral("boldFont"), interaction.boldFont},
+        {QStringLiteral("boldBrightColors"), interaction.boldBrightColors}, {QStringLiteral("sixelScrollsRight"), interaction.sixelScrollsRight},
+        {QStringLiteral("confirmMultilinePaste"), interaction.confirmMultilinePaste}, {QStringLiteral("copyOnSelect"), interaction.copyOnSelect},
+        {QStringLiteral("requireCtrlForLinks"), interaction.requireCtrlForLinks},
         {QStringLiteral("hasAppearance"), !colorScheme.isEmpty() || !fontFamily.isEmpty() || fontPointSize > 0 || backgroundOpacity >= 0
              || !lightColorScheme.isEmpty() || !darkColorScheme.isEmpty() || !cursorStyle.isEmpty() || cursorBlinking >= 0
              || scrollbackLines != -2 || applicationTitleChanges != -1 || titleReporting != -1 || mouseReporting != -1
              || mouseWheelReporting != -1 || mouseClickReporting != -1 || mouseAlternateScreenOnly != -1
              || alternateScroll != -1 || automaticAlternateScroll != -1 || restrictAlternateScrollToVertical != -1
-             || disableAlternateScreenDragAutoscroll != -1},
+             || disableAlternateScreenDragAutoscroll != -1 || interaction.showScrollbar != -1 || interaction.autoHideScrollbar != -1
+             || interaction.visualBell != -1 || interaction.boldFont != -1 || interaction.boldBrightColors != -1
+             || interaction.sixelScrollsRight != -1 || interaction.confirmMultilinePaste != -1
+             || interaction.copyOnSelect != -1 || interaction.requireCtrlForLinks != -1},
         {QStringLiteral("omittedEnvironment"), ignoredEnvironment}};
 }
 
@@ -495,6 +553,7 @@ struct AppearanceSettings {
     int automaticAlternateScroll{-1};
     int restrictAlternateScrollToVertical{-1};
     int disableAlternateScreenDragAutoscroll{-1};
+    TerminalPresetInteraction interaction{};
 };
 AppearanceSettings selectedAppearance(const TerminalPreset &source, bool include)
 {
@@ -503,7 +562,7 @@ AppearanceSettings selectedAppearance(const TerminalPreset &source, bool include
                                         source.scrollbackLines, source.applicationTitleChanges, source.titleReporting, source.mouseReporting,
                                         source.mouseWheelReporting, source.mouseClickReporting, source.mouseAlternateScreenOnly,
                                         source.alternateScroll, source.automaticAlternateScroll, source.restrictAlternateScrollToVertical,
-                                        source.disableAlternateScreenDragAutoscroll} : AppearanceSettings{};
+                                        source.disableAlternateScreenDragAutoscroll, source.interaction} : AppearanceSettings{};
 }
 QByteArray portable(const QString &name, const LaunchSettings &launch, const QString &colorScheme,
                     const QString &fontFamily, qreal fontPointSize, qreal backgroundOpacity,
@@ -512,7 +571,7 @@ QByteArray portable(const QString &name, const LaunchSettings &launch, const QSt
                     int applicationTitleChanges = -1, int titleReporting = -1,
                     int mouseReporting = -1, int mouseWheelReporting = -1, int mouseClickReporting = -1, int mouseAlternateScreenOnly = -1,
                     int alternateScroll = -1, int automaticAlternateScroll = -1, int restrictAlternateScrollToVertical = -1,
-                    int disableAlternateScreenDragAutoscroll = -1)
+                    int disableAlternateScreenDragAutoscroll = -1, const TerminalPresetInteraction &interaction = {})
 {
     const QJsonObject launchObject{{QStringLiteral("command"), QJsonArray::fromStringList(launch.command)},
             {QStringLiteral("directoryMode"), static_cast<int>(launch.directoryMode)}, {QStringLiteral("directory"), launch.directory},
@@ -533,7 +592,16 @@ QByteArray portable(const QString &name, const LaunchSettings &launch, const QSt
     appearanceObjectWithScrollback.insert(QStringLiteral("automaticAlternateScroll"), automaticAlternateScroll);
     appearanceObjectWithScrollback.insert(QStringLiteral("restrictAlternateScrollToVertical"), restrictAlternateScrollToVertical);
     appearanceObjectWithScrollback.insert(QStringLiteral("disableAlternateScreenDragAutoscroll"), disableAlternateScreenDragAutoscroll);
-    return QJsonDocument(QJsonObject{{QStringLiteral("format"), QStringLiteral("kwiNG-launch-preset")}, {QStringLiteral("version"), 10},
+    appearanceObjectWithScrollback.insert(QStringLiteral("showScrollbar"), interaction.showScrollbar);
+    appearanceObjectWithScrollback.insert(QStringLiteral("autoHideScrollbar"), interaction.autoHideScrollbar);
+    appearanceObjectWithScrollback.insert(QStringLiteral("visualBell"), interaction.visualBell);
+    appearanceObjectWithScrollback.insert(QStringLiteral("boldFont"), interaction.boldFont);
+    appearanceObjectWithScrollback.insert(QStringLiteral("boldBrightColors"), interaction.boldBrightColors);
+    appearanceObjectWithScrollback.insert(QStringLiteral("sixelScrollsRight"), interaction.sixelScrollsRight);
+    appearanceObjectWithScrollback.insert(QStringLiteral("confirmMultilinePaste"), interaction.confirmMultilinePaste);
+    appearanceObjectWithScrollback.insert(QStringLiteral("copyOnSelect"), interaction.copyOnSelect);
+    appearanceObjectWithScrollback.insert(QStringLiteral("requireCtrlForLinks"), interaction.requireCtrlForLinks);
+    return QJsonDocument(QJsonObject{{QStringLiteral("format"), QStringLiteral("kwiNG-launch-preset")}, {QStringLiteral("version"), 11},
                                      {QStringLiteral("name"), name}, {QStringLiteral("launch"), launchObject},
                                      {QStringLiteral("appearance"), appearanceObjectWithScrollback}})
         .toJson(QJsonDocument::Indented);
@@ -741,7 +809,8 @@ bool TerminalPresets::savePreset(const QString &name, const LaunchSettings &laun
                                  const QString &cursorStyle, int cursorBlinking, int scrollbackLines, int applicationTitleChanges,
                                  int titleReporting, int mouseReporting, int mouseWheelReporting, int mouseClickReporting,
                                  int mouseAlternateScreenOnly, int alternateScroll, int automaticAlternateScroll,
-                                 int restrictAlternateScrollToVertical, int disableAlternateScreenDragAutoscroll)
+                                 int restrictAlternateScrollToVertical, int disableAlternateScreenDragAutoscroll,
+                                 TerminalPresetInteraction interaction)
 {
     if (!validName(name) || name == builtinPresetName()) {
         // i18n: System Shell is the reserved storage identifier and must remain untranslated.
@@ -755,7 +824,7 @@ bool TerminalPresets::savePreset(const QString &name, const LaunchSettings &laun
                             cursorStyle, cursorBlinking, scrollbackLines, applicationTitleChanges, titleReporting,
                             mouseReporting, mouseWheelReporting, mouseClickReporting, mouseAlternateScreenOnly,
                             alternateScroll, automaticAlternateScroll, restrictAlternateScrollToVertical,
-                            disableAlternateScreenDragAutoscroll)) {
+                            disableAlternateScreenDragAutoscroll, interaction)) {
         if (error.isEmpty()) error = i18n("Choose valid terminal profile settings.");
         return setError(error);
     }
@@ -778,7 +847,7 @@ bool TerminalPresets::savePreset(const QString &name, const LaunchSettings &laun
                      cursorStyle, cursorBlinking, scrollbackLines, applicationTitleChanges, titleReporting,
                      mouseReporting, mouseWheelReporting, mouseClickReporting, mouseAlternateScreenOnly,
                      alternateScroll, automaticAlternateScroll, restrictAlternateScrollToVertical,
-                     disableAlternateScreenDragAutoscroll)) {
+                     disableAlternateScreenDragAutoscroll, interaction)) {
         return setError(i18n("The terminal preset could not be saved."));
     }
 
@@ -794,7 +863,8 @@ bool TerminalPresets::updatePreset(const QString &name, const QString &newName, 
                                    const QString &cursorStyle, int cursorBlinking, int scrollbackLines, int applicationTitleChanges,
                                    int titleReporting, int mouseReporting, int mouseWheelReporting, int mouseClickReporting,
                                    int mouseAlternateScreenOnly, int alternateScroll, int automaticAlternateScroll,
-                                   int restrictAlternateScrollToVertical, int disableAlternateScreenDragAutoscroll)
+                                   int restrictAlternateScrollToVertical, int disableAlternateScreenDragAutoscroll,
+                                   TerminalPresetInteraction interaction)
 {
     QLockFile lock(QDir(userDirectory()).filePath(QStringLiteral(".presets.lock")));
     if (!lock.tryLock(0)) return setError(i18n("Another preset change is in progress. Try again."));
@@ -812,7 +882,7 @@ bool TerminalPresets::updatePreset(const QString &name, const QString &newName, 
                             cursorStyle, cursorBlinking, scrollbackLines, applicationTitleChanges, titleReporting,
                             mouseReporting, mouseWheelReporting, mouseClickReporting, mouseAlternateScreenOnly,
                             alternateScroll, automaticAlternateScroll, restrictAlternateScrollToVertical,
-                            disableAlternateScreenDragAutoscroll)) {
+                            disableAlternateScreenDragAutoscroll, interaction)) {
         if (error.isEmpty()) error = i18n("Choose valid terminal profile settings.");
         return setError(error);
     }
@@ -821,7 +891,7 @@ bool TerminalPresets::updatePreset(const QString &name, const QString &newName, 
                      cursorStyle, cursorBlinking, scrollbackLines, applicationTitleChanges, titleReporting,
                      mouseReporting, mouseWheelReporting, mouseClickReporting, mouseAlternateScreenOnly,
                      alternateScroll, automaticAlternateScroll, restrictAlternateScrollToVertical,
-                     disableAlternateScreenDragAutoscroll)) {
+                     disableAlternateScreenDragAutoscroll, interaction)) {
         return setError(i18n("The terminal preset could not be saved."));
     }
 
@@ -868,7 +938,8 @@ QVariantMap TerminalPresets::reviewPresetImport(const QUrl &url) const
                           incoming->scrollbackLines, incoming->applicationTitleChanges, incoming->titleReporting,
                           incoming->mouseReporting, incoming->mouseWheelReporting, incoming->mouseClickReporting,
                           incoming->mouseAlternateScreenOnly, incoming->alternateScroll, incoming->automaticAlternateScroll,
-                          incoming->restrictAlternateScrollToVertical, incoming->disableAlternateScreenDragAutoscroll);
+                          incoming->restrictAlternateScrollToVertical, incoming->disableAlternateScreenDragAutoscroll,
+                          incoming->interaction);
     review.insert(QStringLiteral("revision"), hash(bytes));
     review.insert(QStringLiteral("conflict"), preset(incoming->name).has_value());
     return review;
@@ -892,14 +963,15 @@ bool TerminalPresets::importReviewedPreset(const QUrl &url, const QString &revis
                                     appearance ? imported->mouseAlternateScreenOnly : -1, appearance ? imported->alternateScroll : -1,
                                     appearance ? imported->automaticAlternateScroll : -1,
                                     appearance ? imported->restrictAlternateScrollToVertical : -1,
-                                    appearance ? imported->disableAlternateScreenDragAutoscroll : -1};
+                                    appearance ? imported->disableAlternateScreenDragAutoscroll : -1,
+                                    appearance ? imported->interaction : TerminalPresetInteraction{}};
     return savePreset(name, selectedLaunch(imported->launch, command, directory, container), false,
                       visual.colorScheme, visual.fontFamily, visual.fontPointSize, visual.backgroundOpacity,
                       visual.lightColorScheme, visual.darkColorScheme, visual.cursorStyle, visual.cursorBlinking, visual.scrollbackLines,
                       visual.applicationTitleChanges, visual.titleReporting, visual.mouseReporting, visual.mouseWheelReporting,
                       visual.mouseClickReporting, visual.mouseAlternateScreenOnly, visual.alternateScroll,
                       visual.automaticAlternateScroll, visual.restrictAlternateScrollToVertical,
-                      visual.disableAlternateScreenDragAutoscroll);
+                      visual.disableAlternateScreenDragAutoscroll, visual.interaction);
 }
 QVariantMap TerminalPresets::reviewPresetExport(const QString &name, bool command, bool directory, bool container, bool appearance) const
 {
@@ -912,7 +984,8 @@ QVariantMap TerminalPresets::reviewPresetExport(const QString &name, bool comman
                           visual.cursorStyle, visual.cursorBlinking, visual.scrollbackLines, visual.applicationTitleChanges,
                           visual.titleReporting, visual.mouseReporting, visual.mouseWheelReporting, visual.mouseClickReporting,
                           visual.mouseAlternateScreenOnly, visual.alternateScroll, visual.automaticAlternateScroll,
-                          visual.restrictAlternateScrollToVertical, visual.disableAlternateScreenDragAutoscroll);
+                          visual.restrictAlternateScrollToVertical, visual.disableAlternateScreenDragAutoscroll,
+                          visual.interaction);
     review.insert(QStringLiteral("revision"), hash(portable(name, launch, visual.colorScheme, visual.fontFamily, visual.fontPointSize,
                                                             visual.backgroundOpacity, visual.lightColorScheme, visual.darkColorScheme,
                                                             visual.cursorStyle, visual.cursorBlinking, visual.scrollbackLines,
@@ -920,7 +993,7 @@ QVariantMap TerminalPresets::reviewPresetExport(const QString &name, bool comman
                                                             visual.mouseWheelReporting, visual.mouseClickReporting,
                                                             visual.mouseAlternateScreenOnly, visual.alternateScroll,
                                                             visual.automaticAlternateScroll, visual.restrictAlternateScrollToVertical,
-                                                            visual.disableAlternateScreenDragAutoscroll)));
+                                                            visual.disableAlternateScreenDragAutoscroll, visual.interaction)));
     return review;
 }
 QByteArray TerminalPresets::portablePreset(const QString &name, bool command, bool directory, bool container, bool appearance) const
@@ -933,7 +1006,8 @@ QByteArray TerminalPresets::portablePreset(const QString &name, bool command, bo
                     visual.cursorStyle, visual.cursorBlinking, visual.scrollbackLines, visual.applicationTitleChanges,
                     visual.titleReporting, visual.mouseReporting, visual.mouseWheelReporting, visual.mouseClickReporting,
                     visual.mouseAlternateScreenOnly, visual.alternateScroll, visual.automaticAlternateScroll,
-                    visual.restrictAlternateScrollToVertical, visual.disableAlternateScreenDragAutoscroll);
+                    visual.restrictAlternateScrollToVertical, visual.disableAlternateScreenDragAutoscroll,
+                    visual.interaction);
 }
 QVariantMap TerminalPresets::reviewPortablePreset(const QByteArray &bytes) const
 {
@@ -949,7 +1023,8 @@ QVariantMap TerminalPresets::reviewPortablePreset(const QByteArray &bytes) const
                         incoming->scrollbackLines,incoming->applicationTitleChanges,incoming->titleReporting,
                         incoming->mouseReporting,incoming->mouseWheelReporting,incoming->mouseClickReporting,
                         incoming->mouseAlternateScreenOnly,incoming->alternateScroll,incoming->automaticAlternateScroll,
-                        incoming->restrictAlternateScrollToVertical,incoming->disableAlternateScreenDragAutoscroll);
+                        incoming->restrictAlternateScrollToVertical,incoming->disableAlternateScreenDragAutoscroll,
+                        incoming->interaction);
     review.insert(QStringLiteral("revision"),hash(bytes));
     review.insert(QStringLiteral("conflict"),preset(incoming->name).has_value());
     return review;
@@ -973,14 +1048,15 @@ bool TerminalPresets::importPortablePreset(const QByteArray &bytes, const QStrin
                                     appearance ? imported->mouseAlternateScreenOnly : -1, appearance ? imported->alternateScroll : -1,
                                     appearance ? imported->automaticAlternateScroll : -1,
                                     appearance ? imported->restrictAlternateScrollToVertical : -1,
-                                    appearance ? imported->disableAlternateScreenDragAutoscroll : -1};
+                                    appearance ? imported->disableAlternateScreenDragAutoscroll : -1,
+                                    appearance ? imported->interaction : TerminalPresetInteraction{}};
     return savePreset(name, selectedLaunch(imported->launch, command, directory, container), false,
                       visual.colorScheme, visual.fontFamily, visual.fontPointSize, visual.backgroundOpacity,
                       visual.lightColorScheme, visual.darkColorScheme, visual.cursorStyle, visual.cursorBlinking, visual.scrollbackLines,
                       visual.applicationTitleChanges, visual.titleReporting, visual.mouseReporting, visual.mouseWheelReporting,
                       visual.mouseClickReporting, visual.mouseAlternateScreenOnly, visual.alternateScroll,
                       visual.automaticAlternateScroll, visual.restrictAlternateScrollToVertical,
-                      visual.disableAlternateScreenDragAutoscroll);
+                      visual.disableAlternateScreenDragAutoscroll, visual.interaction);
 }
 
 bool TerminalPresets::applySyncedPreset(const QString &name,const QByteArray &expected,const QByteArray &incoming)
@@ -1002,13 +1078,14 @@ bool TerminalPresets::applySyncedPreset(const QString &name,const QByteArray &ex
                                                           decoded->mouseReporting,decoded->mouseWheelReporting,decoded->mouseClickReporting,
                                                           decoded->mouseAlternateScreenOnly,decoded->alternateScroll,
                                                           decoded->automaticAlternateScroll,decoded->restrictAlternateScrollToVertical,
-                                                          decoded->disableAlternateScreenDragAutoscroll)
+                                                          decoded->disableAlternateScreenDragAutoscroll,decoded->interaction)
         ||!writePreset(current->path,name,launch,decoded->colorScheme,decoded->fontFamily,decoded->fontPointSize,decoded->backgroundOpacity,
                        decoded->lightColorScheme,decoded->darkColorScheme,decoded->cursorStyle,decoded->cursorBlinking,
                        decoded->scrollbackLines,decoded->applicationTitleChanges,decoded->titleReporting,
                        decoded->mouseReporting,decoded->mouseWheelReporting,decoded->mouseClickReporting,
                        decoded->mouseAlternateScreenOnly,decoded->alternateScroll,decoded->automaticAlternateScroll,
-                       decoded->restrictAlternateScrollToVertical,decoded->disableAlternateScreenDragAutoscroll))return false;
+                       decoded->restrictAlternateScrollToVertical,decoded->disableAlternateScreenDragAutoscroll,
+                       decoded->interaction))return false;
     refresh();
     return true;
 }
@@ -1026,7 +1103,7 @@ bool TerminalPresets::exportPreset(const QString &name, const QUrl &url, const Q
                                 visual.scrollbackLines, visual.applicationTitleChanges, visual.titleReporting, visual.mouseReporting,
                                 visual.mouseWheelReporting, visual.mouseClickReporting, visual.mouseAlternateScreenOnly,
                                 visual.alternateScroll, visual.automaticAlternateScroll, visual.restrictAlternateScrollToVertical,
-                                visual.disableAlternateScreenDragAutoscroll);
+                                visual.disableAlternateScreenDragAutoscroll, visual.interaction);
     if (revision.isEmpty() || hash(bytes) != revision) return setError(i18n("The preset changed. Review the export again."));
     const QFileInfo info(url.toLocalFile());
     if (!url.isLocalFile() || !url.host().isEmpty() || !info.isAbsolute() || info.exists() || info.isSymLink()

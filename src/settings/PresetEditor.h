@@ -47,6 +47,15 @@ class PresetEditor final : public QObject
     Q_PROPERTY(int automaticAlternateScroll READ automaticAlternateScroll WRITE setAutomaticAlternateScroll NOTIFY changed)
     Q_PROPERTY(int restrictAlternateScrollToVertical READ restrictAlternateScrollToVertical WRITE setRestrictAlternateScrollToVertical NOTIFY changed)
     Q_PROPERTY(int disableAlternateScreenDragAutoscroll READ disableAlternateScreenDragAutoscroll WRITE setDisableAlternateScreenDragAutoscroll NOTIFY changed)
+    Q_PROPERTY(int showScrollbar READ showScrollbar WRITE setShowScrollbar NOTIFY changed)
+    Q_PROPERTY(int autoHideScrollbar READ autoHideScrollbar WRITE setAutoHideScrollbar NOTIFY changed)
+    Q_PROPERTY(int visualBell READ visualBell WRITE setVisualBell NOTIFY changed)
+    Q_PROPERTY(int boldFont READ boldFont WRITE setBoldFont NOTIFY changed)
+    Q_PROPERTY(int boldBrightColors READ boldBrightColors WRITE setBoldBrightColors NOTIFY changed)
+    Q_PROPERTY(int sixelScrollsRight READ sixelScrollsRight WRITE setSixelScrollsRight NOTIFY changed)
+    Q_PROPERTY(int confirmMultilinePaste READ confirmMultilinePaste WRITE setConfirmMultilinePaste NOTIFY changed)
+    Q_PROPERTY(int copyOnSelect READ copyOnSelect WRITE setCopyOnSelect NOTIFY changed)
+    Q_PROPERTY(int requireCtrlForLinks READ requireCtrlForLinks WRITE setRequireCtrlForLinks NOTIFY changed)
     Q_PROPERTY(QVariantList environmentEntries READ environmentEntries NOTIFY changed)
     Q_PROPERTY(bool canRemove READ canRemove NOTIFY changed)
     Q_PROPERTY(bool dirty READ isDirty NOTIFY changed)
@@ -81,6 +90,15 @@ public:
     [[nodiscard]] int automaticAlternateScroll() const;
     [[nodiscard]] int restrictAlternateScrollToVertical() const;
     [[nodiscard]] int disableAlternateScreenDragAutoscroll() const;
+    [[nodiscard]] int showScrollbar() const;
+    [[nodiscard]] int autoHideScrollbar() const;
+    [[nodiscard]] int visualBell() const;
+    [[nodiscard]] int boldFont() const;
+    [[nodiscard]] int boldBrightColors() const;
+    [[nodiscard]] int sixelScrollsRight() const;
+    [[nodiscard]] int confirmMultilinePaste() const;
+    [[nodiscard]] int copyOnSelect() const;
+    [[nodiscard]] int requireCtrlForLinks() const;
     [[nodiscard]] QVariantList environmentEntries() const;
     [[nodiscard]] bool canRemove() const;
     [[nodiscard]] bool isDirty() const;
@@ -108,6 +126,15 @@ public:
     void setAutomaticAlternateScroll(int value);
     void setRestrictAlternateScrollToVertical(int value);
     void setDisableAlternateScreenDragAutoscroll(int value);
+    void setShowScrollbar(int value);
+    void setAutoHideScrollbar(int value);
+    void setVisualBell(int value);
+    void setBoldFont(int value);
+    void setBoldBrightColors(int value);
+    void setSixelScrollsRight(int value);
+    void setConfirmMultilinePaste(int value);
+    void setCopyOnSelect(int value);
+    void setRequireCtrlForLinks(int value);
     void setCursorStyle(const QString &newCursorStyle);
     void setCursorBlinking(int newCursorBlinking);
     void setScrollbackLines(int newScrollbackLines);
@@ -132,6 +159,7 @@ private:
     [[nodiscard]] bool isBuiltin() const;
     [[nodiscard]] QString uniqueName(const QString &base) const;
     bool setError(const QString &error);
+    void setInteractionPolicy(int &field, int value);
     void loadValues(const QString &presetName);
 
     TerminalPresets *m_presets;
@@ -188,6 +216,24 @@ private:
     int m_savedRestrictAlternateScrollToVertical{-1};
     int m_disableAlternateScreenDragAutoscroll{-1};
     int m_savedDisableAlternateScreenDragAutoscroll{-1};
+    int m_showScrollbar{-1};
+    int m_savedShowScrollbar{-1};
+    int m_autoHideScrollbar{-1};
+    int m_savedAutoHideScrollbar{-1};
+    int m_visualBell{-1};
+    int m_savedVisualBell{-1};
+    int m_boldFont{-1};
+    int m_savedBoldFont{-1};
+    int m_boldBrightColors{-1};
+    int m_savedBoldBrightColors{-1};
+    int m_sixelScrollsRight{-1};
+    int m_savedSixelScrollsRight{-1};
+    int m_confirmMultilinePaste{-1};
+    int m_savedConfirmMultilinePaste{-1};
+    int m_copyOnSelect{-1};
+    int m_savedCopyOnSelect{-1};
+    int m_requireCtrlForLinks{-1};
+    int m_savedRequireCtrlForLinks{-1};
     QStringList m_environment{};
     QStringList m_savedEnvironment{};
 

@@ -156,6 +156,16 @@ int PresetEditor::disableAlternateScreenDragAutoscroll() const
     return m_disableAlternateScreenDragAutoscroll;
 }
 
+int PresetEditor::showScrollbar() const { return m_showScrollbar; }
+int PresetEditor::autoHideScrollbar() const { return m_autoHideScrollbar; }
+int PresetEditor::visualBell() const { return m_visualBell; }
+int PresetEditor::boldFont() const { return m_boldFont; }
+int PresetEditor::boldBrightColors() const { return m_boldBrightColors; }
+int PresetEditor::sixelScrollsRight() const { return m_sixelScrollsRight; }
+int PresetEditor::confirmMultilinePaste() const { return m_confirmMultilinePaste; }
+int PresetEditor::copyOnSelect() const { return m_copyOnSelect; }
+int PresetEditor::requireCtrlForLinks() const { return m_requireCtrlForLinks; }
+
 QVariantList PresetEditor::environmentEntries() const
 {
     QVariantList entries{};
@@ -200,7 +210,11 @@ bool PresetEditor::isDirty() const
         || m_mouseAlternateScreenOnly != m_savedMouseAlternateScreenOnly || m_alternateScroll != m_savedAlternateScroll
         || m_automaticAlternateScroll != m_savedAutomaticAlternateScroll
         || m_restrictAlternateScrollToVertical != m_savedRestrictAlternateScrollToVertical
-        || m_disableAlternateScreenDragAutoscroll != m_savedDisableAlternateScreenDragAutoscroll;
+        || m_disableAlternateScreenDragAutoscroll != m_savedDisableAlternateScreenDragAutoscroll
+        || m_showScrollbar != m_savedShowScrollbar || m_autoHideScrollbar != m_savedAutoHideScrollbar
+        || m_visualBell != m_savedVisualBell || m_boldFont != m_savedBoldFont || m_boldBrightColors != m_savedBoldBrightColors
+        || m_sixelScrollsRight != m_savedSixelScrollsRight || m_confirmMultilinePaste != m_savedConfirmMultilinePaste
+        || m_copyOnSelect != m_savedCopyOnSelect || m_requireCtrlForLinks != m_savedRequireCtrlForLinks;
 }
 
 bool PresetEditor::setError(const QString &error)
@@ -444,6 +458,24 @@ void PresetEditor::setDisableAlternateScreenDragAutoscroll(int value)
     }
 }
 
+void PresetEditor::setInteractionPolicy(int &field, int value)
+{
+    if (value < -1 || value > 1 || field == value) return;
+    beginEdit();
+    field = value;
+    Q_EMIT changed();
+}
+
+void PresetEditor::setShowScrollbar(int value) { setInteractionPolicy(m_showScrollbar, value); }
+void PresetEditor::setAutoHideScrollbar(int value) { setInteractionPolicy(m_autoHideScrollbar, value); }
+void PresetEditor::setVisualBell(int value) { setInteractionPolicy(m_visualBell, value); }
+void PresetEditor::setBoldFont(int value) { setInteractionPolicy(m_boldFont, value); }
+void PresetEditor::setBoldBrightColors(int value) { setInteractionPolicy(m_boldBrightColors, value); }
+void PresetEditor::setSixelScrollsRight(int value) { setInteractionPolicy(m_sixelScrollsRight, value); }
+void PresetEditor::setConfirmMultilinePaste(int value) { setInteractionPolicy(m_confirmMultilinePaste, value); }
+void PresetEditor::setCopyOnSelect(int value) { setInteractionPolicy(m_copyOnSelect, value); }
+void PresetEditor::setRequireCtrlForLinks(int value) { setInteractionPolicy(m_requireCtrlForLinks, value); }
+
 void PresetEditor::setDirectoryUrl(const QUrl &url)
 {
     if (url.isLocalFile()) {
@@ -586,6 +618,24 @@ void PresetEditor::loadValues(const QString &presetName)
     m_savedRestrictAlternateScrollToVertical = m_restrictAlternateScrollToVertical;
     m_disableAlternateScreenDragAutoscroll = preset->disableAlternateScreenDragAutoscroll;
     m_savedDisableAlternateScreenDragAutoscroll = m_disableAlternateScreenDragAutoscroll;
+    m_showScrollbar = preset->interaction.showScrollbar;
+    m_savedShowScrollbar = m_showScrollbar;
+    m_autoHideScrollbar = preset->interaction.autoHideScrollbar;
+    m_savedAutoHideScrollbar = m_autoHideScrollbar;
+    m_visualBell = preset->interaction.visualBell;
+    m_savedVisualBell = m_visualBell;
+    m_boldFont = preset->interaction.boldFont;
+    m_savedBoldFont = m_boldFont;
+    m_boldBrightColors = preset->interaction.boldBrightColors;
+    m_savedBoldBrightColors = m_boldBrightColors;
+    m_sixelScrollsRight = preset->interaction.sixelScrollsRight;
+    m_savedSixelScrollsRight = m_sixelScrollsRight;
+    m_confirmMultilinePaste = preset->interaction.confirmMultilinePaste;
+    m_savedConfirmMultilinePaste = m_confirmMultilinePaste;
+    m_copyOnSelect = preset->interaction.copyOnSelect;
+    m_savedCopyOnSelect = m_copyOnSelect;
+    m_requireCtrlForLinks = preset->interaction.requireCtrlForLinks;
+    m_savedRequireCtrlForLinks = m_requireCtrlForLinks;
     setError({});
 
     Q_EMIT changed();
@@ -685,13 +735,19 @@ bool PresetEditor::save()
                                                     m_applicationTitleChanges, m_titleReporting, m_mouseReporting, m_mouseWheelReporting,
                                                     m_mouseClickReporting, m_mouseAlternateScreenOnly, m_alternateScroll,
                                                     m_automaticAlternateScroll, m_restrictAlternateScrollToVertical,
-                                                    m_disableAlternateScreenDragAutoscroll)
+                                                    m_disableAlternateScreenDragAutoscroll,
+                                                    TerminalPresetInteraction{m_showScrollbar, m_autoHideScrollbar, m_visualBell, m_boldFont,
+                                                        m_boldBrightColors, m_sixelScrollsRight, m_confirmMultilinePaste,
+                                                        m_copyOnSelect, m_requireCtrlForLinks})
                           : m_presets->savePreset(m_name, launch, true, m_colorScheme, m_fontFamily, m_fontPointSize, m_backgroundOpacity,
                                                   m_lightColorScheme, m_darkColorScheme, m_cursorStyle, m_cursorBlinking, m_scrollbackLines,
                                                   m_applicationTitleChanges, m_titleReporting, m_mouseReporting, m_mouseWheelReporting,
                                                   m_mouseClickReporting, m_mouseAlternateScreenOnly, m_alternateScroll,
                                                   m_automaticAlternateScroll, m_restrictAlternateScrollToVertical,
-                                                  m_disableAlternateScreenDragAutoscroll)};
+                                                  m_disableAlternateScreenDragAutoscroll,
+                                                  TerminalPresetInteraction{m_showScrollbar, m_autoHideScrollbar, m_visualBell, m_boldFont,
+                                                      m_boldBrightColors, m_sixelScrollsRight, m_confirmMultilinePaste,
+                                                      m_copyOnSelect, m_requireCtrlForLinks})};
     const bool defaultSaved{result && makeDefault ? m_presets->setDefaultPreset(m_name) : true};
     m_saving = false;
 

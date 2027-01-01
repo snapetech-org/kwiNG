@@ -727,3 +727,16 @@ review dialog show the choices.
 [Konsole profiles](https://docs.kde.org/stable_kf6/en/konsole/konsole/profiles.html),
 [Windows Terminal advanced profile settings](https://learn.microsoft.com/en-us/windows/terminal/customize-settings/profile-advanced),
 [XTerm control sequences](https://invisible-island.net/xterm/ctlseqs/ctlseqs.html)
+
+### January 1 Per-preset terminal interaction controls
+
+Ghostty exposes scrollbar visibility, bold-text color, and modifier-gated URL
+activation through profile configuration; kitty exposes copy-on-select and
+modifier-aware link opening. kwiNG carries its existing scrollbar, bell, bold,
+Sixel, paste-confirmation, selection-copy and link-safety controls into launch
+presets, with application-default inheritance, live updates, reviewed portable
+transfer and independent encrypted sync merges. Output Watch per-pane values
+take precedence where available, and privilege-boundary panes keep multiline
+paste confirmation enabled. [Ghostty configuration reference](https://ghostty.org/docs/config/reference),
+[kitty configuration reference](https://sw.kovidgoyal.net/kitty/conf/),
+[iTerm2 terminal profile settings](https://iterm2.com/documentation-preferences-profiles-terminal.html)

@@ -51,6 +51,7 @@ class TerminalSession final : public Session
     Q_PROPERTY(QString presetCursorStyle READ presetCursorStyle NOTIFY currentPresetChanged)
     Q_PROPERTY(int presetCursorBlinking READ presetCursorBlinking NOTIFY currentPresetChanged)
     Q_PROPERTY(int presetScrollbackLines READ presetScrollbackLines NOTIFY currentPresetChanged)
+    Q_PROPERTY(QVariantMap presetProfileSettings READ presetProfileSettings NOTIFY currentPresetChanged)
     Q_PROPERTY(bool backgroundTransparencySuppressed READ backgroundTransparencySuppressed NOTIFY backgroundTransparencySuppressedChanged)
     Q_PROPERTY(QString customTitle READ customTitle WRITE setCustomTitle NOTIFY titleChanged)
     Q_PROPERTY(QString outputWatchTitle READ outputWatchTitle NOTIFY titleChanged)
@@ -98,6 +99,7 @@ public:
     [[nodiscard]] bool outputWatchCoprocessRunning() const { return m_outputWatchCoprocess != nullptr; }
     [[nodiscard]] bool outputWatchesInInteractiveApps() const { return m_outputWatchesInInteractiveApps; }
     [[nodiscard]] QVariantMap outputWatchProfileSettings() const;
+    [[nodiscard]] QVariantMap presetProfileSettings() const;
     [[nodiscard]] bool outputWatchIdleInhibitActive() const { return m_outputWatchIdleInhibitActive; }
     [[nodiscard]] bool bracketedPasteEnabled() const override;
     [[nodiscard]] bool alternateScrollEnabled() const override;
@@ -282,6 +284,7 @@ Q_SIGNALS:
     void outputWatchAttentionRequested();
 
 private:
+    [[nodiscard]] bool effectiveSixelScrollsRight() const;
     [[nodiscard]] bool requiresOutputRowCheckpoints() const override;
     void refreshPreset();
     void updatePreset(TerminalPreset preset);

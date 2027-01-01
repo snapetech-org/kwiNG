@@ -51,7 +51,7 @@ bool validGraph(const QMap<QString,ProfileSync::Node> &graph){
 bool documentShape(const QJsonObject &obj,const QString &name){
     const int version=obj.value(QStringLiteral("version")).toInt();
     if(obj.value(QStringLiteral("format")).toString()!=QLatin1String("kwiNG-launch-preset")
-        ||(version<1||version>10)||obj.value(QStringLiteral("name")).toString()!=name
+        ||(version<1||version>11)||obj.value(QStringLiteral("name")).toString()!=name
         ||!obj.value(QStringLiteral("launch")).isObject())return false;
     if((version==1&&obj.size()!=4)||(version>=2&&(obj.size()!=5||!obj.value(QStringLiteral("appearance")).isObject())))return false;
     const auto launch=obj.value(QStringLiteral("launch")).toObject();
@@ -149,7 +149,28 @@ bool documentShape(const QJsonObject &obj,const QString &name){
         &&validPolicy(QStringLiteral("mouseAlternateScreenOnly"))&&validPolicy(QStringLiteral("alternateScroll"))
         &&validPolicy(QStringLiteral("automaticAlternateScroll"))&&validPolicy(QStringLiteral("restrictAlternateScrollToVertical"))
         &&validPolicy(QStringLiteral("disableAlternateScreenDragAutoscroll"));
-    return (oldAppearance||v3Appearance||v4Appearance||v5Appearance||v6Appearance||v7Appearance||v8Appearance||v9Appearance||v10Appearance)&&appearance.value(QStringLiteral("colorScheme")).isString()
+    const bool v11Appearance=version==11&&appearance.size()==28&&appearance.value(QStringLiteral("backgroundOpacity")).isDouble()
+        &&appearance.value(QStringLiteral("lightColorScheme")).isString()&&appearance.value(QStringLiteral("darkColorScheme")).isString()
+        &&cursorStyle.isString()&&cursorBlinking.isDouble()&&std::isfinite(cursorBlinkingNumber)
+        &&cursorBlinkingNumber>=-1&&cursorBlinkingNumber<=1&&std::floor(cursorBlinkingNumber)==cursorBlinkingNumber
+        &&(cursorStyle.toString().isEmpty()||cursorStyle.toString()==QLatin1String("block")
+            ||cursorStyle.toString()==QLatin1String("beam")||cursorStyle.toString()==QLatin1String("underline"))
+        &&cursorBlinking.toInt()>=-1&&cursorBlinking.toInt()<=1&&scrollbackLines.isDouble()
+        &&std::isfinite(scrollbackLinesNumber)&&scrollbackLinesNumber>=-2&&scrollbackLinesNumber<=100000
+        &&std::floor(scrollbackLinesNumber)==scrollbackLinesNumber&&applicationTitleChanges.isDouble()
+        &&std::isfinite(applicationTitleChangesNumber)&&applicationTitleChangesNumber>=-1&&applicationTitleChangesNumber<=1
+        &&std::floor(applicationTitleChangesNumber)==applicationTitleChangesNumber&&titleReporting.isDouble()
+        &&std::isfinite(titleReportingNumber)&&titleReportingNumber>=-1&&titleReportingNumber<=1
+        &&std::floor(titleReportingNumber)==titleReportingNumber&&validPolicy(QStringLiteral("mouseReporting"))
+        &&validPolicy(QStringLiteral("mouseWheelReporting"))&&validPolicy(QStringLiteral("mouseClickReporting"))
+        &&validPolicy(QStringLiteral("mouseAlternateScreenOnly"))&&validPolicy(QStringLiteral("alternateScroll"))
+        &&validPolicy(QStringLiteral("automaticAlternateScroll"))&&validPolicy(QStringLiteral("restrictAlternateScrollToVertical"))
+        &&validPolicy(QStringLiteral("disableAlternateScreenDragAutoscroll"))&&validPolicy(QStringLiteral("showScrollbar"))
+        &&validPolicy(QStringLiteral("autoHideScrollbar"))&&validPolicy(QStringLiteral("visualBell"))
+        &&validPolicy(QStringLiteral("boldFont"))&&validPolicy(QStringLiteral("boldBrightColors"))
+        &&validPolicy(QStringLiteral("sixelScrollsRight"))&&validPolicy(QStringLiteral("confirmMultilinePaste"))
+        &&validPolicy(QStringLiteral("copyOnSelect"))&&validPolicy(QStringLiteral("requireCtrlForLinks"));
+    return (oldAppearance||v3Appearance||v4Appearance||v5Appearance||v6Appearance||v7Appearance||v8Appearance||v9Appearance||v10Appearance||v11Appearance)&&appearance.value(QStringLiteral("colorScheme")).isString()
         &&appearance.value(QStringLiteral("fontFamily")).isString()&&appearance.value(QStringLiteral("fontPointSize")).isDouble()
         &&bytes(obj).size()<=MaxPlain;
 }
@@ -164,7 +185,10 @@ QJsonObject normalizeDocument(QJsonObject obj){
             {QStringLiteral("mouseReporting"),-1},{QStringLiteral("mouseWheelReporting"),-1},
             {QStringLiteral("mouseClickReporting"),-1},{QStringLiteral("mouseAlternateScreenOnly"),-1},
             {QStringLiteral("alternateScroll"),-1},{QStringLiteral("automaticAlternateScroll"),-1},
-            {QStringLiteral("restrictAlternateScrollToVertical"),-1},{QStringLiteral("disableAlternateScreenDragAutoscroll"),-1}});
+            {QStringLiteral("restrictAlternateScrollToVertical"),-1},{QStringLiteral("disableAlternateScreenDragAutoscroll"),-1},
+            {QStringLiteral("showScrollbar"),-1},{QStringLiteral("autoHideScrollbar"),-1},{QStringLiteral("visualBell"),-1},
+            {QStringLiteral("boldFont"),-1},{QStringLiteral("boldBrightColors"),-1},{QStringLiteral("sixelScrollsRight"),-1},
+            {QStringLiteral("confirmMultilinePaste"),-1},{QStringLiteral("copyOnSelect"),-1},{QStringLiteral("requireCtrlForLinks"),-1}});
     }else{
         auto appearance=obj.value(QStringLiteral("appearance")).toObject();
         if(version==2)appearance.insert(QStringLiteral("backgroundOpacity"),-1.0);
@@ -177,9 +201,14 @@ QJsonObject normalizeDocument(QJsonObject obj){
             appearance.insert(QStringLiteral("mouseClickReporting"),-1);appearance.insert(QStringLiteral("mouseAlternateScreenOnly"),-1);}
         if(version<10){appearance.insert(QStringLiteral("alternateScroll"),-1);appearance.insert(QStringLiteral("automaticAlternateScroll"),-1);
             appearance.insert(QStringLiteral("restrictAlternateScrollToVertical"),-1);appearance.insert(QStringLiteral("disableAlternateScreenDragAutoscroll"),-1);}
+        if(version<11){appearance.insert(QStringLiteral("showScrollbar"),-1);appearance.insert(QStringLiteral("autoHideScrollbar"),-1);
+            appearance.insert(QStringLiteral("visualBell"),-1);appearance.insert(QStringLiteral("boldFont"),-1);
+            appearance.insert(QStringLiteral("boldBrightColors"),-1);appearance.insert(QStringLiteral("sixelScrollsRight"),-1);
+            appearance.insert(QStringLiteral("confirmMultilinePaste"),-1);appearance.insert(QStringLiteral("copyOnSelect"),-1);
+            appearance.insert(QStringLiteral("requireCtrlForLinks"),-1);}
         obj.insert(QStringLiteral("appearance"),appearance);
     }
-    if(version<10)obj.insert(QStringLiteral("version"),10);
+    if(version<11)obj.insert(QStringLiteral("version"),11);
     return obj;
 }
 QJsonObject subset(const QJsonObject &launch,const QStringList &keys){QJsonObject out;for(const auto &key:keys)out.insert(key,launch.value(key));return out;}
@@ -220,7 +249,9 @@ ProfileSync::Merge ProfileSync::merge(const QJsonObject &sourceBase,const QList<
         {QStringLiteral("applicationTitleChanges")},{QStringLiteral("titleReporting")},{QStringLiteral("mouseReporting")},
         {QStringLiteral("mouseWheelReporting")},{QStringLiteral("mouseClickReporting")},{QStringLiteral("mouseAlternateScreenOnly")},
         {QStringLiteral("alternateScroll")},{QStringLiteral("automaticAlternateScroll")},{QStringLiteral("restrictAlternateScrollToVertical")},
-        {QStringLiteral("disableAlternateScreenDragAutoscroll")}};
+        {QStringLiteral("disableAlternateScreenDragAutoscroll")},{QStringLiteral("showScrollbar")},{QStringLiteral("autoHideScrollbar")},
+        {QStringLiteral("visualBell")},{QStringLiteral("boldFont")},{QStringLiteral("boldBrightColors")},{QStringLiteral("sixelScrollsRight")},
+        {QStringLiteral("confirmMultilinePaste")},{QStringLiteral("copyOnSelect")},{QStringLiteral("requireCtrlForLinks")}};
     const auto mergeFields=[&](const QJsonObject &original,const QString &section,const QList<QStringList> &groups){
         auto merged=original;
         for(const auto &keys:groups){

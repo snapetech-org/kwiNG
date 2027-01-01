@@ -116,15 +116,13 @@ TerminalSession::TerminalSession(TerminalSettings *settings, TerminalPresets *pr
     Q_ASSERT(settings && presets);
     refreshPreset();
     setSilenceSeconds(settings->silenceSeconds());
-    Session::setSixelScrollsRight(settings->sixelScrollsRight());
+    Session::setSixelScrollsRight(effectiveSixelScrollsRight());
 
     connect(settings, &TerminalSettings::scrollbackLinesChanged, this, [this] {
         if (m_preset.scrollbackLines == -2) setScrollbackLines(m_settings->scrollbackLines());
     });
     connect(settings, &TerminalSettings::sixelScrollsRightChanged, this, [this] {
-        const auto override = m_outputWatchProfileOverrides.constFind(QStringLiteral("sixel-scrolls-right"));
-        Session::setSixelScrollsRight(override == m_outputWatchProfileOverrides.cend()
-            ? m_settings->sixelScrollsRight() : override.value());
+        Session::setSixelScrollsRight(effectiveSixelScrollsRight());
     });
     connect(settings, &TerminalSettings::silenceSecondsChanged, this, [this] {
         setSilenceSeconds(m_settings->silenceSeconds());
@@ -1915,7 +1913,7 @@ void TerminalSession::clearOutputWatchEffects()
     if (!m_outputWatchProfileOverrides.isEmpty()) {
         const bool restoreSixelSetting = m_outputWatchProfileOverrides.contains(QStringLiteral("sixel-scrolls-right"));
         m_outputWatchProfileOverrides.clear();
-        if (restoreSixelSetting) Session::setSixelScrollsRight(m_settings->sixelScrollsRight());
+        if (restoreSixelSetting) Session::setSixelScrollsRight(effectiveSixelScrollsRight());
         Q_EMIT outputWatchSettingsChanged();
     }
     updateOutputWatchIdleInhibition();
@@ -2224,6 +2222,32 @@ QVariantMap TerminalSession::outputWatchProfileSettings() const
     for (auto it = m_outputWatchProfileOverrides.cbegin(); it != m_outputWatchProfileOverrides.cend(); ++it)
         result.insert(it.key(), it.value());
     return result;
+}
+
+QVariantMap TerminalSession::presetProfileSettings() const
+{
+    QVariantMap result;
+    const auto add = [&result](const QString &name, int value) {
+        if (value >= 0) result.insert(name, value == 1);
+    };
+    add(QStringLiteral("show-scrollbar"), m_preset.interaction.showScrollbar);
+    add(QStringLiteral("auto-hide-scrollbar"), m_preset.interaction.autoHideScrollbar);
+    add(QStringLiteral("visual-bell"), m_preset.interaction.visualBell);
+    add(QStringLiteral("bold-font"), m_preset.interaction.boldFont);
+    add(QStringLiteral("bold-bright-colors"), m_preset.interaction.boldBrightColors);
+    add(QStringLiteral("sixel-scrolls-right"), m_preset.interaction.sixelScrollsRight);
+    add(QStringLiteral("confirm-multiline-paste"), m_preset.interaction.confirmMultilinePaste);
+    add(QStringLiteral("copy-on-select"), m_preset.interaction.copyOnSelect);
+    add(QStringLiteral("require-ctrl-for-links"), m_preset.interaction.requireCtrlForLinks);
+    return result;
+}
+
+bool TerminalSession::effectiveSixelScrollsRight() const
+{
+    const auto override = m_outputWatchProfileOverrides.constFind(QStringLiteral("sixel-scrolls-right"));
+    if (override != m_outputWatchProfileOverrides.cend()) return override.value();
+    if (m_preset.interaction.sixelScrollsRight >= 0) return m_preset.interaction.sixelScrollsRight == 1;
+    return m_settings->sixelScrollsRight();
 }
 
 bool TerminalSession::bracketedPasteEnabled() const
@@ -2573,9 +2597,11 @@ void TerminalSession::updatePreset(TerminalPreset preset)
                        || m_preset.alternateScroll != preset.alternateScroll
                        || m_preset.automaticAlternateScroll != preset.automaticAlternateScroll
                        || m_preset.restrictAlternateScrollToVertical != preset.restrictAlternateScrollToVertical
-                       || m_preset.disableAlternateScreenDragAutoscroll != preset.disableAlternateScreenDragAutoscroll};
+                       || m_preset.disableAlternateScreenDragAutoscroll != preset.disableAlternateScreenDragAutoscroll
+                       || m_preset.interaction != preset.interaction};
     m_preset = std::move(preset);
     setScrollbackLines(m_preset.scrollbackLines == -2 ? m_settings->scrollbackLines() : m_preset.scrollbackLines);
+    Session::setSixelScrollsRight(effectiveSixelScrollsRight());
     if (titleChangesWereEnabled && !applicationTitleChangesEnabled()) clearApplicationTitle();
 
     if (changed) {

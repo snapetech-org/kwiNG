@@ -3023,6 +3023,19 @@ no local test or build was run.
   alternate-screen selection behavior. No local build or tests were run; the
   private runner validation is pending.
 
+### January 1 Per-preset terminal interaction controls
+
+- Presets now carry scrollbar visibility and auto-hide, visual bell, bold font,
+  bright colors for bold text, Sixel rightward cursor advance, multiline paste
+  confirmation, copy-on-select and Ctrl-required link activation. Application
+  defaults remain inheritable. Output Watch settings win where they expose the
+  same control, and privilege-boundary panes always require paste confirmation.
+- Local KConfig and portable JSON version 11 carry all nine policies through
+  reviewed transfer and independent encrypted profile-sync merges. Changes
+  update live panes. Headless regressions cover persistence, validation,
+  v10 migration, transfer, independent sync merges and live updates. Validation
+  is pending on the private JIT runner; no local build or tests were run.
+
 ### January 1 K01 first usable prompt and input response
 
 - Extended the prompt qualification harness to wait for the shell prompt, send
