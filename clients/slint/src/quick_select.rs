@@ -8,7 +8,7 @@ use std::sync::OnceLock;
 
 const MAX_TARGETS: usize = 512;
 const MAX_CUSTOM_PATTERNS: usize = 16;
-const MAX_CUSTOM_PATTERN_BYTES: usize = 128;
+const MAX_CUSTOM_PATTERN_CHARS: usize = 128;
 const MAX_CUSTOM_LINE_BYTES: usize = 16_384;
 const MAX_CUSTOM_SCAN_BYTES: usize = 1_000_000;
 const MAX_CUSTOM_MATCHES_PER_LINE: usize = 64;
@@ -90,7 +90,7 @@ pub(crate) fn validate_patterns(source: &str) -> Result<(), &'static str> {
         if count > MAX_CUSTOM_PATTERNS {
             return Err("Quick Select supports up to 16 custom patterns.");
         }
-        if pattern.chars().count() > MAX_CUSTOM_PATTERN_BYTES {
+        if pattern.chars().count() > MAX_CUSTOM_PATTERN_CHARS {
             return Err("Each Quick Select pattern can be at most 128 characters.");
         }
         if compile_regex(pattern).is_none() {
@@ -424,7 +424,7 @@ pub(crate) fn find(
         .enumerate()
         .filter_map(|(index, source)| {
             let source = source.trim_end_matches('\r');
-            (!source.trim().is_empty() && source.len() <= MAX_CUSTOM_PATTERN_BYTES)
+            (!source.trim().is_empty() && source.chars().count() <= MAX_CUSTOM_PATTERN_CHARS)
                 .then(|| compile_regex(source).map(|regex| (index + 1, regex)))
                 .flatten()
         })
@@ -465,16 +465,20 @@ pub(crate) fn find(
             custom_scan_remaining -= line.text.len();
             for (pattern_index, regex) in &custom {
                 let mut count = 0;
-                for found in regex.find_iter(&line.text).flatten() {
+                for found in regex.captures_iter(&line.text).flatten() {
                     if count >= MAX_CUSTOM_MATCHES_PER_LINE || matches.len() >= MAX_TARGETS {
                         break;
                     }
                     count += 1;
+                    let Some(full_match) = found.get(0) else {
+                        continue;
+                    };
+                    let value = found.name("target").unwrap_or(full_match);
                     add_match(
                         line,
-                        found.start(),
-                        found.end(),
-                        found.as_str(),
+                        value.start(),
+                        value.end(),
+                        value.as_str(),
                         "custom",
                         *pattern_index,
                         &mut matches,
