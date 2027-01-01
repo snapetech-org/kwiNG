@@ -116,6 +116,26 @@ int PresetEditor::titleReporting() const
     return m_titleReporting;
 }
 
+int PresetEditor::mouseReporting() const
+{
+    return m_mouseReporting;
+}
+
+int PresetEditor::mouseWheelReporting() const
+{
+    return m_mouseWheelReporting;
+}
+
+int PresetEditor::mouseClickReporting() const
+{
+    return m_mouseClickReporting;
+}
+
+int PresetEditor::mouseAlternateScreenOnly() const
+{
+    return m_mouseAlternateScreenOnly;
+}
+
 QVariantList PresetEditor::environmentEntries() const
 {
     QVariantList entries{};
@@ -155,7 +175,9 @@ bool PresetEditor::isDirty() const
         || !qFuzzyCompare(m_backgroundOpacity + 2, m_savedBackgroundOpacity + 2)
         || m_cursorStyle != m_savedCursorStyle || m_cursorBlinking != m_savedCursorBlinking
         || m_scrollbackLines != m_savedScrollbackLines || m_applicationTitleChanges != m_savedApplicationTitleChanges
-        || m_titleReporting != m_savedTitleReporting;
+        || m_titleReporting != m_savedTitleReporting || m_mouseReporting != m_savedMouseReporting
+        || m_mouseWheelReporting != m_savedMouseWheelReporting || m_mouseClickReporting != m_savedMouseClickReporting
+        || m_mouseAlternateScreenOnly != m_savedMouseAlternateScreenOnly;
 }
 
 bool PresetEditor::setError(const QString &error)
@@ -323,6 +345,42 @@ void PresetEditor::setTitleReporting(int value)
     }
 }
 
+void PresetEditor::setMouseReporting(int value)
+{
+    if (value < -1 || value > 1) return;
+    if (m_mouseReporting != value) {
+        m_mouseReporting = value;
+        Q_EMIT changed();
+    }
+}
+
+void PresetEditor::setMouseWheelReporting(int value)
+{
+    if (value < -1 || value > 1) return;
+    if (m_mouseWheelReporting != value) {
+        m_mouseWheelReporting = value;
+        Q_EMIT changed();
+    }
+}
+
+void PresetEditor::setMouseClickReporting(int value)
+{
+    if (value < -1 || value > 1) return;
+    if (m_mouseClickReporting != value) {
+        m_mouseClickReporting = value;
+        Q_EMIT changed();
+    }
+}
+
+void PresetEditor::setMouseAlternateScreenOnly(int value)
+{
+    if (value < -1 || value > 1) return;
+    if (m_mouseAlternateScreenOnly != value) {
+        m_mouseAlternateScreenOnly = value;
+        Q_EMIT changed();
+    }
+}
+
 void PresetEditor::setDirectoryUrl(const QUrl &url)
 {
     if (url.isLocalFile()) {
@@ -449,6 +507,14 @@ void PresetEditor::loadValues(const QString &presetName)
     m_savedApplicationTitleChanges = m_applicationTitleChanges;
     m_titleReporting = preset->titleReporting;
     m_savedTitleReporting = m_titleReporting;
+    m_mouseReporting = preset->mouseReporting;
+    m_savedMouseReporting = m_mouseReporting;
+    m_mouseWheelReporting = preset->mouseWheelReporting;
+    m_savedMouseWheelReporting = m_mouseWheelReporting;
+    m_mouseClickReporting = preset->mouseClickReporting;
+    m_savedMouseClickReporting = m_mouseClickReporting;
+    m_mouseAlternateScreenOnly = preset->mouseAlternateScreenOnly;
+    m_savedMouseAlternateScreenOnly = m_mouseAlternateScreenOnly;
     setError({});
 
     Q_EMIT changed();
@@ -545,10 +611,12 @@ bool PresetEditor::save()
     const bool result{current && !detach
                           ? m_presets->updatePreset(current->name, m_name, launch, m_colorScheme, m_fontFamily, m_fontPointSize, m_backgroundOpacity,
                                                     m_lightColorScheme, m_darkColorScheme, m_cursorStyle, m_cursorBlinking, m_scrollbackLines,
-                                                    m_applicationTitleChanges, m_titleReporting)
+                                                    m_applicationTitleChanges, m_titleReporting, m_mouseReporting, m_mouseWheelReporting,
+                                                    m_mouseClickReporting, m_mouseAlternateScreenOnly)
                           : m_presets->savePreset(m_name, launch, true, m_colorScheme, m_fontFamily, m_fontPointSize, m_backgroundOpacity,
                                                   m_lightColorScheme, m_darkColorScheme, m_cursorStyle, m_cursorBlinking, m_scrollbackLines,
-                                                  m_applicationTitleChanges, m_titleReporting)};
+                                                  m_applicationTitleChanges, m_titleReporting, m_mouseReporting, m_mouseWheelReporting,
+                                                  m_mouseClickReporting, m_mouseAlternateScreenOnly)};
     const bool defaultSaved{result && makeDefault ? m_presets->setDefaultPreset(m_name) : true};
     m_saving = false;
 

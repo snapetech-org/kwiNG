@@ -93,7 +93,7 @@ See [Workspace tools](workspace-tools.md) for usage. The separate [desktop autom
 | K10 | Help | Searchable in-app workflow topics with direct tool actions; workspace guide | Onboarding, expanded terminal/key/protocol tutorials and translation QA. |
 | K11 | Tabs | Protected pins, named groups, title/group sorting, bounded fresh-local reopen; Duplicate Tab opens a fresh session with current preset, working-directory context and container; persistence in layouts | Keyboard/AT qualification, cross-window organization, richer drag/drop and runtime qualification. |
 | K12 | Panes | Existing split/move/resize; exact-pane chooser; Duplicate Pane opens a fresh pane with the current preset and working-directory context, disabled for private panes | Template layouts, spatial hints, richer drag/drop affordances, multi-window search and build/runtime qualification. |
-| K13 | Appearance | Presets can override color scheme, font family/size, background opacity and separate light/dark palettes; empty settings inherit application defaults; application and preset palette pairs follow Qt-reported system appearance; a per-pane action temporarily hides/restores transparency; inactive panes dim toward the selected terminal background with a saved 0–50% intensity; reviewed export, encrypted transfer and profile sync carry saved overrides; application palettes import/export Konsole `.colorscheme` files; reviewed batch import converts Konsole, Ghostty, kitty, Windows Terminal and iTerm2 color files by reading only allowlisted colors and checking source revisions at commit; iTerm2 light/dark variants become separate schemes and are paired automatically when the reviewed theme is applied; Ghostty/kitty extended palette entries above ANSI 15 are disclosed as omitted; searchable browser previews imported and installed schemes in live terminal windows, commits the current appearance choice or rolls it back, and keeps eight recent choices; the online browser searches the shared public iTerm2 Color Schemes catalog on demand and sends each selected file through the same reviewed import flow | Runtime/platform transparency and mixed-DPI qualification, activity distinction, appearance-change qualification and platform verification. |
+| K13 | Appearance | Presets can override color scheme, font family/size, background opacity and separate light/dark palettes; empty settings inherit application defaults; application and preset palette pairs follow Qt-reported system appearance; a per-pane action temporarily hides/restores transparency; inactive panes dim toward the selected terminal background with a saved 0–50% intensity; reviewed export, encrypted transfer and profile sync carry saved overrides; application palettes import/export Konsole `.colorscheme` files; reviewed batch import converts Konsole, Ghostty, kitty, Windows Terminal and iTerm2 color files by reading only allowlisted colors and checking source revisions at commit; iTerm2 light/dark variants become separate schemes and are paired automatically when the reviewed theme is applied; Ghostty/kitty extended palette entries above ANSI 15 are disclosed as omitted; searchable browser previews imported and installed schemes in live terminal windows, commits the current appearance choice or rolls it back, and keeps eight recent choices; the online browser searches the shared public iTerm2 Color Schemes catalog on demand and sends each selected file through the same reviewed import flow; launch presets also independently inherit, allow or suppress mouse tracking, wheel, click/drag and alternate-screen-only reporting | Runtime/platform transparency and mixed-DPI qualification, activity distinction, appearance-change qualification and platform verification. |
 | K14 | Profiles | Preset editor, stable ID-based restore, reviewed portable/legacy import/export without environment values | Broader per-profile keyboard/transport options, profile review UX and external format interoperability. |
 | K15 | Context | SSH/client and local process metadata, reported OSC 3008 context stacks, privilege indicators and reviewed local administrator sessions | Verified remote identity, independent privilege and container provenance, context expiry across transports. |
 | K16 | Touch/compact | Existing touch toolbar, adaptive file/transfer/help layouts | Full compact dialog sweep, swipe/gesture and mobile keyboard qualification. |
@@ -2987,3 +2987,19 @@ no local test or build was run.
   output-watch precedence, split query sequences, sanitization, embedded-query
   rejection and private-pane suppression. No local build or tests were run;
   private JIT validation is pending.
+
+### January 1 Per-preset mouse reporting policy
+
+- Launch presets now independently inherit, allow or suppress application mouse
+  tracking, wheel reports and click/drag reports, and can limit reports to the
+  alternate screen. Existing Output Watch per-pane overrides remain the live
+  higher-priority control.
+- Local preset storage and portable JSON use version 9. Reviewed preset transfer
+  and encrypted profile sync carry each value, old documents inherit current
+  application behavior, and sync merges each mouse policy independently. The
+  Presets editor exposes all four controls and transfer reviews state their
+  effective choices.
+- Added headless regression coverage for persistence, portable round trips,
+  legacy v8 inheritance, invalid values, independent sync merging, live preset
+  changes and Output Watch precedence. No local build or test was run; private
+  runner validation is pending.

@@ -39,6 +39,10 @@ class PresetEditor final : public QObject
     Q_PROPERTY(int scrollbackLines READ scrollbackLines WRITE setScrollbackLines NOTIFY changed)
     Q_PROPERTY(int applicationTitleChanges READ applicationTitleChanges WRITE setApplicationTitleChanges NOTIFY changed)
     Q_PROPERTY(int titleReporting READ titleReporting WRITE setTitleReporting NOTIFY changed)
+    Q_PROPERTY(int mouseReporting READ mouseReporting WRITE setMouseReporting NOTIFY changed)
+    Q_PROPERTY(int mouseWheelReporting READ mouseWheelReporting WRITE setMouseWheelReporting NOTIFY changed)
+    Q_PROPERTY(int mouseClickReporting READ mouseClickReporting WRITE setMouseClickReporting NOTIFY changed)
+    Q_PROPERTY(int mouseAlternateScreenOnly READ mouseAlternateScreenOnly WRITE setMouseAlternateScreenOnly NOTIFY changed)
     Q_PROPERTY(QVariantList environmentEntries READ environmentEntries NOTIFY changed)
     Q_PROPERTY(bool canRemove READ canRemove NOTIFY changed)
     Q_PROPERTY(bool dirty READ isDirty NOTIFY changed)
@@ -65,6 +69,10 @@ public:
     [[nodiscard]] int scrollbackLines() const;
     [[nodiscard]] int applicationTitleChanges() const;
     [[nodiscard]] int titleReporting() const;
+    [[nodiscard]] int mouseReporting() const;
+    [[nodiscard]] int mouseWheelReporting() const;
+    [[nodiscard]] int mouseClickReporting() const;
+    [[nodiscard]] int mouseAlternateScreenOnly() const;
     [[nodiscard]] QVariantList environmentEntries() const;
     [[nodiscard]] bool canRemove() const;
     [[nodiscard]] bool isDirty() const;
@@ -84,6 +92,10 @@ public:
     void setBackgroundOpacity(qreal newBackgroundOpacity);
     void setApplicationTitleChanges(int value);
     void setTitleReporting(int value);
+    void setMouseReporting(int value);
+    void setMouseWheelReporting(int value);
+    void setMouseClickReporting(int value);
+    void setMouseAlternateScreenOnly(int value);
     void setCursorStyle(const QString &newCursorStyle);
     void setCursorBlinking(int newCursorBlinking);
     void setScrollbackLines(int newScrollbackLines);
@@ -148,6 +160,14 @@ private:
     int m_savedApplicationTitleChanges{-1};
     int m_titleReporting{-1};
     int m_savedTitleReporting{-1};
+    int m_mouseReporting{-1};
+    int m_savedMouseReporting{-1};
+    int m_mouseWheelReporting{-1};
+    int m_savedMouseWheelReporting{-1};
+    int m_mouseClickReporting{-1};
+    int m_savedMouseClickReporting{-1};
+    int m_mouseAlternateScreenOnly{-1};
+    int m_savedMouseAlternateScreenOnly{-1};
     QStringList m_environment{};
     QStringList m_savedEnvironment{};
 

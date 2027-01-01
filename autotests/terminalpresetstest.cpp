@@ -45,6 +45,7 @@ private Q_SLOTS:
     void presetCursorAppearance();
     void presetScrollbackRetention();
     void presetApplicationTitlePolicy();
+    void presetMouseReportingPolicy();
 };
 
 void TerminalPresetsTest::init()
@@ -240,7 +241,7 @@ void TerminalPresetsTest::presetCursorAppearance()
 
     const QByteArray portable = reopened.portablePreset(QStringLiteral("Cursor profile"), true, true, true, true);
     const auto document = QJsonDocument::fromJson(portable).object();
-    QCOMPARE(document.value(QStringLiteral("version")).toInt(), 8);
+    QCOMPARE(document.value(QStringLiteral("version")).toInt(), 9);
     const auto review = reopened.reviewPortablePreset(portable);
     QVERIFY(review.value(QStringLiteral("valid")).toBool());
     QCOMPARE(review.value(QStringLiteral("cursorStyle")).toString(), QStringLiteral("underline"));
@@ -304,7 +305,7 @@ void TerminalPresetsTest::presetScrollbackRetention()
     QVERIFY(saved);
     QCOMPARE(saved->scrollbackLines, 42000);
     const KConfig config{saved->path, KConfig::SimpleConfig};
-    QCOMPARE(KConfigGroup(&config, QStringLiteral("General")).readEntry("Version", 0), 8);
+    QCOMPARE(KConfigGroup(&config, QStringLiteral("General")).readEntry("Version", 0), 9);
     QCOMPARE(KConfigGroup(&config, QStringLiteral("Appearance")).readEntry("ScrollbackLines", -2), 42000);
 
     const QString legacyPath = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation)
@@ -324,7 +325,7 @@ void TerminalPresetsTest::presetScrollbackRetention()
     QCOMPARE(reopened.preset(QStringLiteral("Long build"))->scrollbackLines, 42000);
     const QByteArray portable = reopened.portablePreset(QStringLiteral("Long build"), true, true, true, true);
     const auto document = QJsonDocument::fromJson(portable).object();
-    QCOMPARE(document.value(QStringLiteral("version")).toInt(), 8);
+    QCOMPARE(document.value(QStringLiteral("version")).toInt(), 9);
     const auto review = reopened.reviewPortablePreset(portable);
     QVERIFY(review.value(QStringLiteral("valid")).toBool());
     QCOMPARE(review.value(QStringLiteral("scrollbackLines")).toInt(), 42000);
@@ -379,7 +380,7 @@ void TerminalPresetsTest::presetApplicationTitlePolicy()
     QCOMPARE(saved->applicationTitleChanges, 0);
     QCOMPARE(saved->titleReporting, 1);
     const KConfig local{saved->path, KConfig::SimpleConfig};
-    QCOMPARE(KConfigGroup(&local, QStringLiteral("General")).readEntry("Version", 0), 8);
+    QCOMPARE(KConfigGroup(&local, QStringLiteral("General")).readEntry("Version", 0), 9);
     QCOMPARE(KConfigGroup(&local, QStringLiteral("Appearance")).readEntry("ApplicationTitleChanges", -1), 0);
     QCOMPARE(KConfigGroup(&local, QStringLiteral("Appearance")).readEntry("TitleReporting", -1), 1);
 
@@ -400,7 +401,7 @@ void TerminalPresetsTest::presetApplicationTitlePolicy()
     TerminalPresets reopened{&reopenedSettings};
     const QByteArray portable = reopened.portablePreset(QStringLiteral("Quiet title"), true, true, true, true);
     const auto document = QJsonDocument::fromJson(portable).object();
-    QCOMPARE(document.value(QStringLiteral("version")).toInt(), 8);
+    QCOMPARE(document.value(QStringLiteral("version")).toInt(), 9);
     const auto review = reopened.reviewPortablePreset(portable);
     QVERIFY(review.value(QStringLiteral("valid")).toBool());
     QCOMPARE(review.value(QStringLiteral("applicationTitleChanges")).toInt(), 0);
@@ -419,6 +420,10 @@ void TerminalPresetsTest::presetApplicationTitlePolicy()
     auto legacyAppearance = legacy.value(QStringLiteral("appearance")).toObject();
     legacyAppearance.remove(QStringLiteral("applicationTitleChanges"));
     legacyAppearance.remove(QStringLiteral("titleReporting"));
+    legacyAppearance.remove(QStringLiteral("mouseReporting"));
+    legacyAppearance.remove(QStringLiteral("mouseWheelReporting"));
+    legacyAppearance.remove(QStringLiteral("mouseClickReporting"));
+    legacyAppearance.remove(QStringLiteral("mouseAlternateScreenOnly"));
     legacy.insert(QStringLiteral("appearance"), legacyAppearance);
     const auto legacyReview = reopened.reviewPortablePreset(QJsonDocument(legacy).toJson(QJsonDocument::Compact));
     QVERIFY(legacyReview.value(QStringLiteral("valid")).toBool());
@@ -429,6 +434,10 @@ void TerminalPresetsTest::presetApplicationTitlePolicy()
     legacyV7.insert(QStringLiteral("version"), 7);
     auto legacyV7Appearance = legacyV7.value(QStringLiteral("appearance")).toObject();
     legacyV7Appearance.remove(QStringLiteral("titleReporting"));
+    legacyV7Appearance.remove(QStringLiteral("mouseReporting"));
+    legacyV7Appearance.remove(QStringLiteral("mouseWheelReporting"));
+    legacyV7Appearance.remove(QStringLiteral("mouseClickReporting"));
+    legacyV7Appearance.remove(QStringLiteral("mouseAlternateScreenOnly"));
     legacyV7.insert(QStringLiteral("appearance"), legacyV7Appearance);
     const auto legacyV7Review = reopened.reviewPortablePreset(QJsonDocument(legacyV7).toJson(QJsonDocument::Compact));
     QVERIFY(legacyV7Review.value(QStringLiteral("valid")).toBool());
@@ -436,7 +445,7 @@ void TerminalPresetsTest::presetApplicationTitlePolicy()
     QCOMPARE(legacyV7Review.value(QStringLiteral("titleReporting")).toInt(), -1);
     const auto legacyV7Merge = ProfileSync::merge(legacyV7, {legacyV7});
     QVERIFY(legacyV7Merge.ok);
-    QCOMPARE(legacyV7Merge.document.value(QStringLiteral("version")).toInt(), 8);
+    QCOMPARE(legacyV7Merge.document.value(QStringLiteral("version")).toInt(), 9);
     QCOMPARE(legacyV7Merge.document.value(QStringLiteral("appearance")).toObject().value(QStringLiteral("titleReporting")).toInt(), -1);
 
     auto invalid = document;
@@ -479,6 +488,108 @@ void TerminalPresetsTest::presetApplicationTitlePolicy()
     invalidReporting.insert(QStringLiteral("appearance"), invalidReportingAppearance);
     QVERIFY(!reopened.reviewPortablePreset(QJsonDocument(invalidReporting).toJson(QJsonDocument::Compact))
                  .value(QStringLiteral("valid")).toBool());
+}
+
+void TerminalPresetsTest::presetMouseReportingPolicy()
+{
+    TerminalSettings settings;
+    TerminalPresets presets{&settings};
+    const LaunchSettings recipe{.command = {QStringLiteral("/bin/sh")}};
+    QVERIFY(!presets.savePreset(QStringLiteral("Invalid mouse policy"), recipe, true, {}, {}, 0, -1, {}, {}, {}, -1, -2, -1, -1,
+                                2, 0, 0, 0));
+    QVERIFY(!presets.savePreset(QStringLiteral("Invalid mouse wheel policy"), recipe, true, {}, {}, 0, -1, {}, {}, {}, -1, -2, -1, -1,
+                                0, -2, 0, 0));
+    QVERIFY(!presets.savePreset(QStringLiteral("Invalid mouse clicks policy"), recipe, true, {}, {}, 0, -1, {}, {}, {}, -1, -2, -1, -1,
+                                0, 0, -2, 0));
+    QVERIFY(!presets.savePreset(QStringLiteral("Invalid alternate screen policy"), recipe, true, {}, {}, 0, -1, {}, {}, {}, -1, -2, -1, -1,
+                                0, 0, 0, 2));
+
+    QVERIFY(presets.savePreset(QStringLiteral("Mouse profile"), recipe, true, {}, {}, 0, -1, {}, {}, {}, -1, -2, -1, -1,
+                                0, 1, 0, 1));
+    const auto saved = presets.preset(QStringLiteral("Mouse profile"));
+    QVERIFY(saved);
+    QCOMPARE(saved->mouseReporting, 0);
+    QCOMPARE(saved->mouseWheelReporting, 1);
+    QCOMPARE(saved->mouseClickReporting, 0);
+    QCOMPARE(saved->mouseAlternateScreenOnly, 1);
+    const KConfig local{saved->path, KConfig::SimpleConfig};
+    QCOMPARE(KConfigGroup(&local, QStringLiteral("General")).readEntry("Version", 0), 9);
+    const auto appearance = KConfigGroup(&local, QStringLiteral("Appearance"));
+    QCOMPARE(appearance.readEntry("MouseReporting", -1), 0);
+    QCOMPARE(appearance.readEntry("MouseWheelReporting", -1), 1);
+    QCOMPARE(appearance.readEntry("MouseClickReporting", -1), 0);
+    QCOMPARE(appearance.readEntry("MouseAlternateScreenOnly", -1), 1);
+
+    TerminalSettings reopenedSettings;
+    TerminalPresets reopened{&reopenedSettings};
+    const QByteArray portable = reopened.portablePreset(QStringLiteral("Mouse profile"), true, true, true, true);
+    const auto document = QJsonDocument::fromJson(portable).object();
+    QCOMPARE(document.value(QStringLiteral("version")).toInt(), 9);
+    const auto review = reopened.reviewPortablePreset(portable);
+    QVERIFY(review.value(QStringLiteral("valid")).toBool());
+    QCOMPARE(review.value(QStringLiteral("mouseReporting")).toInt(), 0);
+    QCOMPARE(review.value(QStringLiteral("mouseWheelReporting")).toInt(), 1);
+    QCOMPARE(review.value(QStringLiteral("mouseClickReporting")).toInt(), 0);
+    QCOMPARE(review.value(QStringLiteral("mouseAlternateScreenOnly")).toInt(), 1);
+    QVERIFY(reopened.importPortablePreset(portable, review.value(QStringLiteral("revision")).toString(),
+                                          QStringLiteral("Imported mouse profile"), true, true, true, true));
+    const auto imported = reopened.preset(QStringLiteral("Imported mouse profile"));
+    QVERIFY(imported);
+    QCOMPARE(imported->mouseReporting, 0);
+    QCOMPARE(imported->mouseWheelReporting, 1);
+    QCOMPARE(imported->mouseClickReporting, 0);
+    QCOMPARE(imported->mouseAlternateScreenOnly, 1);
+    QVERIFY(reopened.importPortablePreset(portable, review.value(QStringLiteral("revision")).toString(),
+                                          QStringLiteral("Inherited mouse profile"), true, true, true, false));
+    const auto inherited = reopened.preset(QStringLiteral("Inherited mouse profile"));
+    QVERIFY(inherited);
+    QCOMPARE(inherited->mouseReporting, -1);
+    QCOMPARE(inherited->mouseWheelReporting, -1);
+    QCOMPARE(inherited->mouseClickReporting, -1);
+    QCOMPARE(inherited->mouseAlternateScreenOnly, -1);
+
+    auto legacyV8 = document;
+    legacyV8.insert(QStringLiteral("version"), 8);
+    auto legacyAppearance = legacyV8.value(QStringLiteral("appearance")).toObject();
+    legacyAppearance.remove(QStringLiteral("mouseReporting"));
+    legacyAppearance.remove(QStringLiteral("mouseWheelReporting"));
+    legacyAppearance.remove(QStringLiteral("mouseClickReporting"));
+    legacyAppearance.remove(QStringLiteral("mouseAlternateScreenOnly"));
+    legacyV8.insert(QStringLiteral("appearance"), legacyAppearance);
+    const auto legacyReview = reopened.reviewPortablePreset(QJsonDocument(legacyV8).toJson(QJsonDocument::Compact));
+    QVERIFY(legacyReview.value(QStringLiteral("valid")).toBool());
+    QCOMPARE(legacyReview.value(QStringLiteral("mouseReporting")).toInt(), -1);
+    QCOMPARE(legacyReview.value(QStringLiteral("mouseWheelReporting")).toInt(), -1);
+    QCOMPARE(legacyReview.value(QStringLiteral("mouseClickReporting")).toInt(), -1);
+    QCOMPARE(legacyReview.value(QStringLiteral("mouseAlternateScreenOnly")).toInt(), -1);
+    const auto legacyMerge = ProfileSync::merge(legacyV8, {legacyV8});
+    QVERIFY(legacyMerge.ok);
+    QCOMPARE(legacyMerge.document.value(QStringLiteral("version")).toInt(), 9);
+
+    auto wheelChange = document;
+    auto wheelAppearance = wheelChange.value(QStringLiteral("appearance")).toObject();
+    wheelAppearance.insert(QStringLiteral("mouseWheelReporting"), 0);
+    wheelChange.insert(QStringLiteral("appearance"), wheelAppearance);
+    auto clickChange = document;
+    auto clickAppearance = clickChange.value(QStringLiteral("appearance")).toObject();
+    clickAppearance.insert(QStringLiteral("mouseClickReporting"), 1);
+    clickChange.insert(QStringLiteral("appearance"), clickAppearance);
+    const auto merged = ProfileSync::merge(document, {wheelChange, clickChange});
+    QVERIFY(merged.ok);
+    const auto mergedAppearance = merged.document.value(QStringLiteral("appearance")).toObject();
+    QCOMPARE(mergedAppearance.value(QStringLiteral("mouseWheelReporting")).toInt(), 0);
+    QCOMPARE(mergedAppearance.value(QStringLiteral("mouseClickReporting")).toInt(), 1);
+
+    for (const auto &key : {QStringLiteral("mouseReporting"), QStringLiteral("mouseWheelReporting"),
+                            QStringLiteral("mouseClickReporting"), QStringLiteral("mouseAlternateScreenOnly")}) {
+        auto invalid = document;
+        auto invalidAppearance = invalid.value(QStringLiteral("appearance")).toObject();
+        invalidAppearance.insert(key, 2);
+        invalid.insert(QStringLiteral("appearance"), invalidAppearance);
+        QVERIFY(!reopened.reviewPortablePreset(QJsonDocument(invalid).toJson(QJsonDocument::Compact))
+                     .value(QStringLiteral("valid")).toBool());
+        QVERIFY(!ProfileSync::merge(invalid, {invalid}).ok);
+    }
 }
 
 int main(int argc, char **argv)

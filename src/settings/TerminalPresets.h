@@ -38,6 +38,10 @@ struct TerminalPreset {
     bool editable{false};
     int applicationTitleChanges{-1};
     int titleReporting{-1};
+    int mouseReporting{-1};
+    int mouseWheelReporting{-1};
+    int mouseClickReporting{-1};
+    int mouseAlternateScreenOnly{-1};
 };
 
 class TerminalPresets : public QObject
@@ -67,11 +71,15 @@ public:
     bool savePreset(const QString &name, const LaunchSettings &launch, bool replaceExisting = true, const QString &colorScheme = {},
                     const QString &fontFamily = {}, qreal fontPointSize = 0, qreal backgroundOpacity = -1,
                     const QString &lightColorScheme = {}, const QString &darkColorScheme = {}, const QString &cursorStyle = {},
-                    int cursorBlinking = -1, int scrollbackLines = -2, int applicationTitleChanges = -1, int titleReporting = -1);
+                    int cursorBlinking = -1, int scrollbackLines = -2, int applicationTitleChanges = -1, int titleReporting = -1,
+                    int mouseReporting = -1, int mouseWheelReporting = -1, int mouseClickReporting = -1,
+                    int mouseAlternateScreenOnly = -1);
     bool updatePreset(const QString &name, const QString &newName, const LaunchSettings &launch, const QString &colorScheme = {},
                       const QString &fontFamily = {}, qreal fontPointSize = 0, qreal backgroundOpacity = -1,
                       const QString &lightColorScheme = {}, const QString &darkColorScheme = {}, const QString &cursorStyle = {},
-                      int cursorBlinking = -1, int scrollbackLines = -2, int applicationTitleChanges = -1, int titleReporting = -1);
+                      int cursorBlinking = -1, int scrollbackLines = -2, int applicationTitleChanges = -1, int titleReporting = -1,
+                      int mouseReporting = -1, int mouseWheelReporting = -1, int mouseClickReporting = -1,
+                      int mouseAlternateScreenOnly = -1);
     bool removePreset(const QString &name);
     Q_INVOKABLE bool importPreset(const QUrl &url);
     [[nodiscard]] Q_INVOKABLE QVariantMap reviewPresetImport(const QUrl &url) const;

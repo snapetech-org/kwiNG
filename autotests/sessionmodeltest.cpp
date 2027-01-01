@@ -135,6 +135,7 @@ private Q_SLOTS:
     void workflowStoreAndDraftPolicy();
     void sixelPreferenceAppliesToExistingSessions();
     void presetApplicationTitlePolicyAppliesToLiveSessions();
+    void presetMouseReportingPoliciesApplyToLiveSessions();
     void workspaceReviewAndRestore();
     void workspaceCrashRecovery();
     void crossPaneSearchAndOneShotWatch();
@@ -6051,6 +6052,42 @@ void TabModelTest::presetApplicationTitlePolicyAppliesToLiveSessions()
     QCOMPARE(session.applicationTitle(), QStringLiteral("allowed-after-preset-edit"));
     session.feed("\x1b[21t");
     QCOMPARE(titleReportSpy.count(), 0);
+}
+
+void TabModelTest::presetMouseReportingPoliciesApplyToLiveSessions()
+{
+    TerminalSettings settings;
+    TerminalPresets presets{&settings};
+    const QString name = QStringLiteral("Mouse policy ") + QUuid::createUuid().toString(QUuid::WithoutBraces);
+    const LaunchSettings recipe{.command = {QStringLiteral("/bin/sh")}};
+    QVERIFY(presets.savePreset(name, recipe, true, {}, {}, 0, -1, {}, {}, {}, -1, -2, -1, -1, 0, 0, 0, 1));
+    QVERIFY(presets.setDefaultPreset(name));
+
+    TerminalSession session{&settings, &presets};
+    session.feed("\x1b[?1000h");
+    QVERIFY(!session.mouseReportingEnabled());
+    QVERIFY(!session.mouseWheelReportingEnabled());
+    QVERIFY(!session.mouseClickReportingEnabled());
+
+    QVERIFY(session.applyOutputWatchProfileSetting(QStringLiteral("allow-mouse-reporting"), true));
+    QVERIFY(!session.mouseReportingEnabled()); // The preset's alternate-screen-only limit still applies.
+    QVERIFY(session.applyOutputWatchProfileSetting(QStringLiteral("restrict-mouse-reporting-to-alternate-screen"), false));
+    QVERIFY(session.applyOutputWatchProfileSetting(QStringLiteral("allow-mouse-wheel-reporting"), true));
+    QVERIFY(session.applyOutputWatchProfileSetting(QStringLiteral("allow-mouse-clicks-and-drags"), true));
+    QVERIFY(session.mouseReportingEnabled());
+    QVERIFY(session.mouseWheelReportingEnabled());
+    QVERIFY(session.mouseClickReportingEnabled());
+
+    QVERIFY(presets.savePreset(name, recipe, true, {}, {}, 0, -1, {}, {}, {}, -1, -2, -1, -1, 1, 1, 1, -1));
+    // Explicit per-pane policy remains above a changed preset.
+    QVERIFY(session.applyOutputWatchProfileSetting(QStringLiteral("allow-mouse-reporting"), false));
+    QVERIFY(session.mouseReportingEnabled());
+    QVERIFY(session.applyOutputWatchProfileSetting(QStringLiteral("allow-mouse-reporting"), true));
+    QVERIFY(session.mouseReportingEnabled());
+    QVERIFY(session.applyOutputWatchProfileSetting(QStringLiteral("allow-mouse-wheel-reporting"), false));
+    QVERIFY(!session.mouseWheelReportingEnabled());
+    QVERIFY(session.applyOutputWatchProfileSetting(QStringLiteral("allow-mouse-clicks-and-drags"), false));
+    QVERIFY(!session.mouseClickReportingEnabled());
 }
 
 void TabModelTest::credentialVaultPolicy()

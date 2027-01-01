@@ -531,6 +531,74 @@ SettingsPage {
             }
 
             Forms.FormEntry {
+                title: KI18n.i18nc("@label:listbox", "Application mouse reporting:")
+                contentItem: Controls.ComboBox {
+                    objectName: "presetMouseReporting"
+                    Layout.fillWidth: true
+                    textRole: "label"
+                    valueRole: "value"
+                    model: [
+                        { label: KI18n.i18nc("@item", "Application default"), value: -1 },
+                        { label: KI18n.i18nc("@item", "Allow"), value: 1 },
+                        { label: KI18n.i18nc("@item", "Suppress"), value: 0 }
+                    ]
+                    currentIndex: Math.max(0, model.findIndex(entry => entry.value === root.editor.mouseReporting))
+                    onActivated: index => root.editor.mouseReporting = model[index].value
+                }
+            }
+
+            Forms.FormEntry {
+                title: KI18n.i18nc("@label:listbox", "Mouse wheel reports:")
+                contentItem: Controls.ComboBox {
+                    objectName: "presetMouseWheelReporting"
+                    Layout.fillWidth: true
+                    textRole: "label"
+                    valueRole: "value"
+                    model: [
+                        { label: KI18n.i18nc("@item", "Application default"), value: -1 },
+                        { label: KI18n.i18nc("@item", "Allow"), value: 1 },
+                        { label: KI18n.i18nc("@item", "Suppress"), value: 0 }
+                    ]
+                    currentIndex: Math.max(0, model.findIndex(entry => entry.value === root.editor.mouseWheelReporting))
+                    onActivated: index => root.editor.mouseWheelReporting = model[index].value
+                }
+            }
+
+            Forms.FormEntry {
+                title: KI18n.i18nc("@label:listbox", "Mouse clicks and drags:")
+                contentItem: Controls.ComboBox {
+                    objectName: "presetMouseClickReporting"
+                    Layout.fillWidth: true
+                    textRole: "label"
+                    valueRole: "value"
+                    model: [
+                        { label: KI18n.i18nc("@item", "Application default"), value: -1 },
+                        { label: KI18n.i18nc("@item", "Allow"), value: 1 },
+                        { label: KI18n.i18nc("@item", "Suppress"), value: 0 }
+                    ]
+                    currentIndex: Math.max(0, model.findIndex(entry => entry.value === root.editor.mouseClickReporting))
+                    onActivated: index => root.editor.mouseClickReporting = model[index].value
+                }
+            }
+
+            Forms.FormEntry {
+                title: KI18n.i18nc("@label:listbox", "Mouse reporting screen:")
+                contentItem: Controls.ComboBox {
+                    objectName: "presetMouseAlternateScreenOnly"
+                    Layout.fillWidth: true
+                    textRole: "label"
+                    valueRole: "value"
+                    model: [
+                        { label: KI18n.i18nc("@item", "Application default"), value: -1 },
+                        { label: KI18n.i18nc("@item", "Any screen"), value: 0 },
+                        { label: KI18n.i18nc("@item", "Alternate screen only"), value: 1 }
+                    ]
+                    currentIndex: Math.max(0, model.findIndex(entry => entry.value === root.editor.mouseAlternateScreenOnly))
+                    onActivated: index => root.editor.mouseAlternateScreenOnly = model[index].value
+                }
+            }
+
+            Forms.FormEntry {
                 title: KI18n.i18nc("@label:listbox", "Scrollback retention:")
                 contentItem: ColumnLayout {
                     Controls.ComboBox {
@@ -572,7 +640,7 @@ SettingsPage {
 
             Controls.Label {
                 Layout.fillWidth: true
-                text: KI18n.i18nc("@info", "Leave appearance overrides, application title changes and scrollback retention at their application defaults to inherit. A preset can allow or ignore title changes from terminal programs. Scrollback can be disabled, unlimited, or capped at 100,000 lines. Font sizes are 6–48 pt, or 0 to follow the application. Missing fonts or color schemes use platform fallback.")
+                text: KI18n.i18nc("@info", "Leave appearance, mouse reporting, application title and scrollback settings at their application defaults to inherit. Presets can separately allow or suppress application mouse tracking, wheel events and clicks or drags, and restrict mouse reports to the alternate screen. Output Watch per-pane settings take precedence. Scrollback can be disabled, unlimited, or capped at 100,000 lines. Font sizes are 6–48 pt, or 0 to follow the application. Missing fonts or color schemes use platform fallback.")
                 wrapMode: Text.WordWrap
             }
 
@@ -1025,8 +1093,8 @@ SettingsPage {
                     Accessible.description: !transferReview.review.valid
                         ? KI18n.i18nc("@info:accessibility", "The source preset could not be read.")
                         : !enabled
-                            ? KI18n.i18nc("@info:accessibility", "This preset follows the application appearance, title and scrollback settings and has no overrides to include.")
-                            : KI18n.i18nc("@info:accessibility", "Review color, font, opacity, cursor, title and scrollback settings before including them.")
+                            ? KI18n.i18nc("@info:accessibility", "This preset follows the application appearance, mouse, title and scrollback settings and has no overrides to include.")
+                            : KI18n.i18nc("@info:accessibility", "Review color, font, opacity, cursor, mouse, title and scrollback settings before including them.")
                 }
                 Controls.Label {
                     Layout.fillWidth: true
@@ -1055,7 +1123,19 @@ SettingsPage {
                                : KI18n.i18nc("@info", "Application title behavior inherited"),
                            transferReview.review.titleReporting === 1 ? KI18n.i18nc("@info", "Title reports allowed")
                                : transferReview.review.titleReporting === 0 ? KI18n.i18nc("@info", "Title reports suppressed")
-                               : KI18n.i18nc("@info", "Title reports disabled by default")].join(" · ")
+                               : KI18n.i18nc("@info", "Title reports disabled by default"),
+                           transferReview.review.mouseReporting === 1 ? KI18n.i18nc("@info", "Mouse tracking allowed")
+                               : transferReview.review.mouseReporting === 0 ? KI18n.i18nc("@info", "Mouse tracking suppressed")
+                               : KI18n.i18nc("@info", "Mouse tracking inherited"),
+                           transferReview.review.mouseWheelReporting === 1 ? KI18n.i18nc("@info", "Mouse wheel reports allowed")
+                               : transferReview.review.mouseWheelReporting === 0 ? KI18n.i18nc("@info", "Mouse wheel reports suppressed")
+                               : KI18n.i18nc("@info", "Mouse wheel behavior inherited"),
+                           transferReview.review.mouseClickReporting === 1 ? KI18n.i18nc("@info", "Mouse clicks and drags allowed")
+                               : transferReview.review.mouseClickReporting === 0 ? KI18n.i18nc("@info", "Mouse clicks and drags suppressed")
+                               : KI18n.i18nc("@info", "Mouse click behavior inherited"),
+                           transferReview.review.mouseAlternateScreenOnly === 1 ? KI18n.i18nc("@info", "Mouse reporting restricted to alternate screen")
+                               : transferReview.review.mouseAlternateScreenOnly === 0 ? KI18n.i18nc("@info", "Mouse reporting allowed on any screen")
+                               : KI18n.i18nc("@info", "Mouse screen restriction inherited")].join(" · ")
                     textFormat: Text.PlainText
                     wrapMode: Text.WrapAnywhere
                 }

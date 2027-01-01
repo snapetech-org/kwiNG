@@ -2256,9 +2256,12 @@ bool TerminalSession::mouseReportingEnabled() const
 {
     if (!Session::mouseReportingEnabled()) return false;
     const auto override = m_outputWatchProfileOverrides.constFind(QStringLiteral("allow-mouse-reporting"));
-    if (override != m_outputWatchProfileOverrides.cend() && !override.value()) return false;
+    const bool permitted = override == m_outputWatchProfileOverrides.cend() ? m_preset.mouseReporting != 0 : override.value();
+    if (!permitted) return false;
     const auto alternateOnly = m_outputWatchProfileOverrides.constFind(QStringLiteral("restrict-mouse-reporting-to-alternate-screen"));
-    return alternateOnly == m_outputWatchProfileOverrides.cend() || !alternateOnly.value()
+    const bool restrictToAlternate = alternateOnly == m_outputWatchProfileOverrides.cend()
+        ? m_preset.mouseAlternateScreenOnly == 1 : alternateOnly.value();
+    return !restrictToAlternate
         || (terminal() && terminal()->isModeEnabled(GhosttyQt::Mode::AlternateScreen));
 }
 
@@ -2266,14 +2269,14 @@ bool TerminalSession::mouseClickReportingEnabled() const
 {
     if (!Session::mouseClickReportingEnabled()) return false;
     const auto override = m_outputWatchProfileOverrides.constFind(QStringLiteral("allow-mouse-clicks-and-drags"));
-    return override == m_outputWatchProfileOverrides.cend() || override.value();
+    return override == m_outputWatchProfileOverrides.cend() ? m_preset.mouseClickReporting != 0 : override.value();
 }
 
 bool TerminalSession::mouseWheelReportingEnabled() const
 {
     if (!Session::mouseWheelReportingEnabled()) return false;
     const auto override = m_outputWatchProfileOverrides.constFind(QStringLiteral("allow-mouse-wheel-reporting"));
-    return override == m_outputWatchProfileOverrides.cend() || override.value();
+    return override == m_outputWatchProfileOverrides.cend() ? m_preset.mouseWheelReporting != 0 : override.value();
 }
 
 bool TerminalSession::desktopNotificationEnabled(const QString &event) const
@@ -2549,7 +2552,9 @@ void TerminalSession::updatePreset(TerminalPreset preset)
                        || m_preset.cursorStyle != preset.cursorStyle || m_preset.cursorBlinking != preset.cursorBlinking
                        || m_preset.scrollbackLines != preset.scrollbackLines
                        || m_preset.applicationTitleChanges != preset.applicationTitleChanges
-                       || m_preset.titleReporting != preset.titleReporting};
+                       || m_preset.titleReporting != preset.titleReporting || m_preset.mouseReporting != preset.mouseReporting
+                       || m_preset.mouseWheelReporting != preset.mouseWheelReporting || m_preset.mouseClickReporting != preset.mouseClickReporting
+                       || m_preset.mouseAlternateScreenOnly != preset.mouseAlternateScreenOnly};
     m_preset = std::move(preset);
     setScrollbackLines(m_preset.scrollbackLines == -2 ? m_settings->scrollbackLines() : m_preset.scrollbackLines);
     if (titleChangesWereEnabled && !applicationTitleChangesEnabled()) clearApplicationTitle();
