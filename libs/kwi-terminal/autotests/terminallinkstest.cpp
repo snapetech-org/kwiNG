@@ -216,7 +216,7 @@ void TerminalLinksTest::quickSelectCompilerLocationHints()
 
     session.feed("C:/Build Output/source file.cpp(23,7): error C2143\n"
                  "src/Feature Module/test file.cpp(5): error\n"
-                 "at Demo.Run() in /tmp/My Project/Program.cs:line 41");
+                 "   at Demo.Run() in /tmp/My Project/Program.cs :line 41");
     QVERIFY(QQuickTest::qWaitForPolish(&view));
 
     QStringList locations;
@@ -229,7 +229,7 @@ void TerminalLinksTest::quickSelectCompilerLocationHints()
 
     QCOMPARE(locations, (QStringList{QStringLiteral("C:/Build Output/source file.cpp(23,7)"),
                                     QStringLiteral("src/Feature Module/test file.cpp(5)"),
-                                    QStringLiteral("/tmp/My Project/Program.cs:line 41")}));
+                                    QStringLiteral("/tmp/My Project/Program.cs :line 41")}));
 }
 
 int main(int argc, char **argv)

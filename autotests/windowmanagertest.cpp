@@ -1874,7 +1874,7 @@ void WindowManagerTest::quickSelectFileReferenceParsing()
     QCOMPARE(relative.line, 5);
     QCOMPARE(relative.column, 0);
 
-    const auto dotNet = parseQuickSelectFileReference(QStringLiteral("/tmp/My Project/Program.cs:line 41"));
+    const auto dotNet = parseQuickSelectFileReference(QStringLiteral("/tmp/My Project/Program.cs :line 41"));
     QCOMPARE(dotNet.path, QStringLiteral("/tmp/My Project/Program.cs"));
     QCOMPARE(dotNet.line, 41);
     QCOMPARE(dotNet.column, 0);

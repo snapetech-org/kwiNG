@@ -1371,7 +1371,7 @@ QVariantList TerminalView::quickSelectHints(bool includeWords, const QString &cu
     static const QRegularExpression pathLinePattern{
         QStringLiteral(R"((?:(?:[A-Za-z]:[\\/]|~?/|\.{1,2}/)[^\s<>"'`]+|[\p{L}\p{N}_.@+-]+(?:/[\p{L}\p{N}_.@+-]+)+|[\p{L}\p{N}_@+-][\p{L}\p{N}_.@+-]*\.[\p{L}\p{N}_+-]{1,16}):\d+(?::\d+)?)")};
     static const QRegularExpression dotNetPathLinePattern{
-        QStringLiteral(R"((?:(?:[A-Za-z]:[\\/]|~?/|\.{1,2}/|[\p{L}\p{N}_.@+-]+/)[^\r\n<>"'`]*?[\p{L}\p{N}_+-][\p{L}\p{N}_.+-]*\.[\p{L}\p{N}_+-]{1,16}|[\p{L}\p{N}_@+-][\p{L}\p{N}_.@+-]*\.[\p{L}\p{N}_+-]{1,16}):\s*line\s+[1-9]\d{0,8})")};
+        QStringLiteral(R"((?:(?:[A-Za-z]:[\\/]|~?/|\.{1,2}/|[\p{L}\p{N}_.@+-]+/)[^\r\n<>"'`]*?[\p{L}\p{N}_+-][\p{L}\p{N}_.+-]*\.[\p{L}\p{N}_+-]{1,16}|[\p{L}\p{N}_@+-][\p{L}\p{N}_.@+-]*\.[\p{L}\p{N}_+-]{1,16})\s*:\s*line\s+[1-9]\d{0,8})")};
     static const QRegularExpression pathPattern{
         QStringLiteral(R"((?:[A-Za-z]:[\\/]|~?/|\.{1,2}/)[^\s<>"'`]+|[\p{L}\p{N}_.@+-]+(?:/[\p{L}\p{N}_.@+-]+)+|[\p{L}\p{N}_@+-][\p{L}\p{N}_.@+-]*\.[\p{L}\p{N}_+-]{1,16})")};
     static const QRegularExpression ipPattern{

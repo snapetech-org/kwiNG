@@ -462,9 +462,11 @@ review still canonicalizes local paths and refuses private, SSH and container
 sessions. Headless regression coverage checks target extraction and parsing
 for MSVC, .NET, Python and colon-separated references. Microsoft documents
 parenthesized source locations in [MSVC diagnostics](https://learn.microsoft.com/en-us/cpp/c-language/translation-diagnostics?view=msvc-170)
-and [full-path diagnostics](https://learn.microsoft.com/en-us/cpp/build/reference/fc-full-path-of-source-code-file-in-diagnostics?view=msvc-180);
+and [full-path diagnostics](https://learn.microsoft.com/en-us/cpp/build/reference/fc-full-path-of-source-code-file-in-diagnostics?view=msvc-180).
 Python documents formatted file and line traceback entries in its
-[traceback module](https://docs.python.org/3/library/traceback.html).
+[traceback module](https://docs.python.org/3/library/traceback.html), and
+.NET documents stack frames as `in FileName :line LineNumber` in
+[Environment.StackTrace](https://learn.microsoft.com/en-us/dotnet/api/system.environment.stacktrace).
 
 ### Implementation slice: Quick Select numbers
 

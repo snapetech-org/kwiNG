@@ -18,7 +18,7 @@ inline QuickSelectFileReference parseQuickSelectFileReference(const QString &tex
 {
     static const QRegularExpression pythonLine{QStringLiteral(R"(^\s*(?:File\s+)?["'](.+)["'],\s*line\s+([1-9]\d{0,8})\s*$)")};
     static const QRegularExpression parenthesizedLine{QStringLiteral(R"(^\s*(.+)\(([1-9]\d{0,8})(?:,([0-9]\d{0,8}))?\)\s*$)")};
-    static const QRegularExpression dotNetLine{QStringLiteral(R"(^\s*(.+):\s*line\s+([1-9]\d{0,8})\s*$)")};
+    static const QRegularExpression dotNetLine{QStringLiteral(R"(^\s*(.+?)\s*:\s*line\s+([1-9]\d{0,8})\s*$)")};
     static const QRegularExpression colonLine{QStringLiteral(R"(^(.+):([1-9]\d{0,8})(?::([1-9]\d{0,8}))?$)")};
 
     const QString candidate{text.trimmed()};
@@ -41,6 +41,9 @@ inline QuickSelectFileReference parseQuickSelectFileReference(const QString &tex
         : colonMatch.hasMatch() ? colonMatch.captured(3).toInt()
         : 0};
 
+    if (dotNetMatch.hasMatch()) {
+        path = path.trimmed();
+    }
     if (path.size() >= 2 && (path.startsWith(QLatin1Char('"')) || path.startsWith(QLatin1Char('\''))) && path.back() == path.front()) {
         path = path.mid(1, path.size() - 2);
     }
