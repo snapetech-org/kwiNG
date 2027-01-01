@@ -34,11 +34,19 @@ SettingsPage {
     }
 
     function reviewThemeImport(files: var): void {
-        const result = root.terminalPalettes.reviewSchemeImports(files);
+        root.showThemeImportReview(root.terminalPalettes.reviewSchemeImports(files));
+    }
+
+    function showThemeImportReview(result: var): void {
         themeImportReview.revision = result.revision ?? "";
         themeImportReview.items = result.entries ?? [];
         themeImportReview.message = result.valid ? "" : (result.error ?? KI18n.i18nc("@info", "The selected color schemes could not be reviewed."));
         themeImportReview.open();
+    }
+
+    function browseOnlineSchemes(): void {
+        schemeCatalogLoader.active = true;
+        (schemeCatalogLoader.item as ColorSchemeCatalog).open();
     }
 
     objectName: "appearanceSettings"
@@ -1008,6 +1016,28 @@ SettingsPage {
             terminalPalettes: root.terminalPalettes
 
             onClosed: schemeBrowserLoader.active = false
+            onBrowseOnlineRequested: root.browseOnlineSchemes()
+        }
+    }
+
+    Loader {
+        id: schemeCatalogLoader
+
+        active: false
+
+        sourceComponent: ColorSchemeCatalog {
+            terminalPalettes: root.terminalPalettes
+
+            onClosed: schemeCatalogLoader.active = false
+        }
+    }
+
+    Connections {
+        target: root.terminalPalettes
+
+        function onRemoteThemeReviewReady(result: var): void {
+            root.showThemeImportReview(result);
+            if (schemeCatalogLoader.item) (schemeCatalogLoader.item as ColorSchemeCatalog).close();
         }
     }
 
@@ -1066,8 +1096,12 @@ SettingsPage {
         }
 
         onAccepted: commit()
-        onRejected: root.terminalPalettes.clearError()
+        onRejected: {
+            root.terminalPalettes.discardReviewedSchemeImports(revision);
+            root.terminalPalettes.clearError();
+        }
         onClosed: {
+            root.terminalPalettes.discardReviewedSchemeImports(revision);
             revision = "";
             items = [];
             message = "";

@@ -210,11 +210,17 @@ revisions again before saving. It imports ANSI colors 0–15 and reports Ghostty
 or kitty extended palette entries that the current palette model cannot store.
 iTerm2 light/dark variants become separate schemes; applying the first theme
 sets both appearance-specific schemes as a pair when both are present. Applying
-is optional. Remote theme catalog discovery and cross-platform appearance
-qualification remain open. Vendor format references: [Ghostty themes](https://ghostty.org/docs/features/theme),
+is optional. **Browse Online** searches the shared iTerm2 Color Schemes catalog
+on explicit request; kwiNG downloads one selected `.itermcolors` file over
+HTTPS and routes it through the same color-only review before import. The
+catalog listing is capped at 4 MiB, each theme at 256 KiB, redirects and cookies
+are disabled, and only paths from the expected repository `schemes/` directory
+are accepted. Cross-platform appearance qualification remains open. Vendor
+format references: [Ghostty themes](https://ghostty.org/docs/features/theme),
 [kitty themes](https://sw.kovidgoyal.net/kitty/kittens/themes/),
 [Windows Terminal color schemes](https://learn.microsoft.com/en-us/windows/terminal/customize-settings/color-schemes)
 and [iTerm2 color presets](https://github.com/gnachman/iTerm2/blob/master/plists/ColorPresets.plist).
+The online catalog is sourced from [iTerm2 Color Schemes](https://github.com/mbadolato/iTerm2-Color-Schemes).
 
 ## Implementation slice: reviewed local multiplexer workspace reattachment
 

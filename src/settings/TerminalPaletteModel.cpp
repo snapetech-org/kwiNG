@@ -19,12 +19,18 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QList>
+#include <QNetworkAccessManager>
+#include <QNetworkReply>
+#include <QNetworkRequest>
 #include <QMap>
 #include <QPalette>
+#include <QSaveFile>
 #include <QSet>
 #include <QStandardPaths>
+#include <QSslError>
 #include <QStringDecoder>
 #include <QStringList>
+#include <QTemporaryDir>
 #include <QTemporaryFile>
 #include <QUuid>
 #include <QVariant>
@@ -53,6 +59,8 @@ QString userDirectory()
 
 constexpr qsizetype maximumThemeImportBytes = 256 * 1024;
 constexpr qsizetype maximumThemeImportFiles = 64;
+constexpr qsizetype maximumRemoteThemeCatalogBytes = 4 * 1024 * 1024;
+constexpr qsizetype maximumRemoteThemeCatalogEntries = 2048;
 
 struct ParsedThemeSource {
     QString name;
@@ -76,6 +84,23 @@ QString safeThemeName(QString name)
     }
     result = result.simplified().left(80).trimmed();
     return result.isEmpty() ? i18nc("@item color scheme", "Imported theme") : result;
+}
+
+bool validRemoteThemePath(const QString &path)
+{
+    if (!path.startsWith(QLatin1String("schemes/")) || path.size() > 512 || path.contains(u'\\') || path.contains(QChar::Null)
+        || !path.endsWith(QLatin1String(".itermcolors"), Qt::CaseInsensitive)) {
+        return false;
+    }
+    const auto segments = path.split(u'/');
+    if (segments.size() < 2 || segments.first() != QLatin1String("schemes")) return false;
+    for (qsizetype index = 1; index < segments.size(); ++index) {
+        if (segments.at(index).isEmpty() || segments.at(index) == QLatin1String(".") || segments.at(index) == QLatin1String("..")) return false;
+        for (const QChar character : segments.at(index)) {
+            if (character.category() == QChar::Other_Control) return false;
+        }
+    }
+    return true;
 }
 
 QByteArray serializePalette(const QString &name, const TerminalColors &colors, const std::array<bool, 16> *specifiedAnsi = nullptr)
@@ -632,6 +657,8 @@ TerminalPaletteModel::TerminalPaletteModel(TerminalSettings *settings, QObject *
     connect(settings, &TerminalSettings::colorSchemeChanged, this, &TerminalPaletteModel::changed);
 }
 
+TerminalPaletteModel::~TerminalPaletteModel() = default;
+
 void TerminalPaletteModel::ensureWatcher() const
 {
     if (m_watcherReady) return;
@@ -690,6 +717,250 @@ bool TerminalPaletteModel::canEditCurrent() const
 QString TerminalPaletteModel::errorString() const
 {
     return m_error;
+}
+
+QVariantList TerminalPaletteModel::remoteThemes() const
+{
+    return m_remoteThemes;
+}
+
+bool TerminalPaletteModel::remoteCatalogLoading() const
+{
+    return m_remoteCatalogLoading;
+}
+
+bool TerminalPaletteModel::remoteThemeDownloading() const
+{
+    return m_remoteThemeDownloading;
+}
+
+bool TerminalPaletteModel::remoteCatalogLoaded() const
+{
+    return m_remoteCatalogLoaded;
+}
+
+QString TerminalPaletteModel::remoteCatalogError() const
+{
+    return m_remoteCatalogError;
+}
+
+QString TerminalPaletteModel::remoteThemeError() const
+{
+    return m_remoteThemeError;
+}
+
+QVariantList TerminalPaletteModel::parseRemoteThemeCatalog(const QByteArray &json)
+{
+    if (json.isEmpty() || json.size() > maximumRemoteThemeCatalogBytes) return {};
+    QJsonParseError parseError;
+    const QJsonDocument document = QJsonDocument::fromJson(json, &parseError);
+    if (parseError.error != QJsonParseError::NoError || !document.isArray()) return {};
+
+    QVariantList themes;
+    QSet<QString> paths;
+    const auto entries = document.array();
+    for (const auto &entry : entries) {
+        if (themes.size() >= maximumRemoteThemeCatalogEntries || !entry.isObject()) break;
+        const auto object = entry.toObject();
+        const QString path = object.value(QStringLiteral("path")).toString();
+        if (object.value(QStringLiteral("type")).toString() != QLatin1String("file") || !validRemoteThemePath(path) || paths.contains(path)) continue;
+        paths.insert(path);
+
+        QString name = QFileInfo(path).fileName();
+        name.chop(QStringLiteral(".itermcolors").size());
+        themes.append(QVariantMap{{QStringLiteral("name"), safeThemeName(name)}, {QStringLiteral("path"), path}});
+    }
+    std::sort(themes.begin(), themes.end(), [](const QVariant &left, const QVariant &right) {
+        const QString leftName = left.toMap().value(QStringLiteral("name")).toString();
+        const QString rightName = right.toMap().value(QStringLiteral("name")).toString();
+        const int order = QString::compare(leftName, rightName, Qt::CaseInsensitive);
+        return order == 0 ? leftName < rightName : order < 0;
+    });
+    return themes;
+}
+
+void TerminalPaletteModel::loadRemoteThemeCatalog(bool forceRefresh)
+{
+    if (m_remoteReply || (!forceRefresh && m_remoteCatalogLoaded)) return;
+
+    m_remoteCatalogError.clear();
+    m_remoteBody.clear();
+    m_remoteOversized = false;
+    m_remoteCatalogLoading = true;
+    m_remoteThemeDownloading = false;
+    if (!m_network) m_network = new QNetworkAccessManager(this);
+
+    QNetworkRequest request{QUrl(QStringLiteral("https://api.github.com/repos/mbadolato/iTerm2-Color-Schemes/contents/schemes?ref=master"))};
+    request.setRawHeader("Accept", "application/vnd.github+json");
+    request.setRawHeader("User-Agent", "kwiNG-theme-catalog");
+    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
+    request.setAttribute(QNetworkRequest::CacheLoadControlAttribute, QNetworkRequest::AlwaysNetwork);
+    request.setAttribute(QNetworkRequest::CacheSaveControlAttribute, false);
+    request.setAttribute(QNetworkRequest::CookieLoadControlAttribute, QNetworkRequest::Manual);
+    request.setAttribute(QNetworkRequest::CookieSaveControlAttribute, QNetworkRequest::Manual);
+    request.setAttribute(QNetworkRequest::AuthenticationReuseAttribute, QNetworkRequest::Manual);
+    request.setTransferTimeout(20000);
+
+    m_remoteReply = m_network->get(request);
+    m_remoteReply->setReadBufferSize(maximumRemoteThemeCatalogBytes + 1);
+    connect(m_remoteReply, &QNetworkReply::sslErrors, this, [this](const QList<QSslError> &) {
+        if (m_remoteReply) m_remoteReply->abort();
+    });
+    connect(m_remoteReply, &QNetworkReply::readyRead, this, [this] {
+        if (!m_remoteReply || !m_remoteCatalogLoading) return;
+        m_remoteBody += m_remoteReply->readAll();
+        if (m_remoteBody.size() > maximumRemoteThemeCatalogBytes) {
+            m_remoteOversized = true;
+            m_remoteReply->abort();
+        }
+    });
+    connect(m_remoteReply, &QNetworkReply::finished, this, [this] { finishRemoteRequest(m_remoteReply); });
+    Q_EMIT remoteStateChanged();
+}
+
+void TerminalPaletteModel::downloadRemoteTheme(const QString &path)
+{
+    if (m_remoteReply || !validRemoteThemePath(path) || !m_remoteCatalogLoaded
+        || std::none_of(m_remoteThemes.cbegin(), m_remoteThemes.cend(), [&path](const QVariant &entry) {
+               return entry.toMap().value(QStringLiteral("path")).toString() == path;
+           })) {
+        m_remoteThemeError = i18nc("@info", "Choose a theme from the online catalog and try again.");
+        Q_EMIT remoteStateChanged();
+        return;
+    }
+
+    m_remoteImportDirectory.reset();
+    m_pendingSchemeImports.clear();
+    m_importRevision.clear();
+    m_remoteThemePath = path;
+    m_remoteThemeError.clear();
+    m_remoteCatalogError.clear();
+    m_remoteBody.clear();
+    m_remoteOversized = false;
+    m_remoteCatalogLoading = false;
+    m_remoteThemeDownloading = true;
+    if (!m_network) m_network = new QNetworkAccessManager(this);
+
+    const QString encodedPath = QString::fromLatin1(QUrl::toPercentEncoding(path, "/"));
+    const QUrl url{QStringLiteral("https://raw.githubusercontent.com/mbadolato/iTerm2-Color-Schemes/master/") + encodedPath};
+    QNetworkRequest request{url};
+    request.setRawHeader("Accept", "application/octet-stream");
+    request.setRawHeader("User-Agent", "kwiNG-theme-catalog");
+    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
+    request.setAttribute(QNetworkRequest::CacheLoadControlAttribute, QNetworkRequest::AlwaysNetwork);
+    request.setAttribute(QNetworkRequest::CacheSaveControlAttribute, false);
+    request.setAttribute(QNetworkRequest::CookieLoadControlAttribute, QNetworkRequest::Manual);
+    request.setAttribute(QNetworkRequest::CookieSaveControlAttribute, QNetworkRequest::Manual);
+    request.setAttribute(QNetworkRequest::AuthenticationReuseAttribute, QNetworkRequest::Manual);
+    request.setTransferTimeout(20000);
+
+    m_remoteReply = m_network->get(request);
+    m_remoteReply->setReadBufferSize(maximumThemeImportBytes + 1);
+    connect(m_remoteReply, &QNetworkReply::sslErrors, this, [this](const QList<QSslError> &) {
+        if (m_remoteReply) m_remoteReply->abort();
+    });
+    connect(m_remoteReply, &QNetworkReply::readyRead, this, [this] {
+        if (!m_remoteReply || !m_remoteThemeDownloading) return;
+        m_remoteBody += m_remoteReply->readAll();
+        if (m_remoteBody.size() > maximumThemeImportBytes) {
+            m_remoteOversized = true;
+            m_remoteReply->abort();
+        }
+    });
+    connect(m_remoteReply, &QNetworkReply::finished, this, [this] { finishRemoteRequest(m_remoteReply); });
+    Q_EMIT remoteStateChanged();
+}
+
+void TerminalPaletteModel::cancelRemoteThemeDownload()
+{
+    if (!m_remoteThemeDownloading) return;
+    QNetworkReply *reply = m_remoteReply;
+    m_remoteReply = nullptr;
+    m_remoteThemeDownloading = false;
+    m_remoteBody.clear();
+    m_remoteThemePath.clear();
+    if (reply) {
+        disconnect(reply, nullptr, this, nullptr);
+        reply->abort();
+        reply->deleteLater();
+    }
+    Q_EMIT remoteStateChanged();
+}
+
+void TerminalPaletteModel::finishRemoteRequest(QNetworkReply *reply)
+{
+    if (!reply) return;
+    reply->deleteLater();
+    if (reply != m_remoteReply) return;
+
+    m_remoteBody += reply->readAll();
+    const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+    const auto networkError = reply->error();
+    const QString networkMessage = reply->errorString();
+    m_remoteReply = nullptr;
+
+    if (m_remoteCatalogLoading) {
+        m_remoteCatalogLoading = false;
+        if (networkError != QNetworkReply::NoError || status != 200 || m_remoteOversized) {
+            m_remoteCatalogError = m_remoteOversized
+                ? i18nc("@info", "The online theme catalog exceeded its 4 MiB limit.")
+                : i18nc("@info", "Could not load the online theme catalog (HTTP %1): %2", status, networkMessage);
+        } else {
+            const QVariantList parsed = parseRemoteThemeCatalog(m_remoteBody);
+            if (parsed.isEmpty()) {
+                m_remoteCatalogError = i18nc("@info", "The online theme catalog did not contain supported color schemes.");
+            } else {
+                m_remoteThemes = parsed;
+                m_remoteCatalogLoaded = true;
+                m_remoteCatalogError.clear();
+            }
+        }
+        m_remoteBody.clear();
+        Q_EMIT remoteStateChanged();
+        return;
+    }
+
+    if (!m_remoteThemeDownloading) return;
+    m_remoteThemeDownloading = false;
+    QVariantMap result;
+    if (networkError != QNetworkReply::NoError || status != 200 || m_remoteOversized || m_remoteBody.isEmpty()) {
+        m_remoteThemeError = m_remoteOversized
+            ? i18nc("@info", "The downloaded color scheme exceeded its 256 KiB limit.")
+            : i18nc("@info", "Could not download this color scheme (HTTP %1): %2", status, networkMessage);
+        result = {{QStringLiteral("valid"), false}, {QStringLiteral("error"), m_remoteThemeError}};
+        setError(m_remoteThemeError);
+    } else {
+        auto temporaryDirectory = std::make_unique<QTemporaryDir>();
+        const QString fileName = QFileInfo(m_remoteThemePath).fileName();
+        const QString path = QDir(temporaryDirectory->path()).filePath(fileName);
+        QSaveFile file(path);
+        if (!temporaryDirectory->isValid() || !validRemoteThemePath(m_remoteThemePath) || !file.open(QIODevice::WriteOnly)
+            || !file.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner) || file.write(m_remoteBody) != m_remoteBody.size() || !file.commit()) {
+            m_remoteThemeError = i18nc("@info", "Could not prepare the downloaded color scheme for review.");
+            result = {{QStringLiteral("valid"), false}, {QStringLiteral("error"), m_remoteThemeError}};
+            setError(m_remoteThemeError);
+        } else {
+            result = reviewSchemeImportsInternal({QUrl::fromLocalFile(path)});
+            if (result.value(QStringLiteral("valid")).toBool()) {
+                m_remoteImportDirectory = std::move(temporaryDirectory);
+                m_remoteThemeError.clear();
+            } else {
+                m_remoteThemeError = result.value(QStringLiteral("error")).toString();
+            }
+        }
+    }
+    m_remoteThemePath.clear();
+    m_remoteBody.clear();
+    Q_EMIT remoteStateChanged();
+    Q_EMIT remoteThemeReviewReady(result);
+}
+
+void TerminalPaletteModel::discardReviewedSchemeImports(const QString &revision)
+{
+    if (revision.isEmpty() || revision != m_importRevision) return;
+    m_pendingSchemeImports.clear();
+    m_importRevision.clear();
+    m_remoteImportDirectory.reset();
 }
 
 QVariantList TerminalPaletteModel::entries() const
@@ -814,6 +1085,12 @@ bool TerminalPaletteModel::importScheme(const QUrl &url)
 
 QVariantMap TerminalPaletteModel::reviewSchemeImports(const QVariantList &sources)
 {
+    m_remoteImportDirectory.reset();
+    return reviewSchemeImportsInternal(sources);
+}
+
+QVariantMap TerminalPaletteModel::reviewSchemeImportsInternal(const QVariantList &sources)
+{
     m_pendingSchemeImports.clear();
     m_importRevision.clear();
     if (sources.isEmpty() || sources.size() > maximumThemeImportFiles) {
@@ -926,23 +1203,29 @@ bool TerminalPaletteModel::importReviewedSchemes(const QString &revision, bool a
         QFile source(pending.sourcePath);
         const QFileInfo info(pending.sourcePath);
         if (!info.isFile() || info.isSymLink() || !source.open(QIODevice::ReadOnly) || info.size() > maximumThemeImportBytes) {
+            source.close();
             setError(i18nc("@info", "A source color scheme changed after review. Review the current files again."));
             m_pendingSchemeImports.clear();
             m_importRevision.clear();
+            m_remoteImportDirectory.reset();
             return false;
         }
         const QByteArray bytes = source.read(maximumThemeImportBytes + 1);
         if (bytes.size() > maximumThemeImportBytes || !source.atEnd()
             || QCryptographicHash::hash(bytes, QCryptographicHash::Sha256) != pending.sourceDigest) {
+            source.close();
             setError(i18nc("@info", "A source color scheme changed after review. Review the current files again."));
             m_pendingSchemeImports.clear();
             m_importRevision.clear();
+            m_remoteImportDirectory.reset();
             return false;
         }
         if (usedNames.contains(pending.name.toCaseFolded())) {
+            source.close();
             setError(i18nc("@info", "A color scheme with the reviewed name now exists. Review the import again."));
             m_pendingSchemeImports.clear();
             m_importRevision.clear();
+            m_remoteImportDirectory.reset();
             return false;
         }
         usedNames.insert(pending.name.toCaseFolded());
@@ -1010,6 +1293,7 @@ bool TerminalPaletteModel::importReviewedSchemes(const QString &revision, bool a
     }
     m_pendingSchemeImports.clear();
     m_importRevision.clear();
+    m_remoteImportDirectory.reset();
     clearError();
     return true;
 }

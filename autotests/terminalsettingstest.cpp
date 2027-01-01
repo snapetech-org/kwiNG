@@ -52,6 +52,7 @@ private Q_SLOTS:
     void savedRecipientSetsPersistBoundAndClear();
     void commandHistoryScopesAndLegacyMigration();
     void sixelScrollsRightPersistsAndTracksDefaults();
+    void remoteThemeCatalogParsingIsBoundedAndPathRestricted();
     void reviewedCrossTerminalThemeImport();
 };
 
@@ -539,6 +540,29 @@ void TerminalSettingsTest::sixelScrollsRightPersistsAndTracksDefaults()
     QVERIFY(reopened.canResetTerminal());
     reopened.resetTerminalDefaults();
     QVERIFY(!reopened.sixelScrollsRight());
+}
+
+void TerminalSettingsTest::remoteThemeCatalogParsingIsBoundedAndPathRestricted()
+{
+    const QByteArray catalog = R"json([
+        {"type":"file","path":"schemes/Zebra.itermcolors","download_url":"https://example.invalid/evil"},
+        {"type":"file","path":"schemes/Amber.itermcolors"},
+        {"type":"dir","path":"schemes/folder.itermcolors"},
+        {"type":"file","path":"schemes/../outside.itermcolors"},
+        {"type":"file","path":"schemes/not-a-theme.conf"},
+        {"type":"file","path":"other/Nope.itermcolors"},
+        {"type":"file","path":"schemes/sub/Deep Blue.itermcolors"},
+        {"type":"file","path":"schemes/Amber.itermcolors"}
+    ])json";
+
+    const auto themes = TerminalPaletteModel::parseRemoteThemeCatalog(catalog);
+    QCOMPARE(themes.size(), 3);
+    QCOMPARE(themes.at(0).toMap().value(QStringLiteral("name")).toString(), QStringLiteral("Amber"));
+    QCOMPARE(themes.at(0).toMap().value(QStringLiteral("path")).toString(), QStringLiteral("schemes/Amber.itermcolors"));
+    QCOMPARE(themes.at(1).toMap().value(QStringLiteral("name")).toString(), QStringLiteral("Deep Blue"));
+    QCOMPARE(themes.at(2).toMap().value(QStringLiteral("name")).toString(), QStringLiteral("Zebra"));
+    QVERIFY(TerminalPaletteModel::parseRemoteThemeCatalog(QByteArrayLiteral("not json")).isEmpty());
+    QVERIFY(TerminalPaletteModel::parseRemoteThemeCatalog(QByteArray(4 * 1024 * 1024 + 1, ' ')).isEmpty());
 }
 
 void TerminalSettingsTest::reviewedCrossTerminalThemeImport()
