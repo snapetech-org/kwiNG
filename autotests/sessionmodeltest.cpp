@@ -270,7 +270,12 @@ void TabModelTest::recordingPrivacyAndReplay()
     QVERIFY(!session->startRecording());
     const auto files = RecordingStore::entries();
     QCOMPARE(files.size(), before + 1);
-    const auto id = files.first().toMap().value(QStringLiteral("id")).toString();
+    const auto initialEntry=files.first().toMap();
+    const auto id = initialEntry.value(QStringLiteral("id")).toString();
+    QVERIFY(!initialEntry.value(QStringLiteral("bookmarked")).toBool());
+    QVERIFY(initialEntry.value(QStringLiteral("note")).toString().isEmpty());
+    const auto initialMetadataRevision=initialEntry.value(QStringLiteral("metadataRevision")).toString();
+    QCOMPARE(initialMetadataRevision.size(),64);
     RecordingStore::Recording data;
     QVERIFY(RecordingStore::read(id, data));
     QByteArray bytes;
@@ -280,8 +285,26 @@ void TabModelTest::recordingPrivacyAndReplay()
     QVERIFY(bytes.contains("BEFORE_PAUSE"));
     QVERIFY(bytes.contains("AFTER_RESUME"));
     QVERIFY(!bytes.contains("NOT_RECORDED"));
-    QVERIFY(!RecordingStore::read(QStringLiteral("../invalid"), data));
     RecordingPlayback player;
+    QVERIFY(player.updateMetadata(id,QStringLiteral("Follow up with the remote operator."),true,initialMetadataRevision));
+    QVERIFY(!player.updateMetadata(id,QStringLiteral("Stale note must not replace the saved note."),false,initialMetadataRevision));
+    const auto updatedEntries=player.entries();
+    const auto updatedIt=std::find_if(updatedEntries.cbegin(),updatedEntries.cend(),[&id](const QVariant &entry){
+        return entry.toMap().value(QStringLiteral("id")).toString()==id;
+    });
+    QVERIFY(updatedIt!=updatedEntries.cend());
+    const auto updatedEntry=updatedIt->toMap();
+    QVERIFY(updatedEntry.value(QStringLiteral("bookmarked")).toBool());
+    QCOMPARE(updatedEntry.value(QStringLiteral("note")).toString(),QStringLiteral("Follow up with the remote operator."));
+    QVERIFY(updatedEntry.value(QStringLiteral("metadataRevision")).toString()!=initialMetadataRevision);
+    QVERIFY(!player.updateMetadata(id,QString(1025,u'x'),true,updatedEntry.value(QStringLiteral("metadataRevision")).toString()));
+    QVERIFY(RecordingStore::read(id,data));
+    QVERIFY(data.bookmarked);
+    QCOMPARE(data.note,QStringLiteral("Follow up with the remote operator."));
+    QByteArray outputAfterMetadataEdit;
+    for(const auto &event:data.events)outputAfterMetadataEdit+=event.output;
+    QCOMPARE(outputAfterMetadataEdit,bytes);
+    QVERIFY(!RecordingStore::read(QStringLiteral("../invalid"), data));
     QVERIFY(player.load(id));
     player.seek(player.duration());
     QTRY_VERIFY(!player.busy());
@@ -305,6 +328,7 @@ void TabModelTest::recordingPrivacyAndReplay()
     QCOMPARE(castHeader.value(QStringLiteral("term")).toObject().value(QStringLiteral("cols")).toInt(),80);
     QCOMPARE(castHeader.value(QStringLiteral("term")).toObject().value(QStringLiteral("rows")).toInt(),24);
     QVERIFY(!castBytes.contains("NOT_RECORDED"));
+    QVERIFY(!castBytes.contains("Follow up with the remote operator."));
     castFile.close();
     const auto castV2Url=QUrl::fromLocalFile(castDir.filePath(QStringLiteral("visual-v2.cast")));
     QVERIFY(player.exportPortableRecording(id,castV2Url,true,2));
@@ -328,6 +352,8 @@ void TabModelTest::recordingPrivacyAndReplay()
     RecordingStore::Recording imported;
     QVERIFY(RecordingStore::read(importedId,imported));
     QVERIFY(!imported.wallClock);
+    QVERIFY(imported.note.isEmpty());
+    QVERIFY(!imported.bookmarked);
     QByteArray importedBytes;
     for(const auto &event:imported.events)importedBytes+=event.output;
     QVERIFY(importedBytes.contains("AFTER_RESUME"));

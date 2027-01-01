@@ -45,14 +45,18 @@ struct Event {
 struct Recording {
     QSize initialGrid;
     bool wallClock{};
+    bool bookmarked{};
     QString group;
     int segment{};
+    QString note;
+    QString metadataRevision;
     QVector<Event> events;
     qint64 duration{};
 };
 
 [[nodiscard]] QVariantList entries();
 [[nodiscard]] bool remove(const QString &id);
+[[nodiscard]] bool updateMetadata(const QString &id, const QString &note, bool bookmarked, const QString &expectedRevision);
 [[nodiscard]] bool read(const QString &id, Recording &recording);
 
 class Writer final
@@ -126,6 +130,7 @@ public:
     [[nodiscard]] bool markersTruncated() const;
     Q_INVOKABLE QVariantList entries() const;
     Q_INVOKABLE bool remove(const QString &id);
+    Q_INVOKABLE bool updateMetadata(const QString &id, const QString &note, bool bookmarked, const QString &expectedRevision);
     Q_INVOKABLE bool exportLiveLog(const QString &id, const QUrl &destination, bool confirmed);
     Q_INVOKABLE bool exportLogSegments(const QStringList &ids,const QUrl &destination,bool confirmed);
     Q_INVOKABLE bool exportPortableRecording(const QString &id, const QUrl &destination, bool confirmed, int version = 3);
