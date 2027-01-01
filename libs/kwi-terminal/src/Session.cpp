@@ -788,6 +788,11 @@ void Session::setClipboardWritesEnabled(bool enabled)
     if (m_terminal) m_terminal->setClipboardWritesEnabled(enabled);
 }
 
+void Session::setClipboardReadHandler(GhosttyQt::Terminal::ClipboardReadHandler handler)
+{
+    if (m_terminal) m_terminal->setClipboardReadHandler(std::move(handler));
+}
+
 bool Session::alternateScrollEnabled() const
 {
     return m_terminal && m_terminal->isModeEnabled(GhosttyQt::Mode::AlternateScroll);

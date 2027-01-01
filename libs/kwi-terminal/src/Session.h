@@ -478,6 +478,7 @@ public:
     void setReadOnly(bool readOnly);
     [[nodiscard]] virtual bool bracketedPasteEnabled() const;
     void setClipboardWritesEnabled(bool enabled);
+    void setClipboardReadHandler(GhosttyQt::Terminal::ClipboardReadHandler handler);
     [[nodiscard]] virtual bool alternateScrollEnabled() const;
     [[nodiscard]] virtual bool alternateScrollHorizontalEnabled() const;
     [[nodiscard]] virtual bool selectionAutoscrollEnabled() const;

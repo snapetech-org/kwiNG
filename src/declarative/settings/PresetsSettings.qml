@@ -890,6 +890,40 @@ SettingsPage {
             }
 
             Forms.FormEntry {
+                title: KI18n.i18nc("@label:listbox", "Terminal clipboard reads:")
+                contentItem: Controls.ComboBox {
+                    objectName: "presetAllowTerminalClipboardReads"
+                    Layout.fillWidth: true
+                    textRole: "label"
+                    valueRole: "value"
+                    model: [
+                        { label: KI18n.i18nc("@item", "Ask before reading"), value: -1 },
+                        { label: KI18n.i18nc("@item", "Allow terminal reads"), value: 1 },
+                        { label: KI18n.i18nc("@item", "Deny terminal reads"), value: 0 }
+                    ]
+                    currentIndex: Math.max(0, model.findIndex(entry => entry.value === root.editor.allowTerminalClipboardReads))
+                    onActivated: index => root.editor.allowTerminalClipboardReads = model[index].value
+                }
+            }
+
+            Forms.FormEntry {
+                title: KI18n.i18nc("@label:listbox", "Terminal primary-selection reads:")
+                contentItem: Controls.ComboBox {
+                    objectName: "presetAllowTerminalPrimaryReads"
+                    Layout.fillWidth: true
+                    textRole: "label"
+                    valueRole: "value"
+                    model: [
+                        { label: KI18n.i18nc("@item", "Ask before reading"), value: -1 },
+                        { label: KI18n.i18nc("@item", "Allow primary reads"), value: 1 },
+                        { label: KI18n.i18nc("@item", "Deny primary reads"), value: 0 }
+                    ]
+                    currentIndex: Math.max(0, model.findIndex(entry => entry.value === root.editor.allowTerminalPrimaryReads))
+                    onActivated: index => root.editor.allowTerminalPrimaryReads = model[index].value
+                }
+            }
+
+            Forms.FormEntry {
                 title: KI18n.i18nc("@label:listbox", "Scrollback retention:")
                 contentItem: ColumnLayout {
                     Controls.ComboBox {
@@ -1459,6 +1493,12 @@ SettingsPage {
                                KI18n.i18nc("@info", "Bracketed paste allowed"), KI18n.i18nc("@info", "Bracketed paste disabled")),
                            root.interactionPolicySummary(transferReview.review.allowTerminalClipboardWrites,
                                KI18n.i18nc("@info", "Terminal clipboard writes allowed"), KI18n.i18nc("@info", "Terminal clipboard writes denied")),
+                           transferReview.review.allowTerminalClipboardReads === -1 ? KI18n.i18nc("@info", "Ask before clipboard reads")
+                               : root.interactionPolicySummary(transferReview.review.allowTerminalClipboardReads,
+                                   KI18n.i18nc("@info", "Terminal clipboard reads allowed"), KI18n.i18nc("@info", "Terminal clipboard reads denied")),
+                           transferReview.review.allowTerminalPrimaryReads === -1 ? KI18n.i18nc("@info", "Ask before primary-selection reads")
+                               : root.interactionPolicySummary(transferReview.review.allowTerminalPrimaryReads,
+                                   KI18n.i18nc("@info", "Terminal primary-selection reads allowed"), KI18n.i18nc("@info", "Terminal primary-selection reads denied")),
                            root.interactionPolicySummary(transferReview.review.confirmControlCodePaste,
                                KI18n.i18nc("@info", "Control code paste confirmation on"), KI18n.i18nc("@info", "Control code paste confirmation off")),
                            root.interactionPolicySummary(transferReview.review.confirmLargePaste,

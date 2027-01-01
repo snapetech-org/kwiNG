@@ -167,6 +167,8 @@ int PresetEditor::copyOnSelect() const { return m_copyOnSelect; }
 int PresetEditor::requireCtrlForLinks() const { return m_requireCtrlForLinks; }
 int PresetEditor::allowBracketedPaste() const { return m_allowBracketedPaste; }
 int PresetEditor::allowTerminalClipboardWrites() const { return m_allowTerminalClipboardWrites; }
+int PresetEditor::allowTerminalClipboardReads() const { return m_allowTerminalClipboardReads; }
+int PresetEditor::allowTerminalPrimaryReads() const { return m_allowTerminalPrimaryReads; }
 int PresetEditor::confirmControlCodePaste() const { return m_confirmControlCodePaste; }
 int PresetEditor::confirmLargePaste() const { return m_confirmLargePaste; }
 
@@ -221,6 +223,8 @@ bool PresetEditor::isDirty() const
         || m_copyOnSelect != m_savedCopyOnSelect || m_requireCtrlForLinks != m_savedRequireCtrlForLinks
         || m_allowBracketedPaste != m_savedAllowBracketedPaste
         || m_allowTerminalClipboardWrites != m_savedAllowTerminalClipboardWrites
+        || m_allowTerminalClipboardReads != m_savedAllowTerminalClipboardReads
+        || m_allowTerminalPrimaryReads != m_savedAllowTerminalPrimaryReads
         || m_confirmControlCodePaste != m_savedConfirmControlCodePaste
         || m_confirmLargePaste != m_savedConfirmLargePaste;
 }
@@ -485,6 +489,8 @@ void PresetEditor::setCopyOnSelect(int value) { setInteractionPolicy(m_copyOnSel
 void PresetEditor::setRequireCtrlForLinks(int value) { setInteractionPolicy(m_requireCtrlForLinks, value); }
 void PresetEditor::setAllowBracketedPaste(int value) { setInteractionPolicy(m_allowBracketedPaste, value); }
 void PresetEditor::setAllowTerminalClipboardWrites(int value) { setInteractionPolicy(m_allowTerminalClipboardWrites, value); }
+void PresetEditor::setAllowTerminalClipboardReads(int value) { setInteractionPolicy(m_allowTerminalClipboardReads, value); }
+void PresetEditor::setAllowTerminalPrimaryReads(int value) { setInteractionPolicy(m_allowTerminalPrimaryReads, value); }
 void PresetEditor::setConfirmControlCodePaste(int value) { setInteractionPolicy(m_confirmControlCodePaste, value); }
 void PresetEditor::setConfirmLargePaste(int value) { setInteractionPolicy(m_confirmLargePaste, value); }
 
@@ -652,6 +658,10 @@ void PresetEditor::loadValues(const QString &presetName)
     m_savedAllowBracketedPaste = m_allowBracketedPaste;
     m_allowTerminalClipboardWrites = preset->interaction.allowTerminalClipboardWrites;
     m_savedAllowTerminalClipboardWrites = m_allowTerminalClipboardWrites;
+    m_allowTerminalClipboardReads = preset->interaction.allowTerminalClipboardReads;
+    m_savedAllowTerminalClipboardReads = m_allowTerminalClipboardReads;
+    m_allowTerminalPrimaryReads = preset->interaction.allowTerminalPrimaryReads;
+    m_savedAllowTerminalPrimaryReads = m_allowTerminalPrimaryReads;
     m_confirmControlCodePaste = preset->interaction.confirmControlCodePaste;
     m_savedConfirmControlCodePaste = m_confirmControlCodePaste;
     m_confirmLargePaste = preset->interaction.confirmLargePaste;
@@ -759,7 +769,9 @@ bool PresetEditor::save()
                                                     TerminalPresetInteraction{m_showScrollbar, m_autoHideScrollbar, m_visualBell, m_boldFont,
                                                         m_boldBrightColors, m_sixelScrollsRight, m_confirmMultilinePaste,
                                                         m_copyOnSelect, m_requireCtrlForLinks, m_allowBracketedPaste,
-                                                        m_allowTerminalClipboardWrites, m_confirmControlCodePaste, m_confirmLargePaste})
+                                                        m_allowTerminalClipboardWrites, m_allowTerminalClipboardReads,
+                                                        m_allowTerminalPrimaryReads,
+                                                        m_confirmControlCodePaste, m_confirmLargePaste})
                           : m_presets->savePreset(m_name, launch, true, m_colorScheme, m_fontFamily, m_fontPointSize, m_backgroundOpacity,
                                                   m_lightColorScheme, m_darkColorScheme, m_cursorStyle, m_cursorBlinking, m_scrollbackLines,
                                                   m_applicationTitleChanges, m_titleReporting, m_mouseReporting, m_mouseWheelReporting,
@@ -769,7 +781,9 @@ bool PresetEditor::save()
                                                   TerminalPresetInteraction{m_showScrollbar, m_autoHideScrollbar, m_visualBell, m_boldFont,
                                                       m_boldBrightColors, m_sixelScrollsRight, m_confirmMultilinePaste,
                                                       m_copyOnSelect, m_requireCtrlForLinks, m_allowBracketedPaste,
-                                                      m_allowTerminalClipboardWrites, m_confirmControlCodePaste, m_confirmLargePaste})};
+                                                      m_allowTerminalClipboardWrites, m_allowTerminalClipboardReads,
+                                                      m_allowTerminalPrimaryReads,
+                                                      m_confirmControlCodePaste, m_confirmLargePaste})};
     const bool defaultSaved{result && makeDefault ? m_presets->setDefaultPreset(m_name) : true};
     m_saving = false;
 

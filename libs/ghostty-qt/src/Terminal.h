@@ -9,6 +9,7 @@
 #include <QByteArrayView>
 #include <QClipboard>
 #include <QColor>
+#include <QHash>
 #include <QObject>
 #include <QPoint>
 #include <QPointF>
@@ -16,6 +17,7 @@
 #include <QSize>
 #include <QSizeF>
 #include <QString>
+#include <QStringList>
 #include <QVector>
 #include <Qt>
 #include <array>
@@ -110,6 +112,30 @@ struct Notification {
     QString body;
 };
 
+struct ClipboardReadRequest {
+    QClipboard::Mode location{QClipboard::Clipboard};
+    QStringList mimeTypes;
+    bool listAvailable{false};
+    QString name;
+    bool granted{false};
+    bool canRemember{false};
+};
+
+struct ClipboardReadReply {
+    enum class Result {
+        Success,
+        Denied,
+        Unsupported,
+        Busy,
+        IoError,
+    };
+
+    Result result{Result::Denied};
+    QHash<QString, QByteArray> contents;
+    QStringList available;
+    bool remember{false};
+};
+
 struct FaintColors {
     QColor foreground;
     QColor background;
@@ -199,6 +225,8 @@ public:
     using ClipboardWriteHandler = std::function<bool(std::unique_ptr<QMimeData>, QClipboard::Mode)>;
     void setClipboardWriteHandler(ClipboardWriteHandler handler);
     void setClipboardWritesEnabled(bool enabled);
+    using ClipboardReadHandler = std::function<ClipboardReadReply(const ClipboardReadRequest &)>;
+    void setClipboardReadHandler(ClipboardReadHandler handler);
 
     void scroll(qint64 rows);
     void scrollTo(quint64 offset);

@@ -11,12 +11,22 @@
 
 #include <KLocalizedString>
 #include <QCoreApplication>
+#include <QAbstractButton>
+#include <QApplication>
+#include <QBuffer>
+#include <QClipboard>
 #include <QDBusConnection>
 #include <QDBusMessage>
 #include <QDBusPendingCallWatcher>
 #include <QDBusPendingReply>
 #include <QProcess>
 #include <QPointer>
+#include <QMessageBox>
+#include <QMimeData>
+#include <QImageReader>
+#include <QPixmap>
+#include <QPushButton>
+#include <QThread>
 #include <QTimer>
 #include <QVector>
 #include <algorithm>
@@ -28,6 +38,7 @@ namespace
 {
 constexpr qsizetype MaxCoprocessPipeBytes{64 * 1024};
 constexpr qsizetype MaxCoprocessExpandedBytes{4 * 1024};
+constexpr qsizetype MaxTerminalClipboardReadBytes{64 * 1024 * 1024};
 
 std::optional<QStringList> outputWatchProcessArguments(const QString &command, const QStringList &captures)
 {
@@ -106,6 +117,29 @@ QString remoteDirectoryUrl(const QString &path, const QString &host)
     const auto encoded = url.toString(QUrl::FullyEncoded);
     return encoded.size() <= 4096 ? encoded : QString{};
 }
+
+QString clipboardTextPreview(QString text)
+{
+    for (QChar &character : text) {
+        if (character.isNonCharacter() || character == QLatin1Char('<') || character == QLatin1Char('>') || character == QLatin1Char('&')
+            || character.category() == QChar::Other_Format
+            || (character.category() == QChar::Other_Control && character != QLatin1Char('\n') && character != QLatin1Char('\r')
+                && character != QLatin1Char('\t'))) {
+            if (character == QLatin1Char('<')) character = QChar(0x2039);
+            else if (character == QLatin1Char('>')) character = QChar(0x203A);
+            else if (character == QLatin1Char('&')) character = QChar(0xFF06);
+            else character = QLatin1Char(' ');
+        }
+    }
+    text.replace(QLatin1Char('\r'), QLatin1Char(' '));
+    text.replace(QLatin1Char('\n'), QLatin1Char(' '));
+    if (text.size() > 240) {
+        text.truncate(240);
+        if (!text.isEmpty() && text.back().isHighSurrogate()) text.chop(1);
+        text.append(QChar(0x2026));
+    }
+    return text;
+}
 }
 
 TerminalSession::TerminalSession(TerminalSettings *settings, TerminalPresets *presets, QObject *parent)
@@ -114,6 +148,7 @@ TerminalSession::TerminalSession(TerminalSettings *settings, TerminalPresets *pr
     , m_presets{presets}
 {
     Q_ASSERT(settings && presets);
+    Session::setClipboardReadHandler([this](const GhosttyQt::ClipboardReadRequest &request) { return readTerminalClipboard(request); });
     refreshPreset();
     setSilenceSeconds(settings->silenceSeconds());
     Session::setSixelScrollsRight(effectiveSixelScrollsRight());
@@ -2111,7 +2146,8 @@ bool TerminalSession::applyOutputWatchProfileSetting(const QString &setting, boo
         QStringLiteral("sixel-scrolls-right"), QStringLiteral("confirm-multiline-paste"), QStringLiteral("copy-on-select"),
         QStringLiteral("confirm-control-code-paste"), QStringLiteral("confirm-large-paste"),
         QStringLiteral("require-ctrl-for-links"), QStringLiteral("allow-bracketed-paste"),
-        QStringLiteral("allow-terminal-clipboard-writes"),
+        QStringLiteral("allow-terminal-clipboard-writes"), QStringLiteral("allow-terminal-clipboard-reads"),
+        QStringLiteral("allow-terminal-primary-reads"),
         QStringLiteral("allow-alternate-scroll"), QStringLiteral("allow-application-title"),
         QStringLiteral("allow-mouse-reporting"), QStringLiteral("allow-mouse-wheel-reporting"),
         QStringLiteral("restrict-mouse-reporting-to-alternate-screen"),
@@ -2248,6 +2284,8 @@ QVariantMap TerminalSession::presetProfileSettings() const
     add(QStringLiteral("require-ctrl-for-links"), m_preset.interaction.requireCtrlForLinks);
     add(QStringLiteral("allow-bracketed-paste"), m_preset.interaction.allowBracketedPaste);
     add(QStringLiteral("allow-terminal-clipboard-writes"), m_preset.interaction.allowTerminalClipboardWrites);
+    add(QStringLiteral("allow-terminal-clipboard-reads"), m_preset.interaction.allowTerminalClipboardReads);
+    add(QStringLiteral("allow-terminal-primary-reads"), m_preset.interaction.allowTerminalPrimaryReads);
     return result;
 }
 
@@ -2272,6 +2310,129 @@ bool TerminalSession::effectiveTerminalClipboardWritesEnabled() const
     const auto override = m_outputWatchProfileOverrides.constFind(QStringLiteral("allow-terminal-clipboard-writes"));
     if (override != m_outputWatchProfileOverrides.cend()) return override.value();
     return m_preset.interaction.allowTerminalClipboardWrites != 0;
+}
+
+int TerminalSession::effectiveTerminalClipboardReadPolicy(QClipboard::Mode location) const
+{
+    const bool primary = location == QClipboard::Selection;
+    const QString key = primary ? QStringLiteral("allow-terminal-primary-reads") : QStringLiteral("allow-terminal-clipboard-reads");
+    const auto override = m_outputWatchProfileOverrides.constFind(key);
+    if (override != m_outputWatchProfileOverrides.cend()) return override.value() ? 1 : 0;
+    return primary ? m_preset.interaction.allowTerminalPrimaryReads : m_preset.interaction.allowTerminalClipboardReads;
+}
+
+GhosttyQt::ClipboardReadReply TerminalSession::readTerminalClipboard(const GhosttyQt::ClipboardReadRequest &request)
+{
+    using ReadReply = GhosttyQt::ClipboardReadReply;
+    ReadReply denied;
+    denied.result = ReadReply::Result::Denied;
+
+    auto *clipboard = QGuiApplication::clipboard();
+    if (!clipboard) return denied;
+    if (request.location == QClipboard::Selection && !clipboard->supportsSelection()) {
+        denied.result = ReadReply::Result::Unsupported;
+        return denied;
+    }
+
+    const int policy = effectiveTerminalClipboardReadPolicy(request.location);
+    if (privatePane() || policy == 0) return denied;
+
+    const QMimeData *mimeData = clipboard->mimeData(request.location);
+    const QStringList available = mimeData ? mimeData->formats() : QStringList{};
+    if (request.listAvailable && request.mimeTypes.isEmpty()) {
+        ReadReply response;
+        response.result = ReadReply::Result::Success;
+        response.available = available;
+        return response;
+    }
+
+    ReadReply response;
+    response.available = available;
+    qsizetype totalBytes{};
+    if (mimeData) {
+        for (const QString &mime : request.mimeTypes) {
+            if (!mimeData->hasFormat(mime) && !(mime == QLatin1String("text/plain") && mimeData->hasText())) continue;
+            QByteArray bytes = mime == QLatin1String("text/plain") && !mimeData->hasFormat(mime)
+                ? mimeData->text().toUtf8()
+                : mimeData->data(mime);
+            if (bytes.size() > MaxTerminalClipboardReadBytes - totalBytes) {
+                denied.result = ReadReply::Result::IoError;
+                return denied;
+            }
+            totalBytes += bytes.size();
+            response.contents.insert(mime, std::move(bytes));
+        }
+    }
+
+    if (!request.granted && policy != 1) {
+        auto *application = qobject_cast<QApplication *>(QCoreApplication::instance());
+        if (!application || QThread::currentThread() != application->thread()) return denied;
+
+        QStringList requestedTypes = request.mimeTypes;
+        for (QString &mime : requestedTypes) mime = clipboardTextPreview(std::move(mime));
+        if (requestedTypes.isEmpty()) requestedTypes.append(i18nd("kwi", "no specific format"));
+        if (requestedTypes.size() > 12) {
+            const int remaining = requestedTypes.size() - 12;
+            requestedTypes = requestedTypes.mid(0, 12);
+            requestedTypes.append(i18nd("kwi", "and %1 more formats", remaining));
+        }
+        QString description = i18nd("kwi", "Requested formats: %1", requestedTypes.join(QStringLiteral(", ")));
+        if (mimeData && mimeData->hasText()) {
+            const QString preview = clipboardTextPreview(mimeData->text());
+            if (!preview.isEmpty()) description += QStringLiteral("\n\n") + i18nd("kwi", "Text preview: %1", preview);
+        }
+        QImage previewImage;
+        for (const QString &mime : request.mimeTypes) {
+            if (!mime.startsWith(QLatin1String("image/")) || mime == QLatin1String("image/svg+xml")) continue;
+            const auto imageData = response.contents.constFind(mime);
+            if (imageData == response.contents.cend() || imageData->isEmpty()) continue;
+            QBuffer buffer;
+            buffer.setData(*imageData);
+            if (!buffer.open(QIODevice::ReadOnly)) continue;
+            QImageReader reader(&buffer);
+            const QSize dimensions = reader.size();
+            if (!dimensions.isValid() || qint64(dimensions.width()) * dimensions.height() > 4'000'000) continue;
+            reader.setScaledSize(dimensions.scaled(QSize(256, 192), Qt::KeepAspectRatio));
+            previewImage = reader.read();
+            if (!previewImage.isNull()) {
+                description += QStringLiteral("\n\n")
+                    + i18nd("kwi", "Image preview: %1 × %2 pixels", dimensions.width(), dimensions.height());
+                break;
+            }
+        }
+
+        const QPointer<TerminalSession> guard{this};
+        const quint64 revision = m_revision;
+        const qint64 process = processId();
+        const qint64 foregroundProcess = foregroundProcessId();
+        const QString context = pasteContext();
+        const QString requester = clipboardTextPreview(request.name).trimmed();
+        QMessageBox dialog{QMessageBox::Question,
+                           i18nd("kwi", "Clipboard access requested"),
+                           i18nd("kwi", "%1 wants to read your clipboard.", requester.isEmpty() ? i18nd("kwi", "A terminal program") : requester),
+                           QMessageBox::NoButton};
+        dialog.setTextFormat(Qt::PlainText);
+        dialog.setInformativeText(description);
+        dialog.setWindowModality(Qt::ApplicationModal);
+        if (!previewImage.isNull()) dialog.setIconPixmap(QPixmap::fromImage(previewImage));
+        auto *denyButton = dialog.addButton(i18ndc("kwi", "@action:button", "Deny"), QMessageBox::RejectRole);
+        auto *allowButton = dialog.addButton(i18ndc("kwi", "@action:button", "Allow once"), QMessageBox::AcceptRole);
+        QAbstractButton *rememberButton = nullptr;
+        if (request.canRemember) {
+            rememberButton = dialog.addButton(i18ndc("kwi", "@action:button", "Allow for this session"), QMessageBox::AcceptRole);
+        }
+        dialog.setDefaultButton(qobject_cast<QPushButton *>(denyButton));
+        dialog.exec();
+        if (!guard) return denied;
+        auto *current = guard.data();
+        if (current->m_revision != revision || current->processId() != process || current->foregroundProcessId() != foregroundProcess
+            || current->pasteContext() != context || current->state() != State::Running || current->privatePane()) return denied;
+        if (dialog.clickedButton() != allowButton && dialog.clickedButton() != rememberButton) return denied;
+        response.remember = dialog.clickedButton() == rememberButton;
+    }
+
+    response.result = ReadReply::Result::Success;
+    return response;
 }
 
 void TerminalSession::updateTerminalClipboardWritePolicy()

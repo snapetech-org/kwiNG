@@ -58,6 +58,8 @@ class PresetEditor final : public QObject
     Q_PROPERTY(int requireCtrlForLinks READ requireCtrlForLinks WRITE setRequireCtrlForLinks NOTIFY changed)
     Q_PROPERTY(int allowBracketedPaste READ allowBracketedPaste WRITE setAllowBracketedPaste NOTIFY changed)
     Q_PROPERTY(int allowTerminalClipboardWrites READ allowTerminalClipboardWrites WRITE setAllowTerminalClipboardWrites NOTIFY changed)
+    Q_PROPERTY(int allowTerminalClipboardReads READ allowTerminalClipboardReads WRITE setAllowTerminalClipboardReads NOTIFY changed)
+    Q_PROPERTY(int allowTerminalPrimaryReads READ allowTerminalPrimaryReads WRITE setAllowTerminalPrimaryReads NOTIFY changed)
     Q_PROPERTY(int confirmControlCodePaste READ confirmControlCodePaste WRITE setConfirmControlCodePaste NOTIFY changed)
     Q_PROPERTY(int confirmLargePaste READ confirmLargePaste WRITE setConfirmLargePaste NOTIFY changed)
     Q_PROPERTY(QVariantList environmentEntries READ environmentEntries NOTIFY changed)
@@ -105,6 +107,8 @@ public:
     [[nodiscard]] int requireCtrlForLinks() const;
     [[nodiscard]] int allowBracketedPaste() const;
     [[nodiscard]] int allowTerminalClipboardWrites() const;
+    [[nodiscard]] int allowTerminalClipboardReads() const;
+    [[nodiscard]] int allowTerminalPrimaryReads() const;
     [[nodiscard]] int confirmControlCodePaste() const;
     [[nodiscard]] int confirmLargePaste() const;
     [[nodiscard]] QVariantList environmentEntries() const;
@@ -145,6 +149,8 @@ public:
     void setRequireCtrlForLinks(int value);
     void setAllowBracketedPaste(int value);
     void setAllowTerminalClipboardWrites(int value);
+    void setAllowTerminalClipboardReads(int value);
+    void setAllowTerminalPrimaryReads(int value);
     void setConfirmControlCodePaste(int value);
     void setConfirmLargePaste(int value);
     void setCursorStyle(const QString &newCursorStyle);
@@ -250,6 +256,10 @@ private:
     int m_savedAllowBracketedPaste{-1};
     int m_allowTerminalClipboardWrites{-1};
     int m_savedAllowTerminalClipboardWrites{-1};
+    int m_allowTerminalClipboardReads{-1};
+    int m_savedAllowTerminalClipboardReads{-1};
+    int m_allowTerminalPrimaryReads{-1};
+    int m_savedAllowTerminalPrimaryReads{-1};
     int m_confirmControlCodePaste{-1};
     int m_savedConfirmControlCodePaste{-1};
     int m_confirmLargePaste{-1};

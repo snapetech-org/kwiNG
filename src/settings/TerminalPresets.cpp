@@ -101,6 +101,8 @@ bool validAppearance(const QString &colorScheme, const QString &fontFamily, qrea
         || interaction.requireCtrlForLinks < -1 || interaction.requireCtrlForLinks > 1
         || interaction.allowBracketedPaste < -1 || interaction.allowBracketedPaste > 1
         || interaction.allowTerminalClipboardWrites < -1 || interaction.allowTerminalClipboardWrites > 1
+        || interaction.allowTerminalClipboardReads < -1 || interaction.allowTerminalClipboardReads > 1
+        || interaction.allowTerminalPrimaryReads < -1 || interaction.allowTerminalPrimaryReads > 1
         || interaction.confirmControlCodePaste < -1 || interaction.confirmControlCodePaste > 1
         || interaction.confirmLargePaste < -1 || interaction.confirmLargePaste > 1
         || !validPaletteReference(colorScheme) || !validPaletteReference(lightColorScheme) || !validPaletteReference(darkColorScheme)) {
@@ -124,7 +126,7 @@ std::optional<TerminalPreset> readPreset(const QString &path)
     const KConfigGroup general{&config, QStringLiteral("General")};
 
     const int version{general.readEntry("Version", 0)};
-    if (general.readEntry("Format", QString{}) != QLatin1String("KwiLaunchPreset") || (version < 1 || version > 13)) {
+    if (general.readEntry("Format", QString{}) != QLatin1String("KwiLaunchPreset") || (version < 1 || version > 14)) {
         return {};
     }
 
@@ -192,6 +194,10 @@ std::optional<TerminalPreset> readPreset(const QString &path)
             preset.interaction.confirmControlCodePaste = appearance.readEntry("ConfirmControlCodePaste", -1);
             preset.interaction.confirmLargePaste = appearance.readEntry("ConfirmLargePaste", -1);
         }
+        if (version >= 14) {
+            preset.interaction.allowTerminalClipboardReads = appearance.readEntry("AllowTerminalClipboardReads", -1);
+            preset.interaction.allowTerminalPrimaryReads = appearance.readEntry("AllowTerminalPrimaryReads", -1);
+        }
         if (!validAppearance(preset.colorScheme, preset.fontFamily, preset.fontPointSize, preset.backgroundOpacity,
                              preset.lightColorScheme, preset.darkColorScheme, preset.cursorStyle, preset.cursorBlinking,
                              preset.scrollbackLines, preset.applicationTitleChanges, preset.titleReporting, preset.mouseReporting,
@@ -236,7 +242,7 @@ bool writePreset(const QString &path, const QString &name, const LaunchSettings 
     KConfig config{scratchPath, KConfig::SimpleConfig};
     KConfigGroup general{&config, QStringLiteral("General")};
     general.writeEntry("Format", QStringLiteral("KwiLaunchPreset"));
-    general.writeEntry("Version", 13);
+    general.writeEntry("Version", 14);
     general.writeEntry("Name", name);
     KConfigGroup values{&config, QStringLiteral("Launch")};
     values.writeEntry("Command", launch.command);
@@ -279,6 +285,8 @@ bool writePreset(const QString &path, const QString &name, const LaunchSettings 
     appearance.writeEntry("RequireCtrlForLinks", interaction.requireCtrlForLinks);
     appearance.writeEntry("AllowBracketedPaste", interaction.allowBracketedPaste);
     appearance.writeEntry("AllowTerminalClipboardWrites", interaction.allowTerminalClipboardWrites);
+    appearance.writeEntry("AllowTerminalClipboardReads", interaction.allowTerminalClipboardReads);
+    appearance.writeEntry("AllowTerminalPrimaryReads", interaction.allowTerminalPrimaryReads);
     appearance.writeEntry("ConfirmControlCodePaste", interaction.confirmControlCodePaste);
     appearance.writeEntry("ConfirmLargePaste", interaction.confirmLargePaste);
 
@@ -338,7 +346,7 @@ std::optional<Import> decodeImport(const QByteArray &bytes)
     const auto object = QJsonDocument::fromJson(bytes).object();
     if (object.value(QStringLiteral("format")).toString() == QLatin1String("kwiNG-launch-preset")) {
         const int version{object.value(QStringLiteral("version")).toInt()};
-        if (version < 1 || version > 13) return std::nullopt;
+        if (version < 1 || version > 14) return std::nullopt;
         Import result;
         result.name = object.value(QStringLiteral("name")).toString();
         const auto launch = object.value(QStringLiteral("launch")).toObject();
@@ -481,6 +489,17 @@ std::optional<Import> decodeImport(const QByteArray &bytes)
                 if (!readPolicy(QStringLiteral("confirmControlCodePaste"), result.interaction.confirmControlCodePaste)
                     || !readPolicy(QStringLiteral("confirmLargePaste"), result.interaction.confirmLargePaste)) return std::nullopt;
             }
+            if (version >= 14) {
+                const auto readPolicy = [&appearance](const QString &key, int &target) {
+                    const auto value = appearance.value(key);
+                    const double number = value.toDouble();
+                    if (!value.isDouble() || !std::isfinite(number) || number < -1 || number > 1 || std::floor(number) != number) return false;
+                    target = value.toInt();
+                    return true;
+                };
+                if (!readPolicy(QStringLiteral("allowTerminalClipboardReads"), result.interaction.allowTerminalClipboardReads)
+                    || !readPolicy(QStringLiteral("allowTerminalPrimaryReads"), result.interaction.allowTerminalPrimaryReads)) return std::nullopt;
+            }
             if (!validAppearance(result.colorScheme, result.fontFamily, result.fontPointSize, result.backgroundOpacity,
                                  result.lightColorScheme, result.darkColorScheme, result.cursorStyle, result.cursorBlinking,
                                  result.scrollbackLines, result.applicationTitleChanges, result.titleReporting, result.mouseReporting,
@@ -563,6 +582,8 @@ QVariantMap summary(const QString &name, const LaunchSettings &launch, int ignor
         {QStringLiteral("requireCtrlForLinks"), interaction.requireCtrlForLinks},
         {QStringLiteral("allowBracketedPaste"), interaction.allowBracketedPaste},
         {QStringLiteral("allowTerminalClipboardWrites"), interaction.allowTerminalClipboardWrites},
+        {QStringLiteral("allowTerminalClipboardReads"), interaction.allowTerminalClipboardReads},
+        {QStringLiteral("allowTerminalPrimaryReads"), interaction.allowTerminalPrimaryReads},
         {QStringLiteral("confirmControlCodePaste"), interaction.confirmControlCodePaste},
         {QStringLiteral("confirmLargePaste"), interaction.confirmLargePaste},
         {QStringLiteral("hasAppearance"), !colorScheme.isEmpty() || !fontFamily.isEmpty() || fontPointSize > 0 || backgroundOpacity >= 0
@@ -575,6 +596,8 @@ QVariantMap summary(const QString &name, const LaunchSettings &launch, int ignor
              || interaction.sixelScrollsRight != -1 || interaction.confirmMultilinePaste != -1
              || interaction.copyOnSelect != -1 || interaction.requireCtrlForLinks != -1
              || interaction.allowBracketedPaste != -1 || interaction.allowTerminalClipboardWrites != -1
+             || interaction.allowTerminalClipboardReads != -1
+             || interaction.allowTerminalPrimaryReads != -1
              || interaction.confirmControlCodePaste != -1 || interaction.confirmLargePaste != -1},
         {QStringLiteral("omittedEnvironment"), ignoredEnvironment}};
 }
@@ -649,9 +672,11 @@ QByteArray portable(const QString &name, const LaunchSettings &launch, const QSt
     appearanceObjectWithScrollback.insert(QStringLiteral("requireCtrlForLinks"), interaction.requireCtrlForLinks);
     appearanceObjectWithScrollback.insert(QStringLiteral("allowBracketedPaste"), interaction.allowBracketedPaste);
     appearanceObjectWithScrollback.insert(QStringLiteral("allowTerminalClipboardWrites"), interaction.allowTerminalClipboardWrites);
+    appearanceObjectWithScrollback.insert(QStringLiteral("allowTerminalClipboardReads"), interaction.allowTerminalClipboardReads);
+    appearanceObjectWithScrollback.insert(QStringLiteral("allowTerminalPrimaryReads"), interaction.allowTerminalPrimaryReads);
     appearanceObjectWithScrollback.insert(QStringLiteral("confirmControlCodePaste"), interaction.confirmControlCodePaste);
     appearanceObjectWithScrollback.insert(QStringLiteral("confirmLargePaste"), interaction.confirmLargePaste);
-    return QJsonDocument(QJsonObject{{QStringLiteral("format"), QStringLiteral("kwiNG-launch-preset")}, {QStringLiteral("version"), 13},
+    return QJsonDocument(QJsonObject{{QStringLiteral("format"), QStringLiteral("kwiNG-launch-preset")}, {QStringLiteral("version"), 14},
                                      {QStringLiteral("name"), name}, {QStringLiteral("launch"), launchObject},
                                      {QStringLiteral("appearance"), appearanceObjectWithScrollback}})
         .toJson(QJsonDocument::Indented);

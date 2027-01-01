@@ -111,6 +111,8 @@ Controls.Dialog {
         { label: KI18n.i18nc("@item", "Terminal · Require Ctrl to open links"), value: "require-ctrl-for-links" },
         { label: KI18n.i18nc("@item", "Terminal · Allow applications to bracket paste"), value: "allow-bracketed-paste" },
         { label: KI18n.i18nc("@item", "Terminal · Allow clipboard writes from programs"), value: "allow-terminal-clipboard-writes" },
+        { label: KI18n.i18nc("@item", "Terminal · Allow clipboard reads from programs"), value: "allow-terminal-clipboard-reads" },
+        { label: KI18n.i18nc("@item", "Terminal · Allow primary-selection reads from programs"), value: "allow-terminal-primary-reads" },
         { label: KI18n.i18nc("@item", "Terminal · Allow alternate mouse scrolling"), value: "allow-alternate-scroll" },
         { label: KI18n.i18nc("@item", "Terminal · Allow applications to set the pane title"), value: "allow-application-title" },
         { label: KI18n.i18nc("@item", "Terminal · Allow application mouse reporting"), value: "allow-mouse-reporting" },

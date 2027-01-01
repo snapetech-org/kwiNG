@@ -33,6 +33,8 @@ struct TerminalPresetInteraction {
     int requireCtrlForLinks{-1};
     int allowBracketedPaste{-1};
     int allowTerminalClipboardWrites{-1};
+    int allowTerminalClipboardReads{-1};
+    int allowTerminalPrimaryReads{-1};
     int confirmControlCodePaste{-1};
     int confirmLargePaste{-1};
 

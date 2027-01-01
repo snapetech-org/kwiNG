@@ -1334,6 +1334,8 @@ public:
     std::optional<Notification> notification;
     ClipboardWriteHandler clipboardWriteHandler;
     bool clipboardWritesEnabled{true};
+    ClipboardReadHandler clipboardReadHandler;
+    static void clipboardReadCallback(GhosttyTerminal terminal, void *data, const GhosttyClipboardRead *request);
     QTimer holdTimer;
     QTimer animationTimer;
     QTimer compressionTimer;
@@ -1353,6 +1355,80 @@ public:
     QVector<HistoryFold> folds;
     quint64 nextFold{1};
 };
+
+void Terminal::Private::clipboardReadCallback(GhosttyTerminal, void *data, const GhosttyClipboardRead *request)
+{
+    const auto *d = static_cast<Private *>(data);
+    ClipboardReadReply contents;
+    if (d->clipboardReadHandler) {
+        ClipboardReadRequest converted;
+        converted.location = request->location == GHOSTTY_CLIPBOARD_LOCATION_STANDARD ? QClipboard::Clipboard : QClipboard::Selection;
+        converted.listAvailable = request->list;
+        converted.name = string(request->name);
+        converted.granted = request->granted;
+        converted.canRemember = request->can_remember;
+        converted.mimeTypes.reserve(qsizetype(request->mimes_len));
+        for (size_t index{0}; index < request->mimes_len; ++index) {
+            converted.mimeTypes.append(string(request->mimes[index]));
+        }
+        contents = d->clipboardReadHandler(converted);
+    }
+
+    GhosttyClipboardReadReply reply{GHOSTTY_INIT_SIZED(GhosttyClipboardReadReply)};
+    switch (contents.result) {
+    case ClipboardReadReply::Result::Success:
+        reply.result = GHOSTTY_CLIPBOARD_READ_RESULT_SUCCESS;
+        break;
+    case ClipboardReadReply::Result::Unsupported:
+        reply.result = GHOSTTY_CLIPBOARD_READ_RESULT_UNSUPPORTED;
+        break;
+    case ClipboardReadReply::Result::Busy:
+        reply.result = GHOSTTY_CLIPBOARD_READ_RESULT_BUSY;
+        break;
+    case ClipboardReadReply::Result::IoError:
+        reply.result = GHOSTTY_CLIPBOARD_READ_RESULT_IO_ERROR;
+        break;
+    case ClipboardReadReply::Result::Denied:
+        reply.result = GHOSTTY_CLIPBOARD_READ_RESULT_DENIED;
+        break;
+    }
+
+    QVector<QByteArray> mimeBytes;
+    QVector<QByteArray> dataBytes;
+    QVector<GhosttyClipboardContent> ghosttyContents;
+    mimeBytes.reserve(contents.contents.size());
+    dataBytes.reserve(contents.contents.size());
+    ghosttyContents.reserve(contents.contents.size());
+    for (auto it = contents.contents.cbegin(); it != contents.contents.cend(); ++it) {
+        mimeBytes.append(it.key().toUtf8());
+        dataBytes.append(it.value());
+    }
+    for (qsizetype index{0}; index < mimeBytes.size(); ++index) {
+        const auto &mime = mimeBytes[index];
+        const auto &bytes = dataBytes[index];
+        ghosttyContents.append({
+            {reinterpret_cast<const uint8_t *>(mime.constData()), size_t(mime.size())},
+            {reinterpret_cast<const uint8_t *>(bytes.constData()), size_t(bytes.size())},
+        });
+    }
+    reply.contents = ghosttyContents.isEmpty() ? nullptr : ghosttyContents.constData();
+    reply.contents_len = size_t(ghosttyContents.size());
+
+    QVector<QByteArray> availableBytes;
+    QVector<GhosttyString> available;
+    availableBytes.reserve(contents.available.size());
+    available.reserve(contents.available.size());
+    for (const QString &mime : contents.available) {
+        availableBytes.append(mime.toUtf8());
+    }
+    for (const QByteArray &mime : availableBytes) {
+        available.append({reinterpret_cast<const uint8_t *>(mime.constData()), size_t(mime.size())});
+    }
+    reply.available = available.isEmpty() ? nullptr : available.constData();
+    reply.available_len = size_t(available.size());
+    reply.remember = contents.remember;
+    request->reply(request, &reply);
+}
 
 Terminal::Terminal(int columns, int rows, qint64 scrollbackLines, QObject *parent)
     : QObject{parent}
@@ -1501,7 +1577,7 @@ Terminal::Terminal(int columns, int rows, qint64 scrollbackLines, QObject *paren
         attributes->primary.features[1] = GHOSTTY_DA_FEATURE_ANSI_COLOR;
         attributes->primary.num_features = 2;
 
-        if (d->clipboardWriteHandler && d->clipboardWritesEnabled) {
+        if (d->clipboardReadHandler || (d->clipboardWriteHandler && d->clipboardWritesEnabled)) {
             attributes->primary.features[attributes->primary.num_features++] = GHOSTTY_DA_FEATURE_CLIPBOARD;
         }
 
@@ -1602,6 +1678,14 @@ void Terminal::setClipboardWritesEnabled(bool enabled)
 {
     d->assertThread();
     d->clipboardWritesEnabled = enabled;
+}
+
+void Terminal::setClipboardReadHandler(ClipboardReadHandler handler)
+{
+    d->assertThread();
+    d->clipboardReadHandler = std::move(handler);
+    ghostty_terminal_set(d->terminal, GHOSTTY_TERMINAL_OPT_CLIPBOARD_READ,
+                         d->clipboardReadHandler ? reinterpret_cast<const void *>(+Private::clipboardReadCallback) : nullptr);
 }
 
 bool Terminal::isValid() const

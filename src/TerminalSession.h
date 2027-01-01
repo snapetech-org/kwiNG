@@ -287,6 +287,8 @@ private:
     [[nodiscard]] bool effectiveSixelScrollsRight() const;
     [[nodiscard]] bool effectiveTerminalClipboardWritesEnabled() const;
     void updateTerminalClipboardWritePolicy();
+    [[nodiscard]] GhosttyQt::ClipboardReadReply readTerminalClipboard(const GhosttyQt::ClipboardReadRequest &request);
+    [[nodiscard]] int effectiveTerminalClipboardReadPolicy(QClipboard::Mode location) const;
     [[nodiscard]] bool requiresOutputRowCheckpoints() const override;
     void refreshPreset();
     void updatePreset(TerminalPreset preset);
