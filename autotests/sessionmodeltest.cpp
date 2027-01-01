@@ -2745,6 +2745,48 @@ void TabModelTest::outputRulePrivacyAndCooldown()
     session->feed("bad-host: hacker@bad host\r\n");
     QCOMPARE(session->outputWatchUserVariables().value(QStringLiteral("reported.ssh.user")).toString(),QStringLiteral("operator"));
     QCOMPARE(session->outputWatchUserVariables().value(QStringLiteral("reported.ssh.host")).toString(),QStringLiteral("build-worker"));
+    QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Report nested remote directory"),
+        QStringLiteral(R"(^remote-cwd: ([^\r\n]+)\r?$)"), false, QStringLiteral("report-directory"),
+        QStringLiteral("{1}"), {}, false));
+    QVERIFY(session->startCommandTracking(false, true));
+    session->feed("identity: builder@build.example\r\nremote-cwd: /srv/nested project\r\n");
+    QUrl nestedDirectory(session->remoteWorkingDirectoryUrl(), QUrl::StrictMode);
+    QCOMPARE(nestedDirectory.host(), QStringLiteral("build.example"));
+    QCOMPARE(nestedDirectory.path(), QStringLiteral("/srv/nested project"));
+    session->feed("remote-cwd: C:\\Users\\builder\\work area\r\n");
+    nestedDirectory = QUrl(session->remoteWorkingDirectoryUrl(), QUrl::StrictMode);
+    QCOMPARE(nestedDirectory.host(), QStringLiteral("build.example"));
+    QCOMPARE(nestedDirectory.path(), QStringLiteral("/C:/Users/builder/work area"));
+    session->feed("\x1b]9;9;\"/srv/nested project\"\a\x1b]133;A\a\x1b]633;E;make\a"
+                  "\x1b]133;C\a\x1b]133;D;0\a");
+    auto nestedCommands = session->commandResults();
+    QCOMPARE(nestedCommands.size(), 1);
+    QCOMPARE(nestedCommands.first().toMap().value(QStringLiteral("sshUser")).toString(), QStringLiteral("builder"));
+    QCOMPARE(nestedCommands.first().toMap().value(QStringLiteral("sshHost")).toString(), QStringLiteral("build.example"));
+    QCOMPARE(QUrl(nestedCommands.first().toMap().value(QStringLiteral("remoteDirectory")).toString()).host(),
+        QStringLiteral("build.example"));
+
+    session->feed("host: @second.example\r\n");
+    session->feed("\x1b]9;9;/srv/second\a\x1b]133;A\a\x1b]633;E;deploy\a"
+                  "\x1b]133;C\a\x1b]133;D;0\a");
+    nestedCommands = session->commandResults();
+    QCOMPARE(nestedCommands.size(), 2);
+    QCOMPARE(nestedCommands.first().toMap().value(QStringLiteral("sshUser")).toString(), QStringLiteral("builder"));
+    QCOMPARE(nestedCommands.first().toMap().value(QStringLiteral("sshHost")).toString(), QStringLiteral("second.example"));
+    QCOMPARE(QUrl(nestedCommands.first().toMap().value(QStringLiteral("remoteDirectory")).toString()).path(),
+        QStringLiteral("/srv/second"));
+    QCOMPARE(nestedCommands.at(1).toMap().value(QStringLiteral("sshHost")).toString(), QStringLiteral("build.example"));
+    session->stopCommandTracking();
+    session->clearCommandTimeline();
+    QVERIFY(session->startCommandTracking(false, true));
+    session->feed("\x1b]133;A\a\x1b]633;E;test\\x20again\a\x1b]133;C\a\x1b]133;D;0\a");
+    nestedCommands = session->commandResults();
+    QCOMPARE(nestedCommands.size(), 1);
+    QCOMPARE(nestedCommands.first().toMap().value(QStringLiteral("sshHost")).toString(), QStringLiteral("second.example"));
+    QCOMPARE(QUrl(nestedCommands.first().toMap().value(QStringLiteral("remoteDirectory")).toString()).path(),
+        QStringLiteral("/srv/second"));
+    session->stopCommandTracking();
+    session->clearCommandTimeline();
     for(const auto &entry:session->outputRules())session->removeOutputRule(entry.toMap().value(QStringLiteral("id")).toString());
     session->setMonitorActivity(false);
     session->setMonitorSilence(false);

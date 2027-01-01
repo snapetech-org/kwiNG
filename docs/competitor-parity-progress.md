@@ -99,7 +99,7 @@ See [Workspace tools](workspace-tools.md) for usage. The separate [desktop autom
 | K16 | Touch/compact | Existing touch toolbar, adaptive file/transfer/help layouts | Full compact dialog sweep, swipe/gesture and mobile keyboard qualification. |
 | K17 | Attention | One-shot activity/silence, terminal-process exit and bounded literal/regex output watches; event watches for prompt marks, tracked command completion/failure, custom OSC and bounded DCS/APC/PM/SOS strings, directory and SSH identity changes, foreground jobs, long-running commands filtered by command name, idle/activity, bell, terminal notifications, progress-bar appearance/disappearance, app and OSC 1337 user-variable changes, session end; ordered notification/title/tab-status/tab-color/bell/named-mark/session-variable/capture/reviewed-text actions, revision-bound captured-output export, event-scoped Stop Processing; per-event desktop notification filters and focused-pane delivery; 100-entry per-window in-memory attention history with event type/time, navigation, return-to-pane, dismissal and private-mode clearing | Other shell-variable protocols and event-filter refinements, complete trigger action catalog, platform notification qualification and provider stress verification. |
 | K18 | Quick terminal | Reusable dedicated quick terminal, CLI summon, KDE Plasma global F12 shortcut with System Settings configuration, selectable active/pointer/primary display, configurable width/height and optional hide-on-focus-loss, screen-top X11 placement | Global shortcut integration on non-KDE desktops, Wayland compositor-specific dropdown/activation, workspace targeting, animation, focus edge cases and runtime qualification. |
-| K19 | Commands/results | OSC 133/633 command result timeline; semantic OSC 133 initial/secondary/continuation/right prompt kinds and bounded shell association IDs; elapsed time and status filters; label and command-text search; independently opt-in 4 KiB command text and 32 KiB output; shell-marked command navigation and indexed output selection; command-boundary directory and SSH context; copy or insert captured command text as an unsubmitted draft; reviewed setup for Bash/Zsh/Fish/PowerShell/Nushell/Elvish/tcsh/Xonsh | Existing PTY qualification covers Bash and PowerShell; the Linux private runner is configured to add Zsh, Fish, tcsh, Xonsh, Nushell and Elvish. Confirm those lanes after the private run. Parser regression coverage exercises semantic N/P markers, non-initial prompt kinds and nested-shell ID mismatch. Continue multiline, cancellation, platform/version and prompt-coexistence qualification. Status remains shell-reported, not process-verified. Non-OSC-7 remote directory reports and nested SSH identity changes remain open. |
+| K19 | Commands/results | OSC 133/633 command result timeline; semantic OSC 133 initial/secondary/continuation/right prompt kinds and bounded shell association IDs; elapsed time and status filters; label and command-text search; independently opt-in 4 KiB command text and 32 KiB output; shell-marked command navigation and indexed output selection; command-boundary directory and SSH context; copy or insert captured command text as an unsubmitted draft; reviewed setup for Bash/Zsh/Fish/PowerShell/Nushell/Elvish/tcsh/Xonsh | Existing PTY qualification covers Bash and PowerShell; the Linux private runner is configured to add Zsh, Fish, tcsh, Xonsh, Nushell and Elvish. Confirm those lanes after the private run. Parser regression coverage exercises semantic N/P markers, non-initial prompt kinds and nested-shell ID mismatch. Continue multiline, cancellation, platform/version and prompt-coexistence qualification. Status remains shell-reported, not process-verified. Host-qualified OSC 9;9 remote directories and regex-reported nested SSH identity context now have direct regression coverage; remaining work is other provider protocols and platform/version qualification. |
 | K20 | History/record/replay | Bounded recent extraction, consented local recording, quotas, pause/seek/play on isolated renderer, asciicast v2/v3 import and selectable v2/v3 export with output, resize, markers, v3 exit status and millisecond timing; imported input content is discarded | Long-recording indexed seek, consented redaction, recording rotation policy, cross-engine visual round trips and long-run tests. |
 | K21 | Marks/notes/highlights | Named tracked retained-grid bookmarks, in-memory notes, expiry and jump | Persistent logical-line marks across reflow, bounded pattern highlighting and renderer stress tests. |
 | K22 | Find | Literal recent cross-pane search | Full cancellable history search, regex budget, exact hit anchors, all windows and command filters. |
@@ -2352,6 +2352,22 @@ no local test or build was run.
 - Added coverage for recipe persistence, invalid match types and identities,
   partial user-only/host-only reports, and user/host event propagation. Tests
   will run on the private JIT workflow; no local test or build was run.
+
+### December 31 nested SSH history context and remote OSC 9;9
+
+- Command Timeline now accepts OSC 9;9 paths inside SSH contexts, including
+  POSIX paths and Windows drive paths, and stores them as inert remote file
+  URLs only when a valid SSH host is available. Relative paths, traversal
+  components, malformed UTF-8, and hostless reports are ignored.
+- Regex Report User & Host context now supplies command-boundary user/host
+  history for nested SSH sessions. Report Directory uses that reported host,
+  including when the outer PTY is local. A reported host change clears the
+  previous remote directory so commands cannot inherit a path from another
+  nested host. Session restart, end, and private-pane transitions clear the
+  transient identity overrides.
+- Added parser tests for remote POSIX/Windows OSC 9;9 paths and identity changes,
+  plus an end-to-end output-watch test that captures nested remote directories
+  and command identities. Validation remains on the private JIT runner.
 
 ### December 31 regex Report Prompt action
 

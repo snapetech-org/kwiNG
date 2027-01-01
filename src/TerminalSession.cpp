@@ -63,22 +63,34 @@ std::optional<QStringList> outputWatchProcessArguments(const QString &command, c
 
 QString safeRemoteDirectoryPath(const QString &path)
 {
-    if (path.isEmpty() || path.toUtf8().size() > 4096 || !path.startsWith(QLatin1Char('/'))) return {};
-    for (const QChar character : path) {
+    if (path.isEmpty() || path.toUtf8().size() > 4096) return {};
+    const char driveLetter = path.at(0).toLatin1();
+    const bool windowsDrive = path.size() >= 3
+        && ((driveLetter >= 'A' && driveLetter <= 'Z') || (driveLetter >= 'a' && driveLetter <= 'z'))
+        && path.at(1) == QLatin1Char(':')
+        && (path.at(2) == QLatin1Char('/') || path.at(2) == QLatin1Char('\\'));
+    if (!path.startsWith(QLatin1Char('/')) && !windowsDrive) return {};
+    QString normalizedPath = path;
+    normalizedPath.replace(QLatin1Char('\\'), QLatin1Char('/'));
+    if (windowsDrive) normalizedPath.prepend(QLatin1Char('/'));
+    for (const QChar character : normalizedPath) {
         if (character.isNull() || character.isNonCharacter() || character.category() == QChar::Other_Control
             || character.category() == QChar::Other_Format) return {};
     }
-    const auto components = path.split(QLatin1Char('/'));
+    const auto components = normalizedPath.split(QLatin1Char('/'));
     if (components.contains(QStringLiteral(".")) || components.contains(QStringLiteral(".."))) return {};
-    return path;
+    return normalizedPath;
 }
 
 QString remoteDirectoryUrl(const QString &path, const QString &host)
 {
     if (host.isEmpty() || host.contains(QLatin1Char('/')) || host.contains(QLatin1Char('@'))) return {};
     for (const QChar character : host) {
-        if (character.isNull() || character.isNonCharacter() || character.category() == QChar::Other_Control
-            || character.category() == QChar::Other_Format) return {};
+        const auto value = character.unicode();
+        const bool asciiLetterOrDigit = (value >= 'A' && value <= 'Z') || (value >= 'a' && value <= 'z')
+            || (value >= '0' && value <= '9');
+        if (!asciiLetterOrDigit && value != '.' && value != '-' && value != '_' && value != ':' && value != '['
+            && value != ']') return {};
     }
     QUrl url;
     url.setScheme(QStringLiteral("file"));
@@ -147,6 +159,7 @@ TerminalSession::TerminalSession(TerminalSettings *settings, TerminalPresets *pr
     connect(this, &Session::stateChanged, this, [this] {
         if (state() == State::Starting || isFinished()) {
             m_commands.resetContext();
+            clearReportedSshIdentity();
             if (!m_reportedRemoteDirectoryUrl.isEmpty()) {
                 m_reportedRemoteDirectoryUrl.clear();
                 Q_EMIT remoteWorkingDirectoryChanged();
@@ -339,13 +352,20 @@ TerminalSession::TerminalSession(TerminalSettings *settings, TerminalPresets *pr
             && std::any_of(m_outputRules.cbegin(), m_outputRules.cend(), [](const OutputRule &rule) {
                 return rule.armed && rule.eventType == QStringLiteral("custom-control-string");
             });
-        const bool remoteSsh = hasSshInfo();
+        const QString sshUser = effectiveSshUserName();
+        const QString sshHost = effectiveSshHostName();
+        const bool remoteSsh = hasSshInfo() || !sshHost.isEmpty();
         const QString previousHistoryDirectory = commandHistoryDirectory();
         const bool changed = m_commands.feed(bytes, gridSize(), failed, &promptDetected,
             observesCustomOsc || observesControlStrings ? &customEscapes : nullptr,
             observesCustomOsc, observesControlStrings,
-            remoteSsh ? QString{} : m_localDirectoryBeforeChunk, remoteSsh ? sshUserName() : QString{}, remoteSsh ? sshHostName() : QString{},
+            remoteSsh ? QString{} : m_localDirectoryBeforeChunk, sshUser, sshHost,
             m_directoryUrlBeforeChunk, remoteSsh);
+        const QString remoteDirectory = remoteSsh ? m_commands.remoteDirectoryUrl() : QString{};
+        if (!remoteDirectory.isEmpty() && remoteDirectory != m_reportedRemoteDirectoryUrl) {
+            m_reportedRemoteDirectoryUrl = remoteDirectory;
+            Q_EMIT remoteWorkingDirectoryChanged();
+        }
         if (!remoteSsh && !m_commands.localDirectory().isEmpty())
             m_lastReportedLocalDirectory = m_commands.localDirectory();
         if (!commandTracking() && previousHistoryDirectory != commandHistoryDirectory())
@@ -1386,7 +1406,7 @@ void TerminalSession::matchOutputRules(const QByteArray &bytes)
         }else if(rule.action==QStringLiteral("report-directory")){
             const auto directory = expandOutputWatchTemplate(rule.valueTemplate, captures, 1024, true);
             if (!privatePane()) {
-                if (hasSshInfo()) reportRemoteWorkingDirectory(directory);
+                if (!effectiveSshHostName().isEmpty()) reportRemoteWorkingDirectory(directory);
                 else reportLocalWorkingDirectory(directory);
             }
         }else if(rule.action==QStringLiteral("report-user-host")){
@@ -1681,22 +1701,53 @@ void TerminalSession::reportOutputWatchUserHost(const QString &value)
 
     const QString userVariable = QStringLiteral("reported.ssh.user");
     const QString hostVariable = QStringLiteral("reported.ssh.host");
+    const QString previousHost = m_outputWatchUserVariables.value(hostVariable).toString();
+    const bool hostReportChanged = !host.isEmpty() && previousHost != host;
+    const bool effectiveHostChanged = !host.isEmpty() && effectiveSshHostName() != host;
+    if (effectiveHostChanged) {
+        m_reportedRemoteDirectoryUrl.clear();
+        m_directoryUrlBeforeChunk.clear();
+        m_commands.clearRemoteDirectoryUrl();
+        Q_EMIT remoteWorkingDirectoryChanged();
+        Q_EMIT commandTimelineChanged();
+    }
     if (!user.isEmpty() && m_outputWatchUserVariables.value(userVariable).toString() != user) {
         setOutputWatchUserVariable(userVariable, user);
         matchEventOutputRules(QStringLiteral("user-changed"), user);
     }
-    if (!host.isEmpty() && m_outputWatchUserVariables.value(hostVariable).toString() != host) {
+    if (hostReportChanged) {
         setOutputWatchUserVariable(hostVariable, host);
         matchEventOutputRules(QStringLiteral("host-changed"), host);
     }
 }
 
+void TerminalSession::clearReportedSshIdentity()
+{
+    const bool userChanged = m_outputWatchUserVariables.remove(QStringLiteral("reported.ssh.user")) > 0;
+    const bool hostChanged = m_outputWatchUserVariables.remove(QStringLiteral("reported.ssh.host")) > 0;
+    if (userChanged || hostChanged) Q_EMIT outputWatchUserVariablesChanged();
+}
+
+QString TerminalSession::effectiveSshUserName() const
+{
+    const auto reported = m_outputWatchUserVariables.value(QStringLiteral("reported.ssh.user")).toString();
+    return !reported.isEmpty() ? reported : (hasSshInfo() ? sshUserName() : QString{});
+}
+
+QString TerminalSession::effectiveSshHostName() const
+{
+    const auto reported = m_outputWatchUserVariables.value(QStringLiteral("reported.ssh.host")).toString();
+    return !reported.isEmpty() ? reported : (hasSshInfo() ? sshHostName() : QString{});
+}
+
 void TerminalSession::reportRemoteWorkingDirectory(const QString &path)
 {
-    if (privatePane() || !hasSshInfo()) return;
+    if (privatePane()) return;
+    const auto host = effectiveSshHostName();
+    if (host.isEmpty()) return;
     const auto safePath = safeRemoteDirectoryPath(path);
     if (safePath.isEmpty()) return;
-    const auto url = remoteDirectoryUrl(safePath, sshHostName());
+    const auto url = remoteDirectoryUrl(safePath, host);
     if (url.isEmpty() || url == m_reportedRemoteDirectoryUrl) return;
 
     m_reportedRemoteDirectoryUrl = url;
@@ -2292,8 +2343,8 @@ QString TerminalSession::launchContainerId() const
 
 QString TerminalSession::remoteWorkingDirectoryUrl() const
 {
-    if (!hasSshInfo()) return {};
     if (!m_reportedRemoteDirectoryUrl.isEmpty()) return m_reportedRemoteDirectoryUrl;
+    if (!hasSshInfo()) return {};
     if (!terminal()) return {};
     const QUrl url(terminal()->workingDirectoryUrl(), QUrl::StrictMode);
     if (!url.isValid() || url.scheme().compare(QLatin1String("file"), Qt::CaseInsensitive) != 0

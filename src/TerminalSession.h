@@ -279,6 +279,9 @@ private:
     void reportRemoteWorkingDirectory(const QString &path);
     void setOutputWatchUserVariable(const QString &name, const QString &value);
     void reportOutputWatchUserHost(const QString &value);
+    void clearReportedSshIdentity();
+    [[nodiscard]] QString effectiveSshUserName() const;
+    [[nodiscard]] QString effectiveSshHostName() const;
     void captureOutputWatchLine(const QString &ruleName, const QByteArray &line,
         const QString &annotation = {}, const QString &matchedText = {});
     bool startOutputWatchCoprocess(const QString &command, const QStringList &captures, bool silent);

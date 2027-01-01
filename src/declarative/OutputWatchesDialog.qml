@@ -1113,7 +1113,7 @@ Controls.Dialog {
                 || actionMode.currentValue === "report-prompt"
             wrapMode: Text.WordWrap
             text: actionMode.currentValue === "report-directory"
-                ? KI18n.i18nc("@info", "Only existing absolute directories on this machine are accepted. Remote SSH paths are ignored; the pane reports a later observed directory change normally.")
+                ? KI18n.i18nc("@info", "Local reports must name an existing absolute directory. When the session has a reported SSH host, absolute remote POSIX or Windows paths become inert file URLs; kwiNG does not probe the remote filesystem. A later native directory report replaces this context.")
                 : actionMode.currentValue === "report-user-host"
                     ? KI18n.i18nc("@info", "Reported identity stays in session context and fires user or host change watches. It does not change the SSH connection or authentication identity.")
                     : KI18n.i18nc("@info", "A regex match emits a prompt-detected event for other watches. It does not create a semantic shell prompt mark.")

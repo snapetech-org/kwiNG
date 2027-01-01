@@ -107,6 +107,47 @@ QString safeReportedDirectory(const QByteArray &encodedPath)
     }
     return path;
 }
+
+QString remoteReportedDirectoryUrl(const QByteArray &encodedPath, const QString &host)
+{
+    if (host.isEmpty() || host.size() > 255 || host.contains(QLatin1Char('/')) || host.contains(QLatin1Char('@')))
+        return {};
+    for (const QChar character : host) {
+        const auto value = character.unicode();
+        const bool asciiLetterOrDigit = (value >= 'A' && value <= 'Z') || (value >= 'a' && value <= 'z')
+            || (value >= '0' && value <= '9');
+        if (!asciiLetterOrDigit && value != '.' && value != '-' && value != '_' && value != ':' && value != '['
+            && value != ']') return {};
+    }
+    if (encodedPath.isEmpty() || encodedPath.size() > 4096) return {};
+    QString path = QString::fromUtf8(encodedPath);
+    if (path.toUtf8() != encodedPath) return {};
+    if (path.startsWith(QLatin1Char('"')) && path.endsWith(QLatin1Char('"')) && path.size() >= 2)
+        path = path.mid(1, path.size() - 2);
+    else if (path.startsWith(QLatin1Char('"')) || path.endsWith(QLatin1Char('"'))) return {};
+
+    const char driveLetter = path.isEmpty() ? '\0' : path.at(0).toLatin1();
+    const bool windowsDrive = path.size() >= 3
+        && ((driveLetter >= 'A' && driveLetter <= 'Z') || (driveLetter >= 'a' && driveLetter <= 'z'))
+        && path.at(1) == QLatin1Char(':')
+        && (path.at(2) == QLatin1Char('/') || path.at(2) == QLatin1Char('\\'));
+    if (!path.startsWith(QLatin1Char('/')) && !windowsDrive) return {};
+    for (const QChar character : path) {
+        if (character.isNull() || character.isNonCharacter() || character.category() == QChar::Other_Control
+            || character.category() == QChar::Other_Format) return {};
+    }
+    path.replace(QLatin1Char('\\'), QLatin1Char('/'));
+    if (windowsDrive) path.prepend(QLatin1Char('/'));
+    const auto components = path.split(QLatin1Char('/'));
+    if (components.contains(QStringLiteral(".")) || components.contains(QStringLiteral(".."))) return {};
+
+    QUrl url;
+    url.setScheme(QStringLiteral("file"));
+    url.setHost(host);
+    url.setPath(path);
+    if (url.host().isEmpty()) return {};
+    return safeDirectoryUrl(url);
+}
 }
 
 QString CommandTimeline::setupHook(const QString &shell)
@@ -143,6 +184,7 @@ void CommandTimeline::resetParser()
     m_observedDirectoryUrl.clear();
     m_observedLocalDirectory.clear();
     m_remoteSsh = false;
+    m_remoteHost.clear();
     m_hasLocalDirectoryReport = false;
     m_pendingPromptKinds.clear();
     m_pendingCommandCaptured = false;
@@ -244,7 +286,19 @@ bool CommandTimeline::marker(const QByteArray &token, qsizetype length, QSize gr
         return active;
     }
     if (token.startsWith("9;9;")) {
-        const auto directory = m_remoteSsh ? QString{} : safeReportedDirectory(token.mid(4));
+        if (m_remoteSsh) {
+            const auto directoryUrl = remoteReportedDirectoryUrl(token.mid(4), m_remoteHost);
+            const bool changed = !directoryUrl.isEmpty() && directoryUrl != m_observedDirectoryUrl;
+            if (!directoryUrl.isEmpty()) {
+                m_observedDirectoryUrl = directoryUrl;
+                m_observedLocalDirectory.clear();
+                m_hasLocalDirectoryReport = false;
+            }
+            const bool active = !m_results.isEmpty() && m_results.first().running;
+            if (m_enabled) removeMarker(length);
+            return active || changed;
+        }
+        const auto directory = safeReportedDirectory(token.mid(4));
         const bool changed = !directory.isEmpty() && directory != m_observedLocalDirectory;
         if (!directory.isEmpty()) {
             m_observedLocalDirectory = directory;
@@ -474,9 +528,16 @@ bool CommandTimeline::feed(const QByteArray &bytes, QSize grid, bool &failed, bo
         return active;
     }
     m_remoteSsh = remoteSsh;
+    m_remoteHost = remoteSsh ? sshHost : QString{};
     if (!m_remoteSsh && !m_hasLocalDirectoryReport) m_observedLocalDirectory = directory;
     if (m_observedDirectoryUrl.isEmpty() && !directoryUrl.isEmpty()) {
-        m_observedDirectoryUrl = safeDirectoryUrl(QUrl(directoryUrl, QUrl::StrictMode));
+        const auto candidate = safeDirectoryUrl(QUrl(directoryUrl, QUrl::StrictMode));
+        const QUrl candidateUrl(candidate, QUrl::StrictMode);
+        const QString candidateHost = candidateUrl.host();
+        const bool localUrlInRemoteContext = m_remoteSsh
+            && (candidateHost.isEmpty() || candidateHost.compare(QLatin1String("localhost"), Qt::CaseInsensitive) == 0
+                || candidateHost.compare(QSysInfo::machineHostName(), Qt::CaseInsensitive) == 0);
+        if (!localUrlInRemoteContext) m_observedDirectoryUrl = candidate;
         if (!m_remoteSsh && !m_observedDirectoryUrl.isEmpty()) {
             const auto localDirectory = localDirectoryFromUrl(m_observedDirectoryUrl, {});
             if (!localDirectory.isEmpty()) {

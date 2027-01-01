@@ -4,6 +4,7 @@
 #include "CommandTimeline.h"
 #include "Elevation.h"
 #include <QTest>
+#include <QUrl>
 
 using namespace Kwi;
 
@@ -104,6 +105,73 @@ private Q_SLOTS:
             QSize(80, 24), failed, nullptr, nullptr, true, true, fallbackDirectory);
         QCOMPARE(timeline.entries().first().toMap().value(QStringLiteral("directory")).toString(),
             fallbackDirectory);
+    }
+
+    void osc99RemoteDirectoryReportsBecomeInertRemoteUrls()
+    {
+        CommandTimeline timeline;
+        timeline.start(false, true);
+        bool failed = false;
+        timeline.feed("\x1b]9;9;\"/srv/repo tree\"\a"
+                      "\x1b]133;A\a\x1b]633;E;pwd\a\x1b]133;C\a\x1b]133;D;0\a",
+            QSize(80, 24), failed, nullptr, nullptr, true, true, {}, QStringLiteral("ops"),
+            QStringLiteral("build.example"), {}, true);
+        QVERIFY(!failed);
+        auto entries = timeline.entries();
+        QCOMPARE(entries.size(), 1);
+        QCOMPARE(entries.first().toMap().value(QStringLiteral("directory")).toString(), QString{});
+        const QUrl posixUrl(entries.first().toMap().value(QStringLiteral("remoteDirectory")).toString(), QUrl::StrictMode);
+        QCOMPARE(posixUrl.scheme(), QStringLiteral("file"));
+        QCOMPARE(posixUrl.host(), QStringLiteral("build.example"));
+        QCOMPARE(posixUrl.path(), QStringLiteral("/srv/repo tree"));
+
+        timeline.clear();
+        timeline.feed("\x1b]9;9;C:\\work\\next build\a"
+                      "\x1b]133;A\a\x1b]633;E;git\\x20status\a\x1b]133;C\a\x1b]133;D;0\a",
+            QSize(80, 24), failed, nullptr, nullptr, true, true, {}, QStringLiteral("svc"),
+            QStringLiteral("nested.example"), {}, true);
+        entries = timeline.entries();
+        const QUrl windowsUrl(entries.first().toMap().value(QStringLiteral("remoteDirectory")).toString(), QUrl::StrictMode);
+        QCOMPARE(windowsUrl.host(), QStringLiteral("nested.example"));
+        QCOMPARE(windowsUrl.path(), QStringLiteral("/C:/work/next build"));
+        QCOMPARE(entries.first().toMap().value(QStringLiteral("sshUser")).toString(), QStringLiteral("svc"));
+
+        timeline.clear();
+        timeline.feed("\x1b]9;9;../../outside\a"
+                      "\x1b]133;A\a\x1b]633;E;pwd\a\x1b]133;C\a\x1b]133;D;0\a",
+            QSize(80, 24), failed, nullptr, nullptr, true, true, {}, QStringLiteral("svc"),
+            QStringLiteral("nested.example"), {}, true);
+        QCOMPARE(timeline.entries().first().toMap().value(QStringLiteral("remoteDirectory")).toString(), QString{});
+
+        timeline.clear();
+        timeline.feed("\x1b]133;A\a\x1b]633;E;pwd\a\x1b]133;C\a\x1b]133;D;0\a",
+            QSize(80, 24), failed, nullptr, nullptr, true, true, {}, QStringLiteral("svc"),
+            QStringLiteral("nested.example"), QStringLiteral("file://localhost/local/work"), true);
+        QCOMPARE(timeline.entries().first().toMap().value(QStringLiteral("remoteDirectory")).toString(), QString{});
+
+        timeline.clear();
+        timeline.feed("\x1b]9;9;/srv/remote\a\x1b]133;A\a\x1b]633;E;pwd\a\x1b]133;C\a\x1b]133;D;0\a",
+            QSize(80, 24), failed, nullptr, nullptr, true, true, {}, QStringLiteral("svc"), {}, {}, true);
+        QCOMPARE(timeline.entries().first().toMap().value(QStringLiteral("remoteDirectory")).toString(), QString{});
+    }
+
+    void nestedReportedSshIdentityIsCapturedAtEachCommandBoundary()
+    {
+        CommandTimeline timeline;
+        timeline.start(false, true);
+        bool failed = false;
+        timeline.feed("\x1b]133;A\a\x1b]633;E;ssh\\x20build\a\x1b]133;C\a\x1b]133;D;0\a",
+            QSize(80, 24), failed, nullptr, nullptr, true, true, {}, QStringLiteral("alice"),
+            QStringLiteral("gateway.example"), {}, true);
+        timeline.feed("\x1b]133;A\a\x1b]633;E;make\\x20test\a\x1b]133;C\a\x1b]133;D;0\a",
+            QSize(80, 24), failed, nullptr, nullptr, true, true, {}, QStringLiteral("builder"),
+            QStringLiteral("build.example"), QStringLiteral("file://build.example/work"), true);
+        const auto entries = timeline.entries();
+        QCOMPARE(entries.size(), 2);
+        QCOMPARE(entries.at(0).toMap().value(QStringLiteral("sshUser")).toString(), QStringLiteral("builder"));
+        QCOMPARE(entries.at(0).toMap().value(QStringLiteral("sshHost")).toString(), QStringLiteral("build.example"));
+        QCOMPARE(entries.at(1).toMap().value(QStringLiteral("sshUser")).toString(), QStringLiteral("alice"));
+        QCOMPARE(entries.at(1).toMap().value(QStringLiteral("sshHost")).toString(), QStringLiteral("gateway.example"));
     }
 
     void limits()

@@ -157,18 +157,21 @@ remote user/host; its general preference can persist those histories and erase
 them when disabled. kwiNG's Command Timeline has a separate off-by-default
 setting for keeping captured command text in local settings, capped at 200
 commands of up to 4 KiB each. A saved command carries the local directory or
-remote OSC 7 file URL active at its command-output boundary, plus available SSH
-user/host context. The timeline can scope history by local directory, remote
+remote OSC 7/9;9 or Report Directory file URL active at its command-output
+boundary, plus active or regex-reported SSH user/host context. The timeline can scope history by local directory, remote
 directory, SSH user, SSH host, or their pair. Remote URLs are display and search
 context only; kwiNG never resolves them as local paths. Tracking, command-text
 capture and persistence still require separate explicit choices. Private panes
 and results marked at a privilege boundary are not added, and legacy
 string-only records migrate when next saved. Local context follows OSC 7 and
 Windows Terminal/ConEmu OSC 9;9 reports, including quoted PowerShell paths and
-BEL or ST termination; reports are associated with command boundaries in
-stream order. Other non-OSC-7 remote directory protocols, shell-reported
-identity changes and full nested SSH/container context remain open; setup
-remains explicit rather than automatic. [Windows Terminal shell integration](https://learn.microsoft.com/en-us/windows/terminal/tutorials/shell-integration), [iTerm2
+BEL or ST termination. In SSH contexts, OSC 9;9 POSIX and Windows paths are retained as inert
+remote file URLs when an active or regex-reported host is available. Regex
+Report User & Host updates command-boundary identity context; a host change
+drops stale remote directory context. Reports are associated with command
+boundaries in stream order. Other remote-provider protocols and full nested
+container context remain open; shell setup remains explicit rather than
+automatic. [Windows Terminal shell integration](https://learn.microsoft.com/en-us/windows/terminal/tutorials/shell-integration), [iTerm2
 Shell Integration](https://iterm2.com/documentation-shell-integration.html),
 [iTerm2 history persistence](https://iterm2.com/documentation-preferences-general.html)
 
