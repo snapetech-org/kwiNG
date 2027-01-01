@@ -39,6 +39,8 @@ state_path, keychain = sys.argv[1:]
 with open(state_path, encoding="utf-8") as handle:
     state = json.load(handle)
 
+cleanup_result = 0
+
 def run(args):
     try:
         result = subprocess.run(["security", *args], check=False, timeout=20)
