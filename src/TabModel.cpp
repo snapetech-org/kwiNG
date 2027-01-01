@@ -2264,8 +2264,9 @@ QVariantList TabModel::inputRecipients() const
         const bool broadcastEligible = broadcastReason.isEmpty();
         auto *tab = tabForSession(session.data());
         const bool activeInTab = tab && tab->sessions().contains(session.data());
-        const bool visible = activeInTab && (!tab->maximized() || tab->currentSession() == session.data());
         const int tabIndex = tab ? m_tabs.indexOf(tab) : -1;
+        const bool visible = activeInTab && tabIndex == m_currentIndex
+            && (!tab->maximized() || tab->currentSession() == session.data());
         result.append(QVariantMap{{QStringLiteral("id"), session->id().toString(QUuid::WithoutBraces)},
                                   {QStringLiteral("label"), session->title()},
                                   {QStringLiteral("context"), session->workingDirectory()},
