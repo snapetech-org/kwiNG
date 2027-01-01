@@ -711,7 +711,10 @@ fn refresh_workspace_panes(window: &MainWindow, workspace: &BrowserWorkspace) {
         let size = crate::pane_terminal_grid(window, rect);
         if tab.terminal.size() != size {
             if let Err(error) = tab.terminal.resize(size.0, size.1, 0, 0) {
-                window.set_status(format!("Terminal pane resize failed: {error}").into());
+                crate::set_status(
+                    &window,
+                    format!("Terminal pane resize failed: {error}").into(),
+                );
                 continue;
             }
             tab.reported_size = None;
@@ -720,11 +723,14 @@ fn refresh_workspace_panes(window: &MainWindow, workspace: &BrowserWorkspace) {
             window.get_cell_width().ceil().max(1.0) as u32,
             window.get_cell_height().ceil().max(1.0) as u32,
         ) {
-            window.set_status(format!("Terminal pane render failed: {error}").into());
+            crate::set_status(
+                &window,
+                format!("Terminal pane render failed: {error}").into(),
+            );
             continue;
         }
         let Ok((_, rows, images)) = tab.terminal.render() else {
-            window.set_status("Terminal pane render failed.".into());
+            crate::set_status(&window, "Terminal pane render failed.".into());
             continue;
         };
         panes.push(WorkspacePane {
@@ -809,7 +815,7 @@ fn show_active_tab(window: &MainWindow, tab: &mut BrowserTab) {
     window.set_remote_files_text_discard_review_visible(false);
     window.set_remote_files_transfer_review_visible(false);
     if let Err(error) = update_terminal_view(window, &mut tab.terminal) {
-        window.set_status(format!("Terminal render failed: {error}").into());
+        crate::set_status(&window, format!("Terminal render failed: {error}").into());
     }
     window.invoke_dismiss_review();
     web_accessibility::update(window.get_terminal_accessible_text().as_str());
@@ -2206,12 +2212,18 @@ pub fn run(window: &MainWindow) -> slint::Timer {
         };
         let mut workspace = apply_theme_workspace.borrow_mut();
         if let Err(error) = workspace.set_theme(theme.as_str()) {
-            window.set_status(format!("Could not apply terminal theme: {error}").into());
+            crate::set_status(
+                &window,
+                format!("Could not apply terminal theme: {error}").into(),
+            );
             return;
         }
         let active = workspace.active();
         if let Err(error) = update_terminal_view(&window, &mut active.borrow_mut().terminal) {
-            window.set_status(format!("Could not redraw terminal theme: {error}").into());
+            crate::set_status(
+                &window,
+                format!("Could not redraw terminal theme: {error}").into(),
+            );
         }
     });
     let search_request = Rc::new(RefCell::new(None::<(String, bool)>));
@@ -2228,7 +2240,10 @@ pub fn run(window: &MainWindow) -> slint::Timer {
         let tab_ref = remote_open_workspace.borrow().active();
         let mut tab = tab_ref.borrow_mut();
         if tab.state != BrowserState::Running || !tab.remote_files_supported {
-            window.set_status("Connect through a gateway with remote file support first.".into());
+            crate::set_status(
+                &window,
+                "Connect through a gateway with remote file support first.".into(),
+            );
             return;
         }
         window.set_remote_files_visible(true);
@@ -3103,7 +3118,10 @@ pub fn run(window: &MainWindow) -> slint::Timer {
         }
     });
 
-    window.set_status("Connect through a user-managed secure gateway".into());
+    crate::set_status(
+        &window,
+        "Connect through a user-managed secure gateway".into(),
+    );
     refresh_tabs(window, &workspace.borrow());
 
     let callback_search = Rc::clone(&search_request);
@@ -3123,7 +3141,10 @@ pub fn run(window: &MainWindow) -> slint::Timer {
             tab.state == BrowserState::Running && tab.remote_files_supported,
         );
         if tab.terminal.render().is_err() {
-            window.set_status("Could not read the visible terminal output.".into());
+            crate::set_status(
+                &window,
+                "Could not read the visible terminal output.".into(),
+            );
             return;
         }
         let patterns = window.get_quick_select_patterns();
@@ -3131,7 +3152,7 @@ pub fn run(window: &MainWindow) -> slint::Timer {
             .terminal
             .quick_select_hints(include_words, patterns.as_str());
         if hints.is_empty() {
-            window.set_status("No Quick Select targets are visible.".into());
+            crate::set_status(&window, "No Quick Select targets are visible.".into());
             return;
         }
         let revision = hints[0].revision.to_string();
@@ -3199,17 +3220,26 @@ pub fn run(window: &MainWindow) -> slint::Timer {
             return false;
         };
         let Some(revision) = revision.as_str().parse::<u64>().ok() else {
-            window.set_status("Quick Select target is stale. Open Quick Select again.".into());
+            crate::set_status(
+                &window,
+                "Quick Select target is stale. Open Quick Select again.".into(),
+            );
             return false;
         };
         let active = quick_select_remote_workspace.borrow().active();
         let mut tab = active.borrow_mut();
         if tab.id != session_id || !tab.terminal.quick_select_revision_is_current(revision) {
-            window.set_status("Terminal output changed. Open Quick Select again.".into());
+            crate::set_status(
+                &window,
+                "Terminal output changed. Open Quick Select again.".into(),
+            );
             return false;
         }
         if tab.state != BrowserState::Running || !tab.remote_files_supported {
-            window.set_status("Remote file preview is unavailable for this connection.".into());
+            crate::set_status(
+                &window,
+                "Remote file preview is unavailable for this connection.".into(),
+            );
             return false;
         }
         let target = match crate::quick_select::remote_file_target(
@@ -3222,13 +3252,16 @@ pub fn run(window: &MainWindow) -> slint::Timer {
         ) {
             Ok(path) => path,
             Err(error) => {
-                window.set_status(error.into());
+                crate::set_status(&window, error.into());
                 return false;
             }
         };
         let path = target.path;
         if window.get_remote_files_operation_pending() {
-            window.set_status("Wait for the current remote file operation to finish.".into());
+            crate::set_status(
+                &window,
+                "Wait for the current remote file operation to finish.".into(),
+            );
             return false;
         }
         match request_browser_remote_text_preview(
@@ -3243,7 +3276,10 @@ pub fn run(window: &MainWindow) -> slint::Timer {
                 true
             }
             Err(error) => {
-                window.set_status(format!("Could not preview remote file: {error}").into());
+                crate::set_status(
+                    &window,
+                    format!("Could not preview remote file: {error}").into(),
+                );
                 false
             }
         }
@@ -3265,7 +3301,7 @@ pub fn run(window: &MainWindow) -> slint::Timer {
         let active = workspace.active();
         show_active_tab(&window, &mut active.borrow_mut());
         window.set_input_error("".into());
-        window.set_status("New tab · connect through a secure gateway".into());
+        crate::set_status(&window, "New tab · connect through a secure gateway".into());
         refresh_tabs(&window, &workspace);
     });
 
@@ -3319,7 +3355,10 @@ pub fn run(window: &MainWindow) -> slint::Timer {
         }
         let active = workspace.active();
         show_active_tab(&window, &mut active.borrow_mut());
-        window.set_status("Split pane · connect through a secure gateway".into());
+        crate::set_status(
+            &window,
+            "Split pane · connect through a secure gateway".into(),
+        );
         refresh_tabs(&window, &workspace);
     });
 
@@ -3377,7 +3416,10 @@ pub fn run(window: &MainWindow) -> slint::Timer {
             return;
         }
         refresh_tabs(&window, &workspace);
-        window.set_status(crate::appearance::translate("Equalized pane sizes.").into());
+        crate::set_status(
+            &window,
+            crate::appearance::translate("Equalized pane sizes.").into(),
+        );
     });
 
     let maximize_workspace = Rc::clone(&workspace);
@@ -3399,7 +3441,7 @@ pub fn run(window: &MainWindow) -> slint::Timer {
             "Restored the pane layout."
         };
         refresh_tabs(&window, &workspace);
-        window.set_status(crate::appearance::translate(message).into());
+        crate::set_status(&window, crate::appearance::translate(message).into());
     });
 
     let drag_workspace = Rc::clone(&workspace);
@@ -3430,7 +3472,10 @@ pub fn run(window: &MainWindow) -> slint::Timer {
         let active = workspace.active();
         show_active_tab(&window, &mut active.borrow_mut());
         window.set_input_error("".into());
-        window.set_status("Restored tab · session remains disconnected".into());
+        crate::set_status(
+            &window,
+            "Restored tab · session remains disconnected".into(),
+        );
         refresh_tabs(&window, &workspace);
     });
 
@@ -3601,7 +3646,10 @@ pub fn run(window: &MainWindow) -> slint::Timer {
                 window.set_terminal_paste_review_visible(true);
             }
             crate::paste::PasteAssessment::TooLarge => {
-                window.set_status("Clipboard text exceeds the 64 KiB paste limit.".into());
+                crate::set_status(
+                    &window,
+                    "Clipboard text exceeds the 64 KiB paste limit.".into(),
+                );
             }
         }
     });
@@ -3634,7 +3682,7 @@ pub fn run(window: &MainWindow) -> slint::Timer {
             }
             confirm_paste_send(&bytes)
         } else {
-            window.set_status("Paste canceled. The session, privileges or paste mode changed, or no safe text remains.".into());
+            crate::set_status(&window, "Paste canceled. The session, privileges or paste mode changed, or no safe text remains.".into());
             false
         };
         crate::runbooks::terminal_execution::finish_pending_send(
@@ -3731,7 +3779,10 @@ pub fn run(window: &MainWindow) -> slint::Timer {
             return;
         };
         let Some(mut request) = request.ok().map(Zeroizing::new) else {
-            window.set_status("Could not encode the SSH authentication response".into());
+            crate::set_status(
+                &window,
+                "Could not encode the SSH authentication response".into(),
+            );
             return;
         };
         let tab = authentication_workspace.borrow().active();
@@ -3749,9 +3800,13 @@ pub fn run(window: &MainWindow) -> slint::Timer {
             tab.state = BrowserState::Connecting;
             window.set_authentication_prompt_visible(false);
             window.set_authentication_response("".into());
-            window.set_status("Waiting for the SSH server to verify the response…".into());
+            crate::set_status(
+                &window,
+                "Waiting for the SSH server to verify the response…".into(),
+            );
         } else {
-            window.set_status(
+            crate::set_status(
+                &window,
                 "SSH authentication response was not sent; check the gateway connection".into(),
             );
         }
@@ -3778,7 +3833,7 @@ pub fn run(window: &MainWindow) -> slint::Timer {
             .reconnect_details
             .clone()
         else {
-            window.set_status("This session has no saved reconnect route.".into());
+            crate::set_status(&window, "This session has no saved reconnect route.".into());
             return;
         };
         let size = terminal_grid(&window);
@@ -3792,7 +3847,7 @@ pub fn run(window: &MainWindow) -> slint::Timer {
         window.set_ssh_password("".into());
         window.set_gateway_token("".into());
         window.set_ssh_private_session(details.private_session);
-        window.set_status(
+        crate::set_status(&window,
             "Reconnect details loaded in a new tab. Enter credentials and confirm the pinned host; terminal input and attach commands are not replayed.".into(),
         );
         window.invoke_open_reconnect_panel(details.private_session);
@@ -3820,20 +3875,20 @@ pub fn run(window: &MainWindow) -> slint::Timer {
             if !startup_command.is_empty()
                 && !crate::multiplexer::is_reviewed_attach_command(&startup_command)
             {
-                window.set_status("Review a supported multiplexer and session name.".into());
+                crate::set_status(&window, "Review a supported multiplexer and session name.".into());
                 return;
             }
             let private_session = private_session || !startup_command.is_empty();
             window.set_ssh_private_session(private_session);
             if use_agent || use_private_key || !private_key_passphrase.is_empty() {
-                window.set_status(
+                crate::set_status(&window,
                     "Native SSH agents and private keys are not available through the browser gateway.".into(),
                 );
                 return;
             }
             let target = connect_workspace.borrow().active();
             if matches!(target.borrow().state, BrowserState::Connecting | BrowserState::Running) {
-                window.set_status("Disconnect the current gateway session first".into());
+                crate::set_status(&window, "Disconnect the current gateway session first".into());
                 return;
             }
             let gateway_url = gateway_url.to_string().trim_end_matches('/').to_owned();
@@ -3858,17 +3913,17 @@ pub fn run(window: &MainWindow) -> slint::Timer {
             let Some(gateway_origin) = gateway_origin else {
                 window.set_ssh_password("".into());
                 window.set_gateway_token("".into());
-                window.set_status("Enter the HTTPS gateway origin only, such as https://gateway.example".into());
+                crate::set_status(&window, "Enter the HTTPS gateway origin only, such as https://gateway.example".into());
                 return;
             };
             if gateway_token.len() < 32 {
                 window.set_ssh_password("".into());
                 window.set_gateway_token("".into());
-                window.set_status("Gateway token must contain at least 32 characters".into());
+                crate::set_status(&window, "Gateway token must contain at least 32 characters".into());
                 return;
             }
             let Ok(controller) = AbortController::new() else {
-                window.set_status("This browser cannot cancel gateway requests".into());
+                crate::set_status(&window, "This browser cannot cancel gateway requests".into());
                 return;
             };
             let signal = controller.signal();
@@ -3904,7 +3959,7 @@ pub fn run(window: &MainWindow) -> slint::Timer {
             window.set_connecting(true);
             window.set_session_active(false);
             window.set_connection_panel_visible(false);
-            window.set_status("Requesting a one-use secure gateway ticket…".into());
+            crate::set_status(&window, "Requesting a one-use secure gateway ticket…".into());
             window.set_ssh_password("".into());
             window.set_gateway_token("".into());
             refresh_tabs(&window, &connect_workspace.borrow());
@@ -3949,7 +4004,7 @@ pub fn run(window: &MainWindow) -> slint::Timer {
                         );
                         if ticket_workspace.borrow().active_id() == tab_id {
                             surface.set_connecting(false);
-                            surface.set_status("Could not obtain a secure gateway ticket".into());
+                            crate::set_status(&surface, "Could not obtain a secure gateway ticket".into());
                         }
                         return;
                     }
@@ -3962,7 +4017,7 @@ pub fn run(window: &MainWindow) -> slint::Timer {
                         ticket_tab.borrow_mut().state = BrowserState::Failed("could not open secure gateway socket".to_owned());
                         if ticket_workspace.borrow().active_id() == tab_id {
                             surface.set_connecting(false);
-                            surface.set_status("Could not open the secure gateway socket".into());
+                            crate::set_status(&surface, "Could not open the secure gateway socket".into());
                         }
                         return;
                     }
@@ -4028,7 +4083,7 @@ pub fn run(window: &MainWindow) -> slint::Timer {
                                         && let Some(window) = message_window.upgrade()
                                     {
                                         window.set_connecting(false);
-                                        window.set_status(
+                                        crate::set_status(&window,
                                             "SSH connected, but the reviewed multiplexer command was not sent.".into(),
                                         );
                                     }
@@ -4079,7 +4134,7 @@ pub fn run(window: &MainWindow) -> slint::Timer {
                                 if status.state == "running" {
                                     window.set_authentication_prompt_visible(false);
                                     window.set_authentication_response("".into());
-                                    window.set_status("SSH session connected through the secure gateway".into());
+                                    crate::set_status(&window, "SSH session connected through the secure gateway".into());
                                 } else if status.state == "authentication" {
                                     window.set_connecting(true);
                                     window.set_session_active(false);
@@ -4089,11 +4144,11 @@ pub fn run(window: &MainWindow) -> slint::Timer {
                                     window.set_authentication_echo(status.echo.unwrap_or(false));
                                     window.set_authentication_response("".into());
                                     window.set_authentication_prompt_visible(true);
-                                    window.set_status(status.message.clone().into());
+                                    crate::set_status(&window, status.message.clone().into());
                                 } else if status.state == "failed" {
                                     window.set_authentication_prompt_visible(false);
                                     window.set_authentication_response("".into());
-                                    window.set_status(format!("SSH gateway: {}", status.message).into());
+                                    crate::set_status(&window, format!("SSH gateway: {}", status.message).into());
                                 } else if status.state == "capabilities" {
                                     let supported = message_tab.borrow().remote_files_supported
                                         && message_tab.borrow().state == BrowserState::Running;
@@ -4155,7 +4210,7 @@ pub fn run(window: &MainWindow) -> slint::Timer {
                             if message_workspace.borrow().active_id() == tab_id
                                 && let Some(window) = message_window.upgrade()
                             {
-                                window.set_status("Gateway output exceeded the browser buffer limit".into());
+                                crate::set_status(&window, "Gateway output exceeded the browser buffer limit".into());
                             }
                         } else {
                             tab.queued_bytes += bytes.len();
@@ -4204,7 +4259,7 @@ pub fn run(window: &MainWindow) -> slint::Timer {
         window.set_connecting(false);
         window.set_session_active(false);
         window.set_session_title("No session".into());
-        window.set_status("Session disconnected".into());
+        crate::set_status(&window, "Session disconnected".into());
         window.set_terminal_accessible_text("".into());
         window.set_terminal_rows(Default::default());
         window.set_history_offset(0);
@@ -4223,7 +4278,10 @@ pub fn run(window: &MainWindow) -> slint::Timer {
         let tab = privacy_workspace.borrow().active();
         let mut tab = tab.borrow_mut();
         if tab.state != BrowserState::Running {
-            window.set_status("Connect a session before changing its privacy.".into());
+            crate::set_status(
+                &window,
+                "Connect a session before changing its privacy.".into(),
+            );
             return;
         }
         if private
@@ -4232,7 +4290,8 @@ pub fn run(window: &MainWindow) -> slint::Timer {
                 || !tab.transfer_queue_entries.is_empty()
                 || tab.transfer_queue_lock_held)
         {
-            window.set_status(
+            crate::set_status(
+                &window,
                 "Finish or remove the saved transfer queue before making this session private."
                     .into(),
             );
@@ -4243,11 +4302,14 @@ pub fn run(window: &MainWindow) -> slint::Timer {
             details.private_session = private;
         }
         crate::set_active_session_privacy(&window, private);
-        window.set_status(if private {
-            "Private session enabled. Existing saved host keys are unchanged.".into()
-        } else {
-            "Private session disabled.".into()
-        });
+        crate::set_status(
+            &window,
+            if private {
+                "Private session enabled. Existing saved host keys are unchanged.".into()
+            } else {
+                "Private session disabled.".into()
+            },
+        );
         let tab_ref = privacy_workspace.borrow().active();
         let endpoint = tab.transfer_queue_endpoint.is_some();
         sync_remote_file_panel(&window, &tab);
@@ -4303,7 +4365,10 @@ pub fn run(window: &MainWindow) -> slint::Timer {
                 if let Some(size) = pane_size {
                     if tab.terminal.size() != size {
                         if let Err(error) = tab.terminal.resize(size.0, size.1, 0, 0) {
-                            window.set_status(format!("Terminal resize failed: {error}").into());
+                            crate::set_status(
+                                &window,
+                                format!("Terminal resize failed: {error}").into(),
+                            );
                         } else {
                             tab.reported_size = None;
                         }
@@ -4457,7 +4522,7 @@ pub fn run(window: &MainWindow) -> slint::Timer {
 
             if changed {
                 if let Err(error) = update_terminal_view(&window, &mut active.terminal) {
-                    window.set_status(format!("Terminal render failed: {error}").into());
+                    crate::set_status(&window, format!("Terminal render failed: {error}").into());
                 }
                 web_accessibility::update(window.get_terminal_accessible_text().as_str());
                 window.set_session_title(active.title.clone().into());
@@ -4484,7 +4549,7 @@ pub fn run(window: &MainWindow) -> slint::Timer {
                     }
                 };
                 if !window.get_connection_panel_visible() {
-                    window.set_status(status.into());
+                    crate::set_status(&window, status.into());
                 }
             }
             if changed && placements.len() > 1 {

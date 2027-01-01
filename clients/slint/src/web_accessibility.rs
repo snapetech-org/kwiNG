@@ -1618,11 +1618,14 @@ pub fn install_connection_events(window: &super::MainWindow) {
                 let url = window.get_terminal_link_url();
                 if window.get_link_review_visible() && !url.is_empty() {
                     let opened = window.invoke_open_terminal_link(url);
-                    window.set_status(if opened {
-                        "Opened terminal link.".into()
-                    } else {
-                        "Could not open terminal link.".into()
-                    });
+                    crate::set_status(
+                        &window,
+                        if opened {
+                            "Opened terminal link.".into()
+                        } else {
+                            "Could not open terminal link.".into()
+                        },
+                    );
                     window.invoke_dismiss_link_review();
                 }
             }
@@ -1934,7 +1937,7 @@ pub fn install_connection_events(window: &super::MainWindow) {
                     "Loaded saved host key."
                 };
                 window.set_ssh_fingerprint(fingerprint.clone());
-                window.set_status(status.into());
+                crate::set_status(&window, status.into());
                 set_saved_host_key(fingerprint.as_str(), status);
             }
             "kwing-connection-disconnect-request" => {

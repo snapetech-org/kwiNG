@@ -430,7 +430,7 @@ pub fn save_theme(value: &str) -> bool {
 }
 
 pub fn locale_names() -> Vec<slint::SharedString> {
-    std::iter::once("Automatic".into())
+    std::iter::once(translate("Automatic").into())
         .chain(LOCALES.iter().map(|(_, name)| (*name).into()))
         .collect()
 }
@@ -470,14 +470,15 @@ pub fn locale_index_for(locale: &str) -> usize {
         .map_or(0, |index| index + 1)
 }
 
-pub fn locale_label(locale: &str) -> &'static str {
+pub fn locale_label(locale: &str) -> String {
     if locale == "auto" {
-        return "Automatic";
+        return translate("Automatic");
     }
     LOCALES
         .iter()
         .find(|(code, _)| *code == locale)
-        .map_or("English", |(_, name)| name)
+        .map_or("English", |(_, name)| *name)
+        .to_owned()
 }
 
 pub fn translate(message: &str) -> String {

@@ -60,6 +60,15 @@ mod workspace_order;
 #[cfg(not(target_arch = "wasm32"))]
 mod workspace_sets;
 
+pub(crate) fn set_status(window: &MainWindow, message: slint::SharedString) {
+    window.set_status(appearance::translate(message.as_str()).into());
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn set_workspace_set_status(window: &MainWindow, message: slint::SharedString) {
+    window.set_workspace_set_status(appearance::translate(message.as_str()).into());
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 pub mod session;
 
@@ -74,7 +83,7 @@ pub fn run() {
     let _native_session_timer = match run_native_terminal(&window) {
         Ok(timer) => Some(timer),
         Err(error) => {
-            window.set_status(format!("Could not start terminal: {error}").into());
+            crate::set_status(&window, format!("Could not start terminal: {error}").into());
             None
         }
     };
@@ -500,7 +509,7 @@ pub(crate) fn initialize_window(window: &MainWindow) {
             window.set_review_count("No match".into());
         }
     });
-    window.set_status("Starting local shell…".into());
+    crate::set_status(&window, "Starting local shell…".into());
     refresh_saved_profiles(&window);
     install_profile_callbacks(&window);
     install_action_callbacks(&window);
@@ -562,7 +571,7 @@ fn install_profile_callbacks(window: &MainWindow) {
             return;
         };
         let Some(profile) = profiles::find(name.as_str()) else {
-            window.set_status("Saved connection profile was not found.".into());
+            crate::set_status(&window, "Saved connection profile was not found.".into());
             return;
         };
         window.set_selected_profile(profile.name.clone().into());
@@ -572,7 +581,10 @@ fn install_profile_callbacks(window: &MainWindow) {
         window.set_ssh_user(profile.username.into());
         window.set_ssh_fingerprint(profile.fingerprint.into());
         window.set_gateway_url(profile.gateway_url.into());
-        window.set_status("Loaded saved connection profile. Enter the password to connect.".into());
+        crate::set_status(
+            &window,
+            "Loaded saved connection profile. Enter the password to connect.".into(),
+        );
     });
 
     let save_window = window.as_weak();
@@ -587,7 +599,10 @@ fn install_profile_callbacks(window: &MainWindow) {
                 return;
             }
             let Ok(port) = port.as_str().trim().parse::<u16>() else {
-                window.set_status("Enter a valid SSH port before saving the profile.".into());
+                crate::set_status(
+                    &window,
+                    "Enter a valid SSH port before saving the profile.".into(),
+                );
                 return;
             };
             let profile = profiles::Profile {
@@ -604,12 +619,13 @@ fn install_profile_callbacks(window: &MainWindow) {
                     refresh_saved_workspace_layouts(&window);
                     window.set_selected_profile(profile.name.clone().into());
                     window.set_profile_name(profile.name.into());
-                    window.set_status(
+                    crate::set_status(
+                        &window,
                         "Saved connection profile. Passwords and gateway tokens are never stored."
                             .into(),
                     );
                 }
-                Err(error) => window.set_status(error.into()),
+                Err(error) => crate::set_status(&window, error.into()),
             }
         },
     );
@@ -622,14 +638,15 @@ fn install_profile_callbacks(window: &MainWindow) {
         match profiles::export_json() {
             Ok(json) => {
                 window.set_profile_transfer_json(json.clone().into());
-                window.set_status(
+                crate::set_status(
+                    &window,
                     "Exported versioned profile JSON. Passwords and gateway tokens are excluded."
                         .into(),
                 );
                 json.into()
             }
             Err(error) => {
-                window.set_status(error.into());
+                crate::set_status(&window, error.into());
                 window.get_profile_transfer_json()
             }
         }
@@ -645,12 +662,13 @@ fn install_profile_callbacks(window: &MainWindow) {
         match profiles::import_json(&json, replace_matching) {
             Ok(count) => {
                 refresh_saved_profiles(&window);
-                window.set_status(
+                crate::set_status(
+                    &window,
                     format!("Imported {count} connection profiles. Credentials were not imported.")
                         .into(),
                 );
             }
-            Err(error) => window.set_status(error.into()),
+            Err(error) => crate::set_status(&window, error.into()),
         }
     });
 
@@ -666,10 +684,12 @@ fn install_profile_callbacks(window: &MainWindow) {
                     window.set_selected_profile("".into());
                     window.set_profile_name("".into());
                 }
-                window.set_status("Removed saved connection profile.".into());
+                crate::set_status(&window, "Removed saved connection profile.".into());
             }
-            Ok(false) => window.set_status("Saved connection profile was not found.".into()),
-            Err(error) => window.set_status(error.into()),
+            Ok(false) => {
+                crate::set_status(&window, "Saved connection profile was not found.".into())
+            }
+            Err(error) => crate::set_status(&window, error.into()),
         }
     });
 }
@@ -1826,7 +1846,7 @@ fn install_action_callbacks(window: &MainWindow) {
             Ok(false) => "Action unpinned.",
             Err(error) => error,
         };
-        window.set_status(appearance::translate(status).into());
+        crate::set_status(&window, appearance::translate(status).into());
         window.invoke_refresh_action_items(window.get_action_query());
     });
 
@@ -1868,7 +1888,7 @@ fn install_action_callbacks(window: &MainWindow) {
         } else if indices.len() < 64 {
             indices.push(index);
         } else {
-            window.set_status("Quick Select can batch up to 64 targets.".into());
+            crate::set_status(&window, "Quick Select can batch up to 64 targets.".into());
             return;
         }
         window.set_quick_select_selected_target_indices(
@@ -1889,7 +1909,7 @@ fn install_action_callbacks(window: &MainWindow) {
             return;
         };
         if !action.enabled {
-            window.set_status(action.unavailable_reason);
+            crate::set_status(&window, action.unavailable_reason);
             return;
         }
         let _ = action_preferences::record_used(&action_id);
@@ -2013,7 +2033,10 @@ fn update_review(window: &MainWindow, terminal: &terminal_core::TerminalCore) {
         (window.get_end_row(), window.get_end_column()),
     ) else {
         window.set_review_pending(false);
-        window.set_status("Could not read terminal history for review.".into());
+        crate::set_status(
+            &window,
+            "Could not read terminal history for review.".into(),
+        );
         return;
     };
     window.set_review_text(text.into());
