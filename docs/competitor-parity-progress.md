@@ -2706,3 +2706,14 @@ no local test or build was run.
 - Added headless coverage for shared recoloring across images, palette-only
   updates and private-palette isolation. No local build or test was run; private
   JIT validation is pending.
+
+
+### December 31 DECSDM viewport clipping
+
+- Fixed-screen Sixel placements now preserve the raster's natural cell scale
+  and clip at the viewport edge. Oversized images no longer shrink to fit the
+  screen, matching XTerm's documented DECSDM behavior while keeping the cursor
+  unchanged.
+- Added a headless regression for an oversized fixed-screen image and its
+  unchanged cursor. No local build or test was run; private JIT validation is
+  pending.

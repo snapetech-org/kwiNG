@@ -240,8 +240,9 @@ direct setter. The replay is restored relative to DEC origin, horizontal and
 vertical margins. Local regression tests cover ordinary wrap and wrap-driven
 scrolling at the active bottom margin. Scrolling-mode images retain their
 natural raster height and advance with IND through libghostty-vt's active
-scrolling region; DECSDM fixed-screen images leave the cursor unchanged. The
-XTerm/RLogin `?8452` cursor-to-right mode is tracked, queryable and applied
+scrolling region; DECSDM fixed-screen images retain their natural raster scale,
+clip at the viewport edge instead of shrinking to fit, and leave the cursor
+unchanged. The XTerm/RLogin `?8452` cursor-to-right mode is tracked, queryable and applied
 after the image's last row. Its persisted `sixelScrollsRight` preference and
 `?8452` override wrap at the active right margin, resume at the active left
 margin, and scroll only the active horizontal and vertical region. Regression

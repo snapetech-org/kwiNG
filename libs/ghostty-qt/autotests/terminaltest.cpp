@@ -887,6 +887,23 @@ private Q_SLOTS:
         QVERIFY(terminal.feed(raster));QVERIFY(terminal.snapshot(frame));QCOMPARE(frame.images.size(),1);
     }
 
+    void legacySixelFixedScreenCropsInsteadOfScaling()
+    {
+        Terminal terminal{2,2};
+        QVERIFY(terminal.resize(2,2,{2,2}));
+        QVERIFY(terminal.feed("\x1b[2;2H\x1b[?80h"));
+        const QByteArray oversized="\x1bP0;1;0q\"1;1;6;6#1;2;100;0;0~\x1b\\";
+        QVERIFY(terminal.feed(oversized));
+
+        Frame frame;
+        QVERIFY(terminal.snapshot(frame));
+        QCOMPARE(frame.images.size(),1);
+        QCOMPARE(frame.images.first().cell,QPoint(0,0));
+        QCOMPARE(frame.images.first().gridSize,QSize(3,3));
+        QCOMPARE(frame.images.first().image.size(),QSize(6,6));
+        QCOMPARE(frame.cursor,QPoint(1,1));
+    }
+
     void kittyGraphicsPngDisplay()
     {
         Terminal terminal{30, 12};

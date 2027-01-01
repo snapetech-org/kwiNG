@@ -399,9 +399,8 @@ bool sixelBitmap(QByteArray &out,QByteArrayView body,int mode,int aspect,QSize g
     }
     if(!sixelPass(body,check,drawPalette,registers,&image,trackSharedPalette?&palettePixels:nullptr,&finalPalette))return false;
     const auto scaledHeight=std::clamp(qint64(geometry.height)*geometry.aspectV/geometry.aspectH,qint64(1),qint64(MaxDimension));
-    const QSize natural{geometry.width,int(scaledHeight)};
-    const auto fitted=placement(natural,ImageOptions{},grid,cell);
-    auto cells=fitted;
+    auto cells=QSize(int(std::max(qint64(1),(qint64(geometry.width)+cell.width()-1)/cell.width())),
+                     int(std::max(qint64(1),(scaledHeight+cell.height()-1)/cell.height())));
     const bool scrolling=!displayMode&&!preserveCursor;
     if(scrolling){
         cells.setWidth(int(std::clamp((qint64(geometry.width)+cell.width()-1)/cell.width(),qint64(1),qint64(grid.width()))));
