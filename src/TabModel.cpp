@@ -48,6 +48,7 @@
 #include <QUuid>
 #include <algorithm>
 #include <iterator>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <utility>
@@ -78,6 +79,7 @@ constexpr qsizetype MaxLayoutBytes = 256 * 1024;
 constexpr qsizetype MaxLayoutTabs = 128;
 constexpr int MaxLayoutPanes = 256;
 constexpr int MaxLayoutDepth = 32;
+constexpr qsizetype MaxInputRecipientSetKeyCharacters = 4096;
 constexpr int MaxRecoverySnapshots = 16;
 const QString RecoveryNamePrefix = QStringLiteral("recovery:");
 
@@ -411,6 +413,91 @@ QString stableInputRecipientKey(TerminalSession &session, TerminalTab *tab, int 
         identity.append(session.sshOriginalHostName());
     }
     return QString::fromUtf8(QJsonDocument(identity).toJson(QJsonDocument::Compact));
+}
+
+bool safeInputRecipientIdentityText(const QString &text)
+{
+    if (text.size() > 2048) return false;
+    for (const QChar character : text) {
+        const auto category = character.category();
+        if (character.isNull() || category == QChar::Other_Control || category == QChar::Other_Format) return false;
+    }
+    return true;
+}
+
+bool validInputRecipientTargetKey(const QString &key)
+{
+    if (key.isEmpty() || key.size() > MaxInputRecipientSetKeyCharacters) return false;
+    QJsonParseError error;
+    const auto document = QJsonDocument::fromJson(key.toUtf8(), &error);
+    if (error.error != QJsonParseError::NoError || !document.isArray()) return false;
+    const auto identity = document.array();
+    if ((identity.size() != 9 && identity.size() != 13) || !identity.at(0).isDouble() || identity.at(0).toInt(-1) != 1
+        || !identity.at(1).isDouble() || identity.at(1).toInt(-1) < 0
+        || identity.at(1).toInt(-1) == std::numeric_limits<int>::max() || !identity.at(2).isString()
+        || !safeInputRecipientIdentityText(identity.at(2).toString()) || !identity.at(3).isString()
+        || !safeInputRecipientIdentityText(identity.at(3).toString())
+        || !identity.at(4).isDouble() || identity.at(4).toInt(-1) < 0
+        || identity.at(4).toInt(-1) == std::numeric_limits<int>::max() || !identity.at(5).isDouble()
+        || identity.at(5).toInt(-1) < 0 || identity.at(5).toInt(-1) == std::numeric_limits<int>::max()
+        || !identity.at(6).isString() || !safeInputRecipientIdentityText(identity.at(6).toString())
+        || !identity.at(7).isString() || !safeInputRecipientIdentityText(identity.at(7).toString()) || !identity.at(8).isBool()) {
+        return false;
+    }
+    const bool ssh = identity.at(8).toBool();
+    if (ssh != (identity.size() == 13)) return false;
+    if (!ssh) return true;
+    return identity.at(9).isString() && !identity.at(9).toString().isEmpty() && safeInputRecipientIdentityText(identity.at(9).toString())
+        && identity.at(10).isString() && !identity.at(10).toString().isEmpty()
+        && safeInputRecipientIdentityText(identity.at(10).toString()) && identity.at(11).isDouble()
+        && identity.at(11).toInt(-1) > 0 && identity.at(11).toInt(-1) <= 65535 && identity.at(12).isString()
+        && safeInputRecipientIdentityText(identity.at(12).toString());
+}
+
+QString inputRecipientTargetSummary(const QString &key)
+{
+    QJsonParseError error;
+    const auto identity = QJsonDocument::fromJson(key.toUtf8(), &error).array();
+    if (error.error != QJsonParseError::NoError || identity.size() < 9) return {};
+    QStringList details{i18nc("Tab number and pane number", "Tab %1, pane %2", identity.at(1).toInt() + 1, identity.at(4).toInt() + 1)};
+    const auto group = identity.at(2).toString();
+    const auto title = identity.at(3).toString();
+    const auto preset = identity.at(6).toString();
+    const int peerIndex = identity.at(5).toInt();
+    if (!group.isEmpty()) details.append(i18nc("Tab group name", "group %1", group));
+    if (!title.isEmpty()) details.append(i18nc("Custom tab title", "title %1", title));
+    if (peerIndex > 0) details.append(i18nc("Peer number inside a pane", "peer %1", peerIndex + 1));
+    if (identity.at(8).toBool()) {
+        details.append(identity.at(9).toString() + QLatin1Char('@') + identity.at(10).toString() + QLatin1Char(':')
+            + QString::number(identity.at(11).toInt()));
+        const auto alias = identity.at(12).toString();
+        if (!alias.isEmpty()) details.append(i18nc("SSH alias", "alias %1", alias));
+    } else {
+        details.append(i18nc("Local terminal recipient", "local shell"));
+    }
+    if (!preset.isEmpty()) details.append(i18nc("Terminal preset name", "preset %1", preset));
+    const auto container = identity.at(7).toString();
+    if (!container.isEmpty()) details.append(i18nc("Container identifier", "container %1", container));
+    return details.join(QStringLiteral(" · "));
+}
+
+bool validInputRecipientSetName(const QString &name)
+{
+    const auto cleanName = name.simplified();
+    return !cleanName.isEmpty() && cleanName == name && cleanName.size() <= 40 && WorkflowStore::validText(cleanName)
+        && !cleanName.contains(QLatin1Char('\n')) && !cleanName.contains(QLatin1Char('\r'))
+        && !cleanName.contains(QLatin1Char('\t'));
+}
+
+bool validInputRecipientTargetKeys(const QStringList &targetKeys)
+{
+    if (targetKeys.isEmpty() || targetKeys.size() > TabModel::MaxInputBroadcastRecipients) return false;
+    QSet<QString> uniqueKeys;
+    for (const auto &key : targetKeys) {
+        if (!validInputRecipientTargetKey(key) || uniqueKeys.contains(key)) return false;
+        uniqueKeys.insert(key);
+    }
+    return true;
 }
 
 QString inputRevision(const TerminalSession &session)
@@ -2197,6 +2284,77 @@ QVariantList TabModel::savedInputRecipientSets() const
     return result;
 }
 
+bool TabModel::exportInputRecipientSet(const QString &name, const QUrl &file) const
+{
+    const auto foldedName = name.simplified().toCaseFolded();
+    const auto sets = savedInputRecipientSets();
+    const auto it = std::ranges::find_if(sets, [&foldedName](const auto &raw) {
+        return raw.toMap().value(QStringLiteral("name")).toString().toCaseFolded() == foldedName;
+    });
+    if (it == sets.cend()) return false;
+    const auto saved = it->toMap();
+    const auto cleanName = saved.value(QStringLiteral("name")).toString();
+    const auto targetKeys = saved.value(QStringLiteral("targetKeys")).toStringList();
+    if (!validInputRecipientSetName(cleanName) || !validInputRecipientTargetKeys(targetKeys)) return false;
+
+    const auto path = externalLayoutPath(file);
+    const QJsonObject document{{QStringLiteral("application"), QStringLiteral("kwiNG")},
+                               {QStringLiteral("kind"), QStringLiteral("live-input-recipient-set")},
+                               {QStringLiteral("version"), 1},
+                               {QStringLiteral("name"), cleanName},
+                               {QStringLiteral("targetKeys"), QJsonArray::fromStringList(targetKeys)}};
+    return writeLayoutFile(path, QJsonDocument(document).toJson(QJsonDocument::Indented));
+}
+
+QVariantMap TabModel::previewInputRecipientSetImport(const QUrl &file) const
+{
+    const auto bytes = readPortableLayout(file);
+    if (bytes.isEmpty()) return {{QStringLiteral("valid"), false}};
+    QJsonParseError error;
+    const auto document = QJsonDocument::fromJson(bytes, &error);
+    if (error.error != QJsonParseError::NoError || !document.isObject()) return {{QStringLiteral("valid"), false}};
+    const auto object = document.object();
+    const auto name = object.value(QStringLiteral("name"));
+    const auto rawTargetKeys = object.value(QStringLiteral("targetKeys"));
+    if (object.size() != 5 || object.value(QStringLiteral("application")).toString() != QLatin1String("kwiNG")
+        || object.value(QStringLiteral("kind")).toString() != QLatin1String("live-input-recipient-set")
+        || !object.value(QStringLiteral("version")).isDouble() || object.value(QStringLiteral("version")).toInt(-1) != 1
+        || !name.isString() || !rawTargetKeys.isArray()
+        || !validInputRecipientSetName(name.toString())) {
+        return {{QStringLiteral("valid"), false}};
+    }
+    QStringList targetKeys;
+    for (const auto &rawTargetKey : rawTargetKeys.toArray()) {
+        if (!rawTargetKey.isString()) return {{QStringLiteral("valid"), false}};
+        targetKeys.append(rawTargetKey.toString());
+    }
+    if (!validInputRecipientTargetKeys(targetKeys)) return {{QStringLiteral("valid"), false}};
+
+    QStringList summaries;
+    summaries.reserve(targetKeys.size());
+    for (const auto &targetKey : targetKeys) summaries.append(inputRecipientTargetSummary(targetKey));
+    return {{QStringLiteral("valid"), true}, {QStringLiteral("name"), name.toString()},
+            {QStringLiteral("targetKeys"), targetKeys}, {QStringLiteral("targetSummaries"), summaries}};
+}
+
+bool TabModel::importInputRecipientSet(const QString &name, const QStringList &targetKeys, bool persistAcrossRestarts)
+{
+    if (!validInputRecipientSetName(name) || !validInputRecipientTargetKeys(targetKeys)) return false;
+    const auto foldedName = name.toCaseFolded();
+    QSet<QString> existingNames;
+    for (const auto &saved : m_savedInputRecipientSets) existingNames.insert(saved.name.toCaseFolded());
+    for (const auto &raw : m_settings->savedInputRecipientSets())
+        existingNames.insert(raw.toMap().value(QStringLiteral("name")).toString().toCaseFolded());
+    if (existingNames.contains(foldedName) || existingNames.size() >= SavedInputRecipientSetLimit) return false;
+    if (persistAcrossRestarts && !m_settings->saveInputRecipientSet(name, targetKeys)) return false;
+
+    if (!persistAcrossRestarts) {
+        m_savedInputRecipientSets.prepend(SavedInputRecipientSet{name, {}, targetKeys, false});
+        Q_EMIT savedInputRecipientSetsChanged();
+    }
+    return true;
+}
+
 bool TabModel::saveInputRecipientSet(const QString &name, const QStringList &recipientIds, bool persistAcrossRestarts)
 {
     const QString cleanName = name.simplified();
@@ -2227,13 +2385,7 @@ bool TabModel::saveInputRecipientSet(const QString &name, const QStringList &rec
         if (targetKey.isEmpty()) return false;
         targetKeys.append(targetKey);
     }
-    if (persistAcrossRestarts) {
-        QSet<QString> uniqueTargetKeys;
-        for (const auto &key : targetKeys) {
-            if (uniqueTargetKeys.contains(key)) return false;
-            uniqueTargetKeys.insert(key);
-        }
-    }
+    if (!validInputRecipientTargetKeys(targetKeys)) return false;
 
     const auto foldedName = cleanName.toCaseFolded();
     const auto durableSets = m_settings->savedInputRecipientSets();

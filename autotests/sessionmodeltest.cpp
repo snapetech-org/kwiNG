@@ -67,6 +67,7 @@
 #include <cstdlib>
 #include <memory>
 #include <algorithm>
+#include <limits>
 #include <signal.h>
 
 using namespace Kwi;
@@ -141,6 +142,7 @@ private Q_SLOTS:
     void groupInputSubmit();
     void groupCommandHistory();
     void savedInputRecipientSets();
+    void inputRecipientSetPortableFiles();
     void inputRecipientTargetScopes();
     void liveInputBroadcast();
     void recordingPrivacyAndReplay();
@@ -3866,6 +3868,67 @@ void TabModelTest::savedInputRecipientSets()
     QCOMPARE(model.savedInputRecipientSets().size(), TabModel::SavedInputRecipientSetLimit - 1);
     QVERIFY(otherWindow.savedInputRecipientSets().isEmpty());
     QVERIFY(!model.removeInputRecipientSet(QStringLiteral("missing")));
+}
+
+void TabModelTest::inputRecipientSetPortableFiles()
+{
+    TerminalSettings settings;
+    const auto existingSets = settings.savedInputRecipientSets();
+    for (const auto &saved : existingSets)
+        settings.removeInputRecipientSet(saved.toMap().value(QStringLiteral("name")).toString());
+    settings.setDefaultPreset(m_shellPreset);
+    TerminalPresets presets{&settings};
+    TabModel source{&settings, &presets};
+    QVERIFY(source.launchTab({.directory = QDir::tempPath()}));
+    QTRY_VERIFY(source.currentSession() && source.currentSession()->state() == Session::State::Running);
+    QTRY_VERIFY(source.inputRecipients().first().toMap().value(QStringLiteral("broadcastEligible")).toBool());
+    const QString id = source.currentPaneId();
+    QVERIFY(source.saveInputRecipientSet(QStringLiteral("Portable Targets"), {id}));
+
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const QUrl exportedUrl = QUrl::fromLocalFile(directory.filePath(QStringLiteral("recipients.json")));
+    QVERIFY(source.exportInputRecipientSet(QStringLiteral("Portable Targets"), exportedUrl));
+    QFile exportedFile(exportedUrl.toLocalFile());
+    QVERIFY(exportedFile.open(QIODevice::ReadOnly));
+    const auto exportedBytes = exportedFile.readAll();
+    QVERIFY(!exportedBytes.isEmpty());
+    QVERIFY(!exportedBytes.contains(id.toUtf8()));
+
+    const auto preview = source.previewInputRecipientSetImport(exportedUrl);
+    QVERIFY(preview.value(QStringLiteral("valid")).toBool());
+    QCOMPARE(preview.value(QStringLiteral("name")).toString(), QStringLiteral("Portable Targets"));
+    const auto targetKeys = preview.value(QStringLiteral("targetKeys")).toStringList();
+    QCOMPARE(targetKeys.size(), 1);
+    QVERIFY(targetKeys.first() != id);
+    QCOMPARE(preview.value(QStringLiteral("targetSummaries")).toStringList().size(), 1);
+
+    TabModel destination{&settings, &presets};
+    QVERIFY(destination.importInputRecipientSet(QStringLiteral("Imported Targets"), targetKeys));
+    QVERIFY(!destination.importInputRecipientSet(QStringLiteral("imported targets"), targetKeys));
+    QVERIFY(!destination.importInputRecipientSet(QStringLiteral("Bad Targets"), {}));
+    const auto memorySet = destination.savedInputRecipientSets().first().toMap();
+    QVERIFY(memorySet.value(QStringLiteral("recipientIds")).toStringList().isEmpty());
+    QCOMPARE(memorySet.value(QStringLiteral("targetKeys")).toStringList(), targetKeys);
+    QVERIFY(!memorySet.value(QStringLiteral("persistent")).toBool());
+
+    QVERIFY(destination.importInputRecipientSet(QStringLiteral("Device Targets"), targetKeys, true));
+    QCOMPARE(settings.savedInputRecipientSets().size(), 1);
+    QVERIFY(destination.removeInputRecipientSet(QStringLiteral("Device Targets")));
+    QVERIFY(settings.savedInputRecipientSets().isEmpty());
+    for (const int index : {1, 4, 5}) {
+        QJsonArray overflowingIdentity{1, 0, QString{}, QString{}, 0, 0, QString{}, QString{}, false};
+        overflowingIdentity[index] = std::numeric_limits<int>::max();
+        const QString overflowingTargetKey = QString::fromUtf8(QJsonDocument(overflowingIdentity).toJson(QJsonDocument::Compact));
+        QVERIFY(!destination.importInputRecipientSet(QStringLiteral("Overflow Target %1").arg(index), {overflowingTargetKey}));
+    }
+
+    const QUrl invalidUrl = QUrl::fromLocalFile(directory.filePath(QStringLiteral("invalid.json")));
+    QFile invalidFile(invalidUrl.toLocalFile());
+    QVERIFY(invalidFile.open(QIODevice::WriteOnly));
+    QCOMPARE(invalidFile.write("[]"), qint64(2));
+    invalidFile.close();
+    QVERIFY(!source.previewInputRecipientSetImport(invalidUrl).value(QStringLiteral("valid")).toBool());
 }
 
 void TabModelTest::inputRecipientTargetScopes()
