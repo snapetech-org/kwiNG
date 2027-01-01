@@ -52,6 +52,7 @@ private Q_SLOTS:
     void savedRecipientSetsPersistBoundAndClear();
     void commandHistoryScopesAndLegacyMigration();
     void sixelScrollsRightPersistsAndTracksDefaults();
+    void inactivePaneDimmingPersistsAndClamps();
     void remoteThemeCatalogParsingIsBoundedAndPathRestricted();
     void reviewedCrossTerminalThemeImport();
 };
@@ -563,6 +564,35 @@ void TerminalSettingsTest::remoteThemeCatalogParsingIsBoundedAndPathRestricted()
     QCOMPARE(themes.at(2).toMap().value(QStringLiteral("name")).toString(), QStringLiteral("Zebra"));
     QVERIFY(TerminalPaletteModel::parseRemoteThemeCatalog(QByteArrayLiteral("not json")).isEmpty());
     QVERIFY(TerminalPaletteModel::parseRemoteThemeCatalog(QByteArray(4 * 1024 * 1024 + 1, ' ')).isEmpty());
+}
+
+void TerminalSettingsTest::inactivePaneDimmingPersistsAndClamps()
+{
+    QStandardPaths::setTestModeEnabled(true);
+    struct RestoreTestMode {
+        ~RestoreTestMode() { QStandardPaths::setTestModeEnabled(false); }
+    } restoreTestMode;
+
+    TerminalSettings settings;
+    QCOMPARE(settings.inactivePaneDim(), 15);
+    QSignalSpy changed{&settings, &TerminalPreferences::inactivePaneDimChanged};
+    settings.setInactivePaneDim(30);
+    QCOMPARE(settings.inactivePaneDim(), 30);
+    QCOMPARE(changed.size(), 1);
+    QVERIFY(settings.saveChanges());
+
+    const KConfig file{QStringLiteral("kwingterminalrc"), KConfig::NoGlobals};
+    QCOMPARE(file.group(QStringLiteral("Appearance")).readEntry("InactivePaneDim", 0), 30);
+
+    settings.setInactivePaneDim(90);
+    QCOMPARE(settings.inactivePaneDim(), 50);
+    settings.setInactivePaneDim(-10);
+    QCOMPARE(settings.inactivePaneDim(), 0);
+    settings.setInactivePaneDim(30);
+    QVERIFY(settings.saveChanges());
+
+    TerminalSettings reopened;
+    QCOMPARE(reopened.inactivePaneDim(), 30);
 }
 
 void TerminalSettingsTest::reviewedCrossTerminalThemeImport()

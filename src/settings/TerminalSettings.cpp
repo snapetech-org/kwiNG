@@ -82,6 +82,7 @@ TerminalSettings::TerminalSettings(QObject *parent)
                                 &TerminalPreferences::darkColorSchemeChanged,
                                 &TerminalPreferences::boldTextStyleChanged,
                                 &TerminalPreferences::backgroundOpacityChanged,
+                                &TerminalPreferences::inactivePaneDimChanged,
                                 &TerminalPreferences::backgroundBlurChanged,
                                 &TerminalPreferences::useDesktopWallpaperChanged,
                                 &TerminalPreferences::showMenuBarChanged,
@@ -950,6 +951,11 @@ qreal TerminalSettings::backgroundOpacity() const
     return std::isfinite(value) ? value : defaultBackgroundOpacityValue();
 }
 
+int TerminalSettings::inactivePaneDim() const
+{
+    return std::clamp(TerminalPreferences::inactivePaneDim(), 0, 50);
+}
+
 int TerminalSettings::scrollbackLines() const
 {
     const int value{TerminalPreferences::scrollbackLines()};
@@ -1196,6 +1202,11 @@ void TerminalSettings::setBackgroundOpacity(qreal value)
     if (std::isfinite(value)) {
         TerminalPreferences::setBackgroundOpacity(value);
     }
+}
+
+void TerminalSettings::setInactivePaneDim(int value)
+{
+    TerminalPreferences::setInactivePaneDim(std::clamp(value, 0, 50));
 }
 
 void TerminalSettings::setCursorStyle(const QString &value)

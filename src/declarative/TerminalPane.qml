@@ -77,6 +77,18 @@ TerminalComponents.Terminal {
     view.requireCtrlForLinks: root.profileSetting("require-ctrl-for-links", settings ? settings.requireCtrlForLinks : true)
 
     Rectangle {
+        objectName: "inactivePaneDimOverlay"
+        parent: root.view
+        anchors.fill: parent
+        z: 100
+        visible: !root.activePane && root.settings && root.settings.inactivePaneDim > 0
+        color: root.view.backgroundColor
+        opacity: root.settings ? root.settings.inactivePaneDim / 100 : 0
+        enabled: false
+        Accessible.ignored: true
+    }
+
+    Rectangle {
         id: inputBufferBadge
         objectName: "inputBufferBadge"
         visible: root.applicationSession?.inputBuffering ?? false

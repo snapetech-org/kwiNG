@@ -467,6 +467,39 @@ SettingsPage {
             }
 
             Forms.FormEntry {
+                title: KI18n.i18nc("@label:slider", "Inactive pane dimming:") + root.lockSuffix(root.appSettings.isInactivePaneDimImmutable)
+                subtitle: KI18n.i18nc("@info", "Blend the terminal background over unfocused panes so the active split stands out.")
+
+                contentItem: RowLayout {
+                    Kirigami.FormData.buddyFor: inactivePaneDimSlider
+
+                    Controls.Slider {
+                        id: inactivePaneDimSlider
+
+                        objectName: "inactivePaneDimSetting"
+                        Layout.fillWidth: true
+                        enabled: !root.appSettings.isInactivePaneDimImmutable
+                        Accessible.description: root.lockedSettingDescription(root.appSettings.isInactivePaneDimImmutable)
+                        from: 0
+                        to: 50
+                        stepSize: 5
+                        value: root.appSettings.inactivePaneDim
+
+                        onMoved: {
+                            root.appSettings.inactivePaneDim = Math.round(value / stepSize) * stepSize;
+                            root.appSettings.saveChanges();
+                        }
+                    }
+
+                    Controls.Label {
+                        Layout.preferredWidth: Kirigami.Units.gridUnit * 3
+                        text: KI18n.i18nc("@label", "%1%", Math.round(inactivePaneDimSlider.value))
+                        horizontalAlignment: Text.AlignRight
+                    }
+                }
+            }
+
+            Forms.FormEntry {
                 visible: root.showWindowSettings && (root.desktopWallpaperAvailable || root.appSettings.useDesktopWallpaper)
 
                 contentItem: Controls.CheckBox {
@@ -1089,6 +1122,7 @@ SettingsPage {
         function commit(): void {
             if (!revision || !items.length) return;
             if (root.terminalPalettes.importReviewedSchemes(revision, applyFirstScheme.checked)) {
+                if (applyFirstScheme.checked) root.appSettings.rememberColorScheme(root.appSettings.colorScheme);
                 close();
             } else {
                 message = root.terminalPalettes.errorString;

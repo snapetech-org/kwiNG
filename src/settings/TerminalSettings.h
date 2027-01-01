@@ -37,6 +37,7 @@ class TerminalSettings : public TerminalPreferences
     Q_PROPERTY(bool canApplyColorSchemePreview READ canApplyColorSchemePreview NOTIFY activeColorSchemeChanged)
     Q_PROPERTY(QStringList recentColorSchemes READ recentColorSchemes NOTIFY recentColorSchemesChanged)
     Q_PROPERTY(qreal backgroundOpacity READ backgroundOpacity WRITE setBackgroundOpacity NOTIFY backgroundOpacityChanged)
+    Q_PROPERTY(int inactivePaneDim READ inactivePaneDim WRITE setInactivePaneDim NOTIFY inactivePaneDimChanged)
     Q_PROPERTY(int scrollbackLines READ scrollbackLines WRITE setScrollbackLines NOTIFY scrollbackLinesChanged)
     Q_PROPERTY(bool sixelScrollsRight READ sixelScrollsRight WRITE setSixelScrollsRight NOTIFY sixelScrollsRightChanged)
     Q_PROPERTY(QString titleFormat READ titleFormat WRITE setTitleFormat NOTIFY titleFormatChanged)
@@ -68,6 +69,7 @@ public:
     [[nodiscard]] QStringList recentColorSchemes() const { return m_recentColorSchemes; }
     [[nodiscard]] Q_INVOKABLE QString resolveColorScheme(const QString &light, const QString &dark, const QString &fallback) const;
     [[nodiscard]] qreal backgroundOpacity() const;
+    [[nodiscard]] int inactivePaneDim() const;
     [[nodiscard]] int scrollbackLines() const;
     [[nodiscard]] bool sixelScrollsRight() const;
     [[nodiscard]] QString titleFormat() const;
@@ -87,6 +89,7 @@ public:
     void setDarkColorScheme(const QString &value);
     void setPreviewColorScheme(const QString &value);
     void setBackgroundOpacity(qreal value);
+    void setInactivePaneDim(int value);
     void setTitleFormat(const QString &value);
     void setRemoteTitleFormat(const QString &value);
     void setCursorStyle(const QString &value);
