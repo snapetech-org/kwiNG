@@ -1506,13 +1506,17 @@ QVariantList TerminalView::quickSelectHints(bool includeWords, const QString &cu
                         break;
                     }
 
-                    const qsizetype start{match.capturedStart()};
-                    const qsizetype length{match.capturedLength()};
-                    if (length <= 0) {
+                    const qsizetype matchStart{match.capturedStart()};
+                    const qsizetype matchLength{match.capturedLength()};
+                    if (matchLength <= 0) {
                         break;
                     }
-                    searchOffset = start + length;
+                    searchOffset = matchStart + matchLength;
                     ++matchCount;
+                    const qsizetype targetStart{match.capturedStart(QStringLiteral("target"))};
+                    const qsizetype start{targetStart >= 0 ? targetStart : matchStart};
+                    const qsizetype length{targetStart >= 0 ? match.capturedLength(QStringLiteral("target")) : matchLength};
+                    const QString text{targetStart >= 0 ? match.captured(QStringLiteral("target")) : match.captured()};
                     if (length < 2 || start < 0 || start + length > characterCells.size()) {
                         continue;
                     }
@@ -1521,7 +1525,7 @@ QVariantList TerminalView::quickSelectHints(bool includeWords, const QString &cu
                         return start < other.start + other.length && other.start < start + length;
                     });
                     if (!overlaps) {
-                        matches.append({start, length, QStringLiteral("custom"), match.captured(), patternIndex});
+                        matches.append({start, length, QStringLiteral("custom"), text, patternIndex});
                     }
                 }
             }

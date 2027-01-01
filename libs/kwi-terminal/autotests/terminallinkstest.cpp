@@ -45,6 +45,7 @@ private Q_SLOTS:
     void explicitHyperlinkHints();
     void quickSelectNumericTargets();
     void quickSelectCompilerLocationHints();
+    void quickSelectNamedRegexTargets();
 };
 
 // File links resolve to the expected paths.
@@ -230,6 +231,41 @@ void TerminalLinksTest::quickSelectCompilerLocationHints()
     QCOMPARE(locations, (QStringList{QStringLiteral("C:/Build Output/source file.cpp(23,7)"),
                                     QStringLiteral("src/Feature Module/test file.cpp(5)"),
                                     QStringLiteral("/tmp/My Project/Program.cs :line 41")}));
+}
+
+// A named custom target capture selects only its group; uncaptured patterns keep the full match.
+void TerminalLinksTest::quickSelectNamedRegexTargets()
+{
+    Session session;
+    QQuickWindow window;
+    TerminalView view{window.contentItem()};
+    window.resize(1280, 400);
+    view.setSize(QSizeF(window.size()));
+    view.setSession(&session);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    QVERIFY(QQuickTest::qWaitForPolish(&view));
+
+    session.feed("record=BUG-READY empty= fallback-name");
+    QVERIFY(QQuickTest::qWaitForPolish(&view));
+
+    const QString patterns{QStringLiteral("record=(?<target>[A-Z]+-[A-Z]+)\nempty=(?<target>)\nfallback-[a-z]+")};
+    const auto hints = view.quickSelectHints(false, patterns);
+    QStringList targets;
+    QVariantMap selectedTarget;
+    for (const auto &entry : hints) {
+        const auto hint = entry.toMap();
+        if (hint.value(QStringLiteral("kind")).toString() == QLatin1String("custom")) {
+            targets.append(hint.value(QStringLiteral("text")).toString());
+            if (hint.value(QStringLiteral("text")).toString() == QLatin1String("BUG-READY")) {
+                selectedTarget = hint;
+            }
+        }
+    }
+
+    QCOMPARE(targets, (QStringList{QStringLiteral("BUG-READY"), QStringLiteral("fallback-name")}));
+    QVERIFY(view.selectTextHint(selectedTarget));
+    QCOMPARE(view.selectedText(), QStringLiteral("BUG-READY"));
 }
 
 int main(int argc, char **argv)

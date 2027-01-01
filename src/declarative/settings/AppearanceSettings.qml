@@ -660,7 +660,7 @@ SettingsPage {
                     Controls.Label {
                         Layout.fillWidth: true
                         wrapMode: Text.WordWrap
-                        text: KI18n.i18nc("@info", "Add up to 16 regular expressions, one per line, each at most 128 characters, with 4096 characters total. Each full match in visible terminal output becomes a Quick Select target.")
+                        text: KI18n.i18nc("@info", "Add up to 16 regular expressions, one per line, each at most 128 characters, with 4096 characters total. Name a target capture group to select only that part; otherwise the full match becomes a Quick Select target.")
                     }
 
                     Controls.TextArea {
@@ -672,7 +672,7 @@ SettingsPage {
                         Accessible.name: KI18n.i18nc("@label", "Custom Quick Select patterns")
                         Accessible.description: root.lockedSettingDescription(root.appSettings.isQuickSelectPatternsImmutable)
                         text: root.appSettings.quickSelectPatterns
-                        placeholderText: KI18n.i18nc("@info:placeholder", "\\bBUG-[0-9]{4}\\b")
+                        placeholderText: KI18n.i18nc("@info:placeholder", "issue=(?<target>[A-Z]+-[A-Z]+)")
                         textFormat: TextEdit.PlainText
                         wrapMode: TextEdit.WrapAnywhere
                     }
