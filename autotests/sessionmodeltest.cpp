@@ -126,6 +126,7 @@ private Q_SLOTS:
     void workflowImportReview();
     void workgroupLifecycle();
     void workgroupToolbarItemsPersistPerSession();
+    void workgroupUsageOutputParsing();
     void workgroupDiffWaitsForChanges();
     void workgroupGitNavigatorAndFileCommand();
     void workgroupAutomaticReviewStartsOnIdle();
@@ -896,10 +897,14 @@ void TabModelTest::workgroupToolbarItemsPersistPerSession()
         {QStringLiteral("command"), QStringLiteral("printf %s \\(codeReviewPrompt) >> %1").arg(KShell::quoteArg(markerPath))},
         {QStringLiteral("mode"), QStringLiteral("code-review")},
         {QStringLiteral("toolbarItems"), QStringList{QStringLiteral("review-prompt"), QStringLiteral("clippings"),
-                                                       QStringLiteral("git-navigator")}},
+                                                       QStringLiteral("git-navigator"), QStringLiteral("ai-usage")}},
+        {QStringLiteral("usageCommand"), QStringLiteral("printf '%s' '{\"bars\":[{\"label\":\"Week\",\"short\":\"W\",\"fraction\":0.25,\"detail\":\"resets Monday\"}],\"error\":null}'")},
+        {QStringLiteral("usageInterval"), 5},
         {QStringLiteral("toolbarShortcuts"), QVariantMap{{QStringLiteral("git-previous"), QStringLiteral("Ctrl+Alt+Left")},
                                                           {QStringLiteral("git-next"), QStringLiteral("Ctrl+Alt+Right")}}}};
-    const auto mainItems = QStringList{QStringLiteral("clippings"), QStringLiteral("spacer"), QStringLiteral("git-navigator")};
+    const auto mainItems = QStringList{QStringLiteral("clippings"), QStringLiteral("spacer"), QStringLiteral("git-navigator"),
+                                      QStringLiteral("ai-usage")};
+    const auto usageCommand = QStringLiteral("printf '%s' '{\"bars\":[{\"label\":\"Week\",\"short\":\"W\",\"fraction\":0.25,\"detail\":\"resets Monday\"}],\"error\":null}'");
     const QVariantMap mainToolbarShortcuts{{QStringLiteral("git-refresh"), QStringLiteral("Ctrl+Alt+F5")}};
     auto duplicateItemsPeer = peer;
     duplicateItemsPeer.insert(QStringLiteral("toolbarItems"), QStringList{QStringLiteral("clippings"), QStringLiteral("clippings")});
@@ -911,7 +916,11 @@ void TabModelTest::workgroupToolbarItemsPersistPerSession()
     auto unavailableShortcutPeer = peer;
     unavailableShortcutPeer.insert(QStringLiteral("toolbarItems"), QStringList{QStringLiteral("clippings")});
     QVERIFY(!model.saveWorkgroupRecipe(name + QStringLiteral(" shortcut without navigator"), {unavailableShortcutPeer}, {}));
-    QVERIFY(model.saveWorkgroupRecipe(name, {peer}, {}, false, false, mainItems, true, mainToolbarShortcuts));
+    auto invalidUsageIntervalPeer = peer;
+    invalidUsageIntervalPeer.insert(QStringLiteral("usageInterval"), 4);
+    QVERIFY(!model.saveWorkgroupRecipe(name + QStringLiteral(" invalid usage interval"), {invalidUsageIntervalPeer}, {}));
+    QVERIFY(model.saveWorkgroupRecipe(name, {peer}, {}, false, false, mainItems, true, mainToolbarShortcuts,
+                                      {}, usageCommand, 5));
 
     const auto recipes = model.workgroupRecipes();
     const auto recipe = std::find_if(recipes.cbegin(), recipes.cend(), [&](const QVariant &row) {
@@ -920,8 +929,14 @@ void TabModelTest::workgroupToolbarItemsPersistPerSession()
     QVERIFY(recipe != recipes.cend());
     QCOMPARE(recipe->toMap().value(QStringLiteral("mainToolbarItems")).toStringList(), mainItems);
     QCOMPARE(recipe->toMap().value(QStringLiteral("mainToolbarShortcuts")).toMap(), mainToolbarShortcuts);
+    QCOMPARE(recipe->toMap().value(QStringLiteral("mainUsageCommand")).toString(), usageCommand);
+    QCOMPARE(recipe->toMap().value(QStringLiteral("mainUsageInterval")).toInt(), 5);
     QCOMPARE(recipe->toMap().value(QStringLiteral("sessions")).toList().first().toMap()
                  .value(QStringLiteral("toolbarShortcuts")).toMap(), peer.value(QStringLiteral("toolbarShortcuts")).toMap());
+    QCOMPARE(recipe->toMap().value(QStringLiteral("sessions")).toList().first().toMap()
+                 .value(QStringLiteral("usageCommand")).toString(), peer.value(QStringLiteral("usageCommand")).toString());
+    QCOMPARE(recipe->toMap().value(QStringLiteral("sessions")).toList().first().toMap()
+                 .value(QStringLiteral("usageInterval")).toInt(), 5);
     const auto revision = recipe->toMap().value(QStringLiteral("revision")).toString();
     QVERIFY(model.enterWorkgroupWithReviewPrompt(main, name, QStringLiteral("first"), {}, revision));
     auto *peerSession = model.tabForSession(main)->paneForSession(main)->peerSessions().at(1).value<TerminalSession *>();
@@ -929,7 +944,19 @@ void TabModelTest::workgroupToolbarItemsPersistPerSession()
     QTRY_COMPARE(peerSession->state(), Session::State::Running);
     QCOMPARE(model.workgroupToolbarItems(main), mainItems);
     QCOMPARE(model.workgroupToolbarItems(peerSession),
-             QStringList({QStringLiteral("review-prompt"), QStringLiteral("clippings"), QStringLiteral("git-navigator")}));
+             QStringList({QStringLiteral("review-prompt"), QStringLiteral("clippings"), QStringLiteral("git-navigator"),
+                          QStringLiteral("ai-usage")}));
+    QTRY_COMPARE_WITH_TIMEOUT(model.workgroupUsageGauge(main).value(QStringLiteral("bars")).toList().size(), 1, 5000);
+    QTRY_COMPARE_WITH_TIMEOUT(model.workgroupUsageGauge(peerSession).value(QStringLiteral("bars")).toList().size(), 1, 5000);
+    const auto usage = model.workgroupUsageGauge(peerSession);
+    QCOMPARE(usage.value(QStringLiteral("error")).toString(), QString{});
+    QCOMPARE(usage.value(QStringLiteral("bars")).toList().first().toMap().value(QStringLiteral("fraction")).toDouble(), 0.25);
+    QCOMPARE(usage.value(QStringLiteral("bars")).toList().first().toMap().value(QStringLiteral("detail")).toString(),
+             QStringLiteral("resets Monday"));
+    peerSession->setPrivatePane(true);
+    QCOMPARE(model.workgroupUsageGauge(peerSession).value(QStringLiteral("bars")).toList().size(), 0);
+    peerSession->setPrivatePane(false);
+    QTRY_COMPARE_WITH_TIMEOUT(model.workgroupUsageGauge(peerSession).value(QStringLiteral("bars")).toList().size(), 1, 5000);
     const auto activeToolbarShortcuts = model.activeWorkgroupToolbarShortcuts();
     QCOMPARE(activeToolbarShortcuts.size(), 3);
     QVERIFY(std::ranges::any_of(activeToolbarShortcuts, [main, &mainToolbarShortcuts](const QVariant &entry) {
@@ -965,6 +992,31 @@ void TabModelTest::workgroupToolbarItemsPersistPerSession()
     QTRY_COMPARE_WITH_TIMEOUT(readReviewPrompts(), QByteArrayLiteral("firstsecond"), 5000);
     QCOMPARE(model.sessionSnapshot().size(), 2);
     QVERIFY(model.exitWorkgroup(main));
+}
+
+void TabModelTest::workgroupUsageOutputParsing()
+{
+    const auto text = WorkflowStore::parseWorkgroupUsageOutput(QByteArray(
+        "Current week (all models): 37% used\nResets Monday at 9:00 AM\n"
+        "Current week (Opus): 12.5% used (resets Tuesday)\n"));
+    QCOMPARE(text.value(QStringLiteral("error")).toString(), QString{});
+    const auto bars = text.value(QStringLiteral("bars")).toList();
+    QCOMPARE(bars.size(), 2);
+    QCOMPARE(bars.at(0).toMap().value(QStringLiteral("label")).toString(), QStringLiteral("Week"));
+    QCOMPARE(bars.at(0).toMap().value(QStringLiteral("fraction")).toDouble(), 0.37);
+    QCOMPARE(bars.at(0).toMap().value(QStringLiteral("detail")).toString(), QStringLiteral("Monday at 9:00 AM"));
+    QCOMPARE(bars.at(1).toMap().value(QStringLiteral("label")).toString(), QStringLiteral("Week (Opus)"));
+    QCOMPARE(bars.at(1).toMap().value(QStringLiteral("fraction")).toDouble(), 0.125);
+    QCOMPARE(bars.at(1).toMap().value(QStringLiteral("detail")).toString(), QStringLiteral("Tuesday"));
+
+    const auto custom = WorkflowStore::parseWorkgroupUsageOutput(QByteArray(
+        "{\"bars\":[{\"label\":\"Week\",\"short\":\"W\",\"fraction\":0.6,\"detail\":\"resets Sunday\"}],\"error\":null}"));
+    QCOMPARE(custom.value(QStringLiteral("error")).toString(), QString{});
+    QCOMPARE(custom.value(QStringLiteral("bars")).toList().size(), 1);
+    const auto invalid = WorkflowStore::parseWorkgroupUsageOutput(QByteArray(
+        "{\"bars\":[{\"label\":\"Week\",\"short\":\"W\",\"fraction\":1.1}],\"error\":null}"));
+    QVERIFY(!invalid.value(QStringLiteral("error")).toString().isEmpty());
+    QCOMPARE(invalid.value(QStringLiteral("bars")).toList().size(), 0);
 }
 
 void TabModelTest::workgroupDiffWaitsForChanges()

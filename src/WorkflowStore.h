@@ -38,7 +38,9 @@ constexpr qsizetype MaxText = 16384;
                                        bool autoReviewWhenIdle = false, bool autoSendClippingsWhenIdle = false,
                                        const QStringList &mainToolbarItems = {}, bool configureMainToolbar = false,
                                        const QVariantMap &mainToolbarShortcuts = {},
-                                       const QString &mainFileCommand = {});
+                                       const QString &mainFileCommand = {}, const QString &mainUsageCommand = {},
+                                       int mainUsageInterval = 60);
+[[nodiscard]] QVariantMap parseWorkgroupUsageOutput(const QByteArray &output);
 [[nodiscard]] bool removeWorkgroupRecipe(const QString &name, const QString &revision);
 [[nodiscard]] QVariantList workgroupReviewPrompts();
 [[nodiscard]] bool saveWorkgroupReviewPrompt(const QString &name, const QString &text);

@@ -25,6 +25,7 @@ FocusScope {
     readonly property var activePeerShortcuts: workspace ? workspace.sessions.activePeerShortcuts : []
     readonly property var workgroupToolbarItems: workspace && session && activePeerShortcuts
         ? workspace.sessions.workgroupToolbarItems(session) : []
+    property var usageGaugeState: workspace && session ? workspace.sessions.workgroupUsageGauge(session) : ({})
 
     parent: workspace ? workspace.holderFor(pane) : null
     anchors.fill: parent
@@ -34,6 +35,39 @@ FocusScope {
     onParentChanged: {
         if (parent && tab && tab.currentSession === session && workspace.activeFocus)
             terminalPane.forceActiveFocus();
+    }
+
+    Connections {
+        target: content.workspace ? content.workspace.sessions : null
+        function onWorkgroupUsageGaugeChanged(changedSession): void {
+            if (changedSession === content.session && content.workspace)
+                content.usageGaugeState = content.workspace.sessions.workgroupUsageGauge(content.session)
+        }
+        function onWorkgroupChanged(): void {
+            if (content.workspace)
+                content.usageGaugeState = content.workspace.sessions.workgroupUsageGauge(content.session)
+        }
+    }
+
+    function workgroupUsageSummary(): string {
+        if (usageGaugeState.running) return KI18n.i18nc("@action:button", "AI Usage…")
+        const bars = usageGaugeState.bars ?? []
+        if (bars.length === 0) return KI18n.i18nc("@action:button", "AI Usage")
+        return KI18n.i18nc("@action:button", "AI Usage %1%", Math.round(bars[0].fraction * 100))
+    }
+
+    function workgroupUsageDescription(): string {
+        const bars = usageGaugeState.bars ?? []
+        if (bars.length === 0) return (usageGaugeState.error ?? "").length > 0
+            ? KI18n.i18nc("@label", "AI Usage: %1", usageGaugeState.error) : KI18n.i18nc("@label", "AI Usage")
+        let details = ""
+        for (const bar of bars) {
+            const line = bar.label + ": " + Math.round(bar.fraction * 100) + "% used"
+                + (bar.detail.length > 0 ? " (" + bar.detail + ")" : "")
+            details += (details.length > 0 ? "\n" : "") + line
+        }
+        if ((usageGaugeState.error ?? "").length > 0) details += "\n" + usageGaugeState.error
+        return KI18n.i18nc("@label", "AI Usage: %1", details)
     }
 
     function activate(): void {
@@ -154,6 +188,7 @@ FocusScope {
         Repeater {
             model: content.workgroupToolbarItems
             delegate: Item {
+                id: delegateItem
                 required property string modelData
                 Layout.fillWidth: modelData === "spacer"
                 implicitWidth: modelData === "spacer" ? 0
@@ -188,12 +223,14 @@ FocusScope {
                         : modelData === "clippings" ? KI18n.i18nc("@action:button", "Clippings…")
                         : modelData === "review-prompt" ? KI18n.i18nc("@action:button", "Review Prompt…")
                         : modelData === "auto-review" ? KI18n.i18nc("@action:button", "Auto Review")
-                        : modelData === "auto-send-clippings" ? KI18n.i18nc("@action:button", "Auto Send") : ""
+                        : modelData === "auto-send-clippings" ? KI18n.i18nc("@action:button", "Auto Send")
+                        : modelData === "ai-usage" ? content.workgroupUsageSummary() : ""
                     icon.name: modelData === "git-navigator" ? "vcs-diff"
                         : modelData === "clippings" ? "edit-copy"
                         : modelData === "review-prompt" ? "document-edit"
                         : modelData === "auto-review" ? "view-refresh"
-                        : modelData === "auto-send-clippings" ? "mail-send" : ""
+                        : modelData === "auto-send-clippings" ? "mail-send"
+                        : modelData === "ai-usage" ? "view-statistics" : ""
                     checkable: modelData === "auto-review" || modelData === "auto-send-clippings"
                     checked: content.activePeerShortcuts && (modelData === "auto-review"
                         ? content.workspace.sessions.workgroupAutoReviewWhenIdle(content.session)
@@ -208,20 +245,81 @@ FocusScope {
                         : modelData === "clippings" ? KI18n.i18nc("@action:button", "Open shared Workgroup clippings")
                         : modelData === "review-prompt" ? KI18n.i18nc("@action:button", "Edit the Workgroup review prompt and model")
                         : modelData === "auto-review" ? KI18n.i18nc("@action:button", "Toggle automatic review when the main session becomes idle")
-                        : modelData === "auto-send-clippings" ? KI18n.i18nc("@action:button", "Toggle sending review clippings when both sessions become idle") : ""
+                        : modelData === "auto-send-clippings" ? KI18n.i18nc("@action:button", "Toggle sending review clippings when both sessions become idle")
+                        : modelData === "ai-usage" ? content.workgroupUsageDescription() : ""
                     Controls.ToolTip.text: modelData === "auto-review"
                         ? KI18n.i18nc("@tooltip", "Request a review when the main session becomes idle")
                         : modelData === "auto-send-clippings"
-                            ? KI18n.i18nc("@tooltip", "Send new review clippings when both sessions become idle") : ""
+                            ? KI18n.i18nc("@tooltip", "Send new review clippings when both sessions become idle")
+                            : modelData === "ai-usage" ? content.workgroupUsageDescription() : ""
                     Controls.ToolTip.visible: hovered || activeFocus
                     onClicked: {
                         if (modelData === "git-navigator") content.workspace.sessions.requestWorkgroupGitNavigator(content.session)
                         else if (modelData === "clippings") content.workspace.sessions.requestWorkgroupClippings(content.session)
                         else if (modelData === "review-prompt") content.workspace.sessions.requestWorkgroupReviewPrompt(content.session)
+                        else if (modelData === "ai-usage") {
+                            usagePopup.open()
+                            content.workspace.sessions.refreshWorkgroupUsageGauge(content.session)
+                        }
                     }
                     onToggled: {
                         if (modelData === "auto-review") content.workspace.sessions.setWorkgroupAutoReviewWhenIdle(content.session, checked)
                         else if (modelData === "auto-send-clippings") content.workspace.sessions.setWorkgroupAutoSendClippingsWhenIdle(content.session, checked)
+                    }
+                }
+
+                Controls.Popup {
+                    id: usagePopup
+                    parent: workgroupToolbar
+                    x: toolbarButton.x + delegateItem.x
+                    y: workgroupToolbar.height
+                    width: Math.min(360, workgroupToolbar.width)
+                    padding: Kirigami.Units.largeSpacing
+                    closePolicy: Controls.Popup.CloseOnEscape | Controls.Popup.CloseOnPressOutside
+                    ColumnLayout {
+                        width: parent.width
+                        Controls.Label {
+                            Layout.fillWidth: true
+                            text: KI18n.i18nc("@title", "Claude weekly usage")
+                            font.bold: true
+                        }
+                        Repeater {
+                            model: content.usageGaugeState.bars ?? []
+                            delegate: ColumnLayout {
+                                required property var modelData
+                                Layout.fillWidth: true
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    Controls.Label { text: modelData.label; Layout.fillWidth: true }
+                                    Controls.Label { text: Math.round(modelData.fraction * 100) + "%" }
+                                }
+                                Controls.ProgressBar {
+                                    Layout.fillWidth: true
+                                    from: 0
+                                    to: 1
+                                    value: modelData.fraction
+                                }
+                                Controls.Label {
+                                    visible: modelData.detail.length > 0
+                                    text: modelData.detail
+                                    wrapMode: Text.WordWrap
+                                }
+                            }
+                        }
+                        Controls.Label {
+                            Layout.fillWidth: true
+                            visible: (content.usageGaugeState.error ?? "").length > 0
+                            text: content.usageGaugeState.error ?? ""
+                            wrapMode: Text.WordWrap
+                        }
+                        Controls.Button {
+                            Layout.alignment: Qt.AlignRight
+                            text: content.usageGaugeState.running
+                                ? KI18n.i18nc("@action:button", "Updating…")
+                                : KI18n.i18nc("@action:button", "Refresh now")
+                            enabled: !content.usageGaugeState.running
+                            onClicked: content.workspace.sessions.refreshWorkgroupUsageGauge(content.session)
+                        }
                     }
                 }
             }

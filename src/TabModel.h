@@ -32,6 +32,7 @@ class TerminalSession;
 class TerminalTab;
 class PaneNode;
 class ContainerRegistry;
+struct WorkgroupUsageGaugeState;
 
 class TabModel final : public QAbstractListModel
 {
@@ -94,10 +95,13 @@ public:
                                          bool autoReviewWhenIdle = false, bool autoSendClippingsWhenIdle = false,
                                          const QStringList &mainToolbarItems = {}, bool configureMainToolbar = false,
                                          const QVariantMap &mainToolbarShortcuts = {},
-                                         const QString &mainFileCommand = {});
+                                         const QString &mainFileCommand = {}, const QString &mainUsageCommand = {},
+                                         int mainUsageInterval = 60);
     Q_INVOKABLE bool removeWorkgroupRecipe(const QString &name, const QString &revision);
     [[nodiscard]] Q_INVOKABLE QString activeWorkgroup(Kwi::TerminalSession *session) const;
     [[nodiscard]] Q_INVOKABLE QStringList workgroupToolbarItems(Kwi::TerminalSession *session) const;
+    [[nodiscard]] Q_INVOKABLE QVariantMap workgroupUsageGauge(Kwi::TerminalSession *session) const;
+    Q_INVOKABLE void refreshWorkgroupUsageGauge(Kwi::TerminalSession *session);
     [[nodiscard]] Q_INVOKABLE bool workgroupAutoReviewWhenIdle(Kwi::TerminalSession *session) const;
     [[nodiscard]] Q_INVOKABLE bool workgroupAutoSendClippingsWhenIdle(Kwi::TerminalSession *session) const;
     [[nodiscard]] Q_INVOKABLE bool canSetWorkgroupAutoReviewWhenIdle(Kwi::TerminalSession *session) const;
@@ -303,6 +307,7 @@ Q_SIGNALS:
     void outputWatchAttentionRequested();
     void workgroupsChanged();
     void workgroupChanged();
+    void workgroupUsageGaugeChanged(Kwi::TerminalSession *session);
     void workgroupReviewPromptRequested(Kwi::TerminalSession *session, const QString &name);
     void workgroupGitNavigatorRequested(Kwi::TerminalSession *session);
     void workgroupGitNavigatorActionRequested(Kwi::TerminalSession *session, const QString &action);
@@ -318,6 +323,9 @@ private:
     bool restorePreparedWorkspace(const QByteArray &bytes, bool allowReplacement);
     void scheduleRecoverySnapshot();
     void writeRecoverySnapshot();
+    std::shared_ptr<WorkgroupUsageGaugeState> startWorkgroupUsageGauge(TerminalSession *session,
+                                                                         const QString &command, int interval);
+    void runWorkgroupUsageGauge(TerminalSession *session);
     void removeRecoverySnapshot();
     [[nodiscard]] QByteArray readWorkspaceSource(const QString &name) const;
     struct CloseRequest {
@@ -387,10 +395,12 @@ private:
         QString recipeRevision;
         QStringList mainToolbarItems{};
         QVariantMap mainToolbarShortcuts{};
+        std::shared_ptr<WorkgroupUsageGaugeState> mainUsageGauge{};
         struct SessionToolbarItems {
             QPointer<TerminalSession> session{};
             QStringList items{};
             QVariantMap shortcuts{};
+            std::shared_ptr<WorkgroupUsageGaugeState> usageGauge{};
         };
         QList<SessionToolbarItems> sessionToolbarItems{};
         struct ReviewPeer {

@@ -55,6 +55,23 @@
 
 namespace Kwi
 {
+struct WorkgroupUsageGaugeState {
+    QPointer<TerminalSession> session{};
+    QString command;
+    int interval{60};
+    QTimer pollTimer{};
+    QTimer timeoutTimer{};
+    QProcess process{};
+    QByteArray output;
+    QVariantMap result{{QStringLiteral("bars"), QVariantList{}},
+                       {QStringLiteral("error"), QStringLiteral("Waiting for the first usage update.")},
+                       {QStringLiteral("running"), false}};
+    bool timedOut{false};
+    bool outputTooLarge{false};
+    bool privacyInterrupted{false};
+    bool running{false};
+};
+
 namespace
 {
 constexpr qsizetype MaxLayoutBytes = 256 * 1024;
@@ -1006,11 +1023,13 @@ QVariantList TabModel::workgroupRecipes() const
 bool TabModel::saveWorkgroupRecipe(const QString &name, const QVariantList &sessions, const QString &revision,
                                    bool autoReviewWhenIdle, bool autoSendClippingsWhenIdle,
                                    const QStringList &mainToolbarItems, bool configureMainToolbar,
-                                   const QVariantMap &mainToolbarShortcuts, const QString &mainFileCommand)
+                                   const QVariantMap &mainToolbarShortcuts, const QString &mainFileCommand,
+                                   const QString &mainUsageCommand, int mainUsageInterval)
 {
     if (currentSession() && currentSession()->privatePane()) return false;
     const bool saved = WorkflowStore::saveWorkgroupRecipe(name, sessions, revision, autoReviewWhenIdle,
-        autoSendClippingsWhenIdle, mainToolbarItems, configureMainToolbar, mainToolbarShortcuts, mainFileCommand);
+        autoSendClippingsWhenIdle, mainToolbarItems, configureMainToolbar, mainToolbarShortcuts, mainFileCommand,
+        mainUsageCommand, mainUsageInterval);
     if (saved) {
         Q_EMIT workgroupsChanged();
         Q_EMIT workgroupChanged();
@@ -1054,6 +1073,192 @@ QStringList TabModel::workgroupToolbarItems(TerminalSession *session) const
         return entry.session == session;
     });
     return toolbar == it->sessionToolbarItems.end() ? QStringList{} : toolbar->items;
+}
+
+QVariantMap TabModel::workgroupUsageGauge(TerminalSession *session) const
+{
+    if (!session) session = currentSession();
+    if (!session || session->privatePane())
+        return {{QStringLiteral("bars"), QVariantList{}},
+                {QStringLiteral("error"), QStringLiteral("Usage is unavailable in a private pane.")},
+                {QStringLiteral("running"), false}};
+    for (const auto &workgroup : m_workgroups) {
+        std::shared_ptr<WorkgroupUsageGaugeState> state;
+        if (workgroup.main == session) state = workgroup.mainUsageGauge;
+        else {
+            const auto toolbar = std::ranges::find_if(workgroup.sessionToolbarItems,
+                [session](const ActiveWorkgroup::SessionToolbarItems &entry) { return entry.session == session; });
+            if (toolbar != workgroup.sessionToolbarItems.end()) state = toolbar->usageGauge;
+        }
+        if (state) return state->result;
+    }
+    return {{QStringLiteral("bars"), QVariantList{}},
+            {QStringLiteral("error"), QStringLiteral("Usage gauge is not enabled for this Workgroup session.")},
+            {QStringLiteral("running"), false}};
+}
+
+void TabModel::refreshWorkgroupUsageGauge(TerminalSession *session)
+{
+    if (!session) session = currentSession();
+    if (!session || session->privatePane()) return;
+    runWorkgroupUsageGauge(session);
+}
+
+std::shared_ptr<WorkgroupUsageGaugeState> TabModel::startWorkgroupUsageGauge(TerminalSession *session,
+                                                                              const QString &command, int interval)
+{
+    auto state = std::make_shared<WorkgroupUsageGaugeState>();
+    state->session = session;
+    state->command = command;
+    state->interval = qBound(5, interval, 3600);
+    state->pollTimer.setInterval(state->interval * 1000);
+    state->pollTimer.setTimerType(Qt::CoarseTimer);
+    state->timeoutTimer.setSingleShot(true);
+    state->timeoutTimer.setInterval(40000);
+    const QPointer<TerminalSession> guardedSession{session};
+    connect(&state->pollTimer, &QTimer::timeout, this, [this, guardedSession] {
+        if (guardedSession) runWorkgroupUsageGauge(guardedSession.data());
+    });
+    const std::weak_ptr<WorkgroupUsageGaugeState> weakState = state;
+    connect(session, &TerminalSession::privatePaneChanged, this, [this, guardedSession, weakState] {
+        const auto state = weakState.lock();
+        if (!state || !guardedSession) return;
+        if (guardedSession->privatePane()) {
+            state->pollTimer.stop();
+            state->output.clear();
+            state->privacyInterrupted = state->process.state() != QProcess::NotRunning;
+            if (state->privacyInterrupted) state->process.kill();
+            state->result = {{QStringLiteral("bars"), QVariantList{}},
+                {QStringLiteral("error"), QStringLiteral("Usage is unavailable in a private pane.")},
+                {QStringLiteral("running"), false}};
+        } else {
+            state->pollTimer.start();
+            runWorkgroupUsageGauge(guardedSession.data());
+        }
+        Q_EMIT workgroupUsageGaugeChanged(guardedSession.data());
+    });
+    connect(&state->process, &QProcess::readyReadStandardOutput, this, [weakState] {
+        const auto state = weakState.lock();
+        if (!state) return;
+        const QByteArray chunk = state->process.readAllStandardOutput();
+        constexpr qsizetype MaxOutputBytes = 16 * 1024;
+        if (chunk.size() > MaxOutputBytes - state->output.size()) {
+            state->outputTooLarge = true;
+            state->process.kill();
+            return;
+        }
+        state->output.append(chunk);
+    });
+    connect(&state->timeoutTimer, &QTimer::timeout, this, [weakState] {
+        const auto state = weakState.lock();
+        if (!state) return;
+        if (state->process.state() == QProcess::NotRunning) return;
+        state->timedOut = true;
+        state->process.kill();
+    });
+    connect(&state->process, &QProcess::finished, this,
+        [this, weakState](int exitCode, QProcess::ExitStatus exitStatus) {
+            const auto state = weakState.lock();
+            if (!state) return;
+            state->running = false;
+            state->timeoutTimer.stop();
+            if (state->privacyInterrupted) {
+                state->privacyInterrupted = false;
+                state->output.clear();
+                if (state->session && !state->session->privatePane()) {
+                    const QPointer<TerminalSession> session = state->session;
+                    QTimer::singleShot(0, this, [this, session] {
+                        if (session) runWorkgroupUsageGauge(session.data());
+                    });
+                    return;
+                }
+            }
+            if (!state->session || state->session->privatePane()) {
+                state->output.clear();
+                state->result = {{QStringLiteral("bars"), QVariantList{}},
+                    {QStringLiteral("error"), QStringLiteral("Usage is unavailable in a private pane.")},
+                    {QStringLiteral("running"), false}};
+                if (state->session) Q_EMIT workgroupUsageGaugeChanged(state->session.data());
+                return;
+            }
+            state->pollTimer.start();
+            QVariantMap result;
+            if (state->timedOut) {
+                result = {{QStringLiteral("bars"), QVariantList{}},
+                          {QStringLiteral("error"), QStringLiteral("Usage command took longer than 40 seconds and was stopped.")}};
+            } else if (state->outputTooLarge) {
+                result = {{QStringLiteral("bars"), QVariantList{}},
+                          {QStringLiteral("error"), QStringLiteral("Usage command returned oversized output.")}};
+            } else if (exitStatus != QProcess::NormalExit || exitCode != 0) {
+                result = {{QStringLiteral("bars"), QVariantList{}},
+                          {QStringLiteral("error"), QStringLiteral("Usage command failed with exit code %1.").arg(exitCode)}};
+            } else {
+                result = WorkflowStore::parseWorkgroupUsageOutput(state->output);
+            }
+            result.insert(QStringLiteral("running"), false);
+            result.insert(QStringLiteral("updatedAt"), QDateTime::currentDateTime().toString(Qt::ISODate));
+            state->result = std::move(result);
+            if (state->session) Q_EMIT workgroupUsageGaugeChanged(state->session.data());
+        });
+    connect(&state->process, &QProcess::errorOccurred, this,
+        [this, weakState](QProcess::ProcessError error) {
+            const auto state = weakState.lock();
+            if (!state) return;
+            if (error != QProcess::FailedToStart) return;
+            state->running = false;
+            state->timeoutTimer.stop();
+            state->pollTimer.start();
+            state->result = {{QStringLiteral("bars"), QVariantList{}},
+                {QStringLiteral("error"), QStringLiteral("Could not start the local usage command.")},
+                {QStringLiteral("running"), false},
+                {QStringLiteral("updatedAt"), QDateTime::currentDateTime().toString(Qt::ISODate)}};
+            if (state->session) Q_EMIT workgroupUsageGaugeChanged(state->session.data());
+        });
+    state->pollTimer.start();
+    QTimer::singleShot(0, this, [this, guardedSession] {
+        if (guardedSession) runWorkgroupUsageGauge(guardedSession.data());
+    });
+    return state;
+}
+
+void TabModel::runWorkgroupUsageGauge(TerminalSession *session)
+{
+    if (!session || session->privatePane()) return;
+    std::shared_ptr<WorkgroupUsageGaugeState> state;
+    for (const auto &workgroup : m_workgroups) {
+        if (workgroup.main == session) state = workgroup.mainUsageGauge;
+        else {
+            const auto toolbar = std::ranges::find_if(workgroup.sessionToolbarItems,
+                [session](const ActiveWorkgroup::SessionToolbarItems &entry) { return entry.session == session; });
+            if (toolbar != workgroup.sessionToolbarItems.end()) state = toolbar->usageGauge;
+        }
+        if (state) break;
+    }
+    if (!state || state->running || state->process.state() != QProcess::NotRunning) return;
+    if (session->hasSshInfo() || !session->launchContainerId().isEmpty()) {
+        state->result = {{QStringLiteral("bars"), QVariantList{}},
+            {QStringLiteral("error"), QStringLiteral("The Claude usage command is available for local Workgroup sessions only.")},
+            {QStringLiteral("running"), false}};
+        Q_EMIT workgroupUsageGaugeChanged(session);
+        return;
+    }
+    state->output.clear();
+    state->timedOut = false;
+    state->outputTooLarge = false;
+    state->running = true;
+    state->result.insert(QStringLiteral("running"), true);
+    state->result.insert(QStringLiteral("error"), QString{});
+    Q_EMIT workgroupUsageGaugeChanged(session);
+    state->process.setProcessChannelMode(QProcess::SeparateChannels);
+    state->process.setStandardInputFile(QProcess::nullDevice());
+    state->process.setStandardErrorFile(QProcess::nullDevice());
+    const QString shell = QStandardPaths::findExecutable(QStringLiteral("sh")).isEmpty()
+        ? QStringLiteral("/bin/sh") : QStandardPaths::findExecutable(QStringLiteral("sh"));
+    const QString command = state->command.trimmed().isEmpty() ? QStringLiteral("claude -p /usage") : state->command;
+    const QString directory = session->workingDirectory().isEmpty() ? session->initialDirectory() : session->workingDirectory();
+    if (!directory.isEmpty() && QDir(directory).exists()) state->process.setWorkingDirectory(directory);
+    state->process.start(shell, {QStringLiteral("-lc"), command});
+    state->timeoutTimer.start();
 }
 
 bool TabModel::workgroupAutoReviewWhenIdle(TerminalSession *session) const
@@ -2961,6 +3166,11 @@ bool TabModel::enterWorkgroupWithReviewPrompt(TerminalSession *session, const QS
     active.autoSendClippingsWhenIdle = automaticClippingSendEnabled;
     active.mainWasBusy = session->isBusy();
     m_workgroups.append(active);
+    if (m_workgroups.last().mainToolbarItems.contains(QStringLiteral("ai-usage"))) {
+        m_workgroups.last().mainUsageGauge = startWorkgroupUsageGauge(session,
+            recipe.value(QStringLiteral("mainUsageCommand")).toString(),
+            recipe.value(QStringLiteral("mainUsageInterval")).toInt(60));
+    }
     const auto mainFileCommand = recipe.value(QStringLiteral("mainFileCommand")).toString();
     if (!mainFileCommand.isEmpty()) m_workgroups.last().fileCommands.append({session, mainFileCommand});
     const auto fail = [this, session] {
@@ -3063,8 +3273,12 @@ bool TabModel::enterWorkgroupWithReviewPrompt(TerminalSession *session, const QS
         }
         handles.insert(id, created);
         m_workgroups.last().companions.append(created);
+        std::shared_ptr<WorkgroupUsageGaugeState> usageGauge;
+        if (toolbarItems.contains(QStringLiteral("ai-usage")))
+            usageGauge = startWorkgroupUsageGauge(created, entry.value(QStringLiteral("usageCommand")).toString(),
+                entry.value(QStringLiteral("usageInterval")).toInt(60));
         m_workgroups.last().sessionToolbarItems.append({created, toolbarItems,
-            entry.value(QStringLiteral("toolbarShortcuts")).toMap()});
+            entry.value(QStringLiteral("toolbarShortcuts")).toMap(), usageGauge});
         if (codeReview) {
             m_workgroups.last().reviewPeers.append({created, command});
             m_workgroups.last().reviewSession = created;
@@ -3970,6 +4184,9 @@ void TabModel::removeSession(TerminalSession *session, bool remember)
         const auto before = workgroup.companions.size();
         workgroup.companions.removeIf([session](const auto &companion) { return companion == session; });
         removedCompanion |= before != workgroup.companions.size();
+        workgroup.sessionToolbarItems.removeIf([session](const ActiveWorkgroup::SessionToolbarItems &entry) {
+            return entry.session == session;
+        });
     }
     if (removedCompanion) Q_EMIT workgroupChanged();
 

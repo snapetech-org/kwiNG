@@ -11,8 +11,11 @@ Controls.Frame {
     id: editor
     property var itemIds: []
     property var shortcutMap: ({})
+    property string usageCommand: ""
+    property int usageInterval: 60
     signal edited(var nextItemIds)
     signal shortcutsEdited(var nextShortcuts)
+    signal usageSettingsEdited(string command, int interval)
 
     function labelFor(itemId: string): string {
         switch (itemId) {
@@ -22,6 +25,7 @@ Controls.Frame {
         case "review-prompt": return KI18n.i18nc("@label", "Review prompt and model")
         case "auto-review": return KI18n.i18nc("@label", "Auto-Request Review When Idle")
         case "auto-send-clippings": return KI18n.i18nc("@label", "Auto-Send Clippings When Idle")
+        case "ai-usage": return KI18n.i18nc("@label", "AI usage")
         case "spacer": return KI18n.i18nc("@label", "Flexible spacer")
         default: return itemId
         }
@@ -73,6 +77,7 @@ Controls.Frame {
                     { value: "review-prompt", label: KI18n.i18nc("@label", "Review prompt and model") },
                     { value: "auto-review", label: KI18n.i18nc("@label", "Auto-Request Review When Idle") },
                     { value: "auto-send-clippings", label: KI18n.i18nc("@label", "Auto-Send Clippings When Idle") },
+                    { value: "ai-usage", label: KI18n.i18nc("@label", "AI usage") },
                     { value: "spacer", label: KI18n.i18nc("@label", "Flexible spacer") }
                 ]
                 textRole: "label"
@@ -143,6 +148,34 @@ Controls.Frame {
                         Accessible.name: KI18n.i18nc("@label:textbox", "Optional Git Navigator shortcut to refresh Git status")
                         onEditingFinished: editor.setShortcut("git-refresh", text)
                     }
+                }
+
+                RowLayout {
+                    visible: modelData === "ai-usage"
+                    Controls.TextField {
+                        Layout.fillWidth: true
+                        text: editor.usageCommand
+                        maximumLength: 1024
+                        placeholderText: KI18n.i18nc("@label", "Default: claude -p /usage")
+                        Accessible.name: KI18n.i18nc("@label:textbox", "Optional Anthropic usage command; leave blank for Claude Code")
+                        onEditingFinished: editor.usageSettingsEdited(text.trim(), editor.usageInterval)
+                    }
+                    Controls.SpinBox {
+                        from: 5
+                        to: 3600
+                        stepSize: 5
+                        value: editor.usageInterval
+                        textFromValue: function(value, locale) { return value + " s" }
+                        valueFromText: function(text, locale) { return Number(text.replace(" s", "")) }
+                        Accessible.name: KI18n.i18nc("@label", "AI usage refresh interval in seconds")
+                        onValueModified: editor.usageSettingsEdited(editor.usageCommand, value)
+                    }
+                }
+                Controls.Label {
+                    visible: modelData === "ai-usage"
+                    Layout.fillWidth: true
+                    wrapMode: Text.WordWrap
+                    text: KI18n.i18nc("@info", "Runs locally through your shell. Leave the command blank to use Claude Code. SSH and container sessions are not supported.")
                 }
             }
         }

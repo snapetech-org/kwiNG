@@ -225,12 +225,14 @@ std::optional<QJsonObject> workgroupRecipe(const QString &value)
     const bool hasMainToolbarItems = object.contains(QStringLiteral("mainToolbarItems"));
     const bool hasMainToolbarShortcuts = object.contains(QStringLiteral("mainToolbarShortcuts"));
     const bool hasMainFileCommand = object.contains(QStringLiteral("mainFileCommand"));
+    const bool hasMainUsageCommand = object.contains(QStringLiteral("mainUsageCommand"));
+    const bool hasMainUsageInterval = object.contains(QStringLiteral("mainUsageInterval"));
     QSet<QString> shortcuts;
     const auto validToolbarItems = [](const QJsonValue &value) {
-        if (!value.isArray() || value.toArray().size() > 7) return false;
+        if (!value.isArray() || value.toArray().size() > 8) return false;
         static const QSet<QString> allowedItems{QStringLiteral("peer-switcher"), QStringLiteral("git-navigator"),
             QStringLiteral("clippings"), QStringLiteral("review-prompt"), QStringLiteral("auto-review"),
-            QStringLiteral("auto-send-clippings"), QStringLiteral("spacer")};
+            QStringLiteral("auto-send-clippings"), QStringLiteral("ai-usage"), QStringLiteral("spacer")};
         QSet<QString> seen;
         for (const auto &item : value.toArray()) {
             if (!item.isString() || !allowedItems.contains(item.toString()) || seen.contains(item.toString())) return false;
@@ -244,6 +246,21 @@ std::optional<QJsonObject> workgroupRecipe(const QString &value)
             if (item.isString() && item.toString() == QLatin1String("git-navigator")) return true;
         }
         return false;
+    };
+    const auto hasAiUsage = [](const QJsonValue &value) {
+        if (!value.isArray()) return false;
+        for (const auto &item : value.toArray()) {
+            if (item.isString() && item.toString() == QLatin1String("ai-usage")) return true;
+        }
+        return false;
+    };
+    const auto validUsageCommand = [](const QJsonValue &value) {
+        const QString text = value.toString();
+        return value.isString() && !text.trimmed().isEmpty() && text.toUtf8().size() <= 1024
+            && validText(text) && !text.contains(QLatin1Char('\n')) && !text.contains(QLatin1Char('\r'));
+    };
+    const auto validUsageInterval = [](const QJsonValue &value) {
+        return value.isDouble() && value.toInt(-1) >= 5 && value.toInt(-1) <= 3600;
     };
     const auto validFileCommand = [](const QJsonValue &value) {
         const auto text = value.toString();
@@ -276,7 +293,7 @@ std::optional<QJsonObject> workgroupRecipe(const QString &value)
     };
     const int optionalFields = int(object.contains(QStringLiteral("autoReviewWhenIdle")))
         + int(object.contains(QStringLiteral("autoSendClippingsWhenIdle"))) + int(hasMainToolbarItems)
-        + int(hasMainToolbarShortcuts) + int(hasMainFileCommand);
+        + int(hasMainToolbarShortcuts) + int(hasMainFileCommand) + int(hasMainUsageCommand) + int(hasMainUsageInterval);
     if (object.size() != 2 + optionalFields
         || (object.contains(QStringLiteral("autoReviewWhenIdle")) && !object.value(QStringLiteral("autoReviewWhenIdle")).isBool())
         || (object.contains(QStringLiteral("autoSendClippingsWhenIdle"))
@@ -286,6 +303,10 @@ std::optional<QJsonObject> workgroupRecipe(const QString &value)
             object.value(QStringLiteral("mainToolbarItems"))))
         || (hasMainFileCommand && (!validFileCommand(object.value(QStringLiteral("mainFileCommand")))
             || (hasMainToolbarItems && !hasGitNavigator(object.value(QStringLiteral("mainToolbarItems"))))))
+        || (hasMainUsageCommand && (!validUsageCommand(object.value(QStringLiteral("mainUsageCommand")))
+            || !hasAiUsage(object.value(QStringLiteral("mainToolbarItems")))))
+        || (hasMainUsageInterval && (!validUsageInterval(object.value(QStringLiteral("mainUsageInterval")))
+            || !hasAiUsage(object.value(QStringLiteral("mainToolbarItems")))))
         || object.value(QStringLiteral("version")).toInt() != 1
         || !object.value(QStringLiteral("sessions")).isArray() || sessions.isEmpty() || sessions.size() > 32) return std::nullopt;
 
@@ -308,6 +329,8 @@ std::optional<QJsonObject> workgroupRecipe(const QString &value)
         const auto mode = entry.value(QStringLiteral("mode"));
         const auto toolbarItems = entry.value(QStringLiteral("toolbarItems"));
         const auto toolbarShortcuts = entry.value(QStringLiteral("toolbarShortcuts"));
+        const auto usageCommand = entry.value(QStringLiteral("usageCommand"));
+        const auto usageInterval = entry.value(QStringLiteral("usageInterval"));
         if (mode.toString() == QLatin1String("code-review")) ++codeReviewSessions;
         if (!kinds.contains(kind) || !idPattern.match(id).hasMatch() || ids.contains(id)
             || !validName(name) || name.size() > 48 || names.contains(name.toCaseFolded())
@@ -326,6 +349,10 @@ std::optional<QJsonObject> workgroupRecipe(const QString &value)
         if (entry.contains(QStringLiteral("toolbarItems")) && !validToolbarItems(toolbarItems)) return std::nullopt;
         if (entry.contains(QStringLiteral("toolbarShortcuts"))
             && !validToolbarShortcuts(toolbarShortcuts, toolbarItems)) return std::nullopt;
+        if (entry.contains(QStringLiteral("usageCommand"))
+            && (!validUsageCommand(usageCommand) || !hasAiUsage(toolbarItems))) return std::nullopt;
+        if (entry.contains(QStringLiteral("usageInterval"))
+            && (!validUsageInterval(usageInterval) || !hasAiUsage(toolbarItems))) return std::nullopt;
         if (entry.contains(QStringLiteral("fileCommand"))) {
             if (!validFileCommand(fileCommand)
                 || (entry.contains(QStringLiteral("toolbarItems")) && !hasGitNavigator(toolbarItems))) return std::nullopt;
@@ -351,7 +378,9 @@ std::optional<QJsonObject> workgroupRecipe(const QString &value)
                 + (entry.contains(QStringLiteral("mode")) ? 1 : 0)
                 + (entry.contains(QStringLiteral("fileCommand")) ? 1 : 0)
                 + (entry.contains(QStringLiteral("toolbarItems")) ? 1 : 0)
-                + (entry.contains(QStringLiteral("toolbarShortcuts")) ? 1 : 0)) return std::nullopt;
+                + (entry.contains(QStringLiteral("toolbarShortcuts")) ? 1 : 0)
+                + (entry.contains(QStringLiteral("usageCommand")) ? 1 : 0)
+                + (entry.contains(QStringLiteral("usageInterval")) ? 1 : 0)) return std::nullopt;
         } else {
             const auto parentId = entry.value(QStringLiteral("parentId")).toString();
             const auto side = entry.value(QStringLiteral("side")).toString();
@@ -361,7 +390,9 @@ std::optional<QJsonObject> workgroupRecipe(const QString &value)
                 + (entry.contains(QStringLiteral("mode")) ? 1 : 0)
                 + (entry.contains(QStringLiteral("fileCommand")) ? 1 : 0)
                 + (entry.contains(QStringLiteral("toolbarItems")) ? 1 : 0)
-                + (entry.contains(QStringLiteral("toolbarShortcuts")) ? 1 : 0) || !splitTargets.contains(parentId)
+                + (entry.contains(QStringLiteral("toolbarShortcuts")) ? 1 : 0)
+                + (entry.contains(QStringLiteral("usageCommand")) ? 1 : 0)
+                + (entry.contains(QStringLiteral("usageInterval")) ? 1 : 0) || !splitTargets.contains(parentId)
                 || (side != QLatin1String("left") && side != QLatin1String("right")
                     && side != QLatin1String("top") && side != QLatin1String("bottom"))
                 || !ratio.isDouble() || ratio.toDouble() < 0.1 || ratio.toDouble() > 0.9) return std::nullopt;
@@ -1522,7 +1553,8 @@ QVariantList workgroupRecipes() { return namedRecipes(Kind::Workgroups); }
 bool saveWorkgroupRecipe(const QString &name, const QVariantList &sessions, const QString &revision,
                          bool autoReviewWhenIdle, bool autoSendClippingsWhenIdle,
                          const QStringList &mainToolbarItems, bool configureMainToolbar,
-                         const QVariantMap &mainToolbarShortcuts, const QString &mainFileCommand)
+                         const QVariantMap &mainToolbarShortcuts, const QString &mainFileCommand,
+                         const QString &mainUsageCommand, int mainUsageInterval)
 {
     QJsonObject recipe{{QStringLiteral("version"), 1}, {QStringLiteral("sessions"), QJsonArray::fromVariantList(sessions)}};
     if (autoReviewWhenIdle) recipe.insert(QStringLiteral("autoReviewWhenIdle"), true);
@@ -1535,8 +1567,109 @@ bool saveWorkgroupRecipe(const QString &name, const QVariantList &sessions, cons
     if (!mainToolbarShortcuts.isEmpty())
         recipe.insert(QStringLiteral("mainToolbarShortcuts"), QJsonObject::fromVariantMap(mainToolbarShortcuts));
     if (!mainFileCommand.trimmed().isEmpty()) recipe.insert(QStringLiteral("mainFileCommand"), mainFileCommand);
+    if (configureMainToolbar && mainToolbarItems.contains(QStringLiteral("ai-usage"))) {
+        if (!mainUsageCommand.trimmed().isEmpty()) recipe.insert(QStringLiteral("mainUsageCommand"), mainUsageCommand);
+        recipe.insert(QStringLiteral("mainUsageInterval"), mainUsageInterval);
+    }
     return saveRecipe(Kind::Workgroups, name, recipe, revision);
 }
+
+QVariantMap parseWorkgroupUsageOutput(const QByteArray &output)
+{
+    constexpr qsizetype MaxOutputBytes = 16 * 1024;
+    constexpr int MaxBars = 12;
+    const auto failure = [](const QString &message) {
+        return QVariantMap{{QStringLiteral("bars"), QVariantList{}}, {QStringLiteral("error"), message}};
+    };
+    if (output.isEmpty() || output.size() > MaxOutputBytes) return failure(QStringLiteral("Usage command returned empty or oversized output."));
+
+    const auto cleanText = [](QString text) {
+        static const QRegularExpression ansi(QStringLiteral(R"(\x1b\[[0-?]*[ -/]*[@-~])"));
+        static const QRegularExpression controls(QStringLiteral(R"([\x00-\x09\x0b-\x1f\x7f])"));
+        text.remove(ansi);
+        text.remove(controls);
+        return text;
+    };
+    const QByteArray trimmed = output.trimmed();
+    const auto document = QJsonDocument::fromJson(trimmed);
+    if (document.isObject()) {
+        const auto object = document.object();
+        const auto errorValue = object.value(QStringLiteral("error"));
+        if (!errorValue.isNull()) {
+            if (!errorValue.isString()) return failure(QStringLiteral("Usage command returned an invalid error field."));
+            const QString error = cleanText(errorValue.toString()).trimmed().left(256);
+            if (error.isEmpty()) return failure(QStringLiteral("Usage command returned an invalid error field."));
+            return failure(error);
+        }
+        const auto sourceBars = object.value(QStringLiteral("bars"));
+        if (!sourceBars.isArray() || sourceBars.toArray().isEmpty() || sourceBars.toArray().size() > MaxBars)
+            return failure(QStringLiteral("Usage command must return between 1 and 12 bars."));
+        QVariantList bars;
+        for (const auto &value : sourceBars.toArray()) {
+            if (!value.isObject()) return failure(QStringLiteral("Usage command returned an invalid bar."));
+            const auto bar = value.toObject();
+            const QString label = cleanText(bar.value(QStringLiteral("label")).toString()).trimmed();
+            const QString shortLabel = cleanText(bar.value(QStringLiteral("short")).toString()).trimmed();
+            const QJsonValue fraction = bar.value(QStringLiteral("fraction"));
+            const QString detail = cleanText(bar.value(QStringLiteral("detail")).toString()).trimmed();
+            if (label.isEmpty() || label.size() > 48 || shortLabel.isEmpty() || shortLabel.size() > 8
+                || !fraction.isDouble() || fraction.toDouble() < 0.0 || fraction.toDouble() > 1.0
+                || detail.size() > 200) return failure(QStringLiteral("Usage command returned an invalid bar."));
+            bars.append(QVariantMap{{QStringLiteral("label"), label}, {QStringLiteral("short"), shortLabel},
+                {QStringLiteral("fraction"), fraction.toDouble()}, {QStringLiteral("detail"), detail}});
+        }
+        return {{QStringLiteral("bars"), bars}, {QStringLiteral("error"), QString{}}};
+    }
+
+    // Claude Code's non-interactive /usage response is text. Read only the stable
+    // weekly lines; keep custom providers on the documented JSON contract above.
+    const QString text = cleanText(QString::fromUtf8(output));
+    const QStringList lines = text.split(QLatin1Char('\n'));
+    static const QRegularExpression weeklyLine(
+        QStringLiteral(R"(^\s*(Current\s+week(?:\s*\(([^)]*)\))?)\s*:?\s*(\d{1,3}(?:\.\d+)?)\s*%\s*used\b(.*)$)"),
+        QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression resetText(QStringLiteral(R"(\bResets?\s+(.+)$)"),
+        QRegularExpression::CaseInsensitiveOption);
+    const auto resetDetail = [&resetText](const QString &text) {
+        QString normalized = text.trimmed();
+        if (normalized.startsWith(QLatin1Char('(')) && normalized.endsWith(QLatin1Char(')')))
+            normalized = normalized.mid(1, normalized.size() - 2).trimmed();
+        const auto reset = resetText.match(normalized);
+        if (!reset.hasMatch()) return QString{};
+        return reset.captured(1).trimmed().left(200);
+    };
+    QVariantList bars;
+    int previousBar = -1;
+    for (const QString &line : lines) {
+        const auto match = weeklyLine.match(line);
+        if (match.hasMatch()) {
+            bool ok = false;
+            const double percent = match.captured(3).toDouble(&ok);
+            if (!ok || percent < 0.0 || percent > 100.0 || bars.size() >= MaxBars) continue;
+            const QString group = match.captured(2).trimmed();
+            const bool aggregate = group.isEmpty() || group.compare(QStringLiteral("all models"), Qt::CaseInsensitive) == 0;
+            const QString label = aggregate ? QStringLiteral("Week") : QStringLiteral("Week (%1)").arg(group.left(40));
+            const QString shortLabel = aggregate ? QStringLiteral("W") : group.left(8).toUpper();
+            const QString detail = resetDetail(match.captured(4));
+            bars.append(QVariantMap{{QStringLiteral("label"), label}, {QStringLiteral("short"), shortLabel},
+                {QStringLiteral("fraction"), percent / 100.0},
+                {QStringLiteral("detail"), detail}});
+            previousBar = bars.size() - 1;
+            continue;
+        }
+        if (previousBar >= 0 && bars.at(previousBar).toMap().value(QStringLiteral("detail")).toString().isEmpty()) {
+            const QString detail = resetDetail(line.trimmed());
+            if (!detail.isEmpty()) {
+                auto bar = bars.at(previousBar).toMap();
+                bar.insert(QStringLiteral("detail"), detail);
+                bars[previousBar] = bar;
+            }
+        }
+    }
+    if (bars.isEmpty()) return failure(QStringLiteral("Claude Code did not report weekly usage. Check that it is installed, signed in, and using a subscription."));
+    return {{QStringLiteral("bars"), bars}, {QStringLiteral("error"), QString{}}};
+}
+
 bool removeWorkgroupRecipe(const QString &name, const QString &revision)
 {
     return removeRecipe(Kind::Workgroups, name, revision);

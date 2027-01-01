@@ -22,6 +22,8 @@ Controls.Dialog {
     property var mainToolbarItems: ["peer-switcher", "git-navigator", "clippings"]
     property var mainToolbarShortcuts: ({})
     property string mainFileCommand: ""
+    property string mainUsageCommand: ""
+    property int mainUsageInterval: 60
     property int reviewPeerCount: 0
 
     modal: true
@@ -45,6 +47,8 @@ Controls.Dialog {
         mainToolbarItems = ["peer-switcher", "git-navigator", "clippings"]
         mainToolbarShortcuts = ({})
         mainFileCommand = ""
+        mainUsageCommand = ""
+        mainUsageInterval = 60
         reviewPeerCount = 0
         sessions.clear()
     }
@@ -77,6 +81,8 @@ Controls.Dialog {
         mainToolbarItems = recipe.mainToolbarItems ?? ["peer-switcher", "git-navigator", "clippings"]
         mainToolbarShortcuts = recipe.mainToolbarShortcuts ?? ({})
         mainFileCommand = recipe.mainFileCommand ?? ""
+        mainUsageCommand = recipe.mainUsageCommand ?? ""
+        mainUsageInterval = recipe.mainUsageInterval ?? 60
         reviewPeerCount = 0
         sessions.clear()
         for (const item of recipe.sessions) {
@@ -91,6 +97,8 @@ Controls.Dialog {
                 mode: item.mode ?? "regular",
                 toolbarItems: item.toolbarItems ?? dialog.defaultToolbarItems(item.kind, item.mode ?? "regular"),
                 toolbarShortcuts: item.toolbarShortcuts ?? ({}),
+                usageCommand: item.usageCommand ?? "",
+                usageInterval: item.usageInterval ?? 60,
                 parentId: item.parentId ?? "main",
                 side: item.side ?? "right",
                 ratio: item.ratio ?? 0.5
@@ -115,6 +123,8 @@ Controls.Dialog {
             mode: "regular",
             toolbarItems: defaultToolbarItems(kind, "regular"),
             toolbarShortcuts: ({}),
+            usageCommand: "",
+            usageInterval: 60,
             parentId: "main",
             side: "right",
             ratio: 0.5
@@ -185,6 +195,10 @@ Controls.Dialog {
             const entry = { kind: item.kind, id: item.sessionId, name: item.name, command: item.command, presetName: item.presetName }
             entry.toolbarItems = item.toolbarItems
             if (Object.keys(item.toolbarShortcuts).length > 0) entry.toolbarShortcuts = item.toolbarShortcuts
+            if (item.toolbarItems.includes("ai-usage")) {
+                if (item.usageCommand.trim().length > 0) entry.usageCommand = item.usageCommand.trim()
+                entry.usageInterval = item.usageInterval
+            }
             if (item.fileCommand.trim().length > 0) entry.fileCommand = item.fileCommand
             if (item.kind === "peer" && item.shortcut.length > 0) entry.shortcut = item.shortcut
             if (item.mode !== "regular") entry.mode = item.mode
@@ -197,7 +211,8 @@ Controls.Dialog {
         }
         if (!sessionModel.saveWorkgroupRecipe(nameField.text.trim(), entries, selectedRevision,
                                                autoReviewWhenIdle, autoSendClippingsWhenIdle,
-                                               mainToolbarItems, true, mainToolbarShortcuts, mainFileCommand)) {
+                                               mainToolbarItems, true, mainToolbarShortcuts, mainFileCommand,
+                                               mainUsageCommand.trim(), mainUsageInterval)) {
             statusText = KI18n.i18nc("@info", "The definition is invalid or changed elsewhere. Review toolbar items and shortcuts, file commands, peer shortcuts, session names, parent sessions, and split settings.")
             refreshRecipes()
             return
@@ -323,6 +338,8 @@ Controls.Dialog {
                         required property string mode
                         required property var toolbarItems
                         required property var toolbarShortcuts
+                        required property string usageCommand
+                        required property int usageInterval
                         required property string parentId
                         required property string side
                         required property real ratio
@@ -407,6 +424,12 @@ Controls.Dialog {
                                 }
                                 shortcutMap: sessionFrame.toolbarShortcuts
                                 onShortcutsEdited: nextShortcuts => sessions.setProperty(sessionFrame.index, "toolbarShortcuts", nextShortcuts)
+                                usageCommand: sessionFrame.usageCommand
+                                usageInterval: sessionFrame.usageInterval
+                                onUsageSettingsEdited: (command, interval) => {
+                                    sessions.setProperty(sessionFrame.index, "usageCommand", command)
+                                    sessions.setProperty(sessionFrame.index, "usageInterval", interval)
+                                }
                             }
                             Controls.TextField {
                                 visible: sessionFrame.kind === "peer"
@@ -458,6 +481,12 @@ Controls.Dialog {
                     }
                     shortcutMap: dialog.mainToolbarShortcuts
                     onShortcutsEdited: nextShortcuts => dialog.mainToolbarShortcuts = nextShortcuts
+                    usageCommand: dialog.mainUsageCommand
+                    usageInterval: dialog.mainUsageInterval
+                    onUsageSettingsEdited: (command, interval) => {
+                        dialog.mainUsageCommand = command
+                        dialog.mainUsageInterval = interval
+                    }
                 }
                 Controls.TextField {
                     objectName: "workgroupMainFileCommand"

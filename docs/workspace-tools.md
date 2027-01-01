@@ -177,7 +177,8 @@ through D-Bus and native activation.
 
 Each saved Workgroup also lets you choose and order toolbar items independently
 for the main session and every companion. The available tools are the peer
-switcher, Git Navigator, Clippings, Review Prompt/model, Auto-Request Review, Auto-Send Clippings, and a flexible spacer.
+switcher, Git Navigator, Clippings, Review Prompt/model, Auto-Request Review,
+Auto-Send Clippings, AI usage, and a flexible spacer.
 Git Navigator keeps status, base selection, changed-file navigation, refresh, and a Copy Branch action
 together in one panel. Each session can define a per-file command; the main
 session and companions show its shell-quoted preview before running it in that
@@ -187,7 +188,17 @@ the Workgroup is already active, submitting a new request sends its previewed
 command to each configured Code Review companion. Auto-Request Review toggles
 on the main session, while Auto-Send Clippings toggles on the Code Review
 session. Changes update the saved recipe only when its active revision still
-matches. Saved Code Review system guidance is stored in an owner-only local file and is available to local command templates through the shell-quoted `\(codeReviewSystemPromptFile)` path. The default guidance asks local reviewers to publish actionable findings with `kwing --workgroup-review-add-clipping` and withdraw their own findings with `kwing --workgroup-review-delete-clipping`. The shell-quoted `\(codeReviewSettingsFile)` path provides a Claude Code JSON settings file that allows only these session-bound clipping commands. SSH prompt/settings-file delivery, settings formats for other providers, and the provider-specific AI usage gauge remain open.
+matches. Saved Code Review system guidance is stored in an owner-only local file and is available to local command templates through the shell-quoted `\(codeReviewSystemPromptFile)` path. The default guidance asks local reviewers to publish actionable findings with `kwing --workgroup-review-add-clipping` and withdraw their own findings with `kwing --workgroup-review-delete-clipping`. The shell-quoted `\(codeReviewSettingsFile)` path provides a Claude Code JSON settings file that allows only these session-bound clipping commands. SSH prompt/settings-file delivery and settings formats for other providers remain open.
+
+Add **AI usage** to a main or companion toolbar to show Claude's aggregate and
+model-specific weekly usage bars with reset details. Click the item to open the
+details and refresh. Leaving the command blank runs `claude -p /usage`; a custom
+command may instead print `{"bars":[{"label":"Week","short":"W","fraction":0.25,"detail":"resets Monday"}],"error":null}`.
+Fractions must be between 0 and 1. Polling defaults to 60 seconds and accepts
+5 through 3600 seconds; a command is stopped after 40 seconds. Output and bar
+fields are bounded before display. The built-in text parser reads Claude's
+`Current week` lines. The gauge runs local commands only, so SSH and container
+sessions show an availability message instead of running the command remotely.
 
 Entering a Workgroup starts companions in the main session's current directory.
 For an SSH main session, kwiNG reuses its reported host route and remote working
@@ -206,7 +217,7 @@ shell-quoted command before sending it to that session. The navigator does not
 run commands for private, read-only, SSH or container sessions.
 
 Saved review prompts and the last selected model live in application settings;
-unsaved prompt text is transient and is not stored with the recipe. Other provider-specific Code Review settings formats, SSH Code Review prompt/settings-file delivery, SSH/container idle detection, the provider-specific AI usage gauge,
+unsaved prompt text is transient and is not stored with the recipe. Other provider-specific Code Review settings formats, SSH Code Review prompt/settings-file delivery, SSH/container idle detection,
 SSH/container Git navigation, SSH/tmux clipping delivery and auto-send remain
 open. Container main sessions and crash recovery of active
 Workgroup membership are not supported yet. SSH peers open new SSH connections
