@@ -3000,12 +3000,14 @@ no local test or build was run.
   isolated D-Bus session. Orca **51.2** enabled accessibility and selected
   kwiNG's application script. AT-SPI exposed the `kwiNG : sh` window, terminal,
   application-menu button, tab controls and a tab-rail resize handle named
-  **Tab sidebar width** with keyboard instructions.
+  **Tab sidebar width** with keyboard instructions. The icon-only New Tab
+  button is also named **New Tab** in the accessibility tree.
 - Orca initially saw the tab-rail handle as an unknown role because QML marked
   it `Accessible.Grip`. The handle now uses `Accessible.Splitter`, matching
   pane dividers; AT-SPI reports it as `split pane`. The regression check
-  verifies its role, accessible name and resize description. The full headless
-  Release CTest suite passed **69/69** and benchmark tests passed **74/74**.
+  verifies the splitter and New Tab roles and names, plus the resize
+  description. The full headless Release CTest suite passed **69/69** and
+  benchmark tests passed **74/74**.
 - Audio was routed to a null device. This verifies Orca registration and the
   exported accessibility tree, not audible speech behavior, Braille hardware,
   physical display interaction or real IME behavior. K01 remains open for the

@@ -3167,6 +3167,7 @@ Kirigami.AbstractApplicationWindow {
                     Controls.ToolButton {
                         action: root.windowActions?.newTabAction ?? null
                         objectName: "newTabButton"
+                        Accessible.name: root.windowActions?.newTabAction?.text ?? KI18n.i18nc("@action:button", "New Tab")
 
                         // Terminal Alt keys are reserved for explicitly configured shortcuts.
                         Kirigami.MnemonicData.enabled: false

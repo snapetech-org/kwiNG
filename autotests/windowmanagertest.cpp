@@ -519,6 +519,8 @@ void WindowManagerTest::reviewPasteAndResizeTabs()
     auto *handle = findVisualItem(window->contentItem(), QStringLiteral("tabRailResize"));
     QVERIFY(handle);
     QTRY_VERIFY(handle->isVisible());
+    auto *newTabButton = findVisualItem(window->contentItem(), QStringLiteral("newTabButton"));
+    QVERIFY(newTabButton);
     {
         AccessibleActivation accessibility;
         auto *accessibleHandle = QAccessible::queryAccessibleInterface(handle);
@@ -526,6 +528,11 @@ void WindowManagerTest::reviewPasteAndResizeTabs()
         QCOMPARE(accessibleHandle->role(), QAccessible::Splitter);
         QVERIFY(accessibleHandle->text(QAccessible::Name).contains(QStringLiteral("Tab sidebar width")));
         QVERIFY(accessibleHandle->text(QAccessible::Description).contains(QStringLiteral("Left and Right to resize")));
+
+        auto *accessibleNewTab = QAccessible::queryAccessibleInterface(newTabButton);
+        QVERIFY(accessibleNewTab);
+        QCOMPARE(accessibleNewTab->role(), QAccessible::Button);
+        QVERIFY(accessibleNewTab->text(QAccessible::Name).contains(QStringLiteral("New Tab")));
     }
     handle->forceActiveFocus();
     QTest::keyClick(window, Qt::Key_Right);
