@@ -18,9 +18,11 @@
 #include <QFontDatabase>
 #include <QFontInfo>
 #include <QGuiApplication>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QRegularExpression>
+#include <QSet>
 #include <QStyleHints>
 #include <QStringView>
 
@@ -168,6 +170,7 @@ TerminalSettings::TerminalSettings(QObject *parent)
     readPalettePins();
     readRecentColorSchemes();
     readGroupInputCommandHistoryFromDisk();
+    readSavedInputRecipientSetsFromDisk();
     if (persistClipboardHistory()) {
         readClipboardHistoryFromDisk();
     } else {
@@ -184,6 +187,7 @@ TerminalSettings::TerminalSettings(QObject *parent)
         readPalettePins();
         readRecentColorSchemes();
         readGroupInputCommandHistoryFromDisk();
+        readSavedInputRecipientSetsFromDisk();
         if (persistCommandHistory()) readCommandHistoryFromDisk();
         Q_EMIT defaultsStateChanged();
     });
@@ -198,12 +202,16 @@ constexpr qsizetype MaxCommandHistoryEntries = 200;
 constexpr qsizetype MaxCommandHistoryCharacters = 4096;
 constexpr qsizetype MaxGroupInputCommandHistoryEntries = 20;
 constexpr qsizetype MaxGroupInputCommandHistoryCharacters = 1024;
+constexpr qsizetype MaxSavedInputRecipientSets = 20;
+constexpr qsizetype MaxSavedInputRecipientTargets = 256;
+constexpr qsizetype MaxSavedInputRecipientTargetKeyCharacters = 4096;
 constexpr qsizetype MaxCommandHistoryDirectoryCharacters = 4096;
 constexpr qsizetype MaxCommandHistoryRemoteDirectoryCharacters = 4096;
 constexpr qsizetype MaxCommandHistoryUserCharacters = 256;
 constexpr qsizetype MaxCommandHistoryHostCharacters = 512;
 constexpr qsizetype MaxEncodedCommandHistoryCharacters = 131072;
 const QString CommandHistoryRecordPrefix = QStringLiteral("kwing-history-v1:");
+const QString SavedInputRecipientSetPrefix = QStringLiteral("kwing-input-set-v1:");
 
 QString safeHistoryScope(QString value, qsizetype maximum)
 {
@@ -472,6 +480,143 @@ bool TerminalSettings::clearGroupInputCommandHistory()
         m_groupInputCommandHistory.clear();
         Q_EMIT groupInputCommandHistoryChanged();
     }
+    return true;
+}
+
+void TerminalSettings::readSavedInputRecipientSetsFromDisk()
+{
+    const KConfigGroup group(sharedConfig(), QStringLiteral("GroupInputRecipients"));
+    QList<SavedInputRecipientSet> savedSets;
+    for (const auto &encoded : group.readEntry("Entries", QStringList{})) {
+        if (savedSets.size() >= MaxSavedInputRecipientSets) break;
+        if (!encoded.startsWith(SavedInputRecipientSetPrefix)) continue;
+        const auto payload = QByteArray::fromBase64(encoded.mid(SavedInputRecipientSetPrefix.size()).toLatin1(), QByteArray::Base64UrlEncoding);
+        QJsonParseError error;
+        const auto document = QJsonDocument::fromJson(payload, &error);
+        if (error.error != QJsonParseError::NoError || !document.isObject()) continue;
+        const auto object = document.object();
+        const auto name = object.value(QStringLiteral("name"));
+        const auto rawTargets = object.value(QStringLiteral("targetKeys"));
+        if (object.value(QStringLiteral("version")).toInt() != 1 || !name.isString() || !rawTargets.isArray()) continue;
+
+        SavedInputRecipientSet set;
+        set.name = name.toString();
+        const auto cleanName = set.name.simplified();
+        if (cleanName.isEmpty() || cleanName.size() > 40 || cleanName != set.name || safeHistoryScope(cleanName, 40).isEmpty()) continue;
+        bool validTargets = true;
+        const auto targets = rawTargets.toArray();
+        if (targets.isEmpty() || targets.size() > MaxSavedInputRecipientTargets) continue;
+        for (const auto &rawTarget : targets) {
+            if (!rawTarget.isString()) { validTargets = false; break; }
+            const auto target = rawTarget.toString();
+            if (target.isEmpty() || safeHistoryScope(target, MaxSavedInputRecipientTargetKeyCharacters).isEmpty()
+                || set.targetKeys.contains(target)) {
+                validTargets = false;
+                break;
+            }
+            set.targetKeys.append(target);
+        }
+        if (!validTargets) continue;
+        const auto foldedName = set.name.toCaseFolded();
+        if (std::ranges::any_of(savedSets, [&foldedName](const auto &existing) { return existing.name.toCaseFolded() == foldedName; }))
+            continue;
+        savedSets.append(std::move(set));
+    }
+    if (savedSets.size() == m_savedInputRecipientSets.size()
+        && std::equal(savedSets.cbegin(), savedSets.cend(), m_savedInputRecipientSets.cbegin(), [](const auto &left, const auto &right) {
+            return left.name == right.name && left.targetKeys == right.targetKeys;
+        })) {
+        return;
+    }
+    m_savedInputRecipientSets = std::move(savedSets);
+    Q_EMIT savedInputRecipientSetsChanged();
+}
+
+QVariantList TerminalSettings::savedInputRecipientSets() const
+{
+    QVariantList result;
+    result.reserve(m_savedInputRecipientSets.size());
+    for (const auto &set : m_savedInputRecipientSets) {
+        result.append(QVariantMap{{QStringLiteral("name"), set.name}, {QStringLiteral("targetKeys"), set.targetKeys},
+            {QStringLiteral("persistent"), true}});
+    }
+    return result;
+}
+
+bool TerminalSettings::saveInputRecipientSet(const QString &name, const QStringList &targetKeys)
+{
+    const auto cleanName = name.simplified();
+    if (name.contains(QLatin1Char('\n')) || name.contains(QLatin1Char('\r')) || name.contains(QLatin1Char('\t'))
+        || cleanName.isEmpty() || cleanName.size() > 40 || cleanName != name || safeHistoryScope(cleanName, 40).isEmpty()
+        || targetKeys.isEmpty() || targetKeys.size() > MaxSavedInputRecipientTargets) {
+        return false;
+    }
+    QSet<QString> uniqueTargets;
+    for (const auto &target : targetKeys) {
+        if (target.isEmpty() || safeHistoryScope(target, MaxSavedInputRecipientTargetKeyCharacters).isEmpty()
+            || uniqueTargets.contains(target)) {
+            return false;
+        }
+        uniqueTargets.insert(target);
+    }
+
+    const auto foldedName = cleanName.toCaseFolded();
+    auto savedSets = m_savedInputRecipientSets;
+    const auto existing = std::ranges::find_if(savedSets, [&foldedName](const auto &set) {
+        return set.name.toCaseFolded() == foldedName;
+    });
+    if (existing == savedSets.end() && savedSets.size() >= MaxSavedInputRecipientSets) return false;
+    if (existing != savedSets.end() && existing == savedSets.begin() && existing->name == cleanName && existing->targetKeys == targetKeys)
+        return true;
+    if (existing != savedSets.end()) savedSets.erase(existing);
+    savedSets.prepend({cleanName, targetKeys});
+
+    KConfigGroup group(sharedConfig(), QStringLiteral("GroupInputRecipients"));
+    if (group.isEntryImmutable(QStringLiteral("Entries"))) return false;
+    QStringList encoded;
+    encoded.reserve(savedSets.size());
+    for (const auto &set : savedSets) {
+        const QJsonArray targets = QJsonArray::fromStringList(set.targetKeys);
+        const QJsonObject object{{QStringLiteral("version"), 1}, {QStringLiteral("name"), set.name},
+            {QStringLiteral("targetKeys"), targets}};
+        encoded.append(SavedInputRecipientSetPrefix + QString::fromLatin1(
+            QJsonDocument(object).toJson(QJsonDocument::Compact).toBase64(QByteArray::Base64UrlEncoding | QByteArray::OmitTrailingEquals)));
+    }
+    group.writeEntry("Entries", encoded, KConfig::Persistent | KConfig::Notify);
+    if (!syncConfig(*sharedConfig())) return false;
+    m_savedInputRecipientSets = std::move(savedSets);
+    Q_EMIT savedInputRecipientSetsChanged();
+    return true;
+}
+
+bool TerminalSettings::removeInputRecipientSet(const QString &name)
+{
+    const auto foldedName = name.simplified().toCaseFolded();
+    auto savedSets = m_savedInputRecipientSets;
+    const auto existing = std::ranges::find_if(savedSets, [&foldedName](const auto &set) {
+        return set.name.toCaseFolded() == foldedName;
+    });
+    if (existing == savedSets.end()) return false;
+    savedSets.erase(existing);
+    KConfigGroup group(sharedConfig(), QStringLiteral("GroupInputRecipients"));
+    if (group.isEntryImmutable(QStringLiteral("Entries"))) return false;
+    if (savedSets.isEmpty()) {
+        group.deleteEntry(QStringLiteral("Entries"));
+    } else {
+        QStringList encoded;
+        encoded.reserve(savedSets.size());
+        for (const auto &set : savedSets) {
+            const QJsonArray targets = QJsonArray::fromStringList(set.targetKeys);
+            const QJsonObject object{{QStringLiteral("version"), 1}, {QStringLiteral("name"), set.name},
+                {QStringLiteral("targetKeys"), targets}};
+            encoded.append(SavedInputRecipientSetPrefix + QString::fromLatin1(
+                QJsonDocument(object).toJson(QJsonDocument::Compact).toBase64(QByteArray::Base64UrlEncoding | QByteArray::OmitTrailingEquals)));
+        }
+        group.writeEntry("Entries", encoded, KConfig::Persistent | KConfig::Notify);
+    }
+    if (!syncConfig(*sharedConfig())) return false;
+    m_savedInputRecipientSets = std::move(savedSets);
+    Q_EMIT savedInputRecipientSetsChanged();
     return true;
 }
 

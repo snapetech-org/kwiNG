@@ -119,16 +119,28 @@ Controls.Dialog {
         refreshRecipients();
         const saved = sessionModel.savedInputRecipientSets.find(set => set.name === name);
         if (!saved) return false;
-        const unavailable = saved.recipientIds.filter(id =>
-            !records.some(record => record.id === id && record.broadcastEligible));
+        let resolvedIds = saved.recipientIds ? saved.recipientIds.slice() : [];
+        let unavailable = resolvedIds.filter(id => !records.some(record => record.id === id && record.broadcastEligible));
+        if (saved.persistent) {
+            resolvedIds = [];
+            unavailable = [];
+            for (const targetKey of saved.targetKeys) {
+                const matches = records.filter(record => record.targetKey === targetKey && record.broadcastEligible);
+                if (matches.length !== 1) {
+                    unavailable.push(targetKey);
+                    continue;
+                }
+                resolvedIds.push(matches[0].id);
+            }
+        }
         if (unavailable.length > 0) {
             selectedIds = [];
             remoteBroadcastAcknowledged = false;
-            message = KI18n.i18nc("@info", "This saved set has %1 unavailable or ineligible pane(s). Choose current recipients and replace the set, or forget it.")
+            message = KI18n.i18nc("@info", "This saved set has %1 pane(s) with a changed or ambiguous identity. Choose current recipients and replace the set, or forget it.")
                 .arg(unavailable.length);
             return false;
         }
-        selectedIds = saved.recipientIds.slice();
+        selectedIds = resolvedIds;
         remoteBroadcastAcknowledged = false;
         message = "";
         tabGroupSelector.currentIndex = -1;
@@ -506,14 +518,17 @@ Controls.Dialog {
         anchors.centerIn: parent
         width: Math.min(parent.width - Kirigami.Units.largeSpacing * 2, Kirigami.Units.gridUnit * 36)
         title: KI18n.i18nc("@title:window", "Save Recipient Set")
-        onOpened: recipientSetName.clear()
+        onOpened: {
+            recipientSetName.clear();
+            rememberRecipientSetAcrossRestarts.checked = false;
+        }
 
         contentItem: ColumnLayout {
             spacing: Kirigami.Units.smallSpacing
             Controls.Label {
                 Layout.fillWidth: true
                 wrapMode: Text.WordWrap
-                text: KI18n.i18nc("@info", "Save up to 20 pane-identity sets for reuse in this window. This does not send input. Reuse refreshes endpoint and eligibility details and requires a new SSH acknowledgement.")
+                text: KI18n.i18nc("@info", "Save up to 20 named pane sets for reuse. Saving never sends input. Reuse checks each current pane against its saved workspace position and route, then requires a fresh review and SSH acknowledgement.")
             }
             Controls.Label {
                 Layout.fillWidth: true
@@ -539,6 +554,18 @@ Controls.Dialog {
                     + TextFormatting.escapeBidiControls(record.remote ? record.broadcastContext : record.context)
                     + " [" + record.id.slice(0, 8) + "]").join("\n")
             }
+            Controls.CheckBox {
+                id: rememberRecipientSetAcrossRestarts
+                objectName: "rememberRecipientSetAcrossRestarts"
+                Layout.fillWidth: true
+                text: KI18n.i18nc("@option:check", "Keep this set on this device after restart")
+                Accessible.description: KI18n.i18nc("@info", "Off by default. Saves the exact pane positions and route identities locally. It only preselects panes that still match and never sends input.")
+            }
+            Controls.Label {
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                text: KI18n.i18nc("@info", "Saved sets can contain SSH host names and pane placement. Leave this off if you do not want those details stored locally.")
+            }
         }
 
         footer: RowLayout {
@@ -552,12 +579,14 @@ Controls.Dialog {
                 enabled: recipientSetName.text.trim().length > 0 && dialog.validSavedRecipientSelection
                 onClicked: {
                     const ids = dialog.selectedRecords.map(record => record.id);
-                    if (dialog.sessionModel.saveInputRecipientSet(recipientSetName.text, ids)) {
+                    if (dialog.sessionModel.saveInputRecipientSet(recipientSetName.text, ids, rememberRecipientSetAcrossRestarts.checked)) {
                         recipientSetSelector.currentIndex = -1;
-                        dialog.message = KI18n.i18nc("@info", "Saved the recipient set. Review it again before sending input.");
+                        dialog.message = rememberRecipientSetAcrossRestarts.checked
+                            ? KI18n.i18nc("@info", "Saved the set on this device. Review the resolved recipients again before sending input.")
+                            : KI18n.i18nc("@info", "Saved the recipient set in this window. Review it again before sending input.");
                         saveRecipientSetReview.close();
                     } else {
-                        dialog.message = KI18n.i18nc("@info", "The recipient set could not be saved. Refresh the list and check the name and selected panes.");
+                        dialog.message = KI18n.i18nc("@info", "The recipient set could not be saved. Check the name and selected panes; keep the device option checked when replacing a saved device set.");
                     }
                 }
             }
