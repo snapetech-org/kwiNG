@@ -1668,11 +1668,14 @@ QVariantMap WindowManager::workgroupClippingAction(const QString &operation, con
         });
         if (found == snapshot.cend()) continue;
         auto *session = found->data();
-        if (!session || session->privatePane() || session->state() != Session::State::Running) {
+        if (!session || session->privatePane()) {
             return result(false, QStringLiteral("unavailable"), QStringLiteral("Pane is unavailable, private, or no longer running."));
         }
         if (context->sessions->activeWorkgroup(session).isEmpty()) {
             return result(false, QStringLiteral("not_in_workgroup"), QStringLiteral("The pane is not in an active Workgroup."));
+        }
+        if (session->state() != Session::State::Running) {
+            return result(false, QStringLiteral("unavailable"), QStringLiteral("Pane is unavailable, private, or no longer running."));
         }
         if (operation == QLatin1String("addClipping")) {
             const auto clippingType = type.isEmpty() ? QStringLiteral("Note") : type;
