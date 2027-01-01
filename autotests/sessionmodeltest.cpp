@@ -527,11 +527,11 @@ void TabModelTest::recordingPrivacyAndReplay()
         QCOMPARE(data.segment,segment);
         QCOMPARE(data.host,QStringLiteral("ops.example.net"));
         if(segment==1){
-            QVERIFY(RecordingStore::updateMetadata(row.value(QStringLiteral("id")).toString(),QStringLiteral("release capture"),true,
+            QVERIFY(RecordingStore::updateMetadata(row.value(QStringLiteral("id")).toString(),QStringLiteral("release capture Straße"),true,
                                                    data.metadataRevision));
             QVERIFY(RecordingStore::read(row.value(QStringLiteral("id")).toString(),data));
             QCOMPARE(data.host,QStringLiteral("ops.example.net"));
-            QCOMPARE(data.note,QStringLiteral("release capture"));
+            QCOMPARE(data.note,QStringLiteral("release capture Straße"));
             QVERIFY(data.bookmarked);
         }
         for(const auto &event:data.events)recovered[segment-1]+=event.output;
@@ -539,6 +539,15 @@ void TabModelTest::recordingPrivacyAndReplay()
     }
     QVERIFY(!group.isEmpty());
     QCOMPARE(recovered[0]+recovered[1],payload);
+    const auto recordingEntries=RecordingStore::entries();
+    const auto matchingRecordings=player.filterEntries(recordingEntries,QStringLiteral("OPS.EXAMPLE.NET   STRASSE"),
+        QStringLiteral("Timestamped log"),QStringLiteral("Visual recording"));
+    QCOMPARE(matchingRecordings.size(),1);
+    QCOMPARE(matchingRecordings.first().toMap().value(QStringLiteral("id")).toString(),ids[0]);
+    QCOMPARE(player.filterEntries(recordingEntries,QStringLiteral("ops.example.net timestamped"),
+        QStringLiteral("Timestamped log"),QStringLiteral("Visual recording")).size(),2);
+    QVERIFY(player.filterEntries(recordingEntries,QStringLiteral("ops.example.net missing-note"),
+        QStringLiteral("Timestamped log"),QStringLiteral("Visual recording")).isEmpty());
     const auto combined=QUrl::fromLocalFile(logDir.filePath(QStringLiteral("combined.jsonl")));
     QVERIFY(!player.exportLogSegments({ids[1],ids[0]},combined,true));
     QVERIFY(!QFileInfo::exists(combined.toLocalFile()));

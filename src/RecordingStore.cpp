@@ -14,12 +14,15 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QRegularExpression>
 #include <QStringDecoder>
+#include <QStringList>
 #include <QSaveFile>
 #include <QTemporaryFile>
 #include <QStandardPaths>
 #include <QLockFile>
 #include <QUuid>
+#include <algorithm>
 #include <ReplayBuffer.h>
 #include <cmath>
 
@@ -469,6 +472,27 @@ RecordingPlayback::RecordingPlayback(QObject *parent) : QObject(parent)
 RecordingPlayback::~RecordingPlayback() = default;
 
 QVariantList RecordingPlayback::entries() const { return RecordingStore::entries(); }
+QVariantList RecordingPlayback::filterEntries(const QVariantList &entries,const QString &query,
+                                               const QString &timestampedLabel,const QString &visualLabel) const
+{
+    if(query.size()>256)return {};
+    const auto normalized=query.normalized(QString::NormalizationForm_KC).toCaseFolded();
+    static const QRegularExpression whitespace(QStringLiteral("\\s+"));
+    const auto terms=normalized.split(whitespace,Qt::SkipEmptyParts);
+    if(terms.isEmpty())return entries;
+    QVariantList result;
+    for(const auto &entry:entries){
+        const auto record=entry.toMap();
+        const auto haystack=QStringList{record.value(QStringLiteral("id")).toString(),
+            record.value(QStringLiteral("started")).toString(),record.value(QStringLiteral("group")).toString(),
+            record.value(QStringLiteral("host")).toString(),record.value(QStringLiteral("note")).toString(),
+            record.value(QStringLiteral("segment")).toString(),
+            record.value(QStringLiteral("wallClock")).toBool()?timestampedLabel:visualLabel}
+            .join(QLatin1Char(' ')).normalized(QString::NormalizationForm_KC).toCaseFolded();
+        if(std::all_of(terms.cbegin(),terms.cend(),[&](const QString &term){return haystack.contains(term);}))result.append(entry);
+    }
+    return result;
+}
 bool RecordingPlayback::remove(const QString &id) { return RecordingStore::remove(id); }
 bool RecordingPlayback::updateMetadata(const QString &id,const QString &note,bool bookmarked,const QString &expectedRevision)
 {

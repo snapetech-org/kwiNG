@@ -130,6 +130,8 @@ public:
     [[nodiscard]] QVariantList markers() const;
     [[nodiscard]] bool markersTruncated() const;
     Q_INVOKABLE QVariantList entries() const;
+    Q_INVOKABLE QVariantList filterEntries(const QVariantList &entries, const QString &query,
+                                           const QString &timestampedLabel, const QString &visualLabel) const;
     Q_INVOKABLE bool remove(const QString &id);
     Q_INVOKABLE bool updateMetadata(const QString &id, const QString &note, bool bookmarked, const QString &expectedRevision);
     Q_INVOKABLE bool exportLiveLog(const QString &id, const QUrl &destination, bool confirmed);

@@ -20,7 +20,9 @@ Controls.Dialog {
     property string message: ""
     property string metadataRevision: ""
     property bool confirmingDelete: false
-    readonly property string selectedId: listBox.currentIndex >= 0 ? records[listBox.currentIndex]?.id ?? "" : ""
+    readonly property var visibleRecords: player.filterEntries(records, recordingFilter.text,
+        KI18n.i18nc("@info", "Timestamped log"), KI18n.i18nc("@info", "Visual recording"))
+    readonly property string selectedId: listBox.currentIndex >= 0 ? visibleRecords[listBox.currentIndex]?.id ?? "" : ""
 
     objectName: "recordingDialog"
     title: KI18n.i18nc("@title:window", "Terminal Recordings")
@@ -87,7 +89,7 @@ Controls.Dialog {
     }
 
     function loadSelectedMetadata(): void {
-        const record = listBox.currentIndex >= 0 ? records[listBox.currentIndex] : null;
+        const record = listBox.currentIndex >= 0 ? visibleRecords[listBox.currentIndex] : null;
         metadataRevision = record?.metadataRevision ?? "";
         recordingNote.text = record?.note ?? "";
         bookmarkCheck.checked = record?.bookmarked ?? false;
@@ -102,7 +104,7 @@ Controls.Dialog {
         }
         const id = selectedId;
         records = orderedRecordings();
-        listBox.currentIndex = records.findIndex(record => record.id === id);
+        listBox.currentIndex = visibleRecords.findIndex(record => record.id === id);
         loadSelectedMetadata();
         message = KI18n.i18nc("@info", "Recording details saved locally.");
     }
@@ -129,6 +131,7 @@ Controls.Dialog {
         targetSession = session;
         message = "";
         segments.value = 1;
+        recordingFilter.clear();
         refresh();
     }
     onClosed: {
@@ -136,6 +139,7 @@ Controls.Dialog {
         records = [];
         logDestination.close(); logDestination.reviewedIds = [];
         castSource.close(); castDestination.close(); castDestination.reviewedId = "";
+        recordingFilter.clear();
         targetSession = null;
     }
 
@@ -229,12 +233,35 @@ Controls.Dialog {
             wrapMode: Text.WordWrap
         }
 
+        Controls.TextField {
+            id: recordingFilter
+            objectName: "recordingFilterField"
+            Layout.fillWidth: true
+            maximumLength: 256
+            placeholderText: KI18n.i18nc("@label:placeholder", "Search recordings by host, date, note, segment, or type…")
+            Accessible.name: KI18n.i18nc("@info:accessibility", "Search saved recordings")
+            onTextEdited: {
+                player.clear();
+                listBox.currentIndex = -1;
+                dialog.metadataRevision = "";
+                dialog.confirmingDelete = false;
+                recordingNote.text = "";
+                bookmarkCheck.checked = false;
+            }
+        }
+        Controls.Label {
+            visible: recordingFilter.text.length > 0 && dialog.visibleRecords.length === 0
+            Layout.fillWidth: true
+            text: KI18n.i18nc("@info", "No saved recordings match every search term.")
+            wrapMode: Text.WordWrap
+        }
+
         RowLayout {
             Layout.fillWidth: true
             Controls.ComboBox {
                 id: listBox
                 Layout.fillWidth: true
-                model: dialog.records.map(record => (record.bookmarked ? "★ " : "") + record.started
+                model: dialog.visibleRecords.map(record => (record.bookmarked ? "★ " : "") + record.started
                     + (record.group ? " · " + KI18n.i18nc("@info","Capture %1 · segment %2",record.group.slice(0,8),record.segment) : "")
                     + (record.host ? " · " + TextFormatting.escapeBidiControls(record.host) : "")
                     + (record.wallClock ? " · " + KI18n.i18nc("@info", "Timestamped log") : "")
