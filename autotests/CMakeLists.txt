@@ -70,7 +70,8 @@ if(BUILD_APP)
         add_test(NAME application-${workflow}
             COMMAND ${DBUS_RUN_SESSION_EXECUTABLE} --config-file=${private_bus_config} -- $<TARGET_FILE:applicationtest> ${workflow})
         set_tests_properties(application-${workflow} PROPERTIES
-            TIMEOUT 60 LABELS "integration;application;gui" RESOURCE_LOCK kwi_gui)
+            TIMEOUT 60 LABELS "integration;application;gui" RESOURCE_LOCK kwi_gui
+            ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
     endforeach()
 
     kwi_add_test_program(windowmanagertest kwi-ui Qt6::Widgets KirigamiApp KF6::I18nQml KF6::GuiAddons KF6::Notifications)
@@ -79,7 +80,8 @@ if(BUILD_APP)
     endif()
     add_test(NAME windowmanagertest COMMAND ${DBUS_RUN_SESSION_EXECUTABLE}
         --config-file=${private_bus_config} -- $<TARGET_FILE:windowmanagertest>)
-    set_tests_properties(windowmanagertest PROPERTIES TIMEOUT 180 LABELS "integration;application;gui" RESOURCE_LOCK kwi_gui)
+    set_tests_properties(windowmanagertest PROPERTIES TIMEOUT 180 LABELS "integration;application;gui" RESOURCE_LOCK kwi_gui
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
 
     add_test(NAME windowmanager-privatePaneAutomation COMMAND ${DBUS_RUN_SESSION_EXECUTABLE}
         --config-file=${private_bus_config} -- $<TARGET_FILE:windowmanagertest> privatePaneAutomation)
@@ -103,7 +105,8 @@ if(BUILD_APP)
 
     if(KWI_EMBEDDED_CLOUD_WEB)
         kwi_add_application_test(cloudwebtest kwi-ui Qt6::Widgets Qt6::WebEngineQuick KF6::I18nQml)
-        set_tests_properties(cloudwebtest PROPERTIES TIMEOUT 45 LABELS "integration;application;webengine" RESOURCE_LOCK kwi_gui)
+        set_tests_properties(cloudwebtest PROPERTIES TIMEOUT 45 LABELS "integration;application;webengine" RESOURCE_LOCK kwi_gui
+            ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
     endif()
     kwi_add_test_program(clitest KF6::ConfigCore Qt6::DBus)
     target_include_directories(clitest PRIVATE "${PROJECT_SOURCE_DIR}/src")
