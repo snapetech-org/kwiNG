@@ -160,7 +160,7 @@ ApplicationWindow {
   function tabGroups(){return ["build", "run"]}
   function addGroupCommandToHistory(command,persistAcrossRestarts){groupCommandHistory=[command,...groupCommandHistory.filter(item=>item!==command)].slice(0,20);if(persistAcrossRestarts)durableGroupCommandHistory=[command,...durableGroupCommandHistory.filter(item=>item!==command)].slice(0,20);return true}
   function clearGroupCommandHistory(){groupCommandHistory=[];durableGroupCommandHistory=[];return true}
-  function saveInputRecipientSet(name, recipientIds){const existing=savedInputRecipientSets.findIndex(item=>item.name.toLowerCase()===name.trim().toLowerCase());if(existing<0&&savedInputRecipientSets.length>=20)return false;const sets=savedInputRecipientSets.filter(item=>item.name.toLowerCase()!==name.trim().toLowerCase());savedInputRecipientSets=[{name:name.trim(),recipientIds:recipientIds.slice()},...sets];return true}
+  function saveInputRecipientSet(name, recipientIds, persistAcrossRestarts){const existing=savedInputRecipientSets.findIndex(item=>item.name.toLowerCase()===name.trim().toLowerCase());if(existing<0&&savedInputRecipientSets.length>=20)return false;const targetKeys=inputRecipientFixture.filter(item=>recipientIds.includes(item.id)).map(item=>item.targetKey);if(targetKeys.length!==recipientIds.length)return false;const sets=savedInputRecipientSets.filter(item=>item.name.toLowerCase()!==name.trim().toLowerCase());savedInputRecipientSets=[{name:name.trim(),recipientIds:persistAcrossRestarts?[]:recipientIds.slice(),targetKeys,persistent:!!persistAcrossRestarts},...sets];return true}
   function removeInputRecipientSet(name){const sets=savedInputRecipientSets.filter(item=>item.name.toLowerCase()!==name.toLowerCase());if(sets.length===savedInputRecipientSets.length)return false;savedInputRecipientSets=sets;return true}
   function startInputBroadcast(recipients, acknowledgeRemoteRisk){return acknowledgeRemoteRisk}
   function submitToPanes(recipients, command, acknowledgeRemoteRisk){return {accepted:recipients.length,failed:0,partial:0,error:""}}
@@ -400,13 +400,13 @@ sample = find("sample")
 recipient_fixture = [
     {"label": "Local", "context": "/tmp", "eligible": True, "oneShotEligible": True, "broadcastEligible": True,
      "tabIndex": 0, "activeInTab": True, "visible": True,
-     "remote": False, "broadcastContext": "/tmp", "tabGroup": "build", "id": "a"},
+     "remote": False, "broadcastContext": "/tmp", "tabGroup": "build", "id": "a", "targetKey": "slot-a"},
     {"label": "Remote", "context": "", "eligible": False, "oneShotEligible": True, "broadcastEligible": True,
      "tabIndex": 0, "activeInTab": True, "visible": False,
-     "remote": True, "broadcastContext": "alice@example.test:22 (SSH alias: build)", "tabGroup": "build", "id": "remote"},
+     "remote": True, "broadcastContext": "alice@example.test:22 (SSH alias: build)", "tabGroup": "build", "id": "remote", "targetKey": "slot-remote"},
     {"label": "Other", "context": "/srv", "eligible": True, "oneShotEligible": True, "broadcastEligible": True,
      "tabIndex": 1, "activeInTab": True, "visible": False,
-     "remote": False, "broadcastContext": "/srv", "tabGroup": "run", "id": "other"},
+     "remote": False, "broadcastContext": "/srv", "tabGroup": "run", "id": "other", "targetKey": "slot-other"},
 ]
 sample.setProperty(
     "inputRecipientFixture",
@@ -431,16 +431,37 @@ assert not props(group, "validOneShotSelection")
 find("saveInputRecipientSet").click()
 wait()
 find("inputRecipientSetName").setProperty("text", "Build Targets")
+assert not props(find("rememberRecipientSetAcrossRestarts"), "checked")
 find("saveInputRecipientSetConfirm").click()
 wait()
-assert props(sample, "savedInputRecipientSets") == [{"name": "Build Targets", "recipientIds": ["a", "remote"]}]
+assert props(sample, "savedInputRecipientSets") == [{"name": "Build Targets", "recipientIds": ["a", "remote"], "targetKeys": ["slot-a", "slot-remote"], "persistent": False}]
 assert group.loadRecipientSet("Build Targets")
 assert props(group, "selectedIds") == ["a", "remote"]
 assert not props(group, "remoteBroadcastAcknowledged")
+find("saveInputRecipientSet").click()
+wait()
+find("inputRecipientSetName").setProperty("text", "Restart Targets")
+assert not props(find("rememberRecipientSetAcrossRestarts"), "checked")
+find("rememberRecipientSetAcrossRestarts").click()
+find("saveInputRecipientSetConfirm").click()
+wait()
+assert props(sample, "savedInputRecipientSets")[0] == {"name": "Restart Targets", "recipientIds": [], "targetKeys": ["slot-a", "slot-remote"], "persistent": True}
+assert group.loadRecipientSet("Restart Targets")
+assert props(group, "selectedIds") == ["a", "remote"]
+restored_recipient_fixture = [dict(record, id=record["id"] + "-restored") for record in recipient_fixture]
+sample.setProperty("inputRecipientFixture", restored_recipient_fixture)
+assert group.loadRecipientSet("Restart Targets")
+assert props(group, "selectedIds") == ["a-restored", "remote-restored"]
+sample.setProperty("inputRecipientFixture", recipient_fixture)
 sample.setProperty("inputRecipientFixture", [recipient_fixture[0], recipient_fixture[2]])
 assert not group.loadRecipientSet("Build Targets")
 assert props(group, "selectedIds") == []
-assert "unavailable or ineligible" in props(group, "message")
+assert "changed or ambiguous identity" in props(group, "message")
+ambiguous_recipient_fixture = recipient_fixture + [dict(recipient_fixture[0], id="a-duplicate")]
+sample.setProperty("inputRecipientFixture", ambiguous_recipient_fixture)
+assert not group.loadRecipientSet("Restart Targets")
+assert props(group, "selectedIds") == []
+assert "changed or ambiguous identity" in props(group, "message")
 sample.setProperty("inputRecipientFixture", recipient_fixture)
 assert group.loadRecipientSet("Build Targets")
 assert props(group, "selectedIds") == ["a", "remote"]
@@ -450,6 +471,9 @@ key(Qt.Key_Space)
 assert props(group, "remoteBroadcastAcknowledged")
 assert props(group, "validBroadcastSelection")
 assert props(group, "validOneShotSelection")
+find("groupInputRecipientSetSelector").setProperty("currentIndex", 0)
+find("forgetInputRecipientSet").click()
+assert props(sample, "savedInputRecipientSets") == [{"name": "Build Targets", "recipientIds": ["a", "remote"], "targetKeys": ["slot-a", "slot-remote"], "persistent": False}]
 find("groupInputRecipientSetSelector").setProperty("currentIndex", 0)
 find("forgetInputRecipientSet").click()
 assert props(sample, "savedInputRecipientSets") == []

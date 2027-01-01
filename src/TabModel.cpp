@@ -402,6 +402,22 @@ QString inputBroadcastContext(const TerminalSession &session)
     return context;
 }
 
+QString stableInputRecipientKey(TerminalSession &session, TerminalTab *tab, int tabIndex)
+{
+    if (!tab) return {};
+    const auto *pane = tab->paneForSession(&session);
+    if (!pane) return {};
+    QJsonArray identity{1, tabIndex, tab->group(), tab->customTitle(), tab->indexOf(&session), pane->peerIndex(&session),
+        session.currentPresetName(), session.launchContainerId(), session.hasSshInfo()};
+    if (session.hasSshInfo()) {
+        identity.append(session.sshUserName());
+        identity.append(session.sshHostName());
+        identity.append(session.sshPort());
+        identity.append(session.sshOriginalHostName());
+    }
+    return QString::fromUtf8(QJsonDocument(identity).toJson(QJsonDocument::Compact));
+}
+
 QString inputRevision(const TerminalSession &session)
 {
     const auto bytes = QJsonDocument(QJsonArray{session.id().toString(QUuid::WithoutBraces), QString::number(session.processId()),
@@ -807,6 +823,7 @@ TabModel::TabModel(TerminalSettings *settings, TerminalPresets *presets, QObject
 {
     connect(m_containers, &ContainerRegistry::containersChanged, this, &TabModel::availableContainersChanged);
     connect(m_settings, &TerminalSettings::groupInputCommandHistoryChanged, this, &TabModel::groupCommandHistoryChanged);
+    connect(m_settings, &TerminalSettings::savedInputRecipientSetsChanged, this, &TabModel::savedInputRecipientSetsChanged);
     connect(this, &TabModel::currentSessionChanged, this, &TabModel::clearVisibleUnreadOutput);
     connect(this, &TabModel::currentSessionChanged, this, [this] {
         if (inputBroadcastActive()) (void)validateInputBroadcast();
@@ -2163,14 +2180,29 @@ bool TabModel::clearGroupCommandHistory()
 QVariantList TabModel::savedInputRecipientSets() const
 {
     QVariantList result;
-    result.reserve(m_savedInputRecipientSets.size());
+    result.reserve(SavedInputRecipientSetLimit);
+    QSet<QString> seenNames;
     for (const auto &saved : m_savedInputRecipientSets)
+    {
         result.append(QVariantMap{{QStringLiteral("name"), saved.name},
-                                  {QStringLiteral("recipientIds"), saved.recipientIds}});
+                                  {QStringLiteral("recipientIds"), saved.recipientIds},
+                                  {QStringLiteral("targetKeys"), saved.targetKeys},
+                                  {QStringLiteral("persistent"), saved.persistent}});
+        seenNames.insert(saved.name.toCaseFolded());
+        if (result.size() >= SavedInputRecipientSetLimit) return result;
+    }
+    for (const auto &raw : m_settings->savedInputRecipientSets()) {
+        const auto saved = raw.toMap();
+        const auto name = saved.value(QStringLiteral("name")).toString();
+        if (seenNames.contains(name.toCaseFolded())) continue;
+        result.append(saved);
+        seenNames.insert(name.toCaseFolded());
+        if (result.size() >= SavedInputRecipientSetLimit) break;
+    }
     return result;
 }
 
-bool TabModel::saveInputRecipientSet(const QString &name, const QStringList &recipientIds)
+bool TabModel::saveInputRecipientSet(const QString &name, const QStringList &recipientIds, bool persistAcrossRestarts)
 {
     const QString cleanName = name.simplified();
     if (name.contains(QLatin1Char('\n')) || name.contains(QLatin1Char('\r')) || name.contains(QLatin1Char('\t'))
@@ -2183,31 +2215,53 @@ bool TabModel::saveInputRecipientSet(const QString &name, const QStringList &rec
     const auto sessions = sessionSnapshot();
     QSet<QUuid> seen;
     QStringList canonicalIds;
+    QStringList targetKeys;
     canonicalIds.reserve(recipientIds.size());
     for (const auto &value : recipientIds) {
         const QUuid id(value);
         const auto it = std::ranges::find_if(sessions, [&id](const auto &session) { return session && session->id() == id; });
         if (id.isNull() || seen.contains(id) || it == sessions.cend() || !*it || (*it)->privatePane()
-            || !oneShotInputBlocker(**it).isEmpty()) {
+            || !inputBroadcastBlocker(**it).isEmpty()) {
             return false;
         }
         seen.insert(id);
         canonicalIds.append(id.toString(QUuid::WithoutBraces));
+        auto *tab = tabForSession(it->data());
+        const auto tabIndex = tab ? m_tabs.indexOf(tab) : -1;
+        const auto targetKey = stableInputRecipientKey(**it, tab, tabIndex);
+        if (targetKey.isEmpty()) return false;
+        targetKeys.append(targetKey);
+    }
+    if (persistAcrossRestarts) {
+        QSet<QString> uniqueTargetKeys;
+        for (const auto &key : targetKeys) {
+            if (uniqueTargetKeys.contains(key)) return false;
+            uniqueTargetKeys.insert(key);
+        }
     }
 
     const auto foldedName = cleanName.toCaseFolded();
+    const auto durableSets = m_settings->savedInputRecipientSets();
+    const bool hasDurableName = std::ranges::any_of(durableSets, [&foldedName](const auto &raw) {
+        return raw.toMap().value(QStringLiteral("name")).toString().toCaseFolded() == foldedName;
+    });
+    if (hasDurableName && !persistAcrossRestarts) return false;
     const auto existing = std::ranges::find_if(m_savedInputRecipientSets, [&foldedName](const auto &saved) {
         return saved.name.toCaseFolded() == foldedName;
     });
-    if (existing == m_savedInputRecipientSets.end() && m_savedInputRecipientSets.size() >= SavedInputRecipientSetLimit)
-        return false;
+    QSet<QString> existingNames;
+    for (const auto &saved : m_savedInputRecipientSets) existingNames.insert(saved.name.toCaseFolded());
+    for (const auto &raw : durableSets) existingNames.insert(raw.toMap().value(QStringLiteral("name")).toString().toCaseFolded());
+    if (existing == m_savedInputRecipientSets.end() && !hasDurableName && existingNames.size() >= SavedInputRecipientSetLimit) return false;
     if (existing != m_savedInputRecipientSets.end() && existing == m_savedInputRecipientSets.begin()
-        && existing->name == cleanName && existing->recipientIds == canonicalIds) {
+        && existing->name == cleanName && existing->recipientIds == canonicalIds && existing->targetKeys == targetKeys
+        && existing->persistent == persistAcrossRestarts) {
         return true;
     }
 
+    if (persistAcrossRestarts && !m_settings->saveInputRecipientSet(cleanName, targetKeys)) return false;
     if (existing != m_savedInputRecipientSets.end()) m_savedInputRecipientSets.erase(existing);
-    m_savedInputRecipientSets.prepend(SavedInputRecipientSet{cleanName, canonicalIds});
+    m_savedInputRecipientSets.prepend(SavedInputRecipientSet{cleanName, canonicalIds, targetKeys, persistAcrossRestarts});
     Q_EMIT savedInputRecipientSetsChanged();
     return true;
 }
@@ -2218,9 +2272,16 @@ bool TabModel::removeInputRecipientSet(const QString &name)
     const auto existing = std::ranges::find_if(m_savedInputRecipientSets, [&foldedName](const auto &saved) {
         return saved.name.toCaseFolded() == foldedName;
     });
-    if (existing == m_savedInputRecipientSets.end()) return false;
-    m_savedInputRecipientSets.erase(existing);
-    Q_EMIT savedInputRecipientSetsChanged();
+    const auto durableSets = m_settings->savedInputRecipientSets();
+    const auto durable = std::ranges::find_if(durableSets, [&foldedName](const auto &raw) {
+        return raw.toMap().value(QStringLiteral("name")).toString().toCaseFolded() == foldedName;
+    });
+    if (existing == m_savedInputRecipientSets.end() && durable == durableSets.cend()) return false;
+    if (durable != durableSets.cend() && !m_settings->removeInputRecipientSet(name)) return false;
+    if (existing != m_savedInputRecipientSets.end()) {
+        m_savedInputRecipientSets.erase(existing);
+        Q_EMIT savedInputRecipientSetsChanged();
+    }
     return true;
 }
 
@@ -2283,7 +2344,8 @@ QVariantList TabModel::inputRecipients() const
                                   {QStringLiteral("tabIndex"), tabIndex},
                                   {QStringLiteral("activeInTab"), activeInTab},
                                   {QStringLiteral("visible"), visible},
-                                  {QStringLiteral("tabGroup"), tab ? tab->group() : QString{}}});
+                                  {QStringLiteral("tabGroup"), tab ? tab->group() : QString{}},
+                                  {QStringLiteral("targetKey"), tab ? stableInputRecipientKey(*session, tab, tabIndex) : QString{}}});
     }
     return result;
 }

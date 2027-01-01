@@ -52,6 +52,7 @@ class TerminalSettings : public TerminalPreferences
     Q_PROPERTY(QStringList commandHistory READ commandHistory NOTIFY commandHistoryChanged)
     Q_PROPERTY(QVariantList commandHistoryEntries READ commandHistoryEntries NOTIFY commandHistoryChanged)
     Q_PROPERTY(QStringList groupInputCommandHistory READ groupInputCommandHistory NOTIFY groupInputCommandHistoryChanged)
+    Q_PROPERTY(QVariantList savedInputRecipientSets READ savedInputRecipientSets NOTIFY savedInputRecipientSetsChanged)
 
 public:
     explicit TerminalSettings(QObject *parent = nullptr);
@@ -112,6 +113,9 @@ public:
     [[nodiscard]] QStringList groupInputCommandHistory() const { return m_groupInputCommandHistory; }
     Q_INVOKABLE bool rememberGroupInputCommandHistory(const QString &command);
     Q_INVOKABLE bool clearGroupInputCommandHistory();
+    [[nodiscard]] QVariantList savedInputRecipientSets() const;
+    Q_INVOKABLE bool saveInputRecipientSet(const QString &name, const QStringList &targetKeys);
+    Q_INVOKABLE bool removeInputRecipientSet(const QString &name);
     Q_INVOKABLE bool setPalettePinned(const QString &actionId, bool pinned);
     Q_INVOKABLE bool clearPalettePins();
     Q_INVOKABLE bool applyColorSchemePreview();
@@ -137,6 +141,7 @@ Q_SIGNALS:
     void clipboardHistoryChanged();
     void commandHistoryChanged();
     void groupInputCommandHistoryChanged();
+    void savedInputRecipientSetsChanged();
     void recentColorSchemesChanged();
 
 protected:
@@ -157,6 +162,7 @@ private:
     void writeCommandHistoryToDisk();
     void eraseCommandHistoryFromDisk();
     void readGroupInputCommandHistoryFromDisk();
+    void readSavedInputRecipientSetsFromDisk();
     bool writePalettePins(const QStringList &pins);
     [[nodiscard]] bool canResetGroup(const QString &name) const;
     void resetGroupDefaults(const QString &name);
@@ -166,6 +172,11 @@ private:
     QStringList m_clipboardHistory;
     QList<CommandHistoryRecord> m_commandHistoryEntries;
     QStringList m_groupInputCommandHistory;
+    struct SavedInputRecipientSet {
+        QString name;
+        QStringList targetKeys;
+    };
+    QList<SavedInputRecipientSet> m_savedInputRecipientSets;
     QStringList m_recentColorSchemes;
     QString m_previewColorScheme;
     KConfigWatcher::Ptr m_watcher{};

@@ -3782,6 +3782,9 @@ void TabModelTest::groupCommandHistory()
 void TabModelTest::savedInputRecipientSets()
 {
     TerminalSettings settings;
+    const auto existingSets = settings.savedInputRecipientSets();
+    for (const auto &saved : existingSets)
+        settings.removeInputRecipientSet(saved.toMap().value(QStringLiteral("name")).toString());
     settings.setDefaultPreset(m_shellPreset);
     TerminalPresets presets{&settings};
     TabModel model{&settings, &presets};
@@ -3808,8 +3811,16 @@ void TabModelTest::savedInputRecipientSets()
 
     TabModel otherWindow{&settings, &presets};
     QVERIFY(otherWindow.savedInputRecipientSets().isEmpty());
+    QVERIFY(model.saveInputRecipientSet(QStringLiteral("TARGET 0"), ids, true));
+    QCOMPARE(model.savedInputRecipientSets().first().toMap().value(QStringLiteral("persistent")).toBool(), true);
+    QCOMPARE(otherWindow.savedInputRecipientSets().size(), 1);
+    const auto targetKeys = otherWindow.savedInputRecipientSets().first().toMap().value(QStringLiteral("targetKeys")).toStringList();
+    QCOMPARE(targetKeys.size(), 1);
+    QVERIFY(targetKeys.first() != id);
+    QCOMPARE(otherWindow.savedInputRecipientSets().first().toMap().value(QStringLiteral("persistent")).toBool(), true);
     QVERIFY(model.removeInputRecipientSet(QStringLiteral("target 0")));
     QCOMPARE(model.savedInputRecipientSets().size(), TabModel::SavedInputRecipientSetLimit - 1);
+    QVERIFY(otherWindow.savedInputRecipientSets().isEmpty());
     QVERIFY(!model.removeInputRecipientSet(QStringLiteral("missing")));
 }
 

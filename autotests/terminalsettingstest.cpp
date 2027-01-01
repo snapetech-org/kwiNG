@@ -44,6 +44,7 @@ private Q_SLOTS:
     void persistentClipboardHistoryIsOptInBoundedAndErased();
     void persistentCommandHistoryIsOptInBoundedAndErased();
     void groupInputCommandHistoryPersistsOnlyWhenRequested();
+    void savedRecipientSetsPersistBoundAndClear();
     void commandHistoryScopesAndLegacyMigration();
     void sixelScrollsRightPersistsAndTracksDefaults();
 };
@@ -438,6 +439,34 @@ void TerminalSettingsTest::groupInputCommandHistoryPersistsOnlyWhenRequested()
     QVERIFY(restored.groupInputCommandHistory().isEmpty());
     TerminalSettings cleared;
     QVERIFY(cleared.groupInputCommandHistory().isEmpty());
+}
+
+void TerminalSettingsTest::savedRecipientSetsPersistBoundAndClear()
+{
+    TerminalSettings settings;
+    QVERIFY(settings.savedInputRecipientSets().isEmpty());
+    QVERIFY(!settings.saveInputRecipientSet(QStringLiteral(""), {QStringLiteral("slot-0")}));
+    QVERIFY(!settings.saveInputRecipientSet(QStringLiteral("Bad\nName"), {QStringLiteral("slot-0")}));
+    QVERIFY(!settings.saveInputRecipientSet(QStringLiteral("Empty"), {}));
+    QVERIFY(!settings.saveInputRecipientSet(QStringLiteral("Duplicate"), {QStringLiteral("slot-0"), QStringLiteral("slot-0")}));
+
+    for (int index = 0; index < 20; ++index)
+        QVERIFY(settings.saveInputRecipientSet(QStringLiteral("Set %1").arg(index), {QStringLiteral("slot-%1").arg(index)}));
+    QCOMPARE(settings.savedInputRecipientSets().size(), 20);
+    QVERIFY(!settings.saveInputRecipientSet(QStringLiteral("Overflow"), {QStringLiteral("slot-extra")}));
+    QVERIFY(settings.saveInputRecipientSet(QStringLiteral("SET 0"), {QStringLiteral("slot-replaced")}));
+    QCOMPARE(settings.savedInputRecipientSets().size(), 20);
+    QCOMPARE(settings.savedInputRecipientSets().first().toMap().value(QStringLiteral("name")).toString(), QStringLiteral("SET 0"));
+    QCOMPARE(settings.savedInputRecipientSets().first().toMap().value(QStringLiteral("targetKeys")).toStringList(),
+        QStringList{QStringLiteral("slot-replaced")});
+    QVERIFY(settings.savedInputRecipientSets().first().toMap().value(QStringLiteral("persistent")).toBool());
+
+    TerminalSettings restored;
+    QCOMPARE(restored.savedInputRecipientSets(), settings.savedInputRecipientSets());
+    QVERIFY(restored.removeInputRecipientSet(QStringLiteral("set 0")));
+    QCOMPARE(restored.savedInputRecipientSets().size(), 19);
+    TerminalSettings cleared;
+    QCOMPARE(cleared.savedInputRecipientSets().size(), 19);
 }
 
 void TerminalSettingsTest::commandHistoryScopesAndLegacyMigration()

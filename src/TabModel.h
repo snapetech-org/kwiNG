@@ -217,7 +217,7 @@ public:
     Q_INVOKABLE bool addGroupCommandToHistory(const QString &command, bool persistAcrossRestarts = false);
     Q_INVOKABLE bool clearGroupCommandHistory();
     [[nodiscard]] QVariantList savedInputRecipientSets() const;
-    Q_INVOKABLE bool saveInputRecipientSet(const QString &name, const QStringList &recipientIds);
+    Q_INVOKABLE bool saveInputRecipientSet(const QString &name, const QStringList &recipientIds, bool persistAcrossRestarts = false);
     Q_INVOKABLE bool removeInputRecipientSet(const QString &name);
     Q_INVOKABLE bool startInputBroadcast(const QVariantList &recipients, bool acknowledgeRemoteRisk = false);
     Q_INVOKABLE bool pauseInputBroadcast();
@@ -429,6 +429,8 @@ private:
     struct SavedInputRecipientSet {
         QString name;
         QStringList recipientIds;
+        QStringList targetKeys;
+        bool persistent{false};
     };
     QList<SavedInputRecipientSet> m_savedInputRecipientSets;
     struct ActiveWorkgroup {
