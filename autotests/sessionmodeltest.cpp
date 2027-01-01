@@ -2230,7 +2230,7 @@ void TabModelTest::outputWatchCommandTimelineSettings()
         QStringLiteral("confirm-multiline-paste"),
         QStringLiteral("copy-on-select"), QStringLiteral("require-ctrl-for-links"),
         QStringLiteral("prevent-idle-sleep"), QStringLiteral("allow-bracketed-paste"),
-        QStringLiteral("allow-alternate-scroll")};
+        QStringLiteral("allow-alternate-scroll"), QStringLiteral("allow-application-title")};
     for (const auto &setting : liveSettings) {
         QVERIFY(session->validOutputWatchAction(QStringLiteral("set-profile-setting"), QStringLiteral("on"), setting));
         QVERIFY(session->applyOutputWatchProfileSetting(setting, true));
@@ -2259,6 +2259,14 @@ void TabModelTest::outputWatchCommandTimelineSettings()
     QVERIFY(session->alternateScrollEnabled());
     session->feed("\x1b[?1007l");
     QVERIFY(!session->alternateScrollEnabled());
+    session->feed("\x1b]2;accepted-title\a");
+    QCOMPARE(session->applicationTitle(), QStringLiteral("accepted-title"));
+    QVERIFY(session->applyOutputWatchProfileSetting(QStringLiteral("allow-application-title"), false));
+    session->feed("\x1b]2;suppressed-title\a");
+    QCOMPARE(session->applicationTitle(), QStringLiteral("accepted-title"));
+    QVERIFY(session->applyOutputWatchProfileSetting(QStringLiteral("allow-application-title"), true));
+    session->feed("\x1b]2;resumed-title\a");
+    QCOMPARE(session->applicationTitle(), QStringLiteral("resumed-title"));
     session->setPrivatePane(true);
     QVERIFY(session->outputWatchProfileSettings().isEmpty());
     QVERIFY(!session->applyOutputWatchProfileSetting(QStringLiteral("command-timeline"), true));

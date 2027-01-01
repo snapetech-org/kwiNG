@@ -75,6 +75,7 @@ Session::Session(QObject *parent)
         // Read-only mode still allows terminal protocol replies.
         connect(m_terminal.get(), &GhosttyQt::Terminal::writeRequested, &m_process, &PtyProcess::write);
         connect(m_terminal.get(), &GhosttyQt::Terminal::titleChanged, this, [this](const QString &value) {
+            if (!applicationTitleChangesEnabled()) return;
             QString title{value.left(256)};
 
             for (QChar &character : title) {
@@ -723,6 +724,11 @@ bool Session::bracketedPasteEnabled() const
 bool Session::alternateScrollEnabled() const
 {
     return m_terminal && m_terminal->isModeEnabled(GhosttyQt::Mode::AlternateScroll);
+}
+
+bool Session::applicationTitleChangesEnabled() const
+{
+    return true;
 }
 
 QString Session::foregroundCommandName() const
