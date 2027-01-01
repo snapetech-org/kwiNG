@@ -57,6 +57,12 @@ class PolicySession final : public Session
 {
 public:
     bool allowMouseReporting{true};
+    bool allowMouseWheelReporting{true};
+
+    [[nodiscard]] bool mouseWheelReportingEnabled() const override
+    {
+        return allowMouseWheelReporting && Session::mouseWheelReportingEnabled();
+    }
 
     [[nodiscard]] bool mouseReportingEnabled() const override
     {
@@ -194,6 +200,7 @@ private Q_SLOTS:
     void wheelReportsDropLocalRemainders();
     void alternateScrollHonorsMode();
     void mouseReportingPermission();
+    void mouseWheelReportingPermission();
     void readOnlyBlocksWheelInput();
     void linkHoverAndActivation();
     void dragBackToLink();
@@ -717,6 +724,23 @@ void TerminalInputTest::mouseReportingPermission()
     QMouseEvent accepted{QEvent::MouseButtonPress, fixture.position(), fixture.position(), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier};
     fixture.mouse(accepted);
     QTRY_VERIFY(fixture.captured().contains("\x1b[<0;"));
+}
+
+// Per-pane wheel policy can return mouse wheels to local scroll handling.
+void TerminalInputTest::mouseWheelReportingPermission()
+{
+    InputFixture fixture;
+    QVERIFY(fixture.start());
+    fixture.session.feed("\x1b[?1000h\x1b[?1006h");
+    QVERIFY(fixture.session.mouseWheelReportingEnabled());
+    fixture.session.allowMouseWheelReporting = false;
+    fixture.wheel({}, {0, 120});
+    fixture.session.feed("\x1b[5n");
+    QTRY_COMPARE(fixture.captured(), QByteArray("\x1b[0n"));
+
+    fixture.session.allowMouseWheelReporting = true;
+    fixture.wheel({}, {0, 120});
+    QTRY_VERIFY(fixture.captured().contains("\x1b[<64;"));
 }
 
 // Read-only sessions suppress wheel reports and alternate-screen cursor keys while still answering terminal queries.

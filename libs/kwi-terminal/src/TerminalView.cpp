@@ -2591,7 +2591,9 @@ void TerminalView::wheelEvent(QWheelEvent *event)
         return;
     }
 
-    if (event->modifiers().testFlag(Qt::ControlModifier) && (m_shortcutMode == ApplicationFirst || !shouldReportMouse(event->modifiers()))) {
+    const bool reportWheel = shouldReportMouse(event->modifiers()) && m_session->mouseWheelReportingEnabled();
+
+    if (event->modifiers().testFlag(Qt::ControlModifier) && (m_shortcutMode == ApplicationFirst || !reportWheel)) {
         m_wheelAngleRemainder = {};
         m_wheelPixelRemainder = {};
         const int steps{accumulateWheelSteps(event->angleDelta().y(), 120, m_zoomWheelRemainder)};
@@ -2605,7 +2607,7 @@ void TerminalView::wheelEvent(QWheelEvent *event)
         return;
     }
 
-    if (shouldReportMouse(event->modifiers())) {
+    if (reportWheel) {
         using WheelDirection = GhosttyQt::MouseEvent::WheelDirection;
         const QPoint steps{wheelSteps(event->pixelDelta(), event->angleDelta(), true)};
 

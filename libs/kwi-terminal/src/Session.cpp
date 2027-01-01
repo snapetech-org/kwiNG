@@ -736,6 +736,11 @@ bool Session::mouseReportingEnabled() const
     return m_terminal && m_terminal->mouseTracking();
 }
 
+bool Session::mouseWheelReportingEnabled() const
+{
+    return mouseReportingEnabled();
+}
+
 QString Session::foregroundCommandName() const
 {
     return m_process.foregroundProcessName();

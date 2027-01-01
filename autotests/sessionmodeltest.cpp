@@ -2231,7 +2231,7 @@ void TabModelTest::outputWatchCommandTimelineSettings()
         QStringLiteral("copy-on-select"), QStringLiteral("require-ctrl-for-links"),
         QStringLiteral("prevent-idle-sleep"), QStringLiteral("allow-bracketed-paste"),
         QStringLiteral("allow-alternate-scroll"), QStringLiteral("allow-application-title"),
-        QStringLiteral("allow-mouse-reporting")};
+        QStringLiteral("allow-mouse-reporting"), QStringLiteral("allow-mouse-wheel-reporting")};
     for (const auto &setting : liveSettings) {
         QVERIFY(session->validOutputWatchAction(QStringLiteral("set-profile-setting"), QStringLiteral("on"), setting));
         QVERIFY(session->applyOutputWatchProfileSetting(setting, true));
@@ -2276,6 +2276,12 @@ void TabModelTest::outputWatchCommandTimelineSettings()
     QVERIFY(session->mouseReportingEnabled());
     session->feed("\x1b[?1000l\x1b[?1006l");
     QVERIFY(!session->mouseReportingEnabled());
+    session->feed("\x1b[?1000h\x1b[?1006h");
+    QVERIFY(session->mouseWheelReportingEnabled());
+    QVERIFY(session->applyOutputWatchProfileSetting(QStringLiteral("allow-mouse-wheel-reporting"), false));
+    QVERIFY(!session->mouseWheelReportingEnabled());
+    QVERIFY(session->applyOutputWatchProfileSetting(QStringLiteral("allow-mouse-wheel-reporting"), true));
+    QVERIFY(session->mouseWheelReportingEnabled());
     session->setPrivatePane(true);
     QVERIFY(session->outputWatchProfileSettings().isEmpty());
     QVERIFY(!session->applyOutputWatchProfileSetting(QStringLiteral("command-timeline"), true));

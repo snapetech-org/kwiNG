@@ -2044,7 +2044,7 @@ bool TerminalSession::applyOutputWatchProfileSetting(const QString &setting, boo
         QStringLiteral("sixel-scrolls-right"), QStringLiteral("confirm-multiline-paste"), QStringLiteral("copy-on-select"),
         QStringLiteral("require-ctrl-for-links"), QStringLiteral("allow-bracketed-paste"),
         QStringLiteral("allow-alternate-scroll"), QStringLiteral("allow-application-title"),
-        QStringLiteral("allow-mouse-reporting")};
+        QStringLiteral("allow-mouse-reporting"), QStringLiteral("allow-mouse-wheel-reporting")};
     if (liveTerminalSettings.contains(setting)) {
         const auto existing = m_outputWatchProfileOverrides.constFind(setting);
         if (existing == m_outputWatchProfileOverrides.cend() || existing.value() != enabled) {
@@ -2180,6 +2180,13 @@ bool TerminalSession::mouseReportingEnabled() const
 {
     if (!Session::mouseReportingEnabled()) return false;
     const auto override = m_outputWatchProfileOverrides.constFind(QStringLiteral("allow-mouse-reporting"));
+    return override == m_outputWatchProfileOverrides.cend() || override.value().toBool();
+}
+
+bool TerminalSession::mouseWheelReportingEnabled() const
+{
+    if (!Session::mouseWheelReportingEnabled()) return false;
+    const auto override = m_outputWatchProfileOverrides.constFind(QStringLiteral("allow-mouse-wheel-reporting"));
     return override == m_outputWatchProfileOverrides.cend() || override.value().toBool();
 }
 
