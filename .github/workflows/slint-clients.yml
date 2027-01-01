@@ -3,7 +3,10 @@
 # SPDX-FileCopyrightText: 2026 SnapeTech contributors
 # SPDX-License-Identifier: CC0-1.0
 name: Slint clients
-run-name: ${{ github.event_name == 'workflow_dispatch' && format('action:{0}:pool:{1}', inputs.action_tag, inputs.runner_pool_tag) || github.workflow }}
+run-name: >-
+  ${{ github.event_name == 'workflow_dispatch' && inputs.pr_number != '' &&
+      format('owner-pr:{0}:{1}:{2}:action:ci:pool:private', inputs.pr_number, inputs.pr_sha, inputs.target_run_id) ||
+      github.event_name == 'workflow_dispatch' && format('action:{0}:pool:{1}', inputs.action_tag, inputs.runner_pool_tag) || github.workflow }}
 on:
   workflow_dispatch:
     inputs:
@@ -23,7 +26,27 @@ on:
         description: Qualify only the native Windows ARM64 desktop guest
         type: boolean
         default: false
+      pr_number:
+        description: Trusted owner PR number set by the metadata dispatcher
+        type: string
+      pr_sha:
+        description: Exact owner PR head SHA
+        type: string
+      target_run_id:
+        description: Successful metadata-only target run ID
+        type: string
+      pr_author:
+        description: Pull request author copied from the target event
+        type: string
+      pr_repository:
+        description: Pull request head repository copied from the target event
+        type: string
   pull_request:
+    paths:
+      - 'clients/slint/**'
+      - '.github/workflows/slint-clients.yml'
+  pull_request_target:
+    types: [opened, synchronize, reopened, edited, labeled]
     paths:
       - 'clients/slint/**'
       - '.github/workflows/slint-clients.yml'
@@ -36,9 +59,116 @@ permissions:
   contents: read
 concurrency:
   group: check-slint-clients-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.event_name == 'pull_request_target' || (github.event_name == 'workflow_dispatch' && inputs.pr_number != '' && github.actor == 'github-actions[bot]') }}
 jobs:
+  dispatch-owner-pr:
+    name: Dispatch trusted owner PR validation
+    if: >-
+      github.event_name == 'pull_request_target' &&
+      ((github.event.action == 'labeled' &&
+        (startsWith(github.event.label.name, 'action:') || startsWith(github.event.label.name, 'pool:'))) ||
+       github.event.action == 'opened' || github.event.action == 'synchronize' ||
+       github.event.action == 'reopened' ||
+       (github.event.action == 'edited' && github.event.changes.base.ref.from != '')) &&
+      contains(github.event.pull_request.labels.*.name, 'action:ci') &&
+      contains(github.event.pull_request.labels.*.name, 'pool:private') &&
+      github.actor == 'snapetech' &&
+      github.event.pull_request.base.ref == 'main' &&
+      github.event.pull_request.user.login == 'snapetech' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.head.repo.id == github.repository_id
+    timeout-minutes: 10
+    runs-on: ${{ fromJSON(format('{{"group":"ng-shared-main-jit","labels":["self-hosted","linux","x64","ng-shared-main-kwing","ng-main-run-{0}","gha-{0}-owner-pr-dispatcher"]}}', github.run_id)) }}
+    permissions:
+      actions: write
+      pull-requests: read
+      contents: none
+    steps:
+      - name: Dispatch PR-head validation from main
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+          TARGET_RUN_ID: ${{ github.run_id }}
+          PR_LABELS_JSON: ${{ toJSON(github.event.pull_request.labels.*.name) }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import re
+          from urllib.request import Request, urlopen
+
+          repository = os.environ["GITHUB_REPOSITORY"]
+          number = os.environ["PR_NUMBER"]
+          sha = os.environ["PR_SHA"]
+          pr_repository = os.environ["PR_REPOSITORY"]
+          pr_author = os.environ["PR_AUTHOR"]
+          target_run_id = os.environ["TARGET_RUN_ID"]
+          token = os.environ["GH_TOKEN"]
+          labels = json.loads(os.environ["PR_LABELS_JSON"])
+          action_labels = [x for x in labels if isinstance(x, str) and x.startswith("action:")]
+          pool_labels = [x for x in labels if isinstance(x, str) and x.startswith("pool:")]
+          if action_labels != ["action:ci"] or pool_labels != ["pool:private"]:
+              raise SystemExit("owner PR requires exactly action:ci and pool:private")
+          if repository != "snapetech-org/kwiNG" or pr_repository != repository or pr_author != "snapetech":
+              raise SystemExit("private validation only accepts the repository owner's same-repository PR")
+          if not re.fullmatch(r"[1-9][0-9]*", number) or not re.fullmatch(r"[0-9a-f]{40}", sha):
+              raise SystemExit("invalid pull request metadata")
+          if not re.fullmatch(r"[1-9][0-9]*", target_run_id):
+              raise SystemExit("invalid metadata run ID")
+
+          current = Request(
+              f"https://api.github.com/repos/snapetech-org/kwiNG/pulls/{number}",
+              headers={"Accept": "application/vnd.github+json", "Authorization": f"Bearer {token}"},
+          )
+          with urlopen(current, timeout=20) as response:
+              live = json.load(response)
+          live_labels = sorted(
+              label["name"] for label in live["labels"]
+              if label["name"].startswith(("action:", "pool:"))
+          )
+          if (
+              live["state"] != "open" or live["merged"] or live["base"]["ref"] != "main" or
+              live["head"]["sha"] != sha or
+              (live["head"].get("repo") or {}).get("full_name") != pr_repository or
+              live["user"]["login"] != pr_author or
+              live_labels != ["action:ci", "pool:private"]
+          ):
+              print("PR closed or dispatch metadata changed. Skipping obsolete validation.")
+              raise SystemExit(0)
+
+          payload = json.dumps({
+              "ref": "main",
+              "inputs": {
+                  "action_tag": "ci",
+                  "runner_pool_tag": "private",
+                  "pr_number": number,
+                  "pr_sha": sha,
+                  "target_run_id": target_run_id,
+                  "pr_author": pr_author,
+                  "pr_repository": pr_repository,
+              },
+          }).encode("utf-8")
+          request = Request(
+              "https://api.github.com/repos/snapetech-org/kwiNG/actions/workflows/slint-clients.yml/dispatches",
+              data=payload,
+              headers={
+                  "Accept": "application/vnd.github+json",
+                  "Authorization": f"Bearer {token}",
+                  "Content-Type": "application/json",
+                  "X-GitHub-Api-Version": "2022-11-28",
+              },
+              method="POST",
+          )
+          with urlopen(request, timeout=20) as response:
+              if response.status != 204:
+                  raise SystemExit(f"workflow dispatch returned HTTP {response.status}")
+          PY
   desktop:
+    if: ${{ github.event_name != 'pull_request_target' && !(github.event_name == 'pull_request' && github.event.pull_request.user.login == 'snapetech' && github.event.pull_request.head.repo.full_name == github.repository) }}
     env:
       AWS_LC_SYS_USE_SYSTEM: '0'
     strategy:
@@ -54,6 +184,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ inputs.pr_sha != '' && inputs.pr_sha || github.sha }}
           persist-credentials: false
       - name: Verify native Windows ARM64 runner
         if: matrix.os == 'windows-arm64'
@@ -406,7 +537,7 @@ jobs:
           retention-days: 14
 
   rpm:
-    if: ${{ !inputs.windows_arm64_only }}
+    if: ${{ github.event_name != 'pull_request_target' && !(github.event_name == 'pull_request' && github.event.pull_request.user.login == 'snapetech' && github.event.pull_request.head.repo.full_name == github.repository) && !inputs.windows_arm64_only }}
     needs: desktop
     strategy:
       fail-fast: true
@@ -430,6 +561,7 @@ jobs:
         run: dnf -y --repo=rawhide --setopt=rawhide.metalink= --setopt=rawhide.baseurl="$RAWHIDE_BASE/$(uname -m)/os/" install git python3 rpm-build fontconfig xorg-x11-server-Xvfb xdotool xorg-x11-xauth
       - uses: actions/checkout@v4
         with:
+          ref: ${{ inputs.pr_sha != '' && inputs.pr_sha || github.sha }}
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
@@ -458,12 +590,13 @@ jobs:
           retention-days: 14
 
   webassembly:
-    if: ${{ !inputs.windows_arm64_only }}
+    if: ${{ github.event_name != 'pull_request_target' && !(github.event_name == 'pull_request' && github.event.pull_request.user.login == 'snapetech' && github.event.pull_request.head.repo.full_name == github.repository) && !inputs.windows_arm64_only }}
     runs-on: ${{ github.event_name == 'pull_request' && (fromJSON(format('{{"group":"public-fork-jit","labels":["self-hosted","linux","x64","public-pr-kwing","ng-public-run-{0}","gha-{0}-webassembly"]}}', github.run_id))) || (fromJSON(format('{{"group":"ng-shared-main-jit","labels":["self-hosted","linux","x64","ng-shared-main-kwing","ng-main-run-{0}","gha-{0}-webassembly"]}}', github.run_id))) }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ inputs.pr_sha != '' && inputs.pr_sha || github.sha }}
           persist-credentials: false
       - name: Install verified Linux Zig
         run: bash .github/scripts/install-linux-zig.sh
@@ -523,12 +656,14 @@ jobs:
           retention-days: 14
 
   webos:
+    if: ${{ github.event_name != 'pull_request_target' && !(github.event_name == 'pull_request' && github.event.pull_request.user.login == 'snapetech' && github.event.pull_request.head.repo.full_name == github.repository) && !inputs.windows_arm64_only }}
     needs: webassembly
     runs-on: ${{ github.event_name == 'pull_request' && (fromJSON(format('{{"group":"public-fork-jit","labels":["self-hosted","linux","x64","public-pr-kwing","ng-public-run-{0}","gha-{0}-webos"]}}', github.run_id))) || (fromJSON(format('{{"group":"ng-shared-main-jit","labels":["self-hosted","linux","x64","ng-shared-main-kwing","ng-main-run-{0}","gha-{0}-webos"]}}', github.run_id))) }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ inputs.pr_sha != '' && inputs.pr_sha || github.sha }}
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
@@ -547,6 +682,7 @@ jobs:
           retention-days: 14
 
   vega:
+    if: ${{ github.event_name != 'pull_request_target' && !(github.event_name == 'pull_request' && github.event.pull_request.user.login == 'snapetech' && github.event.pull_request.head.repo.full_name == github.repository) && !inputs.windows_arm64_only }}
     needs: webassembly
     runs-on: ${{ github.event_name == 'pull_request' && (fromJSON(format('{{"group":"public-fork-jit","labels":["self-hosted","macOS","ARM64","private-apple","public-pr-kwing","ng-public-run-{0}","gha-{0}-vega"]}}', github.run_id))) || (fromJSON(format('{{"group":"private-apple-builds","labels":["self-hosted","macOS","ARM64","private-apple","ng-shared-main-kwing","ng-main-run-{0}","gha-{0}-vega"]}}', github.run_id))) }}
     timeout-minutes: 60
@@ -565,6 +701,7 @@ jobs:
           done
       - uses: actions/checkout@v4
         with:
+          ref: ${{ inputs.pr_sha != '' && inputs.pr_sha || github.sha }}
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
@@ -596,7 +733,7 @@ jobs:
           retention-days: 14
 
   gateway:
-    if: ${{ !inputs.windows_arm64_only }}
+    if: ${{ github.event_name != 'pull_request_target' && !(github.event_name == 'pull_request' && github.event.pull_request.user.login == 'snapetech' && github.event.pull_request.head.repo.full_name == github.repository) && !inputs.windows_arm64_only }}
     env:
       AWS_LC_SYS_USE_SYSTEM: '0'
     runs-on: ${{ github.event_name == 'pull_request' && (fromJSON(format('{{"group":"public-fork-jit","labels":["self-hosted","linux","x64","public-pr-kwing","ng-public-run-{0}","gha-{0}-gateway"]}}', github.run_id))) || (fromJSON(format('{{"group":"ng-shared-main-jit","labels":["self-hosted","linux","x64","ng-shared-main-kwing","ng-main-run-{0}","gha-{0}-gateway"]}}', github.run_id))) }}
@@ -604,6 +741,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ inputs.pr_sha != '' && inputs.pr_sha || github.sha }}
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
       - name: Install verified Linux Zig
@@ -623,7 +761,7 @@ jobs:
           retention-days: 14
 
   android:
-    if: ${{ !inputs.windows_arm64_only }}
+    if: ${{ github.event_name != 'pull_request_target' && !(github.event_name == 'pull_request' && github.event.pull_request.user.login == 'snapetech' && github.event.pull_request.head.repo.full_name == github.repository) && !inputs.windows_arm64_only }}
     env:
       AWS_LC_SYS_USE_SYSTEM: '0'
     runs-on: ${{ github.event_name == 'pull_request' && (fromJSON(format('{{"group":"public-fork-jit","labels":["self-hosted","linux","x64","public-pr-kwing","ng-public-run-{0}","gha-{0}-android"]}}', github.run_id))) || (fromJSON(format('{{"group":"ng-shared-main-jit","labels":["self-hosted","linux","x64","ng-shared-main-kwing","ng-main-run-{0}","gha-{0}-android"]}}', github.run_id))) }}
@@ -631,6 +769,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ inputs.pr_sha != '' && inputs.pr_sha || github.sha }}
           persist-credentials: false
       - uses: actions/setup-python@v5
         with:
@@ -658,6 +797,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.11.1'
+          cache-disabled: ${{ inputs.pr_sha != '' }}
       - name: Test Fire TV remote focus mapping
         working-directory: clients/slint/android
         run: gradle --no-daemon :app:testDebugUnitTest
@@ -720,7 +860,7 @@ jobs:
           retention-days: 14
 
   ios:
-    if: ${{ !inputs.windows_arm64_only }}
+    if: ${{ github.event_name != 'pull_request_target' && !(github.event_name == 'pull_request' && github.event.pull_request.user.login == 'snapetech' && github.event.pull_request.head.repo.full_name == github.repository) && !inputs.windows_arm64_only }}
     env:
       AWS_LC_SYS_USE_SYSTEM: '0'
     runs-on: ${{ github.event_name == 'pull_request' && (fromJSON(format('{{"group":"public-fork-jit","labels":["self-hosted","macOS","ARM64","private-apple","public-pr-kwing","ng-public-run-{0}","gha-{0}-ios"]}}', github.run_id))) || (fromJSON(format('{{"group":"private-apple-builds","labels":["self-hosted","macOS","ARM64","private-apple","ng-shared-main-kwing","ng-main-run-{0}","gha-{0}-ios"]}}', github.run_id))) }}
@@ -728,6 +868,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ inputs.pr_sha != '' && inputs.pr_sha || github.sha }}
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -759,3 +900,78 @@ jobs:
           path: ${{ runner.temp }}/kwing-slint-ios-device/Build/Products/Debug-iphoneos/kwiNG.app
           if-no-files-found: error
           retention-days: 14
+
+  report-owner-pr-check:
+    name: Report trusted owner PR validation
+    needs: [desktop, rpm, webassembly, webos, vega, gateway, android, ios]
+    if: >-
+      !cancelled() && github.event_name == 'workflow_dispatch' &&
+      inputs.action_tag == 'ci' && inputs.pr_number != '' && inputs.pr_sha != '' &&
+      inputs.target_run_id != '' && inputs.pr_author == 'snapetech' &&
+      inputs.pr_repository == github.repository && inputs.runner_pool_tag == 'private' &&
+      github.actor == 'github-actions[bot]' && github.ref == 'refs/heads/main'
+    timeout-minutes: 10
+    runs-on: ${{ fromJSON(format('{{"group":"ng-shared-main-jit","labels":["self-hosted","linux","x64","ng-shared-main-kwing","ng-main-run-{0}","gha-{0}-owner-pr-reporter"]}}', github.run_id)) }}
+    permissions:
+      checks: write
+      contents: none
+    steps:
+      - name: Attach validation result to the PR head
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_SHA: ${{ inputs.pr_sha }}
+          PR_SHA: ${{ inputs.pr_sha }}
+          DESKTOP_RESULT: ${{ needs.desktop.result }}
+          RPM_RESULT: ${{ needs.rpm.result }}
+          WEBASSEMBLY_RESULT: ${{ needs.webassembly.result }}
+          WEBOS_RESULT: ${{ needs.webos.result }}
+          VEGA_RESULT: ${{ needs.vega.result }}
+          GATEWAY_RESULT: ${{ needs.gateway.result }}
+          ANDROID_RESULT: ${{ needs.android.result }}
+          IOS_RESULT: ${{ needs.ios.result }}
+          VALIDATION_RUN_ID: ${{ github.run_id }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import re
+          from urllib.request import Request, urlopen
+
+          sha = os.environ["PR_SHA"]
+          results = [os.environ[name] for name in (
+              "DESKTOP_RESULT", "RPM_RESULT", "WEBASSEMBLY_RESULT", "WEBOS_RESULT",
+              "VEGA_RESULT", "GATEWAY_RESULT", "ANDROID_RESULT", "IOS_RESULT",
+          )]
+          if not re.fullmatch(r"[0-9a-f]{40}", sha):
+              raise SystemExit("invalid pull request head SHA")
+          conclusion = "success" if all(value == "success" for value in results) else (
+              "cancelled" if "cancelled" in results else "failure"
+          )
+          run_id = os.environ["VALIDATION_RUN_ID"]
+          payload = json.dumps({
+              "name": "KwiNG Slint clients owner PR validation",
+              "head_sha": sha,
+              "external_id": run_id,
+              "status": "completed",
+              "conclusion": conclusion,
+              "details_url": f"https://github.com/snapetech-org/kwiNG/actions/runs/{run_id}",
+              "output": {
+                  "title": "KwiNG Slint clients owner PR validation " + conclusion,
+                  "summary": "See the linked main-pinned workflow run for validation details.",
+              },
+          }).encode("utf-8")
+          request = Request(
+              "https://api.github.com/repos/snapetech-org/kwiNG/check-runs",
+              data=payload,
+              headers={
+                  "Accept": "application/vnd.github+json",
+                  "Authorization": f"Bearer {os.environ['GH_TOKEN']}",
+                  "Content-Type": "application/json",
+                  "X-GitHub-Api-Version": "2022-11-28",
+              },
+              method="POST",
+          )
+          with urlopen(request, timeout=20) as response:
+              if response.status not in {201, 202}:
+                  raise SystemExit(f"check creation returned HTTP {response.status}")
+          PY
