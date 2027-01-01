@@ -51,6 +51,7 @@ class TerminalSettings : public TerminalPreferences
     Q_PROPERTY(QStringList clipboardHistory READ clipboardHistory NOTIFY clipboardHistoryChanged)
     Q_PROPERTY(QStringList commandHistory READ commandHistory NOTIFY commandHistoryChanged)
     Q_PROPERTY(QVariantList commandHistoryEntries READ commandHistoryEntries NOTIFY commandHistoryChanged)
+    Q_PROPERTY(QStringList groupInputCommandHistory READ groupInputCommandHistory NOTIFY groupInputCommandHistoryChanged)
 
 public:
     explicit TerminalSettings(QObject *parent = nullptr);
@@ -108,6 +109,9 @@ public:
     Q_INVOKABLE void rememberCommandHistory(const QString &text, const QString &directory = {},
         const QString &sshUser = {}, const QString &sshHost = {}, const QString &remoteDirectory = {});
     Q_INVOKABLE void clearCommandHistory();
+    [[nodiscard]] QStringList groupInputCommandHistory() const { return m_groupInputCommandHistory; }
+    Q_INVOKABLE bool rememberGroupInputCommandHistory(const QString &command);
+    Q_INVOKABLE bool clearGroupInputCommandHistory();
     Q_INVOKABLE bool setPalettePinned(const QString &actionId, bool pinned);
     Q_INVOKABLE bool clearPalettePins();
     Q_INVOKABLE bool applyColorSchemePreview();
@@ -132,6 +136,7 @@ Q_SIGNALS:
     void palettePinsChanged();
     void clipboardHistoryChanged();
     void commandHistoryChanged();
+    void groupInputCommandHistoryChanged();
     void recentColorSchemesChanged();
 
 protected:
@@ -151,6 +156,7 @@ private:
     void readCommandHistoryFromDisk(bool includeMemory = false);
     void writeCommandHistoryToDisk();
     void eraseCommandHistoryFromDisk();
+    void readGroupInputCommandHistoryFromDisk();
     bool writePalettePins(const QStringList &pins);
     [[nodiscard]] bool canResetGroup(const QString &name) const;
     void resetGroupDefaults(const QString &name);
@@ -159,6 +165,7 @@ private:
     QStringList m_palettePins;
     QStringList m_clipboardHistory;
     QList<CommandHistoryRecord> m_commandHistoryEntries;
+    QStringList m_groupInputCommandHistory;
     QStringList m_recentColorSchemes;
     QString m_previewColorScheme;
     KConfigWatcher::Ptr m_watcher{};

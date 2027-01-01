@@ -153,12 +153,13 @@ ApplicationWindow {
   property int inputBroadcastRecipientLimit: 16
   property int currentIndex: 0
   property var groupCommandHistory: []
+  property var durableGroupCommandHistory: []
   property var savedInputRecipientSets: []
   property var inputRecipientFixture: []
   function currentPaneId(){return "a"}
   function tabGroups(){return ["build", "run"]}
-  function addGroupCommandToHistory(command){groupCommandHistory=[command,...groupCommandHistory.filter(item=>item!==command)].slice(0,20);return true}
-  function clearGroupCommandHistory(){groupCommandHistory=[]}
+  function addGroupCommandToHistory(command,persistAcrossRestarts){groupCommandHistory=[command,...groupCommandHistory.filter(item=>item!==command)].slice(0,20);if(persistAcrossRestarts)durableGroupCommandHistory=[command,...durableGroupCommandHistory.filter(item=>item!==command)].slice(0,20);return true}
+  function clearGroupCommandHistory(){groupCommandHistory=[];durableGroupCommandHistory=[];return true}
   function saveInputRecipientSet(name, recipientIds){const existing=savedInputRecipientSets.findIndex(item=>item.name.toLowerCase()===name.trim().toLowerCase());if(existing<0&&savedInputRecipientSets.length>=20)return false;const sets=savedInputRecipientSets.filter(item=>item.name.toLowerCase()!==name.trim().toLowerCase());savedInputRecipientSets=[{name:name.trim(),recipientIds:recipientIds.slice()},...sets];return true}
   function removeInputRecipientSet(name){const sets=savedInputRecipientSets.filter(item=>item.name.toLowerCase()!==name.toLowerCase());if(sets.length===savedInputRecipientSets.length)return false;savedInputRecipientSets=sets;return true}
   function startInputBroadcast(recipients, acknowledgeRemoteRisk){return acknowledgeRemoteRisk}
@@ -462,9 +463,11 @@ review = find("groupSubmitReview")
 review.open()
 wait()
 assert not props(find("rememberGroupCommand"), "checked")
+assert not props(find("rememberGroupCommandAcrossRestarts"), "checked")
 find("groupSubmitConfirmButton").click()
 wait()
 assert props(sample, "groupCommandHistory") == []
+assert props(sample, "durableGroupCommandHistory") == []
 group.setProperty("selectedIds", ["a"])
 find("groupInputText").setProperty("text", "printf 'REMEMBERED_GROUP_COMMAND'")
 review.open()
@@ -473,7 +476,19 @@ find("rememberGroupCommand").click()
 find("groupSubmitConfirmButton").click()
 wait()
 assert props(sample, "groupCommandHistory") == ["printf 'REMEMBERED_GROUP_COMMAND'"]
+assert props(sample, "durableGroupCommandHistory") == []
 review.close()
+group.setProperty("selectedIds", ["a"])
+find("groupInputText").setProperty("text", "printf 'PERSISTED_GROUP_COMMAND'")
+review.open()
+wait()
+assert not props(find("rememberGroupCommand"), "checked")
+assert not props(find("rememberGroupCommandAcrossRestarts"), "checked")
+find("rememberGroupCommandAcrossRestarts").click()
+find("groupSubmitConfirmButton").click()
+wait()
+assert props(sample, "groupCommandHistory") == ["printf 'PERSISTED_GROUP_COMMAND'", "printf 'REMEMBERED_GROUP_COMMAND'"]
+assert props(sample, "durableGroupCommandHistory") == ["printf 'PERSISTED_GROUP_COMMAND'"]
 group.setProperty("selectedIds", [])
 find("groupInputText").setProperty("text", "")
 assert props(find("groupCommandHistory"), "visible")

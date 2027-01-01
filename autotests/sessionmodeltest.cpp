@@ -3748,8 +3748,10 @@ void TabModelTest::groupInputSubmit()
 void TabModelTest::groupCommandHistory()
 {
     TerminalSettings settings;
+    QVERIFY(settings.clearGroupInputCommandHistory());
     TerminalPresets presets{&settings};
     TabModel model{&settings, &presets};
+    TabModel otherWindow{&settings, &presets};
     QCOMPARE(model.groupCommandHistory(), QStringList{});
     QVERIFY(!model.addGroupCommandToHistory(QString{}));
     QVERIFY(!model.addGroupCommandToHistory(QStringLiteral("bad\ncommand")));
@@ -3764,8 +3766,17 @@ void TabModelTest::groupCommandHistory()
     QVERIFY(model.addGroupCommandToHistory(QStringLiteral("printf 'GROUP_HISTORY_10'")));
     QCOMPARE(model.groupCommandHistory().size(), TabModel::GroupCommandHistoryLimit);
     QVERIFY(model.groupCommandHistory().first().contains(QStringLiteral("GROUP_HISTORY_10")));
-    model.clearGroupCommandHistory();
+    QVERIFY(settings.groupInputCommandHistory().isEmpty());
+    QVERIFY(otherWindow.groupCommandHistory().isEmpty());
+
+    const QString durableCommand{QStringLiteral("printf 'PERSISTED_GROUP_HISTORY'")};
+    QVERIFY(model.addGroupCommandToHistory(durableCommand, true));
+    QCOMPARE(settings.groupInputCommandHistory(), QStringList{durableCommand});
+    QCOMPARE(otherWindow.groupCommandHistory(), QStringList{durableCommand});
+
+    QVERIFY(model.clearGroupCommandHistory());
     QVERIFY(model.groupCommandHistory().isEmpty());
+    QVERIFY(otherWindow.groupCommandHistory().isEmpty());
 }
 
 void TabModelTest::savedInputRecipientSets()

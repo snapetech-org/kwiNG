@@ -341,7 +341,12 @@ Controls.Dialog {
                 objectName: "clearGroupCommandHistory"
                 visible: dialog.sessionModel.groupCommandHistory.length > 0
                 text: KI18n.i18nc("@action:button", "Clear Recent")
-                onClicked: dialog.sessionModel.clearGroupCommandHistory()
+                onClicked: {
+                    if (!dialog.sessionModel.clearGroupCommandHistory())
+                        dialog.message = KI18n.i18nc("@info", "Couldn't clear saved group commands on this device.");
+                    else
+                        dialog.message = "";
+                }
             }
         }
         Controls.Label {
@@ -391,7 +396,10 @@ Controls.Dialog {
         anchors.centerIn: parent
         width: Math.min(parent.width - Kirigami.Units.largeSpacing * 2, Kirigami.Units.gridUnit * 36)
         title: KI18n.i18nc("@title:window", "Review Command Submission")
-        onOpened: rememberGroupCommand.checked = false
+        onOpened: {
+            rememberGroupCommand.checked = false;
+            rememberGroupCommandAcrossRestarts.checked = false;
+        }
 
         contentItem: ColumnLayout {
             spacing: Kirigami.Units.smallSpacing
@@ -435,6 +443,18 @@ Controls.Dialog {
                 text: KI18n.i18nc("@option:check", "Remember this command in this window until it exits")
                 Accessible.description: KI18n.i18nc("@info", "Off by default. This stores only confirmed group submissions in memory for this window. Clear Recent removes them.")
             }
+            Controls.CheckBox {
+                id: rememberGroupCommandAcrossRestarts
+                objectName: "rememberGroupCommandAcrossRestarts"
+                Layout.fillWidth: true
+                text: KI18n.i18nc("@option:check", "Keep this command on this device after restart")
+                Accessible.description: KI18n.i18nc("@info", "Off by default. Saves the exact command locally in a separate history of up to 20 entries. Command text may contain secrets. Clear Recent removes saved entries.")
+            }
+            Controls.Label {
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                text: KI18n.i18nc("@info", "Saved command text stays on this device. Leave this off for commands containing secrets.")
+            }
         }
 
         footer: RowLayout {
@@ -465,8 +485,11 @@ Controls.Dialog {
                         dialog.message = KI18n.i18nc("@info", "Command submitted to %1 pane(s); %2 rejected.")
                             .arg(result.accepted).arg(result.failed);
                     }
-                    if (rememberGroupCommand.checked && result.accepted > 0)
-                        dialog.sessionModel.addGroupCommandToHistory(command);
+                    if ((rememberGroupCommand.checked || rememberGroupCommandAcrossRestarts.checked) && result.accepted > 0) {
+                        const stored = dialog.sessionModel.addGroupCommandToHistory(command, rememberGroupCommandAcrossRestarts.checked);
+                        if (!stored && rememberGroupCommandAcrossRestarts.checked)
+                            dialog.message = KI18n.i18nc("@info", "The command was submitted, but couldn't be saved on this device.");
+                    }
                     if (result.error.length === 0 || result.accepted > 0 || result.partial > 0)
                         inputField.clear();
                     submitReview.close();

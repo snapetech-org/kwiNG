@@ -43,6 +43,7 @@ private Q_SLOTS:
     void quickSelectMatcherPersistsAndValidates();
     void persistentClipboardHistoryIsOptInBoundedAndErased();
     void persistentCommandHistoryIsOptInBoundedAndErased();
+    void groupInputCommandHistoryPersistsOnlyWhenRequested();
     void commandHistoryScopesAndLegacyMigration();
     void sixelScrollsRightPersistsAndTracksDefaults();
 };
@@ -407,6 +408,36 @@ void TerminalSettingsTest::persistentCommandHistoryIsOptInBoundedAndErased()
     QVERIFY(restored.saveChanges());
     TerminalSettings erased;
     QVERIFY(erased.commandHistory().isEmpty());
+}
+
+void TerminalSettingsTest::groupInputCommandHistoryPersistsOnlyWhenRequested()
+{
+    TerminalSettings settings;
+    QVERIFY(settings.groupInputCommandHistory().isEmpty());
+    QVERIFY(!settings.rememberGroupInputCommandHistory(QString{}));
+    QVERIFY(!settings.rememberGroupInputCommandHistory(QStringLiteral("bad\ncommand")));
+    QVERIFY(!settings.rememberGroupInputCommandHistory(QStringLiteral("bad\tcommand")));
+    QVERIFY(!settings.rememberGroupInputCommandHistory(QString(1025, QLatin1Char('x'))));
+
+    for (int index = 0; index < 21; ++index)
+        QVERIFY(settings.rememberGroupInputCommandHistory(QStringLiteral("group-command-%1").arg(index)));
+    QCOMPARE(settings.groupInputCommandHistory().size(), 20);
+    QCOMPARE(settings.groupInputCommandHistory().first(), QStringLiteral("group-command-20"));
+    QCOMPARE(settings.groupInputCommandHistory().last(), QStringLiteral("group-command-1"));
+    QVERIFY(settings.rememberGroupInputCommandHistory(QStringLiteral("group-command-5")));
+    QCOMPARE(settings.groupInputCommandHistory().first(), QStringLiteral("group-command-5"));
+    QCOMPARE(settings.groupInputCommandHistory().size(), 20);
+
+    const KConfig file{QStringLiteral("kwingterminalrc"), KConfig::NoGlobals};
+    QCOMPARE(file.group(QStringLiteral("GroupInputHistory")).readEntry("Entries", QStringList{}), settings.groupInputCommandHistory());
+    QVERIFY(file.group(QStringLiteral("CommandHistory")).readEntry("Entries", QStringList{}).isEmpty());
+
+    TerminalSettings restored;
+    QCOMPARE(restored.groupInputCommandHistory(), settings.groupInputCommandHistory());
+    QVERIFY(restored.clearGroupInputCommandHistory());
+    QVERIFY(restored.groupInputCommandHistory().isEmpty());
+    TerminalSettings cleared;
+    QVERIFY(cleared.groupInputCommandHistory().isEmpty());
 }
 
 void TerminalSettingsTest::commandHistoryScopesAndLegacyMigration()

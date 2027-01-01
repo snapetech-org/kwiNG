@@ -213,9 +213,9 @@ public:
     [[nodiscard]] QString inputBroadcastStatus() const { return m_inputBroadcastStatus; }
     [[nodiscard]] QStringList inputBroadcastRecipientIds() const;
     [[nodiscard]] int inputBroadcastRecipientLimit() const { return MaxInputBroadcastRecipients; }
-    [[nodiscard]] QStringList groupCommandHistory() const { return m_groupCommandHistory; }
-    Q_INVOKABLE bool addGroupCommandToHistory(const QString &command);
-    Q_INVOKABLE void clearGroupCommandHistory();
+    [[nodiscard]] QStringList groupCommandHistory() const;
+    Q_INVOKABLE bool addGroupCommandToHistory(const QString &command, bool persistAcrossRestarts = false);
+    Q_INVOKABLE bool clearGroupCommandHistory();
     [[nodiscard]] QVariantList savedInputRecipientSets() const;
     Q_INVOKABLE bool saveInputRecipientSet(const QString &name, const QStringList &recipientIds);
     Q_INVOKABLE bool removeInputRecipientSet(const QString &name);

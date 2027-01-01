@@ -806,6 +806,7 @@ TabModel::TabModel(TerminalSettings *settings, TerminalPresets *presets, QObject
     , m_containers{new ContainerRegistry(this)}
 {
     connect(m_containers, &ContainerRegistry::containersChanged, this, &TabModel::availableContainersChanged);
+    connect(m_settings, &TerminalSettings::groupInputCommandHistoryChanged, this, &TabModel::groupCommandHistoryChanged);
     connect(this, &TabModel::currentSessionChanged, this, &TabModel::clearVisibleUnreadOutput);
     connect(this, &TabModel::currentSessionChanged, this, [this] {
         if (inputBroadcastActive()) (void)validateInputBroadcast();
@@ -2123,7 +2124,17 @@ bool TabModel::copyDraft(const QString &text) const
     return false;
 }
 
-bool TabModel::addGroupCommandToHistory(const QString &command)
+QStringList TabModel::groupCommandHistory() const
+{
+    QStringList history = m_groupCommandHistory;
+    for (const auto &command : m_settings->groupInputCommandHistory()) {
+        if (history.size() >= GroupCommandHistoryLimit) break;
+        if (!history.contains(command)) history.append(command);
+    }
+    return history;
+}
+
+bool TabModel::addGroupCommandToHistory(const QString &command, bool persistAcrossRestarts)
 {
     if (command.isEmpty() || command.size() > 1024 || !validDraft(command) || command.contains(QLatin1Char('\n'))
         || command.contains(QLatin1Char('\r')) || command.contains(QLatin1Char('\t'))) {
@@ -2137,14 +2148,16 @@ bool TabModel::addGroupCommandToHistory(const QString &command)
         m_groupCommandHistory = std::move(updated);
         Q_EMIT groupCommandHistoryChanged();
     }
-    return true;
+    return !persistAcrossRestarts || m_settings->rememberGroupInputCommandHistory(command);
 }
 
-void TabModel::clearGroupCommandHistory()
+bool TabModel::clearGroupCommandHistory()
 {
-    if (m_groupCommandHistory.isEmpty()) return;
+    const auto before = groupCommandHistory();
+    const bool persistentCleared = m_settings->clearGroupInputCommandHistory();
     m_groupCommandHistory.clear();
-    Q_EMIT groupCommandHistoryChanged();
+    if (groupCommandHistory() != before) Q_EMIT groupCommandHistoryChanged();
+    return persistentCleared;
 }
 
 QVariantList TabModel::savedInputRecipientSets() const

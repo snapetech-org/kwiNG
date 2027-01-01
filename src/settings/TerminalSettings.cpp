@@ -167,6 +167,7 @@ TerminalSettings::TerminalSettings(QObject *parent)
     read();
     readPalettePins();
     readRecentColorSchemes();
+    readGroupInputCommandHistoryFromDisk();
     if (persistClipboardHistory()) {
         readClipboardHistoryFromDisk();
     } else {
@@ -182,6 +183,7 @@ TerminalSettings::TerminalSettings(QObject *parent)
         read();
         readPalettePins();
         readRecentColorSchemes();
+        readGroupInputCommandHistoryFromDisk();
         if (persistCommandHistory()) readCommandHistoryFromDisk();
         Q_EMIT defaultsStateChanged();
     });
@@ -194,6 +196,8 @@ constexpr qsizetype MaxClipboardHistoryEntries = 20;
 constexpr qsizetype MaxClipboardHistoryCharacters = 32768;
 constexpr qsizetype MaxCommandHistoryEntries = 200;
 constexpr qsizetype MaxCommandHistoryCharacters = 4096;
+constexpr qsizetype MaxGroupInputCommandHistoryEntries = 20;
+constexpr qsizetype MaxGroupInputCommandHistoryCharacters = 1024;
 constexpr qsizetype MaxCommandHistoryDirectoryCharacters = 4096;
 constexpr qsizetype MaxCommandHistoryRemoteDirectoryCharacters = 4096;
 constexpr qsizetype MaxCommandHistoryUserCharacters = 256;
@@ -411,6 +415,64 @@ void TerminalSettings::clearCommandHistory()
         Q_EMIT commandHistoryChanged();
     }
     eraseCommandHistoryFromDisk();
+}
+
+void TerminalSettings::readGroupInputCommandHistoryFromDisk()
+{
+    const KConfigGroup group(sharedConfig(), QStringLiteral("GroupInputHistory"));
+    QStringList history;
+    for (const auto &entry : group.readEntry("Entries", QStringList{})) {
+        if (history.size() >= MaxGroupInputCommandHistoryEntries) break;
+        if (entry.isEmpty() || entry.size() > MaxGroupInputCommandHistoryCharacters
+            || entry.contains(QLatin1Char('\n')) || entry.contains(QLatin1Char('\r')) || entry.contains(QLatin1Char('\t'))
+            || history.contains(entry)) {
+            continue;
+        }
+        history.append(entry);
+    }
+    if (history == m_groupInputCommandHistory) return;
+    m_groupInputCommandHistory = std::move(history);
+    Q_EMIT groupInputCommandHistoryChanged();
+}
+
+bool TerminalSettings::rememberGroupInputCommandHistory(const QString &command)
+{
+    if (command.isEmpty() || command.size() > MaxGroupInputCommandHistoryCharacters || command.contains(QLatin1Char('\n'))
+        || command.contains(QLatin1Char('\r')) || command.contains(QLatin1Char('\t'))) {
+        return false;
+    }
+
+    readGroupInputCommandHistoryFromDisk();
+    KConfigGroup group(sharedConfig(), QStringLiteral("GroupInputHistory"));
+    if (group.isEntryImmutable(QStringLiteral("Entries"))) return false;
+
+    QStringList history = m_groupInputCommandHistory;
+    history.removeAll(command);
+    history.prepend(command);
+    while (history.size() > MaxGroupInputCommandHistoryEntries) history.removeLast();
+    group.writeEntry("Entries", history, KConfig::Persistent | KConfig::Notify);
+    if (!syncConfig(*sharedConfig())) return false;
+
+    if (history != m_groupInputCommandHistory) {
+        m_groupInputCommandHistory = std::move(history);
+        Q_EMIT groupInputCommandHistoryChanged();
+    }
+    return true;
+}
+
+bool TerminalSettings::clearGroupInputCommandHistory()
+{
+    KConfigGroup group(sharedConfig(), QStringLiteral("GroupInputHistory"));
+    if (group.isEntryImmutable(QStringLiteral("Entries"))) return false;
+    if (group.hasKey(QStringLiteral("Entries"))) {
+        group.deleteEntry(QStringLiteral("Entries"));
+        if (!syncConfig(*sharedConfig())) return false;
+    }
+    if (!m_groupInputCommandHistory.isEmpty()) {
+        m_groupInputCommandHistory.clear();
+        Q_EMIT groupInputCommandHistoryChanged();
+    }
+    return true;
 }
 
 bool TerminalSettings::rememberColorScheme(const QString &id)
