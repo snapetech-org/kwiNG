@@ -126,11 +126,13 @@ bool ManagedTunnels::start(const QString &type, const QString &destination, int 
     return startWithReconnect(type,destination,listenPort,target,targetPort,reverseAccepted,false);
 }
 bool ManagedTunnels::startWithReconnect(const QString &type,const QString &destination,int listenPort,
-    const QString &target,int targetPort,bool reverseAccepted,bool reconnect,const QString &user,int sshPort,const QString &jumpHost)
+    const QString &target,int targetPort,bool reverseAccepted,bool reconnect,const QString &user,int sshPort,const QString &jumpHost,
+    const QString &identityFile)
 {
     const auto args = forwardArguments(type, listenPort, target, targetPort);
-    if (args.isEmpty() || !WorkflowStore::validSshProfile(destination, user, sshPort, jumpHost))
-        return reject(i18n("Check the destination, target and port numbers."));
+    if (args.isEmpty() || !WorkflowStore::validSshProfile(destination, user, sshPort, jumpHost)
+        || (!identityFile.isEmpty() && WorkflowStore::canonicalSshIdentityFilePath(identityFile).isEmpty()))
+        return reject(i18n("Check the destination, target, ports and saved identity file."));
     if (type == QLatin1String("reverse") && !reverseAccepted) return reject(i18n("Review reverse-forward exposure first."));
     if (activeCount() >= MaxTunnels || m_entries.size() >= MaxEntries) return reject(i18n("Stop or remove existing tunnels first."));
     for (auto *entry : m_entries) {
@@ -214,7 +216,7 @@ bool ManagedTunnels::startWithReconnect(const QString &type,const QString &desti
         QStringLiteral("-o"), QStringLiteral("Tunnel=no"), QStringLiteral("-o"), QStringLiteral("UpdateHostKeys=no"),
         QStringLiteral("-o"), QStringLiteral("ConnectTimeout=15"), QStringLiteral("-o"), QStringLiteral("ServerAliveInterval=15"),
         QStringLiteral("-o"), QStringLiteral("ServerAliveCountMax=3")};
-    entry->masterArguments.append(WorkflowStore::sshProfileArguments(destination, user, sshPort, jumpHost));
+    entry->masterArguments.append(WorkflowStore::sshProfileArguments(destination, user, sshPort, jumpHost, {}, identityFile));
     entry->masterArguments.append(destination);
     startMaster(entry);
     return true;

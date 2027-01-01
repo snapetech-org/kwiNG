@@ -4,6 +4,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import QtQuick.Dialogs as Dialogs
 import QtQuick.Controls as Controls
 import QtQuick.Layouts
 import org.kde.ki18n
@@ -26,7 +27,8 @@ Controls.Dialog {
     readonly property var resolvedSettings: {
         dialog.settingsRevision;
         return sessionModel.resolveSshSettings(groupPathField.text.trim(), hostUserOverride.text.trim(),
-            hostPortOverride.value, hostJumpOverride.text.trim(), destination.text.trim(), hostEnvironmentOverride.text);
+            hostPortOverride.value, hostJumpOverride.text.trim(), destination.text.trim(), hostEnvironmentOverride.text,
+            hostIdentityFile.text.trim(), hostUseDefaultIdentity.checked);
     }
 
     objectName: "sshConnections"
@@ -46,6 +48,8 @@ Controls.Dialog {
         groupUser.clear();
         groupPort.value = 0;
         groupJumpHost.clear();
+        groupIdentityFile.clear();
+        groupUseDefaultIdentity.checked = false;
         groupEnvironmentRules.clear();
         savedBox.currentIndex = -1;
         aliasesBox.model = sessionModel.sshAliases();
@@ -61,6 +65,8 @@ Controls.Dialog {
         groupUser.text = settings.user ?? "";
         groupPort.value = settings.port ?? 0;
         groupJumpHost.text = settings.jumpHost ?? "";
+        groupIdentityFile.text = settings.identityFile ?? "";
+        groupUseDefaultIdentity.checked = settings.useDefaultIdentity ?? false;
         groupEnvironmentRules.text = settings.environmentRules ?? "";
     }
 
@@ -71,6 +77,8 @@ Controls.Dialog {
         hostPortOverride.value = 0;
         hostJumpOverride.clear();
         hostEnvironmentOverride.clear();
+        hostIdentityFile.clear();
+        hostUseDefaultIdentity.checked = false;
         applyGroupSettings(path);
     }
 
@@ -79,6 +87,8 @@ Controls.Dialog {
         if (resolvedSettings.user) parts.push(KI18n.i18nc("@info", "user %1 from %2", resolvedSettings.user, resolvedSettings.userSource));
         if (resolvedSettings.port > 0) parts.push(KI18n.i18nc("@info", "port %1 from %2", resolvedSettings.port, resolvedSettings.portSource));
         if (resolvedSettings.jumpHost) parts.push(KI18n.i18nc("@info", "jump chain %1 from %2", resolvedSettings.jumpHost, resolvedSettings.jumpHostSource));
+        if (resolvedSettings.identityFile) parts.push(KI18n.i18nc("@info", "identity file %1 from %2", resolvedSettings.identityFile, resolvedSettings.identityFileSource));
+        else if (resolvedSettings.identityFileSource) parts.push(KI18n.i18nc("@info", "OpenSSH default identity from %1", resolvedSettings.identityFileSource));
         (resolvedSettings.environment ?? []).forEach(assignment => {
             const equals = assignment.indexOf("=");
             if (equals > 0) {
@@ -92,6 +102,35 @@ Controls.Dialog {
             : KI18n.i18nc("@info", "No saved connection overrides. SSH options and host-key checks use OpenSSH.");
     }
 
+    function browseIdentityFile(groupTarget: bool): void {
+        identityFileDialog.groupTarget = groupTarget;
+        identityFileDialog.open();
+    }
+
+    function validIdentityField(path: string, reset: bool): bool {
+        return !(reset && path.length > 0) && (path.length === 0 || sessionModel.canonicalSshIdentityFilePath(path) === path);
+    }
+
+    Dialogs.FileDialog {
+        id: identityFileDialog
+        property bool groupTarget: false
+        title: KI18n.i18nc("@title:window", "Choose SSH identity file")
+        fileMode: Dialogs.FileDialog.OpenFile
+        nameFilters: [KI18n.i18nc("@option:filter", "SSH identity files (*)"), KI18n.i18nc("@option:filter", "All files (*)")]
+        onAccepted: {
+            const path = dialog.sessionModel.canonicalSshIdentityFilePath(selectedFile.toLocalFile());
+            if (!path) {
+                dialog.message = KI18n.i18nc("@info", "Choose a readable, regular local identity file without a symbolic link.");
+            } else if (groupTarget) {
+                groupIdentityFile.text = path;
+                groupUseDefaultIdentity.checked = false;
+            } else {
+                hostIdentityFile.text = path;
+                hostUseDefaultIdentity.checked = false;
+            }
+        }
+    }
+
     onAboutToShow: {
         refresh();
         nameField.clear();
@@ -103,6 +142,8 @@ Controls.Dialog {
         hostPortOverride.value = 0;
         hostJumpOverride.clear();
         hostEnvironmentOverride.clear();
+        hostIdentityFile.clear();
+        hostUseDefaultIdentity.checked = false;
         message = "";
         deleting = false;
         modeBox.currentIndex = 0;
@@ -113,6 +154,7 @@ Controls.Dialog {
     }
     onOpened: destination.forceActiveFocus()
     onClosed: {
+        identityFileDialog.close();
         nameField.clear();
         destination.clear();
         groupPathField.clear();
@@ -122,6 +164,14 @@ Controls.Dialog {
         hostPortOverride.value = 0;
         hostJumpOverride.clear();
         hostEnvironmentOverride.clear();
+        hostIdentityFile.clear();
+        hostUseDefaultIdentity.checked = false;
+        groupUser.clear();
+        groupPort.value = 0;
+        groupJumpHost.clear();
+        groupEnvironmentRules.clear();
+        groupIdentityFile.clear();
+        groupUseDefaultIdentity.checked = false;
         records = [];
         aliasesBox.model = [];
         deleting = false;
@@ -136,7 +186,7 @@ Controls.Dialog {
 
         Controls.Label {
             Layout.fillWidth: true
-            text: KI18n.i18nc("@info", "Open a new tab with the system's SSH client. Group and host profiles can set a login user, port, jump-host chain and remote environment variables. Environment values are portable, non-secret host metadata; the server must allow each variable through AcceptEnv. No password or key material is stored here.")
+            text: KI18n.i18nc("@info", "Open a new tab with the system's SSH client. Group and host profiles can set a login user, port, jump-host chain, preferred local identity file and remote environment variables. The identity path is a local file reference; key bytes and passwords are never stored here. Environment values are portable, non-secret host metadata; the server must allow each variable through AcceptEnv.")
             wrapMode: Text.WordWrap
         }
 
@@ -169,9 +219,11 @@ Controls.Dialog {
         }
         Kirigami.InlineMessage {
             Layout.fillWidth: true
-            visible: dialog.tunnel && (dialog.resolvedSettings.environment?.length ?? 0) > 0
+            visible: dialog.tunnel && ((dialog.resolvedSettings.environment?.length ?? 0) > 0 || !!dialog.resolvedSettings.identityFile)
             type: Kirigami.MessageType.Information
-            text: KI18n.i18nc("@info", "SSH forwarding opens no remote session, so the saved environment profile is not sent by this tunnel.")
+            text: (dialog.resolvedSettings.environment?.length ?? 0) > 0
+                ? KI18n.i18nc("@info", "SSH forwarding opens no remote session, so the saved environment profile is not sent by this tunnel. The selected SSH identity still applies.")
+                : KI18n.i18nc("@info", "The selected SSH identity applies to this forwarding tunnel.")
         }
 
         RowLayout {
@@ -212,6 +264,8 @@ Controls.Dialog {
                     hostPortOverride.value = record.portOverride ?? 0;
                     hostJumpOverride.text = record.jumpHostOverride ?? "";
                     hostEnvironmentOverride.text = record.environmentOverride ?? "";
+                    hostIdentityFile.text = record.identityFileOverride ?? "";
+                    hostUseDefaultIdentity.checked = record.useDefaultIdentity ?? false;
                     const groupIndex = groupFilter.model.findIndex(option => option.value === (record.groupPath ?? ""));
                     if (groupIndex >= 0) {
                         dialog.selectedGroupPath = record.groupPath ?? "";
@@ -254,7 +308,7 @@ Controls.Dialog {
                 Controls.Label {
                     Layout.fillWidth: true
                     wrapMode: Text.WordWrap
-                    text: KI18n.i18nc("@info", "Child groups inherit parent values. Blank user or jump-chain fields and port 0 leave that value inherited. Enter comma-separated hops in route order. Environment rules use NAME=value; -NAME removes a parent value.")
+                    text: KI18n.i18nc("@info", "Child groups inherit parent values. Blank user, jump-chain and identity fields and port 0 leave that value inherited. A reset uses OpenSSH's default identities. Enter comma-separated hops in route order. Environment rules use NAME=value; -NAME removes a parent value.")
                 }
                 RowLayout {
                     Layout.fillWidth: true
@@ -281,6 +335,26 @@ Controls.Dialog {
                         Accessible.name: KI18n.i18nc("@info:accessibility", "Group default SSH jump-host chain")
                     }
                 }
+                RowLayout {
+                    Layout.fillWidth: true
+                    Controls.TextField {
+                        id: groupIdentityFile
+                        Layout.fillWidth: true
+                        maximumLength: 4096
+                        placeholderText: KI18n.i18nc("@info:placeholder", "Inherited SSH identity file")
+                        Accessible.name: KI18n.i18nc("@info:accessibility", "Group SSH identity file; blank inherits the parent group")
+                    }
+                    Controls.Button {
+                        text: KI18n.i18nc("@action:button", "Browse…")
+                        onClicked: dialog.browseIdentityFile(true)
+                    }
+                }
+                Controls.CheckBox {
+                    id: groupUseDefaultIdentity
+                    Layout.fillWidth: true
+                    text: KI18n.i18nc("@option:check", "Reset inherited identity to OpenSSH defaults")
+                    Accessible.name: text
+                }
                 Controls.TextArea {
                     id: groupEnvironmentRules
                     Layout.fillWidth: true
@@ -296,16 +370,26 @@ Controls.Dialog {
                     wrapMode: Text.WordWrap
                     text: KI18n.i18nc("@info", "Use up to 16 unique NAME=value or -NAME rules. Values are limited to 1024 UTF-8 bytes and cannot contain control characters.")
                 }
+                Controls.Label {
+                    Layout.fillWidth: true
+                    visible: !dialog.validIdentityField(groupIdentityFile.text.trim(), groupUseDefaultIdentity.checked)
+                    color: Kirigami.Theme.negativeTextColor
+                    wrapMode: Text.WordWrap
+                    text: KI18n.i18nc("@info", "Choose a readable, regular local identity file without a symbolic link, or clear the path before resetting to OpenSSH defaults.")
+                }
                 Controls.Button {
                     Layout.alignment: Qt.AlignRight
                     text: KI18n.i18nc("@action:button", "Save Group Defaults")
                     enabled: dialog.selectedGroupPath.length > 0
+                        && dialog.sessionModel.validSshEnvironmentRules(groupEnvironmentRules.text)
+                        && dialog.validIdentityField(groupIdentityFile.text.trim(), groupUseDefaultIdentity.checked)
                     onClicked: {
                         const ok = dialog.sessionModel.saveSshGroupSettings(dialog.selectedGroupPath,
-                            groupUser.text.trim(), groupPort.value, groupJumpHost.text.trim(), groupEnvironmentRules.text);
+                            groupUser.text.trim(), groupPort.value, groupJumpHost.text.trim(), groupEnvironmentRules.text,
+                            groupIdentityFile.text.trim(), groupUseDefaultIdentity.checked);
                         dialog.settingsRevision++;
                         dialog.message = ok ? KI18n.i18nc("@info", "Group defaults saved for %1.", dialog.selectedGroupPath)
-                            : KI18n.i18nc("@info", "Could not save. Check the SSH user, port, jump-host chain and environment rules.");
+                            : KI18n.i18nc("@info", "Could not save. Check the SSH user, port, jump-host chain, environment rules and local identity file.");
                     }
                 }
             }
@@ -314,6 +398,12 @@ Controls.Dialog {
             Layout.fillWidth: true
             wrapMode: Text.WordWrap
             text: KI18n.i18nc("@info", "Discovered names are a static index, not verified routes. Conditional configuration, dynamic tokens and Match commands are evaluated only by SSH when you connect.")
+        }
+
+        Controls.Label {
+            Layout.fillWidth: true
+            wrapMode: Text.WordWrap
+            text: KI18n.i18nc("@info", "The selected IdentityFile is preferred and unrelated agent keys are suppressed. OpenSSH may still try additional IdentityFile entries from your SSH configuration.")
         }
 
         Controls.Label {
@@ -390,7 +480,7 @@ Controls.Dialog {
                 Controls.Label {
                     Layout.fillWidth: true
                     wrapMode: Text.WordWrap
-                    text: KI18n.i18nc("@info", "Host overrides take precedence over group defaults. A user written in user@destination takes precedence over the saved user fields. Environment rules use NAME=value; -NAME removes an inherited value.")
+                    text: KI18n.i18nc("@info", "Host overrides take precedence over group defaults. A user written in user@destination takes precedence over saved user fields. An identity path overrides the group, or can reset to OpenSSH defaults. Environment rules use NAME=value; -NAME removes an inherited value.")
                 }
                 RowLayout {
                     Layout.fillWidth: true
@@ -425,12 +515,39 @@ Controls.Dialog {
                     wrapMode: TextEdit.Wrap
                     Accessible.name: KI18n.i18nc("@info:accessibility", "Host-specific SSH environment overrides")
                 }
+                RowLayout {
+                    Layout.fillWidth: true
+                    Controls.TextField {
+                        id: hostIdentityFile
+                        Layout.fillWidth: true
+                        maximumLength: 4096
+                        placeholderText: KI18n.i18nc("@info:placeholder", "Identity file override; blank inherits group")
+                        Accessible.name: KI18n.i18nc("@info:accessibility", "Host-specific SSH identity file override")
+                    }
+                    Controls.Button {
+                        text: KI18n.i18nc("@action:button", "Browse…")
+                        onClicked: dialog.browseIdentityFile(false)
+                    }
+                }
+                Controls.CheckBox {
+                    id: hostUseDefaultIdentity
+                    Layout.fillWidth: true
+                    text: KI18n.i18nc("@option:check", "Use OpenSSH default identity for this host")
+                    Accessible.name: text
+                }
                 Controls.Label {
                     Layout.fillWidth: true
                     visible: !dialog.sessionModel.validSshEnvironmentRules(hostEnvironmentOverride.text)
                     color: Kirigami.Theme.negativeTextColor
                     wrapMode: Text.WordWrap
                     text: KI18n.i18nc("@info", "Use up to 16 unique NAME=value or -NAME rules. Values are limited to 1024 UTF-8 bytes and cannot contain control characters.")
+                }
+                Controls.Label {
+                    Layout.fillWidth: true
+                    visible: !dialog.validIdentityField(hostIdentityFile.text.trim(), hostUseDefaultIdentity.checked)
+                    color: Kirigami.Theme.negativeTextColor
+                    wrapMode: Text.WordWrap
+                    text: KI18n.i18nc("@info", "Choose a readable, regular local identity file without a symbolic link, or clear the path before selecting OpenSSH defaults.")
                 }
             }
         }
@@ -458,11 +575,14 @@ Controls.Dialog {
             Controls.Button {
                 text: dialog.exists(nameField.text.trim()) ? KI18n.i18nc("@action:button", "Replace Saved") : KI18n.i18nc("@action:button", "Save")
                 enabled: nameField.text.trim().length > 0 && destination.text.trim().length > 0
+                    && dialog.sessionModel.validSshEnvironmentRules(hostEnvironmentOverride.text)
+                    && dialog.validIdentityField(hostIdentityFile.text.trim(), hostUseDefaultIdentity.checked)
                 onClicked: {
                     const tags = tagField.text.split(",").map(tag => tag.trim()).filter(tag => tag.length > 0);
                     const ok = dialog.sessionModel.saveSshHost(nameField.text.trim(), destination.text.trim(), groupPathField.text.trim(), tags,
-                        hostUserOverride.text.trim(), hostPortOverride.value, hostJumpOverride.text.trim(), hostEnvironmentOverride.text);
-                    dialog.message = ok ? KI18n.i18nc("@info", "Connection saved.") : KI18n.i18nc("@info", "Could not save. Check the destination, nested group path, tags and connection overrides.");
+                        hostUserOverride.text.trim(), hostPortOverride.value, hostJumpOverride.text.trim(), hostEnvironmentOverride.text,
+                        hostIdentityFile.text.trim(), hostUseDefaultIdentity.checked);
+                    dialog.message = ok ? KI18n.i18nc("@info", "Connection saved.") : KI18n.i18nc("@info", "Could not save. Check the destination, nested group path, tags, connection overrides and local identity file.");
                     if (ok)
                         dialog.refresh();
                 }
@@ -517,14 +637,16 @@ Controls.Dialog {
             Controls.DialogButtonBox.buttonRole: Controls.DialogButtonBox.ActionRole
             enabled: dialog.providerAvailable && destination.text.trim().length > 0
                 && dialog.sessionModel.validSshEnvironmentRules(hostEnvironmentOverride.text)
+                && dialog.validIdentityField(hostIdentityFile.text.trim(), hostUseDefaultIdentity.checked)
+                && dialog.validIdentityField(dialog.resolvedSettings.identityFile ?? "", false)
             onClicked: {
                 const settings = dialog.resolvedSettings;
                 const started = dialog.mode === "ssh" && reconnectShell.checked
                     ? dialog.sessionModel.connectSshWithReconnectProfile(destination.text.trim(), settings.user ?? "", settings.port ?? 0,
-                        settings.jumpHost ?? "", settings.environment ?? [])
+                        settings.jumpHost ?? "", settings.environment ?? [], settings.identityFile ?? "")
                     : dialog.sessionModel.connectRemoteWithSshProfile(dialog.mode, destination.text.trim(), localPort.value,
                         targetHost.text.trim(), targetPort.value, settings.user ?? "", settings.port ?? 0, settings.jumpHost ?? "",
-                        settings.environment ?? []);
+                        settings.environment ?? [], settings.identityFile ?? "");
                 if (started) {
                     dialog.close();
                 } else {

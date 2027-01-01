@@ -23,6 +23,8 @@ Controls.Dialog {
         if (selectedConnection.connectionUser) parts.push(KI18n.i18nc("@info", "user %1 from %2", selectedConnection.connectionUser, selectedConnection.connectionUserSource));
         if ((selectedConnection.connectionPort ?? 0) > 0) parts.push(KI18n.i18nc("@info", "SSH port %1 from %2", selectedConnection.connectionPort, selectedConnection.connectionPortSource));
         if (selectedConnection.connectionJumpHost) parts.push(KI18n.i18nc("@info", "jump chain %1 from %2", selectedConnection.connectionJumpHost, selectedConnection.connectionJumpHostSource));
+        if (selectedConnection.connectionIdentityFile) parts.push(KI18n.i18nc("@info", "identity file %1 from %2", selectedConnection.connectionIdentityFile, selectedConnection.connectionIdentityFileSource));
+        else if (selectedConnection.connectionIdentityFileSource) parts.push(KI18n.i18nc("@info", "OpenSSH default identity from %1", selectedConnection.connectionIdentityFileSource));
         return parts.join(" · ");
     }
     modal: true
@@ -144,9 +146,11 @@ Controls.Dialog {
             }
             Kirigami.InlineMessage {
                 Layout.fillWidth: true
-                visible: (dialog.selectedConnection?.connectionEnvironment?.length ?? 0) > 0
+                visible: (dialog.selectedConnection?.connectionEnvironment?.length ?? 0) > 0 || !!dialog.selectedConnection?.connectionIdentityFile
                 type: Kirigami.MessageType.Information
-                text: KI18n.i18nc("@info", "The saved environment profile is not sent by managed forwarding because SSH opens no remote session for a tunnel.")
+                text: (dialog.selectedConnection?.connectionEnvironment?.length ?? 0) > 0
+                    ? KI18n.i18nc("@info", "The saved environment profile is not sent by managed forwarding because SSH opens no remote session for a tunnel. The selected identity still applies.")
+                    : KI18n.i18nc("@info", "The selected SSH identity applies to this managed tunnel.")
             }
             Controls.Label {
                 Layout.fillWidth: true
@@ -180,7 +184,7 @@ Controls.Dialog {
                         const route = dialog.selectedConnection ?? {};
                         if (dialog.manager.startWithReconnect(dialog.type, destination.text.trim(), port.value, target.text.trim(), targetPort.value,
                             reverseConsent.checked, reconnect.checked, route.connectionUser ?? "", route.connectionPort ?? 0,
-                            route.connectionJumpHost ?? "")) {
+                            route.connectionJumpHost ?? "", route.connectionIdentityFile ?? "")) {
                             reverseConsent.checked = false;
                         }
                     }

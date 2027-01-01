@@ -505,6 +505,12 @@ Controls.Dialog {
             type: Kirigami.MessageType.Warning
             text: KI18n.i18nc("@info", "This saved host sends SSH environment variables through OpenSSH. The KDE SFTP browser uses libssh and cannot apply these SetEnv values; use the interactive SFTP console to send them.")
         }
+        Kirigami.InlineMessage {
+            Layout.fillWidth: true
+            visible: !dialog.connected && !!dialog.selectedConnection?.connectionIdentityFile
+            type: Kirigami.MessageType.Warning
+            text: KI18n.i18nc("@info", "This saved host prefers identity file %1. The KDE SFTP browser uses libssh and cannot apply the OpenSSH identity-file selection; use the interactive SFTP console to use this key.", dialog.selectedConnection?.connectionIdentityFile ?? "")
+        }
         RowLayout {
             Layout.fillWidth: true
             Controls.Label {

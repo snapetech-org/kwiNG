@@ -27,7 +27,8 @@ public:
     [[nodiscard]] QString message() const { return m_message; }
     [[nodiscard]] static QVariantMap parse(const QByteArray &bytes, bool includeProcesses);
     Q_INVOKABLE bool query(const QString &destination, bool includeProcesses, const QString &user = {}, int port = 0,
-                           const QString &jumpHost = {}, const QStringList &environment = {});
+                           const QString &jumpHost = {}, const QStringList &environment = {},
+                           const QString &identityFile = {});
     Q_INVOKABLE void cancel();
     Q_INVOKABLE void clear();
 Q_SIGNALS:

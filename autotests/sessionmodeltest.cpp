@@ -700,15 +700,27 @@ void TabModelTest::workflowImportReview()
     const auto rootGroup = QStringLiteral("Production-") + id;
     const auto childGroup = rootGroup + QStringLiteral("/Database");
     const auto hostUrl = QUrl::fromLocalFile(dir.filePath(QStringLiteral("hosts.json")));
+    QFile rootIdentityFile(dir.filePath(QStringLiteral("root_identity")));
+    QVERIFY(rootIdentityFile.open(QIODevice::WriteOnly));
+    QVERIFY(rootIdentityFile.write("fixture root identity") > 0);
+    rootIdentityFile.close();
+    QFile hostIdentityFile(dir.filePath(QStringLiteral("host_identity")));
+    QVERIFY(hostIdentityFile.open(QIODevice::WriteOnly));
+    QVERIFY(hostIdentityFile.write("fixture host identity") > 0);
+    hostIdentityFile.close();
+    const auto rootIdentity = QFileInfo(rootIdentityFile.fileName()).canonicalFilePath();
+    const auto hostIdentity = QFileInfo(hostIdentityFile.fileName()).canonicalFilePath();
+    QCOMPARE(canonicalSshIdentityFilePath(rootIdentityFile.fileName()), rootIdentity);
+    QVERIFY(canonicalSshIdentityFilePath(dir.filePath(QStringLiteral("missing_identity"))).isEmpty());
     QVERIFY(!saveSshHost(hostName, QStringLiteral("ops@db.example"), rootGroup + QStringLiteral("//Database"), {}));
     QVERIFY(!saveSshHost(hostName, QStringLiteral("ops@db.example"), childGroup,
         {QStringLiteral("critical"), QStringLiteral("CRITICAL")}));
     QVERIFY(saveSshGroupSettings(rootGroup, QStringLiteral("teamuser"), 2222, QStringLiteral("bastion.example"),
-        QStringLiteral("LANG=en_US.UTF-8\nAPP_ENV=production\nREMOVE_ME=parent")));
+        QStringLiteral("LANG=en_US.UTF-8\nAPP_ENV=production\nREMOVE_ME=parent"), rootIdentity));
     QVERIFY(saveSshGroupSettings(childGroup, {}, 2200, {}, QStringLiteral("APP_ENV=staging\n-REMOVE_ME")));
     QVERIFY(saveSshHost(hostName, QStringLiteral("ops@db.example"), childGroup,
         {QStringLiteral("critical"), QStringLiteral("on-call")}, QStringLiteral("dbadmin"), 2201, {},
-        QStringLiteral("APP_ENV=host\nDB_ROLE=primary")));
+        QStringLiteral("APP_ENV=host\nDB_ROLE=primary"), hostIdentity));
     const auto hostEntry = [&hostName] {
         for (const auto &candidate : entries(Kind::Hosts)) {
             const auto value = candidate.toMap();
@@ -726,6 +738,8 @@ void TabModelTest::workflowImportReview()
     QCOMPARE(host.value(QStringLiteral("connectionPortSource")).toString(), QStringLiteral("host override"));
     QCOMPARE(host.value(QStringLiteral("connectionJumpHost")).toString(), QStringLiteral("bastion.example"));
     QCOMPARE(host.value(QStringLiteral("connectionJumpHostSource")).toString(), rootGroup);
+    QCOMPARE(host.value(QStringLiteral("connectionIdentityFile")).toString(), hostIdentity);
+    QCOMPARE(host.value(QStringLiteral("connectionIdentityFileSource")).toString(), QStringLiteral("host override"));
     QCOMPARE(host.value(QStringLiteral("connectionEnvironment")).toStringList(),
         QStringList({QStringLiteral("APP_ENV=host"), QStringLiteral("DB_ROLE=primary"), QStringLiteral("LANG=en_US.UTF-8")}));
     const auto hostEnvironmentSources = host.value(QStringLiteral("connectionEnvironmentSources")).toMap();
@@ -738,6 +752,11 @@ void TabModelTest::workflowImportReview()
     QCOMPARE(inherited.value(QStringLiteral("port")).toInt(), 2200);
     QCOMPARE(inherited.value(QStringLiteral("portSource")).toString(), childGroup);
     QCOMPARE(inherited.value(QStringLiteral("jumpHost")).toString(), QStringLiteral("bastion.example"));
+    QCOMPARE(inherited.value(QStringLiteral("identityFile")).toString(), rootIdentity);
+    QCOMPARE(inherited.value(QStringLiteral("identityFileSource")).toString(), rootGroup);
+    const auto resetIdentity = resolveSshSettings(childGroup, {}, 0, {}, QStringLiteral("db.example"), {}, {}, true);
+    QVERIFY(resetIdentity.value(QStringLiteral("identityFile")).toString().isEmpty());
+    QCOMPARE(resetIdentity.value(QStringLiteral("identityFileSource")).toString(), QStringLiteral("host override"));
     QCOMPARE(inherited.value(QStringLiteral("environment")).toStringList(),
         QStringList({QStringLiteral("APP_ENV=staging"), QStringLiteral("LANG=en_US.UTF-8")}));
     QCOMPARE(inherited.value(QStringLiteral("environmentSources")).toMap().value(QStringLiteral("APP_ENV")).toString(), childGroup);
@@ -747,6 +766,9 @@ void TabModelTest::workflowImportReview()
     QVERIFY(sshGroupPaths().contains(rootGroup));
     QVERIFY(sshGroupPaths().contains(childGroup));
     QVERIFY(!saveSshGroupSettings(rootGroup, {}, 0, {}, QStringLiteral("BAD KEY=value")));
+    QVERIFY(!saveSshGroupSettings(rootGroup, {}, 0, {}, {}, rootIdentity, true));
+    QVERIFY(!saveSshHost(hostName, QStringLiteral("db.example"), childGroup, {}, {}, 0, {}, {},
+        dir.filePath(QStringLiteral("missing_identity"))));
     QVERIFY(!saveSshHost(hostName, QStringLiteral("db.example"), childGroup, {}, {}, 0, {}, QStringLiteral("BAD KEY=x")));
     const auto groupedHosts = filterSshHosts(rootGroup, QStringLiteral("CRIT on"));
     QVERIFY(std::ranges::any_of(groupedHosts, [&hostName](const QVariant &candidate) {
@@ -775,6 +797,7 @@ void TabModelTest::workflowImportReview()
     QCOMPARE(incomingSettings.value(QStringLiteral("user")).toString(), QStringLiteral("ops"));
     QCOMPARE(incomingSettings.value(QStringLiteral("port")).toInt(), 2201);
     QCOMPARE(incomingSettings.value(QStringLiteral("jumpHost")).toString(), QStringLiteral("bastion.example"));
+    QCOMPARE(incomingSettings.value(QStringLiteral("identityFile")).toString(), hostIdentity);
     QCOMPARE(incomingSettings.value(QStringLiteral("environment")).toStringList(),
         QStringList({QStringLiteral("APP_ENV=host"), QStringLiteral("DB_ROLE=primary"), QStringLiteral("LANG=en_US.UTF-8")}));
     QVERIFY(!importFile(Kind::Hosts, hostUrl, hostReview.value(QStringLiteral("revision")).toString(), {hostName}, false));
@@ -785,6 +808,7 @@ void TabModelTest::workflowImportReview()
     QCOMPARE(host.value(QStringLiteral("connectionUser")).toString(), QStringLiteral("ops"));
     QCOMPARE(host.value(QStringLiteral("connectionPort")).toInt(), 2201);
     QCOMPARE(host.value(QStringLiteral("connectionJumpHost")).toString(), QStringLiteral("bastion.example"));
+    QCOMPARE(host.value(QStringLiteral("connectionIdentityFile")).toString(), hostIdentity);
     QCOMPARE(sshGroupSettings(rootGroup).value(QStringLiteral("user")).toString(), QStringLiteral("teamuser"));
     QCOMPARE(sshGroupSettings(childGroup).value(QStringLiteral("port")).toInt(), 2200);
     QVERIFY(remove(Kind::Hosts, hostName));
@@ -6134,6 +6158,34 @@ void TabModelTest::workflowStoreAndDraftPolicy()
         2222, QStringLiteral("bastion.example"));
     QVERIFY(reconnectProfile.contains(QStringLiteral("-l")));
     QVERIFY(reconnectProfile.contains(QStringLiteral("-J")));
+    QTemporaryDir identityDirectory;
+    QVERIFY(identityDirectory.isValid());
+    QFile identityFile(identityDirectory.filePath(QStringLiteral("local identity")));
+    QVERIFY(identityFile.open(QIODevice::WriteOnly));
+    QVERIFY(identityFile.write("fixture identity material") > 0);
+    identityFile.close();
+    const auto identityPath = QFileInfo(identityFile.fileName()).canonicalFilePath();
+    const auto identityArgs = WorkflowStore::sshProfileArguments(QStringLiteral("db.example"), {}, 0, {}, {}, identityPath);
+    QCOMPARE(identityArgs, (QStringList{QStringLiteral("-i"), identityPath, QStringLiteral("-o"), QStringLiteral("IdentitiesOnly=yes")}));
+    QVERIFY(WorkflowStore::sshProfileArguments(QStringLiteral("db.example"), {}, 0, {}, {},
+        identityDirectory.filePath(QStringLiteral("missing"))).isEmpty());
+    const auto identitySsh = WorkflowStore::remoteCommand(QStringLiteral("ssh"), QStringLiteral("db.example"), 0, {}, 0,
+        {}, 0, {}, {}, identityPath);
+    QVERIFY(identitySsh.contains(QStringLiteral("-i")));
+    QVERIFY(identitySsh.contains(identityPath));
+    QVERIFY(identitySsh.contains(QStringLiteral("IdentitiesOnly=yes")));
+    const auto identitySftp = WorkflowStore::remoteCommand(QStringLiteral("sftp"), QStringLiteral("db.example"), 0, {}, 0,
+        {}, 0, {}, {}, identityPath);
+    QVERIFY(identitySftp.contains(QStringLiteral("-i")));
+    QVERIFY(identitySftp.contains(identityPath));
+    const auto identityMosh = WorkflowStore::remoteCommand(QStringLiteral("mosh"), QStringLiteral("db.example"), 0, {}, 0,
+        {}, 0, {}, {}, identityPath);
+    QCOMPARE(identityMosh.at(1), QStringLiteral("--ssh='ssh' '-i' '%1' '-o' 'IdentitiesOnly=yes'").arg(identityPath));
+    const auto identityForward = WorkflowStore::remoteCommand(QStringLiteral("forward"), QStringLiteral("db.example"),
+        8080, QStringLiteral("localhost"), 80, {}, 0, {}, {}, identityPath);
+    QVERIFY(identityForward.contains(identityPath));
+    const auto identityReconnect = WorkflowStore::reconnectingSshCommand(QStringLiteral("db.example"), {}, 0, {}, {}, identityPath);
+    QVERIFY(identityReconnect.contains(identityPath));
     const QStringList sshEnvironment{QStringLiteral("APP_ENV=staging"), QStringLiteral("LABEL=green blue")};
     QVERIFY(WorkflowStore::validSshEnvironmentRules(QStringLiteral("APP_ENV=staging\n-LANG")));
     QVERIFY(!WorkflowStore::validSshEnvironmentRules(QStringLiteral("APP ENV=staging")));
@@ -7279,10 +7331,15 @@ exec /bin/sleep 60
         if (oldArgsLog.isEmpty()) qunsetenv("KWI_TUNNEL_ARGS_LOG");
         else qputenv("KWI_TUNNEL_ARGS_LOG", oldArgsLog);
     });
+    QFile managedIdentity(fixture.filePath(QStringLiteral("managed identity")));
+    QVERIFY(managedIdentity.open(QIODevice::WriteOnly));
+    QVERIFY(managedIdentity.write("fixture key") > 0);
+    managedIdentity.close();
+    const auto managedIdentityPath = QFileInfo(managedIdentity.fileName()).canonicalFilePath();
     qputenv("KWI_TUNNEL_ARGS_LOG", argsLog.toUtf8());
     QVERIFY(manager.startWithReconnect(QStringLiteral("local"), QStringLiteral("fixture"), 2222,
         QStringLiteral("localhost"), 80, false, false, QStringLiteral("routeuser"), 2202,
-        QStringLiteral("edge.example,core.example")));
+        QStringLiteral("edge.example,core.example"), managedIdentityPath));
     QTRY_VERIFY_WITH_TIMEOUT(manager.entries().first().toMap().value(QStringLiteral("established")).toBool(), 5000);
     QFile loggedArgs(argsLog);
     QVERIFY(loggedArgs.open(QIODevice::ReadOnly));
@@ -7290,6 +7347,7 @@ exec /bin/sleep 60
     QVERIFY(argsText.contains(QStringLiteral("-l\nrouteuser\n")));
     QVERIFY(argsText.contains(QStringLiteral("-p\n2202\n")));
     QVERIFY(argsText.contains(QStringLiteral("-J\nedge.example,core.example\n")));
+    QVERIFY(argsText.contains(QStringLiteral("-i\n%1\n-o\nIdentitiesOnly=yes\n").arg(managedIdentityPath)));
     QVERIFY(manager.stop(manager.entries().first().toMap().value(QStringLiteral("id")).toString()));
     QTRY_COMPARE_WITH_TIMEOUT(manager.activeCount(), 0, 5000);
     QVERIFY(manager.forget(manager.entries().first().toMap().value(QStringLiteral("id")).toString()));

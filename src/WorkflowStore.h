@@ -33,14 +33,18 @@ constexpr qsizetype MaxText = 16384;
 [[nodiscard]] bool saveSnippet(const QString &name, const QString &text, const QString &group, const QStringList &tags);
 [[nodiscard]] bool saveSshHost(const QString &name, const QString &destination, const QString &groupPath, const QStringList &tags,
                                const QString &userOverride = {}, int portOverride = 0, const QString &jumpHostOverride = {},
-                               const QString &environmentRules = {});
+                               const QString &environmentRules = {}, const QString &identityFileOverride = {},
+                               bool useDefaultIdentity = false);
 [[nodiscard]] bool saveSshGroupSettings(const QString &groupPath, const QString &user, int port, const QString &jumpHost,
-                                        const QString &environmentRules = {});
+                                        const QString &environmentRules = {}, const QString &identityFile = {},
+                                        bool useDefaultIdentity = false);
 [[nodiscard]] QStringList sshGroupPaths();
 [[nodiscard]] QVariantMap sshGroupSettings(const QString &groupPath);
 [[nodiscard]] QVariantMap resolveSshSettings(const QString &groupPath, const QString &userOverride, int portOverride,
                                              const QString &jumpHostOverride, const QString &destination,
-                                             const QString &environmentRules = {});
+                                             const QString &environmentRules = {}, const QString &identityFileOverride = {},
+                                             bool useDefaultIdentity = false);
+[[nodiscard]] QString canonicalSshIdentityFilePath(const QString &path);
 [[nodiscard]] bool saveNew(Kind kind, const QString &name, const QString &value);
 [[nodiscard]] bool validMacroRecipe(const QString &value);
 [[nodiscard]] bool validWorkgroupRecipe(const QString &value);
@@ -111,9 +115,11 @@ constexpr qsizetype MaxText = 16384;
 [[nodiscard]] bool validSshEnvironmentRules(const QString &rules);
 [[nodiscard]] bool validSshEnvironment(const QStringList &environment);
 [[nodiscard]] QStringList sshProfileArguments(const QString &destination, const QString &user = {}, int port = 0,
-                                               const QString &jumpHost = {}, const QStringList &environment = {});
+                                               const QString &jumpHost = {}, const QStringList &environment = {},
+                                               const QString &identityFile = {});
 [[nodiscard]] QStringList reconnectingSshCommand(const QString &destination, const QString &user = {}, int port = 0,
-                                                  const QString &jumpHost = {}, const QStringList &environment = {});
+                                                  const QString &jumpHost = {}, const QStringList &environment = {},
+                                                  const QString &identityFile = {});
 [[nodiscard]] QStringList remoteProjectCommand(const QString &destination,const QString &directory);
 [[nodiscard]] QString workgroupWaitForChangesCommand(const QString &command);
 [[nodiscard]] QString workgroupReviewCommand(const QString &command, const QString &prompt, const QString &model = {},
@@ -127,7 +133,8 @@ constexpr qsizetype MaxText = 16384;
 [[nodiscard]] QVariantList terminalAdvice(const QString &reviewedText,const QString &shell);
 [[nodiscard]] QStringList remoteCommand(const QString &mode, const QString &destination, int localPort,
                                         const QString &targetHost, int targetPort, const QString &user = {},
-                                        int sshPort = 0, const QString &jumpHost = {}, const QStringList &environment = {});
+                                        int sshPort = 0, const QString &jumpHost = {}, const QStringList &environment = {},
+                                        const QString &identityFile = {});
 [[nodiscard]] QStringList muxCommand(const QString &name, bool create);
 [[nodiscard]] QStringList muxSessionNames();
 [[nodiscard]] bool muxSessionExists(const QString &name);
