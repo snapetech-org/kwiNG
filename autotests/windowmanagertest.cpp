@@ -244,6 +244,7 @@ private Q_SLOTS:
     void outputWatchCoprocessLifecycle();
     void privatePaneAutomation();
     void quickSelectNamedBuffers();
+    void quickSelectMultiActionSummary();
     void attentionHistoryPrivacyAndNavigation();
     void commandDraftSnippetSearch();
     void fullWorkspaceHistorySearch();
@@ -2004,6 +2005,33 @@ void WindowManagerTest::quickSelectNamedBuffers()
     QVERIFY(model->currentSession());
     model->currentSession()->setPrivatePane(true);
     QVERIFY(desktop->quickSelectBufferNames().isEmpty());
+}
+
+void WindowManagerTest::quickSelectMultiActionSummary()
+{
+    Windows fixture;
+    auto *window = fixture.open();
+    QVERIFY(window);
+
+    const QVariantMap commandAction{
+        {QStringLiteral("kind"), QStringLiteral("command")},
+        {QStringLiteral("program"), QStringLiteral("git")},
+        {QStringLiteral("arguments"), QVariantList{QStringLiteral("show"), QStringLiteral("two words; $(still data)")}}
+    };
+    QString summary;
+    QVERIFY(QMetaObject::invokeMethod(window, "quickSelectActionSummary", Q_RETURN_ARG(QString, summary),
+                                      Q_ARG(QVariant, QVariant::fromValue(commandAction))));
+    QVERIFY(summary.contains(QStringLiteral("Run without a shell")));
+    QVERIFY(summary.contains(QStringLiteral("[\"git\",\"show\",\"two words; $(still data)\"]")));
+
+    const QVariantMap bufferAction{
+        {QStringLiteral("kind"), QStringLiteral("buffer")},
+        {QStringLiteral("bufferName"), QStringLiteral("build-label")}
+    };
+    QVERIFY(QMetaObject::invokeMethod(window, "quickSelectActionSummary", Q_RETURN_ARG(QString, summary),
+                                      Q_ARG(QVariant, QVariant::fromValue(bufferAction))));
+    QVERIFY(summary.contains(QStringLiteral("Save to named buffer")));
+    QVERIFY(summary.contains(QStringLiteral("build-label")));
 }
 
 void WindowManagerTest::quickSelectHintOffsets()

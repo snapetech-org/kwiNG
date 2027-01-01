@@ -103,7 +103,7 @@ See [Workspace tools](workspace-tools.md) for usage. The separate [desktop autom
 | K20 | History/record/replay | Bounded recent extraction, consented local recording, quotas, pause/seek/play on isolated renderer, asciicast v2/v3 import and selectable v2/v3 export with output, resize, markers, v3 exit status and millisecond timing; imported input content is discarded | Long-recording indexed seek, consented redaction, recording rotation policy, cross-engine visual round trips and long-run tests. |
 | K21 | Marks/notes/highlights | Named tracked retained-grid bookmarks, in-memory notes, expiry and jump | Persistent logical-line marks across reflow, bounded pattern highlighting and renderer stress tests. |
 | K22 | Find | Literal recent cross-pane search | Full cancellable history search, regex budget, exact hit anchors, all windows and command filters. |
-| K23 | Selection/copy | Existing mouse selection; dedicated Keyboard Selection Mode moves a cursor with arrows, Home/End and Page Up/Down, extends with Shift, jumps to retained-buffer bounds with Ctrl+Home/End, copies with Enter or Ctrl+C, and exits without copying on Escape; opt-in mouse copy-on-select; Quick Select labels with target-type filters for visible URLs, OSC 8 terminal hyperlinks, paths, file:line references, IPv4 addresses, signed/decimal/exponent numbers and hexadecimal IDs; custom regexes with named target captures; individual-word picker; explicit single-target actions and ordered copy/insert batches of up to 64 with line, space, comma, empty, JSON, automatic-by-kind and indexed single-target joining; automatic/always/never trailing-space behavior; a validated configurable hint alphabet, optional zero-based hint offset and unambiguous fixed-width labels; full uppercase hints copy and insert through normal paste policy; reviewed system and platform-supported primary selection destinations plus bounded volatile named buffers with explicit guarded paste and private-pane clearing; bounded clipboard history shared by windows in one process, opt-in per-window collection and opt-in local disk persistence with erase-on-disable, no implicit Enter | Build/runtime validation, offset and prefix-free label behavior, custom regex capture ranges, wrapped-cell fidelity, batch limits/order, stale-frame handling, primary-selection platform behavior, named-buffer limits/overwrite/privacy, accessibility review, history privacy and richer copy formats. iTerm2 additionally persists shell-integrated command, directory and host history. |
+| K23 | Selection/copy | Existing mouse selection; dedicated Keyboard Selection Mode moves a cursor with arrows, Home/End and Page Up/Down, extends with Shift, jumps to retained-buffer bounds with Ctrl+Home/End, copies with Enter or Ctrl+C, and exits without copying on Escape; opt-in mouse copy-on-select; Quick Select labels with target-type filters for visible URLs, OSC 8 terminal hyperlinks, paths, file:line references, IPv4 addresses, signed/decimal/exponent numbers and hexadecimal IDs; custom regexes with named target captures; individual-word picker; explicit single-target actions and reviewed multi-action execution; ordered copy/insert batches of up to 64 with line, space, comma, empty, JSON, automatic-by-kind and indexed single-target joining; automatic/always/never trailing-space behavior; a validated configurable hint alphabet, optional zero-based hint offset and unambiguous fixed-width labels; full uppercase hints copy and insert through normal paste policy; reviewed system and platform-supported primary selection destinations plus bounded volatile named buffers with explicit guarded paste, joined-batch save review and private-pane clearing; bounded clipboard history shared by windows in one process, opt-in per-window collection and opt-in local disk persistence with erase-on-disable, no implicit Enter | Build/runtime validation, offset and prefix-free label behavior, custom regex capture ranges, wrapped-cell fidelity, batch limits/order, stale-frame handling, ordered multi-action review and partial-failure behavior, exact joined-text preview and named-buffer limits, primary-selection platform behavior, named-buffer overwrite/privacy, accessibility review, history privacy and richer copy formats. iTerm2 additionally persists shell-integrated command, directory and host history. |
 | K24 | Links | Quick Select reviews local file locations from quoted/spaced paths, MSVC `path(line[,column])` diagnostics, Python tracebacks and .NET `path:line N` frames, then opens them in VS Code, VSCodium, Kate or common JetBrains IDEs; launch rechecks the canonical file and rejects private, SSH and container sessions | Remote/container editor resolution, issue links, broader previews and trust cues; runtime qualification remains outstanding. |
 | K25 | Output export | Reviewed selected/retained plain and JSONL exports, case-sensitive literal redaction preview and export, selected-text print, and opt-in timestamped live logs with bounded rotation | Richer incident formats and printer pagination qualification. |
 | K26 | Media | Bounded Kitty placements, iTerm inline images and static Sixel; all 16 documented VT340 default RGB registers plus opaque black extended registers, private/shared palettes, DECSDM, pending-wrap replay with ordinary and DEC origin/horizontal/vertical margins, unchanged fixed-screen cursor, natural-height scrolling through active margins, and XTerm/RLogin `?8452` cursor-to-right mode with DECRQM; persisted XTerm-style `sixelScrollsRight` setting with live application, active horizontal/vertical margin wrap and scroll | Cross-engine palette/margin/wrap/resize fixtures; broader iTerm image compatibility, diagnostics and accessibility. tmux cannot reconstruct pre-attach graphics from `capture-pane` text/attributes; a provider image-payload API or pre-attach retained stream is required. |
@@ -2832,4 +2832,27 @@ no local test or build was run.
 - Added system and primary selection destinations for Quick Select batches, plus
   coverage for platform primary-selection support, buffer name/count/size
   limits, aggregate UTF-8 capacity, overwrite, and privacy clearing. Validation
-  is queued for the private JIT runner; no local build or test was run.
+  is blocked by private runner startup/capacity; no local build or test was run.
+
+
+### January 1 Quick Select multi-action review
+
+- Added a multi-action chooser for one visible target. It lists the resolved URL,
+  direct argument vector or clipboard destination for every configured action,
+  then runs checked actions in settings order after rechecking the frame and
+  action definitions. Named-buffer actions are unavailable in private or
+  privileged panes; if a later action fails, the UI reports the count of prior
+  effects that remain.
+- Added headless coverage for the command-vector and named-buffer summaries.
+  Private JIT validation remains blocked by runner startup/capacity; no local
+  build or test was run.
+
+
+### January 1 Quick Select batch named buffers
+
+- Added a named-buffer save action to the multi-target menu. It rechecks every
+  visible target, uses the selected joiner and index, previews the joined text,
+  accepts a new or existing bounded ASCII buffer name, and reports capacity or
+  privacy failures without saving a partial value.
+- Private JIT validation remains blocked by runner startup/capacity; no local
+  build or test was run.

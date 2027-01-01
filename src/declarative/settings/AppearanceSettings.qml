@@ -709,7 +709,7 @@ SettingsPage {
                     Controls.Label {
                         Layout.fillWidth: true
                         wrapMode: Text.WordWrap
-                        text: KI18n.i18nc("@info", "Create up to 16 named Quick Select actions, one per line. Use an HTTP(S) URL with {{target}}, command:PROGRAM ARGUMENT {{target}}, clipboard:primary, clipboard:standard, or buffer:NAME. Named buffers stay in memory and can be pasted through the normal terminal paste review. Command arguments are passed directly without shell expansion.")
+                        text: KI18n.i18nc("@info", "Create up to 16 named Quick Select actions, one per line. Use an HTTP(S) URL with {{target}}, command:PROGRAM ARGUMENT {{target}}, clipboard:primary, clipboard:standard, or buffer:NAME. Select Use Multiple Actions to review and run several destinations for one target in settings order. Named buffers stay in memory and can be pasted through the normal terminal paste review. Command arguments are passed directly without shell expansion.")
                     }
 
                     Controls.TextArea {
