@@ -198,6 +198,11 @@ fn patterns() -> &'static [Pattern] {
                 1,
             ),
             (
+                "number",
+                r"(?<![\p{L}\p{N}_])([+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?)(?![\p{L}\p{N}_])",
+                1,
+            ),
+            (
                 "word",
                 r"(?:^|[^\p{L}\p{N}_])([\p{L}\p{N}_]+(?:[-'][\p{L}\p{N}_]+)*)(?:$|[^\p{L}\p{N}_])",
                 1,
@@ -445,6 +450,16 @@ pub(crate) fn find(
                 let Some(value) = found.get(pattern.capture) else {
                     continue;
                 };
+                if pattern.kind == "hash"
+                    && value.as_str().bytes().all(|byte| byte.is_ascii_digit())
+                {
+                    let has_hex_prefix = value.start() >= 2
+                        && line.text.as_bytes()[value.start() - 2..value.start()]
+                            .eq_ignore_ascii_case(b"0x");
+                    if !has_hex_prefix {
+                        continue;
+                    }
+                }
                 add_match(
                     line,
                     value.start(),
