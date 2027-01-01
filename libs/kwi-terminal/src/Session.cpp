@@ -731,6 +731,11 @@ bool Session::applicationTitleChangesEnabled() const
     return true;
 }
 
+bool Session::mouseReportingEnabled() const
+{
+    return m_terminal && m_terminal->mouseTracking();
+}
+
 QString Session::foregroundCommandName() const
 {
     return m_process.foregroundProcessName();

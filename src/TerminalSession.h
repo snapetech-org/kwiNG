@@ -98,6 +98,7 @@ public:
     [[nodiscard]] bool bracketedPasteEnabled() const override;
     [[nodiscard]] bool alternateScrollEnabled() const override;
     [[nodiscard]] bool applicationTitleChangesEnabled() const override;
+    [[nodiscard]] bool mouseReportingEnabled() const override;
     Q_INVOKABLE bool stopOutputWatchCoprocess();
     Q_INVOKABLE bool startRecording();
     Q_INVOKABLE bool startTimestampedLog(bool confirmed);

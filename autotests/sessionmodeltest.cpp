@@ -2230,7 +2230,8 @@ void TabModelTest::outputWatchCommandTimelineSettings()
         QStringLiteral("confirm-multiline-paste"),
         QStringLiteral("copy-on-select"), QStringLiteral("require-ctrl-for-links"),
         QStringLiteral("prevent-idle-sleep"), QStringLiteral("allow-bracketed-paste"),
-        QStringLiteral("allow-alternate-scroll"), QStringLiteral("allow-application-title")};
+        QStringLiteral("allow-alternate-scroll"), QStringLiteral("allow-application-title"),
+        QStringLiteral("allow-mouse-reporting")};
     for (const auto &setting : liveSettings) {
         QVERIFY(session->validOutputWatchAction(QStringLiteral("set-profile-setting"), QStringLiteral("on"), setting));
         QVERIFY(session->applyOutputWatchProfileSetting(setting, true));
@@ -2267,6 +2268,14 @@ void TabModelTest::outputWatchCommandTimelineSettings()
     QVERIFY(session->applyOutputWatchProfileSetting(QStringLiteral("allow-application-title"), true));
     session->feed("\x1b]2;resumed-title\a");
     QCOMPARE(session->applicationTitle(), QStringLiteral("resumed-title"));
+    session->feed("\x1b[?1000h\x1b[?1006h");
+    QVERIFY(session->mouseReportingEnabled());
+    QVERIFY(session->applyOutputWatchProfileSetting(QStringLiteral("allow-mouse-reporting"), false));
+    QVERIFY(!session->mouseReportingEnabled());
+    QVERIFY(session->applyOutputWatchProfileSetting(QStringLiteral("allow-mouse-reporting"), true));
+    QVERIFY(session->mouseReportingEnabled());
+    session->feed("\x1b[?1000l\x1b[?1006l");
+    QVERIFY(!session->mouseReportingEnabled());
     session->setPrivatePane(true);
     QVERIFY(session->outputWatchProfileSettings().isEmpty());
     QVERIFY(!session->applyOutputWatchProfileSetting(QStringLiteral("command-timeline"), true));

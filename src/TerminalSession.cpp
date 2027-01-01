@@ -2043,7 +2043,8 @@ bool TerminalSession::applyOutputWatchProfileSetting(const QString &setting, boo
         QStringLiteral("bold-font"), QStringLiteral("bold-bright-colors"),
         QStringLiteral("sixel-scrolls-right"), QStringLiteral("confirm-multiline-paste"), QStringLiteral("copy-on-select"),
         QStringLiteral("require-ctrl-for-links"), QStringLiteral("allow-bracketed-paste"),
-        QStringLiteral("allow-alternate-scroll"), QStringLiteral("allow-application-title")};
+        QStringLiteral("allow-alternate-scroll"), QStringLiteral("allow-application-title"),
+        QStringLiteral("allow-mouse-reporting")};
     if (liveTerminalSettings.contains(setting)) {
         const auto existing = m_outputWatchProfileOverrides.constFind(setting);
         if (existing == m_outputWatchProfileOverrides.cend() || existing.value() != enabled) {
@@ -2172,6 +2173,13 @@ bool TerminalSession::alternateScrollEnabled() const
 bool TerminalSession::applicationTitleChangesEnabled() const
 {
     const auto override = m_outputWatchProfileOverrides.constFind(QStringLiteral("allow-application-title"));
+    return override == m_outputWatchProfileOverrides.cend() || override.value().toBool();
+}
+
+bool TerminalSession::mouseReportingEnabled() const
+{
+    if (!Session::mouseReportingEnabled()) return false;
+    const auto override = m_outputWatchProfileOverrides.constFind(QStringLiteral("allow-mouse-reporting"));
     return override == m_outputWatchProfileOverrides.cend() || override.value().toBool();
 }
 

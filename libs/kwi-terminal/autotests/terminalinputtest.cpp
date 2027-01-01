@@ -53,6 +53,17 @@ using namespace Kwi;
 
 namespace
 {
+class PolicySession final : public Session
+{
+public:
+    bool allowMouseReporting{true};
+
+    [[nodiscard]] bool mouseReportingEnabled() const override
+    {
+        return allowMouseReporting && Session::mouseReportingEnabled();
+    }
+};
+
 class InputFixture
 {
 public:
@@ -143,7 +154,7 @@ public:
 
     QPointF origin;
     QElapsedTimer inputClock;
-    Session session;
+    PolicySession session;
     QTemporaryDir directory;
     QQuickWindow window;
     TerminalView view;
@@ -182,6 +193,7 @@ private Q_SLOTS:
     void reportsWheelDirections();
     void wheelReportsDropLocalRemainders();
     void alternateScrollHonorsMode();
+    void mouseReportingPermission();
     void readOnlyBlocksWheelInput();
     void linkHoverAndActivation();
     void dragBackToLink();
@@ -685,6 +697,26 @@ void TerminalInputTest::alternateScrollHonorsMode()
     QWheelEvent enabled{fixture.position(), fixture.position(), QPoint(), QPoint(0, 120), Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false};
     QCoreApplication::sendEvent(&fixture.view, &enabled);
     QTRY_COMPARE(fixture.captured(), QByteArray("\x1b[0n") + QByteArray("\x1b[A").repeated(QGuiApplication::styleHints()->wheelScrollLines()));
+}
+
+// A pane policy can suppress application-requested mouse input without disabling terminal replies.
+void TerminalInputTest::mouseReportingPermission()
+{
+    InputFixture fixture;
+    QVERIFY(fixture.start());
+    fixture.session.feed("\x1b[?1000h\x1b[?1006h");
+    QVERIFY(fixture.session.mouseReportingEnabled());
+    fixture.session.allowMouseReporting = false;
+
+    QMouseEvent press{QEvent::MouseButtonPress, fixture.position(), fixture.position(), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier};
+    fixture.mouse(press);
+    fixture.session.feed("\x1b[5n");
+    QTRY_COMPARE(fixture.captured(), QByteArray("\x1b[0n"));
+
+    fixture.session.allowMouseReporting = true;
+    QMouseEvent accepted{QEvent::MouseButtonPress, fixture.position(), fixture.position(), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier};
+    fixture.mouse(accepted);
+    QTRY_VERIFY(fixture.captured().contains("\x1b[<0;"));
 }
 
 // Read-only sessions suppress wheel reports and alternate-screen cursor keys while still answering terminal queries.

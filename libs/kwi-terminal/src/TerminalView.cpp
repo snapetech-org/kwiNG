@@ -2288,7 +2288,8 @@ bool TerminalView::shouldReportMouse(Qt::KeyboardModifiers modifiers) const
 
     const auto *terminal = m_session->terminal();
 
-    return terminal->mouseTracking() && (!modifiers.testFlag(Qt::ShiftModifier) || terminal->mouseShiftCapture().value_or(false));
+    return m_session->mouseReportingEnabled()
+        && (!modifiers.testFlag(Qt::ShiftModifier) || terminal->mouseShiftCapture().value_or(false));
 }
 
 bool TerminalView::reportMouse(QMouseEvent *event, bool release, bool motion)
