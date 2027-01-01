@@ -1165,6 +1165,10 @@ impl TerminalCore {
         )
     }
 
+    pub(crate) fn reported_working_directory(&self) -> Option<String> {
+        self.terminal.pwd().ok().map(str::to_owned)
+    }
+
     #[cfg(all(
         not(target_arch = "wasm32"),
         not(any(target_os = "android", target_os = "ios"))

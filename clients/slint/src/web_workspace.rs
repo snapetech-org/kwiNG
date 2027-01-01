@@ -1960,6 +1960,19 @@ fn request_browser_remote_directory(tab: &mut BrowserTab, path: &str) -> Result<
     Ok(())
 }
 
+fn request_browser_remote_text_preview(tab: &mut BrowserTab, path: &str) -> Result<(), String> {
+    let path = crate::remote_files::validate_preview_path(path)
+        .map_err(str::to_owned)?
+        .to_owned();
+    send_remote_request(tab, "remote-preview", serde_json::json!({ "path": path }))?;
+    tab.remote_text_preview_path = path;
+    tab.remote_text_preview_content.clear();
+    tab.remote_text_preview_original.clear();
+    tab.remote_text_preview_visible = false;
+    tab.remote_files_status = "Loading remote text preview…".to_owned();
+    Ok(())
+}
+
 fn open_browser_upload_picker(
     tab_ref: &Rc<RefCell<BrowserTab>>,
     workspace: &Rc<RefCell<BrowserWorkspace>>,
@@ -2323,22 +2336,11 @@ pub fn run(window: &MainWindow) -> slint::Timer {
         let Some(window) = remote_preview_window.upgrade() else {
             return;
         };
-        let path = match crate::remote_files::validate_deletable_path(path.as_str()) {
-            Ok(path) => path.to_owned(),
-            Err(error) => {
-                window.set_remote_files_status(error.into());
-                return;
-            }
-        };
         let tab_ref = remote_preview_workspace.borrow().active();
         let mut tab = tab_ref.borrow_mut();
-        match send_remote_request(
-            &mut tab,
-            "remote-preview",
-            serde_json::json!({ "path": path }),
-        ) {
+        match request_browser_remote_text_preview(&mut tab, path.as_str()) {
             Ok(_) => {
-                tab.remote_files_status = "Loading remote text preview…".to_owned();
+                window.set_remote_files_visible(true);
             }
             Err(error) => tab.remote_files_status = error,
         }
@@ -3065,6 +3067,9 @@ pub fn run(window: &MainWindow) -> slint::Timer {
         };
         let active = quick_select_workspace.borrow().active();
         let mut tab = active.borrow_mut();
+        window.set_quick_select_remote_file_supported(
+            tab.state == BrowserState::Running && tab.remote_files_supported,
+        );
         if tab.terminal.render().is_err() {
             window.set_status("Could not read the visible terminal output.".into());
             return;
@@ -3134,6 +3139,57 @@ pub fn run(window: &MainWindow) -> slint::Timer {
             .into()
         },
     );
+
+    let quick_select_remote_workspace = Rc::clone(&workspace);
+    let quick_select_remote_window = window.as_weak();
+    window.on_open_quick_select_remote_file(move |session_id, revision, kind, text| {
+        let Some(window) = quick_select_remote_window.upgrade() else {
+            return false;
+        };
+        let Some(revision) = revision.as_str().parse::<u64>().ok() else {
+            window.set_status("Quick Select target is stale. Open Quick Select again.".into());
+            return false;
+        };
+        let active = quick_select_remote_workspace.borrow().active();
+        let mut tab = active.borrow_mut();
+        if tab.id != session_id || !tab.terminal.quick_select_revision_is_current(revision) {
+            window.set_status("Terminal output changed. Open Quick Select again.".into());
+            return false;
+        }
+        if tab.state != BrowserState::Running || !tab.remote_files_supported {
+            window.set_status("Remote file preview is unavailable for this connection.".into());
+            return false;
+        }
+        let path = match crate::quick_select::remote_file_path(
+            text.as_str(),
+            kind.as_str(),
+            tab.terminal.reported_working_directory().as_deref(),
+            tab.reconnect_details
+                .as_ref()
+                .map(|details| details.host.as_str()),
+        ) {
+            Ok(path) => path,
+            Err(error) => {
+                window.set_status(error.into());
+                return false;
+            }
+        };
+        if window.get_remote_files_operation_pending() {
+            window.set_status("Wait for the current remote file operation to finish.".into());
+            return false;
+        }
+        match request_browser_remote_text_preview(&mut tab, path.as_str()) {
+            Ok(()) => {
+                tab.remote_files_path = crate::remote_files::parent_directory(&path).to_owned();
+                sync_remote_file_panel(&window, &tab);
+                true
+            }
+            Err(error) => {
+                window.set_status(format!("Could not preview remote file: {error}").into());
+                false
+            }
+        }
+    });
 
     let new_workspace = Rc::clone(&workspace);
     let new_window = window.as_weak();

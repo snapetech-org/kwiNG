@@ -120,8 +120,13 @@ Quick Select also recognizes MSVC's `file.cpp(line,column)` references.
 Relative paths resolve from the live local PTY directory when the OS exposes it,
 or from an OSC 7, OSC 9, or iTerm2 current-directory report that identifies an
 existing local folder. Otherwise Quick Select asks for an absolute path.
-Android, iOS, browser, and TV clients can copy or insert path targets but cannot
-open files in a local editor.
+When an authenticated SSH session supports remote files, **Preview remote file**
+opens a POSIX path through that session's SFTP or gateway file service. Relative
+paths resolve from the current remote working directory reported by the active
+SSH terminal; URI-based directory reports must identify the connected SSH host.
+Paths that escape the remote root and home-relative paths are refused. Android,
+iOS, browser, and TV clients can preview remote files, but cannot open local
+files in a desktop editor.
 
 On native desktop, Android and iOS builds, **Connect SSH** opens the SSH form
 for the current tab. Desktop builds also offer **Use desktop SSH agent**, and all native

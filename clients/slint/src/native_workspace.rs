@@ -3692,7 +3692,18 @@ fn run_with_layout(
         };
         let mut workspace = quick_select_workspace.borrow_mut();
         let session_id = workspace.active_id();
-        let terminal = &mut workspace.active_mut().terminal;
+        let active = workspace.active_mut();
+        let remote_file_supported = active.connected()
+            && active
+                .transport
+                .as_ref()
+                .is_some_and(|transport| transport.supports_remote_files());
+        window.set_quick_select_remote_file_supported(remote_file_supported);
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        window.set_quick_select_file_editor_supported(
+            active.is_local_shell() && !active.private_session,
+        );
+        let terminal = &mut active.terminal;
         if terminal.render().is_err() {
             window.set_status("Could not read the visible terminal output.".into());
             return;
@@ -3759,6 +3770,68 @@ fn run_with_layout(
             .into()
         },
     );
+
+    let remote_file_workspace = Rc::clone(&workspace);
+    let remote_file_window = window.as_weak();
+    window.on_open_quick_select_remote_file(move |session_id, revision, kind, text| {
+        let Some(window) = remote_file_window.upgrade() else {
+            return false;
+        };
+        let Some(revision) = revision.as_str().parse::<u64>().ok() else {
+            window.set_status("Quick Select target is stale. Open Quick Select again.".into());
+            return false;
+        };
+        if window.get_remote_files_operation_pending() {
+            window.set_status("Wait for the current remote file operation to finish.".into());
+            return false;
+        }
+        let mut workspace = remote_file_workspace.borrow_mut();
+        let active = workspace.active_mut();
+        if active.id != session_id || !active.terminal.quick_select_revision_is_current(revision) {
+            window.set_status("Terminal output changed. Open Quick Select again.".into());
+            return false;
+        }
+        let path = match crate::quick_select::remote_file_path(
+            text.as_str(),
+            kind.as_str(),
+            active.terminal.reported_working_directory().as_deref(),
+            active
+                .ssh_reconnect
+                .as_ref()
+                .map(|details| details.host.as_str()),
+        ) {
+            Ok(path) => path,
+            Err(error) => {
+                window.set_status(error.into());
+                return false;
+            }
+        };
+        let Some(transport) = active.transport.as_mut() else {
+            window.set_status("Connect to SSH before previewing a remote file.".into());
+            return false;
+        };
+        if !transport.supports_remote_files() {
+            window.set_status("Remote file preview is unavailable for this session.".into());
+            return false;
+        }
+        match transport.preview_remote_text(path.clone()) {
+            Ok(()) => {
+                window.set_remote_files_supported(true);
+                window.set_remote_files_path(crate::remote_files::parent_directory(&path).into());
+                window.set_remote_files_text_preview_path(path.into());
+                window.set_remote_files_text_preview_content("".into());
+                window.set_remote_files_text_preview_original("".into());
+                window.set_remote_files_text_preview_visible(false);
+                window.set_remote_files_operation_pending(true);
+                window.set_remote_files_status("Loading remote text preview…".into());
+                true
+            }
+            Err(error) => {
+                window.set_status(format!("Could not preview remote file: {error}").into());
+                false
+            }
+        }
+    });
 
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     {

@@ -85,70 +85,6 @@ fn available_editors() -> Vec<Editor> {
         .collect()
 }
 
-fn parse_location(candidate: &str) -> (String, u32, u32) {
-    static PYTHON: std::sync::OnceLock<fancy_regex::Regex> = std::sync::OnceLock::new();
-    static PAREN: std::sync::OnceLock<fancy_regex::Regex> = std::sync::OnceLock::new();
-    static SUFFIX: std::sync::OnceLock<fancy_regex::Regex> = std::sync::OnceLock::new();
-    let python = PYTHON.get_or_init(|| {
-        fancy_regex::Regex::new(r#"^\s*(?:File\s+)?["'](.+)["'],\s*line\s+([1-9]\d{0,8})\s*$"#)
-            .expect("static Python path pattern is valid")
-    });
-    let suffix = SUFFIX.get_or_init(|| {
-        fancy_regex::Regex::new(r"^(.+):([1-9]\d{0,8})(?::([1-9]\d{0,8}))?$")
-            .expect("static file location pattern is valid")
-    });
-    let parenthesized = PAREN.get_or_init(|| {
-        fancy_regex::Regex::new(r"^(.+)\(([1-9]\d{0,8})(?:,([1-9]\d{0,8}))?\)$")
-            .expect("static parenthesized file location pattern is valid")
-    });
-    if let Ok(Some(found)) = python.captures(candidate) {
-        let path = found.get(1).map_or("", |value| value.as_str());
-        let line = found
-            .get(2)
-            .and_then(|value| value.as_str().parse().ok())
-            .unwrap_or(0);
-        return (path.to_owned(), line, 0);
-    }
-    if let Ok(Some(found)) = parenthesized.captures(candidate) {
-        let path = found.get(1).map_or("", |value| value.as_str());
-        let line = found
-            .get(2)
-            .and_then(|value| value.as_str().parse().ok())
-            .unwrap_or(0);
-        let column = found
-            .get(3)
-            .and_then(|value| value.as_str().parse().ok())
-            .unwrap_or(0);
-        return (path.to_owned(), line, column);
-    }
-    if let Ok(Some(found)) = suffix.captures(candidate) {
-        let path = found.get(1).map_or("", |value| value.as_str());
-        let line = found
-            .get(2)
-            .and_then(|value| value.as_str().parse().ok())
-            .unwrap_or(0);
-        let column = found
-            .get(3)
-            .and_then(|value| value.as_str().parse().ok())
-            .unwrap_or(0);
-        return (path.to_owned(), line, column);
-    }
-    (candidate.to_owned(), 0, 0)
-}
-
-fn strip_quotes(path: &str) -> &str {
-    let path = path.trim();
-    if path.len() >= 2 {
-        let mut chars = path.chars();
-        let first = chars.next().unwrap_or_default();
-        let last = path.chars().next_back().unwrap_or_default();
-        if (first == '\'' || first == '"') && last == first {
-            return &path[first.len_utf8()..path.len() - last.len_utf8()];
-        }
-    }
-    path
-}
-
 fn home_directory() -> Option<PathBuf> {
     #[cfg(windows)]
     let home = std::env::var_os("USERPROFILE");
@@ -158,7 +94,7 @@ fn home_directory() -> Option<PathBuf> {
 }
 
 fn resolve_path(path: &str, working_directory: Option<&Path>) -> Result<PathBuf, String> {
-    let path = strip_quotes(path);
+    let path = crate::quick_select::strip_path_quotes(path);
     let mut path = PathBuf::from(path);
     if let Some(value) = path.to_str() {
         if value == "~" || value.starts_with("~/") || (cfg!(windows) && value.starts_with("~\\")) {
@@ -198,7 +134,7 @@ pub(crate) fn review(candidate: &str, working_directory: Option<&Path>) -> Resul
     if candidate.is_empty() || candidate.len() > MAX_CANDIDATE_BYTES || candidate.contains('\0') {
         return Err("The selected path is empty or too long.".to_owned());
     }
-    let (path, line, column) = parse_location(candidate);
+    let (path, line, column) = crate::quick_select::parse_file_location(candidate);
     let path = resolve_path(&path, working_directory)?;
     let editors = available_editors();
     if editors.is_empty() {

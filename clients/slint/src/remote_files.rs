@@ -79,6 +79,19 @@ pub(crate) fn validate_deletable_path(path: &str) -> Result<&str, &'static str> 
     Ok(path)
 }
 
+pub(crate) fn validate_preview_path(path: &str) -> Result<&str, &'static str> {
+    let path = validate_requested_path(path)?;
+    if path == "."
+        || path == "/"
+        || path
+            .split('/')
+            .any(|component| component == "." || component == "..")
+    {
+        return Err("Choose a specific remote file path without . or .. components.");
+    }
+    Ok(path)
+}
+
 pub(crate) fn validate_renamable_path(path: &str) -> Result<&str, &'static str> {
     let path = validate_requested_path(path)?;
     if path == "."

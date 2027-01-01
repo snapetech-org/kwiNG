@@ -163,6 +163,179 @@ fn trim_url_punctuation(value: &str) -> &str {
     value.trim_end_matches(['.', ',', ';', ':', '!', '?', ')', ']', '}'])
 }
 
+pub(crate) fn parse_file_location(candidate: &str) -> (String, u32, u32) {
+    static PYTHON: OnceLock<Regex> = OnceLock::new();
+    static PAREN: OnceLock<Regex> = OnceLock::new();
+    static SUFFIX: OnceLock<Regex> = OnceLock::new();
+    let python = PYTHON.get_or_init(|| {
+        compile_regex(r#"^\s*(?:File\s+)?["'](.+)["'],\s*line\s+([1-9]\d{0,8})\s*$"#)
+            .expect("static Python path pattern is valid")
+    });
+    let suffix = SUFFIX.get_or_init(|| {
+        compile_regex(r"^(.+):([1-9]\d{0,8})(?::([1-9]\d{0,8}))?$")
+            .expect("static file location pattern is valid")
+    });
+    let parenthesized = PAREN.get_or_init(|| {
+        compile_regex(r"^(.+)\(([1-9]\d{0,8})(?:,([1-9]\d{0,8}))?\)$")
+            .expect("static parenthesized file location pattern is valid")
+    });
+    if let Ok(Some(found)) = python.captures(candidate) {
+        let path = found.get(1).map_or("", |value| value.as_str());
+        let line = found
+            .get(2)
+            .and_then(|value| value.as_str().parse().ok())
+            .unwrap_or(0);
+        return (path.to_owned(), line, 0);
+    }
+    if let Ok(Some(found)) = parenthesized.captures(candidate) {
+        let path = found.get(1).map_or("", |value| value.as_str());
+        let line = found
+            .get(2)
+            .and_then(|value| value.as_str().parse().ok())
+            .unwrap_or(0);
+        let column = found
+            .get(3)
+            .and_then(|value| value.as_str().parse().ok())
+            .unwrap_or(0);
+        return (path.to_owned(), line, column);
+    }
+    if let Ok(Some(found)) = suffix.captures(candidate) {
+        let path = found.get(1).map_or("", |value| value.as_str());
+        let line = found
+            .get(2)
+            .and_then(|value| value.as_str().parse().ok())
+            .unwrap_or(0);
+        let column = found
+            .get(3)
+            .and_then(|value| value.as_str().parse().ok())
+            .unwrap_or(0);
+        return (path.to_owned(), line, column);
+    }
+    (candidate.to_owned(), 0, 0)
+}
+
+pub(crate) fn strip_path_quotes(path: &str) -> &str {
+    let path = path.trim();
+    if path.len() >= 2 {
+        let mut chars = path.chars();
+        let first = chars.next().unwrap_or_default();
+        let last = path.chars().next_back().unwrap_or_default();
+        if (first == '\'' || first == '"') && last == first {
+            return &path[first.len_utf8()..path.len() - last.len_utf8()];
+        }
+    }
+    path
+}
+
+fn decode_url_path(path: &str) -> Option<String> {
+    let mut decoded = Vec::with_capacity(path.len());
+    let mut bytes = path.as_bytes().iter().copied();
+    while let Some(byte) = bytes.next() {
+        if byte != b'%' {
+            decoded.push(byte);
+            continue;
+        }
+        let high = bytes.next()?;
+        let low = bytes.next()?;
+        let hex = |digit: u8| match digit {
+            b'0'..=b'9' => Some(digit - b'0'),
+            b'a'..=b'f' => Some(digit - b'a' + 10),
+            b'A'..=b'F' => Some(digit - b'A' + 10),
+            _ => None,
+        };
+        decoded.push((hex(high)? << 4) | hex(low)?);
+    }
+    String::from_utf8(decoded).ok()
+}
+
+fn normalize_remote_absolute_path(path: &str) -> Option<String> {
+    if !path.starts_with('/') || path.len() > 4096 || path.chars().any(char::is_control) {
+        return None;
+    }
+    let mut components = Vec::new();
+    for component in path.split('/') {
+        match component {
+            "" | "." => {}
+            ".." => {
+                components.pop()?;
+            }
+            component => components.push(component),
+        }
+    }
+    Some(format!("/{}", components.join("/")))
+}
+
+fn reported_remote_working_directory(value: &str, expected_host: &str) -> Option<String> {
+    let path = if value.starts_with('/') {
+        value.to_owned()
+    } else {
+        let url = url::Url::parse(value).ok()?;
+        if !matches!(url.scheme(), "file" | "kitty-shell-cwd")
+            || !url.username().is_empty()
+            || url.password().is_some()
+            || url.port().is_some()
+            || url.query().is_some()
+            || url.fragment().is_some()
+        {
+            return None;
+        }
+        let host = url.host_str()?;
+        let normalize_host = |host: &str| {
+            host.trim()
+                .trim_matches(['[', ']'])
+                .trim_end_matches('.')
+                .to_ascii_lowercase()
+        };
+        if normalize_host(host) != normalize_host(expected_host) {
+            return None;
+        }
+        decode_url_path(url.path())?
+    };
+    normalize_remote_absolute_path(&path)
+}
+
+pub(crate) fn remote_file_path(
+    candidate: &str,
+    kind: &str,
+    reported_cwd: Option<&str>,
+    expected_host: Option<&str>,
+) -> Result<String, String> {
+    let candidate = candidate.trim();
+    if candidate.is_empty() || candidate.len() > 4096 || candidate.contains('\0') {
+        return Err("The selected remote path is empty or too long.".to_owned());
+    }
+    let path = match kind {
+        "path" => candidate.to_owned(),
+        "path-line" => parse_file_location(candidate).0,
+        _ => return Err("Choose a file path from Quick Select.".to_owned()),
+    };
+    let path = strip_path_quotes(&path).trim();
+    let path = if path.starts_with('/') {
+        path.to_owned()
+    } else {
+        let Some(expected_host) = expected_host else {
+            return Err("Relative remote paths need a verified SSH connection.".to_owned());
+        };
+        let Some(cwd) =
+            reported_cwd.and_then(|cwd| reported_remote_working_directory(cwd, expected_host))
+        else {
+            return Err(
+                "Relative remote paths need a current directory reported by this SSH host."
+                    .to_owned(),
+            );
+        };
+        if path.starts_with("~") {
+            return Err("Remote home-relative paths need an absolute path.".to_owned());
+        }
+        normalize_remote_absolute_path(&format!("{cwd}/{path}")).ok_or_else(|| {
+            "The selected remote path escapes the remote filesystem root or is too long.".to_owned()
+        })?
+    };
+    crate::remote_files::validate_preview_path(&path)
+        .map(str::to_owned)
+        .map_err(str::to_owned)
+}
+
 pub(crate) fn find(
     lines: &[MappedLine],
     include_words: bool,

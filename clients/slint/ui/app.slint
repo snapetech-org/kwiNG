@@ -1054,6 +1054,7 @@ export component MainWindow inherits Window {
     callback toggle-quick-select-target(int);
     callback review-quick-select-file(int, string, string) -> bool;
     callback open-quick-select-file(int, string, string, string, string) -> bool;
+    callback open-quick-select-remote-file(int, string, string, string) -> bool;
     in-out property <bool> quick-select-visible: false;
     in-out property <string> quick-select-query: "";
     in-out property <[QuickSelectTarget]> quick-select-targets: [];
@@ -1065,6 +1066,7 @@ export component MainWindow inherits Window {
     in-out property <string> quick-select-joiner: "newline";
     in-out property <string> quick-select-copy-text: "";
     in-out property <bool> quick-select-file-editor-supported: false;
+    in-out property <bool> quick-select-remote-file-supported: false;
     in-out property <bool> quick-select-file-review-visible: false;
     in-out property <string> quick-select-file-review-path: "";
     in-out property <int> quick-select-file-review-line: 0;
@@ -2904,6 +2906,29 @@ export component MainWindow inherits Window {
                             if (root.quick-select-target-current(target.session-id, target.revision)) {
                                 if (root.review-quick-select-file(target.session-id, target.revision, target.text)) {
                                     root.quick-select-file-review-visible = true;
+                                }
+                            } else {
+                                root.status = @tr("Terminal output changed. Open Quick Select again.");
+                            }
+                        }
+                    }
+                    Button {
+                        visible: root.quick-select-remote-file-supported
+                            && root.quick-select-current-index >= 0
+                            && root.quick-select-current-index < root.quick-select-targets.length
+                            && (root.quick-select-targets[root.quick-select-current-index].kind == "path"
+                                || root.quick-select-targets[root.quick-select-current-index].kind == "path-line");
+                        text: @tr("Preview remote file");
+                        accessible-id: "terminal-quick-select-preview-remote-file";
+                        clicked => {
+                            let target = root.quick-select-targets[root.quick-select-current-index];
+                            if (root.quick-select-target-current(target.session-id, target.revision)) {
+                                if (root.open-quick-select-remote-file(
+                                    target.session-id,
+                                    target.revision,
+                                    target.kind,
+                                    target.text)) {
+                                    root.quick-select-visible = false;
                                 }
                             } else {
                                 root.status = @tr("Terminal output changed. Open Quick Select again.");
