@@ -61,9 +61,10 @@ The Linux worktree passed the 183 native library tests with Slint compiler
 debug metadata enabled, the four Node-run WebAssembly tests, and a release
 WebAssembly package build. Android `cargo check` passed for all four ABI targets
 with both NDK r29 and NDK r30 at API 26; the Fire TV focus mapping Gradle unit
-tests also passed. Chromium and Firefox passed the browser smoke and IndexedDB
-transfer-queue tests. The local WebKit lane could not start because Playwright's
-WebKit binary requires ICU 74 while this EndeavourOS host provides ICU 78.
+tests also passed. Chromium, Firefox, and WebKit passed the browser smoke and
+IndexedDB transfer-queue tests. The local WebKit run used a task-scoped
+Playwright browser copy with its required ICU 74 runtime because this
+EndeavourOS host provides ICU 78; system libraries were not changed.
 
 These local checks do not replace the device, native-runner, accessibility,
 gateway, signing, and store qualifications listed above.
