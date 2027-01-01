@@ -4180,12 +4180,14 @@ void WindowManagerTest::splitLaunchOptions()
     QVERIFY(window);
     auto *model = fixture.manager.sessions(window);
     auto *target = model->currentSession();
+    fixture.settings.setScrollbackLines(12345);
+    QTRY_COMPARE(target->scrollbackLines(), 12345);
     QTemporaryDir directory;
     QVERIFY(directory.isValid());
     QVERIFY(fixture.presets.savePreset(
         QStringLiteral("Split task"),
         {.command = {QStringLiteral("/bin/false")}, .environment = {QStringLiteral("KWI_SESSION_ID=preset-value"), QStringLiteral("KWI_SPLIT_RECIPE=named")}},
-        true, {}, {}, 0, -1, {}, {}, QStringLiteral("beam"), 1));
+        true, {}, {}, 0, -1, {}, {}, QStringLiteral("beam"), 1, 777));
     const LaunchOptions options{
         .launch = {.command =
                        QStringList{
@@ -4215,6 +4217,11 @@ void WindowManagerTest::splitLaunchOptions()
     QCOMPARE(created->currentPresetName(), explicitPreset ? QStringLiteral("Split task") : target->currentPresetName());
     QCOMPARE(created->presetCursorStyle(), explicitPreset ? QStringLiteral("beam") : target->presetCursorStyle());
     QCOMPARE(created->presetCursorBlinking(), explicitPreset ? 1 : target->presetCursorBlinking());
+    QCOMPARE(created->presetScrollbackLines(), explicitPreset ? 777 : -2);
+    QTRY_COMPARE(created->scrollbackLines(), explicitPreset ? 777 : 12345);
+    fixture.settings.setScrollbackLines(23456);
+    QTRY_COMPARE(target->scrollbackLines(), 23456);
+    QTRY_COMPARE(created->scrollbackLines(), explicitPreset ? 777 : 23456);
     QCOMPARE(fixture.manager.launch({.splitEdge = Qt::BottomEdge, .targetId = created->id()}), window);
     QCOMPARE(model->currentTab()->paneCount(), 3);
 }

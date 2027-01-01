@@ -51,7 +51,7 @@ bool validGraph(const QMap<QString,ProfileSync::Node> &graph){
 bool documentShape(const QJsonObject &obj,const QString &name){
     const int version=obj.value(QStringLiteral("version")).toInt();
     if(obj.value(QStringLiteral("format")).toString()!=QLatin1String("kwiNG-launch-preset")
-        ||(version<1||version>5)||obj.value(QStringLiteral("name")).toString()!=name
+        ||(version<1||version>6)||obj.value(QStringLiteral("name")).toString()!=name
         ||!obj.value(QStringLiteral("launch")).isObject())return false;
     if((version==1&&obj.size()!=4)||(version>=2&&(obj.size()!=5||!obj.value(QStringLiteral("appearance")).isObject())))return false;
     const auto launch=obj.value(QStringLiteral("launch")).toObject();
@@ -74,7 +74,18 @@ bool documentShape(const QJsonObject &obj,const QString &name){
         &&(cursorStyle.toString().isEmpty()||cursorStyle.toString()==QLatin1String("block")
             ||cursorStyle.toString()==QLatin1String("beam")||cursorStyle.toString()==QLatin1String("underline"))
         &&cursorBlinking.toInt()>=-1&&cursorBlinking.toInt()<=1;
-    return (oldAppearance||v3Appearance||v4Appearance||v5Appearance)&&appearance.value(QStringLiteral("colorScheme")).isString()
+    const auto scrollbackLines=appearance.value(QStringLiteral("scrollbackLines"));
+    const double scrollbackLinesNumber=scrollbackLines.toDouble();
+    const bool v6Appearance=version==6&&appearance.size()==9&&appearance.value(QStringLiteral("backgroundOpacity")).isDouble()
+        &&appearance.value(QStringLiteral("lightColorScheme")).isString()&&appearance.value(QStringLiteral("darkColorScheme")).isString()
+        &&cursorStyle.isString()&&cursorBlinking.isDouble()&&std::isfinite(cursorBlinkingNumber)
+        &&cursorBlinkingNumber>=-1&&cursorBlinkingNumber<=1&&std::floor(cursorBlinkingNumber)==cursorBlinkingNumber
+        &&(cursorStyle.toString().isEmpty()||cursorStyle.toString()==QLatin1String("block")
+            ||cursorStyle.toString()==QLatin1String("beam")||cursorStyle.toString()==QLatin1String("underline"))
+        &&cursorBlinking.toInt()>=-1&&cursorBlinking.toInt()<=1&&scrollbackLines.isDouble()
+        &&std::isfinite(scrollbackLinesNumber)&&scrollbackLinesNumber>=-2&&scrollbackLinesNumber<=100000
+        &&std::floor(scrollbackLinesNumber)==scrollbackLinesNumber;
+    return (oldAppearance||v3Appearance||v4Appearance||v5Appearance||v6Appearance)&&appearance.value(QStringLiteral("colorScheme")).isString()
         &&appearance.value(QStringLiteral("fontFamily")).isString()&&appearance.value(QStringLiteral("fontPointSize")).isDouble()
         &&bytes(obj).size()<=MaxPlain;
 }
@@ -84,15 +95,17 @@ QJsonObject normalizeDocument(QJsonObject obj){
         obj.insert(QStringLiteral("appearance"),QJsonObject{{QStringLiteral("colorScheme"),QString{}},
             {QStringLiteral("fontFamily"),QString{}},{QStringLiteral("fontPointSize"),0.0},{QStringLiteral("backgroundOpacity"),-1.0},
             {QStringLiteral("lightColorScheme"),QString{}},{QStringLiteral("darkColorScheme"),QString{}},
-            {QStringLiteral("cursorStyle"),QString{}},{QStringLiteral("cursorBlinking"),-1}});
+            {QStringLiteral("cursorStyle"),QString{}},{QStringLiteral("cursorBlinking"),-1},
+            {QStringLiteral("scrollbackLines"),-2}});
     }else{
         auto appearance=obj.value(QStringLiteral("appearance")).toObject();
         if(version==2)appearance.insert(QStringLiteral("backgroundOpacity"),-1.0);
         if(version<4){appearance.insert(QStringLiteral("lightColorScheme"),QString{});appearance.insert(QStringLiteral("darkColorScheme"),QString{});}
         if(version<5){appearance.insert(QStringLiteral("cursorStyle"),QString{});appearance.insert(QStringLiteral("cursorBlinking"),-1);}
+        if(version<6)appearance.insert(QStringLiteral("scrollbackLines"),-2);
         obj.insert(QStringLiteral("appearance"),appearance);
     }
-    if(version<5)obj.insert(QStringLiteral("version"),5);
+    if(version<6)obj.insert(QStringLiteral("version"),6);
     return obj;
 }
 QJsonObject subset(const QJsonObject &launch,const QStringList &keys){QJsonObject out;for(const auto &key:keys)out.insert(key,launch.value(key));return out;}
@@ -129,7 +142,7 @@ ProfileSync::Merge ProfileSync::merge(const QJsonObject &sourceBase,const QList<
         {QStringLiteral("container"),QStringLiteral("inheritContainerContext")}};
     const QList<QStringList> appearanceGroups{{QStringLiteral("colorScheme")},{QStringLiteral("fontFamily"),QStringLiteral("fontPointSize")},
         {QStringLiteral("backgroundOpacity")},{QStringLiteral("lightColorScheme")},{QStringLiteral("darkColorScheme")},
-        {QStringLiteral("cursorStyle")},{QStringLiteral("cursorBlinking")}};
+        {QStringLiteral("cursorStyle")},{QStringLiteral("cursorBlinking")},{QStringLiteral("scrollbackLines")}};
     const auto mergeFields=[&](const QJsonObject &original,const QString &section,const QList<QStringList> &groups){
         auto merged=original;
         for(const auto &keys:groups){

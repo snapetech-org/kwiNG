@@ -496,9 +496,49 @@ SettingsPage {
                 }
             }
 
+            Forms.FormEntry {
+                title: KI18n.i18nc("@label:listbox", "Scrollback retention:")
+                contentItem: ColumnLayout {
+                    Controls.ComboBox {
+                        id: presetScrollbackMode
+                        objectName: "presetScrollbackMode"
+                        Layout.fillWidth: true
+                        textRole: "label"
+                        valueRole: "value"
+                        model: [
+                            { label: KI18n.i18nc("@item", "Application setting"), value: -2 },
+                            { label: KI18n.i18nc("@item", "Disabled"), value: 0 },
+                            { label: KI18n.i18nc("@item", "Unlimited"), value: -1 },
+                            { label: KI18n.i18nc("@item", "Limited"), value: 1 }
+                        ]
+                        currentIndex: root.editor.scrollbackLines > 0 ? 3 : Math.max(0, model.findIndex(entry => entry.value === root.editor.scrollbackLines))
+                        onActivated: index => {
+                            if (index === 3)
+                                root.editor.scrollbackLines = root.editor.scrollbackLines > 0 ? root.editor.scrollbackLines
+                                    : root.appSettings.scrollbackLines > 0 ? root.appSettings.scrollbackLines : 10000;
+                            else
+                                root.editor.scrollbackLines = model[index].value;
+                        }
+                    }
+                    Controls.SpinBox {
+                        id: presetScrollbackLines
+                        objectName: "presetScrollbackLines"
+                        Layout.fillWidth: true
+                        visible: root.editor.scrollbackLines > 0
+                        editable: true
+                        from: 1
+                        to: 100000
+                        stepSize: 1000
+                        value: root.editor.scrollbackLines > 0 ? root.editor.scrollbackLines : 10000
+                        Accessible.name: KI18n.i18nc("@label:spinbox", "Retained lines")
+                        onValueModified: root.editor.scrollbackLines = value
+                    }
+                }
+            }
+
             Controls.Label {
                 Layout.fillWidth: true
-                text: KI18n.i18nc("@info", "Leave color scheme, light and dark appearance schemes, font and background opacity at Application default to follow Appearance settings. Font sizes are 6–48 pt, or 0 to follow the application. Missing fonts or color schemes use platform fallback.")
+                text: KI18n.i18nc("@info", "Leave appearance overrides and scrollback retention at Application setting to inherit the application defaults. Scrollback can be disabled, unlimited, or capped at 100,000 lines. Font sizes are 6–48 pt, or 0 to follow the application. Missing fonts or color schemes use platform fallback.")
                 wrapMode: Text.WordWrap
             }
 
@@ -946,13 +986,13 @@ SettingsPage {
                 }
                 Controls.CheckBox {
                     id: includeAppearance
-                    text: KI18n.i18nc("@option:check", "Include terminal appearance overrides")
+                    text: KI18n.i18nc("@option:check", "Include terminal appearance and scrollback overrides")
                     enabled: transferReview.review.valid && transferReview.review.hasAppearance
                     Accessible.description: !transferReview.review.valid
                         ? KI18n.i18nc("@info:accessibility", "The source preset could not be read.")
                         : !enabled
-                            ? KI18n.i18nc("@info:accessibility", "This preset follows the application appearance and has no overrides to include.")
-                            : KI18n.i18nc("@info:accessibility", "Review color, font, opacity and cursor settings before including them.")
+                            ? KI18n.i18nc("@info:accessibility", "This preset follows the application appearance and scrollback settings and has no overrides to include.")
+                            : KI18n.i18nc("@info:accessibility", "Review color, font, opacity, cursor and scrollback settings before including them.")
                 }
                 Controls.Label {
                     Layout.fillWidth: true
@@ -970,7 +1010,12 @@ SettingsPage {
                            transferReview.review.cursorStyle || KI18n.i18nc("@info", "Application cursor shape"),
                            transferReview.review.cursorBlinking >= 0 ? (transferReview.review.cursorBlinking === 1
                                ? KI18n.i18nc("@info", "Cursor blinking on") : KI18n.i18nc("@info", "Cursor blinking off"))
-                               : KI18n.i18nc("@info", "Application cursor blinking")].join(" · ")
+                               : KI18n.i18nc("@info", "Application cursor blinking"),
+                           transferReview.review.scrollbackLines > 0
+                               ? KI18n.i18nc("@info", "%1 retained lines", transferReview.review.scrollbackLines)
+                               : transferReview.review.scrollbackLines === -1 ? KI18n.i18nc("@info", "Unlimited scrollback")
+                               : transferReview.review.scrollbackLines === 0 ? KI18n.i18nc("@info", "Scrollback disabled")
+                               : KI18n.i18nc("@info", "Application scrollback setting")].join(" · ")
                     textFormat: Text.PlainText
                     wrapMode: Text.WrapAnywhere
                 }

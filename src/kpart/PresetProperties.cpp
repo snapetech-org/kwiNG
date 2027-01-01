@@ -138,11 +138,11 @@ QVariant property(const TerminalSession *session, const QString &name)
     }
 
     if (name == u"HistorySize") {
-        return settings->scrollbackLines();
+        return session->scrollbackLines();
     }
 
     if (name == u"HistoryMode") {
-        return settings->scrollbackLines() == -1 ? 2 : (settings->scrollbackLines() == 0 ? 0 : 1);
+        return session->scrollbackLines() == -1 ? 2 : (session->scrollbackLines() == 0 ? 0 : 1);
     }
 
     if (name == u"SilenceSeconds") {

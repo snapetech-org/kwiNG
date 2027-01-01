@@ -115,12 +115,11 @@ TerminalSession::TerminalSession(TerminalSettings *settings, TerminalPresets *pr
 {
     Q_ASSERT(settings && presets);
     refreshPreset();
-    setScrollbackLines(settings->scrollbackLines());
     setSilenceSeconds(settings->silenceSeconds());
     Session::setSixelScrollsRight(settings->sixelScrollsRight());
 
     connect(settings, &TerminalSettings::scrollbackLinesChanged, this, [this] {
-        setScrollbackLines(m_settings->scrollbackLines());
+        if (m_preset.scrollbackLines == -2) setScrollbackLines(m_settings->scrollbackLines());
     });
     connect(settings, &TerminalSettings::sixelScrollsRightChanged, this, [this] {
         const auto override = m_outputWatchProfileOverrides.constFind(QStringLiteral("sixel-scrolls-right"));
@@ -2472,6 +2471,11 @@ int TerminalSession::presetCursorBlinking() const
     return m_preset.cursorBlinking;
 }
 
+int TerminalSession::presetScrollbackLines() const
+{
+    return m_preset.scrollbackLines;
+}
+
 bool TerminalSession::backgroundTransparencySuppressed() const
 {
     return m_backgroundTransparencySuppressed;
@@ -2534,8 +2538,10 @@ void TerminalSession::updatePreset(TerminalPreset preset)
                        || m_preset.fontFamily != preset.fontFamily
                        || !qFuzzyCompare(m_preset.fontPointSize + 1, preset.fontPointSize + 1)
                        || !qFuzzyCompare(m_preset.backgroundOpacity + 2, preset.backgroundOpacity + 2)
-                       || m_preset.cursorStyle != preset.cursorStyle || m_preset.cursorBlinking != preset.cursorBlinking};
+                       || m_preset.cursorStyle != preset.cursorStyle || m_preset.cursorBlinking != preset.cursorBlinking
+                       || m_preset.scrollbackLines != preset.scrollbackLines};
     m_preset = std::move(preset);
+    setScrollbackLines(m_preset.scrollbackLines == -2 ? m_settings->scrollbackLines() : m_preset.scrollbackLines);
 
     if (changed) {
         Q_EMIT currentPresetChanged();

@@ -101,6 +101,11 @@ int PresetEditor::cursorBlinking() const
     return m_cursorBlinking;
 }
 
+int PresetEditor::scrollbackLines() const
+{
+    return m_scrollbackLines;
+}
+
 QVariantList PresetEditor::environmentEntries() const
 {
     QVariantList entries{};
@@ -138,7 +143,8 @@ bool PresetEditor::isDirty() const
         || m_lightColorScheme != m_savedLightColorScheme || m_darkColorScheme != m_savedDarkColorScheme || m_fontFamily != m_savedFontFamily
         || !qFuzzyCompare(m_fontPointSize + 1, m_savedFontPointSize + 1)
         || !qFuzzyCompare(m_backgroundOpacity + 2, m_savedBackgroundOpacity + 2)
-        || m_cursorStyle != m_savedCursorStyle || m_cursorBlinking != m_savedCursorBlinking;
+        || m_cursorStyle != m_savedCursorStyle || m_cursorBlinking != m_savedCursorBlinking
+        || m_scrollbackLines != m_savedScrollbackLines;
 }
 
 bool PresetEditor::setError(const QString &error)
@@ -279,6 +285,15 @@ void PresetEditor::setCursorBlinking(int newCursorBlinking)
     }
 }
 
+void PresetEditor::setScrollbackLines(int newScrollbackLines)
+{
+    if (newScrollbackLines < -2 || newScrollbackLines > 100000) return;
+    if (m_scrollbackLines != newScrollbackLines) {
+        m_scrollbackLines = newScrollbackLines;
+        Q_EMIT changed();
+    }
+}
+
 void PresetEditor::setDirectoryUrl(const QUrl &url)
 {
     if (url.isLocalFile()) {
@@ -399,6 +414,8 @@ void PresetEditor::loadValues(const QString &presetName)
     m_savedCursorStyle = m_cursorStyle;
     m_cursorBlinking = preset->cursorBlinking;
     m_savedCursorBlinking = m_cursorBlinking;
+    m_scrollbackLines = preset->scrollbackLines;
+    m_savedScrollbackLines = m_scrollbackLines;
     setError({});
 
     Q_EMIT changed();
@@ -494,9 +511,9 @@ bool PresetEditor::save()
     m_saving = true;
     const bool result{current && !detach
                           ? m_presets->updatePreset(current->name, m_name, launch, m_colorScheme, m_fontFamily, m_fontPointSize, m_backgroundOpacity,
-                                                    m_lightColorScheme, m_darkColorScheme, m_cursorStyle, m_cursorBlinking)
+                                                    m_lightColorScheme, m_darkColorScheme, m_cursorStyle, m_cursorBlinking, m_scrollbackLines)
                           : m_presets->savePreset(m_name, launch, true, m_colorScheme, m_fontFamily, m_fontPointSize, m_backgroundOpacity,
-                                                  m_lightColorScheme, m_darkColorScheme, m_cursorStyle, m_cursorBlinking)};
+                                                  m_lightColorScheme, m_darkColorScheme, m_cursorStyle, m_cursorBlinking, m_scrollbackLines)};
     const bool defaultSaved{result && makeDefault ? m_presets->setDefaultPreset(m_name) : true};
     m_saving = false;
 

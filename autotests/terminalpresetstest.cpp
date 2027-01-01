@@ -13,6 +13,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QFileInfo>
 #include <QGuiApplication>
 #include <QIODevice>
 #include <QJsonDocument>
@@ -42,6 +43,7 @@ private Q_SLOTS:
     void rejectsOversizedPresetFiles();
     void reviewedPortablePresets();
     void presetCursorAppearance();
+    void presetScrollbackRetention();
 };
 
 void TerminalPresetsTest::init()
@@ -237,7 +239,7 @@ void TerminalPresetsTest::presetCursorAppearance()
 
     const QByteArray portable = reopened.portablePreset(QStringLiteral("Cursor profile"), true, true, true, true);
     const auto document = QJsonDocument::fromJson(portable).object();
-    QCOMPARE(document.value(QStringLiteral("version")).toInt(), 5);
+    QCOMPARE(document.value(QStringLiteral("version")).toInt(), 6);
     const auto review = reopened.reviewPortablePreset(portable);
     QVERIFY(review.value(QStringLiteral("valid")).toBool());
     QCOMPARE(review.value(QStringLiteral("cursorStyle")).toString(), QStringLiteral("underline"));
@@ -256,6 +258,7 @@ void TerminalPresetsTest::presetCursorAppearance()
     auto legacyAppearance = legacy.value(QStringLiteral("appearance")).toObject();
     legacyAppearance.remove(QStringLiteral("cursorStyle"));
     legacyAppearance.remove(QStringLiteral("cursorBlinking"));
+    legacyAppearance.remove(QStringLiteral("scrollbackLines"));
     legacy.insert(QStringLiteral("appearance"), legacyAppearance);
     const auto legacyBytes = QJsonDocument(legacy).toJson(QJsonDocument::Compact);
     const auto legacyReview = reopened.reviewPortablePreset(legacyBytes);
@@ -278,6 +281,86 @@ void TerminalPresetsTest::presetCursorAppearance()
     QVERIFY(merged.ok);
     const auto mergedAppearance = merged.document.value(QStringLiteral("appearance")).toObject();
     QCOMPARE(mergedAppearance.value(QStringLiteral("cursorStyle")).toString(), QStringLiteral("beam"));
+    QCOMPARE(mergedAppearance.value(QStringLiteral("cursorBlinking")).toInt(), 0);
+}
+
+void TerminalPresetsTest::presetScrollbackRetention()
+{
+    TerminalSettings settings;
+    TerminalPresets presets{&settings};
+    const LaunchSettings recipe{.command = {QStringLiteral("/bin/sh")}};
+    QVERIFY(!presets.savePreset(QStringLiteral("Too little history"), recipe, true, {}, {}, 0, -1, {}, {}, {}, -1, -3));
+    QVERIFY(!presets.savePreset(QStringLiteral("Too much history"), recipe, true, {}, {}, 0, -1, {}, {}, {}, -1, 100001));
+
+    QVERIFY(presets.savePreset(QStringLiteral("Long build"), recipe, true, {}, {}, 0, -1, {}, {}, {}, -1, 42000));
+    QVERIFY(presets.savePreset(QStringLiteral("No history"), recipe, true, {}, {}, 0, -1, {}, {}, {}, -1, 0));
+    QVERIFY(presets.savePreset(QStringLiteral("Unlimited history"), recipe, true, {}, {}, 0, -1, {}, {}, {}, -1, -1));
+    QVERIFY(presets.savePreset(QStringLiteral("Maximum history"), recipe, true, {}, {}, 0, -1, {}, {}, {}, -1, 100000));
+    QCOMPARE(presets.preset(QStringLiteral("No history"))->scrollbackLines, 0);
+    QCOMPARE(presets.preset(QStringLiteral("Unlimited history"))->scrollbackLines, -1);
+    QCOMPARE(presets.preset(QStringLiteral("Maximum history"))->scrollbackLines, 100000);
+    const auto saved = presets.preset(QStringLiteral("Long build"));
+    QVERIFY(saved);
+    QCOMPARE(saved->scrollbackLines, 42000);
+    const KConfig config{saved->path, KConfig::SimpleConfig};
+    QCOMPARE(KConfigGroup(&config, QStringLiteral("General")).readEntry("Version", 0), 6);
+    QCOMPARE(KConfigGroup(&config, QStringLiteral("Appearance")).readEntry("ScrollbackLines", -2), 42000);
+
+    const QString legacyPath = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation)
+        + QStringLiteral("/kwi/presets/legacy-v5.preset");
+    QVERIFY(QDir().mkpath(QFileInfo(legacyPath).absolutePath()));
+    KConfig legacyConfig{legacyPath, KConfig::SimpleConfig};
+    KConfigGroup legacyGeneral{&legacyConfig, QStringLiteral("General")};
+    legacyGeneral.writeEntry("Format", QStringLiteral("KwiLaunchPreset"));
+    legacyGeneral.writeEntry("Version", 5);
+    legacyGeneral.writeEntry("Name", QStringLiteral("Legacy local"));
+    QVERIFY(Kwi::syncConfig(legacyConfig));
+    presets.refresh();
+    QCOMPARE(presets.preset(QStringLiteral("Legacy local"))->scrollbackLines, -2);
+
+    TerminalSettings reopenedSettings;
+    TerminalPresets reopened{&reopenedSettings};
+    QCOMPARE(reopened.preset(QStringLiteral("Long build"))->scrollbackLines, 42000);
+    const QByteArray portable = reopened.portablePreset(QStringLiteral("Long build"), true, true, true, true);
+    const auto document = QJsonDocument::fromJson(portable).object();
+    QCOMPARE(document.value(QStringLiteral("version")).toInt(), 6);
+    const auto review = reopened.reviewPortablePreset(portable);
+    QVERIFY(review.value(QStringLiteral("valid")).toBool());
+    QCOMPARE(review.value(QStringLiteral("scrollbackLines")).toInt(), 42000);
+    auto invalid = document;
+    auto invalidAppearance = invalid.value(QStringLiteral("appearance")).toObject();
+    invalidAppearance.insert(QStringLiteral("scrollbackLines"), -3);
+    invalid.insert(QStringLiteral("appearance"), invalidAppearance);
+    QVERIFY(!reopened.reviewPortablePreset(QJsonDocument(invalid).toJson(QJsonDocument::Compact)).value(QStringLiteral("valid")).toBool());
+    QVERIFY(reopened.importPortablePreset(portable, review.value(QStringLiteral("revision")).toString(),
+                                          QStringLiteral("Imported long build"), true, true, true, true));
+    QCOMPARE(reopened.preset(QStringLiteral("Imported long build"))->scrollbackLines, 42000);
+    QVERIFY(reopened.importPortablePreset(portable, review.value(QStringLiteral("revision")).toString(),
+                                          QStringLiteral("Inherited history"), true, true, true, false));
+    QCOMPARE(reopened.preset(QStringLiteral("Inherited history"))->scrollbackLines, -2);
+
+    auto legacy = document;
+    legacy.insert(QStringLiteral("version"), 5);
+    auto legacyAppearance = legacy.value(QStringLiteral("appearance")).toObject();
+    legacyAppearance.remove(QStringLiteral("scrollbackLines"));
+    legacy.insert(QStringLiteral("appearance"), legacyAppearance);
+    const auto legacyBytes = QJsonDocument(legacy).toJson(QJsonDocument::Compact);
+    const auto legacyReview = reopened.reviewPortablePreset(legacyBytes);
+    QVERIFY(legacyReview.value(QStringLiteral("valid")).toBool());
+    QCOMPARE(legacyReview.value(QStringLiteral("scrollbackLines")).toInt(), -2);
+
+    auto remote = document;
+    auto remoteAppearance = remote.value(QStringLiteral("appearance")).toObject();
+    remoteAppearance.insert(QStringLiteral("scrollbackLines"), 9000);
+    remote.insert(QStringLiteral("appearance"), remoteAppearance);
+    auto local = document;
+    auto localAppearance = local.value(QStringLiteral("appearance")).toObject();
+    localAppearance.insert(QStringLiteral("cursorBlinking"), 0);
+    local.insert(QStringLiteral("appearance"), localAppearance);
+    const auto merged = ProfileSync::merge(document, {remote, local});
+    QVERIFY(merged.ok);
+    const auto mergedAppearance = merged.document.value(QStringLiteral("appearance")).toObject();
+    QCOMPARE(mergedAppearance.value(QStringLiteral("scrollbackLines")).toInt(), 9000);
     QCOMPARE(mergedAppearance.value(QStringLiteral("cursorBlinking")).toInt(), 0);
 }
 

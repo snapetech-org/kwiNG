@@ -2956,3 +2956,16 @@ no local test or build was run.
   validation, portable v5 round trips and v4 inheritance, profile-sync merging,
   and using an explicit preset on a new split. Validation will run through the
   private JIT runner; no local build or test was run.
+
+### January 1 Per-preset scrollback retention
+
+- Added follow-application, disabled, unlimited and capped line-count policies to
+  launch presets. The effective limit updates live when a preset changes, and
+  only inheriting panes follow later application-level limit changes. KPart
+  history properties now report the session's effective policy.
+- Local KConfig and portable preset formats are version 6 and preserve earlier
+  versions with application-default inheritance. Reviewed transfer and
+  encrypted profile sync carry the policy; sync merges it independently.
+  Regression coverage checks validation, persistence, portable v5 inheritance,
+  independent sync merge and split-pane inheritance/override behavior. No local
+  build or tests were run; private JIT validation is pending.
