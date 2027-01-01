@@ -193,6 +193,11 @@ fn patterns() -> &'static [Pattern] {
                 1,
             ),
             (
+                "ip",
+                r"(?<![0-9A-Fa-f:])((?:[0-9A-Fa-f]{0,4}:){2,7}[0-9A-Fa-f]{0,4})(?![0-9A-Fa-f:])",
+                1,
+            ),
+            (
                 "hash",
                 r"(?:^|[^0-9A-Fa-f])([0-9A-Fa-f]{7,40})(?:$|[^0-9A-Fa-f])",
                 1,
@@ -450,6 +455,17 @@ pub(crate) fn find(
                 let Some(value) = found.get(pattern.capture) else {
                     continue;
                 };
+                if pattern.kind == "ip" {
+                    let address = value.as_str();
+                    let valid = if address.contains(':') {
+                        address.parse::<std::net::Ipv6Addr>().is_ok()
+                    } else {
+                        address.parse::<std::net::Ipv4Addr>().is_ok()
+                    };
+                    if !valid {
+                        continue;
+                    }
+                }
                 if pattern.kind == "hash"
                     && value.as_str().bytes().all(|byte| byte.is_ascii_digit())
                 {

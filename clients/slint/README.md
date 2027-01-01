@@ -104,7 +104,7 @@ setup is queued for the new shell. Scroll the status area to read a long
 failure message on a narrow display.
 
 Use **Quick Select** to find targets in the visible terminal screen, including
-URLs, paths, file-and-line references, IP addresses, signed integers, decimals,
+URLs, paths, file-and-line references, IPv4 and IPv6 addresses, signed integers, decimals,
 exponent-form numbers and hexadecimal IDs. The word mode also lists visible
 words. Settings can hold up to 16 custom regular expressions; each pattern is
 limited to 128 Unicode characters and pattern execution has a bounded
