@@ -191,10 +191,11 @@ jobs:
           ref: ${{ inputs.pr_sha != '' && inputs.pr_sha || github.sha }}
           persist-credentials: false
       - name: Build the Slint client on FreeBSD
-        uses: vmactions/freebsd-vm@v1
+        uses: vmactions/freebsd-vm@6039daf7922cbb2e6f15e364505b13e777a06c45 # v1
         with:
           release: '15.2'
           arch: x86_64
+          sync: rsync
           copyback: true
           prepare: |
             set -eu
