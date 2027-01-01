@@ -78,7 +78,7 @@ struct SharedSixelRaster {
     quint64 imageGeneration{};
     QSize size;
     QByteArray palettePixels;
-    std::optional<std::array<QRgb,256>> appliedPalette;
+    std::optional<LegacyGraphics::SixelPalette> appliedPalette;
     quint64 remappedImageRevision{};
 };
 
@@ -1813,7 +1813,7 @@ bool Terminal::snapshot(Frame &frame)
             auto it=d->sharedSixelRasters.find(placement.imageId);
             if(it==d->sharedSixelRasters.cend())continue;
             auto &retained=it.value();
-            const qsizetype expected=qsizetype(retained.size.width())*retained.size.height()*2;
+            const qsizetype expected=qsizetype(retained.size.width())*retained.size.height()*3;
             if(placement.imageGeneration!=retained.imageGeneration||placement.image.size()!=retained.size
                 ||expected<0||expected!=retained.palettePixels.size())continue;
             if(retained.appliedPalette&&*retained.appliedPalette==*palette
@@ -1822,12 +1822,13 @@ bool Terminal::snapshot(Frame &frame)
             if(remapped.isNull())continue;
             for(int y=0;y<retained.size.height();++y){
                 auto *line=reinterpret_cast<QRgb *>(remapped.scanLine(y));
-                const qsizetype rowOffset=qsizetype(y)*retained.size.width()*2;
+                const qsizetype rowOffset=qsizetype(y)*retained.size.width()*3;
                 for(int x=0;x<retained.size.width();++x){
-                    const qsizetype offset=rowOffset+qsizetype(x)*2;
-                    if(retained.palettePixels.at(offset+1)!='\0'){
-                        const auto index=quint8(retained.palettePixels.at(offset));
-                        line[x]=(*palette)[index];
+                    const qsizetype offset=rowOffset+qsizetype(x)*3;
+                    if(retained.palettePixels.at(offset+2)!='\0'){
+                        const auto index=quint16(quint8(retained.palettePixels.at(offset)))
+                            |(quint16(quint8(retained.palettePixels.at(offset+1)))<<8);
+                        if(index<palette->size())line[x]=(*palette)[index];
                     }
                 }
             }

@@ -1132,10 +1132,10 @@ private Q_SLOTS:
         QVERIFY(attributes.contains(";4;")); // advertise only implemented static graphics
         const QByteArray requests="\x1b[?1;1;0S\x1b[?1;4;0S\x1b[?2;1;0S\x1b[?2;4;0S\x1b[?3;1;0S\x1b[?2;3;5;5S\x1b[?1;5;0S";
         for(const char byte:requests)QVERIFY(terminal.feed(QByteArrayView(&byte,1)));
-        const QList<QByteArray> expected{"\x1b[?1;0;256S","\x1b[?1;0;256S","\x1b[?2;0;360;288S","\x1b[?2;0;2048;1024S","\x1b[?3;1S","\x1b[?2;3S","\x1b[?1;2S"};
+        const QList<QByteArray> expected{"\x1b[?1;0;1024S","\x1b[?1;0;1024S","\x1b[?2;0;360;288S","\x1b[?2;0;2048;1024S","\x1b[?3;1S","\x1b[?2;3S","\x1b[?1;2S"};
         QCOMPARE(replies.size(),expected.size());
         for(const auto &reply:expected)QCOMPARE(replies.takeFirst().first().toByteArray(),reply);
-        QVERIFY(terminal.feed("\x1b[?1;3;16S\x1b[?1;3;257S\x1b[?1;1S"));
+        QVERIFY(terminal.feed("\x1b[?1;3;16S\x1b[?1;3;1025S\x1b[?1;1S"));
         QCOMPARE(replies.size(),3);
         QCOMPARE(replies.takeFirst().first().toByteArray(),QByteArray("\x1b[?1;0;16S"));
         QCOMPARE(replies.takeFirst().first().toByteArray(),QByteArray("\x1b[?1;3S"));
@@ -1145,13 +1145,55 @@ private Q_SLOTS:
         QVERIFY(terminal.feed("\x1bP7;1q#15;2;100;0;0~\x1b\\"));
         QVERIFY(terminal.snapshot(frame));QCOMPARE(frame.images.size(),1);
         QVERIFY(terminal.feed("\x1b[?1;2S"));
-        QCOMPARE(replies.takeFirst().first().toByteArray(),QByteArray("\x1b[?1;0;256S"));
-        QVERIFY(terminal.feed("\x1b[3;1H\x1bP7;1q#255;2;0;100;0~\x1b\\"));
+        QCOMPARE(replies.takeFirst().first().toByteArray(),QByteArray("\x1b[?1;0;1024S"));
+        QVERIFY(terminal.feed("\x1b[3;1H\x1bP7;1q#1023;2;0;100;0~\x1b\\"));
         QVERIFY(terminal.snapshot(frame));QCOMPARE(frame.images.size(),2);
         QVERIFY(terminal.feed("\x1b[?1;3;8S\x1b""c\x1b[?1;1S"));
         QCOMPARE(replies.takeFirst().first().toByteArray(),QByteArray("\x1b[?1;0;8S"));
-        QCOMPARE(replies.takeFirst().first().toByteArray(),QByteArray("\x1b[?1;0;256S"));
+        QCOMPARE(replies.takeFirst().first().toByteArray(),QByteArray("\x1b[?1;0;1024S"));
         QVERIFY(replies.isEmpty());
+    }
+
+    void legacySixelHighRegistersAndSharedPaletteRemapping()
+    {
+        Terminal terminal{10,5};
+        QVERIFY(terminal.resize(10,5,{10,20}));
+        QVERIFY(terminal.feed("\x1b[?1070l"));
+        QVERIFY(terminal.feed("\x1b[1;1H\x1bP0;1q#300;2;100;0;0~\x1b\\"));
+        QVERIFY(terminal.feed("\x1b[3;1H\x1bP0;1q#300~\x1b\\"));
+
+        Frame frame;
+        QVERIFY(terminal.snapshot(frame));
+        QCOMPARE(frame.images.size(),2);
+        QCOMPARE(frame.images.at(0).image.pixelColor(0,0),QColor(Qt::red));
+        QCOMPARE(frame.images.at(1).image.pixelColor(0,0),QColor(Qt::red));
+
+        QVERIFY(terminal.feed("\x1bP0;1q#300;2;0;0;100\x1b\\"));
+        QVERIFY(terminal.snapshot(frame));
+        QCOMPARE(frame.images.size(),2);
+        QCOMPARE(frame.images.at(0).image.pixelColor(0,0),QColor(Qt::blue));
+        QCOMPARE(frame.images.at(1).image.pixelColor(0,0),QColor(Qt::blue));
+
+        QSignalSpy replies(&terminal,&Terminal::writeRequested);
+        QVERIFY(terminal.feed("\x1b[?1;3;301S\x1b[?1;1S"));
+        QCOMPARE(replies.size(),2);
+        QCOMPARE(replies.takeFirst().first().toByteArray(),QByteArray("\x1b[?1;0;301S"));
+        QCOMPARE(replies.takeFirst().first().toByteArray(),QByteArray("\x1b[?1;0;301S"));
+        QVERIFY(terminal.feed("\x1b[5;1H\x1bP7;1q#300;2;0;100;0~\x1b\\"));
+        QVERIFY(terminal.snapshot(frame));
+        QCOMPARE(frame.images.size(),3);
+        QCOMPARE(frame.images.last().image.pixelColor(0,0),QColor(Qt::green));
+
+        QVERIFY(terminal.feed("\x1b[?1;2S"));
+        QCOMPARE(replies.size(),1);
+        QCOMPARE(replies.takeFirst().first().toByteArray(),QByteArray("\x1b[?1;0;1024S"));
+        QVERIFY(terminal.feed("\x1bP7;1q#1023;2;100;0;0~\x1b\\"));
+        QVERIFY(terminal.snapshot(frame));
+        QCOMPARE(frame.images.size(),4);
+        QCOMPARE(frame.images.last().image.pixelColor(0,0),QColor(Qt::red));
+        QVERIFY(terminal.feed("\x1bP7;1q#1024;2;100;0;0~\x1b\\"));
+        QVERIFY(terminal.snapshot(frame));
+        QCOMPARE(frame.images.size(),4);
     }
 
     void legacySixelSharedPaletteRecolorsEarlierImages()
@@ -1241,6 +1283,24 @@ private Q_SLOTS:
         QCOMPARE(frame.rows.at(1).at(1).text,QStringLiteral("C"));
         QCOMPARE(frame.rows.at(2).at(1).text,QStringLiteral("D"));
         QCOMPARE(frame.rows.at(4).at(1).text,QStringLiteral("E"));
+    }
+
+    void sixelScrollingUsesActiveVerticalRegion()
+    {
+        Terminal terminal{8,5};
+        QVERIFY(terminal.resize(8,5,{1,1}));
+        QVERIFY(terminal.feed("0AAAAAAA\r\n1BBBBBBB\r\n2CCCCCCC\r\n3DDDDDDD\r\n4EEEEEEE"));
+        QVERIFY(terminal.feed("\x1b[2;4r\x1b[4;3H"));
+        QVERIFY(terminal.feed("\x1bP0;1;0q\"1;1;1;1#1;2;100;0;0@\x1b\\"));
+
+        Frame frame;
+        QVERIFY(terminal.snapshot(frame));
+        QCOMPARE(frame.images.size(),1);
+        QCOMPARE(frame.cursor,QPoint(2,3));
+        QCOMPARE(frame.rows.at(0).at(0).text,QStringLiteral("0")); // Above the scrolling region.
+        QCOMPARE(frame.rows.at(1).at(0).text,QStringLiteral("2"));
+        QCOMPARE(frame.rows.at(2).at(0).text,QStringLiteral("3"));
+        QCOMPARE(frame.rows.at(3).at(0).text,QStringLiteral("4"));
     }
 
 // Fragmented DECRQSS requests report default and changed SGR, cursor and scroll-region state.

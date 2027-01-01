@@ -238,31 +238,40 @@ provider behaviors behind these comparisons.
 
 The bounded Sixel adapter initializes registers 0–15 with the RGB values in
 DEC's VT340 default color map, starts extended registers black, and implements
-private/shared registers and DECSDM. Fixed-screen Sixel uses the terminal
-formatter to replay the glyph at the saved last-column cursor and re-arm an
-existing pending-wrap state because libghostty-vt exposes a getter but no
-direct setter. The replay is restored relative to DEC origin, horizontal and
-vertical margins. Local regression tests cover ordinary wrap and wrap-driven
-scrolling at the active bottom margin. Scrolling-mode images retain their
-natural raster height and advance with IND through libghostty-vt's active
-scrolling region; DECSDM fixed-screen images retain their natural raster scale,
-clip at the viewport edge instead of shrinking to fit, and leave the cursor
-unchanged. The XTerm/RLogin `?8452` cursor-to-right mode is tracked, queryable and applied
+private/shared registers and DECSDM. Its default 1024-register capacity,
+XTSMGRAPHICS read/set/reset negotiation, and 16-bit shared-palette indices
+match xterm's default VT420 identity and register range. Fixed-screen Sixel
+uses the terminal formatter to replay the glyph at the saved last-column cursor
+and re-arm an existing pending-wrap state because libghostty-vt exposes a
+getter but no direct setter. The replay is restored relative to DEC origin,
+horizontal and vertical margins. Local regression tests cover ordinary wrap,
+wrap-driven scrolling at the active bottom margin, and Sixel scrolling through
+the active vertical region. Scrolling-mode images retain their natural raster
+height and advance with IND through libghostty-vt's active scrolling region;
+DECSDM fixed-screen images retain their natural raster scale, clip at the
+viewport edge instead of shrinking to fit, and leave the cursor unchanged. The
+XTerm/RLogin `?8452` cursor-to-right mode is tracked, queryable and applied
 after the image's last row. Its persisted `sixelScrollsRight` preference and
 `?8452` override wrap at the active right margin, resume at the active left
 margin, and scroll only the active horizontal and vertical region. Regression
-coverage checks all 16 documented VT340 default RGB registers and black
-extended registers. Shared `?1070` reset mode retains compact register-index
+coverage checks all 16 documented VT340 default RGB registers, black extended
+registers, the 1023 boundary, and shared-palette recoloring above register 255.
+Shared `?1070` reset mode retains register-index
 and drawn-pixel data for each native Sixel image; later successful register
 definitions, including a palette-only DCS, recolor earlier shared images.
 Private-register images remain isolated. Metadata has a separate 64 MiB budget
 and follows the native image generation so an overwritten
 Kitty image cannot inherit stale Sixel colors. Cross-engine DEC/xterm fixtures
 for palette, margin, wrap, resize and image-height interactions remain open.
-tmux copy-mode can reconstruct recent images only from output observed since
-control attach: documented `capture-pane` output contains cell text and
-optional text attributes, not historical image payloads, so older graphics
-need provider support or a durable stream captured before attachment. See
+tmux 3.9 can retain and display Kitty images and convert Sixel to Kitty or text.
+Its control-mode `%output` contains new pane output, and `capture-pane` returns
+pane text plus optional attributes; kwiNG can therefore reconstruct images
+from output observed since control attach, while older retained images remain
+unavailable through these APIs. See [tmux image support](https://github.com/tmux/tmux/blob/master/CHANGES),
+[control-mode pane output](https://github.com/tmux/tmux/wiki/Control-Mode) and
+[capture-pane output](https://libtmux.org/tmux/latest/manual/capture-pane/).
+Cross-engine DEC/xterm fixtures for palette, margin, wrap, resize and
+image-height interactions remain open. See
 [XTerm's `privateColorRegisters` and `sixelScrollsRight` behavior](https://invisible-island.net/xterm/manpage/xterm.html),
 the [XTerm control-sequence reference](https://invisible-island.net/xterm/ctlseqs/ctlseqs.html),
 and DEC's [VT340 default color map](https://bitsavers.org/pdf/dec/terminal/vt340/EK-VT3XX-GP-001_VT330_VT340_Graphics_Programming_Mar87.pdf#page=49).

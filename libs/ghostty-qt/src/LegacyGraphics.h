@@ -18,6 +18,7 @@ namespace GhosttyQt
 class LegacyGraphics
 {
 public:
+    using SixelPalette = std::array<QRgb,1024>;
     struct Reply {
         qsizetype offset{};
         QByteArray bytes;
@@ -32,7 +33,7 @@ public:
     };
     std::optional<QByteArray> translate(QByteArrayView input,QSize grid,QSize cellPixels,QColor background,
                                         QList<Reply> *replies=nullptr,bool preserveCursor=false,qreal cellScale=1.0);
-    [[nodiscard]] std::optional<std::array<QRgb,256>> sharedSixelPalette() const;
+    [[nodiscard]] std::optional<SixelPalette> sharedSixelPalette() const;
     void setSixelScrollsRight(bool enabled);
     void reset();
 private:
@@ -45,11 +46,11 @@ private:
     State m_state{State::Ground};
     Kind m_kind{Kind::File};
     bool m_osc{},m_discard{},m_multipart{};
-    int m_sixelBackground{},m_sixelAspect{2},m_registerCount{256};
+    int m_sixelBackground{},m_sixelAspect{2},m_registerCount{1024};
     bool m_sixelDisplayMode{false},m_sixelCursorRight{false},m_sixelScrollsRight{false},m_sixelCursorRightOverridden{false};
     bool m_privatePalette{true};
     quint32 m_nextImageNumber{1};
-    std::optional<std::array<QRgb,256>> m_sharedPalette;
+    std::optional<SixelPalette> m_sharedPalette;
     QByteArray m_probe,m_payload,m_multipartHeader,m_multipartData;
 };
 }
