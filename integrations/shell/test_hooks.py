@@ -22,8 +22,12 @@ SHELLS = {
     "zsh": (["-f", "-i"], "zsh.zsh"),
     "fish": (["--no-config", "-i", "-C", "function fish_prompt; builtin printf 'KWI_FIXTURE_READY> '; end"], "fish.fish"),
     "powershell": (["-NoLogo", "-NoProfile", "-NoExit"], "powershell.ps1"),
+    "tcsh": (["-f", "-i"], "tcsh.tcsh"),
+    "xonsh": (["--no-rc", "-i"], "xonsh.xsh"),
+    "nushell": (["--no-config-file", "-i"], "nushell.nu"),
+    "elvish": (["-norc"], "elvish.elv"),
 }
-OPTIONAL_SHELLS = {"powershell"}
+OPTIONAL_SHELLS = {"powershell", "tcsh", "xonsh", "nushell", "elvish"}
 PROMPT = b"\x1b]133;A\x07"
 START = b"\x1b]133;C\x07"
 RESULT = re.compile(rb"\x1b\]133;D;([0-9]+)\x07")
@@ -45,7 +49,8 @@ QUERIES = (
 
 
 def qualify(name):
-    path = shutil.which("pwsh" if name == "powershell" else name)
+    executable = {"powershell": "pwsh", "nushell": "nu"}.get(name, name)
+    path = shutil.which(executable)
     if not path:
         raise FileNotFoundError(name)
     arguments, source = SHELLS[name]
@@ -76,7 +81,7 @@ def qualify(name):
                 if not chunk:
                     break
                 out.extend(chunk)
-                if name in {"fish", "powershell"}:
+                if name in {"fish", "powershell", "xonsh", "nushell", "elvish"}:
                     for index, (query, response) in enumerate(QUERIES):
                         count = out.count(query)
                         for _ in range(count - answered[index]):
@@ -87,15 +92,16 @@ def qualify(name):
             raise AssertionError(f"{name}: no marked prompt: {bytes(out)!r}")
 
         def run(command, expected):
-            os.write(fd, command.encode() + (b"\r" if name == "powershell" else b"\n"))
+            os.write(fd, command.encode() + (b"\r" if name in {"powershell", "xonsh", "nushell", "elvish"} else b"\n"))
             result = read_prompt()
             assert result.count(START) == 1, (name, command, result)
             expected_results = [] if expected is None else [str(expected).encode()]
             assert RESULT.findall(result) == expected_results, (name, command, result)
-            if name == "powershell":
+            if name in {"powershell", "xonsh", "elvish"}:
                 encoded = COMMAND.findall(result)
                 assert len(encoded) == 1, (name, command, result)
-                decoded = re.sub(rb"\\x([0-9a-fA-F]{2})", lambda match: bytes([int(match.group(1), 16)]), encoded[0])
+                decoded = re.sub(rb"\\\\|\\x([0-9a-fA-F]{2})",
+                    lambda match: b"\\" if match.group(0) == b"\\\\" else bytes([int(match.group(1), 16)]), encoded[0])
                 assert decoded == command.encode(), (name, command, decoded)
 
         try:
@@ -105,21 +111,42 @@ def qualify(name):
                 read_prompt(b"> ")
                 os.write(fd, b"Import-Module PSReadLine\r")
                 read_prompt(b"> ")
+            elif name == "tcsh":
+                read_prompt(b"% ")
+            elif name == "elvish":
+                read_prompt(b"> ")
             setup = "source " + shlex.quote(str(ROOT / source))
             if name == "powershell":
                 setup = ". " + shlex.quote(str(ROOT / source))
-            os.write(fd, setup.encode() + (b"\r" if name == "powershell" else b"\n"))
+            os.write(fd, setup.encode() + (b"\r" if name in {"powershell", "xonsh", "nushell", "elvish"} else b"\n"))
             read_prompt()
-            run(setup, 0)  # idempotent, no duplicate markers on future commands
+            if name != "elvish":
+                run(setup, 0)  # idempotent, no duplicate markers on future commands
             if name == "powershell":
                 run("& /usr/bin/false", 1)
                 run("$ErrorActionPreference = 'Stop'; Get-Item /kwing-fixture-missing", None)
                 run("Write-Output 'KWI_FIXTURE; command'", 0)
+            elif name == "xonsh":
+                run("false", 1)
+                run("true", 0)
+                run("echo 'KWI_FIXTURE; command'", 0)
+            elif name == "nushell":
+                run("^false", 1)
+                run("^true", 0)
+                run("echo KWI_FIXTURE", 0)
             elif name in {"bash", "zsh", "fish"}:
                 run("false", 1)
                 run("true", 0)
                 run("printf KWI_FIXTURE", 0)
-            print(f"{name}: real interactive start/result/prompt and idempotence verified")
+            elif name == "tcsh":
+                run("false", 1)
+                run("true", 0)
+                run("echo KWI_FIXTURE", 0)
+            elif name == "elvish":
+                run("false", None)
+                run("true", 0)
+                run("echo KWI_FIXTURE", 0)
+            print(f"{name}: real interactive start/result/prompt verified")
         finally:
             os.close(fd)
             try:

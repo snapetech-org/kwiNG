@@ -130,12 +130,12 @@ Controls.Dialog {
             Controls.ComboBox {
                 id:hookShell; Layout.fillWidth:true
                 textRole:"label"; valueRole:"value"
-                model:[{label:"Bash 4.4+",value:"bash"},{label:"Zsh",value:"zsh"},{label:"Fish",value:"fish"},{label:"PowerShell + PSReadLine",value:"powershell"},{label:"Nushell",value:"nushell"},{label:"Elvish",value:"elvish"}]
+                model:[{label:"Bash 4.4+",value:"bash"},{label:"Zsh",value:"zsh"},{label:"Fish",value:"fish"},{label:"PowerShell + PSReadLine",value:"powershell"},{label:"Nushell",value:"nushell"},{label:"Elvish",value:"elvish"},{label:"tcsh",value:"tcsh"},{label:"Xonsh",value:"xonsh"}]
                 Accessible.name:KI18n.i18nc("@info:accessibility","Shell integration type")
             }
             Controls.Label {
                 Layout.fillWidth: true
-                text: KI18n.i18nc("@info", "Use only in the selected interactive shell without an existing OSC 133 or OSC 633 integration. Review and copy the temporary setup, then paste it yourself. It does not change startup files. Nushell emits OSC 133 and OSC 633 by default, plus OSC 7 on non-Windows. Elvish and PowerShell setups retain existing prompt hooks; PowerShell requires ConsoleHost with PSReadLine loaded.")
+                text: KI18n.i18nc("@info", "Use only in the selected interactive shell without an existing OSC 133 or OSC 633 integration. Review and copy the temporary setup, then paste it yourself. It does not change startup files. Nushell emits OSC 133 and OSC 633 by default, plus OSC 7 on non-Windows. Elvish and PowerShell setups retain existing prompt hooks; PowerShell requires ConsoleHost with PSReadLine loaded. tcsh replaces precmd and postcmd for this shell session, so do not paste it over custom aliases; it does not capture command text. Xonsh uses interactive command events for command text and shell-reported status.")
                 wrapMode: Text.WordWrap
             }
             Controls.ScrollView {

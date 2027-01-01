@@ -117,6 +117,8 @@ QString CommandTimeline::setupHook(const QString &shell)
     if(shell==QLatin1String("powershell"))return ShellHooks::powershell();
     if(shell==QLatin1String("nushell"))return ShellHooks::nushell();
     if(shell==QLatin1String("elvish"))return ShellHooks::elvish();
+    if(shell==QLatin1String("tcsh"))return ShellHooks::tcsh();
+    if(shell==QLatin1String("xonsh"))return ShellHooks::xonsh();
     return {};
 }
 void CommandTimeline::resetContext()

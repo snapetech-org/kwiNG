@@ -5713,7 +5713,8 @@ void TabModelTest::commandTimelineSemantics()
     const QList<QPair<QString, QString>> hooks{{QStringLiteral("bash"), QStringLiteral("bash.sh")},
         {QStringLiteral("zsh"), QStringLiteral("zsh.zsh")}, {QStringLiteral("fish"), QStringLiteral("fish.fish")},
         {QStringLiteral("powershell"), QStringLiteral("powershell.ps1")}, {QStringLiteral("nushell"), QStringLiteral("nushell.nu")},
-        {QStringLiteral("elvish"), QStringLiteral("elvish.elv")}};
+        {QStringLiteral("elvish"), QStringLiteral("elvish.elv")}, {QStringLiteral("tcsh"), QStringLiteral("tcsh.tcsh")},
+        {QStringLiteral("xonsh"), QStringLiteral("xonsh.xsh")}};
     for (const auto &[shell, filename] : hooks) {
         const auto root=QFINDTESTDATA("../integrations/shell/bash.sh");
         QVERIFY(!root.isEmpty());QFile source(QFileInfo(root).dir().filePath(filename));
