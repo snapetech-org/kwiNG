@@ -41,6 +41,7 @@ public:
 private Q_SLOTS:
     void fileLinks_data();
     void fileLinks();
+    void explicitHyperlinkHints();
 };
 
 // File links resolve to the expected paths.
@@ -130,6 +131,33 @@ void TerminalLinksTest::fileLinks()
     if (!expected.isEmpty()) {
         QCOMPARE(activated.first().first().toUrl(), expected);
     }
+}
+
+// Quick Select keeps the displayed label and the destination of an OSC 8 link.
+void TerminalLinksTest::explicitHyperlinkHints()
+{
+    Session session;
+    QQuickWindow window;
+    TerminalView view{window.contentItem()};
+    window.resize(1280, 400);
+    view.setSize(QSizeF(window.size()));
+    view.setSession(&session);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    QVERIFY(QQuickTest::qWaitForPolish(&view));
+
+    const QUrl destination{QStringLiteral("https://example.org/build/42")};
+    session.feed("\x1b]8;;https://example.org/build/42\x07docs\x1b]8;;\x07");
+    QVERIFY(QQuickTest::qWaitForPolish(&view));
+
+    const auto hints = view.quickSelectHints(false, QStringLiteral("docs"));
+    QCOMPARE(hints.size(), 1);
+    const auto hint = hints.first().toMap();
+    QCOMPARE(hint.value(QStringLiteral("kind")).toString(), QStringLiteral("url"));
+    QCOMPARE(hint.value(QStringLiteral("text")).toString(), QStringLiteral("docs"));
+    QCOMPARE(hint.value(QStringLiteral("url")).toUrl(), destination);
+    QVERIFY(view.selectTextHint(hint));
+    QCOMPARE(view.selectedText(), QStringLiteral("docs"));
 }
 
 int main(int argc, char **argv)

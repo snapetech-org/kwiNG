@@ -1355,6 +1355,7 @@ QVariantList TerminalView::quickSelectHints(bool includeWords, const QString &cu
         QString kind;
         QString text;
         int patternIndex{0};
+        QUrl destination;
     };
 
     static const QRegularExpression urlPattern{
@@ -1410,6 +1411,7 @@ QVariantList TerminalView::quickSelectHints(bool includeWords, const QString &cu
 
     QString line;
     QVector<QPoint> characterCells;
+    QVector<QString> characterLinks;
     bool skipFirstLine{m_frame.firstRowContinuation};
     constexpr qsizetype maxHints{512};
     constexpr qsizetype maxCustomMatchesPerLine{64};
@@ -1424,10 +1426,30 @@ QVariantList TerminalView::quickSelectHints(bool includeWords, const QString &cu
             skipFirstLine = false;
             line.clear();
             characterCells.clear();
+            characterLinks.clear();
             return;
         }
 
         QVector<Match> matches;
+
+        for (qsizetype start{0}; start < characterLinks.size();) {
+            const QString destinationText{characterLinks.at(start)};
+            if (destinationText.isEmpty()) {
+                ++start;
+                continue;
+            }
+
+            qsizetype end{start + 1};
+            while (end < characterLinks.size() && characterLinks.at(end) == destinationText) {
+                ++end;
+            }
+
+            const QUrl destination{destinationText, QUrl::StrictMode};
+            if (destination.isValid() && !destination.scheme().isEmpty()) {
+                matches.append({start, end - start, QStringLiteral("url"), line.mid(start, end - start), 0, destination});
+            }
+            start = end;
+        }
 
         for (const auto &[kind, pattern] : patterns) {
             if (kind == QLatin1String("word") && !includeWords) {
@@ -1516,7 +1538,9 @@ QVariantList TerminalView::quickSelectHints(bool includeWords, const QString &cu
                 hint.insert(QStringLiteral("patternIndex"), match.patternIndex);
             }
 
-            if (match.kind == QLatin1String("url")) {
+            if (!match.destination.isEmpty()) {
+                hint.insert(QStringLiteral("url"), match.destination);
+            } else if (match.kind == QLatin1String("url")) {
                 const QString urlText{match.text.startsWith(QLatin1String("www."), Qt::CaseInsensitive) ? QStringLiteral("https://") + match.text : match.text};
                 const QUrl url{urlText, QUrl::StrictMode};
 
@@ -1531,6 +1555,7 @@ QVariantList TerminalView::quickSelectHints(bool includeWords, const QString &cu
 
         line.clear();
         characterCells.clear();
+        characterLinks.clear();
     };
 
     for (qsizetype y{0}; y < m_frame.rows.size() && hints.size() < maxHints; ++y) {
@@ -1544,10 +1569,12 @@ QVariantList TerminalView::quickSelectHints(bool includeWords, const QString &cu
             }
 
             const QString text{cell.text.isEmpty() ? QStringLiteral(" ") : cell.text};
+            const QString link{m_session->terminal()->linkAt({static_cast<int>(x), static_cast<int>(y)})};
             line += text;
 
             for (qsizetype i{0}; i < text.size(); ++i) {
                 characterCells.append(QPoint(x, y));
+                characterLinks.append(link);
             }
         }
 
