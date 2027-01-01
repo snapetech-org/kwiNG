@@ -49,6 +49,7 @@
 #include <QEvent>
 #include <QEventLoopLocker>
 #include <QGuiApplication>
+#include <QHash>
 #include <QKeyEvent>
 #include <QMetaObject>
 #include <QQmlApplicationEngine>
@@ -172,6 +173,142 @@ struct SavedWorkspaceSet {
     QString name;
     QList<SavedWorkspaceWindow> windows;
 };
+
+struct WorkspaceMuxTarget {
+    int window{};
+    QString key;
+    QString provider;
+    QString session;
+};
+
+void collectWorkspaceMuxTargets(const QJsonObject &node, int window, int tab, int &pane, QList<WorkspaceMuxTarget> &targets)
+{
+    if (node.value(QStringLiteral("directory")).isString() && node.value(QStringLiteral("preset")).isString()) {
+        ++pane;
+        const auto provider = node.value(QStringLiteral("context")).toString();
+        if (provider == QLatin1String("tmux") || provider == QLatin1String("zellij")) {
+            targets.append({window, QString::number(tab) + QLatin1Char(':') + QString::number(pane), provider,
+                            node.value(QStringLiteral("muxSession")).toString()});
+        }
+        return;
+    }
+    collectWorkspaceMuxTargets(node.value(QStringLiteral("first")).toObject(), window, tab, pane, targets);
+    collectWorkspaceMuxTargets(node.value(QStringLiteral("second")).toObject(), window, tab, pane, targets);
+}
+
+QList<WorkspaceMuxTarget> workspaceMuxTargets(const SavedWorkspaceSet &set)
+{
+    QList<WorkspaceMuxTarget> targets;
+    for (qsizetype windowIndex = 0; windowIndex < set.windows.size(); ++windowIndex) {
+        const auto tabs = QJsonDocument::fromJson(set.windows.at(windowIndex).layout).object().value(QStringLiteral("tabs")).toArray();
+        for (qsizetype tabIndex = 0; tabIndex < tabs.size(); ++tabIndex) {
+            int pane{};
+            collectWorkspaceMuxTargets(tabs.at(tabIndex).toObject().value(QStringLiteral("tree")).toObject(),
+                                       static_cast<int>(windowIndex) + 1, static_cast<int>(tabIndex) + 1, pane, targets);
+        }
+    }
+    return targets;
+}
+
+QVariantList missingWorkspaceMuxTargets(const SavedWorkspaceSet &set)
+{
+    const auto targets = workspaceMuxTargets(set);
+    if (targets.isEmpty()) return {};
+    QSet<QString> availableTmux;
+    QSet<QString> availableZellij;
+    const bool needsTmux = std::ranges::any_of(targets, [](const WorkspaceMuxTarget &target) { return target.provider == QLatin1String("tmux"); });
+    const bool needsZellij = std::ranges::any_of(targets, [](const WorkspaceMuxTarget &target) { return target.provider == QLatin1String("zellij"); });
+    if (needsTmux) for (const auto &session : WorkflowStore::muxSessionNames()) availableTmux.insert(session);
+    if (needsZellij) for (const auto &session : WorkflowStore::zellijSessionNames()) availableZellij.insert(session);
+    QVariantList missing;
+    for (const auto &target : targets) {
+        const auto &available = target.provider == QLatin1String("tmux") ? availableTmux : availableZellij;
+        if (!available.contains(target.session)) {
+            missing.append(QVariantMap{{QStringLiteral("window"), target.window}, {QStringLiteral("key"), target.key},
+                                       {QStringLiteral("provider"), target.provider}, {QStringLiteral("session"), target.session}});
+        }
+    }
+    return missing;
+}
+
+QString workspaceMuxTargetId(int window, const QString &key)
+{
+    return QString::number(window) + QLatin1Char('/') + key;
+}
+
+QString workspaceMuxReviewRevision(const QString &setRevision, const QVariantList &missing)
+{
+    QJsonArray targets;
+    for (const auto &entry : missing) {
+        const auto row = entry.toMap();
+        targets.append(QJsonObject{{QStringLiteral("window"), row.value(QStringLiteral("window")).toInt()},
+                                   {QStringLiteral("key"), row.value(QStringLiteral("key")).toString()},
+                                   {QStringLiteral("provider"), row.value(QStringLiteral("provider")).toString()},
+                                   {QStringLiteral("session"), row.value(QStringLiteral("session")).toString()}});
+    }
+    const auto bytes = QJsonDocument(QJsonArray{setRevision, targets}).toJson(QJsonDocument::Compact);
+    return QString::fromLatin1(QCryptographicHash::hash(bytes, QCryptographicHash::Sha256).toHex());
+}
+
+QJsonObject fallbackUnavailableWorkspaceMuxTargets(QJsonObject node, int window, int tab, int &pane, const QSet<QString> &missing)
+{
+    if (node.value(QStringLiteral("directory")).isString() && node.value(QStringLiteral("preset")).isString()) {
+        ++pane;
+        const auto provider = node.value(QStringLiteral("context")).toString();
+        const auto key = QString::number(tab) + QLatin1Char(':') + QString::number(pane);
+        if ((provider == QLatin1String("tmux") || provider == QLatin1String("zellij"))
+            && missing.contains(workspaceMuxTargetId(window, key))) {
+            node.insert(QStringLiteral("context"), QStringLiteral("local"));
+            node.remove(QStringLiteral("muxSession"));
+        }
+        return node;
+    }
+    node.insert(QStringLiteral("first"), fallbackUnavailableWorkspaceMuxTargets(
+        node.value(QStringLiteral("first")).toObject(), window, tab, pane, missing));
+    node.insert(QStringLiteral("second"), fallbackUnavailableWorkspaceMuxTargets(
+        node.value(QStringLiteral("second")).toObject(), window, tab, pane, missing));
+    return node;
+}
+
+QByteArray workspaceLayoutWithMuxFallback(const QByteArray &layoutBytes, int window, const QVariantList &missing)
+{
+    QSet<QString> keys;
+    for (const auto &entry : missing) {
+        const auto row = entry.toMap();
+        if (row.value(QStringLiteral("window")).toInt() == window)
+            keys.insert(workspaceMuxTargetId(window, row.value(QStringLiteral("key")).toString()));
+    }
+    if (keys.isEmpty()) return layoutBytes;
+    auto layout = QJsonDocument::fromJson(layoutBytes).object();
+    auto tabs = layout.value(QStringLiteral("tabs")).toArray();
+    for (qsizetype tabIndex = 0; tabIndex < tabs.size(); ++tabIndex) {
+        auto tab = tabs.at(tabIndex).toObject();
+        int pane{};
+        tab.insert(QStringLiteral("tree"), fallbackUnavailableWorkspaceMuxTargets(
+            tab.value(QStringLiteral("tree")).toObject(), window, static_cast<int>(tabIndex) + 1, pane, keys));
+        tabs.replace(tabIndex, tab);
+    }
+    layout.insert(QStringLiteral("tabs"), tabs);
+    return QJsonDocument(layout).toJson(QJsonDocument::Compact);
+}
+
+QVariantList reviewWorkspaceSetPanes(QVariantList panes, int window, const QHash<QString, QVariantMap> &missing)
+{
+    for (auto &paneValue : panes) {
+        auto pane = paneValue.toMap();
+        const auto key = workspaceMuxTargetId(window, pane.value(QStringLiteral("key")).toString());
+        const auto found = missing.constFind(key);
+        if (found == missing.cend()) continue;
+        const auto &row = *found;
+        const auto fallback = i18nc("@info", "Multiplexer session %1 is unavailable or could not be verified: accept a fresh local shell fallback",
+                                    row.value(QStringLiteral("session")).toString());
+        auto issue = pane.value(QStringLiteral("issue")).toString();
+        if (!issue.isEmpty()) issue += QStringLiteral(" · ");
+        pane.insert(QStringLiteral("issue"), issue + fallback);
+        paneValue = pane;
+    }
+    return panes;
+}
 
 QString workspaceSetDirectory()
 {
@@ -1902,8 +2039,19 @@ QVariantMap WindowManager::reviewWorkspaceSet(const QString &name) const
     const auto set = decodeWorkspaceSet(bytes, recoveryId.isEmpty() ? name : QString{});
     if (!set || path.isEmpty() || QFileInfo(path).absoluteFilePath() != path) return {{QStringLiteral("valid"), false}};
 
+    const auto setRevision = QString::fromLatin1(QCryptographicHash::hash(bytes, QCryptographicHash::Sha256).toHex());
+    const auto missingMuxTargets = missingWorkspaceMuxTargets(*set);
+    const auto muxRevision = workspaceMuxReviewRevision(setRevision, missingMuxTargets);
+    QHash<QString, QVariantMap> missingByPane;
+    QSet<int> windowsWithMissingMux;
+    for (const auto &entry : missingMuxTargets) {
+        const auto target = entry.toMap();
+        missingByPane.insert(workspaceMuxTargetId(target.value(QStringLiteral("window")).toInt(),
+                                                   target.value(QStringLiteral("key")).toString()), target);
+        windowsWithMissingMux.insert(target.value(QStringLiteral("window")).toInt());
+    }
     QVariantList windows;
-    bool needsReplacement{false};
+    bool needsReplacement = !missingMuxTargets.isEmpty();
     int tabCount{0};
     int paneCount{0};
     TabModel reviewer{m_settings, m_presets};
@@ -1914,17 +2062,24 @@ QVariantMap WindowManager::reviewWorkspaceSet(const QString &name) const
         needsReplacement |= review.value(QStringLiteral("needsReplacement")).toBool();
         tabCount += review.value(QStringLiteral("tabs")).toInt();
         paneCount += review.value(QStringLiteral("panes")).toList().size();
+        auto windowReview = review;
+        auto paneRows = reviewWorkspaceSetPanes(review.value(QStringLiteral("panes")).toList(), static_cast<int>(index) + 1, missingByPane);
+        const bool windowHasMissingMux = windowsWithMissingMux.contains(static_cast<int>(index) + 1);
+        windowReview.insert(QStringLiteral("panes"), paneRows);
+        if (windowHasMissingMux) windowReview.insert(QStringLiteral("needsReplacement"), true);
         windows.append(QVariantMap{{QStringLiteral("index"), index + 1},
                                    {QStringLiteral("state"), saved.state},
                                    {QStringLiteral("x"), saved.geometry.x()},
                                    {QStringLiteral("y"), saved.geometry.y()},
                                    {QStringLiteral("width"), saved.geometry.width()},
                                    {QStringLiteral("height"), saved.geometry.height()},
-                                   {QStringLiteral("review"), review}});
+                                   {QStringLiteral("review"), windowReview}});
     }
     return {{QStringLiteral("valid"), true},
             {QStringLiteral("name"), set->name},
-            {QStringLiteral("revision"), QString::fromLatin1(QCryptographicHash::hash(bytes, QCryptographicHash::Sha256).toHex())},
+            {QStringLiteral("revision"), setRevision},
+            {QStringLiteral("muxReviewRevision"), muxRevision},
+            {QStringLiteral("missingMuxTargets"), missingMuxTargets},
             {QStringLiteral("kind"), recoveryId.isEmpty() ? QStringLiteral("saved") : QStringLiteral("recovery")},
             {QStringLiteral("windows"), windows},
             {QStringLiteral("tabs"), tabCount},
@@ -2215,7 +2370,7 @@ bool WindowManager::switchWorkspaceSet(const QString &name, const QString &revis
     }
     if (targetGroupId.isEmpty()) targetGroupId = QUuid::createUuid().toString(QUuid::WithoutBraces);
     m_activeWorkspaceGroupId = targetGroupId;
-    if (!restoreWorkspaceSet(name, revision, allowReplacement)) {
+    if (!restoreWorkspaceSet(name, revision, allowReplacement, review.value(QStringLiteral("muxReviewRevision")).toString())) {
         m_activeWorkspaceGroupId = previousGroupId;
         return false;
     }
@@ -2247,7 +2402,8 @@ bool WindowManager::switchPreviousWorkspace()
     return switchWorkspaceSet(name, review.value(QStringLiteral("revision")).toString(), false);
 }
 
-bool WindowManager::restoreWorkspaceSet(const QString &name, const QString &revision, bool allowReplacement)
+bool WindowManager::restoreWorkspaceSet(const QString &name, const QString &revision, bool allowReplacement,
+                                        const QString &muxReviewRevision)
 {
     const auto recoveryId = workspaceSetRecoveryId(name);
     const auto path = recoveryId.isEmpty() ? workspaceSetPath(name) : workspaceSetRecoveryPath(recoveryId);
@@ -2257,6 +2413,9 @@ bool WindowManager::restoreWorkspaceSet(const QString &name, const QString &revi
     const auto bytes = readWorkspaceSetBytes(path);
     const auto set = decodeWorkspaceSet(bytes, recoveryId.isEmpty() ? name : QString{});
     if (!set || QString::fromLatin1(QCryptographicHash::hash(bytes, QCryptographicHash::Sha256).toHex()) != revision) return false;
+    const auto missingMuxTargets = missingWorkspaceMuxTargets(*set);
+    if (muxReviewRevision.isEmpty() || workspaceMuxReviewRevision(revision, missingMuxTargets) != muxReviewRevision
+        || (!missingMuxTargets.isEmpty() && !allowReplacement)) return false;
 
     TabModel reviewer{m_settings, m_presets};
     for (const auto &saved : set->windows) {
@@ -2266,11 +2425,13 @@ bool WindowManager::restoreWorkspaceSet(const QString &name, const QString &revi
     }
 
     QList<WindowContext *> created;
-    for (const auto &saved : set->windows) {
+    for (qsizetype index = 0; index < set->windows.size(); ++index) {
+        const auto &saved = set->windows.at(index);
+        const auto launchLayout = workspaceLayoutWithMuxFallback(saved.layout, static_cast<int>(index) + 1, missingMuxTargets);
         auto *context = createWindow();
         if (!context || !context->sessions->restoreWorkspaceDocument(
-                saved.layout,
-                QString::fromLatin1(QCryptographicHash::hash(saved.layout, QCryptographicHash::Sha256).toHex()),
+                launchLayout,
+                QString::fromLatin1(QCryptographicHash::hash(launchLayout, QCryptographicHash::Sha256).toHex()),
                 allowReplacement)) {
             if (context) created.append(context);
             for (auto *opened : created) {
@@ -2579,7 +2740,8 @@ QQuickWindow *WindowManager::launch(const LaunchOptions &options)
                 const auto windows = review.value(QStringLiteral("windows")).toList();
                 if (!windows.isEmpty() && std::ranges::all_of(windows, [](const QVariant &window) {
                         return canAutoRecover(window.toMap().value(QStringLiteral("review")).toMap());
-                    }) && restoreWorkspaceSet(pendingRecovery, review.value(QStringLiteral("revision")).toString(), false)) {
+                    }) && restoreWorkspaceSet(pendingRecovery, review.value(QStringLiteral("revision")).toString(), false,
+                                               review.value(QStringLiteral("muxReviewRevision")).toString())) {
                     if (options.fullscreen) m_activeWindow->setWindowState(Qt::WindowFullScreen);
                     return m_activeWindow.data();
                 }

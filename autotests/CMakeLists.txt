@@ -95,7 +95,7 @@ if(BUILD_APP)
     add_test(NAME windowmanager-workspaceSetLiveSwitch COMMAND ${DBUS_RUN_SESSION_EXECUTABLE}
         --config-file=${private_bus_config} -- $<TARGET_FILE:windowmanagertest> workspaceSetLiveSwitch)
     add_test(NAME windowmanager-workspaceSetCrashRecovery COMMAND ${DBUS_RUN_SESSION_EXECUTABLE}
-        --config-file=${private_bus_config} -- $<TARGET_FILE:windowmanagertest> workspaceSetCrashRecovery)
+        --config-file=${private_bus_config} -- $<TARGET_FILE:windowmanagertest> workspaceSetCrashRecovery workspaceSetStaleMultiplexerReview)
     add_test(NAME windowmanager-compactTabGeometry COMMAND ${DBUS_RUN_SESSION_EXECUTABLE}
         --config-file=${private_bus_config} -- $<TARGET_FILE:windowmanagertest> compactTabGeometry defaultFontSize searchPreferences tabBarWheel tabContextMenu tabColorDialogLoadsOnDemand bellIndicators bellBurst crossWindowPanePicker reviewPasteAndResizeTabs protectUnsavedWork)
     add_test(NAME windowmanager-tabIcons COMMAND ${DBUS_RUN_SESSION_EXECUTABLE}

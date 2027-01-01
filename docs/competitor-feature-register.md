@@ -279,6 +279,16 @@ session manager](https://zellij.dev/documentation/session-manager-alias) and
 [WezTerm multiplexing](https://wezterm.org/multiplexing.html) document the
 provider behaviors behind these comparisons.
 
+Saved multi-window sets now perform one read-only availability check for each
+multiplexer provider represented in the set. The review identifies each
+unavailable or unverified target on its pane row. Restore is tied to that exact
+set revision and target snapshot; a changed snapshot requires a fresh review.
+After accepting the fallback, only the stale attachment is converted into a
+fresh local shell, while other saved targets keep their requested behavior.
+Coverage includes stale tmux and Zellij targets in separate windows and rejects
+a changed review token before any windows open. Provider interruption stress,
+geometry qualification and broader grouped-recovery acceptance remain open.
+
 ## Implementation slice: Sixel protocol boundaries
 
 The bounded Sixel adapter initializes registers 0–15 with the RGB values in

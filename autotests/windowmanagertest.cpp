@@ -30,6 +30,7 @@
 #include <QAccessible>
 #include <QAction>
 #include <QColor>
+#include <QCryptographicHash>
 #include <QStandardItemModel>
 #include <QKeySequence>
 #include <QApplication>
@@ -332,6 +333,7 @@ private Q_SLOTS:
     void quickSelectActionsAndTemplateValidation();
     void quickSelectHintOffsets();
     void workspaceSetRoundTrip();
+    void workspaceSetStaleMultiplexerReview();
     void workspaceSetPortableTemplate();
     void workspacePlanMultiplexerReattach();
     void workspaceLivePanePreview();
@@ -2364,12 +2366,14 @@ void WindowManagerTest::workspaceSetRoundTrip()
     QVERIFY(replacedReview.value(QStringLiteral("valid")).toBool());
     const auto currentRevision = replacedReview.value(QStringLiteral("revision")).toString();
 
-    QVERIFY(!fixture.manager.restoreWorkspaceSet(name, currentRevision + QStringLiteral("stale"), false));
+    QVERIFY(!fixture.manager.restoreWorkspaceSet(name, currentRevision + QStringLiteral("stale"), false,
+                                                  replacedReview.value(QStringLiteral("muxReviewRevision")).toString()));
     firstModel->currentSession()->setPrivatePane(true);
     QVERIFY(!fixture.manager.saveWorkspaceSet(QStringLiteral("Private panes must not be saved"), {}));
     firstModel->currentSession()->setPrivatePane(false);
 
-    QVERIFY(fixture.manager.restoreWorkspaceSet(name, currentRevision, false));
+    QVERIFY(fixture.manager.restoreWorkspaceSet(name, currentRevision, false,
+                                                 replacedReview.value(QStringLiteral("muxReviewRevision")).toString()));
     QCOMPARE(fixture.manager.count(), 4);
     int restoredWindows = 0;
     for (auto *topLevel : QGuiApplication::topLevelWindows()) {
@@ -2385,6 +2389,76 @@ void WindowManagerTest::workspaceSetRoundTrip()
     QVERIFY(!fixture.manager.removeWorkspaceSet(name, currentRevision + QStringLiteral("stale")));
     QVERIFY(fixture.manager.removeWorkspaceSet(name, currentRevision));
     QVERIFY(fixture.manager.workspaceSetEntries().isEmpty());
+}
+
+void WindowManagerTest::workspaceSetStaleMultiplexerReview()
+{
+    Windows fixture;
+    QVERIFY(fixture.open());
+    QVERIFY(fixture.open());
+    const auto name = QStringLiteral("Stale multiplexer targets across windows");
+    QVERIFY(fixture.manager.saveWorkspaceSet(name, {}));
+
+    const auto filename = QStringLiteral("set-%1.json").arg(QString::fromLatin1(
+        QCryptographicHash::hash(name.toUtf8(), QCryptographicHash::Sha256).toHex()));
+    const auto path = QDir(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation))
+                          .filePath(QStringLiteral("workspace-sets/") + filename);
+    QFile file(path);
+    QVERIFY(file.open(QIODevice::ReadOnly));
+    auto set = QJsonDocument::fromJson(file.readAll()).object();
+    file.close();
+    auto windows = set.value(QStringLiteral("windows")).toArray();
+    QCOMPARE(windows.size(), 2);
+    const auto missingTmux = QStringLiteral("kwing-stale-tmux-") + QUuid::createUuid().toString(QUuid::Id128);
+    const auto missingZellij = QStringLiteral("kwing-stale-zellij-") + QUuid::createUuid().toString(QUuid::Id128);
+    const QStringList providers{QStringLiteral("tmux"), QStringLiteral("zellij")};
+    const QStringList sessions{missingTmux, missingZellij};
+    for (qsizetype index = 0; index < windows.size(); ++index) {
+        auto entry = windows.at(index).toObject();
+        auto layout = entry.value(QStringLiteral("layout")).toObject();
+        auto tabs = layout.value(QStringLiteral("tabs")).toArray();
+        auto tab = tabs.first().toObject();
+        auto tree = tab.value(QStringLiteral("tree")).toObject();
+        tree.insert(QStringLiteral("context"), providers.at(index));
+        tree.insert(QStringLiteral("muxSession"), sessions.at(index));
+        tab.insert(QStringLiteral("tree"), tree);
+        tabs.replace(0, tab);
+        layout.insert(QStringLiteral("tabs"), tabs);
+        entry.insert(QStringLiteral("layout"), layout);
+        windows.replace(index, entry);
+    }
+    set.insert(QStringLiteral("windows"), windows);
+    QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+    const auto bytes = QJsonDocument(set).toJson(QJsonDocument::Compact);
+    QCOMPARE(file.write(bytes), bytes.size());
+    file.close();
+
+    const auto review = fixture.manager.reviewWorkspaceSet(name);
+    QVERIFY(review.value(QStringLiteral("valid")).toBool());
+    QVERIFY(review.value(QStringLiteral("needsReplacement")).toBool());
+    const auto missing = review.value(QStringLiteral("missingMuxTargets")).toList();
+    QCOMPARE(missing.size(), 2);
+    for (qsizetype index = 0; index < missing.size(); ++index) {
+        const auto target = missing.at(index).toMap();
+        QCOMPARE(target.value(QStringLiteral("window")).toInt(), static_cast<int>(index) + 1);
+        QCOMPARE(target.value(QStringLiteral("provider")).toString(), providers.at(index));
+        QCOMPARE(target.value(QStringLiteral("session")).toString(), sessions.at(index));
+        const auto windowReview = review.value(QStringLiteral("windows")).toList().at(index).toMap();
+        const auto pane = windowReview.value(QStringLiteral("review")).toMap().value(QStringLiteral("panes")).toList().constFirst().toMap();
+        QVERIFY(pane.value(QStringLiteral("issue")).toString().contains(QStringLiteral("unavailable")));
+    }
+
+    const auto revision = review.value(QStringLiteral("revision")).toString();
+    const auto muxReviewRevision = review.value(QStringLiteral("muxReviewRevision")).toString();
+    QCOMPARE(muxReviewRevision.size(), 64);
+    QVERIFY(!fixture.manager.restoreWorkspaceSet(name, revision, true, muxReviewRevision + QStringLiteral("stale")));
+    QCOMPARE(fixture.manager.count(), 2);
+    QVERIFY(!fixture.manager.restoreWorkspaceSet(name, revision, false, muxReviewRevision));
+    QCOMPARE(fixture.manager.count(), 2);
+    QVERIFY(fixture.manager.restoreWorkspaceSet(name, revision, true, muxReviewRevision));
+    QCOMPARE(fixture.manager.count(), 4);
+    const auto finalReview = fixture.manager.reviewWorkspaceSet(name);
+    QVERIFY(fixture.manager.removeWorkspaceSet(name, finalReview.value(QStringLiteral("revision")).toString()));
 }
 
 void WindowManagerTest::quickTerminalShortcutPortal()
@@ -2527,7 +2601,8 @@ void WindowManagerTest::workspaceSetPortableTemplate()
     replacementReview = fixture.manager.reviewWorkspaceSetImport(importedName, file);
     QVERIFY(fixture.manager.importWorkspaceSet(importedName, file, replacementReview.value(QStringLiteral("revision")).toString(), true));
     importedReview = fixture.manager.reviewWorkspaceSet(importedName);
-    QVERIFY(fixture.manager.restoreWorkspaceSet(importedName, importedReview.value(QStringLiteral("revision")).toString(), false));
+    QVERIFY(fixture.manager.restoreWorkspaceSet(importedName, importedReview.value(QStringLiteral("revision")).toString(), false,
+                                                 importedReview.value(QStringLiteral("muxReviewRevision")).toString()));
     QCOMPARE(fixture.manager.count(), windowsBeforeImport + 2);
     importedReview = fixture.manager.reviewWorkspaceSet(importedName);
     QVERIFY(fixture.manager.removeWorkspaceSet(importedName, importedReview.value(QStringLiteral("revision")).toString()));
@@ -3012,7 +3087,8 @@ void WindowManagerTest::workspaceSetCrashRecovery()
     QVERIFY(review.value(QStringLiteral("valid")).toBool());
     QCOMPARE(review.value(QStringLiteral("windows")).toList().size(), 2);
     QCOMPARE(review.value(QStringLiteral("panes")).toInt(), 2);
-    QVERIFY(fixture.manager.restoreWorkspaceSet(recoveryName, review.value(QStringLiteral("revision")).toString(), false));
+    QVERIFY(fixture.manager.restoreWorkspaceSet(recoveryName, review.value(QStringLiteral("revision")).toString(), false,
+                                                 review.value(QStringLiteral("muxReviewRevision")).toString()));
     QVERIFY(!QFileInfo::exists(recoveryPath));
     for (const auto &value : windows) {
         const auto checkpointPath = QDir(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation))

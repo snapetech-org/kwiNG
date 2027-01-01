@@ -1312,6 +1312,29 @@ QStringList muxCommand(const QString &name, bool create)
                   : QStringList{QStringLiteral("tmux"), QStringLiteral("attach-session"), QStringLiteral("-t"), QStringLiteral("=") + name};
 }
 
+QStringList muxSessionNames()
+{
+    const auto binary = QStandardPaths::findExecutable(QStringLiteral("tmux"));
+    if (binary.isEmpty()) return {};
+    QProcess process;
+    process.setStandardInputFile(QProcess::nullDevice());
+    process.setStandardErrorFile(QProcess::nullDevice());
+    process.start(binary, {QStringLiteral("list-sessions"), QStringLiteral("-F"),
+                           QStringLiteral("#{session_name}|#{session_windows}|#{session_attached}")}, QIODevice::ReadOnly);
+    if (!process.waitForStarted(250) || !process.waitForFinished(500)) {
+        if (process.state() != QProcess::NotRunning) {
+            process.kill();
+            process.waitForFinished(250);
+        }
+        return {};
+    }
+    if (process.exitStatus() != QProcess::NormalExit || process.exitCode() != 0) return {};
+    QStringList result;
+    for (const auto &session : parseMuxSessions(process.readAllStandardOutput()))
+        result.append(session.toMap().value(QStringLiteral("name")).toString());
+    return result;
+}
+
 bool muxSessionExists(const QString &name)
 {
     return muxSessionsExist({name});
@@ -1325,29 +1348,9 @@ bool muxSessionsExist(const QStringList &names)
         if (muxCommand(name, false).isEmpty()) return false;
         required.insert(name);
     }
-    const auto binary = QStandardPaths::findExecutable(QStringLiteral("tmux"));
-    if (binary.isEmpty()) return false;
-    QProcess process;
-    process.setStandardInputFile(QProcess::nullDevice());
-    process.setStandardErrorFile(QProcess::nullDevice());
-    process.start(binary, {QStringLiteral("list-sessions"), QStringLiteral("-F"),
-                           QStringLiteral("#{session_name}|#{session_windows}|#{session_attached}")}, QIODevice::ReadOnly);
-    if (!process.waitForStarted(250)) {
-        if (process.state() != QProcess::NotRunning) {
-            process.kill();
-            process.waitForFinished(250);
-        }
-        return false;
-    }
-    if (!process.waitForFinished(500)) {
-        process.kill();
-        process.waitForFinished(250);
-        return false;
-    }
-    if (process.exitStatus() != QProcess::NormalExit || process.exitCode() != 0) return false;
-    const auto sessions = parseMuxSessions(process.readAllStandardOutput());
+    const auto sessionNames = muxSessionNames();
     QSet<QString> found;
-    for (const auto &session : sessions) found.insert(session.toMap().value(QStringLiteral("name")).toString());
+    for (const auto &session : sessionNames) found.insert(session);
     return std::all_of(required.cbegin(), required.cend(), [&found](const QString &name) { return found.contains(name); });
 }
 
@@ -1383,16 +1386,10 @@ bool zellijSessionExists(const QString &name)
     return zellijSessionsExist({name});
 }
 
-bool zellijSessionsExist(const QStringList &names)
+QStringList zellijSessionNames()
 {
-    if (names.isEmpty()) return true;
-    QSet<QString> required;
-    for (const auto &name : names) {
-        if (zellijCommand(name).isEmpty()) return false;
-        required.insert(name);
-    }
     const auto binary = QStandardPaths::findExecutable(QStringLiteral("zellij"));
-    if (binary.isEmpty()) return false;
+    if (binary.isEmpty()) return {};
     QProcess process;
     process.setStandardInputFile(QProcess::nullDevice());
     process.setStandardErrorFile(QProcess::nullDevice());
@@ -1402,14 +1399,26 @@ bool zellijSessionsExist(const QStringList &names)
             process.kill();
             process.waitForFinished(250);
         }
-        return false;
+        return {};
     }
-    if (process.exitStatus() != QProcess::NormalExit || process.exitCode() != 0) return false;
-    const auto bytes = process.readAllStandardOutput();
-    if (bytes.size() > 65536) return false;
-    const auto sessions = parseZellijSessions(bytes);
+    if (process.exitStatus() != QProcess::NormalExit || process.exitCode() != 0) return {};
+    QStringList result;
+    for (const auto &session : parseZellijSessions(process.readAllStandardOutput()))
+        result.append(session.toMap().value(QStringLiteral("name")).toString());
+    return result;
+}
+
+bool zellijSessionsExist(const QStringList &names)
+{
+    if (names.isEmpty()) return true;
+    QSet<QString> required;
+    for (const auto &name : names) {
+        if (zellijCommand(name).isEmpty()) return false;
+        required.insert(name);
+    }
+    const auto sessionNames = zellijSessionNames();
     QSet<QString> found;
-    for (const auto &session : sessions) found.insert(session.toMap().value(QStringLiteral("name")).toString());
+    for (const auto &session : sessionNames) found.insert(session);
     return std::all_of(required.cbegin(), required.cend(), [&found](const QString &name) {
         return found.contains(name);
     });

@@ -111,9 +111,11 @@ constexpr qsizetype MaxText = 16384;
 [[nodiscard]] QStringList remoteCommand(const QString &mode, const QString &destination, int localPort,
                                         const QString &targetHost, int targetPort);
 [[nodiscard]] QStringList muxCommand(const QString &name, bool create);
+[[nodiscard]] QStringList muxSessionNames();
 [[nodiscard]] bool muxSessionExists(const QString &name);
 [[nodiscard]] bool muxSessionsExist(const QStringList &names);
 [[nodiscard]] QStringList zellijCommand(const QString &name);
+[[nodiscard]] QStringList zellijSessionNames();
 [[nodiscard]] bool zellijSessionExists(const QString &name);
 [[nodiscard]] bool zellijSessionsExist(const QStringList &names);
 [[nodiscard]] QStringList serialDevices();
