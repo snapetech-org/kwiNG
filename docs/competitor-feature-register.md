@@ -527,21 +527,23 @@ partial input, mixed case, digit-bearing labels, and case-colliding alphabets.
 [WezTerm Quick Select](https://wezterm.org/quickselect.html) documents the
 uppercase behavior.
 
-### Implementation slice: reviewed Quick Select URL actions
+### Implementation slice: reviewed Quick Select actions
 
-kitty Hints can pass a selected regex capture to a configurable processing
-program. kwiNG now supports a focused browser action for custom Quick Select
-matches: configure one HTTP(S) URL template in Appearance settings, with one
-`{{target}}` in its path, query or fragment. The target is percent-encoded,
-then kwiNG shows the selected text and resolved URL for review before opening
-it. Templates with unsupported schemes, credentials, a target in the host,
-missing or repeated placeholders, malformed URLs, or excessive length are
-rejected. The action rechecks the terminal frame and template after review so
-stale targets or settings changes cannot open a different URL silently.
-Headless regression coverage checks percent encoding and those rejection
-cases. This implements the reviewed URL use case; arbitrary kitty-style custom
-processing programs remain a separate parity gap. [kitty Hints](https://sw.kovidgoyal.net/kitty/kittens/hints/)
-documents custom processing programs and regex capture selection.
+kitty Hints can pass selected regex captures to configurable processing
+programs. kwiNG now supports up to 16 named Quick Select actions: reviewed
+HTTP(S) URL templates or configured external programs. URL actions percent-
+encode the selected target. Program actions pass it as one argument through
+an explicit argument vector without invoking a shell. Both show the selected
+text and resolved destination or program arguments for review, then recheck
+the terminal frame and saved action before execution. Invalid schemes,
+credentials, hosts, templates, names, duplicate actions and command argument
+templates are rejected. Headless regression coverage checks URL encoding,
+CRLF lists, command argument boundaries, persistence and legacy migration.
+Remaining kitty gaps include running several configured programs for one
+selection, primary-selection or named clipboard-buffer destinations, and
+Python callbacks that replace matching and processing behavior. [kitty Hints](https://sw.kovidgoyal.net/kitty/kittens/hints/)
+documents multiple programs, special clipboard and paste actions, named regex
+captures and custom processing scripts.
 
 ## Remaining research queue
 

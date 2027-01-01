@@ -118,6 +118,8 @@ public:
     [[nodiscard]] Q_INVOKABLE QString quickSelectPatternsError(const QString &patterns) const;
     [[nodiscard]] Q_INVOKABLE QString quickSelectAlphabetError(const QString &alphabet) const;
     [[nodiscard]] Q_INVOKABLE QString quickSelectUrlTemplateError(const QString &urlTemplate) const;
+    [[nodiscard]] Q_INVOKABLE QString quickSelectActionsError(const QString &actions) const;
+    [[nodiscard]] Q_INVOKABLE QVariantList parseQuickSelectActions(const QString &actions) const;
     [[nodiscard]] Q_INVOKABLE QString previewTitleFormat(const QString &value, bool remote = false) const;
 
 Q_SIGNALS:

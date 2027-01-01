@@ -39,7 +39,7 @@ private Q_SLOTS:
     void palettePinsPersistAndValidate();
     void quickSelectAlphabetPersistsAndValidates();
     void quickSelectHintOffsetPersistsAndResets();
-    void quickSelectUrlTemplatePersistsAndValidates();
+    void quickSelectActionsPersistValidateAndMigrate();
     void persistentClipboardHistoryIsOptInBoundedAndErased();
     void persistentCommandHistoryIsOptInBoundedAndErased();
     void commandHistoryScopesAndLegacyMigration();
@@ -291,27 +291,37 @@ void TerminalSettingsTest::quickSelectHintOffsetPersistsAndResets()
     QCOMPARE(reopened.quickSelectHintOffset(), 0);
 }
 
-void TerminalSettingsTest::quickSelectUrlTemplatePersistsAndValidates()
+void TerminalSettingsTest::quickSelectActionsPersistValidateAndMigrate()
 {
     TerminalSettings settings;
-    QCOMPARE(settings.quickSelectUrlTemplate(), QString{});
-    QVERIFY(settings.quickSelectUrlTemplateError(QStringLiteral("https://search.example/?q={{target}}")).isEmpty());
-    QVERIFY(!settings.quickSelectUrlTemplateError(QStringLiteral("https://user:pass@example.test/?q={{target}}")).isEmpty());
-    QVERIFY(!settings.quickSelectUrlTemplateError(QString(2049, QLatin1Char('x'))).isEmpty());
+    QCOMPARE(settings.quickSelectActions(), QString{});
+    QVERIFY(settings.quickSelectActionsError(QStringLiteral("Search = https://search.example/?q={{target}}")).isEmpty());
+    QVERIFY(!settings.quickSelectActionsError(QStringLiteral("Search = https://user:pass@example.test/?q={{target}}")).isEmpty());
+    QVERIFY(!settings.quickSelectActionsError(QString(32769, QLatin1Char('x'))).isEmpty());
 
-    const QString urlTemplate{QStringLiteral("https://search.example/?q={{target}}")};
-    QSignalSpy changed{&settings, &TerminalPreferences::quickSelectUrlTemplateChanged};
-    settings.setQuickSelectUrlTemplate(urlTemplate);
+    const QString actions{QStringLiteral(
+        "Issue tracker = https://issues.example/browse/{{target}}\nSearch = https://search.example/?q={{target}}\nOpen in editor = command:code --goto {{target}}")};
+    QSignalSpy changed{&settings, &TerminalPreferences::quickSelectActionsChanged};
+    settings.setQuickSelectActions(actions);
     QCOMPARE(changed.count(), 1);
     QVERIFY(settings.saveChanges());
 
     const KConfig file{QStringLiteral("kwingterminalrc"), KConfig::NoGlobals};
-    QCOMPARE(file.group(QStringLiteral("Appearance")).readEntry("QuickSelectUrlTemplate"), urlTemplate);
+    QCOMPARE(file.group(QStringLiteral("Appearance")).readEntry("QuickSelectActions"), actions);
     TerminalSettings reopened;
-    QCOMPARE(reopened.quickSelectUrlTemplate(), urlTemplate);
+    QCOMPARE(reopened.quickSelectActions(), actions);
+    const auto parsedActions = reopened.parseQuickSelectActions(actions);
+    QCOMPARE(parsedActions.size(), 3);
+    QCOMPARE(parsedActions.at(2).toMap().value(QStringLiteral("kind")).toString(), QStringLiteral("command"));
     QVERIFY(reopened.canResetAppearance());
     reopened.resetAppearanceDefaults();
-    QCOMPARE(reopened.quickSelectUrlTemplate(), QString{});
+    QCOMPARE(reopened.quickSelectActions(), QString{});
+
+    TerminalSettings legacy;
+    legacy.setQuickSelectUrlTemplate(QStringLiteral("https://search.example/?q={{target}}"));
+    QVERIFY(legacy.saveChanges());
+    TerminalSettings migrated;
+    QCOMPARE(migrated.quickSelectActions(), QStringLiteral("Browser action = https://search.example/?q={{target}}"));
 }
 
 void TerminalSettingsTest::persistentClipboardHistoryIsOptInBoundedAndErased()

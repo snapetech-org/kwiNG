@@ -709,25 +709,27 @@ SettingsPage {
                     Controls.Label {
                         Layout.fillWidth: true
                         wrapMode: Text.WordWrap
-                        text: KI18n.i18nc("@info", "Create a reviewed browser action for custom Quick Select matches. Include exactly one {{target}} in the URL path, query or fragment; kwiNG percent-encodes the selected text before inserting it.")
+                        text: KI18n.i18nc("@info", "Create up to 16 named Quick Select actions, one per line. Use Name = https://…/{{target}} for a reviewed browser action, or Name = command:PROGRAM ARGUMENT {{target}} to run a program. Command arguments are passed directly without shell expansion.")
                     }
 
-                    Controls.TextField {
-                        id: quickSelectUrlTemplateField
-                        objectName: "quickSelectUrlTemplateSetting"
+                    Controls.TextArea {
+                        id: quickSelectActionsField
+                        objectName: "quickSelectActionsSetting"
                         Layout.fillWidth: true
-                        maximumLength: 2048
-                        enabled: !root.appSettings.isQuickSelectUrlTemplateImmutable
-                        Accessible.name: KI18n.i18nc("@label", "Quick Select URL template")
-                        Accessible.description: root.lockedSettingDescription(root.appSettings.isQuickSelectUrlTemplateImmutable)
-                        text: root.appSettings.quickSelectUrlTemplate
-                        placeholderText: "https://search.example/?q={{target}}"
+                        Layout.preferredHeight: Kirigami.Units.gridUnit * 6
+                        enabled: !root.appSettings.isQuickSelectActionsImmutable
+                        Accessible.name: KI18n.i18nc("@label", "Quick Select actions")
+                        Accessible.description: root.lockedSettingDescription(root.appSettings.isQuickSelectActionsImmutable)
+                        text: root.appSettings.quickSelectActions
+                        placeholderText: "Issue tracker = https://issues.example/browse/{{target}}\nWeb search = https://search.example/?q={{target}}\nOpen in editor = command:code --goto {{target}}"
+                        textFormat: TextEdit.PlainText
+                        wrapMode: TextEdit.WrapAnywhere
                     }
 
                     Controls.Label {
                         Layout.fillWidth: true
-                        visible: root.appSettings.quickSelectUrlTemplateError(quickSelectUrlTemplateField.text).length > 0
-                        text: root.appSettings.quickSelectUrlTemplateError(quickSelectUrlTemplateField.text)
+                        visible: root.appSettings.quickSelectActionsError(quickSelectActionsField.text).length > 0
+                        text: root.appSettings.quickSelectActionsError(quickSelectActionsField.text)
                         wrapMode: Text.WordWrap
                         Accessible.role: Accessible.StatusBar
                     }
@@ -736,13 +738,13 @@ SettingsPage {
                         Layout.fillWidth: true
                         Item { Layout.fillWidth: true }
                         Controls.Button {
-                            objectName: "saveQuickSelectUrlTemplateButton"
-                            text: KI18n.i18nc("@action:button", "Save URL Template")
-                            enabled: !root.appSettings.isQuickSelectUrlTemplateImmutable
-                                && quickSelectUrlTemplateField.text !== root.appSettings.quickSelectUrlTemplate
-                                && root.appSettings.quickSelectUrlTemplateError(quickSelectUrlTemplateField.text).length === 0
+                            objectName: "saveQuickSelectActionsButton"
+                            text: KI18n.i18nc("@action:button", "Save Quick Select Actions")
+                            enabled: !root.appSettings.isQuickSelectActionsImmutable
+                                && quickSelectActionsField.text !== root.appSettings.quickSelectActions
+                                && root.appSettings.quickSelectActionsError(quickSelectActionsField.text).length === 0
                             onClicked: {
-                                root.appSettings.quickSelectUrlTemplate = quickSelectUrlTemplateField.text;
+                                root.appSettings.quickSelectActions = quickSelectActionsField.text;
                                 root.appSettings.saveChanges();
                             }
                         }

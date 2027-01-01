@@ -498,6 +498,14 @@ void TerminalSettings::usrRead()
     if (!quickSelectUrlTemplateError(TerminalPreferences::quickSelectUrlTemplate()).isEmpty()) {
         TerminalPreferences::setQuickSelectUrlTemplate({});
     }
+    if (TerminalPreferences::quickSelectActions().isEmpty() && !TerminalPreferences::quickSelectUrlTemplate().isEmpty()) {
+        TerminalPreferences::setQuickSelectActions(
+            QStringLiteral("Browser action = %1").arg(TerminalPreferences::quickSelectUrlTemplate()));
+        TerminalPreferences::setQuickSelectUrlTemplate({});
+    }
+    if (!quickSelectActionsError(TerminalPreferences::quickSelectActions()).isEmpty()) {
+        TerminalPreferences::setQuickSelectActions({});
+    }
 
     if (!std::isfinite(TerminalPreferences::fontPointSize()) || TerminalPreferences::fontPointSize() < 0) {
         TerminalPreferences::setFontPointSize(defaultFontPointSizeValue());
@@ -643,6 +651,65 @@ QString TerminalSettings::quickSelectUrlTemplateError(const QString &urlTemplate
         return i18n("Keep the {{target}} placeholder in the URL path, query or fragment, not in the host.");
     }
     return i18n("The Quick Select URL template is invalid.");
+}
+
+QString TerminalSettings::quickSelectActionsError(const QString &actions) const
+{
+    const auto parsed{Kwi::parseQuickSelectActions(actions)};
+    if (parsed.error == QuickSelectActionsError::None) {
+        return {};
+    }
+
+    QString error;
+    switch (parsed.error) {
+    case QuickSelectActionsError::None:
+        return {};
+    case QuickSelectActionsError::TooLong:
+        error = i18n("Quick Select URL actions must fit within 32,768 characters.");
+        break;
+    case QuickSelectActionsError::TooManyActions:
+        error = i18n("Configure at most 16 Quick Select URL actions.");
+        break;
+    case QuickSelectActionsError::InvalidLine:
+        error = i18n("Use one action per line, such as Name = https://example.test/?q={{target}} or Name = command:PROGRAM ARGUMENT {{target}}.");
+        break;
+    case QuickSelectActionsError::InvalidName:
+        error = i18n("Action names must start with a letter or number and use only letters, numbers, spaces, hyphens or underscores (maximum 64 characters).");
+        break;
+    case QuickSelectActionsError::DuplicateName:
+        error = i18n("Quick Select URL action names must be unique, ignoring letter case.");
+        break;
+    case QuickSelectActionsError::InvalidTemplate:
+        error = quickSelectUrlTemplateError(parsed.invalidTemplate);
+        if (error.isEmpty()) {
+            error = i18n("The URL template must contain exactly one {{target}} placeholder.");
+        }
+        break;
+    case QuickSelectActionsError::InvalidCommand:
+        error = i18n("Command actions must name a program and include {{target}} in exactly one argument. kwiNG passes arguments directly without invoking a shell.");
+        break;
+    }
+    return i18n("Line %1: %2", parsed.line, error);
+}
+
+QVariantList TerminalSettings::parseQuickSelectActions(const QString &actions) const
+{
+    const auto parsed{Kwi::parseQuickSelectActions(actions)};
+    if (parsed.error != QuickSelectActionsError::None) {
+        return {};
+    }
+
+    QVariantList result;
+    result.reserve(parsed.actions.size());
+    for (const auto &action : parsed.actions) {
+        result.append(QVariantMap{{QStringLiteral("name"), action.name},
+                                  {QStringLiteral("configuration"), action.configuration},
+                                  {QStringLiteral("kind"), action.kind},
+                                  {QStringLiteral("urlTemplate"), action.urlTemplate},
+                                  {QStringLiteral("program"), action.program},
+                                  {QStringLiteral("arguments"), action.arguments}});
+    }
+    return result;
 }
 
 qreal TerminalSettings::backgroundOpacity() const

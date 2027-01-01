@@ -233,7 +233,7 @@ private Q_SLOTS:
     void quickSelectUppercaseHints();
     void quickSelectTargetKindFilters();
     void quickSelectFileReferenceParsing();
-    void quickSelectUrlTemplateResolution();
+    void quickSelectActionsAndTemplateValidation();
     void quickSelectHintOffsets();
     void workspaceSetRoundTrip();
     void workspaceSetPortableTemplate();
@@ -1893,7 +1893,7 @@ void WindowManagerTest::quickSelectFileReferenceParsing()
     QCOMPARE(colon.column, 4);
 }
 
-void WindowManagerTest::quickSelectUrlTemplateResolution()
+void WindowManagerTest::quickSelectActionsAndTemplateValidation()
 {
     const QString urlTemplate{QStringLiteral("https://search.example.test/find?q={{target}}")};
     QCOMPARE(validateQuickSelectUrlTemplate(urlTemplate), QuickSelectUrlTemplateError::None);
@@ -1914,6 +1914,43 @@ void WindowManagerTest::quickSelectUrlTemplateResolution()
     QCOMPARE(validateQuickSelectUrlTemplate(QStringLiteral("https://@search.example.test/?q={{target}}")), QuickSelectUrlTemplateError::Credentials);
     QCOMPARE(validateQuickSelectUrlTemplate(QStringLiteral("https://{{target}}.search.example.test/")), QuickSelectUrlTemplateError::TargetInHost);
     QCOMPARE(validateQuickSelectUrlTemplate(QStringLiteral("https://my-kwing-target.example.test/?q={{target}}")), QuickSelectUrlTemplateError::None);
+
+    const auto actions{parseQuickSelectActions(QStringLiteral(
+        "Issue tracker = https://issues.example.test/browse/{{target}}\nWeb search = https://search.example.test/?q={{target}}\nOpen in editor = command:code --goto \"{{target}}\""))};
+    QCOMPARE(actions.error, QuickSelectActionsError::None);
+    QCOMPARE(actions.actions.size(), 3);
+    QCOMPARE(actions.actions.at(0).name, QStringLiteral("Issue tracker"));
+    QCOMPARE(actions.actions.at(1).urlTemplate, QStringLiteral("https://search.example.test/?q={{target}}"));
+    QCOMPARE(actions.actions.at(2).kind, QStringLiteral("command"));
+    QCOMPARE(actions.actions.at(2).program, QStringLiteral("code"));
+    QCOMPARE(actions.actions.at(2).arguments, QStringList({QStringLiteral("--goto"), QStringLiteral("{{target}}")}));
+    const auto command{resolveQuickSelectCommand(actions.actions.at(2).program, actions.actions.at(2).arguments, QStringLiteral("src/a file.cpp:11"))};
+    QVERIFY(command.valid);
+    QCOMPARE(command.program, QStringLiteral("code"));
+    QCOMPARE(command.arguments, QStringList({QStringLiteral("--goto"), QStringLiteral("src/a file.cpp:11")}));
+    const auto windowsLineEndings{parseQuickSelectActions(QStringLiteral(
+        "Search = https://search.example.test/?q={{target}}\r\nIssues = https://issues.example.test/{{target}}\r\n"))};
+    QCOMPARE(windowsLineEndings.error, QuickSelectActionsError::None);
+    QCOMPARE(windowsLineEndings.actions.size(), 2);
+    QCOMPARE(parseQuickSelectActions(QStringLiteral("Search = https://search.example.test/?q={{target}}\nsearch = https://other.example/?q={{target}}")).error,
+             QuickSelectActionsError::DuplicateName);
+    QCOMPARE(parseQuickSelectActions(QStringLiteral("-invalid = https://search.example.test/?q={{target}}\n")).error,
+             QuickSelectActionsError::InvalidName);
+    QCOMPARE(parseQuickSelectActions(QStringLiteral("Invalid action line")).error, QuickSelectActionsError::InvalidLine);
+    QCOMPARE(parseQuickSelectActions(QStringLiteral("Search = javascript:alert({{target}}\n")).error,
+             QuickSelectActionsError::InvalidTemplate);
+    QCOMPARE(parseQuickSelectActions(QStringLiteral("Editor = command:{{target}} --open\n")).error,
+             QuickSelectActionsError::InvalidCommand);
+    QCOMPARE(parseQuickSelectActions(QStringLiteral("Editor = command:code --open\n")).error,
+             QuickSelectActionsError::InvalidCommand);
+    QString tooManyActions;
+    for (int index{0}; index < 17; ++index) {
+        if (index > 0) {
+            tooManyActions.append(QLatin1Char('\n'));
+        }
+        tooManyActions.append(QStringLiteral("Action %1 = https://search.example.test/?q={{target}}").arg(index));
+    }
+    QCOMPARE(parseQuickSelectActions(tooManyActions).error, QuickSelectActionsError::TooManyActions);
 }
 
 void WindowManagerTest::quickSelectHintOffsets()

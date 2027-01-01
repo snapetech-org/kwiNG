@@ -684,6 +684,40 @@ QUrl DesktopIntegration::quickSelectUrlFromTemplate(const QString &urlTemplate, 
     return resolveQuickSelectUrlTemplate(urlTemplate, target);
 }
 
+QVariantMap DesktopIntegration::quickSelectCommandFromTemplate(const QString &program, const QVariantList &arguments, const QString &target) const
+{
+    QStringList stringArguments;
+    stringArguments.reserve(arguments.size());
+    for (const QVariant &argument : arguments) {
+        stringArguments.append(argument.toString());
+    }
+    const auto invocation = resolveQuickSelectCommand(program, stringArguments, target);
+    return invocation.valid ? QVariantMap{{QStringLiteral("program"), invocation.program}, {QStringLiteral("arguments"), invocation.arguments}} : QVariantMap{};
+}
+
+bool DesktopIntegration::runQuickSelectCommand(const QString &program, const QVariantList &arguments)
+{
+    if (windowBlocked() || program.isEmpty() || program.contains(QChar::Null) || arguments.size() > 64) {
+        return false;
+    }
+    QStringList stringArguments;
+    stringArguments.reserve(arguments.size());
+    qsizetype totalLength{program.size()};
+    for (const QVariant &argument : arguments) {
+        const QString value = argument.toString();
+        if (value.contains(QChar::Null)) {
+            return false;
+        }
+        totalLength += value.size();
+        if (totalLength > 32768) {
+            return false;
+        }
+        stringArguments.append(value);
+    }
+    launchHostCommand(program, stringArguments);
+    return true;
+}
+
 bool DesktopIntegration::openQuickSelectFile(TerminalSession *session, const QString &text, const QString &expectedPath, const QString &editorId)
 {
     const QVariantMap review = reviewQuickSelectFile(session, text);

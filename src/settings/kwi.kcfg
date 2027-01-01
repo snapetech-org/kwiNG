@@ -64,6 +64,9 @@
         <entry name="quickSelectUrlTemplate" key="QuickSelectUrlTemplate" type="String">
             <default></default>
         </entry>
+        <entry name="quickSelectActions" key="QuickSelectActions" type="String">
+            <default></default>
+        </entry>
         <entry name="padding" key="Padding" type="Int">
             <default>1</default>
             <min>SettingsConstraints::MinimumPadding</min>

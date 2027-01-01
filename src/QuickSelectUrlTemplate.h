@@ -3,7 +3,10 @@
 
 #pragma once
 
+#include <QList>
+#include <QProcess>
 #include <QString>
+#include <QStringList>
 #include <QUrl>
 
 namespace Kwi
@@ -18,6 +21,34 @@ enum class QuickSelectUrlTemplateError {
     UnsupportedScheme,
     Credentials,
     TargetInHost,
+};
+
+struct QuickSelectActionEntry {
+    QString name;
+    QString configuration;
+    QString kind{QStringLiteral("url")};
+    QString urlTemplate;
+    QString program;
+    QStringList arguments;
+};
+
+enum class QuickSelectActionsError {
+    None,
+    TooLong,
+    TooManyActions,
+    InvalidLine,
+    InvalidName,
+    DuplicateName,
+    InvalidTemplate,
+    InvalidCommand,
+};
+
+struct QuickSelectActionsParseResult {
+    QList<QuickSelectActionEntry> actions;
+    QString invalidTemplate;
+    QuickSelectActionsError error{QuickSelectActionsError::None};
+    QuickSelectUrlTemplateError templateError{QuickSelectUrlTemplateError::None};
+    qsizetype line{0};
 };
 
 inline QuickSelectUrlTemplateError validateQuickSelectUrlTemplate(const QString &urlTemplate)
@@ -67,6 +98,131 @@ inline QuickSelectUrlTemplateError validateQuickSelectUrlTemplate(const QString 
         return QuickSelectUrlTemplateError::TargetInHost;
     }
     return QuickSelectUrlTemplateError::None;
+}
+
+inline QuickSelectActionsParseResult parseQuickSelectActions(const QString &text)
+{
+    constexpr qsizetype maximumTextLength{32768};
+    constexpr qsizetype maximumActions{16};
+    constexpr qsizetype maximumNameLength{64};
+    QuickSelectActionsParseResult result;
+    if (text.size() > maximumTextLength) {
+        result.error = QuickSelectActionsError::TooLong;
+        return result;
+    }
+
+    QStringList names;
+    const QStringList lines{text.split(QLatin1Char('\n'))};
+    for (qsizetype index{0}; index < lines.size(); ++index) {
+        const QString line{lines.at(index).trimmed()};
+        if (line.isEmpty()) {
+            continue;
+        }
+        if (result.actions.size() >= maximumActions) {
+            result.error = QuickSelectActionsError::TooManyActions;
+            result.line = index + 1;
+            return result;
+        }
+        const qsizetype separator{line.indexOf(QStringLiteral(" = "))};
+        if (separator < 0) {
+            result.error = QuickSelectActionsError::InvalidLine;
+            result.line = index + 1;
+            return result;
+        }
+
+        const QString name{line.left(separator).trimmed()};
+        const QString configuration{line.mid(separator + 3).trimmed()};
+        if (name.isEmpty() || name.size() > maximumNameLength || !name.front().isLetterOrNumber()) {
+            result.error = QuickSelectActionsError::InvalidName;
+            result.line = index + 1;
+            return result;
+        }
+        for (const QChar character : name) {
+            if (!character.isLetterOrNumber() && character != QLatin1Char(' ') && character != QLatin1Char('_')
+                && character != QLatin1Char('-')) {
+                result.error = QuickSelectActionsError::InvalidName;
+                result.line = index + 1;
+                return result;
+            }
+        }
+        if (names.contains(name.toCaseFolded())) {
+            result.error = QuickSelectActionsError::DuplicateName;
+            result.line = index + 1;
+            return result;
+        }
+
+        if (configuration.startsWith(QStringLiteral("command:"))) {
+            const QString commandLine{configuration.mid(QStringLiteral("command:").size()).trimmed()};
+            const QStringList command{QProcess::splitCommand(commandLine)};
+            qsizetype placeholders{0};
+            for (const QString &argument : command) {
+                qsizetype offset{0};
+                while ((offset = argument.indexOf(QStringLiteral("{{target}}"), offset)) >= 0) {
+                    ++placeholders;
+                    offset += QStringLiteral("{{target}}").size();
+                }
+            }
+            if (commandLine.isEmpty() || commandLine.size() > 2048 || command.isEmpty() || command.front().isEmpty()
+                || command.front().contains(QStringLiteral("{{target}}")) || placeholders != 1 || command.size() > 65
+                || commandLine.contains(QChar::Null)) {
+                result.error = QuickSelectActionsError::InvalidCommand;
+                result.line = index + 1;
+                return result;
+            }
+            QuickSelectActionEntry action;
+            action.name = name;
+            action.configuration = configuration;
+            action.kind = QStringLiteral("command");
+            action.program = command.front();
+            action.arguments = command.mid(1);
+            result.actions.append(action);
+        } else {
+            const QuickSelectUrlTemplateError templateError{validateQuickSelectUrlTemplate(configuration)};
+            if (templateError != QuickSelectUrlTemplateError::None) {
+                result.error = QuickSelectActionsError::InvalidTemplate;
+                result.templateError = templateError;
+                result.invalidTemplate = configuration;
+                result.line = index + 1;
+                return result;
+            }
+            QuickSelectActionEntry action;
+            action.name = name;
+            action.configuration = configuration;
+            action.kind = QStringLiteral("url");
+            action.urlTemplate = configuration;
+            result.actions.append(action);
+        }
+        names.append(name.toCaseFolded());
+    }
+    return result;
+}
+
+struct QuickSelectCommandInvocation {
+    QString program;
+    QStringList arguments;
+    bool valid{false};
+};
+
+inline QuickSelectCommandInvocation resolveQuickSelectCommand(const QString &program, const QStringList &arguments, const QString &target)
+{
+    static const QString placeholder{QStringLiteral("{{target}}")};
+    if (program.isEmpty() || program.contains(QChar::Null) || arguments.size() > 64 || target.isEmpty() || target.size() > 4096
+        || target.contains(QChar::Null)) {
+        return {};
+    }
+    QuickSelectCommandInvocation invocation;
+    invocation.program = program;
+    qsizetype placeholders{0};
+    for (const QString &argument : arguments) {
+        qsizetype offset{0};
+        while ((offset = argument.indexOf(placeholder, offset)) >= 0) {
+            ++placeholders;
+            offset += placeholder.size();
+        }
+        invocation.arguments.append(QString{argument}.replace(placeholder, target));
+    }
+    invocation.valid = placeholders == 1 && invocation.arguments.size() == arguments.size();
+    return invocation.valid ? invocation : QuickSelectCommandInvocation{};
 }
 
 inline QUrl resolveQuickSelectUrlTemplate(const QString &urlTemplate, const QString &target)
