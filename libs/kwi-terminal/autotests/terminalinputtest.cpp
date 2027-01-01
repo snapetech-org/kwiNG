@@ -58,6 +58,14 @@ class PolicySession final : public Session
 public:
     bool allowMouseReporting{true};
     bool allowMouseWheelReporting{true};
+    bool restrictMouseReportingToAlternateScreen{false};
+
+    [[nodiscard]] bool mouseReportingEnabled() const override
+    {
+        return allowMouseReporting && (!restrictMouseReportingToAlternateScreen
+            || (terminal() && terminal()->isModeEnabled(GhosttyQt::Mode::AlternateScreen)))
+            && Session::mouseReportingEnabled();
+    }
 
     [[nodiscard]] bool mouseWheelReportingEnabled() const override
     {
@@ -201,6 +209,7 @@ private Q_SLOTS:
     void alternateScrollHonorsMode();
     void mouseReportingPermission();
     void mouseWheelReportingPermission();
+    void mouseReportingCanBeRestrictedToAlternateScreen();
     void readOnlyBlocksWheelInput();
     void linkHoverAndActivation();
     void dragBackToLink();
@@ -741,6 +750,20 @@ void TerminalInputTest::mouseWheelReportingPermission()
     fixture.session.allowMouseWheelReporting = true;
     fixture.wheel({}, {0, 120});
     QTRY_VERIFY(fixture.captured().contains("\x1b[<64;"));
+}
+
+// Restricted mouse reporting is active only in the alternate screen.
+void TerminalInputTest::mouseReportingCanBeRestrictedToAlternateScreen()
+{
+    InputFixture fixture;
+    QVERIFY(fixture.start());
+    fixture.session.feed("\x1b[?1000h\x1b[?1006h");
+    fixture.session.restrictMouseReportingToAlternateScreen = true;
+    QVERIFY(!fixture.session.mouseReportingEnabled());
+    fixture.session.feed("\x1b[?1049h");
+    QVERIFY(fixture.session.mouseReportingEnabled());
+    fixture.session.feed("\x1b[?1049l");
+    QVERIFY(!fixture.session.mouseReportingEnabled());
 }
 
 // Read-only sessions suppress wheel reports and alternate-screen cursor keys while still answering terminal queries.

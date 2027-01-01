@@ -2044,7 +2044,8 @@ bool TerminalSession::applyOutputWatchProfileSetting(const QString &setting, boo
         QStringLiteral("sixel-scrolls-right"), QStringLiteral("confirm-multiline-paste"), QStringLiteral("copy-on-select"),
         QStringLiteral("require-ctrl-for-links"), QStringLiteral("allow-bracketed-paste"),
         QStringLiteral("allow-alternate-scroll"), QStringLiteral("allow-application-title"),
-        QStringLiteral("allow-mouse-reporting"), QStringLiteral("allow-mouse-wheel-reporting")};
+        QStringLiteral("allow-mouse-reporting"), QStringLiteral("allow-mouse-wheel-reporting"),
+        QStringLiteral("restrict-mouse-reporting-to-alternate-screen")};
     if (liveTerminalSettings.contains(setting)) {
         const auto existing = m_outputWatchProfileOverrides.constFind(setting);
         if (existing == m_outputWatchProfileOverrides.cend() || existing.value() != enabled) {
@@ -2180,7 +2181,10 @@ bool TerminalSession::mouseReportingEnabled() const
 {
     if (!Session::mouseReportingEnabled()) return false;
     const auto override = m_outputWatchProfileOverrides.constFind(QStringLiteral("allow-mouse-reporting"));
-    return override == m_outputWatchProfileOverrides.cend() || override.value().toBool();
+    if (override != m_outputWatchProfileOverrides.cend() && !override.value().toBool()) return false;
+    const auto alternateOnly = m_outputWatchProfileOverrides.constFind(QStringLiteral("restrict-mouse-reporting-to-alternate-screen"));
+    return alternateOnly == m_outputWatchProfileOverrides.cend() || !alternateOnly.value().toBool()
+        || (terminal() && terminal()->isModeEnabled(GhosttyQt::Mode::AlternateScreen));
 }
 
 bool TerminalSession::mouseWheelReportingEnabled() const

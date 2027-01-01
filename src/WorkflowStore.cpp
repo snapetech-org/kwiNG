@@ -2103,6 +2103,7 @@ bool validWatchAction(const QString &action,const QString &valueTemplate,const Q
             QStringLiteral("read-only"),QStringLiteral("prevent-idle-sleep"),QStringLiteral("allow-bracketed-paste"),
             QStringLiteral("allow-alternate-scroll"),QStringLiteral("allow-application-title"),
             QStringLiteral("allow-mouse-reporting"),QStringLiteral("allow-mouse-wheel-reporting"),
+            QStringLiteral("restrict-mouse-reporting-to-alternate-screen"),
             QStringLiteral("interactive-app-output-watches"),
             QStringLiteral("notify-bell"),QStringLiteral("notify-activity"),QStringLiteral("notify-silence"),
             QStringLiteral("notify-output-watch"),QStringLiteral("notify-process-exit"),
