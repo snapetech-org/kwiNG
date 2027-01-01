@@ -109,6 +109,7 @@ Controls.Dialog {
         { label: KI18n.i18nc("@item", "Terminal · Allow application mouse reporting"), value: "allow-mouse-reporting" },
         { label: KI18n.i18nc("@item", "Terminal · Report mouse wheel events"), value: "allow-mouse-wheel-reporting" },
         { label: KI18n.i18nc("@item", "Terminal · Restrict mouse reporting to alternate screen"), value: "restrict-mouse-reporting-to-alternate-screen" },
+        { label: KI18n.i18nc("@item", "Terminal · Report mouse clicks and drags"), value: "allow-mouse-clicks-and-drags" },
         { label: KI18n.i18nc("@item", "Session · Program marks"), value: "program-marks" },
         { label: KI18n.i18nc("@item", "Session · Command failure alerts"), value: "command-failure-watch" },
         { label: KI18n.i18nc("@item", "Session · Command completion alerts"), value: "command-completion-watch" },

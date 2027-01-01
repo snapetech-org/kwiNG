@@ -2288,7 +2288,7 @@ bool TerminalView::shouldReportMouse(Qt::KeyboardModifiers modifiers) const
 
     const auto *terminal = m_session->terminal();
 
-    return m_session->mouseReportingEnabled()
+    return m_session->mouseClickReportingEnabled()
         && (!modifiers.testFlag(Qt::ShiftModifier) || terminal->mouseShiftCapture().value_or(false));
 }
 
@@ -2591,7 +2591,8 @@ void TerminalView::wheelEvent(QWheelEvent *event)
         return;
     }
 
-    const bool reportWheel = shouldReportMouse(event->modifiers()) && m_session->mouseWheelReportingEnabled();
+    const bool reportWheel = !m_session->isReadOnly() && m_session->mouseWheelReportingEnabled()
+        && (!event->modifiers().testFlag(Qt::ShiftModifier) || m_session->terminal()->mouseShiftCapture().value_or(false));
 
     if (event->modifiers().testFlag(Qt::ControlModifier) && (m_shortcutMode == ApplicationFirst || !reportWheel)) {
         m_wheelAngleRemainder = {};

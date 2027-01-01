@@ -99,6 +99,7 @@ public:
     [[nodiscard]] bool alternateScrollEnabled() const override;
     [[nodiscard]] bool applicationTitleChangesEnabled() const override;
     [[nodiscard]] bool mouseReportingEnabled() const override;
+    [[nodiscard]] bool mouseClickReportingEnabled() const override;
     [[nodiscard]] bool mouseWheelReportingEnabled() const override;
     Q_INVOKABLE bool stopOutputWatchCoprocess();
     Q_INVOKABLE bool startRecording();

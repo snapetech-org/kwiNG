@@ -736,6 +736,11 @@ bool Session::mouseReportingEnabled() const
     return m_terminal && m_terminal->mouseTracking();
 }
 
+bool Session::mouseClickReportingEnabled() const
+{
+    return mouseReportingEnabled();
+}
+
 bool Session::mouseWheelReportingEnabled() const
 {
     return mouseReportingEnabled();

@@ -57,6 +57,7 @@ class PolicySession final : public Session
 {
 public:
     bool allowMouseReporting{true};
+    bool allowMouseClickAndDragReporting{true};
     bool allowMouseWheelReporting{true};
     bool restrictMouseReportingToAlternateScreen{false};
 
@@ -65,6 +66,11 @@ public:
         return allowMouseReporting && (!restrictMouseReportingToAlternateScreen
             || (terminal() && terminal()->isModeEnabled(GhosttyQt::Mode::AlternateScreen)))
             && Session::mouseReportingEnabled();
+    }
+
+    [[nodiscard]] bool mouseClickReportingEnabled() const override
+    {
+        return allowMouseClickAndDragReporting && Session::mouseClickReportingEnabled();
     }
 
     [[nodiscard]] bool mouseWheelReportingEnabled() const override
@@ -210,6 +216,7 @@ private Q_SLOTS:
     void mouseReportingPermission();
     void mouseWheelReportingPermission();
     void mouseReportingCanBeRestrictedToAlternateScreen();
+    void mouseClickPermissionLeavesWheelIndependent();
     void readOnlyBlocksWheelInput();
     void linkHoverAndActivation();
     void dragBackToLink();
@@ -764,6 +771,21 @@ void TerminalInputTest::mouseReportingCanBeRestrictedToAlternateScreen()
     QVERIFY(fixture.session.mouseReportingEnabled());
     fixture.session.feed("\x1b[?1049l");
     QVERIFY(!fixture.session.mouseReportingEnabled());
+}
+
+// Click/drag permission is independent from mouse-wheel reporting.
+void TerminalInputTest::mouseClickPermissionLeavesWheelIndependent()
+{
+    InputFixture fixture;
+    QVERIFY(fixture.start());
+    fixture.session.feed("\x1b[?1000h\x1b[?1006h");
+    fixture.session.allowMouseClickAndDragReporting = false;
+    QMouseEvent press{QEvent::MouseButtonPress, fixture.position(), fixture.position(), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier};
+    fixture.mouse(press);
+    fixture.session.feed("\x1b[5n");
+    QTRY_COMPARE(fixture.captured(), QByteArray("\x1b[0n"));
+    fixture.wheel({}, {0, 120});
+    QTRY_VERIFY(fixture.captured().contains("\x1b[<64;"));
 }
 
 // Read-only sessions suppress wheel reports and alternate-screen cursor keys while still answering terminal queries.

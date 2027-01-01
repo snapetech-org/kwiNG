@@ -2232,7 +2232,8 @@ void TabModelTest::outputWatchCommandTimelineSettings()
         QStringLiteral("prevent-idle-sleep"), QStringLiteral("allow-bracketed-paste"),
         QStringLiteral("allow-alternate-scroll"), QStringLiteral("allow-application-title"),
         QStringLiteral("allow-mouse-reporting"), QStringLiteral("allow-mouse-wheel-reporting"),
-        QStringLiteral("restrict-mouse-reporting-to-alternate-screen")};
+        QStringLiteral("restrict-mouse-reporting-to-alternate-screen"),
+        QStringLiteral("allow-mouse-clicks-and-drags")};
     for (const auto &setting : liveSettings) {
         QVERIFY(session->validOutputWatchAction(QStringLiteral("set-profile-setting"), QStringLiteral("on"), setting));
         QVERIFY(session->applyOutputWatchProfileSetting(setting, true));
@@ -2278,6 +2279,12 @@ void TabModelTest::outputWatchCommandTimelineSettings()
     session->feed("\x1b[?1000l\x1b[?1006l");
     QVERIFY(!session->mouseReportingEnabled());
     session->feed("\x1b[?1000h\x1b[?1006h");
+    QVERIFY(session->mouseClickReportingEnabled());
+    QVERIFY(session->applyOutputWatchProfileSetting(QStringLiteral("allow-mouse-clicks-and-drags"), false));
+    QVERIFY(!session->mouseClickReportingEnabled());
+    QVERIFY(session->mouseWheelReportingEnabled());
+    QVERIFY(session->applyOutputWatchProfileSetting(QStringLiteral("allow-mouse-clicks-and-drags"), true));
+    QVERIFY(session->mouseClickReportingEnabled());
     QVERIFY(session->mouseWheelReportingEnabled());
     QVERIFY(session->applyOutputWatchProfileSetting(QStringLiteral("allow-mouse-wheel-reporting"), false));
     QVERIFY(!session->mouseWheelReportingEnabled());
