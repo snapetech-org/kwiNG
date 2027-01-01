@@ -60,13 +60,17 @@ mod workspace_order;
 #[cfg(not(target_arch = "wasm32"))]
 mod workspace_sets;
 
+pub(crate) fn translate_status(message: slint::SharedString) -> slint::SharedString {
+    appearance::translate(message.as_str()).into()
+}
+
 pub(crate) fn set_status(window: &MainWindow, message: slint::SharedString) {
-    window.set_status(appearance::translate(message.as_str()).into());
+    window.set_status(translate_status(message));
 }
 
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn set_workspace_set_status(window: &MainWindow, message: slint::SharedString) {
-    window.set_workspace_set_status(appearance::translate(message.as_str()).into());
+    window.set_workspace_set_status(translate_status(message));
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -247,9 +251,9 @@ pub(crate) fn initialize_window(window: &MainWindow) {
         profile.quick_select_patterns = patterns.to_string();
         let saved = appearance::save_settings_profile(&profile);
         if !saved {
-            window.set_quick_select_patterns_status(
+            window.set_quick_select_patterns_status(crate::translate_status(
                 "Quick Select patterns are invalid or could not be saved.".into(),
-            );
+            ));
         }
         saved
     });
@@ -275,13 +279,13 @@ pub(crate) fn initialize_window(window: &MainWindow) {
                 refresh_saved_settings_profiles(&window);
                 window.set_selected_settings_profile(saved_name.clone().into());
                 window.set_settings_profile_name(saved_name.into());
-                window.set_settings_profile_status(
+                window.set_settings_profile_status(crate::translate_status(
                     "Saved named settings profile on this device.".into(),
-                );
+                ));
                 true
             }
             Err(error) => {
-                window.set_settings_profile_status(error.into());
+                window.set_settings_profile_status(crate::translate_status(error.into()));
                 false
             }
         }
@@ -303,11 +307,13 @@ pub(crate) fn initialize_window(window: &MainWindow) {
                     window.set_selected_settings_profile("".into());
                     window.set_settings_profile_name("".into());
                 }
-                window.set_settings_profile_status("Removed saved settings profile.".into());
+                window.set_settings_profile_status(crate::translate_status(
+                    "Removed saved settings profile.".into(),
+                ));
                 true
             }
             Err(error) => {
-                window.set_settings_profile_status(error.into());
+                window.set_settings_profile_status(crate::translate_status(error.into()));
                 false
             }
         }
@@ -321,10 +327,10 @@ pub(crate) fn initialize_window(window: &MainWindow) {
         };
         let json = appearance::export_settings_profile();
         window.set_settings_profile_json(json.clone().into());
-        window.set_settings_profile_status(
+        window.set_settings_profile_status(crate::translate_status(
             "Exported the current preferences. Copy the JSON to move them to another device."
                 .into(),
-        );
+        ));
         json.into()
     });
     let preview_settings_window = window.as_weak();
@@ -341,19 +347,19 @@ pub(crate) fn initialize_window(window: &MainWindow) {
                     "terminal shortcuts"
                 };
                 let language = appearance::locale_label(&profile.locale);
-                window.set_settings_profile_status(
+                window.set_settings_profile_status(crate::translate_status(
                     format!(
                         "Ready to apply: {} theme, {:.1} pt default font, {shortcuts}, {language} language.",
                         profile.theme, profile.font_size_pt,
                     )
                     .into(),
-                );
+                ));
                 *preview_settings_profile.borrow_mut() = Some(profile);
                 window.set_settings_profile_ready(true);
             }
             Err(error) => {
                 preview_settings_profile.borrow_mut().take();
-                window.set_settings_profile_status(error.into());
+                window.set_settings_profile_status(crate::translate_status(error.into()));
                 window.set_settings_profile_ready(false);
             }
         }
@@ -365,23 +371,23 @@ pub(crate) fn initialize_window(window: &MainWindow) {
             return;
         };
         let Some(profile) = apply_settings_profile.borrow_mut().take() else {
-            window.set_settings_profile_status(
+            window.set_settings_profile_status(crate::translate_status(
                 "Review a valid settings profile before applying it.".into(),
-            );
+            ));
             window.set_settings_profile_ready(false);
             return;
         };
         if !appearance::save_settings_profile(&profile) {
-            window.set_settings_profile_status(
+            window.set_settings_profile_status(crate::translate_status(
                 "Could not save the settings profile on this device.".into(),
-            );
+            ));
             window.set_settings_profile_ready(false);
             return;
         }
         if !appearance::select_locale(&profile.locale) {
-            window.set_settings_profile_status(
+            window.set_settings_profile_status(crate::translate_status(
                 "Could not activate the language in this settings profile.".into(),
-            );
+            ));
             window.set_settings_profile_ready(false);
             return;
         }
@@ -394,7 +400,9 @@ pub(crate) fn initialize_window(window: &MainWindow) {
         window.set_quick_select_patterns(profile.quick_select_patterns.clone().into());
         window.set_quick_select_patterns_draft(profile.quick_select_patterns.into());
         window.set_settings_profile_json(appearance::export_settings_profile().into());
-        window.set_settings_profile_status("Preferences applied and saved on this device.".into());
+        window.set_settings_profile_status(crate::translate_status(
+            "Preferences applied and saved on this device.".into(),
+        ));
         window.set_settings_profile_ready(false);
         window.invoke_apply_terminal_theme(profile.theme.into());
     });
@@ -407,14 +415,14 @@ pub(crate) fn initialize_window(window: &MainWindow) {
         match workspace_layouts::export_json() {
             Ok(json) => {
                 window.set_workspace_layout_profile_json(json.clone().into());
-                window.set_workspace_layout_profile_status(
+                window.set_workspace_layout_profile_status(crate::translate_status(
                     "Exported versioned pane layouts. The file contains no session data or credentials."
                         .into(),
-                );
+                ));
                 json.into()
             }
             Err(error) => {
-                window.set_workspace_layout_profile_status(error.into());
+                window.set_workspace_layout_profile_status(crate::translate_status(error.into()));
                 window.get_workspace_layout_profile_json()
             }
         }
@@ -427,21 +435,21 @@ pub(crate) fn initialize_window(window: &MainWindow) {
         };
         match workspace_layouts::parse_json(json.as_str()) {
             Ok(layouts) if !layouts.is_empty() => {
-                window.set_workspace_layout_profile_status(
+                window.set_workspace_layout_profile_status(crate::translate_status(
                     format!("Ready to import {} saved pane layouts. Review matching names before applying.", layouts.len())
                         .into(),
-                );
+                ));
                 *preview_layout_pending.borrow_mut() = Some(json.to_string());
                 window.set_workspace_layout_profile_ready(true);
             }
             Ok(_) => {
                 preview_layout_pending.borrow_mut().take();
-                window.set_workspace_layout_profile_status("The import contains no saved layouts.".into());
+                window.set_workspace_layout_profile_status(crate::translate_status("The import contains no saved layouts.".into()));
                 window.set_workspace_layout_profile_ready(false);
             }
             Err(error) => {
                 preview_layout_pending.borrow_mut().take();
-                window.set_workspace_layout_profile_status(error.into());
+                window.set_workspace_layout_profile_status(crate::translate_status(error.into()));
                 window.set_workspace_layout_profile_ready(false);
             }
         }
@@ -453,9 +461,9 @@ pub(crate) fn initialize_window(window: &MainWindow) {
             return;
         };
         let Some(json) = apply_layout_pending.borrow_mut().take() else {
-            window.set_workspace_layout_profile_status(
+            window.set_workspace_layout_profile_status(crate::translate_status(
                 "Review a valid layout profile before applying it.".into(),
-            );
+            ));
             window.set_workspace_layout_profile_ready(false);
             return;
         };
@@ -466,14 +474,14 @@ pub(crate) fn initialize_window(window: &MainWindow) {
                 window.set_workspace_layout_profile_json(
                     workspace_layouts::export_json().unwrap_or_default().into(),
                 );
-                window.set_workspace_layout_profile_status(
+                window.set_workspace_layout_profile_status(crate::translate_status(
                     format!("Imported {count} saved pane layouts.").into(),
-                );
+                ));
                 window.set_workspace_layout_profile_ready(false);
             }
             Err(error) => {
                 *apply_layout_pending.borrow_mut() = Some(json);
-                window.set_workspace_layout_profile_status(error.into());
+                window.set_workspace_layout_profile_status(crate::translate_status(error.into()));
                 window.set_workspace_layout_profile_ready(true);
             }
         }
@@ -594,8 +602,9 @@ fn install_profile_callbacks(window: &MainWindow) {
                 return;
             };
             if window.get_ssh_private_session() || window.get_active_session_private() {
-                window
-                    .set_status("Connection profiles are not saved for a private session.".into());
+                window.set_status(crate::translate_status(
+                    "Connection profiles are not saved for a private session.".into(),
+                ));
                 return;
             }
             let Ok(port) = port.as_str().trim().parse::<u16>() else {
@@ -710,15 +719,15 @@ fn install_snippet_callbacks(window: &MainWindow) {
             Ok(json) => {
                 window.set_command_draft_transfer_json(json.clone().into());
                 window.set_command_draft_import_ready(false);
-                window.set_command_draft_status(
+                window.set_command_draft_status(crate::translate_status(
                     "Exported versioned snippet JSON without placeholder values or saved credentials."
                         .into(),
-                );
+                ));
                 json.into()
             }
             Err(error) => {
                 window.set_command_draft_import_ready(false);
-                window.set_command_draft_status(error.into());
+                window.set_command_draft_status(crate::translate_status(error.into()));
                 window.get_command_draft_transfer_json()
             }
         }
@@ -735,17 +744,17 @@ fn install_snippet_callbacks(window: &MainWindow) {
             Ok(count) => {
                 *review_import_snapshot.borrow_mut() = Some((json, replace_matching));
                 window.set_command_draft_import_ready(true);
-                window.set_command_draft_status(
+                window.set_command_draft_status(crate::translate_status(
                     format!(
                         "Reviewed {count} versioned snippet(s). Apply the reviewed import to save them."
                     )
                     .into(),
-                );
+                ));
             }
             Err(error) => {
                 *review_import_snapshot.borrow_mut() = None;
                 window.set_command_draft_import_ready(false);
-                window.set_command_draft_status(error.into());
+                window.set_command_draft_status(crate::translate_status(error.into()));
             }
         }
     });
@@ -757,7 +766,7 @@ fn install_snippet_callbacks(window: &MainWindow) {
             return;
         };
         if !window.get_command_draft_import_ready() {
-            window.set_command_draft_status("Review this exact snippet import before applying it.".into());
+            window.set_command_draft_status(crate::translate_status("Review this exact snippet import before applying it.".into()));
             return;
         }
         let json = json.to_string();
@@ -769,7 +778,7 @@ fn install_snippet_callbacks(window: &MainWindow) {
             });
         if !reviewed_matches {
             window.set_command_draft_import_ready(false);
-            window.set_command_draft_status("Review this exact snippet import before applying it.".into());
+            window.set_command_draft_status(crate::translate_status("Review this exact snippet import before applying it.".into()));
             return;
         }
         #[cfg(not(target_arch = "wasm32"))]
@@ -808,27 +817,27 @@ fn install_snippet_callbacks(window: &MainWindow) {
                 refresh_snippet_model(&window, window.get_command_draft_query().as_str());
                 #[cfg(not(target_arch = "wasm32"))]
                 if failed_secret_forgets > 0 {
-                    window.set_command_draft_status(
+                    window.set_command_draft_status(crate::translate_status(
                         format!(
                             "Imported {count} snippets, but could not forget {failed_secret_forgets} replaced saved credential(s)."
                         )
                         .into(),
-                    );
+                    ));
                 } else {
-                    window.set_command_draft_status(
+                    window.set_command_draft_status(crate::translate_status(
                         format!("Imported {count} versioned snippets. Placeholder values and credentials were not imported.")
                             .into(),
-                    );
+                    ));
                 }
                 #[cfg(target_arch = "wasm32")]
-                window.set_command_draft_status(
+                window.set_command_draft_status(crate::translate_status(
                     format!("Imported {count} versioned snippets. Placeholder values and credentials were not imported.")
                         .into(),
-                );
+                ));
             }
             Err(error) => {
                 window.set_command_draft_import_ready(false);
-                window.set_command_draft_status(error.into());
+                window.set_command_draft_status(crate::translate_status(error.into()));
             }
         }
     });
@@ -872,10 +881,10 @@ fn install_snippet_callbacks(window: &MainWindow) {
         };
         if revealed && (!window.get_session_active() || !window.get_active_session_private()) {
             window.set_command_draft_secrets_revealed(false);
-            window.set_command_draft_status(
+            window.set_command_draft_status(crate::translate_status(
                 "Connect an active private terminal session before revealing secret values."
                     .into(),
-            );
+            ));
             return;
         }
         if revealed {
@@ -883,9 +892,9 @@ fn install_snippet_callbacks(window: &MainWindow) {
             let target_id = window.get_command_draft_secret_context_id();
             if target_id >= 0 && target_id != active_id {
                 window.invoke_reveal_command_draft_secrets(false);
-                window.set_command_draft_status(
+                window.set_command_draft_status(crate::translate_status(
                     "The active terminal changed. Secret values were cleared; enter them again in the intended private session.".into(),
-                );
+                ));
                 return;
             }
             window.set_command_draft_secret_context_id(active_id);
@@ -918,28 +927,28 @@ fn install_snippet_callbacks(window: &MainWindow) {
             return;
         };
         if !window.get_session_active() || !window.get_active_session_private() {
-            window.set_command_draft_status(
+            window.set_command_draft_status(crate::translate_status(
                 "Connect an active private terminal session before saving a secret.".into(),
-            );
+            ));
             return;
         }
         if window.get_command_draft_secret_context_id() != window.get_active_workspace_tab_id() {
-            window.set_command_draft_status(
+            window.set_command_draft_status(crate::translate_status(
                 "Enter the secret in the active private terminal session before saving it.".into(),
-            );
+            ));
             return;
         }
         let parameters = save_vault_parameters.borrow();
         let Some(parameter) = parameters.iter().find(|parameter| {
             parameter.kind == "secret" && parameter.name == parameter_name.as_str()
         }) else {
-            window.set_command_draft_status("Review this secret placeholder first.".into());
+            window.set_command_draft_status(crate::translate_status("Review this secret placeholder first.".into()));
             return;
         };
         if parameter.value.is_empty() {
-            window.set_command_draft_status(
+            window.set_command_draft_status(crate::translate_status(
                 "Enter a secret value before saving it to the device credential store.".into(),
-            );
+            ));
             return;
         }
         match credentials::save_snippet_secret(
@@ -947,12 +956,12 @@ fn install_snippet_callbacks(window: &MainWindow) {
             parameter_name.as_str(),
             &parameter.value,
         ) {
-            Ok(()) => window.set_command_draft_status(
+            Ok(()) => window.set_command_draft_status(crate::translate_status(
                 "Saved this secret in the device credential store for the named snippet parameter.".into(),
-            ),
-            Err(error) => window.set_command_draft_status(
+            )),
+            Err(error) => window.set_command_draft_status(crate::translate_status(
                 format!("Could not save this secret in device credential storage: {error}").into(),
-            ),
+            )),
         }
     });
 
@@ -964,9 +973,9 @@ fn install_snippet_callbacks(window: &MainWindow) {
             return;
         };
         if !window.get_session_active() || !window.get_active_session_private() {
-            window.set_command_draft_status(
+            window.set_command_draft_status(crate::translate_status(
                 "Connect an active private terminal session before loading a secret.".into(),
-            );
+            ));
             return;
         }
         match credentials::load_snippet_secret(snippet_name.as_str(), parameter_name.as_str()) {
@@ -982,7 +991,7 @@ fn install_snippet_callbacks(window: &MainWindow) {
                         parameter.kind == "secret" && parameter.name == parameter_name.as_str()
                     })
                 else {
-                    window.set_command_draft_status("Review this secret placeholder first.".into());
+                    window.set_command_draft_status(crate::translate_status("Review this secret placeholder first.".into()));
                     return;
                 };
                 parameter.value.zeroize();
@@ -991,16 +1000,16 @@ fn install_snippet_callbacks(window: &MainWindow) {
                 window.set_command_draft_secret_context_id(window.get_active_workspace_tab_id());
                 drop(parameters);
                 update_command_draft_preview(&window, &load_vault_parameters.borrow());
-                window.set_command_draft_status(
+                window.set_command_draft_status(crate::translate_status(
                     "Loaded a masked secret from device credential storage. Review and reveal it in this private terminal session.".into(),
-                );
+                ));
             }
-            Ok(None) => window.set_command_draft_status(
+            Ok(None) => window.set_command_draft_status(crate::translate_status(
                 "No saved device credential exists for this snippet parameter.".into(),
-            ),
-            Err(error) => window.set_command_draft_status(
+            )),
+            Err(error) => window.set_command_draft_status(crate::translate_status(
                 format!("Could not load this secret from device credential storage: {error}").into(),
-            ),
+            )),
         }
     });
 
@@ -1011,12 +1020,12 @@ fn install_snippet_callbacks(window: &MainWindow) {
             };
             match credentials::forget_snippet_secret(snippet_name.as_str(), parameter_name.as_str())
             {
-                Ok(()) => window.set_command_draft_status(
+                Ok(()) => window.set_command_draft_status(crate::translate_status(
                     "Forgot the saved device credential for this snippet parameter.".into(),
-                ),
-                Err(error) => window.set_command_draft_status(
+                )),
+                Err(error) => window.set_command_draft_status(crate::translate_status(
                     format!("Could not forget this device credential: {error}").into(),
-                ),
+                )),
             }
         });
     }
@@ -1024,7 +1033,7 @@ fn install_snippet_callbacks(window: &MainWindow) {
     let copy_status_window = window.as_weak();
     window.on_set_command_draft_status(move |status| {
         if let Some(window) = copy_status_window.upgrade() {
-            window.set_command_draft_status(status);
+            window.set_command_draft_status(crate::translate_status(status));
         }
     });
 
@@ -1053,14 +1062,16 @@ fn install_snippet_callbacks(window: &MainWindow) {
                     window.set_command_draft_has_secret(false);
                     window.set_command_draft_secrets_revealed(false);
                     window.set_command_draft_secret_context_id(-1);
-                    window.set_command_draft_status(
+                    window.set_command_draft_status(crate::translate_status(
                         "Loaded saved snippet. Review the template before pasting.".into(),
-                    );
+                    ));
                 } else {
-                    window.set_command_draft_status("Saved snippet was not found.".into());
+                    window.set_command_draft_status(crate::translate_status(
+                        "Saved snippet was not found.".into(),
+                    ));
                 }
             }
-            Err(error) => window.set_command_draft_status(error.into()),
+            Err(error) => window.set_command_draft_status(crate::translate_status(error.into())),
         }
     });
 
@@ -1131,23 +1142,23 @@ fn install_snippet_callbacks(window: &MainWindow) {
                 refresh_snippet_model(&window, window.get_command_draft_query().as_str());
                 #[cfg(not(target_arch = "wasm32"))]
                 if failed_secret_forgets > 0 {
-                    window.set_command_draft_status(
+                    window.set_command_draft_status(crate::translate_status(
                         format!(
                             "Saved the snippet, but could not forget {failed_secret_forgets} replaced device credential(s)."
                         )
                         .into(),
-                    );
+                    ));
                 } else {
-                    window.set_command_draft_status(
+                    window.set_command_draft_status(crate::translate_status(
                         "Saved locally. Do not store passwords, tokens or other credentials in snippets.".into(),
-                    );
+                    ));
                 }
                 #[cfg(target_arch = "wasm32")]
-                window.set_command_draft_status(
+                window.set_command_draft_status(crate::translate_status(
                     "Saved locally. Do not store passwords, tokens or other credentials in snippets.".into(),
-                );
+                ));
             }
-            Err(error) => window.set_command_draft_status(error.into()),
+            Err(error) => window.set_command_draft_status(crate::translate_status(error.into())),
         }
     });
 
@@ -1160,9 +1171,9 @@ fn install_snippet_callbacks(window: &MainWindow) {
         if remove_pending_name.borrow().as_str() != name.as_str() {
             *remove_pending_name.borrow_mut() = name.to_string();
             window.set_command_draft_delete_pending(name.clone());
-            window.set_command_draft_status(
+            window.set_command_draft_status(crate::translate_status(
                 format!("Select Confirm to remove {}.", name.as_str()).into(),
-            );
+            ));
             return;
         }
         remove_pending_name.borrow_mut().clear();
@@ -1194,20 +1205,20 @@ fn install_snippet_callbacks(window: &MainWindow) {
                 refresh_snippet_model(&window, window.get_command_draft_query().as_str());
                 #[cfg(not(target_arch = "wasm32"))]
                 if failed_secret_forgets > 0 {
-                    window.set_command_draft_status(
+                    window.set_command_draft_status(crate::translate_status(
                         format!(
                             "Removed the snippet, but could not forget {failed_secret_forgets} saved device credential(s)."
                         )
                         .into(),
-                    );
+                    ));
                 } else {
-                    window.set_command_draft_status("Removed saved snippet and its saved secrets.".into());
+                    window.set_command_draft_status(crate::translate_status("Removed saved snippet and its saved secrets.".into()));
                 }
                 #[cfg(target_arch = "wasm32")]
-                window.set_command_draft_status("Removed saved snippet.".into());
+                window.set_command_draft_status(crate::translate_status("Removed saved snippet.".into()));
             }
-            Ok(None) => window.set_command_draft_status("Saved snippet was not found.".into()),
-            Err(error) => window.set_command_draft_status(error.into()),
+            Ok(None) => window.set_command_draft_status(crate::translate_status("Saved snippet was not found.".into())),
+            Err(error) => window.set_command_draft_status(crate::translate_status(error.into())),
         }
     });
 
@@ -1252,7 +1263,7 @@ fn install_snippet_callbacks(window: &MainWindow) {
                 window.set_command_draft_has_secret(false);
                 window.set_command_draft_secrets_revealed(false);
                 window.set_command_draft_secret_context_id(-1);
-                window.set_command_draft_status(error.into());
+                window.set_command_draft_status(crate::translate_status(error.into()));
             }
         }
     });
@@ -1283,9 +1294,9 @@ fn install_snippet_callbacks(window: &MainWindow) {
                     value.zeroize();
                     drop(parameters);
                     window.invoke_reveal_command_draft_secrets(false);
-                    window.set_command_draft_status(
+                    window.set_command_draft_status(crate::translate_status(
                         "The active terminal changed. Secret values were cleared; enter them again in the intended private session.".into(),
-                    );
+                    ));
                     return;
                 }
                 if !value.is_empty() && target_id < 0 {
@@ -1331,9 +1342,9 @@ fn install_snippet_callbacks(window: &MainWindow) {
             return;
         };
         if !window.get_command_draft_preview_valid() || !window.get_session_active() {
-            window.set_command_draft_status(
+            window.set_command_draft_status(crate::translate_status(
                 "Review a command and connect a terminal before pasting.".into(),
-            );
+            ));
             return;
         }
         let text = window.get_command_draft_preview().to_string();
@@ -1357,9 +1368,9 @@ pub(crate) fn set_active_session_privacy(window: &MainWindow, private: bool) {
     {
         window.invoke_reveal_command_draft_secrets(false);
         if context_changed {
-            window.set_command_draft_status(
+            window.set_command_draft_status(crate::translate_status(
                 "The active terminal changed. Secret values were cleared; enter them again in the intended private session.".into(),
-            );
+            ));
         }
     }
 }
@@ -1384,7 +1395,7 @@ fn install_runbook_callbacks(window: &MainWindow) {
                     std::rc::Rc::new(slint::VecModel::from(Vec::<slint::SharedString>::new()))
                         .into(),
                 );
-                window.set_runbook_status(error.into());
+                window.set_runbook_status(crate::translate_status(error.into()));
                 0
             }
         }
@@ -1399,14 +1410,14 @@ fn install_runbook_callbacks(window: &MainWindow) {
             Ok(json) => {
                 window.set_runbook_import_ready(false);
                 window.set_runbook_review_token("".into());
-                window.set_runbook_status(
+                window.set_runbook_status(crate::translate_status(
                     "Exported saved runbooks. The document contains definitions and no execution history."
                         .into(),
-                );
+                ));
                 json.into()
             }
             Err(error) => {
-                window.set_runbook_status(error.into());
+                window.set_runbook_status(crate::translate_status(error.into()));
                 "".into()
             }
         }
@@ -1461,7 +1472,7 @@ fn install_runbook_callbacks(window: &MainWindow) {
         window.set_runbook_author_step_text(step.text.clone().into());
         match runbooks::step_advanced_json(json.as_str(), name.as_str(), index.max(0) as usize) {
             Ok(advanced) => window.set_runbook_author_step_advanced(advanced.into()),
-            Err(error) => window.set_runbook_status(error.into()),
+            Err(error) => window.set_runbook_status(crate::translate_status(error.into())),
         }
     });
 
@@ -1471,7 +1482,9 @@ fn install_runbook_callbacks(window: &MainWindow) {
             return "".into();
         };
         let Some(kind) = step_kind_from_index(kind_index) else {
-            window.set_runbook_status("Choose a valid runbook step type.".into());
+            window.set_runbook_status(crate::translate_status(
+                "Choose a valid runbook step type.".into(),
+            ));
             return "".into();
         };
         match runbooks::append_step(
@@ -1484,7 +1497,7 @@ fn install_runbook_callbacks(window: &MainWindow) {
         ) {
             Ok(updated) => updated.into(),
             Err(error) => {
-                window.set_runbook_status(error.into());
+                window.set_runbook_status(crate::translate_status(error.into()));
                 "".into()
             }
         }
@@ -1497,11 +1510,15 @@ fn install_runbook_callbacks(window: &MainWindow) {
                 return "".into();
             };
             let Some(kind) = step_kind_from_index(kind_index) else {
-                window.set_runbook_status("Choose a valid runbook step type.".into());
+                window.set_runbook_status(crate::translate_status(
+                    "Choose a valid runbook step type.".into(),
+                ));
                 return "".into();
             };
             let Ok(index) = usize::try_from(index) else {
-                window.set_runbook_status("Select a runbook step to update.".into());
+                window.set_runbook_status(crate::translate_status(
+                    "Select a runbook step to update.".into(),
+                ));
                 return "".into();
             };
             match runbooks::replace_step(
@@ -1515,7 +1532,7 @@ fn install_runbook_callbacks(window: &MainWindow) {
             ) {
                 Ok(updated) => updated.into(),
                 Err(error) => {
-                    window.set_runbook_status(error.into());
+                    window.set_runbook_status(crate::translate_status(error.into()));
                     "".into()
                 }
             }
@@ -1530,7 +1547,7 @@ fn install_runbook_callbacks(window: &MainWindow) {
         match runbooks::enable_dependency_graph(json.as_str(), name.as_str()) {
             Ok(updated) => updated.into(),
             Err(error) => {
-                window.set_runbook_status(error.into());
+                window.set_runbook_status(crate::translate_status(error.into()));
                 "".into()
             }
         }
@@ -1542,13 +1559,15 @@ fn install_runbook_callbacks(window: &MainWindow) {
             return "".into();
         };
         let Ok(index) = usize::try_from(index) else {
-            window.set_runbook_status("Select a runbook step to remove.".into());
+            window.set_runbook_status(crate::translate_status(
+                "Select a runbook step to remove.".into(),
+            ));
             return "".into();
         };
         match runbooks::remove_step(json.as_str(), name.as_str(), index) {
             Ok(updated) => updated.into(),
             Err(error) => {
-                window.set_runbook_status(error.into());
+                window.set_runbook_status(crate::translate_status(error.into()));
                 "".into()
             }
         }
@@ -1560,13 +1579,15 @@ fn install_runbook_callbacks(window: &MainWindow) {
             return "".into();
         };
         let (Ok(from), Ok(to)) = (usize::try_from(from), usize::try_from(to)) else {
-            window.set_runbook_status("Select a runbook step to move.".into());
+            window.set_runbook_status(crate::translate_status(
+                "Select a runbook step to move.".into(),
+            ));
             return "".into();
         };
         match runbooks::move_step(json.as_str(), name.as_str(), from, to) {
             Ok(updated) => updated.into(),
             Err(error) => {
-                window.set_runbook_status(error.into());
+                window.set_runbook_status(crate::translate_status(error.into()));
                 "".into()
             }
         }
@@ -1581,14 +1602,14 @@ fn install_runbook_callbacks(window: &MainWindow) {
             Ok(items) => match items.iter().find(|runbook| runbook.name == name.as_str()) {
                 Some(runbook) => runbooks::revision(runbook).unwrap_or_default().into(),
                 None => {
-                    window.set_runbook_status(
+                    window.set_runbook_status(crate::translate_status(
                         "The saved runbook changed or was removed. Refresh the list.".into(),
-                    );
+                    ));
                     "".into()
                 }
             },
             Err(error) => {
-                window.set_runbook_status(error.into());
+                window.set_runbook_status(crate::translate_status(error.into()));
                 "".into()
             }
         }
@@ -1602,16 +1623,18 @@ fn install_runbook_callbacks(window: &MainWindow) {
         match runbooks::remove(name.as_str(), token.as_str()) {
             Ok(Some(_)) => {
                 window.set_runbook_count(window.invoke_refresh_runbook_count());
-                window.set_runbook_status(format!("Removed saved runbook {}.", name).into());
+                window.set_runbook_status(crate::translate_status(
+                    format!("Removed saved runbook {}.", name).into(),
+                ));
             }
             Ok(None) => {
                 window.set_runbook_count(window.invoke_refresh_runbook_count());
-                window.set_runbook_status(
+                window.set_runbook_status(crate::translate_status(
                     "The saved runbook was already removed. Refresh the list.".into(),
-                );
+                ));
             }
             Err(error) => {
-                window.set_runbook_status(error.into());
+                window.set_runbook_status(crate::translate_status(error.into()));
             }
         }
     });
@@ -1637,12 +1660,12 @@ fn install_runbook_callbacks(window: &MainWindow) {
                 };
                 window.set_runbook_review_token(review.token.into());
                 window.set_runbook_import_ready(true);
-                window.set_runbook_status(status.into());
+                window.set_runbook_status(crate::translate_status(status.into()));
             }
             Err(error) => {
                 window.set_runbook_review_token("".into());
                 window.set_runbook_import_ready(false);
-                window.set_runbook_status(error.into());
+                window.set_runbook_status(crate::translate_status(error.into()));
             }
         }
     });
@@ -1659,8 +1682,9 @@ fn install_runbook_callbacks(window: &MainWindow) {
         {
             window.set_runbook_import_ready(false);
             window.set_runbook_review_token("".into());
-            window
-                .set_runbook_status("Review this exact runbook import before applying it.".into());
+            window.set_runbook_status(crate::translate_status(
+                "Review this exact runbook import before applying it.".into(),
+            ));
             return;
         }
         window.set_runbook_import_ready(false);
@@ -1670,13 +1694,13 @@ fn install_runbook_callbacks(window: &MainWindow) {
                 window.set_runbook_remove_name("".into());
                 window.set_runbook_remove_token("".into());
                 window.set_runbook_count(window.invoke_refresh_runbook_count());
-                window.set_runbook_status(
+                window.set_runbook_status(crate::translate_status(
                     format!("Imported {count} reviewed runbook(s). No step was executed.").into(),
-                );
+                ));
             }
             Err(error) => {
                 window.set_runbook_review_token("".into());
-                window.set_runbook_status(error.into());
+                window.set_runbook_status(crate::translate_status(error.into()));
             }
         }
     });
@@ -1727,13 +1751,13 @@ fn refresh_snippet_model(window: &MainWindow, query: &str) {
                 })
                 .collect::<Vec<_>>();
             window.set_command_snippets(std::rc::Rc::new(slint::VecModel::from(rows)).into());
-            window.set_command_draft_status("".into());
+            window.set_command_draft_status(crate::translate_status("".into()));
         }
         Err(error) => {
             window.set_command_snippets(
                 std::rc::Rc::new(slint::VecModel::from(Vec::<CommandSnippet>::new())).into(),
             );
-            window.set_command_draft_status(error.into());
+            window.set_command_draft_status(crate::translate_status(error.into()));
         }
     }
 }
@@ -1746,26 +1770,26 @@ fn update_command_draft_preview(window: &MainWindow, parameters: &[snippets::Par
         if !window.get_session_active() || !window.get_active_session_private() {
             window.set_command_draft_preview("".into());
             window.set_command_draft_preview_valid(false);
-            window.set_command_draft_status(
+            window.set_command_draft_status(crate::translate_status(
                 "Connect an active private terminal session before using secret values.".into(),
-            );
+            ));
             return;
         }
         let target_id = window.get_command_draft_secret_context_id();
         if target_id >= 0 && target_id != window.get_active_workspace_tab_id() {
             window.set_command_draft_preview("".into());
             window.set_command_draft_preview_valid(false);
-            window.set_command_draft_status(
+            window.set_command_draft_status(crate::translate_status(
                 "The active terminal changed. Secret values were cleared; enter them again in the intended private session.".into(),
-            );
+            ));
             return;
         }
         if !window.get_command_draft_secrets_revealed() {
             window.set_command_draft_preview("".into());
             window.set_command_draft_preview_valid(false);
-            window.set_command_draft_status(
+            window.set_command_draft_status(crate::translate_status(
                 "Reveal the secret values to review the exact command before pasting.".into(),
-            );
+            ));
             return;
         }
     }
@@ -1777,14 +1801,14 @@ fn update_command_draft_preview(window: &MainWindow, parameters: &[snippets::Par
         Ok(preview) => {
             window.set_command_draft_preview(preview.into());
             window.set_command_draft_preview_valid(true);
-            window.set_command_draft_status(
+            window.set_command_draft_status(crate::translate_status(
                 "Review the exact text below. Pasting never adds Enter or runs it.".into(),
-            );
+            ));
         }
         Err(error) => {
             window.set_command_draft_preview("".into());
             window.set_command_draft_preview_valid(false);
-            window.set_command_draft_status(error.into());
+            window.set_command_draft_status(crate::translate_status(error.into()));
         }
     }
 }
@@ -2221,7 +2245,9 @@ mod accessibility_tests {
 
         let window = MainWindow::new().expect("create Slint settings test window");
         window.set_settings_visible(true);
-        window.set_settings_profile_status("Review a settings profile.".into());
+        window.set_settings_profile_status(crate::translate_status(
+            "Review a settings profile.".into(),
+        ));
 
         let theme = ElementHandle::find_by_accessible_label(
             &window,
@@ -3032,7 +3058,7 @@ mod accessibility_tests {
         window.set_remote_file_transfers_supported(true);
         window.set_remote_files_path("/srv".into());
         window.set_remote_files_new_directory_name("reports".into());
-        window.set_remote_files_status("1 remote entry.".into());
+        window.set_remote_files_status(crate::translate_status("1 remote entry.".into()));
         window.set_remote_files_entries(
             std::rc::Rc::new(slint::VecModel::from(vec![
                 RemoteFileEntry {
@@ -3307,9 +3333,9 @@ mod accessibility_tests {
         window.set_remote_files_visible(true);
         window.set_remote_files_transfer_queue_supported(false);
         window.set_remote_files_transfer_queue_recovery_available(true);
-        window.set_remote_files_transfer_queue_status(
+        window.set_remote_files_transfer_queue_status(crate::translate_status(
             "The saved transfer queue is damaged or unsupported.".into(),
-        );
+        ));
         window.set_remote_files_transfer_queue_visible(true);
 
         let reset = ElementHandle::find_by_accessible_label(&window, "Forget unreadable queue…")

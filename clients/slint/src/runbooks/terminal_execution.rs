@@ -813,7 +813,7 @@ fn refresh_ui(window: &crate::MainWindow, state: &std::rc::Rc<std::cell::RefCell
     window.set_runbook_execution_open(state.execution.is_some());
     window.set_runbook_execution_busy(state.pending_send.is_some());
     window.set_runbook_execution_sequence_active(false);
-    window.set_runbook_execution_status(state.status.clone().into());
+    window.set_runbook_execution_status(crate::translate_status(state.status.clone().into()));
     window.set_runbook_execution_output(state.output.clone().into());
     let Some(execution) = state.execution.as_ref() else {
         window.set_runbook_execution_step_rows(
@@ -912,21 +912,21 @@ pub fn install_callbacks(
         let bindings = match parse_bindings(inputs.as_str()) {
             Ok(bindings) => bindings,
             Err(error) => {
-                window.set_runbook_execution_status(error.into());
+                window.set_runbook_execution_status(crate::translate_status(error.into()));
                 return "".into();
             }
         };
         let shell = match ShellMode::from_index(window.get_runbook_execution_shell_index()) {
             Ok(shell) => shell,
             Err(error) => {
-                window.set_runbook_execution_status(error.into());
+                window.set_runbook_execution_status(crate::translate_status(error.into()));
                 return "".into();
             }
         };
         let Some((route, _session)) = review_route() else {
-            window.set_runbook_execution_status(
+            window.set_runbook_execution_status(crate::translate_status(
                 "Connect an authenticated SSH terminal before reviewing a checkpoint.".into(),
-            );
+            ));
             return "".into();
         };
         let runbook = match super::list()
@@ -935,8 +935,9 @@ pub fn install_callbacks(
         {
             Some(runbook) => runbook,
             None => {
-                window
-                    .set_runbook_execution_status("The selected runbook no longer exists.".into());
+                window.set_runbook_execution_status(crate::translate_status(
+                    "The selected runbook no longer exists.".into(),
+                ));
                 return "".into();
             }
         };
@@ -948,11 +949,13 @@ pub fn install_callbacks(
                 window.set_runbook_execution_checkpoint_summary(checkpoint.summary.into());
                 review_state.borrow_mut().status =
                     "Checkpoint reviewed. Opening it will never send a command.".into();
-                window.set_runbook_execution_status(review_state.borrow().status.clone().into());
+                window.set_runbook_execution_status(crate::translate_status(
+                    review_state.borrow().status.clone().into(),
+                ));
                 checkpoint.token.into()
             }
             Err(error) => {
-                window.set_runbook_execution_status(error.into());
+                window.set_runbook_execution_status(crate::translate_status(error.into()));
                 "".into()
             }
         }
@@ -966,28 +969,28 @@ pub fn install_callbacks(
         let bindings = match parse_bindings(inputs.as_str()) {
             Ok(bindings) => bindings,
             Err(error) => {
-                window.set_runbook_execution_status(error.into());
+                window.set_runbook_execution_status(crate::translate_status(error.into()));
                 return false;
             }
         };
         let shell = match ShellMode::from_index(window.get_runbook_execution_shell_index()) {
             Ok(shell) => shell,
             Err(error) => {
-                window.set_runbook_execution_status(error.into());
+                window.set_runbook_execution_status(crate::translate_status(error.into()));
                 return false;
             }
         };
         if open_state.borrow().execution.is_some() {
-            window.set_runbook_execution_status("Release the current checkpoint before opening another runbook.".into());
+            window.set_runbook_execution_status(crate::translate_status("Release the current checkpoint before opening another runbook.".into()));
             return false;
         }
         let Some((route, session)) = open_route() else {
-            window.set_runbook_execution_status("The authenticated SSH terminal is no longer active.".into());
+            window.set_runbook_execution_status(crate::translate_status("The authenticated SSH terminal is no longer active.".into()));
             return false;
         };
         let runbook = match super::list().ok().and_then(|items| items.into_iter().find(|item| item.name == name.as_str())) {
             Some(runbook) => runbook,
-            None => { window.set_runbook_execution_status("The selected runbook no longer exists.".into()); return false; }
+            None => { window.set_runbook_execution_status(crate::translate_status("The selected runbook no longer exists.".into())); return false; }
         };
         match Execution::open(runbook, &route, bindings, shell, token.as_str()) {
             Ok(execution) => {
@@ -1010,7 +1013,7 @@ pub fn install_callbacks(
                 refresh_ui(&window, &open_state);
                 true
             }
-            Err(error) => { window.set_runbook_execution_status(error.into()); false }
+            Err(error) => { window.set_runbook_execution_status(crate::translate_status(error.into())); false }
         }
     });
 
@@ -1026,21 +1029,21 @@ pub fn install_callbacks(
         let Some((route, _session)) = refresh_route() else {
             window.set_runbook_execution_checkpoint_exists(false);
             window.set_runbook_execution_checkpoint_summary("".into());
-            window.set_runbook_execution_status("Connect an authenticated SSH terminal before reviewing a checkpoint.".into());
+            window.set_runbook_execution_status(crate::translate_status("Connect an authenticated SSH terminal before reviewing a checkpoint.".into()));
             return;
         };
         let Some(runbook) = super::list().ok().and_then(|items| items.into_iter().find(|item| item.name == name.as_str())) else { return };
         let bindings = match parse_bindings(window.get_runbook_execution_input_json().as_str()) {
             Ok(bindings) => bindings,
             Err(error) => {
-                window.set_runbook_execution_status(error.into());
+                window.set_runbook_execution_status(crate::translate_status(error.into()));
                 return;
             }
         };
         let shell = match ShellMode::from_index(window.get_runbook_execution_shell_index()) {
             Ok(shell) => shell,
             Err(error) => {
-                window.set_runbook_execution_status(error.into());
+                window.set_runbook_execution_status(crate::translate_status(error.into()));
                 return;
             }
         };
@@ -1050,9 +1053,9 @@ pub fn install_callbacks(
                 window.set_runbook_execution_checkpoint_valid(checkpoint.valid);
                 window.set_runbook_execution_discard_ready(checkpoint.exists);
                 window.set_runbook_execution_checkpoint_summary(checkpoint.summary.into());
-                window.set_runbook_execution_status("Review the exact runbook, revision and authenticated terminal route before opening.".into());
+                window.set_runbook_execution_status(crate::translate_status("Review the exact runbook, revision and authenticated terminal route before opening.".into()));
             }
-            Err(error) => window.set_runbook_execution_status(error.into()),
+            Err(error) => window.set_runbook_execution_status(crate::translate_status(error.into())),
         }
     });
 
@@ -1080,14 +1083,14 @@ pub fn install_callbacks(
     window.on_run_runbook_step(move |index| {
         let Some(window) = run_window.upgrade() else { return };
         if !window.get_input_ready() {
-            window.set_runbook_execution_status("Connect the reviewed SSH terminal before starting a step.".into());
+            window.set_runbook_execution_status(crate::translate_status("Connect the reviewed SSH terminal before starting a step.".into()));
             return;
         }
         if window.get_terminal_paste_review_visible() {
-            window.set_runbook_execution_status("Finish the current terminal paste review before starting another step.".into());
+            window.set_runbook_execution_status(crate::translate_status("Finish the current terminal paste review before starting another step.".into()));
             return;
         }
-        let Some((route, session)) = run_context() else { window.set_runbook_execution_status("Reconnect to the reviewed SSH route before continuing. No command was sent.".into()); return; };
+        let Some((route, session)) = run_context() else { window.set_runbook_execution_status(crate::translate_status("Reconnect to the reviewed SSH route before continuing. No command was sent.".into())); return; };
         let Some(index) = usize::try_from(index).ok() else { return };
         let command = {
             let mut state = run_state.borrow_mut();
@@ -1137,14 +1140,14 @@ pub fn install_callbacks(
     window.on_run_runbook_rollback(move |index, reviewed_text| {
         let Some(window) = rollback_window.upgrade() else { return };
         if !window.get_input_ready() {
-            window.set_runbook_execution_status("Connect the reviewed SSH terminal before starting a rollback.".into());
+            window.set_runbook_execution_status(crate::translate_status("Connect the reviewed SSH terminal before starting a rollback.".into()));
             return;
         }
         if window.get_terminal_paste_review_visible() {
-            window.set_runbook_execution_status("Finish the current terminal paste review before starting a rollback.".into());
+            window.set_runbook_execution_status(crate::translate_status("Finish the current terminal paste review before starting a rollback.".into()));
             return;
         }
-        let Some((route, session)) = rollback_context() else { window.set_runbook_execution_status("Reconnect to the reviewed SSH route before continuing. No rollback was sent.".into()); return; };
+        let Some((route, session)) = rollback_context() else { window.set_runbook_execution_status(crate::translate_status("Reconnect to the reviewed SSH route before continuing. No rollback was sent.".into())); return; };
         let Some(index) = usize::try_from(index).ok() else { return };
         let command = {
             let mut state = rollback_state.borrow_mut();
@@ -1242,32 +1245,32 @@ pub fn install_callbacks(
             return;
         };
         let Some((route, _session)) = discard_route() else {
-            window.set_runbook_execution_status(
+            window.set_runbook_execution_status(crate::translate_status(
                 "Reconnect to the reviewed SSH route before discarding progress.".into(),
-            );
+            ));
             return;
         };
         let bindings = match parse_bindings(window.get_runbook_execution_input_json().as_str()) {
             Ok(bindings) => bindings,
             Err(error) => {
-                window.set_runbook_execution_status(error.into());
+                window.set_runbook_execution_status(crate::translate_status(error.into()));
                 return;
             }
         };
         let shell = match ShellMode::from_index(window.get_runbook_execution_shell_index()) {
             Ok(shell) => shell,
             Err(error) => {
-                window.set_runbook_execution_status(error.into());
+                window.set_runbook_execution_status(crate::translate_status(error.into()));
                 return;
             }
         };
-        window.set_runbook_execution_status(
+        window.set_runbook_execution_status(crate::translate_status(
             match Execution::discard(name.as_str(), &route, &bindings, shell, token.as_str()) {
                 Ok(true) => "Reviewed terminal checkpoint discarded.".into(),
                 Ok(false) => "No terminal checkpoint exists.".into(),
                 Err(error) => error.into(),
             },
-        );
+        ));
         window.set_runbook_execution_review_token("".into());
         window.invoke_refresh_runbook_execution(name);
     });
