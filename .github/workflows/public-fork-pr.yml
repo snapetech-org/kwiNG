@@ -23,4 +23,4 @@ jobs:
       github.event.pull_request.head.repo.full_name != github.event.pull_request.base.repo.full_name &&
       github.event.pull_request.base.repo.full_name == 'snapetech-org/kwiNG' &&
       github.event.pull_request.base.ref == 'main'
-    uses: snapetech-org/kwiNG/.github/workflows/fork-safe-validation.yml@14c608c2f0f90ef2a553fd6b2400ffcfce94827f
+    uses: snapetech-org/kwiNG/.github/workflows/fork-safe-validation.yml@780b86ff78df16e8ad2d64512701e7594b262ea0
