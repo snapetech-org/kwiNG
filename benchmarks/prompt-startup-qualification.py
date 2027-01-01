@@ -40,7 +40,13 @@ def summarize(records: list[dict[str, object]], *, wayland_frame_callback: bool 
     if not records or any(record.get("status") != "ok" for record in records):
         raise ValueError("every prompt trial must complete successfully")
     summary: dict[str, object] = {}
-    metrics = ["first_prompt_ms", "first_prompt_to_frame_ms"]
+    metrics = [
+        "first_prompt_ms",
+        "first_prompt_to_frame_ms",
+        "process_to_first_input_response_ms",
+        "first_prompt_to_input_response_ms",
+        "first_input_round_trip_ms",
+    ]
     if wayland_frame_callback:
         metrics.append("wayland_frame_callback_ms")
     for metric in metrics:
@@ -106,7 +112,7 @@ def main() -> int:
     except ValueError:
         summary = None
     output = {
-        "protocol": "One controlled /bin/sh -i prompt per fresh application process. The prompt is PS1=KWI_FIRST_PROMPT_READY>; the benchmark worker forwards the nested shell PTY bytes to kwiNG's PTY. The app records raw outputChunkReceived marker time from process entry and elapsed time to the next QQuickWindow::frameSwapped. With --wayland-frame-callback, WAYLAND_DEBUG records the initial kwiNG surface's next attached-buffer commit and matching compositor wl_surface.frame callback. P95 uses the nearest-rank method.",
+        "protocol": "One controlled /bin/sh -i prompt per fresh application process. The prompt is PS1=KWI_FIRST_PROMPT_READY>; after a fixed 250 ms dwell, the benchmark worker sends one controlled printf command whose unique output marker is absent from the echoed command text. The app records the prompt and first command-response markers, the prompt-to-next-QQuickWindow::frameSwapped interval, and the app-process-to-first-command-response interval. With --wayland-frame-callback, WAYLAND_DEBUG records the initial kwiNG surface's next attached-buffer commit and matching compositor wl_surface.frame callback. P95 uses the nearest-rank method.",
         "platform": platform.platform(),
         "machine": platform.machine(),
         "python": sys.version,
@@ -115,7 +121,7 @@ def main() -> int:
         "binary": {"path": str(binary), "sha256": sha256(binary)},
         "records": records,
         "summary": summary,
-        "caveat": "The prompt time ends when the app receives the prompt bytes, not when prompt glyphs are physically presented. frameSwapped is app-internal. Wayland frame callback completion is compositor pacing/acknowledgment after the corresponding buffer commit, not wp_presentation feedback or proof of physical scanout. A headless Weston result does not qualify a native display, named reference, or first usable input.",
+        "caveat": "The first command-response marker shows that a controlled shell accepted and completed input after the 250 ms dwell; it is a headless functional-use proxy, not proof that prompt glyphs were physically presented. frameSwapped is app-internal. Wayland frame callback completion is compositor pacing/acknowledgment after the corresponding buffer commit, not wp_presentation feedback or proof of physical scanout. A headless Weston result does not qualify a native display, named reference, or physical scanout.",
     }
     options.out.parent.mkdir(parents=True, exist_ok=True)
     options.out.write_text(json.dumps(output, indent=2) + "\n")

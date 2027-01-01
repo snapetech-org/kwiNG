@@ -26,7 +26,13 @@ def load_module(name: str, filename: str):
 _prompt = load_module("prompt_startup_qualification", "prompt-startup-qualification.py")
 _startup_pair = load_module("startup_pair_qualification", "startup-pair-qualification.py")
 
-BASE_METRICS = ("first_prompt_ms", "first_prompt_to_frame_ms")
+BASE_METRICS = (
+    "first_prompt_ms",
+    "first_prompt_to_frame_ms",
+    "process_to_first_input_response_ms",
+    "first_prompt_to_input_response_ms",
+    "first_input_round_trip_ms",
+)
 WAYLAND_METRIC = "wayland_frame_callback_ms"
 PROCESS_TO_PROMPT_FRAME_METRIC = "process_to_prompt_frame_ms"
 PROCESS_TO_WAYLAND_CALLBACK_METRIC = "process_to_wayland_frame_callback_ms"
@@ -186,6 +192,10 @@ def main() -> int:
         "measurement": (
             "first_prompt_ms ends when kwiNG receives prompt bytes; "
             "first_prompt_to_frame_ms is the app's next QQuickWindow::frameSwapped; "
+                "process_to_first_input_response_ms ends when kwiNG receives a unique output marker "
+                "from the first controlled shell command after a fixed 250 ms prompt dwell; "
+                "first_prompt_to_input_response_ms is the interval from prompt receipt to that response; "
+                "first_input_round_trip_ms begins when the benchmark worker sends the command; "
             "wayland_frame_callback_ms is the matched wl_surface.frame callback after commit. "
             "process_to_prompt_frame_ms adds first_prompt_ms and first_prompt_to_frame_ms within each trial; "
             "process_to_wayland_frame_callback_ms adds first_prompt_ms and wayland_frame_callback_ms within each trial."
@@ -214,10 +224,11 @@ def main() -> int:
         "summary": summary,
         "complete": complete,
         "caveat": (
-            "Prompt time ends at app receipt of prompt bytes, not glyph presentation or first usable input. "
+            "The first command response is a headless functional-use proxy after a fixed 250 ms dwell, "
+            "not proof that prompt glyphs were physically presented. "
             "frameSwapped is app-internal. A Wayland frame callback is compositor pacing acknowledgment, "
             "not wp_presentation feedback or physical scanout. Cumulative metrics are paired sums of "
-            "separately measured intervals; the Wayland total is a composite, not one end-to-end clock "
+            "separately measured intervals; the frame totals are composites, not one end-to-end clock "
             "sample. A headless Weston result does not qualify a named reference display or native hardware."
         ),
     }

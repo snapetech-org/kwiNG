@@ -2875,9 +2875,12 @@ no local test or build was run.
   `cd9ef5a` head were cancelled after capturing their statuses.
 - The separate baseline 24-hour headless idle soak is still active against
   `18e7c71` in `kwing-k01-soak-bc894ed8-attempt1.service`; it started at
-  `2027-01-01T05:04:20Z`. K01 still needs the completed soak, the 72-hour
-  candidate soak, paired performance improvement, first usable prompt,
-  compositor/hardware measurements and supported-platform matrix. Human
+  `2027-01-01T05:04:20Z`. The candidate 72-hour soak is also active against
+  `4464514b` in `kwing-k01-soak-72h-candidate-4464514b-attempt1.service`,
+  started at `2027-01-01T10:29:00Z`. The controlled first-prompt and input
+  response probe is now recorded below. K01 still needs both completed soaks,
+  a paired performance improvement meeting the 10% bar, native
+  compositor/hardware measurements and the supported-platform matrix. Human
   screen-reader and real IME qualification remain outstanding.
 
 ### January 1 Quick Select named capture actions
@@ -2944,3 +2947,25 @@ no local test or build was run.
   Python example in `docs/quick-select-custom-matchers.md`. No local build or
   tests were run; private-runner validation is pending. kitty-specific
   in-process objects remain a documented difference.
+
+
+### January 1 K01 first usable prompt and input response
+
+- Extended the prompt qualification harness to wait for the shell prompt, send
+  a safe controlled command, and measure its unique response. The application
+  startup trace now records process-to-first-input-response and
+  prompt-to-response intervals. A nested headless PTY regression test checks
+  that the response is observed and the measured intervals are present.
+- A 30-trial headless Weston probe on the `4464514b` application measured
+  first prompt at **143.5 ms p50 / 160.2 ms p95**, prompt-to-input response at
+  **250.6/251.4 ms**, and process-to-input response at **394.1/411.5 ms**.
+  First command round-trip was **0.175/0.247 ms** and the Wayland frame callback
+  was **28.9/31.9 ms**. This controlled response is a functional-use proxy;
+  it does not establish physical glyph presentation or scanout. No comparative
+  win is claimed. Full records are at
+  `/home/keith/.codex/task-scratch/kwing-k01-scale-20261230/first-usable-prompt-wayland-20270101-attempt2/evidence.json`.
+- The Release build, benchmark tests (**73/73**) and full headless CTest suite
+  (**69/69**) passed. The baseline 24-hour soak against `18e7c71` and candidate
+  72-hour soak against `4464514b` are both active. K01 remains open for soak
+  completion, a paired 10% improvement, native compositor and hardware
+  evidence, platform coverage, screen-reader runs and real IME qualification.

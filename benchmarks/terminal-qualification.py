@@ -245,6 +245,10 @@ def prompt_worker(marker):
     import signal
 
     prompt = b"KWI_FIRST_PROMPT_READY>"
+    input_response = b"KWI_FIRST_INPUT_OK"
+    # The response marker is octal-escaped so it cannot be mistaken for the
+    # terminal's echo of the command line.
+    input_command = b"printf '\\113\\127\\111\\137\\106\\111\\122\\123\\124\\137\\111\\116\\120\\125\\124\\137\\117\\113\\n'\n"
     started = time.monotonic_ns()
     (marker / "started").write_text(str(started))
     environment = os.environ.copy()
@@ -265,13 +269,29 @@ def prompt_worker(marker):
 
     os.set_blocking(terminal, False)
     pending = bytearray()
+    pending_input = bytearray()
     prompt_seen = False
     prompt_ns = None
-    exit_deadline = None
+    input_deadline = None
+    input_sent_ns = None
+    input_response_ns = None
     exit_sent = False
     forwarded = 0
     child_exited = False
     deadline = time.monotonic() + 8
+
+    def write_terminal(payload):
+        remaining = memoryview(payload)
+        while remaining:
+            try:
+                written = os.write(terminal, remaining)
+            except BlockingIOError:
+                select.select([], [terminal], [], 0.05)
+                continue
+            if written <= 0:
+                raise OSError("interactive shell terminal accepted no input bytes")
+            remaining = remaining[written:]
+
     try:
         while time.monotonic() < deadline:
             readable, _, _ = select.select([terminal], [], [], 0.05)
@@ -294,14 +314,24 @@ def prompt_worker(marker):
                         if prompt in pending:
                             prompt_seen = True
                             prompt_ns = time.monotonic_ns()
-                            exit_deadline = time.monotonic() + 0.25
+                            input_deadline = time.monotonic() + 0.25
                         elif len(pending) >= len(prompt):
                             del pending[:-len(prompt) + 1]
+                    elif input_sent_ns is not None and input_response_ns is None:
+                        pending_input.extend(data)
+                        if input_response in pending_input:
+                            input_response_ns = time.monotonic_ns()
+                        elif len(pending_input) >= len(input_response):
+                            del pending_input[:-len(input_response) + 1]
                 elif child_exited:
                     break
 
-            if prompt_seen and not exit_sent and time.monotonic() >= exit_deadline:
-                os.write(terminal, b"exit\n")
+            if prompt_seen and input_sent_ns is None and time.monotonic() >= input_deadline:
+                input_sent_ns = time.monotonic_ns()
+                write_terminal(input_command)
+
+            if input_response_ns is not None and not exit_sent:
+                write_terminal(b"exit\n")
                 exit_sent = True
 
             child_exited = poll_child_exit(child, child_exited)
@@ -322,7 +352,15 @@ def prompt_worker(marker):
     if not prompt_seen or prompt_ns is None:
         (marker / "error").write_text("interactive shell did not emit its controlled prompt")
         return 2
-    result = {"writer_ns": prompt_ns - started, "bytes": forwarded}
+    if input_sent_ns is None or input_response_ns is None:
+        (marker / "error").write_text("interactive shell did not respond to the controlled first input")
+        return 2
+    result = {
+        "writer_ns": prompt_ns - started,
+        "prompt_to_input_response_ns": input_response_ns - prompt_ns,
+        "input_round_trip_ns": input_response_ns - input_sent_ns,
+        "bytes": forwarded,
+    }
     (marker / "result.tmp").write_text(json.dumps(result))
     (marker / "result.tmp").replace(marker / "result.json")
     return 0
@@ -508,6 +546,23 @@ def run(
                     if row["first_prompt_ms"] <= 0 or prompt_to_frame_ms <= 0:
                         raise ValueError("first prompt and prompt-to-frame timings must be positive")
                     row["first_prompt_to_frame_ms"] = prompt_to_frame_ms
+                    row["process_to_first_input_response_ms"] = startup_trace_elapsed_ms(
+                        trace_output, "first-input-response"
+                    )
+                    row["first_prompt_to_input_response_ms"] = startup_trace_duration_ms(
+                        trace_output, "first-prompt-to-input-response"
+                    )
+                    try:
+                        input_round_trip_ns = int(result["input_round_trip_ns"])
+                    except (KeyError, TypeError, ValueError) as error:
+                        raise ValueError("prompt worker did not report a numeric first-input round trip") from error
+                    if (
+                        row["process_to_first_input_response_ms"] <= 0
+                        or row["first_prompt_to_input_response_ms"] <= 0
+                        or input_round_trip_ns <= 0
+                    ):
+                        raise ValueError("first input response timings must be positive")
+                    row["first_input_round_trip_ms"] = input_round_trip_ns / 1e6
                     if trace_wayland_frame:
                         row["wayland_frame_callback_ms"] = wayland_frame_callback_elapsed_ms(trace_output)
             except ValueError as error:

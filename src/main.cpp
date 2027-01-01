@@ -770,33 +770,47 @@ int main(int argc, char **argv)
         auto *session = model ? model->currentSession() : nullptr;
         if (session) {
             struct PromptTraceState {
-                const QByteArray marker{"KWI_FIRST_PROMPT_READY>"};
-                QByteArray pendingOutput;
+                const QByteArray promptMarker{"KWI_FIRST_PROMPT_READY>"};
+                const QByteArray inputResponseMarker{"KWI_FIRST_INPUT_OK"};
+                QByteArray pendingPromptOutput;
+                QByteArray pendingInputOutput;
                 QElapsedTimer timer;
-                bool observed{false};
+                bool promptObserved{false};
                 bool frameLogged{false};
+                bool inputResponseLogged{false};
             };
             const auto promptState{std::make_shared<PromptTraceState>()};
             QObject::connect(session, &Kwi::Session::outputChunkReceived, &app, [promptState, &traceStartup, initialWindow](const QByteArray &bytes) {
-                if (promptState->observed) {
-                    return;
+                if (!promptState->promptObserved) {
+                    promptState->pendingPromptOutput.append(bytes);
+                    if (promptState->pendingPromptOutput.contains(promptState->promptMarker)) {
+                        promptState->promptObserved = true;
+                        promptState->timer.start();
+                        traceStartup("first-prompt");
+                        const auto promptWallTimeUs{
+                            std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::system_clock::now().time_since_epoch()).count()};
+                        Kwi::StartupTrace::timestamp("first-prompt", static_cast<qint64>(promptWallTimeUs));
+                        // Make the next-frame measurement independent of unrelated future invalidations.
+                        initialWindow->update();
+                    } else if (promptState->pendingPromptOutput.size() >= promptState->promptMarker.size()) {
+                        promptState->pendingPromptOutput.remove(
+                            0, promptState->pendingPromptOutput.size() - promptState->promptMarker.size() + 1);
+                    }
                 }
-                promptState->pendingOutput.append(bytes);
-                if (promptState->pendingOutput.contains(promptState->marker)) {
-                    promptState->observed = true;
-                    promptState->timer.start();
-                    traceStartup("first-prompt");
-                    const auto promptWallTimeUs{
-                        std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::system_clock::now().time_since_epoch()).count()};
-                    Kwi::StartupTrace::timestamp("first-prompt", static_cast<qint64>(promptWallTimeUs));
-                    // Make the next-frame measurement independent of unrelated future invalidations.
-                    initialWindow->update();
-                } else if (promptState->pendingOutput.size() >= promptState->marker.size()) {
-                    promptState->pendingOutput.remove(0, promptState->pendingOutput.size() - promptState->marker.size() + 1);
+                if (promptState->promptObserved && !promptState->inputResponseLogged) {
+                    promptState->pendingInputOutput.append(bytes);
+                    if (promptState->pendingInputOutput.contains(promptState->inputResponseMarker)) {
+                        promptState->inputResponseLogged = true;
+                        traceStartup("first-input-response");
+                        Kwi::StartupTrace::duration("first-prompt-to-input-response", promptState->timer.nsecsElapsed());
+                    } else if (promptState->pendingInputOutput.size() >= promptState->inputResponseMarker.size()) {
+                        promptState->pendingInputOutput.remove(
+                            0, promptState->pendingInputOutput.size() - promptState->inputResponseMarker.size() + 1);
+                    }
                 }
             });
             QObject::connect(initialWindow, &QQuickWindow::frameSwapped, &app, [promptState] {
-                if (!promptState->observed || promptState->frameLogged) {
+                if (!promptState->promptObserved || promptState->frameLogged) {
                     return;
                 }
                 promptState->frameLogged = true;
