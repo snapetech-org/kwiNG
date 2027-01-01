@@ -4,12 +4,14 @@
 #pragma once
 
 #include <QColor>
+#include <QByteArray>
 #include <QObject>
 #include <QString>
 #include <QStringView>
 #include <QUrl>
 #include <QVariantList>
 #include <QVariantMap>
+#include <QVector>
 #include <QtQmlIntegration/qqmlintegration.h>
 
 namespace Kwi
@@ -38,6 +40,8 @@ public:
 
     void refresh();
     Q_INVOKABLE bool importScheme(const QUrl &url);
+    Q_INVOKABLE QVariantMap reviewSchemeImports(const QVariantList &sources);
+    Q_INVOKABLE bool importReviewedSchemes(const QString &revision, bool applyFirst);
     Q_INVOKABLE bool exportScheme(const QString &id, const QUrl &url);
     Q_INVOKABLE bool removeScheme(const QString &id);
 
@@ -63,6 +67,14 @@ Q_SIGNALS:
     void errorChanged();
 
 private:
+    struct PendingSchemeImport {
+        QString sourcePath;
+        QByteArray sourceDigest;
+        QString name;
+        QByteArray colorscheme;
+        QVariantMap preview;
+    };
+
     void ensureWatcher() const;
     [[nodiscard]] int indexOfScheme(QStringView id) const;
     [[nodiscard]] bool validateName(const QString &id, const QString &name);
@@ -70,6 +82,8 @@ private:
 
     TerminalSettings *m_settings;
     mutable QVariantList m_entries{};
+    QVector<PendingSchemeImport> m_pendingSchemeImports;
+    QString m_importRevision;
     mutable bool m_watcherReady{false};
     QString m_error{};
 };

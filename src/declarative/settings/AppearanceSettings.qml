@@ -33,6 +33,14 @@ SettingsPage {
         root.appSettings.saveFontSize(points);
     }
 
+    function reviewThemeImport(files: var): void {
+        const result = root.terminalPalettes.reviewSchemeImports(files);
+        themeImportReview.revision = result.revision ?? "";
+        themeImportReview.items = result.entries ?? [];
+        themeImportReview.message = result.valid ? "" : (result.error ?? KI18n.i18nc("@info", "The selected color schemes could not be reviewed."));
+        themeImportReview.open();
+    }
+
     objectName: "appearanceSettings"
     title: KI18n.i18nc("@title:window", "Appearance")
     defaultsVisible: true
@@ -1020,11 +1028,152 @@ SettingsPage {
         id: paletteFile
 
         objectName: "importPaletteDialog"
-        title: KI18n.i18nc("@title:window", "Import Color Scheme")
-        nameFilters: [KI18n.i18nc("@item:inlistbox", "Konsole Color Schemes (*.colorscheme)")]
-        fileMode: FileDialog.OpenFile
+        title: KI18n.i18nc("@title:window", "Import Color Schemes")
+        nameFilters: [KI18n.i18nc("@item:inlistbox", "Terminal Color Themes (*.colorscheme *.conf *.itermcolors *.json)")]
+        fileMode: FileDialog.OpenFiles
 
-        onAccepted: root.terminalPalettes.importScheme(selectedFile)
+        onAccepted: root.reviewThemeImport(selectedFiles)
+    }
+
+    Controls.Dialog {
+        id: themeImportReview
+        objectName: "themeImportReview"
+        parent: Controls.Overlay.overlay
+        anchors.centerIn: parent
+        modal: true
+        focus: true
+        closePolicy: Controls.Popup.CloseOnEscape
+        width: Math.min(parent.width - 2 * Kirigami.Units.largeSpacing, Kirigami.Units.gridUnit * 38)
+        height: Math.min(parent.height - 2 * Kirigami.Units.largeSpacing, Kirigami.Units.gridUnit * 32)
+        title: KI18n.i18nc("@title:window", "Review Color Scheme Import")
+        property string revision: ""
+        property var items: []
+        property string message: ""
+
+        function commit(): void {
+            if (!revision || !items.length) return;
+            if (root.terminalPalettes.importReviewedSchemes(revision, applyFirstScheme.checked)) {
+                close();
+            } else {
+                message = root.terminalPalettes.errorString;
+            }
+        }
+
+        onAccepted: commit()
+        onRejected: root.terminalPalettes.clearError()
+        onClosed: {
+            revision = "";
+            items = [];
+            message = "";
+            applyFirstScheme.checked = false;
+        }
+
+        footer: Controls.ToolBar {
+            position: Controls.ToolBar.Footer
+            padding: 0
+            background: Item {
+                Kirigami.Separator {
+                    width: parent.width
+                    anchors.top: parent.top
+                }
+            }
+            contentItem: Controls.DialogButtonBox {
+                background: null
+                standardButtons: Controls.DialogButtonBox.Cancel
+                onAccepted: themeImportReview.commit()
+                onRejected: themeImportReview.reject()
+                Controls.Button {
+                    text: KI18n.i18nc("@action:button", "Import Reviewed Schemes")
+                    icon.name: "document-import"
+                    enabled: themeImportReview.revision.length > 0 && themeImportReview.items.length > 0
+                    Accessible.description: enabled
+                        ? KI18n.i18nc("@info:accessibility", "Import the reviewed color-only schemes without running source configuration.")
+                        : KI18n.i18nc("@info:accessibility", "Select valid local color scheme files to review first.")
+                    Controls.DialogButtonBox.buttonRole: Controls.DialogButtonBox.AcceptRole
+                }
+            }
+        }
+
+        contentItem: Controls.ScrollView {
+            id: themeImportScroll
+            contentWidth: availableWidth
+            ColumnLayout {
+                width: themeImportScroll.availableWidth
+                spacing: Kirigami.Units.largeSpacing
+                Controls.Label {
+                    Layout.fillWidth: true
+                    text: KI18n.i18nc("@info", "Review colors read from each local file. Only allowlisted terminal colors and ANSI colors 0–15 are imported; commands, includes, fonts, images, and other settings are ignored. iTerm2 light/dark color variants and extended palette entries are reported when they cannot be represented. Source files are checked again before saving.")
+                    wrapMode: Text.WordWrap
+                }
+                Repeater {
+                    model: themeImportReview.items
+                    delegate: ColumnLayout {
+                        required property var modelData
+                        Layout.fillWidth: true
+                        spacing: Kirigami.Units.smallSpacing
+                        Controls.Label {
+                            Layout.fillWidth: true
+                            text: modelData.name + " · " + modelData.source + " · "
+                                + KI18n.i18ncp("@info", "%1 color setting", "%1 color settings", modelData.explicitColors)
+                                + (modelData.ignoredPaletteEntries > 0
+                                    ? " · " + KI18n.i18ncp("@info", "%1 extended color omitted", "%1 extended colors omitted", modelData.ignoredPaletteEntries)
+                                    : "")
+                                + (modelData.omittedVariants > 0
+                                    ? " · " + KI18n.i18ncp("@info", "%1 appearance variant omitted", "%1 appearance variants omitted", modelData.omittedVariants)
+                                    : "")
+                            font.weight: Font.DemiBold
+                            wrapMode: Text.WordWrap
+                            Accessible.name: text
+                        }
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: Kirigami.Units.smallSpacing
+                            Rectangle {
+                                Layout.preferredWidth: Kirigami.Units.gridUnit * 2
+                                Layout.preferredHeight: Kirigami.Units.gridUnit
+                                color: modelData.background
+                                border.color: Kirigami.Theme.disabledTextColor
+                                Controls.Label {
+                                    anchors.centerIn: parent
+                                    text: "Aa"
+                                    color: modelData.foreground
+                                }
+                                Accessible.name: KI18n.i18nc("@info:accessibility", "%1 background with %2 text", modelData.background.name, modelData.foreground.name)
+                            }
+                            Row {
+                                spacing: 1
+                                Repeater {
+                                    model: modelData.ansi
+                                    Rectangle {
+                                        required property color modelData
+                                        width: Kirigami.Units.gridUnit * 0.65
+                                        height: Kirigami.Units.gridUnit
+                                        color: modelData
+                                        border.color: Kirigami.Theme.disabledTextColor
+                                        Accessible.ignored: true
+                                    }
+                                }
+                            }
+                        }
+                        Kirigami.Separator { Layout.fillWidth: true }
+                    }
+                }
+                Controls.CheckBox {
+                    id: applyFirstScheme
+                    text: KI18n.i18nc("@option:check", "Apply the first imported scheme now")
+                    enabled: !root.appSettings.colorSchemeLocked
+                    Accessible.description: enabled
+                        ? KI18n.i18nc("@info:accessibility", "Leave unchecked to keep the current appearance and import schemes for later selection.")
+                        : root.lockedSettingDescription(true)
+                }
+                Kirigami.InlineMessage {
+                    Layout.fillWidth: true
+                    visible: themeImportReview.message.length > 0
+                    text: themeImportReview.message
+                    type: Kirigami.MessageType.Error
+                }
+            }
+        }
     }
 
     FileDialog {

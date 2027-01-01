@@ -203,9 +203,17 @@ system appearance (or the ordinary fallback when the platform appearance is
 unknown); **Cancel** clears the temporary override without saving. The eight
 most recently applied schemes are kept locally and sorted first. Search text
 and preview content are transient; no terminal output or command text is
-recorded. The catalog remains limited to schemes installed locally or imported
-by the user, so remote catalog discovery and bulk theme-source import remain
-open comparisons.
+recorded. Local batch import reviews Konsole `.colorscheme`, Ghostty/kitty
+`.conf`, Windows Terminal JSON schemes and iTerm2 XML plist presets together,
+previews parsed colors, ignores every non-color setting, and checks source
+revisions again before saving. It imports ANSI colors 0–15 and reports Ghostty
+or kitty extended palette entries and iTerm2 light/dark color variants that the
+current palette model cannot store. Applying the first imported scheme is
+optional. Remote theme catalog discovery and cross-platform appearance
+qualification remain open. Vendor format references: [Ghostty themes](https://ghostty.org/docs/features/theme),
+[kitty themes](https://sw.kovidgoyal.net/kitty/kittens/themes/),
+[Windows Terminal color schemes](https://learn.microsoft.com/en-us/windows/terminal/customize-settings/color-schemes)
+and [iTerm2 color presets](https://github.com/gnachman/iTerm2/blob/master/plists/ColorPresets.plist).
 
 ## Implementation slice: reviewed local multiplexer workspace reattachment
 
