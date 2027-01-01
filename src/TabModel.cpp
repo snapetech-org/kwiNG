@@ -1418,6 +1418,52 @@ QVariantList TabModel::workgroupClippings(TerminalSession *session) const
     return result;
 }
 
+void TabModel::restoreWorkgroupClippingArchives(ActiveWorkgroup &workgroup) const
+{
+    const auto archived = WorkflowStore::workgroupClippingArchives(workgroup.name, workgroup.recipeRevision);
+    workgroup.clippingArchives.clear();
+    workgroup.clippingArchives.reserve(archived.size());
+    for (const auto &rawArchive : archived) {
+        const auto value = rawArchive.toMap();
+        ActiveWorkgroup::ClippingArchive archive;
+        archive.id = value.value(QStringLiteral("id")).toString();
+        archive.archivedAt = value.value(QStringLiteral("archivedAt")).toString();
+        for (const auto &rawClipping : value.value(QStringLiteral("clippings")).toList()) {
+            const auto clipping = rawClipping.toMap();
+            archive.clippings.append({clipping.value(QStringLiteral("id")).toString(),
+                clipping.value(QStringLiteral("type")).toString(), clipping.value(QStringLiteral("title")).toString(),
+                clipping.value(QStringLiteral("detail")).toString(), clipping.value(QStringLiteral("source")).toString(),
+                {}, clipping.value(QStringLiteral("sentToMain")).toBool()});
+        }
+        if (!archive.clippings.isEmpty()) workgroup.clippingArchives.append(std::move(archive));
+    }
+    workgroup.clippingArchiveIndex = -1;
+}
+
+bool TabModel::persistWorkgroupClippingArchives(const ActiveWorkgroup &workgroup) const
+{
+    if (workgroup.clippingArchives.isEmpty())
+        return WorkflowStore::removeWorkgroupClippingArchives(workgroup.name);
+    QVariantList archives;
+    archives.reserve(workgroup.clippingArchives.size());
+    for (const auto &archive : workgroup.clippingArchives) {
+        QVariantList clippings;
+        clippings.reserve(archive.clippings.size());
+        for (const auto &clipping : archive.clippings) {
+            if (clipping.source && clipping.source->privatePane()) continue;
+            clippings.append(QVariantMap{{QStringLiteral("id"), clipping.id},
+                {QStringLiteral("type"), clipping.type}, {QStringLiteral("title"), clipping.title},
+                {QStringLiteral("detail"), clipping.detail}, {QStringLiteral("source"), clipping.sourceName},
+                {QStringLiteral("sentToMain"), clipping.sentToMain}});
+        }
+        if (!clippings.isEmpty())
+            archives.append(QVariantMap{{QStringLiteral("id"), archive.id},
+                {QStringLiteral("archivedAt"), archive.archivedAt}, {QStringLiteral("clippings"), clippings}});
+    }
+    return archives.isEmpty() ? WorkflowStore::removeWorkgroupClippingArchives(workgroup.name)
+        : WorkflowStore::saveWorkgroupClippingArchives(workgroup.name, workgroup.recipeRevision, archives);
+}
+
 QVariantMap TabModel::workgroupClippingArchiveStatus(TerminalSession *session) const
 {
     if (!session || session->privatePane() || session->state() != Session::State::Running) return {};
@@ -1492,31 +1538,39 @@ bool TabModel::archiveWorkgroupClippings(TerminalSession *session)
     snapshot.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
     snapshot.archivedAt = QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs);
     snapshot.clippings.reserve(it->clippings.size());
-    qsizetype currentBytes{0};
+    qsizetype currentBytes = snapshot.id.toUtf8().size() + snapshot.archivedAt.toUtf8().size();
     for (const auto &clipping : it->clippings) {
         if (!clipping.source || clipping.source->privatePane()) continue;
         const QString sourceName = clipping.source->customTitle().isEmpty() ? clipping.source->title() : clipping.source->customTitle();
         snapshot.clippings.append({clipping.id, clipping.type, clipping.title, clipping.detail, sourceName, clipping.source, clipping.sentToMain});
-        currentBytes += clipping.type.toUtf8().size() + clipping.title.toUtf8().size() + clipping.detail.toUtf8().size();
+        currentBytes += clipping.id.toUtf8().size() + clipping.type.toUtf8().size() + clipping.title.toUtf8().size()
+            + clipping.detail.toUtf8().size() + sourceName.toUtf8().size();
     }
     if (snapshot.clippings.isEmpty() || currentBytes > MaxArchivedBytes) return false;
 
+    auto archives = it->clippingArchives;
     qsizetype archiveBytes{0};
-    for (const auto &archived : it->clippingArchives) {
+    for (const auto &archived : archives) {
+        archiveBytes += archived.id.toUtf8().size() + archived.archivedAt.toUtf8().size();
         for (const auto &clipping : archived.clippings)
-            archiveBytes += clipping.type.toUtf8().size() + clipping.title.toUtf8().size() + clipping.detail.toUtf8().size();
+            archiveBytes += clipping.id.toUtf8().size() + clipping.type.toUtf8().size() + clipping.title.toUtf8().size()
+                + clipping.detail.toUtf8().size() + clipping.sourceName.toUtf8().size();
     }
 
-    while (!it->clippingArchives.isEmpty()
-           && (it->clippingArchives.size() >= MaxArchives || archiveBytes + currentBytes > MaxArchivedBytes)) {
-        for (const auto &clipping : it->clippingArchives.first().clippings)
-            archiveBytes -= clipping.type.toUtf8().size() + clipping.title.toUtf8().size() + clipping.detail.toUtf8().size();
-        it->clippingArchives.removeFirst();
-        if (it->clippingArchiveIndex == 0) it->clippingArchiveIndex = -1;
-        else if (it->clippingArchiveIndex > 0) --it->clippingArchiveIndex;
+    while (!archives.isEmpty() && (archives.size() >= MaxArchives || archiveBytes + currentBytes > MaxArchivedBytes)) {
+        archiveBytes -= archives.first().id.toUtf8().size() + archives.first().archivedAt.toUtf8().size();
+        for (const auto &clipping : archives.first().clippings)
+            archiveBytes -= clipping.id.toUtf8().size() + clipping.type.toUtf8().size() + clipping.title.toUtf8().size()
+                + clipping.detail.toUtf8().size() + clipping.sourceName.toUtf8().size();
+        archives.removeFirst();
     }
 
-    it->clippingArchives.append(std::move(snapshot));
+    archives.append(std::move(snapshot));
+    ActiveWorkgroup candidate = *it;
+    candidate.clippingArchives = archives;
+    candidate.clippingArchiveIndex = -1;
+    if (!persistWorkgroupClippingArchives(candidate)) return false;
+    it->clippingArchives = std::move(archives);
     it->clippings.clear();
     it->clippingArchiveIndex = -1;
     Q_EMIT workgroupClippingsChanged(it->name);
@@ -2873,7 +2927,11 @@ void TabModel::watchSession(TerminalSession &session)
                     else if (workgroup.clippingArchiveIndex > index) --workgroup.clippingArchiveIndex;
                 }
             }
-            if (changed) Q_EMIT workgroupClippingsChanged(workgroup.name);
+            if (changed) {
+                if (!persistWorkgroupClippingArchives(workgroup))
+                    (void)WorkflowStore::removeWorkgroupClippingArchives(workgroup.name);
+                Q_EMIT workgroupClippingsChanged(workgroup.name);
+            }
         }
     });
     connect(&session, &TerminalSession::titleChanged, this, &TabModel::scheduleRecoverySnapshot);
@@ -3172,6 +3230,7 @@ bool TabModel::enterWorkgroupWithReviewPrompt(TerminalSession *session, const QS
     active.autoReviewWhenIdle = automaticReviewEnabled;
     active.autoSendClippingsWhenIdle = automaticClippingSendEnabled;
     active.mainWasBusy = session->isBusy();
+    restoreWorkgroupClippingArchives(active);
     m_workgroups.append(active);
     if (m_workgroups.last().mainToolbarItems.contains(QStringLiteral("ai-usage"))) {
         m_workgroups.last().mainUsageGauge = startWorkgroupUsageGauge(session,

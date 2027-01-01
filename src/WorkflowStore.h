@@ -34,6 +34,9 @@ constexpr qsizetype MaxText = 16384;
 [[nodiscard]] bool validMacroRecipe(const QString &value);
 [[nodiscard]] bool validWorkgroupRecipe(const QString &value);
 [[nodiscard]] QVariantList workgroupRecipes();
+[[nodiscard]] QVariantList workgroupClippingArchives(const QString &name, const QString &revision);
+[[nodiscard]] bool saveWorkgroupClippingArchives(const QString &name, const QString &revision, const QVariantList &archives);
+[[nodiscard]] bool removeWorkgroupClippingArchives(const QString &name);
 [[nodiscard]] bool saveWorkgroupRecipe(const QString &name, const QVariantList &sessions, const QString &revision,
                                        bool autoReviewWhenIdle = false, bool autoSendClippingsWhenIdle = false,
                                        const QStringList &mainToolbarItems = {}, bool configureMainToolbar = false,

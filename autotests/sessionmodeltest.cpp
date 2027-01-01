@@ -1598,6 +1598,19 @@ void TabModelTest::workgroupClippingsShareAndAutoSendOnce()
     QVERIFY(!thirdId.isEmpty());
     QVERIFY(model.archiveWorkgroupClippings(main));
     QCOMPARE(model.workgroupClippingArchiveStatus(main).value(QStringLiteral("count")).toInt(), 2);
+    QVERIFY(WorkflowStore::workgroupClippingArchives(workgroupName, QStringLiteral("stale revision")).isEmpty());
+    const auto archiveKey = QCryptographicHash::hash(workgroupName.toUtf8(), QCryptographicHash::Sha256).toHex();
+    const auto archivePath = QDir(QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation))
+        .filePath(QStringLiteral("workgroup-clipping-archives/%1.json").arg(QString::fromLatin1(archiveKey)));
+    const QFileInfo archiveInfo(archivePath);
+    QVERIFY(archiveInfo.isFile());
+    const auto archivePermissions = archiveInfo.permissions();
+    QVERIFY(archivePermissions.testFlag(QFileDevice::ReadOwner));
+    QVERIFY(archivePermissions.testFlag(QFileDevice::WriteOwner));
+    QVERIFY(!archivePermissions.testFlag(QFileDevice::ReadGroup));
+    QVERIFY(!archivePermissions.testFlag(QFileDevice::WriteGroup));
+    QVERIFY(!archivePermissions.testFlag(QFileDevice::ReadOther));
+    QVERIFY(!archivePermissions.testFlag(QFileDevice::WriteOther));
     QVERIFY(model.previousWorkgroupClippingArchive(main));
     QCOMPARE(model.workgroupClippings(main).first().toMap().value(QStringLiteral("id")).toString(), thirdId);
     QCOMPARE(model.workgroupClippings(main).first().toMap().value(QStringLiteral("type")).toString(),
@@ -1608,8 +1621,37 @@ void TabModelTest::workgroupClippingsShareAndAutoSendOnce()
     QCOMPARE(model.workgroupClippings(main).first().toMap().value(QStringLiteral("id")).toString(), thirdId);
     QVERIFY(model.nextWorkgroupClippingArchive(main));
     QVERIFY(model.workgroupClippingArchiveStatus(main).value(QStringLiteral("live")).toBool());
+    QVERIFY(model.exitWorkgroup(review));
+    QVERIFY(model.activeWorkgroup(main).isEmpty());
+    QVERIFY(model.enterWorkgroup(main, workgroupName));
+    review = model.tabForSession(main)->paneForSession(main)->peerSessions().at(1).value<TerminalSession *>();
+    QVERIFY(review);
+    QTRY_COMPARE(review->state(), Session::State::Running);
+    QCOMPARE(model.workgroupClippingArchiveStatus(main).value(QStringLiteral("count")).toInt(), 2);
+    QVERIFY(model.previousWorkgroupClippingArchive(main));
+    QCOMPARE(model.workgroupClippings(main).first().toMap().value(QStringLiteral("id")).toString(), thirdId);
+    QVERIFY(model.previousWorkgroupClippingArchive(review));
+    QCOMPARE(model.workgroupClippings(main).first().toMap().value(QStringLiteral("id")).toString(), secondId);
+    QVERIFY(model.nextWorkgroupClippingArchive(main));
+    QCOMPARE(model.workgroupClippings(main).first().toMap().value(QStringLiteral("id")).toString(), thirdId);
+    QVERIFY(model.nextWorkgroupClippingArchive(main));
+    QVERIFY(model.workgroupClippingArchiveStatus(main).value(QStringLiteral("live")).toBool());
+
+    const auto privateArchiveId = model.addTypedWorkgroupClipping(review, QStringLiteral("Private"),
+        QStringLiteral("Removed later"), QStringLiteral("This archived entry is removed with its source pane."));
+    QVERIFY(!privateArchiveId.isEmpty());
+    QVERIFY(model.archiveWorkgroupClippings(main));
+    QCOMPARE(model.workgroupClippingArchiveStatus(main).value(QStringLiteral("count")).toInt(), 3);
     review->setPrivatePane(true);
-    QCOMPARE(model.workgroupClippingArchiveStatus(main).value(QStringLiteral("count")).toInt(), 0);
+    QCOMPARE(model.workgroupClippingArchiveStatus(main).value(QStringLiteral("count")).toInt(), 2);
+    QVERIFY(model.exitWorkgroup(main));
+    const auto savedRecipes = model.workgroupRecipes();
+    const auto savedRecipe = std::find_if(savedRecipes.cbegin(), savedRecipes.cend(), [&](const QVariant &row) {
+        return row.toMap().value(QStringLiteral("name")).toString() == workgroupName;
+    });
+    QVERIFY(savedRecipe != savedRecipes.cend());
+    QVERIFY(model.removeWorkgroupRecipe(workgroupName, savedRecipe->toMap().value(QStringLiteral("revision")).toString()));
+    QVERIFY(!QFileInfo::exists(archivePath));
 }
 
 void TabModelTest::runbookParametersAndParallel()

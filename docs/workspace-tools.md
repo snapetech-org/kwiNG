@@ -161,8 +161,9 @@ busy-to-idle transition. If the main session is busy then, delivery waits
 until it becomes idle. Private-source entries are removed. **Archive and clear**
 snapshots the live list; Back and Forward browse up to 20 bounded, read-only
 snapshots and return to the live list. Archived entries can still be copied or
-sent to main. Entering a private pane purges that pane's live and archived
-entries.
+sent to main. Snapshots persist in an owner-only local file and return when you
+exit and re-enter the same saved Workgroup revision. Entering a private pane
+purges that pane's live and archived entries.
 
 Review commands can manage the same shared list through kwiNG's automation API.
 General `kwing --add-workgroup-clipping` and `--delete-workgroup-clipping`

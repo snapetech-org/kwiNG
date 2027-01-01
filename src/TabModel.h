@@ -450,6 +450,8 @@ private:
         };
         QList<FileCommand> fileCommands{};
     };
+    void restoreWorkgroupClippingArchives(ActiveWorkgroup &workgroup) const;
+    [[nodiscard]] bool persistWorkgroupClippingArchives(const ActiveWorkgroup &workgroup) const;
     QList<ActiveWorkgroup> m_workgroups;
     QHash<TerminalSession *, quint64> m_workgroupGitRequests;
     quint64 m_workgroupGitRequestSerial{0};

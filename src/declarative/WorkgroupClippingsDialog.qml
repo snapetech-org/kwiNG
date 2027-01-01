@@ -130,7 +130,7 @@ Controls.Dialog {
         Controls.Label {
             Layout.fillWidth: true
             wrapMode: Text.WordWrap
-            text: KI18n.i18nc("@info", "Clippings are shared by every session in the active Workgroup. Add a finding or note, select one or more entries, then copy or send them to the main session.")
+            text: KI18n.i18nc("@info", "Clippings are shared by every session in the active Workgroup. Archived snapshots are saved locally and return when you re-enter this Workgroup. Add a finding or note, select one or more entries, then copy or send them to the main session.")
         }
 
         RowLayout {

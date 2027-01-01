@@ -64,6 +64,89 @@ QString workgroupReviewSettingsPath()
     return directory.isEmpty() ? QString{} : QDir(directory).filePath(QStringLiteral("workgroup-review-settings.json"));
 }
 
+constexpr qsizetype MaxWorkgroupClippingArchives = 20;
+constexpr qsizetype MaxWorkgroupArchivedClippingBytes = 256 * 1024;
+constexpr qsizetype MaxWorkgroupClippingArchiveFileBytes = 1024 * 1024;
+
+QString workgroupClippingArchivePath(const QString &name)
+{
+    if (!validName(name) || name.size() > 100) return {};
+    const auto directory = QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation);
+    if (directory.isEmpty()) return {};
+    const auto key = QCryptographicHash::hash(name.toUtf8(), QCryptographicHash::Sha256).toHex();
+    return QDir(directory).filePath(QStringLiteral("workgroup-clipping-archives/%1.json").arg(QString::fromLatin1(key)));
+}
+
+bool validWorkgroupClippingArchiveDocument(const QJsonObject &document, const QString &name)
+{
+    if (!validName(name) || name.size() > 100 || document.size() != 4
+        || document.value(QStringLiteral("version")).toInt(-1) != 1
+        || document.value(QStringLiteral("name")).toString() != name
+        || !document.value(QStringLiteral("revision")).isString()
+        || document.value(QStringLiteral("revision")).toString().isEmpty()
+        || document.value(QStringLiteral("revision")).toString().size() > 128
+        || !validText(document.value(QStringLiteral("revision")).toString())
+        || !document.value(QStringLiteral("archives")).isArray()) return false;
+    const auto archives = document.value(QStringLiteral("archives")).toArray();
+    if (archives.isEmpty() || archives.size() > MaxWorkgroupClippingArchives) return false;
+
+    qsizetype storedBytes{0};
+    QSet<QString> archiveIds;
+    QSet<QString> clippingIds;
+    for (const auto &archiveValue : archives) {
+        if (!archiveValue.isObject()) return false;
+        const auto archive = archiveValue.toObject();
+        const auto id = archive.value(QStringLiteral("id")).toString();
+        const auto archivedAt = archive.value(QStringLiteral("archivedAt")).toString();
+        const auto clippingsValue = archive.value(QStringLiteral("clippings"));
+        if (archive.size() != 3 || id.isEmpty() || id.size() > 64 || !validText(id)
+            || archivedAt.isEmpty() || archivedAt.size() > 64 || !validText(archivedAt)
+            || !clippingsValue.isArray() || clippingsValue.toArray().isEmpty()
+            || clippingsValue.toArray().size() > 100 || archiveIds.contains(id)) return false;
+        archiveIds.insert(id);
+        storedBytes += id.toUtf8().size() + archivedAt.toUtf8().size();
+        for (const auto &clippingValue : clippingsValue.toArray()) {
+            if (!clippingValue.isObject()) return false;
+            const auto clipping = clippingValue.toObject();
+            const auto clippingId = clipping.value(QStringLiteral("id")).toString();
+            const auto type = clipping.value(QStringLiteral("type")).toString();
+            const auto title = clipping.value(QStringLiteral("title")).toString();
+            const auto detail = clipping.value(QStringLiteral("detail")).toString();
+            const auto source = clipping.value(QStringLiteral("source")).toString();
+            if (clipping.size() != 6 || clippingId.isEmpty() || clippingId.size() > 64 || !validText(clippingId)
+                || clippingIds.contains(clippingId) || !clipping.value(QStringLiteral("type")).isString()
+                || type.isEmpty() || type.toUtf8().size() > 128 || !validText(type)
+                || !clipping.value(QStringLiteral("title")).isString()
+                || title.toUtf8().size() > 256 || !validText(title) || detail.trimmed().isEmpty()
+                || !clipping.value(QStringLiteral("detail")).isString()
+                || detail.toUtf8().size() > 8192 || !validText(detail)
+                || !clipping.value(QStringLiteral("source")).isString() || source.toUtf8().size() > 512
+                || !validText(source) || !clipping.value(QStringLiteral("sentToMain")).isBool()) return false;
+            clippingIds.insert(clippingId);
+            storedBytes += clippingId.toUtf8().size() + type.toUtf8().size() + title.toUtf8().size()
+                + detail.toUtf8().size() + source.toUtf8().size();
+            if (storedBytes > MaxWorkgroupArchivedClippingBytes) return false;
+        }
+    }
+    return true;
+}
+
+std::optional<QJsonObject> readWorkgroupClippingArchiveDocument(const QString &name)
+{
+    const auto fileName = workgroupClippingArchivePath(name);
+    if (fileName.isEmpty()) return std::nullopt;
+    const QFileInfo info(fileName);
+    if (!info.exists()) return QJsonObject{};
+    if (info.isSymLink() || !info.isFile() || info.size() > MaxWorkgroupClippingArchiveFileBytes) return std::nullopt;
+    QFile file(fileName);
+    if (!file.open(QIODevice::ReadOnly)) return std::nullopt;
+    const auto bytes = file.read(MaxWorkgroupClippingArchiveFileBytes + 1);
+    if (bytes.size() > MaxWorkgroupClippingArchiveFileBytes || file.error() != QFileDevice::NoError) return std::nullopt;
+    const auto parsed = QJsonDocument::fromJson(bytes);
+    if (!parsed.isObject() || !validWorkgroupClippingArchiveDocument(parsed.object(), name)) return std::nullopt;
+    return parsed.object();
+}
+
 const QString &defaultWorkgroupReviewSystemPrompt()
 {
     static const QString prompt = QStringLiteral(
@@ -1550,6 +1633,56 @@ bool removeMacroRecipe(const QString &name,const QString &revision)
 }
 
 QVariantList workgroupRecipes() { return namedRecipes(Kind::Workgroups); }
+
+QVariantList workgroupClippingArchives(const QString &name, const QString &revision)
+{
+    if (revision.isEmpty()) return {};
+    const auto document = readWorkgroupClippingArchiveDocument(name);
+    if (!document || document->value(QStringLiteral("revision")).toString() != revision) return {};
+    return document->value(QStringLiteral("archives")).toArray().toVariantList();
+}
+
+bool saveWorkgroupClippingArchives(const QString &name, const QString &revision, const QVariantList &archives)
+{
+    if (revision.isEmpty()) return false;
+    const auto recipes = workgroupRecipes();
+    const auto recipe = std::find_if(recipes.cbegin(), recipes.cend(), [&](const QVariant &entry) {
+        const auto value = entry.toMap();
+        return value.value(QStringLiteral("name")).toString() == name
+            && value.value(QStringLiteral("revision")).toString() == revision;
+    });
+    if (recipe == recipes.cend()) return false;
+
+    const QJsonObject document{{QStringLiteral("version"), 1}, {QStringLiteral("name"), name},
+        {QStringLiteral("revision"), revision}, {QStringLiteral("archives"), QJsonArray::fromVariantList(archives)}};
+    if (!validWorkgroupClippingArchiveDocument(document, name)) return false;
+    const auto fileName = workgroupClippingArchivePath(name);
+    if (fileName.isEmpty() || QFileInfo(fileName).isSymLink()
+        || !QDir().mkpath(QFileInfo(fileName).absolutePath())) return false;
+    QLockFile lock(fileName + QStringLiteral(".lock"));
+    if (!lock.tryLock(0)) return false;
+    QSaveFile file(fileName);
+    file.setDirectWriteFallback(false);
+    const auto bytes = QJsonDocument(document).toJson(QJsonDocument::Compact);
+    return bytes.size() <= MaxWorkgroupClippingArchiveFileBytes
+        && file.open(QIODevice::WriteOnly)
+        && file.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner)
+        && file.write(bytes) == bytes.size() && file.commit();
+}
+
+bool removeWorkgroupClippingArchives(const QString &name)
+{
+    const auto fileName = workgroupClippingArchivePath(name);
+    if (fileName.isEmpty()) return false;
+    const QFileInfo info(fileName);
+    if (info.isSymLink()) return false;
+    if (!info.exists()) return true;
+    if (!info.isFile()) return false;
+    QLockFile lock(fileName + QStringLiteral(".lock"));
+    if (!lock.tryLock(0)) return false;
+    return QFile::remove(fileName);
+}
+
 bool saveWorkgroupRecipe(const QString &name, const QVariantList &sessions, const QString &revision,
                          bool autoReviewWhenIdle, bool autoSendClippingsWhenIdle,
                          const QStringList &mainToolbarItems, bool configureMainToolbar,
@@ -1672,6 +1805,13 @@ QVariantMap parseWorkgroupUsageOutput(const QByteArray &output)
 
 bool removeWorkgroupRecipe(const QString &name, const QString &revision)
 {
+    const auto recipes = workgroupRecipes();
+    const auto recipe = std::find_if(recipes.cbegin(), recipes.cend(), [&](const QVariant &entry) {
+        const auto value = entry.toMap();
+        return value.value(QStringLiteral("name")).toString() == name
+            && value.value(QStringLiteral("revision")).toString() == revision;
+    });
+    if (recipe == recipes.cend() || !removeWorkgroupClippingArchives(name)) return false;
     return removeRecipe(Kind::Workgroups, name, revision);
 }
 

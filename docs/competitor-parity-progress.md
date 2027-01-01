@@ -2678,3 +2678,18 @@ no local test or build was run.
   clipboard.
 - Extended the headless Git Navigator regression to verify the copied branch.
   No local build or test was run; private JIT validation is pending.
+
+
+### December 31 Workgroup exit scope and clipping archive persistence
+
+- Added an output-watch action that exits a Workgroup only when the matching
+  event came from its main session. Companion events leave the Workgroup open;
+  the existing any-member exit action remains available.
+- Workgroup clipping archives now persist in a separate owner-only local file,
+  are bound to the saved recipe revision, and return after exiting and
+  re-entering that Workgroup. The 20-snapshot and 256 KiB bounds remain in
+  force. Private-source entries are removed from both live and archived state;
+  removing a recipe removes its archive file.
+- Added headless regression coverage for leader-only exit, archive persistence,
+  recipe revision checks, owner-only file permissions and privacy cleanup. No
+  local build or test was run; private JIT validation is pending.
