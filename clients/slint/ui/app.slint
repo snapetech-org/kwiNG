@@ -726,7 +726,7 @@ export component MainWindow inherits Window {
     private property <bool> light-theme: root.theme-name == "Light";
     private property <bool> high-contrast-theme: root.theme-name == "High contrast";
     private property <bool> settings-appearance-matches: root.settings-query-matches(root.settings-search-query, @tr("Appearance") + " " + @tr("Application and terminal color theme") + " " + @tr("Application language") + " " + @tr("High contrast") + " appearance theme color dark light language locale contrast");
-    private property <bool> settings-quick-select-matches: root.settings-query-matches(root.settings-search-query, @tr("Quick Select custom patterns") + " " + @tr("Quick Select hint alphabet") + " " + @tr("Quick Select hint offset") + " regular expression regex visible target word pattern output keyboard hints");
+    private property <bool> settings-quick-select-matches: root.settings-query-matches(root.settings-search-query, @tr("Quick Select custom patterns") + " " + @tr("Quick Select reviewed URL actions") + " " + @tr("Quick Select hint alphabet") + " " + @tr("Quick Select hint offset") + " regular expression regex visible target word pattern output keyboard hints");
     private property <bool> settings-recovery-matches: root.settings-query-matches(root.settings-search-query, @tr("Workspace recovery") + " " + @tr("Offer workspace recovery on next launch") + " workspace startup restore recovery privacy automatic snapshot");
     private property <bool> settings-profile-matches: root.settings-query-matches(root.settings-search-query, @tr("Appearance and keyboard settings profile JSON") + " " + @tr("Export") + " " + @tr("Copy JSON") + " " + @tr("Review import") + " " + @tr("Apply reviewed settings") + " settings appearance theme language profile preferences keyboard shortcut font size json transfer export copy review import apply named profile saved local replace");
     private property <bool> settings-layout-matches: root.settings-query-matches(root.settings-search-query, @tr("Saved pane layouts") + " " + @tr("Saved pane layout name") + " " + @tr("Transfer saved layouts") + " " + @tr("Name this layout") + " pane layout split workspace geometry tabs saved name select save open fresh remove export copy review import replace apply");
@@ -1051,6 +1051,10 @@ export component MainWindow inherits Window {
     in-out property <string> quick-select-patterns: "";
     in-out property <string> quick-select-patterns-draft: "";
     in-out property <string> quick-select-patterns-status: "";
+    in-out property <string> quick-select-actions: "";
+    in-out property <string> quick-select-actions-draft: "";
+    in-out property <string> quick-select-actions-status: "";
+    in-out property <[string]> quick-select-action-names: [];
     in-out property <string> quick-select-hint-alphabet: "ASDFGHJKLQWERTYUIOPZXCVBNM";
     in-out property <string> quick-select-hint-alphabet-draft: "ASDFGHJKLQWERTYUIOPZXCVBNM";
     in-out property <int> quick-select-hint-offset: 0;
@@ -1064,6 +1068,7 @@ export component MainWindow inherits Window {
     callback save-font(float) -> bool;
     callback save-app-shortcuts(bool) -> bool;
     callback save-quick-select-patterns(string) -> bool;
+    callback save-quick-select-actions(string) -> bool;
     callback save-quick-select-hint-settings(string, int) -> bool;
     pure callback quick-select-hint-alphabet-error(string) -> string;
     callback lookup-host-key(string, string) -> string;
@@ -1091,12 +1096,14 @@ export component MainWindow inherits Window {
     callback review-quick-select-file(int, string, string) -> bool;
     callback open-quick-select-file(int, string, string, string, string) -> bool;
     callback open-quick-select-remote-file(int, string, string, string) -> bool;
+    callback resolve-quick-select-url-action(int, string, int, int, bool) -> string;
     in-out property <bool> quick-select-visible: false;
     in-out property <string> quick-select-query: "";
     in-out property <string> quick-select-type-filter: "all";
     in-out property <[QuickSelectTarget]> quick-select-targets: [];
     in-out property <[int]> quick-select-selected-target-indices: [];
     in-out property <int> quick-select-current-index: 0;
+    in-out property <int> quick-select-action-index: 0;
     in-out property <string> quick-select-session-revision: "";
     in-out property <int> quick-select-session-id: -1;
     in-out property <bool> quick-select-include-words: false;
@@ -1120,6 +1127,7 @@ export component MainWindow inherits Window {
             root.quick-select-selected-index = 1;
             root.quick-select-trailing-space = "auto";
             root.quick-select-selected-target-indices = [];
+            root.quick-select-action-index = 0;
             root.open-quick-select(include-words);
         }
     }
@@ -1130,6 +1138,7 @@ export component MainWindow inherits Window {
         root.quick-select-targets = [];
         root.quick-select-selected-target-indices = [];
         root.quick-select-current-index = 0;
+        root.quick-select-action-index = 0;
         root.quick-select-session-revision = "";
         root.quick-select-session-id = -1;
         root.quick-select-joiner = "newline";
@@ -2893,6 +2902,41 @@ export component MainWindow inherits Window {
                                 : value == @tr("Hashes") ? "hash"
                                 : value == @tr("Words") ? "word"
                                 : value == @tr("Custom patterns") ? "custom" : "all";
+                        }
+                    }
+                }
+                DirectionalRow {
+                    right-to-left: root.locale-is-rtl;
+                    visible: root.quick-select-action-names.length > 0;
+                    spacing: 6px;
+                    ComboBox {
+                        model: root.quick-select-action-names;
+                        current-index: root.quick-select-action-index;
+                        accessible-id: "terminal-quick-select-url-action";
+                        accessible-label: @tr("Choose a reviewed Quick Select URL action");
+                        horizontal-stretch: 1;
+                        selected(value) => { root.quick-select-action-index = self.current-index; }
+                    }
+                    Button {
+                        text: @tr("Review action");
+                        accessible-id: "terminal-quick-select-url-action-review";
+                        enabled: root.quick-select-current-index >= 0
+                            && root.quick-select-current-index < root.quick-select-targets.length
+                            && root.quick-select-action-index >= 0
+                            && root.quick-select-action-index < root.quick-select-action-names.length;
+                        clicked => {
+                            let url = root.resolve-quick-select-url-action(
+                                root.quick-select-session-id,
+                                root.quick-select-session-revision,
+                                root.quick-select-current-index,
+                                root.quick-select-action-index,
+                                root.quick-select-include-words);
+                            if (!url.is-empty) {
+                                root.quick-select-visible = false;
+                                root.review-terminal-link(url);
+                            } else {
+                                root.status = @tr("Could not resolve this Quick Select action. Check the action and target.");
+                            }
                         }
                     }
                 }
@@ -5874,6 +5918,49 @@ export component MainWindow inherits Window {
                                 DirectionalText {
                                     right-to-left: root.locale-is-rtl;
                                     text: root.quick-select-hint-settings-status;
+                                    color: root.warning-color;
+                                    wrap: word-wrap;
+                                    horizontal-stretch: 1;
+                                }
+                            }
+                            DirectionalText {
+                                right-to-left: root.locale-is-rtl;
+                                text: @tr("Quick Select reviewed URL actions");
+                                color: root.primary-text;
+                                font-size: 14px;
+                                font-weight: 700;
+                            }
+                            DirectionalText {
+                                right-to-left: root.locale-is-rtl;
+                                text: @tr("Define one action per line as a name and HTTP(S) URL. Include the selected target once; named custom-pattern captures can supply additional values. Values are percent encoded, and each destination gets a separate review before opening.");
+                                color: root.secondary-text;
+                                font-size: 12px;
+                                wrap: word-wrap;
+                            }
+                            TextEdit {
+                                text <=> root.quick-select-actions-draft;
+                                accessible-id: "settings-quick-select-actions";
+                                accessible-label: @tr("Quick Select reviewed URL actions, one per line");
+                                height: 96px;
+                            }
+                            DirectionalRow {
+                                right-to-left: root.locale-is-rtl;
+                                spacing: 8px;
+                                Button {
+                                    text: @tr("Save URL actions");
+                                    accessible-id: "settings-quick-select-actions-save";
+                                    clicked => {
+                                        if (root.save-quick-select-actions(root.quick-select-actions-draft)) {
+                                            root.quick-select-actions = root.quick-select-actions-draft;
+                                            root.quick-select-actions-status = @tr("Saved Quick Select URL actions on this device.");
+                                        } else {
+                                            root.quick-select-actions-status = @tr("URL actions are invalid or could not be saved. Check the 16 action, name, template, and size limits.");
+                                        }
+                                    }
+                                }
+                                DirectionalText {
+                                    right-to-left: root.locale-is-rtl;
+                                    text: root.quick-select-actions-status;
                                     color: root.warning-color;
                                     wrap: word-wrap;
                                     horizontal-stretch: 1;

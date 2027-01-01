@@ -109,7 +109,11 @@ exponent-form numbers and hexadecimal IDs. The word mode also lists visible
 words. Settings can hold up to 16 custom regular expressions; each pattern is
 limited to 128 Unicode characters and pattern execution has a bounded
 backtracking and scan budget. A named `target` capture selects only that part
-of a custom match. Filter candidates by text, hint or type, copy one candidate,
+of a custom match. Configure up to 16 reviewed HTTP(S) URL actions in Settings
+using one `Name = URL` entry per line. Each action uses `{{target}}` once and
+can use named custom-pattern captures such as `{{group:sha}}`; values are
+percent encoded and the resolved destination gets the same explicit link
+review as a terminal hyperlink. Filter candidates by text, hint or type, copy one candidate,
 or include up to 64 in a batch joined by line breaks, spaces, comma and space,
 no separator, JSON, automatic-by-type joining or a 1-based target index. Set
 trailing space to automatic, always or never. Configure a unique 2–64 character

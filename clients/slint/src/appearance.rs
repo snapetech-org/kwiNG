@@ -61,9 +61,9 @@ const LOCALES: &[(&str, &str)] = &[
     ("zh_CN", "简体中文"),
     ("zh_TW", "繁體中文"),
 ];
-const SETTINGS_PROFILE_VERSION: u8 = 4;
-const SETTINGS_PROFILE_STORE_KEY: &str = "preferences-v4";
-const SETTINGS_PROFILE_LIMIT: usize = 4096;
+const SETTINGS_PROFILE_VERSION: u8 = 5;
+const SETTINGS_PROFILE_STORE_KEY: &str = "preferences-v5";
+const SETTINGS_PROFILE_LIMIT: usize = 32_768;
 const NAMED_SETTINGS_PROFILE_STORE_KEY: &str = "settings-profiles-v1";
 const NAMED_SETTINGS_PROFILE_VERSION: u8 = 1;
 const MAX_NAMED_SETTINGS_PROFILES: usize = 8;
@@ -85,6 +85,8 @@ pub struct SettingsProfile {
     pub quick_select_alphabet: String,
     #[serde(default)]
     pub quick_select_hint_offset: i32,
+    #[serde(default)]
+    pub quick_select_actions: String,
 }
 
 #[derive(serde::Deserialize)]
@@ -102,6 +104,8 @@ struct SettingsProfileDocument {
     quick_select_alphabet: String,
     #[serde(default)]
     quick_select_hint_offset: i32,
+    #[serde(default)]
+    quick_select_actions: String,
 }
 
 fn default_quick_select_alphabet() -> String {
@@ -133,11 +137,17 @@ impl SettingsProfile {
             quick_select_patterns: String::new(),
             quick_select_alphabet: default_quick_select_alphabet(),
             quick_select_hint_offset: 0,
+            quick_select_actions: String::new(),
         }
     }
 
     pub(crate) fn current() -> Self {
         if let Some(saved) = store::read(SETTINGS_PROFILE_STORE_KEY)
+            && let Ok(saved) = parse_settings_profile(&saved)
+        {
+            return saved;
+        }
+        if let Some(saved) = store::read("preferences-v4")
             && let Ok(saved) = parse_settings_profile(&saved)
         {
             return saved;
@@ -184,19 +194,20 @@ impl SettingsProfile {
             .and_then(|value| value.parse().ok())
             .filter(|offset| crate::quick_select::validate_hint_offset(*offset).is_ok())
             .unwrap_or(0);
+        profile.quick_select_actions = store::read("quick-select-actions").unwrap_or_default();
         profile
     }
 }
 
 pub fn parse_settings_profile(json: &str) -> Result<SettingsProfile, &'static str> {
     if json.len() > SETTINGS_PROFILE_LIMIT {
-        return Err("Settings profile exceeds the 4 KiB limit.");
+        return Err("Settings profile exceeds the 32 KiB limit.");
     }
     let document: SettingsProfileDocument =
         serde_json::from_str(json).map_err(|_| "Settings profile JSON is invalid.")?;
     let locale = match (document.version, document.locale) {
         (1, None) => "auto",
-        (2 | 3 | SETTINGS_PROFILE_VERSION, Some(locale)) => {
+        (2 | 3 | 4 | SETTINGS_PROFILE_VERSION, Some(locale)) => {
             parse_locale(&locale).ok_or("Settings profile has an unsupported language.")?
         }
         _ => return Err("Settings profile version is not supported."),
@@ -210,6 +221,7 @@ pub fn parse_settings_profile(json: &str) -> Result<SettingsProfile, &'static st
         quick_select_patterns: document.quick_select_patterns,
         quick_select_alphabet: document.quick_select_alphabet,
         quick_select_hint_offset: document.quick_select_hint_offset,
+        quick_select_actions: document.quick_select_actions,
     };
     let Some(theme) = parse_theme(&profile.theme) else {
         return Err("Settings profile has an unsupported theme.");
@@ -221,12 +233,13 @@ pub fn parse_settings_profile(json: &str) -> Result<SettingsProfile, &'static st
     crate::quick_select::validate_patterns(&profile.quick_select_patterns)?;
     crate::quick_select::validate_hint_alphabet(&profile.quick_select_alphabet)?;
     crate::quick_select::validate_hint_offset(profile.quick_select_hint_offset)?;
+    crate::quick_select::parse_url_actions(&profile.quick_select_actions)?;
     Ok(profile)
 }
 
 fn parse_named_settings_profiles(json: &str) -> Result<Vec<NamedSettingsProfile>, &'static str> {
     if json.len() > SETTINGS_PROFILE_LIMIT {
-        return Err("Saved settings profiles exceed the 4 KiB limit.");
+        return Err("Saved settings profiles exceed the 32 KiB limit.");
     }
     let document: NamedSettingsProfileDocument =
         serde_json::from_str(json).map_err(|_| "Saved settings profile data is invalid.")?;
@@ -309,7 +322,7 @@ fn write_named_settings_profiles(profiles: &[NamedSettingsProfile]) -> Result<()
     let json = serde_json::to_string(&document)
         .map_err(|_| "Could not encode the saved settings profiles.")?;
     if json.len() > SETTINGS_PROFILE_LIMIT {
-        return Err("Saved settings profiles exceed the 4 KiB limit.");
+        return Err("Saved settings profiles exceed the 32 KiB limit.");
     }
     if !store::write(NAMED_SETTINGS_PROFILE_STORE_KEY, &json) {
         return Err("Could not save named settings profiles on this device.");
@@ -824,6 +837,7 @@ mod tests {
             quick_select_patterns: String::new(),
             quick_select_alphabet: crate::quick_select::DEFAULT_HINT_ALPHABET.to_owned(),
             quick_select_hint_offset: 0,
+            quick_select_actions: String::new(),
         };
         let json = serde_json::to_string(&profile).expect("serialize settings profile");
         assert_eq!(parse_settings_profile(&json), Ok(profile.clone()));

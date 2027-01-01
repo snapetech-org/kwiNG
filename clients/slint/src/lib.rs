@@ -348,8 +348,21 @@ pub(crate) fn initialize_window(window: &MainWindow) {
     window.set_app_shortcuts(appearance::load_app_shortcuts());
     window.on_save_app_shortcuts(appearance::save_app_shortcuts);
     let settings = appearance::SettingsProfile::current();
+    let quick_select_action_names = quick_select::parse_url_actions(&settings.quick_select_actions)
+        .map(|actions| {
+            actions
+                .into_iter()
+                .map(|action| action.name)
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default();
     window.set_quick_select_patterns(settings.quick_select_patterns.clone().into());
     window.set_quick_select_patterns_draft(settings.quick_select_patterns.into());
+    window.set_quick_select_actions(settings.quick_select_actions.clone().into());
+    window.set_quick_select_actions_draft(settings.quick_select_actions.into());
+    window.set_quick_select_action_names(
+        std::rc::Rc::new(slint::VecModel::from(quick_select_action_names)).into(),
+    );
     window.set_quick_select_hint_alphabet(settings.quick_select_alphabet.clone().into());
     window.set_quick_select_hint_alphabet_draft(settings.quick_select_alphabet.into());
     window.set_quick_select_hint_offset(settings.quick_select_hint_offset);
@@ -368,6 +381,31 @@ pub(crate) fn initialize_window(window: &MainWindow) {
             ));
         }
         saved
+    });
+    let save_quick_select_actions_window = window.as_weak();
+    window.on_save_quick_select_actions(move |actions| {
+        let Some(window) = save_quick_select_actions_window.upgrade() else {
+            return false;
+        };
+        let actions = actions.to_string();
+        let mut profile = appearance::SettingsProfile::current();
+        profile.quick_select_actions = actions.clone();
+        if !appearance::save_settings_profile(&profile) {
+            window.set_quick_select_actions_status(crate::translate_status(
+                "Quick Select URL actions are invalid or could not be saved.".into(),
+            ));
+            return false;
+        }
+        let names = crate::quick_select::parse_url_actions(&actions)
+            .map(|actions| {
+                actions
+                    .into_iter()
+                    .map(|action| action.name)
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default();
+        window.set_quick_select_action_names(std::rc::Rc::new(slint::VecModel::from(names)).into());
+        true
     });
     window.on_quick_select_hint_alphabet_error(|alphabet| {
         crate::quick_select::validate_hint_alphabet(alphabet.as_str())
@@ -529,6 +567,19 @@ pub(crate) fn initialize_window(window: &MainWindow) {
         );
         window.set_quick_select_patterns(profile.quick_select_patterns.clone().into());
         window.set_quick_select_patterns_draft(profile.quick_select_patterns.into());
+        window.set_quick_select_actions(profile.quick_select_actions.clone().into());
+        window.set_quick_select_actions_draft(profile.quick_select_actions.clone().into());
+        let action_names = crate::quick_select::parse_url_actions(&profile.quick_select_actions)
+            .map(|actions| {
+                actions
+                    .into_iter()
+                    .map(|action| action.name)
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default();
+        window.set_quick_select_action_names(
+            std::rc::Rc::new(slint::VecModel::from(action_names)).into(),
+        );
         window.set_quick_select_hint_alphabet(profile.quick_select_alphabet.clone().into());
         window.set_quick_select_hint_alphabet_draft(profile.quick_select_alphabet.into());
         window.set_quick_select_hint_offset(profile.quick_select_hint_offset);

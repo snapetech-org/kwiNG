@@ -4,6 +4,7 @@
 //! Bounded targets from the currently rendered terminal viewport.
 
 use fancy_regex::{Regex, RegexBuilder};
+use std::collections::BTreeMap;
 use std::sync::OnceLock;
 
 const MAX_TARGETS: usize = 512;
@@ -13,7 +14,222 @@ const MAX_CUSTOM_LINE_BYTES: usize = 16_384;
 const MAX_CUSTOM_SCAN_BYTES: usize = 1_000_000;
 const MAX_CUSTOM_MATCHES_PER_LINE: usize = 64;
 const REGEX_BACKTRACK_LIMIT: usize = 25_000;
+const MAX_CUSTOM_CAPTURE_NAMES: usize = 16;
+const MAX_CUSTOM_CAPTURE_BYTES: usize = 8_192;
+const MAX_CUSTOM_CAPTURE_VALUE_BYTES: usize = 4_096;
+const MAX_URL_ACTIONS: usize = 16;
+const MAX_URL_ACTION_TEXT_BYTES: usize = 16_384;
+const MAX_URL_ACTION_NAME_CHARS: usize = 64;
+const MAX_URL_ACTION_TEMPLATE_BYTES: usize = 2_048;
+const MAX_URL_ACTION_EXPANSION_BYTES: usize = 8_192;
 pub(crate) const DEFAULT_HINT_ALPHABET: &str = "ASDFGHJKLQWERTYUIOPZXCVBNM";
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct UrlAction {
+    pub name: String,
+    pub template: String,
+}
+
+pub(crate) fn parse_url_actions(source: &str) -> Result<Vec<UrlAction>, &'static str> {
+    if source.len() > MAX_URL_ACTION_TEXT_BYTES {
+        return Err("Quick Select actions exceed the 16 KiB limit.");
+    }
+    let mut actions = Vec::new();
+    let mut names = std::collections::BTreeSet::new();
+    for line in source.lines() {
+        let line = line.trim();
+        if line.is_empty() {
+            continue;
+        }
+        if actions.len() >= MAX_URL_ACTIONS {
+            return Err("Quick Select supports up to 16 URL actions.");
+        }
+        let Some((name, template)) = line.split_once(" = ") else {
+            return Err("Use one action per line as Name = https://example/?q={{target}}.");
+        };
+        let name = name.trim();
+        let template = template.trim();
+        if name.is_empty()
+            || name.chars().count() > MAX_URL_ACTION_NAME_CHARS
+            || !name
+                .chars()
+                .next()
+                .is_some_and(|character| character.is_ascii_alphanumeric())
+            || !name.chars().all(|character| {
+                character.is_ascii_alphanumeric() || matches!(character, ' ' | '_' | '-')
+            })
+        {
+            return Err(
+                "Action names must start with a letter or number and use only letters, numbers, spaces, hyphens, and underscores.",
+            );
+        }
+        if !names.insert(name.to_ascii_lowercase()) {
+            return Err("Quick Select action names must be unique.");
+        }
+        validate_url_template(template)?;
+        actions.push(UrlAction {
+            name: name.to_owned(),
+            template: template.to_owned(),
+        });
+    }
+    Ok(actions)
+}
+
+fn validate_url_template(template: &str) -> Result<(), &'static str> {
+    if template.is_empty() || template.len() > MAX_URL_ACTION_TEMPLATE_BYTES {
+        return Err("Each Quick Select URL action must contain 1 to 2048 bytes.");
+    }
+    let (target_count, capture_names) = template_placeholders(template)?;
+    if target_count != 1 {
+        return Err("Each URL action must contain {{target}} exactly once.");
+    }
+    let sample_captures = capture_names
+        .iter()
+        .map(|name| (name.clone(), "capture-value".to_owned()))
+        .collect::<BTreeMap<_, _>>();
+    let sample = expand_url_template(template, "kwing-target", &sample_captures)
+        .ok_or("The Quick Select URL action must resolve to a valid HTTP or HTTPS URL.")?;
+    let parsed = url::Url::parse(&sample)
+        .map_err(|_| "The Quick Select URL action must resolve to a valid HTTP or HTTPS URL.")?;
+    if !matches!(parsed.scheme(), "http" | "https")
+        || parsed.host_str().is_none()
+        || !parsed.username().is_empty()
+        || parsed.password().is_some()
+    {
+        return Err("Quick Select URL actions must use HTTP or HTTPS without credentials.");
+    }
+    let authority_start = template
+        .find("://")
+        .map(|index| index + 3)
+        .ok_or("Quick Select URL actions must use HTTP or HTTPS.")?;
+    let authority_end = template[authority_start..]
+        .find(|character| matches!(character, '/' | '?' | '#'))
+        .map_or(template.len(), |index| authority_start + index);
+    if template[authority_start..authority_end].contains("{{") {
+        return Err("Quick Select URL actions cannot place a target or capture in the host name.");
+    }
+    Ok(())
+}
+
+fn template_placeholders(template: &str) -> Result<(usize, Vec<String>), &'static str> {
+    let mut target_count = 0;
+    let mut capture_names = Vec::new();
+    let mut position = 0;
+    while position < template.len() {
+        let remaining = &template[position..];
+        let next_open = remaining.find("{{").map(|index| position + index);
+        let next_close = remaining.find("}}").map(|index| position + index);
+        if next_close.is_some_and(|close| next_open.is_none_or(|open| close < open)) {
+            return Err("Quick Select URL action contains an unmatched placeholder marker.");
+        }
+        let Some(start) = next_open else {
+            break;
+        };
+        let end = template[start + 2..]
+            .find("}}")
+            .map(|index| start + 2 + index)
+            .ok_or("Quick Select URL action contains an unmatched placeholder marker.")?;
+        let placeholder = &template[start + 2..end];
+        if placeholder == "target" {
+            target_count += 1;
+        } else if let Some(name) = placeholder.strip_prefix("group:") {
+            if !valid_capture_name(name) {
+                return Err("Quick Select URL actions use an invalid capture name.");
+            }
+            if !capture_names.iter().any(|existing| existing == name) {
+                capture_names.push(name.to_owned());
+                if capture_names.len() > MAX_CUSTOM_CAPTURE_NAMES {
+                    return Err("Quick Select URL actions support at most 16 named captures.");
+                }
+            }
+        } else {
+            return Err("Quick Select URL action uses an unsupported placeholder.");
+        }
+        position = end + 2;
+    }
+    Ok((target_count, capture_names))
+}
+
+fn valid_capture_name(name: &str) -> bool {
+    let mut characters = name.chars();
+    characters
+        .next()
+        .is_some_and(|character| character.is_ascii_alphabetic() || character == '_')
+        && characters.all(|character| character.is_ascii_alphanumeric() || character == '_')
+        && !name.is_empty()
+        && name.len() <= 64
+}
+
+fn percent_encode(value: &str) -> String {
+    const HEX: &[u8; 16] = b"0123456789ABCDEF";
+    let mut encoded = String::with_capacity(value.len());
+    for byte in value.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~') {
+            encoded.push(char::from(byte));
+        } else {
+            encoded.push('%');
+            encoded.push(char::from(HEX[usize::from(byte >> 4)]));
+            encoded.push(char::from(HEX[usize::from(byte & 0x0f)]));
+        }
+    }
+    encoded
+}
+
+fn expand_url_template(
+    template: &str,
+    target: &str,
+    captures: &BTreeMap<String, String>,
+) -> Option<String> {
+    if target.is_empty() || target.len() > 4_096 || target.contains('\0') {
+        return None;
+    }
+    let mut expanded = String::with_capacity(template.len().saturating_add(target.len()));
+    let mut position = 0;
+    while let Some(relative_start) = template[position..].find("{{") {
+        let start = position + relative_start;
+        expanded.push_str(&template[position..start]);
+        let end = template[start + 2..].find("}}")? + start + 2;
+        let placeholder = &template[start + 2..end];
+        let value = if placeholder == "target" {
+            target
+        } else {
+            captures.get(placeholder.strip_prefix("group:")?)?
+        };
+        if value.contains('\0') || value.len() > MAX_CUSTOM_CAPTURE_VALUE_BYTES {
+            return None;
+        }
+        expanded.push_str(&percent_encode(value));
+        if expanded.len() > MAX_URL_ACTION_EXPANSION_BYTES {
+            return None;
+        }
+        position = end + 2;
+    }
+    expanded.push_str(&template[position..]);
+    if expanded.len() > MAX_URL_ACTION_EXPANSION_BYTES {
+        return None;
+    }
+    let parsed = url::Url::parse(&expanded).ok()?;
+    if !matches!(parsed.scheme(), "http" | "https")
+        || parsed.host_str().is_none()
+        || !parsed.username().is_empty()
+        || parsed.password().is_some()
+    {
+        return None;
+    }
+    Some(parsed.to_string())
+}
+
+pub(crate) fn resolve_url_action(
+    source: &str,
+    index: usize,
+    target: &str,
+    captures: &BTreeMap<String, String>,
+) -> Option<(String, String)> {
+    let actions = parse_url_actions(source).ok()?;
+    let action = actions.get(index)?;
+    let url = expand_url_template(&action.template, target, captures)?;
+    Some((action.name.clone(), url))
+}
 
 pub(crate) fn validate_hint_alphabet(alphabet: &str) -> Result<(), &'static str> {
     let characters = alphabet.chars().collect::<Vec<_>>();
@@ -110,6 +326,7 @@ pub(crate) struct Hint {
     pub end_column: usize,
     pub pattern_index: usize,
     pub url: String,
+    pub captures: BTreeMap<String, String>,
     pub revision: u64,
 }
 
@@ -479,7 +696,15 @@ pub(crate) fn find(
             continue;
         }
         let mut matched_ranges = Vec::<(usize, usize)>::new();
-        let mut matches = Vec::<(usize, usize, String, &'static str, usize, Option<String>)>::new();
+        let mut matches = Vec::<(
+            usize,
+            usize,
+            String,
+            &'static str,
+            usize,
+            Option<String>,
+            BTreeMap<String, String>,
+        )>::new();
         for hyperlink in &line.hyperlinks {
             let Some(text) = line.text.get(hyperlink.byte_start..hyperlink.byte_end) else {
                 continue;
@@ -492,6 +717,7 @@ pub(crate) fn find(
                 "url",
                 0,
                 Some(&hyperlink.url),
+                None,
                 &mut matches,
                 &mut matched_ranges,
             );
@@ -533,6 +759,7 @@ pub(crate) fn find(
                     pattern.kind,
                     0,
                     None,
+                    None,
                     &mut matches,
                     &mut matched_ranges,
                 );
@@ -555,6 +782,26 @@ pub(crate) fn find(
                         continue;
                     };
                     let value = found.name("target").unwrap_or(full_match);
+                    let mut captures = BTreeMap::new();
+                    let mut capture_bytes = 0usize;
+                    let mut captures_valid = true;
+                    for name in regex.capture_names().flatten() {
+                        if let Some(capture) = found.name(name) {
+                            let capture = capture.as_str();
+                            capture_bytes = capture_bytes.saturating_add(capture.len());
+                            if capture.len() > MAX_CUSTOM_CAPTURE_VALUE_BYTES
+                                || capture_bytes > MAX_CUSTOM_CAPTURE_BYTES
+                                || captures.len() >= MAX_CUSTOM_CAPTURE_NAMES
+                            {
+                                captures_valid = false;
+                                break;
+                            }
+                            captures.insert(name.to_owned(), capture.to_owned());
+                        }
+                    }
+                    if !captures_valid {
+                        continue;
+                    }
                     add_match(
                         line,
                         value.start(),
@@ -563,6 +810,7 @@ pub(crate) fn find(
                         "custom",
                         *pattern_index,
                         None,
+                        Some(&captures),
                         &mut matches,
                         &mut matched_ranges,
                     );
@@ -570,8 +818,8 @@ pub(crate) fn find(
             }
         }
 
-        matches.sort_by_key(|(start, _, _, _, _, _)| *start);
-        for (start, end, text, kind, pattern_index, explicit_url) in matches {
+        matches.sort_by_key(|(start, _, _, _, _, _, _)| *start);
+        for (start, end, text, kind, pattern_index, explicit_url, captures) in matches {
             if hints.len() >= MAX_TARGETS {
                 return hints;
             }
@@ -633,6 +881,7 @@ pub(crate) fn find(
                 end_column: last.column,
                 pattern_index,
                 url,
+                captures,
                 revision,
             });
         }
@@ -649,7 +898,16 @@ fn add_match(
     kind: &'static str,
     pattern_index: usize,
     url: Option<&str>,
-    matches: &mut Vec<(usize, usize, String, &'static str, usize, Option<String>)>,
+    captures: Option<&BTreeMap<String, String>>,
+    matches: &mut Vec<(
+        usize,
+        usize,
+        String,
+        &'static str,
+        usize,
+        Option<String>,
+        BTreeMap<String, String>,
+    )>,
     matched_ranges: &mut Vec<(usize, usize)>,
 ) {
     if end <= start || matches.len() >= MAX_TARGETS {
@@ -676,5 +934,6 @@ fn add_match(
         kind,
         pattern_index,
         url.map(str::to_owned),
+        captures.cloned().unwrap_or_default(),
     ));
 }

@@ -3889,6 +3889,7 @@ fn run_with_layout(
             Rc::new(slint::VecModel::from(Vec::<i32>::new())).into(),
         );
         window.set_quick_select_current_index(0);
+        window.set_quick_select_action_index(0);
         window.set_quick_select_include_words(include_words);
         window.set_quick_select_session_id(session_id);
         window.set_quick_select_session_revision(revision.into());
@@ -3905,6 +3906,48 @@ fn run_with_layout(
         let active = workspace.active();
         active.id == session_id && active.terminal.quick_select_revision_is_current(revision)
     });
+
+    let quick_select_url_action_workspace = Rc::clone(&workspace);
+    let quick_select_url_action_window = window.as_weak();
+    window.on_resolve_quick_select_url_action(
+        move |session_id, revision, target_index, action_index, include_words| {
+            let Some(revision) = revision.as_str().parse::<u64>().ok() else {
+                return "".into();
+            };
+            let (Ok(target_index), Ok(action_index)) =
+                (usize::try_from(target_index), usize::try_from(action_index))
+            else {
+                return "".into();
+            };
+            let Some(window) = quick_select_url_action_window.upgrade() else {
+                return "".into();
+            };
+            let patterns = window.get_quick_select_patterns();
+            let actions = window.get_quick_select_actions();
+            let workspace = quick_select_url_action_workspace.borrow();
+            let active = workspace.active();
+            if active.id != session_id
+                || !active.terminal.quick_select_revision_is_current(revision)
+            {
+                return "".into();
+            }
+            let hints = active
+                .terminal
+                .quick_select_hints(include_words, patterns.as_str());
+            let Some(hint) = hints.get(target_index) else {
+                return "".into();
+            };
+            crate::quick_select::resolve_url_action(
+                actions.as_str(),
+                action_index,
+                &hint.text,
+                &hint.captures,
+            )
+            .map(|(_, url)| url)
+            .unwrap_or_default()
+            .into()
+        },
+    );
 
     let quick_select_batch_workspace = Rc::clone(&workspace);
     let quick_select_batch_window = window.as_weak();
