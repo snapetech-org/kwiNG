@@ -745,7 +745,7 @@ void TabModelTest::workgroupLifecycle()
             {QStringLiteral("ratio"), 0.35}},
         QVariantMap{{QStringLiteral("kind"), QStringLiteral("tab")}, {QStringLiteral("id"), QStringLiteral("monitor")},
             {QStringLiteral("name"), QStringLiteral("Code Review")},
-            {QStringLiteral("command"), QStringLiteral("printf 'REVIEW_PROMPT:'; printf %s \\(codeReviewModelFlag) \\(codeReviewPrompt) \\(codeReviewSystemPromptFile); sleep 30")},
+            {QStringLiteral("command"), QStringLiteral("printf 'REVIEW_PROMPT:'; printf %s \\(codeReviewModelFlag) \\(codeReviewPrompt) \\(codeReviewSystemPromptFile) \\(codeReviewSettingsFile); sleep 30")},
             {QStringLiteral("mode"), QStringLiteral("code-review")}}};
     auto invalidEntries = entries;
     invalidEntries[1] = QVariantMap{{QStringLiteral("kind"), QStringLiteral("split")}, {QStringLiteral("id"), QStringLiteral("diff")},
@@ -795,8 +795,13 @@ void TabModelTest::workgroupLifecycle()
     const auto systemPromptFile = WorkflowStore::workgroupReviewSystemPromptFile();
     QVERIFY(!systemPromptFile.isEmpty());
     QVERIFY(promptPreview.first().toMap().value(QStringLiteral("command")).toString().contains(KShell::quoteArg(systemPromptFile)));
+    const auto settingsFile = WorkflowStore::workgroupReviewSettingsFile();
+    QVERIFY(!settingsFile.isEmpty());
+    QVERIFY(promptPreview.first().toMap().value(QStringLiteral("command")).toString().contains(KShell::quoteArg(settingsFile)));
     main->setPrivatePane(true);
     QVERIFY(!model.saveWorkgroupReviewSystemPrompt(QStringLiteral("private context"), main));
+    QVERIFY(model.workgroupReviewSystemPrompt(main).isEmpty());
+    QVERIFY(model.previewWorkgroupReviewCommands(name, QStringLiteral("Review the current change"), QStringLiteral("sonnet"), main).isEmpty());
     main->setPrivatePane(false);
     QVERIFY(!model.enterWorkgroupWithReviewPrompt(main, name, QStringLiteral("Review the current change"), QStringLiteral("sonnet"),
                                                    QStringLiteral("stale revision")));
@@ -1067,6 +1072,13 @@ void TabModelTest::workgroupCodeReviewPromptIsShellQuoted()
     QFile systemPromptFile{WorkflowStore::workgroupReviewSystemPromptFile()};
     QVERIFY(systemPromptFile.open(QIODevice::ReadOnly));
     QCOMPARE(QString::fromUtf8(systemPromptFile.readAll()), systemPrompt);
+    const auto promptPermissions = QFileInfo(systemPromptFile).permissions();
+    QVERIFY(promptPermissions.testFlag(QFileDevice::ReadOwner));
+    QVERIFY(promptPermissions.testFlag(QFileDevice::WriteOwner));
+    QVERIFY(!promptPermissions.testFlag(QFileDevice::ReadGroup));
+    QVERIFY(!promptPermissions.testFlag(QFileDevice::WriteGroup));
+    QVERIFY(!promptPermissions.testFlag(QFileDevice::ReadOther));
+    QVERIFY(!promptPermissions.testFlag(QFileDevice::WriteOther));
     QVERIFY(!WorkflowStore::saveWorkgroupReviewSystemPrompt(QString(WorkflowStore::MaxText + 1, QLatin1Char('x'))));
     const auto systemPromptCommand = WorkflowStore::workgroupReviewCommand(
         QStringLiteral("review-tool --append-system-prompt-file \\(codeReviewSystemPromptFile) \\(codeReviewPrompt)"),
@@ -1075,6 +1087,30 @@ void TabModelTest::workgroupCodeReviewPromptIsShellQuoted()
         QStringLiteral("review-tool --append-system-prompt-file '/tmp/system'\\'' prompt.md' 'review this'"));
     QVERIFY(WorkflowStore::workgroupReviewCommand(
         QStringLiteral("review-tool \\(codeReviewSystemPromptFile) \\(codeReviewPrompt)"), QStringLiteral("review this"), {}, {}).isEmpty());
+    const auto settingsFile = WorkflowStore::workgroupReviewSettingsFile();
+    QVERIFY(!settingsFile.isEmpty());
+    const auto settingsPermissions = QFileInfo(settingsFile).permissions();
+    QVERIFY(settingsPermissions.testFlag(QFileDevice::ReadOwner));
+    QVERIFY(settingsPermissions.testFlag(QFileDevice::WriteOwner));
+    QVERIFY(!settingsPermissions.testFlag(QFileDevice::ReadGroup));
+    QVERIFY(!settingsPermissions.testFlag(QFileDevice::WriteGroup));
+    QVERIFY(!settingsPermissions.testFlag(QFileDevice::ReadOther));
+    QVERIFY(!settingsPermissions.testFlag(QFileDevice::WriteOther));
+    QFile settings{settingsFile};
+    QVERIFY(settings.open(QIODevice::ReadOnly));
+    const auto settingsJson = QJsonDocument::fromJson(settings.readAll());
+    QVERIFY(settingsJson.isObject());
+    const auto allowedCommands = settingsJson.object().value(QStringLiteral("permissions")).toObject()
+                                     .value(QStringLiteral("allow")).toArray();
+    QCOMPARE(allowedCommands.size(), 2);
+    QCOMPARE(allowedCommands.at(0).toString(), QStringLiteral("Bash(kwing --workgroup-review-add-clipping *)"));
+    QCOMPARE(allowedCommands.at(1).toString(), QStringLiteral("Bash(kwing --workgroup-review-delete-clipping *)"));
+    const auto settingsCommand = WorkflowStore::workgroupReviewCommand(
+        QStringLiteral("review-tool --settings \\(codeReviewSettingsFile) \\(codeReviewPrompt)"),
+        QStringLiteral("review this"), {}, {}, QStringLiteral("/tmp/review' settings.json"));
+    QCOMPARE(settingsCommand, QStringLiteral("review-tool --settings '/tmp/review'\\'' settings.json' 'review this'"));
+    QVERIFY(WorkflowStore::workgroupReviewCommand(
+        QStringLiteral("review-tool --settings \\(codeReviewSettingsFile) \\(codeReviewPrompt)"), QStringLiteral("review this"), {}, {}, {}).isEmpty());
     const auto previousModel = WorkflowStore::workgroupReviewModel();
     const auto restoreModel = qScopeGuard([previousModel] { (void)WorkflowStore::saveWorkgroupReviewModel(previousModel); });
     QVERIFY(WorkflowStore::saveWorkgroupReviewModel(QStringLiteral("opus")));

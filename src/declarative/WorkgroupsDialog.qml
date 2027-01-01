@@ -357,7 +357,7 @@ Controls.Dialog {
                                 placeholderText: sessionFrame.mode === "diff"
                                     ? KI18n.i18nc("@label", "Command to run after repository changes")
                                     : sessionFrame.mode === "code-review"
-                                        ? KI18n.i18nc("@label", "Command; use \\(codeReviewPrompt) for the prompt")
+                                        ? KI18n.i18nc("@label", "Available: \\(codeReviewPrompt), \\(codeReviewModelFlag), \\(codeReviewSystemPromptFile), \\(codeReviewSettingsFile)")
                                         : KI18n.i18nc("@label", "Command (leave blank for the preset shell)")
                                 onEditingFinished: sessions.setProperty(sessionFrame.index, "command", text)
                             }

@@ -46,6 +46,7 @@ constexpr qsizetype MaxText = 16384;
 [[nodiscard]] QString workgroupReviewSystemPrompt();
 [[nodiscard]] QString workgroupReviewSystemPromptFile();
 [[nodiscard]] bool saveWorkgroupReviewSystemPrompt(const QString &text);
+[[nodiscard]] QString workgroupReviewSettingsFile();
 [[nodiscard]] QString workgroupReviewModel();
 [[nodiscard]] bool saveWorkgroupReviewModel(const QString &model);
 [[nodiscard]] bool remove(Kind kind, const QString &name);
@@ -94,7 +95,7 @@ constexpr qsizetype MaxText = 16384;
 [[nodiscard]] QStringList remoteProjectCommand(const QString &destination,const QString &directory);
 [[nodiscard]] QString workgroupWaitForChangesCommand(const QString &command);
 [[nodiscard]] QString workgroupReviewCommand(const QString &command, const QString &prompt, const QString &model = {},
-                                             const QString &systemPromptFile = {});
+                                             const QString &systemPromptFile = {}, const QString &settingsFile = {});
 [[nodiscard]] QString workgroupFileCommand(const QString &command, const QString &file, const QString &baseRevision);
 [[nodiscard]] QStringList workgroupSshCommand(const QString &destination, int port, const QString &directory, const QString &command,
                                                bool waitForChanges = false);

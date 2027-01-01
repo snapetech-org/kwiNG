@@ -58,6 +58,24 @@ QString workgroupReviewSystemPromptPath()
     return directory.isEmpty() ? QString{} : QDir(directory).filePath(QStringLiteral("workgroup-review-system-prompt.md"));
 }
 
+QString workgroupReviewSettingsPath()
+{
+    const auto directory = QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation);
+    return directory.isEmpty() ? QString{} : QDir(directory).filePath(QStringLiteral("workgroup-review-settings.json"));
+}
+
+const QString &defaultWorkgroupReviewSystemPrompt()
+{
+    static const QString prompt = QStringLiteral(
+        "Review the current working tree for correctness, regressions, and missing tests. Report only actionable findings, ordered by severity. "
+        "For each finding, name the affected file and line and explain the concrete impact.\n\n"
+        "In kwiNG Workgroups, publish each finding as a Code Review Comment with the session-scoped command:\n"
+        "kwing --workgroup-review-add-clipping --clipping-type \"Code Review Comment\" --clipping-title \"<short title>\" --clipping-detail \"<path:line and explanation>\"\n"
+        "If you later retract a finding you added, use `kwing --workgroup-review-delete-clipping <clipping-id>`. "
+        "These review-scoped commands always target this session; do not add a `--target` option.");
+    return prompt;
+}
+
 std::optional<QJsonObject> serialProfile(const QString &value)
 {
     if (value.size() > 512) return std::nullopt;
@@ -1029,7 +1047,7 @@ QString workgroupWaitForChangesCommand(const QString &command)
 }
 
 QString workgroupReviewCommand(const QString &command, const QString &prompt, const QString &model,
-                               const QString &systemPromptFile)
+                               const QString &systemPromptFile, const QString &settingsFile)
 {
     if (command.trimmed().isEmpty() || command.toUtf8().size() > 1024 || !validText(command)
         || prompt.trimmed().isEmpty() || prompt.toUtf8().size() > 4096 || !validText(prompt)) return {};
@@ -1038,6 +1056,9 @@ QString workgroupReviewCommand(const QString &command, const QString &prompt, co
     const QString systemPromptToken = QStringLiteral("\\(codeReviewSystemPromptFile)");
     if (command.contains(systemPromptToken)
         && (systemPromptFile.isEmpty() || systemPromptFile.toUtf8().size() > 4096 || !validText(systemPromptFile))) return {};
+    const QString settingsToken = QStringLiteral("\\(codeReviewSettingsFile)");
+    if (command.contains(settingsToken)
+        && (settingsFile.isEmpty() || settingsFile.toUtf8().size() > 4096 || !validText(settingsFile))) return {};
     const auto quote = [](QString text) {
         text.replace(QLatin1Char('\''), QStringLiteral("'\\''"));
         return QLatin1Char('\'') + text + QLatin1Char('\'');
@@ -1050,6 +1071,7 @@ QString workgroupReviewCommand(const QString &command, const QString &prompt, co
     }
     expanded.replace(QStringLiteral("\\(codeReviewModelFlag)"), modelFlag);
     expanded.replace(systemPromptToken, systemPromptFile.isEmpty() ? QString{} : quote(systemPromptFile));
+    expanded.replace(settingsToken, settingsFile.isEmpty() ? QString{} : quote(settingsFile));
     return expanded.toUtf8().size() <= 8192 ? expanded : QString{};
 }
 
@@ -1547,7 +1569,7 @@ QString workgroupReviewSystemPromptFile()
     if (name.isEmpty()) return {};
     const QFileInfo info{name};
     if (info.isSymLink() || (info.exists() && (!info.isFile() || info.size() > MaxText))) return {};
-    if (!info.exists() && !saveWorkgroupReviewSystemPrompt({})) return {};
+    if (!info.exists() && !saveWorkgroupReviewSystemPrompt(defaultWorkgroupReviewSystemPrompt())) return {};
     const QFileInfo saved{name};
     return saved.isFile() && !saved.isSymLink() && saved.size() <= MaxText ? name : QString{};
 }
@@ -1573,6 +1595,26 @@ bool saveWorkgroupReviewSystemPrompt(const QString &text)
     file.setDirectWriteFallback(false);
     return file.open(QIODevice::WriteOnly) && file.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner)
         && file.write(bytes) == bytes.size() && file.commit();
+}
+
+QString workgroupReviewSettingsFile()
+{
+    const auto name = workgroupReviewSettingsPath();
+    if (name.isEmpty() || QFileInfo(name).isSymLink() || !QDir().mkpath(QFileInfo(name).absolutePath())) return {};
+    QJsonObject permissions;
+    permissions.insert(QStringLiteral("allow"), QJsonArray{
+        QStringLiteral("Bash(kwing --workgroup-review-add-clipping *)"),
+        QStringLiteral("Bash(kwing --workgroup-review-delete-clipping *)")});
+    QJsonObject settings;
+    settings.insert(QStringLiteral("permissions"), permissions);
+    const auto bytes = QJsonDocument(settings).toJson(QJsonDocument::Compact);
+    if (bytes.isEmpty() || bytes.size() > 4096) return {};
+    QSaveFile file{name};
+    file.setDirectWriteFallback(false);
+    if (!file.open(QIODevice::WriteOnly) || !file.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner)
+        || file.write(bytes) != bytes.size() || !file.commit()) return {};
+    const QFileInfo saved{name};
+    return saved.isFile() && !saved.isSymLink() && saved.size() == bytes.size() ? name : QString{};
 }
 
 bool saveWorkgroupReviewPrompt(const QString &name, const QString &text)

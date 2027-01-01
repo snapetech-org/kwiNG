@@ -165,12 +165,15 @@ sent to main. Entering a private pane purges that pane's live and archived
 entries.
 
 Review commands can manage the same shared list through kwiNG's automation API.
-`kwing --add-workgroup-clipping --clipping-type "Code Review Comment" --clipping-title "Finding" --clipping-detail "..."`
-adds a typed entry (type defaults to `Note`); `--delete-workgroup-clipping <id>` removes a live entry;
-`--archive-workgroup-clippings` snapshots and clears the live list. These
-commands use the current pane's `KWI_SESSION_ID` by default, or accept
-`--target <session-id>`. The versioned `Automation1.WorkgroupClippingAction`
-operation exposes the same actions through D-Bus and native activation.
+General `kwing --add-workgroup-clipping` and `--delete-workgroup-clipping`
+commands can use an explicit `--target <session-id>`. Claude Code templates can
+instead use `kwing --workgroup-review-add-clipping` and
+`--workgroup-review-delete-clipping <id>`; these always use the calling pane's
+`KWI_SESSION_ID` and reject `--target`. The generated owner-only settings JSON
+exposes only these review-pane add/delete commands through
+`\\(codeReviewSettingsFile)`. The versioned
+`Automation1.WorkgroupClippingAction` operation exposes the underlying actions
+through D-Bus and native activation.
 
 Each saved Workgroup also lets you choose and order toolbar items independently
 for the main session and every companion. The available tools are the peer
@@ -184,7 +187,7 @@ the Workgroup is already active, submitting a new request sends its previewed
 command to each configured Code Review companion. Auto-Request Review toggles
 on the main session, while Auto-Send Clippings toggles on the Code Review
 session. Changes update the saved recipe only when its active revision still
-matches. Saved Code Review system guidance is stored in an owner-only local file and is available to local command templates through the shell-quoted `\(codeReviewSystemPromptFile)` path. SSH prompt-file delivery and the provider-specific AI usage gauge remain open.
+matches. Saved Code Review system guidance is stored in an owner-only local file and is available to local command templates through the shell-quoted `\(codeReviewSystemPromptFile)` path. The default guidance asks local reviewers to publish actionable findings with `kwing --workgroup-review-add-clipping` and withdraw their own findings with `kwing --workgroup-review-delete-clipping`. The shell-quoted `\(codeReviewSettingsFile)` path provides a Claude Code JSON settings file that allows only these session-bound clipping commands. SSH prompt/settings-file delivery, settings formats for other providers, and the provider-specific AI usage gauge remain open.
 
 Entering a Workgroup starts companions in the main session's current directory.
 For an SSH main session, kwiNG reuses its reported host route and remote working
@@ -203,7 +206,7 @@ shell-quoted command before sending it to that session. The navigator does not
 run commands for private, read-only, SSH or container sessions.
 
 Saved review prompts and the last selected model live in application settings;
-unsaved prompt text is transient and is not stored with the recipe. Provider-specific Code Review settings JSON, SSH Code Review prompt-file delivery, SSH/container idle detection, the provider-specific AI usage gauge,
+unsaved prompt text is transient and is not stored with the recipe. Other provider-specific Code Review settings formats, SSH Code Review prompt/settings-file delivery, SSH/container idle detection, the provider-specific AI usage gauge,
 SSH/container Git navigation, SSH/tmux clipping delivery and auto-send remain
 open. Container main sessions and crash recovery of active
 Workgroup membership are not supported yet. SSH peers open new SSH connections

@@ -49,7 +49,7 @@ Kirigami.PromptDialog {
         targetSession = session
         workgroupName = name
         savedPrompts = sessionModel.workgroupReviewPrompts()
-        systemPromptField.text = sessionModel.workgroupReviewSystemPrompt()
+        systemPromptField.text = sessionModel.workgroupReviewSystemPrompt(session)
         modelField.text = sessionModel.workgroupReviewModel()
         promptField.clear()
         savedPrompt.currentIndex = -1
@@ -200,6 +200,11 @@ Kirigami.PromptDialog {
             Layout.fillWidth: true
             wrapMode: Text.WordWrap
             text: KI18n.i18nc("@info", "Saved locally. Local review commands can use \\(codeReviewSystemPromptFile) without extra quotes; kwiNG shell-quotes the path. Remote delivery is not available yet.")
+        }
+        Controls.Label {
+            Layout.fillWidth: true
+            wrapMode: Text.WordWrap
+            text: KI18n.i18nc("@info", "Claude Code can use \\(codeReviewSettingsFile) after --settings. Its local rules allow only this review session's clipping add and delete commands.")
         }
         WorkspaceTextArea {
             id: systemPromptField

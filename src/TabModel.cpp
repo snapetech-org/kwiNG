@@ -2759,8 +2759,10 @@ bool TabModel::removeWorkgroupReviewPrompt(const QString &name)
     return (!currentSession() || !currentSession()->privatePane()) && WorkflowStore::removeWorkgroupReviewPrompt(name);
 }
 
-QString TabModel::workgroupReviewSystemPrompt() const
+QString TabModel::workgroupReviewSystemPrompt(TerminalSession *contextSession) const
 {
+    const auto *privacyContext = contextSession ? contextSession : currentSession();
+    if ((contextSession && indexOf(contextSession) < 0) || (privacyContext && privacyContext->privatePane())) return {};
     return WorkflowStore::workgroupReviewSystemPrompt();
 }
 
@@ -2853,6 +2855,7 @@ bool TabModel::runWorkgroupFileCommand(TerminalSession *session, const QString &
 QVariantList TabModel::previewWorkgroupReviewCommands(const QString &name, const QString &prompt, const QString &model,
                                                        TerminalSession *contextSession) const
 {
+    if (contextSession && (indexOf(contextSession) < 0 || contextSession->privatePane())) return {};
     if (!WorkflowStore::validName(name) || prompt.trimmed().isEmpty()) return {};
     for (const auto &candidate : WorkflowStore::workgroupRecipes()) {
         const auto recipe = candidate.toMap();
@@ -2862,12 +2865,14 @@ QVariantList TabModel::previewWorkgroupReviewCommands(const QString &name, const
             const auto entry = rawEntry.toMap();
             if (entry.value(QStringLiteral("mode")).toString() != QLatin1String("code-review")) continue;
             const auto commandTemplate = entry.value(QStringLiteral("command")).toString();
-            if (contextSession && contextSession->hasSshInfo()
-                && commandTemplate.contains(QStringLiteral("\\(codeReviewSystemPromptFile)"))) return {};
+            const bool usesLocalPromptFile = commandTemplate.contains(QStringLiteral("\\(codeReviewSystemPromptFile)"));
+            const bool usesLocalSettingsFile = commandTemplate.contains(QStringLiteral("\\(codeReviewSettingsFile)"));
+            if (contextSession && contextSession->hasSshInfo() && (usesLocalPromptFile || usesLocalSettingsFile)) return {};
             const auto systemPromptFile = commandTemplate.contains(QStringLiteral("\\(codeReviewSystemPromptFile)"))
                 ? WorkflowStore::workgroupReviewSystemPromptFile() : QString{};
+            const auto settingsFile = usesLocalSettingsFile ? WorkflowStore::workgroupReviewSettingsFile() : QString{};
             const QString command = WorkflowStore::workgroupReviewCommand(
-                commandTemplate, prompt, model, systemPromptFile);
+                commandTemplate, prompt, model, systemPromptFile, settingsFile);
             if (command.isEmpty()) return {};
             previews.append(QVariantMap{{QStringLiteral("name"), entry.value(QStringLiteral("name"))},
                 {QStringLiteral("command"), command}, {QStringLiteral("revision"), recipe.value(QStringLiteral("revision"))}});
@@ -2999,7 +3004,9 @@ bool TabModel::enterWorkgroupWithReviewPrompt(TerminalSession *session, const QS
         const QString launchCommand = codeReview
             ? (startReviewOnIdle ? QString{} : WorkflowStore::workgroupReviewCommand(command, prompt, effectiveModel,
                 command.contains(QStringLiteral("\\(codeReviewSystemPromptFile)"))
-                    ? WorkflowStore::workgroupReviewSystemPromptFile() : QString{})) : command;
+                    ? WorkflowStore::workgroupReviewSystemPromptFile() : QString{},
+                command.contains(QStringLiteral("\\(codeReviewSettingsFile)"))
+                    ? WorkflowStore::workgroupReviewSettingsFile() : QString{})) : command;
         LaunchRequest request;
         if (session->hasSshInfo()) {
             request.command = WorkflowStore::workgroupSshCommand(remoteDestination, session->sshPort(), remoteDirectory,
@@ -3098,7 +3105,10 @@ void TabModel::requestAutomaticWorkgroupReview(TerminalSession *mainSession)
         prompt = i18nc("@info", "Review the current working tree for correctness, regressions, and missing tests.");
     const auto systemPromptFile = it->reviewCommand.contains(QStringLiteral("\\(codeReviewSystemPromptFile)"))
         ? WorkflowStore::workgroupReviewSystemPromptFile() : QString{};
-    const QString command = WorkflowStore::workgroupReviewCommand(it->reviewCommand, prompt, it->reviewModel, systemPromptFile);
+    const auto settingsFile = it->reviewCommand.contains(QStringLiteral("\\(codeReviewSettingsFile)"))
+        ? WorkflowStore::workgroupReviewSettingsFile() : QString{};
+    const QString command = WorkflowStore::workgroupReviewCommand(it->reviewCommand, prompt, it->reviewModel,
+                                                                   systemPromptFile, settingsFile);
     if (command.isEmpty()) return;
 
     it->reviewRequestPending = true;

@@ -122,7 +122,7 @@ public:
     [[nodiscard]] Q_INVOKABLE QVariantList workgroupReviewPrompts() const;
     Q_INVOKABLE bool saveWorkgroupReviewPrompt(const QString &name, const QString &text);
     Q_INVOKABLE bool removeWorkgroupReviewPrompt(const QString &name);
-    [[nodiscard]] Q_INVOKABLE QString workgroupReviewSystemPrompt() const;
+    [[nodiscard]] Q_INVOKABLE QString workgroupReviewSystemPrompt(Kwi::TerminalSession *contextSession = nullptr) const;
     Q_INVOKABLE bool saveWorkgroupReviewSystemPrompt(const QString &text, Kwi::TerminalSession *contextSession = nullptr);
     [[nodiscard]] Q_INVOKABLE QString workgroupReviewModel() const;
     [[nodiscard]] Q_INVOKABLE QVariantList previewWorkgroupReviewCommands(const QString &name, const QString &prompt,

@@ -170,6 +170,19 @@ type, title and body are capped at 128 bytes, 256 bytes and 8 KiB respectively.
 Private-source entries are purged, and making the main pane private clears the
 shared history.
 
+Code Review commands can use the session-bound variants:
+
+```sh
+kwing --workgroup-review-add-clipping --clipping-type "Code Review Comment" \
+  --clipping-title "Finding" --clipping-detail "path:line and impact"
+kwing --workgroup-review-delete-clipping "$CLIPPING_ID"
+```
+
+These variants always use the caller's `KWI_SESSION_ID` and reject
+`--target`. The generated local Claude Code settings file grants only these
+review-pane add/delete commands. Workgroup command templates can pass its path
+through `\(codeReviewSettingsFile)`; kwiNG quotes the path for the shell.
+
 The session bus is for applications in the same desktop session. The returned
 fields describe pane positions, selection, and IDs.
 Programs that run inside a pane can use the terminal's existing OSC support for

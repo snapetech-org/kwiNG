@@ -124,14 +124,21 @@ namespace
     const bool addClipping{parser.isSet(QStringLiteral("add-workgroup-clipping"))};
     const bool deleteClipping{parser.isSet(QStringLiteral("delete-workgroup-clipping"))};
     const bool archiveClippings{parser.isSet(QStringLiteral("archive-workgroup-clippings"))};
-    const int clippingActions = static_cast<int>(addClipping) + static_cast<int>(deleteClipping) + static_cast<int>(archiveClippings);
+    const bool reviewAddClipping{parser.isSet(QStringLiteral("workgroup-review-add-clipping"))};
+    const bool reviewDeleteClipping{parser.isSet(QStringLiteral("workgroup-review-delete-clipping"))};
+    const int clippingActions = static_cast<int>(addClipping) + static_cast<int>(deleteClipping) + static_cast<int>(archiveClippings)
+        + static_cast<int>(reviewAddClipping) + static_cast<int>(reviewDeleteClipping);
     if (clippingActions > 1) return i18n("Choose only one Workgroup Clippings action.");
+    if ((reviewAddClipping || reviewDeleteClipping) && parser.isSet(QStringLiteral("target")))
+        return i18n("Review-only Workgroup Clippings actions always use the current session.");
     if (clippingActions > 0) {
         bool invalidPayload{false};
-        if (addClipping) {
+        if (addClipping || reviewAddClipping) {
             invalidPayload = parser.value(QStringLiteral("clipping-detail")).trimmed().isEmpty();
-        } else if (deleteClipping) {
-            invalidPayload = parser.value(QStringLiteral("delete-workgroup-clipping")).trimmed().isEmpty()
+        } else if (deleteClipping || reviewDeleteClipping) {
+            const auto clippingId = reviewDeleteClipping ? parser.value(QStringLiteral("workgroup-review-delete-clipping"))
+                                                         : parser.value(QStringLiteral("delete-workgroup-clipping"));
+            invalidPayload = clippingId.trimmed().isEmpty()
                 || parser.isSet(QStringLiteral("clipping-type")) || parser.isSet(QStringLiteral("clipping-title"))
                 || parser.isSet(QStringLiteral("clipping-detail"));
         } else {
@@ -149,7 +156,7 @@ namespace
         }
     } else if (parser.isSet(QStringLiteral("clipping-type")) || parser.isSet(QStringLiteral("clipping-title"))
                || parser.isSet(QStringLiteral("clipping-detail"))) {
-        return i18n("--clipping-type, --clipping-title and --clipping-detail require --add-workgroup-clipping.");
+        return i18n("--clipping-type, --clipping-title and --clipping-detail require a Workgroup Clippings add action.");
     }
 
     const bool listSessions{parser.isSet(QStringLiteral("list-sessions"))};
@@ -346,8 +353,10 @@ private:
 int runAutomationQuery(const QCommandLineParser &parser)
 {
     QString clippingOperation;
-    if (parser.isSet(QStringLiteral("add-workgroup-clipping"))) clippingOperation = QStringLiteral("addClipping");
+    if (parser.isSet(QStringLiteral("add-workgroup-clipping")) || parser.isSet(QStringLiteral("workgroup-review-add-clipping")))
+        clippingOperation = QStringLiteral("addClipping");
     else if (parser.isSet(QStringLiteral("delete-workgroup-clipping"))) clippingOperation = QStringLiteral("deleteClipping");
+    else if (parser.isSet(QStringLiteral("workgroup-review-delete-clipping"))) clippingOperation = QStringLiteral("deleteClipping");
     else if (parser.isSet(QStringLiteral("archive-workgroup-clippings"))) clippingOperation = QStringLiteral("archiveClippings");
     const auto sessionId = parser.value(QStringLiteral("target")).isEmpty()
         ? qEnvironmentVariable("KWI_SESSION_ID") : parser.value(QStringLiteral("target"));
@@ -355,7 +364,8 @@ int runAutomationQuery(const QCommandLineParser &parser)
         ? QStringLiteral("Note") : parser.value(QStringLiteral("clipping-type"));
     const auto title = parser.value(QStringLiteral("clipping-title"));
     const auto detail = parser.value(QStringLiteral("clipping-detail"));
-    const auto clippingId = parser.value(QStringLiteral("delete-workgroup-clipping"));
+    const auto clippingId = parser.isSet(QStringLiteral("workgroup-review-delete-clipping"))
+        ? parser.value(QStringLiteral("workgroup-review-delete-clipping")) : parser.value(QStringLiteral("delete-workgroup-clipping"));
 #if defined(Q_OS_WIN) || defined(Q_OS_MACOS)
     Kwi::NativeActivation client;
     if (parser.isSet(QStringLiteral("watch-sessions"))) {
@@ -575,6 +585,11 @@ void setupCommandLineParser(KAboutData &about, QCommandLineParser &parser)
     parser.addOption({QStringLiteral("add-workgroup-clipping"), i18n("Add a clipping to the active Workgroup for the target pane.")});
     parser.addOption({QStringLiteral("delete-workgroup-clipping"),
                       i18n("Delete a live Workgroup clipping by ID."), i18nc("@info:shell command-line argument", "id")});
+    parser.addOption({QStringLiteral("workgroup-review-add-clipping"),
+                      i18n("Add a clipping from a Code Review session without allowing a different target pane.")});
+    parser.addOption({QStringLiteral("workgroup-review-delete-clipping"),
+                      i18n("Delete a clipping from a Code Review session without allowing a different target pane."),
+                      i18nc("@info:shell command-line argument", "id")});
     parser.addOption({QStringLiteral("archive-workgroup-clippings"), i18n("Archive and clear the live Workgroup clipping list.")});
     parser.addOption({QStringLiteral("clipping-type"), i18n("Set the clipping type for --add-workgroup-clipping (defaults to Note)."), QStringLiteral("type")});
     parser.addOption({QStringLiteral("clipping-title"), i18n("Set the title for --add-workgroup-clipping."), QStringLiteral("title")});
@@ -685,6 +700,7 @@ int main(int argc, char **argv)
 
     if (parser.isSet(QStringLiteral("list-sessions")) || parser.isSet(QStringLiteral("focus-session")) || parser.isSet(QStringLiteral("watch-sessions"))
         || parser.isSet(QStringLiteral("add-workgroup-clipping")) || parser.isSet(QStringLiteral("delete-workgroup-clipping"))
+        || parser.isSet(QStringLiteral("workgroup-review-add-clipping")) || parser.isSet(QStringLiteral("workgroup-review-delete-clipping"))
         || parser.isSet(QStringLiteral("archive-workgroup-clippings"))) {
         return runAutomationQuery(parser);
     }

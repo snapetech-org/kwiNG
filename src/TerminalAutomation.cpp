@@ -72,6 +72,8 @@ QVariantMap TerminalAutomation::GetCapabilities() const
                      {QStringLiteral("focusSession"), QStringLiteral("kwing --focus-session <session-id>")},
                      {QStringLiteral("addWorkgroupClipping"), QStringLiteral("kwing --add-workgroup-clipping --clipping-detail <text> [--clipping-type <type>] [--clipping-title <title>] [--target <session-id>]")},
                      {QStringLiteral("deleteWorkgroupClipping"), QStringLiteral("kwing --delete-workgroup-clipping <clipping-id> [--target <session-id>]")},
+                     {QStringLiteral("reviewAddWorkgroupClipping"), QStringLiteral("kwing --workgroup-review-add-clipping --clipping-detail <text> [--clipping-type <type>] [--clipping-title <title>]")},
+                     {QStringLiteral("reviewDeleteWorkgroupClipping"), QStringLiteral("kwing --workgroup-review-delete-clipping <clipping-id>")},
                      {QStringLiteral("archiveWorkgroupClippings"), QStringLiteral("kwing --archive-workgroup-clippings [--target <session-id>]")}}},
         {QStringLiteral("events"),
          QVariantMap{{QStringLiteral("subscriptions"), true},
