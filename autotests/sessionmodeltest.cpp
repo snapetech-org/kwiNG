@@ -3970,6 +3970,7 @@ void TabModelTest::liveInputBroadcast()
         return recipient.toMap().value(QStringLiteral("eligible")).toBool();
     }));
     QVERIFY(model.pauseInputBroadcast());
+    QVERIFY(model.inputBroadcastStatus().contains(QStringLiteral("other 2 panes do not")));
     const QByteArray pausedCommand = QByteArrayLiteral("printf 'KWI_LIVE_BROADCAST_PAUSED_OK\\n'\r");
     QVERIFY(source->sendInteractiveInput(pausedCommand, true));
     QTRY_VERIFY(source->historyText().contains(QStringLiteral("KWI_LIVE_BROADCAST_PAUSED_OK")));
