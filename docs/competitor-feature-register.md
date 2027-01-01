@@ -438,6 +438,19 @@ paste path, which never sends Enter. Kitty's custom Python match/action
 processing and configurable hint alphabet remain open. [kitty Hints](https://sw.kovidgoyal.net/kitty/kittens/hints/)
 documents the modes, separator rules and index-based selection.
 
+### Implementation slice: Quick Select target-type filters
+
+kitty hints can be launched in modes for URLs, paths, file locations, IPs,
+hashes, words, regexes and terminal hyperlinks. kwiNG now offers a target-type
+filter in the Quick Select dialog for URLs and hyperlinks, paths, file-and-line
+locations, IP addresses, numbers, hashes, words and custom patterns. The
+selection label and existing copy, open and reviewed insert actions stay tied
+to the filtered visible candidate set. Text search and keyboard-hint matching
+work inside the chosen type; Enter and uppercase-hint handling cannot select a
+candidate hidden by that filter. Headless coverage checks the supported kinds
+and the filter predicate. [kitty Hints](https://sw.kovidgoyal.net/kitty/kittens/hints/)
+documents the typed matching modes.
+
 ### Implementation slice: Quick Select numbers
 
 WezTerm lists numbers among its built-in Quick Select targets. kwiNG now

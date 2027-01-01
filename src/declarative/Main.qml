@@ -80,6 +80,17 @@ Kirigami.AbstractApplicationWindow {
         { label: KI18n.i18nc("@item:inlistbox", "Automatic by target type"), value: "auto" },
         { label: KI18n.i18nc("@item:inlistbox", "Use one target…"), value: "index" },
     ]
+    readonly property var quickSelectKindOptions: [
+        { label: KI18n.i18nc("@item:inlistbox", "All target types"), value: "all" },
+        { label: KI18n.i18nc("@item:inlistbox", "URLs and hyperlinks"), value: "url" },
+        { label: KI18n.i18nc("@item:inlistbox", "Paths"), value: "path" },
+        { label: KI18n.i18nc("@item:inlistbox", "File and line"), value: "path-line" },
+        { label: KI18n.i18nc("@item:inlistbox", "IP addresses"), value: "ip" },
+        { label: KI18n.i18nc("@item:inlistbox", "Numbers"), value: "number" },
+        { label: KI18n.i18nc("@item:inlistbox", "Hashes"), value: "hash" },
+        { label: KI18n.i18nc("@item:inlistbox", "Words"), value: "word" },
+        { label: KI18n.i18nc("@item:inlistbox", "Custom patterns"), value: "custom" },
+    ]
     readonly property var quickSelectTrailingSpaceOptions: [
         { label: KI18n.i18nc("@item:inlistbox", "Automatic for multiple targets"), value: "auto" },
         { label: KI18n.i18nc("@item:inlistbox", "Always add a trailing space"), value: "always" },
@@ -383,8 +394,13 @@ Kirigami.AbstractApplicationWindow {
         dialog.selectedJoiner = "newline";
         dialog.selectedTrailingSpace = "auto";
         dialog.selectedIndex = 1;
+        dialog.selectedKind = "all";
         dialog.entries = entries;
         dialog.open();
+    }
+
+    function quickSelectKindMatches(entry: var, kind: string): bool {
+        return kind === "all" || entry.kind === kind;
     }
 
     function quickSelectBatchText(entries: var, joiner: string, selectedIndex: int): string {
@@ -823,7 +839,7 @@ Kirigami.AbstractApplicationWindow {
             [root.windowActions?.draftAction, KI18n.i18nc("@info", "Review text before paste or copy. Use {{name}} for a quoted POSIX argument, :int for digits, :secret for a masked field and :raw for explicit raw syntax. For common errors, review a redacted non-private output preview and request an offline diagnostic draft. Use Edit macros to create command, delay, draft, note and clipboard steps. Run macros opens a local execution checkpoint; reviewed command steps run in new terminal tabs and stop at failures or manual review. Use explicit prerequisites to block dependent steps when a prerequisite is skipped. Author optional compensation commands; review and run rollback separately. Find named runbooks in the action palette. Recover uncertain steps only after inspecting their effects. The shell may echo pasted values or store them in history."), "workspace-tools.md#runbooks-and-shortcut-conflicts"],
             [root.windowActions?.commandTimelineAction, KI18n.i18nc("@info", "Use OSC 133 or OSC 633 shell marks from Bash, Zsh, Fish, PowerShell, Nushell, Elvish, tcsh or Xonsh. Move between marked commands, select the latest marked command output, search the timeline, and opt in separately to bounded shell-reported command text or output. Optionally keep up to 200 captured commands with local directories from OSC 7 or Windows Terminal/ConEmu OSC 9;9 reports, remote OSC 7/9;9 or Report Directory URLs when a host is available, and active or regex-reported nested SSH user/host context in the local settings file across restarts. Scope saved commands by local directory, remote directory or SSH identity; remote URLs are inert context. Copy a command or insert it as an unsubmitted draft; preview or copy captured output as text. Track duration and reported exit status, and arm one-shot failure or command-completion alerts. Shell marks are not verified process results."), "workspace-tools.md#output-local-files-and-portability"],
             [root.windowActions?.attentionHistoryAction, KI18n.i18nc("@info", "Review recent terminal bells, activity, silence, output watch matches, process exits, and shell command completion or failure. The per-window history stores event kind and time only, never terminal output, command text or notification bodies. Show an open pane or dismiss individual events."), "workspace-tools.md#attention-history"],
-            [root.windowActions?.quickSelectAction, KI18n.i18nc("@info", "Find visible web addresses and terminal hyperlinks, paths, file-and-line locations, IPv4 addresses, standalone numbers, hexadecimal IDs or configured regular-expression matches. Select up to 64 targets, join them with line breaks, spaces, comma-space, no separator, JSON or an automatic separator based on target type, or choose one target by its 1-based screen-order position. Choose whether the result gets a trailing space. Copy or insert through the normal paste policy. A full uppercase hint copies and inserts its target through that policy. Open a URL explicitly, or review a local file and editor before jumping to its line. SSH and container paths are not opened as local files."), "workspace-tools.md#output-local-files-and-portability"],
+            [root.windowActions?.quickSelectAction, KI18n.i18nc("@info", "Find visible web addresses and terminal hyperlinks, paths, file-and-line locations, IPv4 addresses, standalone numbers, hexadecimal IDs or configured regular-expression matches. Filter candidates by target type or text. Select up to 64 targets, join them with line breaks, spaces, comma-space, no separator, JSON or an automatic separator based on target type, or choose one target by its 1-based screen-order position. Choose whether the result gets a trailing space. Copy or insert through the normal paste policy. A full uppercase hint copies and inserts its target through that policy. Open a URL explicitly, or review a local file and editor before jumping to its line. SSH and container paths are not opened as local files."), "workspace-tools.md#output-local-files-and-portability"],
             [root.windowActions?.quickSelectWordsAction, KI18n.i18nc("@info", "Choose visible words or configured regular-expression matches. Filter the list or use keyboard labels; select up to 64 targets for an ordered copy or guarded batch insert, or use one screen-order index from that selection. Hint labels use the configurable alphabet from Appearance settings. Typing a full uppercase hint copies and inserts its exact target through the normal paste policy; partial filters never insert. A batch never sends Enter."), "workspace-tools.md#output-local-files-and-portability"],
             [root.windowActions?.pasteHistoryAction, KI18n.i18nc("@info", "Opt in to remembering explicit copies and accepted pastes from this window. Keep up to 20 bounded entries in memory or optionally on this device across restarts. Persistence is disabled by default and turning it off erases the saved list; private panes clear history."), "workspace-tools.md#output-local-files-and-portability"],
             [root.windowActions?.saveOutputAction, KI18n.i18nc("@info", "Save complete retained text or choose structured JSON Lines with an export-time timestamp and ordered text chunks. Select text and use Save Selected Text As to export only that reviewed selection. Times are export times, not historical command times. Use Print Selected Text for a native print review of the non-private selection."), "workspace-tools.md#output-local-files-and-portability"],
@@ -4391,6 +4407,7 @@ Kirigami.AbstractApplicationWindow {
         property var targetSession: null
         property string selectedJoiner: "newline"
         property string selectedTrailingSpace: "auto"
+        property string selectedKind: "all"
         property int selectedIndex: 1
 
         function targetKey(entry): string {
@@ -4424,127 +4441,144 @@ Kirigami.AbstractApplicationWindow {
         parent: Controls.Overlay.overlay
         height: Math.min(Kirigami.Units.gridUnit * 20, parent.height - topMargin - bottomMargin)
         model: {
+            const candidates = entries.filter(entry => root.quickSelectKindMatches(entry, selectedKind));
             const query = text.toLocaleLowerCase();
-            if (query.length === 0) return entries;
-            const hintMatches = entries.filter(entry => entry.hint.toLocaleLowerCase().startsWith(query));
-            return hintMatches.length > 0 ? hintMatches : entries.filter(entry => entry.text.toLocaleLowerCase().includes(query));
+            if (query.length === 0) return candidates;
+            const hintMatches = candidates.filter(entry => entry.hint.toLocaleLowerCase().startsWith(query));
+            return hintMatches.length > 0 ? hintMatches : candidates.filter(entry => entry.text.toLocaleLowerCase().includes(query));
         }
         searchFieldPlaceholderText: KI18n.i18nc("@info:placeholder", "Type a hint to copy, uppercase it to insert, or filter visible text…")
-        emptyText: entries.length === 0 ? KI18n.i18nc("@info", "No quick-select targets are visible.") : KI18n.i18nc("@info", "No matching targets.")
+        emptyText: entries.length === 0 ? KI18n.i18nc("@info", "No quick-select targets are visible.")
+            : selectedKind === "all" ? KI18n.i18nc("@info", "No matching targets.") : KI18n.i18nc("@info", "No targets of this type match.")
 
         delegate: QuickSelectDelegate {
             ownerDialog: quickSelectDialog
         }
 
-        footer: Controls.DialogButtonBox {
+        footer: ColumnLayout {
             Controls.ComboBox {
-                objectName: "quickSelectBatchJoiner"
-                Controls.DialogButtonBox.buttonRole: Controls.DialogButtonBox.ActionRole
-                visible: quickSelectDialog.selectedEntries.length > 1
-                model: root.quickSelectJoinerOptions
+                objectName: "quickSelectTargetKind"
+                Layout.fillWidth: true
+                model: root.quickSelectKindOptions
                 textRole: "label"
                 valueRole: "value"
-                currentIndex: model.findIndex(option => option.value === quickSelectDialog.selectedJoiner)
-                Accessible.name: KI18n.i18nc("@label", "Join selected targets with")
-
-                onActivated: quickSelectDialog.selectedJoiner = currentValue
+                currentIndex: model.findIndex(option => option.value === quickSelectDialog.selectedKind)
+                Accessible.name: KI18n.i18nc("@label", "Filter Quick Select targets by type")
+                onActivated: quickSelectDialog.selectedKind = currentValue
             }
 
-            Controls.ComboBox {
-                objectName: "quickSelectBatchTrailingSpace"
-                Controls.DialogButtonBox.buttonRole: Controls.DialogButtonBox.ActionRole
-                visible: quickSelectDialog.selectedEntries.length > 0
-                model: root.quickSelectTrailingSpaceOptions
-                textRole: "label"
-                valueRole: "value"
-                currentIndex: model.findIndex(option => option.value === quickSelectDialog.selectedTrailingSpace)
-                Accessible.name: KI18n.i18nc("@label", "Trailing space after selected targets")
+            Controls.DialogButtonBox {
+                Layout.fillWidth: true
+                Controls.ComboBox {
+                    objectName: "quickSelectBatchJoiner"
+                    Controls.DialogButtonBox.buttonRole: Controls.DialogButtonBox.ActionRole
+                    visible: quickSelectDialog.selectedEntries.length > 1
+                    model: root.quickSelectJoinerOptions
+                    textRole: "label"
+                    valueRole: "value"
+                    currentIndex: model.findIndex(option => option.value === quickSelectDialog.selectedJoiner)
+                    Accessible.name: KI18n.i18nc("@label", "Join selected targets with")
 
-                onActivated: quickSelectDialog.selectedTrailingSpace = currentValue
-            }
+                    onActivated: quickSelectDialog.selectedJoiner = currentValue
+                }
 
-            Controls.SpinBox {
-                objectName: "quickSelectBatchIndex"
-                Controls.DialogButtonBox.buttonRole: Controls.DialogButtonBox.ActionRole
-                visible: quickSelectDialog.selectedEntries.length > 1 && quickSelectDialog.selectedJoiner === "index"
-                from: 1
-                to: Math.max(1, quickSelectDialog.selectedEntries.length)
-                value: Math.min(quickSelectDialog.selectedIndex, to)
-                Accessible.name: KI18n.i18nc("@label", "Target number in screen order")
-                Accessible.description: KI18n.i18nc("@info:accessibility", "Choose a 1-based position from the selected targets in screen order.")
-                onValueModified: quickSelectDialog.selectedIndex = value
-            }
+                Controls.ComboBox {
+                    objectName: "quickSelectBatchTrailingSpace"
+                    Controls.DialogButtonBox.buttonRole: Controls.DialogButtonBox.ActionRole
+                    visible: quickSelectDialog.selectedEntries.length > 0
+                    model: root.quickSelectTrailingSpaceOptions
+                    textRole: "label"
+                    valueRole: "value"
+                    currentIndex: model.findIndex(option => option.value === quickSelectDialog.selectedTrailingSpace)
+                    Accessible.name: KI18n.i18nc("@label", "Trailing space after selected targets")
 
-            MenuButton {
-                objectName: "quickSelectBatchMenuButton"
-                Controls.DialogButtonBox.buttonRole: Controls.DialogButtonBox.ActionRole
-                visible: quickSelectDialog.selectedEntries.length > 0
-                enabled: visible && quickSelectDialog.targetSession === root.currentSession
-                text: KI18n.i18nc("@action:button", "Selected (%1)", quickSelectDialog.selectedEntries.length)
-                icon.name: "edit-select-all"
-                Accessible.name: KI18n.i18nc("@action:button", "Actions for %1 selected targets", quickSelectDialog.selectedEntries.length)
+                    onActivated: quickSelectDialog.selectedTrailingSpace = currentValue
+                }
 
-                menu: Controls.Menu {
-                    Controls.MenuItem {
-                        objectName: "copyQuickSelectTargetsButton"
-                        text: KI18n.i18nc("@action:menu", "Copy Selected")
-                        icon.name: "edit-copy"
-                        onTriggered: root.copyQuickSelectBatch(quickSelectDialog)
-                    }
+                Controls.SpinBox {
+                    objectName: "quickSelectBatchIndex"
+                    Controls.DialogButtonBox.buttonRole: Controls.DialogButtonBox.ActionRole
+                    visible: quickSelectDialog.selectedEntries.length > 1 && quickSelectDialog.selectedJoiner === "index"
+                    from: 1
+                    to: Math.max(1, quickSelectDialog.selectedEntries.length)
+                    value: Math.min(quickSelectDialog.selectedIndex, to)
+                    Accessible.name: KI18n.i18nc("@label", "Target number in screen order")
+                    Accessible.description: KI18n.i18nc("@info:accessibility", "Choose a 1-based position from the selected targets in screen order.")
+                    onValueModified: quickSelectDialog.selectedIndex = value
+                }
 
-                    Controls.MenuItem {
-                        objectName: "insertQuickSelectTargetsButton"
-                        text: KI18n.i18nc("@action:menu", "Insert Selected")
-                        icon.name: "go-next"
-                        enabled: !quickSelectDialog.targetSession?.readOnly
-                        Accessible.description: KI18n.i18nc("@info:accessibility", "Targets are joined in terminal order and use the normal paste policy.")
-                        onTriggered: root.insertQuickSelectBatch(quickSelectDialog)
+                MenuButton {
+                    objectName: "quickSelectBatchMenuButton"
+                    Controls.DialogButtonBox.buttonRole: Controls.DialogButtonBox.ActionRole
+                    visible: quickSelectDialog.selectedEntries.length > 0
+                    enabled: visible && quickSelectDialog.targetSession === root.currentSession
+                    text: KI18n.i18nc("@action:button", "Selected (%1)", quickSelectDialog.selectedEntries.length)
+                    icon.name: "edit-select-all"
+                    Accessible.name: KI18n.i18nc("@action:button", "Actions for %1 selected targets", quickSelectDialog.selectedEntries.length)
+
+                    menu: Controls.Menu {
+                        Controls.MenuItem {
+                            objectName: "copyQuickSelectTargetsButton"
+                            text: KI18n.i18nc("@action:menu", "Copy Selected")
+                            icon.name: "edit-copy"
+                            onTriggered: root.copyQuickSelectBatch(quickSelectDialog)
+                        }
+
+                        Controls.MenuItem {
+                            objectName: "insertQuickSelectTargetsButton"
+                            text: KI18n.i18nc("@action:menu", "Insert Selected")
+                            icon.name: "go-next"
+                            enabled: !quickSelectDialog.targetSession?.readOnly
+                            Accessible.description: KI18n.i18nc("@info:accessibility", "Targets are joined in terminal order and use the normal paste policy.")
+                            onTriggered: root.insertQuickSelectBatch(quickSelectDialog)
+                        }
                     }
                 }
-            }
 
-            Controls.Button {
-                objectName: "openQuickSelectLinkButton"
-                Controls.DialogButtonBox.buttonRole: Controls.DialogButtonBox.ActionRole
-                visible: quickSelectDialog.currentItem !== null && (quickSelectDialog.currentItem as QuickSelectDelegate).modelData.kind === "url"
-                enabled: visible && quickSelectDialog.targetSession === root.currentSession
-                text: KI18n.i18nc("@action:button", "Open Link")
-                icon.name: "internet-services"
+                Controls.Button {
+                    objectName: "openQuickSelectLinkButton"
+                    Controls.DialogButtonBox.buttonRole: Controls.DialogButtonBox.ActionRole
+                    visible: quickSelectDialog.currentItem !== null && (quickSelectDialog.currentItem as QuickSelectDelegate).modelData.kind === "url"
+                    enabled: visible && quickSelectDialog.targetSession === root.currentSession
+                    text: KI18n.i18nc("@action:button", "Open Link")
+                    icon.name: "internet-services"
 
-                onClicked: root.openQuickSelectHint((quickSelectDialog.currentItem as QuickSelectDelegate).modelData)
-            }
+                    onClicked: root.openQuickSelectHint((quickSelectDialog.currentItem as QuickSelectDelegate).modelData)
+                }
 
-            Controls.Button {
-                objectName: "openQuickSelectFileButton"
-                Controls.DialogButtonBox.buttonRole: Controls.DialogButtonBox.ActionRole
-                visible: quickSelectDialog.currentItem !== null && ["path", "path-line"].includes((quickSelectDialog.currentItem as QuickSelectDelegate).modelData.kind)
-                enabled: visible && quickSelectDialog.targetSession === root.currentSession
-                text: KI18n.i18nc("@action:button", "Open in Editor…")
-                icon.name: "document-open"
+                Controls.Button {
+                    objectName: "openQuickSelectFileButton"
+                    Controls.DialogButtonBox.buttonRole: Controls.DialogButtonBox.ActionRole
+                    visible: quickSelectDialog.currentItem !== null && ["path", "path-line"].includes((quickSelectDialog.currentItem as QuickSelectDelegate).modelData.kind)
+                    enabled: visible && quickSelectDialog.targetSession === root.currentSession
+                    text: KI18n.i18nc("@action:button", "Open in Editor…")
+                    icon.name: "document-open"
 
-                onClicked: root.reviewQuickSelectFile((quickSelectDialog.currentItem as QuickSelectDelegate).modelData)
-            }
+                    onClicked: root.reviewQuickSelectFile((quickSelectDialog.currentItem as QuickSelectDelegate).modelData)
+                }
 
-            Controls.Button {
-                objectName: "insertQuickSelectTargetButton"
-                Controls.DialogButtonBox.buttonRole: Controls.DialogButtonBox.ActionRole
-                enabled: quickSelectDialog.currentItem !== null && quickSelectDialog.targetSession === root.currentSession && !quickSelectDialog.targetSession?.readOnly
-                text: KI18n.i18nc("@action:button", "Insert into Terminal")
-                icon.name: "go-next"
+                Controls.Button {
+                    objectName: "insertQuickSelectTargetButton"
+                    Controls.DialogButtonBox.buttonRole: Controls.DialogButtonBox.ActionRole
+                    enabled: quickSelectDialog.currentItem !== null && quickSelectDialog.targetSession === root.currentSession && !quickSelectDialog.targetSession?.readOnly
+                    text: KI18n.i18nc("@action:button", "Insert into Terminal")
+                    icon.name: "go-next"
 
-                onClicked: root.insertQuickSelectHint((quickSelectDialog.currentItem as QuickSelectDelegate).modelData)
+                    onClicked: root.insertQuickSelectHint((quickSelectDialog.currentItem as QuickSelectDelegate).modelData)
+                }
             }
         }
 
         onAccepted: {
-            const exactHintIndex = entries.findIndex(entry => entry.hint === text);
+            const candidates = entries.filter(entry => root.quickSelectKindMatches(entry, selectedKind));
+            const exactHintIndex = candidates.findIndex(entry => entry.hint === text);
             if (exactHintIndex >= 0) {
-                root.chooseQuickSelectHint(entries[exactHintIndex]);
+                root.chooseQuickSelectHint(candidates[exactHintIndex]);
                 return;
             }
-            const uppercaseIndex = root.quickSelectUppercaseTargetIndex(entries, text);
+            const uppercaseIndex = root.quickSelectUppercaseTargetIndex(candidates, text);
             if (uppercaseIndex >= 0) {
-                root.chooseQuickSelectHint(entries[uppercaseIndex], true);
+                root.chooseQuickSelectHint(candidates[uppercaseIndex], true);
                 return;
             }
             if (currentItem)
@@ -4555,6 +4589,7 @@ Kirigami.AbstractApplicationWindow {
             entries = [];
             selectedEntries = [];
             selectedJoiner = "newline";
+            selectedKind = "all";
             targetSession = null;
             text = "";
             root.focusTerminal();

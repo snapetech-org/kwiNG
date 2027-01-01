@@ -229,6 +229,7 @@ private Q_SLOTS:
     void quickSelectBatchJoiners();
     void quickSelectHintLabels();
     void quickSelectUppercaseHints();
+    void quickSelectTargetKindFilters();
     void workspaceSetRoundTrip();
     void workspaceSetPortableTemplate();
     void workspacePlanMultiplexerReattach();
@@ -1831,6 +1832,32 @@ void WindowManagerTest::quickSelectUppercaseHints()
         QVariantMap{{QStringLiteral("hint"), QStringLiteral("A")}}
     };
     QCOMPARE(targetIndex(caseAmbiguousEntries, QStringLiteral("A")), -1);
+}
+
+void WindowManagerTest::quickSelectTargetKindFilters()
+{
+    Windows fixture;
+    auto *window = fixture.open();
+    QVERIFY(window);
+    const auto options = window->property("quickSelectKindOptions").toList();
+    QStringList kinds;
+    for (const auto &option : options)
+        kinds.append(option.toMap().value(QStringLiteral("value")).toString());
+    QCOMPARE(kinds, (QStringList{QStringLiteral("all"), QStringLiteral("url"), QStringLiteral("path"), QStringLiteral("path-line"),
+                                QStringLiteral("ip"), QStringLiteral("number"), QStringLiteral("hash"), QStringLiteral("word"), QStringLiteral("custom")}));
+
+    const QVariantMap urlEntry{{QStringLiteral("kind"), QStringLiteral("url")}};
+    const QVariantMap numberEntry{{QStringLiteral("kind"), QStringLiteral("number")}};
+    const auto matchesKind = [window](const QVariantMap &entry, const QString &kind) {
+        bool result = false;
+        const bool invoked = QMetaObject::invokeMethod(window, "quickSelectKindMatches", Q_RETURN_ARG(bool, result),
+                                                       Q_ARG(QVariant, QVariant::fromValue(entry)), Q_ARG(QString, kind));
+        return invoked && result;
+    };
+    QVERIFY(matchesKind(urlEntry, QStringLiteral("all")));
+    QVERIFY(matchesKind(urlEntry, QStringLiteral("url")));
+    QVERIFY(matchesKind(numberEntry, QStringLiteral("number")));
+    QVERIFY(!matchesKind(numberEntry, QStringLiteral("url")));
 }
 
 void WindowManagerTest::workspaceSetRoundTrip()
