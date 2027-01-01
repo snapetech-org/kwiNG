@@ -14,6 +14,7 @@
 #include "TerminalTab.h"
 #include "WorkflowStore.h"
 #include "TerminalView.h"
+#include "ui/QuickTerminalShortcutPortal.h"
 #include "settings/PresetEditor.h"
 #include "settings/TerminalPaletteModel.h"
 #include "settings/TerminalPresets.h"
@@ -549,11 +550,11 @@ WindowManager::WindowManager(TerminalSettings *settings, TerminalPresets *preset
     }
     KLocalization::setupLocalizedContext(m_engine.get());
     connect(presets, &TerminalPresets::changed, this, &WindowManager::updatePresetActions);
-#ifdef KWI_HAVE_GLOBAL_ACCEL
     const auto desktops = qEnvironmentVariable("XDG_CURRENT_DESKTOP").toLower().split(QLatin1Char(':'));
     const auto kdeFullSession = qEnvironmentVariable("KDE_FULL_SESSION").toLower();
     const bool isKdeSession = desktops.contains(QStringLiteral("kde")) || desktops.contains(QStringLiteral("plasma"))
         || kdeFullSession == QStringLiteral("true") || kdeFullSession == QStringLiteral("1");
+#ifdef KWI_HAVE_GLOBAL_ACCEL
     if (isKdeSession) {
         m_quickTerminalShortcutAction = new QAction{this};
         m_quickTerminalShortcutAction->setObjectName(QStringLiteral("summon_quick_terminal_global"));
@@ -567,8 +568,15 @@ WindowManager::WindowManager(TerminalSettings *settings, TerminalPresets *preset
             if (action == m_quickTerminalShortcutAction) Q_EMIT quickTerminalShortcutChanged();
         });
         Q_EMIT quickTerminalShortcutChanged();
-    }
+    } else
 #endif
+    {
+#ifdef Q_OS_LINUX
+        m_quickTerminalShortcutPortal = new QuickTerminalShortcutPortal(i18nc("@action", "Summon Quick Terminal"), this);
+        connect(m_quickTerminalShortcutPortal, &QuickTerminalShortcutPortal::activated, this, [this] { summonQuickTerminal(); });
+        connect(m_quickTerminalShortcutPortal, &QuickTerminalShortcutPortal::changed, this, &WindowManager::quickTerminalShortcutChanged);
+#endif
+    }
     // Only an explicitly opted-in account may access the keychain at launch.
     // Defer this work until the first shell window can become responsive.
     QTimer::singleShot(1500,this,[this]{
@@ -2420,17 +2428,21 @@ QString WindowManager::quickTerminalGlobalShortcut() const
         if (!shortcuts.isEmpty()) return shortcuts.first().toString(QKeySequence::NativeText);
     }
 #endif
+    if (m_quickTerminalShortcutPortal) return m_quickTerminalShortcutPortal->triggerDescription();
     return {};
 }
 bool WindowManager::quickTerminalGlobalShortcutSupported() const
 {
-    return m_quickTerminalShortcutAction != nullptr;
+    return m_quickTerminalShortcutAction != nullptr
+        || (m_quickTerminalShortcutPortal && m_quickTerminalShortcutPortal->supported());
 }
 bool WindowManager::configureQuickTerminalGlobalShortcut()
 {
-    if (!m_quickTerminalShortcutAction) return false;
-    const auto executable = QStandardPaths::findExecutable(QStringLiteral("kcmshell6"));
-    return !executable.isEmpty() && QProcess::startDetached(executable, {QStringLiteral("keys")});
+    if (m_quickTerminalShortcutAction) {
+        const auto executable = QStandardPaths::findExecutable(QStringLiteral("kcmshell6"));
+        return !executable.isEmpty() && QProcess::startDetached(executable, {QStringLiteral("keys")});
+    }
+    return m_quickTerminalShortcutPortal && m_quickTerminalShortcutPortal->configure();
 }
 bool WindowManager::minimizeQuickTerminal()
 {

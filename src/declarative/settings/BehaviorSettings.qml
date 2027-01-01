@@ -286,7 +286,7 @@ SettingsPage {
                 subtitle: root.windowManager.quickTerminalGlobalShortcutSupported
                     ? (root.windowManager.quickTerminalGlobalShortcut.length > 0
                         ? KI18n.i18nc("@info", "Current shortcut: %1. It works while kwiNG is running; use kwing --summon in a desktop shortcut to launch it when closed.", root.windowManager.quickTerminalGlobalShortcut)
-                        : KI18n.i18nc("@info", "No shortcut is assigned. Configure one in KDE System Settings, or use kwing --summon in a desktop shortcut to launch kwiNG when closed."))
+                        : KI18n.i18nc("@info", "No shortcut is assigned. Configure one with your desktop's shortcut service, or use kwing --summon in a desktop shortcut to launch kwiNG when closed."))
                     : KI18n.i18nc("@info", "Assign kwing --summon in your desktop's global keyboard shortcut settings.")
 
                 contentItem: Controls.Button {
@@ -300,7 +300,7 @@ SettingsPage {
             Forms.FormEntry {
                 objectName: "quickTerminalShortcutUnavailableMessage"
                 visible: root.shortcutSettingsUnavailable
-                subtitle: KI18n.i18nc("@info", "Open System Settings → Keyboard → Shortcuts and search for kwiNG. You can also assign kwing --summon as a desktop shortcut.")
+                subtitle: KI18n.i18nc("@info", "Your desktop could not open kwiNG's shortcut settings. You can assign kwing --summon in its keyboard shortcut settings.")
 
                 // Kirigami's card FormEntry style currently requires a non-null
                 // content item even when this optional message is hidden.

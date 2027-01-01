@@ -15,6 +15,7 @@
 #include "TerminalTab.h"
 #include "TerminalView.h"
 #include "WorkflowStore.h"
+#include "ui/QuickTerminalShortcutPortal.h"
 #include "ui/TabIcons.h"
 #include "settings/TerminalPaletteModel.h"
 #include "settings/PresetEditor.h"
@@ -32,6 +33,10 @@
 #include <QStandardItemModel>
 #include <QKeySequence>
 #include <QApplication>
+#include <QDBusConnection>
+#include <QDBusMessage>
+#include <QDBusObjectPath>
+#include <QScopeGuard>
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
@@ -59,11 +64,91 @@
 #include <QUuid>
 #include <QUrl>
 #include <QVariant>
+#include <QTimer>
 
 using namespace Kwi;
 
 namespace
 {
+QString portalRequestPath(const QString &token)
+{
+    auto sender = QDBusConnection::sessionBus().baseService();
+    if (sender.startsWith(QLatin1Char(':'))) sender.remove(0, 1);
+    sender.replace(QLatin1Char(':'), QLatin1Char('_'));
+    sender.replace(QLatin1Char('.'), QLatin1Char('_'));
+    return QStringLiteral("/org/freedesktop/portal/desktop/request/%1/%2").arg(sender, token);
+}
+
+class FakeGlobalShortcutPortal final : public QObject
+{
+    Q_OBJECT
+    Q_CLASSINFO("D-Bus Interface", "org.freedesktop.portal.GlobalShortcuts")
+    Q_PROPERTY(uint version READ version)
+
+public:
+    uint version() const { return m_version; }
+    void setVersion(uint value) { m_version = value; }
+    int configureCalls() const { return m_configureCalls; }
+    int bindCalls() const { return m_bindCalls; }
+    bool receivedBinding() const { return m_receivedBinding; }
+
+    void activateShortcut()
+    {
+        auto signal = QDBusMessage::createSignal(QStringLiteral("/org/freedesktop/portal/desktop"),
+                                                 QStringLiteral("org.freedesktop.portal.GlobalShortcuts"),
+                                                 QStringLiteral("Activated"));
+        signal.setArguments({QVariant::fromValue(QDBusObjectPath(m_sessionHandle)), m_shortcutId,
+                             QVariant::fromValue(quint64{1}), QVariantMap{}});
+        QDBusConnection::sessionBus().send(signal);
+    }
+
+public Q_SLOTS:
+    QDBusObjectPath CreateSession(const QVariantMap &options)
+    {
+        const auto request = portalRequestPath(options.value(QStringLiteral("handle_token")).toString());
+        m_sessionHandle = request;
+        m_sessionHandle.replace(QStringLiteral("/request/"), QStringLiteral("/session/"));
+        QTimer::singleShot(0, this, [this, request] {
+            auto signal = QDBusMessage::createSignal(request, QStringLiteral("org.freedesktop.portal.Request"), QStringLiteral("Response"));
+            signal.setArguments({QVariant::fromValue(uint{0}), QVariantMap{{QStringLiteral("session_handle"), m_sessionHandle}}});
+            QDBusConnection::sessionBus().send(signal);
+        });
+        return QDBusObjectPath(request);
+    }
+
+    QDBusObjectPath BindShortcuts(const QDBusObjectPath &, const PortalShortcuts &shortcuts,
+                                  const QString &, const QVariantMap &options)
+    {
+        ++m_bindCalls;
+        const auto request = portalRequestPath(options.value(QStringLiteral("handle_token")).toString());
+        if (!shortcuts.isEmpty()) m_shortcutId = shortcuts.constFirst().id;
+        m_receivedBinding = !m_shortcutId.isEmpty();
+        const PortalShortcuts active{{m_shortcutId,
+                                      {{QStringLiteral("description"), QStringLiteral("Summon Quick Terminal")},
+                                       {QStringLiteral("trigger_description"), QStringLiteral("F12")}}}};
+        QTimer::singleShot(0, this, [this, request, active] {
+            auto signal = QDBusMessage::createSignal(request, QStringLiteral("org.freedesktop.portal.Request"), QStringLiteral("Response"));
+            signal.setArguments({QVariant::fromValue(uint{0}),
+                                 QVariantMap{{QStringLiteral("shortcuts"), QVariant::fromValue(active)}}});
+            QDBusConnection::sessionBus().send(signal);
+        });
+        return QDBusObjectPath(request);
+    }
+
+    void ConfigureShortcuts(const QDBusObjectPath &, const QString &, const QVariantMap &)
+    {
+        ++m_configureCalls;
+    }
+
+private:
+    uint m_version{2};
+    QString m_sessionHandle;
+    QString m_shortcutId;
+    int m_configureCalls{};
+    int m_bindCalls{};
+    bool m_receivedBinding{};
+};
+
 TerminalView *view(WindowManager &manager, PaneNode *pane)
 {
     auto *content = manager.paneContent(pane);
@@ -252,6 +337,7 @@ private Q_SLOTS:
     void workspaceLivePanePreview();
     void workspaceSetLiveSwitch();
     void workspaceSetCrashRecovery();
+    void quickTerminalShortcutPortal();
     void outputWatchCoprocessLifecycle();
     void privatePaneAutomation();
     void quickSelectNamedBuffers();
@@ -2299,6 +2385,49 @@ void WindowManagerTest::workspaceSetRoundTrip()
     QVERIFY(!fixture.manager.removeWorkspaceSet(name, currentRevision + QStringLiteral("stale")));
     QVERIFY(fixture.manager.removeWorkspaceSet(name, currentRevision));
     QVERIFY(fixture.manager.workspaceSetEntries().isEmpty());
+}
+
+void WindowManagerTest::quickTerminalShortcutPortal()
+{
+#if !defined(Q_OS_LINUX)
+    QSKIP("The XDG shortcut portal is a Linux desktop integration.");
+#else
+    auto bus = QDBusConnection::sessionBus();
+    if (!bus.isConnected() || !bus.registerService(QStringLiteral("org.freedesktop.portal.Desktop")))
+        QSKIP("A private D-Bus session without a running desktop portal is required.");
+    const auto cleanup = qScopeGuard([&bus] {
+        bus.unregisterObject(QStringLiteral("/org/freedesktop/portal/desktop"));
+        bus.unregisterService(QStringLiteral("org.freedesktop.portal.Desktop"));
+    });
+    Q_UNUSED(cleanup)
+
+    FakeGlobalShortcutPortal fake;
+    QVERIFY(bus.registerObject(QStringLiteral("/org/freedesktop/portal/desktop"), &fake,
+                               QDBusConnection::ExportAllSlots | QDBusConnection::ExportAllProperties));
+    {
+        QuickTerminalShortcutPortal portal(QStringLiteral("Summon Quick Terminal"));
+        QSignalSpy activated(&portal, &QuickTerminalShortcutPortal::activated);
+        QTRY_VERIFY_WITH_TIMEOUT(portal.supported(), 3000);
+        QTRY_COMPARE_WITH_TIMEOUT(portal.triggerDescription(), QStringLiteral("F12"), 3000);
+        QVERIFY(fake.receivedBinding());
+
+        fake.activateShortcut();
+        QTRY_COMPARE_WITH_TIMEOUT(activated.count(), 1, 3000);
+        QVERIFY(portal.configure());
+        QTRY_COMPARE_WITH_TIMEOUT(fake.configureCalls(), 1, 3000);
+    }
+
+    fake.setVersion(1);
+    {
+        QuickTerminalShortcutPortal portal(QStringLiteral("Summon Quick Terminal"));
+        QTRY_VERIFY_WITH_TIMEOUT(portal.supported(), 3000);
+        QTRY_COMPARE_WITH_TIMEOUT(portal.triggerDescription(), QStringLiteral("F12"), 3000);
+        const auto bindings = fake.bindCalls();
+        QVERIFY(portal.configure());
+        QTRY_COMPARE_WITH_TIMEOUT(fake.bindCalls(), bindings + 1, 3000);
+        QCOMPARE(fake.configureCalls(), 1);
+    }
+#endif
 }
 
 void WindowManagerTest::workspaceSetPortableTemplate()

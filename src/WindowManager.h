@@ -48,6 +48,7 @@ class AccountProfileSync;
 class TerminalSession;
 class TerminalTab;
 class PaneNode;
+class QuickTerminalShortcutPortal;
 
 struct LaunchOptions {
     LaunchRequest launch{};
@@ -181,6 +182,7 @@ private:
     QPointer<QQuickWindow> m_activeWindow{};
     QPointer<QQuickWindow> m_quickWindow{};
     QAction *m_quickTerminalShortcutAction{};
+    QuickTerminalShortcutPortal *m_quickTerminalShortcutPortal{};
     QVariantMap m_lastProgress{};
     QTimer m_workspaceSetRecoveryTimer{};
     QString m_workspaceSetRecoveryPath{};

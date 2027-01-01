@@ -104,6 +104,7 @@ set(kwi_qml_files
 
 set(kwi_ui_sources
     ui/LinkActions.cpp ui/LinkActions.h
+    ui/QuickTerminalShortcutPortal.cpp ui/QuickTerminalShortcutPortal.h
     ui/TabIcons.cpp ui/TabIcons.h
     ui/TextFormatting.cpp ui/TextFormatting.h
     settings/WindowColorSchemes.cpp settings/WindowColorSchemes.h

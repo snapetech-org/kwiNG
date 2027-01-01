@@ -234,6 +234,24 @@ unchanged. This is a global appearance preference; per-profile split styling
 and text-only dimming remain open. [Ghostty split appearance](https://ghostty.org/docs/config/reference),
 [iTerm2 appearance settings](https://iterm2.com/documentation-preferences-appearance.html).
 
+## Implementation slice: cross-desktop quick-terminal shortcuts
+
+Plasma continues to use KGlobalAccel. On other Linux desktops, kwiNG now opens
+an `org.freedesktop.portal.GlobalShortcuts` session, registers one stable
+**Summon Quick Terminal** action with F12 as its preferred trigger, and routes
+the portal's activation signal through the existing show/hide toggle. The
+desktop portal owns the actual binding and may present its own configuration
+flow; kwiNG exposes the portal's ConfigureShortcuts method where version 2 is
+available and starts a fresh bind on older portal versions. The existing
+active-window, pointer and primary display choice still controls the quick
+terminal's target screen. Desktops without the portal retain the documented
+`kwing --summon` desktop-shortcut route. A private D-Bus test covers session
+creation, binding, configuration and activation. Real backend prompt, denial,
+persistence and compositor placement qualification remain open, as do
+workspace targeting and show/hide animation. [XDG GlobalShortcuts
+portal](https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.GlobalShortcuts.html),
+[Guake quick access and multi-monitor behavior](https://guake.github.io/).
+
 ## Implementation slice: reviewed local multiplexer workspace reattachment
 
 kwiNG's pane review can now explicitly attach a selected pane to a discovered
