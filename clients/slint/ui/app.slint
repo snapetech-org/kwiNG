@@ -801,6 +801,9 @@ export component MainWindow inherits Window {
     in-out property <string> remote-files-text-preview-path: "";
     in-out property <string> remote-files-text-preview-content: "";
     in-out property <string> remote-files-text-preview-original: "";
+    in-out property <int> remote-files-text-preview-line: 0;
+    in-out property <int> remote-files-text-preview-column: 0;
+    in-out property <int> remote-files-text-preview-byte-offset: -1;
     in-out property <bool> remote-files-text-discard-review-visible: false;
     in-out property <string> remote-files-path: ".";
     in-out property <string> remote-files-status: "";
@@ -6320,7 +6323,15 @@ export component MainWindow inherits Window {
             accessible-role: region;
             accessible-label: @tr("Remote text preview");
             changed visible => {
-                if (self.visible) { remote-text-preview-close.focus(); }
+                if (self.visible) {
+                    remote-text-preview-close.focus();
+                    if (root.remote-files-text-preview-byte-offset >= 0) {
+                        remote-text-preview-editor.set-selection-offsets(
+                            root.remote-files-text-preview-byte-offset,
+                            root.remote-files-text-preview-byte-offset
+                        );
+                    }
+                }
             }
             key-pressed(event) => {
                 if (event.text == Key.Escape) {
@@ -6391,12 +6402,20 @@ export component MainWindow inherits Window {
                         }
                     }
                     Text {
+                        visible: root.remote-files-text-preview-line > 0;
+                        text: root.remote-files-text-preview-column > 0
+                            ? @tr("Line {}, column {}", root.remote-files-text-preview-line, root.remote-files-text-preview-column)
+                            : @tr("Line {}", root.remote-files-text-preview-line);
+                        color: root.secondary-text;
+                        accessible-id: "remote-files-preview-location";
+                    }
+                    Text {
                         text: @tr("Read only UTF-8 preview. Files over 1 MiB, binary content, and symbolic links are not opened.");
                         color: root.secondary-text;
                         font-size: 11px;
                         wrap: word-wrap;
                     }
-                    TextEdit {
+                    remote-text-preview-editor := TextEdit {
                         text <=> root.remote-files-text-preview-content;
                         enabled: !root.remote-files-operation-pending;
                         wrap: word-wrap;

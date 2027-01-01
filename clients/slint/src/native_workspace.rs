@@ -345,6 +345,8 @@ pub struct NativeTab {
     pub search_query: String,
     pub private_session: bool,
     pub ssh_reconnect: Option<crate::reconnect::ReconnectDetails>,
+    remote_preview_line: u32,
+    remote_preview_column: u32,
 }
 
 impl NativeTab {
@@ -366,6 +368,8 @@ impl NativeTab {
             search_query: String::new(),
             private_session: false,
             ssh_reconnect: None,
+            remote_preview_line: 0,
+            remote_preview_column: 0,
         }
     }
 
@@ -429,6 +433,8 @@ impl NativeTab {
         self.search_query.clear();
         self.private_session = false;
         self.ssh_reconnect = None;
+        self.remote_preview_line = 0;
+        self.remote_preview_column = 0;
     }
 
     fn stop_transport_preserving_output(&mut self) {
@@ -1121,9 +1127,11 @@ fn run_with_layout(
             return;
         }
         let path = path.to_string();
-        let result = remote_preview_workspace
-            .borrow_mut()
-            .active_mut()
+        let mut workspace = remote_preview_workspace.borrow_mut();
+        let active = workspace.active_mut();
+        active.remote_preview_line = 0;
+        active.remote_preview_column = 0;
+        let result = active
             .transport
             .as_mut()
             .ok_or_else(|| anyhow::anyhow!("active SSH session is unavailable"))
@@ -1132,6 +1140,9 @@ fn run_with_layout(
             Ok(()) => {
                 window.set_remote_files_operation_pending(true);
                 window.set_remote_files_text_preview_path(path.into());
+                window.set_remote_files_text_preview_line(0);
+                window.set_remote_files_text_preview_column(0);
+                window.set_remote_files_text_preview_byte_offset(-1);
                 window.set_remote_files_status("Loading remote text preview…".into());
             }
             Err(error) => {
@@ -1176,11 +1187,19 @@ fn run_with_layout(
         }
     });
     let close_remote_preview_window = window.as_weak();
+    let close_remote_preview_workspace = Rc::clone(&workspace);
     window.on_close_remote_file_preview(move || {
         if let Some(window) = close_remote_preview_window.upgrade() {
+            let mut workspace = close_remote_preview_workspace.borrow_mut();
+            let active = workspace.active_mut();
+            active.remote_preview_line = 0;
+            active.remote_preview_column = 0;
             window.set_remote_files_text_preview_visible(false);
             window.set_remote_files_text_preview_content("".into());
             window.set_remote_files_text_preview_original("".into());
+            window.set_remote_files_text_preview_line(0);
+            window.set_remote_files_text_preview_column(0);
+            window.set_remote_files_text_preview_byte_offset(-1);
             window.set_remote_files_text_discard_review_visible(false);
             window.set_remote_files_transfer_queue_visible(false);
         }
@@ -3791,7 +3810,7 @@ fn run_with_layout(
             window.set_status("Terminal output changed. Open Quick Select again.".into());
             return false;
         }
-        let path = match crate::quick_select::remote_file_path(
+        let target = match crate::quick_select::remote_file_target(
             text.as_str(),
             kind.as_str(),
             active.terminal.reported_working_directory().as_deref(),
@@ -3806,6 +3825,7 @@ fn run_with_layout(
                 return false;
             }
         };
+        let path = target.path;
         let Some(transport) = active.transport.as_mut() else {
             window.set_status("Connect to SSH before previewing a remote file.".into());
             return false;
@@ -3814,6 +3834,8 @@ fn run_with_layout(
             window.set_status("Remote file preview is unavailable for this session.".into());
             return false;
         }
+        active.remote_preview_line = target.line;
+        active.remote_preview_column = target.column;
         match transport.preview_remote_text(path.clone()) {
             Ok(()) => {
                 window.set_remote_files_supported(true);
@@ -3821,6 +3843,9 @@ fn run_with_layout(
                 window.set_remote_files_text_preview_path(path.into());
                 window.set_remote_files_text_preview_content("".into());
                 window.set_remote_files_text_preview_original("".into());
+                window.set_remote_files_text_preview_line(target.line as i32);
+                window.set_remote_files_text_preview_column(target.column as i32);
+                window.set_remote_files_text_preview_byte_offset(-1);
                 window.set_remote_files_text_preview_visible(false);
                 window.set_remote_files_operation_pending(true);
                 window.set_remote_files_status("Loading remote text preview…".into());
@@ -4532,6 +4557,18 @@ fn run_with_layout(
                                             .into(),
                                         );
                                         if let Some(preview) = completed_text_preview {
+                                            let line = tab.remote_preview_line;
+                                            let column = tab.remote_preview_column;
+                                            window.set_remote_files_text_preview_line(line as i32);
+                                            window.set_remote_files_text_preview_column(column as i32);
+                                            window.set_remote_files_text_preview_byte_offset(
+                                                crate::remote_files::text_preview_byte_offset(
+                                                    &preview.text,
+                                                    line,
+                                                    column,
+                                                )
+                                                .unwrap_or(-1),
+                                            );
                                             window.set_remote_files_text_preview_path(
                                                 preview.path.into(),
                                             );

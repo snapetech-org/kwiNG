@@ -303,19 +303,25 @@ fn reported_remote_working_directory(value: &str, expected_host: &str) -> Option
     normalize_remote_absolute_path(&path)
 }
 
-pub(crate) fn remote_file_path(
+pub(crate) struct RemoteFileTarget {
+    pub path: String,
+    pub line: u32,
+    pub column: u32,
+}
+
+pub(crate) fn remote_file_target(
     candidate: &str,
     kind: &str,
     reported_cwd: Option<&str>,
     expected_host: Option<&str>,
-) -> Result<String, String> {
+) -> Result<RemoteFileTarget, String> {
     let candidate = candidate.trim();
     if candidate.is_empty() || candidate.len() > 4096 || candidate.contains('\0') {
         return Err("The selected remote path is empty or too long.".to_owned());
     }
-    let path = match kind {
-        "path" => candidate.to_owned(),
-        "path-line" => parse_file_location(candidate).0,
+    let (path, line, column) = match kind {
+        "path" => (candidate.to_owned(), 0, 0),
+        "path-line" => parse_file_location(candidate),
         _ => return Err("Choose a file path from Quick Select.".to_owned()),
     };
     let path = strip_path_quotes(&path).trim();
@@ -343,9 +349,10 @@ pub(crate) fn remote_file_path(
             "The selected remote path escapes the remote filesystem root or is too long.".to_owned()
         })?
     };
-    crate::remote_files::validate_preview_path(&path)
+    let path = crate::remote_files::validate_preview_path(&path)
         .map(str::to_owned)
-        .map_err(str::to_owned)
+        .map_err(str::to_owned)?;
+    Ok(RemoteFileTarget { path, line, column })
 }
 
 pub(crate) fn find(

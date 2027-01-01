@@ -167,6 +167,8 @@ struct BrowserTab {
     remote_text_preview_path: String,
     remote_text_preview_content: String,
     remote_text_preview_original: String,
+    remote_text_preview_line: u32,
+    remote_text_preview_column: u32,
     remote_text_preview_visible: bool,
     remote_files_pending_id: Option<u64>,
     remote_files_next_id: u64,
@@ -230,6 +232,8 @@ impl BrowserTab {
             remote_text_preview_path: String::new(),
             remote_text_preview_content: String::new(),
             remote_text_preview_original: String::new(),
+            remote_text_preview_line: 0,
+            remote_text_preview_column: 0,
             remote_text_preview_visible: false,
             remote_files_pending_id: None,
             remote_files_next_id: 1,
@@ -286,6 +290,8 @@ impl BrowserTab {
         self.remote_text_preview_visible = false;
         self.remote_text_preview_content.clear();
         self.remote_text_preview_original.clear();
+        self.remote_text_preview_line = 0;
+        self.remote_text_preview_column = 0;
     }
 
     fn apply_queued_output(&mut self) {
@@ -737,6 +743,8 @@ fn show_active_tab(window: &MainWindow, tab: &mut BrowserTab) {
     tab.remote_text_preview_visible = false;
     tab.remote_text_preview_content.clear();
     tab.remote_text_preview_original.clear();
+    tab.remote_text_preview_line = 0;
+    tab.remote_text_preview_column = 0;
     window.set_session_title(tab.title.clone().into());
     crate::set_active_session_privacy(window, tab.private_session);
     sync_browser_transfer_queue(window, tab);
@@ -782,6 +790,16 @@ fn show_active_tab(window: &MainWindow, tab: &mut BrowserTab) {
     window.set_remote_files_text_preview_path(tab.remote_text_preview_path.clone().into());
     window.set_remote_files_text_preview_content(tab.remote_text_preview_content.clone().into());
     window.set_remote_files_text_preview_original(tab.remote_text_preview_original.clone().into());
+    window.set_remote_files_text_preview_line(tab.remote_text_preview_line as i32);
+    window.set_remote_files_text_preview_column(tab.remote_text_preview_column as i32);
+    window.set_remote_files_text_preview_byte_offset(
+        crate::remote_files::text_preview_byte_offset(
+            &tab.remote_text_preview_content,
+            tab.remote_text_preview_line,
+            tab.remote_text_preview_column,
+        )
+        .unwrap_or(-1),
+    );
     window.set_remote_files_text_preview_visible(false);
     window.set_remote_files_text_discard_review_visible(false);
     window.set_remote_files_transfer_review_visible(false);
@@ -1568,6 +1586,16 @@ fn sync_remote_file_panel(window: &MainWindow, tab: &BrowserTab) {
     window.set_remote_files_text_preview_path(tab.remote_text_preview_path.clone().into());
     window.set_remote_files_text_preview_content(tab.remote_text_preview_content.clone().into());
     window.set_remote_files_text_preview_original(tab.remote_text_preview_original.clone().into());
+    window.set_remote_files_text_preview_line(tab.remote_text_preview_line as i32);
+    window.set_remote_files_text_preview_column(tab.remote_text_preview_column as i32);
+    window.set_remote_files_text_preview_byte_offset(
+        crate::remote_files::text_preview_byte_offset(
+            &tab.remote_text_preview_content,
+            tab.remote_text_preview_line,
+            tab.remote_text_preview_column,
+        )
+        .unwrap_or(-1),
+    );
     window.set_remote_files_text_preview_visible(supported && tab.remote_text_preview_visible);
     sync_browser_transfer_queue(window, tab);
 }
@@ -1960,7 +1988,12 @@ fn request_browser_remote_directory(tab: &mut BrowserTab, path: &str) -> Result<
     Ok(())
 }
 
-fn request_browser_remote_text_preview(tab: &mut BrowserTab, path: &str) -> Result<(), String> {
+fn request_browser_remote_text_preview(
+    tab: &mut BrowserTab,
+    path: &str,
+    line: u32,
+    column: u32,
+) -> Result<(), String> {
     let path = crate::remote_files::validate_preview_path(path)
         .map_err(str::to_owned)?
         .to_owned();
@@ -1968,6 +2001,8 @@ fn request_browser_remote_text_preview(tab: &mut BrowserTab, path: &str) -> Resu
     tab.remote_text_preview_path = path;
     tab.remote_text_preview_content.clear();
     tab.remote_text_preview_original.clear();
+    tab.remote_text_preview_line = line;
+    tab.remote_text_preview_column = column;
     tab.remote_text_preview_visible = false;
     tab.remote_files_status = "Loading remote text preview…".to_owned();
     Ok(())
@@ -2338,7 +2373,7 @@ pub fn run(window: &MainWindow) -> slint::Timer {
         };
         let tab_ref = remote_preview_workspace.borrow().active();
         let mut tab = tab_ref.borrow_mut();
-        match request_browser_remote_text_preview(&mut tab, path.as_str()) {
+        match request_browser_remote_text_preview(&mut tab, path.as_str(), 0, 0) {
             Ok(_) => {
                 window.set_remote_files_visible(true);
             }
@@ -2389,6 +2424,8 @@ pub fn run(window: &MainWindow) -> slint::Timer {
         tab.remote_text_preview_visible = false;
         tab.remote_text_preview_content.clear();
         tab.remote_text_preview_original.clear();
+        tab.remote_text_preview_line = 0;
+        tab.remote_text_preview_column = 0;
         window.set_remote_files_text_discard_review_visible(false);
         sync_remote_file_panel(&window, &tab);
     });
@@ -2959,20 +2996,22 @@ pub fn run(window: &MainWindow) -> slint::Timer {
     let remote_close_window = window.as_weak();
     window.on_close_remote_files(move || {
         if let Some(window) = remote_close_window.upgrade() {
-            remote_close_workspace
-                .borrow()
-                .active()
-                .borrow_mut()
-                .pending_remote_transfer = None;
+            let tab_ref = remote_close_workspace.borrow().active();
+            let mut tab = tab_ref.borrow_mut();
+            tab.pending_remote_transfer = None;
+            tab.remote_text_preview_visible = false;
+            tab.remote_text_preview_content.clear();
+            tab.remote_text_preview_original.clear();
+            tab.remote_text_preview_line = 0;
+            tab.remote_text_preview_column = 0;
             window.set_remote_files_visible(false);
             window.set_remote_files_text_preview_visible(false);
             window.set_remote_files_text_preview_content("".into());
             window.set_remote_files_text_preview_original("".into());
+            window.set_remote_files_text_preview_line(0);
+            window.set_remote_files_text_preview_column(0);
+            window.set_remote_files_text_preview_byte_offset(-1);
             window.set_remote_files_text_discard_review_visible(false);
-            let tab_ref = remote_close_workspace.borrow().active();
-            let mut tab = tab_ref.borrow_mut();
-            tab.remote_text_preview_visible = false;
-            tab.remote_text_preview_content.clear();
             window.set_remote_files_delete_review_visible(false);
             window.set_remote_files_rename_review_visible(false);
             window.set_remote_files_transfer_review_visible(false);
@@ -3160,7 +3199,7 @@ pub fn run(window: &MainWindow) -> slint::Timer {
             window.set_status("Remote file preview is unavailable for this connection.".into());
             return false;
         }
-        let path = match crate::quick_select::remote_file_path(
+        let target = match crate::quick_select::remote_file_target(
             text.as_str(),
             kind.as_str(),
             tab.terminal.reported_working_directory().as_deref(),
@@ -3174,11 +3213,17 @@ pub fn run(window: &MainWindow) -> slint::Timer {
                 return false;
             }
         };
+        let path = target.path;
         if window.get_remote_files_operation_pending() {
             window.set_status("Wait for the current remote file operation to finish.".into());
             return false;
         }
-        match request_browser_remote_text_preview(&mut tab, path.as_str()) {
+        match request_browser_remote_text_preview(
+            &mut tab,
+            path.as_str(),
+            target.line,
+            target.column,
+        ) {
             Ok(()) => {
                 tab.remote_files_path = crate::remote_files::parent_directory(&path).to_owned();
                 sync_remote_file_panel(&window, &tab);

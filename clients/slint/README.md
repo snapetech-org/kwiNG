@@ -124,6 +124,7 @@ When an authenticated SSH session supports remote files, **Preview remote file**
 opens a POSIX path through that session's SFTP or gateway file service. Relative
 paths resolve from the current remote working directory reported by the active
 SSH terminal; URI-based directory reports must identify the connected SSH host.
+File-and-line targets place the preview cursor at the reported line and column.
 Paths that escape the remote root and home-relative paths are refused. Android,
 iOS, browser, and TV clients can preview remote files, but cannot open local
 files in a desktop editor.
