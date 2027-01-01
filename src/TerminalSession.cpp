@@ -1953,6 +1953,28 @@ void TerminalSession::setProgramMarksEnabled(bool enabled)
 bool TerminalSession::applyOutputWatchProfileSetting(const QString &setting, bool enabled)
 {
     if (privatePane() || state() != State::Running) return false;
+    if (setting == QLatin1String("command-timeline")) {
+        if (enabled) return commandTracking() || startCommandTracking(false, false);
+        if (commandTracking()) stopCommandTracking();
+        return !commandTracking();
+    }
+    if (setting == QLatin1String("command-text-capture") || setting == QLatin1String("command-output-capture")) {
+        const bool captureText = setting == QLatin1String("command-text-capture");
+        bool started = false;
+        if (enabled && !commandTracking()) {
+            started = startCommandTracking(!captureText, captureText);
+            if (!started) return false;
+        }
+        if (!commandTracking()) return !enabled;
+        const bool previous = captureText ? m_commands.captureCommandText() : m_commands.captureOutput();
+        if (captureText) m_commands.setCaptureCommandText(enabled);
+        else m_commands.setCaptureOutput(enabled);
+        if (!started && previous != enabled) {
+            Q_EMIT commandTimelineChanged();
+            Q_EMIT iconNameChanged();
+        }
+        return captureText ? m_commands.captureCommandText() == enabled : m_commands.captureOutput() == enabled;
+    }
     if (setting == QLatin1String("interactive-app-output-watches")) {
         if (m_outputWatchesInInteractiveApps != enabled) {
             m_outputWatchesInInteractiveApps = enabled;

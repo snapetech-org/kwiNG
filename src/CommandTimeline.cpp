@@ -213,6 +213,33 @@ void CommandTimeline::stop()
     m_captureCommandText = false;
     resetParser();
 }
+void CommandTimeline::setCaptureOutput(bool enabled)
+{
+    if (!m_enabled || m_capture == enabled) return;
+    m_capture = enabled;
+    if (!enabled && !m_results.isEmpty() && m_results.first().running && m_results.first().captured) {
+        auto &result = m_results.first();
+        result.captured = false;
+        result.output.clear();
+        result.streamBytes = 0;
+        result.truncated = false;
+    }
+}
+void CommandTimeline::setCaptureCommandText(bool enabled)
+{
+    if (!m_enabled || m_captureCommandText == enabled) return;
+    m_captureCommandText = enabled;
+    if (enabled) return;
+    m_pendingCommand.clear();
+    m_pendingCommandCaptured = false;
+    m_pendingCommandTruncated = false;
+    if (!m_results.isEmpty() && m_results.first().running && m_results.first().commandCaptured) {
+        auto &result = m_results.first();
+        result.command.clear();
+        result.commandCaptured = false;
+        result.commandTruncated = false;
+    }
+}
 void CommandTimeline::clear()
 {
     m_results.clear();

@@ -1304,9 +1304,15 @@ void WindowManagerTest::workflowDialogs()
             QCOMPARE(watchAction->property("count").toInt(),31);
             auto *paneSetting=window->findChild<QObject *>(QStringLiteral("outputWatchPaneSetting"));
             auto *paneSettingState=window->findChild<QObject *>(QStringLiteral("outputWatchPaneSettingState"));
+            auto *paneSettingSearch=window->findChild<QObject *>(QStringLiteral("outputWatchPaneSettingSearch"));
             QVERIFY(paneSetting);
             QVERIFY(paneSettingState);
-            QCOMPARE(paneSetting->property("count").toInt(),6);
+            QVERIFY(paneSettingSearch);
+            QCOMPARE(paneSetting->property("count").toInt(),18);
+            dialog->setProperty("paneSettingSearchText", QStringLiteral("capture"));
+            QCOMPARE(paneSetting->property("count").toInt(), 2);
+            dialog->setProperty("paneSettingSearchText", QString{});
+            QCOMPARE(paneSetting->property("count").toInt(), 18);
             QCOMPARE(paneSettingState->property("count").toInt(),2);
             QVERIFY(window->findChild<QObject *>(QStringLiteral("outputWatchAlertDialogLoader")));
             auto *watchType=dialog->findChild<QObject *>(QStringLiteral("outputWatchType"));

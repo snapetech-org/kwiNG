@@ -174,6 +174,40 @@ private Q_SLOTS:
         QCOMPARE(entries.at(1).toMap().value(QStringLiteral("sshHost")).toString(), QStringLiteral("gateway.example"));
     }
 
+    void captureSettingsCanChangePerCommandBoundary()
+    {
+        CommandTimeline timeline;
+        timeline.start(false, false);
+        bool failed = false;
+        timeline.setCaptureOutput(true);
+        timeline.setCaptureCommandText(true);
+        timeline.feed("\x1b]133;A\a\x1b]633;E;secret-command\a\x1b]133;C\a", QSize(80, 24), failed);
+        timeline.feed("unfinished sensitive output", QSize(80, 24), failed);
+        timeline.setCaptureOutput(false);
+        timeline.setCaptureCommandText(false);
+        timeline.feed("\x1b]133;D;0\a", QSize(80, 24), failed);
+        auto entries = timeline.entries();
+        QCOMPARE(entries.size(), 1);
+        QVERIFY(!entries.first().toMap().value(QStringLiteral("captured")).toBool());
+        QVERIFY(!entries.first().toMap().value(QStringLiteral("commandCaptured")).toBool());
+        QCOMPARE(entries.first().toMap().value(QStringLiteral("command")).toString(), QString{});
+        QCOMPARE(entries.first().toMap().value(QStringLiteral("bytes")).toInt(), 0);
+
+        timeline.setCaptureOutput(true);
+        timeline.setCaptureCommandText(true);
+        timeline.feed("\x1b]133;A\a\x1b]633;E;echo\\x20safe\a\x1b]133;C\a", QSize(80, 24), failed);
+        timeline.feed("safe output", QSize(80, 24), failed);
+        timeline.feed("\x1b]133;D;0\a", QSize(80, 24), failed);
+        entries = timeline.entries();
+        QCOMPARE(entries.size(), 2);
+        QVERIFY(entries.first().toMap().value(QStringLiteral("captured")).toBool());
+        QVERIFY(entries.first().toMap().value(QStringLiteral("commandCaptured")).toBool());
+        QCOMPARE(entries.first().toMap().value(QStringLiteral("command")).toString(), QStringLiteral("echo safe"));
+        const auto preview = timeline.preview(entries.first().toMap().value(QStringLiteral("id")).toString());
+        QVERIFY(preview.value(QStringLiteral("ok")).toBool());
+        QCOMPARE(preview.value(QStringLiteral("text")).toString(), QStringLiteral("safe output"));
+    }
+
     void limits()
     {
         CommandTimeline timeline;

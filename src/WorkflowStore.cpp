@@ -2093,7 +2093,8 @@ bool validWatchAction(const QString &action,const QString &valueTemplate,const Q
     if(action==QStringLiteral("change-style"))return variableName.isEmpty()&&parseOutputWatchStyle(valueTemplate).has_value();
     if(action==QStringLiteral("show-alert"))return !valueTemplate.isEmpty()&&variableName.isEmpty();
     if(action==QStringLiteral("set-profile-setting")){
-        static const QSet<QString> settings{QStringLiteral("program-marks"),QStringLiteral("command-failure-watch"),
+        static const QSet<QString> settings{QStringLiteral("command-timeline"),QStringLiteral("command-text-capture"),
+            QStringLiteral("command-output-capture"),QStringLiteral("program-marks"),QStringLiteral("command-failure-watch"),
             QStringLiteral("command-completion-watch"),QStringLiteral("monitor-activity"),QStringLiteral("monitor-silence"),
             QStringLiteral("read-only"),QStringLiteral("interactive-app-output-watches"),
             QStringLiteral("notify-bell"),QStringLiteral("notify-activity"),QStringLiteral("notify-silence"),

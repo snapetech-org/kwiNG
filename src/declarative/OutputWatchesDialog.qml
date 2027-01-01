@@ -90,22 +90,30 @@ Controls.Dialog {
         { label: KI18n.i18nc("@item", "Set pane setting"), value: "set-profile-setting" }
     ]
     readonly property var paneSettingOptions: [
-        { label: KI18n.i18nc("@item", "Program marks"), value: "program-marks" },
-        { label: KI18n.i18nc("@item", "Command failure alerts"), value: "command-failure-watch" },
-        { label: KI18n.i18nc("@item", "Command completion alerts"), value: "command-completion-watch" },
-        { label: KI18n.i18nc("@item", "Monitor activity"), value: "monitor-activity" },
-        { label: KI18n.i18nc("@item", "Monitor silence"), value: "monitor-silence" },
-        { label: KI18n.i18nc("@item", "Read-only input"), value: "read-only" },
-        { label: KI18n.i18nc("@item", "Text watches in interactive apps"), value: "interactive-app-output-watches" },
-        { label: KI18n.i18nc("@item", "Bell desktop notifications"), value: "notify-bell" },
-        { label: KI18n.i18nc("@item", "Activity desktop notifications"), value: "notify-activity" },
-        { label: KI18n.i18nc("@item", "Silence desktop notifications"), value: "notify-silence" },
-        { label: KI18n.i18nc("@item", "Output-watch desktop notifications"), value: "notify-output-watch" },
-        { label: KI18n.i18nc("@item", "Process-exit desktop notifications"), value: "notify-process-exit" },
-        { label: KI18n.i18nc("@item", "Command-failure desktop notifications"), value: "notify-command-failure" },
-        { label: KI18n.i18nc("@item", "Command-completion desktop notifications"), value: "notify-command-completion" },
-        { label: KI18n.i18nc("@item", "Notifications while focused"), value: "notify-while-focused" }
+        { label: KI18n.i18nc("@item", "Command Timeline · Track results"), value: "command-timeline" },
+        { label: KI18n.i18nc("@item", "Command Timeline · Capture command text"), value: "command-text-capture" },
+        { label: KI18n.i18nc("@item", "Command Timeline · Capture output"), value: "command-output-capture" },
+        { label: KI18n.i18nc("@item", "Session · Program marks"), value: "program-marks" },
+        { label: KI18n.i18nc("@item", "Session · Command failure alerts"), value: "command-failure-watch" },
+        { label: KI18n.i18nc("@item", "Session · Command completion alerts"), value: "command-completion-watch" },
+        { label: KI18n.i18nc("@item", "Session · Monitor activity"), value: "monitor-activity" },
+        { label: KI18n.i18nc("@item", "Session · Monitor silence"), value: "monitor-silence" },
+        { label: KI18n.i18nc("@item", "Session · Read-only input"), value: "read-only" },
+        { label: KI18n.i18nc("@item", "Output watches · Inspect interactive apps"), value: "interactive-app-output-watches" },
+        { label: KI18n.i18nc("@item", "Notifications · Bell"), value: "notify-bell" },
+        { label: KI18n.i18nc("@item", "Notifications · Activity"), value: "notify-activity" },
+        { label: KI18n.i18nc("@item", "Notifications · Silence"), value: "notify-silence" },
+        { label: KI18n.i18nc("@item", "Notifications · Output watch"), value: "notify-output-watch" },
+        { label: KI18n.i18nc("@item", "Notifications · Process exit"), value: "notify-process-exit" },
+        { label: KI18n.i18nc("@item", "Notifications · Command failure"), value: "notify-command-failure" },
+        { label: KI18n.i18nc("@item", "Notifications · Command completion"), value: "notify-command-completion" },
+        { label: KI18n.i18nc("@item", "Notifications · While focused"), value: "notify-while-focused" }
     ]
+    property string paneSettingSearchText: ""
+    readonly property var filteredPaneSettingOptions: paneSettingOptions.filter(function(option) {
+        const query = paneSettingSearchText.trim().toLowerCase()
+        return query.length === 0 || option.label.toLowerCase().includes(query)
+    })
     readonly property var paneSettingStateOptions: [
         { label: KI18n.i18nc("@item", "On"), value: "on" },
         { label: KI18n.i18nc("@item", "Off"), value: "off" }
@@ -992,16 +1000,37 @@ Controls.Dialog {
             placeholderText: KI18n.i18nc("@info:placeholder", "Session variable name")
             Accessible.name: placeholderText
         }
+        Controls.TextField {
+            id: paneSettingSearchField
+            objectName: "outputWatchPaneSettingSearch"
+            visible: actionMode.currentValue === "set-profile-setting"
+            Layout.fillWidth: true
+            placeholderText: KI18n.i18nc("@info:placeholder", "Filter pane settings")
+            Accessible.name: KI18n.i18nc("@label", "Filter pane settings")
+            onTextEdited: {
+                dialog.paneSettingSearchText = text
+                paneSettingField.currentIndex = dialog.filteredPaneSettingOptions.length > 0 ? 0 : -1
+            }
+        }
         Controls.ComboBox {
             id: paneSettingField
             objectName: "outputWatchPaneSetting"
             visible: actionMode.currentValue === "set-profile-setting"
             Layout.fillWidth: true
             currentIndex: 0
-            model: dialog.paneSettingOptions
+            model: dialog.filteredPaneSettingOptions
             textRole: "label"
             valueRole: "value"
             Accessible.name: KI18n.i18nc("@label", "Pane setting")
+        }
+        Controls.Label {
+            visible: actionMode.currentValue === "set-profile-setting"
+                && ["command-timeline", "command-text-capture", "command-output-capture"].includes(paneSettingField.currentValue)
+            Layout.fillWidth: true
+            wrapMode: Text.WordWrap
+            text: paneSettingField.currentValue === "command-timeline"
+                ? KI18n.i18nc("@info", "On starts metadata-only command tracking. Off stops tracking and keeps completed results until you clear them.")
+                : KI18n.i18nc("@info", "Capture changes apply at shell command boundaries. Turning capture off immediately clears unfinished command data; captured text and output can contain secrets.")
         }
         Controls.Label {
             visible: actionMode.currentValue === "set-profile-setting"

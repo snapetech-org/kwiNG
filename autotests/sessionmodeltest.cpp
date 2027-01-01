@@ -122,6 +122,7 @@ private Q_SLOTS:
     void outputWatchRunCommand();
     void outputWatchNamedMarks();
     void outputWatchInteractiveAppSetting();
+    void outputWatchCommandTimelineSettings();
     void outputWatchNotificationProfileSettings();
     void workflowImportReview();
     void workgroupLifecycle();
@@ -2132,6 +2133,72 @@ void TabModelTest::outputWatchInteractiveAppSetting()
         QStringLiteral("seen"), QStringLiteral("test.alt.enabled"), false));
     session->feed(QByteArrayLiteral("\x1b[?1049hALT_ENABLED\r\n"));
     QCOMPARE(session->outputWatchUserVariables().value(QStringLiteral("test.alt.enabled")).toString(), QStringLiteral("seen"));
+}
+
+void TabModelTest::outputWatchCommandTimelineSettings()
+{
+    TerminalSettings settings;
+    settings.setDefaultPreset(m_shellPreset);
+    TerminalPresets presets{&settings};
+    TabModel model{&settings, &presets};
+    QVERIFY(model.launchTab({.directory = QDir::tempPath()}));
+    auto *session = model.currentSession();
+    QVERIFY(session);
+    QTRY_COMPARE(session->state(), Session::State::Running);
+
+    const auto addSettingRule = [session](const QString &name, const QString &text, const QString &setting,
+                               const QString &state) {
+        return session->addConfiguredRegexOutputRule(name, QStringLiteral("^") + text + QStringLiteral("\\r?$"),
+            false, QStringLiteral("set-profile-setting"), state, setting, false);
+    };
+    QVERIFY(session->validOutputWatchAction(QStringLiteral("set-profile-setting"), QStringLiteral("on"),
+        QStringLiteral("command-timeline")));
+    QVERIFY(session->validOutputWatchAction(QStringLiteral("set-profile-setting"), QStringLiteral("on"),
+        QStringLiteral("command-text-capture")));
+    QVERIFY(session->validOutputWatchAction(QStringLiteral("set-profile-setting"), QStringLiteral("on"),
+        QStringLiteral("command-output-capture")));
+    QVERIFY(addSettingRule(QStringLiteral("Start command-text capture"), QStringLiteral("CAPTURE_TEXT_ON"),
+        QStringLiteral("command-text-capture"), QStringLiteral("on")));
+    QVERIFY(addSettingRule(QStringLiteral("Stop command-text capture"), QStringLiteral("CAPTURE_TEXT_OFF"),
+        QStringLiteral("command-text-capture"), QStringLiteral("off")));
+    QVERIFY(addSettingRule(QStringLiteral("Start output capture"), QStringLiteral("CAPTURE_OUTPUT_ON"),
+        QStringLiteral("command-output-capture"), QStringLiteral("on")));
+    QVERIFY(addSettingRule(QStringLiteral("Stop output capture"), QStringLiteral("CAPTURE_OUTPUT_OFF"),
+        QStringLiteral("command-output-capture"), QStringLiteral("off")));
+    QVERIFY(addSettingRule(QStringLiteral("Stop timeline"), QStringLiteral("TIMELINE_OFF"),
+        QStringLiteral("command-timeline"), QStringLiteral("off")));
+    QVERIFY(addSettingRule(QStringLiteral("Start timeline"), QStringLiteral("TIMELINE_ON"),
+        QStringLiteral("command-timeline"), QStringLiteral("on")));
+
+    session->feed("CAPTURE_TEXT_ON\r\n");
+    QVERIFY(session->commandTracking());
+    QVERIFY(session->commandTextCapture());
+    session->feed("\x1b]133;A\a\x1b]633;E;private\\x20command\a\x1b]133;C\a");
+    session->feed("CAPTURE_TEXT_OFF\r\n\x1b]133;D;0\a");
+    auto results = session->commandResults();
+    QCOMPARE(results.size(), 1);
+    QVERIFY(!session->commandTextCapture());
+    QVERIFY(!results.first().toMap().value(QStringLiteral("commandCaptured")).toBool());
+
+    session->feed("CAPTURE_OUTPUT_ON\r\n");
+    QVERIFY(session->commandOutputCapture());
+    session->feed("\x1b]133;A\a\x1b]633;E;make\a\x1b]133;C\a");
+    session->feed("CAPTURE_OUTPUT_OFF\r\n\x1b]133;D;0\a");
+    results = session->commandResults();
+    QCOMPARE(results.size(), 2);
+    QVERIFY(!session->commandOutputCapture());
+    QVERIFY(!results.first().toMap().value(QStringLiteral("captured")).toBool());
+    QCOMPARE(results.first().toMap().value(QStringLiteral("bytes")).toInt(), 0);
+
+    session->feed("TIMELINE_OFF\r\n");
+    QVERIFY(!session->commandTracking());
+    QCOMPARE(session->commandResults().size(), 2);
+    session->feed("TIMELINE_ON\r\n");
+    QVERIFY(session->commandTracking());
+    QVERIFY(!session->commandTextCapture());
+    QVERIFY(!session->commandOutputCapture());
+    session->setPrivatePane(true);
+    QVERIFY(!session->applyOutputWatchProfileSetting(QStringLiteral("command-timeline"), true));
 }
 
 void TabModelTest::outputWatchNotificationProfileSettings()
