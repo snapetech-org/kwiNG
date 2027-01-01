@@ -777,6 +777,11 @@ void DesktopIntegration::launchHostCommand(const QString &program, const QString
     launch({});
 }
 
+bool DesktopIntegration::hasAgentDashboard() const
+{
+    return QFileInfo::exists(QStringLiteral("/run/snape-browser.sock"));
+}
+
 bool DesktopIntegration::canOpenUrl(const QUrl &url)
 {
     return url.isValid() && !url.scheme().isEmpty() && url.toEncoded().size() <= maximumUrlLength;

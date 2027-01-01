@@ -53,6 +53,7 @@ public:
     [[nodiscard]] bool windowBlocked() const;
     void setSessionFocused(bool focused);
     Q_INVOKABLE void toggleFullScreen();
+    Q_INVOKABLE bool hasAgentDashboard() const;
     [[nodiscard]] static bool canOpenUrl(const QUrl &url);
     Q_INVOKABLE void openUrl(const QUrl &url);
     Q_INVOKABLE void saveOutput(const QUrl &url, Kwi::TerminalSession *session);

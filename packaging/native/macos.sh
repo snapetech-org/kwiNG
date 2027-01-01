@@ -39,10 +39,19 @@ version="$(sed -nE 's/^project\(kwi VERSION ([0-9.]+) .*/\1/p' "$root/CMakeLists
 test -n "$version"
 export PATH="$sdk/bin:$PATH" CMAKE_PREFIX_PATH="$sdk"
 cd "$root"
-cmake --preset native-desktop -DKWI_PACKAGE_NATIVE=ON
-cmake --build --preset native-desktop --parallel 4
-ctest --preset native-desktop
-cmake --install build/native-desktop --prefix "$stage"
+(
+    # Relocated Craft frameworks still refer to their build prefix. Restrict
+    # overrides to the build so the packaged app must resolve its own libraries.
+    export DYLD_LIBRARY_PATH="$sdk/lib" DYLD_FRAMEWORK_PATH="$sdk/lib"
+    args=(-DKWI_PACKAGE_NATIVE=ON "-DCMAKE_INSTALL_PREFIX=$stage")
+    if [[ -f "$sdk/lib/cmake/KF6Kirigami/KF6KirigamiConfig.cmake" ]]; then
+        args+=("-DKF6Kirigami_DIR=$sdk/lib/cmake/KF6Kirigami")
+    fi
+    cmake --preset native-desktop "${args[@]}"
+    cmake --build --preset native-desktop --parallel 4
+    ctest --preset native-desktop
+    cmake --install build/native-desktop --prefix "$stage"
+)
 app="$stage/kwing.app"
 test -x "$app/Contents/MacOS/kwing"
 # Include packaged application data rather than referring back to the SDK.

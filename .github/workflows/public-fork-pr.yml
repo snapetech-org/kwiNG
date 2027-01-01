@@ -1,0 +1,26 @@
+# ng-runner-policy: private-jit-only-v1
+name: KwiNG public fork PR validation
+on:
+  pull_request:
+    branches: [main]
+    types: [labeled]
+permissions:
+  contents: read
+  pull-requests: read
+concurrency:
+  group: public-fork-pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+jobs:
+  validate:
+    name: Run isolated KwiNG fork validation
+    if: >-
+      github.event.action == 'labeled' &&
+      github.actor == 'snapetech' &&
+      (startsWith(github.event.label.name, 'action:') || startsWith(github.event.label.name, 'pool:')) &&
+      contains(github.event.pull_request.labels.*.name, 'action:ci') &&
+      (contains(github.event.pull_request.labels.*.name, 'pool:public') || contains(github.event.pull_request.labels.*.name, 'pool:hybrid')) &&
+      github.event.pull_request.head.repo.fork == true &&
+      github.event.pull_request.head.repo.full_name != github.event.pull_request.base.repo.full_name &&
+      github.event.pull_request.base.repo.full_name == 'snapetech-org/kwiNG' &&
+      github.event.pull_request.base.ref == 'main'
+    uses: snapetech-org/kwiNG/.github/workflows/fork-safe-validation.yml@14c608c2f0f90ef2a553fd6b2400ffcfce94827f
