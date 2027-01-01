@@ -2824,6 +2824,13 @@ void TabModel::watchSession(TerminalSession &session)
     connect(&session, &TerminalSession::outputWatchWorkgroupExitRequested, this, [this, &session] {
         if (!session.privatePane() && session.state() == Session::State::Running) exitWorkgroup(&session);
     });
+    connect(&session, &TerminalSession::outputWatchWorkgroupLeaderExitRequested, this, [this, &session] {
+        if (session.privatePane() || session.state() != Session::State::Running) return;
+        const bool isMainSession = std::ranges::any_of(m_workgroups, [&session](const ActiveWorkgroup &workgroup) {
+            return workgroup.main == &session;
+        });
+        if (isMainSession) exitWorkgroup(&session);
+    });
     connect(&session, &TerminalSession::outputWatchAlertRequested, this,
         [this, &session](const QString &title, const QString &message, bool sessionEnded) {
             Q_EMIT outputWatchAlertRequested(sessionEnded ? nullptr : &session, title, message);

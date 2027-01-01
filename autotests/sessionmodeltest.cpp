@@ -125,6 +125,7 @@ private Q_SLOTS:
     void outputWatchNotificationProfileSettings();
     void workflowImportReview();
     void workgroupLifecycle();
+    void workgroupLeaderOnlyExitOutputWatch();
     void workgroupToolbarItemsPersistPerSession();
     void workgroupUsageOutputParsing();
     void workgroupDiffWaitsForChanges();
@@ -1017,6 +1018,62 @@ void TabModelTest::workgroupUsageOutputParsing()
         "{\"bars\":[{\"label\":\"Week\",\"short\":\"W\",\"fraction\":1.1}],\"error\":null}"));
     QVERIFY(!invalid.value(QStringLiteral("error")).toString().isEmpty());
     QCOMPARE(invalid.value(QStringLiteral("bars")).toList().size(), 0);
+}
+
+void TabModelTest::workgroupLeaderOnlyExitOutputWatch()
+{
+    TerminalSettings settings;
+    settings.setDefaultPreset(m_shellPreset);
+    TerminalPresets presets{&settings};
+    TabModel model{&settings, &presets};
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    QVERIFY(model.launchTab({.directory = directory.path()}));
+    auto *main = model.currentSession();
+    QTRY_COMPARE(main->state(), Session::State::Running);
+
+    const auto name = QStringLiteral("Leader exit ") + QUuid::createUuid().toString(QUuid::WithoutBraces);
+    const auto cleanup = qScopeGuard([&] {
+        if (!model.activeWorkgroup(main).isEmpty()) model.exitWorkgroup(main);
+        const auto recipes = model.workgroupRecipes();
+        const auto recipe = std::find_if(recipes.cbegin(), recipes.cend(), [&](const QVariant &row) {
+            return row.toMap().value(QStringLiteral("name")).toString() == name;
+        });
+        if (recipe != recipes.cend())
+            model.removeWorkgroupRecipe(name, recipe->toMap().value(QStringLiteral("revision")).toString());
+    });
+
+    const QVariantMap peerRecipe{{QStringLiteral("kind"), QStringLiteral("peer")},
+        {QStringLiteral("id"), QStringLiteral("worker")}, {QStringLiteral("name"), QStringLiteral("Worker")},
+        {QStringLiteral("command"), QStringLiteral("sleep 30")}};
+    QVERIFY(model.saveWorkgroupRecipe(name, {peerRecipe}, {}));
+    QVERIFY(model.enterWorkgroup(main, name));
+    QTRY_COMPARE(model.sessionSnapshot().size(), 2);
+    auto *tab = model.tabForSession(main);
+    QVERIFY(tab);
+    auto *pane = tab->paneForSession(main);
+    QVERIFY(pane);
+    QCOMPARE(pane->peerSessions().size(), 2);
+    auto *peer = pane->peerSessions().at(1).value<TerminalSession *>();
+    QVERIFY(peer);
+    QTRY_COMPARE(peer->state(), Session::State::Running);
+    QVERIFY(peer->validOutputWatchAction(QStringLiteral("exit-workgroup-leader"), {}, {}));
+    QVERIFY(!peer->validOutputWatchAction(QStringLiteral("exit-workgroup-leader"), QStringLiteral("Worker"), {}));
+
+    QVERIFY(peer->addConfiguredEventOutputRule(QStringLiteral("Exit only from Workgroup main"),
+        QStringLiteral("bell"), {}, false, QStringLiteral("exit-workgroup-leader"), {}, {}, false));
+    peer->feed("\a");
+    QCOMPARE(model.activeWorkgroup(main), name);
+    QCOMPARE(model.activeWorkgroup(peer), name);
+    QCOMPARE(model.sessionSnapshot().size(), 2);
+
+    QVERIFY(main->addConfiguredEventOutputRule(QStringLiteral("Exit Workgroup from main bell"),
+        QStringLiteral("bell"), {}, false, QStringLiteral("exit-workgroup-leader"), {}, {}, false));
+    main->feed("\a");
+    QTRY_VERIFY(model.activeWorkgroup(main).isEmpty());
+    QTRY_COMPARE(model.sessionSnapshot().size(), 1);
+    QCOMPARE(tab->paneCount(), 1);
+    QCOMPARE(tab->currentSession(), main);
 }
 
 void TabModelTest::workgroupDiffWaitsForChanges()

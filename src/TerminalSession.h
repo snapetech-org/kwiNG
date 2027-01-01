@@ -256,6 +256,7 @@ Q_SIGNALS:
     void outputWatchTabGroupRequested(const QString &group);
     void outputWatchWorkgroupRequested(const QString &name);
     void outputWatchWorkgroupExitRequested();
+    void outputWatchWorkgroupLeaderExitRequested();
     void outputWatchAlertRequested(const QString &title, const QString &message, bool sessionEnded);
     void outputWatchAttentionRequested();
 

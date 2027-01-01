@@ -66,6 +66,7 @@ Controls.Dialog {
         { label: KI18n.i18nc("@item", "Exit tab group"), value: "exit-tab-group" },
         { label: KI18n.i18nc("@item", "Enter Workgroup"), value: "enter-workgroup" },
         { label: KI18n.i18nc("@item", "Exit Workgroup"), value: "exit-workgroup" },
+        { label: KI18n.i18nc("@item", "Exit Workgroup from main session only"), value: "exit-workgroup-leader" },
         { label: KI18n.i18nc("@item", "Set tab status"), value: "set-status" },
         { label: KI18n.i18nc("@item", "Set tab color"), value: "set-tab-color" },
         { label: KI18n.i18nc("@item", "Set named mark"), value: "set-mark" },
@@ -471,6 +472,7 @@ Controls.Dialog {
                                 : ruleItem.modelData.action === "exit-tab-group" ? KI18n.i18nc("@info", "Exit tab group")
                                 : ruleItem.modelData.action === "enter-workgroup" ? KI18n.i18nc("@info", "Enter Workgroup")
                                 : ruleItem.modelData.action === "exit-workgroup" ? KI18n.i18nc("@info", "Exit Workgroup")
+                                : ruleItem.modelData.action === "exit-workgroup-leader" ? KI18n.i18nc("@info", "Exit Workgroup from main session only")
                                 : ruleItem.modelData.action === "set-status" ? KI18n.i18nc("@info", "Set tab status")
                                 : ruleItem.modelData.action === "set-mark" ? KI18n.i18nc("@info", "Set named mark")
                                 : ruleItem.modelData.action === "set-mark-stop-scroll" ? KI18n.i18nc("@info", "Set named mark and stop scrolling")
@@ -916,7 +918,7 @@ Controls.Dialog {
             onActivated: {
                 if (currentValue === "notify" || currentValue === "request-attention" || currentValue === "capture-output" || currentValue === "ring-bell"
                     || currentValue === "set-tab-color" || currentValue === "report-prompt" || currentValue === "exit-tab-group"
-                    || currentValue === "exit-workgroup") {
+                    || currentValue === "exit-workgroup" || currentValue === "exit-workgroup-leader") {
                     actionValue.clear();
                     variableNameField.clear();
                 } else if (currentValue === "set-mark" || currentValue === "set-mark-stop-scroll") {

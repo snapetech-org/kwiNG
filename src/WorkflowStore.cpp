@@ -1999,7 +1999,8 @@ bool validWatchAction(const QString &action,const QString &valueTemplate,const Q
         return !sample.contains(QLatin1Char('{'))&&!sample.contains(QLatin1Char('}'))
             &&sample.size()<=100&&validName(sample);
     }
-    if(action==QStringLiteral("exit-workgroup"))return valueTemplate.isEmpty()&&variableName.isEmpty();
+    if(action==QStringLiteral("exit-workgroup")||action==QStringLiteral("exit-workgroup-leader"))
+        return valueTemplate.isEmpty()&&variableName.isEmpty();
     if(action==QStringLiteral("set-title")||action==QStringLiteral("set-status"))
         return !valueTemplate.isEmpty()&&variableName.isEmpty();
     if(action==QStringLiteral("capture-output"))return valueTemplate.isEmpty()&&variableName.isEmpty();
