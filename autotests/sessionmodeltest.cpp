@@ -2115,6 +2115,60 @@ void TabModelTest::outputWatchNamedMarks()
     const auto marks = session->marks();
     QVERIFY(!marks.isEmpty());
     QCOMPARE(marks.constLast().toMap().value(QStringLiteral("name")).toString(), QStringLiteral("Build RELEASE_42"));
+
+    QVERIFY(WorkflowStore::validWatchAction(QStringLiteral("fold-to-named-mark"), QStringLiteral("Build {1}"), {}));
+    QVERIFY(!WorkflowStore::validWatchAction(QStringLiteral("fold-to-named-mark"), QStringLiteral("Build {x}"), {}));
+    QVERIFY(!WorkflowStore::validWatchAction(QStringLiteral("fold-to-named-mark"), QStringLiteral("Build {1}"), QStringLiteral("unexpected")));
+    QVERIFY(!session->addConfiguredComposedOutputRule(QStringLiteral("Invalid folded phrase"), {QStringLiteral("FATAL")},
+        QStringLiteral("any"), false, QStringLiteral("fold-to-named-mark"), QStringLiteral("FoldBuild"), {}, false));
+    QVERIFY(!session->addConfiguredEventOutputRule(QStringLiteral("Invalid folded event"), QStringLiteral("bell"), {}, false,
+        QStringLiteral("fold-to-named-mark"), QStringLiteral("FoldBuild"), {}, false));
+    QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Mark folded build output"), QStringLiteral(R"(^BUILD_FOLD_MARK: (.+)$)"), false,
+        QStringLiteral("set-named-mark"), QStringLiteral("{1}"), {}, false));
+    QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Fold completed build output"), QStringLiteral(R"(^FATAL: (.+)$)"), false,
+        QStringLiteral("fold-to-named-mark"), QStringLiteral("FoldBuild"), {}, false));
+    session->feed(QByteArrayLiteral("BUILD_FOLD_MARK: FoldBuild\r\n\x1b[31mcompile alpha"));
+    session->feed(QByteArrayLiteral("\x1b[0m\r\ncompile beta\r\nFATAL: fai"));
+    session->feed(QByteArrayLiteral("led\r\n"));
+
+    GhosttyQt::Frame folded;
+    QVERIFY(session->snapshot(folded));
+    QVERIFY(folded.scrollTotal > 0);
+    const auto foldRow = std::find_if(folded.foldIds.cbegin(), folded.foldIds.cend(), [](quint64 id) { return id != 0; });
+    QVERIFY(foldRow != folded.foldIds.cend());
+    const quint64 foldId = *foldRow;
+    const qsizetype foldRowIndex = std::distance(folded.foldIds.cbegin(), foldRow);
+    const auto foldedMarks = session->marks();
+    const auto foldMark = std::find_if(foldedMarks.cbegin(), foldedMarks.cend(), [](const QVariant &mark) {
+        return mark.toMap().value(QStringLiteral("name")).toString() == QLatin1String("FoldBuild");
+    });
+    QVERIFY(foldMark != foldedMarks.cend());
+    bool validMarkId{};
+    const quint64 foldMarkId = foldMark->toMap().value(QStringLiteral("id")).toString().toULongLong(&validMarkId);
+    QVERIFY(validMarkId);
+    const auto foldMarkRow = session->terminal()->historyRowForMark(foldMarkId);
+    QVERIFY(foldMarkRow.has_value());
+    QCOMPARE(folded.physicalRows.at(foldRowIndex), qint64(*foldMarkRow));
+    QVERIFY(folded.physicalScrollOffset < quint64(session->terminal()->historyGridRows()));
+    QVERIFY(folded.physicalRows.at(foldRowIndex) >= 0);
+    QVERIFY(folded.physicalRows.at(foldRowIndex) < session->terminal()->historyGridRows());
+    GhosttyQt::Frame nativeAtFoldOffset;
+    QVERIFY(session->terminal()->snapshot(nativeAtFoldOffset));
+    QCOMPARE(folded.physicalScrollOffset, nativeAtFoldOffset.scrollOffset);
+    QString summary;
+    for (const auto &row : folded.rows) for (const auto &cell : row) summary += cell.text;
+    QVERIFY(summary.contains(QStringLiteral("lines folded to FoldBuild")));
+
+    QVERIFY(session->terminal()->expandHistoryFold(foldId));
+    GhosttyQt::Frame expanded, raw;
+    QVERIFY(session->snapshot(expanded));
+    QVERIFY(session->terminal()->snapshot(raw));
+    QCOMPARE(expanded.rows, raw.rows);
+    QCOMPARE(expanded.rowWrapped, raw.rowWrapped);
+    QString restored;
+    for (const auto &row : expanded.rows) for (const auto &cell : row) restored += cell.text;
+    QVERIFY(restored.contains(QStringLiteral("compile alpha")));
+    QVERIFY(restored.contains(QStringLiteral("FATAL: failed")));
 }
 
 void TabModelTest::outputWatchInteractiveAppSetting()

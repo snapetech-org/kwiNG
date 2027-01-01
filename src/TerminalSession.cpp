@@ -181,6 +181,7 @@ TerminalSession::TerminalSession(TerminalSettings *settings, TerminalPresets *pr
         refreshPrivilege();
     });
     connect(this, &Session::outputChunkReceived, this, [this](const QByteArray &bytes) {
+        m_outputRowCheckpoints.clear();
         m_directoryUrlBeforeChunk = !m_reportedRemoteDirectoryUrl.isEmpty() ? m_reportedRemoteDirectoryUrl
             : terminal() ? terminal()->workingDirectoryUrl() : QString{};
         m_localDirectoryBeforeChunk = commandHistoryDirectory();
@@ -349,8 +350,14 @@ TerminalSession::TerminalSession(TerminalSettings *settings, TerminalPresets *pr
             }
         }
     });
+    connect(this, &Session::outputRowCheckpoint, this, [this](int lineIndex, int physicalRow, bool exact) {
+        if (lineIndex < 0 || lineIndex > 4096) return;
+        if (m_outputRowCheckpoints.size() <= lineIndex) m_outputRowCheckpoints.resize(lineIndex + 1);
+        m_outputRowCheckpoints[lineIndex] = {physicalRow, exact};
+    });
     connect(this, &Session::outputChunkProcessed, this, [this](const QByteArray &bytes) {
         matchOutputRules(bytes);
+        m_outputRowCheckpoints.clear();
         const auto previousContext = m_commands.context().revision;
         const auto previousEntriesIntoPrivilege = m_commands.context().privilegeEntries;
         bool failed = false;
@@ -974,6 +981,15 @@ bool TerminalSession::hasArmedOutputRule() const
     return false;
 }
 
+bool TerminalSession::requiresOutputRowCheckpoints() const
+{
+    return !privatePane() && std::any_of(m_outputRules.cbegin(), m_outputRules.cend(), [](const OutputRule &rule) {
+        return rule.armed && rule.regex
+            && (rule.action == QLatin1String("fold-to-named-mark") || rule.action == QLatin1String("set-named-mark")
+                || rule.action == QLatin1String("set-mark") || rule.action == QLatin1String("set-mark-stop-scroll"));
+    });
+}
+
 QVariantList TerminalSession::outputRules() const
 {
     if (privatePane()) return {};
@@ -1065,6 +1081,7 @@ bool TerminalSession::addConfiguredComposedOutputRule(const QString &name,const 
        !WorkflowStore::validName(name) || !WorkflowStore::validWatchConditions(terms,mode)
        ||!WorkflowStore::validWatchAction(action,valueTemplate,variableName)||action==QStringLiteral("capture-output")
        ||action==QStringLiteral("make-hyperlink")||action==QStringLiteral("annotate")||action==QStringLiteral("change-style")
+       ||action==QStringLiteral("fold-to-named-mark")
        ||action==QStringLiteral("report-directory")||action==QStringLiteral("report-user-host")
        ||action==QStringLiteral("report-prompt")
        ||action==QStringLiteral("open-credential-vault")
@@ -1086,6 +1103,7 @@ bool TerminalSession::addConfiguredEventOutputRule(const QString &name, const QS
     if (privatePane() || state() != State::Running || m_outputRules.size() >= 8 || !WorkflowStore::validName(name)
         || !WorkflowStore::validWatchEvent(eventType, eventFilter)
         || !WorkflowStore::validWatchAction(action, valueTemplate, variableName)
+        || action == QStringLiteral("fold-to-named-mark")
         || action == QStringLiteral("make-hyperlink")
         || action == QStringLiteral("annotate")
         || action == QStringLiteral("change-style")
@@ -1283,7 +1301,7 @@ void TerminalSession::matchOutputRules(const QByteArray &bytes)
         return rule.regex&&rule.armed&&!rule.jobFilter.isEmpty();
     });
     const QString foregroundName=needsForegroundName?foregroundCommandName():QString{};
-    struct Match { bool matched{}; QStringList captures; QString line; };
+    struct Match { bool matched{}; QStringList captures; QString line; int lineIndex{-1}; };
     QVector<Match> matches(m_outputRules.size());
     QList<int> regexChecks(m_outputRules.size(),0);
     bool changed=false;
@@ -1313,7 +1331,9 @@ void TerminalSession::matchOutputRules(const QByteArray &bytes)
     }
     const bool regexArmed=std::any_of(m_outputRules.cbegin(),m_outputRules.cend(),[](const OutputRule &rule){return rule.regex&&rule.armed;});
     if(regexArmed){
-        for(const char byte:bytes){
+        int lineIndex{};
+        for(qsizetype byteIndex=0;byteIndex<bytes.size();++byteIndex){
+            const char byte=bytes.at(byteIndex);
             if(byte=='\n'){
                 for(qsizetype index=0;index<m_outputRules.size();++index){
                     const auto &rule=m_outputRules[index];
@@ -1325,12 +1345,13 @@ void TerminalSession::matchOutputRules(const QByteArray &bytes)
                     if(!captures.isEmpty()){
                         matches[index]={true,captures,
                             rule.action==QStringLiteral("capture-output")||rule.action==QStringLiteral("annotate")
-                                ? QString::fromUtf8(m_ruleLine) : QString{}};
+                                ? QString::fromUtf8(m_ruleLine) : QString{},lineIndex};
                         if(rule.instant)m_outputRules[index].instantFiredLine=true;
                     }
                 }
                 m_ruleLine.clear();m_ruleLineOverflowed=false;
                 for(auto &rule:m_outputRules)rule.instantFiredLine=false;
+                ++lineIndex;
             }else if(!m_ruleLineOverflowed){
                 if(m_ruleLine.size()<MaxRegexWatchLine)m_ruleLine.append(byte);
                 else {m_ruleLine.clear();m_ruleLineOverflowed=true;}
@@ -1346,18 +1367,23 @@ void TerminalSession::matchOutputRules(const QByteArray &bytes)
                 if(!captures.isEmpty()){
                     matches[index]={true,captures,
                         rule.action==QStringLiteral("capture-output")||rule.action==QStringLiteral("annotate")
-                            ? QString::fromUtf8(m_ruleLine) : QString{}};
+                            ? QString::fromUtf8(m_ruleLine) : QString{},lineIndex};
                     rule.instantFiredLine=true;
                 }
             }
         }
     }
-    const auto fire=[&](OutputRule &rule,const QStringList &captures,const QString &line){
+    const auto fire=[&](OutputRule &rule,const QStringList &captures,const QString &line,int lineIndex){
         ++rule.alerts;rule.lastAlert=now;
         rule.lastMatched=QDateTime::currentDateTime().toString(Qt::ISODate);
         rule.starts.fill(-1);rule.ends.fill(-1);
         if(!rule.repeat && rule.action!=QLatin1String("report-prompt"))rule.armed=false;
         changed=true;
+        std::optional<int> matchedHistoryRow;
+        if (rule.regex && lineIndex >= 0 && lineIndex < m_outputRowCheckpoints.size()) {
+            const auto checkpoint = m_outputRowCheckpoints.at(lineIndex);
+            if (checkpoint.exact && checkpoint.row >= 0) matchedHistoryRow = checkpoint.row;
+        }
         if(rule.action==QStringLiteral("set-title")){
             setOutputWatchTitle(expandOutputWatchTemplate(rule.valueTemplate,captures,128));
         }else if(rule.action==QStringLiteral("set-status")){
@@ -1366,10 +1392,12 @@ void TerminalSession::matchOutputRules(const QByteArray &bytes)
             setOutputWatchUserVariable(rule.variableName,expandOutputWatchTemplate(rule.valueTemplate,captures,2048));
         }else if(rule.action==QStringLiteral("set-mark")||rule.action==QStringLiteral("set-mark-stop-scroll")){
             addOutputWatchMark(rule.name,expandOutputWatchTemplate(rule.valueTemplate,captures,1024),
-                rule.action==QStringLiteral("set-mark-stop-scroll"));
+                rule.action==QStringLiteral("set-mark-stop-scroll"), matchedHistoryRow);
         }else if(rule.action==QStringLiteral("set-named-mark")){
             const auto markName=expandOutputWatchTemplate(rule.valueTemplate,captures,100);
-            if(WorkflowStore::validName(markName))addOutputWatchMark(markName,{},false);
+            if(WorkflowStore::validName(markName))addOutputWatchMark(markName,{},false, matchedHistoryRow);
+        }else if(rule.action==QStringLiteral("fold-to-named-mark")){
+            if(!foldOutputToNamedMark(rule.valueTemplate,captures,lineIndex))++rule.skipped;
         }else if(rule.action==QStringLiteral("capture-output")){
             captureOutputWatchLine(rule.name,line.toUtf8());
         }else if(rule.action==QStringLiteral("annotate")){
@@ -1466,7 +1494,7 @@ void TerminalSession::matchOutputRules(const QByteArray &bytes)
         if(stopped){rule.starts.fill(-1);rule.ends.fill(-1);continue;}
         if(!matches[index].matched)continue;
         if (rule.action == QLatin1String("report-prompt") && !regexWatchMatchesAtCursor(rule.expression, m_ruleLine)) continue;
-        fire(rule,matches[index].captures,matches[index].line);
+        fire(rule,matches[index].captures,matches[index].line,matches[index].lineIndex);
         stopped=rule.stopProcessing;
     }
     if(!std::any_of(m_outputRules.cbegin(),m_outputRules.cend(),[](const OutputRule &rule){return rule.eventType.isEmpty()&&rule.armed;}))
@@ -2276,7 +2304,7 @@ bool TerminalSession::addMark(const QString &name, const QString &note)
     return createNamedMark(name, note, false);
 }
 
-bool TerminalSession::createNamedMark(const QString &name, const QString &note, bool activeCursor)
+bool TerminalSession::createNamedMark(const QString &name, const QString &note, bool activeCursor, std::optional<int> historyRow)
 {
     if (privatePane() || alternateScreen() || !terminal() || !WorkflowStore::validName(name)
         || note.size() > 1024 || !WorkflowStore::validText(note)) return false;
@@ -2288,7 +2316,7 @@ bool TerminalSession::createNamedMark(const QString &name, const QString &note, 
         if(oldest.isEmpty())return false;
         removeMark(oldest);
     }
-    const auto id = activeCursor ? createProgramMark() : createScrollbackMark();
+    const auto id = historyRow ? terminal()->markHistoryRow(*historyRow) : activeCursor ? createProgramMark() : createScrollbackMark();
     if (!id) {
         return false;
     }
@@ -2298,9 +2326,9 @@ bool TerminalSession::createNamedMark(const QString &name, const QString &note, 
     return true;
 }
 
-bool TerminalSession::addOutputWatchMark(const QString &name, const QString &note, bool stopScrolling)
+bool TerminalSession::addOutputWatchMark(const QString &name, const QString &note, bool stopScrolling, std::optional<int> historyRow)
 {
-    if (!createNamedMark(name, note, true)) return false;
+    if (!createNamedMark(name, note, true, historyRow)) return false;
     if (stopScrolling && !m_marks.isEmpty()) {
         const QString id = m_marks.constLast().toMap().value(QStringLiteral("id")).toString();
         if (!jumpToMark(id)) return false;
@@ -2309,6 +2337,33 @@ bool TerminalSession::addOutputWatchMark(const QString &name, const QString &not
         if (terminal()) terminal()->scroll(-1);
     }
     return true;
+}
+
+bool TerminalSession::foldOutputToNamedMark(const QString &nameTemplate, const QStringList &captures, int lineIndex)
+{
+    if (privatePane() || alternateScreen() || terminalOutputSuppressed() || !terminal()
+        || lineIndex < 0 || lineIndex >= m_outputRowCheckpoints.size()) return false;
+    const auto checkpoint = m_outputRowCheckpoints.at(lineIndex);
+    if (!checkpoint.exact || checkpoint.row < 0) return false;
+    const QString name = expandOutputWatchTemplate(nameTemplate, captures, 100);
+    if (!WorkflowStore::validName(name)) return false;
+
+    quint64 closestMark{};
+    int closestRow{-1};
+    for (const auto &entry : std::as_const(m_marks)) {
+        const auto mark = entry.toMap();
+        if (mark.value(QStringLiteral("name")).toString() != name) continue;
+        bool validId{};
+        const quint64 id = mark.value(QStringLiteral("id")).toString().toULongLong(&validId);
+        if (!validId) continue;
+        const auto row = terminal()->historyRowForMark(id);
+        if (row && *row < checkpoint.row && *row > closestRow) {
+            closestMark = id;
+            closestRow = *row;
+        }
+    }
+    if (!closestMark) return false;
+    return terminal()->foldHistoryFromMark(closestMark, checkpoint.row, name) != 0;
 }
 
 bool TerminalSession::editMark(const QString &id, const QString &name, const QString &note)

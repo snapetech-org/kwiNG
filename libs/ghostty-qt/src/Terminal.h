@@ -205,9 +205,19 @@ public:
     void scrollPrompt(int delta);
     [[nodiscard]] quint64 markSelectionOrViewport();
     [[nodiscard]] quint64 markActiveCursor();
+    [[nodiscard]] std::optional<int> activeCursorHistoryRow() const;
+    [[nodiscard]] quint64 markHistoryRow(int row);
+    [[nodiscard]] std::optional<int> historyRowForMark(quint64 id) const;
     [[nodiscard]] bool markAvailable(quint64 id) const;
     bool scrollToMark(quint64 id);
     void removeMark(quint64 id);
+    [[nodiscard]] quint64 foldHistoryFromMark(quint64 markId, int throughRow, QString label);
+    bool expandHistoryFold(quint64 id);
+    void expandAllHistoryFolds();
+    [[nodiscard]] bool hasHistoryFolds() const;
+    [[nodiscard]] bool snapshotWithHistoryFolds(Frame &frame);
+    void scrollToProjected(quint64 offset);
+    void scrollProjected(qint64 rows);
 
     bool select(QPoint first, QPoint last, bool rectangle = false);
     bool selectionGesture(const SelectionEvent &event);
@@ -225,6 +235,7 @@ public:
     bool selectCommandOutput(int newestIndex = 1);
     [[nodiscard]] std::optional<HistoryGridRow> historyGridRow(int row) const;
     bool selectHistoryGrid(QPoint first, QPoint last);
+    [[nodiscard]] QString linkAtHistoryGrid(QPoint cell) const;
     [[nodiscard]] std::unique_ptr<HistoryReader> createHistoryReader();
     [[nodiscard]] std::unique_ptr<HistoryReader> createRecentHistoryReader(uint32_t maxRows);
 

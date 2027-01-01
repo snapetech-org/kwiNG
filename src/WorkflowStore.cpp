@@ -2072,6 +2072,14 @@ bool validWatchAction(const QString &action,const QString &valueTemplate,const Q
         return !sample.contains(QLatin1Char('{'))&&!sample.contains(QLatin1Char('}'))
             &&validName(sample);
     }
+    if(action==QStringLiteral("fold-to-named-mark")){
+        if(valueTemplate.isEmpty()||!variableName.isEmpty())return false;
+        auto sample=valueTemplate;
+        static const QRegularExpression captureToken(QStringLiteral(R"(\{[0-9]\})"));
+        sample.replace(captureToken,QStringLiteral("capture"));
+        return !sample.contains(QLatin1Char('{'))&&!sample.contains(QLatin1Char('}'))
+            &&validName(sample);
+    }
     if(action==QStringLiteral("ring-bell"))return valueTemplate.isEmpty()&&variableName.isEmpty();
     if(action==QStringLiteral("request-attention"))return valueTemplate.isEmpty()&&variableName.isEmpty();
     if(action==QStringLiteral("buffer-input"))return variableName.isEmpty()
@@ -2232,6 +2240,7 @@ bool saveComposedWatchRecipe(const QString &name,const QStringList &phrases,cons
 {
     if(!validWatchConditions(phrases,mode)||action==QStringLiteral("capture-output")
        ||action==QStringLiteral("make-hyperlink")||action==QStringLiteral("annotate")||action==QStringLiteral("change-style")
+       ||action==QStringLiteral("fold-to-named-mark")
        ||action==QStringLiteral("report-directory")||action==QStringLiteral("report-user-host")
        ||action==QStringLiteral("report-prompt")
        ||action==QStringLiteral("open-credential-vault")
@@ -2279,6 +2288,7 @@ bool saveEventWatchRecipe(const QString &name,const QString &eventType,const QSt
 {
     if(!validWatchEvent(eventType,eventFilter)||!validWatchAction(action,valueTemplate,variableName)
        ||action==QStringLiteral("highlight-text")||action==QStringLiteral("highlight-line")
+       ||action==QStringLiteral("fold-to-named-mark")
        ||action==QStringLiteral("make-hyperlink")||action==QStringLiteral("annotate")||action==QStringLiteral("change-style")
        ||action==QStringLiteral("report-directory")||action==QStringLiteral("report-user-host")
        ||action==QStringLiteral("report-prompt")

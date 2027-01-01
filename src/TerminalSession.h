@@ -14,6 +14,7 @@
 #include <QString>
 #include <QTimer>
 #include <QVariantMap>
+#include <QVector>
 #include <ProcessLaunch.h>
 #include <QUuid>
 #include <QtQmlIntegration/qqmlintegration.h>
@@ -272,6 +273,7 @@ Q_SIGNALS:
     void outputWatchAttentionRequested();
 
 private:
+    [[nodiscard]] bool requiresOutputRowCheckpoints() const override;
     void refreshPreset();
     void updatePreset(TerminalPreset preset);
     void updateTitleFormat();
@@ -301,8 +303,9 @@ private:
     void forwardOutputWatchCoprocessOutput();
     void updateOutputWatchIdleInhibition();
     void releaseOutputWatchIdleInhibition(bool notify = true);
-    bool addOutputWatchMark(const QString &name, const QString &note, bool stopScrolling);
-    bool createNamedMark(const QString &name, const QString &note, bool activeCursor);
+    bool addOutputWatchMark(const QString &name, const QString &note, bool stopScrolling, std::optional<int> historyRow = {});
+    bool foldOutputToNamedMark(const QString &nameTemplate, const QStringList &captures, int lineIndex);
+    bool createNamedMark(const QString &name, const QString &note, bool activeCursor, std::optional<int> historyRow = {});
     void clearOutputWatchEffects();
     void restartSsh();
     void updateReconnectCountdown();
@@ -362,6 +365,8 @@ private:
     bool m_recordingPaused{false};
     QString m_recordingStatus;
     QVariantList m_marks;
+    struct OutputRowCheckpoint { int row{-1}; bool exact{}; };
+    QVector<OutputRowCheckpoint> m_outputRowCheckpoints;
     bool m_programMarksEnabled{};
     QHash<QString, bool> m_outputWatchNotificationOverrides;
     QHash<QString, bool> m_outputWatchProfileOverrides;

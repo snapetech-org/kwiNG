@@ -120,6 +120,10 @@ QuickSelectVisibleSnapshot quickSelectVisibleSnapshot(const GhosttyQt::Frame &fr
     };
 
     for (qsizetype y{0}; y < frame.rows.size(); ++y) {
+        if (y < frame.foldIds.size() && frame.foldIds.at(y)) {
+            finishLine(y + 1 < frame.rows.size());
+            continue;
+        }
         const auto &row = frame.rows.at(y);
         for (qsizetype x{0}; x < row.size(); ++x) {
             const auto &cell = row.at(x);
@@ -916,7 +920,17 @@ void TerminalView::updatePolish()
         if (m_frame.images.size() != previousInlineGraphicsCount) {
             Q_EMIT inlineGraphicsDescriptionChanged();
         }
-        m_searchMatches = m_search ? m_search->viewportMatches(previousOffset != m_frame.scrollOffset) : QRegion();
+        const QRegion physicalSearchMatches = m_search ? m_search->viewportMatches(previousOffset != m_frame.scrollOffset) : QRegion();
+        m_searchMatches = {};
+        for (qsizetype y = 0; y < m_frame.physicalRows.size(); ++y) {
+            if (y < m_frame.foldIds.size() && m_frame.foldIds.at(y)) continue;
+            const qint64 physicalRow = m_frame.physicalRows.at(y);
+            if (physicalRow < 0) continue;
+            const qint64 nativeY = physicalRow - qint64(m_frame.physicalScrollOffset);
+            if (nativeY < 0 || nativeY >= m_frame.rows.size()) continue;
+            const auto rowMatches = physicalSearchMatches.intersected(QRect(0, int(nativeY), m_frame.columns, 1));
+            m_searchMatches += rowMatches.translated(0, int(y - nativeY));
+        }
         m_outputWatchHighlights = m_session->outputWatchHighlightRegions(m_frame);
         m_outputWatchLinks = m_session->outputWatchLinkRegions(m_frame);
         ++m_frameRevision;
@@ -1235,16 +1249,25 @@ QUrl TerminalView::linkAtPosition(QPointF position, QRegion *cells) const
 
 QUrl TerminalView::linkAtCell(const GhosttyQt::Frame &frame, QPoint cell, QRegion *cells, LinkPurpose purpose) const
 {
+    if (cells) cells->clear();
+    if (cell.y() >= 0 && cell.y() < frame.foldIds.size() && frame.foldIds.at(cell.y())) return {};
     if (cell.y() >= frame.rows.size() || cell.x() >= frame.columns)
         return {};
 
     cell = frame.glyphStart(cell);
     const int columns{frame.columns};
     const int index{cell.y() * columns + cell.x()};
+    const auto explicitLinkAt = [this, &frame](QPoint position) {
+        if (position.y() < 0 || position.y() >= frame.rows.size() || position.x() < 0 || position.x() >= frame.columns
+            || (position.y() < frame.foldIds.size() && frame.foldIds.at(position.y()))) return QString{};
+        const qint64 physicalRow = position.y() < frame.physicalRows.size()
+            ? frame.physicalRows.at(position.y()) : qint64(frame.physicalScrollOffset) + position.y();
+        return physicalRow < 0 ? QString{} : m_session->terminal()->linkAtHistoryGrid({position.x(), int(physicalRow)});
+    };
     const auto entryAt = [&frame, columns](int i) -> const GhosttyQt::Cell & {
         return frame.rows[i / columns][i % columns];
     };
-    const QString uri{m_session->terminal()->linkAt(cell)};
+    const QString uri{explicitLinkAt(cell)};
     const auto continues = [&](int i) {
         return i % columns != 0 || frame.rowWrapped.at(i / columns - 1);
     };
@@ -1252,7 +1275,7 @@ QUrl TerminalView::linkAtCell(const GhosttyQt::Frame &frame, QPoint cell, QRegio
         if (uri.isEmpty())
             return entryAt(i).prompt == entryAt(index).prompt;
 
-        return m_session->terminal()->linkAt(frame.glyphStart({i % columns, i / columns})) == uri;
+        return explicitLinkAt(frame.glyphStart({i % columns, i / columns})) == uri;
     };
     int first{index};
     int last{index};
@@ -1370,6 +1393,10 @@ QVariantList TerminalView::links() const
     };
 
     for (int y{0}; y < frame.rows.size(); ++y) {
+        if (y < frame.foldIds.size() && frame.foldIds.at(y)) {
+            finishLine(y + 1 < frame.rows.size());
+            continue;
+        }
         const auto &row = frame.rows.at(y);
         QUrl previousExplicit;
         QString explicitLabel;
@@ -1386,7 +1413,9 @@ QVariantList TerminalView::links() const
 
             prompt = cell.prompt;
             const QString cellText{cell.text.isEmpty() ? QStringLiteral(" ") : cell.text};
-            const QUrl explicitUrl{m_session->terminal()->linkAt({x, y}), QUrl::StrictMode};
+            const qint64 physicalRow = y < frame.physicalRows.size()
+                ? frame.physicalRows.at(y) : qint64(frame.physicalScrollOffset) + y;
+            const QUrl explicitUrl{physicalRow < 0 ? QString{} : m_session->terminal()->linkAtHistoryGrid({x, int(physicalRow)}), QUrl::StrictMode};
             logicalLine += explicitUrl.isEmpty() ? cellText : QString(cellText.size(), QLatin1Char(' '));
 
             if (explicitUrl != previousExplicit) {
@@ -1668,6 +1697,10 @@ QVariantList TerminalView::quickSelectHints(bool includeWords, const QString &cu
     };
 
     for (qsizetype y{0}; y < m_frame.rows.size() && hints.size() < maxHints; ++y) {
+        if (y < m_frame.foldIds.size() && m_frame.foldIds.at(y)) {
+            finishLine();
+            continue;
+        }
         const auto &row = m_frame.rows.at(y);
 
         for (qsizetype x{0}; x < row.size(); ++x) {
@@ -1678,7 +1711,11 @@ QVariantList TerminalView::quickSelectHints(bool includeWords, const QString &cu
             }
 
             const QString text{cell.text.isEmpty() ? QStringLiteral(" ") : cell.text};
-            const QString link{m_session->terminal()->linkAt({static_cast<int>(x), static_cast<int>(y)})};
+            const qint64 physicalRow = y < m_frame.physicalRows.size()
+                ? m_frame.physicalRows.at(y) : qint64(m_frame.physicalScrollOffset) + y;
+            const QString link = physicalRow < 0
+                ? QString{}
+                : m_session->terminal()->linkAtHistoryGrid({static_cast<int>(x), static_cast<int>(physicalRow)});
             line += text;
 
             for (qsizetype i{0}; i < text.size(); ++i) {
@@ -1828,7 +1865,13 @@ bool TerminalView::selectTextHint(const QVariantMap &hint)
     }
 
     setKeyboardSelectionMode(false);
-    const bool selected{m_session->terminal()->select(first, last)};
+    if ((first.y() < m_frame.foldIds.size() && m_frame.foldIds.at(first.y()))
+        || (last.y() < m_frame.foldIds.size() && m_frame.foldIds.at(last.y()))) return false;
+    if (first.y() >= m_frame.physicalRows.size() || last.y() >= m_frame.physicalRows.size()
+        || m_frame.physicalRows.at(first.y()) < 0 || m_frame.physicalRows.at(last.y()) < m_frame.physicalRows.at(first.y()))
+        return false;
+    const bool selected{m_session->terminal()->selectHistoryGrid(
+        {first.x(), int(m_frame.physicalRows.at(first.y()))}, {last.x(), int(m_frame.physicalRows.at(last.y()))})};
 
     if (selected) {
         refresh();
@@ -2035,7 +2078,7 @@ void TerminalView::scrollTo(qreal position)
     // Round to avoid scrolling backward when the scrollbar echoes its current position.
     const auto offset = quint64(std::round(qBound(0.0, position, 1.0) * m_frame.scrollTotal));
 
-    m_session->terminal()->scrollTo(offset);
+    m_session->terminal()->scrollToProjected(offset);
     refresh();
 }
 
@@ -2045,7 +2088,7 @@ void TerminalView::scrollLines(qint64 lines)
         return;
     }
 
-    m_session->terminal()->scroll(lines);
+    m_session->terminal()->scrollProjected(lines);
     refresh();
 }
 
@@ -2074,7 +2117,7 @@ void TerminalView::scrollHistory(QPoint pixelDelta, QPoint angleDelta, Qt::Keybo
     }
 
     if (rows != 0) {
-        m_session->terminal()->scroll(-rows);
+        m_session->terminal()->scrollProjected(-rows);
         refresh();
     }
 }
@@ -2141,6 +2184,11 @@ void TerminalView::setKeyboardSelectionMode(bool enabled)
 {
     if (m_keyboardSelectionMode == enabled || (enabled && (!m_session || !m_session->terminal() || m_frame.rows.isEmpty()))) {
         return;
+    }
+
+    if (enabled && m_session->terminal()->hasHistoryFolds()) {
+        m_session->terminal()->expandAllHistoryFolds();
+        updatePolish();
     }
 
     m_keyboardSelectionMode = enabled;
@@ -2478,10 +2526,24 @@ bool TerminalView::updateSelection(GhosttyQt::SelectionEvent::Type type, QPointF
     }
 
     m_selectionPointer = position;
+    QPoint cell = cellAt(position);
+    if (cell.y() < m_frame.foldIds.size() && m_frame.foldIds.at(cell.y())) {
+        if (m_session->terminal()->expandHistoryFold(m_frame.foldIds.at(cell.y()))) {
+            refresh();
+            cell = cellAt(position);
+        }
+    }
+    if (cell.y() >= m_frame.physicalRows.size() || m_frame.physicalRows.at(cell.y()) < 0) return false;
+    const qint64 physicalRow = m_frame.physicalRows.at(cell.y());
+    const qint64 visibleRows = m_frame.rows.size();
+    const qint64 totalRows = m_session->terminal()->historyGridRows();
+    const qint64 nativeTop = std::clamp(physicalRow - cell.y(), qint64(0), qMax<qint64>(0, totalRows - visibleRows));
+    m_session->terminal()->scrollTo(quint64(nativeTop));
+    cell.ry() = int(physicalRow - nativeTop);
     const qreal dpr{window() ? window()->effectiveDevicePixelRatio() : 1};
     const bool handled = m_session->terminal()->selectionGesture({
         .type = type,
-        .cell = cellAt(position),
+        .cell = cell,
         .position = terminalPosition(position),
         .timestamp = timestamp,
         .repeatInterval = qGuiApp->styleHints()->mouseDoubleClickInterval(),
@@ -2584,6 +2646,14 @@ void TerminalView::mousePressEvent(QMouseEvent *event)
     }
 
     m_dragPending = false;
+    const QPoint initialCell{cellAt(event->position())};
+    if (event->button() == Qt::LeftButton && initialCell.y() >= 0 && initialCell.y() < m_frame.foldIds.size()
+        && m_frame.foldIds.at(initialCell.y())) {
+        m_session->terminal()->expandHistoryFold(m_frame.foldIds.at(initialCell.y()));
+        refresh();
+        event->accept();
+        return;
+    }
     updateHoveredLink(event->position(), event->modifiers());
     const QPoint pressedCell{cellAt(event->position())};
 

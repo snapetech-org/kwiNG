@@ -653,6 +653,9 @@ Q_SIGNALS:
     // Output after terminal handling. A silent coprocess can divert bytes away
     // from the visible screen while preserving session event processing.
     void outputChunkProcessed(const QByteArray &bytes);
+    // Exact retained-row checkpoints are emitted only while a consumer has an
+    // output action that needs to bind a regex match to its rendered line.
+    void outputRowCheckpoint(int lineIndex, int physicalRow, bool exact);
     void programMarkRequested();
     void historyDiscarded();
     /*!
@@ -685,6 +688,9 @@ Q_SIGNALS:
     void gridSizeChanged();
     void outputWatchHighlightsChanged();
     void outputWatchLinksChanged();
+
+protected:
+    [[nodiscard]] virtual bool requiresOutputRowCheckpoints() const { return false; }
 
 private:
     friend class TerminalView;
@@ -742,6 +748,8 @@ private:
     bool m_inputBufferOverflowed{false};
     QByteArray m_bufferedInput;
     bool m_terminalOutputSuppressed{false};
+    int m_outputCheckpointLineStartRow{-1};
+    bool m_outputCheckpointLineExact{true};
     qreal m_zoomOffset{0};
     GhosttyQt::Progress m_progress;
     int m_columns{80};

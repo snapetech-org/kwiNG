@@ -79,6 +79,13 @@ struct Frame {
     bool firstRowContinuation{false};
     QVector<quint64> rowVersions;
     QVector<std::array<quint64, 2>> rowIdentities;
+    // Present on projected frames. Maps each visible row to its retained
+    // physical scrollback row. Synthetic summaries point to the first hidden row.
+    QVector<qint64> physicalRows;
+    // Nonzero on synthetic summary rows, identifying the fold to expand.
+    QVector<quint64> foldIds;
+    // Native scrollback row shown at viewport row zero for projected frames.
+    quint64 physicalScrollOffset{0};
     QVector<ImagePlacement> images; // Paint order: layer, z, imageId, placementId.
     quint64 generation{0};
     quint64 imagesGeneration{0};

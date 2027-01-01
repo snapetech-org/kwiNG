@@ -13,6 +13,7 @@
 #include <QGuiApplication>
 #include <QMetaType>
 #include <QMimeData>
+#include <QRegularExpression>
 #include <QSysInfo>
 #include <QUrl>
 #include <algorithm>
@@ -35,6 +36,22 @@ QString terminalErrorMessage(GhosttyQt::Terminal::Error error)
     }
 
     Q_UNREACHABLE();
+}
+
+bool stableOutputRowPosition(const QByteArray &segment)
+{
+    QString controls = QString::fromLatin1(segment);
+    static const QRegularExpression sgr(QStringLiteral("\\x1B\\[[0-?]*[ -/]*m"));
+    static const QRegularExpression osc(QStringLiteral("\\x1B\\][^\\x07\\x1B]*(?:\\x07|\\x1B\\\\)"));
+    controls.remove(sgr);
+    controls.remove(osc);
+    for (qsizetype i = 0; i < controls.size(); ++i) {
+        const QChar character = controls.at(i);
+        const ushort code = character.unicode();
+        if (code == '\r' && controls.value(i + 1) == QLatin1Char('\n')) continue;
+        if ((code < 0x20 && code != '\n' && code != '\t' && code != '\a') || code == '\r' || code == '\b') return false;
+    }
+    return !controls.contains(QChar(0x1b));
 }
 }
 
@@ -843,8 +860,45 @@ void Session::feed(const QByteArray &bytes)
         Q_EMIT outputChunkReceived(bytes);
     }
 
-    if (!m_terminalOutputSuppressed && m_terminal && !m_terminal->feed(bytes)) {
-        reportError(i18nd("kwi-terminal", "The terminal could not process output."));
+    const bool needsRowCheckpoints = !m_terminalOutputSuppressed && m_terminal && requiresOutputRowCheckpoints();
+    if (needsRowCheckpoints && bytes.count('\n') <= 4096) {
+        int lineIndex{};
+        qsizetype start{};
+        int lineStartRow = m_outputCheckpointLineStartRow;
+        bool lineStartExact = m_outputCheckpointLineExact;
+        if (lineStartRow < 0) {
+            const auto activeRow = m_terminal->activeCursorHistoryRow();
+            lineStartRow = activeRow ? *activeRow : -1;
+            lineStartExact = lineStartExact && activeRow.has_value();
+        }
+        while (start < bytes.size()) {
+            const qsizetype newline = bytes.indexOf('\n', start);
+            const bool newlineTerminated = newline >= 0;
+            const qsizetype end = newlineTerminated ? newline + 1 : bytes.size();
+            const QByteArray segment = bytes.mid(start, end - start);
+            const bool processed = m_terminal->feed(segment);
+            if (!processed)
+                reportError(i18nd("kwi-terminal", "The terminal could not process output."));
+            const auto activeRow = m_terminal->activeCursorHistoryRow();
+            const bool exact = processed && lineStartExact && stableOutputRowPosition(segment);
+            Q_EMIT outputRowCheckpoint(lineIndex, lineStartRow, exact);
+            ++lineIndex;
+            if (newlineTerminated) {
+                lineStartRow = processed && activeRow ? *activeRow : -1;
+                lineStartExact = processed && activeRow.has_value();
+            } else {
+                lineStartExact = exact;
+            }
+            start = end;
+        }
+        m_outputCheckpointLineStartRow = lineStartRow;
+        m_outputCheckpointLineExact = lineStartExact;
+    } else {
+        if (!m_terminalOutputSuppressed && m_terminal && !m_terminal->feed(bytes))
+            reportError(i18nd("kwi-terminal", "The terminal could not process output."));
+        if (needsRowCheckpoints) Q_EMIT outputRowCheckpoint(-1, -1, false);
+        m_outputCheckpointLineStartRow = -1;
+        m_outputCheckpointLineExact = !needsRowCheckpoints;
     }
 
     if (!bytes.isEmpty()) Q_EMIT outputChunkProcessed(bytes);
@@ -928,7 +982,7 @@ void Session::setMonitorSilence(bool enabled)
 
 bool Session::snapshot(GhosttyQt::Frame &frame)
 {
-    return m_terminal && m_terminal->snapshot(frame);
+    return m_terminal && m_terminal->snapshotWithHistoryFolds(frame);
 }
 
 void Session::addOutputWatchHighlight(const QString &text, const QColor &background, bool wholeLine)
@@ -1011,6 +1065,10 @@ QVector<GhosttyQt::CellHighlight> Session::outputWatchHighlightRegions(const Gho
             characterCells.clear();
         };
         for (qsizetype y = 0; y < frame.rows.size(); ++y) {
+            if (y < frame.foldIds.size() && frame.foldIds.at(y)) {
+                finishLine();
+                continue;
+            }
             const auto &row = frame.rows.at(y);
             for (qsizetype x = 0; x < row.size(); ++x) {
                 const auto &cell = row.at(x);
@@ -1082,6 +1140,10 @@ QVector<Session::OutputWatchLinkRegion> Session::outputWatchLinkRegions(const Gh
             characterCells.clear();
         };
         for (qsizetype y = 0; y < frame.rows.size(); ++y) {
+            if (y < frame.foldIds.size() && frame.foldIds.at(y)) {
+                finishLine();
+                continue;
+            }
             const auto &row = frame.rows.at(y);
             for (qsizetype x = 0; x < row.size(); ++x) {
                 const auto &cell = row.at(x);
