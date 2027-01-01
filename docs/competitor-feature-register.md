@@ -688,7 +688,9 @@ selected-match JSON in a separate configured executable.
 
 Find Across Panes now cancels stale results immediately and starts a refreshed
 search 250 ms after the query or search filters change. Pressing Enter or
-choosing **Search** starts the current query immediately. The headless Qt
-regression types a unique query without pressing Enter and checks that the
-matching pane appears. Million-line responsiveness and native mixed-script and
-reflow qualification remain open.
+choosing **Search** starts the current query immediately. Smart case is on by
+default: uppercase query letters enable case-sensitive matching, with separate
+controls to force matching or disable smart case. The headless Qt regression
+types without pressing Enter, verifies live filter changes and checks that a
+mixed-case query finds the exact pane. Million-line responsiveness and native
+mixed-script and reflow qualification remain open.

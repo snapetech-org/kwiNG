@@ -81,6 +81,9 @@ Controls.Dialog {
         searchAnnouncementPending = false;
         announce(resultSummary());
     }
+    function effectiveCaseSensitive(): bool {
+        return caseSensitive.checked || (smartCase.checked && queryField.text !== queryField.text.toLowerCase());
+    }
     function cancelSearch(): void {
         clearResults();
         announce(KI18n.i18nc("@info", "Search cancelled."));
@@ -89,11 +92,11 @@ Controls.Dialog {
         clearResults();
         if (queryField.text.length === 0) return;
         if (recent) {
-            results = sessionModel.searchPaneHistory(queryField.text, caseSensitive.checked, wholeWord.checked);
+            results = sessionModel.searchPaneHistory(queryField.text, effectiveCaseSensitive(), wholeWord.checked);
             announce(resultSummary());
         } else if (!(commandOnly.checked
-            ? fullSearch.startCommandRangeFiltered(windowManager, sessionModel, scope.currentIndex === 0, queryField.text, regex.checked, caseSensitive.checked, wholeWord.checked, commandOrdinal.value)
-            : fullSearch.startFiltered(windowManager, sessionModel, scope.currentIndex === 0, queryField.text, regex.checked, caseSensitive.checked, wholeWord.checked))) {
+            ? fullSearch.startCommandRangeFiltered(windowManager, sessionModel, scope.currentIndex === 0, queryField.text, regex.checked, effectiveCaseSensitive(), wholeWord.checked, commandOrdinal.value)
+            : fullSearch.startFiltered(windowManager, sessionModel, scope.currentIndex === 0, queryField.text, regex.checked, effectiveCaseSensitive(), wholeWord.checked))) {
             status = fullSearch.error || KI18n.i18nc("@info", "Enter a nonempty search without control characters.");
             announce(status);
         } else {
@@ -119,6 +122,7 @@ Controls.Dialog {
         if (initialFilters) {
             if (recent) scope.currentIndex = 1;
             caseSensitive.checked = !!initialFilters.matchCase;
+            smartCase.checked = initialFilters.smartCase !== false;
             wholeWord.checked = !!initialFilters.wholeWord;
             regex.checked = !!initialFilters.regex;
             commandOnly.checked = !!initialFilters.latestCommand;
@@ -198,6 +202,14 @@ Controls.Dialog {
                 id: caseSensitive
                 objectName: "historyMatchCase"
                 text: KI18n.i18nc("@option:check", "Match case")
+                onToggled: dialog.scheduleRefresh()
+            }
+            Controls.CheckBox {
+                id: smartCase
+                objectName: "historySmartCase"
+                checked: true
+                text: KI18n.i18nc("@option:check", "Smart case")
+                Accessible.description: KI18n.i18nc("@info", "Uppercase letters in the query enable case-sensitive matching. Lowercase-only queries ignore case.")
                 onToggled: dialog.scheduleRefresh()
             }
             Controls.CheckBox {

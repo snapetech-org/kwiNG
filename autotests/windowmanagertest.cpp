@@ -3540,7 +3540,8 @@ void WindowManagerTest::fullWorkspaceHistorySearch()
 
     // Typing a query starts a debounced live search without pressing Enter.
     const QString liveQuery = QStringLiteral("live-search-auto-refresh-7f3a");
-    a->feed(liveQuery.toUtf8() + QByteArray("\r\n"));
+    const QString smartCaseQuery = QStringLiteral("Live-search-auto-refresh-7f3a");
+    a->feed(liveQuery.toUtf8() + QByteArray("\r\n") + smartCaseQuery.toUtf8() + QByteArray("\r\n"));
     b->feed(liveQuery.toUpper().toUtf8() + QByteArray("\r\n"));
     auto *historyAction = firstWindow->findChild<QObject *>(QStringLiteral("paneHistoryAction"));
     QVERIFY(historyAction && historyAction->property("enabled").toBool());
@@ -3572,6 +3573,32 @@ void WindowManagerTest::fullWorkspaceHistorySearch()
     const auto sensitiveHits = liveSearch->property("hits").toList();
     QCOMPARE(sensitiveHits.size(), 1);
     QCOMPARE(sensitiveHits.constFirst().toMap().value(QStringLiteral("id")).toString(), aId);
+    QVERIFY(QMetaObject::invokeMethod(matchCase, "toggle"));
+    QVERIFY(!liveSearch->property("started").toBool());
+    QTRY_VERIFY_WITH_TIMEOUT(liveSearch->property("started").toBool(), 5000);
+    QTRY_VERIFY_WITH_TIMEOUT(!liveSearch->property("busy").toBool(), 15000);
+    QCOMPARE(liveSearch->property("hits").toList().size(), 2);
+
+    // Smart case makes a query with uppercase text case-sensitive by default.
+    queryItem->forceActiveFocus();
+    QTest::keyClick(searchWindow, Qt::Key_A, Qt::ControlModifier);
+    for (const auto character : smartCaseQuery)
+        QTest::keyClick(searchWindow, character.toLatin1());
+    QTRY_COMPARE(queryField->property("text").toString(), smartCaseQuery);
+    QVERIFY(!liveSearch->property("started").toBool());
+    QTRY_VERIFY_WITH_TIMEOUT(liveSearch->property("started").toBool(), 5000);
+    QTRY_VERIFY_WITH_TIMEOUT(!liveSearch->property("busy").toBool(), 15000);
+    const auto smartCaseHits = liveSearch->property("hits").toList();
+    QCOMPARE(smartCaseHits.size(), 1);
+    QCOMPARE(smartCaseHits.constFirst().toMap().value(QStringLiteral("id")).toString(), aId);
+    QCOMPARE(smartCaseHits.constFirst().toMap().value(QStringLiteral("count")).toInt(), 1);
+    auto *smartCase = historyDialog->findChild<QObject *>(QStringLiteral("historySmartCase"));
+    QVERIFY(smartCase);
+    QVERIFY(QMetaObject::invokeMethod(smartCase, "toggle"));
+    QVERIFY(!liveSearch->property("started").toBool());
+    QTRY_VERIFY_WITH_TIMEOUT(liveSearch->property("started").toBool(), 5000);
+    QTRY_VERIFY_WITH_TIMEOUT(!liveSearch->property("busy").toBool(), 15000);
+    QCOMPARE(liveSearch->property("hits").toList().size(), 2);
     QVERIFY(QMetaObject::invokeMethod(historyDialog, "close"));
 
     search.cancel();
