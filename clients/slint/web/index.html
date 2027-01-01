@@ -561,6 +561,19 @@
       <label for="kwing-quick-select-filter">Filter by hint or text
         <input id="kwing-quick-select-filter" type="search" autocomplete="off" />
       </label>
+      <label for="kwing-quick-select-kind">Filter targets by type
+        <select id="kwing-quick-select-kind">
+          <option value="all">All target types</option>
+          <option value="url">URLs and hyperlinks</option>
+          <option value="path">Paths</option>
+          <option value="path-line">File and line</option>
+          <option value="ip">IP addresses</option>
+          <option value="number">Numbers</option>
+          <option value="hash">Hashes</option>
+          <option value="word">Words</option>
+          <option value="custom">Custom patterns</option>
+        </select>
+      </label>
       <div id="kwing-quick-select-targets" role="list" aria-label="Visible terminal targets"></div>
       <div class="quick-select-batch">
         <label for="kwing-quick-select-joiner">Join selected targets with
@@ -571,13 +584,13 @@
             <option value="empty">No separator</option>
             <option value="json">JSON list</option>
             <option value="auto">Automatic by target type</option>
-            <option value="index">Use one target</option>
+          <option value="index">Use one target…</option>
           </select>
         </label>
         <label id="kwing-quick-select-index-label" for="kwing-quick-select-index" hidden>Target number in screen order
           <input id="kwing-quick-select-index" type="number" min="1" max="1" value="1" inputmode="numeric" />
         </label>
-        <label for="kwing-quick-select-trailing-space">Trailing space
+        <label for="kwing-quick-select-trailing-space">Trailing space after selected targets
           <select id="kwing-quick-select-trailing-space">
             <option value="auto">Automatic for multiple targets</option>
             <option value="always">Always add a trailing space</option>

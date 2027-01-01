@@ -429,6 +429,7 @@ use wasm_bindgen::{JsCast, closure::Closure, prelude::*};
         const quickSelectPanel = document.getElementById("kwing-quick-select-panel");
         const quickSelectTargets = document.getElementById("kwing-quick-select-targets");
         const quickSelectFilter = document.getElementById("kwing-quick-select-filter");
+        const quickSelectKind = document.getElementById("kwing-quick-select-kind");
         const quickSelectJoiner = document.getElementById("kwing-quick-select-joiner");
         const quickSelectIndex = document.getElementById("kwing-quick-select-index");
         const quickSelectTrailingSpace = document.getElementById("kwing-quick-select-trailing-space");
@@ -448,6 +449,7 @@ use wasm_bindgen::{JsCast, closure::Closure, prelude::*};
             ));
         }
         if (quickSelectFilter) quickSelectFilter.addEventListener("input", () => filterQuickSelectTargets());
+        if (quickSelectKind) quickSelectKind.addEventListener("change", () => filterQuickSelectTargets());
         if (quickSelectJoiner) quickSelectJoiner.addEventListener("change", () => updateQuickSelectSelection());
         if (quickSelectIndex) quickSelectIndex.addEventListener("change", () => updateQuickSelectSelection());
         if (quickSelectTrailingSpace) quickSelectTrailingSpace.addEventListener("change", () => updateQuickSelectSelection());
@@ -1026,11 +1028,16 @@ use wasm_bindgen::{JsCast, closure::Closure, prelude::*};
                 const joiner = document.getElementById("kwing-quick-select-joiner");
                 const selectedIndex = document.getElementById("kwing-quick-select-index");
                 const trailingSpace = document.getElementById("kwing-quick-select-trailing-space");
+                const kind = document.getElementById("kwing-quick-select-kind");
+                const filter = document.getElementById("kwing-quick-select-filter");
                 if (joiner) joiner.value = "newline";
                 if (selectedIndex) selectedIndex.value = "1";
                 if (trailingSpace) trailingSpace.value = "auto";
+                if (kind) kind.value = "all";
+                if (filter) filter.value = "";
             }
             renderQuickSelectTargets(quickSelectTargetsJson);
+            filterQuickSelectTargets();
             updateQuickSelectSelection();
             if (quickSelectVisible && !wasQuickSelectVisible) {
                 focus("kwing-quick-select-filter");
@@ -1191,6 +1198,7 @@ use wasm_bindgen::{JsCast, closure::Closure, prelude::*};
             row.className = "quick-select-row";
             row.setAttribute("role", "listitem");
             row.dataset.index = String(target.index);
+            row.dataset.kind = typeof target.kind === "string" ? target.kind : "";
             row.dataset.search = `${target.hint || ""} ${target.text} ${target.kind || ""}`.toLocaleLowerCase();
             row.dataset.text = target.text;
             row.dataset.url = typeof target.url === "string" ? target.url : "";
@@ -1223,8 +1231,10 @@ use wasm_bindgen::{JsCast, closure::Closure, prelude::*};
         const filter = document.getElementById("kwing-quick-select-filter");
         if (!list) return;
         const query = (filter?.value || "").toLocaleLowerCase();
+        const kind = value("kwing-quick-select-kind") || "all";
         for (const row of list.querySelectorAll(".quick-select-row")) {
-            row.hidden = query.length > 0 && !row.dataset.search.includes(query);
+            row.hidden = (kind !== "all" && row.dataset.kind !== kind)
+                || (query.length > 0 && !row.dataset.search.includes(query));
         }
     }
 

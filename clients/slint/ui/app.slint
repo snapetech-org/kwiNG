@@ -1085,6 +1085,7 @@ export component MainWindow inherits Window {
     callback open-quick-select-remote-file(int, string, string, string) -> bool;
     in-out property <bool> quick-select-visible: false;
     in-out property <string> quick-select-query: "";
+    in-out property <string> quick-select-type-filter: "all";
     in-out property <[QuickSelectTarget]> quick-select-targets: [];
     in-out property <[int]> quick-select-selected-target-indices: [];
     in-out property <int> quick-select-current-index: 0;
@@ -1107,6 +1108,7 @@ export component MainWindow inherits Window {
     public function request-quick-select(include-words: bool) {
         if (!root.modal-active && !root.connecting && root.session-active) {
             root.quick-select-joiner = "newline";
+            root.quick-select-type-filter = "all";
             root.quick-select-selected-index = 1;
             root.quick-select-trailing-space = "auto";
             root.quick-select-selected-target-indices = [];
@@ -1116,6 +1118,7 @@ export component MainWindow inherits Window {
     public function close-quick-select() {
         root.quick-select-visible = false;
         root.quick-select-query = "";
+        root.quick-select-type-filter = "all";
         root.quick-select-targets = [];
         root.quick-select-selected-target-indices = [];
         root.quick-select-current-index = 0;
@@ -2836,10 +2839,39 @@ export component MainWindow inherits Window {
                     horizontal-stretch: 1;
                     accepted(text) => {
                         let index = root.quick-select-hint-index(text);
-                        if (index >= 0) {
+                        if (index >= 0 && index < root.quick-select-targets.length
+                            && (root.quick-select-type-filter == "all"
+                                || root.quick-select-type-filter == root.quick-select-targets[index].kind)) {
                             root.quick-select-current-index = index;
                             root.quick-select-copy-text = "";
                             root.copy-quick-select-current();
+                        }
+                    }
+                }
+                DirectionalRow {
+                    right-to-left: root.locale-is-rtl;
+                    ComboBox {
+                        model: [@tr("All target types"), @tr("URLs and hyperlinks"), @tr("Paths"), @tr("File and line"), @tr("IP addresses"), @tr("Numbers"), @tr("Hashes"), @tr("Words"), @tr("Custom patterns")];
+                        current-index: root.quick-select-type-filter == "url" ? 1
+                            : root.quick-select-type-filter == "path" ? 2
+                            : root.quick-select-type-filter == "path-line" ? 3
+                            : root.quick-select-type-filter == "ip" ? 4
+                            : root.quick-select-type-filter == "number" ? 5
+                            : root.quick-select-type-filter == "hash" ? 6
+                            : root.quick-select-type-filter == "word" ? 7
+                            : root.quick-select-type-filter == "custom" ? 8 : 0;
+                        accessible-id: "terminal-quick-select-type-filter";
+                        accessible-label: @tr("Filter Quick Select targets by type");
+                        horizontal-stretch: 1;
+                        selected(value) => {
+                            root.quick-select-type-filter = value == @tr("URLs and hyperlinks") ? "url"
+                                : value == @tr("Paths") ? "path"
+                                : value == @tr("File and line") ? "path-line"
+                                : value == @tr("IP addresses") ? "ip"
+                                : value == @tr("Numbers") ? "number"
+                                : value == @tr("Hashes") ? "hash"
+                                : value == @tr("Words") ? "word"
+                                : value == @tr("Custom patterns") ? "custom" : "all";
                         }
                     }
                 }
@@ -2849,10 +2881,12 @@ export component MainWindow inherits Window {
                     VerticalLayout {
                         spacing: 4px;
                         for target[index] in root.quick-select-targets: Rectangle {
-                            visible: root.settings-query-matches(
-                                root.quick-select-query,
-                                target.hint + " " + target.text + " " + target.kind
-                            );
+                            visible: (root.quick-select-type-filter == "all"
+                                    || root.quick-select-type-filter == target.kind)
+                                && root.settings-query-matches(
+                                    root.quick-select-query,
+                                    target.hint + " " + target.text + " " + target.kind
+                                );
                             height: self.visible ? 44px : 0px;
                             background: index == root.quick-select-current-index ? #253849 : #171c24;
                             border-color: root.border-color;
@@ -2903,7 +2937,7 @@ export component MainWindow inherits Window {
                         spacing: 6px;
                         ComboBox {
                             visible: root.quick-select-selected-target-indices.length > 1;
-                            model: [@tr("Line breaks"), @tr("Spaces"), @tr("Comma + space"), @tr("No separator"), @tr("JSON list"), @tr("Automatic by target type"), @tr("Use one target")];
+                        model: [@tr("Line breaks"), @tr("Spaces"), @tr("Comma + space"), @tr("No separator"), @tr("JSON list"), @tr("Automatic by target type"), @tr("Use one target…")];
                             current-index: root.quick-select-joiner == "space" ? 1
                                 : root.quick-select-joiner == "comma" ? 2
                                 : root.quick-select-joiner == "empty" ? 3
@@ -2919,7 +2953,7 @@ export component MainWindow inherits Window {
                                     : value == @tr("No separator") ? "empty"
                                     : value == @tr("JSON list") ? "json"
                                     : value == @tr("Automatic by target type") ? "auto"
-                                    : value == @tr("Use one target") ? "index" : "newline";
+                                    : value == @tr("Use one target…") ? "index" : "newline";
                             }
                         }
                         SpinBox {
@@ -2945,7 +2979,7 @@ export component MainWindow inherits Window {
                             current-index: root.quick-select-trailing-space == "always" ? 1
                                 : root.quick-select-trailing-space == "never" ? 2 : 0;
                             accessible-id: "terminal-quick-select-trailing-space";
-                            accessible-label: @tr("Trailing space");
+                            accessible-label: @tr("Trailing space after selected targets");
                             horizontal-stretch: 1;
                             selected(value) => {
                                 root.quick-select-trailing-space = value == @tr("Always add a trailing space") ? "always"
