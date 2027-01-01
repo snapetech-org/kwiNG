@@ -265,6 +265,15 @@ fn normalize_remote_absolute_path(path: &str) -> Option<String> {
     Some(format!("/{}", components.join("/")))
 }
 
+fn is_windows_path(path: &str) -> bool {
+    let bytes = path.as_bytes();
+    (bytes.len() >= 3
+        && bytes[0].is_ascii_alphabetic()
+        && bytes[1] == b':'
+        && matches!(bytes[2], b'/' | b'\\'))
+        || path.starts_with("\\\\")
+}
+
 fn reported_remote_working_directory(value: &str, expected_host: &str) -> Option<String> {
     let path = if value.starts_with('/') {
         value.to_owned()
@@ -310,6 +319,9 @@ pub(crate) fn remote_file_path(
         _ => return Err("Choose a file path from Quick Select.".to_owned()),
     };
     let path = strip_path_quotes(&path).trim();
+    if is_windows_path(path) {
+        return Err("Remote file preview needs a POSIX path.".to_owned());
+    }
     let path = if path.starts_with('/') {
         path.to_owned()
     } else {
@@ -324,7 +336,7 @@ pub(crate) fn remote_file_path(
                     .to_owned(),
             );
         };
-        if path.starts_with("~") {
+        if path == "~" || path.starts_with("~/") {
             return Err("Remote home-relative paths need an absolute path.".to_owned());
         }
         normalize_remote_absolute_path(&format!("{cwd}/{path}")).ok_or_else(|| {
