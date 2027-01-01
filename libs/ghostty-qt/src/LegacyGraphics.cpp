@@ -276,9 +276,10 @@ bool sixelNumbers(QByteArrayView input,qsizetype &i,SixelNumbers &numbers)
         ++i;
     }
 }
-std::array<QRgb,256> sixelPalette()
+constexpr int MaxSixelColorRegisters=1024;
+std::array<QRgb,MaxSixelColorRegisters> sixelPalette()
 {
-    std::array<QRgb,256> palette{};
+    std::array<QRgb,MaxSixelColorRegisters> palette{};
     // VT340's documented 16-register default map, in percent RGB. Extended
     // registers start black until a Sixel color-definition command sets them.
     palette.fill(qRgb(0,0,0));
@@ -294,9 +295,12 @@ std::array<QRgb,256> sixelPalette()
     }
     return palette;
 }
-bool sixelPass(QByteArrayView body,SixelGeometry &geometry,std::array<QRgb,256> &palette,int registers,QImage *image=nullptr)
+bool sixelPass(QByteArrayView body,SixelGeometry &geometry,std::array<QRgb,MaxSixelColorRegisters> &palette,int registers,
+               QImage *image=nullptr,QByteArray *palettePixels=nullptr,
+               const std::array<QRgb,MaxSixelColorRegisters> *renderPalette=nullptr,bool *hasRaster=nullptr)
 {
     int x=0,y=0,color=0,operationCount=0;
+    bool drewRaster=false;
     for(qsizetype i=0;i<body.size();){
         char c=body[i++];
         if(c=='\r'||c=='\n')continue;
@@ -334,6 +338,7 @@ bool sixelPass(QByteArrayView body,SixelGeometry &geometry,std::array<QRgb,256> 
             c=body[i++];
         }
         if(c<'?'||c>'~'||repeat>MaxDimension-x||y+6>MaxDimension||operationCount>MaxSixelOperations-repeat)return false;
+        drewRaster=true;
         operationCount+=repeat;
         geometry.width=std::max(geometry.width,x+repeat);
         // The raster declaration may trim the last sixel row; set bits can
@@ -345,32 +350,59 @@ bool sixelPass(QByteArrayView body,SixelGeometry &geometry,std::array<QRgb,256> 
             if(image){
                 if(y+bit>=image->height()||x+repeat>image->width())return false;
                 auto *line=reinterpret_cast<QRgb*>(image->scanLine(y+bit));
-                std::fill(line+x,line+x+repeat,palette[color]);
+                const auto pixelColor=renderPalette?(*renderPalette)[size_t(color)]:palette[size_t(color)];
+                std::fill(line+x,line+x+repeat,pixelColor);
+            }
+            if(palettePixels){
+                for(int pixel=0;pixel<repeat;++pixel){
+                    const qsizetype offset=(qsizetype(y+bit)*geometry.width+x+pixel)*3;
+                    if(offset<0||offset+2>=palettePixels->size())return false;
+                    (*palettePixels)[offset]=char(color&0xff);
+                    (*palettePixels)[offset+1]=char((color>>8)&0xff);
+                    (*palettePixels)[offset+2]=char(1);
+                }
             }
         }
         x+=repeat;
         if(qint64(geometry.width)*geometry.height>MaxPixels)return false;
     }
-    return validDimensions(geometry.width,geometry.height);
+    if(hasRaster)*hasRaster=drewRaster;
+    return drewRaster?validDimensions(geometry.width,geometry.height):geometry.width==0&&geometry.height==0;
 }
 bool sixelBitmap(QByteArray &out,QByteArrayView body,int mode,int aspect,QSize grid,QSize cell,QColor background,
-                 std::array<QRgb,256> &palette,int registers,bool displayMode,bool cursorRight,bool preserveCursor,
-                 QList<LegacyGraphics::Reply> *replies)
+                 std::array<QRgb,MaxSixelColorRegisters> &palette,int registers,bool displayMode,bool cursorRight,bool preserveCursor,
+                 QList<LegacyGraphics::Reply> *replies,bool trackSharedPalette,bool *paletteChanged,
+                 bool *rasterEmitted)
 {
+    if(paletteChanged)*paletteChanged=false;
+    if(rasterEmitted)*rasterEmitted=false;
     if(grid.isEmpty()||cell.isEmpty())return false;
     SixelGeometry geometry;geometry.aspectV=aspect;
     auto finalPalette=palette;
-    if(!sixelPass(body,geometry,finalPalette,registers))return false;
+    bool hasRaster=false;
+    if(!sixelPass(body,geometry,finalPalette,registers,nullptr,nullptr,nullptr,&hasRaster))return false;
+    const bool registerChanged=finalPalette!=palette;
+    if(paletteChanged)*paletteChanged=registerChanged;
+    if(!hasRaster){
+        palette=finalPalette;
+        return true;
+    }
     QImage image(geometry.width,geometry.height,QImage::Format_ARGB32);
     if(image.isNull())return false;
     image.fill(mode==1?QColor(Qt::transparent):(background.isValid()?background:QColor(Qt::black)));
-    SixelGeometry check;check.aspectV=aspect;
+    SixelGeometry check=geometry;
     auto drawPalette=palette;
-    if(!sixelPass(body,check,drawPalette,registers,&image))return false;
+    QByteArray palettePixels;
+    if(trackSharedPalette){
+        const qint64 bytes=qint64(geometry.width)*geometry.height*3;
+        if(bytes<0||bytes>MaxPixels*3)return false;
+        palettePixels=QByteArray(qsizetype(bytes),Qt::Uninitialized);
+        palettePixels.fill('\0');
+    }
+    if(!sixelPass(body,check,drawPalette,registers,&image,trackSharedPalette?&palettePixels:nullptr,&finalPalette))return false;
     const auto scaledHeight=std::clamp(qint64(geometry.height)*geometry.aspectV/geometry.aspectH,qint64(1),qint64(MaxDimension));
-    const QSize natural{geometry.width,int(scaledHeight)};
-    const auto fitted=placement(natural,ImageOptions{},grid,cell);
-    auto cells=fitted;
+    auto cells=QSize(int(std::max(qint64(1),(qint64(geometry.width)+cell.width()-1)/cell.width())),
+                     int(std::max(qint64(1),(scaledHeight+cell.height()-1)/cell.height())));
     const bool scrolling=!displayMode&&!preserveCursor;
     if(scrolling){
         cells.setWidth(int(std::clamp((qint64(geometry.width)+cell.width()-1)/cell.width(),qint64(1),qint64(grid.width()))));
@@ -384,11 +416,22 @@ bool sixelBitmap(QByteArray &out,QByteArrayView body,int mode,int aspect,QSize g
     // offset after all preceding bytes have reached the native parser.
     sendRaster(raster,image,cells,true,priorOutput);
     if(!raster.isEmpty()){
+        if(rasterEmitted)*rasterEmitted=true;
         const int advanceLines=scrolling&&!preserveCursor?cells.height()-(cursorRight?1:0):0;
         const int advanceColumns=scrolling&&!preserveCursor&&cursorRight?cells.width():0;
         if(replies){
-            if(replies->size()<128)
-                replies->append({out.size(),std::move(raster),false,true,displayMode&&!preserveCursor,advanceLines,advanceColumns});
+            if(replies->size()<128){
+                LegacyGraphics::Reply reply;
+                reply.offset=out.size();
+                reply.bytes=std::move(raster);
+                reply.terminalInput=true;
+                reply.fixedSixelPosition=displayMode&&!preserveCursor;
+                reply.sixelAdvanceLines=advanceLines;
+                reply.sixelAdvanceColumns=advanceColumns;
+                reply.paletteChanged=trackSharedPalette&&registerChanged;
+                if(trackSharedPalette){reply.sixelPixelSize=image.size();reply.sharedSixelPalettePixels=std::move(palettePixels);}
+                replies->append(std::move(reply));
+            }
         }else{
             out+=raster;
             if(advanceLines)out+=QByteArray("\x1b" "D").repeated(advanceLines);
@@ -401,7 +444,7 @@ bool sixelBitmap(QByteArray &out,QByteArrayView body,int mode,int aspect,QSize g
 void appendReply(QList<LegacyGraphics::Reply> *replies,qsizetype offset,const QByteArray &bytes)
 {
     // Bound per-feed adapter-generated replies on hostile query bursts.
-    if(replies&&replies->size()<128)replies->append({offset,bytes});
+    if(replies&&replies->size()<128){LegacyGraphics::Reply reply;reply.offset=offset;reply.bytes=bytes;replies->append(std::move(reply));}
 }
 int sixelAspect(int parameter)
 {
@@ -423,13 +466,17 @@ bool needsScan(QByteArrayView input)
 }
 void LegacyGraphics::reset()
 {
-    m_state=State::Ground;m_osc=m_discard=m_multipart=false;m_sixelBackground=0;m_sixelAspect=2;m_registerCount=256;m_privatePalette=true;m_sixelDisplayMode=false;m_sixelCursorRight=m_sixelScrollsRight;m_sixelCursorRightOverridden=false;m_nextImageNumber=1;m_sharedPalette.reset();
+    m_state=State::Ground;m_osc=m_discard=m_multipart=false;m_sixelBackground=0;m_sixelAspect=2;m_registerCount=MaxSixelColorRegisters;m_privatePalette=true;m_sixelDisplayMode=false;m_sixelCursorRight=m_sixelScrollsRight;m_sixelCursorRightOverridden=false;m_nextImageNumber=1;m_sharedPalette.reset();
     m_probe.clear();m_payload.clear();m_multipartHeader.clear();m_multipartData.clear();
 }
 void LegacyGraphics::setSixelScrollsRight(bool enabled)
 {
     m_sixelScrollsRight=enabled;
     if(!m_sixelCursorRightOverridden)m_sixelCursorRight=enabled;
+}
+std::optional<LegacyGraphics::SixelPalette> LegacyGraphics::sharedSixelPalette() const
+{
+    return m_sharedPalette;
 }
 void LegacyGraphics::startGraphics(Kind kind,bool osc)
 {
@@ -446,16 +493,22 @@ void LegacyGraphics::finishGraphics(QByteArray &out,QSize grid,QSize cell,QColor
     switch(m_kind){
     case Kind::Sixel:{
         auto palette=!m_privatePalette&&m_sharedPalette?*m_sharedPalette:sixelPalette();
+        bool paletteChanged=false,rasterEmitted=false;
         if(sixelBitmap(out,m_payload,m_sixelBackground,m_sixelAspect,grid,cell,background,palette,m_registerCount,
-                       m_sixelDisplayMode,m_sixelCursorRight,preserveCursor,replies)&&!m_privatePalette)
+                       m_sixelDisplayMode,m_sixelCursorRight,preserveCursor,replies,!m_privatePalette,&paletteChanged,&rasterEmitted)&&!m_privatePalette){
             m_sharedPalette=palette;
+            if(paletteChanged&&!rasterEmitted&&replies&&replies->size()<128){
+                Reply reply;reply.offset=out.size();reply.paletteChanged=true;replies->append(std::move(reply));
+            }
+        }
         break;
     }
     case Kind::Mark:
         // Wire-offset event: do not render text, move the cursor, or reply.
         if(m_payload.isEmpty()&&replies&&replies->size()<128
-            &&std::count_if(replies->cbegin(),replies->cend(),[](const auto &event){return event.mark;})<8)
-            replies->append({out.size(),{},true});
+            &&std::count_if(replies->cbegin(),replies->cend(),[](const auto &event){return event.mark;})<8){
+            Reply reply;reply.offset=out.size();reply.mark=true;replies->append(std::move(reply));
+        }
         break;
     case Kind::CellSize:
         if(m_payload.isEmpty()&&!cell.isEmpty()&&std::isfinite(cellScale)&&cellScale>=0.25&&cellScale<=16)
@@ -504,12 +557,12 @@ void LegacyGraphics::finishCsi(QByteArray &output,QList<Reply> *replies,QSize gr
             if(item!=1&&item!=2)status=1; // no ReGIS renderer
             else if(action<1||action>4)status=2;
             else if(item==1){
-                if(action==2){m_registerCount=256;m_sharedPalette.reset();}
+                if(action==2){m_registerCount=MaxSixelColorRegisters;m_sharedPalette.reset();}
                 else if(action==3){
-                    if(params.size()!=3||value<1||value>256)status=3;
+                    if(params.size()!=3||value<1||value>MaxSixelColorRegisters)status=3;
                     else m_registerCount=value;
                 }
-                if(!status)result=QByteArray::number(action==4?256:m_registerCount);
+                if(!status)result=QByteArray::number(action==4?MaxSixelColorRegisters:m_registerCount);
             }else if(action==2||action==3)status=3;
             else if(action==4)result=QByteArray::number(MaxDimension)+';'+QByteArray::number(MaxPixels/MaxDimension);
             else if(grid.isEmpty()||cell.isEmpty())status=3;
@@ -579,7 +632,7 @@ std::optional<QByteArray> LegacyGraphics::translate(QByteArrayView input,QSize g
                 if(byte==Esc)break;
                 output+=byte;
                 if(byte=='_'||byte=='^'||byte=='X'){m_osc=false;m_state=State::String;}
-                else {m_state=State::Ground;if(byte=='c'){m_multipart=false;m_multipartData.clear();m_multipartHeader.clear();m_privatePalette=true;m_sixelDisplayMode=false;m_sixelCursorRight=m_sixelScrollsRight;m_sixelCursorRightOverridden=false;m_nextImageNumber=1;m_registerCount=256;m_sharedPalette.reset();}}
+                else {m_state=State::Ground;if(byte=='c'){m_multipart=false;m_multipartData.clear();m_multipartHeader.clear();m_privatePalette=true;m_sixelDisplayMode=false;m_sixelCursorRight=m_sixelScrollsRight;m_sixelCursorRightOverridden=false;m_nextImageNumber=1;m_registerCount=MaxSixelColorRegisters;m_sharedPalette.reset();}}
             }
             break;
         case State::CsiProbe:

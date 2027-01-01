@@ -118,7 +118,8 @@ Controls.Dialog {
                     {label: KI18n.i18nc("@item:inlistbox", "Saved SSH hosts"), value: "hosts"},
                     {label: KI18n.i18nc("@item:inlistbox", "Serial framing"), value: "serial"},
                     {label: KI18n.i18nc("@item:inlistbox", "Output watches"), value: "watches"},
-                    {label: KI18n.i18nc("@item:inlistbox", "Macros and runbooks"), value: "macros"}
+                    {label: KI18n.i18nc("@item:inlistbox", "Macros and runbooks"), value: "macros"},
+                    {label: KI18n.i18nc("@item:inlistbox", "Terminal Workgroups"), value: "workgroups"}
                 ]
                 Accessible.name: KI18n.i18nc("@info:accessibility", "Workflow type")
                 onActivated: {

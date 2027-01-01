@@ -37,7 +37,11 @@ private Q_SLOTS:
         NativeActivation primary;
         QCOMPARE(primary.prepare(), NativeActivation::Role::Primary);
         const auto paneId = QUuid::createUuid().toString(QUuid::WithoutBraces);
-        primary.setAutomationHandler([paneId](const QString &operation, const QString &sessionId) {
+        primary.setAutomationHandler([paneId](const QString &operation, const QString &sessionId, const QString &type,
+                                              const QString &title, const QString &detail, const QString &) {
+            if (operation == QLatin1String("getCapabilities"))
+                return QJsonObject{{QStringLiteral("schemaVersion"), 1}, {QStringLiteral("ok"), true},
+                                   {QStringLiteral("transport"), QStringLiteral("per-user native activation")}};
             if (operation == QLatin1String("listSessions"))
                 return QJsonObject{{QStringLiteral("schemaVersion"), 1},
                                    {QStringLiteral("ok"), true},
@@ -48,6 +52,12 @@ private Q_SLOTS:
                                    {QStringLiteral("eventType"), QStringLiteral("sessionSnapshotChanged")},
                                    {QStringLiteral("revision"), 7},
                                    {QStringLiteral("sessions"), QJsonArray{QJsonObject{{QStringLiteral("sessionId"), paneId}}}}};
+            if (operation == QLatin1String("addClipping"))
+                return QJsonObject{{QStringLiteral("schemaVersion"), 1}, {QStringLiteral("ok"), sessionId == paneId},
+                                   {QStringLiteral("code"), sessionId == paneId && type == QLatin1String("Code Review Comment")
+                                             && title == QLatin1String("Review") && detail == QLatin1String("Finding")
+                                         ? QStringLiteral("added") : QStringLiteral("rejected")},
+                                   {QStringLiteral("clippingId"), sessionId == paneId ? QStringLiteral("clip-1") : QString{}}};
             return QJsonObject{{QStringLiteral("schemaVersion"), 1},
                                {QStringLiteral("ok"), sessionId == paneId},
                                {QStringLiteral("code"), sessionId == paneId ? QStringLiteral("focused") : QStringLiteral("unavailable")},
@@ -79,6 +89,34 @@ private Q_SLOTS:
         const auto unavailableResult = QJsonDocument::fromJson(unavailableFocusClient.readAllStandardOutput()).object();
         QCOMPARE(unavailableResult.value(QStringLiteral("code")).toString(), QStringLiteral("unavailable"));
         QVERIFY(!primary.forwardAutomation(QStringLiteral("unknownOperation")));
+        QProcess capabilitiesClient;
+        capabilitiesClient.start(QCoreApplication::applicationFilePath(),
+                                 {QStringLiteral("--automation-sender"), appName, QStringLiteral("getCapabilities"), QString{}});
+        QTRY_COMPARE_WITH_TIMEOUT(capabilitiesClient.state(), QProcess::NotRunning, 15000);
+        QCOMPARE(capabilitiesClient.exitCode(), 0);
+        const auto capabilities = QJsonDocument::fromJson(capabilitiesClient.readAllStandardOutput()).object();
+        QCOMPARE(capabilities.value(QStringLiteral("transport")).toString(), QStringLiteral("per-user native activation"));
+
+        QProcess clippingClient;
+        clippingClient.start(QCoreApplication::applicationFilePath(),
+                             {QStringLiteral("--automation-sender"), appName, QStringLiteral("addClipping"), paneId,
+                              QStringLiteral("Code Review Comment"), QStringLiteral("Review"), QStringLiteral("Finding"),
+                              QString{}});
+        QTRY_COMPARE_WITH_TIMEOUT(clippingClient.state(), QProcess::NotRunning, 15000);
+        QCOMPARE(clippingClient.exitCode(), 0);
+        const auto addedClipping = QJsonDocument::fromJson(clippingClient.readAllStandardOutput()).object();
+        QCOMPARE(addedClipping.value(QStringLiteral("code")).toString(), QStringLiteral("added"));
+        QCOMPARE(addedClipping.value(QStringLiteral("clippingId")).toString(), QStringLiteral("clip-1"));
+
+        QProcess missingPaneClient;
+        missingPaneClient.start(QCoreApplication::applicationFilePath(),
+                                {QStringLiteral("--automation-sender"), appName, QStringLiteral("addClipping"), QString{},
+                                 QStringLiteral("Code Review Comment"), QStringLiteral("Review"), QStringLiteral("Finding"), QString{}});
+        QTRY_COMPARE_WITH_TIMEOUT(missingPaneClient.state(), QProcess::NotRunning, 15000);
+        QCOMPARE(missingPaneClient.exitCode(), 1);
+        const auto missingPane = QJsonDocument::fromJson(missingPaneClient.readAllStandardOutput()).object();
+        QVERIFY(!missingPane.value(QStringLiteral("ok")).toBool());
+        QCOMPARE(missingPane.value(QStringLiteral("code")).toString(), QStringLiteral("rejected"));
 
         QProcess eventClient;
         eventClient.start(QCoreApplication::applicationFilePath(), {QStringLiteral("--automation-subscriber"), appName});
@@ -95,7 +133,7 @@ private Q_SLOTS:
         QCOMPARE(eventFrame.value(QStringLiteral("type")).toString(), QStringLiteral("event"));
         QCOMPARE(eventFrame.value(QStringLiteral("event")).toObject().value(QStringLiteral("revision")).toInt(), 8);
 
-        primary.setAutomationHandler([](const QString &, const QString &) {
+        primary.setAutomationHandler([](const QString &, const QString &, const QString &, const QString &, const QString &, const QString &) {
             return QJsonObject{{QStringLiteral("schemaVersion"), 1},
                                {QStringLiteral("ok"), true},
                                {QStringLiteral("payload"), QString(1024 * 1024, QLatin1Char{'x'})}};
@@ -117,12 +155,12 @@ int main(int argc,char **argv){
         if(secondary.prepare()!=NativeActivation::Role::Secondary)return 9;
         return secondary.forward({QStringLiteral("kwing"),args[3],args[4],args[5]},QDir::currentPath());
     }
-    if (args.size() == 5 && args[1] == QLatin1String("--automation-sender")) {
+    if ((args.size() == 5 || args.size() == 9) && args[1] == QLatin1String("--automation-sender")) {
         QCoreApplication::setApplicationName(args[2]);
         NativeActivation secondary;
         if (secondary.prepare() != NativeActivation::Role::Secondary)
             return 9;
-        const auto result = secondary.forwardAutomation(args[3], args[4]);
+        const auto result = secondary.forwardAutomation(args[3], args[4], args.value(5), args.value(6), args.value(7), args.value(8));
         if (!result)
             return 8;
         auto output = QJsonDocument(*result).toJson(QJsonDocument::Compact);

@@ -38,6 +38,7 @@
 #include <QDir>
 #include <QClipboard>
 #include <QCryptographicHash>
+#include <QDBusConnection>
 #include <QStandardPaths>
 #include <QFile>
 #include <QJsonArray>
@@ -69,6 +70,30 @@
 #include <signal.h>
 
 using namespace Kwi;
+
+class FakeIdleInhibitService : public QObject
+{
+    Q_OBJECT
+    Q_CLASSINFO("D-Bus Interface", "org.freedesktop.ScreenSaver")
+
+public:
+    int inhibitCount{};
+    QList<quint32> releasedCookies;
+    QString lastReason;
+
+public Q_SLOTS:
+    quint32 Inhibit(const QString &, const QString &reason)
+    {
+        ++inhibitCount;
+        lastReason = reason;
+        return quint32(inhibitCount - 1);
+    }
+
+    void UnInhibit(quint32 cookie)
+    {
+        releasedCookies.append(cookie);
+    }
+};
 
 class TabModelTest : public QObject
 {
@@ -116,8 +141,26 @@ private Q_SLOTS:
     void groupInputSubmit();
     void recordingPrivacyAndReplay();
     void marksAndExitWatch();
+    void reportPromptRegexCreatesSemanticBoundary();
     void outputRulePrivacyAndCooldown();
+    void inputBuffering();
+    void outputWatchInjectedData();
+    void outputWatchRunCommand();
+    void outputWatchNamedMarks();
+    void outputWatchInteractiveAppSetting();
+    void outputWatchCommandTimelineSettings();
+    void outputWatchIdleSleepInhibition();
+    void outputWatchNotificationProfileSettings();
     void workflowImportReview();
+    void workgroupLifecycle();
+    void workgroupLeaderOnlyExitOutputWatch();
+    void workgroupToolbarItemsPersistPerSession();
+    void workgroupUsageOutputParsing();
+    void workgroupDiffWaitsForChanges();
+    void workgroupGitNavigatorAndFileCommand();
+    void workgroupAutomaticReviewStartsOnIdle();
+    void workgroupClippingsShareAndAutoSendOnce();
+    void workgroupCodeReviewPromptIsShellQuoted();
     void runbookExecutionRecovery();
     void runbookGraphRollback();
     void runbookParametersAndParallel();
@@ -700,6 +743,947 @@ void TabModelTest::runbookExecutionRecovery()
     QVERIFY(model.removeMacroRecipe(timerName,timerRevision));
 }
 
+void TabModelTest::workgroupLifecycle()
+{
+    TerminalSettings settings;
+    settings.setDefaultPreset(m_shellPreset);
+    TerminalPresets presets{&settings};
+    TabModel model{&settings, &presets};
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    QVERIFY(model.launchTab({.directory = directory.path()}));
+    auto *main = model.currentSession();
+    QTRY_COMPARE(main->state(), Session::State::Running);
+    const auto previousReviewModel = WorkflowStore::workgroupReviewModel();
+    const auto restoreReviewModel = qScopeGuard([previousReviewModel] { (void)WorkflowStore::saveWorkgroupReviewModel(previousReviewModel); });
+
+    const auto name = QStringLiteral("Workgroup ") + QUuid::createUuid().toString(QUuid::WithoutBraces);
+    const auto companionPresetName = QStringLiteral("Workgroup preset ") + QUuid::createUuid().toString(QUuid::WithoutBraces);
+    QVERIFY(presets.savePreset(companionPresetName,
+        {.command = {QStringLiteral("/bin/sh"), QStringLiteral("-i")},
+         .environment = {QStringLiteral("ENV="), QStringLiteral("BASH_ENV=")}}));
+    const auto companionPreset = presets.preset(companionPresetName);
+    QVERIFY(companionPreset);
+    const QVariantList entries{
+        QVariantMap{{QStringLiteral("kind"), QStringLiteral("peer")}, {QStringLiteral("id"), QStringLiteral("review")},
+            {QStringLiteral("name"), QStringLiteral("Review")}, {QStringLiteral("command"), QStringLiteral("sleep 30")},
+            {QStringLiteral("presetName"), companionPreset->name}, {QStringLiteral("shortcut"), QStringLiteral("Ctrl+Alt+R")},
+            {QStringLiteral("mode"), QStringLiteral("diff")}},
+        QVariantMap{{QStringLiteral("kind"), QStringLiteral("split")}, {QStringLiteral("id"), QStringLiteral("diff")},
+            {QStringLiteral("name"), QStringLiteral("Diff")}, {QStringLiteral("command"), QStringLiteral("sleep 30")},
+            {QStringLiteral("parentId"), QStringLiteral("main")}, {QStringLiteral("side"), QStringLiteral("right")},
+            {QStringLiteral("ratio"), 0.35}},
+        QVariantMap{{QStringLiteral("kind"), QStringLiteral("tab")}, {QStringLiteral("id"), QStringLiteral("monitor")},
+            {QStringLiteral("name"), QStringLiteral("Code Review")},
+            {QStringLiteral("command"), QStringLiteral("printf 'REVIEW_PROMPT:'; printf %s \\(codeReviewModelFlag) \\(codeReviewPrompt) \\(codeReviewSystemPromptFile) \\(codeReviewSettingsFile); sleep 30")},
+            {QStringLiteral("mode"), QStringLiteral("code-review")}}};
+    auto invalidEntries = entries;
+    invalidEntries[1] = QVariantMap{{QStringLiteral("kind"), QStringLiteral("split")}, {QStringLiteral("id"), QStringLiteral("diff")},
+        {QStringLiteral("name"), QStringLiteral("Diff")}, {QStringLiteral("command"), QStringLiteral("sleep 30")},
+        {QStringLiteral("parentId"), QStringLiteral("missing")}, {QStringLiteral("side"), QStringLiteral("right")},
+        {QStringLiteral("ratio"), 0.35}};
+    QVERIFY(!model.saveWorkgroupRecipe(name + QStringLiteral(" invalid"), invalidEntries, {}));
+    auto duplicateShortcuts = entries;
+    duplicateShortcuts.append(QVariantMap{{QStringLiteral("kind"), QStringLiteral("peer")}, {QStringLiteral("id"), QStringLiteral("logs")},
+        {QStringLiteral("name"), QStringLiteral("Logs")}, {QStringLiteral("command"), QStringLiteral("sleep 30")},
+        {QStringLiteral("shortcut"), QStringLiteral("Ctrl+Alt+R")}});
+    QVERIFY(!model.saveWorkgroupRecipe(name + QStringLiteral(" duplicate shortcut"), duplicateShortcuts, {}));
+    auto unsafeShortcut = entries;
+    auto unsafeShortcutPeer = unsafeShortcut.first().toMap();
+    unsafeShortcutPeer.insert(QStringLiteral("shortcut"), QStringLiteral("Alt+R"));
+    unsafeShortcut[0] = unsafeShortcutPeer;
+    QVERIFY(!model.saveWorkgroupRecipe(name + QStringLiteral(" single modifier"), unsafeShortcut, {}));
+    auto invalidDiffMode = entries;
+    auto noDiffCommand = invalidDiffMode.first().toMap();
+    noDiffCommand.insert(QStringLiteral("command"), QString{});
+    invalidDiffMode[0] = noDiffCommand;
+    QVERIFY(!model.saveWorkgroupRecipe(name + QStringLiteral(" missing diff command"), invalidDiffMode, {}));
+    auto invalidReviewMode = entries;
+    auto noReviewCommand = invalidReviewMode.last().toMap();
+    noReviewCommand.insert(QStringLiteral("command"), QString{});
+    invalidReviewMode[2] = noReviewCommand;
+    QVERIFY(!model.saveWorkgroupRecipe(name + QStringLiteral(" missing review command"), invalidReviewMode, {}));
+    QVERIFY(model.saveWorkgroupRecipe(name, entries, {}));
+    auto recipes = model.workgroupRecipes();
+    const auto recipe = std::find_if(recipes.cbegin(), recipes.cend(), [&](const QVariant &row) {
+        return row.toMap().value(QStringLiteral("name")).toString() == name;
+    });
+    QVERIFY(recipe != recipes.cend());
+    QCOMPARE(recipe->toMap().value(QStringLiteral("sessions")).toList().first().toMap()
+                 .value(QStringLiteral("mode")).toString(), QStringLiteral("diff"));
+    QCOMPARE(recipe->toMap().value(QStringLiteral("sessions")).toList().at(2).toMap()
+                 .value(QStringLiteral("mode")).toString(), QStringLiteral("code-review"));
+    const auto revision = recipe->toMap().value(QStringLiteral("revision")).toString();
+    QSignalSpy reviewPromptRequests(&model, &TabModel::workgroupReviewPromptRequested);
+    QVERIFY(!model.enterWorkgroup(main, name));
+    QCOMPARE(reviewPromptRequests.count(), 1);
+    QCOMPARE(model.sessionSnapshot().size(), 1);
+    const auto promptPreview = model.previewWorkgroupReviewCommands(name, QStringLiteral("Review the current change"), QStringLiteral("sonnet"));
+    QCOMPARE(promptPreview.size(), 1);
+    QVERIFY(promptPreview.first().toMap().value(QStringLiteral("command")).toString().contains(QStringLiteral("Review the current change")));
+    QVERIFY(promptPreview.first().toMap().value(QStringLiteral("command")).toString().contains(QStringLiteral("--model 'sonnet'")));
+    const auto systemPromptFile = WorkflowStore::workgroupReviewSystemPromptFile();
+    QVERIFY(!systemPromptFile.isEmpty());
+    QVERIFY(promptPreview.first().toMap().value(QStringLiteral("command")).toString().contains(KShell::quoteArg(systemPromptFile)));
+    const auto settingsFile = WorkflowStore::workgroupReviewSettingsFile();
+    QVERIFY(!settingsFile.isEmpty());
+    QVERIFY(promptPreview.first().toMap().value(QStringLiteral("command")).toString().contains(KShell::quoteArg(settingsFile)));
+    main->setPrivatePane(true);
+    QVERIFY(!model.saveWorkgroupReviewSystemPrompt(QStringLiteral("private context"), main));
+    QVERIFY(model.workgroupReviewSystemPrompt(main).isEmpty());
+    QVERIFY(model.previewWorkgroupReviewCommands(name, QStringLiteral("Review the current change"), QStringLiteral("sonnet"), main).isEmpty());
+    main->setPrivatePane(false);
+    QVERIFY(!model.enterWorkgroupWithReviewPrompt(main, name, QStringLiteral("Review the current change"), QStringLiteral("sonnet"),
+                                                   QStringLiteral("stale revision")));
+    QCOMPARE(model.sessionSnapshot().size(), 1);
+    QVERIFY(model.enterWorkgroupWithReviewPrompt(main, name, QStringLiteral("Review the current change"), QStringLiteral("sonnet"), revision));
+    QCOMPARE(model.workgroupReviewModel(), QStringLiteral("sonnet"));
+    QTRY_COMPARE(model.sessionSnapshot().size(), 4);
+    auto *mainTab = model.tabForSession(main);
+    QVERIFY(mainTab);
+    auto *peer = mainTab->paneForSession(main)->peerSessions().at(1).value<TerminalSession *>();
+    QTRY_COMPARE(peer->state(), Session::State::Running);
+    QCOMPARE(model.count(), 2);
+    QCOMPARE(model.activeWorkgroup(main), name);
+    QCOMPARE(mainTab->paneForSession(main)->peerCount(), 2);
+    QCOMPARE(mainTab->paneCount(), 2);
+    QCOMPARE(model.activeWorkgroup(peer), name);
+    QCOMPARE(peer->currentPresetName(), companionPresetName);
+    QCOMPARE(mainTab->currentSession(), main);
+    const auto activePeerShortcuts = model.activePeerShortcuts();
+    QCOMPARE(activePeerShortcuts.size(), 1);
+    QCOMPARE(activePeerShortcuts.first().toMap().value(QStringLiteral("session")).value<TerminalSession *>(), peer);
+    QCOMPARE(activePeerShortcuts.first().toMap().value(QStringLiteral("sequence")).toString(), QStringLiteral("Ctrl+Alt+R"));
+    QVERIFY(mainTab->cyclePeer());
+    QCOMPARE(mainTab->currentSession(), peer);
+    QVERIFY(mainTab->cyclePeer(true));
+    QCOMPARE(mainTab->currentSession(), main);
+    QVERIFY(mainTab->activatePeer(1));
+    QCOMPARE(mainTab->currentSession(), peer);
+    QVERIFY(!mainTab->activatePeer(2));
+    QVERIFY(mainTab->activatePeer(0));
+
+    QVERIFY(model.exitWorkgroup(peer));
+    QCOMPARE(model.count(), 1);
+    QCOMPARE(model.sessionSnapshot().size(), 1);
+    QCOMPARE(model.currentSession(), main);
+    QCOMPARE(model.activePeerShortcuts().size(), 0);
+    QCOMPARE(mainTab->paneCount(), 1);
+    QCOMPARE(mainTab->allSessions(), QList<TerminalSession *>({main}));
+    QVERIFY(model.activeWorkgroup(main).isEmpty());
+
+    auto unavailablePresetEntries = entries;
+    auto unavailablePresetPeer = unavailablePresetEntries.first().toMap();
+    unavailablePresetPeer.insert(QStringLiteral("presetName"), QStringLiteral("missing Workgroup preset"));
+    unavailablePresetEntries[0] = unavailablePresetPeer;
+    const auto unavailablePresetGroup = name + QStringLiteral(" missing preset");
+    QVERIFY(model.saveWorkgroupRecipe(unavailablePresetGroup, unavailablePresetEntries, {}));
+    QVERIFY(!model.enterWorkgroup(main, unavailablePresetGroup));
+    QCOMPARE(model.sessionSnapshot().size(), 1);
+    QVERIFY(model.activeWorkgroup(main).isEmpty());
+    const auto allRecipes = model.workgroupRecipes();
+    const auto unavailablePresetRecipe = std::find_if(allRecipes.cbegin(), allRecipes.cend(),
+        [&](const QVariant &row) { return row.toMap().value(QStringLiteral("name")).toString() == unavailablePresetGroup; });
+    QVERIFY(unavailablePresetRecipe != allRecipes.cend());
+    QVERIFY(model.removeWorkgroupRecipe(unavailablePresetGroup,
+        unavailablePresetRecipe->toMap().value(QStringLiteral("revision")).toString()));
+
+    QTemporaryDir portable;
+    QVERIFY(portable.isValid());
+    const auto file = QUrl::fromLocalFile(portable.filePath(QStringLiteral("workgroups.json")));
+    QVERIFY(WorkflowStore::exportFile(WorkflowStore::Kind::Workgroups, file));
+    const auto review = WorkflowStore::reviewImport(WorkflowStore::Kind::Workgroups, file);
+    QVERIFY(review.value(QStringLiteral("valid")).toBool());
+    QVERIFY(model.removeWorkgroupRecipe(name, revision));
+}
+
+void TabModelTest::workgroupToolbarItemsPersistPerSession()
+{
+    TerminalSettings settings;
+    settings.setDefaultPreset(m_shellPreset);
+    TerminalPresets presets{&settings};
+    TabModel model{&settings, &presets};
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    QVERIFY(model.launchTab({.directory = directory.path()}));
+    auto *main = model.currentSession();
+    QTRY_COMPARE(main->state(), Session::State::Running);
+
+    const auto name = QStringLiteral("Toolbar ") + QUuid::createUuid().toString(QUuid::WithoutBraces);
+    const auto markerPath = directory.filePath(QStringLiteral("review-prompts.txt"));
+    const auto cleanup = qScopeGuard([&] {
+        if (!model.activeWorkgroup(main).isEmpty()) model.exitWorkgroup(main);
+        const auto recipes = model.workgroupRecipes();
+        const auto recipe = std::find_if(recipes.cbegin(), recipes.cend(), [&](const QVariant &row) {
+            return row.toMap().value(QStringLiteral("name")).toString() == name;
+        });
+        if (recipe != recipes.cend())
+            model.removeWorkgroupRecipe(name, recipe->toMap().value(QStringLiteral("revision")).toString());
+    });
+
+    const QVariantMap peer{{QStringLiteral("kind"), QStringLiteral("peer")},
+        {QStringLiteral("id"), QStringLiteral("review")}, {QStringLiteral("name"), QStringLiteral("Review")},
+        {QStringLiteral("command"), QStringLiteral("printf %s \\(codeReviewPrompt) >> %1").arg(KShell::quoteArg(markerPath))},
+        {QStringLiteral("mode"), QStringLiteral("code-review")},
+        {QStringLiteral("toolbarItems"), QStringList{QStringLiteral("review-prompt"), QStringLiteral("clippings"),
+                                                       QStringLiteral("git-navigator"), QStringLiteral("ai-usage")}},
+        {QStringLiteral("usageCommand"), QStringLiteral("printf '%s' '{\"bars\":[{\"label\":\"Week\",\"short\":\"W\",\"fraction\":0.25,\"detail\":\"resets Monday\"}],\"error\":null}'")},
+        {QStringLiteral("usageInterval"), 5},
+        {QStringLiteral("toolbarShortcuts"), QVariantMap{{QStringLiteral("git-previous"), QStringLiteral("Ctrl+Alt+Left")},
+                                                          {QStringLiteral("git-next"), QStringLiteral("Ctrl+Alt+Right")}}}};
+    const auto mainItems = QStringList{QStringLiteral("clippings"), QStringLiteral("spacer"), QStringLiteral("git-navigator"),
+                                      QStringLiteral("ai-usage")};
+    const auto usageCommand = QStringLiteral("printf '%s' '{\"bars\":[{\"label\":\"Week\",\"short\":\"W\",\"fraction\":0.25,\"detail\":\"resets Monday\"}],\"error\":null}'");
+    const QVariantMap mainToolbarShortcuts{{QStringLiteral("git-refresh"), QStringLiteral("Ctrl+Alt+F5")}};
+    auto duplicateItemsPeer = peer;
+    duplicateItemsPeer.insert(QStringLiteral("toolbarItems"), QStringList{QStringLiteral("clippings"), QStringLiteral("clippings")});
+    QVERIFY(!model.saveWorkgroupRecipe(name + QStringLiteral(" invalid"), {duplicateItemsPeer}, {}, false, false, mainItems, true));
+    auto duplicateShortcutPeer = peer;
+    duplicateShortcutPeer.insert(QStringLiteral("shortcut"), QStringLiteral("Ctrl+Alt+F5"));
+    QVERIFY(!model.saveWorkgroupRecipe(name + QStringLiteral(" duplicate toolbar shortcut"), {duplicateShortcutPeer}, {},
+                                       false, false, mainItems, true, mainToolbarShortcuts));
+    auto unavailableShortcutPeer = peer;
+    unavailableShortcutPeer.insert(QStringLiteral("toolbarItems"), QStringList{QStringLiteral("clippings")});
+    QVERIFY(!model.saveWorkgroupRecipe(name + QStringLiteral(" shortcut without navigator"), {unavailableShortcutPeer}, {}));
+    auto invalidUsageIntervalPeer = peer;
+    invalidUsageIntervalPeer.insert(QStringLiteral("usageInterval"), 4);
+    QVERIFY(!model.saveWorkgroupRecipe(name + QStringLiteral(" invalid usage interval"), {invalidUsageIntervalPeer}, {}));
+    QVERIFY(model.saveWorkgroupRecipe(name, {peer}, {}, true, false, mainItems, true, mainToolbarShortcuts,
+                                      {}, usageCommand, 5));
+
+    const auto recipes = model.workgroupRecipes();
+    const auto recipe = std::find_if(recipes.cbegin(), recipes.cend(), [&](const QVariant &row) {
+        return row.toMap().value(QStringLiteral("name")).toString() == name;
+    });
+    QVERIFY(recipe != recipes.cend());
+    QCOMPARE(recipe->toMap().value(QStringLiteral("mainToolbarItems")).toStringList(), mainItems);
+    QCOMPARE(recipe->toMap().value(QStringLiteral("mainToolbarShortcuts")).toMap(), mainToolbarShortcuts);
+    QCOMPARE(recipe->toMap().value(QStringLiteral("mainUsageCommand")).toString(), usageCommand);
+    QCOMPARE(recipe->toMap().value(QStringLiteral("mainUsageInterval")).toInt(), 5);
+    QCOMPARE(recipe->toMap().value(QStringLiteral("sessions")).toList().first().toMap()
+                 .value(QStringLiteral("toolbarShortcuts")).toMap(), peer.value(QStringLiteral("toolbarShortcuts")).toMap());
+    QCOMPARE(recipe->toMap().value(QStringLiteral("sessions")).toList().first().toMap()
+                 .value(QStringLiteral("usageCommand")).toString(), peer.value(QStringLiteral("usageCommand")).toString());
+    QCOMPARE(recipe->toMap().value(QStringLiteral("sessions")).toList().first().toMap()
+                 .value(QStringLiteral("usageInterval")).toInt(), 5);
+    const auto revision = recipe->toMap().value(QStringLiteral("revision")).toString();
+    QVERIFY(model.enterWorkgroup(main, name));
+    auto *peerSession = model.tabForSession(main)->paneForSession(main)->peerSessions().at(1).value<TerminalSession *>();
+    QVERIFY(peerSession);
+    QTRY_COMPARE(peerSession->state(), Session::State::Running);
+    QVERIFY(model.enterWorkgroupWithReviewPrompt(main, name, QStringLiteral("first"), {}, revision));
+    QTRY_COMPARE(peerSession->state(), Session::State::Running);
+    QCOMPARE(model.workgroupToolbarItems(main), mainItems);
+    QCOMPARE(model.workgroupToolbarItems(peerSession),
+             QStringList({QStringLiteral("review-prompt"), QStringLiteral("clippings"), QStringLiteral("git-navigator"),
+                          QStringLiteral("ai-usage")}));
+    QTRY_COMPARE_WITH_TIMEOUT(model.workgroupUsageGauge(main).value(QStringLiteral("bars")).toList().size(), 1, 5000);
+    QTRY_COMPARE_WITH_TIMEOUT(model.workgroupUsageGauge(peerSession).value(QStringLiteral("bars")).toList().size(), 1, 5000);
+    const auto usage = model.workgroupUsageGauge(peerSession);
+    QCOMPARE(usage.value(QStringLiteral("error")).toString(), QString{});
+    QCOMPARE(usage.value(QStringLiteral("bars")).toList().first().toMap().value(QStringLiteral("fraction")).toDouble(), 0.25);
+    QCOMPARE(usage.value(QStringLiteral("bars")).toList().first().toMap().value(QStringLiteral("detail")).toString(),
+             QStringLiteral("resets Monday"));
+    peerSession->setPrivatePane(true);
+    QCOMPARE(model.workgroupUsageGauge(peerSession).value(QStringLiteral("bars")).toList().size(), 0);
+    peerSession->setPrivatePane(false);
+    QTRY_COMPARE_WITH_TIMEOUT(model.workgroupUsageGauge(peerSession).value(QStringLiteral("bars")).toList().size(), 1, 5000);
+    const auto activeToolbarShortcuts = model.activeWorkgroupToolbarShortcuts();
+    QCOMPARE(activeToolbarShortcuts.size(), 3);
+    QVERIFY(std::ranges::any_of(activeToolbarShortcuts, [main, &mainToolbarShortcuts](const QVariant &entry) {
+        const auto value = entry.toMap();
+        return value.value(QStringLiteral("session")).value<TerminalSession *>() == main
+            && value.value(QStringLiteral("action")).toString() == QLatin1String("git-refresh")
+            && value.value(QStringLiteral("sequence")).toString() == mainToolbarShortcuts.value(QStringLiteral("git-refresh")).toString();
+    }));
+    QVERIFY(std::ranges::any_of(activeToolbarShortcuts, [peerSession](const QVariant &entry) {
+        const auto value = entry.toMap();
+        return value.value(QStringLiteral("session")).value<TerminalSession *>() == peerSession
+            && value.value(QStringLiteral("action")).toString() == QLatin1String("git-previous");
+    }));
+    QSignalSpy toolbarActions(&model, &TabModel::workgroupGitNavigatorActionRequested);
+    model.requestWorkgroupGitNavigatorAction(peerSession, QStringLiteral("git-next"));
+    QCOMPARE(toolbarActions.count(), 1);
+    QCOMPARE(toolbarActions.constFirst().at(0).value<TerminalSession *>(), peerSession);
+    QCOMPARE(toolbarActions.constFirst().at(1).toString(), QStringLiteral("git-next"));
+    model.requestWorkgroupGitNavigatorAction(peerSession, QStringLiteral("git-refresh"));
+    QCOMPARE(toolbarActions.count(), 2);
+    QCOMPARE(toolbarActions.constLast().at(0).value<TerminalSession *>(), peerSession);
+    QCOMPARE(toolbarActions.constLast().at(1).toString(), QStringLiteral("git-refresh"));
+    model.requestWorkgroupGitNavigatorAction(peerSession, QStringLiteral("git-exit"));
+    QCOMPARE(toolbarActions.count(), 2);
+    const auto readReviewPrompts = [&] {
+        QFile file(markerPath);
+        if (!file.open(QIODevice::ReadOnly)) return QByteArray{};
+        return file.readAll();
+    };
+    QTRY_COMPARE_WITH_TIMEOUT(readReviewPrompts(), QByteArrayLiteral("first"), 5000);
+    QTRY_VERIFY_WITH_TIMEOUT(!peerSession->isBusy(), 5000);
+    QVERIFY(model.enterWorkgroupWithReviewPrompt(main, name, QStringLiteral("second"), {}, revision));
+    QTRY_COMPARE_WITH_TIMEOUT(readReviewPrompts(), QByteArrayLiteral("firstsecond"), 5000);
+    QCOMPARE(model.sessionSnapshot().size(), 2);
+    QVERIFY(model.exitWorkgroup(main));
+}
+
+void TabModelTest::workgroupUsageOutputParsing()
+{
+    const auto text = WorkflowStore::parseWorkgroupUsageOutput(QByteArray(
+        "Current week (all models): 37% used\nResets Monday at 9:00 AM\n"
+        "Current week (Opus): 12.5% used (resets Tuesday)\n"));
+    QCOMPARE(text.value(QStringLiteral("error")).toString(), QString{});
+    const auto bars = text.value(QStringLiteral("bars")).toList();
+    QCOMPARE(bars.size(), 2);
+    QCOMPARE(bars.at(0).toMap().value(QStringLiteral("label")).toString(), QStringLiteral("Week"));
+    QCOMPARE(bars.at(0).toMap().value(QStringLiteral("fraction")).toDouble(), 0.37);
+    QCOMPARE(bars.at(0).toMap().value(QStringLiteral("detail")).toString(), QStringLiteral("Monday at 9:00 AM"));
+    QCOMPARE(bars.at(1).toMap().value(QStringLiteral("label")).toString(), QStringLiteral("Week (Opus)"));
+    QCOMPARE(bars.at(1).toMap().value(QStringLiteral("fraction")).toDouble(), 0.125);
+    QCOMPARE(bars.at(1).toMap().value(QStringLiteral("detail")).toString(), QStringLiteral("Tuesday"));
+
+    const auto custom = WorkflowStore::parseWorkgroupUsageOutput(QByteArray(
+        "{\"bars\":[{\"label\":\"Week\",\"short\":\"W\",\"fraction\":0.6,\"detail\":\"resets Sunday\"}],\"error\":null}"));
+    QCOMPARE(custom.value(QStringLiteral("error")).toString(), QString{});
+    QCOMPARE(custom.value(QStringLiteral("bars")).toList().size(), 1);
+    const auto invalid = WorkflowStore::parseWorkgroupUsageOutput(QByteArray(
+        "{\"bars\":[{\"label\":\"Week\",\"short\":\"W\",\"fraction\":1.1}],\"error\":null}"));
+    QVERIFY(!invalid.value(QStringLiteral("error")).toString().isEmpty());
+    QCOMPARE(invalid.value(QStringLiteral("bars")).toList().size(), 0);
+}
+
+void TabModelTest::workgroupLeaderOnlyExitOutputWatch()
+{
+    TerminalSettings settings;
+    settings.setDefaultPreset(m_shellPreset);
+    TerminalPresets presets{&settings};
+    TabModel model{&settings, &presets};
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    QVERIFY(model.launchTab({.directory = directory.path()}));
+    auto *main = model.currentSession();
+    QTRY_COMPARE(main->state(), Session::State::Running);
+
+    const auto name = QStringLiteral("Leader exit ") + QUuid::createUuid().toString(QUuid::WithoutBraces);
+    const auto cleanup = qScopeGuard([&] {
+        if (!model.activeWorkgroup(main).isEmpty()) model.exitWorkgroup(main);
+        const auto recipes = model.workgroupRecipes();
+        const auto recipe = std::find_if(recipes.cbegin(), recipes.cend(), [&](const QVariant &row) {
+            return row.toMap().value(QStringLiteral("name")).toString() == name;
+        });
+        if (recipe != recipes.cend())
+            model.removeWorkgroupRecipe(name, recipe->toMap().value(QStringLiteral("revision")).toString());
+    });
+
+    const QVariantMap peerRecipe{{QStringLiteral("kind"), QStringLiteral("peer")},
+        {QStringLiteral("id"), QStringLiteral("worker")}, {QStringLiteral("name"), QStringLiteral("Worker")},
+        {QStringLiteral("command"), QStringLiteral("sleep 30")}};
+    QVERIFY(model.saveWorkgroupRecipe(name, {peerRecipe}, {}));
+    QVERIFY(model.enterWorkgroup(main, name));
+    QTRY_COMPARE(model.sessionSnapshot().size(), 2);
+    auto *tab = model.tabForSession(main);
+    QVERIFY(tab);
+    auto *pane = tab->paneForSession(main);
+    QVERIFY(pane);
+    QCOMPARE(pane->peerSessions().size(), 2);
+    auto *peer = pane->peerSessions().at(1).value<TerminalSession *>();
+    QVERIFY(peer);
+    QTRY_COMPARE(peer->state(), Session::State::Running);
+    QVERIFY(peer->validOutputWatchAction(QStringLiteral("exit-workgroup-leader"), {}, {}));
+    QVERIFY(!peer->validOutputWatchAction(QStringLiteral("exit-workgroup-leader"), QStringLiteral("Worker"), {}));
+
+    QVERIFY(peer->addConfiguredEventOutputRule(QStringLiteral("Exit only from Workgroup main"),
+        QStringLiteral("bell"), {}, false, QStringLiteral("exit-workgroup-leader"), {}, {}, false));
+    peer->feed("\a");
+    QCOMPARE(model.activeWorkgroup(main), name);
+    QCOMPARE(model.activeWorkgroup(peer), name);
+    QCOMPARE(model.sessionSnapshot().size(), 2);
+
+    QVERIFY(main->addConfiguredEventOutputRule(QStringLiteral("Exit Workgroup from main bell"),
+        QStringLiteral("bell"), {}, false, QStringLiteral("exit-workgroup-leader"), {}, {}, false));
+    main->feed("\a");
+    QTRY_VERIFY(model.activeWorkgroup(main).isEmpty());
+    QTRY_COMPARE(model.sessionSnapshot().size(), 1);
+    QCOMPARE(tab->paneCount(), 1);
+    QCOMPARE(tab->currentSession(), main);
+}
+
+void TabModelTest::workgroupDiffWaitsForChanges()
+{
+#ifdef Q_OS_WIN
+    QSKIP("Diff mode shell polling is qualified on POSIX shells.");
+#endif
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+
+    QProcess git;
+    git.start(QStringLiteral("git"), {QStringLiteral("-C"), directory.path(), QStringLiteral("init"), QStringLiteral("-q")});
+    QVERIFY(git.waitForStarted());
+    QVERIFY(git.waitForFinished(5000));
+    QCOMPARE(git.exitCode(), 0);
+
+    const auto script = WorkflowStore::workgroupWaitForChangesCommand(QStringLiteral("printf 'DIFF_STARTED'"));
+    QVERIFY(!script.isEmpty());
+    QVERIFY(WorkflowStore::workgroupWaitForChangesCommand(QString{}).isEmpty());
+    const auto remote = WorkflowStore::workgroupSshCommand(QStringLiteral("test-host"), 22,
+        QStringLiteral("/srv/project"), QStringLiteral("printf 'DIFF_STARTED'"), true);
+    QVERIFY(!remote.isEmpty());
+    QVERIFY(remote.last().contains(QStringLiteral("Waiting for repository changes")));
+    QProcess worker;
+    worker.setWorkingDirectory(directory.path());
+    worker.start(QStringLiteral("/bin/sh"), {QStringLiteral("-lc"), script});
+    QVERIFY(worker.waitForStarted());
+    QTest::qWait(200);
+    QVERIFY(worker.state() == QProcess::Running);
+    const auto waitingOutput = worker.readAllStandardOutput();
+    QVERIFY(waitingOutput.contains("Waiting for repository changes"));
+    QVERIFY(!waitingOutput.contains("DIFF_STARTED"));
+
+    QFile change(directory.filePath(QStringLiteral("workgroup-diff-dirty-sentinel.txt")));
+    QVERIFY(change.open(QIODevice::WriteOnly));
+    QCOMPARE(change.write("changed"), qint64(7));
+    change.close();
+    QProcess add;
+    add.start(QStringLiteral("git"), {QStringLiteral("-C"), directory.path(), QStringLiteral("add"), QStringLiteral("--"),
+        QFileInfo(change.fileName()).fileName()});
+    QVERIFY(add.waitForStarted());
+    QVERIFY(add.waitForFinished(5000));
+    QCOMPARE(add.exitCode(), 0);
+
+    const bool finished = worker.waitForFinished(5000);
+    if (!finished) {
+        worker.kill();
+        worker.waitForFinished();
+    }
+    QVERIFY(finished);
+    QCOMPARE(worker.exitCode(), 0);
+    QByteArray output = waitingOutput;
+    output += worker.readAllStandardOutput();
+    QVERIFY(output.contains("Changes detected; launching companion command."));
+    QVERIFY(output.contains("DIFF_STARTED"));
+}
+
+void TabModelTest::workgroupCodeReviewPromptIsShellQuoted()
+{
+#ifdef Q_OS_WIN
+    QSKIP("Code Review command expansion is qualified on POSIX shells.");
+#endif
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const auto sideEffect = directory.filePath(QStringLiteral("prompt-command-ran.txt"));
+    const auto prompt = QStringLiteral("Review 'this'; $(touch %1)\nand keep the newline.").arg(sideEffect);
+    const auto command = WorkflowStore::workgroupReviewCommand(QStringLiteral("printf %s \\(codeReviewPrompt)"), prompt);
+    QVERIFY(!command.isEmpty());
+    QVERIFY(command.contains(QStringLiteral("'\\''")));
+    const auto modeled = WorkflowStore::workgroupReviewCommand(
+        QStringLiteral("review-tool \\(codeReviewModelFlag) \\(codeReviewPrompt)"), QStringLiteral("review this"), QStringLiteral("sonnet"));
+    QCOMPARE(modeled, QStringLiteral("review-tool --model 'sonnet' 'review this'"));
+    const auto defaultModel = WorkflowStore::workgroupReviewCommand(
+        QStringLiteral("review-tool \\(codeReviewModelFlag) \\(codeReviewPrompt)"), QStringLiteral("review this"));
+    QCOMPARE(defaultModel, QStringLiteral("review-tool  'review this'"));
+    QVERIFY(WorkflowStore::workgroupReviewCommand(QStringLiteral("review-tool"), QStringLiteral("review this"), QStringLiteral("bad model")).isEmpty());
+    QVERIFY(WorkflowStore::workgroupReviewCommand(QStringLiteral("review-tool"), QString{}).isEmpty());
+    QVERIFY(WorkflowStore::workgroupReviewCommand(QStringLiteral("review-tool"), QString(4097, QLatin1Char('x'))).isEmpty());
+    QVERIFY(WorkflowStore::workgroupReviewCommand(QStringLiteral("review-tool"), QStringLiteral("bad") + QChar(0x202e) + QStringLiteral(" prompt")).isEmpty());
+
+    QProcess worker;
+    worker.start(QStringLiteral("/bin/sh"), {QStringLiteral("-lc"), command});
+    QVERIFY(worker.waitForStarted());
+    QVERIFY(worker.waitForFinished(5000));
+    QCOMPARE(worker.exitCode(), 0);
+    QCOMPARE(QString::fromUtf8(worker.readAllStandardOutput()), prompt);
+    QVERIFY(!QFileInfo::exists(sideEffect));
+
+    const auto promptName = QStringLiteral("Prompt-") + QUuid::createUuid().toString(QUuid::WithoutBraces);
+    const auto removePrompt = qScopeGuard([promptName] { (void)WorkflowStore::removeWorkgroupReviewPrompt(promptName); });
+    QVERIFY(WorkflowStore::saveWorkgroupReviewPrompt(promptName, prompt));
+    const auto storedPrompts = WorkflowStore::workgroupReviewPrompts();
+    QVERIFY(std::any_of(storedPrompts.cbegin(), storedPrompts.cend(), [&](const QVariant &entry) {
+        return entry.toMap().value(QStringLiteral("name")).toString() == promptName
+            && entry.toMap().value(QStringLiteral("text")).toString() == prompt;
+    }));
+    QVERIFY(WorkflowStore::removeWorkgroupReviewPrompt(promptName));
+    QVERIFY(!WorkflowStore::removeWorkgroupReviewPrompt(promptName));
+    const auto previousSystemPrompt = WorkflowStore::workgroupReviewSystemPrompt();
+    const auto restoreSystemPrompt = qScopeGuard([previousSystemPrompt] {
+        (void)WorkflowStore::saveWorkgroupReviewSystemPrompt(previousSystemPrompt);
+    });
+    const auto systemPrompt = QStringLiteral("Prioritize concrete regressions.\nCheck whether every changed path has focused coverage.");
+    QVERIFY(WorkflowStore::saveWorkgroupReviewSystemPrompt(systemPrompt));
+    QCOMPARE(WorkflowStore::workgroupReviewSystemPrompt(), systemPrompt);
+    QFile systemPromptFile{WorkflowStore::workgroupReviewSystemPromptFile()};
+    QVERIFY(systemPromptFile.open(QIODevice::ReadOnly));
+    QCOMPARE(QString::fromUtf8(systemPromptFile.readAll()), systemPrompt);
+    const auto promptPermissions = QFileInfo(systemPromptFile).permissions();
+    QVERIFY(promptPermissions.testFlag(QFileDevice::ReadOwner));
+    QVERIFY(promptPermissions.testFlag(QFileDevice::WriteOwner));
+    QVERIFY(!promptPermissions.testFlag(QFileDevice::ReadGroup));
+    QVERIFY(!promptPermissions.testFlag(QFileDevice::WriteGroup));
+    QVERIFY(!promptPermissions.testFlag(QFileDevice::ReadOther));
+    QVERIFY(!promptPermissions.testFlag(QFileDevice::WriteOther));
+    QVERIFY(!WorkflowStore::saveWorkgroupReviewSystemPrompt(QString(WorkflowStore::MaxText + 1, QLatin1Char('x'))));
+    const auto systemPromptCommand = WorkflowStore::workgroupReviewCommand(
+        QStringLiteral("review-tool --append-system-prompt-file \\(codeReviewSystemPromptFile) \\(codeReviewPrompt)"),
+        QStringLiteral("review this"), {}, QStringLiteral("/tmp/system' prompt.md"));
+    QCOMPARE(systemPromptCommand,
+        QStringLiteral("review-tool --append-system-prompt-file '/tmp/system'\\'' prompt.md' 'review this'"));
+    QVERIFY(WorkflowStore::workgroupReviewCommand(
+        QStringLiteral("review-tool \\(codeReviewSystemPromptFile) \\(codeReviewPrompt)"), QStringLiteral("review this"), {}, {}).isEmpty());
+    const auto settingsFile = WorkflowStore::workgroupReviewSettingsFile();
+    QVERIFY(!settingsFile.isEmpty());
+    const auto settingsPermissions = QFileInfo(settingsFile).permissions();
+    QVERIFY(settingsPermissions.testFlag(QFileDevice::ReadOwner));
+    QVERIFY(settingsPermissions.testFlag(QFileDevice::WriteOwner));
+    QVERIFY(!settingsPermissions.testFlag(QFileDevice::ReadGroup));
+    QVERIFY(!settingsPermissions.testFlag(QFileDevice::WriteGroup));
+    QVERIFY(!settingsPermissions.testFlag(QFileDevice::ReadOther));
+    QVERIFY(!settingsPermissions.testFlag(QFileDevice::WriteOther));
+    QFile settings{settingsFile};
+    QVERIFY(settings.open(QIODevice::ReadOnly));
+    const auto settingsJson = QJsonDocument::fromJson(settings.readAll());
+    QVERIFY(settingsJson.isObject());
+    const auto allowedCommands = settingsJson.object().value(QStringLiteral("permissions")).toObject()
+                                     .value(QStringLiteral("allow")).toArray();
+    QCOMPARE(allowedCommands.size(), 2);
+    QCOMPARE(allowedCommands.at(0).toString(), QStringLiteral("Bash(kwing --workgroup-review-add-clipping *)"));
+    QCOMPARE(allowedCommands.at(1).toString(), QStringLiteral("Bash(kwing --workgroup-review-delete-clipping *)"));
+    const auto settingsCommand = WorkflowStore::workgroupReviewCommand(
+        QStringLiteral("review-tool --settings \\(codeReviewSettingsFile) \\(codeReviewPrompt)"),
+        QStringLiteral("review this"), {}, {}, QStringLiteral("/tmp/review' settings.json"));
+    QCOMPARE(settingsCommand, QStringLiteral("review-tool --settings '/tmp/review'\\'' settings.json' 'review this'"));
+    QVERIFY(WorkflowStore::workgroupReviewCommand(
+        QStringLiteral("review-tool --settings \\(codeReviewSettingsFile) \\(codeReviewPrompt)"), QStringLiteral("review this"), {}, {}, {}).isEmpty());
+    const auto previousModel = WorkflowStore::workgroupReviewModel();
+    const auto restoreModel = qScopeGuard([previousModel] { (void)WorkflowStore::saveWorkgroupReviewModel(previousModel); });
+    QVERIFY(WorkflowStore::saveWorkgroupReviewModel(QStringLiteral("opus")));
+    QCOMPARE(WorkflowStore::workgroupReviewModel(), QStringLiteral("opus"));
+    QVERIFY(WorkflowStore::saveWorkgroupReviewModel(previousModel));
+}
+
+void TabModelTest::workgroupGitNavigatorAndFileCommand()
+{
+#ifdef Q_OS_WIN
+    QSKIP("Git navigator shell commands are qualified on POSIX sessions.");
+#endif
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const auto git = [&](const QStringList &arguments) {
+        QProcess process;
+        process.start(QStringLiteral("git"), QStringList{QStringLiteral("-C"), directory.path()} + arguments);
+        return process.waitForStarted() && process.waitForFinished(5000) && process.exitCode() == 0;
+    };
+    QVERIFY(git({QStringLiteral("init"), QStringLiteral("-q")}));
+    QVERIFY(git({QStringLiteral("config"), QStringLiteral("user.name"), QStringLiteral("KwiNG Test")}));
+    QVERIFY(git({QStringLiteral("config"), QStringLiteral("user.email"), QStringLiteral("kwing-test@example.invalid")}));
+    QVERIFY(git({QStringLiteral("config"), QStringLiteral("commit.gpgsign"), QStringLiteral("false")}));
+    const auto trackedPath = QStringLiteral("tracked file 'one.txt");
+    QFile tracked(directory.filePath(trackedPath));
+    QVERIFY(tracked.open(QIODevice::WriteOnly));
+    QCOMPARE(tracked.write("before"), qint64(6));
+    tracked.close();
+    QVERIFY(git({QStringLiteral("add"), QStringLiteral("--"), trackedPath}));
+    QVERIFY(git({QStringLiteral("commit"), QStringLiteral("-qm"), QStringLiteral("baseline")}));
+    QVERIFY(tracked.open(QIODevice::Append));
+    QCOMPARE(tracked.write(" after"), qint64(6));
+    tracked.close();
+    QFile untracked(directory.filePath(QStringLiteral("untracked file.txt")));
+    QVERIFY(untracked.open(QIODevice::WriteOnly));
+    QCOMPARE(untracked.write("untracked"), qint64(9));
+    untracked.close();
+
+    TerminalSettings settings;
+    settings.setDefaultPreset(m_shellPreset);
+    TerminalPresets presets{&settings};
+    TabModel model{&settings, &presets};
+    QVERIFY(model.launchTab({.directory = directory.path()}));
+    auto *main = model.currentSession();
+    QTRY_COMPARE(main->state(), Session::State::Running);
+    const auto workgroupName = QStringLiteral("Git navigator ") + QUuid::createUuid().toString(QUuid::WithoutBraces);
+    const auto cleanup = qScopeGuard([&] {
+        if (!model.activeWorkgroup(main).isEmpty()) model.exitWorkgroup(main);
+        const auto recipes = model.workgroupRecipes();
+        const auto recipe = std::find_if(recipes.cbegin(), recipes.cend(), [&](const QVariant &row) {
+            return row.toMap().value(QStringLiteral("name")).toString() == workgroupName;
+        });
+        if (recipe != recipes.cend())
+            model.removeWorkgroupRecipe(workgroupName, recipe->toMap().value(QStringLiteral("revision")).toString());
+    });
+    const QVariantList sessions{QVariantMap{
+        {QStringLiteral("kind"), QStringLiteral("peer")}, {QStringLiteral("id"), QStringLiteral("files")},
+        {QStringLiteral("name"), QStringLiteral("Files")}, {QStringLiteral("command"), QStringLiteral("sleep 30")},
+        {QStringLiteral("fileCommand"), QStringLiteral("git diff \\(gitBase) -- \\(file)")}}};
+    auto invalidSessions = sessions;
+    auto invalidFileCommand = invalidSessions.first().toMap();
+    invalidFileCommand.insert(QStringLiteral("fileCommand"), QStringLiteral("git diff \\(gitBase)"));
+    invalidSessions[0] = invalidFileCommand;
+    QVERIFY(!model.saveWorkgroupRecipe(workgroupName + QStringLiteral(" invalid"), invalidSessions, {}));
+    auto hiddenFileCommand = sessions;
+    auto hiddenFileEntry = hiddenFileCommand.first().toMap();
+    hiddenFileEntry.insert(QStringLiteral("toolbarItems"), QStringList{QStringLiteral("clippings")});
+    hiddenFileCommand[0] = hiddenFileEntry;
+    QVERIFY(!model.saveWorkgroupRecipe(workgroupName + QStringLiteral(" hidden file command"), hiddenFileCommand, {}));
+    const QStringList mainToolbarItems{QStringLiteral("peer-switcher"), QStringLiteral("git-navigator"), QStringLiteral("clippings")};
+    const auto mainCommandMarker = directory.filePath(QStringLiteral("main file-command output.txt"));
+    const auto mainFileCommand = QStringLiteral("printf main:%s \\(file) >> %1").arg(KShell::quoteArg(mainCommandMarker));
+    QVERIFY(!model.saveWorkgroupRecipe(workgroupName + QStringLiteral(" file command without navigator"), sessions, {},
+        false, false, {QStringLiteral("clippings")}, true, {}, mainFileCommand));
+    QVERIFY(model.saveWorkgroupRecipe(workgroupName, sessions, {}, false, false, mainToolbarItems, true, {}, mainFileCommand));
+    QVERIFY(model.enterWorkgroup(main, workgroupName));
+    auto *peer = model.tabForSession(main)->paneForSession(main)->peerSessions().at(1).value<TerminalSession *>();
+    QVERIFY(peer);
+    QTRY_COMPARE(peer->state(), Session::State::Running);
+    const auto savedRecipes = model.workgroupRecipes();
+    const auto savedRecipe = std::find_if(savedRecipes.cbegin(), savedRecipes.cend(), [&](const QVariant &row) {
+        return row.toMap().value(QStringLiteral("name")).toString() == workgroupName;
+    });
+    QVERIFY(savedRecipe != savedRecipes.cend());
+    QVERIFY(!savedRecipe->toMap().value(QStringLiteral("mainFileCommand")).toString().isEmpty());
+    QSignalSpy snapshots(&model, &TabModel::workgroupGitSnapshotReady);
+    const auto request = model.refreshWorkgroupGitSnapshot(peer, QStringLiteral("HEAD"));
+    QVERIFY(request > 0);
+    QTRY_VERIFY_WITH_TIMEOUT(snapshots.count() > 0, 10000);
+    const auto arguments = snapshots.takeFirst();
+    QCOMPARE(arguments.at(0).value<TerminalSession *>(), peer);
+    QCOMPARE(arguments.at(1).toULongLong(), request);
+    const auto snapshot = arguments.at(2).toMap();
+    QVERIFY(snapshot.value(QStringLiteral("ok")).toBool());
+    QVERIFY(!snapshot.value(QStringLiteral("branch")).toString().isEmpty());
+    QVERIFY(model.copyWorkgroupGitBranch(peer, snapshot.value(QStringLiteral("branch")).toString()));
+    QCOMPARE(QGuiApplication::clipboard()->text(), snapshot.value(QStringLiteral("branch")).toString());
+    const auto files = snapshot.value(QStringLiteral("files")).toStringList();
+    QVERIFY(files.contains(trackedPath));
+    QVERIFY(files.contains(QStringLiteral("untracked file.txt")));
+    const auto baseOid = snapshot.value(QStringLiteral("baseOid")).toString();
+    QVERIFY(!baseOid.isEmpty());
+    const auto preview = model.previewWorkgroupFileCommand(peer, trackedPath, baseOid);
+    QCOMPARE(preview, QStringLiteral("git diff '") + baseOid + QStringLiteral("' -- 'tracked file '\\''one.txt'"));
+    const auto sideEffect = directory.filePath(QStringLiteral("file-command-side-effect"));
+    const auto hostileFile = QStringLiteral("input'; touch %1; echo '").arg(sideEffect);
+    const auto quotedFileCommand = WorkflowStore::workgroupFileCommand(QStringLiteral("printf %s \\(file)"), hostileFile, baseOid);
+    QVERIFY(!quotedFileCommand.isEmpty());
+    QProcess quotedFileWorker;
+    quotedFileWorker.start(QStringLiteral("/bin/sh"), {QStringLiteral("-lc"), quotedFileCommand});
+    QVERIFY(quotedFileWorker.waitForStarted());
+    QVERIFY(quotedFileWorker.waitForFinished(5000));
+    QCOMPARE(QString::fromUtf8(quotedFileWorker.readAllStandardOutput()), hostileFile);
+    QVERIFY(!QFileInfo::exists(sideEffect));
+    const auto mainPreview = model.previewWorkgroupFileCommand(main, trackedPath, baseOid);
+    QVERIFY(mainPreview.startsWith(QStringLiteral("printf main:%s ")));
+    QVERIFY(mainPreview.contains(KShell::quoteArg(trackedPath)));
+    QVERIFY(model.runWorkgroupFileCommand(main, trackedPath, baseOid));
+    const auto readMainCommandOutput = [&] {
+        QFile file(mainCommandMarker);
+        if (!file.open(QIODevice::ReadOnly)) return QString{};
+        return QString::fromUtf8(file.readAll());
+    };
+    QTRY_COMPARE_WITH_TIMEOUT(readMainCommandOutput(), QStringLiteral("main:") + trackedPath, 10000);
+    QVERIFY(WorkflowStore::workgroupFileCommand(QStringLiteral("git show \\(file)"), QStringLiteral("../escape"), baseOid).isEmpty());
+    QVERIFY(WorkflowStore::workgroupFileCommand(QStringLiteral("git show \\(file)"), trackedPath, QStringLiteral("HEAD")).isEmpty());
+    peer->setReadOnly(true);
+    QVERIFY(!model.runWorkgroupFileCommand(peer, trackedPath, baseOid));
+    peer->setReadOnly(false);
+    peer->setPrivatePane(true);
+    QVERIFY(!model.workgroupGitSupported(peer));
+    QVERIFY(model.previewWorkgroupFileCommand(peer, trackedPath, baseOid).isEmpty());
+    QVERIFY(!model.runWorkgroupFileCommand(peer, trackedPath, baseOid));
+    QVERIFY(!model.copyWorkgroupGitBranch(peer, snapshot.value(QStringLiteral("branch")).toString()));
+    peer->setPrivatePane(false);
+    QVERIFY(model.exitWorkgroup(peer));
+    const auto recipes = model.workgroupRecipes();
+    const auto recipe = std::find_if(recipes.cbegin(), recipes.cend(), [&](const QVariant &row) {
+        return row.toMap().value(QStringLiteral("name")).toString() == workgroupName;
+    });
+    QVERIFY(recipe != recipes.cend());
+    QVERIFY(model.removeWorkgroupRecipe(workgroupName, recipe->toMap().value(QStringLiteral("revision")).toString()));
+}
+
+void TabModelTest::workgroupAutomaticReviewStartsOnIdle()
+{
+#ifdef Q_OS_WIN
+    QSKIP("Automatic Workgroup review currently uses local POSIX shell sessions.");
+#endif
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    TerminalSettings settings;
+    settings.setDefaultPreset(m_shellPreset);
+    TerminalPresets presets{&settings};
+    TabModel model{&settings, &presets};
+    QVERIFY(model.launchTab({.directory = directory.path()}));
+    auto *main = model.currentSession();
+    QTRY_COMPARE(main->state(), Session::State::Running);
+
+    const auto workgroupName = QStringLiteral("Automatic review ") + QUuid::createUuid().toString(QUuid::WithoutBraces);
+    const auto promptName = QStringLiteral("Auto-") + QUuid::createUuid().toString(QUuid::WithoutBraces);
+    const QString prompt = QStringLiteral("Check the working tree for unsafe path handling.");
+    const auto markerPath = directory.filePath(QStringLiteral("reviews.txt"));
+    const auto reviewCommand = QStringLiteral("sleep 3; printf '%s\\n' \\(codeReviewPrompt) >> %1").arg(KShell::quoteArg(markerPath));
+    const QVariantMap reviewEntry{{QStringLiteral("kind"), QStringLiteral("peer")},
+                                  {QStringLiteral("id"), QStringLiteral("review")},
+                                  {QStringLiteral("name"), QStringLiteral("Review")},
+                                  {QStringLiteral("command"), reviewCommand},
+                                  {QStringLiteral("mode"), QStringLiteral("code-review")},
+                                  {QStringLiteral("toolbarItems"), QStringList{QStringLiteral("auto-send-clippings")}}};
+    const QStringList mainToolbarItems{QStringLiteral("peer-switcher"), QStringLiteral("auto-review")};
+    const auto cleanup = qScopeGuard([&] {
+        if (!model.activeWorkgroup(main).isEmpty()) model.exitWorkgroup(main);
+        const auto recipes = model.workgroupRecipes();
+        const auto recipe = std::find_if(recipes.cbegin(), recipes.cend(), [&](const QVariant &row) {
+            return row.toMap().value(QStringLiteral("name")).toString() == workgroupName;
+        });
+        if (recipe != recipes.cend())
+            model.removeWorkgroupRecipe(workgroupName, recipe->toMap().value(QStringLiteral("revision")).toString());
+        (void)WorkflowStore::removeWorkgroupReviewPrompt(promptName);
+    });
+
+    QVERIFY(WorkflowStore::saveWorkgroupReviewPrompt(promptName, prompt));
+    const QVariantMap regularEntry{{QStringLiteral("kind"), QStringLiteral("peer")},
+                                   {QStringLiteral("id"), QStringLiteral("regular")},
+                                   {QStringLiteral("name"), QStringLiteral("Shell")},
+                                   {QStringLiteral("command"), QStringLiteral("sleep 30")}};
+    QVERIFY(!model.saveWorkgroupRecipe(workgroupName + QStringLiteral(" without review"), {regularEntry}, {}, true));
+    const QVariantMap secondReviewEntry{{QStringLiteral("kind"), QStringLiteral("peer")},
+                                        {QStringLiteral("id"), QStringLiteral("review-two")},
+                                        {QStringLiteral("name"), QStringLiteral("Second review")},
+                                        {QStringLiteral("command"), QStringLiteral("true")},
+                                        {QStringLiteral("mode"), QStringLiteral("code-review")}};
+    QVERIFY(!model.saveWorkgroupRecipe(workgroupName + QStringLiteral(" with two reviews"), {reviewEntry, secondReviewEntry}, {}, true));
+    QVERIFY(model.saveWorkgroupRecipe(workgroupName, {reviewEntry}, {}, true, false, mainToolbarItems, true));
+    QVERIFY(main->sendInput(QStringLiteral("sleep 30\n")));
+    QTRY_VERIFY_WITH_TIMEOUT(main->isBusy(), 5000);
+
+    QSignalSpy promptRequests(&model, &TabModel::workgroupReviewPromptRequested);
+    QVERIFY(model.enterWorkgroup(main, workgroupName));
+    QCOMPARE(promptRequests.count(), 0);
+    auto *review = model.tabForSession(main)->paneForSession(main)->peerSessions().at(1).value<TerminalSession *>();
+    QVERIFY(review);
+    QTRY_COMPARE(review->state(), Session::State::Running);
+    QCOMPARE(model.workgroupToolbarItems(main), mainToolbarItems);
+    QCOMPARE(model.workgroupToolbarItems(review), QStringList{QStringLiteral("auto-send-clippings")});
+    QVERIFY(model.workgroupAutoReviewWhenIdle(main));
+    QVERIFY(!model.workgroupAutoSendClippingsWhenIdle(review));
+    QVERIFY(model.canSetWorkgroupAutoReviewWhenIdle(main));
+    QVERIFY(model.canSetWorkgroupAutoSendClippingsWhenIdle(review));
+    QVERIFY(model.setWorkgroupAutoReviewWhenIdle(main, false));
+    QVERIFY(!model.workgroupAutoReviewWhenIdle(main));
+    QVERIFY(model.setWorkgroupAutoReviewWhenIdle(main, true));
+    QVERIFY(model.workgroupAutoReviewWhenIdle(main));
+    QVERIFY(model.setWorkgroupAutoSendClippingsWhenIdle(review, true));
+    QVERIFY(model.workgroupAutoSendClippingsWhenIdle(review));
+    QVERIFY(model.setWorkgroupAutoSendClippingsWhenIdle(review, false));
+    QVERIFY(!model.workgroupAutoSendClippingsWhenIdle(review));
+    auto updatedRecipe = model.workgroupRecipes();
+    auto savedRecipe = std::find_if(updatedRecipe.cbegin(), updatedRecipe.cend(), [&](const QVariant &entry) {
+        return entry.toMap().value(QStringLiteral("name")).toString() == workgroupName;
+    });
+    QVERIFY(savedRecipe != updatedRecipe.cend());
+    QVERIFY(savedRecipe->toMap().value(QStringLiteral("autoReviewWhenIdle")).toBool());
+    QVERIFY(!savedRecipe->toMap().value(QStringLiteral("autoSendClippingsWhenIdle")).toBool());
+
+    const auto markerLines = [&] {
+        QFile marker(markerPath);
+        if (!marker.open(QIODevice::ReadOnly)) return QStringList{};
+        return QString::fromUtf8(marker.readAll()).split(QLatin1Char('\n'), Qt::SkipEmptyParts);
+    };
+    QVERIFY(main->sendInput(QStringLiteral("\x03")));
+    QTRY_VERIFY_WITH_TIMEOUT(!main->isBusy(), 5000);
+    QTRY_VERIFY_WITH_TIMEOUT(review->isBusy(), 5000);
+
+    // A second main-session idle transition while review is running must not
+    // queue another copy of the same review command.
+    QVERIFY(main->sendInput(QStringLiteral("sleep 2\n")));
+    QTRY_VERIFY_WITH_TIMEOUT(main->isBusy(), 5000);
+    QTRY_VERIFY_WITH_TIMEOUT(!main->isBusy(), 5000);
+    QTRY_VERIFY_WITH_TIMEOUT(!review->isBusy(), 10000);
+    QTRY_COMPARE_WITH_TIMEOUT(markerLines().size(), 1, 5000);
+    QCOMPARE(markerLines().constFirst(), prompt);
+
+    QVERIFY(main->sendInput(QStringLiteral("sleep 2\n")));
+    QTRY_VERIFY_WITH_TIMEOUT(main->isBusy(), 5000);
+    QTRY_VERIFY_WITH_TIMEOUT(!main->isBusy(), 5000);
+    QTRY_VERIFY_WITH_TIMEOUT(review->isBusy(), 5000);
+    QTRY_VERIFY_WITH_TIMEOUT(!review->isBusy(), 10000);
+    QTRY_COMPARE_WITH_TIMEOUT(markerLines().size(), 2, 5000);
+    QCOMPARE(markerLines(), QStringList({prompt, prompt}));
+
+    updatedRecipe = model.workgroupRecipes();
+    savedRecipe = std::find_if(updatedRecipe.cbegin(), updatedRecipe.cend(), [&](const QVariant &entry) {
+        return entry.toMap().value(QStringLiteral("name")).toString() == workgroupName;
+    });
+    QVERIFY(savedRecipe != updatedRecipe.cend());
+    const QStringList externallyUpdatedToolbar{QStringLiteral("peer-switcher"), QStringLiteral("auto-review"),
+                                               QStringLiteral("clippings")};
+    QVERIFY(model.saveWorkgroupRecipe(workgroupName, {reviewEntry}, savedRecipe->toMap().value(QStringLiteral("revision")).toString(),
+                                      true, false, externallyUpdatedToolbar, true));
+    QVERIFY(!model.canSetWorkgroupAutoReviewWhenIdle(main));
+    QVERIFY(!model.setWorkgroupAutoReviewWhenIdle(main, false)); // An external recipe edit makes the active revision stale.
+}
+
+void TabModelTest::workgroupClippingsShareAndAutoSendOnce()
+{
+#ifdef Q_OS_WIN
+    QSKIP("Workgroup clipping transport currently uses POSIX shell sessions.");
+#endif
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    TerminalSettings settings;
+    settings.setDefaultPreset(m_shellPreset);
+    TerminalPresets presets{&settings};
+    TabModel model{&settings, &presets};
+    QVERIFY(model.launchTab({.directory = directory.path()}));
+    auto *main = model.currentSession();
+    QTRY_COMPARE(main->state(), Session::State::Running);
+    const auto workgroupName = QStringLiteral("Clippings ") + QUuid::createUuid().toString(QUuid::WithoutBraces);
+    const auto markerPath = directory.filePath(QStringLiteral("sent-clippings.txt"));
+    const auto reviewCommand = QStringLiteral("sleep 2; printf %s \\(codeReviewPrompt) >/dev/null");
+    const QVariantMap reviewEntry{{QStringLiteral("kind"), QStringLiteral("peer")},
+                                  {QStringLiteral("id"), QStringLiteral("review")},
+                                  {QStringLiteral("name"), QStringLiteral("Review")},
+                                  {QStringLiteral("command"), reviewCommand},
+                                  {QStringLiteral("mode"), QStringLiteral("code-review")}};
+    const auto cleanup = qScopeGuard([&] {
+        if (!model.activeWorkgroup(main).isEmpty()) model.exitWorkgroup(main);
+        const auto recipes = model.workgroupRecipes();
+        const auto recipe = std::find_if(recipes.cbegin(), recipes.cend(), [&](const QVariant &row) {
+            return row.toMap().value(QStringLiteral("name")).toString() == workgroupName;
+        });
+        if (recipe != recipes.cend())
+            model.removeWorkgroupRecipe(workgroupName, recipe->toMap().value(QStringLiteral("revision")).toString());
+    });
+
+    QVERIFY(model.saveWorkgroupRecipe(workgroupName, {reviewEntry}, {}, true, true));
+    QVERIFY(main->sendInput(QStringLiteral("sleep 30\n")));
+    QTRY_VERIFY_WITH_TIMEOUT(main->isBusy(), 5000);
+    QVERIFY(model.enterWorkgroup(main, workgroupName));
+    auto *review = model.tabForSession(main)->paneForSession(main)->peerSessions().at(1).value<TerminalSession *>();
+    QVERIFY(review);
+    QVERIFY(model.workgroupAutoSendClippingsWhenIdle(review));
+    QTRY_COMPARE(review->state(), Session::State::Running);
+    const auto privateSourceId = model.addWorkgroupClipping(review, QStringLiteral("Temporary"), QStringLiteral("removed on privacy"));
+    QVERIFY(!privateSourceId.isEmpty());
+
+    review->setPrivatePane(true);
+    QVERIFY(model.workgroupClippings(main).isEmpty());
+    QVERIFY(model.addWorkgroupClipping(review, QStringLiteral("Private"), QStringLiteral("must not escape")).isEmpty());
+    review->setPrivatePane(false);
+    const auto firstCommand = QStringLiteral("printf x >> %1").arg(KShell::quoteArg(markerPath));
+    const auto firstId = model.addWorkgroupClipping(review, {}, firstCommand);
+    QVERIFY(!firstId.isEmpty());
+    const auto shared = model.workgroupClippings(main);
+    QCOMPARE(shared.size(), 1);
+    QCOMPARE(shared.first().toMap().value(QStringLiteral("id")).toString(), firstId);
+    QCOMPARE(shared.first().toMap().value(QStringLiteral("type")).toString(), QStringLiteral("Note"));
+    QVERIFY(model.copyWorkgroupClippings(main, {firstId}));
+    QCOMPARE(QGuiApplication::clipboard()->text(), firstCommand);
+
+    main->setReadOnly(true);
+    QVERIFY(!model.sendWorkgroupClippings(main, {firstId}));
+    main->setReadOnly(false);
+    QVERIFY(main->sendInput(QStringLiteral("\x03")));
+    QTRY_VERIFY_WITH_TIMEOUT(!main->isBusy(), 5000);
+    QTRY_VERIFY_WITH_TIMEOUT(review->isBusy(), 5000);
+    QTRY_VERIFY_WITH_TIMEOUT(!review->isBusy(), 5000);
+    QTRY_VERIFY_WITH_TIMEOUT(model.workgroupClippings(main).first().toMap().value(QStringLiteral("sentToMain")).toBool(), 5000);
+    QVERIFY(!QFileInfo::exists(markerPath)); // Auto-send pastes the clipping but does not press Enter.
+    QVERIFY(main->sendInput(QStringLiteral("\n")));
+    QTRY_VERIFY_WITH_TIMEOUT(QFileInfo::exists(markerPath), 5000);
+    auto readMarker = [&] {
+        QFile file(markerPath);
+        if (!file.open(QIODevice::ReadOnly)) return QByteArray{};
+        return file.readAll();
+    };
+    QTRY_COMPARE_WITH_TIMEOUT(readMarker(), QByteArrayLiteral("x"), 5000);
+
+    const auto secondCommand = QStringLiteral("printf y >> %1").arg(KShell::quoteArg(markerPath));
+    const auto secondId = model.addWorkgroupClipping(review, {}, secondCommand);
+    QVERIFY(!secondId.isEmpty());
+    QVERIFY(main->sendInput(QStringLiteral("sleep 4\n")));
+    QTRY_VERIFY_WITH_TIMEOUT(main->isBusy(), 8000);
+    QTRY_VERIFY_WITH_TIMEOUT(!main->isBusy(), 8000);
+    QTRY_VERIFY_WITH_TIMEOUT(review->isBusy(), 5000);
+    QTRY_VERIFY_WITH_TIMEOUT(!review->isBusy(), 5000);
+    QTRY_VERIFY_WITH_TIMEOUT(model.workgroupClippings(main).last().toMap().value(QStringLiteral("sentToMain")).toBool(), 5000);
+    QVERIFY(main->sendInput(QStringLiteral("\n")));
+    QTRY_COMPARE_WITH_TIMEOUT(readMarker(), QByteArrayLiteral("xy"), 5000);
+    QCOMPARE(model.workgroupClippings(review).size(), 2);
+    QVERIFY(model.removeWorkgroupClipping(main, firstId));
+    QCOMPARE(model.workgroupClippings(review).size(), 1);
+    QVERIFY(model.archiveWorkgroupClippings(review));
+    QCOMPARE(model.workgroupClippings(main).size(), 0);
+    auto archiveStatus = model.workgroupClippingArchiveStatus(main);
+    QVERIFY(archiveStatus.value(QStringLiteral("live")).toBool());
+    QCOMPARE(archiveStatus.value(QStringLiteral("count")).toInt(), 1);
+    QVERIFY(model.previousWorkgroupClippingArchive(main));
+    archiveStatus = model.workgroupClippingArchiveStatus(review);
+    QVERIFY(!archiveStatus.value(QStringLiteral("live")).toBool());
+    QCOMPARE(archiveStatus.value(QStringLiteral("index")).toInt(), 1);
+    QCOMPARE(model.workgroupClippings(main).size(), 1);
+    QCOMPARE(model.workgroupClippings(main).first().toMap().value(QStringLiteral("id")).toString(), secondId);
+    QVERIFY(!model.removeWorkgroupClipping(main, secondId));
+    QVERIFY(model.copyWorkgroupClippings(main, {secondId}));
+    QCOMPARE(QGuiApplication::clipboard()->text(), QStringLiteral("printf y >> %1").arg(KShell::quoteArg(markerPath)));
+    QVERIFY(model.nextWorkgroupClippingArchive(review));
+    QVERIFY(model.workgroupClippingArchiveStatus(main).value(QStringLiteral("live")).toBool());
+    QVERIFY(model.workgroupClippings(main).isEmpty());
+
+    const auto thirdId = model.addTypedWorkgroupClipping(review, QStringLiteral("Code Review Comment"),
+                                                          QStringLiteral("Third"), QStringLiteral("kept in next snapshot"));
+    QVERIFY(!thirdId.isEmpty());
+    QVERIFY(model.archiveWorkgroupClippings(main));
+    QCOMPARE(model.workgroupClippingArchiveStatus(main).value(QStringLiteral("count")).toInt(), 2);
+    QVERIFY(WorkflowStore::workgroupClippingArchives(workgroupName, QStringLiteral("stale revision")).isEmpty());
+    const auto archiveKey = QCryptographicHash::hash(workgroupName.toUtf8(), QCryptographicHash::Sha256).toHex();
+    const auto archivePath = QDir(QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation))
+        .filePath(QStringLiteral("workgroup-clipping-archives/%1.json").arg(QString::fromLatin1(archiveKey)));
+    const QFileInfo archiveInfo(archivePath);
+    QVERIFY(archiveInfo.isFile());
+    const auto archivePermissions = archiveInfo.permissions();
+    QVERIFY(archivePermissions.testFlag(QFileDevice::ReadOwner));
+    QVERIFY(archivePermissions.testFlag(QFileDevice::WriteOwner));
+    QVERIFY(!archivePermissions.testFlag(QFileDevice::ReadGroup));
+    QVERIFY(!archivePermissions.testFlag(QFileDevice::WriteGroup));
+    QVERIFY(!archivePermissions.testFlag(QFileDevice::ReadOther));
+    QVERIFY(!archivePermissions.testFlag(QFileDevice::WriteOther));
+    QVERIFY(model.previousWorkgroupClippingArchive(main));
+    QCOMPARE(model.workgroupClippings(main).first().toMap().value(QStringLiteral("id")).toString(), thirdId);
+    QCOMPARE(model.workgroupClippings(main).first().toMap().value(QStringLiteral("type")).toString(),
+             QStringLiteral("Code Review Comment"));
+    QVERIFY(model.previousWorkgroupClippingArchive(main));
+    QCOMPARE(model.workgroupClippings(main).first().toMap().value(QStringLiteral("id")).toString(), secondId);
+    QVERIFY(model.nextWorkgroupClippingArchive(main));
+    QCOMPARE(model.workgroupClippings(main).first().toMap().value(QStringLiteral("id")).toString(), thirdId);
+    QVERIFY(model.nextWorkgroupClippingArchive(main));
+    QVERIFY(model.workgroupClippingArchiveStatus(main).value(QStringLiteral("live")).toBool());
+    QVERIFY(model.exitWorkgroup(review));
+    QVERIFY(model.activeWorkgroup(main).isEmpty());
+    QVERIFY(model.enterWorkgroup(main, workgroupName));
+    review = model.tabForSession(main)->paneForSession(main)->peerSessions().at(1).value<TerminalSession *>();
+    QVERIFY(review);
+    QTRY_COMPARE(review->state(), Session::State::Running);
+    QCOMPARE(model.workgroupClippingArchiveStatus(main).value(QStringLiteral("count")).toInt(), 2);
+    QVERIFY(model.previousWorkgroupClippingArchive(main));
+    QCOMPARE(model.workgroupClippings(main).first().toMap().value(QStringLiteral("id")).toString(), thirdId);
+    QVERIFY(model.previousWorkgroupClippingArchive(review));
+    QCOMPARE(model.workgroupClippings(main).first().toMap().value(QStringLiteral("id")).toString(), secondId);
+    QVERIFY(model.nextWorkgroupClippingArchive(main));
+    QCOMPARE(model.workgroupClippings(main).first().toMap().value(QStringLiteral("id")).toString(), thirdId);
+    QVERIFY(model.nextWorkgroupClippingArchive(main));
+    QVERIFY(model.workgroupClippingArchiveStatus(main).value(QStringLiteral("live")).toBool());
+
+    const auto privateArchiveId = model.addTypedWorkgroupClipping(review, QStringLiteral("Private"),
+        QStringLiteral("Removed later"), QStringLiteral("This archived entry is removed with its source pane."));
+    QVERIFY(!privateArchiveId.isEmpty());
+    QVERIFY(model.archiveWorkgroupClippings(main));
+    QCOMPARE(model.workgroupClippingArchiveStatus(main).value(QStringLiteral("count")).toInt(), 3);
+    review->setPrivatePane(true);
+    QCOMPARE(model.workgroupClippingArchiveStatus(main).value(QStringLiteral("count")).toInt(), 2);
+    QVERIFY(model.exitWorkgroup(main));
+    const auto savedRecipes = model.workgroupRecipes();
+    const auto savedRecipe = std::find_if(savedRecipes.cbegin(), savedRecipes.cend(), [&](const QVariant &row) {
+        return row.toMap().value(QStringLiteral("name")).toString() == workgroupName;
+    });
+    QVERIFY(savedRecipe != savedRecipes.cend());
+    QVERIFY(model.removeWorkgroupRecipe(workgroupName, savedRecipe->toMap().value(QStringLiteral("revision")).toString()));
+    QVERIFY(!QFileInfo::exists(archivePath));
+}
+
 void TabModelTest::runbookParametersAndParallel()
 {
 #ifdef Q_OS_WIN
@@ -947,7 +1931,7 @@ void TabModelTest::runbookGraphRollback()
     QVERIFY(model.removeMacroRecipe(timeoutName,timeoutRevision));
 }
 
-void TabModelTest::outputRulePrivacyAndCooldown()
+void TabModelTest::inputBuffering()
 {
     TerminalSettings settings;
     settings.setDefaultPreset(m_shellPreset);
@@ -956,6 +1940,554 @@ void TabModelTest::outputRulePrivacyAndCooldown()
     QVERIFY(model.launchTab({.directory = QDir::tempPath()}));
     auto *session = model.currentSession();
     QTRY_COMPARE(session->state(), Session::State::Running);
+
+    QVERIFY(session->validOutputWatchAction(QStringLiteral("buffer-input"), QStringLiteral("start"), {}));
+    QVERIFY(session->validOutputWatchAction(QStringLiteral("buffer-input"), QStringLiteral("stop"), {}));
+    QVERIFY(!session->validOutputWatchAction(QStringLiteral("buffer-input"), QStringLiteral("toggle"), {}));
+    QVERIFY(!session->validOutputWatchAction(QStringLiteral("buffer-input"), QStringLiteral("start"), QStringLiteral("input")));
+    QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Start buffering"),QStringLiteral("BUFFER_START"),false,
+        QStringLiteral("buffer-input"),QStringLiteral("start"),{},false));
+    QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Stop buffering"),QStringLiteral("BUFFER_STOP"),false,
+        QStringLiteral("buffer-input"),QStringLiteral("stop"),{},false));
+
+    QSignalSpy output(session, &Session::outputChunkReceived);
+    session->feed(QByteArrayLiteral("BUFFER_START\r\n"));
+    QVERIFY(session->inputBuffering());
+    const QString command = QStringLiteral("printf 'KWI_INPUT_BUFFER_FLUSHED\\n'\n");
+    QVERIFY(session->sendInput(command));
+    QCOMPARE(session->bufferedInputBytes(), qulonglong(command.toUtf8().size()));
+    session->feed(QByteArrayLiteral("BUFFER_STOP\r\n"));
+    QVERIFY(!session->inputBuffering());
+    QCOMPARE(session->bufferedInputBytes(), 0ULL);
+    QTRY_VERIFY([&output] {
+        for (const auto &arguments : output) {
+            if (arguments.first().toByteArray().contains("KWI_INPUT_BUFFER_FLUSHED")) return true;
+        }
+        return false;
+    }());
+
+    QVERIFY(session->setInputBuffering(true));
+    QVERIFY(!session->sendInput(QString(64 * 1024 + 1, QLatin1Char('x'))));
+    QCOMPARE(session->bufferedInputBytes(), 0ULL); // Oversized writes are rejected atomically.
+    QVERIFY(session->inputBufferOverflowed());
+    session->discardInputBuffer();
+    QVERIFY(!session->inputBuffering());
+    QCOMPARE(session->bufferedInputBytes(), 0ULL);
+    QVERIFY(!session->inputBufferOverflowed());
+    QVERIFY(session->addConfiguredEventOutputRule(QStringLiteral("Start buffering on bell"),QStringLiteral("bell"),{},false,
+        QStringLiteral("buffer-input"),QStringLiteral("start"),{},false));
+    Q_EMIT session->bell();
+    QVERIFY(session->inputBuffering());
+    QVERIFY(session->setInputBuffering(false));
+
+    QVERIFY(session->setInputBuffering(true));
+    QVERIFY(session->sendInput(QStringLiteral("private input")));
+    session->setPrivatePane(true);
+    QVERIFY(!session->inputBuffering());
+    QCOMPARE(session->bufferedInputBytes(), 0ULL);
+    session->setPrivatePane(false);
+
+    QVERIFY(session->setInputBuffering(true));
+    QVERIFY(session->sendInput(QStringLiteral("read-only input")));
+    session->setReadOnly(true);
+    QVERIFY(!session->inputBuffering());
+    QCOMPARE(session->bufferedInputBytes(), 0ULL);
+    QVERIFY(!session->setInputBuffering(true));
+    session->setReadOnly(false);
+    session->setHoldOpen(true);
+    QVERIFY(session->setInputBuffering(true));
+    QVERIFY(session->sendInput(QStringLiteral("pending until exit")));
+    session->close();
+    QTRY_VERIFY(session->isFinished());
+    QVERIFY(!session->inputBuffering());
+    QCOMPARE(session->bufferedInputBytes(), 0ULL);
+}
+
+void TabModelTest::outputWatchInjectedData()
+{
+    const auto decoded = WorkflowStore::expandOutputWatchInjectedData(
+        QString::fromLatin1(R"(\a\b\e\n\r\t\x00\\\0:\1)"), {QStringLiteral("MATCH"), QStringLiteral("café")});
+    QVERIFY(decoded.has_value());
+    QByteArray expected;
+    expected.append(char(7));
+    expected.append(char(8));
+    expected.append(char(0x1b));
+    expected.append('\n');
+    expected.append('\r');
+    expected.append('\t');
+    expected.append('\0');
+    expected.append('\\');
+    expected.append("MATCH:");
+    expected.append(QStringLiteral("café").toUtf8());
+    QCOMPARE(*decoded, expected);
+    QVERIFY(WorkflowStore::validWatchAction(QStringLiteral("inject-data"), QStringLiteral(R"(\x1b[31m\x1b[0m\n)"), {}));
+    QVERIFY(!WorkflowStore::validWatchAction(QStringLiteral("inject-data"), QStringLiteral(R"(\q)"), {}));
+    QVERIFY(!WorkflowStore::validWatchAction(QStringLiteral("inject-data"), QStringLiteral(R"(\x1g)"), {}));
+    QVERIFY(!WorkflowStore::expandOutputWatchInjectedData(QStringLiteral(R"(\0)"), {QString(1025, QLatin1Char('x'))}).has_value());
+
+    TerminalSettings settings;
+    settings.setDefaultPreset(m_shellPreset);
+    TerminalPresets presets{&settings};
+    TabModel model{&settings, &presets};
+    QVERIFY(model.launchTab({.directory = QDir::tempPath()}));
+    auto *session = model.currentSession();
+    QVERIFY(session);
+    QTRY_COMPARE(session->state(), Session::State::Running);
+    QSignalSpy output(session, &Session::outputChunkReceived);
+    QVERIFY(session->setInputBuffering(true));
+    const auto pattern = QStringLiteral(R"(^INJECT_DATA: ([A-Z]+)\r?$)");
+    const auto valueTemplate = QStringLiteral("printf 'KWI_INJECTED_%s\\\\n' '\\1'\\n");
+    QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Inject bytes from match"), pattern, false,
+        QStringLiteral("inject-data"), valueTemplate, {}, false));
+    session->feed(QByteArrayLiteral("INJECT_DATA: READY\r\n"));
+    const QByteArray expectedCommand("printf 'KWI_INJECTED_%s\\n' 'READY'\n");
+    QTRY_COMPARE(session->bufferedInputBytes(), qulonglong(expectedCommand.size()));
+    QVERIFY(session->setInputBuffering(false));
+    QTRY_VERIFY([&output] {
+        for (const auto &arguments : output) {
+            if (arguments.first().toByteArray().contains("KWI_INJECTED_READY")) return true;
+        }
+        return false;
+    }());
+}
+
+void TabModelTest::outputWatchRunCommand()
+{
+    QVERIFY(WorkflowStore::validWatchAction(QStringLiteral("run-command"), QStringLiteral("printf {1}"), {}));
+    QVERIFY(!WorkflowStore::validWatchAction(QStringLiteral("run-command"), QStringLiteral("  "), {}));
+    QVERIFY(!WorkflowStore::validWatchAction(QStringLiteral("run-command"), QStringLiteral("printf ready\n"), {}));
+
+    TerminalSettings settings;
+    settings.setDefaultPreset(m_shellPreset);
+    TerminalPresets presets{&settings};
+    TabModel model{&settings, &presets};
+    QVERIFY(model.launchTab({.directory = QDir::tempPath()}));
+    auto *session = model.currentSession();
+    QVERIFY(session);
+    QTRY_COMPARE(session->state(), Session::State::Running);
+    QSignalSpy output(session, &Session::outputChunkReceived);
+    QVERIFY(session->setInputBuffering(true));
+    const auto pattern = QStringLiteral(R"(^RUN_COMMAND: ([A-Z]+)\r?$)");
+    const auto valueTemplate = QStringLiteral("printf 'KWI_RUN_COMMAND_%s\\n' '{1}'");
+    QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Run command from match"), pattern, false,
+        QStringLiteral("run-command"), valueTemplate, {}, false));
+    QVERIFY(session->addConfiguredEventOutputRule(QStringLiteral("Run event command"), QStringLiteral("bell"), {}, false,
+        QStringLiteral("run-command"), QStringLiteral("printf 'KWI_RUN_EVENT\\n'"), {}, false));
+    session->feed(QByteArrayLiteral("RUN_COMMAND: READY\r\n"));
+    const QByteArray regexCommand("printf 'KWI_RUN_COMMAND_%s\\n' 'READY'\n");
+    QTRY_COMPARE(session->bufferedInputBytes(), qulonglong(regexCommand.size()));
+    Q_EMIT session->bell();
+    const QByteArray eventCommand("printf 'KWI_RUN_EVENT\\n'\n");
+    QTRY_COMPARE(session->bufferedInputBytes(), qulonglong(regexCommand.size() + eventCommand.size()));
+    QVERIFY(session->setInputBuffering(false));
+    QTRY_VERIFY([&output] {
+        QByteArray received;
+        for (const auto &arguments : output) received += arguments.first().toByteArray();
+        return received.contains("KWI_RUN_COMMAND_READY") && received.contains("KWI_RUN_EVENT");
+    }());
+}
+
+void TabModelTest::outputWatchNamedMarks()
+{
+    QVERIFY(WorkflowStore::validWatchAction(QStringLiteral("set-named-mark"), QStringLiteral("Build {1}"), {}));
+    QVERIFY(!WorkflowStore::validWatchAction(QStringLiteral("set-named-mark"), QStringLiteral("Build {x}"), {}));
+    QVERIFY(!WorkflowStore::validWatchAction(QStringLiteral("set-named-mark"), QStringLiteral("Build {1}"), QStringLiteral("unexpected")));
+    QVERIFY(!WorkflowStore::validWatchAction(QStringLiteral("set-named-mark"), QString(101, QLatin1Char('x')), {}));
+
+    TerminalSettings settings;
+    settings.setDefaultPreset(m_shellPreset);
+    TerminalPresets presets{&settings};
+    TabModel model{&settings, &presets};
+    QVERIFY(model.launchTab({.directory = QDir::tempPath()}));
+    auto *session = model.currentSession();
+    QVERIFY(session);
+    QTRY_COMPARE(session->state(), Session::State::Running);
+    const auto pattern = QStringLiteral(R"(^BUILD_MARK: ([A-Z0-9_-]+)\r?$)");
+    QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Mark build output"), pattern, false,
+        QStringLiteral("set-named-mark"), QStringLiteral("Build {1}"), {}, false));
+    session->feed(QByteArrayLiteral("BUILD_MARK: RELEASE_42\r\n"));
+    const auto marks = session->marks();
+    QVERIFY(!marks.isEmpty());
+    QCOMPARE(marks.constLast().toMap().value(QStringLiteral("name")).toString(), QStringLiteral("Build RELEASE_42"));
+}
+
+void TabModelTest::outputWatchInteractiveAppSetting()
+{
+    TerminalSettings settings;
+    settings.setDefaultPreset(m_shellPreset);
+    TerminalPresets presets{&settings};
+    TabModel model{&settings, &presets};
+    QVERIFY(model.launchTab({.directory = QDir::tempPath()}));
+    auto *session = model.currentSession();
+    QVERIFY(session);
+    QTRY_COMPARE(session->state(), Session::State::Running);
+
+    QVERIFY(session->outputWatchesInInteractiveApps());
+    QVERIFY(session->validOutputWatchAction(QStringLiteral("set-profile-setting"), QStringLiteral("off"),
+        QStringLiteral("interactive-app-output-watches")));
+    QVERIFY(session->validOutputWatchAction(QStringLiteral("set-profile-setting"), QStringLiteral("on"),
+        QStringLiteral("interactive-app-output-watches")));
+    QVERIFY(!session->validOutputWatchAction(QStringLiteral("set-profile-setting"), QStringLiteral("off"),
+        QStringLiteral("all-triggers")));
+
+    QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Disable interactive-app text watches"),
+        QStringLiteral("NO_INTERACTIVE_WATCHES"), false, QStringLiteral("set-profile-setting"),
+        QStringLiteral("off"), QStringLiteral("interactive-app-output-watches"), false));
+    QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Record text watch"),
+        QStringLiteral("ALT_WATCH"), false, QStringLiteral("set-variable"),
+        QStringLiteral("seen"), QStringLiteral("test.alt.output"), false));
+    QVERIFY(session->addConfiguredEventOutputRule(QStringLiteral("Keep event watch active"),
+        QStringLiteral("bell"), {}, false, QStringLiteral("set-variable"), QStringLiteral("seen"),
+        QStringLiteral("test.alt.event"), false));
+    QVERIFY(session->addConfiguredComposedOutputRule(QStringLiteral("Do not join text across alternate screen"),
+        {QStringLiteral("CROSS_BOUNDARY")}, QStringLiteral("any"), false, QStringLiteral("set-variable"),
+        QStringLiteral("seen"), QStringLiteral("test.alt.cross-boundary"), false));
+
+    session->feed(QByteArrayLiteral("NO_INTERACTIVE_WATCHES\r\n"));
+    QVERIFY(!session->outputWatchesInInteractiveApps());
+    session->feed(QByteArrayLiteral("CROSS_"));
+    session->feed(QByteArrayLiteral("\x1b[?1049h"));
+    session->feed(QByteArrayLiteral("BOUNDARYALT_WATCH\r\n\a"));
+    QVERIFY(!session->outputWatchUserVariables().contains(QStringLiteral("test.alt.output")));
+    QVERIFY(!session->outputWatchUserVariables().contains(QStringLiteral("test.alt.cross-boundary")));
+    QCOMPARE(session->outputWatchUserVariables().value(QStringLiteral("test.alt.event")).toString(), QStringLiteral("seen"));
+    session->feed(QByteArrayLiteral("\x1b[?1049l"));
+    session->feed(QByteArrayLiteral("ALT_WATCH\r\n"));
+    QCOMPARE(session->outputWatchUserVariables().value(QStringLiteral("test.alt.output")).toString(), QStringLiteral("seen"));
+
+    QVERIFY(session->applyOutputWatchProfileSetting(QStringLiteral("interactive-app-output-watches"), true));
+    QVERIFY(session->outputWatchesInInteractiveApps());
+    QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Record enabled interactive-app watch"),
+        QStringLiteral("ALT_ENABLED"), false, QStringLiteral("set-variable"),
+        QStringLiteral("seen"), QStringLiteral("test.alt.enabled"), false));
+    session->feed(QByteArrayLiteral("\x1b[?1049hALT_ENABLED\r\n"));
+    QCOMPARE(session->outputWatchUserVariables().value(QStringLiteral("test.alt.enabled")).toString(), QStringLiteral("seen"));
+}
+
+void TabModelTest::outputWatchCommandTimelineSettings()
+{
+    TerminalSettings settings;
+    settings.setDefaultPreset(m_shellPreset);
+    TerminalPresets presets{&settings};
+    TabModel model{&settings, &presets};
+    QVERIFY(model.launchTab({.directory = QDir::tempPath()}));
+    auto *session = model.currentSession();
+    QVERIFY(session);
+    QTRY_COMPARE(session->state(), Session::State::Running);
+
+    const auto addSettingRule = [session](const QString &name, const QString &text, const QString &setting,
+                               const QString &state) {
+        return session->addConfiguredRegexOutputRule(name, QStringLiteral("^") + text + QStringLiteral("\\r?$"),
+            false, QStringLiteral("set-profile-setting"), state, setting, false);
+    };
+    QVERIFY(session->validOutputWatchAction(QStringLiteral("set-profile-setting"), QStringLiteral("on"),
+        QStringLiteral("command-timeline")));
+    QVERIFY(session->validOutputWatchAction(QStringLiteral("set-profile-setting"), QStringLiteral("on"),
+        QStringLiteral("command-text-capture")));
+    QVERIFY(session->validOutputWatchAction(QStringLiteral("set-profile-setting"), QStringLiteral("on"),
+        QStringLiteral("command-output-capture")));
+    QVERIFY(addSettingRule(QStringLiteral("Start command-text capture"), QStringLiteral("CAPTURE_TEXT_ON"),
+        QStringLiteral("command-text-capture"), QStringLiteral("on")));
+    QVERIFY(addSettingRule(QStringLiteral("Stop command-text capture"), QStringLiteral("CAPTURE_TEXT_OFF"),
+        QStringLiteral("command-text-capture"), QStringLiteral("off")));
+    QVERIFY(addSettingRule(QStringLiteral("Start output capture"), QStringLiteral("CAPTURE_OUTPUT_ON"),
+        QStringLiteral("command-output-capture"), QStringLiteral("on")));
+    QVERIFY(addSettingRule(QStringLiteral("Stop output capture"), QStringLiteral("CAPTURE_OUTPUT_OFF"),
+        QStringLiteral("command-output-capture"), QStringLiteral("off")));
+    QVERIFY(addSettingRule(QStringLiteral("Stop timeline"), QStringLiteral("TIMELINE_OFF"),
+        QStringLiteral("command-timeline"), QStringLiteral("off")));
+    QVERIFY(addSettingRule(QStringLiteral("Start timeline"), QStringLiteral("TIMELINE_ON"),
+        QStringLiteral("command-timeline"), QStringLiteral("on")));
+
+    session->feed("CAPTURE_TEXT_ON\r\n");
+    QVERIFY(session->commandTracking());
+    QVERIFY(session->commandTextCapture());
+    session->feed("\x1b]133;A\a\x1b]633;E;private\\x20command\a\x1b]133;C\a");
+    session->feed("\r\n");
+    session->feed("CAPTURE_TEXT_OFF\r\n\x1b]133;D;0\a");
+    session->feed("\r\n");
+    auto results = session->commandResults();
+    QCOMPARE(results.size(), 1);
+    QVERIFY(!session->commandTextCapture());
+    QVERIFY(!results.first().toMap().value(QStringLiteral("commandCaptured")).toBool());
+
+    session->feed("CAPTURE_OUTPUT_ON\r\n");
+    QVERIFY(session->commandOutputCapture());
+    session->feed("\x1b]133;A\a\x1b]633;E;make\a\x1b]133;C\a");
+    session->feed("\r\n");
+    session->feed("CAPTURE_OUTPUT_OFF\r\n\x1b]133;D;0\a");
+    session->feed("\r\n");
+    results = session->commandResults();
+    QCOMPARE(results.size(), 2);
+    QVERIFY(!session->commandOutputCapture());
+    QVERIFY(!results.first().toMap().value(QStringLiteral("captured")).toBool());
+    QCOMPARE(results.first().toMap().value(QStringLiteral("bytes")).toInt(), 0);
+
+    session->feed("TIMELINE_OFF\r\n");
+    QVERIFY(!session->commandTracking());
+    QCOMPARE(session->commandResults().size(), 2);
+    session->feed("TIMELINE_ON\r\n");
+    QVERIFY(session->commandTracking());
+    QVERIFY(!session->commandTextCapture());
+    QVERIFY(!session->commandOutputCapture());
+    const auto savedCopyOnSelect = settings.copyOnSelect();
+    const QStringList liveSettings{QStringLiteral("show-scrollbar"), QStringLiteral("auto-hide-scrollbar"),
+        QStringLiteral("visual-bell"), QStringLiteral("cursor-blink"), QStringLiteral("bold-font"),
+        QStringLiteral("bold-bright-colors"), QStringLiteral("sixel-scrolls-right"),
+        QStringLiteral("confirm-multiline-paste"),
+        QStringLiteral("copy-on-select"), QStringLiteral("require-ctrl-for-links"),
+        QStringLiteral("prevent-idle-sleep"), QStringLiteral("allow-bracketed-paste"),
+        QStringLiteral("allow-alternate-scroll"), QStringLiteral("allow-application-title"),
+        QStringLiteral("allow-mouse-reporting"), QStringLiteral("allow-mouse-wheel-reporting"),
+        QStringLiteral("restrict-mouse-reporting-to-alternate-screen"),
+        QStringLiteral("allow-mouse-clicks-and-drags")};
+    for (const auto &setting : liveSettings) {
+        QVERIFY(session->validOutputWatchAction(QStringLiteral("set-profile-setting"), QStringLiteral("on"), setting));
+        QVERIFY(session->applyOutputWatchProfileSetting(setting, true));
+        QCOMPARE(session->outputWatchProfileSettings().value(setting).toBool(), true);
+    }
+    QVERIFY(session->applyOutputWatchProfileSetting(QStringLiteral("copy-on-select"), false));
+    QVERIFY(session->outputWatchProfileSettings().contains(QStringLiteral("copy-on-select")));
+    QCOMPARE(session->outputWatchProfileSettings().value(QStringLiteral("copy-on-select")).toBool(), false);
+    QCOMPARE(settings.copyOnSelect(), savedCopyOnSelect);
+    QVERIFY(!session->outputWatchIdleInhibitActive());
+    session->feed("\x1b[?2004h");
+    QVERIFY(session->bracketedPasteEnabled());
+    QVERIFY(session->pasteContext().endsWith(QStringLiteral("/normal/bracketed")));
+    QVERIFY(session->applyOutputWatchProfileSetting(QStringLiteral("allow-bracketed-paste"), false));
+    QVERIFY(!session->bracketedPasteEnabled());
+    QVERIFY(session->pasteContext().endsWith(QStringLiteral("/normal/plain")));
+    QVERIFY(session->applyOutputWatchProfileSetting(QStringLiteral("allow-bracketed-paste"), true));
+    QVERIFY(session->bracketedPasteEnabled());
+    session->feed("\x1b[?2004l");
+    QVERIFY(!session->bracketedPasteEnabled());
+    session->feed("\x1b[?1007h");
+    QVERIFY(session->alternateScrollEnabled());
+    QVERIFY(session->applyOutputWatchProfileSetting(QStringLiteral("allow-alternate-scroll"), false));
+    QVERIFY(!session->alternateScrollEnabled());
+    QVERIFY(session->applyOutputWatchProfileSetting(QStringLiteral("allow-alternate-scroll"), true));
+    QVERIFY(session->alternateScrollEnabled());
+    session->feed("\x1b[?1007l");
+    QVERIFY(!session->alternateScrollEnabled());
+    session->feed("\x1b]2;accepted-title\a");
+    QCOMPARE(session->applicationTitle(), QStringLiteral("accepted-title"));
+    QVERIFY(session->applyOutputWatchProfileSetting(QStringLiteral("allow-application-title"), false));
+    session->feed("\x1b]2;suppressed-title\a");
+    QCOMPARE(session->applicationTitle(), QStringLiteral("accepted-title"));
+    QVERIFY(session->applyOutputWatchProfileSetting(QStringLiteral("allow-application-title"), true));
+    session->feed("\x1b]2;resumed-title\a");
+    QCOMPARE(session->applicationTitle(), QStringLiteral("resumed-title"));
+    QVERIFY(session->applyOutputWatchProfileSetting(QStringLiteral("restrict-mouse-reporting-to-alternate-screen"), false));
+    session->feed("\x1b[?1000h\x1b[?1006h");
+    QVERIFY(session->mouseReportingEnabled());
+    QVERIFY(session->applyOutputWatchProfileSetting(QStringLiteral("allow-mouse-reporting"), false));
+    QVERIFY(!session->mouseReportingEnabled());
+    QVERIFY(session->applyOutputWatchProfileSetting(QStringLiteral("allow-mouse-reporting"), true));
+    QVERIFY(session->mouseReportingEnabled());
+    session->feed("\x1b[?1000l\x1b[?1006l");
+    QVERIFY(!session->mouseReportingEnabled());
+    session->feed("\x1b[?1000h\x1b[?1006h");
+    QVERIFY(session->mouseClickReportingEnabled());
+    QVERIFY(session->applyOutputWatchProfileSetting(QStringLiteral("allow-mouse-clicks-and-drags"), false));
+    QVERIFY(!session->mouseClickReportingEnabled());
+    QVERIFY(session->mouseWheelReportingEnabled());
+    QVERIFY(session->applyOutputWatchProfileSetting(QStringLiteral("allow-mouse-clicks-and-drags"), true));
+    QVERIFY(session->mouseClickReportingEnabled());
+    QVERIFY(session->mouseWheelReportingEnabled());
+    QVERIFY(session->applyOutputWatchProfileSetting(QStringLiteral("allow-mouse-wheel-reporting"), false));
+    QVERIFY(!session->mouseWheelReportingEnabled());
+    QVERIFY(session->applyOutputWatchProfileSetting(QStringLiteral("allow-mouse-wheel-reporting"), true));
+    QVERIFY(session->mouseWheelReportingEnabled());
+    QVERIFY(session->applyOutputWatchProfileSetting(QStringLiteral("restrict-mouse-reporting-to-alternate-screen"), true));
+    QVERIFY(!session->mouseReportingEnabled());
+    session->feed("\x1b[?1049h");
+    QVERIFY(session->mouseReportingEnabled());
+    QVERIFY(session->mouseWheelReportingEnabled());
+    session->feed("\x1b[?1049l");
+    QVERIFY(!session->mouseReportingEnabled());
+    session->setPrivatePane(true);
+    QVERIFY(session->outputWatchProfileSettings().isEmpty());
+    QVERIFY(!session->applyOutputWatchProfileSetting(QStringLiteral("command-timeline"), true));
+}
+
+void TabModelTest::outputWatchIdleSleepInhibition()
+{
+    auto bus = QDBusConnection::sessionBus();
+    if (!bus.isConnected()) QSKIP("A session bus is required to test desktop idle inhibition.");
+
+    constexpr auto serviceName = "org.freedesktop.ScreenSaver";
+    if (!bus.registerService(QString::fromLatin1(serviceName)))
+        QSKIP("The desktop already owns the standard idle-inhibit service.");
+    FakeIdleInhibitService fake;
+    const auto cleanup = qScopeGuard([&] {
+        bus.unregisterObject(QStringLiteral("/org/freedesktop/ScreenSaver"));
+        bus.unregisterService(QString::fromLatin1(serviceName));
+    });
+    QVERIFY(bus.registerObject(QStringLiteral("/org/freedesktop/ScreenSaver"), &fake,
+        QDBusConnection::ExportAllSlots));
+
+    TerminalSettings settings;
+    settings.setDefaultPreset(m_shellPreset);
+    TerminalPresets presets{&settings};
+    TabModel model{&settings, &presets};
+    QVERIFY(model.launchTab({.directory = QDir::tempPath()}));
+    auto *session = model.currentSession();
+    QVERIFY(session);
+    QTRY_COMPARE(session->state(), Session::State::Running);
+    QTRY_VERIFY_WITH_TIMEOUT(!session->isBusy(), 5000);
+
+    QVERIFY(session->applyOutputWatchProfileSetting(QStringLiteral("prevent-idle-sleep"), true));
+    QTest::qWait(50);
+    QCOMPARE(fake.inhibitCount, 0);
+    QVERIFY(session->applyOutputWatchProfileSetting(QStringLiteral("prevent-idle-sleep"), false));
+
+    QVERIFY(session->sendInput(QStringLiteral("sleep 1\n")));
+    QTRY_VERIFY_WITH_TIMEOUT(session->isBusy(), 5000);
+    QVERIFY(session->applyOutputWatchProfileSetting(QStringLiteral("prevent-idle-sleep"), true));
+    QTRY_VERIFY_WITH_TIMEOUT(session->outputWatchIdleInhibitActive(), 5000);
+    QCOMPARE(fake.inhibitCount, 1);
+    QVERIFY(!fake.lastReason.isEmpty());
+    QTRY_VERIFY_WITH_TIMEOUT(!session->isBusy(), 7000);
+    QTRY_VERIFY_WITH_TIMEOUT(!session->outputWatchIdleInhibitActive(), 5000);
+    QTRY_COMPARE(fake.releasedCookies.size(), 1);
+    QCOMPARE(fake.releasedCookies.constFirst(), quint32(0));
+
+    QVERIFY(session->sendInput(QStringLiteral("sleep 3\n")));
+    QTRY_VERIFY_WITH_TIMEOUT(session->isBusy(), 5000);
+    QTRY_VERIFY_WITH_TIMEOUT(session->outputWatchIdleInhibitActive(), 5000);
+    QVERIFY(session->applyOutputWatchProfileSetting(QStringLiteral("prevent-idle-sleep"), false));
+    QTRY_VERIFY_WITH_TIMEOUT(!session->outputWatchIdleInhibitActive(), 5000);
+    QTRY_COMPARE(fake.releasedCookies.size(), 2);
+
+    QVERIFY(session->applyOutputWatchProfileSetting(QStringLiteral("prevent-idle-sleep"), true));
+    QTRY_VERIFY_WITH_TIMEOUT(session->outputWatchIdleInhibitActive(), 5000);
+    session->setPrivatePane(true);
+    QTRY_VERIFY_WITH_TIMEOUT(!session->outputWatchIdleInhibitActive(), 5000);
+    QTRY_COMPARE(fake.releasedCookies.size(), 3);
+    QVERIFY(session->outputWatchProfileSettings().isEmpty());
+    QVERIFY(!session->applyOutputWatchProfileSetting(QStringLiteral("prevent-idle-sleep"), true));
+}
+
+void TabModelTest::outputWatchNotificationProfileSettings()
+{
+    TerminalSettings settings;
+    settings.setDefaultPreset(m_shellPreset);
+    const bool originalBell = settings.notifyOnBell();
+    const bool originalFocused = settings.notifyWhileFocused();
+    settings.setNotifyOnBell(false);
+    settings.setNotifyWhileFocused(false);
+    TerminalPresets presets{&settings};
+    TabModel model{&settings, &presets};
+    QVERIFY(model.launchTab({.directory = QDir::tempPath()}));
+    auto *session = model.currentSession();
+    QVERIFY(session);
+    QTRY_COMPARE(session->state(), Session::State::Running);
+
+    QVERIFY(!session->desktopNotificationEnabled(QStringLiteral("bell")));
+    QVERIFY(session->validOutputWatchAction(QStringLiteral("set-profile-setting"), QStringLiteral("on"),
+        QStringLiteral("notify-bell")));
+    QVERIFY(session->applyOutputWatchProfileSetting(QStringLiteral("notify-bell"), true));
+    QVERIFY(session->desktopNotificationEnabled(QStringLiteral("bell")));
+    QVERIFY(!settings.notifyOnBell());
+    TerminalSession otherSession{&settings, &presets};
+    QVERIFY(!otherSession.desktopNotificationEnabled(QStringLiteral("bell")));
+
+    settings.setNotifyOnBell(true);
+    QVERIFY(session->desktopNotificationEnabled(QStringLiteral("bell")));
+    QVERIFY(otherSession.desktopNotificationEnabled(QStringLiteral("bell")));
+    QVERIFY(session->applyOutputWatchProfileSetting(QStringLiteral("notify-bell"), false));
+    QVERIFY(!session->desktopNotificationEnabled(QStringLiteral("bell")));
+    QVERIFY(settings.notifyOnBell());
+
+    const QList<QPair<QString, QString>> notificationSettings{
+        {QStringLiteral("notify-activity"), QStringLiteral("activity")},
+        {QStringLiteral("notify-silence"), QStringLiteral("silence")},
+        {QStringLiteral("notify-output-watch"), QStringLiteral("output-watch")},
+        {QStringLiteral("notify-process-exit"), QStringLiteral("process-exit")},
+        {QStringLiteral("notify-command-failure"), QStringLiteral("command-failure")},
+        {QStringLiteral("notify-command-completion"), QStringLiteral("command-complete")},
+    };
+    for (const auto &[setting, event] : notificationSettings) {
+        QVERIFY(session->validOutputWatchAction(QStringLiteral("set-profile-setting"), QStringLiteral("off"), setting));
+        QVERIFY(session->applyOutputWatchProfileSetting(setting, false));
+        QVERIFY(!session->desktopNotificationEnabled(event));
+    }
+
+    QVERIFY(!session->notifyWhileFocused());
+    QVERIFY(session->validOutputWatchAction(QStringLiteral("set-profile-setting"), QStringLiteral("on"),
+        QStringLiteral("notify-while-focused")));
+    QVERIFY(session->applyOutputWatchProfileSetting(QStringLiteral("notify-while-focused"), true));
+    QVERIFY(session->notifyWhileFocused());
+    QVERIFY(!settings.notifyWhileFocused());
+
+    session->setPrivatePane(true);
+    QVERIFY(!session->applyOutputWatchProfileSetting(QStringLiteral("notify-bell"), true));
+    session->setPrivatePane(false);
+    QVERIFY(session->desktopNotificationEnabled(QStringLiteral("bell"))); // Privacy exit clears overrides and reveals the base setting.
+    QVERIFY(!session->notifyWhileFocused());
+    settings.setNotifyOnBell(originalBell);
+    settings.setNotifyWhileFocused(originalFocused);
+}
+
+void TabModelTest::reportPromptRegexCreatesSemanticBoundary()
+{
+    TerminalSettings settings;
+    settings.setDefaultPreset(m_shellPreset);
+    TerminalPresets presets{&settings};
+    TabModel model{&settings, &presets};
+    QVERIFY(model.launchTab({.directory = QDir::tempPath()}));
+    auto *session = model.currentSession();
+    QTRY_COMPARE(session->state(), Session::State::Running);
+    const auto promptRegex = QStringLiteral(R"(^prompt> ?\r?$)");
+    QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Report prompt from text"), promptRegex, false,
+        QStringLiteral("report-prompt"), {}, {}, false, true));
+    QVERIFY(session->commandTracking());
+    QVERIFY(session->addConfiguredEventOutputRule(QStringLiteral("Prompt detected from regex report"),
+        QStringLiteral("prompt-detected"), {}, false, QStringLiteral("set-variable"), QStringLiteral("regex-seen"),
+        QStringLiteral("event.prompt"), false));
+    QSignalSpy reportedPromptWrites(session->terminal(), &GhosttyQt::Terminal::writeRequested);
+    session->feed("prompt> \r\ntrailing output");
+    QVERIFY(!session->outputWatchUserVariables().contains(QStringLiteral("event.prompt")));
+    session->feed("\r\n");
+    session->feed("prompt> ");
+    QCOMPARE(session->outputWatchUserVariables().value(QStringLiteral("event.prompt")).toString(), QStringLiteral("regex-seen"));
+    session->feed("\r\nprompt> ");
+    session->feed("\r\n");
+    session->feed(QByteArray("history line\r\n").repeated(40));
+
+    GhosttyQt::Frame frame;
+    QVERIFY(session->snapshot(frame));
+    const auto bottom = frame.scrollOffset;
+    session->scrollPrompt(-1);
+    QVERIFY(session->snapshot(frame));
+    QVERIFY(frame.scrollOffset < bottom);
+    const auto firstPromptOffset = frame.scrollOffset;
+    session->scrollPrompt(-1);
+    QVERIFY(session->snapshot(frame));
+    QVERIFY(frame.scrollOffset < firstPromptOffset);
+    QVERIFY(reportedPromptWrites.isEmpty());
+
+    const auto rules = session->outputRules();
+    const auto rule = std::find_if(rules.cbegin(), rules.cend(), [](const QVariant &entry) {
+        return entry.toMap().value(QStringLiteral("name")).toString() == QStringLiteral("Report prompt from text");
+    });
+    QVERIFY(rule != rules.cend());
+    QCOMPARE(rule->toMap().value(QStringLiteral("alerts")).toInt(), 2);
+}
+
+void TabModelTest::outputRulePrivacyAndCooldown()
+{
+    TerminalSettings settings;
+    settings.setDefaultPreset(m_shellPreset);
+    TerminalPresets presets{&settings};
+    TabModel model{&settings, &presets};
+    QVERIFY(model.launchTab({.directory = QDir::tempPath()}));
+    auto *session = model.currentSession();
+    auto *tab = model.currentTab();
+    QTRY_COMPARE(session->state(), Session::State::Running);
+    QVERIFY(session->validOutputWatchAction(QStringLiteral("request-attention"), {}, {}));
+    QVERIFY(!session->validOutputWatchAction(QStringLiteral("request-attention"), QStringLiteral("unexpected"), {}));
+    QVERIFY(!session->validOutputWatchAction(QStringLiteral("request-attention"), {}, QStringLiteral("unexpected")));
     const auto recipeName=QStringLiteral("Reusable alert");
     const auto phrase=QStringLiteral("MATCH");
     QVERIFY(!session->saveOutputWatchRecipe(recipeName, QStringLiteral("bad\nphrase"), false, {}));
@@ -971,17 +2503,24 @@ void TabModelTest::outputRulePrivacyAndCooldown()
     QVERIFY(!session->removeOutputWatchRecipe(recipeName, revision));
     QVERIFY(session->testOutputRule(QStringLiteral("MATCH"), QStringLiteral("xMATCHy")));
     QVERIFY(!session->testOutputRule(QStringLiteral("MATCH"), QStringLiteral("match")));
-    QVERIFY(session->addOutputRule(QStringLiteral("once"), QStringLiteral("KWI_RULE_MATCH"), false));
+    QVERIFY(session->addConfiguredComposedOutputRule(QStringLiteral("once"),{QStringLiteral("KWI_RULE_MATCH")},
+        QStringLiteral("any"),false,QStringLiteral("notify"),QStringLiteral("Matched {0}"),{},false));
     QVERIFY(session->addOutputRule(QStringLiteral("repeat"), QStringLiteral("KWI_RULE_MATCH"), true));
+    QSignalSpy attentionRequests(&model, &TabModel::outputWatchAttentionRequested);
+    QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Request window attention"),QStringLiteral("KWI_RULE_ATTENTION"),false,
+        QStringLiteral("request-attention"),{}, {},false));
     QSignalSpy notifications(session, &Session::notificationRequested);
+    session->feed("KWI_RULE_ATTENTION\r\n");
+    QCOMPARE(attentionRequests.count(), 1);
     session->feed("KWI_RULE_");
     session->feed("MATCH");
     auto rules = session->outputRules();
-    QCOMPARE(rules.size(), 2);
+    QCOMPARE(rules.size(), 3);
     QCOMPARE(rules.at(0).toMap().value(QStringLiteral("alerts")).toULongLong(), 1ULL);
     QVERIFY(!rules.at(0).toMap().value(QStringLiteral("armed")).toBool());
     QVERIFY(rules.at(1).toMap().value(QStringLiteral("armed")).toBool());
     QCOMPARE(notifications.size(), 1);
+    QCOMPARE(notifications.last().at(1).toString(),QStringLiteral("Matched KWI_RULE_MATCH"));
     session->feed("KWI_RULE_MATCH");
     QCOMPARE(session->outputRules().at(1).toMap().value(QStringLiteral("alerts")).toULongLong(), 1ULL);
     session->setPrivatePane(true);
@@ -1070,6 +2609,974 @@ void TabModelTest::outputRulePrivacyAndCooldown()
     activeRegex=std::find_if(activeRules.cbegin(),activeRules.cend(),[](const QVariant &entry){return entry.toMap().value(QStringLiteral("name")).toString()==QStringLiteral("Batch limited");});
     QVERIFY(activeRegex!=activeRules.cend());
     QCOMPARE(activeRegex->toMap().value(QStringLiteral("alerts")).toInt(),1);
+    QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Instant partial line"),QStringLiteral("ready"),true,
+        QStringLiteral("set-status"),QStringLiteral("Ready {0}"),{},true,true));
+    session->feed("rea");
+    activeRules=session->outputRules();
+    activeRegex=std::find_if(activeRules.cbegin(),activeRules.cend(),[](const QVariant &entry){return entry.toMap().value(QStringLiteral("name")).toString()==QStringLiteral("Instant partial line");});
+    QVERIFY(activeRegex!=activeRules.cend());
+    QCOMPARE(activeRegex->toMap().value(QStringLiteral("alerts")).toInt(),0);
+    session->feed("dy");
+    activeRules=session->outputRules();
+    activeRegex=std::find_if(activeRules.cbegin(),activeRules.cend(),[](const QVariant &entry){return entry.toMap().value(QStringLiteral("name")).toString()==QStringLiteral("Instant partial line");});
+    QVERIFY(activeRegex!=activeRules.cend());
+    QCOMPARE(activeRegex->toMap().value(QStringLiteral("alerts")).toInt(),1);
+    QVERIFY(activeRegex->toMap().value(QStringLiteral("instant")).toBool());
+    QCOMPARE(session->outputWatchStatus(),QStringLiteral("Ready ready"));
+    QTest::qWait(5100);
+    session->feed("\n");
+    activeRules=session->outputRules();
+    activeRegex=std::find_if(activeRules.cbegin(),activeRules.cend(),[](const QVariant &entry){return entry.toMap().value(QStringLiteral("name")).toString()==QStringLiteral("Instant partial line");});
+    QVERIFY(activeRegex!=activeRules.cend());
+    QCOMPARE(activeRegex->toMap().value(QStringLiteral("alerts")).toInt(),1);
+    session->feed("ready");
+    activeRules=session->outputRules();
+    activeRegex=std::find_if(activeRules.cbegin(),activeRules.cend(),[](const QVariant &entry){return entry.toMap().value(QStringLiteral("name")).toString()==QStringLiteral("Instant partial line");});
+    QVERIFY(activeRegex!=activeRules.cend());
+    QCOMPARE(activeRegex->toMap().value(QStringLiteral("alerts")).toInt(),2);
+
+    QVERIFY(session->sendInput(QStringLiteral("sleep 10\n")));
+    QTRY_VERIFY_WITH_TIMEOUT(session->isBusy(),5000);
+    QTRY_VERIFY_WITH_TIMEOUT(!session->foregroundCommandName().isEmpty(),5000);
+    const auto foregroundJob=session->foregroundCommandName();
+    QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Foreground job gate"),QStringLiteral("job-ready"),false,
+        QStringLiteral("notify"),{}, {},false,true,foregroundJob.toUpper()));
+    QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Different job gate"),QStringLiteral("job-ready"),false,
+        QStringLiteral("notify"),{}, {},false,true,foregroundJob+QStringLiteral("-other")));
+    QVERIFY(!session->addConfiguredRegexOutputRule(QStringLiteral("Invalid job gate"),QStringLiteral("job-ready"),false,
+        QStringLiteral("notify"),{}, {},false,true,QStringLiteral("bad\nname")));
+    session->feed("job-ready");
+    activeRules=session->outputRules();
+    const auto gatedRule=[&](const QString &name){return std::find_if(activeRules.cbegin(),activeRules.cend(),[&](const QVariant &entry){return entry.toMap().value(QStringLiteral("name")).toString()==name;});};
+    auto gated=gatedRule(QStringLiteral("Foreground job gate"));
+    QVERIFY(gated!=activeRules.cend());
+    QCOMPARE(gated->toMap().value(QStringLiteral("alerts")).toInt(),1);
+    QCOMPARE(gated->toMap().value(QStringLiteral("jobFilter")).toString(),foregroundJob.toUpper());
+    gated=gatedRule(QStringLiteral("Different job gate"));
+    QVERIFY(gated!=activeRules.cend());
+    QCOMPARE(gated->toMap().value(QStringLiteral("alerts")).toInt(),0);
+
+    for(const auto &entry:session->outputRules())session->removeOutputRule(entry.toMap().value(QStringLiteral("id")).toString());
+    const auto actionPattern=QStringLiteral(R"(build error: (\d{3}))");
+    QVERIFY(session->validOutputWatchAction(QStringLiteral("highlight-text"),QStringLiteral("#ffd166"),{}));
+    QVERIFY(!session->validOutputWatchAction(QStringLiteral("highlight-line"),QStringLiteral("yellow"),{}));
+    QVERIFY(!session->addConfiguredComposedOutputRule(QStringLiteral("Invalid composed highlight"),{QStringLiteral("build")},
+        QStringLiteral("any"),false,QStringLiteral("highlight-text"),QStringLiteral("#ffd166"),{},false));
+    QVERIFY(!session->addConfiguredEventOutputRule(QStringLiteral("Invalid event highlight"),QStringLiteral("bell"),{},false,
+        QStringLiteral("highlight-line"),QStringLiteral("#ffd166"),{},false));
+    tab->setTabColor(QStringLiteral("#114488"));
+    QVERIFY(session->validOutputWatchAction(QStringLiteral("set-title"),QStringLiteral("Build {1}"),{}));
+    QVERIFY(session->validOutputWatchAction(QStringLiteral("set-mark"),QStringLiteral("Note {1}"),{}));
+    QVERIFY(session->validOutputWatchAction(QStringLiteral("set-mark-stop-scroll"),QStringLiteral("Note {1}"),{}));
+    QVERIFY(!session->validOutputWatchAction(QStringLiteral("set-mark-stop-scroll"),QStringLiteral("Note"),QStringLiteral("variable")));
+    QVERIFY(session->validOutputWatchAction(QStringLiteral("ring-bell"),{},{}));
+    QVERIFY(!session->validOutputWatchAction(QStringLiteral("ring-bell"),QStringLiteral("again"),{}));
+    QVERIFY(session->validOutputWatchAction(QStringLiteral("set-tab-color"),QStringLiteral("#2a7fff"),{}));
+    QVERIFY(!session->validOutputWatchAction(QStringLiteral("set-tab-color"),QStringLiteral("blue"),{}));
+    QVERIFY(session->validOutputWatchAction(QStringLiteral("review-send-text"),QStringLiteral("retry --code {1}"),{}));
+    QVERIFY(!session->validOutputWatchAction(QStringLiteral("review-send-text"),{},{}));
+    QVERIFY(session->validOutputWatchAction(QStringLiteral("make-hyperlink"),QStringLiteral("https://errors.example/build/{1}"),{}));
+    QVERIFY(!session->validOutputWatchAction(QStringLiteral("make-hyperlink"),QStringLiteral("file:///tmp/{1}"),{}));
+    QVERIFY(!session->validOutputWatchAction(QStringLiteral("make-hyperlink"),QStringLiteral("https://errors.example/{10}"),{}));
+    QVERIFY(!session->validOutputWatchAction(QStringLiteral("make-hyperlink"),QStringLiteral("https://user:secret@errors.example/{1}"),{}));
+    QVERIFY(session->validOutputWatchAction(QStringLiteral("annotate"),QStringLiteral("Review {0}"),{}));
+    QVERIFY(!session->validOutputWatchAction(QStringLiteral("annotate"),{},{}));
+    QVERIFY(session->validOutputWatchAction(QStringLiteral("report-directory"),QStringLiteral("{1}"),{}));
+    QVERIFY(!session->validOutputWatchAction(QStringLiteral("report-directory"),{},{}));
+    QVERIFY(!session->validOutputWatchAction(QStringLiteral("report-directory"),QStringLiteral("{1}"),QStringLiteral("cwd")));
+    QVERIFY(session->validOutputWatchAction(QStringLiteral("report-user-host"),QStringLiteral("{1}"),{}));
+    QVERIFY(!session->validOutputWatchAction(QStringLiteral("report-user-host"),{},{}));
+    QVERIFY(!session->validOutputWatchAction(QStringLiteral("report-user-host"),QString(513,QLatin1Char('x')),{}));
+    QVERIFY(session->validOutputWatchAction(QStringLiteral("report-prompt"),{},{}));
+    QVERIFY(!session->validOutputWatchAction(QStringLiteral("report-prompt"),QStringLiteral("unexpected"),{}));
+    QVERIFY(!session->validOutputWatchAction(QStringLiteral("report-prompt"),{},QStringLiteral("prompt")));
+    QVERIFY(session->validOutputWatchAction(QStringLiteral("show-alert"),QStringLiteral("Build {1} failed"),{}));
+    QVERIFY(!session->validOutputWatchAction(QStringLiteral("show-alert"),{},{}));
+    QVERIFY(session->validOutputWatchAction(QStringLiteral("set-profile-setting"),QStringLiteral("on"),QStringLiteral("program-marks")));
+    QVERIFY(session->validOutputWatchAction(QStringLiteral("set-profile-setting"),QStringLiteral("off"),QStringLiteral("command-failure-watch")));
+    QVERIFY(session->validOutputWatchAction(QStringLiteral("set-profile-setting"),QStringLiteral("on"),QStringLiteral("monitor-activity")));
+    QVERIFY(session->validOutputWatchAction(QStringLiteral("set-profile-setting"),QStringLiteral("off"),QStringLiteral("monitor-silence")));
+    QVERIFY(session->validOutputWatchAction(QStringLiteral("set-profile-setting"),QStringLiteral("on"),QStringLiteral("read-only")));
+    QVERIFY(session->validOutputWatchAction(QStringLiteral("set-profile-setting"),QStringLiteral("off"),QStringLiteral("read-only")));
+    QVERIFY(session->validOutputWatchAction(QStringLiteral("enter-tab-group"),QStringLiteral("Build {1}"),{}));
+    QVERIFY(session->validOutputWatchAction(QStringLiteral("enter-tab-group"),QString(41,QLatin1Char('x'))+QStringLiteral("{1}"),{}));
+    QVERIFY(!session->validOutputWatchAction(QStringLiteral("enter-tab-group"),QString(49,QLatin1Char('x')),{}));
+    QVERIFY(!session->validOutputWatchAction(QStringLiteral("enter-tab-group"),QStringLiteral("Build {10}"),{}));
+    QVERIFY(!session->validOutputWatchAction(QStringLiteral("enter-tab-group"),{},{}));
+    QVERIFY(session->validOutputWatchAction(QStringLiteral("exit-tab-group"),{},{}));
+    QVERIFY(!session->validOutputWatchAction(QStringLiteral("exit-tab-group"),QStringLiteral("Build"),{}));
+    QVERIFY(session->validOutputWatchAction(QStringLiteral("enter-workgroup"),QStringLiteral("Review {1}"),{}));
+    QVERIFY(!session->validOutputWatchAction(QStringLiteral("enter-workgroup"),QStringLiteral("Review {10}"),{}));
+    QVERIFY(!session->validOutputWatchAction(QStringLiteral("enter-workgroup"),QString(101,QLatin1Char('x')),{}));
+    QVERIFY(!session->validOutputWatchAction(QStringLiteral("enter-workgroup"),{},{}));
+    QVERIFY(session->validOutputWatchAction(QStringLiteral("exit-workgroup"),{},{}));
+    QVERIFY(!session->validOutputWatchAction(QStringLiteral("exit-workgroup"),QStringLiteral("Review"),{}));
+    QVERIFY(session->validOutputWatchAction(QStringLiteral("send-text"),QStringLiteral("Review {1}"),{}));
+    QVERIFY(!session->validOutputWatchAction(QStringLiteral("send-text"),{},{}));
+    QVERIFY(!session->validOutputWatchAction(QStringLiteral("send-text"),QStringLiteral("line one\nline two"),{}));
+    QVERIFY(!session->validOutputWatchAction(QStringLiteral("set-profile-setting"),QStringLiteral("true"),QStringLiteral("program-marks")));
+    QVERIFY(!session->validOutputWatchAction(QStringLiteral("set-profile-setting"),QStringLiteral("on"),QStringLiteral("title-format")));
+    QVERIFY(session->validOutputWatchAction(QStringLiteral("change-style"),QStringLiteral("fg=#ffbf69;bold=on;underline=off"),{}));
+    QVERIFY(!session->validOutputWatchAction(QStringLiteral("change-style"),{},{}));
+    QVERIFY(!session->validOutputWatchAction(QStringLiteral("change-style"),QStringLiteral("fg=#ffbf69;fg=#20252b"),{}));
+    QVERIFY(!session->validOutputWatchAction(QStringLiteral("change-style"),QStringLiteral("blink=on"),{}));
+    QVERIFY(!session->validOutputWatchAction(QStringLiteral("change-style"),QStringLiteral("fg=#ffbf69;bold={1}"),{}));
+    QVERIFY(session->validOutputWatchAction(QStringLiteral("open-credential-vault"),QStringLiteral("Build account"),{}));
+    QVERIFY(session->validOutputWatchAction(QStringLiteral("open-credential-vault"),{},{}));
+    QVERIFY(!session->validOutputWatchAction(QStringLiteral("open-credential-vault"),QStringLiteral("Account {1}"),{}));
+    QVERIFY(!session->validOutputWatchAction(QStringLiteral("open-credential-vault"),QString(81,QLatin1Char('x')),{}));
+    QVERIFY(!session->addConfiguredComposedOutputRule(QStringLiteral("Invalid composed annotation"),{QStringLiteral("build")},
+        QStringLiteral("any"),false,QStringLiteral("annotate"),QStringLiteral("Review {0}"),{},false));
+    QVERIFY(!session->addConfiguredEventOutputRule(QStringLiteral("Invalid event annotation"),QStringLiteral("bell"),{},false,
+        QStringLiteral("annotate"),QStringLiteral("Review {0}"),{},false));
+    QVERIFY(!session->addConfiguredComposedOutputRule(QStringLiteral("Invalid composed style"),{QStringLiteral("build")},
+        QStringLiteral("any"),false,QStringLiteral("change-style"),QStringLiteral("bold=on"),{},false));
+    QVERIFY(!session->addConfiguredEventOutputRule(QStringLiteral("Invalid event style"),QStringLiteral("bell"),{},false,
+        QStringLiteral("change-style"),QStringLiteral("bold=on"),{},false));
+    QVERIFY(!session->addConfiguredComposedOutputRule(QStringLiteral("Invalid composed vault"),{QStringLiteral("password")},
+        QStringLiteral("any"),false,QStringLiteral("open-credential-vault"),{}, {},false));
+    QVERIFY(!session->addConfiguredEventOutputRule(QStringLiteral("Invalid event vault"),QStringLiteral("bell"),{},false,
+        QStringLiteral("open-credential-vault"),{}, {},false));
+    QVERIFY(!session->addConfiguredComposedOutputRule(QStringLiteral("Invalid composed hyperlink"),{QStringLiteral("build")},
+        QStringLiteral("any"),false,QStringLiteral("make-hyperlink"),QStringLiteral("https://errors.example/{0}"),{},false));
+    QVERIFY(!session->addConfiguredEventOutputRule(QStringLiteral("Invalid event hyperlink"),QStringLiteral("bell"),{},false,
+        QStringLiteral("make-hyperlink"),QStringLiteral("https://errors.example/{0}"),{},false));
+    QVERIFY(!session->addConfiguredComposedOutputRule(QStringLiteral("Invalid composed directory report"),{QStringLiteral("cwd")},
+        QStringLiteral("any"),false,QStringLiteral("report-directory"),QStringLiteral("{0}"),{},false));
+    QVERIFY(!session->addConfiguredEventOutputRule(QStringLiteral("Invalid event directory report"),QStringLiteral("bell"),{},false,
+        QStringLiteral("report-directory"),QStringLiteral("{1}"),{},false));
+    QVERIFY(!session->addConfiguredComposedOutputRule(QStringLiteral("Invalid composed identity report"),{QStringLiteral("identity")},
+        QStringLiteral("any"),false,QStringLiteral("report-user-host"),QStringLiteral("{0}"),{},false));
+    QVERIFY(!session->addConfiguredEventOutputRule(QStringLiteral("Invalid event identity report"),QStringLiteral("bell"),{},false,
+        QStringLiteral("report-user-host"),QStringLiteral("{1}"),{},false));
+    QVERIFY(!session->addConfiguredComposedOutputRule(QStringLiteral("Invalid composed prompt report"),{QStringLiteral("prompt")},
+        QStringLiteral("any"),false,QStringLiteral("report-prompt"),{}, {},false));
+    QVERIFY(!session->addConfiguredEventOutputRule(QStringLiteral("Invalid event prompt report"),QStringLiteral("bell"),{},false,
+        QStringLiteral("report-prompt"),{}, {},false));
+    QVERIFY(!session->validOutputWatchAction(QStringLiteral("set-variable"),QStringLiteral("x"),QStringLiteral("bad name")));
+    QVERIFY(session->saveConfiguredRegexWatchRecipe(QStringLiteral("Build status"),actionPattern,false,
+        QStringLiteral("set-status"),QStringLiteral("Failure {1}"),{},true,{}));
+    const auto actionRecipes=session->outputWatchRecipes();
+    const auto actionRecipe=std::find_if(actionRecipes.cbegin(),actionRecipes.cend(),
+        [](const QVariant &entry){return entry.toMap().value(QStringLiteral("name")).toString()==QStringLiteral("Build status");});
+    QVERIFY(actionRecipe!=actionRecipes.cend());
+    QCOMPARE(actionRecipe->toMap().value(QStringLiteral("action")).toMap().value(QStringLiteral("type")).toString(),QStringLiteral("set-status"));
+    QVERIFY(actionRecipe->toMap().value(QStringLiteral("action")).toMap().value(QStringLiteral("stopProcessing")).toBool());
+    QVERIFY(session->removeOutputWatchRecipe(QStringLiteral("Build status"),actionRecipe->toMap().value(QStringLiteral("revision")).toString()));
+    const auto directoryRegex=QStringLiteral(R"(^cwd: ([^\r\n]+)\r?$)");
+    QVERIFY(session->saveConfiguredRegexWatchRecipe(QStringLiteral("Report local directory"),directoryRegex,false,
+        QStringLiteral("report-directory"),QStringLiteral("{1}"),{},false,{}));
+    const auto directoryActionRecipes=session->outputWatchRecipes();
+    const auto directoryActionRecipe=std::find_if(directoryActionRecipes.cbegin(),directoryActionRecipes.cend(),
+        [](const QVariant &entry){return entry.toMap().value(QStringLiteral("name")).toString()==QStringLiteral("Report local directory");});
+    QVERIFY(directoryActionRecipe!=directoryActionRecipes.cend());
+    QCOMPARE(directoryActionRecipe->toMap().value(QStringLiteral("action")).toMap().value(QStringLiteral("type")).toString(),
+        QStringLiteral("report-directory"));
+    QVERIFY(!session->saveConfiguredComposedOutputWatchRecipe(QStringLiteral("Invalid composed directory recipe"),
+        {QStringLiteral("cwd")},QStringLiteral("any"),false,QStringLiteral("report-directory"),QStringLiteral("{0}"),{},false,{}));
+    QVERIFY(!session->saveConfiguredEventWatchRecipe(QStringLiteral("Invalid event directory recipe"),
+        QStringLiteral("bell"),{},false,QStringLiteral("report-directory"),QStringLiteral("{1}"),{},false,{}));
+    QVERIFY(session->removeOutputWatchRecipe(QStringLiteral("Report local directory"),
+        directoryActionRecipe->toMap().value(QStringLiteral("revision")).toString()));
+    const auto identityRegex=QStringLiteral(R"(^identity: ([^\r\n]+)\r?$)");
+    QVERIFY(session->saveConfiguredRegexWatchRecipe(QStringLiteral("Report remote identity"),identityRegex,false,
+        QStringLiteral("report-user-host"),QStringLiteral("{1}"),{},false,{}));
+    const auto identityActionRecipes=session->outputWatchRecipes();
+    const auto identityActionRecipe=std::find_if(identityActionRecipes.cbegin(),identityActionRecipes.cend(),
+        [](const QVariant &entry){return entry.toMap().value(QStringLiteral("name")).toString()==QStringLiteral("Report remote identity");});
+    QVERIFY(identityActionRecipe!=identityActionRecipes.cend());
+    QCOMPARE(identityActionRecipe->toMap().value(QStringLiteral("action")).toMap().value(QStringLiteral("type")).toString(),
+        QStringLiteral("report-user-host"));
+    QVERIFY(!session->saveConfiguredComposedOutputWatchRecipe(QStringLiteral("Invalid composed identity recipe"),
+        {QStringLiteral("identity")},QStringLiteral("any"),false,QStringLiteral("report-user-host"),QStringLiteral("{0}"),{},false,{}));
+    QVERIFY(!session->saveConfiguredEventWatchRecipe(QStringLiteral("Invalid event identity recipe"),
+        QStringLiteral("bell"),{},false,QStringLiteral("report-user-host"),QStringLiteral("{1}"),{},false,{}));
+    QVERIFY(session->removeOutputWatchRecipe(QStringLiteral("Report remote identity"),
+        identityActionRecipe->toMap().value(QStringLiteral("revision")).toString()));
+    const auto promptRegex=QStringLiteral(R"(^prompt> ?\r?$)");
+    QVERIFY(session->saveConfiguredRegexWatchRecipe(QStringLiteral("Report prompt event"),promptRegex,false,
+        QStringLiteral("report-prompt"),{}, {},false,{},true));
+    const auto promptActionRecipes=session->outputWatchRecipes();
+    const auto promptActionRecipe=std::find_if(promptActionRecipes.cbegin(),promptActionRecipes.cend(),
+        [](const QVariant &entry){return entry.toMap().value(QStringLiteral("name")).toString()==QStringLiteral("Report prompt event");});
+    QVERIFY(promptActionRecipe!=promptActionRecipes.cend());
+    QCOMPARE(promptActionRecipe->toMap().value(QStringLiteral("action")).toMap().value(QStringLiteral("type")).toString(),
+        QStringLiteral("report-prompt"));
+    QVERIFY(!session->saveConfiguredComposedOutputWatchRecipe(QStringLiteral("Invalid composed prompt recipe"),
+        {QStringLiteral("prompt")},QStringLiteral("any"),false,QStringLiteral("report-prompt"),{}, {},false,{}));
+    QVERIFY(!session->saveConfiguredEventWatchRecipe(QStringLiteral("Invalid event prompt recipe"),
+        QStringLiteral("bell"),{},false,QStringLiteral("report-prompt"),{}, {},false,{}));
+    QVERIFY(session->removeOutputWatchRecipe(QStringLiteral("Report prompt event"),
+        promptActionRecipe->toMap().value(QStringLiteral("revision")).toString()));
+    QVERIFY(session->saveConfiguredRegexWatchRecipe(QStringLiteral("Reviewed retry"),actionPattern,false,
+        QStringLiteral("review-send-text"),QStringLiteral("retry --code {1}"),{},false,{}));
+    const auto reviewedRecipes=session->outputWatchRecipes();
+    const auto reviewedRecipe=std::find_if(reviewedRecipes.cbegin(),reviewedRecipes.cend(),
+        [](const QVariant &entry){return entry.toMap().value(QStringLiteral("name")).toString()==QStringLiteral("Reviewed retry");});
+    QVERIFY(reviewedRecipe!=reviewedRecipes.cend());
+    QCOMPARE(reviewedRecipe->toMap().value(QStringLiteral("action")).toMap().value(QStringLiteral("type")).toString(),
+        QStringLiteral("review-send-text"));
+    QVERIFY(session->removeOutputWatchRecipe(QStringLiteral("Reviewed retry"),
+        reviewedRecipe->toMap().value(QStringLiteral("revision")).toString()));
+    QVERIFY(session->saveConfiguredRegexWatchRecipe(QStringLiteral("Tab color recipe"),actionPattern,false,
+        QStringLiteral("set-tab-color"),QStringLiteral("#2a7fff"),{},false,{}));
+    const auto tabColorRecipes=session->outputWatchRecipes();
+    const auto tabColorRecipe=std::find_if(tabColorRecipes.cbegin(),tabColorRecipes.cend(),
+        [](const QVariant &entry){return entry.toMap().value(QStringLiteral("name")).toString()==QStringLiteral("Tab color recipe");});
+    QVERIFY(tabColorRecipe!=tabColorRecipes.cend());
+    QCOMPARE(tabColorRecipe->toMap().value(QStringLiteral("action")).toMap().value(QStringLiteral("valueTemplate")).toString(),
+        QStringLiteral("#2a7fff"));
+    QVERIFY(session->removeOutputWatchRecipe(QStringLiteral("Tab color recipe"),
+        tabColorRecipe->toMap().value(QStringLiteral("revision")).toString()));
+    QVERIFY(session->saveConfiguredRegexWatchRecipe(QStringLiteral("Capture build line"),actionPattern,false,
+        QStringLiteral("capture-output"),{}, {},false,{}));
+    const auto captureRecipes=session->outputWatchRecipes();
+    const auto captureRecipe=std::find_if(captureRecipes.cbegin(),captureRecipes.cend(),
+        [](const QVariant &entry){return entry.toMap().value(QStringLiteral("name")).toString()==QStringLiteral("Capture build line");});
+    QVERIFY(captureRecipe!=captureRecipes.cend());
+    QCOMPARE(captureRecipe->toMap().value(QStringLiteral("action")).toMap().value(QStringLiteral("type")).toString(),QStringLiteral("capture-output"));
+    QVERIFY(session->removeOutputWatchRecipe(QStringLiteral("Capture build line"),captureRecipe->toMap().value(QStringLiteral("revision")).toString()));
+    QVERIFY(session->saveConfiguredRegexWatchRecipe(QStringLiteral("Highlight build match"),actionPattern,false,
+        QStringLiteral("highlight-text"),QStringLiteral("#ffd166"),{},false,{}));
+    const auto highlightRecipes=session->outputWatchRecipes();
+    const auto highlightRecipe=std::find_if(highlightRecipes.cbegin(),highlightRecipes.cend(),
+        [](const QVariant &entry){return entry.toMap().value(QStringLiteral("name")).toString()==QStringLiteral("Highlight build match");});
+    QVERIFY(highlightRecipe!=highlightRecipes.cend());
+    QCOMPARE(highlightRecipe->toMap().value(QStringLiteral("action")).toMap().value(QStringLiteral("type")).toString(),QStringLiteral("highlight-text"));
+    QVERIFY(session->removeOutputWatchRecipe(QStringLiteral("Highlight build match"),
+        highlightRecipe->toMap().value(QStringLiteral("revision")).toString()));
+    QVERIFY(session->saveConfiguredRegexWatchRecipe(QStringLiteral("Link build match"),actionPattern,false,
+        QStringLiteral("make-hyperlink"),QStringLiteral("https://errors.example/build/{1}"),{},false,{}));
+    const auto hyperlinkRecipes=session->outputWatchRecipes();
+    const auto hyperlinkRecipe=std::find_if(hyperlinkRecipes.cbegin(),hyperlinkRecipes.cend(),
+        [](const QVariant &entry){return entry.toMap().value(QStringLiteral("name")).toString()==QStringLiteral("Link build match");});
+    QVERIFY(hyperlinkRecipe!=hyperlinkRecipes.cend());
+    QCOMPARE(hyperlinkRecipe->toMap().value(QStringLiteral("action")).toMap().value(QStringLiteral("type")).toString(),
+        QStringLiteral("make-hyperlink"));
+    QVERIFY(session->removeOutputWatchRecipe(QStringLiteral("Link build match"),
+        hyperlinkRecipe->toMap().value(QStringLiteral("revision")).toString()));
+    QVERIFY(session->saveConfiguredRegexWatchRecipe(QStringLiteral("Annotate build match"),actionPattern,false,
+        QStringLiteral("annotate"),QStringLiteral("Review issue {1}"),{},false,{}));
+    const auto annotationRecipes=session->outputWatchRecipes();
+    const auto annotationRecipe=std::find_if(annotationRecipes.cbegin(),annotationRecipes.cend(),
+        [](const QVariant &entry){return entry.toMap().value(QStringLiteral("name")).toString()==QStringLiteral("Annotate build match");});
+    QVERIFY(annotationRecipe!=annotationRecipes.cend());
+    QCOMPARE(annotationRecipe->toMap().value(QStringLiteral("action")).toMap().value(QStringLiteral("type")).toString(),
+        QStringLiteral("annotate"));
+    QVERIFY(session->removeOutputWatchRecipe(QStringLiteral("Annotate build match"),
+        annotationRecipe->toMap().value(QStringLiteral("revision")).toString()));
+    QVERIFY(session->saveConfiguredRegexWatchRecipe(QStringLiteral("Open build credential"),actionPattern,false,
+        QStringLiteral("open-credential-vault"),QStringLiteral("Build account"),{},false,{}));
+    const auto vaultRecipes=session->outputWatchRecipes();
+    const auto vaultRecipe=std::find_if(vaultRecipes.cbegin(),vaultRecipes.cend(),
+        [](const QVariant &entry){return entry.toMap().value(QStringLiteral("name")).toString()==QStringLiteral("Open build credential");});
+    QVERIFY(vaultRecipe!=vaultRecipes.cend());
+    QCOMPARE(vaultRecipe->toMap().value(QStringLiteral("action")).toMap().value(QStringLiteral("type")).toString(),
+        QStringLiteral("open-credential-vault"));
+    QVERIFY(session->removeOutputWatchRecipe(QStringLiteral("Open build credential"),
+        vaultRecipe->toMap().value(QStringLiteral("revision")).toString()));
+    QVERIFY(session->saveConfiguredRegexWatchRecipe(QStringLiteral("Enable program marks"),actionPattern,false,
+        QStringLiteral("set-profile-setting"),QStringLiteral("on"),QStringLiteral("program-marks"),false,{}));
+    const auto settingRecipes=session->outputWatchRecipes();
+    const auto settingRecipe=std::find_if(settingRecipes.cbegin(),settingRecipes.cend(),
+        [](const QVariant &entry){return entry.toMap().value(QStringLiteral("name")).toString()==QStringLiteral("Enable program marks");});
+    QVERIFY(settingRecipe!=settingRecipes.cend());
+    QCOMPARE(settingRecipe->toMap().value(QStringLiteral("action")).toMap().value(QStringLiteral("variableName")).toString(),
+        QStringLiteral("program-marks"));
+    QVERIFY(session->removeOutputWatchRecipe(QStringLiteral("Enable program marks"),
+        settingRecipe->toMap().value(QStringLiteral("revision")).toString()));
+    QVERIFY(session->saveConfiguredRegexWatchRecipe(QStringLiteral("Enable activity monitor"),actionPattern,false,
+        QStringLiteral("set-profile-setting"),QStringLiteral("on"),QStringLiteral("monitor-activity"),false,{}));
+    QVERIFY(session->saveConfiguredRegexWatchRecipe(QStringLiteral("Enable silence monitor"),actionPattern,false,
+        QStringLiteral("set-profile-setting"),QStringLiteral("on"),QStringLiteral("monitor-silence"),false,{}));
+    const auto monitorSettingRecipes=session->outputWatchRecipes();
+    const auto activityMonitorRecipe=std::find_if(monitorSettingRecipes.cbegin(),monitorSettingRecipes.cend(),
+        [](const QVariant &entry){return entry.toMap().value(QStringLiteral("name")).toString()==QStringLiteral("Enable activity monitor");});
+    const auto silenceMonitorRecipe=std::find_if(monitorSettingRecipes.cbegin(),monitorSettingRecipes.cend(),
+        [](const QVariant &entry){return entry.toMap().value(QStringLiteral("name")).toString()==QStringLiteral("Enable silence monitor");});
+    QVERIFY(activityMonitorRecipe!=monitorSettingRecipes.cend());
+    QVERIFY(silenceMonitorRecipe!=monitorSettingRecipes.cend());
+    QCOMPARE(activityMonitorRecipe->toMap().value(QStringLiteral("action")).toMap().value(QStringLiteral("variableName")).toString(),
+        QStringLiteral("monitor-activity"));
+    QCOMPARE(silenceMonitorRecipe->toMap().value(QStringLiteral("action")).toMap().value(QStringLiteral("variableName")).toString(),
+        QStringLiteral("monitor-silence"));
+    QVERIFY(session->removeOutputWatchRecipe(QStringLiteral("Enable activity monitor"),
+        activityMonitorRecipe->toMap().value(QStringLiteral("revision")).toString()));
+    QVERIFY(session->removeOutputWatchRecipe(QStringLiteral("Enable silence monitor"),
+        silenceMonitorRecipe->toMap().value(QStringLiteral("revision")).toString()));
+    QVERIFY(!session->saveConfiguredEventWatchRecipe(QStringLiteral("Session end setting"),QStringLiteral("session-ended"),{},false,
+        QStringLiteral("set-profile-setting"),QStringLiteral("on"),QStringLiteral("program-marks"),false,{}));
+    QVERIFY(!session->saveConfiguredEventWatchRecipe(QStringLiteral("Session end send"),QStringLiteral("session-ended"),{},false,
+        QStringLiteral("send-text"),QStringLiteral("Text"),{},false,{}));
+    QVERIFY(!session->saveConfiguredEventWatchRecipe(QStringLiteral("Session end group"),QStringLiteral("session-ended"),{},false,
+        QStringLiteral("exit-tab-group"),{}, {},false,{}));
+    QVERIFY(session->saveConfiguredRegexWatchRecipe(QStringLiteral("Instant job recipe"),actionPattern,true,
+        QStringLiteral("notify"),{}, {},false,{},true,QStringLiteral("cmake")));
+    const auto instantRecipes=session->outputWatchRecipes();
+    const auto instantRecipe=std::find_if(instantRecipes.cbegin(),instantRecipes.cend(),
+        [](const QVariant &entry){return entry.toMap().value(QStringLiteral("name")).toString()==QStringLiteral("Instant job recipe");});
+    QVERIFY(instantRecipe!=instantRecipes.cend());
+    QVERIFY(instantRecipe->toMap().value(QStringLiteral("instant")).toBool());
+    QCOMPARE(instantRecipe->toMap().value(QStringLiteral("jobFilter")).toString(),QStringLiteral("cmake"));
+    QVERIFY(session->removeOutputWatchRecipe(QStringLiteral("Instant job recipe"),
+        instantRecipe->toMap().value(QStringLiteral("revision")).toString()));
+    QVERIFY(!session->saveConfiguredRegexWatchRecipe(QStringLiteral("Invalid job recipe"),actionPattern,false,
+        QStringLiteral("notify"),{}, {},false,{},false,QStringLiteral("bad\nname")));
+    QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Title from capture"),actionPattern,false,
+        QStringLiteral("set-title"),QStringLiteral("Build {1}"),{},false));
+    QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Status from capture"),actionPattern,false,
+        QStringLiteral("set-status"),QStringLiteral("Result {1}"),{},false));
+    QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Variable from capture"),actionPattern,false,
+        QStringLiteral("set-variable"),QStringLiteral("exit-{1}"),QStringLiteral("build.result"),false));
+    QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Annotate matched line"),actionPattern,false,
+        QStringLiteral("annotate"),QStringLiteral("Review issue {1}"),{},false));
+    QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Capture matched line"),actionPattern,false,
+        QStringLiteral("capture-output"),{}, {},false));
+    QSignalSpy tabColorSpy(session,&TerminalSession::outputWatchTabColorRequested);
+    QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Set tab color"),actionPattern,false,
+        QStringLiteral("set-tab-color"),QStringLiteral("#2a7fff"),{},false));
+    QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Prepare retry text"),actionPattern,false,
+        QStringLiteral("review-send-text"),QStringLiteral("retry --code {1}"),{},false));
+    QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Stop on build failure"),actionPattern,false,
+        QStringLiteral("set-mark-stop-scroll"),QStringLiteral("Paused at issue {1}"),{},false));
+    session->feed(QByteArrayLiteral("history output\r\n").repeated(40));
+    const auto marksBeforeWatch = session->marks().size();
+    session->feed("build error: 503\x1b[31m\r\n");
+    QCOMPARE(session->title(),QStringLiteral("Build 503"));
+    QCOMPARE(session->outputWatchTitle(),QStringLiteral("Build 503"));
+    QCOMPARE(session->outputWatchStatus(),QStringLiteral("Result 503"));
+    QCOMPARE(session->outputWatchUserVariables().value(QStringLiteral("build.result")).toString(),QStringLiteral("exit-503"));
+    QCOMPARE(session->outputWatchCaptures().size(),2);
+    QCOMPARE(session->outputWatchCaptures().first().toMap().value(QStringLiteral("ruleName")).toString(),QStringLiteral("Capture matched line"));
+    QCOMPARE(session->outputWatchCaptures().at(1).toMap().value(QStringLiteral("ruleName")).toString(),QStringLiteral("Annotate matched line"));
+    QCOMPARE(session->outputWatchCaptures().at(1).toMap().value(QStringLiteral("annotation")).toString(),QStringLiteral("Review issue 503"));
+    QCOMPARE(session->outputWatchCaptures().at(1).toMap().value(QStringLiteral("match")).toString(),QStringLiteral("build error: 503"));
+    QCOMPARE(tabColorSpy.count(),1);
+    QCOMPARE(tabColorSpy.takeFirst().at(0).toString(),QStringLiteral("#2a7fff"));
+    QCOMPARE(tab->tabColor(),QStringLiteral("#2a7fff"));
+    QCOMPARE(session->outputWatchDrafts().size(),1);
+    QCOMPARE(session->outputWatchDrafts().first().toMap().value(QStringLiteral("text")).toString(),QStringLiteral("retry --code 503"));
+    const auto outputMarks = session->marks();
+    QCOMPARE(outputMarks.size(), marksBeforeWatch + 1);
+    QCOMPARE(outputMarks.at(marksBeforeWatch).toMap().value(QStringLiteral("name")).toString(), QStringLiteral("Stop on build failure"));
+    QVERIFY(outputMarks.at(marksBeforeWatch).toMap().value(QStringLiteral("available")).toBool());
+    GhosttyQt::Frame stopScrollFrame;
+    QVERIFY(session->snapshot(stopScrollFrame));
+    const auto bottomOffset = stopScrollFrame.scrollTotal > quint64(stopScrollFrame.rows.size())
+        ? stopScrollFrame.scrollTotal - quint64(stopScrollFrame.rows.size()) : 0;
+    QVERIFY(stopScrollFrame.scrollOffset < bottomOffset);
+
+    for(const auto &entry:session->outputRules())session->removeOutputRule(entry.toMap().value(QStringLiteral("id")).toString());
+    QTemporaryDir reportedDirectory;
+    QVERIFY(reportedDirectory.isValid());
+    const QString reportedPath=QDir(reportedDirectory.path()).filePath(QStringLiteral("work  area"));
+    QVERIFY(QDir().mkpath(reportedPath));
+    const QString originalDirectory=session->workingDirectory();
+    QVERIFY(!originalDirectory.isEmpty());
+    QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Reject relative directory"),
+        QStringLiteral(R"(^relative: ([^\r\n]+)\r?$)"),false,QStringLiteral("report-directory"),QStringLiteral("{1}"),{},false));
+    QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Reject missing directory"),
+        QStringLiteral(R"(^missing: ([^\r\n]+)\r?$)"),false,QStringLiteral("report-directory"),QStringLiteral("{1}"),{},false));
+    QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Report captured directory"),directoryRegex,true,
+        QStringLiteral("report-directory"),QStringLiteral("{1}"),{},false));
+    QVERIFY(session->addConfiguredEventOutputRule(QStringLiteral("Observe reported directory"),QStringLiteral("directory-changed"),
+        QStringLiteral(R"(.*)"),false,QStringLiteral("set-status"),QStringLiteral("Directory {0}"),{},false));
+    session->feed("relative: child\r\n");
+    QCOMPARE(session->workingDirectory(),originalDirectory);
+    const QString missingDirectory=QDir(reportedDirectory.path()).filePath(QStringLiteral("not-created"));
+    session->feed(QByteArray("missing: ")+missingDirectory.toUtf8()+"\r\n");
+    QCOMPARE(session->workingDirectory(),originalDirectory);
+    session->feed(QByteArray("cwd: ")+reportedPath.toUtf8()+"\r\n");
+    QCOMPARE(session->workingDirectory(),QDir::cleanPath(reportedPath));
+    QCOMPARE(session->outputWatchStatus(),QStringLiteral("Directory ")+QDir::cleanPath(reportedPath).simplified());
+    session->feed(QByteArray("\x1b]7;")+QUrl::fromLocalFile(originalDirectory).toEncoded(QUrl::FullyEncoded)+"\x07");
+    QCOMPARE(session->workingDirectory(),originalDirectory);
+    for(const auto &entry:session->outputRules())session->removeOutputRule(entry.toMap().value(QStringLiteral("id")).toString());
+    QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Report user and host"),identityRegex,false,
+        QStringLiteral("report-user-host"),QStringLiteral("{1}"),{},false));
+    QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Report host only"),
+        QStringLiteral(R"(^host: ([^\r\n]+)\r?$)"),false,QStringLiteral("report-user-host"),QStringLiteral("{1}"),{},false));
+    QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Report user only"),
+        QStringLiteral(R"(^user: ([^\r\n]+)\r?$)"),false,QStringLiteral("report-user-host"),QStringLiteral("{1}"),{},false));
+    QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Reject malformed identity"),
+        QStringLiteral(R"(^invalid: ([^\r\n]+)\r?$)"),false,QStringLiteral("report-user-host"),QStringLiteral("{1}"),{},false));
+    QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Reject malformed host"),
+        QStringLiteral(R"(^bad-host: ([^\r\n]+)\r?$)"),false,QStringLiteral("report-user-host"),QStringLiteral("{1}"),{},false));
+    QVERIFY(session->addConfiguredEventOutputRule(QStringLiteral("Reported user changed"),QStringLiteral("user-changed"),{},true,
+        QStringLiteral("set-variable"),QStringLiteral("{0}"),QStringLiteral("reported.event.user"),false));
+    QVERIFY(session->addConfiguredEventOutputRule(QStringLiteral("Reported host changed"),QStringLiteral("host-changed"),{},true,
+        QStringLiteral("set-variable"),QStringLiteral("{0}"),QStringLiteral("reported.event.host"),false));
+    session->feed("identity: alice@build.example\r\n");
+    QCOMPARE(session->outputWatchUserVariables().value(QStringLiteral("reported.ssh.user")).toString(),QStringLiteral("alice"));
+    QCOMPARE(session->outputWatchUserVariables().value(QStringLiteral("reported.ssh.host")).toString(),QStringLiteral("build.example"));
+    QCOMPARE(session->outputWatchUserVariables().value(QStringLiteral("reported.event.user")).toString(),QStringLiteral("alice"));
+    QCOMPARE(session->outputWatchUserVariables().value(QStringLiteral("reported.event.host")).toString(),QStringLiteral("build.example"));
+    session->feed("host: @build-worker\r\n");
+    QCOMPARE(session->outputWatchUserVariables().value(QStringLiteral("reported.ssh.user")).toString(),QStringLiteral("alice"));
+    QCOMPARE(session->outputWatchUserVariables().value(QStringLiteral("reported.ssh.host")).toString(),QStringLiteral("build-worker"));
+    session->feed("user: operator@\r\n");
+    QCOMPARE(session->outputWatchUserVariables().value(QStringLiteral("reported.ssh.user")).toString(),QStringLiteral("operator"));
+    QCOMPARE(session->outputWatchUserVariables().value(QStringLiteral("reported.ssh.host")).toString(),QStringLiteral("build-worker"));
+    session->feed("invalid: not-an-identity\r\n");
+    QCOMPARE(session->outputWatchUserVariables().value(QStringLiteral("reported.ssh.user")).toString(),QStringLiteral("operator"));
+    QCOMPARE(session->outputWatchUserVariables().value(QStringLiteral("reported.ssh.host")).toString(),QStringLiteral("build-worker"));
+    session->feed("bad-host: hacker@bad host\r\n");
+    QCOMPARE(session->outputWatchUserVariables().value(QStringLiteral("reported.ssh.user")).toString(),QStringLiteral("operator"));
+    QCOMPARE(session->outputWatchUserVariables().value(QStringLiteral("reported.ssh.host")).toString(),QStringLiteral("build-worker"));
+    const auto rulesBeforeNestedIdentity = session->outputRules();
+    const auto identityRule = std::ranges::find_if(rulesBeforeNestedIdentity, [](const QVariant &entry) {
+        return entry.toMap().value(QStringLiteral("name")).toString() == QStringLiteral("Report user and host");
+    });
+    QVERIFY(identityRule != rulesBeforeNestedIdentity.cend());
+    QVERIFY(session->removeOutputRule(identityRule->toMap().value(QStringLiteral("id")).toString()));
+    QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Report nested identity"), identityRegex, false,
+        QStringLiteral("report-user-host"), QStringLiteral("{1}"), {}, false));
+    QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Report nested remote directory"),
+        QStringLiteral(R"(^remote-cwd: ([^\r\n]+)\r?$)"), false, QStringLiteral("report-directory"),
+        QStringLiteral("{1}"), {}, false));
+    QVERIFY(session->startCommandTracking(false, true));
+    session->feed("identity: builder@build.example\r\n");
+    session->feed("remote-cwd: /srv/nested project\r\n");
+    QUrl nestedDirectory(session->remoteWorkingDirectoryUrl(), QUrl::StrictMode);
+    QCOMPARE(nestedDirectory.host(), QStringLiteral("build.example"));
+    QCOMPARE(nestedDirectory.path(), QStringLiteral("/srv/nested project"));
+    const auto rulesBeforeWindowsDirectory = session->outputRules();
+    const auto remoteDirectoryRule = std::ranges::find_if(rulesBeforeWindowsDirectory, [](const QVariant &entry) {
+        return entry.toMap().value(QStringLiteral("name")).toString() == QStringLiteral("Report nested remote directory");
+    });
+    QVERIFY(remoteDirectoryRule != rulesBeforeWindowsDirectory.cend());
+    QVERIFY(session->removeOutputRule(remoteDirectoryRule->toMap().value(QStringLiteral("id")).toString()));
+    QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Report nested Windows directory"),
+        QStringLiteral(R"(^remote-cwd: ([^\r\n]+)\r?$)"), false, QStringLiteral("report-directory"),
+        QStringLiteral("{1}"), {}, false));
+    session->feed("remote-cwd: C:\\Users\\builder\\work area\r\n");
+    nestedDirectory = QUrl(session->remoteWorkingDirectoryUrl(), QUrl::StrictMode);
+    QCOMPARE(nestedDirectory.host(), QStringLiteral("build.example"));
+    QCOMPARE(nestedDirectory.path(), QStringLiteral("/C:/Users/builder/work area"));
+    session->feed("\x1b]9;9;\"/srv/nested project\"\a\x1b]133;A\a\x1b]633;E;make\a"
+                  "\x1b]133;C\a\x1b]133;D;0\a");
+    auto nestedCommands = session->commandResults();
+    QCOMPARE(nestedCommands.size(), 1);
+    QCOMPARE(nestedCommands.first().toMap().value(QStringLiteral("sshUser")).toString(), QStringLiteral("builder"));
+    QCOMPARE(nestedCommands.first().toMap().value(QStringLiteral("sshHost")).toString(), QStringLiteral("build.example"));
+    QCOMPARE(QUrl(nestedCommands.first().toMap().value(QStringLiteral("remoteDirectory")).toString()).host(),
+        QStringLiteral("build.example"));
+
+    const auto rulesBeforeSecondHost = session->outputRules();
+    const auto hostRule = std::ranges::find_if(rulesBeforeSecondHost, [](const QVariant &entry) {
+        return entry.toMap().value(QStringLiteral("name")).toString() == QStringLiteral("Report host only");
+    });
+    QVERIFY(hostRule != rulesBeforeSecondHost.cend());
+    QVERIFY(session->removeOutputRule(hostRule->toMap().value(QStringLiteral("id")).toString()));
+    QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Report second host only"),
+        QStringLiteral(R"(^host: ([^\r\n]+)\r?$)"), false, QStringLiteral("report-user-host"),
+        QStringLiteral("{1}"), {}, false));
+    session->feed("host: @second.example\r\n");
+    session->feed("\x1b]9;9;/srv/second\a\x1b]133;A\a\x1b]633;E;deploy\a"
+                  "\x1b]133;C\a\x1b]133;D;0\a");
+    nestedCommands = session->commandResults();
+    QCOMPARE(nestedCommands.size(), 2);
+    QCOMPARE(nestedCommands.first().toMap().value(QStringLiteral("sshUser")).toString(), QStringLiteral("builder"));
+    QCOMPARE(nestedCommands.first().toMap().value(QStringLiteral("sshHost")).toString(), QStringLiteral("second.example"));
+    QCOMPARE(QUrl(nestedCommands.first().toMap().value(QStringLiteral("remoteDirectory")).toString()).path(),
+        QStringLiteral("/srv/second"));
+    QCOMPARE(nestedCommands.at(1).toMap().value(QStringLiteral("sshHost")).toString(), QStringLiteral("build.example"));
+    session->stopCommandTracking();
+    session->clearCommandTimeline();
+    QVERIFY(session->startCommandTracking(false, true));
+    session->feed("\x1b]133;A\a\x1b]633;E;test\\x20again\a\x1b]133;C\a\x1b]133;D;0\a");
+    nestedCommands = session->commandResults();
+    QCOMPARE(nestedCommands.size(), 1);
+    QCOMPARE(nestedCommands.first().toMap().value(QStringLiteral("sshHost")).toString(), QStringLiteral("second.example"));
+    QCOMPARE(QUrl(nestedCommands.first().toMap().value(QStringLiteral("remoteDirectory")).toString()).path(),
+        QStringLiteral("/srv/second"));
+    session->stopCommandTracking();
+    session->clearCommandTimeline();
+    for(const auto &entry:session->outputRules())session->removeOutputRule(entry.toMap().value(QStringLiteral("id")).toString());
+    session->setMonitorActivity(false);
+    session->setMonitorSilence(false);
+    const auto monitorOnPattern=QStringLiteral(R"(^monitor-on\r?$)");
+    const auto monitorOffPattern=QStringLiteral(R"(^monitor-off\r?$)");
+    QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Enable activity monitoring"),monitorOnPattern,false,
+        QStringLiteral("set-profile-setting"),QStringLiteral("on"),QStringLiteral("monitor-activity"),false));
+    QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Enable silence monitoring"),monitorOnPattern,false,
+        QStringLiteral("set-profile-setting"),QStringLiteral("on"),QStringLiteral("monitor-silence"),false));
+    QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Disable activity monitoring"),monitorOffPattern,false,
+        QStringLiteral("set-profile-setting"),QStringLiteral("off"),QStringLiteral("monitor-activity"),false));
+    QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Disable silence monitoring"),monitorOffPattern,false,
+        QStringLiteral("set-profile-setting"),QStringLiteral("off"),QStringLiteral("monitor-silence"),false));
+    const auto readOnlyOnPattern=QStringLiteral(R"(^read-only-on\r?$)");
+    const auto readOnlyOffPattern=QStringLiteral(R"(^read-only-off\r?$)");
+    QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Enable read-only input"),readOnlyOnPattern,false,
+        QStringLiteral("set-profile-setting"),QStringLiteral("on"),QStringLiteral("read-only"),false));
+    QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Disable read-only input"),readOnlyOffPattern,false,
+        QStringLiteral("set-profile-setting"),QStringLiteral("off"),QStringLiteral("read-only"),false));
+    session->feed("monitor-on\r\n");
+    QVERIFY(session->monitorActivity());
+    QVERIFY(session->monitorSilence());
+    session->feed("monitor-off\r\n");
+    QVERIFY(!session->monitorActivity());
+    QVERIFY(!session->monitorSilence());
+    session->setReadOnly(false);
+    session->feed("read-only-on\r\n");
+    QVERIFY(session->isReadOnly());
+    session->feed("read-only-off\r\n");
+    QVERIFY(!session->isReadOnly());
+    for (const auto &entry : session->outputRules())
+        session->removeOutputRule(entry.toMap().value(QStringLiteral("id")).toString());
+    QSignalSpy sentText(&model, &TabModel::outputWatchTextSendRequested);
+    const auto sendTextPattern=QStringLiteral(R"(^send-text: ([^\r\n]+)\r?$)");
+    QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Send text to terminal"),sendTextPattern,false,
+        QStringLiteral("send-text"),QStringLiteral("open  {1} "),{},false));
+    session->feed("send-text: the selected item\r\n");
+    QCOMPARE(sentText.size(),1);
+    QCOMPARE(sentText.first().at(0).value<TerminalSession *>(),session);
+    QCOMPARE(sentText.first().at(1).toString(),QStringLiteral("open  the selected item "));
+    QVERIFY(session->addConfiguredEventOutputRule(QStringLiteral("Respond to terminal bell"),QStringLiteral("bell"),{},false,
+        QStringLiteral("send-text"),QStringLiteral("acknowledged"),{},false));
+    session->feed("\a");
+    QCOMPARE(sentText.size(),2);
+    QCOMPARE(sentText.last().at(0).value<TerminalSession *>(),session);
+    QCOMPARE(sentText.last().at(1).toString(),QStringLiteral("acknowledged"));
+    QSignalSpy groupRequests(session,&TerminalSession::outputWatchTabGroupRequested);
+    const auto groupPattern=QStringLiteral(R"(^group: (.+)\r?$)");
+    QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Enter build group"),groupPattern,false,
+        QStringLiteral("enter-tab-group"),QStringLiteral("Build {1}"),{},false));
+    session->feed("group: worker\r\n");
+    QCOMPARE(tab->group(),QStringLiteral("Build worker"));
+    QCOMPARE(groupRequests.size(),1);
+    QCOMPARE(groupRequests.first().first().toString(),QStringLiteral("Build worker"));
+    QVERIFY(session->addConfiguredEventOutputRule(QStringLiteral("Enter operations group"),QStringLiteral("bell"),{},false,
+        QStringLiteral("enter-tab-group"),QStringLiteral("Operations"),{},false));
+    session->feed("\a");
+    QCOMPARE(tab->group(),QStringLiteral("Operations"));
+    QVERIFY(session->addConfiguredEventOutputRule(QStringLiteral("Exit operations group"),QStringLiteral("bell"),{},false,
+        QStringLiteral("exit-tab-group"),{}, {},false));
+    session->feed("\a");
+    QVERIFY(tab->group().isEmpty());
+    QCOMPARE(groupRequests.size(),3);
+    QCOMPARE(groupRequests.last().first().toString(),QString{});
+    QVERIFY(model.setTabGroup(tab,QStringLiteral("Private guard")));
+    session->setPrivatePane(true);
+    Q_EMIT session->outputWatchTabGroupRequested(QStringLiteral("Private leak"));
+    QCOMPARE(tab->group(),QStringLiteral("Private guard"));
+    session->setPrivatePane(false);
+    for(const auto &entry:session->outputRules())session->removeOutputRule(entry.toMap().value(QStringLiteral("id")).toString());
+    session->setMonitorActivity(false);
+    session->setMonitorSilence(false);
+    QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Highlight matched text"),actionPattern,false,
+        QStringLiteral("highlight-text"),QStringLiteral("#ffd166"),{},false));
+    QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Highlight matched line"),actionPattern,false,
+        QStringLiteral("highlight-line"),QStringLiteral("#75c9ff"),{},false));
+    QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Link matched line"),actionPattern,false,
+        QStringLiteral("make-hyperlink"),QStringLiteral("https://errors.example/build/{1}"),{},false));
+    QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Restyle matched text"),actionPattern,false,
+        QStringLiteral("change-style"),QStringLiteral("fg=#ffbf69;bg=#20252b;bold=on;italic=off;underline=on;strike=off"),{},false));
+    QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Enable program marks"),actionPattern,false,
+        QStringLiteral("set-profile-setting"),QStringLiteral("on"),QStringLiteral("program-marks"),false));
+    QSignalSpy alertRequests(&model,&TabModel::outputWatchAlertRequested);
+    QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Show build alert"),actionPattern,false,
+        QStringLiteral("show-alert"),QStringLiteral("Build {1} failed"),{},false));
+    QSignalSpy vaultRequests(&model,&TabModel::outputWatchCredentialVaultRequested);
+    QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Open credential vault"),actionPattern,false,
+        QStringLiteral("open-credential-vault"),QStringLiteral("Build account"),{},false));
+    session->feed("build error: 504\r\n");
+    QCOMPARE(session->outputWatchHighlightCount(),3);
+    QCOMPARE(session->outputWatchLinkCount(),1);
+    QVERIFY(session->programMarksEnabled());
+    session->setProgramMarksEnabled(false);
+    QCOMPARE(alertRequests.size(),1);
+    QCOMPARE(alertRequests.first().at(0).value<TerminalSession *>(),session);
+    QCOMPARE(alertRequests.first().at(1).toString(),QStringLiteral("Show build alert"));
+    QCOMPARE(alertRequests.first().at(2).toString(),QStringLiteral("Build 504 failed"));
+    QCOMPARE(vaultRequests.size(),1);
+    QCOMPARE(vaultRequests.first().at(0).value<TerminalSession *>(),session);
+    QCOMPARE(vaultRequests.first().at(1).toString(),QStringLiteral("Build account"));
+    GhosttyQt::Frame wrappedHighlightFrame;
+    wrappedHighlightFrame.columns=10;
+    const QString wrappedLine=QStringLiteral("> build error: 504 <");
+    for(qsizetype rowIndex=0;rowIndex<2;++rowIndex){
+        QVector<GhosttyQt::Cell> row;
+        for(qsizetype column=0;column<10;++column){
+            const auto offset=rowIndex*10+column;
+            if(offset>=wrappedLine.size())break;
+            GhosttyQt::Cell cell;
+            cell.text=QString(wrappedLine.at(offset));
+            cell.width=1;
+            row.append(cell);
+        }
+        wrappedHighlightFrame.rows.append(row);
+        wrappedHighlightFrame.rowWrapped.append(rowIndex==0);
+    }
+    const auto wrappedHighlights=session->outputWatchHighlightRegions(wrappedHighlightFrame);
+    QCOMPARE(wrappedHighlights.size(),3);
+    QVERIFY(!wrappedHighlights.at(0).cells.isEmpty());
+    QVERIFY(!wrappedHighlights.at(1).cells.isEmpty());
+    QVERIFY(!wrappedHighlights.at(2).cells.isEmpty());
+    QCOMPARE(wrappedHighlights.at(2).foreground,QColor(QStringLiteral("#ffbf69")));
+    QCOMPARE(wrappedHighlights.at(2).background,QColor(QStringLiteral("#20252b")));
+    QVERIFY(wrappedHighlights.at(2).overrideForeground);
+    QVERIFY(wrappedHighlights.at(2).overrideBackground);
+    QVERIFY(wrappedHighlights.at(2).styleMask & GhosttyQt::BoldFont);
+    QVERIFY(wrappedHighlights.at(2).styleFlags & GhosttyQt::BoldFont);
+    QVERIFY(wrappedHighlights.at(2).styleMask & GhosttyQt::Italic);
+    QVERIFY(!(wrappedHighlights.at(2).styleFlags & GhosttyQt::Italic));
+    QVERIFY(wrappedHighlights.at(2).styleMask & GhosttyQt::Underline);
+    QVERIFY(wrappedHighlights.at(2).styleMask & GhosttyQt::Strike);
+    QVERIFY(!(wrappedHighlights.at(2).styleFlags & GhosttyQt::Strike));
+    QVERIFY(wrappedHighlights.at(1).cells.boundingRect().width()>=wrappedHighlights.at(0).cells.boundingRect().width());
+    const auto wrappedLinks=session->outputWatchLinkRegions(wrappedHighlightFrame);
+    QCOMPARE(wrappedLinks.size(),1);
+    QCOMPARE(wrappedLinks.first().url,QUrl(QStringLiteral("https://errors.example/build/504")));
+    const auto regionArea=[](const QRegion &region){
+        int area=0;
+        for(const auto &rect:region)area+=rect.width()*rect.height();
+        return area;
+    };
+    QCOMPARE(regionArea(wrappedHighlights.at(0).cells),16);
+    QCOMPARE(regionArea(wrappedHighlights.at(1).cells),wrappedLine.size());
+    QCOMPARE(regionArea(wrappedHighlights.at(2).cells),int(QStringLiteral("build error: 504").size()));
+    QCOMPARE(regionArea(wrappedLinks.first().cells),int(QStringLiteral("build error: 503").size()));
+    for (const auto &entry : session->outputRules())
+        session->removeOutputRule(entry.toMap().value(QStringLiteral("id")).toString());
+    const auto retainedTextPattern = QStringLiteral(R"(^privacy-tail: ([^\r\n]+)\r?$)");
+    QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Capture after privacy"), retainedTextPattern, false,
+        QStringLiteral("capture-output"), {}, {}, false));
+    QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Prepare text after privacy"), retainedTextPattern, false,
+        QStringLiteral("review-send-text"), QStringLiteral("inspect {1}"), {}, false));
+    session->feed("privacy-tail: retained\r\n");
+    QVERIFY(session->removeOutputWatchDraft(session->outputWatchDrafts().first().toMap().value(QStringLiteral("id")).toString()));
+    QVERIFY(session->outputWatchDrafts().isEmpty());
+    tab->setTabColor(QStringLiteral("#667788"));
+    QCOMPARE(tab->tabColor(),QStringLiteral("#667788"));
+    QVERIFY(session->outputWatchTabColor().isEmpty());
+    tab->setTabColor(QStringLiteral("#114488"));
+    const auto capturedLine=session->outputWatchCaptures().first().toMap().value(QStringLiteral("line")).toString();
+    QVERIFY(!capturedLine.contains(QChar(0x1b)));
+    QCOMPARE(capturedLine,QStringLiteral("privacy-tail: retained"));
+    QCOMPARE(session->outputRules().at(0).toMap().value(QStringLiteral("alerts")).toInt(),1);
+    for(const auto &entry:session->outputRules())session->removeOutputRule(entry.toMap().value(QStringLiteral("id")).toString());
+
+    const auto directoryPattern=QStringLiteral(R"(^/srv/(.+)$)");
+    QVERIFY(session->validOutputWatchEvent(QStringLiteral("directory-changed"),directoryPattern));
+    QVERIFY(session->validOutputWatchEvent(QStringLiteral("silence"),QStringLiteral("30")));
+    QVERIFY(!session->validOutputWatchEvent(QStringLiteral("silence"),QStringLiteral("0")));
+    QVERIFY(session->validOutputWatchEvent(QStringLiteral("long-running-command"),QStringLiteral("2;^cargo build$")));
+    QVERIFY(!session->validOutputWatchEvent(QStringLiteral("long-running-command"),QStringLiteral("0;^cargo$")));
+    QVERIFY(!session->validOutputWatchEvent(QStringLiteral("long-running-command"),QStringLiteral("2;(")));
+    QVERIFY(!session->validOutputWatchEvent(QStringLiteral("unknown-event"),{}));
+    QVERIFY(session->saveConfiguredEventWatchRecipe(QStringLiteral("Directory recipe"),QStringLiteral("directory-changed"),
+        directoryPattern,false,QStringLiteral("set-variable"),QStringLiteral("cwd-{1}"),QStringLiteral("event.cwd"),false,{}));
+    const auto eventRecipes=session->outputWatchRecipes();
+    const auto eventRecipe=std::find_if(eventRecipes.cbegin(),eventRecipes.cend(),[](const QVariant &entry){
+        return entry.toMap().value(QStringLiteral("name")).toString()==QStringLiteral("Directory recipe");
+    });
+    QVERIFY(eventRecipe!=eventRecipes.cend());
+    QCOMPARE(eventRecipe->toMap().value(QStringLiteral("matchType")).toString(),QStringLiteral("event"));
+    QCOMPARE(eventRecipe->toMap().value(QStringLiteral("eventType")).toString(),QStringLiteral("directory-changed"));
+    QVERIFY(session->saveConfiguredEventWatchRecipe(QStringLiteral("Exact exit status"),QStringLiteral("command-failed"),
+        QStringLiteral("exit:3"),false,QStringLiteral("notify"),{}, {},false,{}));
+    const auto exitStatusRecipes=session->outputWatchRecipes();
+    const auto exitStatusRecipe=std::find_if(exitStatusRecipes.cbegin(),exitStatusRecipes.cend(),
+        [](const QVariant &entry){return entry.toMap().value(QStringLiteral("name")).toString()==QStringLiteral("Exact exit status");});
+    QVERIFY(exitStatusRecipe!=exitStatusRecipes.cend());
+    QCOMPARE(exitStatusRecipe->toMap().value(QStringLiteral("eventFilter")).toString(),QStringLiteral("exit:3"));
+    QVERIFY(session->removeOutputWatchRecipe(QStringLiteral("Exact exit status"),
+        exitStatusRecipe->toMap().value(QStringLiteral("revision")).toString()));
+    QVERIFY(!session->saveConfiguredEventWatchRecipe(QStringLiteral("Invalid end action"),QStringLiteral("session-ended"),{},false,
+        QStringLiteral("set-title"),QStringLiteral("Ended"),{},false,{}));
+    QVERIFY(session->saveConfiguredEventWatchRecipe(QStringLiteral("Session end alert"),QStringLiteral("session-ended"),{},false,
+        QStringLiteral("show-alert"),QStringLiteral("Session ended"),{},false,{}));
+    QVERIFY(session->addConfiguredEventOutputRule(QStringLiteral("Directory variable"),QStringLiteral("directory-changed"),
+        directoryPattern,false,QStringLiteral("set-variable"),QStringLiteral("cwd-{1}"),QStringLiteral("event.cwd"),false));
+    QVERIFY(session->addConfiguredEventOutputRule(QStringLiteral("Directory capture"),QStringLiteral("directory-changed"),
+        directoryPattern,false,QStringLiteral("capture-output"),{}, {},false));
+    Q_EMIT session->workingDirectoryChanged(QStringLiteral("/srv/build"));
+    QCOMPARE(session->outputWatchUserVariables().value(QStringLiteral("event.cwd")).toString(),QStringLiteral("cwd-build"));
+    QCOMPARE(session->outputWatchCaptures().first().toMap().value(QStringLiteral("line")).toString(),QStringLiteral("/srv/build"));
+    for (const auto &entry : session->outputRules())
+        session->removeOutputRule(entry.toMap().value(QStringLiteral("id")).toString());
+    QSignalSpy bellSpy(session,&Session::bell);
+    QSignalSpy eventTabColorSpy(session,&TerminalSession::outputWatchTabColorRequested);
+    QSignalSpy tabColorResetSpy(session,&TerminalSession::outputWatchTabColorResetRequested);
+    QSignalSpy eventAlertRequests(&model,&TabModel::outputWatchAlertRequested);
+    QSignalSpy eventAttentionRequests(&model,&TabModel::outputWatchAttentionRequested);
+    QVERIFY(session->addConfiguredEventOutputRule(QStringLiteral("Ring on bell"),QStringLiteral("bell"),{},false,
+        QStringLiteral("ring-bell"),{}, {},false));
+    QVERIFY(session->addConfiguredEventOutputRule(QStringLiteral("Set event tab color"),QStringLiteral("bell"),{},false,
+        QStringLiteral("set-tab-color"),QStringLiteral("#d04444"),{},false));
+    QVERIFY(session->addConfiguredEventOutputRule(QStringLiteral("Enable command failure alerts"),QStringLiteral("bell"),{},false,
+        QStringLiteral("set-profile-setting"),QStringLiteral("on"),QStringLiteral("command-failure-watch"),false));
+    QVERIFY(session->addConfiguredEventOutputRule(QStringLiteral("Show bell alert"),QStringLiteral("bell"),{},false,
+        QStringLiteral("show-alert"),QStringLiteral("Bell from {0}"),{},false));
+    QVERIFY(session->addConfiguredEventOutputRule(QStringLiteral("Request attention on bell"),QStringLiteral("bell"),{},false,
+        QStringLiteral("request-attention"),{}, {},false));
+    QVERIFY(session->addConfiguredEventOutputRule(QStringLiteral("Bell mark"),QStringLiteral("bell"),{},false,
+        QStringLiteral("set-mark"),QStringLiteral("Bell note {0}"),{},true));
+    QVERIFY(session->addConfiguredEventOutputRule(QStringLiteral("Suppressed bell action"),QStringLiteral("bell"),{},false,
+        QStringLiteral("set-variable"),QStringLiteral("should-not-run"),QStringLiteral("event.bell.suppressed"),false));
+    Q_EMIT session->bell();
+    QCOMPARE(bellSpy.count(),2);
+    QCOMPARE(eventTabColorSpy.count(),1);
+    QCOMPARE(eventTabColorSpy.takeFirst().at(0).toString(),QStringLiteral("#d04444"));
+    QVERIFY(session->commandTracking());
+    QVERIFY(session->commandFailureWatch());
+    QCOMPARE(eventAlertRequests.size(),1);
+    QCOMPARE(eventAlertRequests.first().at(0).value<TerminalSession *>(),session);
+    QCOMPARE(eventAlertRequests.first().at(1).toString(),QStringLiteral("Show bell alert"));
+    QCOMPARE(eventAttentionRequests.count(), 1);
+    QCOMPARE(eventAlertRequests.first().at(2).toString(),QStringLiteral("Bell from bell"));
+    QCOMPARE(tab->tabColor(),QStringLiteral("#d04444"));
+    QCOMPARE(session->marks().last().toMap().value(QStringLiteral("name")).toString(),QStringLiteral("Bell mark"));
+    QCOMPARE(session->marks().last().toMap().value(QStringLiteral("note")).toString(),QStringLiteral("Bell note bell"));
+    QVERIFY(!session->outputWatchUserVariables().contains(QStringLiteral("event.bell.suppressed")));
+    for (const auto &entry : session->outputRules())
+        session->removeOutputRule(entry.toMap().value(QStringLiteral("id")).toString());
+    QVERIFY(session->addConfiguredEventOutputRule(QStringLiteral("Prompt detected"),QStringLiteral("prompt-detected"),{},false,
+        QStringLiteral("set-variable"),QStringLiteral("seen"),QStringLiteral("event.prompt"),false));
+    QVERIFY(session->commandTracking());
+    session->feed(QByteArray("\x1b]133;A\a"));
+    QCOMPARE(session->outputWatchUserVariables().value(QStringLiteral("event.prompt")).toString(),QStringLiteral("seen"));
+    session->stopCommandTracking();
+    QVERIFY(!session->commandTracking());
+    const auto trackedPromptRules=session->outputRules();
+    const auto trackedPromptRule=std::find_if(trackedPromptRules.cbegin(),trackedPromptRules.cend(),[](const QVariant &entry){
+        return entry.toMap().value(QStringLiteral("name")).toString()==QStringLiteral("Prompt detected");
+    });
+    QVERIFY(trackedPromptRule!=trackedPromptRules.cend());
+    QVERIFY(session->removeOutputRule(trackedPromptRule->toMap().value(QStringLiteral("id")).toString()));
+    QVERIFY(!session->addConfiguredRegexOutputRule(QStringLiteral("Report prompt needs Instant"),promptRegex,false,
+        QStringLiteral("report-prompt"),{}, {},false,false));
+    QVERIFY(!WorkflowStore::saveRegexWatchRecipe(QStringLiteral("Report prompt needs Instant"), promptRegex, false,
+        QStringLiteral("report-prompt"), {}, {}, false, {}, false));
+    QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Report prompt from text"),promptRegex,false,
+        QStringLiteral("report-prompt"),{}, {},false,true));
+    QVERIFY(session->commandTracking());
+    QVERIFY(session->addConfiguredEventOutputRule(QStringLiteral("Prompt detected from regex report"),QStringLiteral("prompt-detected"),{},false,
+        QStringLiteral("set-variable"),QStringLiteral("regex-seen"),QStringLiteral("event.prompt"),false));
+    session->feed("prompt> ");
+    QCOMPARE(session->outputWatchUserVariables().value(QStringLiteral("event.prompt")).toString(),QStringLiteral("regex-seen"));
+    session->feed("\r\nprompt> ");
+    session->feed("\r\n");
+    const auto promptRules=session->outputRules();
+    const auto promptRule=std::find_if(promptRules.cbegin(),promptRules.cend(),[](const QVariant &entry){
+        return entry.toMap().value(QStringLiteral("name")).toString()==QStringLiteral("Report prompt from text");
+    });
+    QVERIFY(promptRule!=promptRules.cend());
+    QCOMPARE(promptRule->toMap().value(QStringLiteral("alerts")).toInt(),2);
+    QVERIFY(session->validOutputWatchEvent(QStringLiteral("custom-escape-sequence"),QStringLiteral("^1337$")));
+    QVERIFY(!session->validOutputWatchEvent(QStringLiteral("custom-escape-sequence"),QStringLiteral("(")));
+    QVERIFY(session->addConfiguredEventOutputRule(QStringLiteral("Custom OSC"),QStringLiteral("custom-escape-sequence"),
+        QStringLiteral("^1337$"),false,QStringLiteral("set-variable"),QStringLiteral("id-{0}-payload-{1}"),
+        QStringLiteral("event.custom-osc"),false));
+    QVERIFY(session->addConfiguredEventOutputRule(QStringLiteral("Capture custom OSC"),QStringLiteral("custom-escape-sequence"),
+        QStringLiteral("^1337$"),false,QStringLiteral("capture-output"),{}, {},false));
+    session->feed(QByteArray("\x1b]1337;CustomThing=hello\a"));
+    QCOMPARE(session->outputWatchUserVariables().value(QStringLiteral("event.custom-osc")).toString(),
+        QStringLiteral("id-1337-payload-CustomThing=hello"));
+    QCOMPARE(session->outputWatchCaptures().first().toMap().value(QStringLiteral("line")).toString(),
+        QStringLiteral("1337;CustomThing=hello"));
+    QVERIFY(session->addConfiguredEventOutputRule(QStringLiteral("Custom OSC split ST"),QStringLiteral("custom-escape-sequence"),
+        QStringLiteral("^1337$"),false,QStringLiteral("set-variable"),QStringLiteral("payload-{1}"),
+        QStringLiteral("event.custom-osc.st"),false));
+    session->feed(QByteArray("\x1b]1337;split payload"));
+    QVERIFY(!session->outputWatchUserVariables().contains(QStringLiteral("event.custom-osc.st")));
+    session->feed(QByteArray("\x1b\\"));
+    QCOMPARE(session->outputWatchUserVariables().value(QStringLiteral("event.custom-osc.st")).toString(),
+        QStringLiteral("payload-split payload"));
+    for(const auto &entry:session->outputRules())session->removeOutputRule(entry.toMap().value(QStringLiteral("id")).toString());
+    QVERIFY(session->validOutputWatchEvent(QStringLiteral("custom-control-string"),QStringLiteral(R"(^DCS:q;(.+)$)")));
+    QVERIFY(!session->validOutputWatchEvent(QStringLiteral("custom-control-string"),QStringLiteral("(")));
+    QVERIFY(session->addConfiguredEventOutputRule(QStringLiteral("Custom DCS string"),QStringLiteral("custom-control-string"),
+        QStringLiteral(R"(^DCS:q;(.+)$)"),false,QStringLiteral("set-variable"),QStringLiteral("{0}|{1}"),
+        QStringLiteral("event.custom-dcs"),false));
+    session->feed(QByteArray("\x1bPq;pixel"));
+    QVERIFY(!session->outputWatchUserVariables().contains(QStringLiteral("event.custom-dcs")));
+    session->feed(QByteArray("\x1b\\"));
+    QCOMPARE(session->outputWatchUserVariables().value(QStringLiteral("event.custom-dcs")).toString(),
+        QStringLiteral("DCS:q;pixel|pixel"));
+    QVERIFY(session->addConfiguredEventOutputRule(QStringLiteral("Custom APC string"),QStringLiteral("custom-control-string"),
+        QStringLiteral(R"(^APC:app;(.+)$)"),false,QStringLiteral("set-variable"),QStringLiteral("{1}"),
+        QStringLiteral("event.custom-apc"),false));
+    session->feed(QByteArray("\x1b_app;kitty\x1b\\"));
+    QCOMPARE(session->outputWatchUserVariables().value(QStringLiteral("event.custom-apc")).toString(),QStringLiteral("kitty"));
+    QVERIFY(session->addConfiguredEventOutputRule(QStringLiteral("Custom PM string"),QStringLiteral("custom-control-string"),
+        QStringLiteral(R"(^PM:privacy$)"),false,QStringLiteral("set-variable"),QStringLiteral("seen"),
+        QStringLiteral("event.custom-pm"),false));
+    session->feed(QByteArray("\x1b^privacy\x1b\\"));
+    QCOMPARE(session->outputWatchUserVariables().value(QStringLiteral("event.custom-pm")).toString(),QStringLiteral("seen"));
+    QVERIFY(session->addConfiguredEventOutputRule(QStringLiteral("Custom SOS string"),QStringLiteral("custom-control-string"),
+        QStringLiteral(R"(^SOS:service$)"),false,QStringLiteral("set-variable"),QStringLiteral("seen"),
+        QStringLiteral("event.custom-sos"),false));
+    session->feed(QByteArray("\x1bXservice\x1b\\"));
+    QCOMPARE(session->outputWatchUserVariables().value(QStringLiteral("event.custom-sos")).toString(),QStringLiteral("seen"));
+    QVERIFY(session->addConfiguredEventOutputRule(QStringLiteral("Custom DCS after unrelated OSC burst"),QStringLiteral("custom-control-string"),
+        QStringLiteral(R"(^DCS:q;after-noise$)"),false,QStringLiteral("set-variable"),QStringLiteral("seen"),
+        QStringLiteral("event.custom-dcs-after-noise"),false));
+    QByteArray unrelatedOscBurst;
+    for(int index=0;index<65;++index)unrelatedOscBurst+=QByteArrayLiteral("\x1b]1337;noise\a");
+    unrelatedOscBurst+=QByteArrayLiteral("\x1bPq;after-noise\x1b\\");
+    session->feed(unrelatedOscBurst);
+    QCOMPARE(session->outputWatchUserVariables().value(QStringLiteral("event.custom-dcs-after-noise")).toString(),QStringLiteral("seen"));
+    QVERIFY(session->addConfiguredEventOutputRule(QStringLiteral("Invalid UTF-8 DCS string"),QStringLiteral("custom-control-string"),
+        QStringLiteral(R"(^DCS:invalid$)"),false,QStringLiteral("set-variable"),QStringLiteral("wrong"),
+        QStringLiteral("event.custom-invalid-utf8"),false));
+    session->feed(QByteArray("\x1bP")+QByteArray(1,static_cast<char>(0xff))+QByteArray("\x1b\\"));
+    QVERIFY(!session->outputWatchUserVariables().contains(QStringLiteral("event.custom-invalid-utf8")));
+    QVERIFY(session->addConfiguredEventOutputRule(QStringLiteral("Cancelled DCS string"),QStringLiteral("custom-control-string"),
+        QStringLiteral(R"(^DCS:cancel$)"),false,QStringLiteral("set-variable"),QStringLiteral("wrong"),
+        QStringLiteral("event.custom-cancel"),false));
+    session->feed(QByteArray("\x1bPcancel\x18"));
+    QVERIFY(!session->outputWatchUserVariables().contains(QStringLiteral("event.custom-cancel")));
+    QVERIFY(session->addConfiguredEventOutputRule(QStringLiteral("Oversized DCS string"),QStringLiteral("custom-control-string"),
+        QStringLiteral(R"(^DCS:x+$)"),false,QStringLiteral("set-variable"),QStringLiteral("wrong"),
+        QStringLiteral("event.custom-overflow"),false));
+    session->feed(QByteArray("\x1bP")+QByteArray(4097,'x')+QByteArray("\x1b\\"));
+    QVERIFY(!session->outputWatchUserVariables().contains(QStringLiteral("event.custom-overflow")));
+    for(const auto &entry:session->outputRules())session->removeOutputRule(entry.toMap().value(QStringLiteral("id")).toString());
+    QVERIFY(session->addConfiguredEventOutputRule(QStringLiteral("Shell variable changed"),QStringLiteral("variable-changed"),
+        QStringLiteral(R"(variable:^remote\.token$;value:^decoded$)"),false,QStringLiteral("set-variable"),QStringLiteral("seen-{0}"),
+        QStringLiteral("event.shell-variable"),false));
+    session->feed(QByteArray("\x1b]1337;SetUserVar=remote.token=not-base64?\a"));
+    QVERIFY(!session->outputWatchUserVariables().contains(QStringLiteral("event.shell-variable")));
+    session->feed(QByteArray("\x1b]1337;SetUserVar=remote.token=ZGVjb2RlZA==\x1b\\"));
+    QCOMPARE(session->outputWatchUserVariables().value(QStringLiteral("event.shell-variable")).toString(),QStringLiteral("seen-decoded"));
+    for(const auto &entry:session->outputRules())session->removeOutputRule(entry.toMap().value(QStringLiteral("id")).toString());
+    QVERIFY(session->addConfiguredEventOutputRule(QStringLiteral("Command finished"),QStringLiteral("command-finished"),
+        QStringLiteral("^0$"),false,QStringLiteral("set-variable"),QStringLiteral("status-{0}"),QStringLiteral("event.command"),false));
+    QVERIFY(session->validOutputWatchEvent(QStringLiteral("command-finished"),QStringLiteral("success")));
+    QVERIFY(session->validOutputWatchEvent(QStringLiteral("command-finished"),QStringLiteral("failure")));
+    QVERIFY(session->validOutputWatchEvent(QStringLiteral("command-finished"),QStringLiteral("unknown")));
+    QVERIFY(session->validOutputWatchEvent(QStringLiteral("command-finished"),QStringLiteral("exit:255")));
+    QVERIFY(session->validOutputWatchEvent(QStringLiteral("command-failed"),QStringLiteral("exit:3")));
+    QVERIFY(!session->validOutputWatchEvent(QStringLiteral("command-failed"),QStringLiteral("success")));
+    QVERIFY(session->validOutputWatchEvent(QStringLiteral("variable-changed"),QStringLiteral(R"(variable:^watch\.source$;value:^input-value$)")));
+    QVERIFY(session->validOutputWatchEvent(QStringLiteral("variable-changed"),QStringLiteral(R"(variable:^watch\..+$;value:)")));
+    QVERIFY(session->validOutputWatchEvent(QStringLiteral("variable-changed"),QStringLiteral(R"(^watch\.source\ninput;value$)")));
+    QVERIFY(!session->validOutputWatchEvent(QStringLiteral("variable-changed"),QStringLiteral(R"(variable:;value:^input-value$)")));
+    QVERIFY(!session->validOutputWatchEvent(QStringLiteral("variable-changed"),QStringLiteral(R"(variable:^watch\.source$;value:()")));
+    QVERIFY(!session->validOutputWatchEvent(QStringLiteral("command-failed"),QStringLiteral("exit:0")));
+    QVERIFY(!session->validOutputWatchEvent(QStringLiteral("command-finished"),QStringLiteral("exit:256")));
+    QVERIFY(!session->validOutputWatchEvent(QStringLiteral("command-finished"),QStringLiteral("exit:bad")));
+    QVERIFY(session->addConfiguredEventOutputRule(QStringLiteral("Command success"),QStringLiteral("command-finished"),
+        QStringLiteral("success"),false,QStringLiteral("set-variable"),QStringLiteral("success-{0}"),QStringLiteral("event.command.success"),false));
+    QVERIFY(session->addConfiguredEventOutputRule(QStringLiteral("Command known failure"),QStringLiteral("command-finished"),
+        QStringLiteral("failure"),false,QStringLiteral("set-variable"),QStringLiteral("failure-{0}"),QStringLiteral("event.command.failure"),false));
+    QVERIFY(session->addConfiguredEventOutputRule(QStringLiteral("Command exact status"),QStringLiteral("command-finished"),
+        QStringLiteral("exit:3"),false,QStringLiteral("set-variable"),QStringLiteral("exact-{0}"),QStringLiteral("event.command.exact"),false));
+    QVERIFY(session->addConfiguredEventOutputRule(QStringLiteral("Command unknown status"),QStringLiteral("command-finished"),
+        QStringLiteral("unknown"),false,QStringLiteral("set-variable"),QStringLiteral("unknown-{0}"),QStringLiteral("event.command.unknown"),false));
+    session->feed(QByteArray("\x1b]133;A\a\x1b]133;C\a\x1b]133;D;0\a"));
+    QCOMPARE(session->outputWatchUserVariables().value(QStringLiteral("event.command")).toString(),QStringLiteral("status-0"));
+    QCOMPARE(session->outputWatchUserVariables().value(QStringLiteral("event.command.success")).toString(),QStringLiteral("success-0"));
+    QVERIFY(session->addConfiguredEventOutputRule(QStringLiteral("Command failed"),QStringLiteral("command-failed"),
+        QStringLiteral("^3$"),false,QStringLiteral("set-variable"),QStringLiteral("status-{0}"),QStringLiteral("event.failure"),false));
+    session->feed(QByteArray("\x1b]133;A\a\x1b]133;C\a\x1b]133;D;3\a"));
+    QCOMPARE(session->outputWatchUserVariables().value(QStringLiteral("event.failure")).toString(),QStringLiteral("status-3"));
+    QCOMPARE(session->outputWatchUserVariables().value(QStringLiteral("event.command.failure")).toString(),QStringLiteral("failure-3"));
+    QCOMPARE(session->outputWatchUserVariables().value(QStringLiteral("event.command.exact")).toString(),QStringLiteral("exact-3"));
+    QVERIFY(!session->outputWatchUserVariables().contains(QStringLiteral("event.command.unknown")));
+    session->feed(QByteArray("\x1b]133;A\a\x1b]133;C\a\x1b]133;D\a"));
+    QCOMPARE(session->outputWatchUserVariables().value(QStringLiteral("event.command.unknown")).toString(),QStringLiteral("unknown-unknown"));
+    for (const auto &entry : session->outputRules())
+        session->removeOutputRule(entry.toMap().value(QStringLiteral("id")).toString());
+    session->stopCommandTracking();
+    QVERIFY(session->startCommandTracking(false,true));
+    QVERIFY(session->addConfiguredEventOutputRule(QStringLiteral("Long cargo command"),QStringLiteral("long-running-command"),
+        QStringLiteral("1;^cargo build$"),false,QStringLiteral("set-variable"),QStringLiteral("{0}"),
+        QStringLiteral("event.long"),false));
+    QVERIFY(session->addConfiguredEventOutputRule(QStringLiteral("Long cargo duration"),QStringLiteral("long-running-command"),
+        QStringLiteral("1;^cargo build$"),false,QStringLiteral("set-variable"),QStringLiteral("{1}"),
+        QStringLiteral("event.long.duration"),false));
+    QVERIFY(session->addConfiguredEventOutputRule(QStringLiteral("Different long command"),QStringLiteral("long-running-command"),
+        QStringLiteral("1;^cargo test$"),false,QStringLiteral("set-variable"),QStringLiteral("wrong"),
+        QStringLiteral("event.long.wrong"),false));
+    session->feed(QByteArray("\x1b]133;A\a\x1b]633;E;cargo\\x20build\a\x1b]133;C\a"));
+    QTRY_COMPARE_WITH_TIMEOUT(session->outputWatchUserVariables().value(QStringLiteral("event.long")).toString(),
+        QStringLiteral("cargo build"),3000);
+    QVERIFY(session->outputWatchUserVariables().value(QStringLiteral("event.long.duration")).toInt() >= 1);
+    QVERIFY(!session->outputWatchUserVariables().contains(QStringLiteral("event.long.wrong")));
+    for(const auto &entry:session->outputRules())session->removeOutputRule(entry.toMap().value(QStringLiteral("id")).toString());
+    QVERIFY(session->addConfiguredEventOutputRule(QStringLiteral("Progress appeared"),QStringLiteral("progress-changed"),
+        QStringLiteral("^appeared$"),false,QStringLiteral("set-variable"),QStringLiteral("seen"),
+        QStringLiteral("event.progress.appeared"),false));
+    QVERIFY(session->addConfiguredEventOutputRule(QStringLiteral("Progress disappeared"),QStringLiteral("progress-changed"),
+        QStringLiteral("^disappeared$"),false,QStringLiteral("set-variable"),QStringLiteral("seen"),
+        QStringLiteral("event.progress.disappeared"),false));
+    session->feed(QByteArray("\x1b]9;4;1;25\x1b\\"));
+    QCOMPARE(session->outputWatchUserVariables().value(QStringLiteral("event.progress.appeared")).toString(),QStringLiteral("seen"));
+    QVERIFY(!session->outputWatchUserVariables().contains(QStringLiteral("event.progress.disappeared")));
+    session->feed(QByteArray("\x1b]9;4;1;75\x1b\\")); // a percentage change is not an appear/disappear event
+    QCOMPARE(session->outputWatchUserVariables().value(QStringLiteral("event.progress.appeared")).toString(),QStringLiteral("seen"));
+    session->feed(QByteArray("\x1b]9;4;0;0\x1b\\"));
+    QCOMPARE(session->outputWatchUserVariables().value(QStringLiteral("event.progress.disappeared")).toString(),QStringLiteral("seen"));
+    for(const auto &entry:session->outputRules())session->removeOutputRule(entry.toMap().value(QStringLiteral("id")).toString());
+    QVERIFY(session->addConfiguredEventOutputRule(QStringLiteral("Rearm command watch"),QStringLiteral("command-finished"),{},true,
+        QStringLiteral("notify"),{}, {},false));
+    const auto commandWatchId=session->outputRules().first().toMap().value(QStringLiteral("id")).toString();
+    QVERIFY(!commandWatchId.isEmpty());
+    session->stopCommandTracking();
+    auto stoppedRules=session->outputRules();
+    QCOMPARE(stoppedRules.first().toMap().value(QStringLiteral("armed")).toBool(),false);
+    QVERIFY(session->armOutputRule(commandWatchId,true));
+    QVERIFY(session->commandTracking());
+    QVERIFY(session->removeOutputRule(commandWatchId));
+    session->stopCommandTracking();
+    QVERIFY(session->addConfiguredEventOutputRule(QStringLiteral("Variable changed"),QStringLiteral("variable-changed"),
+        QStringLiteral(R"(^watch\.source\n(.+)$)"),false,QStringLiteral("set-variable"),QStringLiteral("seen-{1}"),
+        QStringLiteral("event.variable"),false));
+    QVERIFY(session->addConfiguredEventOutputRule(QStringLiteral("Variable name and value filter"),QStringLiteral("variable-changed"),
+        QStringLiteral(R"(variable:^watch\.source$;value:^input-value$)"),false,QStringLiteral("set-variable"),
+        QStringLiteral("changed-{0}-at-{1}"),QStringLiteral("event.variable.structured"),false));
+    QVERIFY(session->addConfiguredEventOutputRule(QStringLiteral("Variable value mismatch"),QStringLiteral("variable-changed"),
+        QStringLiteral(R"(variable:^watch\.source$;value:^different$)"),false,QStringLiteral("set-variable"),QStringLiteral("wrong"),
+        QStringLiteral("event.variable.wrong-value"),false));
+    QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Set other variable"),QStringLiteral("OTHER_VALUE"),false,
+        QStringLiteral("set-variable"),QStringLiteral("input-value"),QStringLiteral("watch.other"),false));
+    QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Set source variable"),QStringLiteral("SOURCE_VALUE"),false,
+        QStringLiteral("set-variable"),QStringLiteral("input-value"),QStringLiteral("watch.source"),false));
+    session->feed(QByteArray("OTHER_VALUE\r\n"));
+    QVERIFY(!session->outputWatchUserVariables().contains(QStringLiteral("event.variable.structured")));
+    session->feed(QByteArray("SOURCE_VALUE\r\n"));
+    QCOMPARE(session->outputWatchUserVariables().value(QStringLiteral("event.variable")).toString(),QStringLiteral("seen-input-value"));
+    QCOMPARE(session->outputWatchUserVariables().value(QStringLiteral("event.variable.structured")).toString(),
+        QStringLiteral("changed-input-value-at-watch.source"));
+    QVERIFY(!session->outputWatchUserVariables().contains(QStringLiteral("event.variable.wrong-value")));
+    QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Prepared before private"),QStringLiteral("SECRET"),false,
+        QStringLiteral("review-send-text"),QStringLiteral("inspect {0}"),{},false));
+    QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Highlight before private"),QStringLiteral("SECRET"),false,
+        QStringLiteral("highlight-text"),QStringLiteral("#ffd166"),{},false));
+    const auto highlightsBeforeSecret = session->outputWatchHighlightCount();
+    session->feed(QByteArray("SECRET\r\n"));
+    QCOMPARE(session->outputWatchDrafts().size(),1);
+    QCOMPARE(session->outputWatchHighlightCount(),highlightsBeforeSecret + 1);
+    QVERIFY(session->outputWatchLinkCount() > 0);
+    QVERIFY(session->removeOutputWatchRecipe(QStringLiteral("Directory recipe"),eventRecipe->toMap().value(QStringLiteral("revision")).toString()));
+    session->setPrivatePane(true);
+    QCOMPARE(tab->tabColor(),QStringLiteral("#114488"));
+    QVERIFY(session->outputWatchStatus().isEmpty());
+    QVERIFY(session->outputWatchUserVariables().isEmpty());
+    QVERIFY(session->outputWatchCaptures().isEmpty());
+    QVERIFY(session->outputWatchDrafts().isEmpty());
+    QCOMPARE(session->outputWatchHighlightCount(),0);
+    QCOMPARE(session->outputWatchLinkCount(),0);
+    QCOMPARE(tabColorResetSpy.count(),1);
+    session->setPrivatePane(false);
+    for(const auto &entry:session->outputRules())session->removeOutputRule(entry.toMap().value(QStringLiteral("id")).toString());
+    QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Lower priority variable"),QStringLiteral("HALT"),false,
+        QStringLiteral("set-variable"),QStringLiteral("blocked"),QStringLiteral("watch.blocked"),false));
+    QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Stop here"),QStringLiteral("HALT"),false,
+        QStringLiteral("set-title"),QStringLiteral("Stopped"),{},true));
+    const auto stopRules=session->outputRules();
+    QVERIFY(session->moveOutputRule(stopRules.last().toMap().value(QStringLiteral("id")).toString(),-1));
+    QCOMPARE(session->outputRules().first().toMap().value(QStringLiteral("name")).toString(),QStringLiteral("Stop here"));
+    session->feed("HALT\r\n");
+    QCOMPARE(session->title(),QStringLiteral("Stopped"));
+    session->clearOutputWatchTitle();
+    QVERIFY(session->outputWatchTitle().isEmpty());
+    QVERIFY(!session->outputWatchUserVariables().contains(QStringLiteral("watch.blocked")));
+    QCOMPARE(session->outputRules().last().toMap().value(QStringLiteral("alerts")).toInt(),0);
+    session->clearOutputWatchStatus();
     QVERIFY(session->removeOutputWatchRecipe(regexRecipeName,regexRevision));
     const QVariantList steps{
         QVariantMap{{QStringLiteral("label"),QStringLiteral("Check")},{QStringLiteral("kind"),QStringLiteral("draft")},{QStringLiteral("text"),QStringLiteral("printf %s {{value}}")}},
@@ -1149,14 +3656,29 @@ void TabModelTest::marksAndExitWatch()
     QVERIFY(session->marks().isEmpty());
     session->setExitWatch(3);
     QCOMPARE(session->exitWatch(), 3);
+    QVERIFY(session->addConfiguredEventOutputRule(QStringLiteral("Session end"),QStringLiteral("session-ended"),{},false,
+        QStringLiteral("notify"),{}, {},false));
+    QVERIFY(!session->addConfiguredEventOutputRule(QStringLiteral("Session end attention"),QStringLiteral("session-ended"),{},false,
+        QStringLiteral("request-attention"),{}, {},false));
+    QSignalSpy endAlerts(&model, &TabModel::outputWatchAlertRequested);
+    QVERIFY(session->addConfiguredEventOutputRule(QStringLiteral("Session end alert"),QStringLiteral("session-ended"),{},false,
+        QStringLiteral("show-alert"),QStringLiteral("Session ended cleanly"),{},false));
     QSignalSpy notice(session, &Session::notificationRequested);
     QVERIFY(session->sendInput(QStringLiteral("exit 7\n")));
     QTRY_VERIFY(session->isFinished());
     QCOMPARE(session->exitCode(), 7);
+    QCOMPARE(endAlerts.size(), 1);
+    QCOMPARE(endAlerts.first().at(0).value<TerminalSession *>(), nullptr);
+    QCOMPARE(endAlerts.first().at(1).toString(), QStringLiteral("Session end alert"));
+    QCOMPARE(endAlerts.first().at(2).toString(), QStringLiteral("Session ended cleanly"));
     QCOMPARE(session->exitWatch(), 0);
     QVERIFY(session->holdOpen());
     QVERIFY(session->attention());
-    QCOMPARE(notice.size(), 1);
+    QCOMPARE(notice.size(), 2);
+    const auto endedRules=session->outputRules();
+    QVERIFY(std::none_of(endedRules.cbegin(),endedRules.cend(),[](const QVariant &row){
+        return row.toMap().value(QStringLiteral("armed")).toBool();
+    }));
     QCOMPARE(model.currentSession(), session);
 }
 
@@ -2286,6 +4808,22 @@ void TabModelTest::projectIntegrationPolicy()
     QVERIFY(WorkflowStore::remoteProjectCommand(QStringLiteral("test-host"),QStringLiteral("relative")).isEmpty());
     QVERIFY(WorkflowStore::remoteProjectCommand(QStringLiteral("test-host"),QStringLiteral("/a/../b")).isEmpty());
     QVERIFY(WorkflowStore::remoteProjectCommand(QStringLiteral("test-host"),QStringLiteral("/a\ncommand")).isEmpty());
+    const auto workgroup = WorkflowStore::workgroupSshCommand(QStringLiteral("user@test-host"), 2222,
+        QStringLiteral("/srv/project & 'quoted'"), QStringLiteral("make check"));
+    QVERIFY(workgroup.contains(QStringLiteral("-tt")));
+    QVERIFY(workgroup.contains(QStringLiteral("-p")));
+    QVERIFY(workgroup.contains(QStringLiteral("2222")));
+    QVERIFY(workgroup.contains(QStringLiteral("StrictHostKeyChecking=ask")));
+    QVERIFY(workgroup.contains(QStringLiteral("ForwardAgent=no")));
+    QVERIFY(workgroup.contains(QStringLiteral("ClearAllForwardings=yes")));
+    QCOMPARE(workgroup.at(workgroup.size() - 2), QStringLiteral("user@test-host"));
+    QVERIFY(workgroup.last().contains(QStringLiteral("'\\''")));
+    QVERIFY(WorkflowStore::workgroupSshCommand(QStringLiteral("-oProxyCommand=bad"), 22,
+        QStringLiteral("/srv/project"), {}).isEmpty());
+    QVERIFY(WorkflowStore::workgroupSshCommand(QStringLiteral("test-host"), 22,
+        QStringLiteral("relative"), {}).isEmpty());
+    QVERIFY(WorkflowStore::workgroupSshCommand(QStringLiteral("test-host"), 22,
+        QStringLiteral("/srv/project"), QString(8193, QLatin1Char('x'))).isEmpty());
     const auto remoteDir=QStringLiteral("/srv/project & 'quoted'");
     const auto distro=WorkflowStore::wslProjectCommand(QStringLiteral("Ubuntu-24.04"),remoteDir);
     QCOMPARE(distro,QStringList({QStringLiteral("wsl.exe"),QStringLiteral("--distribution"),QStringLiteral("Ubuntu-24.04"),
@@ -3272,6 +5810,17 @@ void TabModelTest::liveRemoteWorkflows()
         QVERIFY(model.connectSshWithReconnect(alias));
         QPointer<TerminalSession> shell{model.currentSession()};
         QTRY_VERIFY_WITH_TIMEOUT(shell && shell->state() == Session::State::Running, 5000);
+        QVERIFY(shell->addConfiguredRegexOutputRule(QStringLiteral("Report remote directory"),
+            QStringLiteral(R"(KWI_REMOTE_DIR:([^'\r\n]+))"), true, QStringLiteral("report-directory"),
+            QStringLiteral("{1}"), {}, false));
+        QVERIFY(shell->addConfiguredEventOutputRule(QStringLiteral("Observe remote directory"),
+            QStringLiteral("directory-changed"), {}, false, QStringLiteral("set-variable"),
+            QStringLiteral("{0}"), QStringLiteral("test.remote.directory"), false));
+        QVERIFY(shell->send(QByteArray("printf 'KWI_REMOTE_DIR:/tmp/kwiNG remote dir\\n'\n")));
+        QTRY_VERIFY_WITH_TIMEOUT(shell && QUrl(shell->remoteWorkingDirectoryUrl()).path() == QStringLiteral("/tmp/kwiNG remote dir"), 5000);
+        QVERIFY(shell->commandHistoryDirectory().isEmpty());
+        QCOMPARE(shell->outputWatchUserVariables().value(QStringLiteral("test.remote.directory")).toString(),
+            QStringLiteral("/tmp/kwiNG remote dir"));
         QVERIFY(shell->send(QByteArray("printf 'BEFORE_%s\\n' RETRY; sleep 11; exit 255\n")));
         QTRY_VERIFY_WITH_TIMEOUT(shell && shell->reconnectPending(), 20000);
         QVERIFY(shell->canRetryReconnect());
@@ -3530,7 +6079,8 @@ void TabModelTest::commandTimelineSemantics()
     const QList<QPair<QString, QString>> hooks{{QStringLiteral("bash"), QStringLiteral("bash.sh")},
         {QStringLiteral("zsh"), QStringLiteral("zsh.zsh")}, {QStringLiteral("fish"), QStringLiteral("fish.fish")},
         {QStringLiteral("powershell"), QStringLiteral("powershell.ps1")}, {QStringLiteral("nushell"), QStringLiteral("nushell.nu")},
-        {QStringLiteral("elvish"), QStringLiteral("elvish.elv")}};
+        {QStringLiteral("elvish"), QStringLiteral("elvish.elv")}, {QStringLiteral("tcsh"), QStringLiteral("tcsh.tcsh")},
+        {QStringLiteral("xonsh"), QStringLiteral("xonsh.xsh")}};
     for (const auto &[shell, filename] : hooks) {
         const auto root=QFINDTESTDATA("../integrations/shell/bash.sh");
         QVERIFY(!root.isEmpty());QFile source(QFileInfo(root).dir().filePath(filename));
@@ -3539,6 +6089,83 @@ void TabModelTest::commandTimelineSemantics()
         QCOMPARE(CommandTimeline::setupHook(shell),script);
         QVERIFY(WorkflowStore::validText(script));
     }
+    CommandTimeline semantic;
+    semantic.start(true, false);
+    bool semanticFailure = false;
+    bool promptDetected = false;
+    QVERIFY(!semantic.feed(QByteArray("\x1b]133;P;k=s;aid=outer\a"), QSize(80, 24), semanticFailure, &promptDetected));
+    QVERIFY(!promptDetected);
+    QVERIFY(!semantic.feed(QByteArray("\x1b]133;C;aid=outer\a"), QSize(80, 24), semanticFailure));
+    QVERIFY(semantic.entries().isEmpty()); // Secondary prompts never open a command result.
+    QVERIFY(!semantic.feed(QByteArray("\x1b]133;P;k=r;aid=outer\a"), QSize(80, 24), semanticFailure));
+    QVERIFY(!semantic.feed(QByteArray("\x1b]133;P;k=c;aid=outer\a"), QSize(80, 24), semanticFailure));
+    QVERIFY(!semantic.feed(QByteArray("\x1b]133;P;k=i;aid=outer\a"), QSize(80, 24), semanticFailure, &promptDetected));
+    QVERIFY(promptDetected);
+    QVERIFY(!semantic.feed(QByteArray("\x1b]133;C;aid=inner\a"), QSize(80, 24), semanticFailure));
+    QVERIFY(semantic.entries().isEmpty()); // A different nested shell cannot consume this prompt.
+    QVERIFY(semantic.feed(QByteArray("\x1b]133;C;aid=outer\aouter output\x1b]133;P;k=s;aid=outer\a"
+        "\x1b]133;P;k=c;aid=outer\a\x1b]133;P;k=r;aid=outer\a\x1b]133;P;k=i;aid=inner\a"),
+        QSize(80, 24), semanticFailure, &promptDetected));
+    QVERIFY(!promptDetected); // A nested initial prompt cannot close the outer command.
+    QCOMPARE(semantic.entries().size(), 1);
+    QVERIFY(semantic.entries().first().toMap().value(QStringLiteral("running")).toBool());
+    QVERIFY(!semantic.feed(QByteArray("\x1b]133;D;3;aid=inner\a"), QSize(80, 24), semanticFailure));
+    QVERIFY(semantic.entries().first().toMap().value(QStringLiteral("running")).toBool());
+    QVERIFY(semantic.feed(QByteArray("\x1b]133;D;3;aid=outer\a"), QSize(80, 24), semanticFailure));
+    auto semanticResult = semantic.entries().first().toMap();
+    QCOMPARE(semanticResult.value(QStringLiteral("status")).toInt(), 3);
+    QCOMPARE(semanticResult.value(QStringLiteral("promptKind")).toString(), QStringLiteral("i"));
+    QCOMPARE(semanticResult.value(QStringLiteral("promptKinds")).toStringList(),
+        QStringList({QStringLiteral("i"), QStringLiteral("s"), QStringLiteral("c"), QStringLiteral("r")}));
+    QCOMPARE(semanticResult.value(QStringLiteral("shellId")).toString(), QStringLiteral("outer"));
+    const auto semanticPreview = semantic.preview(semanticResult.value(QStringLiteral("id")).toString());
+    QVERIFY(semanticPreview.value(QStringLiteral("text")).toString().contains(QStringLiteral("outer output")));
+    QVERIFY(!semanticPreview.value(QStringLiteral("text")).toString().contains(QStringLiteral("133;P")));
+    semantic.stop();
+
+    semanticFailure = false;
+    CommandTimeline reportedPrompt;
+    reportedPrompt.start(false, false);
+    QVERIFY(reportedPrompt.reportPromptBoundary());
+    QVERIFY(!reportedPrompt.hasNativePromptMarkers());
+    QVERIFY(reportedPrompt.feed(QByteArray("\x1b]133;B\a\x1b]133;C\areported command\x1b]133;D;0\a"),
+        QSize(80, 24), semanticFailure));
+    QCOMPARE(reportedPrompt.entries().size(), 1);
+    QCOMPARE(reportedPrompt.entries().first().toMap().value(QStringLiteral("command")).toString(), QStringLiteral(""));
+    reportedPrompt.stop();
+
+    CommandTimeline nativePrompt;
+    nativePrompt.start(false, false);
+    QVERIFY(!nativePrompt.feed(QByteArray("\x1b]133;A\a"), QSize(80, 24), semanticFailure));
+    QVERIFY(nativePrompt.hasNativePromptMarkers());
+    QVERIFY(!nativePrompt.reportPromptBoundary());
+    nativePrompt.stop();
+    nativePrompt.start(false, false);
+    QVERIFY(nativePrompt.hasNativePromptMarkers());
+    QVERIFY(!nativePrompt.reportPromptBoundary());
+    nativePrompt.stop();
+
+    CommandTimeline stoppedTimeline;
+    stoppedTimeline.start(false, false);
+    stoppedTimeline.stop();
+    QVERIFY(!stoppedTimeline.feed(QByteArray("\x1b]133;A\a"), QSize(80, 24), semanticFailure));
+    QVERIFY(stoppedTimeline.hasNativePromptMarkers());
+
+    CommandTimeline stoppedTimelineWithProperties;
+    stoppedTimelineWithProperties.start(false, false);
+    stoppedTimelineWithProperties.stop();
+    QVERIFY(!stoppedTimelineWithProperties.feed(QByteArray("\x1b]133;A;aid=runner\a"), QSize(80, 24), semanticFailure));
+    QVERIFY(stoppedTimelineWithProperties.hasNativePromptMarkers());
+
+    semantic.start(false, false);
+    QVERIFY(!semantic.feed(QByteArray("\x1b]133;N;aid=outer\a"), QSize(80, 24), semanticFailure, &promptDetected));
+    QVERIFY(promptDetected); // N is the alternate initial-prompt marker.
+    QVERIFY(semantic.feed(QByteArray("\x1b]133;C;aid=outer\a\x1b]133;D;0;aid=outer\a"), QSize(80, 24), semanticFailure));
+    QCOMPARE(semantic.entries().first().toMap().value(QStringLiteral("promptKind")).toString(), QStringLiteral("i"));
+    QVERIFY(!semantic.feed(QByteArray("\x1b]133;P;k=x;aid=outer\a"), QSize(80, 24), semanticFailure, &promptDetected));
+    QVERIFY(!promptDetected);
+    semantic.stop();
+
     CommandTimeline timeline;
     bool failed = false;
     QVERIFY(!timeline.feed(QByteArray("\x1b]133;A\a\x1b]133;C\a"), QSize(80, 24), failed));
@@ -3592,6 +6219,21 @@ void TabModelTest::commandTimelineSemantics()
     result = timeline.entries().first().toMap();
     QVERIFY(!result.value(QStringLiteral("commandCaptured")).toBool());
 
+    timeline.stop();
+    timeline.start(false, false);
+    timeline.reportRemoteDirectoryUrl(QStringLiteral("https://example.test/not-a-file-url"));
+    timeline.reportRemoteDirectoryUrl(QStringLiteral("file://kwi-live-fixture/srv/kwiNG%20remote%20dir"));
+    QVERIFY(timeline.feed(QByteArray("\x1b]133;A\a\x1b]133;C\a"), QSize(80, 24), failed,
+        nullptr, nullptr, false, false, QString{}, QStringLiteral("fixture-user"), QStringLiteral("fixture-host"), QString{}, true));
+    result = timeline.entries().first().toMap();
+    QCOMPARE(result.value(QStringLiteral("remoteDirectory")).toString(),
+        QStringLiteral("file://kwi-live-fixture/srv/kwiNG%20remote%20dir"));
+    timeline.clearRemoteDirectoryUrl();
+    QVERIFY(timeline.feed(QByteArray("\x1b]133;A\a\x1b]133;C\a"), QSize(80, 24), failed,
+        nullptr, nullptr, false, false, QString{}, QStringLiteral("fixture-user"), QStringLiteral("fixture-host"), QString{}, true));
+    QVERIFY(timeline.entries().first().toMap().value(QStringLiteral("remoteDirectory")).toString().isEmpty());
+    timeline.stop();
+
     TerminalSettings settings;
     settings.setDefaultPreset(m_shellPreset);
     TerminalPresets presets{&settings};
@@ -3609,6 +6251,18 @@ void TabModelTest::commandTimelineSemantics()
     QVERIFY(session->commandResults().isEmpty());
     session->feed(QByteArray("\x1b]133;A\a\x1b]133;C\atest\x1b]133;D;0\a"));
     QCOMPARE(session->commandResults().size(), 1);
+    session->stopCommandTracking();
+    settings.setPersistCommandHistory(true);
+    QVERIFY(settings.saveChanges());
+    QVERIFY(session->startCommandTracking(false, true));
+    session->feed(QByteArray("\x1b]133;A\a\x1b]633;E;echo\\x20hello\a\x1b]133;C\a\x1b]133;D;0\a"));
+    QCOMPARE(settings.commandHistory(), QStringList{QStringLiteral("echo hello")});
+    const auto savedContext = settings.commandHistoryEntries().first().toMap();
+    QCOMPARE(savedContext.value(QStringLiteral("directory")).toString(), session->workingDirectory());
+    QVERIFY(savedContext.value(QStringLiteral("sshUser")).toString().isEmpty());
+    QVERIFY(savedContext.value(QStringLiteral("sshHost")).toString().isEmpty());
+    session->feed(QByteArray("\x1b]3008;start=priv;type=elevate\a\x1b]133;A\a\x1b]633;E;sudo\\x20id\a\x1b]133;C\a\x1b]133;D;0\a"));
+    QCOMPARE(settings.commandHistory(), QStringList{QStringLiteral("echo hello")});
     session->setPrivatePane(true);
     QVERIFY(!session->commandTracking());
     QVERIFY(session->commandResults().isEmpty());

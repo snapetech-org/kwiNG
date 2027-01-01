@@ -4,6 +4,7 @@
 #include "CommandTimeline.h"
 #include "Elevation.h"
 #include <QTest>
+#include <QUrl>
 
 using namespace Kwi;
 
@@ -43,6 +44,168 @@ private Q_SLOTS:
                       "\x1b]3008;end=ssh\a", {}, failed);
         QCOMPARE(timeline.context().privilegeEntries, std::uint64_t{1});
         QVERIFY(!timeline.context().sensitive());
+    }
+
+    void directoryContextFollowsOsc7StreamOrder()
+    {
+        CommandTimeline timeline;
+        timeline.start(false, true);
+        bool failed = false;
+        const QByteArray stream("\x1b]133;A\a\x1b]633;E;cd\\x20/opt/new\a\x1b]133;C\a"
+                                "\x1b]7;file://build.example/opt/new\a\x1b]133;D;0\a"
+                                "\x1b]133;A\a\x1b]633;E;pwd\a\x1b]133;C\a\x1b]133;D;0\a");
+        timeline.feed(stream, QSize(80, 24), failed, nullptr, nullptr, true, true, {},
+            QStringLiteral("ops"), QStringLiteral("build.example"),
+            QStringLiteral("file://build.example/opt/old"), true);
+        QVERIFY(!failed);
+        const auto entries = timeline.entries();
+        QCOMPARE(entries.size(), 2);
+        QCOMPARE(entries.at(0).toMap().value(QStringLiteral("remoteDirectory")).toString(),
+            QStringLiteral("file://build.example/opt/new"));
+        QCOMPARE(entries.at(1).toMap().value(QStringLiteral("remoteDirectory")).toString(),
+            QStringLiteral("file://build.example/opt/old"));
+
+        timeline.clear();
+        timeline.feed("\x1b]133;A\a\x1b]133;C\a\x1b]7;https://build.example/elsewhere\a\x1b]133;D;0\a",
+            QSize(80, 24), failed, nullptr, nullptr, true, true, {}, QStringLiteral("ops"),
+            QStringLiteral("build.example"), {}, true);
+        QCOMPARE(timeline.entries().first().toMap().value(QStringLiteral("remoteDirectory")).toString(), QString{});
+    }
+
+    void osc99DirectoryReportsFollowCommandBoundaries()
+    {
+        CommandTimeline timeline;
+        timeline.start(false, true);
+        bool failed = false;
+#if defined(Q_OS_WIN)
+        const QByteArray firstDirectory("C:\\work\\first build");
+        const QByteArray secondDirectory("D:\\work\\next build");
+        const QString fallbackDirectory = QStringLiteral("C:/srv/fallback");
+#else
+        const QByteArray firstDirectory("/srv/first build");
+        const QByteArray secondDirectory("/srv/next build");
+        const QString fallbackDirectory = QStringLiteral("/srv/fallback");
+#endif
+        const QByteArray stream = QByteArray("\x1b]9;9;\"") + firstDirectory + "\"\a"
+            + "\x1b]133;A\a\x1b]633;E;make\a\x1b]133;C\a\x1b]133;D;0\a"
+            + QByteArray("\x1b]9;9;") + secondDirectory + "\x1b\\"
+            + "\x1b]133;A\a\x1b]633;E;pwd\a\x1b]133;C\a\x1b]133;D;0\a";
+        timeline.feed(stream, QSize(80, 24), failed, nullptr, nullptr, true, true,
+            fallbackDirectory);
+        QVERIFY(!failed);
+        const auto entries = timeline.entries();
+        QCOMPARE(entries.size(), 2);
+        QCOMPARE(entries.at(0).toMap().value(QStringLiteral("directory")).toString(),
+            QString::fromUtf8(secondDirectory));
+        QCOMPARE(entries.at(1).toMap().value(QStringLiteral("directory")).toString(),
+            QString::fromUtf8(firstDirectory));
+
+        timeline.clear();
+        timeline.feed("\x1b]9;9;relative\a\x1b]133;A\a\x1b]133;C\a\x1b]133;D;0\a",
+            QSize(80, 24), failed, nullptr, nullptr, true, true, fallbackDirectory);
+        QCOMPARE(timeline.entries().first().toMap().value(QStringLiteral("directory")).toString(),
+            fallbackDirectory);
+    }
+
+    void osc99RemoteDirectoryReportsBecomeInertRemoteUrls()
+    {
+        CommandTimeline timeline;
+        timeline.start(false, true);
+        bool failed = false;
+        timeline.feed("\x1b]9;9;\"/srv/repo tree\"\a"
+                      "\x1b]133;A\a\x1b]633;E;pwd\a\x1b]133;C\a\x1b]133;D;0\a",
+            QSize(80, 24), failed, nullptr, nullptr, true, true, {}, QStringLiteral("ops"),
+            QStringLiteral("build.example"), {}, true);
+        QVERIFY(!failed);
+        auto entries = timeline.entries();
+        QCOMPARE(entries.size(), 1);
+        QCOMPARE(entries.first().toMap().value(QStringLiteral("directory")).toString(), QString{});
+        const QUrl posixUrl(entries.first().toMap().value(QStringLiteral("remoteDirectory")).toString(), QUrl::StrictMode);
+        QCOMPARE(posixUrl.scheme(), QStringLiteral("file"));
+        QCOMPARE(posixUrl.host(), QStringLiteral("build.example"));
+        QCOMPARE(posixUrl.path(), QStringLiteral("/srv/repo tree"));
+
+        timeline.clear();
+        timeline.feed("\x1b]9;9;C:\\work\\next build\a"
+                      "\x1b]133;A\a\x1b]633;E;git\\x20status\a\x1b]133;C\a\x1b]133;D;0\a",
+            QSize(80, 24), failed, nullptr, nullptr, true, true, {}, QStringLiteral("svc"),
+            QStringLiteral("nested.example"), {}, true);
+        entries = timeline.entries();
+        const QUrl windowsUrl(entries.first().toMap().value(QStringLiteral("remoteDirectory")).toString(), QUrl::StrictMode);
+        QCOMPARE(windowsUrl.host(), QStringLiteral("nested.example"));
+        QCOMPARE(windowsUrl.path(), QStringLiteral("/C:/work/next build"));
+        QCOMPARE(entries.first().toMap().value(QStringLiteral("sshUser")).toString(), QStringLiteral("svc"));
+
+        timeline.clear();
+        timeline.feed("\x1b]9;9;../../outside\a"
+                      "\x1b]133;A\a\x1b]633;E;pwd\a\x1b]133;C\a\x1b]133;D;0\a",
+            QSize(80, 24), failed, nullptr, nullptr, true, true, {}, QStringLiteral("svc"),
+            QStringLiteral("nested.example"), {}, true);
+        QCOMPARE(timeline.entries().first().toMap().value(QStringLiteral("remoteDirectory")).toString(), QString{});
+
+        timeline.clear();
+        timeline.feed("\x1b]133;A\a\x1b]633;E;pwd\a\x1b]133;C\a\x1b]133;D;0\a",
+            QSize(80, 24), failed, nullptr, nullptr, true, true, {}, QStringLiteral("svc"),
+            QStringLiteral("nested.example"), QStringLiteral("file://localhost/local/work"), true);
+        QCOMPARE(timeline.entries().first().toMap().value(QStringLiteral("remoteDirectory")).toString(), QString{});
+
+        timeline.clear();
+        timeline.feed("\x1b]9;9;/srv/remote\a\x1b]133;A\a\x1b]633;E;pwd\a\x1b]133;C\a\x1b]133;D;0\a",
+            QSize(80, 24), failed, nullptr, nullptr, true, true, {}, QStringLiteral("svc"), {}, {}, true);
+        QCOMPARE(timeline.entries().first().toMap().value(QStringLiteral("remoteDirectory")).toString(), QString{});
+    }
+
+    void nestedReportedSshIdentityIsCapturedAtEachCommandBoundary()
+    {
+        CommandTimeline timeline;
+        timeline.start(false, true);
+        bool failed = false;
+        timeline.feed("\x1b]133;A\a\x1b]633;E;ssh\\x20build\a\x1b]133;C\a\x1b]133;D;0\a",
+            QSize(80, 24), failed, nullptr, nullptr, true, true, {}, QStringLiteral("alice"),
+            QStringLiteral("gateway.example"), {}, true);
+        timeline.feed("\x1b]133;A\a\x1b]633;E;make\\x20test\a\x1b]133;C\a\x1b]133;D;0\a",
+            QSize(80, 24), failed, nullptr, nullptr, true, true, {}, QStringLiteral("builder"),
+            QStringLiteral("build.example"), QStringLiteral("file://build.example/work"), true);
+        const auto entries = timeline.entries();
+        QCOMPARE(entries.size(), 2);
+        QCOMPARE(entries.at(0).toMap().value(QStringLiteral("sshUser")).toString(), QStringLiteral("builder"));
+        QCOMPARE(entries.at(0).toMap().value(QStringLiteral("sshHost")).toString(), QStringLiteral("build.example"));
+        QCOMPARE(entries.at(1).toMap().value(QStringLiteral("sshUser")).toString(), QStringLiteral("alice"));
+        QCOMPARE(entries.at(1).toMap().value(QStringLiteral("sshHost")).toString(), QStringLiteral("gateway.example"));
+    }
+
+    void captureSettingsCanChangePerCommandBoundary()
+    {
+        CommandTimeline timeline;
+        timeline.start(false, false);
+        bool failed = false;
+        timeline.setCaptureOutput(true);
+        timeline.setCaptureCommandText(true);
+        timeline.feed("\x1b]133;A\a\x1b]633;E;secret-command\a\x1b]133;C\a", QSize(80, 24), failed);
+        timeline.feed("unfinished sensitive output", QSize(80, 24), failed);
+        timeline.setCaptureOutput(false);
+        timeline.setCaptureCommandText(false);
+        timeline.feed("\x1b]133;D;0\a", QSize(80, 24), failed);
+        auto entries = timeline.entries();
+        QCOMPARE(entries.size(), 1);
+        QVERIFY(!entries.first().toMap().value(QStringLiteral("captured")).toBool());
+        QVERIFY(!entries.first().toMap().value(QStringLiteral("commandCaptured")).toBool());
+        QCOMPARE(entries.first().toMap().value(QStringLiteral("command")).toString(), QString{});
+        QCOMPARE(entries.first().toMap().value(QStringLiteral("bytes")).toInt(), 0);
+
+        timeline.setCaptureOutput(true);
+        timeline.setCaptureCommandText(true);
+        timeline.feed("\x1b]133;A\a\x1b]633;E;echo\\x20safe\a\x1b]133;C\a", QSize(80, 24), failed);
+        timeline.feed("safe output", QSize(80, 24), failed);
+        timeline.feed("\x1b]133;D;0\a", QSize(80, 24), failed);
+        entries = timeline.entries();
+        QCOMPARE(entries.size(), 2);
+        QVERIFY(entries.first().toMap().value(QStringLiteral("captured")).toBool());
+        QVERIFY(entries.first().toMap().value(QStringLiteral("commandCaptured")).toBool());
+        QCOMPARE(entries.first().toMap().value(QStringLiteral("command")).toString(), QStringLiteral("echo safe"));
+        const auto preview = timeline.preview(entries.first().toMap().value(QStringLiteral("id")).toString());
+        QVERIFY(preview.value(QStringLiteral("ok")).toBool());
+        QCOMPARE(preview.value(QStringLiteral("text")).toString(), QStringLiteral("safe output"));
     }
 
     void limits()

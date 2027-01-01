@@ -9,6 +9,7 @@
 #include <QRegularExpression>
 #include <QPointF>
 
+#include <algorithm>
 #include <cmath>
 #include <limits>
 #include <utility>
@@ -48,7 +49,21 @@ bool anySession(const PaneNode *node, bool (TerminalSession::*predicate)() const
         return false;
     }
 
-    return node->session() ? (node->session()->*predicate)() : anySession(node->first(), predicate) || anySession(node->second(), predicate);
+    if (!node->session()) return anySession(node->first(), predicate) || anySession(node->second(), predicate);
+    return std::ranges::any_of(node->allSessions(), [predicate](const TerminalSession *session) {
+        return (session->*predicate)();
+    });
+}
+
+void clearOutputWatchColorState(PaneNode *node)
+{
+    if (!node) return;
+    if (node->session()) {
+        for (auto *session : node->allSessions()) session->clearOutputWatchTabColor();
+        return;
+    }
+    clearOutputWatchColorState(node->first());
+    clearOutputWatchColorState(node->second());
 }
 
 bool validEdge(Qt::Edge edge)
@@ -99,6 +114,7 @@ TerminalTab::TerminalTab(TerminalSession *session, QObject *parent)
         m_root->setParent(this);
         m_currentSession = session;
         connectSession(session);
+        connectPane(m_root);
     }
 }
 
@@ -148,6 +164,20 @@ void TerminalTab::setCurrentSession(TerminalSession *session)
 {
     if (session == m_currentSession || (session && !paneForSession(session)) || (!session && m_root)) {
         return;
+    }
+
+    if (session) {
+        auto *pane = paneForSession(session);
+        if (pane && pane->session() != session) {
+            pane->setActivePeer(session);
+            if (m_currentSession != session) {
+                m_currentSession = session;
+                setMaximized(false);
+                Q_EMIT currentSessionChanged();
+                Q_EMIT titleChanged();
+            }
+            return;
+        }
     }
 
     m_currentSession = session;
@@ -227,9 +257,54 @@ bool TerminalTab::validTabIcon(const QString &icon)
 
 void TerminalTab::setTabColor(const QString &color)
 {
-    if (!validTabColor(color) || m_tabColor == color) return;
+    if (!validTabColor(color)) return;
+    m_outputWatchTabColors.clear();
+    m_outputWatchTabColorOrder.clear();
+    m_outputWatchBaseColor.clear();
+    m_outputWatchBaseColorCaptured = false;
+    clearOutputWatchColorState(m_root);
+    if (m_tabColor == color) return;
     m_tabColor = color;
     Q_EMIT appearanceChanged();
+}
+
+void TerminalTab::applyOutputWatchTabColor(TerminalSession *session, const QString &color)
+{
+    if (!session || !validTabColor(color)) return;
+    if (color.isEmpty()) {
+        clearOutputWatchTabColor(session);
+        return;
+    }
+    if (!m_outputWatchBaseColorCaptured) {
+        m_outputWatchBaseColor = m_tabColor;
+        m_outputWatchBaseColorCaptured = true;
+    }
+    m_outputWatchTabColors.insert(session, color);
+    m_outputWatchTabColorOrder.removeAll(session);
+    m_outputWatchTabColorOrder.append(session);
+    if (m_tabColor != color) {
+        m_tabColor = color;
+        Q_EMIT appearanceChanged();
+    }
+}
+
+void TerminalTab::clearOutputWatchTabColor(TerminalSession *session)
+{
+    if (!session || !m_outputWatchTabColors.contains(session)) return;
+    const auto applied = m_outputWatchTabColors.take(session);
+    m_outputWatchTabColorOrder.removeAll(session);
+    if (m_tabColor == applied) {
+        const auto restored = m_outputWatchTabColorOrder.isEmpty()
+            ? m_outputWatchBaseColor : m_outputWatchTabColors.value(m_outputWatchTabColorOrder.last());
+        if (m_tabColor != restored) {
+            m_tabColor = restored;
+            Q_EMIT appearanceChanged();
+        }
+    }
+    if (m_outputWatchTabColorOrder.isEmpty()) {
+        m_outputWatchBaseColor.clear();
+        m_outputWatchBaseColorCaptured = false;
+    }
 }
 
 void TerminalTab::setCustomIcon(const QString &icon)
@@ -263,7 +338,7 @@ bool TerminalTab::bellPending() const
 
 bool TerminalTab::privilegeBoundary() const
 {
-    for (const auto *session : sessions()) if (session && session->privilegeBoundary()) return true;
+    for (const auto *session : allSessions()) if (session && session->privilegeBoundary()) return true;
     return false;
 }
 
@@ -288,6 +363,11 @@ bool TerminalTab::hasUnreadOutput() const
 QList<TerminalSession *> TerminalTab::sessions() const
 {
     return m_root ? m_root->sessions() : QList<TerminalSession *>{};
+}
+
+QList<TerminalSession *> TerminalTab::allSessions() const
+{
+    return m_root ? m_root->allSessions() : QList<TerminalSession *>{};
 }
 
 TerminalSession *TerminalTab::sessionAt(int index) const
@@ -389,6 +469,20 @@ bool TerminalTab::restoreSplit(PaneNode *sibling, TerminalSession *session, Qt::
 
 PaneNode *TerminalTab::takePane(TerminalSession *session)
 {
+    if (auto *requestedPane = paneForSession(session); requestedPane && requestedPane->session() != session)
+        requestedPane->setActivePeer(session);
+    if (auto *requestedPane = paneForSession(session); requestedPane && requestedPane->peerCount() > 1) {
+        if (!requestedPane->removePeer(session)) return nullptr;
+        disconnect(session, nullptr, this, nullptr);
+        clearOutputWatchTabColor(session);
+        auto *detached = new PaneNode(session);
+        if (m_currentSession == session) setCurrentSession(requestedPane->session());
+        Q_EMIT rootChanged();
+        Q_EMIT attentionChanged();
+        Q_EMIT unreadOutputChanged();
+        Q_EMIT paneStatusChanged();
+        return detached;
+    }
     const int row{indexOf(session)};
     auto *pane = leafAt(m_root, row);
 
@@ -399,7 +493,8 @@ PaneNode *TerminalTab::takePane(TerminalSession *session)
     beginRemoveRows({}, row, row);
     detachNode(pane);
     endRemoveRows();
-    disconnect(session, nullptr, this, nullptr);
+    for (auto *entry : pane->allSessions()) disconnect(entry, nullptr, this, nullptr);
+    disconnectPane(pane);
 
     if (m_currentSession == session) {
         setCurrentSession(sessionAt(qMin(row, paneCount() - 1)));
@@ -416,7 +511,7 @@ PaneNode *TerminalTab::takeRoot()
         return nullptr;
     }
 
-    const auto entries = sessions();
+    const auto entries = allSessions();
     beginRemoveRows({}, 0, paneCount() - 1);
     auto *subtree = std::exchange(m_root, nullptr);
     subtree->setParent(nullptr);
@@ -425,6 +520,7 @@ PaneNode *TerminalTab::takeRoot()
     for (const auto *session : entries) {
         disconnect(session, nullptr, this, nullptr);
     }
+    disconnectPane(subtree);
 
     setCurrentSession(nullptr);
     notifyContentsChanged();
@@ -448,6 +544,7 @@ bool TerminalTab::insertPane(PaneNode *subtree, TerminalSession *target, Qt::Edg
 void TerminalTab::insertSubtree(PaneNode *subtree, PaneNode *target, Qt::Edge edge)
 {
     const auto entries = subtree->sessions();
+    const auto allEntries = subtree->allSessions();
     // The surviving sibling of a restored pane can itself be a split.
     const auto adjacent = target ? target->sessions() : QList<TerminalSession *>{};
     const int row = target ? indexOf(adjacent.first()) + (before(edge) ? 0 : int(adjacent.size())) : 0;
@@ -462,9 +559,10 @@ void TerminalTab::insertSubtree(PaneNode *subtree, PaneNode *target, Qt::Edge ed
 
     endInsertRows();
 
-    for (auto *session : entries) {
+    for (auto *session : allEntries) {
         connectSession(session);
     }
+    connectPane(subtree);
 
     setCurrentSession(entries.first());
     notifyContentsChanged();
@@ -499,6 +597,32 @@ bool TerminalTab::movePane(TerminalSession *session, TerminalSession *target, Qt
 
     Q_EMIT rootChanged();
 
+    return true;
+}
+
+bool TerminalTab::addPeer(TerminalSession *target, TerminalSession *peer)
+{
+    auto *pane = paneForSession(target);
+    if (!pane || !pane->addPeer(peer)) return false;
+    connectSession(peer);
+    Q_EMIT rootChanged();
+    Q_EMIT attentionChanged();
+    Q_EMIT unreadOutputChanged();
+    Q_EMIT paneStatusChanged();
+    return true;
+}
+
+bool TerminalTab::removePeer(TerminalSession *peer)
+{
+    auto *pane = paneForSession(peer);
+    if (!pane || !pane->removePeer(peer)) return false;
+    disconnect(peer, nullptr, this, nullptr);
+    clearOutputWatchTabColor(peer);
+    if (m_currentSession == peer) setCurrentSession(pane->session());
+    Q_EMIT rootChanged();
+    Q_EMIT attentionChanged();
+    Q_EMIT unreadOutputChanged();
+    Q_EMIT paneStatusChanged();
     return true;
 }
 
@@ -552,6 +676,26 @@ void TerminalTab::cyclePane(bool backwards)
     }
 }
 
+bool TerminalTab::activatePeer(int index)
+{
+    auto *pane = paneForSession(m_currentSession);
+    if (!pane || index < 0 || index >= pane->peerCount()) return false;
+
+    setCurrentSession(pane->allSessions().at(index));
+    return true;
+}
+
+bool TerminalTab::cyclePeer(bool backwards)
+{
+    auto *pane = paneForSession(m_currentSession);
+    if (!pane || pane->peerCount() < 2) return false;
+
+    const int count = pane->peerCount();
+    const int current = pane->peerIndex(m_currentSession);
+    const int next = (current + (backwards ? count - 1 : 1)) % count;
+    return activatePeer(next);
+}
+
 void TerminalTab::resizePane(Qt::Edge edge, qreal amount)
 {
     if (!validEdge(edge) || !std::isfinite(amount) || amount <= 0) {
@@ -581,6 +725,15 @@ void TerminalTab::equalize()
 
 void TerminalTab::connectSession(TerminalSession *session)
 {
+    connect(session, &TerminalSession::outputWatchTabColorRequested, this, [this, session](const QString &color) {
+        applyOutputWatchTabColor(session, color);
+    });
+    connect(session, &TerminalSession::outputWatchTabColorResetRequested, this, [this, session] {
+        clearOutputWatchTabColor(session);
+    });
+    connect(session, &QObject::destroyed, this, [this, session] {
+        clearOutputWatchTabColor(session);
+    });
     connect(session, &TerminalSession::titleChanged, this, [this, session] {
         if (session == m_currentSession && m_customTitle.isEmpty()) {
             Q_EMIT titleChanged();
@@ -592,6 +745,41 @@ void TerminalTab::connectSession(TerminalSession *session)
     connect(session, &TerminalSession::privatePaneChanged, this, &TerminalTab::paneStatusChanged);
     connect(session, &TerminalSession::readOnlyChanged, this, &TerminalTab::paneStatusChanged);
     connect(session, &TerminalSession::unreadOutputChanged, this, &TerminalTab::unreadOutputChanged);
+}
+
+void TerminalTab::connectPane(PaneNode *pane)
+{
+    if (!pane) return;
+    if (pane->session()) {
+        if (m_connectedPanes.contains(pane)) return;
+        m_connectedPanes.insert(pane);
+        connect(pane, &QObject::destroyed, this, [this, pane] { m_connectedPanes.remove(pane); });
+        connect(pane, &PaneNode::sessionChanged, this, [this, pane] {
+            if (m_currentSession && paneForSession(m_currentSession) == pane && m_currentSession != pane->session()) {
+                m_currentSession = pane->session();
+                setMaximized(false);
+                Q_EMIT currentSessionChanged();
+                Q_EMIT titleChanged();
+            }
+            const int row = indexOf(pane->session());
+            if (row >= 0) Q_EMIT dataChanged(index(row, 0), index(row, 0), {SessionRole});
+        });
+        return;
+    }
+    connectPane(pane->first());
+    connectPane(pane->second());
+}
+
+void TerminalTab::disconnectPane(PaneNode *pane)
+{
+    if (!pane) return;
+    if (pane->session()) {
+        disconnect(pane, nullptr, this, nullptr);
+        m_connectedPanes.remove(pane);
+        return;
+    }
+    disconnectPane(pane->first());
+    disconnectPane(pane->second());
 }
 
 void TerminalTab::replaceNode(const PaneNode *node, PaneNode *replacement, PaneNode *parent)

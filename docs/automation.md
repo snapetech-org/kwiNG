@@ -142,6 +142,47 @@ Native clients can request `subscribeSessions` over the version 2 socket
 protocol; the server sends an initial revisioned snapshot followed by change
 events until the client disconnects.
 
+## Workgroup Clippings
+
+`WorkgroupClippingAction(operation, sessionId, type, title, detail, clippingId) → a{sv}`
+adds, deletes or archives Clippings in the active Workgroup for one public pane.
+The action returns `schemaVersion`, `ok`, `code` and `sessionId`; add also
+returns the new `clippingId`. Calls against a stale, private, non-Workgroup or
+finished pane are rejected. Add and archive also reject read-only sessions.
+Delete applies to the live list only.
+
+```sh
+kwing --add-workgroup-clipping --clipping-type "Code Review Comment" \
+  --clipping-title "Finding" --clipping-detail "Review details"
+kwing --delete-workgroup-clipping "$CLIPPING_ID"
+kwing --archive-workgroup-clippings
+```
+
+The CLI uses the current pane's `KWI_SESSION_ID` by default. Pass
+`--target <session-id>` to select another public pane. The type defaults to
+`Note`. Linux routes through D-Bus; Windows and macOS use the per-user native
+activation socket. All routes return the same JSON result. The GUI archives and
+clears the live list, then lets Workgroup sessions browse snapshots with Back
+and Forward. Archived entries can be copied or sent to main but cannot be
+edited. History is in-memory and bounded to 20 snapshots and 256 KiB of
+type/title/body text per active Workgroup. The live list holds up to 100 clips;
+type, title and body are capped at 128 bytes, 256 bytes and 8 KiB respectively.
+Private-source entries are purged, and making the main pane private clears the
+shared history.
+
+Code Review commands can use the session-bound variants:
+
+```sh
+kwing --workgroup-review-add-clipping --clipping-type "Code Review Comment" \
+  --clipping-title "Finding" --clipping-detail "path:line and impact"
+kwing --workgroup-review-delete-clipping "$CLIPPING_ID"
+```
+
+These variants always use the caller's `KWI_SESSION_ID` and reject
+`--target`. The generated local Claude Code settings file grants only these
+review-pane add/delete commands. Workgroup command templates can pass its path
+through `\(codeReviewSettingsFile)`; kwiNG quotes the path for the shell.
+
 The session bus is for applications in the same desktop session. The returned
 fields describe pane positions, selection, and IDs.
 Programs that run inside a pane can use the terminal's existing OSC support for

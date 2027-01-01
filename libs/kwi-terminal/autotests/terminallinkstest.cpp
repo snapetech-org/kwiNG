@@ -21,6 +21,7 @@
 #include <QSignalSpy>
 #include <QSizeF>
 #include <QString>
+#include <QStringList>
 #include <QStringLiteral>
 #include <QTemporaryDir>
 #include <QTest>
@@ -41,6 +42,10 @@ public:
 private Q_SLOTS:
     void fileLinks_data();
     void fileLinks();
+    void explicitHyperlinkHints();
+    void quickSelectNumericTargets();
+    void quickSelectCompilerLocationHints();
+    void quickSelectNamedRegexTargets();
 };
 
 // File links resolve to the expected paths.
@@ -130,6 +135,137 @@ void TerminalLinksTest::fileLinks()
     if (!expected.isEmpty()) {
         QCOMPARE(activated.first().first().toUrl(), expected);
     }
+}
+
+// Quick Select keeps the displayed label and the destination of an OSC 8 link.
+void TerminalLinksTest::explicitHyperlinkHints()
+{
+    Session session;
+    QQuickWindow window;
+    TerminalView view{window.contentItem()};
+    window.resize(1280, 400);
+    view.setSize(QSizeF(window.size()));
+    view.setSession(&session);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    QVERIFY(QQuickTest::qWaitForPolish(&view));
+
+    const QUrl destination{QStringLiteral("https://example.org/build/42")};
+    session.feed("\x1b]8;;https://example.org/build/42\x07" "docs\x1b]8;;\x07");
+    QVERIFY(QQuickTest::qWaitForPolish(&view));
+
+    const auto hints = view.quickSelectHints(false, QStringLiteral("docs"));
+    QCOMPARE(hints.size(), 1);
+    const auto hint = hints.first().toMap();
+    QCOMPARE(hint.value(QStringLiteral("kind")).toString(), QStringLiteral("url"));
+    QCOMPARE(hint.value(QStringLiteral("text")).toString(), QStringLiteral("docs"));
+    QCOMPARE(hint.value(QStringLiteral("url")).toUrl(), destination);
+    QVERIFY(view.selectTextHint(hint));
+    QCOMPARE(view.selectedText(), QStringLiteral("docs"));
+}
+
+// Numeric hints keep standalone values distinct from IPv4 addresses and hashes.
+void TerminalLinksTest::quickSelectNumericTargets()
+{
+    Session session;
+    QQuickWindow window;
+    TerminalView view{window.contentItem()};
+    window.resize(1280, 400);
+    view.setSize(QSizeF(window.size()));
+    view.setSession(&session);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    QVERIFY(QQuickTest::qWaitForPolish(&view));
+
+    session.feed("port=22 ratio=-1.25 scale=2e3 address=192.0.2.10 hash=deadbeef version=v1.2.3 offset=-7");
+    QVERIFY(QQuickTest::qWaitForPolish(&view));
+
+    const auto hints = view.quickSelectHints();
+    QStringList numbers;
+    bool sawAddress{false};
+    bool sawHash{false};
+    for (const auto &entry : hints) {
+        const auto hint = entry.toMap();
+        const QString kind = hint.value(QStringLiteral("kind")).toString();
+        const QString text = hint.value(QStringLiteral("text")).toString();
+        if (kind == QLatin1String("number")) {
+            numbers.append(text);
+        } else if (kind == QLatin1String("ip") && text == QLatin1String("192.0.2.10")) {
+            sawAddress = true;
+        } else if (kind == QLatin1String("hash") && text == QLatin1String("deadbeef")) {
+            sawHash = true;
+        }
+    }
+
+    QCOMPARE(numbers, (QStringList{QStringLiteral("22"), QStringLiteral("-1.25"), QStringLiteral("2e3"), QStringLiteral("-7")}));
+    QVERIFY(sawAddress);
+    QVERIFY(sawHash);
+}
+
+// Quick Select recognizes compiler and managed-runtime file locations as editor targets.
+void TerminalLinksTest::quickSelectCompilerLocationHints()
+{
+    Session session;
+    QQuickWindow window;
+    TerminalView view{window.contentItem()};
+    window.resize(1280, 400);
+    view.setSize(QSizeF(window.size()));
+    view.setSession(&session);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    QVERIFY(QQuickTest::qWaitForPolish(&view));
+
+    session.feed("C:/Build Output/source file.cpp(23,7): error C2143\n"
+                 "src/Feature Module/test file.cpp(5): error\n"
+                 "   at Demo.Run() in /tmp/My Project/Program.cs :line 41");
+    QVERIFY(QQuickTest::qWaitForPolish(&view));
+
+    QStringList locations;
+    for (const auto &entry : view.quickSelectHints()) {
+        const auto hint = entry.toMap();
+        if (hint.value(QStringLiteral("kind")).toString() == QLatin1String("path-line")) {
+            locations.append(hint.value(QStringLiteral("text")).toString());
+        }
+    }
+
+    QCOMPARE(locations, (QStringList{QStringLiteral("C:/Build Output/source file.cpp(23,7)"),
+                                    QStringLiteral("src/Feature Module/test file.cpp(5)"),
+                                    QStringLiteral("/tmp/My Project/Program.cs :line 41")}));
+}
+
+// A named custom target capture selects only its group; uncaptured patterns keep the full match.
+void TerminalLinksTest::quickSelectNamedRegexTargets()
+{
+    Session session;
+    QQuickWindow window;
+    TerminalView view{window.contentItem()};
+    window.resize(1280, 400);
+    view.setSize(QSizeF(window.size()));
+    view.setSession(&session);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    QVERIFY(QQuickTest::qWaitForPolish(&view));
+
+    session.feed("record=BUG-READY empty= fallback-name");
+    QVERIFY(QQuickTest::qWaitForPolish(&view));
+
+    const QString patterns{QStringLiteral("record=(?<target>[A-Z]+-[A-Z]+)\nempty=(?<target>)\nfallback-[a-z]+")};
+    const auto hints = view.quickSelectHints(false, patterns);
+    QStringList targets;
+    QVariantMap selectedTarget;
+    for (const auto &entry : hints) {
+        const auto hint = entry.toMap();
+        if (hint.value(QStringLiteral("kind")).toString() == QLatin1String("custom")) {
+            targets.append(hint.value(QStringLiteral("text")).toString());
+            if (hint.value(QStringLiteral("text")).toString() == QLatin1String("BUG-READY")) {
+                selectedTarget = hint;
+            }
+        }
+    }
+
+    QCOMPARE(targets, (QStringList{QStringLiteral("BUG-READY"), QStringLiteral("fallback-name")}));
+    QVERIFY(view.selectTextHint(selectedTarget));
+    QCOMPARE(view.selectedText(), QStringLiteral("BUG-READY"));
 }
 
 int main(int argc, char **argv)

@@ -15,6 +15,7 @@
 #include <QMimeData>
 #include <QSysInfo>
 #include <QUrl>
+#include <algorithm>
 #include <cmath>
 #include <utility>
 
@@ -74,6 +75,7 @@ Session::Session(QObject *parent)
         // Read-only mode still allows terminal protocol replies.
         connect(m_terminal.get(), &GhosttyQt::Terminal::writeRequested, &m_process, &PtyProcess::write);
         connect(m_terminal.get(), &GhosttyQt::Terminal::titleChanged, this, [this](const QString &value) {
+            if (!applicationTitleChangesEnabled()) return;
             QString title{value.left(256)};
 
             for (QChar &character : title) {
@@ -94,7 +96,11 @@ Session::Session(QObject *parent)
             }
         });
 
-        connect(m_terminal.get(), &GhosttyQt::Terminal::workingDirectoryChanged, this, &Session::refreshSessionMetadata);
+        connect(m_terminal.get(), &GhosttyQt::Terminal::workingDirectoryChanged, this, [this] {
+            m_reportedWorkingDirectory.clear();
+            m_directoryObservedBeforeReport.clear();
+            refreshSessionMetadata();
+        });
         connect(m_terminal.get(), &GhosttyQt::Terminal::bell, this, &Session::bell);
         connect(m_terminal.get(), &GhosttyQt::Terminal::programMarkRequested, this, &Session::programMarkRequested);
         connect(m_terminal.get(), &GhosttyQt::Terminal::programStatusReported, this, &Session::updateProgramStatus);
@@ -262,6 +268,8 @@ bool Session::start(const TerminalLaunch &launch, int masterFd)
     m_environmentChanges = std::move(changes);
 
     m_terminal->clearProcessMetadata();
+    m_reportedWorkingDirectory.clear();
+    m_directoryObservedBeforeReport.clear();
     m_started = false;
     const bool exitCodeChanged{std::exchange(m_exitCode, 0) != 0};
     const QString name{launch.program.isEmpty() ? i18nd("kwi-terminal", "Terminal") : QFileInfo(launch.program).fileName()};
@@ -384,6 +392,7 @@ void Session::finish(int code, QProcess::ExitStatus status)
 
     const bool crashed{status == QProcess::CrashExit && !m_closeRequested};
     const State result{crashed || (!m_started && !m_error.isEmpty()) ? State::Failed : State::Exited};
+    discardInputBuffer();
     m_exitCode = code;
     m_progress = {};
 
@@ -465,7 +474,16 @@ void Session::refreshProcessInfo(std::function<void()> completed)
 void Session::refreshSessionMetadata()
 {
     if (!isFinished() && !m_closeRequested && (m_started || !isActive())) {
-        const QString directory{observedDirectory()};
+        const QString observed{observedDirectory()};
+        QString directory{observed};
+        if (!m_reportedWorkingDirectory.isEmpty()) {
+            if (observed == m_reportedWorkingDirectory || observed != m_directoryObservedBeforeReport) {
+                m_reportedWorkingDirectory.clear();
+                m_directoryObservedBeforeReport.clear();
+            } else {
+                directory = m_reportedWorkingDirectory;
+            }
+        }
 
         if (directory != m_currentDirectory) {
             m_currentDirectory = directory;
@@ -506,6 +524,20 @@ QString Session::launchedProgramName() const
 QString Session::workingDirectory() const
 {
     return m_currentDirectory;
+}
+
+bool Session::reportLocalWorkingDirectory(const QString &path)
+{
+    if (m_state != State::Running || m_closeRequested || !QDir::isAbsolutePath(path)) return false;
+    const QFileInfo info{path};
+    if (!info.isDir()) return false;
+    const QString directory{QDir::cleanPath(info.absoluteFilePath())};
+    m_directoryObservedBeforeReport = observedDirectory();
+    m_reportedWorkingDirectory = directory;
+    if (directory == m_currentDirectory) return true;
+    m_currentDirectory = directory;
+    Q_EMIT workingDirectoryChanged(directory);
+    return true;
 }
 
 QString Session::localUserName() const
@@ -601,7 +633,7 @@ void Session::setSilenceSeconds(int seconds)
 
 bool Session::sendInput(const QString &text)
 {
-    return send(text.toUtf8());
+    return sendInteractiveInput(text.toUtf8());
 }
 
 bool Session::pasteApprovedText(const QString &text)
@@ -619,7 +651,7 @@ bool Session::pasteApprovedText(const QString &text)
         return (code < 0x20 && code != '\t' && code != '\r') || (code >= 0x7f && code <= 0x9f);
     });
 
-    const bool accepted{send(m_terminal->encodePaste(clean.toUtf8()))};
+    const bool accepted{sendInteractiveInput(m_terminal->encodePaste(clean.toUtf8(), bracketedPasteEnabled()))};
 
     if (accepted) {
         m_terminal->scrollBottom();
@@ -676,12 +708,42 @@ QString Session::pasteContext() const
 {
     // Read the helper again at confirmation, even before the next process poll.
     return foregroundHelper() + (alternateScreen() ? QStringLiteral("/alt") : QStringLiteral("/normal"))
-        + (m_terminal && m_terminal->isModeEnabled(GhosttyQt::Mode::BracketedPaste) ? QStringLiteral("/bracketed") : QStringLiteral("/plain"));
+        + (bracketedPasteEnabled() ? QStringLiteral("/bracketed") : QStringLiteral("/plain"));
 }
 
 bool Session::safeForPasteHistory() const
 {
-    return m_terminal && m_process.safeForPasteHistory(m_terminal->isModeEnabled(GhosttyQt::Mode::BracketedPaste));
+    return m_terminal && m_process.safeForPasteHistory(bracketedPasteEnabled());
+}
+
+bool Session::bracketedPasteEnabled() const
+{
+    return m_terminal && m_terminal->isModeEnabled(GhosttyQt::Mode::BracketedPaste);
+}
+
+bool Session::alternateScrollEnabled() const
+{
+    return m_terminal && m_terminal->isModeEnabled(GhosttyQt::Mode::AlternateScroll);
+}
+
+bool Session::applicationTitleChangesEnabled() const
+{
+    return true;
+}
+
+bool Session::mouseReportingEnabled() const
+{
+    return m_terminal && m_terminal->mouseTracking();
+}
+
+bool Session::mouseClickReportingEnabled() const
+{
+    return mouseReportingEnabled();
+}
+
+bool Session::mouseWheelReportingEnabled() const
+{
+    return mouseReportingEnabled();
 }
 
 QString Session::foregroundCommandName() const
@@ -724,6 +786,51 @@ bool Session::send(const QByteArray &bytes)
     return !m_readOnly && m_process.write(bytes);
 }
 
+bool Session::sendInteractiveInput(const QByteArray &bytes)
+{
+    if (m_readOnly || !m_process.isRunning() || m_closeRequested) return false;
+    if (!m_inputBuffering) return send(bytes);
+    if (bytes.isEmpty()) return true;
+    if (bytes.size() > MaxInputBufferBytes - m_bufferedInput.size()) {
+        if (!m_inputBufferOverflowed) {
+            m_inputBufferOverflowed = true;
+            Q_EMIT inputBufferChanged();
+        }
+        return false;
+    }
+    m_bufferedInput.append(bytes);
+    Q_EMIT inputBufferChanged();
+    return true;
+}
+
+bool Session::setInputBuffering(bool enabled)
+{
+    if (enabled) {
+        if (m_state != State::Running || m_readOnly || m_closeRequested) return false;
+        if (m_inputBuffering) return true;
+        m_bufferedInput.reserve(MaxInputBufferBytes);
+        m_inputBuffering = true;
+        m_inputBufferOverflowed = false;
+        Q_EMIT inputBufferChanged();
+        return true;
+    }
+    if (!m_inputBuffering) return true;
+    if (m_state != State::Running || m_closeRequested) return false;
+    if (!m_bufferedInput.isEmpty() && !send(m_bufferedInput)) return false;
+    discardInputBuffer();
+    return true;
+}
+
+void Session::discardInputBuffer()
+{
+    const bool changed = m_inputBuffering || !m_bufferedInput.isEmpty() || m_inputBufferOverflowed;
+    m_inputBuffering = false;
+    if (!m_bufferedInput.isEmpty()) m_bufferedInput.fill('\0');
+    m_bufferedInput.clear();
+    m_inputBufferOverflowed = false;
+    if (changed) Q_EMIT inputBufferChanged();
+}
+
 void Session::feed(const QByteArray &bytes)
 {
     const bool wasAlternateScreen{alternateScreen()};
@@ -731,9 +838,11 @@ void Session::feed(const QByteArray &bytes)
         Q_EMIT outputChunkReceived(bytes);
     }
 
-    if (m_terminal && !m_terminal->feed(bytes)) {
+    if (!m_terminalOutputSuppressed && m_terminal && !m_terminal->feed(bytes)) {
         reportError(i18nd("kwi-terminal", "The terminal could not process output."));
     }
+
+    if (!bytes.isEmpty()) Q_EMIT outputChunkProcessed(bytes);
 
     updateProgress();
 
@@ -762,6 +871,11 @@ void Session::feed(const QByteArray &bytes)
 
         Q_EMIT outputReceived();
     }
+}
+
+void Session::setTerminalOutputSuppressed(bool suppressed)
+{
+    m_terminalOutputSuppressed = suppressed;
 }
 
 bool Session::monitorActivity() const
@@ -810,6 +924,174 @@ void Session::setMonitorSilence(bool enabled)
 bool Session::snapshot(GhosttyQt::Frame &frame)
 {
     return m_terminal && m_terminal->snapshot(frame);
+}
+
+void Session::addOutputWatchHighlight(const QString &text, const QColor &background, bool wholeLine)
+{
+    if (text.isEmpty() || text.size() > 512 || !background.isValid()) return;
+    const auto existing = std::find_if(m_outputWatchHighlights.begin(), m_outputWatchHighlights.end(),
+        [&](const OutputWatchHighlight &highlight) {
+            return !highlight.styleChange && highlight.text == text && highlight.wholeLine == wholeLine
+                && highlight.background == background;
+        });
+    if (existing != m_outputWatchHighlights.end()) m_outputWatchHighlights.erase(existing);
+    m_outputWatchHighlights.append({.text = text, .background = background, .overrideForeground = true,
+        .overrideBackground = true, .wholeLine = wholeLine});
+    while (m_outputWatchHighlights.size() > 16) m_outputWatchHighlights.removeFirst();
+    Q_EMIT m_events.frameChanged();
+    Q_EMIT outputWatchHighlightsChanged();
+}
+
+void Session::addOutputWatchStyle(const QString &text, const QColor &foreground, const QColor &background,
+    quint16 styleMask, quint16 styleFlags)
+{
+    if (text.isEmpty() || text.size() > 512 || (foreground.isValid() && foreground.alpha() != 255)
+        || (background.isValid() && background.alpha() != 255)
+        || (!foreground.isValid() && !background.isValid() && styleMask == 0)) return;
+    const auto existing = std::find_if(m_outputWatchHighlights.begin(), m_outputWatchHighlights.end(),
+        [&](const OutputWatchHighlight &highlight) { return highlight.styleChange && highlight.text == text; });
+    if (existing != m_outputWatchHighlights.end()) m_outputWatchHighlights.erase(existing);
+    m_outputWatchHighlights.append({.text = text, .foreground = foreground, .background = background,
+        .styleMask = styleMask, .styleFlags = styleFlags, .overrideForeground = foreground.isValid(),
+        .overrideBackground = background.isValid(), .wholeLine = false, .styleChange = true});
+    while (m_outputWatchHighlights.size() > 16) m_outputWatchHighlights.removeFirst();
+    Q_EMIT m_events.frameChanged();
+    Q_EMIT outputWatchHighlightsChanged();
+}
+
+void Session::clearOutputWatchHighlights()
+{
+    if (m_outputWatchHighlights.isEmpty()) return;
+    m_outputWatchHighlights.clear();
+    Q_EMIT m_events.frameChanged();
+    Q_EMIT outputWatchHighlightsChanged();
+}
+
+QVector<GhosttyQt::CellHighlight> Session::outputWatchHighlightRegions(const GhosttyQt::Frame &frame) const
+{
+    QVector<GhosttyQt::CellHighlight> result;
+    if (frame.rows.isEmpty() || frame.columns <= 0 || m_outputWatchHighlights.isEmpty()) return result;
+    result.reserve(m_outputWatchHighlights.size());
+    for (const auto &highlight : m_outputWatchHighlights) {
+        GhosttyQt::CellHighlight region;
+        region.foreground = highlight.foreground;
+        region.background = highlight.background;
+        if (!highlight.styleChange) {
+            region.foreground = highlight.background.lightnessF() > 0.5 ? QColor(Qt::black) : QColor(Qt::white);
+        }
+        region.styleMask = highlight.styleMask;
+        region.styleFlags = highlight.styleFlags;
+        region.overrideForeground = highlight.overrideForeground;
+        region.overrideBackground = highlight.overrideBackground;
+        QString logicalLine;
+        QVector<QRect> characterCells;
+        const auto finishLine = [&] {
+            if (logicalLine.isEmpty()) return;
+            qsizetype next = 0;
+            int occurrences = 0;
+            while (occurrences < 32) {
+                const auto start = logicalLine.indexOf(highlight.text, next, Qt::CaseSensitive);
+                if (start < 0) break;
+                ++occurrences;
+                if (highlight.wholeLine) {
+                    for (const auto &cell : characterCells) region.cells += cell;
+                } else {
+                    for (qsizetype offset = start; offset < start + highlight.text.size() && offset < characterCells.size(); ++offset) {
+                        region.cells += characterCells.at(offset);
+                    }
+                }
+                next = start + qMax<qsizetype>(1, highlight.text.size());
+            }
+            logicalLine.clear();
+            characterCells.clear();
+        };
+        for (qsizetype y = 0; y < frame.rows.size(); ++y) {
+            const auto &row = frame.rows.at(y);
+            for (qsizetype x = 0; x < row.size(); ++x) {
+                const auto &cell = row.at(x);
+                if (cell.width == 0) continue;
+                const auto text = cell.text.isEmpty() ? QStringLiteral(" ") : cell.text;
+                logicalLine += text;
+                for (qsizetype index = 0; index < text.size(); ++index)
+                    characterCells.append(QRect(int(x), int(y), qMax(1, int(cell.width)), 1));
+            }
+            if (y >= frame.rowWrapped.size() || !frame.rowWrapped.at(y)) finishLine();
+        }
+        finishLine();
+        if (!region.cells.isEmpty()) result.append(std::move(region));
+    }
+    return result;
+}
+
+bool Session::addOutputWatchLink(const QString &text, const QUrl &url)
+{
+    const auto scheme = url.scheme().toLower();
+    if (text.isEmpty() || text.size() > 512 || text.contains(QChar::Null) || text.contains(QLatin1Char('\n'))
+        || text.contains(QLatin1Char('\r')) || (scheme != QLatin1String("http") && scheme != QLatin1String("https"))
+        || !url.isValid() || url.host().isEmpty() || !url.userInfo().isEmpty()
+        || url.toString(QUrl::FullyEncoded).size() > 2048) {
+        return false;
+    }
+
+    const auto existing = std::find_if(m_outputWatchLinks.begin(), m_outputWatchLinks.end(),
+        [&](const OutputWatchLink &link) { return link.text == text && link.url == url; });
+    if (existing != m_outputWatchLinks.end()) m_outputWatchLinks.erase(existing);
+    m_outputWatchLinks.append({text, url});
+    while (m_outputWatchLinks.size() > 16) m_outputWatchLinks.removeFirst();
+    Q_EMIT m_events.frameChanged();
+    Q_EMIT outputWatchLinksChanged();
+    return true;
+}
+
+void Session::clearOutputWatchLinks()
+{
+    if (m_outputWatchLinks.isEmpty()) return;
+    m_outputWatchLinks.clear();
+    Q_EMIT m_events.frameChanged();
+    Q_EMIT outputWatchLinksChanged();
+}
+
+QVector<Session::OutputWatchLinkRegion> Session::outputWatchLinkRegions(const GhosttyQt::Frame &frame) const
+{
+    QVector<OutputWatchLinkRegion> result;
+    if (frame.rows.isEmpty() || frame.columns <= 0 || m_outputWatchLinks.isEmpty()) return result;
+    result.reserve(m_outputWatchLinks.size());
+    for (const auto &link : m_outputWatchLinks) {
+        OutputWatchLinkRegion region;
+        region.url = link.url;
+        QString logicalLine;
+        QVector<QRect> characterCells;
+        const auto finishLine = [&] {
+            if (logicalLine.isEmpty()) return;
+            qsizetype next = 0;
+            int occurrences = 0;
+            while (occurrences < 32) {
+                const auto start = logicalLine.indexOf(link.text, next, Qt::CaseSensitive);
+                if (start < 0) break;
+                ++occurrences;
+                for (qsizetype offset = start; offset < start + link.text.size() && offset < characterCells.size(); ++offset)
+                    region.cells += characterCells.at(offset);
+                next = start + qMax<qsizetype>(1, link.text.size());
+            }
+            logicalLine.clear();
+            characterCells.clear();
+        };
+        for (qsizetype y = 0; y < frame.rows.size(); ++y) {
+            const auto &row = frame.rows.at(y);
+            for (qsizetype x = 0; x < row.size(); ++x) {
+                const auto &cell = row.at(x);
+                if (cell.width == 0) continue;
+                const auto text = cell.text.isEmpty() ? QStringLiteral(" ") : cell.text;
+                logicalLine += text;
+                for (qsizetype index = 0; index < text.size(); ++index)
+                    characterCells.append(QRect(int(x), int(y), qMax(1, int(cell.width)), 1));
+            }
+            if (y >= frame.rowWrapped.size() || !frame.rowWrapped.at(y)) finishLine();
+        }
+        finishLine();
+        if (!region.cells.isEmpty()) result.append(std::move(region));
+    }
+    return result;
 }
 
 quint64 Session::createScrollbackMark()
@@ -877,6 +1159,7 @@ void Session::setReadOnly(bool readOnly)
     }
 
     m_readOnly = readOnly;
+    if (m_readOnly) discardInputBuffer();
 
     Q_EMIT readOnlyChanged();
 }

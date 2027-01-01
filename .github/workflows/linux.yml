@@ -184,7 +184,7 @@ jobs:
             qt6-base qt6-declarative kconfig kcoreaddons kcolorscheme kdbusaddons \
             kguiaddons ki18n kio kirigami kirigami-addons kirigami-app-components \
             kitemmodels knotifications kpty kwindowsystem libghostty-vt libx11 ncurses \
-            qqc2-desktop-style appstream desktop-file-utils openssh kio-extras curl openssl gnome-keyring libsecret wasmtime wabt tmux screen zellij zsh fish
+            qqc2-desktop-style appstream desktop-file-utils openssh kio-extras curl openssl gnome-keyring libsecret wasmtime wabt tmux screen zellij zsh fish tcsh xonsh nushell elvish
       - uses: actions/checkout@v4
         with:
           ref: ${{ inputs.pr_sha != '' && inputs.pr_sha || github.sha }}

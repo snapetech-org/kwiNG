@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
 
 #include "DesktopIntegration.h"
+#include "QuickSelectFileReference.h"
+#include "QuickSelectUrlTemplate.h"
 #include "OutputSaveJob.h"
 #include "TabModel.h"
 #include "TerminalSession.h"
@@ -66,6 +68,31 @@ namespace
 constexpr qsizetype maximumUrlLength{8192};
 constexpr qsizetype maximumNotificationLength{8192};
 constexpr qint64 notificationIntervalMs{2000};
+constexpr qsizetype maximumOutputWatchCaptureExportBytes{1024 * 1024};
+
+QByteArray outputWatchCaptureSnapshot(const TerminalSession *session)
+{
+    if (!session || session->privatePane()) return {};
+    const auto captures = session->outputWatchCaptures();
+    if (captures.isEmpty() || captures.size() > 32) return {};
+
+    QStringList lines{QStringLiteral("kwiNG output-watch captures")};
+    for (const auto &entry : captures) {
+        const auto capture = entry.toMap();
+        const auto ruleName = capture.value(QStringLiteral("ruleName")).toString().simplified().left(128);
+        const auto capturedAt = capture.value(QStringLiteral("capturedAt")).toString().simplified().left(64);
+        const auto text = capture.value(QStringLiteral("line")).toString().simplified().left(2048);
+        const auto annotation = capture.value(QStringLiteral("annotation")).toString().simplified().left(1024);
+        const auto matchedText = capture.value(QStringLiteral("match")).toString().simplified().left(512);
+        if (ruleName.isEmpty() || text.isEmpty()) continue;
+        const auto note = annotation.isEmpty() ? QString{} : QStringLiteral(" — ") + annotation
+            + (matchedText.isEmpty() ? QString{} : QStringLiteral(" [") + matchedText + QLatin1Char(']'));
+        lines.append(QStringLiteral("[%1] ").arg(capturedAt) + ruleName + QStringLiteral(": ") + text + note);
+    }
+    if (lines.size() < 2) return {};
+    const auto bytes = (lines.join(QLatin1Char('\n')) + QLatin1Char('\n')).toUtf8();
+    return bytes.size() <= maximumOutputWatchCaptureExportBytes ? bytes : QByteArray{};
+}
 
 struct QuickSelectEditor {
     QString id;
@@ -430,6 +457,58 @@ void DesktopIntegration::exportOutput(const QUrl &url, TerminalSession *session,
     job->start();
 }
 
+QVariantMap DesktopIntegration::reviewOutputWatchCaptures(TerminalSession *session)
+{
+    const auto reject = [this](const QString &error) {
+        setError(error);
+        return QVariantMap{{QStringLiteral("valid"), false}, {QStringLiteral("error"), error}};
+    };
+    if (!session || m_sessions->indexOf(session) < 0) {
+        return reject(i18n("This terminal is no longer available."));
+    }
+    if (session->privatePane()) {
+        return reject(i18n("Captured output export is unavailable in a private pane."));
+    }
+    const auto snapshot = outputWatchCaptureSnapshot(session);
+    if (snapshot.isEmpty()) {
+        return reject(i18n("There are no captured output-watch lines to export."));
+    }
+    clearError();
+    return {{QStringLiteral("valid"), true},
+            {QStringLiteral("preview"), QString::fromUtf8(snapshot)},
+            {QStringLiteral("revision"), QString::fromLatin1(QCryptographicHash::hash(snapshot, QCryptographicHash::Sha256).toHex())}};
+}
+
+void DesktopIntegration::exportOutputWatchCaptures(const QUrl &url, TerminalSession *session, const QString &revision)
+{
+    if (!session || m_sessions->indexOf(session) < 0) {
+        setError(i18n("This terminal is no longer available."));
+        return;
+    }
+    if (session->privatePane()) {
+        setError(i18n("Captured output export is unavailable in a private pane."));
+        return;
+    }
+    if (!url.isLocalFile() || (!url.host().isEmpty() && url.host() != QLatin1String("localhost")) || !QDir::isAbsolutePath(url.toLocalFile())) {
+        setError(i18n("Choose a local file to save captured output."));
+        return;
+    }
+    const auto snapshot = outputWatchCaptureSnapshot(session);
+    const auto currentRevision = QString::fromLatin1(QCryptographicHash::hash(snapshot, QCryptographicHash::Sha256).toHex());
+    if (snapshot.isEmpty() || revision.isEmpty() || currentRevision != revision) {
+        setError(i18n("Captured output changed after review. Review it again and retry."));
+        return;
+    }
+    auto *job = new OutputSaveJob{snapshot, url.toLocalFile(), OutputSaveJob::Format::Text, this};
+    clearError();
+    connect(job, &KJob::result, this, [this](KJob *finished) {
+        if (finished->error()) {
+            setError(i18n("Could not save captured output: %1", finished->errorString()));
+        }
+    });
+    job->start();
+}
+
 QVariantMap DesktopIntegration::previewRedactedOutput(TerminalSession *session, const QString &selectionRevision, const QStringList &terms)
 {
     const auto reject = [this](const QString &error) {
@@ -569,16 +648,8 @@ QVariantMap DesktopIntegration::reviewQuickSelectFile(TerminalSession *session, 
         return reject(i18n("The selected path is empty or too long."));
     }
 
-    static const QRegularExpression pythonLine{QStringLiteral(R"(^\s*(?:File\s+)?["'](.+)["'],\s*line\s+([1-9]\d{0,8})\s*$)")};
-    static const QRegularExpression lineSuffix{QStringLiteral(R"(^(.+):([1-9]\d{0,8})(?::([1-9]\d{0,8}))?$)")};
-    const auto pythonMatch = pythonLine.match(candidate);
-    const auto lineMatch = pythonMatch.hasMatch() ? QRegularExpressionMatch{} : lineSuffix.match(candidate);
-    QString path = pythonMatch.hasMatch() ? pythonMatch.captured(1) : lineMatch.hasMatch() ? lineMatch.captured(1) : candidate;
-    const int line = pythonMatch.hasMatch() ? pythonMatch.captured(2).toInt() : lineMatch.hasMatch() ? lineMatch.captured(2).toInt() : 0;
-    const int column = lineMatch.hasMatch() && !lineMatch.captured(3).isEmpty() ? lineMatch.captured(3).toInt() : 0;
-    if (path.size() >= 2 && (path.startsWith(QLatin1Char('"')) || path.startsWith(QLatin1Char('\''))) && path.back() == path.front()) {
-        path = path.mid(1, path.size() - 2);
-    }
+    const auto reference{parseQuickSelectFileReference(candidate)};
+    QString path{reference.path};
 
     if (path.startsWith(QStringLiteral("~/")) || path.startsWith(QStringLiteral("~\\"))) {
         path = QDir::homePath() + path.mid(1);
@@ -603,9 +674,97 @@ QVariantMap DesktopIntegration::reviewQuickSelectFile(TerminalSession *session, 
 
     return {{QStringLiteral("valid"), true},
             {QStringLiteral("path"), canonicalPath},
-            {QStringLiteral("line"), line},
-            {QStringLiteral("column"), column},
+            {QStringLiteral("line"), reference.line},
+            {QStringLiteral("column"), reference.column},
             {QStringLiteral("editors"), editors}};
+}
+
+QUrl DesktopIntegration::quickSelectUrlFromTemplate(const QString &urlTemplate, const QString &target) const
+{
+    return resolveQuickSelectUrlTemplate(urlTemplate, target);
+}
+
+QVariantMap DesktopIntegration::quickSelectCommandFromTemplate(const QString &program, const QVariantList &arguments, const QString &target) const
+{
+    QStringList stringArguments;
+    stringArguments.reserve(arguments.size());
+    for (const QVariant &argument : arguments) {
+        stringArguments.append(argument.toString());
+    }
+    const auto invocation = resolveQuickSelectCommand(program, stringArguments, target);
+    return invocation.valid ? QVariantMap{{QStringLiteral("program"), invocation.program}, {QStringLiteral("arguments"), invocation.arguments}} : QVariantMap{};
+}
+
+bool DesktopIntegration::runQuickSelectCommand(const QString &program, const QVariantList &arguments)
+{
+    if (windowBlocked() || program.isEmpty() || program.contains(QChar::Null) || arguments.size() > 64) {
+        return false;
+    }
+    QStringList stringArguments;
+    stringArguments.reserve(arguments.size());
+    qsizetype totalLength{program.size()};
+    for (const QVariant &argument : arguments) {
+        const QString value = argument.toString();
+        if (value.contains(QChar::Null)) {
+            return false;
+        }
+        totalLength += value.size();
+        if (totalLength > 32768) {
+            return false;
+        }
+        stringArguments.append(value);
+    }
+    launchHostCommand(program, stringArguments);
+    return true;
+}
+
+bool DesktopIntegration::storeQuickSelectBuffer(const QString &name, const QString &text)
+{
+    static const QRegularExpression validName{QStringLiteral("^[A-Za-z0-9_-]{1,64}$")};
+    constexpr qsizetype maximumBuffers{16};
+    constexpr qsizetype maximumBufferCharacters{32768};
+    constexpr qsizetype maximumTotalBytes{256 * 1024};
+    if (!validName.match(name).hasMatch() || text.isEmpty() || text.size() > maximumBufferCharacters
+        || text.contains(QChar::Null)) {
+        return false;
+    }
+
+    qsizetype totalBytes{text.toUtf8().size()};
+    for (auto it = m_quickSelectBuffers.cbegin(); it != m_quickSelectBuffers.cend(); ++it) {
+        if (it.key() != name) totalBytes += it.value().toUtf8().size();
+    }
+    if ((!m_quickSelectBuffers.contains(name) && m_quickSelectBuffers.size() >= maximumBuffers)
+        || totalBytes > maximumTotalBytes) {
+        return false;
+    }
+
+    if (m_quickSelectBuffers.value(name) != text) {
+        m_quickSelectBuffers.insert(name, text);
+        Q_EMIT quickSelectBuffersChanged();
+    }
+    return true;
+}
+
+QStringList DesktopIntegration::quickSelectBufferNames() const
+{
+    QStringList names = m_quickSelectBuffers.keys();
+    std::sort(names.begin(), names.end(), [](const QString &left, const QString &right) {
+        const int comparison = QString::compare(left, right, Qt::CaseInsensitive);
+        return comparison == 0 ? left < right : comparison < 0;
+    });
+    return names;
+}
+
+QString DesktopIntegration::quickSelectBuffer(const QString &name) const
+{
+    return m_quickSelectBuffers.value(name);
+}
+
+void DesktopIntegration::clearQuickSelectBuffers()
+{
+    if (m_quickSelectBuffers.isEmpty()) return;
+    m_quickSelectBuffers.clear();
+    Q_EMIT quickSelectBuffersChanged();
 }
 
 bool DesktopIntegration::openQuickSelectFile(TerminalSession *session, const QString &text, const QString &expectedPath, const QString &editorId)
@@ -747,7 +906,7 @@ void DesktopIntegration::notify(TerminalSession *session, const QString &event, 
 {
     if (!m_window || m_sessions->indexOf(session) < 0) return;
     const bool focused = m_sessionFocused && m_window->isActive() && m_sessions->currentSession() == session;
-    if (focused && !session->settings()->notifyWhileFocused()) return;
+    if (focused && !session->notifyWhileFocused()) return;
 
     recordAttention(session, event);
     if (event == QStringLiteral("bell")) {
@@ -755,7 +914,7 @@ void DesktopIntegration::notify(TerminalSession *session, const QString &event, 
     } else {
         session->setAttention(true);
     }
-    if (!session->settings()->desktopNotificationEnabled(event)) return;
+    if (!session->desktopNotificationEnabled(event)) return;
     const bool monitoring{event == QStringLiteral("activity") || event == QStringLiteral("silence")};
 
     if (auto previous = m_notifications.value(session)) {

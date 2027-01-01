@@ -53,6 +53,33 @@ using namespace Kwi;
 
 namespace
 {
+class PolicySession final : public Session
+{
+public:
+    bool allowMouseReporting{true};
+    bool allowMouseClickAndDragReporting{true};
+    bool allowMouseWheelReporting{true};
+    bool restrictMouseReportingToAlternateScreen{false};
+
+    [[nodiscard]] bool mouseReportingEnabled() const override
+    {
+        return allowMouseReporting && (!restrictMouseReportingToAlternateScreen
+            || (terminal() && terminal()->isModeEnabled(GhosttyQt::Mode::AlternateScreen)))
+            && Session::mouseReportingEnabled();
+    }
+
+    [[nodiscard]] bool mouseClickReportingEnabled() const override
+    {
+        return allowMouseClickAndDragReporting && Session::mouseClickReportingEnabled();
+    }
+
+    [[nodiscard]] bool mouseWheelReportingEnabled() const override
+    {
+        return allowMouseWheelReporting && Session::mouseWheelReportingEnabled();
+    }
+
+};
+
 class InputFixture
 {
 public:
@@ -143,7 +170,7 @@ public:
 
     QPointF origin;
     QElapsedTimer inputClock;
-    Session session;
+    PolicySession session;
     QTemporaryDir directory;
     QQuickWindow window;
     TerminalView view;
@@ -182,6 +209,10 @@ private Q_SLOTS:
     void reportsWheelDirections();
     void wheelReportsDropLocalRemainders();
     void alternateScrollHonorsMode();
+    void mouseReportingPermission();
+    void mouseWheelReportingPermission();
+    void mouseReportingCanBeRestrictedToAlternateScreen();
+    void mouseClickPermissionLeavesWheelIndependent();
     void readOnlyBlocksWheelInput();
     void linkHoverAndActivation();
     void dragBackToLink();
@@ -197,6 +228,7 @@ private Q_SLOTS:
     void rectangularSelectionOverridesMouseReporting();
     void readOnlyBlocksInputButRepliesToTerminalQueries();
     void copyOnSelectIsOptIn();
+    void copyTextToPrimarySelection();
     void shiftClickExtendsSelection_data();
     void shiftClickExtendsSelection();
     void shiftClickAfterScrolling();
@@ -687,6 +719,72 @@ void TerminalInputTest::alternateScrollHonorsMode()
     QTRY_COMPARE(fixture.captured(), QByteArray("\x1b[0n") + QByteArray("\x1b[A").repeated(QGuiApplication::styleHints()->wheelScrollLines()));
 }
 
+// A pane policy can suppress application-requested mouse input without disabling terminal replies.
+void TerminalInputTest::mouseReportingPermission()
+{
+    InputFixture fixture;
+    QVERIFY(fixture.start());
+    fixture.session.feed("\x1b[?1000h\x1b[?1006h");
+    QVERIFY(fixture.session.mouseReportingEnabled());
+    fixture.session.allowMouseReporting = false;
+
+    QMouseEvent press{QEvent::MouseButtonPress, fixture.position(), fixture.position(), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier};
+    fixture.mouse(press);
+    fixture.session.feed("\x1b[5n");
+    QTRY_COMPARE(fixture.captured(), QByteArray("\x1b[0n"));
+
+    fixture.session.allowMouseReporting = true;
+    QMouseEvent accepted{QEvent::MouseButtonPress, fixture.position(), fixture.position(), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier};
+    fixture.mouse(accepted);
+    QTRY_VERIFY(fixture.captured().contains("\x1b[<0;"));
+}
+
+// Per-pane wheel policy can return mouse wheels to local scroll handling.
+void TerminalInputTest::mouseWheelReportingPermission()
+{
+    InputFixture fixture;
+    QVERIFY(fixture.start());
+    fixture.session.feed("\x1b[?1000h\x1b[?1006h");
+    QVERIFY(fixture.session.mouseWheelReportingEnabled());
+    fixture.session.allowMouseWheelReporting = false;
+    fixture.wheel({}, {0, 120});
+    fixture.session.feed("\x1b[5n");
+    QTRY_COMPARE(fixture.captured(), QByteArray("\x1b[0n"));
+
+    fixture.session.allowMouseWheelReporting = true;
+    fixture.wheel({}, {0, 120});
+    QTRY_VERIFY(fixture.captured().contains("\x1b[<64;"));
+}
+
+// Restricted mouse reporting is active only in the alternate screen.
+void TerminalInputTest::mouseReportingCanBeRestrictedToAlternateScreen()
+{
+    InputFixture fixture;
+    QVERIFY(fixture.start());
+    fixture.session.feed("\x1b[?1000h\x1b[?1006h");
+    fixture.session.restrictMouseReportingToAlternateScreen = true;
+    QVERIFY(!fixture.session.mouseReportingEnabled());
+    fixture.session.feed("\x1b[?1049h");
+    QVERIFY(fixture.session.mouseReportingEnabled());
+    fixture.session.feed("\x1b[?1049l");
+    QVERIFY(!fixture.session.mouseReportingEnabled());
+}
+
+// Click/drag permission is independent from mouse-wheel reporting.
+void TerminalInputTest::mouseClickPermissionLeavesWheelIndependent()
+{
+    InputFixture fixture;
+    QVERIFY(fixture.start());
+    fixture.session.feed("\x1b[?1000h\x1b[?1006h");
+    fixture.session.allowMouseClickAndDragReporting = false;
+    QMouseEvent press{QEvent::MouseButtonPress, fixture.position(), fixture.position(), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier};
+    fixture.mouse(press);
+    fixture.session.feed("\x1b[5n");
+    QTRY_COMPARE(fixture.captured(), QByteArray("\x1b[0n"));
+    fixture.wheel({}, {0, 120});
+    QTRY_VERIFY(fixture.captured().contains("\x1b[<64;"));
+}
+
 // Read-only sessions suppress wheel reports and alternate-screen cursor keys while still answering terminal queries.
 void TerminalInputTest::readOnlyBlocksWheelInput()
 {
@@ -724,6 +822,19 @@ void TerminalInputTest::linkHoverAndActivation()
     QHoverEvent leave{QEvent::HoverLeave, fixture.position(), fixture.position(), fixture.position()};
     QCoreApplication::sendEvent(&fixture.view, &leave);
     QVERIFY(fixture.view.hoveredLink().isEmpty());
+    QVERIFY(fixture.session.addOutputWatchLink(QStringLiteral("https://example.org/a_(b)"),
+        QUrl(QStringLiteral("https://errors.example/build/503"))));
+    QTRY_COMPARE(fixture.hoveredLinkAt(fixture.position(0.5, 1.5)), QUrl(QStringLiteral("https://errors.example/build/503")));
+    QMouseEvent watchPress{QEvent::MouseButtonPress, fixture.position(0.5, 1.5), fixture.position(0.5, 1.5),
+        Qt::LeftButton, Qt::LeftButton, Qt::ControlModifier};
+    QCoreApplication::sendEvent(&fixture.view, &watchPress);
+    QMouseEvent watchRelease{QEvent::MouseButtonRelease, fixture.position(0.5, 1.5), fixture.position(0.5, 1.5),
+        Qt::LeftButton, Qt::NoButton, Qt::ControlModifier};
+    QCoreApplication::sendEvent(&fixture.view, &watchRelease);
+    QCOMPARE(activated.size(), 2);
+    QCOMPARE(activated.last().first().toUrl(), QUrl(QStringLiteral("https://errors.example/build/503")));
+    fixture.session.clearOutputWatchLinks();
+    QTRY_COMPARE(fixture.hoveredLinkAt(fixture.position(0.5, 1.5)), QUrl(QStringLiteral("https://example.org/a_(b)")));
     QVERIFY(!fixture.session.isActive());
 }
 
@@ -1059,6 +1170,22 @@ void TerminalInputTest::copyOnSelectIsOptIn()
     select(6, 9);
     QCOMPARE(fixture.view.selectedText(), QStringLiteral("beta"));
     QCOMPARE(QGuiApplication::clipboard()->text(), QStringLiteral("beta"));
+}
+
+void TerminalInputTest::copyTextToPrimarySelection()
+{
+    TerminalView view;
+    auto *clipboard = QGuiApplication::clipboard();
+    const bool supported = clipboard->supportsSelection();
+    const QString prior = supported ? clipboard->text(QClipboard::Selection) : QString{};
+
+    QCOMPARE(view.copyTextToPrimarySelection(QStringLiteral("primary value")), supported);
+    if (supported) {
+        QCOMPARE(clipboard->text(QClipboard::Selection), QStringLiteral("primary value"));
+        clipboard->setText(prior, QClipboard::Selection);
+    }
+    QVERIFY(!view.copyTextToPrimarySelection({}));
+    QVERIFY(!view.copyTextToPrimarySelection(QString(1024 * 1024 + 1, QLatin1Char('x'))));
 }
 
 void TerminalInputTest::shiftClickExtendsSelection_data()

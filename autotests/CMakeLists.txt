@@ -39,18 +39,19 @@ set(policy_tests terminalcontexttest containerparsingtest containerregistrytest 
 foreach(test IN LISTS policy_tests)
     kwi_add_application_test(${test} kwi-core)
 endforeach()
-target_link_libraries(sessionmodeltest PRIVATE KF6::CoreAddons Qt6::Network)
+set_tests_properties(sessionmodeltest PROPERTIES TIMEOUT 180)
+target_link_libraries(sessionmodeltest PRIVATE KF6::CoreAddons Qt6::DBus Qt6::Network)
 add_test(NAME workflowfeatures COMMAND ${DBUS_RUN_SESSION_EXECUTABLE} -- $<TARGET_FILE:sessionmodeltest>
     paneLookupUsesStableIdentity tabOrganizationAndSafeReopen tabContextActions managedTunnelLifecycle remoteFileUrlAndQueuePolicy commandTimelineSemantics remoteSystemSnapshotPolicy sshAgentPolicy credentialVaultPolicy teamRelayPolicy continuousProfileSync savedAccountPolicy projectIntegrationPolicy tmuxControlPolicy sandboxExtensionPolicy sessionSharingPolicy workflowStoreAndDraftPolicy workspaceReviewAndRestore
-    crossPaneSearchAndOneShotWatch groupInputPreflight groupInputSubmit recordingPrivacyAndReplay marksAndExitWatch localFileReviewAndConflict outputRulePrivacyAndCooldown workflowImportReview runbookExecutionRecovery runbookGraphRollback runbookParametersAndParallel localSystemSnapshot sixelPreferenceAppliesToExistingSessions)
-set_tests_properties(workflowfeatures PROPERTIES TIMEOUT 60 LABELS "integration;workflow" ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+    crossPaneSearchAndOneShotWatch groupInputPreflight groupInputSubmit recordingPrivacyAndReplay marksAndExitWatch localFileReviewAndConflict outputRulePrivacyAndCooldown workflowImportReview workgroupLifecycle workgroupToolbarItemsPersistPerSession workgroupDiffWaitsForChanges workgroupGitNavigatorAndFileCommand workgroupAutomaticReviewStartsOnIdle workgroupClippingsShareAndAutoSendOnce workgroupCodeReviewPromptIsShellQuoted runbookExecutionRecovery runbookGraphRollback runbookParametersAndParallel localSystemSnapshot sixelPreferenceAppliesToExistingSessions)
+set_tests_properties(workflowfeatures PROPERTIES TIMEOUT 180 LABELS "integration;workflow" ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 add_test(NAME remote-workflows-live COMMAND ${DBUS_RUN_SESSION_EXECUTABLE} -- $<TARGET_FILE:sessionmodeltest> liveRemoteWorkflows)
 set_tests_properties(remote-workflows-live PROPERTIES TIMEOUT 150 LABELS "integration;remote" ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 set_tests_properties(${policy_tests} PROPERTIES TIMEOUT 60 ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 set_tests_properties(launchsettingstest PROPERTIES LABELS "unit;launch")
 set_tests_properties(terminalpresetstest PROPERTIES LABELS "integration;settings")
 set_tests_properties(terminalsettingstest PROPERTIES LABELS "unit;settings")
-set_tests_properties(sessionmodeltest PROPERTIES LABELS "integration;application")
+set_tests_properties(sessionmodeltest PROPERTIES TIMEOUT 180 LABELS "integration;application")
 set_tests_properties(terminaltabtest PROPERTIES LABELS "unit;application")
 
 if(BUILD_APP)

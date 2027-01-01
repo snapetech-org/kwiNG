@@ -739,6 +739,9 @@ QQuickItem *WindowManager::paneContent(PaneNode *pane)
 
     content->QObject::setParent(this);
     m_paneContents.insert(pane, content);
+    connect(pane, &PaneNode::sessionChanged, content, [pane, content] {
+        content->setProperty("session", QVariant::fromValue(pane->session()));
+    });
     connect(pane, &QObject::destroyed, this, [this, pane] {
         // Remove bindings before the leaf destroys its session.
         delete m_paneContents.take(pane);
@@ -1629,6 +1632,69 @@ QVariantList WindowManager::describeSessions() const
     return entries;
 }
 
+QVariantMap WindowManager::workgroupClippingAction(const QString &operation, const QString &sessionId,
+                                                    const QString &type, const QString &title, const QString &detail,
+                                                    const QString &clippingId)
+{
+    const QUuid id{sessionId};
+    const QString stableId = id.isNull() ? QString{} : id.toString(QUuid::WithoutBraces);
+    const auto result = [&stableId](bool ok, const QString &code, const QString &message, const QString &createdId = QString{}) {
+        QVariantMap response{{QStringLiteral("schemaVersion"), 1}, {QStringLiteral("ok"), ok},
+                             {QStringLiteral("code"), code}, {QStringLiteral("sessionId"), stableId},
+                             {QStringLiteral("message"), message}};
+        if (!createdId.isEmpty()) response.insert(QStringLiteral("clippingId"), createdId);
+        return response;
+    };
+    if (operation != QLatin1String("addClipping") && operation != QLatin1String("deleteClipping")
+        && operation != QLatin1String("archiveClippings")) {
+        return result(false, QStringLiteral("invalid_operation"), QStringLiteral("Unknown Workgroup Clippings operation."));
+    }
+    bool invalidArguments{false};
+    if (operation == QLatin1String("addClipping")) {
+        invalidArguments = !clippingId.isEmpty();
+    } else if (operation == QLatin1String("deleteClipping")) {
+        invalidArguments = !type.isEmpty() || !title.isEmpty() || !detail.isEmpty() || clippingId.isEmpty();
+    } else {
+        invalidArguments = !type.isEmpty() || !title.isEmpty() || !detail.isEmpty() || !clippingId.isEmpty();
+    }
+    if (invalidArguments) return result(false, QStringLiteral("invalid_arguments"), QStringLiteral("Arguments do not match the requested clipping action."));
+    if (id.isNull()) return result(false, QStringLiteral("invalid_id"), QStringLiteral("The pane ID is not a valid session ID."));
+
+    for (auto *context : std::as_const(m_windows)) {
+        if (!context || !context->window || context->disposeAfterDrag) continue;
+        const auto snapshot = context->sessions->sessionSnapshot();
+        const auto found = std::ranges::find_if(snapshot, [&id](const auto &session) {
+            return session && session->id() == id;
+        });
+        if (found == snapshot.cend()) continue;
+        auto *session = found->data();
+        if (!session || session->privatePane() || session->state() != Session::State::Running) {
+            return result(false, QStringLiteral("unavailable"), QStringLiteral("Pane is unavailable, private, or no longer running."));
+        }
+        if (context->sessions->activeWorkgroup(session).isEmpty()) {
+            return result(false, QStringLiteral("not_in_workgroup"), QStringLiteral("The pane is not in an active Workgroup."));
+        }
+        if (operation == QLatin1String("addClipping")) {
+            const auto clippingType = type.isEmpty() ? QStringLiteral("Note") : type;
+            const auto createdId = context->sessions->addTypedWorkgroupClipping(session, clippingType, title, detail);
+            return createdId.isEmpty()
+                ? result(false, QStringLiteral("rejected"), QStringLiteral("The clipping was rejected by Workgroup limits or session state."))
+                : result(true, QStringLiteral("added"), QStringLiteral("Clipping added to the Workgroup."), createdId);
+        }
+        if (operation == QLatin1String("deleteClipping")) {
+            const bool removed = context->sessions->removeWorkgroupClipping(session, clippingId);
+            return result(removed, removed ? QStringLiteral("deleted") : QStringLiteral("unavailable"),
+                          removed ? QStringLiteral("Clipping removed from the Workgroup.")
+                                  : QStringLiteral("Clipping is unavailable, archived, or no longer exists."));
+        }
+        const bool archived = context->sessions->archiveWorkgroupClippings(session);
+        return result(archived, archived ? QStringLiteral("archived") : QStringLiteral("rejected"),
+                      archived ? QStringLiteral("Workgroup Clippings archived and live list cleared.")
+                               : QStringLiteral("The live list is empty or cannot be archived."));
+    }
+    return result(false, QStringLiteral("unavailable"), QStringLiteral("Pane is unavailable, private, or no longer exists."));
+}
+
 QList<QPair<QPointer<TerminalSession>, QString>> WindowManager::historySearchTargets(const TabModel *scope) const
 {
     QList<QPair<QPointer<TerminalSession>, QString>> result;
@@ -2310,7 +2376,7 @@ int WindowManager::pendingBellTabs(TabModel *source) const
         const auto *model = context->sessions;
         for (int index = 0; index < model->count(); ++index) {
             const auto *tab = model->tabAt(index);
-            if (tab && tab->bellPending() && (source == model || std::ranges::any_of(tab->sessions(), [](const TerminalSession *session) {
+            if (tab && tab->bellPending() && (source == model || std::ranges::any_of(tab->allSessions(), [](const TerminalSession *session) {
                 return !session->privatePane() && session->bellPending();
             }))) {
                 ++total;

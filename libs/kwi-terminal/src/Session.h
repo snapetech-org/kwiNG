@@ -9,13 +9,16 @@
 #include <QByteArray>
 #include <QColor>
 #include <QElapsedTimer>
+#include <QList>
 #include <QObject>
 #include <QPointer>
 #include <QProcess>
+#include <QRegion>
 #include <QSize>
 #include <QString>
 #include <QStringList>
 #include <QTimer>
+#include <QUrl>
 #include <QVariantMap>
 #include <QVector>
 #include <QtQmlIntegration/qqmlintegration.h>
@@ -124,6 +127,8 @@ class KWI_TERMINAL_EXPORT Session : public QObject
      * Use exited() to observe process completion.
      */
     Q_PROPERTY(int exitCode READ exitCode NOTIFY exitStatusChanged)
+    Q_PROPERTY(int outputWatchHighlightCount READ outputWatchHighlightCount NOTIFY outputWatchHighlightsChanged)
+    Q_PROPERTY(int outputWatchLinkCount READ outputWatchLinkCount NOTIFY outputWatchLinksChanged)
     /*!
      * \qmlproperty string Session::errorString
      * \readonly
@@ -270,6 +275,22 @@ class KWI_TERMINAL_EXPORT Session : public QObject
      */
     Q_PROPERTY(bool readOnly READ isReadOnly WRITE setReadOnly NOTIFY readOnlyChanged)
     /*!
+     * \qmlproperty bool Session::inputBuffering
+     * Whether user-originated input is held in memory instead of being sent.
+     * Buffered input is bounded and is cleared when the session ends or becomes read-only.
+     */
+    Q_PROPERTY(bool inputBuffering READ inputBuffering NOTIFY inputBufferChanged)
+    /*!
+     * \qmlproperty qulonglong Session::bufferedInputBytes
+     * Number of UTF-8/protocol bytes waiting in the input buffer.
+     */
+    Q_PROPERTY(qulonglong bufferedInputBytes READ bufferedInputBytes NOTIFY inputBufferChanged)
+    /*!
+     * \qmlproperty bool Session::inputBufferOverflowed
+     * Whether the buffer reached its limit and rejected additional user input.
+     */
+    Q_PROPERTY(bool inputBufferOverflowed READ inputBufferOverflowed NOTIFY inputBufferChanged)
+    /*!
      * \qmlproperty bool Session::alternateScreen
      * \readonly
      * Whether the process is using the alternate screen, which has no scrollback.
@@ -341,6 +362,23 @@ class KWI_TERMINAL_EXPORT Session : public QObject
     Q_PROPERTY(QSize gridSize READ gridSize NOTIFY gridSizeChanged)
 
 public:
+    struct OutputWatchHighlight {
+        QString text;
+        QColor foreground;
+        QColor background;
+        quint16 styleMask{};
+        quint16 styleFlags{};
+        bool overrideForeground{true};
+        bool overrideBackground{true};
+        bool wholeLine{};
+        bool styleChange{};
+    };
+
+    struct OutputWatchLinkRegion {
+        QRegion cells;
+        QUrl url;
+    };
+
     enum class State {
         NotStarted,
         Starting,
@@ -407,6 +445,11 @@ public:
     [[nodiscard]] bool hasApplicationTitle() const;
     [[nodiscard]] QString launchedProgramName() const;
     [[nodiscard]] QString workingDirectory() const;
+    /**
+     * Report a validated local working directory from an application integration.
+     * Relative paths, missing paths, and non-directories are rejected.
+     */
+    bool reportLocalWorkingDirectory(const QString &path);
     [[nodiscard]] QString localUserName() const;
     [[nodiscard]] QString localHostName() const;
     [[nodiscard]] QString homeDirectory() const;
@@ -433,6 +476,27 @@ public:
 
     [[nodiscard]] bool isReadOnly() const;
     void setReadOnly(bool readOnly);
+    [[nodiscard]] virtual bool bracketedPasteEnabled() const;
+    [[nodiscard]] virtual bool alternateScrollEnabled() const;
+    [[nodiscard]] virtual bool applicationTitleChangesEnabled() const;
+    [[nodiscard]] virtual bool mouseReportingEnabled() const;
+    [[nodiscard]] virtual bool mouseClickReportingEnabled() const;
+    [[nodiscard]] virtual bool mouseWheelReportingEnabled() const;
+    [[nodiscard]] bool inputBuffering() const { return m_inputBuffering; }
+    [[nodiscard]] qulonglong bufferedInputBytes() const { return qulonglong(m_bufferedInput.size()); }
+    [[nodiscard]] bool inputBufferOverflowed() const { return m_inputBufferOverflowed; }
+    /*!
+     * \qmlmethod bool Session::setInputBuffering(bool enabled)
+     * Holds subsequent user-originated input while enabled. Disabling sends the
+     * exact buffered bytes in order. Returns false if the session cannot accept
+     * the state change or if buffered input could not be written.
+     */
+    Q_INVOKABLE virtual bool setInputBuffering(bool enabled);
+    /*!
+     * \qmlmethod void Session::discardInputBuffer()
+     * Stops buffering and clears all held input without sending it.
+     */
+    Q_INVOKABLE void discardInputBuffer();
     [[nodiscard]] bool alternateScreen() const;
     [[nodiscard]] int scrollbackLines() const;
     void setScrollbackLines(int lines);
@@ -516,8 +580,21 @@ public:
     void resize(int columns, int rows, QSize cellPixels = {});
     void setCellScale(qreal devicePixelRatio);
     bool send(const QByteArray &bytes);
+    bool sendInteractiveInput(const QByteArray &bytes);
     void feed(const QByteArray &bytes);
+    void setTerminalOutputSuppressed(bool suppressed);
+    [[nodiscard]] bool terminalOutputSuppressed() const { return m_terminalOutputSuppressed; }
     bool snapshot(GhosttyQt::Frame &frame);
+    void addOutputWatchHighlight(const QString &text, const QColor &background, bool wholeLine);
+    void addOutputWatchStyle(const QString &text, const QColor &foreground, const QColor &background,
+        quint16 styleMask, quint16 styleFlags);
+    Q_INVOKABLE void clearOutputWatchHighlights();
+    [[nodiscard]] int outputWatchHighlightCount() const { return m_outputWatchHighlights.size(); }
+    [[nodiscard]] QVector<GhosttyQt::CellHighlight> outputWatchHighlightRegions(const GhosttyQt::Frame &frame) const;
+    bool addOutputWatchLink(const QString &text, const QUrl &url);
+    Q_INVOKABLE void clearOutputWatchLinks();
+    [[nodiscard]] int outputWatchLinkCount() const { return m_outputWatchLinks.size(); }
+    [[nodiscard]] QVector<OutputWatchLinkRegion> outputWatchLinkRegions(const GhosttyQt::Frame &frame) const;
     [[nodiscard]] quint64 createProgramMark();
     [[nodiscard]] GhosttyQt::Terminal *terminal() const;
     void setSixelScrollsRight(bool enabled);
@@ -558,6 +635,7 @@ Q_SIGNALS:
      */
     void processInfoRefreshed();
     void readOnlyChanged();
+    void inputBufferChanged();
     void alternateScreenChanged();
     void scrollbackLinesChanged();
     void monitoringChanged();
@@ -569,8 +647,11 @@ Q_SIGNALS:
      * emit this signal.
      */
     void outputReceived();
-    // Output bytes only; never emitted for input sent to the PTY. May include echoed input.
+    // Raw PTY arrival; output only, never input sent to the PTY. May include echoed input.
     void outputChunkReceived(const QByteArray &bytes);
+    // Output after terminal handling. A silent coprocess can divert bytes away
+    // from the visible screen while preserving session event processing.
+    void outputChunkProcessed(const QByteArray &bytes);
     void programMarkRequested();
     void historyDiscarded();
     /*!
@@ -601,6 +682,8 @@ Q_SIGNALS:
      */
     void notificationRequested(const QString &title, const QString &body);
     void gridSizeChanged();
+    void outputWatchHighlightsChanged();
+    void outputWatchLinksChanged();
 
 private:
     friend class TerminalView;
@@ -618,6 +701,12 @@ private:
 
     SessionEvents m_events;
     std::unique_ptr<GhosttyQt::Terminal> m_terminal;
+    QList<OutputWatchHighlight> m_outputWatchHighlights;
+    struct OutputWatchLink {
+        QString text;
+        QUrl url;
+    };
+    QList<OutputWatchLink> m_outputWatchLinks;
     PtyProcess m_process;
     std::unique_ptr<SshMetadataResolver> m_sshMetadata;
     QString m_executable;
@@ -633,6 +722,8 @@ private:
     bool m_hasApplicationTitle{false};
     QString m_launchedProgramName;
     QString m_currentDirectory;
+    QString m_reportedWorkingDirectory;
+    QString m_directoryObservedBeforeReport;
     const QString m_localUserName;
     const QString m_localHostName;
     const QString m_homeDirectory;
@@ -645,6 +736,11 @@ private:
     bool m_monitorSilence{false};
     int m_silenceSeconds{10};
     bool m_readOnly{false};
+    static constexpr qsizetype MaxInputBufferBytes{64 * 1024};
+    bool m_inputBuffering{false};
+    bool m_inputBufferOverflowed{false};
+    QByteArray m_bufferedInput;
+    bool m_terminalOutputSuppressed{false};
     qreal m_zoomOffset{0};
     GhosttyQt::Progress m_progress;
     int m_columns{80};

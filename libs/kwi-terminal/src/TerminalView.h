@@ -390,12 +390,13 @@ public:
     /*!
      * \qmlmethod list<var> TerminalView::quickSelectHints()
      * Returns transient candidates from the visible viewport: URLs, paths,
-     * file-and-line references, IPv4 addresses, hexadecimal identifiers and
-     * matches from the newline-separated regular expressions in
-     * \a customPatterns. If \a includeWords is true, also returns individual
-     * visible words.
+     * file-and-line references, IPv4 addresses, numeric tokens, hexadecimal
+     * identifiers, visible OSC 8 terminal hyperlinks, and matches from the
+     * newline-separated regular expressions in \a customPatterns. If
+     * \a includeWords is true, also returns individual visible words.
      * Each entry contains text, kind, cell bounds, and a frame revision token.
-     * URL entries also contain a validated URL for explicit open actions.
+     * URL and terminal-hyperlink entries also contain a validated destination
+     * for explicit open actions.
      */
     [[nodiscard]] Q_INVOKABLE QVariantList quickSelectHints(bool includeWords = false, const QString &customPatterns = {}) const;
     /*!
@@ -404,6 +405,8 @@ public:
      * clipboardTextCopied(). Empty text and values over 1 MiB are rejected.
      */
     Q_INVOKABLE bool copyText(const QString &text);
+    /*! Copies a text to the platform primary selection when it is supported. */
+    Q_INVOKABLE bool copyTextToPrimarySelection(const QString &text);
     /*!
      * \qmlmethod bool TerminalView::selectTextHint(var hint)
      * Selects a candidate returned by quickSelectHints(). A stale revision or
@@ -430,6 +433,8 @@ public:
      * Otherwise returns false and leaves the clipboard unchanged.
      */
     Q_INVOKABLE bool copyCommandOutput();
+    /*! Selects a retained shell-marked command output, newest first. */
+    Q_INVOKABLE bool selectCommandOutput(int newestIndex = 1);
     /*!
      * \qmlmethod void TerminalView::reportPasteAccepted(string text, Session origin)
      * Reports an already-approved paste for app-owned transient history. The
@@ -664,6 +669,8 @@ private:
 
     QPointer<Session> m_session;
     GhosttyQt::Frame m_frame;
+    QVector<GhosttyQt::CellHighlight> m_outputWatchHighlights;
+    QVector<Session::OutputWatchLinkRegion> m_outputWatchLinks;
     quint64 m_frameRevision{0};
     QFont m_font;
     QString m_fontFamily;

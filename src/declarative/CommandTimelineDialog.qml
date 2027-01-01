@@ -17,6 +17,7 @@ Controls.Dialog {
     property bool showHook: false
     readonly property string shellHook: dialog.sessionModel.commandTimelineHook(hookShell.currentValue ?? "bash")
     property var results: []
+    property var savedResults: []
     property string selectedId: ""
     property var preview: null
     property string message: ""
@@ -26,9 +27,16 @@ Controls.Dialog {
     height: Math.min(parent.height - Kirigami.Units.largeSpacing * 2, Kirigami.Units.gridUnit * 31)
     title: KI18n.i18nc("@title:window", "Command Timeline")
     standardButtons: Controls.Dialog.Close
-    readonly property var selected: results.find(row => row.id === selectedId) ?? null
+    readonly property var displayResults: results.concat(savedResults)
+    readonly property var selected: displayResults.find(row => row.id === selectedId) ?? null
     function refresh(): void {
         results = session?.commandResults() ?? [];
+        savedResults = (session && !session.privatePane ? session.settings.commandHistoryEntries : []).map((entry, index) => ({
+            id: "saved-" + index, created: "", label: "", running: false, status: -1, duration: 0,
+            privilegeBoundary: false, captured: false, command: entry.command, commandCaptured: true,
+            commandTruncated: false, directory: entry.directory, remoteDirectory: entry.remoteDirectory ?? "",
+            sshUser: entry.sshUser, sshHost: entry.sshHost, persisted: true
+        }));
         if (!selected) {
             selectedId = "";
             preview = null;
@@ -46,8 +54,10 @@ Controls.Dialog {
         message = "";
         capture.checked = session?.commandOutputCapture ?? false;
         captureCommand.checked = session?.commandTextCapture ?? false;
+        persistHistory.checked = session?.settings?.persistCommandHistory ?? false;
         showHook = false;
         filter.currentIndex = 0;
+        historyScope.currentIndex = 0;
         search.clear();
         refresh();
     }
@@ -55,6 +65,7 @@ Controls.Dialog {
         session = null;
         showHook = false;
         results = [];
+        savedResults = [];
         preview = null;
         selectedId = "";
         search.clear();
@@ -66,18 +77,47 @@ Controls.Dialog {
         function onCommandTimelineChanged(): void { if (dialog.visible) dialog.refresh(); }
         function onPrivatePaneChanged(): void { if (dialog.visible) dialog.refresh(); }
     }
+    Connections {
+        target: dialog.session?.settings
+        function onCommandHistoryChanged(): void { if (dialog.visible) { dialog.selectedId = ""; dialog.refresh(); } }
+        function onPersistCommandHistoryChanged(): void {
+            persistHistory.checked = dialog.session?.settings?.persistCommandHistory ?? false;
+            if (dialog.visible) dialog.refresh();
+        }
+    }
     Timer { interval: 500; repeat: true; running: dialog.visible && !!dialog.session?.commandTracking; onTriggered: dialog.refresh() }
 
     function state(row): string {
+        if (row.persisted) return KI18n.i18nc("@info:status", "Saved locally");
         if (row.running) return KI18n.i18nc("@info:status", "Running");
         if (row.status < 0) return KI18n.i18nc("@info:status", "Unknown / interrupted");
         if (row.status === 0) return KI18n.i18nc("@info:status", "Success");
         return KI18n.i18nc("@info:status", "Exit %1", row.status);
     }
+    function promptDetails(row): string {
+        if (!row || row.persisted || (!row.promptKind && !row.shellId)) return "";
+        const labels = {i: KI18n.i18nc("@item", "initial"), s: KI18n.i18nc("@item", "secondary"),
+            c: KI18n.i18nc("@item", "continuation"), r: KI18n.i18nc("@item", "right-hand")};
+        const kinds = row.promptKinds ?? (row.promptKind ? [row.promptKind] : []);
+        const kindText = kinds.map(kind => labels[kind] ?? kind).join(", ");
+        const parts = [];
+        if (kindText) parts.push(KI18n.i18nc("@info", "Prompt kinds: %1", kindText));
+        if (row.shellId) parts.push(KI18n.i18nc("@info", "Shell: %1", row.shellId));
+        return parts.join(" · ");
+    }
+    function historyContext(row): string {
+        if (!row) return "";
+        const parts = [];
+        if (row.directory) parts.push(KI18n.i18nc("@info", "Directory: %1", row.directory));
+        if (row.remoteDirectory) parts.push(KI18n.i18nc("@info", "Remote directory: %1", row.remoteDirectory));
+        if (row.sshUser || row.sshHost) parts.push(KI18n.i18nc("@info", "SSH: %1%2",
+            row.sshUser ?? "", row.sshHost ? "@" + row.sshHost : ""));
+        return parts.join(" · ");
+    }
     contentItem: ColumnLayout {
         Controls.Label {
             Layout.fillWidth: true
-            text: KI18n.i18nc("@info", "Track results reported by shell integration (OSC 133, 633 or 3008). Tracking begins at the next marked prompt or reported command. Any program can emit marks. Command text and output capture are separate options, and both may contain secrets. Other active recordings can also preserve shell integration data.")
+            text: KI18n.i18nc("@info", "Track results reported by shell integration (OSC 133, 633 or 3008). Tracking begins at the next marked prompt or reported command. Any program can emit marks. Command text and output capture are separate options, and both may contain secrets. You can keep captured command text on this device across restarts; this does not start tracking. Other active recordings can also preserve shell integration data.")
             wrapMode: Text.WordWrap
         }
         Controls.Button {
@@ -90,12 +130,12 @@ Controls.Dialog {
             Controls.ComboBox {
                 id:hookShell; Layout.fillWidth:true
                 textRole:"label"; valueRole:"value"
-                model:[{label:"Bash 4.4+",value:"bash"},{label:"Zsh",value:"zsh"},{label:"Fish",value:"fish"},{label:"PowerShell + PSReadLine",value:"powershell"},{label:"Nushell",value:"nushell"},{label:"Elvish",value:"elvish"}]
+                model:[{label:"Bash 4.4+",value:"bash"},{label:"Zsh",value:"zsh"},{label:"Fish",value:"fish"},{label:"PowerShell + PSReadLine",value:"powershell"},{label:"Nushell",value:"nushell"},{label:"Elvish",value:"elvish"},{label:"tcsh",value:"tcsh"},{label:"Xonsh",value:"xonsh"}]
                 Accessible.name:KI18n.i18nc("@info:accessibility","Shell integration type")
             }
             Controls.Label {
                 Layout.fillWidth: true
-                text: KI18n.i18nc("@info", "Use only in the selected interactive shell without an existing OSC 133 or OSC 633 integration. Review and copy the temporary setup, then paste it yourself. It does not change startup files. Nushell emits OSC 133 and OSC 633 by default, plus OSC 7 on non-Windows. Elvish and PowerShell setups retain existing prompt hooks; PowerShell requires ConsoleHost with PSReadLine loaded.")
+                text: KI18n.i18nc("@info", "Use only in the selected interactive shell without an existing OSC 133 or OSC 633 integration. Review and copy the temporary setup, then paste it yourself. It does not change startup files. Nushell emits OSC 133 and OSC 633 by default, plus OSC 7 on non-Windows. Elvish and PowerShell setups retain existing prompt hooks; PowerShell requires ConsoleHost with PSReadLine loaded. tcsh replaces precmd and postcmd for this shell session, so do not paste it over custom aliases; it does not capture command text. Xonsh uses interactive command events for command text and shell-reported status.")
                 wrapMode: Text.WordWrap
             }
             Controls.ScrollView {
@@ -148,6 +188,20 @@ Controls.Dialog {
                     wrapMode: Text.WordWrap
                     verticalAlignment: Text.AlignVCenter
                     color: Kirigami.Theme.textColor
+                }
+            }
+            Controls.CheckBox {
+                id: persistHistory
+                Layout.fillWidth: true
+                enabled: !!dialog.session && !dialog.session.privatePane && !dialog.session.settings.isPersistCommandHistoryImmutable
+                checked: dialog.session?.settings?.persistCommandHistory ?? false
+                text: KI18n.i18nc("@option:check", "Keep captured commands on this device after restart")
+                Accessible.description: KI18n.i18nc("@info:accessibility", "Stores up to 200 shell-reported command lines with their available local directory and reported SSH user/host context in the local settings file. It does not start command tracking. Turning it off erases saved command history and context.")
+                onToggled: {
+                    if (!dialog.session) return;
+                    dialog.session.settings.persistCommandHistory = checked;
+                    if (!dialog.session.settings.saveChanges())
+                        dialog.message = KI18n.i18nc("@info", "Command history settings could not be saved.");
                 }
             }
             Controls.Button {
@@ -213,10 +267,24 @@ Controls.Dialog {
                 model: [KI18n.i18nc("@item", "All results"), KI18n.i18nc("@item", "Failures"), KI18n.i18nc("@item", "Successful"), KI18n.i18nc("@item", "Unknown")]
                 Accessible.name: KI18n.i18nc("@info:accessibility", "Filter command results")
             }
+            Controls.ComboBox {
+                id: historyScope
+                Layout.fillWidth: true
+                model: [KI18n.i18nc("@item", "All contexts"), KI18n.i18nc("@item", "Current local directory"),
+                    KI18n.i18nc("@item", "Current remote directory"), KI18n.i18nc("@item", "Current SSH user"),
+                    KI18n.i18nc("@item", "Current SSH host"), KI18n.i18nc("@item", "Current SSH user and host")]
+                Accessible.name: KI18n.i18nc("@info:accessibility", "Scope command history")
+                Accessible.description: KI18n.i18nc("@info:accessibility", "Directory scopes compare the saved local path or shell-reported remote file URL. Remote paths are display and search context only.")
+            }
             Controls.Button {
                 text: KI18n.i18nc("@action:button", "Clear timeline")
                 enabled: dialog.results.length > 0
                 onClicked: { dialog.session.clearCommandTimeline(); dialog.refresh(); }
+            }
+            Controls.Button {
+                text: KI18n.i18nc("@action:button", "Clear saved history")
+                enabled: dialog.savedResults.length > 0
+                onClicked: { dialog.session.settings.clearCommandHistory(); dialog.refresh(); }
             }
         }
         GridLayout {
@@ -230,12 +298,27 @@ Controls.Dialog {
                 WorkspaceList {
                     listName: KI18n.i18nc("@region", "Command history")
                     clip: true
-                    model: dialog.results.filter(row => {
-                        const stateMatches = filter.currentIndex === 0 || (filter.currentIndex === 1 && !row.running && row.status > 0)
-                            || (filter.currentIndex === 2 && !row.running && row.status === 0) || (filter.currentIndex === 3 && !row.running && row.status < 0);
+                    model: dialog.displayResults.filter(row => {
+                        const stateMatches = row.persisted ? filter.currentIndex === 0
+                            : filter.currentIndex === 0 || (filter.currentIndex === 1 && !row.running && row.status > 0)
+                                || (filter.currentIndex === 2 && !row.running && row.status === 0) || (filter.currentIndex === 3 && !row.running && row.status < 0);
                         const query = search.text.trim().toLowerCase();
-                        const searchable = (row.command + " " + row.label).toLowerCase();
-                        return stateMatches && (!query || searchable.includes(query));
+                        const searchable = (row.command + " " + row.label + " " + (row.directory ?? "") + " "
+                            + (row.remoteDirectory ?? "") + " "
+                            + (row.sshUser ?? "") + " " + (row.sshHost ?? "")).toLowerCase();
+                        const currentDirectory = dialog.session?.commandHistoryDirectory ?? "";
+                        const currentRemoteDirectory = dialog.session?.remoteWorkingDirectoryUrl ?? "";
+                        const currentUser = dialog.session?.sshUserName ?? "";
+                        const currentHost = dialog.session?.sshHostName ?? "";
+                        let scopeMatches = true;
+                        if (historyScope.currentIndex === 1) scopeMatches = !!currentDirectory && row.directory === currentDirectory;
+                        else if (historyScope.currentIndex === 2)
+                            scopeMatches = !!currentRemoteDirectory && row.remoteDirectory === currentRemoteDirectory;
+                        else if (historyScope.currentIndex === 3) scopeMatches = !!currentUser && row.sshUser === currentUser;
+                        else if (historyScope.currentIndex === 4) scopeMatches = !!currentHost && row.sshHost === currentHost;
+                        else if (historyScope.currentIndex === 5)
+                            scopeMatches = !!currentUser && !!currentHost && row.sshUser === currentUser && row.sshHost === currentHost;
+                        return stateMatches && scopeMatches && (!query || searchable.includes(query));
                     })
                     delegate: Controls.ItemDelegate {
                         id: result
@@ -243,15 +326,16 @@ Controls.Dialog {
                         width: ListView.view.width
                         highlighted: dialog.selectedId === modelData.id
                         Accessible.selected: highlighted
-                        text: (modelData.privilegeBoundary ? KI18n.i18nc("@info", "[Privilege change] ") : "")
+                        text: (modelData.persisted ? KI18n.i18nc("@info", "[Saved] ") : (modelData.privilegeBoundary ? KI18n.i18nc("@info", "[Privilege change] ") : ""))
                             + (modelData.label.length ? modelData.label : (modelData.commandCaptured && modelData.command.length ? modelData.command : modelData.created))
-                        Accessible.description: dialog.state(modelData) + " · " + Math.max(0, modelData.duration) + " ms"
+                        Accessible.description: dialog.state(modelData) + (modelData.persisted ? "" : " · " + Math.max(0, modelData.duration) + " ms")
                         contentItem: ColumnLayout {
                             Controls.Label { Layout.fillWidth: true; text: result.text; elide: Text.ElideRight; textFormat: Text.PlainText; font.bold: true }
                             Controls.Label {
                                 Layout.fillWidth: true
                                 wrapMode: Text.WordWrap
-                                text: dialog.state(result.modelData) + " · " + (Math.max(0, result.modelData.duration) / 1000).toFixed(1) + " s"
+                                text: result.modelData.persisted ? KI18n.i18nc("@info:status", "Saved locally")
+                                    : dialog.state(result.modelData) + " · " + (Math.max(0, result.modelData.duration) / 1000).toFixed(1) + " s"
                                 color: result.modelData.status > 0 ? Kirigami.Theme.negativeTextColor : Kirigami.Theme.textColor
                             }
                         }
@@ -279,7 +363,7 @@ Controls.Dialog {
                     Layout.fillWidth: true
                     Controls.Button {
                         text: KI18n.i18nc("@action:button", "Save label")
-                        enabled: dialog.selected !== null
+                        enabled: dialog.selected !== null && !dialog.selected.persisted
                         onClicked: {
                             if (!dialog.session.renameCommandResult(dialog.selectedId, labelField.text.trim()))
                                 dialog.message = KI18n.i18nc("@info", "Invalid label.")
@@ -287,7 +371,7 @@ Controls.Dialog {
                     }
                     Controls.Button {
                         text: KI18n.i18nc("@action:button", "Remove")
-                        enabled: dialog.selected !== null && !dialog.selected.running
+                        enabled: dialog.selected !== null && !dialog.selected.persisted && !dialog.selected.running
                         onClicked: { dialog.session.removeCommandResult(dialog.selectedId); dialog.refresh(); }
                     }
                 }
@@ -298,6 +382,24 @@ Controls.Dialog {
                         ? KI18n.i18nc("@info", "Shell-reported command text, truncated at 4 KiB.")
                         : KI18n.i18nc("@info", "Shell-reported command text. This can include secrets.")
                     wrapMode: Text.WordWrap
+                }
+                Controls.Label {
+                    Layout.fillWidth: true
+                    objectName: "commandTimelinePromptDetails"
+                    visible: dialog.promptDetails(dialog.selected).length > 0
+                    text: dialog.promptDetails(dialog.selected)
+                    textFormat: Text.PlainText
+                    wrapMode: Text.WordWrap
+                    Accessible.name: KI18n.i18nc("@info:accessibility", "Shell prompt metadata")
+                }
+                Controls.Label {
+                    Layout.fillWidth: true
+                    objectName: "commandHistoryContextDetails"
+                    visible: !!dialog.selected?.persisted && dialog.historyContext(dialog.selected).length > 0
+                    text: dialog.historyContext(dialog.selected)
+                    textFormat: Text.PlainText
+                    wrapMode: Text.WordWrap
+                    Accessible.name: KI18n.i18nc("@info:accessibility", "Saved command context")
                 }
                 Controls.ScrollView {
                     Layout.fillWidth: true
@@ -333,11 +435,26 @@ Controls.Dialog {
                 }
                 Controls.Button {
                     text: KI18n.i18nc("@action:button", "Preview output")
-                    enabled: !!dialog.selected?.captured && !dialog.selected.running
+                    enabled: !!dialog.selected?.captured && !dialog.selected.persisted && !dialog.selected.running
                     onClicked: {
                         const result = dialog.session.commandResultPreview(dialog.selectedId);
                         if (result.ok) dialog.preview = result;
                         else dialog.message = KI18n.i18nc("@info", "Output preview is unavailable.");
+                    }
+                }
+                Controls.Button {
+                    objectName: "commandTimelineCopyOutput"
+                    text: KI18n.i18nc("@action:button", "Copy captured output")
+                    enabled: !!dialog.selected?.captured && !dialog.selected.persisted && !dialog.selected.running
+                    onClicked: {
+                        const result = dialog.session.commandResultPreview(dialog.selectedId);
+                        if (!result.ok) {
+                            dialog.message = KI18n.i18nc("@info", "Output preview is unavailable.");
+                            return;
+                        }
+                        dialog.message = dialog.sessionModel.copyDraft(result.text)
+                            ? KI18n.i18nc("@info", "Captured output copied as text.")
+                            : KI18n.i18nc("@info", "Output could not be copied.");
                     }
                 }
                 Controls.Label {

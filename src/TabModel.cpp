@@ -25,6 +25,7 @@
 
 #include <KLocalizedString>
 #include <QCryptographicHash>
+#include <QDateTime>
 #include <QDir>
 #include <QClipboard>
 #include <QFile>
@@ -40,6 +41,9 @@
 #include <QSaveFile>
 #include <QSet>
 #include <QStandardPaths>
+#include <QProcess>
+#include <QProcessEnvironment>
+#include <QRegularExpression>
 #include <QTimer>
 #include <QUuid>
 #include <algorithm>
@@ -51,6 +55,23 @@
 
 namespace Kwi
 {
+struct WorkgroupUsageGaugeState {
+    QPointer<TerminalSession> session{};
+    QString command;
+    int interval{60};
+    QTimer pollTimer{};
+    QTimer timeoutTimer{};
+    QProcess process{};
+    QByteArray output;
+    QVariantMap result{{QStringLiteral("bars"), QVariantList{}},
+                       {QStringLiteral("error"), QStringLiteral("Waiting for the first usage update.")},
+                       {QStringLiteral("running"), false}};
+    bool timedOut{false};
+    bool outputTooLarge{false};
+    bool privacyInterrupted{false};
+    bool running{false};
+};
+
 namespace
 {
 constexpr qsizetype MaxLayoutBytes = 256 * 1024;
@@ -108,6 +129,125 @@ int savedWorkspaceCount(const QVariantList &entries)
     return static_cast<int>(std::ranges::count_if(entries, [](const QVariant &value) {
         return value.toMap().value(QStringLiteral("kind")).toString() != QLatin1String("recovery");
     }));
+}
+
+QVariantMap workgroupGitSnapshot(const QString &directory, const QString &selectedBase)
+{
+    constexpr qsizetype MaxGitOutput = 1024 * 1024;
+    const auto run = [&](const QStringList &arguments) -> std::optional<QByteArray> {
+        QProcess process;
+        process.setProgram(QStringLiteral("git"));
+        process.setArguments(QStringList{QStringLiteral("-C"), directory} + arguments);
+        auto environment = QProcessEnvironment::systemEnvironment();
+        environment.insert(QStringLiteral("LC_ALL"), QStringLiteral("C"));
+        environment.insert(QStringLiteral("GIT_OPTIONAL_LOCKS"), QStringLiteral("0"));
+        environment.insert(QStringLiteral("GIT_PAGER"), QStringLiteral("cat"));
+        environment.insert(QStringLiteral("GIT_TERMINAL_PROMPT"), QStringLiteral("0"));
+        process.setProcessEnvironment(environment);
+        process.setProcessChannelMode(QProcess::SeparateChannels);
+        process.start();
+        if (!process.waitForStarted(1000)) return std::nullopt;
+        QElapsedTimer elapsed;
+        elapsed.start();
+        QByteArray output;
+        while (process.state() != QProcess::NotRunning && elapsed.elapsed() < 2500) {
+            process.waitForReadyRead(100);
+            output += process.readAllStandardOutput();
+            if (output.size() > MaxGitOutput) {
+                process.kill();
+                process.waitForFinished();
+                return std::nullopt;
+            }
+        }
+        if (process.state() != QProcess::NotRunning) {
+            process.kill();
+            process.waitForFinished();
+            return std::nullopt;
+        }
+        output += process.readAllStandardOutput();
+        if (process.exitStatus() != QProcess::NormalExit || process.exitCode() != 0 || output.size() > MaxGitOutput) return std::nullopt;
+        return output;
+    };
+
+    const auto rootBytes = run({QStringLiteral("rev-parse"), QStringLiteral("--show-toplevel")});
+    if (!rootBytes) return {{QStringLiteral("ok"), false}, {QStringLiteral("message"), QStringLiteral("This session is not inside a Git repository.")}};
+    const auto root = QString::fromUtf8(*rootBytes).trimmed();
+    if (root.isEmpty() || !QDir::isAbsolutePath(root) || !QFileInfo(root).isDir())
+        return {{QStringLiteral("ok"), false}, {QStringLiteral("message"), QStringLiteral("Git returned an invalid repository path.")}};
+
+    const auto branchBytes = run({QStringLiteral("branch"), QStringLiteral("--show-current")});
+    const auto refsBytes = run({QStringLiteral("for-each-ref"), QStringLiteral("--format=%(refname)"),
+                                QStringLiteral("refs/heads"), QStringLiteral("refs/remotes"), QStringLiteral("refs/tags")});
+    if (!branchBytes || !refsBytes)
+        return {{QStringLiteral("ok"), false}, {QStringLiteral("message"), QStringLiteral("Git could not read repository references.")}};
+    const auto branch = QString::fromUtf8(*branchBytes).trimmed();
+    const auto refLines = QString::fromUtf8(*refsBytes).split(QLatin1Char('\n'), Qt::SkipEmptyParts);
+    QVariantList bases;
+    bases.append(QVariantMap{{QStringLiteral("label"), QStringLiteral("HEAD")}, {QStringLiteral("value"), QStringLiteral("HEAD")}});
+    QSet<QString> allowed{QStringLiteral("HEAD")};
+    for (const auto &ref : refLines) {
+        if ((!ref.startsWith(QLatin1String("refs/heads/")) && !ref.startsWith(QLatin1String("refs/remotes/"))
+             && !ref.startsWith(QLatin1String("refs/tags/")))
+            || ref.toUtf8().size() > 512 || !WorkflowStore::validText(ref) || allowed.contains(ref)) continue;
+        allowed.insert(ref);
+        bases.append(QVariantMap{{QStringLiteral("label"), ref.mid(ref.indexOf(QLatin1Char('/'), 5) + 1)},
+                                 {QStringLiteral("value"), ref}});
+        if (bases.size() >= 256) break;
+    }
+    const QString base = allowed.contains(selectedBase) ? selectedBase : QStringLiteral("HEAD");
+    const auto baseOidBytes = run({QStringLiteral("rev-parse"), QStringLiteral("--verify"), base + QStringLiteral("^{commit}")});
+    QString baseOid;
+    if (baseOidBytes) {
+        baseOid = QString::fromLatin1(*baseOidBytes).trimmed();
+    } else if (base == QLatin1String("HEAD") && run({QStringLiteral("symbolic-ref"), QStringLiteral("--quiet"), QStringLiteral("HEAD")})) {
+        // An unborn branch still has useful untracked files to navigate.
+    } else {
+        return {{QStringLiteral("ok"), false}, {QStringLiteral("message"), QStringLiteral("Git could not resolve the selected comparison base.")},
+                {QStringLiteral("bases"), bases}};
+    }
+    static const QRegularExpression oidPattern(QStringLiteral(R"(\A[0-9a-fA-F]{40,64}\z)"));
+    if (!baseOid.isEmpty() && !oidPattern.match(baseOid).hasMatch())
+        return {{QStringLiteral("ok"), false}, {QStringLiteral("message"), QStringLiteral("Git returned an invalid comparison revision.")},
+                {QStringLiteral("bases"), bases}};
+
+    const auto diffBytes = baseOid.isEmpty() ? std::optional<QByteArray>{QByteArray{}}
+        : run({QStringLiteral("diff"), QStringLiteral("--name-only"), QStringLiteral("--no-renames"),
+               QStringLiteral("--no-ext-diff"), QStringLiteral("--no-textconv"), QStringLiteral("-z"), baseOid,
+               QStringLiteral("--")});
+    const auto untrackedBytes = run({QStringLiteral("ls-files"), QStringLiteral("--others"), QStringLiteral("--exclude-standard"),
+                                     QStringLiteral("-z"), QStringLiteral("--")});
+    if (!diffBytes || !untrackedBytes)
+        return {{QStringLiteral("ok"), false}, {QStringLiteral("message"), QStringLiteral("Git could not read the changed file list.")},
+                {QStringLiteral("bases"), bases}};
+    QStringList files;
+    QSet<QString> seen;
+    bool truncated = false;
+    const auto appendFiles = [&](const QByteArray &bytes) {
+        for (const auto &part : bytes.split('\0')) {
+            if (part.isEmpty()) continue;
+            const auto path = QString::fromUtf8(part);
+            const auto clean = QDir::cleanPath(path);
+            if (clean.isEmpty() || clean == QLatin1String(".") || clean == QLatin1String("..")
+                || clean.startsWith(QLatin1String("../")) || QDir::isAbsolutePath(clean) || !WorkflowStore::validText(path)
+                || path.toUtf8() != part) continue;
+            if (seen.contains(path)) continue;
+            seen.insert(path);
+            if (files.size() == 500) {
+                truncated = true;
+                return;
+            }
+            files.append(path);
+        }
+    };
+    appendFiles(*diffBytes);
+    appendFiles(*untrackedBytes);
+    QString status = branch.isEmpty() ? QStringLiteral("Detached at %1").arg(QString::fromLatin1(
+        run({QStringLiteral("rev-parse"), QStringLiteral("--short"), QStringLiteral("HEAD")}).value_or(QByteArray{})).trimmed())
+                                      : branch;
+    if (status.isEmpty()) status = QStringLiteral("Git repository");
+    return {{QStringLiteral("ok"), true}, {QStringLiteral("root"), root}, {QStringLiteral("branch"), status},
+            {QStringLiteral("base"), base}, {QStringLiteral("baseOid"), baseOid}, {QStringLiteral("bases"), bases},
+            {QStringLiteral("files"), files}, {QStringLiteral("changedCount"), files.size()}, {QStringLiteral("truncated"), truncated}};
 }
 
 QByteArray readLayout(const QString &name)
@@ -875,6 +1015,716 @@ bool TabModel::removeMacroRecipe(const QString &name,const QString &revision)
     return currentSession()&&!currentSession()->privatePane()&&WorkflowStore::removeMacroRecipe(name,revision);
 }
 
+QVariantList TabModel::workgroupRecipes() const
+{
+    return WorkflowStore::workgroupRecipes();
+}
+
+bool TabModel::saveWorkgroupRecipe(const QString &name, const QVariantList &sessions, const QString &revision,
+                                   bool autoReviewWhenIdle, bool autoSendClippingsWhenIdle,
+                                   const QStringList &mainToolbarItems, bool configureMainToolbar,
+                                   const QVariantMap &mainToolbarShortcuts, const QString &mainFileCommand,
+                                   const QString &mainUsageCommand, int mainUsageInterval)
+{
+    if (currentSession() && currentSession()->privatePane()) return false;
+    const bool saved = WorkflowStore::saveWorkgroupRecipe(name, sessions, revision, autoReviewWhenIdle,
+        autoSendClippingsWhenIdle, mainToolbarItems, configureMainToolbar, mainToolbarShortcuts, mainFileCommand,
+        mainUsageCommand, mainUsageInterval);
+    if (saved) {
+        Q_EMIT workgroupsChanged();
+        Q_EMIT workgroupChanged();
+    }
+    return saved;
+}
+
+bool TabModel::removeWorkgroupRecipe(const QString &name, const QString &revision)
+{
+    if (currentSession() && currentSession()->privatePane()) return false;
+    const bool removed = WorkflowStore::removeWorkgroupRecipe(name, revision);
+    if (removed) {
+        Q_EMIT workgroupsChanged();
+        Q_EMIT workgroupChanged();
+    }
+    return removed;
+}
+
+QString TabModel::activeWorkgroup(TerminalSession *session) const
+{
+    if (!session) session = currentSession();
+    for (const auto &workgroup : m_workgroups) {
+        if (workgroup.main == session || std::ranges::any_of(workgroup.companions, [session](const auto &companion) {
+                return companion == session;
+            })) return workgroup.name;
+    }
+    return {};
+}
+
+QStringList TabModel::workgroupToolbarItems(TerminalSession *session) const
+{
+    if (!session || session->privatePane()) return {};
+    const auto it = std::ranges::find_if(m_workgroups, [session](const ActiveWorkgroup &workgroup) {
+        return workgroup.main == session || std::ranges::any_of(workgroup.companions, [session](const auto &companion) {
+            return companion == session;
+        });
+    });
+    if (it == m_workgroups.end()) return {};
+    if (it->main == session) return it->mainToolbarItems;
+    const auto toolbar = std::ranges::find_if(it->sessionToolbarItems, [session](const ActiveWorkgroup::SessionToolbarItems &entry) {
+        return entry.session == session;
+    });
+    return toolbar == it->sessionToolbarItems.end() ? QStringList{} : toolbar->items;
+}
+
+QVariantMap TabModel::workgroupUsageGauge(TerminalSession *session) const
+{
+    if (!session) session = currentSession();
+    if (!session || session->privatePane())
+        return {{QStringLiteral("bars"), QVariantList{}},
+                {QStringLiteral("error"), QStringLiteral("Usage is unavailable in a private pane.")},
+                {QStringLiteral("running"), false}};
+    for (const auto &workgroup : m_workgroups) {
+        std::shared_ptr<WorkgroupUsageGaugeState> state;
+        if (workgroup.main == session) state = workgroup.mainUsageGauge;
+        else {
+            const auto toolbar = std::ranges::find_if(workgroup.sessionToolbarItems,
+                [session](const ActiveWorkgroup::SessionToolbarItems &entry) { return entry.session == session; });
+            if (toolbar != workgroup.sessionToolbarItems.end()) state = toolbar->usageGauge;
+        }
+        if (state) return state->result;
+    }
+    return {{QStringLiteral("bars"), QVariantList{}},
+            {QStringLiteral("error"), QStringLiteral("Usage gauge is not enabled for this Workgroup session.")},
+            {QStringLiteral("running"), false}};
+}
+
+void TabModel::refreshWorkgroupUsageGauge(TerminalSession *session)
+{
+    if (!session) session = currentSession();
+    if (!session || session->privatePane()) return;
+    runWorkgroupUsageGauge(session);
+}
+
+std::shared_ptr<WorkgroupUsageGaugeState> TabModel::startWorkgroupUsageGauge(TerminalSession *session,
+                                                                              const QString &command, int interval)
+{
+    auto state = std::make_shared<WorkgroupUsageGaugeState>();
+    state->session = session;
+    state->command = command;
+    state->interval = qBound(5, interval, 3600);
+    state->pollTimer.setInterval(state->interval * 1000);
+    state->pollTimer.setTimerType(Qt::CoarseTimer);
+    state->timeoutTimer.setSingleShot(true);
+    state->timeoutTimer.setInterval(40000);
+    const QPointer<TerminalSession> guardedSession{session};
+    connect(&state->pollTimer, &QTimer::timeout, this, [this, guardedSession] {
+        if (guardedSession) runWorkgroupUsageGauge(guardedSession.data());
+    });
+    const std::weak_ptr<WorkgroupUsageGaugeState> weakState = state;
+    connect(session, &TerminalSession::privatePaneChanged, this, [this, guardedSession, weakState] {
+        const auto state = weakState.lock();
+        if (!state || !guardedSession) return;
+        if (guardedSession->privatePane()) {
+            state->pollTimer.stop();
+            state->output.clear();
+            state->privacyInterrupted = state->process.state() != QProcess::NotRunning;
+            if (state->privacyInterrupted) state->process.kill();
+            state->result = {{QStringLiteral("bars"), QVariantList{}},
+                {QStringLiteral("error"), QStringLiteral("Usage is unavailable in a private pane.")},
+                {QStringLiteral("running"), false}};
+        } else {
+            state->pollTimer.start();
+            runWorkgroupUsageGauge(guardedSession.data());
+        }
+        Q_EMIT workgroupUsageGaugeChanged(guardedSession.data());
+    });
+    connect(&state->process, &QProcess::readyReadStandardOutput, this, [weakState] {
+        const auto state = weakState.lock();
+        if (!state) return;
+        const QByteArray chunk = state->process.readAllStandardOutput();
+        constexpr qsizetype MaxOutputBytes = 16 * 1024;
+        if (chunk.size() > MaxOutputBytes - state->output.size()) {
+            state->outputTooLarge = true;
+            state->process.kill();
+            return;
+        }
+        state->output.append(chunk);
+    });
+    connect(&state->timeoutTimer, &QTimer::timeout, this, [weakState] {
+        const auto state = weakState.lock();
+        if (!state) return;
+        if (state->process.state() == QProcess::NotRunning) return;
+        state->timedOut = true;
+        state->process.kill();
+    });
+    connect(&state->process, &QProcess::finished, this,
+        [this, weakState](int exitCode, QProcess::ExitStatus exitStatus) {
+            const auto state = weakState.lock();
+            if (!state) return;
+            state->running = false;
+            state->timeoutTimer.stop();
+            if (state->privacyInterrupted) {
+                state->privacyInterrupted = false;
+                state->output.clear();
+                if (state->session && !state->session->privatePane()) {
+                    const QPointer<TerminalSession> session = state->session;
+                    QTimer::singleShot(0, this, [this, session] {
+                        if (session) runWorkgroupUsageGauge(session.data());
+                    });
+                    return;
+                }
+            }
+            if (!state->session || state->session->privatePane()) {
+                state->output.clear();
+                state->result = {{QStringLiteral("bars"), QVariantList{}},
+                    {QStringLiteral("error"), QStringLiteral("Usage is unavailable in a private pane.")},
+                    {QStringLiteral("running"), false}};
+                if (state->session) Q_EMIT workgroupUsageGaugeChanged(state->session.data());
+                return;
+            }
+            state->pollTimer.start();
+            QVariantMap result;
+            if (state->timedOut) {
+                result = {{QStringLiteral("bars"), QVariantList{}},
+                          {QStringLiteral("error"), QStringLiteral("Usage command took longer than 40 seconds and was stopped.")}};
+            } else if (state->outputTooLarge) {
+                result = {{QStringLiteral("bars"), QVariantList{}},
+                          {QStringLiteral("error"), QStringLiteral("Usage command returned oversized output.")}};
+            } else if (exitStatus != QProcess::NormalExit || exitCode != 0) {
+                result = {{QStringLiteral("bars"), QVariantList{}},
+                          {QStringLiteral("error"), QStringLiteral("Usage command failed with exit code %1.").arg(exitCode)}};
+            } else {
+                result = WorkflowStore::parseWorkgroupUsageOutput(state->output);
+            }
+            result.insert(QStringLiteral("running"), false);
+            result.insert(QStringLiteral("updatedAt"), QDateTime::currentDateTime().toString(Qt::ISODate));
+            state->result = std::move(result);
+            if (state->session) Q_EMIT workgroupUsageGaugeChanged(state->session.data());
+        });
+    connect(&state->process, &QProcess::errorOccurred, this,
+        [this, weakState](QProcess::ProcessError error) {
+            const auto state = weakState.lock();
+            if (!state) return;
+            if (error != QProcess::FailedToStart) return;
+            state->running = false;
+            state->timeoutTimer.stop();
+            state->pollTimer.start();
+            state->result = {{QStringLiteral("bars"), QVariantList{}},
+                {QStringLiteral("error"), QStringLiteral("Could not start the local usage command.")},
+                {QStringLiteral("running"), false},
+                {QStringLiteral("updatedAt"), QDateTime::currentDateTime().toString(Qt::ISODate)}};
+            if (state->session) Q_EMIT workgroupUsageGaugeChanged(state->session.data());
+        });
+    state->pollTimer.start();
+    QTimer::singleShot(0, this, [this, guardedSession] {
+        if (guardedSession) runWorkgroupUsageGauge(guardedSession.data());
+    });
+    return state;
+}
+
+void TabModel::runWorkgroupUsageGauge(TerminalSession *session)
+{
+    if (!session || session->privatePane()) return;
+    std::shared_ptr<WorkgroupUsageGaugeState> state;
+    for (const auto &workgroup : m_workgroups) {
+        if (workgroup.main == session) state = workgroup.mainUsageGauge;
+        else {
+            const auto toolbar = std::ranges::find_if(workgroup.sessionToolbarItems,
+                [session](const ActiveWorkgroup::SessionToolbarItems &entry) { return entry.session == session; });
+            if (toolbar != workgroup.sessionToolbarItems.end()) state = toolbar->usageGauge;
+        }
+        if (state) break;
+    }
+    if (!state || state->running || state->process.state() != QProcess::NotRunning) return;
+    if (session->hasSshInfo() || !session->launchContainerId().isEmpty()) {
+        state->result = {{QStringLiteral("bars"), QVariantList{}},
+            {QStringLiteral("error"), QStringLiteral("The Claude usage command is available for local Workgroup sessions only.")},
+            {QStringLiteral("running"), false}};
+        Q_EMIT workgroupUsageGaugeChanged(session);
+        return;
+    }
+    state->output.clear();
+    state->timedOut = false;
+    state->outputTooLarge = false;
+    state->running = true;
+    state->result.insert(QStringLiteral("running"), true);
+    state->result.insert(QStringLiteral("error"), QString{});
+    Q_EMIT workgroupUsageGaugeChanged(session);
+    state->process.setProcessChannelMode(QProcess::SeparateChannels);
+    state->process.setStandardInputFile(QProcess::nullDevice());
+    state->process.setStandardErrorFile(QProcess::nullDevice());
+    const QString shell = QStandardPaths::findExecutable(QStringLiteral("sh")).isEmpty()
+        ? QStringLiteral("/bin/sh") : QStandardPaths::findExecutable(QStringLiteral("sh"));
+    const QString command = state->command.trimmed().isEmpty() ? QStringLiteral("claude -p /usage") : state->command;
+    const QString directory = session->workingDirectory().isEmpty() ? session->initialDirectory() : session->workingDirectory();
+    if (!directory.isEmpty() && QDir(directory).exists()) state->process.setWorkingDirectory(directory);
+    state->process.start(shell, {QStringLiteral("-lc"), command});
+    state->timeoutTimer.start();
+}
+
+bool TabModel::workgroupAutoReviewWhenIdle(TerminalSession *session) const
+{
+    if (!session || session->privatePane()) return false;
+    const auto it = std::ranges::find_if(m_workgroups, [session](const ActiveWorkgroup &workgroup) {
+        return workgroup.main == session;
+    });
+    return it != m_workgroups.end() && it->autoReviewWhenIdle;
+}
+
+bool TabModel::workgroupAutoSendClippingsWhenIdle(TerminalSession *session) const
+{
+    if (!session || session->privatePane()) return false;
+    const auto it = std::ranges::find_if(m_workgroups, [session](const ActiveWorkgroup &workgroup) {
+        return workgroup.reviewSession == session;
+    });
+    return it != m_workgroups.end() && it->autoSendClippingsWhenIdle;
+}
+
+bool TabModel::canSetWorkgroupAutoReviewWhenIdle(TerminalSession *session) const
+{
+    if (!session || session->privatePane()) return false;
+    const auto it = std::ranges::find_if(m_workgroups, [session](const ActiveWorkgroup &workgroup) {
+        return workgroup.main == session;
+    });
+    if (it == m_workgroups.end() || it->reviewPeers.size() != 1 || !it->main || !it->reviewSession) return false;
+    const auto recipes = WorkflowStore::workgroupRecipes();
+    const auto recipe = std::ranges::find_if(recipes, [it](const QVariant &entry) {
+        const auto value = entry.toMap();
+        return value.value(QStringLiteral("name")).toString() == it->name
+            && value.value(QStringLiteral("revision")).toString() == it->recipeRevision;
+    });
+    if (recipe == recipes.cend()) return false;
+    if (it->autoReviewWhenIdle) return true;
+    const auto *main = it->main.data();
+    const auto *review = it->reviewSession.data();
+    return !main->privatePane() && !main->isReadOnly() && !main->hasSshInfo() && main->launchContainerId().isEmpty()
+        && main->state() == Session::State::Running && !review->privatePane() && !review->isReadOnly()
+        && review->state() == Session::State::Running;
+}
+
+bool TabModel::canSetWorkgroupAutoSendClippingsWhenIdle(TerminalSession *session) const
+{
+    if (!session || session->privatePane()) return false;
+    const auto it = std::ranges::find_if(m_workgroups, [session](const ActiveWorkgroup &workgroup) {
+        return workgroup.reviewSession == session;
+    });
+    if (it == m_workgroups.end() || it->reviewPeers.size() != 1 || !it->main || !it->reviewSession) return false;
+    const auto recipes = WorkflowStore::workgroupRecipes();
+    const auto recipe = std::ranges::find_if(recipes, [it](const QVariant &entry) {
+        const auto value = entry.toMap();
+        return value.value(QStringLiteral("name")).toString() == it->name
+            && value.value(QStringLiteral("revision")).toString() == it->recipeRevision;
+    });
+    if (recipe == recipes.cend()) return false;
+    if (it->autoSendClippingsWhenIdle) return true;
+    const auto *main = it->main.data();
+    const auto *review = it->reviewSession.data();
+    return !main->privatePane() && !main->isReadOnly() && main->state() == Session::State::Running
+        && !review->privatePane() && !review->isReadOnly() && review->state() == Session::State::Running;
+}
+
+bool TabModel::setWorkgroupAutoReviewWhenIdle(TerminalSession *session, bool enabled)
+{
+    return setWorkgroupAutomaticOption(session, true, enabled);
+}
+
+bool TabModel::setWorkgroupAutoSendClippingsWhenIdle(TerminalSession *session, bool enabled)
+{
+    return setWorkgroupAutomaticOption(session, false, enabled);
+}
+
+bool TabModel::setWorkgroupAutomaticOption(TerminalSession *session, bool reviewOption, bool enabled)
+{
+    if (!session || session->privatePane()) return false;
+    auto it = std::ranges::find_if(m_workgroups, [session, reviewOption](const ActiveWorkgroup &workgroup) {
+        return reviewOption ? workgroup.main == session : workgroup.reviewSession == session;
+    });
+    if (it == m_workgroups.end() || it->reviewPeers.size() != 1 || !it->main || !it->reviewSession) return false;
+
+    const auto recipes = WorkflowStore::workgroupRecipes();
+    const auto recipeIt = std::ranges::find_if(recipes, [it](const QVariant &entry) {
+        const auto value = entry.toMap();
+        return value.value(QStringLiteral("name")).toString() == it->name;
+    });
+    if (recipeIt == recipes.cend()) return false;
+    const auto recipe = recipeIt->toMap();
+    if (recipe.value(QStringLiteral("revision")).toString() != it->recipeRevision) return false;
+
+    if (enabled && !(reviewOption ? canSetWorkgroupAutoReviewWhenIdle(session)
+                                  : canSetWorkgroupAutoSendClippingsWhenIdle(session))) return false;
+
+    const bool storedValue = reviewOption ? recipe.value(QStringLiteral("autoReviewWhenIdle")).toBool()
+                                          : recipe.value(QStringLiteral("autoSendClippingsWhenIdle")).toBool();
+    if (storedValue == enabled) return true;
+    const bool autoReview = reviewOption ? enabled : recipe.value(QStringLiteral("autoReviewWhenIdle")).toBool();
+    const bool autoSend = reviewOption ? recipe.value(QStringLiteral("autoSendClippingsWhenIdle")).toBool() : enabled;
+    if (!WorkflowStore::saveWorkgroupRecipe(it->name, recipe.value(QStringLiteral("sessions")).toList(), it->recipeRevision,
+            autoReview, autoSend, recipe.value(QStringLiteral("mainToolbarItems")).toStringList(),
+            recipe.contains(QStringLiteral("mainToolbarItems")), recipe.value(QStringLiteral("mainToolbarShortcuts")).toMap(),
+            recipe.value(QStringLiteral("mainFileCommand")).toString())) return false;
+
+    const auto updatedRecipes = WorkflowStore::workgroupRecipes();
+    const auto updated = std::ranges::find_if(updatedRecipes, [it](const QVariant &entry) {
+        return entry.toMap().value(QStringLiteral("name")).toString() == it->name;
+    });
+    if (updated == updatedRecipes.cend()) return false;
+    it->recipeRevision = updated->toMap().value(QStringLiteral("revision")).toString();
+    const auto *main = it->main.data();
+    const auto *review = it->reviewSession.data();
+    const bool reviewSupported = !main->privatePane() && !main->isReadOnly() && !main->hasSshInfo()
+        && main->launchContainerId().isEmpty() && main->state() == Session::State::Running
+        && !review->privatePane() && !review->isReadOnly() && review->state() == Session::State::Running;
+    const bool clippingSupported = !main->privatePane() && !main->isReadOnly() && main->state() == Session::State::Running
+        && !review->privatePane() && !review->isReadOnly() && review->state() == Session::State::Running;
+    it->autoReviewWhenIdle = autoReview && reviewSupported;
+    it->autoSendClippingsWhenIdle = autoSend && clippingSupported;
+    Q_EMIT workgroupsChanged();
+    Q_EMIT workgroupChanged();
+    return true;
+}
+
+QVariantList TabModel::workgroupClippings(TerminalSession *session) const
+{
+    if (!session || session->privatePane() || session->state() != Session::State::Running) return {};
+    const auto it = std::ranges::find_if(m_workgroups, [session](const ActiveWorkgroup &workgroup) {
+        return workgroup.main == session || std::ranges::any_of(workgroup.companions, [session](const auto &companion) {
+            return companion == session;
+        });
+    });
+    if (it == m_workgroups.end()) return {};
+
+    QVariantList result;
+    if (it->clippingArchiveIndex >= 0 && it->clippingArchiveIndex < it->clippingArchives.size()) {
+        const auto &archive = it->clippingArchives.at(it->clippingArchiveIndex);
+        result.reserve(archive.clippings.size());
+        for (const auto &clipping : archive.clippings) {
+            if (clipping.source && clipping.source->privatePane()) continue;
+            result.append(QVariantMap{{QStringLiteral("id"), clipping.id}, {QStringLiteral("type"), clipping.type},
+                {QStringLiteral("title"), clipping.title},
+                {QStringLiteral("detail"), clipping.detail}, {QStringLiteral("source"), clipping.sourceName},
+                {QStringLiteral("sentToMain"), clipping.sentToMain}, {QStringLiteral("archived"), true}});
+        }
+        return result;
+    }
+
+    result.reserve(it->clippings.size());
+    for (const auto &clipping : it->clippings) {
+        if (!clipping.source || clipping.source->privatePane()) continue;
+        const QString sourceName = clipping.source->customTitle().isEmpty() ? clipping.source->title() : clipping.source->customTitle();
+        result.append(QVariantMap{{QStringLiteral("id"), clipping.id}, {QStringLiteral("type"), clipping.type},
+            {QStringLiteral("title"), clipping.title},
+            {QStringLiteral("detail"), clipping.detail}, {QStringLiteral("source"), sourceName},
+            {QStringLiteral("sentToMain"), clipping.sentToMain}, {QStringLiteral("archived"), false}});
+    }
+    return result;
+}
+
+void TabModel::restoreWorkgroupClippingArchives(ActiveWorkgroup &workgroup) const
+{
+    const auto archived = WorkflowStore::workgroupClippingArchives(workgroup.name, workgroup.recipeRevision);
+    workgroup.clippingArchives.clear();
+    workgroup.clippingArchives.reserve(archived.size());
+    for (const auto &rawArchive : archived) {
+        const auto value = rawArchive.toMap();
+        ActiveWorkgroup::ClippingArchive archive;
+        archive.id = value.value(QStringLiteral("id")).toString();
+        archive.archivedAt = value.value(QStringLiteral("archivedAt")).toString();
+        for (const auto &rawClipping : value.value(QStringLiteral("clippings")).toList()) {
+            const auto clipping = rawClipping.toMap();
+            archive.clippings.append({clipping.value(QStringLiteral("id")).toString(),
+                clipping.value(QStringLiteral("type")).toString(), clipping.value(QStringLiteral("title")).toString(),
+                clipping.value(QStringLiteral("detail")).toString(), clipping.value(QStringLiteral("source")).toString(),
+                {}, clipping.value(QStringLiteral("sentToMain")).toBool()});
+        }
+        if (!archive.clippings.isEmpty()) workgroup.clippingArchives.append(std::move(archive));
+    }
+    workgroup.clippingArchiveIndex = -1;
+}
+
+bool TabModel::persistWorkgroupClippingArchives(const ActiveWorkgroup &workgroup) const
+{
+    if (workgroup.clippingArchives.isEmpty())
+        return WorkflowStore::removeWorkgroupClippingArchives(workgroup.name);
+    QVariantList archives;
+    archives.reserve(workgroup.clippingArchives.size());
+    for (const auto &archive : workgroup.clippingArchives) {
+        QVariantList clippings;
+        clippings.reserve(archive.clippings.size());
+        for (const auto &clipping : archive.clippings) {
+            if (clipping.source && clipping.source->privatePane()) continue;
+            clippings.append(QVariantMap{{QStringLiteral("id"), clipping.id},
+                {QStringLiteral("type"), clipping.type}, {QStringLiteral("title"), clipping.title},
+                {QStringLiteral("detail"), clipping.detail}, {QStringLiteral("source"), clipping.sourceName},
+                {QStringLiteral("sentToMain"), clipping.sentToMain}});
+        }
+        if (!clippings.isEmpty())
+            archives.append(QVariantMap{{QStringLiteral("id"), archive.id},
+                {QStringLiteral("archivedAt"), archive.archivedAt}, {QStringLiteral("clippings"), clippings}});
+    }
+    return archives.isEmpty() ? WorkflowStore::removeWorkgroupClippingArchives(workgroup.name)
+        : WorkflowStore::saveWorkgroupClippingArchives(workgroup.name, workgroup.recipeRevision, archives);
+}
+
+QVariantMap TabModel::workgroupClippingArchiveStatus(TerminalSession *session) const
+{
+    if (!session || session->privatePane() || session->state() != Session::State::Running) return {};
+    const auto it = std::ranges::find_if(m_workgroups, [session](const ActiveWorkgroup &workgroup) {
+        return workgroup.main == session || std::ranges::any_of(workgroup.companions, [session](const auto &companion) {
+            return companion == session;
+        });
+    });
+    if (it == m_workgroups.end()) return {};
+    return {{QStringLiteral("live"), it->clippingArchiveIndex < 0},
+            {QStringLiteral("index"), it->clippingArchiveIndex < 0 ? 0 : it->clippingArchiveIndex + 1},
+            {QStringLiteral("count"), it->clippingArchives.size()}};
+}
+
+QString TabModel::addWorkgroupClipping(TerminalSession *session, const QString &title, const QString &detail)
+{
+    return addTypedWorkgroupClipping(session, QStringLiteral("Note"), title, detail);
+}
+
+QString TabModel::addTypedWorkgroupClipping(TerminalSession *session, const QString &type, const QString &title, const QString &detail)
+{
+    if (!session || session->privatePane() || session->isReadOnly() || session->state() != Session::State::Running
+        || type.isEmpty() || type != type.trimmed() || type.toUtf8().size() > 128 || type.contains(QLatin1Char('\n'))
+        || type.contains(QLatin1Char('\r')) || !WorkflowStore::validText(type)
+        || title.toUtf8().size() > 256 || title != title.trimmed() || title.contains(QLatin1Char('\n'))
+        || title.contains(QLatin1Char('\r')) || detail.trimmed().isEmpty()
+        || detail.toUtf8().size() > 8192 || !WorkflowStore::validText(title) || !WorkflowStore::validText(detail)) return {};
+    auto it = std::ranges::find_if(m_workgroups, [session](const ActiveWorkgroup &workgroup) {
+        return workgroup.main == session || std::ranges::any_of(workgroup.companions, [session](const auto &companion) {
+            return companion == session;
+        });
+    });
+    if (it == m_workgroups.end() || it->clippings.size() >= 100) return {};
+
+    const QString id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+    it->clippings.append({id, type, title, detail, session, false});
+    Q_EMIT workgroupClippingsChanged(it->name);
+    return id;
+}
+
+bool TabModel::removeWorkgroupClipping(TerminalSession *session, const QString &id)
+{
+    if (!session || session->privatePane() || id.isEmpty()) return false;
+    auto it = std::ranges::find_if(m_workgroups, [session](const ActiveWorkgroup &workgroup) {
+        return workgroup.main == session || std::ranges::any_of(workgroup.companions, [session](const auto &companion) {
+            return companion == session;
+        });
+    });
+    if (it == m_workgroups.end()) return false;
+    const auto clipping = std::ranges::find_if(it->clippings, [&id](const ActiveWorkgroup::Clipping &entry) {
+        return entry.id == id;
+    });
+    if (clipping == it->clippings.end()) return false;
+    it->clippings.erase(clipping);
+    Q_EMIT workgroupClippingsChanged(it->name);
+    return true;
+}
+
+bool TabModel::archiveWorkgroupClippings(TerminalSession *session)
+{
+    if (!session || session->privatePane() || session->isReadOnly() || session->state() != Session::State::Running) return false;
+    auto it = std::ranges::find_if(m_workgroups, [session](const ActiveWorkgroup &workgroup) {
+        return workgroup.main == session || std::ranges::any_of(workgroup.companions, [session](const auto &companion) {
+            return companion == session;
+        });
+    });
+    if (it == m_workgroups.end() || it->clippings.isEmpty()) return false;
+
+    constexpr qsizetype MaxArchives = 20;
+    constexpr qsizetype MaxArchivedBytes = 256 * 1024;
+    ActiveWorkgroup::ClippingArchive snapshot;
+    snapshot.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+    snapshot.archivedAt = QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs);
+    snapshot.clippings.reserve(it->clippings.size());
+    qsizetype currentBytes = snapshot.id.toUtf8().size() + snapshot.archivedAt.toUtf8().size();
+    for (const auto &clipping : it->clippings) {
+        if (!clipping.source || clipping.source->privatePane()) continue;
+        const QString sourceName = clipping.source->customTitle().isEmpty() ? clipping.source->title() : clipping.source->customTitle();
+        snapshot.clippings.append({clipping.id, clipping.type, clipping.title, clipping.detail, sourceName, clipping.source, clipping.sentToMain});
+        currentBytes += clipping.id.toUtf8().size() + clipping.type.toUtf8().size() + clipping.title.toUtf8().size()
+            + clipping.detail.toUtf8().size() + sourceName.toUtf8().size();
+    }
+    if (snapshot.clippings.isEmpty() || currentBytes > MaxArchivedBytes) return false;
+
+    auto archives = it->clippingArchives;
+    qsizetype archiveBytes{0};
+    for (const auto &archived : archives) {
+        archiveBytes += archived.id.toUtf8().size() + archived.archivedAt.toUtf8().size();
+        for (const auto &clipping : archived.clippings)
+            archiveBytes += clipping.id.toUtf8().size() + clipping.type.toUtf8().size() + clipping.title.toUtf8().size()
+                + clipping.detail.toUtf8().size() + clipping.sourceName.toUtf8().size();
+    }
+
+    while (!archives.isEmpty() && (archives.size() >= MaxArchives || archiveBytes + currentBytes > MaxArchivedBytes)) {
+        archiveBytes -= archives.first().id.toUtf8().size() + archives.first().archivedAt.toUtf8().size();
+        for (const auto &clipping : archives.first().clippings)
+            archiveBytes -= clipping.id.toUtf8().size() + clipping.type.toUtf8().size() + clipping.title.toUtf8().size()
+                + clipping.detail.toUtf8().size() + clipping.sourceName.toUtf8().size();
+        archives.removeFirst();
+    }
+
+    archives.append(std::move(snapshot));
+    ActiveWorkgroup candidate = *it;
+    candidate.clippingArchives = archives;
+    candidate.clippingArchiveIndex = -1;
+    if (!persistWorkgroupClippingArchives(candidate)) return false;
+    it->clippingArchives = std::move(archives);
+    it->clippings.clear();
+    it->clippingArchiveIndex = -1;
+    Q_EMIT workgroupClippingsChanged(it->name);
+    return true;
+}
+
+bool TabModel::previousWorkgroupClippingArchive(TerminalSession *session)
+{
+    if (!session || session->privatePane() || session->state() != Session::State::Running) return false;
+    auto it = std::ranges::find_if(m_workgroups, [session](const ActiveWorkgroup &workgroup) {
+        return workgroup.main == session || std::ranges::any_of(workgroup.companions, [session](const auto &companion) {
+            return companion == session;
+        });
+    });
+    if (it == m_workgroups.end() || it->clippingArchives.isEmpty()) return false;
+    if (it->clippingArchiveIndex < 0) it->clippingArchiveIndex = it->clippingArchives.size() - 1;
+    else if (it->clippingArchiveIndex > 0) --it->clippingArchiveIndex;
+    else return false;
+    Q_EMIT workgroupClippingsChanged(it->name);
+    return true;
+}
+
+bool TabModel::nextWorkgroupClippingArchive(TerminalSession *session)
+{
+    if (!session || session->privatePane() || session->state() != Session::State::Running) return false;
+    auto it = std::ranges::find_if(m_workgroups, [session](const ActiveWorkgroup &workgroup) {
+        return workgroup.main == session || std::ranges::any_of(workgroup.companions, [session](const auto &companion) {
+            return companion == session;
+        });
+    });
+    if (it == m_workgroups.end() || it->clippingArchiveIndex < 0) return false;
+    if (it->clippingArchiveIndex + 1 >= it->clippingArchives.size()) it->clippingArchiveIndex = -1;
+    else ++it->clippingArchiveIndex;
+    Q_EMIT workgroupClippingsChanged(it->name);
+    return true;
+}
+
+bool TabModel::copyWorkgroupClippings(TerminalSession *session, const QStringList &ids) const
+{
+    QSet<QString> uniqueIds;
+    for (const auto &id : ids) uniqueIds.insert(id);
+    if (!session || session->privatePane() || session->state() != Session::State::Running || ids.isEmpty() || ids.size() > 100
+        || uniqueIds.size() != ids.size()) return false;
+    const auto rows = workgroupClippings(session);
+    QStringList parts;
+    for (const auto &id : ids) {
+        const auto clipping = std::ranges::find_if(rows, [&id](const QVariant &entry) {
+            return entry.toMap().value(QStringLiteral("id")).toString() == id;
+        });
+        if (clipping == rows.cend()) return false;
+        const auto row = clipping->toMap();
+        const auto title = row.value(QStringLiteral("title")).toString();
+        const auto detail = row.value(QStringLiteral("detail")).toString();
+        parts.append(title.isEmpty() ? detail : QStringLiteral("**%1**\n%2").arg(title, detail));
+    }
+    const QString text = parts.join(QStringLiteral("\n\n--\n\n"));
+    if (text.toUtf8().size() > 32768 || !QGuiApplication::clipboard()) return false;
+    QGuiApplication::clipboard()->setText(text, QClipboard::Clipboard);
+    return true;
+}
+
+bool TabModel::sendWorkgroupClippings(TerminalSession *session, const QStringList &ids)
+{
+    QSet<QString> uniqueIds;
+    for (const auto &id : ids) uniqueIds.insert(id);
+    if (!session || session->privatePane() || session->state() != Session::State::Running || ids.isEmpty() || ids.size() > 100
+        || uniqueIds.size() != ids.size()) return false;
+    auto it = std::ranges::find_if(m_workgroups, [session](const ActiveWorkgroup &workgroup) {
+        return workgroup.main == session || std::ranges::any_of(workgroup.companions, [session](const auto &companion) {
+            return companion == session;
+        });
+    });
+    if (it == m_workgroups.end() || !it->main || it->main->privatePane() || it->main->isReadOnly()
+        || it->main->state() != Session::State::Running) return false;
+    const auto rows = workgroupClippings(session);
+    QStringList parts;
+    QList<QString> selected;
+    for (const auto &id : ids) {
+        const auto clipping = std::ranges::find_if(rows, [&id](const QVariant &entry) {
+            return entry.toMap().value(QStringLiteral("id")).toString() == id;
+        });
+        if (clipping == rows.cend()) return false;
+        const auto row = clipping->toMap();
+        const auto title = row.value(QStringLiteral("title")).toString();
+        const auto detail = row.value(QStringLiteral("detail")).toString();
+        parts.append(title.isEmpty() ? detail : QStringLiteral("**%1**\n%2").arg(title, detail));
+        selected.append(id);
+    }
+    const QString text = parts.join(QStringLiteral("\n\n--\n\n"));
+    if (text.toUtf8().size() > 32768 || !it->main->pasteApprovedText(text)) return false;
+    if (it->clippingArchiveIndex < 0) {
+        for (auto &clipping : it->clippings) if (selected.contains(clipping.id)) clipping.sentToMain = true;
+    }
+    Q_EMIT workgroupClippingsChanged(it->name);
+    return true;
+}
+
+void TabModel::requestWorkgroupClippings(TerminalSession *session)
+{
+    if (!session) session = currentSession();
+    if (session && !session->privatePane() && !activeWorkgroup(session).isEmpty()) Q_EMIT workgroupClippingsRequested(session);
+}
+
+void TabModel::requestWorkgroupReviewPrompt(TerminalSession *session)
+{
+    if (!session) session = currentSession();
+    if (!session || session->privatePane()) return;
+    const auto it = std::ranges::find_if(m_workgroups, [session](const ActiveWorkgroup &workgroup) {
+        return workgroup.main == session || std::ranges::any_of(workgroup.companions, [session](const auto &companion) {
+            return companion == session;
+        });
+    });
+    if (it != m_workgroups.end() && it->main && !it->main->privatePane())
+        Q_EMIT workgroupReviewPromptRequested(it->main, it->name);
+}
+
+QVariantList TabModel::activePeerShortcuts() const
+{
+    QVariantList result;
+    for (const auto &workgroup : m_workgroups) {
+        for (const auto &shortcut : workgroup.peerShortcuts) {
+            if (!shortcut.session || !std::ranges::contains(workgroup.companions, shortcut.session)) continue;
+            result.append(QVariantMap{
+                {QStringLiteral("session"), QVariant::fromValue(shortcut.session.data())},
+                {QStringLiteral("sequence"), shortcut.sequence},
+            });
+        }
+    }
+    return result;
+}
+
+QVariantList TabModel::activeWorkgroupToolbarShortcuts() const
+{
+    QVariantList result;
+    const auto append = [&result](TerminalSession *session, const QStringList &items, const QVariantMap &shortcuts) {
+        if (!session || session->privatePane() || !items.contains(QStringLiteral("git-navigator"))) return;
+        for (auto item = shortcuts.cbegin(); item != shortcuts.cend(); ++item) {
+            if (item.key() != QLatin1String("git-previous") && item.key() != QLatin1String("git-next")
+                && item.key() != QLatin1String("git-refresh")) continue;
+            result.append(QVariantMap{{QStringLiteral("session"), QVariant::fromValue(session)},
+                {QStringLiteral("action"), item.key()}, {QStringLiteral("sequence"), item.value().toString()}});
+        }
+    };
+    for (const auto &workgroup : m_workgroups) {
+        if (workgroup.main && workgroupGitSupported(workgroup.main))
+            append(workgroup.main, workgroup.mainToolbarItems, workgroup.mainToolbarShortcuts);
+        for (const auto &toolbar : workgroup.sessionToolbarItems) {
+            if (toolbar.session && workgroupGitSupported(toolbar.session))
+                append(toolbar.session, toolbar.items, toolbar.shortcuts);
+        }
+    }
+    return result;
+}
+
 QVariantList TabModel::snippets() const
 {
     return WorkflowStore::entries(WorkflowStore::Kind::Snippets);
@@ -914,6 +1764,7 @@ std::optional<WorkflowStore::Kind> portableWorkflowKind(const QString &kind)
     if (kind == QLatin1String("serial")) return Kind::SerialProfiles;
     if (kind == QLatin1String("watches")) return Kind::OutputWatchRecipes;
     if (kind == QLatin1String("macros")) return Kind::MacroRecipes;
+    if (kind == QLatin1String("workgroups")) return Kind::Workgroups;
     return {};
 }
 }
@@ -1974,7 +2825,7 @@ void TabModel::adoptTab(TerminalTab *tab, int index)
     if (tab->pinned()) Q_EMIT pinBoundaryChanged();
     setCurrentIndex(row);
 
-    const auto sessions = tab->sessions();
+    const auto sessions = tab->allSessions();
 
     for (auto *session : sessions) {
         watchSession(*session);
@@ -1983,8 +2834,106 @@ void TabModel::adoptTab(TerminalTab *tab, int index)
 
 void TabModel::watchSession(TerminalSession &session)
 {
+    connect(&session, &Session::processInfoChanged, this, [this, &session] {
+        for (auto &workgroup : m_workgroups) {
+            if (workgroup.reviewSession == &session && workgroup.reviewRequestPending) {
+                if (session.isBusy()) {
+                    workgroup.reviewRequestSawBusy = true;
+                } else if (workgroup.reviewRequestSawBusy) {
+                    workgroup.reviewRequestPending = false;
+                    workgroup.reviewRequestSawBusy = false;
+                }
+            }
+            if (workgroup.reviewSession == &session) {
+                const bool busy = session.isBusy();
+                const bool becameIdle = workgroup.reviewWasBusy && !busy;
+                workgroup.reviewWasBusy = busy;
+                if (becameIdle && workgroup.autoSendClippingsWhenIdle)
+                    requestAutomaticWorkgroupClippings(&session);
+            }
+            if (workgroup.main != &session) continue;
+            const bool busy = session.isBusy();
+            const bool becameIdle = workgroup.mainWasBusy && !busy;
+            workgroup.mainWasBusy = busy;
+            if (becameIdle) {
+                requestAutomaticWorkgroupClippings(&session);
+                requestAutomaticWorkgroupReview(&session);
+            }
+            break;
+        }
+    });
+    connect(&session, &TerminalSession::outputWatchCredentialVaultRequested, this,
+        [this, &session](const QString &label) { Q_EMIT outputWatchCredentialVaultRequested(&session, label); });
+    connect(&session, &TerminalSession::outputWatchTextSendRequested, this,
+        [this, &session](const QString &text) { Q_EMIT outputWatchTextSendRequested(&session, text); });
+    connect(&session, &TerminalSession::outputWatchTabGroupRequested, this,
+        [this, &session](const QString &group) {
+            if (session.privatePane() || session.state() != Session::State::Running) return;
+            if (auto *tab = tabForSession(&session)) setTabGroup(tab, group);
+        });
+    connect(&session, &TerminalSession::outputWatchWorkgroupRequested, this,
+        [this, &session](const QString &name) {
+            if (!session.privatePane() && session.state() == Session::State::Running) enterWorkgroup(&session, name);
+        });
+    connect(&session, &TerminalSession::outputWatchWorkgroupExitRequested, this, [this, &session] {
+        if (!session.privatePane() && session.state() == Session::State::Running) exitWorkgroup(&session);
+    });
+    connect(&session, &TerminalSession::outputWatchWorkgroupLeaderExitRequested, this, [this, &session] {
+        if (session.privatePane() || session.state() != Session::State::Running) return;
+        const bool isMainSession = std::ranges::any_of(m_workgroups, [&session](const ActiveWorkgroup &workgroup) {
+            return workgroup.main == &session;
+        });
+        if (isMainSession) exitWorkgroup(&session);
+    });
+    connect(&session, &TerminalSession::outputWatchAlertRequested, this,
+        [this, &session](const QString &title, const QString &message, bool sessionEnded) {
+            Q_EMIT outputWatchAlertRequested(sessionEnded ? nullptr : &session, title, message);
+        });
+    connect(&session, &TerminalSession::outputWatchAttentionRequested, this, [this, &session] {
+        if (session.privatePane() || session.state() != Session::State::Running || !tabForSession(&session)) return;
+        Q_EMIT outputWatchAttentionRequested();
+    });
     connect(&session, &Session::workingDirectoryChanged, this, [this] { scheduleRecoverySnapshot(); });
-    connect(&session, &TerminalSession::privatePaneChanged, this, &TabModel::scheduleRecoverySnapshot);
+    connect(&session, &Session::stateChanged, this, [this, &session] {
+        if (!activeWorkgroup(&session).isEmpty()) Q_EMIT workgroupChanged();
+    });
+    connect(&session, &Session::readOnlyChanged, this, [this, &session] {
+        if (!activeWorkgroup(&session).isEmpty()) Q_EMIT workgroupChanged();
+    });
+    connect(&session, &TerminalSession::privatePaneChanged, this, [this, &session] {
+        scheduleRecoverySnapshot();
+        Q_EMIT workgroupChanged();
+        if (!session.privatePane()) return;
+        for (auto &workgroup : m_workgroups) {
+            bool changed{false};
+            if (workgroup.main == &session) {
+                changed = !workgroup.clippings.isEmpty() || !workgroup.clippingArchives.isEmpty();
+                workgroup.clippings.clear();
+                workgroup.clippingArchives.clear();
+                workgroup.clippingArchiveIndex = -1;
+            } else {
+                changed |= workgroup.clippings.removeIf([&session](const ActiveWorkgroup::Clipping &clipping) {
+                    return clipping.source == &session;
+                }) > 0;
+                for (auto &archive : workgroup.clippingArchives) {
+                    changed |= archive.clippings.removeIf([&session](const ActiveWorkgroup::ArchivedClipping &clipping) {
+                        return clipping.source == &session;
+                    }) > 0;
+                }
+                for (qsizetype index = workgroup.clippingArchives.size(); index-- > 0;) {
+                    if (!workgroup.clippingArchives.at(index).clippings.isEmpty()) continue;
+                    workgroup.clippingArchives.removeAt(index);
+                    if (workgroup.clippingArchiveIndex == index) workgroup.clippingArchiveIndex = -1;
+                    else if (workgroup.clippingArchiveIndex > index) --workgroup.clippingArchiveIndex;
+                }
+            }
+            if (changed) {
+                if (!persistWorkgroupClippingArchives(workgroup))
+                    (void)WorkflowStore::removeWorkgroupClippingArchives(workgroup.name);
+                Q_EMIT workgroupClippingsChanged(workgroup.name);
+            }
+        }
+    });
     connect(&session, &TerminalSession::titleChanged, this, &TabModel::scheduleRecoverySnapshot);
     connect(&session, &TerminalSession::exited, this, [this, &session] {
         // Keep the window and its editors alive even if the last shell exits on its own.
@@ -1996,7 +2945,8 @@ void TabModel::watchSession(TerminalSession &session)
     });
     connect(&session, &Session::outputReceived, this, [this, &session] {
         const auto *tab = currentTab();
-        session.setUnreadOutput(!tab || !tab->paneForSession(&session) || (tab->maximized() && &session != tab->currentSession()));
+        const auto *pane = tab ? tab->paneForSession(&session) : nullptr;
+        session.setUnreadOutput(!pane || pane->session() != &session || (tab->maximized() && &session != tab->currentSession()));
     });
 
     Q_EMIT sessionAdded(&session);
@@ -2021,6 +2971,12 @@ void TabModel::clearVisibleUnreadOutput()
 
 void TabModel::unwatchSession(TerminalSession *session)
 {
+    m_workgroupGitRequests.remove(session);
+    for (auto &workgroup : m_workgroups) {
+        if (workgroup.clippings.removeIf([session](const ActiveWorkgroup::Clipping &clipping) {
+                return clipping.source == session;
+            }) > 0) Q_EMIT workgroupClippingsChanged(workgroup.name);
+    }
     disconnect(session, nullptr, this, nullptr);
     Q_EMIT sessionRemoved(session);
 }
@@ -2055,6 +3011,435 @@ bool TabModel::splitPane(TerminalSession *target, Qt::Edge edge, const LaunchReq
     watchSession(*session.release());
     setCurrentIndex(indexOfTab(tab));
 
+    return true;
+}
+
+QVariantList TabModel::workgroupReviewPrompts() const
+{
+    return WorkflowStore::workgroupReviewPrompts();
+}
+
+bool TabModel::saveWorkgroupReviewPrompt(const QString &name, const QString &text)
+{
+    return (!currentSession() || !currentSession()->privatePane()) && WorkflowStore::saveWorkgroupReviewPrompt(name, text);
+}
+
+bool TabModel::removeWorkgroupReviewPrompt(const QString &name)
+{
+    return (!currentSession() || !currentSession()->privatePane()) && WorkflowStore::removeWorkgroupReviewPrompt(name);
+}
+
+QString TabModel::workgroupReviewSystemPrompt(TerminalSession *contextSession) const
+{
+    const auto *privacyContext = contextSession ? contextSession : currentSession();
+    if ((contextSession && indexOf(contextSession) < 0) || (privacyContext && privacyContext->privatePane())) return {};
+    return WorkflowStore::workgroupReviewSystemPrompt();
+}
+
+bool TabModel::saveWorkgroupReviewSystemPrompt(const QString &text, TerminalSession *contextSession)
+{
+    const auto *privacyContext = contextSession ? contextSession : currentSession();
+    if ((contextSession && indexOf(contextSession) < 0) || (privacyContext && privacyContext->privatePane())) return false;
+    return WorkflowStore::saveWorkgroupReviewSystemPrompt(text);
+}
+
+QString TabModel::workgroupReviewModel() const
+{
+    return WorkflowStore::workgroupReviewModel();
+}
+
+void TabModel::requestWorkgroupGitNavigator(TerminalSession *session)
+{
+    if (!session) session = currentSession();
+    if (session && !session->privatePane() && !activeWorkgroup(session).isEmpty()) Q_EMIT workgroupGitNavigatorRequested(session);
+}
+
+void TabModel::requestWorkgroupGitNavigatorAction(TerminalSession *session, const QString &action)
+{
+    if (!session || !workgroupGitSupported(session)
+        || (action != QLatin1String("git-previous") && action != QLatin1String("git-next")
+            && action != QLatin1String("git-refresh"))
+        || !workgroupToolbarItems(session).contains(QStringLiteral("git-navigator"))) return;
+    Q_EMIT workgroupGitNavigatorActionRequested(session, action);
+}
+
+bool TabModel::workgroupGitSupported(TerminalSession *session) const
+{
+    if (!session) session = currentSession();
+    return session && !session->privatePane() && !session->hasSshInfo() && session->launchContainerId().isEmpty()
+        && session->state() == Session::State::Running && !activeWorkgroup(session).isEmpty();
+}
+
+quint64 TabModel::refreshWorkgroupGitSnapshot(TerminalSession *session, const QString &base)
+{
+    if (!session || session->privatePane() || session->hasSshInfo() || !session->launchContainerId().isEmpty()
+        || session->state() != Session::State::Running || activeWorkgroup(session).isEmpty()) return 0;
+    const QString directory = session->workingDirectory().isEmpty() ? session->initialDirectory() : session->workingDirectory();
+    if (directory.isEmpty() || !QFileInfo(directory).isDir()) return 0;
+    const auto requestId = ++m_workgroupGitRequestSerial;
+    m_workgroupGitRequests.insert(session, requestId);
+    auto *watcher = new QFutureWatcher<QVariantMap>(this);
+    const QPointer<TerminalSession> guardedSession{session};
+    connect(watcher, &QFutureWatcher<QVariantMap>::finished, this, [this, watcher, guardedSession, requestId] {
+        const auto snapshot = watcher->result();
+        watcher->deleteLater();
+        if (!guardedSession || m_workgroupGitRequests.value(guardedSession.data()) != requestId
+            || activeWorkgroup(guardedSession.data()).isEmpty()) return;
+        Q_EMIT workgroupGitSnapshotReady(guardedSession.data(), requestId, snapshot);
+    });
+    watcher->setFuture(QtConcurrent::run([directory, base] { return workgroupGitSnapshot(directory, base); }));
+    return requestId;
+}
+
+bool TabModel::copyWorkgroupGitBranch(TerminalSession *session, const QString &branch) const
+{
+    if (!workgroupGitSupported(session) || !workgroupToolbarItems(session).contains(QStringLiteral("git-navigator"))
+        || branch.isEmpty() || branch.toUtf8().size() > 512 || !QGuiApplication::clipboard()) return false;
+    QGuiApplication::clipboard()->setText(branch, QClipboard::Clipboard);
+    return true;
+}
+
+QString TabModel::previewWorkgroupFileCommand(TerminalSession *session, const QString &file, const QString &baseRevision) const
+{
+    if (!session || session->privatePane() || session->hasSshInfo() || !session->launchContainerId().isEmpty()
+        || activeWorkgroup(session).isEmpty() || !workgroupToolbarItems(session).contains(QStringLiteral("git-navigator"))) return {};
+    for (const auto &workgroup : m_workgroups) {
+        if (workgroup.main != session && !std::ranges::any_of(workgroup.companions, [session](const auto &companion) {
+                return companion == session;
+            })) continue;
+        for (const auto &entry : workgroup.fileCommands) {
+            if (entry.session == session) return WorkflowStore::workgroupFileCommand(entry.command, file, baseRevision);
+        }
+    }
+    return {};
+}
+
+bool TabModel::runWorkgroupFileCommand(TerminalSession *session, const QString &file, const QString &baseRevision)
+{
+    if (!session || session->privatePane() || session->isReadOnly() || session->hasSshInfo() || !session->launchContainerId().isEmpty()
+        || session->state() != Session::State::Running) return false;
+    const auto command = previewWorkgroupFileCommand(session, file, baseRevision);
+    return !command.isEmpty() && session->sendInput(command + QLatin1Char('\n'));
+}
+
+QVariantList TabModel::previewWorkgroupReviewCommands(const QString &name, const QString &prompt, const QString &model,
+                                                       TerminalSession *contextSession) const
+{
+    if (contextSession && (indexOf(contextSession) < 0 || contextSession->privatePane())) return {};
+    if (!WorkflowStore::validName(name) || prompt.trimmed().isEmpty()) return {};
+    for (const auto &candidate : WorkflowStore::workgroupRecipes()) {
+        const auto recipe = candidate.toMap();
+        if (recipe.value(QStringLiteral("name")).toString() != name) continue;
+        QVariantList previews;
+        for (const auto &rawEntry : recipe.value(QStringLiteral("sessions")).toList()) {
+            const auto entry = rawEntry.toMap();
+            if (entry.value(QStringLiteral("mode")).toString() != QLatin1String("code-review")) continue;
+            const auto commandTemplate = entry.value(QStringLiteral("command")).toString();
+            const bool usesLocalPromptFile = commandTemplate.contains(QStringLiteral("\\(codeReviewSystemPromptFile)"));
+            const bool usesLocalSettingsFile = commandTemplate.contains(QStringLiteral("\\(codeReviewSettingsFile)"));
+            if (contextSession && contextSession->hasSshInfo() && (usesLocalPromptFile || usesLocalSettingsFile)) return {};
+            const auto systemPromptFile = commandTemplate.contains(QStringLiteral("\\(codeReviewSystemPromptFile)"))
+                ? WorkflowStore::workgroupReviewSystemPromptFile() : QString{};
+            const auto settingsFile = usesLocalSettingsFile ? WorkflowStore::workgroupReviewSettingsFile() : QString{};
+            const QString command = WorkflowStore::workgroupReviewCommand(
+                commandTemplate, prompt, model, systemPromptFile, settingsFile);
+            if (command.isEmpty()) return {};
+            previews.append(QVariantMap{{QStringLiteral("name"), entry.value(QStringLiteral("name"))},
+                {QStringLiteral("command"), command}, {QStringLiteral("revision"), recipe.value(QStringLiteral("revision"))}});
+        }
+        return previews;
+    }
+    return {};
+}
+
+bool TabModel::enterWorkgroup(TerminalSession *session, const QString &name)
+{
+    return enterWorkgroupWithReviewPrompt(session, name, {}, {}, {});
+}
+
+bool TabModel::enterWorkgroupWithReviewPrompt(TerminalSession *session, const QString &name, const QString &prompt, const QString &model,
+                                               const QString &revision)
+{
+    if (!session || session->privatePane() || session->state() != Session::State::Running || indexOf(session) < 0
+        || !session->launchContainerId().isEmpty() || !WorkflowStore::validName(name)) return false;
+    for (auto &active : m_workgroups) {
+        if (active.main == session) {
+            if (active.name != name) return false;
+            if (prompt.trimmed().isEmpty()) return true;
+            if (active.reviewPeers.isEmpty() || session->isReadOnly()) return false;
+            const auto previews = previewWorkgroupReviewCommands(name, prompt, model, session);
+            if (previews.size() != active.reviewPeers.size() || previews.isEmpty()
+                || previews.first().toMap().value(QStringLiteral("revision")).toString() != active.recipeRevision
+                || revision != active.recipeRevision) return false;
+            QStringList commands;
+            commands.reserve(previews.size());
+            for (qsizetype index = 0; index < active.reviewPeers.size(); ++index) {
+                const auto &peer = active.reviewPeers.at(index);
+                if (!peer.session || peer.session->privatePane() || peer.session->isReadOnly()
+                    || peer.session->state() != Session::State::Running || peer.session->isBusy()) return false;
+                const auto command = previews.at(index).toMap().value(QStringLiteral("command")).toString();
+                if (command.isEmpty()) return false;
+                commands.append(command);
+            }
+            for (qsizetype index = 0; index < active.reviewPeers.size(); ++index)
+                if (!active.reviewPeers.at(index).session->sendInput(commands.at(index) + QLatin1Char('\n'))) return false;
+            active.reviewModel = model;
+            (void)WorkflowStore::saveWorkgroupReviewModel(model);
+            return true;
+        }
+        if (std::ranges::any_of(active.companions, [session](const auto &companion) { return companion == session; })) return false;
+    }
+
+    QVariantMap recipe;
+    for (const auto &candidate : WorkflowStore::workgroupRecipes()) {
+        const auto value = candidate.toMap();
+        if (value.value(QStringLiteral("name")).toString() == name) {
+            recipe = value;
+            break;
+        }
+    }
+    const auto entries = recipe.value(QStringLiteral("sessions")).toList();
+    if (entries.isEmpty()) return false;
+    const bool hasReviewPeer = std::ranges::any_of(entries, [](const QVariant &rawEntry) {
+        return rawEntry.toMap().value(QStringLiteral("mode")).toString() == QLatin1String("code-review");
+    });
+    const bool autoReviewSupported = !session->privatePane() && !session->isReadOnly() && !session->hasSshInfo()
+        && session->launchContainerId().isEmpty() && session->state() == Session::State::Running;
+    const bool automaticReviewEnabled = hasReviewPeer && recipe.value(QStringLiteral("autoReviewWhenIdle")).toBool()
+        && autoReviewSupported;
+    const bool automaticClippingSendEnabled = hasReviewPeer && recipe.value(QStringLiteral("autoSendClippingsWhenIdle")).toBool()
+        && autoReviewSupported;
+    const bool startReviewOnIdle = automaticReviewEnabled && prompt.trimmed().isEmpty();
+    const QString effectiveModel = model.isEmpty() && automaticReviewEnabled ? WorkflowStore::workgroupReviewModel() : model;
+    if (hasReviewPeer && !startReviewOnIdle && prompt.trimmed().isEmpty()) {
+        Q_EMIT workgroupReviewPromptRequested(session, name);
+        return false;
+    }
+    if ((!hasReviewPeer && (!prompt.isEmpty() || !model.isEmpty() || !revision.isEmpty()))
+        || (hasReviewPeer && !startReviewOnIdle && (recipe.value(QStringLiteral("revision")).toString() != revision
+            || previewWorkgroupReviewCommands(name, prompt, effectiveModel, session).isEmpty()))) return false;
+
+    ActiveWorkgroup active;
+    active.main = session;
+    active.name = name;
+    active.recipeRevision = recipe.value(QStringLiteral("revision")).toString();
+    active.mainToolbarItems = recipe.contains(QStringLiteral("mainToolbarItems"))
+        ? recipe.value(QStringLiteral("mainToolbarItems")).toStringList()
+        : QStringList{QStringLiteral("peer-switcher"), QStringLiteral("git-navigator"), QStringLiteral("clippings")};
+    active.mainToolbarShortcuts = recipe.value(QStringLiteral("mainToolbarShortcuts")).toMap();
+    active.autoReviewWhenIdle = automaticReviewEnabled;
+    active.autoSendClippingsWhenIdle = automaticClippingSendEnabled;
+    active.mainWasBusy = session->isBusy();
+    restoreWorkgroupClippingArchives(active);
+    m_workgroups.append(active);
+    if (m_workgroups.last().mainToolbarItems.contains(QStringLiteral("ai-usage"))) {
+        m_workgroups.last().mainUsageGauge = startWorkgroupUsageGauge(session,
+            recipe.value(QStringLiteral("mainUsageCommand")).toString(),
+            recipe.value(QStringLiteral("mainUsageInterval"), 60).toInt());
+    }
+    const auto mainFileCommand = recipe.value(QStringLiteral("mainFileCommand")).toString();
+    if (!mainFileCommand.isEmpty()) m_workgroups.last().fileCommands.append({session, mainFileCommand});
+    const auto fail = [this, session] {
+        exitWorkgroup(session);
+        return false;
+    };
+    const auto localDirectory = session->workingDirectory().isEmpty() ? session->initialDirectory() : session->workingDirectory();
+    QString remoteDirectory;
+    QString remoteDestination;
+    if (session->hasSshInfo()) {
+        const QUrl url(session->remoteWorkingDirectoryUrl(), QUrl::StrictMode);
+        if (!url.isValid() || url.scheme() != QLatin1String("file") || !url.path().startsWith(QLatin1Char('/'))) return fail();
+        remoteDirectory = url.path(QUrl::FullyDecoded);
+        remoteDestination = session->sshOriginalHostName().isEmpty() ? session->sshHostName() : session->sshOriginalHostName();
+        if (!remoteDestination.contains(QLatin1Char('@')) && !session->sshUserName().isEmpty())
+            remoteDestination.prepend(session->sshUserName() + QLatin1Char('@'));
+        if (!WorkflowStore::validDestination(remoteDestination)) return fail();
+    }
+
+    QHash<QString, TerminalSession *> handles;
+    handles.insert(QStringLiteral("main"), session);
+    for (const auto &rawEntry : entries) {
+        const auto entry = rawEntry.toMap();
+        const auto kind = entry.value(QStringLiteral("kind")).toString();
+        const auto id = entry.value(QStringLiteral("id")).toString();
+        const auto title = entry.value(QStringLiteral("name")).toString();
+        const auto command = entry.value(QStringLiteral("command")).toString();
+        const auto companionPresetName = entry.value(QStringLiteral("presetName")).toString();
+        const auto peerShortcut = entry.value(QStringLiteral("shortcut")).toString();
+        const auto mode = entry.value(QStringLiteral("mode")).toString();
+        const bool waitForChanges = mode == QLatin1String("diff");
+        const bool codeReview = mode == QLatin1String("code-review");
+        QStringList toolbarItems;
+        if (entry.contains(QStringLiteral("toolbarItems"))) {
+            toolbarItems = entry.value(QStringLiteral("toolbarItems")).toStringList();
+        } else {
+            toolbarItems = {QStringLiteral("git-navigator"), QStringLiteral("clippings")};
+            if (kind == QLatin1String("peer")) toolbarItems.prepend(QStringLiteral("peer-switcher"));
+            if (codeReview) toolbarItems.append(QStringLiteral("review-prompt"));
+        }
+        const QString launchCommand = codeReview
+            ? (startReviewOnIdle ? QString{} : WorkflowStore::workgroupReviewCommand(command, prompt, effectiveModel,
+                command.contains(QStringLiteral("\\(codeReviewSystemPromptFile)"))
+                    ? WorkflowStore::workgroupReviewSystemPromptFile() : QString{},
+                command.contains(QStringLiteral("\\(codeReviewSettingsFile)"))
+                    ? WorkflowStore::workgroupReviewSettingsFile() : QString{})) : command;
+        LaunchRequest request;
+        if (session->hasSshInfo()) {
+            request.command = WorkflowStore::workgroupSshCommand(remoteDestination, session->sshPort(), remoteDirectory,
+                                                                  launchCommand, waitForChanges);
+            request.directory = QDir::homePath();
+            request.container = QString{};
+            if (request.command->isEmpty()) return fail();
+        } else {
+            request.contextDirectory = localDirectory.isEmpty() ? QDir::homePath() : localDirectory;
+            request.container = session->launchContainerId();
+            if (!launchCommand.isEmpty()) {
+                auto shell = QStandardPaths::findExecutable(QStringLiteral("sh"));
+                if (shell.isEmpty()) shell = QStringLiteral("/bin/sh");
+                const QString effectiveCommand = waitForChanges ? WorkflowStore::workgroupWaitForChangesCommand(launchCommand) : launchCommand;
+                if (effectiveCommand.isEmpty()) return fail();
+                request.command = QStringList{shell, QStringLiteral("-lc"), effectiveCommand};
+            }
+        }
+
+        QString presetName = session->currentPresetName();
+        if (!companionPresetName.isEmpty()) {
+            const auto preset = m_presets->preset(companionPresetName);
+            if (!preset) return fail();
+            presetName = preset->name;
+        }
+        auto companion = makeSession(m_settings, m_presets, request, presetName, m_containers,
+                                     session->launchContainerId());
+        if (!companion) return fail();
+        companion->setCustomTitle(title);
+        auto *created = companion.get();
+        if (kind == QLatin1String("peer")) {
+            auto *mainTab = tabForSession(session);
+            if (!mainTab || !mainTab->addPeer(session, created)) return fail();
+            watchSession(*companion.release());
+        } else if (kind == QLatin1String("split")) {
+            auto *target = handles.value(entry.value(QStringLiteral("parentId")).toString());
+            auto *targetTab = tabForSession(target);
+            const auto sideName = entry.value(QStringLiteral("side")).toString();
+            const Qt::Edge side = sideName == QLatin1String("left") ? Qt::LeftEdge
+                : sideName == QLatin1String("right") ? Qt::RightEdge
+                : sideName == QLatin1String("top") ? Qt::TopEdge : Qt::BottomEdge;
+            if (!targetTab || !targetTab->splitPane(target, created, side)) return fail();
+            companion.release();
+            watchSession(*created);
+            if (auto *branch = targetTab->paneForSession(created)->parentNode()) {
+                const qreal ratio = entry.value(QStringLiteral("ratio"), 0.5).toDouble();
+                branch->setRatio(side == Qt::LeftEdge || side == Qt::TopEdge ? ratio : 1.0 - ratio);
+            }
+        } else if (kind == QLatin1String("tab")) {
+            auto *tab = new TerminalTab{companion.release()};
+            adoptTab(tab);
+        } else {
+            return fail();
+        }
+        handles.insert(id, created);
+        m_workgroups.last().companions.append(created);
+        std::shared_ptr<WorkgroupUsageGaugeState> usageGauge;
+        if (toolbarItems.contains(QStringLiteral("ai-usage")))
+            usageGauge = startWorkgroupUsageGauge(created, entry.value(QStringLiteral("usageCommand")).toString(),
+                entry.value(QStringLiteral("usageInterval"), 60).toInt());
+        m_workgroups.last().sessionToolbarItems.append({created, toolbarItems,
+            entry.value(QStringLiteral("toolbarShortcuts")).toMap(), usageGauge});
+        if (codeReview) {
+            m_workgroups.last().reviewPeers.append({created, command});
+            m_workgroups.last().reviewSession = created;
+            m_workgroups.last().reviewCommand = command;
+            m_workgroups.last().reviewModel = effectiveModel;
+            m_workgroups.last().reviewWasBusy = created->isBusy();
+        }
+        if (kind == QLatin1String("peer") && !peerShortcut.isEmpty())
+            m_workgroups.last().peerShortcuts.append({created, peerShortcut});
+        const auto fileCommand = entry.value(QStringLiteral("fileCommand")).toString();
+        if (!fileCommand.isEmpty()) m_workgroups.last().fileCommands.append({created, fileCommand});
+    }
+
+    if (auto *mainTab = tabForSession(session)) {
+        setCurrentIndex(indexOfTab(mainTab));
+        mainTab->setCurrentSession(session);
+    }
+    Q_EMIT workgroupChanged();
+    if (hasReviewPeer) (void)WorkflowStore::saveWorkgroupReviewModel(effectiveModel);
+    return true;
+}
+
+void TabModel::requestAutomaticWorkgroupReview(TerminalSession *mainSession)
+{
+    const auto it = std::ranges::find_if(m_workgroups, [mainSession](const ActiveWorkgroup &workgroup) {
+        return workgroup.main == mainSession;
+    });
+    if (it == m_workgroups.end() || !it->autoReviewWhenIdle || it->reviewRequestPending
+        || !it->main || it->main->privatePane() || it->main->isReadOnly() || it->main->hasSshInfo()
+        || !it->main->launchContainerId().isEmpty() || it->main->state() != Session::State::Running
+        || !it->reviewSession || it->reviewSession->privatePane() || it->reviewSession->isReadOnly()
+        || it->reviewSession->state() != Session::State::Running || it->reviewSession->isBusy()) return;
+
+    QString prompt;
+    const auto savedPrompts = WorkflowStore::workgroupReviewPrompts();
+    if (!savedPrompts.isEmpty()) prompt = savedPrompts.constLast().toMap().value(QStringLiteral("text")).toString();
+    if (prompt.trimmed().isEmpty())
+        prompt = i18nc("@info", "Review the current working tree for correctness, regressions, and missing tests.");
+    const auto systemPromptFile = it->reviewCommand.contains(QStringLiteral("\\(codeReviewSystemPromptFile)"))
+        ? WorkflowStore::workgroupReviewSystemPromptFile() : QString{};
+    const auto settingsFile = it->reviewCommand.contains(QStringLiteral("\\(codeReviewSettingsFile)"))
+        ? WorkflowStore::workgroupReviewSettingsFile() : QString{};
+    const QString command = WorkflowStore::workgroupReviewCommand(it->reviewCommand, prompt, it->reviewModel,
+                                                                   systemPromptFile, settingsFile);
+    if (command.isEmpty()) return;
+
+    it->reviewRequestPending = true;
+    it->reviewRequestSawBusy = false;
+    if (!it->reviewSession->sendInput(command + QLatin1Char('\n'))) {
+        it->reviewRequestPending = false;
+        it->reviewRequestSawBusy = false;
+        return;
+    }
+    if (it->reviewSession->isBusy()) it->reviewRequestSawBusy = true;
+}
+
+void TabModel::requestAutomaticWorkgroupClippings(TerminalSession *reviewSession)
+{
+    const auto it = std::ranges::find_if(m_workgroups, [reviewSession](const ActiveWorkgroup &workgroup) {
+        return workgroup.main == reviewSession || workgroup.reviewSession == reviewSession;
+    });
+    if (it == m_workgroups.end() || !it->autoSendClippingsWhenIdle || !it->main || it->main->privatePane()
+        || it->main->isReadOnly() || it->main->state() != Session::State::Running || it->main->isBusy()
+        || !it->reviewSession || it->reviewSession->privatePane() || it->reviewSession->isReadOnly()
+        || it->reviewSession->state() != Session::State::Running || it->reviewSession->isBusy()) return;
+    QStringList ids;
+    auto *source = it->reviewSession.data();
+    for (const auto &clipping : it->clippings)
+        if (clipping.source == source && !clipping.sentToMain) ids.append(clipping.id);
+    if (!ids.isEmpty()) (void)sendWorkgroupClippings(source, ids);
+}
+
+bool TabModel::exitWorkgroup(TerminalSession *session)
+{
+    if (!session) session = currentSession();
+    const auto it = std::ranges::find_if(m_workgroups, [session](const ActiveWorkgroup &workgroup) {
+        return workgroup.main == session || std::ranges::any_of(workgroup.companions, [session](const auto &companion) {
+            return companion == session;
+        });
+    });
+    if (it == m_workgroups.end()) return false;
+    ActiveWorkgroup workgroup = *it;
+    m_workgroups.erase(it);
+    if (workgroup.main) m_workgroupGitRequests.remove(workgroup.main.data());
+    for (const auto &companion : workgroup.companions) if (companion) m_workgroupGitRequests.remove(companion.data());
+    for (auto companion = workgroup.companions.crbegin(); companion != workgroup.companions.crend(); ++companion) {
+        if (*companion && tabForSession(companion->data())) removeSession(companion->data(), false);
+    }
+    if (workgroup.main) {
+        if (auto *tab = tabForSession(workgroup.main)) {
+            setCurrentIndex(indexOfTab(tab));
+            tab->setCurrentSession(workgroup.main.data());
+        }
+    }
+    Q_EMIT workgroupChanged();
     return true;
 }
 
@@ -2101,6 +3486,19 @@ TerminalTab *TabModel::takeTab(int index)
         return nullptr;
     }
 
+    QList<QPointer<TerminalSession>> workgroupMains;
+    for (const auto &workgroup : m_workgroups) {
+        if (workgroup.main && tabForSession(workgroup.main) == tab) workgroupMains.append(workgroup.main);
+    }
+    for (const auto &main : workgroupMains) if (main) exitWorkgroup(main);
+    bool detachedFromWorkgroup = false;
+    for (auto &workgroup : m_workgroups) {
+        const auto before = workgroup.companions.size();
+        for (auto *session : tab->allSessions())
+            workgroup.companions.removeIf([session](const auto &companion) { return companion == session; });
+        detachedFromWorkgroup |= before != workgroup.companions.size();
+    }
+    if (detachedFromWorkgroup) Q_EMIT workgroupChanged();
     eraseTab(tab);
     tab->setParent(nullptr);
     checkAllClosed();
@@ -2120,10 +3518,34 @@ PaneNode *TabModel::takePane(TerminalSession *session)
         cancelClose();
     }
 
+    QList<QPointer<TerminalSession>> owningMains;
+    for (const auto &workgroup : m_workgroups) {
+        if (workgroup.main == session) owningMains.append(workgroup.main);
+    }
+    for (const auto &main : owningMains) if (main) exitWorkgroup(main);
+    tab = tabForSession(session);
+    if (!tab) return nullptr;
+    bool detachedFromWorkgroup = false;
+    for (auto &workgroup : m_workgroups) {
+        const auto before = workgroup.companions.size();
+        workgroup.companions.removeIf([session](const auto &companion) { return companion == session; });
+        detachedFromWorkgroup |= before != workgroup.companions.size();
+    }
+    if (detachedFromWorkgroup) Q_EMIT workgroupChanged();
+
+    auto *sourcePane = tab->paneForSession(session);
+    if (sourcePane && sourcePane->peerCount() > 1) {
+        unwatchSession(session);
+        auto *pane = tab->takePane(session);
+        if (!pane) watchSession(*session);
+        checkAllClosed();
+        return pane;
+    }
+
     if (tab->paneCount() == 1) {
         eraseTab(tab);
     } else {
-        unwatchSession(session);
+        for (auto *entry : sourcePane->allSessions()) unwatchSession(entry);
     }
 
     auto *pane = tab->takePane(session);
@@ -2145,7 +3567,7 @@ bool TabModel::adoptPane(PaneNode *pane, TerminalSession *target, Qt::Edge edge)
         return false;
     }
 
-    const auto sessions = pane->sessions();
+    const auto sessions = pane->allSessions();
 
     for (auto *session : sessions) {
         watchSession(*session);
@@ -2509,7 +3931,7 @@ bool TabModel::matchesCloseRequest(const CloseRequest &request) const
     QList<QPointer<TerminalSession>> panes;
     for (const auto &tab : request.targets) {
         if (!tab || tab->pinned() || indexOfTab(tab) < 0) return false;
-        for (auto *pane : tab->sessions()) panes.append(pane);
+        for (auto *pane : tab->allSessions()) panes.append(pane);
     }
     return panes == request.panes;
 }
@@ -2525,7 +3947,7 @@ void TabModel::requestCloseTabs(TerminalTab *keep, bool following)
 void TabModel::reviewTabClosure(CloseRequest request)
 {
     for (const auto &tab : request.targets) {
-        for (auto *pane : tab->sessions()) request.panes.append(pane);
+        for (auto *pane : tab->allSessions()) request.panes.append(pane);
     }
     checkRunningCommands(request.panes, this, [this, request](bool running) {
         if (request.id != m_closeRequestSerial || !matchesCloseRequest(request)) return;
@@ -2623,7 +4045,7 @@ QList<QPointer<TerminalSession>> TabModel::sessionSnapshot() const
     QList<QPointer<TerminalSession>> result;
 
     for (const auto *tab : m_tabs) {
-        std::ranges::copy(tab->sessions(), std::back_inserter(result));
+        std::ranges::copy(tab->allSessions(), std::back_inserter(result));
     }
 
     return result;
@@ -2672,14 +4094,14 @@ void TabModel::closeTab(TerminalTab *tab, bool force)
     if (!force && m_settings->confirmCloseRunning()) {
         const auto serial = m_closeRequestSerial;
         const QPointer<TerminalTab> target{tab};
-        const auto sessions = tab->sessions();
+        const auto sessions = tab->allSessions();
         const QList<QPointer<TerminalSession>> snapshot{sessions.cbegin(), sessions.cend()};
         checkRunningCommands(snapshot, this, [this, target, snapshot, serial](bool running) {
             if (serial != m_closeRequestSerial || !target || indexOfTab(target) < 0) {
                 return;
             }
 
-            const auto sessions = target->sessions();
+            const auto sessions = target->allSessions();
             const QList<QPointer<TerminalSession>> current{sessions.cbegin(), sessions.cend()};
 
             if (snapshot != current) {
@@ -2758,7 +4180,7 @@ void TabModel::eraseTab(TerminalTab *tab)
     pruneCollapsedGroups();
     disconnect(tab, nullptr, this, nullptr);
 
-    const auto sessions = tab->sessions();
+    const auto sessions = tab->allSessions();
 
     for (auto *session : sessions) {
         unwatchSession(session);
@@ -2781,9 +4203,23 @@ void TabModel::removeTab(TerminalTab *tab, bool remember)
     if (remember && count() == 1 && blockUnsavedClose()) {
         return;
     }
+    QList<QPointer<TerminalSession>> workgroupMains;
+    for (const auto &workgroup : m_workgroups) {
+        if (workgroup.main && tabForSession(workgroup.main) == tab) workgroupMains.append(workgroup.main);
+    }
+    for (const auto &main : workgroupMains) if (main) exitWorkgroup(main);
+    if (indexOfTab(tab) < 0) return;
+    bool detachedFromWorkgroup = false;
+    for (auto &workgroup : m_workgroups) {
+        const auto before = workgroup.companions.size();
+        for (auto *session : tab->allSessions())
+            workgroup.companions.removeIf([session](const auto &companion) { return companion == session; });
+        detachedFromWorkgroup |= before != workgroup.companions.size();
+    }
+    if (detachedFromWorkgroup) Q_EMIT workgroupChanged();
     if (remember) rememberClosedTab(tab);
     eraseTab(tab);
-    const auto sessions = tab->sessions();
+    const auto sessions = tab->allSessions();
 
     for (auto *session : sessions) {
         session->setParent(this);
@@ -2799,6 +4235,39 @@ void TabModel::removeSession(TerminalSession *session, bool remember)
     auto *tab = tabForSession(session);
 
     if (!tab) {
+        return;
+    }
+
+    bool isWorkgroupMain = false;
+    for (const auto &workgroup : m_workgroups) isWorkgroupMain |= workgroup.main == session;
+    if (isWorkgroupMain) {
+        exitWorkgroup(session);
+        tab = tabForSession(session);
+        if (!tab) return;
+    }
+
+    bool removedCompanion = false;
+    for (auto &workgroup : m_workgroups) {
+        const auto before = workgroup.companions.size();
+        workgroup.companions.removeIf([session](const auto &companion) { return companion == session; });
+        removedCompanion |= before != workgroup.companions.size();
+        workgroup.sessionToolbarItems.removeIf([session](const ActiveWorkgroup::SessionToolbarItems &entry) {
+            return entry.session == session;
+        });
+    }
+    if (removedCompanion) Q_EMIT workgroupChanged();
+
+    auto *paneNode = tab->paneForSession(session);
+    if (paneNode && paneNode->peerCount() > 1) {
+        if (m_pendingClose && m_pendingClose->session == session) cancelClose();
+        if (remember) rememberClosedPane(tab, session);
+        unwatchSession(session);
+        if (!tab->removePeer(session)) {
+            watchSession(*session);
+            return;
+        }
+        session->setParent(this);
+        closeProcesses({session});
         return;
     }
 

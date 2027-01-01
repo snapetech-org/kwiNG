@@ -59,7 +59,7 @@ See the [full-scope engineering plan](full-scope-plan.md) and [capability backlo
 - **Pane bookmarks and process-exit watch:** named retained-grid positions with optional in-memory notes, jump/edit/remove, expiry on history clear/reset/reflow, and removal when private mode is enabled. One-shot any/success/failure process-exit watches keep a matching exited pane open for review. These are terminal-process exit statuses, not status for every interactive shell command.
 - **Typed command templates:** prompt once per unique parameter; POSIX argument/path quoting; strict host and 1–65535 port validation; integer validation; masked ephemeral secret values and explicit raw-text acknowledgement. Separate template and exact expanded-text review; no automatic Enter or persistence of entered values.
 - **Local files:** bounded directory browsing and filtering, local/remote context cues, hidden entries, path copy and fresh local shells. Preview regular UTF-8 files up to 128 KiB; explicit edit/replace with byte-revision checks, atomic save and preservation of BOM and uniform CRLF. Symlink files, special files, binary files and unsupported encodings are not previewed/edited.
-- **Output watches:** up to eight in-memory literal stream rules per pane, sample dry run, one-shot or five-second repeating alerts, bounded cross-chunk overlap and counts/last match. Rules only request attention; no arbitrary command execution or transcript export. Private mode removes them.
+- **Output watches:** up to eight bounded literal, composed-term or regex rules per pane, plus session-event watches for shell commands, OSC and bounded DCS/APC/PM/SOS strings, directory and SSH identity, foreground jobs, long-running commands, idle/activity, bells, notifications, progress, variables and session end. Watches support sample dry runs, one-shot or five-second repeat cooldown, ordered priority and batch-scoped Stop Processing. Actions include notification, bell, pane title, tab status/color, named mark, session variable, screen-aware match/line highlighting for regex watches, captured output, and prepared text for explicit no-Enter insertion. Users can copy or review captured text, review a bounded capture list and export its revision-checked snapshot locally, and clear runtime state. Recipe definitions are revision-checked and store definitions only; private mode and session end clear runtime effects. Remaining work includes other shell-variable protocols, the rest of the iTerm action catalog, and platform qualification.
 - **Workflow transfer:** versioned portable snippet and SSH destination documents, explicit destination, reviewed incoming/existing values, no default selections, conflict consent and source/destination revision checking. No automatic launch or cloud sync. Portable named layouts are also importable/exportable with a review and explicit replacement, with unknown fields omitted from the imported layout.
 - **Workspace customization:** choose a different existing directory or preset, or skip individual panes. Empty split branches collapse; the planned layout and current substitutions are previewed and revision-checked before any fresh shell is launched.
 - **Local system overview:** explicit local memory, volume, load and architecture snapshot, bounded current-user Linux process list with parent PID, memory and pane relevance, and copyable summary omitting host name, paths, process names, command lines and environment. This is not a remote dashboard or live sampling.
@@ -97,14 +97,14 @@ See [Workspace tools](workspace-tools.md) for usage. The separate [desktop autom
 | K14 | Profiles | Preset editor, stable ID-based restore, reviewed portable/legacy import/export without environment values | Broader per-profile keyboard/transport options, profile review UX and external format interoperability. |
 | K15 | Context | SSH/client and local process metadata, reported OSC 3008 context stacks, privilege indicators and reviewed local administrator sessions | Verified remote identity, independent privilege and container provenance, context expiry across transports. |
 | K16 | Touch/compact | Existing touch toolbar, adaptive file/transfer/help layouts | Full compact dialog sweep, swipe/gesture and mobile keyboard qualification. |
-| K17 | Attention | One-shot activity/silence, terminal-process exit and output watches; literal and bounded single-line regular-expression triggers with per-line, match-engine and per-batch limits; shell-reported next-failure and next-command-completion watches; per-event desktop notification filters and configurable focused-pane delivery; 100-entry per-window in-memory attention history with event type/time, arrow-key recency navigation, Enter-to-return, individual dismissal and private-mode clearing | Platform notification-delivery qualification and large-line/provider stress verification. |
+| K17 | Attention | One-shot activity/silence, terminal-process exit and bounded literal/regex output watches; event watches for prompt marks, tracked command completion/failure, custom OSC and bounded DCS/APC/PM/SOS strings, directory and SSH identity changes, foreground jobs, long-running commands filtered by command name, idle/activity, bell, terminal notifications, progress-bar appearance/disappearance, app and OSC 1337 user-variable changes, session end; ordered notification/title/tab-status/tab-color/bell/named-mark/session-variable/capture/reviewed-text actions, revision-bound captured-output export, event-scoped Stop Processing; per-event desktop notification filters and focused-pane delivery; 100-entry per-window in-memory attention history with event type/time, navigation, return-to-pane, dismissal and private-mode clearing | Other shell-variable protocols and event-filter refinements, complete trigger action catalog, platform notification qualification and provider stress verification. |
 | K18 | Quick terminal | Reusable dedicated quick terminal, CLI summon, KDE Plasma global F12 shortcut with System Settings configuration, selectable active/pointer/primary display, configurable width/height and optional hide-on-focus-loss, screen-top X11 placement | Global shortcut integration on non-KDE desktops, Wayland compositor-specific dropdown/activation, workspace targeting, animation, focus edge cases and runtime qualification. |
-| K19 | Commands/results | OSC 133/633 command result timeline; elapsed time and status filters; label and command-text search; independently opt-in 4 KiB command text and 32 KiB output; copy or insert a captured command as an unsubmitted draft; reviewed setup for Bash/Zsh/Fish/PowerShell/Nushell/Elvish | Local PTY qualification passes Bash and PowerShell, including OSC 633 E escaping and native/error status attribution. Zsh/Fish need a host with those shells; Nushell/Elvish and multi-shell/OS coexistence are not qualified. Command ranges, cwd provenance and verified status provenance remain open. |
+| K19 | Commands/results | OSC 133/633 command result timeline; semantic OSC 133 initial/secondary/continuation/right prompt kinds and bounded shell association IDs; elapsed time and status filters; label and command-text search; independently opt-in 4 KiB command text and 32 KiB output; shell-marked command navigation and indexed output selection; command-boundary directory and SSH context; copy or insert captured command text as an unsubmitted draft; reviewed setup for Bash/Zsh/Fish/PowerShell/Nushell/Elvish/tcsh/Xonsh | Existing PTY qualification covers Bash and PowerShell; the Linux private runner is configured to add Zsh, Fish, tcsh, Xonsh, Nushell and Elvish. Confirm those lanes after the private run. Parser regression coverage exercises semantic N/P markers, non-initial prompt kinds and nested-shell ID mismatch. Continue multiline, cancellation, platform/version and prompt-coexistence qualification. Status remains shell-reported, not process-verified. Host-qualified OSC 9;9 remote directories and regex-reported nested SSH identity context now have direct regression coverage; remaining work is other provider protocols and platform/version qualification. |
 | K20 | History/record/replay | Bounded recent extraction, consented local recording, quotas, pause/seek/play on isolated renderer, asciicast v2/v3 import and selectable v2/v3 export with output, resize, markers, v3 exit status and millisecond timing; imported input content is discarded | Long-recording indexed seek, consented redaction, recording rotation policy, cross-engine visual round trips and long-run tests. |
 | K21 | Marks/notes/highlights | Named tracked retained-grid bookmarks, in-memory notes, expiry and jump | Persistent logical-line marks across reflow, bounded pattern highlighting and renderer stress tests. |
 | K22 | Find | Literal recent cross-pane search | Full cancellable history search, regex budget, exact hit anchors, all windows and command filters. |
-| K23 | Selection/copy | Existing keyboard/mouse selection; quick-select labels for visible URLs, paths, file:line references, IPv4 addresses and hexadecimal IDs; individual-word picker; explicit single-target actions and ordered copy/insert batches of up to 64 with line, space, comma or JSON joining; opt-in per-window memory-only clipboard history, no implicit Enter | Build/runtime validation, wrapped-cell fidelity, batch limits/order, stale-frame handling, accessibility review, history privacy and richer copy formats. |
-| K24 | Links | Quick Select reviews local file:line references, including quoted/spaced paths and Python traceback lines, then opens them in VS Code, VSCodium, Kate or common JetBrains IDEs; launch rechecks the canonical file and rejects private, SSH and container sessions | Remote/container editor resolution, issue links, broader previews and trust cues; runtime qualification remains outstanding. |
+| K23 | Selection/copy | Existing mouse selection; dedicated Keyboard Selection Mode moves a cursor with arrows, Home/End and Page Up/Down, extends with Shift, jumps to retained-buffer bounds with Ctrl+Home/End, copies with Enter or Ctrl+C, and exits without copying on Escape; opt-in mouse copy-on-select; Quick Select labels with target-type filters for visible URLs, OSC 8 terminal hyperlinks, paths, file:line references, IPv4 addresses, signed/decimal/exponent numbers and hexadecimal IDs; custom regexes with named target captures; individual-word picker; explicit single-target actions and reviewed multi-action execution; ordered copy/insert batches of up to 64 with line, space, comma, empty, JSON, automatic-by-kind and indexed single-target joining; automatic/always/never trailing-space behavior; a validated configurable hint alphabet, optional zero-based hint offset and unambiguous fixed-width labels; full uppercase hints copy and insert through normal paste policy; reviewed system and platform-supported primary selection destinations plus bounded volatile named buffers with explicit guarded paste, joined-batch save review and private-pane clearing; bounded clipboard history shared by windows in one process, opt-in per-window collection and opt-in local disk persistence with erase-on-disable, no implicit Enter | Build/runtime validation, offset and prefix-free label behavior, custom regex capture ranges, wrapped-cell fidelity, batch limits/order, stale-frame handling, ordered multi-action review and partial-failure behavior, exact joined-text preview and named-buffer limits, primary-selection platform behavior, named-buffer overwrite/privacy, accessibility review, history privacy and richer copy formats. iTerm2 additionally persists shell-integrated command, directory and host history. |
+| K24 | Links | Quick Select reviews local file locations from quoted/spaced paths, MSVC `path(line[,column])` diagnostics, Python tracebacks and .NET `path:line N` frames, then opens them in VS Code, VSCodium, Kate or common JetBrains IDEs; launch rechecks the canonical file and rejects private, SSH and container sessions | Remote/container editor resolution, issue links, broader previews and trust cues; runtime qualification remains outstanding. |
 | K25 | Output export | Reviewed selected/retained plain and JSONL exports, case-sensitive literal redaction preview and export, selected-text print, and opt-in timestamped live logs with bounded rotation | Richer incident formats and printer pagination qualification. |
 | K26 | Media | Bounded Kitty placements, iTerm inline images and static Sixel; all 16 documented VT340 default RGB registers plus opaque black extended registers, private/shared palettes, DECSDM, pending-wrap replay with ordinary and DEC origin/horizontal/vertical margins, unchanged fixed-screen cursor, natural-height scrolling through active margins, and XTerm/RLogin `?8452` cursor-to-right mode with DECRQM; persisted XTerm-style `sixelScrollsRight` setting with live application, active horizontal/vertical margin wrap and scroll | Cross-engine palette/margin/wrap/resize fixtures; broader iTerm image compatibility, diagnostics and accessibility. tmux cannot reconstruct pre-attach graphics from `capture-pane` text/attributes; a provider image-payload API or pre-attach retained stream is required. |
 | K27 | Compose | Reviewed typed template parameters, POSIX argument/path quoting, PowerShell single-quoted literals, host validation, strict ports and integers, bounded enum choices with first-choice defaults, secret/raw controls, exact preview | Broader shell-specific parsing/transformations, richer syntax assistance and command-specific preflight. |
@@ -120,8 +120,8 @@ See [Workspace tools](workspace-tools.md) for usage. The separate [desktop autom
 | K37 | Serial | Linux picocom console, explicit baud/data/stop/parity/flow and visible device refresh | Saved framing profiles, actual hardware qualification and Windows/macOS adapter implementations. |
 | K38 | Legacy consoles | Explicitly confirmed unencrypted Telnet via installed client | Legacy character encodings, other protocols and client interoperability tests. |
 | K39 | Group input | Reviewed local idle-shell one-line paste without Enter; second-confirmation command submission with fresh recipient revisions and per-target rechecks | Explicit remote allowlist and isolated live keyboard broadcast with pause, exclusions and emergency stop. |
-| K40 | Automation/API | Stable pane IDs and CLI launch; versioned D-Bus capability discovery and revisioned session snapshots; typed focus outcomes; versioned JSON CLI list/focus/watch over D-Bus and per-user native activation; subscribable revisioned snapshot-change events over both transports with disconnect-to-unsubscribe; private-pane omission; headless transport fixtures | Per-operation grants, request cancellation, embedding parity and Windows/macOS platform qualification. |
-| K41 | Rules/macros | Bounded literal output rules, dry run, repeat cooldown, attention-only actions and in-memory alert counts | Composable conditions, persistent reviewed rule sets, richer audited actions and explicit macro consent. |
+| K40 | Automation/API | Stable pane IDs and CLI launch; versioned D-Bus capability discovery and revisioned session snapshots; typed focus outcomes; versioned JSON CLI list/focus/watch over D-Bus and per-user native activation; subscribable revisioned snapshot-change events over both transports with disconnect-to-unsubscribe; session-scoped Workgroup clipping add/delete/archive actions over D-Bus and native activation; private-pane omission; headless transport fixtures | Per-operation grants, request cancellation, embedding parity and Windows/macOS platform qualification. |
+| K41 | Rules/macros | Bounded literal/regex output rules, dry run, repeat cooldown, reviewed persistent recipes, priority ordering; Instant regex matching before newline and optional case-insensitive exact foreground-job gate; prompt, command, directory, SSH identity, foreground-job, command-name-filtered long-running, success/failure/unknown/exact exit-code command filters, idle/activity, bell, notification, progress, app-variable, OSC and bounded DCS/APC/PM/SOS string event watches plus structured Variable Changed name/value filters; templated notification/title/tab-status/tab-color/bell/window-attention/buffer-input/named-mark/mark-stop-scroll/session-variable/capture/show-alert actions plus direct Send Text through the matching pane's normal paste policy without implicit Enter; automatic Enter/Exit actions for named per-window tab groups and saved Workgroups with per-companion presets, Regular, Diff and Code Review modes, Code Review prompt collection, exact command preview, reusable named prompts, remembered model choice, owner-only local system guidance and a Claude Code settings JSON file with session-bound clipping add/delete rules; local Auto-Request Review When Idle with latest-saved or built-in prompt and in-flight duplicate suppression, shared bounded Workgroup Clippings with type/title/body, copy/send/remove, Back/Forward archive history, session-scoped add/delete/archive CLI/API over D-Bus and native activation, and local Auto-Send of new review findings on idle, peer/split/tab definitions, in-place peer switching with previous/next, numbered and optional per-peer shortcuts, per-session Git Navigator Previous File/Next File/Refresh shortcuts, Copy Branch, and shell-quoted per-file commands on the main session and companions; companion exit; a searchable pane-setting picker with per-session On/Off controls for program marks, command failure/completion alerts, activity/silence monitors, read-only input, alternate-screen text-watch inspection, metadata-only command-timeline tracking, separate command-text/output capture, and live per-pane terminal checkboxes for scrollbar visibility/auto-hide, visual bell, cursor blink, bold font and bright bold colors, Sixel rightward scrolling, multiline-paste confirmation, copy-on-select, link-click modifiers, alternate-scroll, application-title, mouse-reporting, mouse-wheel, click/drag and alternate-screen-only permissions, application-controlled bracketed-paste framing for approved clipboard pastes, and freedesktop idle-sleep inhibition while a foreground job is busy; these overrides leave application preferences untouched; bracketed-paste framing follows the terminal mode unless disabled per pane; capture changes apply at command boundaries and disabling a capture erases unfinished active data; bounded in-window alert queue with pane privacy cleanup; reviewable notes attached to exact regex matches; screen-aware text and visible-line highlights for regex watches; screen-aware regex hyperlinks with bounded HTTP(S) destinations and explicit link activation; regex-triggered credential-vault opening with an optional exact saved label and existing private-pane/review gates; screen-aware regex text style changes with bounded foreground/background colors and bold/italic/underline/strike attributes; regex Report Directory with existing-local-path validation or validated absolute remote paths stored as inert file URLs, directory-change event propagation, and native OSC 7/host/privacy precedence; regex Report User & Host with bounded session context and user/host change events; Instant regex Report Prompt to emit app-level events and establish a local terminal prompt boundary when no native OSC 133 marker is present; cursor-ending matches repeat without cooldown, while exact earlier-match offsets in coalesced PTY chunks remain open; bounded reviewed-text queue with explicit no-Enter insertion; revision-bound captured-output file export; event-scoped Stop Processing | Other shell-variable protocols and event-filter refinements beyond command status, remaining profile checkbox settings and trigger actions, other provider-specific Code Review settings formats and SSH Code Review prompt/settings-file delivery, SSH/container idle detection for Auto-Request Review When Idle, provider-specific Workgroup AI Usage gauge, SSH/container Git navigation, and SSH/tmux clipping delivery, archive persistence across Workgroup restart, tmux integration, container sessions, restart recovery, exact SSH route/auth reuse, and platform qualification. |
 | K42 | Server tools | Local overview and authenticated read-only remote Linux system snapshot with opt-in periodic refresh/process names | Remote OS/platform coverage, process/log/container provider views and reviewed actionable handoffs. |
 | K43 | Dev/project tools | Git worktree discovery, exact worktree shell/file manager and installed IDE handoff; read-only GitHub issues/PR and GitLab issue discovery via authenticated CLI | IDE extension bridge, richer task/resource adapters and real account qualification. |
 | K44 | Extensions | Version 1 declarative JSON actions; reviewed install/update/remove, revision-bound copy-only draft or HTTPS handoff | General extension SDK, signed distribution and sandboxed capability expansion. |
@@ -440,15 +440,24 @@ Actual serial hardware qualification remains separate.
 
 ### Persistent reviewed output-watch recipes
 
-The output-watch editor can save named user-authored literal rules and reload
-or revise them in another normal pane later, without automatically arming a
-watch. The recipe contains only its name, literal phrase and repeat setting;
-no sample stream, alert count, last match, session identity or command is stored.
-Users explicitly add and arm the reviewed rule against new stream bytes. Private
-panes cannot read, save or remove recipes through their session API. The same
-bounded atomic revision checks prevent stale updates and corrupt-store replacement.
-The existing attention-only behavior and cooldown are unchanged. Tests verify
-privacy, persistence, stale edits and actual UI load without activation.
+The output-watch editor saves revision-checked definitions for literal,
+composed-term, bounded regex and session-event watches. One-shot or repeating
+watches can run notification, pane-title, tab-status/color, bell, named-mark,
+session-variable, capture-output, reviewed-text, open-credential-vault or
+change-style actions. Style changes are regex-only, follow visible cells and
+accept a 256-character grammar of `fg=#rrggbb`, `bg=#rrggbb` and bold/italic/
+underline/strike `on` or `off` attributes. The vault action is regex-only and accepts an optional static exact
+saved label. It activates the matching pane and opens the existing credential
+review flow; the target remains fixed, the pane must be private, and paste
+requires the existing authentication and explicit review steps. Recipe values include
+only the match and action definitions; sample streams, alert counts, last
+matches, session identity and runtime values are not stored. Loading a recipe
+does not arm it. Active watches can be reordered; Stop Processing suppresses
+lower-priority actions for the same event or incoming output batch. Regex
+substitutions are bounded and flattened. Captures can be copied, reviewed for
+no-Enter insertion or exported as a revision-checked local snapshot. Private
+mode and session end clear runtime variables, captures, prepared text, text
+styles, highlights, links and watch-set title/status/color. Other shell-variable protocols, named-mark folding, the rest of iTerm2's action catalog, system/settings prompt files, SSH/container idle detection for Auto-Request Review When Idle, provider-specific Workgroup AI Usage gauge, Auto-Review/Auto-Send toolbar toggles and per-item navigation shortcuts, main-session file commands, SSH/container Git navigation, and SSH/tmux clipping delivery, tmux/container support, restart recovery and exact SSH route/auth reuse, plus capability-reviewed scripting remain open.
 
 ### Structured retained-output and selection export
 
@@ -486,7 +495,7 @@ feature.
 | K25 | Selected text and retained history export, redacted literal preview/export, versioned structured records and export-time UTC timestamp | Printing and separately consented timestamped live logging; historical emission times cannot be reconstructed from a retained grid |
 | K33 | Live tmux control-mode authoritative styled snapshots and reviewed literal input/keys, qualified on tmux 3.8a | Continuous raw VT delivery, complete direct keyboard/mouse and graphics/copy-mode integration, other server versions |
 | K37 | Named validated serial framing profiles and explicit device selection; Linux workflow and UI tests passed | Physical serial devices, adapters and native provider interoperability |
-| K41 | Persistent attention-only literal recipes, explicit arm, privacy and revision checks; Linux workflow and UI tests passed | Composable rule conditions and broader capability-reviewed macros |
+| K41 | Persistent reviewed literal/regex recipes, explicit arm, privacy and revision checks; ordered notification/title/tab-status/session-variable/captured-line actions and batch-scoped Stop Processing | Broader profile checkbox coverage, named-mark folding, other shell-variable protocols, semantic prompt reporting, system/settings prompt files, SSH/container idle detection for Auto-Request Review When Idle, provider-specific Workgroup AI Usage gauge, Auto-Review/Auto-Send toolbar toggles and per-item navigation shortcuts, main-session file commands, SSH/container Git navigation, and SSH/tmux clipping delivery, tmux/container support, restart recovery, exact SSH route/auth reuse and capability-reviewed scripting |
 
 The remaining rows from the earlier checklist still apply wherever a later
 entry does not supersede them. In particular, headless comparison is not a
@@ -550,10 +559,22 @@ hardware, deployment or external-provider qualification.
   normal pause/privacy/size limits, and exports a versioned base64 JSONL log to
   a new local filename (never overwrites). It does not invent historical
   per-line emission time. Native printer/device acceptance is separate.
-- **Automation (K41):** attention-only watch recipes compose up to four
+- **Automation (K41):** watch recipes compose up to four
   case-sensitive literal conditions (any/all/ordered within 4 KiB of incoming
-  bytes). Matching is streamed across packet boundaries by bounded overlap and
-  byte positions, with dry run, existing cooldown and private-mode revocation.
+  bytes) or bounded regular expressions. Event watches cover prompt, command,
+  custom OSC identifier/payload, bounded DCS/APC/PM/SOS strings, directory, SSH identity, foreground job, long-running command, idle/activity,
+  bell, terminal notification, progress-bar appearance/disappearance, app session-variable and session-end
+  changes. Prompt and command events use explicitly tracked shell marks. Rules
+  support dry run for text, repeat cooldown, priority order, bounded
+  templated notification/title/tab-status/tab-color/bell/window-attention/named-mark/session-variable/capture
+  actions, screen-aware regex match and visible-line highlights, reviewed no-Enter text insertion, revision-bound capture export and
+  event-scoped Stop Processing. Private mode and session end clear runtime
+  effects. Command capture controls take effect at command boundaries, and
+  turning capture off clears unfinished active command data. The settings
+  picker is searchable and groups its choices by session, terminal, watch,
+  and notification category; broader terminal profile checkbox coverage, other
+  shell-variable protocols, finer event filters, remaining native actions,
+  and platform qualification remain open.
   Reviewed macro/runbook recipes hold up to sixteen ordered user-authored draft,
   clipboard or note steps. The editor can load, add, revise, reorder and remove
   steps; each action requires separate review, and command drafts use the
@@ -2298,6 +2319,237 @@ The stream fixture checks the new mark event separately from unchanged VT bytes.
   record are retained under
   `/home/keith/.codex/task-scratch/kwing-k01-scale-20261230/`.
 
+### December 31 Report Directory output-watch action and SSH context
+
+- Added iTerm2's regex-only **Report Directory** behavior to output watches.
+  A capture expands into a bounded local directory report. kwiNG accepts only
+  existing absolute directories, preserves path spaces, refuses detected SSH
+  sessions, and emits its normal directory-change event so other watches,
+  workspace snapshots and working-directory-aware actions can respond.
+- A later observed process or OSC 7 directory change replaces the trigger
+  report. Reports stay in session memory and reset with a new launch.
+- Added coverage for valid and invalid paths, regex-only recipe persistence,
+  directory-change event propagation, and later OSC 7 precedence. Tests are
+  queued for private-runner CI; no local test or build was run.
+
+The follow-up removes the SSH refusal. In a verified SSH pane, a regex capture
+can now report a bounded absolute POSIX path. kwiNG stores it as an inert remote
+`file://host/path` URL, exposes it through remote directory context and command
+history, and emits the same directory-change event. Native working-directory
+reports, SSH host changes and private mode clear or replace the report. Local
+path validation still requires an existing directory.
+
+Added a direct command-timeline regression for remote URL context and a live
+isolated SSH fixture check for path spaces, directory-change delivery and the
+local-history boundary. These tests are queued for the private JIT workflow;
+no local test or build was run.
+
+### December 31 Report User & Host output-watch action
+
+- Added the regex-only iTerm2 **Report User & Host** equivalent. The action
+  accepts `user@host`, `user@`, or `@host`, validates bounded usernames and
+  hostnames, and stores reports in the existing session-variable surface.
+- User and host changes feed the existing event watches independently. The
+  reported identity remains session context and does not rewrite the SSH
+  process, target, or authentication identity. Private-pane cleanup clears it
+  with other output-watch variables.
+- Added coverage for recipe persistence, invalid match types and identities,
+  partial user-only/host-only reports, and user/host event propagation. Tests
+  will run on the private JIT workflow; no local test or build was run.
+
+### December 31 nested SSH history context and remote OSC 9;9
+
+- Command Timeline now accepts OSC 9;9 paths inside SSH contexts, including
+  POSIX paths and Windows drive paths, and stores them as inert remote file
+  URLs only when a valid SSH host is available. Relative paths, traversal
+  components, malformed UTF-8, and hostless reports are ignored.
+- Regex Report User & Host context now supplies command-boundary user/host
+  history for nested SSH sessions. Report Directory uses that reported host,
+  including when the outer PTY is local. A reported host change clears the
+  previous remote directory so commands cannot inherit a path from another
+  nested host. Session restart, end, and private-pane transitions clear the
+  transient identity overrides.
+- Added parser tests for remote POSIX/Windows OSC 9;9 paths and identity changes,
+  plus an end-to-end output-watch test that captures nested remote directories
+  and command identities. Validation remains on the private JIT runner.
+
+### December 31 regex Report Prompt action
+
+- Added an iTerm2-inspired regex-only **Report Prompt Detected** action. A
+  matching line emits kwiNG's existing app-level `prompt-detected` event so
+  other watches can react to a user-defined prompt pattern. Instant matching is
+  required so the boundary lands at the prompt cursor, and the action repeats
+  on matches whose full regex ends at the current terminal cursor without the normal watch cooldown. Later bytes in a coalesced PTY chunk suppress the boundary; exact earlier-match offsets remain open.
+- When no native OSC 133/633 prompt marker has appeared in the session, kwiNG
+  feeds a local semantic prompt marker to the terminal parser. It never writes
+  that marker to the PTY. Native shell markers keep precedence, including when
+  command-timeline capture is stopped. Regression coverage checks prompt
+  navigation, event dispatch, repeated matches, no PTY write, and native-marker
+  detection with OSC fields.
+- Validation is queued for the private JIT workflow. No local test or build was
+  run.
+
+### December 31 additional pane-local watch settings
+
+- Extended **Set Profile Setting** with On/Off controls for the matched pane's
+  activity and silence monitors, then added read-only input mode. The action now
+  covers six pane-local controls: program marks, command failure/completion
+  alerts, activity/silence monitoring, and read-only input; changing one does not
+  edit the saved preset.
+- Added recipe validation and runtime coverage for monitor On/Off and read-only
+  On/Off transitions. The private-pane and session-ended restrictions still
+  apply. Other profile checkbox settings remain open.
+- Validation will use the private JIT workflow; no local test or build was run.
+
+### December 31 output-watch Send Text
+
+- Added an iTerm2-inspired **Send Text** action for regex and supported event
+  watches. It expands the user's template and routes it to the exact matching
+  live pane through TerminalView's normal paste policy; the action does not
+  append Enter, and multiline event captures follow the configured paste confirmation policy.
+- Read-only, private, stale, finished and missing targets are rejected, and
+  session-ended recipes cannot send input. The previous **Prepare text for
+  reviewed insertion** action remains available for users who want a separate
+  review step.
+- Added recipe validation and runtime dispatch coverage. No local test or build
+  was run; private JIT validation is queued.
+
+### December 31 output-watch tab-group actions
+
+- Added **Enter tab group** and **Exit tab group** actions to regex and supported
+  event watches. Enter expands captures into a validated group name on the
+  exact matching tab; Exit clears that tab's group.
+- Dispatch rechecks that the matching pane is live and nonprivate, and group
+  names stay within kwiNG's existing 48-character limit. Session-ended recipes
+  cannot apply either action.
+- This gives automatic grouping for existing tabs. iTerm Workgroups also define
+  and spawn peer sessions, split panes and tabs; that layout and lifecycle was
+  tracked as the next implementation gap. Validation will run through private
+  JIT CI; no local test or build was run.
+
+### December 31 terminal Workgroups
+
+- Added persistent versioned Workgroup definitions with ordered peer, split and
+  tab companions, per-companion presets, Regular, Diff and Code Review modes, user-authored launch commands, split parent/side/ratio, previous/next, numbered and optional per-peer shortcuts, and reviewable portable import/export.
+- Enter launches companions from the main session's working directory. A
+  remote SSH main carries its reported host route and directory to companions,
+  disables agent/X11 forwarding and inherited forwards, and preserves host-key
+  checking. Peer sessions share one pane and switch in place using previous/next and numbered keyboard actions.
+- Exit closes only spawned companions and restores focus to the original main.
+  Closing or detaching a main exits its Workgroup; closing a companion removes
+  that member. Output-watch actions can enter or exit a saved Workgroup; Code Review entry requests the prompt through the shared review dialog.
+- Bulk close review, session enumeration and privilege reporting include hidden
+  peers. Coverage includes previous/next, numbered and optional per-peer shortcuts, Diff mode's visible Git wait, and Code Review prompt gating, reusable prompts, remembered model selection and shell-quoted expansion. iTerm system/settings prompt files, SSH/container idle detection for Auto-Request Review When Idle, toolbars, clipping, tmux server integration, container main sessions, crash recovery,
+  or exact SSH transport/auth reuse. The added headless lifecycle and peer tests
+  have not run locally; private JIT validation is required before this change is
+  considered verified.
+
+- Auto-Request Review When Idle is a saved Workgroup option that requires exactly
+  one Code Review companion. A local main-session busy-to-idle transition sends
+  the latest saved review prompt or a safe built-in request; an active review
+  suppresses another launch. SSH sessions keep manual review prompting. The
+  headless regression covers recipe validation, prompt reuse, repeated idle
+  transitions and duplicate suppression; private JIT validation is pending.
+- Workgroup Clippings are shared in memory across the active group, support
+  titled notes/findings, multi-select copy and send-to-main without Enter, and
+  remove entries when a source becomes private or leaves the group. A saved
+  Code Review option sends newly added review clippings once on local reviewer
+  idle, guarded against private, read-only, ended and busy main sessions.
+  Archived history and local command/API add/delete/archive are now implemented; SSH/tmux clipping delivery and auto-send remain open. The
+  headless test covers shared visibility, clipboard copy, read-only refusal,
+  auto-send and no-Enter behavior.
+- Saved Workgroup toolbar composition now selects and orders the peer switcher,
+  Git Navigator, Clippings, Review Prompt/model action and flexible spacer
+  separately for the main session and each companion. Existing recipes retain
+  defaults. The headless regression verifies ordered persistence, active-session
+  lookup, duplicate-item rejection and a second explicit review request to
+  the active Code Review peer; private JIT validation is pending. The
+  provider usage gauge, toolbar-local idle toggles and per-item navigation
+  shortcuts remain open.
+- The per-session Git Navigator now refreshes local branch/status data, offers
+  selectable local and remote-tracking comparison bases, and lists changed
+  tracked and untracked files with previous/next navigation. Companion sessions
+  can define a per-file command using shell-quoted `\(file)` and `\(gitBase)`
+  placeholders; the exact command is shown before it is sent. Private, read-only,
+  SSH and container sessions cannot run the command. The provider-specific AI
+  Usage gauge, toolbar-local Auto-Review/Auto-Send controls, per-item navigation
+  shortcuts, main-session file commands, SSH/container Git reads, system/settings review prompts,
+  SSH/container idle detection for review and clipping delivery, tmux membership,
+  and crash recovery remain open. `workflowfeatures` includes an
+  asynchronous headless repository and command-preview test for the navigator.
+
+### December 31 Variable Changed filters
+
+- Added an explicit variable:name-regex;value:value-regex filter for variable-change events.
+  The value regex is optional; matching actions receive {0} as the new value
+  and {1} as the variable name, matching iTerm's event captures.
+- Existing combined regular-expression filters remain compatible with saved
+  recipes. Tests cover name and value matches, nonmatches, malformed patterns,
+  and capture expansion. Private-runner validation remains pending; no local
+  test or build was run.
+
+### December 31 Native window attention output-watch action
+
+- Added **Request window attention** for regex watches and supported session
+  events. It calls the matching Qt Quick window's alert method indefinitely;
+  the platform may flash or bounce its taskbar entry until the user activates
+  that window, without kwiNG raising or focusing it.
+- Validation rejects action parameters. Regression cases cover regex and bell
+  event dispatch. Platform presentation still needs qualification on each
+  supported desktop; no local test or build was run.
+
+### December 31 Output-watch marks and stop scrolling
+
+- Output-watch marks now anchor at the active terminal position. Added **Set named mark and stop scrolling**, which jumps the pane viewport to the new mark so subsequent output does not pull the view away.
+- Added action validation and regression coverage for both mark actions, including stored names and live terminal anchors. Folding output between named marks remains open; no local test or build was run.
+
+### December 31 Per-session input buffering
+
+- Added **Buffer Input** actions to start or stop holding user-originated
+  keyboard, IME, paste and application input per session. Stopping sends the
+  exact bytes in order; a 64 KiB cap blocks excess input and marks the visible
+  pane status, while private, read-only and session-end transitions discard
+  held bytes.
+- Added a per-pane badge, byte-count status with Send and Discard controls, and
+  a **Buffer Typed Input** window action. Regression coverage exercises regex
+  and event actions, exact send, overflow and cleanup. Private-runner validation
+  remains pending; no local test or build was run.
+
+### December 31 Quick Select batch and hint parity
+
+- Extended the existing 64-target Quick Select batches with no-separator and
+  automatic-by-target-type joining. Added **Use one target** with a one-based
+  screen-order position, alongside the existing line-break, space, comma-space
+  and JSON modes.
+- Automatic joins words, URLs, IP addresses and hashes with spaces; it uses
+  line breaks when paths, file-and-line references or custom matches appear.
+  Copy remains bounded at 1 MiB; insertion remains bounded at 256 KiB and uses
+  the normal paste review without Enter.
+- Added an automatic/always/never trailing-space policy for copied and
+  inserted results. Automatic appends a space only when multiple targets are
+  selected, matching kitty's multi-select behavior.
+- Added Appearance settings for a validated, unique 2–64 character visible
+  ASCII hint alphabet. When more targets than alphabet characters are visible,
+  labels use a fixed width so none is a prefix of another.
+- Added headless regression coverage for join modes, screen-order indexing,
+  trailing-space behavior, hint generation, alphabet validation and persistence.
+  No local test or build was run; private JIT CI is queued.
+
+
+### December 31 alternate-screen trigger control
+
+- Added the iTerm2 **Enabled in interactive apps** profile behavior as a
+  pane-local On/Off setting. When off, literal and regex output watches skip
+  bytes while the terminal is in alternate-screen mode and clear partial match
+  state at that boundary; normal-screen matching resumes after leaving it.
+- Session-event watches keep running, so a Job Ended or other event rule can
+  turn the setting back on. The output-watch editor names the setting and
+  explains the event distinction. Regression coverage exercises disabling from
+  a text watch, alternate-screen suppression, an event watch during that
+  period, normal-screen recovery, and re-enabling output matching.
+- Validation is queued for the private JIT workflow after commit; no local test
+  or build was run.
+
 ### December 31 K01 repeated process open/close qualification
 
 - The headless Linux Xvfb/software-rendering run completed **1,000** new-process
@@ -2320,30 +2572,310 @@ The stream fixture checks the new mark event separately from unchanged VT bytes.
   72-hour candidate soak, native GPU/compositor measurements, and the broader
   supported-hardware matrix.
 
-### January 1 Slint cross-target qualification follow-up
+### December 31 Persistent local shell command history
 
-- The Slint candidate's release library suite passed **183/183** headlessly.
-  Gateway tests passed **12/12** with `--locked` after refreshing the gateway
-  lockfile; desktop and TV bundle tests passed **10/10** and **6/6**. The release
-  client built, `wasm-pack build` succeeded, and `wasm-pack test --node` passed
-  **4/4**.
-- Native headless X11, Openbox and Weston smoke checks passed. The browser
-  transfer-queue storage test passed in Chromium, Firefox and WebKit. The
-  WebKit test uses a disposable persistent profile to exercise IndexedDB Blob
-  storage; this addresses the test context's storage mode and does not change
-  the client behavior.
-- The settings-version fixture now rejects a future schema version. The
-  accessibility probe searches the expected control by its stable ID across
-  scroll positions, and the compact-toolbar probe scrolls until its target is
-  fully visible. These changes fix test assumptions exposed by the full suite.
-- The corresponding private GitHub Actions qualification has not completed.
-  Queued jobs remain blocked in the private runner route, and recent PR
-  startup-failure runs had no jobs to execute. Treat the local results as
-  headless qualification only until the corrected immutable revision passes
-  private JIT CI.
-- The active 24-hour headless idle soak runs separately against baseline main
-  `18e7c71` as `kwing-k01-soak-bc894ed8-attempt1.service`. It started at
-  `2027-01-01T05:04:20Z` and has not completed. K01 remains open for its paired
-  performance bar, sustained idle and soak results, open/close cycles, first
-  usable prompt, compositor/hardware measurements and supported-platform
-  matrix. Manual screen-reader and real IME runs also remain outstanding.
+- Added a separate off-by-default Command Timeline setting that keeps up to
+  200 captured shell command lines of at most 4 KiB each in local settings.
+  Tracking and command-text capture remain independent explicit choices. Each
+  command stores its local directory or remote OSC 7 file URL at the OSC 133
+  command-output boundary, plus available SSH user/host context. History
+  filters can scope by local directory, remote directory, SSH user, SSH host or
+  user/host pair. Remote URLs stay inert; they are not treated as local paths.
+- New completed command results are saved only when command-text capture is
+  enabled. Private-pane results and results marked at a privilege boundary are
+  excluded. Saved commands appear in the timeline after restart and can be
+  copied or inserted as an unsubmitted draft; clearing or disabling persistence
+  erases the saved list. Legacy string-only records migrate when next saved,
+  and each new write reloads disk state so another settings instance's recent
+  commands are retained.
+- Added settings coverage for opt-in persistence, bounds, restoration,
+  erase-on-disable, legacy migration and two settings writers, plus session
+  coverage for command context and privilege-boundary exclusion. Parser
+  regression coverage exercises two OSC 133 commands around an OSC 7 directory
+  change in one stream and rejects a non-file directory URL. Private-runner
+  validation remains pending; no local build or test was run.
+- Nested SSH identity fidelity, automatic
+  shell integration setup, cross-platform behavior and runtime qualification
+  remain open parity work.
+
+
+### December 31 Workgroup Clipping archives and automation
+
+- Added archive-and-clear snapshots to the shared Clippings view. Back and
+  Forward browse snapshots and return to the live list; archived entries are
+  read-only but can still be copied or sent to main. Archives are limited to 20
+  snapshots and 256 KiB of type/title/body text per active Workgroup, and exist
+  only while the Workgroup remains active. Entering privacy purges entries from that source;
+  making the main pane private clears the entire shared history.
+- Added `kwing --add-workgroup-clipping` with a type, title and body,
+  `--delete-workgroup-clipping` and
+  `--archive-workgroup-clippings`. Calls default to the current pane's
+  `KWI_SESSION_ID` or accept `--target`. The same typed session-scoped action is
+  available as `Automation1.WorkgroupClippingAction` through D-Bus and the
+  per-user native activation channel. Deletion applies to live clippings only.
+- Added headless regression coverage for type/title/body retention, archive
+  navigation, immutable history, copy from an archive, privacy cleanup, API
+  capability discovery, CLI routing and native activation payload forwarding.
+  Local builds and tests were not run; private JIT validation is pending for
+  this revision.
+
+
+### December 31 Workgroup toolbar automation controls
+
+- Added ordered toolbar entries for Auto-Request Review on the main session and
+  Auto-Send Clippings on its Code Review session. The controls are available
+  only for an active Workgroup with exactly one Code Review companion and
+  supported live sessions.
+- Live changes update the saved recipe through its current content revision;
+  a recipe edited elsewhere while the group is running cannot be overwritten by
+  a stale toolbar toggle. The existing automatic review and clipping behavior
+  now has live controls in both toolbars.
+- Added regression coverage for toolbar composition, enabling and disabling
+  each option, persisted recipe values, and stale-revision refusal. No local
+  build or test was run; private JIT validation is pending.
+
+
+### December 31 Workgroup Git Navigator shortcuts
+
+- Added optional per-session shortcuts for Previous File, Next File and Refresh
+  to the Git Navigator toolbar configuration. Chords must be valid single-stroke
+  sequences with two or more modifiers and cannot collide with another shortcut
+  in the same Workgroup recipe.
+- The active session's shortcut opens the Git Navigator and applies the action
+  to that exact session; Previous and Next wait for the first status snapshot if
+  the dialog was closed. Existing peer shortcuts and other tabs retain their
+  own routes.
+- Added headless regression coverage for persistence, active routing, invalid
+  assignments and Workgroup-local collision rejection. No local build or test
+  was run; private JIT validation is pending.
+
+
+### December 31 main-session Git file commands
+
+- Added a saved main-session per-file command alongside existing companion
+  commands. The command is offered only when that session's toolbar includes
+  Git Navigator, and the selected file and Git base are shell-quoted into a
+  visible preview before it is sent to the exact live session.
+- Recipe validation rejects commands without a file placeholder and definitions
+  that hide the Git Navigator. Removing the navigator in the editor clears the
+  related command so the saved definition remains usable.
+- Added headless regression coverage for persistence, preview, execution in the
+  main session, unsafe file values, and commands without a visible navigator.
+  No local build or test was run; private JIT validation is pending.
+
+
+### December 31 Code Review system prompt file
+
+- Added a local saved system-guidance file for Code Review commands, separate
+  from the prompt entered for each review. Command templates can use
+  `\(codeReviewSystemPromptFile)`; kwiNG shell-quotes the path in the preview
+  and when it starts the companion.
+- Writes are atomic and owner-only. The prompt is bounded to 16 KiB, and a
+  command that requests the file path is refused if it cannot be prepared.
+- The editor binds saves to its exact live target session and disables saving
+  for private or stale sessions. SSH sessions cannot receive this local path.
+- Added headless regression coverage for prompt persistence, file contents,
+  bounds, target-session privacy, Workgroup preview expansion and shell quoting. Provider-specific Code Review
+  settings formats for other providers and SSH prompt/settings-file delivery
+  remain open. No local build or test was run; private JIT validation is pending.
+
+### December 31 Code Review settings file and clipping permissions
+
+- Added the shell-quoted `\(codeReviewSettingsFile)` placeholder. It resolves
+  to an atomically written owner-only Claude Code settings JSON file with only
+  review-session Workgroup clipping add/delete permission rules.
+- Added dedicated `kwing --workgroup-review-add-clipping` and
+  `kwing --workgroup-review-delete-clipping` commands. They use the caller's
+  `KWI_SESSION_ID` and reject `--target`, so the generated allow rules cannot
+  direct the review agent to another pane.
+- The first saved system prompt now includes actionable review guidance and
+  these session-bound clipping commands. Headless coverage checks JSON rules,
+  shell quoting, preview expansion and rejection of cross-pane targets. No
+  local build or test was run; private JIT validation is pending.
+
+
+### December 31 Git branch clipboard action
+
+- Added a Copy Branch control to the Git Navigator status row, matching iTerm2's
+  documented branch-copy action while keeping it explicit and visible.
+- Copy is restricted to a live, non-private local Workgroup session with the
+  Git Navigator enabled, and the branch text is bounded before reaching the
+  clipboard.
+- Extended the headless Git Navigator regression to verify the copied branch.
+  No local build or test was run; private JIT validation is pending.
+
+
+### December 31 Workgroup exit scope and clipping archive persistence
+
+- Added an output-watch action that exits a Workgroup only when the matching
+  event came from its main session. Companion events leave the Workgroup open;
+  the existing any-member exit action remains available.
+- Workgroup clipping archives now persist in a separate owner-only local file,
+  are bound to the saved recipe revision, and return after exiting and
+  re-entering that Workgroup. The 20-snapshot and 256 KiB bounds remain in
+  force. Private-source entries are removed from both live and archived state;
+  removing a recipe removes its archive file.
+- Added headless regression coverage for leader-only exit, archive persistence,
+  recipe revision checks, owner-only file permissions and privacy cleanup. No
+  local build or test was run; private JIT validation is pending.
+
+
+### December 31 shared Sixel palette parity
+
+- Shared `?1070` mode now keeps each Sixel image's register index and drawn
+  pixel mask. Successful register changes recolor every retained shared image,
+  including when a valid Sixel DCS only defines a color and draws no pixels.
+- Private-register images remain independent. Retained metadata is bounded to
+  64 MiB and tied to the native Kitty image generation, so replacement or
+  eviction cannot apply an old Sixel palette to another image.
+- Added headless coverage for shared recoloring across images, palette-only
+  updates and private-palette isolation. No local build or test was run; private
+  JIT validation is pending.
+
+
+### December 31 DECSDM viewport clipping
+
+- Fixed-screen Sixel placements now preserve the raster's natural cell scale
+  and clip at the viewport edge. Oversized images no longer shrink to fit the
+  screen, matching XTerm's documented DECSDM behavior while keeping the cursor
+  unchanged.
+- Added a headless regression for an oversized fixed-screen image and its
+  unchanged cursor. No local build or test was run; private JIT validation is
+  pending.
+
+### December 31 foreground-job idle inhibition
+
+- Added a searchable **Keep desktop awake while a job runs** per-pane setting. The session bus request uses the freedesktop ScreenSaver idle-inhibit interface only while the pane reports busy foreground work; it is released on job end, setting-off, privacy and session end.
+- Added a fake D-Bus service regression for idle gating, acquisition, job-end and explicit-off/private cleanup. The request is asynchronous and desktops without the service leave the override inactive. Local builds and tests were not run; private JIT validation is required.
+
+### December 31 foreground-job idle inhibition and terminal input permissions
+
+- Added a pane-local **Keep desktop awake while a job runs** setting. It asks
+  the freedesktop ScreenSaver service for idle inhibition only while that pane
+  has a busy foreground job, and releases the request on completion, Off,
+  private mode or session end. The dialog reports whether a request is active.
+- Added per-pane **Allow applications to bracket paste** permission. Approved
+  clipboard pastes follow the terminal mode by default; Off suppresses the
+  bracketing bytes while preserving sanitization and other paste gates.
+- Added per-pane **Allow alternate mouse scrolling** permission. The pane
+  follows the application-requested mode by default; Off suppresses alternate-
+  screen wheel-to-arrow conversion while preserving other wheel/mouse policy.
+- Added per-pane **Allow applications to set the pane title** permission. Off
+  suppresses incoming terminal title messages; On accepts subsequent messages.
+  Manual kwiNG title overrides remain independent.
+- Added per-pane **Allow application mouse reporting** permission. App-requested
+  mouse modes remain the default; Off suppresses mouse event delivery while
+  leaving keyboard and wheel policy independent.
+- Added separate per-pane mouse-wheel reporting. Off routes wheel gestures
+  through the existing local scroll and alternate-scroll behavior without
+  disabling click or drag reporting.
+- Added alternate-screen-only mouse reporting as another per-pane option. It
+  limits click, drag and wheel reports to an active alternate-screen app.
+- Split mouse click/drag reporting from wheel reporting so each checkbox can
+  control its own app input stream without changing the other.
+- Added service lifecycle coverage, including cookie zero, acquisition and
+  release, and encoder/session-mode coverage for the paste setting. Local tests
+  and builds were not run; validation belongs on the private JIT runner.
+
+
+### December 31 Quick Select uppercase hints
+
+- Added WezTerm-style full uppercase hint acceptance: it selects and copies the
+  matching visible target, then requests insertion through kwiNG's normal paste
+  policy. A read-only pane still receives the copy but no input request.
+- Exact configured hint labels remain copy-only, and partial or mixed-case
+  filters cannot trigger insertion. Regression coverage checks full one- and
+  multi-character labels, digit-bearing labels, partial input, and case
+  collisions. No local test or build was run; private JIT validation remains
+  pending.
+
+
+### December 31 Quick Select terminal hyperlinks
+
+- Added visible OSC 8 links as Quick Select candidates, using the displayed
+  label for selection and carrying the validated OSC 8 destination through to
+  the existing explicit **Open Link** action.
+- Terminal-provided links take priority over overlapping custom regex matches;
+  selecting still checks the current frame revision. Added a headless test for
+  a labeled hyperlink and its destination. No local test or build was run;
+  private JIT validation remains blocked before job creation.
+
+
+### December 31 Quick Select numbers
+
+- Added standalone signed integer, decimal and exponent-form numeric targets.
+  Automatic batch joining groups number targets with spaces.
+- Headless coverage keeps IP addresses and hex hashes intact instead of
+  splitting them into numbers. No local test or build was run; private JIT
+  validation remains blocked before job creation.
+
+
+### December 31 Quick Select target-type filters
+
+- Added an accessible candidate-type picker for URLs and terminal hyperlinks,
+  paths, file-and-line targets, IP addresses, numbers, hashes, words and custom
+  patterns. Text filtering and hint matching apply within the selected type.
+- Acceptance resolves only visible candidates in that type, including the
+  uppercase copy-and-insert path. Added headless checks for available kinds and
+  matching. No local test or build was run; private JIT validation remains
+  blocked before job creation.
+
+
+### January 1 Quick Select clipboard destinations
+
+- Added reviewed Quick Select actions for the standard clipboard, the primary
+  selection where the platform supports it, and bounded in-memory named buffers.
+  Named buffers can be searched and pasted through the normal paste review;
+  saving over an existing name is called out in the action review. Entering a
+  private or privileged pane blocks named-buffer actions, and private-pane
+  entry clears the buffers and closes related dialogs.
+- Added system and primary selection destinations for Quick Select batches, plus
+  coverage for platform primary-selection support, buffer name/count/size
+  limits, aggregate UTF-8 capacity, overwrite, and privacy clearing. Validation
+  is blocked by private runner startup/capacity; no local build or test was run.
+
+
+### January 1 Quick Select multi-action review
+
+- Added a multi-action chooser for one visible target. It lists the resolved URL,
+  direct argument vector or clipboard destination for every configured action,
+  then runs checked actions in settings order after rechecking the frame and
+  action definitions. Named-buffer actions are unavailable in private or
+  privileged panes; if a later action fails, the UI reports the count of prior
+  effects that remain.
+- Added headless coverage for the command-vector and named-buffer summaries.
+  Private JIT validation remains blocked by runner startup/capacity; no local
+  build or test was run.
+
+
+### January 1 Quick Select batch named buffers
+
+- Added a named-buffer save action to the multi-target menu. It rechecks every
+  visible target, uses the selected joiner and index, previews the joined text,
+  accepts a new or existing bounded ASCII buffer name, and reports capacity or
+  privacy failures without saving a partial value.
+- Private JIT validation remains blocked by runner startup/capacity; no local
+  build or test was run.
+
+### January 1 direct main integration and Slint local qualification
+
+- Slint client work was integrated directly into `main` at `b671c500`, which
+  closed PR #9. The final merged head passed the release library suite
+  **183/183**, gateway tests **12/12** with `--locked`, desktop and TV bundle
+  tests **10/10** and **6/6**, release and Wasm builds, and `wasm-pack test
+  --node` **4/4**.
+- Headless native X11, Openbox and Weston smoke checks passed. Chromium,
+  Firefox and WebKit passed both the transfer-queue IndexedDB test and browser
+  smoke. The additional Node interaction and browser preference tests passed.
+  WebKit uses a disposable persistent profile for Blob-backed IndexedDB data.
+- Private JIT Actions for `b671c500` are still queued: Linux run
+  `53101428043`, Slint clients `53101428110`, Slint BSD `53101427992`, Fedora
+  RPM `53101428066`, and Flatpak `53101428064`. The Linux and QML jobs were
+  promoted in the private broker. Three superseded queued PR runs at the old
+  `cd9ef5a` head were cancelled after capturing their statuses.
+- The separate baseline 24-hour headless idle soak is still active against
+  `18e7c71` in `kwing-k01-soak-bc894ed8-attempt1.service`; it started at
+  `2027-01-01T05:04:20Z`. K01 still needs the completed soak, the 72-hour
+  candidate soak, paired performance improvement, first usable prompt,
+  compositor/hardware measurements and supported-platform matrix. Human
+  screen-reader and real IME qualification remain outstanding.

@@ -8,6 +8,8 @@
 #include <QCryptographicHash>
 #include <QLockFile>
 #include <QSet>
+#include <QColor>
+#include <QKeySequence>
 #include <memory>
 #include <KLocalizedString>
 #include <QFile>
@@ -19,14 +21,13 @@
 #include <QHash>
 #include <QRegularExpression>
 #include <QSaveFile>
+#include <QSettings>
 #include <QStandardPaths>
+#include <QUrl>
 #include <algorithm>
 #include <optional>
 #if defined(Q_OS_LINUX) || defined(Q_OS_MACOS)
 #include <sys/stat.h>
-#endif
-#ifdef Q_OS_WIN
-#include <QSettings>
 #endif
 
 namespace Kwi::WorkflowStore
@@ -46,8 +47,116 @@ QString path(Kind kind)
     case Kind::SerialProfiles: filename = QStringLiteral("serial-profiles-v1.json"); break;
     case Kind::OutputWatchRecipes: filename = QStringLiteral("output-watch-recipes-v1.json"); break;
     case Kind::MacroRecipes: filename = QStringLiteral("macro-recipes-v1.json"); break;
+    case Kind::Workgroups: filename = QStringLiteral("workgroups-v1.json"); break;
     }
     return directory.isEmpty() ? QString{} : QDir(directory).filePath(filename);
+}
+
+QString workgroupReviewSystemPromptPath()
+{
+    const auto directory = QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation);
+    return directory.isEmpty() ? QString{} : QDir(directory).filePath(QStringLiteral("workgroup-review-system-prompt.md"));
+}
+
+QString workgroupReviewSettingsPath()
+{
+    const auto directory = QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation);
+    return directory.isEmpty() ? QString{} : QDir(directory).filePath(QStringLiteral("workgroup-review-settings.json"));
+}
+
+constexpr qsizetype MaxWorkgroupClippingArchives = 20;
+constexpr qsizetype MaxWorkgroupArchivedClippingBytes = 256 * 1024;
+constexpr qsizetype MaxWorkgroupClippingArchiveFileBytes = 1024 * 1024;
+
+QString workgroupClippingArchivePath(const QString &name)
+{
+    if (!validName(name) || name.size() > 100) return {};
+    const auto directory = QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation);
+    if (directory.isEmpty()) return {};
+    const auto key = QCryptographicHash::hash(name.toUtf8(), QCryptographicHash::Sha256).toHex();
+    return QDir(directory).filePath(QStringLiteral("workgroup-clipping-archives/%1.json").arg(QString::fromLatin1(key)));
+}
+
+bool validWorkgroupClippingArchiveDocument(const QJsonObject &document, const QString &name)
+{
+    if (!validName(name) || name.size() > 100 || document.size() != 4
+        || document.value(QStringLiteral("version")).toInt(-1) != 1
+        || document.value(QStringLiteral("name")).toString() != name
+        || !document.value(QStringLiteral("revision")).isString()
+        || document.value(QStringLiteral("revision")).toString().isEmpty()
+        || document.value(QStringLiteral("revision")).toString().size() > 128
+        || !validText(document.value(QStringLiteral("revision")).toString())
+        || !document.value(QStringLiteral("archives")).isArray()) return false;
+    const auto archives = document.value(QStringLiteral("archives")).toArray();
+    if (archives.isEmpty() || archives.size() > MaxWorkgroupClippingArchives) return false;
+
+    qsizetype storedBytes{0};
+    QSet<QString> archiveIds;
+    QSet<QString> clippingIds;
+    for (const auto &archiveValue : archives) {
+        if (!archiveValue.isObject()) return false;
+        const auto archive = archiveValue.toObject();
+        const auto id = archive.value(QStringLiteral("id")).toString();
+        const auto archivedAt = archive.value(QStringLiteral("archivedAt")).toString();
+        const auto clippingsValue = archive.value(QStringLiteral("clippings"));
+        if (archive.size() != 3 || id.isEmpty() || id.size() > 64 || !validText(id)
+            || archivedAt.isEmpty() || archivedAt.size() > 64 || !validText(archivedAt)
+            || !clippingsValue.isArray() || clippingsValue.toArray().isEmpty()
+            || clippingsValue.toArray().size() > 100 || archiveIds.contains(id)) return false;
+        archiveIds.insert(id);
+        storedBytes += id.toUtf8().size() + archivedAt.toUtf8().size();
+        for (const auto &clippingValue : clippingsValue.toArray()) {
+            if (!clippingValue.isObject()) return false;
+            const auto clipping = clippingValue.toObject();
+            const auto clippingId = clipping.value(QStringLiteral("id")).toString();
+            const auto type = clipping.value(QStringLiteral("type")).toString();
+            const auto title = clipping.value(QStringLiteral("title")).toString();
+            const auto detail = clipping.value(QStringLiteral("detail")).toString();
+            const auto source = clipping.value(QStringLiteral("source")).toString();
+            if (clipping.size() != 6 || clippingId.isEmpty() || clippingId.size() > 64 || !validText(clippingId)
+                || clippingIds.contains(clippingId) || !clipping.value(QStringLiteral("type")).isString()
+                || type.isEmpty() || type.toUtf8().size() > 128 || !validText(type)
+                || !clipping.value(QStringLiteral("title")).isString()
+                || title.toUtf8().size() > 256 || !validText(title) || detail.trimmed().isEmpty()
+                || !clipping.value(QStringLiteral("detail")).isString()
+                || detail.toUtf8().size() > 8192 || !validText(detail)
+                || !clipping.value(QStringLiteral("source")).isString() || source.toUtf8().size() > 512
+                || !validText(source) || !clipping.value(QStringLiteral("sentToMain")).isBool()) return false;
+            clippingIds.insert(clippingId);
+            storedBytes += clippingId.toUtf8().size() + type.toUtf8().size() + title.toUtf8().size()
+                + detail.toUtf8().size() + source.toUtf8().size();
+            if (storedBytes > MaxWorkgroupArchivedClippingBytes) return false;
+        }
+    }
+    return true;
+}
+
+std::optional<QJsonObject> readWorkgroupClippingArchiveDocument(const QString &name)
+{
+    const auto fileName = workgroupClippingArchivePath(name);
+    if (fileName.isEmpty()) return std::nullopt;
+    const QFileInfo info(fileName);
+    if (!info.exists()) return QJsonObject{};
+    if (info.isSymLink() || !info.isFile() || info.size() > MaxWorkgroupClippingArchiveFileBytes) return std::nullopt;
+    QFile file(fileName);
+    if (!file.open(QIODevice::ReadOnly)) return std::nullopt;
+    const auto bytes = file.read(MaxWorkgroupClippingArchiveFileBytes + 1);
+    if (bytes.size() > MaxWorkgroupClippingArchiveFileBytes || file.error() != QFileDevice::NoError) return std::nullopt;
+    const auto parsed = QJsonDocument::fromJson(bytes);
+    if (!parsed.isObject() || !validWorkgroupClippingArchiveDocument(parsed.object(), name)) return std::nullopt;
+    return parsed.object();
+}
+
+const QString &defaultWorkgroupReviewSystemPrompt()
+{
+    static const QString prompt = QStringLiteral(
+        "Review the current working tree for correctness, regressions, and missing tests. Report only actionable findings, ordered by severity. "
+        "For each finding, name the affected file and line and explain the concrete impact.\n\n"
+        "In kwiNG Workgroups, publish each finding as a Code Review Comment with the session-scoped command:\n"
+        "kwing --workgroup-review-add-clipping --clipping-type \"Code Review Comment\" --clipping-title \"<short title>\" --clipping-detail \"<path:line and explanation>\"\n"
+        "If you later retract a finding you added, use `kwing --workgroup-review-delete-clipping <clipping-id>`. "
+        "These review-scoped commands always target this session; do not add a `--target` option.");
+    return prompt;
 }
 
 std::optional<QJsonObject> serialProfile(const QString &value)
@@ -71,14 +180,58 @@ std::optional<QJsonObject> watchRecipe(const QString &value)
     if (!doc.isObject()) return std::nullopt;
     const auto object = doc.object();
     if (!object.value(QStringLiteral("repeat")).isBool())return std::nullopt;
+    const bool hasAction = object.contains(QStringLiteral("action"));
+    if (hasAction) {
+        const auto action = object.value(QStringLiteral("action")).toObject();
+        if (!object.value(QStringLiteral("action")).isObject() || action.size() != 4
+            || !action.value(QStringLiteral("type")).isString()
+            || !action.value(QStringLiteral("valueTemplate")).isString()
+            || !action.value(QStringLiteral("variableName")).isString()
+            || !action.value(QStringLiteral("stopProcessing")).isBool()
+            || !validWatchAction(action.value(QStringLiteral("type")).toString(),
+                action.value(QStringLiteral("valueTemplate")).toString(), action.value(QStringLiteral("variableName")).toString())) {
+            return std::nullopt;
+        }
+        const auto actionType = action.value(QStringLiteral("type")).toString();
+        if ((actionType == QStringLiteral("highlight-text") || actionType == QStringLiteral("highlight-line")
+                || actionType == QStringLiteral("make-hyperlink") || actionType == QStringLiteral("annotate")
+                || actionType == QStringLiteral("open-credential-vault") || actionType == QStringLiteral("change-style")
+                || actionType == QStringLiteral("report-directory") || actionType == QStringLiteral("report-user-host")
+                || actionType == QStringLiteral("report-prompt"))
+            && object.value(QStringLiteral("matchType")).toString() != QStringLiteral("regex")) return std::nullopt;
+        if (actionType == QStringLiteral("capture-output")
+            && object.value(QStringLiteral("matchType")).toString() != QStringLiteral("regex")
+            && object.value(QStringLiteral("matchType")).toString() != QStringLiteral("event")) return std::nullopt;
+    }
     if(object.contains(QStringLiteral("matchType"))){
-        if(object.size()!=3||object.value(QStringLiteral("matchType")).toString()!=QStringLiteral("regex")
-           ||!object.value(QStringLiteral("phrase")).isString()||!validWatchPattern(object.value(QStringLiteral("phrase")).toString()))return std::nullopt;
-        return object;
+        const auto matchType=object.value(QStringLiteral("matchType")).toString();
+        if(matchType==QStringLiteral("regex")){
+            const bool hasInstant = object.contains(QStringLiteral("instant"));
+            const bool hasJobFilter = object.contains(QStringLiteral("jobFilter"));
+            if(object.size()!=3+(hasAction?1:0)+(hasInstant?1:0)+(hasJobFilter?1:0)
+               ||!object.value(QStringLiteral("phrase")).isString()
+               ||!validWatchPattern(object.value(QStringLiteral("phrase")).toString())
+               ||(hasInstant&&!object.value(QStringLiteral("instant")).isBool())
+               ||(hasJobFilter&&(!object.value(QStringLiteral("jobFilter")).isString()
+                   ||!validWatchJobFilter(object.value(QStringLiteral("jobFilter")).toString()))))return std::nullopt;
+            return object;
+        }
+        if(matchType==QStringLiteral("event")){
+            const auto eventType=object.value(QStringLiteral("eventType")).toString();
+            const auto eventFilter=object.value(QStringLiteral("eventFilter")).toString();
+            if(!hasAction||object.size()!=5||!object.value(QStringLiteral("eventType")).isString()
+               ||!object.value(QStringLiteral("eventFilter")).isString()||!validWatchEvent(eventType,eventFilter)
+               ||(eventType==QStringLiteral("session-ended")
+                   && object.value(QStringLiteral("action")).toObject().value(QStringLiteral("type")).toString()!=QStringLiteral("notify")
+                   && object.value(QStringLiteral("action")).toObject().value(QStringLiteral("type")).toString()!=QStringLiteral("show-alert")))
+                return std::nullopt;
+            return object;
+        }
+        return std::nullopt;
     }
     if(!validWatchPhrase(object.value(QStringLiteral("phrase")).toString()))return std::nullopt;
-    if(object.size()==2)return object;
-    if(object.size()!=4 || !object.value(QStringLiteral("terms")).isArray())return std::nullopt;
+    if(object.size()==2+(hasAction?1:0))return object;
+    if(object.size()!=4+(hasAction?1:0) || !object.value(QStringLiteral("terms")).isArray())return std::nullopt;
     QStringList terms;
     for(const auto &term:object.value(QStringLiteral("terms")).toArray()){
         if(!term.isString())return std::nullopt;
@@ -142,6 +295,199 @@ std::optional<QJsonObject> macroRecipe(const QString &value)
     if(!macroInputs(steps.toVariantList())||orderedMacroSteps(steps.toVariantList()).isEmpty())return std::nullopt;
     return object;
 }
+
+std::optional<QJsonObject> workgroupRecipe(const QString &value)
+{
+    if (value.size() > 32768) return std::nullopt;
+    const auto doc = QJsonDocument::fromJson(value.toUtf8());
+    if (!doc.isObject()) return std::nullopt;
+    const auto object = doc.object();
+    const auto sessions = object.value(QStringLiteral("sessions")).toArray();
+    const bool autoReviewWhenIdle = object.value(QStringLiteral("autoReviewWhenIdle")).toBool();
+    const bool autoSendClippingsWhenIdle = object.value(QStringLiteral("autoSendClippingsWhenIdle")).toBool();
+    const bool hasMainToolbarItems = object.contains(QStringLiteral("mainToolbarItems"));
+    const bool hasMainToolbarShortcuts = object.contains(QStringLiteral("mainToolbarShortcuts"));
+    const bool hasMainFileCommand = object.contains(QStringLiteral("mainFileCommand"));
+    const bool hasMainUsageCommand = object.contains(QStringLiteral("mainUsageCommand"));
+    const bool hasMainUsageInterval = object.contains(QStringLiteral("mainUsageInterval"));
+    QSet<QString> shortcuts;
+    const auto validToolbarItems = [](const QJsonValue &value) {
+        if (!value.isArray() || value.toArray().size() > 8) return false;
+        static const QSet<QString> allowedItems{QStringLiteral("peer-switcher"), QStringLiteral("git-navigator"),
+            QStringLiteral("clippings"), QStringLiteral("review-prompt"), QStringLiteral("auto-review"),
+            QStringLiteral("auto-send-clippings"), QStringLiteral("ai-usage"), QStringLiteral("spacer")};
+        QSet<QString> seen;
+        for (const auto &item : value.toArray()) {
+            if (!item.isString() || !allowedItems.contains(item.toString()) || seen.contains(item.toString())) return false;
+            seen.insert(item.toString());
+        }
+        return true;
+    };
+    const auto hasGitNavigator = [](const QJsonValue &value) {
+        if (!value.isArray()) return false;
+        for (const auto &item : value.toArray()) {
+            if (item.isString() && item.toString() == QLatin1String("git-navigator")) return true;
+        }
+        return false;
+    };
+    const auto hasAiUsage = [](const QJsonValue &value) {
+        if (!value.isArray()) return false;
+        for (const auto &item : value.toArray()) {
+            if (item.isString() && item.toString() == QLatin1String("ai-usage")) return true;
+        }
+        return false;
+    };
+    const auto validUsageCommand = [](const QJsonValue &value) {
+        const QString text = value.toString();
+        return value.isString() && !text.trimmed().isEmpty() && text.toUtf8().size() <= 1024
+            && validText(text) && !text.contains(QLatin1Char('\n')) && !text.contains(QLatin1Char('\r'));
+    };
+    const auto validUsageInterval = [](const QJsonValue &value) {
+        return value.isDouble() && value.toInt(-1) >= 5 && value.toInt(-1) <= 3600;
+    };
+    const auto validFileCommand = [](const QJsonValue &value) {
+        const auto text = value.toString();
+        return value.isString() && !text.trimmed().isEmpty() && text.toUtf8().size() <= 1024
+            && validText(text) && !text.contains(QLatin1Char('\n')) && !text.contains(QLatin1Char('\r'))
+            && !text.contains(QLatin1Char('\t')) && text.contains(QStringLiteral("\\(file)"));
+    };
+    const auto validToolbarShortcuts = [&shortcuts, &hasGitNavigator](const QJsonValue &value, const QJsonValue &items) {
+        if (!value.isObject() || !hasGitNavigator(items)) return false;
+        const auto toolbarShortcuts = value.toObject();
+        if (toolbarShortcuts.size() > 3) return false;
+        static const QSet<QString> allowedActions{QStringLiteral("git-previous"), QStringLiteral("git-next"),
+            QStringLiteral("git-refresh")};
+        for (auto item = toolbarShortcuts.cbegin(); item != toolbarShortcuts.cend(); ++item) {
+            const QString text = item.value().toString();
+            const QKeySequence sequence = QKeySequence::fromString(text, QKeySequence::PortableText);
+            const QString canonical = sequence.toString(QKeySequence::PortableText);
+            if (!allowedActions.contains(item.key()) || !item.value().isString() || text.size() > 64
+                || canonical.isEmpty() || sequence.count() != 1 || canonical.compare(text, Qt::CaseInsensitive) != 0)
+                return false;
+            const auto modifiers = sequence[0].keyboardModifiers();
+            const int chordModifiers = int(modifiers.testFlag(Qt::ControlModifier))
+                + int(modifiers.testFlag(Qt::AltModifier)) + int(modifiers.testFlag(Qt::MetaModifier))
+                + int(modifiers.testFlag(Qt::ShiftModifier));
+            const QString shortcutKey = canonical.toCaseFolded();
+            if (chordModifiers < 2 || shortcuts.contains(shortcutKey)) return false;
+            shortcuts.insert(shortcutKey);
+        }
+        return true;
+    };
+    const int optionalFields = int(object.contains(QStringLiteral("autoReviewWhenIdle")))
+        + int(object.contains(QStringLiteral("autoSendClippingsWhenIdle"))) + int(hasMainToolbarItems)
+        + int(hasMainToolbarShortcuts) + int(hasMainFileCommand) + int(hasMainUsageCommand) + int(hasMainUsageInterval);
+    if (object.size() != 2 + optionalFields
+        || (object.contains(QStringLiteral("autoReviewWhenIdle")) && !object.value(QStringLiteral("autoReviewWhenIdle")).isBool())
+        || (object.contains(QStringLiteral("autoSendClippingsWhenIdle"))
+            && !object.value(QStringLiteral("autoSendClippingsWhenIdle")).isBool())
+        || (hasMainToolbarItems && !validToolbarItems(object.value(QStringLiteral("mainToolbarItems"))))
+        || (hasMainToolbarShortcuts && !validToolbarShortcuts(object.value(QStringLiteral("mainToolbarShortcuts")),
+            object.value(QStringLiteral("mainToolbarItems"))))
+        || (hasMainFileCommand && (!validFileCommand(object.value(QStringLiteral("mainFileCommand")))
+            || (hasMainToolbarItems && !hasGitNavigator(object.value(QStringLiteral("mainToolbarItems"))))))
+        || (hasMainUsageCommand && (!validUsageCommand(object.value(QStringLiteral("mainUsageCommand")))
+            || !hasAiUsage(object.value(QStringLiteral("mainToolbarItems")))))
+        || (hasMainUsageInterval && (!validUsageInterval(object.value(QStringLiteral("mainUsageInterval")))
+            || !hasAiUsage(object.value(QStringLiteral("mainToolbarItems")))))
+        || object.value(QStringLiteral("version")).toInt() != 1
+        || !object.value(QStringLiteral("sessions")).isArray() || sessions.isEmpty() || sessions.size() > 32) return std::nullopt;
+
+    static const QRegularExpression idPattern(QStringLiteral(R"(\A[A-Za-z][A-Za-z0-9_-]{0,31}\z)"));
+    static const QSet<QString> kinds{QStringLiteral("peer"), QStringLiteral("split"), QStringLiteral("tab")};
+    QSet<QString> ids;
+    QSet<QString> names;
+    QSet<QString> splitTargets{QStringLiteral("main")};
+    int codeReviewSessions = 0;
+    for (const auto &entryValue : sessions) {
+        if (!entryValue.isObject()) return std::nullopt;
+        const auto entry = entryValue.toObject();
+        const auto kind = entry.value(QStringLiteral("kind")).toString();
+        const auto id = entry.value(QStringLiteral("id")).toString();
+        const auto name = entry.value(QStringLiteral("name")).toString();
+        const auto command = entry.value(QStringLiteral("command")).toString();
+        const auto fileCommand = entry.value(QStringLiteral("fileCommand"));
+        const auto presetName = entry.value(QStringLiteral("presetName"));
+        const auto shortcut = entry.value(QStringLiteral("shortcut"));
+        const auto mode = entry.value(QStringLiteral("mode"));
+        const auto toolbarItems = entry.value(QStringLiteral("toolbarItems"));
+        const auto toolbarShortcuts = entry.value(QStringLiteral("toolbarShortcuts"));
+        const auto usageCommand = entry.value(QStringLiteral("usageCommand"));
+        const auto usageInterval = entry.value(QStringLiteral("usageInterval"));
+        if (mode.toString() == QLatin1String("code-review")) ++codeReviewSessions;
+        if (!kinds.contains(kind) || !idPattern.match(id).hasMatch() || ids.contains(id)
+            || !validName(name) || name.size() > 48 || names.contains(name.toCaseFolded())
+            || !entry.value(QStringLiteral("command")).isString() || command.toUtf8().size() > 1024
+            || !validText(command)
+            || (entry.contains(QStringLiteral("mode"))
+                && (!mode.isString() || (mode.toString() != QLatin1String("regular") && mode.toString() != QLatin1String("diff")
+                    && mode.toString() != QLatin1String("code-review"))))
+            || (mode.toString() == QLatin1String("diff") && command.trimmed().isEmpty())
+            || (mode.toString() == QLatin1String("code-review") && command.trimmed().isEmpty())
+            || (entry.contains(QStringLiteral("presetName"))
+                && (!presetName.isString() || presetName.toString().size() > 128 || !validText(presetName.toString())))
+            || (entry.contains(QStringLiteral("shortcut"))
+                && (kind != QLatin1String("peer") || !shortcut.isString() || shortcut.toString().size() > 64
+                    || !validText(shortcut.toString()) || shortcut.toString().isEmpty()))) return std::nullopt;
+        if (entry.contains(QStringLiteral("toolbarItems")) && !validToolbarItems(toolbarItems)) return std::nullopt;
+        if (entry.contains(QStringLiteral("toolbarShortcuts"))
+            && !validToolbarShortcuts(toolbarShortcuts, toolbarItems)) return std::nullopt;
+        if (entry.contains(QStringLiteral("usageCommand"))
+            && (!validUsageCommand(usageCommand) || !hasAiUsage(toolbarItems))) return std::nullopt;
+        if (entry.contains(QStringLiteral("usageInterval"))
+            && (!validUsageInterval(usageInterval) || !hasAiUsage(toolbarItems))) return std::nullopt;
+        if (entry.contains(QStringLiteral("fileCommand"))) {
+            if (!validFileCommand(fileCommand)
+                || (entry.contains(QStringLiteral("toolbarItems")) && !hasGitNavigator(toolbarItems))) return std::nullopt;
+        }
+
+        if (entry.contains(QStringLiteral("shortcut"))) {
+            const QString text = shortcut.toString();
+            const QKeySequence sequence = QKeySequence::fromString(text, QKeySequence::PortableText);
+            const QString canonical = sequence.toString(QKeySequence::PortableText);
+            if (sequence.count() != 1 || canonical.isEmpty() || canonical.compare(text, Qt::CaseInsensitive) != 0) return std::nullopt;
+            const auto modifiers = sequence[0].keyboardModifiers();
+            const int chordModifiers = int(modifiers.testFlag(Qt::ControlModifier))
+                + int(modifiers.testFlag(Qt::AltModifier)) + int(modifiers.testFlag(Qt::MetaModifier))
+                + int(modifiers.testFlag(Qt::ShiftModifier));
+            const QString shortcutKey = canonical.toCaseFolded();
+            if (chordModifiers < 2 || shortcuts.contains(shortcutKey)) return std::nullopt;
+            shortcuts.insert(shortcutKey);
+        }
+
+        if (kind == QLatin1String("peer") || kind == QLatin1String("tab")) {
+            if (entry.size() != 4 + (entry.contains(QStringLiteral("presetName")) ? 1 : 0)
+                + (entry.contains(QStringLiteral("shortcut")) ? 1 : 0)
+                + (entry.contains(QStringLiteral("mode")) ? 1 : 0)
+                + (entry.contains(QStringLiteral("fileCommand")) ? 1 : 0)
+                + (entry.contains(QStringLiteral("toolbarItems")) ? 1 : 0)
+                + (entry.contains(QStringLiteral("toolbarShortcuts")) ? 1 : 0)
+                + (entry.contains(QStringLiteral("usageCommand")) ? 1 : 0)
+                + (entry.contains(QStringLiteral("usageInterval")) ? 1 : 0)) return std::nullopt;
+        } else {
+            const auto parentId = entry.value(QStringLiteral("parentId")).toString();
+            const auto side = entry.value(QStringLiteral("side")).toString();
+            const auto ratio = entry.value(QStringLiteral("ratio"));
+            if (entry.size() != 7 + (entry.contains(QStringLiteral("presetName")) ? 1 : 0)
+                + (entry.contains(QStringLiteral("shortcut")) ? 1 : 0)
+                + (entry.contains(QStringLiteral("mode")) ? 1 : 0)
+                + (entry.contains(QStringLiteral("fileCommand")) ? 1 : 0)
+                + (entry.contains(QStringLiteral("toolbarItems")) ? 1 : 0)
+                + (entry.contains(QStringLiteral("toolbarShortcuts")) ? 1 : 0)
+                + (entry.contains(QStringLiteral("usageCommand")) ? 1 : 0)
+                + (entry.contains(QStringLiteral("usageInterval")) ? 1 : 0) || !splitTargets.contains(parentId)
+                || (side != QLatin1String("left") && side != QLatin1String("right")
+                    && side != QLatin1String("top") && side != QLatin1String("bottom"))
+                || !ratio.isDouble() || ratio.toDouble() < 0.1 || ratio.toDouble() > 0.9) return std::nullopt;
+        }
+        ids.insert(id);
+        names.insert(name.toCaseFolded());
+        if (kind == QLatin1String("split") || kind == QLatin1String("tab")) splitTargets.insert(id);
+    }
+    if ((autoReviewWhenIdle || autoSendClippingsWhenIdle) && codeReviewSessions != 1) return std::nullopt;
+    return object;
+}
+
 bool validValue(Kind kind, const QString &value)
 {
     switch (kind) {
@@ -150,6 +496,7 @@ bool validValue(Kind kind, const QString &value)
     case Kind::SerialProfiles: return serialProfile(value).has_value();
     case Kind::OutputWatchRecipes: return watchRecipe(value).has_value();
     case Kind::MacroRecipes: return macroRecipe(value).has_value();
+    case Kind::Workgroups: return workgroupRecipe(value).has_value();
     }
     return false;
 }
@@ -254,6 +601,7 @@ QString kindName(Kind kind)
     case Kind::SerialProfiles: return QStringLiteral("serial-framing");
     case Kind::OutputWatchRecipes: return QStringLiteral("output-watch-recipes");
     case Kind::MacroRecipes: return QStringLiteral("macro-recipes");
+    case Kind::Workgroups: return QStringLiteral("workgroups");
     }
     return {};
 }
@@ -269,7 +617,7 @@ QString portablePath(const QUrl &url)
     const QString canonicalParent = QFileInfo(info.absolutePath()).canonicalFilePath();
     if (canonicalParent.isEmpty()) return {};
     const QString resolved = QDir(canonicalParent).filePath(info.fileName());
-    for (const auto stored : {Kind::Snippets, Kind::Hosts, Kind::SerialProfiles, Kind::OutputWatchRecipes, Kind::MacroRecipes}) {
+    for (const auto stored : {Kind::Snippets, Kind::Hosts, Kind::SerialProfiles, Kind::OutputWatchRecipes, Kind::MacroRecipes, Kind::Workgroups}) {
         const QFileInfo internal(path(stored));
         if (!internal.fileName().isEmpty()
             && (clean == internal.absoluteFilePath() || resolved == internal.canonicalFilePath()
@@ -389,6 +737,13 @@ bool validWatchPattern(const QString &pattern)
        ||pattern.contains(QStringLiteral("(*")))return false;
     const QRegularExpression expression(QStringLiteral("(*LIMIT_MATCH=25000)(*LIMIT_DEPTH=64)(?:")+pattern+QLatin1Char(')'));
     return expression.isValid();
+}
+
+bool validWatchJobFilter(const QString &jobName)
+{
+    return jobName.isEmpty() || (jobName.size() <= 128 && jobName == jobName.trimmed() && validText(jobName)
+        && !jobName.contains(QLatin1Char('\n')) && !jobName.contains(QLatin1Char('\r'))
+        && !jobName.contains(QLatin1Char('\t')));
 }
 
 bool validName(const QString &name)
@@ -616,6 +971,7 @@ bool saveNew(Kind kind, const QString &name, const QString &value)
 }
 
 bool validMacroRecipe(const QString &value) { return macroRecipe(value).has_value(); }
+bool validWorkgroupRecipe(const QString &value) { return workgroupRecipe(value).has_value(); }
 
 bool remove(Kind kind, const QString &name)
 {
@@ -787,6 +1143,100 @@ QStringList remoteProjectCommand(const QString &destination,const QString &direc
         QStringLiteral("-o"),QStringLiteral("ClearAllForwardings=yes"),QStringLiteral("-o"),QStringLiteral("ForwardAgent=no"),
         QStringLiteral("-o"),QStringLiteral("ForwardX11=no"),QStringLiteral("-o"),QStringLiteral("ControlMaster=no"),
         QStringLiteral("-o"),QStringLiteral("ControlPath=none"),QStringLiteral("--"),destination,command};
+}
+QString workgroupWaitForChangesCommand(const QString &command)
+{
+    if (command.trimmed().isEmpty() || command.toUtf8().size() > 1024 || !validText(command)) return {};
+    const auto quote = [](QString value) {
+        value.replace(QLatin1Char('\''), QStringLiteral("'\\''"));
+        return QStringLiteral("'") + value + QLatin1Char('\'');
+    };
+    return QStringLiteral("if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then "
+                          "printf '%s\\n' 'Waiting for repository changes...'; "
+                          "while git diff --quiet && git diff --cached --quiet && "
+                          "[ -z \"$(git ls-files --others --exclude-standard)\" ]; do sleep 1; done; "
+                          "printf '%s\\n' 'Changes detected; launching companion command.'; "
+                          "else printf '%s\\n' 'No repository found; launching companion command.'; fi; "
+                          "exec /bin/sh -lc ") + quote(command);
+}
+
+QString workgroupReviewCommand(const QString &command, const QString &prompt, const QString &model,
+                               const QString &systemPromptFile, const QString &settingsFile)
+{
+    if (command.trimmed().isEmpty() || command.toUtf8().size() > 1024 || !validText(command)
+        || prompt.trimmed().isEmpty() || prompt.toUtf8().size() > 4096 || !validText(prompt)) return {};
+    static const QRegularExpression modelPattern(QStringLiteral(R"(\A[A-Za-z0-9._:/-]{1,128}\z)"));
+    if (!model.isEmpty() && !modelPattern.match(model).hasMatch()) return {};
+    const QString systemPromptToken = QStringLiteral("\\(codeReviewSystemPromptFile)");
+    if (command.contains(systemPromptToken)
+        && (systemPromptFile.isEmpty() || systemPromptFile.toUtf8().size() > 4096 || !validText(systemPromptFile))) return {};
+    const QString settingsToken = QStringLiteral("\\(codeReviewSettingsFile)");
+    if (command.contains(settingsToken)
+        && (settingsFile.isEmpty() || settingsFile.toUtf8().size() > 4096 || !validText(settingsFile))) return {};
+    const auto quote = [](QString text) {
+        text.replace(QLatin1Char('\''), QStringLiteral("'\\''"));
+        return QLatin1Char('\'') + text + QLatin1Char('\'');
+    };
+    auto expanded = command;
+    expanded.replace(QStringLiteral("\\(codeReviewPrompt)"), quote(prompt));
+    QString modelFlag;
+    if (!model.isEmpty()) {
+        modelFlag = QStringLiteral("--model ") + quote(model);
+    }
+    expanded.replace(QStringLiteral("\\(codeReviewModelFlag)"), modelFlag);
+    expanded.replace(systemPromptToken, systemPromptFile.isEmpty() ? QString{} : quote(systemPromptFile));
+    expanded.replace(settingsToken, settingsFile.isEmpty() ? QString{} : quote(settingsFile));
+    return expanded.toUtf8().size() <= 8192 ? expanded : QString{};
+}
+
+QString workgroupFileCommand(const QString &command, const QString &file, const QString &baseRevision)
+{
+    static const QRegularExpression revisionPattern(QStringLiteral(R"(\A[0-9a-fA-F]{40,64}\z)"));
+    const auto cleanFile = QDir::cleanPath(file);
+    const bool usesBase = command.contains(QStringLiteral("\\(gitBase)"));
+    if (command.trimmed().isEmpty() || command.toUtf8().size() > 1024 || !validText(command)
+        || command.contains(QLatin1Char('\n')) || command.contains(QLatin1Char('\r')) || command.contains(QLatin1Char('\t'))
+        || !command.contains(QStringLiteral("\\(file)")) || file.isEmpty() || file.toUtf8().size() > 4096 || !validText(file)
+        || cleanFile.isEmpty() || cleanFile == QLatin1String(".") || cleanFile == QLatin1String("..")
+        || cleanFile.startsWith(QLatin1String("../")) || QDir::isAbsolutePath(cleanFile)
+        || (usesBase && !revisionPattern.match(baseRevision).hasMatch())
+        || (!baseRevision.isEmpty() && !revisionPattern.match(baseRevision).hasMatch())) return {};
+    const auto quote = [](QString value) {
+        value.replace(QLatin1Char('\''), QStringLiteral("'\\''"));
+        return QLatin1Char('\'') + value + QLatin1Char('\'');
+    };
+    auto expanded = command;
+    expanded.replace(QStringLiteral("\\(file)"), quote(file));
+    expanded.replace(QStringLiteral("\\(gitBase)"), baseRevision.isEmpty() ? QString{} : quote(baseRevision));
+    return expanded.toUtf8().size() <= 8192 ? expanded : QString{};
+}
+
+QStringList workgroupSshCommand(const QString &destination, int port, const QString &directory, const QString &command,
+                                bool waitForChanges)
+{
+    if (!validDestination(destination) || port < 0 || port > 65535 || !remoteDirectory(directory)
+        || command.toUtf8().size() > 8192 || !validText(command)) return {};
+    const QString effectiveCommand = waitForChanges ? workgroupWaitForChangesCommand(command) : command;
+    if (waitForChanges && effectiveCommand.isEmpty()) return {};
+    const auto quote = [](QString value) {
+        value.replace(QLatin1Char('\''), QStringLiteral("'\\''"));
+        return QStringLiteral("'") + value + QLatin1Char('\'');
+    };
+    QString remote = QStringLiteral("cd -- ") + quote(directory) + QStringLiteral(" && ");
+    remote += effectiveCommand.isEmpty() ? QStringLiteral("exec \"${SHELL:-/bin/sh}\" -i")
+                                         : QStringLiteral("exec /bin/sh -lc ") + quote(effectiveCommand);
+    QStringList args{QStringLiteral("ssh"), QStringLiteral("-tt"),
+        QStringLiteral("-o"), QStringLiteral("StrictHostKeyChecking=ask"),
+        QStringLiteral("-o"), QStringLiteral("RemoteCommand=none"),
+        QStringLiteral("-o"), QStringLiteral("PermitLocalCommand=no"),
+        QStringLiteral("-o"), QStringLiteral("ClearAllForwardings=yes"),
+        QStringLiteral("-o"), QStringLiteral("ForwardAgent=no"),
+        QStringLiteral("-o"), QStringLiteral("ForwardX11=no"),
+        QStringLiteral("-o"), QStringLiteral("ControlMaster=no"),
+        QStringLiteral("-o"), QStringLiteral("ControlPath=none")};
+    if (port > 0) args << QStringLiteral("-p") << QString::number(port);
+    args << QStringLiteral("--") << destination << remote;
+    return args;
 }
 QStringList wslProjectCommand(const QString &distro,const QString &directory){
     // Validation is platform independent for policy tests; the CLI rejects the
@@ -1050,7 +1500,9 @@ QVariantList namedRecipes(Kind kind)
     if (!records) return recipes;
     for (auto it = records->constBegin(); it != records->constEnd(); ++it) {
         const auto value = it.value().toString();
-        const auto decoded = kind == Kind::SerialProfiles ? serialProfile(value) : kind == Kind::MacroRecipes ? macroRecipe(value) : watchRecipe(value);
+        const auto decoded = kind == Kind::SerialProfiles ? serialProfile(value)
+            : kind == Kind::MacroRecipes ? macroRecipe(value)
+            : kind == Kind::Workgroups ? workgroupRecipe(value) : watchRecipe(value);
         if (!decoded) return {};
         auto recipe = decoded->toVariantMap();
         if(kind==Kind::MacroRecipes){
@@ -1180,6 +1632,324 @@ bool removeMacroRecipe(const QString &name,const QString &revision)
     return removeRecipe(Kind::MacroRecipes,name,revision);
 }
 
+QVariantList workgroupRecipes() { return namedRecipes(Kind::Workgroups); }
+
+QVariantList workgroupClippingArchives(const QString &name, const QString &revision)
+{
+    if (revision.isEmpty()) return {};
+    const auto document = readWorkgroupClippingArchiveDocument(name);
+    if (!document || document->value(QStringLiteral("revision")).toString() != revision) return {};
+    return document->value(QStringLiteral("archives")).toArray().toVariantList();
+}
+
+bool saveWorkgroupClippingArchives(const QString &name, const QString &revision, const QVariantList &archives)
+{
+    if (revision.isEmpty()) return false;
+    const auto recipes = workgroupRecipes();
+    const auto recipe = std::find_if(recipes.cbegin(), recipes.cend(), [&](const QVariant &entry) {
+        const auto value = entry.toMap();
+        return value.value(QStringLiteral("name")).toString() == name
+            && value.value(QStringLiteral("revision")).toString() == revision;
+    });
+    if (recipe == recipes.cend()) return false;
+
+    const QJsonObject document{{QStringLiteral("version"), 1}, {QStringLiteral("name"), name},
+        {QStringLiteral("revision"), revision}, {QStringLiteral("archives"), QJsonArray::fromVariantList(archives)}};
+    if (!validWorkgroupClippingArchiveDocument(document, name)) return false;
+    const auto fileName = workgroupClippingArchivePath(name);
+    if (fileName.isEmpty() || QFileInfo(fileName).isSymLink()
+        || !QDir().mkpath(QFileInfo(fileName).absolutePath())) return false;
+    QLockFile lock(fileName + QStringLiteral(".lock"));
+    if (!lock.tryLock(0)) return false;
+    QSaveFile file(fileName);
+    file.setDirectWriteFallback(false);
+    const auto bytes = QJsonDocument(document).toJson(QJsonDocument::Compact);
+    return bytes.size() <= MaxWorkgroupClippingArchiveFileBytes
+        && file.open(QIODevice::WriteOnly)
+        && file.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner)
+        && file.write(bytes) == bytes.size() && file.commit();
+}
+
+bool removeWorkgroupClippingArchives(const QString &name)
+{
+    const auto fileName = workgroupClippingArchivePath(name);
+    if (fileName.isEmpty()) return false;
+    const QFileInfo info(fileName);
+    if (info.isSymLink()) return false;
+    if (!info.exists()) return true;
+    if (!info.isFile()) return false;
+    QLockFile lock(fileName + QStringLiteral(".lock"));
+    if (!lock.tryLock(0)) return false;
+    return QFile::remove(fileName);
+}
+
+bool saveWorkgroupRecipe(const QString &name, const QVariantList &sessions, const QString &revision,
+                         bool autoReviewWhenIdle, bool autoSendClippingsWhenIdle,
+                         const QStringList &mainToolbarItems, bool configureMainToolbar,
+                         const QVariantMap &mainToolbarShortcuts, const QString &mainFileCommand,
+                         const QString &mainUsageCommand, int mainUsageInterval)
+{
+    QJsonObject recipe{{QStringLiteral("version"), 1}, {QStringLiteral("sessions"), QJsonArray::fromVariantList(sessions)}};
+    if (autoReviewWhenIdle) recipe.insert(QStringLiteral("autoReviewWhenIdle"), true);
+    if (autoSendClippingsWhenIdle) recipe.insert(QStringLiteral("autoSendClippingsWhenIdle"), true);
+    if (configureMainToolbar) {
+        QJsonArray items;
+        for (const auto &item : mainToolbarItems) items.append(item);
+        recipe.insert(QStringLiteral("mainToolbarItems"), items);
+    }
+    if (!mainToolbarShortcuts.isEmpty())
+        recipe.insert(QStringLiteral("mainToolbarShortcuts"), QJsonObject::fromVariantMap(mainToolbarShortcuts));
+    if (!mainFileCommand.trimmed().isEmpty()) recipe.insert(QStringLiteral("mainFileCommand"), mainFileCommand);
+    if (configureMainToolbar && mainToolbarItems.contains(QStringLiteral("ai-usage"))) {
+        if (!mainUsageCommand.trimmed().isEmpty()) recipe.insert(QStringLiteral("mainUsageCommand"), mainUsageCommand);
+        recipe.insert(QStringLiteral("mainUsageInterval"), mainUsageInterval);
+    }
+    return saveRecipe(Kind::Workgroups, name, recipe, revision);
+}
+
+QVariantMap parseWorkgroupUsageOutput(const QByteArray &output)
+{
+    constexpr qsizetype MaxOutputBytes = 16 * 1024;
+    constexpr int MaxBars = 12;
+    const auto failure = [](const QString &message) {
+        return QVariantMap{{QStringLiteral("bars"), QVariantList{}}, {QStringLiteral("error"), message}};
+    };
+    if (output.isEmpty() || output.size() > MaxOutputBytes) return failure(QStringLiteral("Usage command returned empty or oversized output."));
+
+    const auto cleanText = [](QString text) {
+        static const QRegularExpression ansi(QStringLiteral(R"(\x1b\[[0-?]*[ -/]*[@-~])"));
+        static const QRegularExpression controls(QStringLiteral(R"([\x00-\x09\x0b-\x1f\x7f])"));
+        text.remove(ansi);
+        text.remove(controls);
+        return text;
+    };
+    const QByteArray trimmed = output.trimmed();
+    const auto document = QJsonDocument::fromJson(trimmed);
+    if (document.isObject()) {
+        const auto object = document.object();
+        const auto errorValue = object.value(QStringLiteral("error"));
+        if (!errorValue.isNull()) {
+            if (!errorValue.isString()) return failure(QStringLiteral("Usage command returned an invalid error field."));
+            const QString error = cleanText(errorValue.toString()).trimmed().left(256);
+            if (error.isEmpty()) return failure(QStringLiteral("Usage command returned an invalid error field."));
+            return failure(error);
+        }
+        const auto sourceBars = object.value(QStringLiteral("bars"));
+        if (!sourceBars.isArray() || sourceBars.toArray().isEmpty() || sourceBars.toArray().size() > MaxBars)
+            return failure(QStringLiteral("Usage command must return between 1 and 12 bars."));
+        QVariantList bars;
+        for (const auto &value : sourceBars.toArray()) {
+            if (!value.isObject()) return failure(QStringLiteral("Usage command returned an invalid bar."));
+            const auto bar = value.toObject();
+            const QString label = cleanText(bar.value(QStringLiteral("label")).toString()).trimmed();
+            const QString shortLabel = cleanText(bar.value(QStringLiteral("short")).toString()).trimmed();
+            const QJsonValue fraction = bar.value(QStringLiteral("fraction"));
+            const QString detail = cleanText(bar.value(QStringLiteral("detail")).toString()).trimmed();
+            if (label.isEmpty() || label.size() > 48 || shortLabel.isEmpty() || shortLabel.size() > 8
+                || !fraction.isDouble() || fraction.toDouble() < 0.0 || fraction.toDouble() > 1.0
+                || detail.size() > 200) return failure(QStringLiteral("Usage command returned an invalid bar."));
+            bars.append(QVariantMap{{QStringLiteral("label"), label}, {QStringLiteral("short"), shortLabel},
+                {QStringLiteral("fraction"), fraction.toDouble()}, {QStringLiteral("detail"), detail}});
+        }
+        return {{QStringLiteral("bars"), bars}, {QStringLiteral("error"), QString{}}};
+    }
+
+    // Claude Code's non-interactive /usage response is text. Read only the stable
+    // weekly lines; keep custom providers on the documented JSON contract above.
+    const QString text = cleanText(QString::fromUtf8(output));
+    const QStringList lines = text.split(QLatin1Char('\n'));
+    static const QRegularExpression weeklyLine(
+        QStringLiteral(R"(^\s*(Current\s+week(?:\s*\(([^)]*)\))?)\s*:?\s*(\d{1,3}(?:\.\d+)?)\s*%\s*used\b(.*)$)"),
+        QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression resetText(QStringLiteral(R"(\bResets?\s+(.+)$)"),
+        QRegularExpression::CaseInsensitiveOption);
+    const auto resetDetail = [&resetText](const QString &text) {
+        QString normalized = text.trimmed();
+        if (normalized.startsWith(QLatin1Char('(')) && normalized.endsWith(QLatin1Char(')')))
+            normalized = normalized.mid(1, normalized.size() - 2).trimmed();
+        const auto reset = resetText.match(normalized);
+        if (!reset.hasMatch()) return QString{};
+        return reset.captured(1).trimmed().left(200);
+    };
+    QVariantList bars;
+    int previousBar = -1;
+    for (const QString &line : lines) {
+        const auto match = weeklyLine.match(line);
+        if (match.hasMatch()) {
+            bool ok = false;
+            const double percent = match.captured(3).toDouble(&ok);
+            if (!ok || percent < 0.0 || percent > 100.0 || bars.size() >= MaxBars) continue;
+            const QString group = match.captured(2).trimmed();
+            const bool aggregate = group.isEmpty() || group.compare(QStringLiteral("all models"), Qt::CaseInsensitive) == 0;
+            const QString label = aggregate ? QStringLiteral("Week") : QStringLiteral("Week (%1)").arg(group.left(40));
+            const QString shortLabel = aggregate ? QStringLiteral("W") : group.left(8).toUpper();
+            const QString detail = resetDetail(match.captured(4));
+            bars.append(QVariantMap{{QStringLiteral("label"), label}, {QStringLiteral("short"), shortLabel},
+                {QStringLiteral("fraction"), percent / 100.0},
+                {QStringLiteral("detail"), detail}});
+            previousBar = bars.size() - 1;
+            continue;
+        }
+        if (previousBar >= 0 && bars.at(previousBar).toMap().value(QStringLiteral("detail")).toString().isEmpty()) {
+            const QString detail = resetDetail(line.trimmed());
+            if (!detail.isEmpty()) {
+                auto bar = bars.at(previousBar).toMap();
+                bar.insert(QStringLiteral("detail"), detail);
+                bars[previousBar] = bar;
+            }
+        }
+    }
+    if (bars.isEmpty()) return failure(QStringLiteral("Claude Code did not report weekly usage. Check that it is installed, signed in, and using a subscription."));
+    return {{QStringLiteral("bars"), bars}, {QStringLiteral("error"), QString{}}};
+}
+
+bool removeWorkgroupRecipe(const QString &name, const QString &revision)
+{
+    const auto recipes = workgroupRecipes();
+    const auto recipe = std::find_if(recipes.cbegin(), recipes.cend(), [&](const QVariant &entry) {
+        const auto value = entry.toMap();
+        return value.value(QStringLiteral("name")).toString() == name
+            && value.value(QStringLiteral("revision")).toString() == revision;
+    });
+    if (recipe == recipes.cend() || !removeWorkgroupClippingArchives(name)) return false;
+    return removeRecipe(Kind::Workgroups, name, revision);
+}
+
+QVariantList workgroupReviewPrompts()
+{
+    QSettings settings;
+    settings.beginGroup(QStringLiteral("WorkgroupReview"));
+    const auto stored = settings.value(QStringLiteral("Prompts")).toList();
+    settings.endGroup();
+    QVariantList prompts;
+    QSet<QString> names;
+    for (const auto &entry : stored) {
+        const auto prompt = entry.toMap();
+        const auto name = prompt.value(QStringLiteral("name")).toString();
+        const auto text = prompt.value(QStringLiteral("text")).toString();
+        const auto key = name.toCaseFolded();
+        if (!validName(name) || name.size() > 48 || text.trimmed().isEmpty() || text.toUtf8().size() > 4096 || !validText(text)
+            || names.contains(key) || prompts.size() >= 32) continue;
+        names.insert(key);
+        prompts.append(QVariantMap{{QStringLiteral("name"), name}, {QStringLiteral("text"), text}});
+    }
+    return prompts;
+}
+
+QString workgroupReviewSystemPromptFile()
+{
+    const auto name = workgroupReviewSystemPromptPath();
+    if (name.isEmpty()) return {};
+    const QFileInfo info{name};
+    if (info.isSymLink() || (info.exists() && (!info.isFile() || info.size() > MaxText))) return {};
+    if (!info.exists() && !saveWorkgroupReviewSystemPrompt(defaultWorkgroupReviewSystemPrompt())) return {};
+    const QFileInfo saved{name};
+    return saved.isFile() && !saved.isSymLink() && saved.size() <= MaxText ? name : QString{};
+}
+
+QString workgroupReviewSystemPrompt()
+{
+    const auto name = workgroupReviewSystemPromptFile();
+    if (name.isEmpty()) return {};
+    QFile file{name};
+    if (!file.open(QIODevice::ReadOnly) || file.size() > MaxText) return {};
+    const auto bytes = file.readAll();
+    const auto text = QString::fromUtf8(bytes);
+    return bytes.size() <= MaxText && text.toUtf8() == bytes && validText(text) ? text : QString{};
+}
+
+bool saveWorkgroupReviewSystemPrompt(const QString &text)
+{
+    const auto bytes = text.toUtf8();
+    const auto name = workgroupReviewSystemPromptPath();
+    if (name.isEmpty() || bytes.size() > MaxText || !validText(text)
+        || QFileInfo(name).isSymLink() || !QDir().mkpath(QFileInfo(name).absolutePath())) return false;
+    QSaveFile file{name};
+    file.setDirectWriteFallback(false);
+    return file.open(QIODevice::WriteOnly) && file.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner)
+        && file.write(bytes) == bytes.size() && file.commit();
+}
+
+QString workgroupReviewSettingsFile()
+{
+    const auto name = workgroupReviewSettingsPath();
+    if (name.isEmpty() || QFileInfo(name).isSymLink() || !QDir().mkpath(QFileInfo(name).absolutePath())) return {};
+    QJsonObject permissions;
+    permissions.insert(QStringLiteral("allow"), QJsonArray{
+        QStringLiteral("Bash(kwing --workgroup-review-add-clipping *)"),
+        QStringLiteral("Bash(kwing --workgroup-review-delete-clipping *)")});
+    QJsonObject settings;
+    settings.insert(QStringLiteral("permissions"), permissions);
+    const auto bytes = QJsonDocument(settings).toJson(QJsonDocument::Compact);
+    if (bytes.isEmpty() || bytes.size() > 4096) return {};
+    QSaveFile file{name};
+    file.setDirectWriteFallback(false);
+    if (!file.open(QIODevice::WriteOnly) || !file.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner)
+        || file.write(bytes) != bytes.size() || !file.commit()) return {};
+    const QFileInfo saved{name};
+    return saved.isFile() && !saved.isSymLink() && saved.size() == bytes.size() ? name : QString{};
+}
+
+bool saveWorkgroupReviewPrompt(const QString &name, const QString &text)
+{
+    if (!validName(name) || name.size() > 48 || text.trimmed().isEmpty() || text.toUtf8().size() > 4096 || !validText(text)) return false;
+    auto prompts = workgroupReviewPrompts();
+    const auto key = name.toCaseFolded();
+    const auto existing = std::find_if(prompts.begin(), prompts.end(), [&](const QVariant &entry) {
+        return entry.toMap().value(QStringLiteral("name")).toString().toCaseFolded() == key;
+    });
+    if (existing != prompts.end()) prompts.erase(existing);
+    else if (prompts.size() >= 32) return false;
+    prompts.append(QVariantMap{{QStringLiteral("name"), name}, {QStringLiteral("text"), text}});
+    QSettings settings;
+    settings.beginGroup(QStringLiteral("WorkgroupReview"));
+    settings.setValue(QStringLiteral("Prompts"), prompts);
+    settings.endGroup();
+    settings.sync();
+    return settings.status() == QSettings::NoError;
+}
+
+bool removeWorkgroupReviewPrompt(const QString &name)
+{
+    if (!validName(name)) return false;
+    auto prompts = workgroupReviewPrompts();
+    const auto key = name.toCaseFolded();
+    const auto existing = std::find_if(prompts.begin(), prompts.end(), [&](const QVariant &entry) {
+        return entry.toMap().value(QStringLiteral("name")).toString().toCaseFolded() == key;
+    });
+    if (existing == prompts.end()) return false;
+    prompts.erase(existing);
+    QSettings settings;
+    settings.beginGroup(QStringLiteral("WorkgroupReview"));
+    settings.setValue(QStringLiteral("Prompts"), prompts);
+    settings.endGroup();
+    settings.sync();
+    return settings.status() == QSettings::NoError;
+}
+
+QString workgroupReviewModel()
+{
+    QSettings settings;
+    settings.beginGroup(QStringLiteral("WorkgroupReview"));
+    const auto model = settings.value(QStringLiteral("Model")).toString();
+    settings.endGroup();
+    static const QRegularExpression pattern(QStringLiteral(R"(\A[A-Za-z0-9._:/-]{1,128}\z)"));
+    return pattern.match(model).hasMatch() ? model : QString{};
+}
+
+bool saveWorkgroupReviewModel(const QString &model)
+{
+    static const QRegularExpression pattern(QStringLiteral(R"(\A[A-Za-z0-9._:/-]{1,128}\z)"));
+    if (!model.isEmpty() && !pattern.match(model).hasMatch()) return false;
+    QSettings settings;
+    settings.beginGroup(QStringLiteral("WorkgroupReview"));
+    if (model.isEmpty()) settings.remove(QStringLiteral("Model"));
+    else settings.setValue(QStringLiteral("Model"), model);
+    settings.endGroup();
+    settings.sync();
+    return settings.status() == QSettings::NoError;
+}
+
 QVariantList outputWatchRecipes() { return namedRecipes(Kind::OutputWatchRecipes); }
 
 bool validWatchConditions(const QStringList &phrases,const QString &mode)
@@ -1192,12 +1962,281 @@ bool validWatchConditions(const QStringList &phrases,const QString &mode)
     }
     return true;
 }
+
+std::optional<OutputWatchStyle> parseOutputWatchStyle(const QString &value)
+{
+    if (value.isEmpty() || value.size() > 256) return std::nullopt;
+    OutputWatchStyle style;
+    QSet<QString> seen;
+    for (const auto &part : value.split(QLatin1Char(';'), Qt::KeepEmptyParts)) {
+        const auto pair = part.split(QLatin1Char('='), Qt::KeepEmptyParts);
+        if (pair.size() != 2) return std::nullopt;
+        const auto key = pair.at(0).trimmed().toLower();
+        const auto field = pair.at(1).trimmed();
+        if (key.isEmpty() || field.isEmpty() || seen.contains(key)) return std::nullopt;
+        seen.insert(key);
+        if (key == QLatin1String("fg") || key == QLatin1String("bg")) {
+            static const QRegularExpression colorPattern(QStringLiteral("^#[0-9A-Fa-f]{6}$"));
+            if (!colorPattern.match(field).hasMatch()) return std::nullopt;
+            const QColor color(field);
+            if (!color.isValid()) return std::nullopt;
+            if (key == QLatin1String("fg")) style.foreground = color;
+            else style.background = color;
+            continue;
+        }
+        if (key != QLatin1String("bold") && key != QLatin1String("italic")
+            && key != QLatin1String("underline") && key != QLatin1String("strike")) return std::nullopt;
+        if (field != QLatin1String("on") && field != QLatin1String("off")) return std::nullopt;
+        const bool enabled = field == QLatin1String("on");
+        if (key == QLatin1String("bold")) style.bold = enabled;
+        else if (key == QLatin1String("italic")) style.italic = enabled;
+        else if (key == QLatin1String("underline")) style.underline = enabled;
+        else style.strike = enabled;
+    }
+    return seen.isEmpty() ? std::nullopt : std::optional<OutputWatchStyle>(style);
+}
+
+std::optional<QByteArray> expandOutputWatchInjectedData(const QString &valueTemplate, const QStringList &captures)
+{
+    constexpr qsizetype MaxExpandedBytes = 1024;
+    if (valueTemplate.size() > MaxExpandedBytes || !validText(valueTemplate)
+        || valueTemplate.contains(QLatin1Char('\n')) || valueTemplate.contains(QLatin1Char('\r'))) {
+        return std::nullopt;
+    }
+
+    QByteArray bytes;
+    const auto append = [&bytes](const QByteArray &part) {
+        if (part.size() > MaxExpandedBytes - bytes.size()) return false;
+        bytes.append(part);
+        return true;
+    };
+    for (qsizetype index = 0; index < valueTemplate.size();) {
+        if (valueTemplate[index] != QLatin1Char('\\')) {
+            const auto escape = valueTemplate.indexOf(QLatin1Char('\\'), index);
+            const auto length = escape < 0 ? valueTemplate.size() - index : escape - index;
+            if (!append(valueTemplate.mid(index, length).toUtf8())) return std::nullopt;
+            index += length;
+            continue;
+        }
+
+        if (++index >= valueTemplate.size()) return std::nullopt;
+        const QChar code = valueTemplate[index++];
+        if (code.isDigit() && code.unicode() <= QLatin1Char('9').unicode()) {
+            if (!append(captures.value(code.digitValue()).toUtf8())) return std::nullopt;
+            continue;
+        }
+        switch (code.unicode()) {
+        case 'a': bytes.append('\a'); break;
+        case 'b': bytes.append('\b'); break;
+        case 'e': bytes.append(char(0x1b)); break;
+        case 'n': bytes.append('\n'); break;
+        case 'r': bytes.append('\r'); break;
+        case 't': bytes.append('\t'); break;
+        case '\\': bytes.append('\\'); break;
+        case 'x': {
+            if (index + 1 >= valueTemplate.size()) return std::nullopt;
+            bool valid = false;
+            const int value = valueTemplate.mid(index, 2).toInt(&valid, 16);
+            if (!valid) return std::nullopt;
+            bytes.append(char(value));
+            index += 2;
+            break;
+        }
+        default: return std::nullopt;
+        }
+        if (bytes.size() > MaxExpandedBytes) return std::nullopt;
+    }
+    return bytes;
+}
+
+bool validWatchAction(const QString &action,const QString &valueTemplate,const QString &variableName)
+{
+    if(valueTemplate.size()>1024||!validText(valueTemplate)
+       ||valueTemplate.contains(QLatin1Char('\n'))||valueTemplate.contains(QLatin1Char('\r')))return false;
+    if(action==QStringLiteral("notify")||action==QStringLiteral("set-mark")
+       ||action==QStringLiteral("set-mark-stop-scroll"))return variableName.isEmpty();
+    if(action==QStringLiteral("set-named-mark")){
+        if(valueTemplate.isEmpty()||!variableName.isEmpty())return false;
+        auto sample=valueTemplate;
+        static const QRegularExpression captureToken(QStringLiteral(R"(\{[0-9]\})"));
+        sample.replace(captureToken,QStringLiteral("capture"));
+        return !sample.contains(QLatin1Char('{'))&&!sample.contains(QLatin1Char('}'))
+            &&validName(sample);
+    }
+    if(action==QStringLiteral("ring-bell"))return valueTemplate.isEmpty()&&variableName.isEmpty();
+    if(action==QStringLiteral("request-attention"))return valueTemplate.isEmpty()&&variableName.isEmpty();
+    if(action==QStringLiteral("buffer-input"))return variableName.isEmpty()
+        &&(valueTemplate==QLatin1String("start")||valueTemplate==QLatin1String("stop"));
+    if(action==QStringLiteral("set-tab-color")){
+        static const QRegularExpression color(QStringLiteral(R"(\A(?:#[a-fA-F0-9]{6})?\z)"));
+        return variableName.isEmpty()&&color.match(valueTemplate).hasMatch();
+    }
+    if(action==QStringLiteral("highlight-text")||action==QStringLiteral("highlight-line")){
+        static const QRegularExpression color(QStringLiteral(R"(\A#[a-fA-F0-9]{6}\z)"));
+        return variableName.isEmpty()&&color.match(valueTemplate).hasMatch()&&QColor(valueTemplate).isValid();
+    }
+    if(action==QStringLiteral("make-hyperlink")){
+        if(variableName.size()||valueTemplate.isEmpty())return false;
+        auto sample=valueTemplate;
+        static const QRegularExpression captureToken(QStringLiteral(R"(\{[0-9]\})"));
+        sample.replace(captureToken,QStringLiteral("x"));
+        if(sample.contains(QLatin1Char('{'))||sample.contains(QLatin1Char('}')))return false;
+        const QUrl url(sample,QUrl::StrictMode);
+        const auto scheme=url.scheme().toLower();
+        return url.isValid()&&(scheme==QLatin1String("http")||scheme==QLatin1String("https"))
+            &&!url.host().isEmpty()&&url.userInfo().isEmpty();
+    }
+    if(action==QStringLiteral("annotate"))return !valueTemplate.isEmpty()&&variableName.isEmpty();
+    if(action==QStringLiteral("report-directory"))return !valueTemplate.isEmpty()&&variableName.isEmpty();
+    if(action==QStringLiteral("report-user-host"))return !valueTemplate.isEmpty()&&valueTemplate.size()<=512&&variableName.isEmpty();
+    if(action==QStringLiteral("report-prompt"))return valueTemplate.isEmpty()&&variableName.isEmpty();
+    if(action==QStringLiteral("change-style"))return variableName.isEmpty()&&parseOutputWatchStyle(valueTemplate).has_value();
+    if(action==QStringLiteral("show-alert"))return !valueTemplate.isEmpty()&&variableName.isEmpty();
+    if(action==QStringLiteral("set-profile-setting")){
+        static const QSet<QString> settings{QStringLiteral("command-timeline"),QStringLiteral("command-text-capture"),
+            QStringLiteral("command-output-capture"),QStringLiteral("show-scrollbar"),QStringLiteral("auto-hide-scrollbar"),
+            QStringLiteral("visual-bell"),QStringLiteral("cursor-blink"),QStringLiteral("bold-font"),
+            QStringLiteral("bold-bright-colors"),QStringLiteral("sixel-scrolls-right"),QStringLiteral("confirm-multiline-paste"),
+            QStringLiteral("copy-on-select"),QStringLiteral("require-ctrl-for-links"),QStringLiteral("program-marks"),
+            QStringLiteral("command-failure-watch"),
+            QStringLiteral("command-completion-watch"),QStringLiteral("monitor-activity"),QStringLiteral("monitor-silence"),
+            QStringLiteral("read-only"),QStringLiteral("prevent-idle-sleep"),QStringLiteral("allow-bracketed-paste"),
+            QStringLiteral("allow-alternate-scroll"),QStringLiteral("allow-application-title"),
+            QStringLiteral("allow-mouse-reporting"),QStringLiteral("allow-mouse-wheel-reporting"),
+            QStringLiteral("restrict-mouse-reporting-to-alternate-screen"),
+            QStringLiteral("allow-mouse-clicks-and-drags"),
+            QStringLiteral("interactive-app-output-watches"),
+            QStringLiteral("notify-bell"),QStringLiteral("notify-activity"),QStringLiteral("notify-silence"),
+            QStringLiteral("notify-output-watch"),QStringLiteral("notify-process-exit"),
+            QStringLiteral("notify-command-failure"),QStringLiteral("notify-command-completion"),
+            QStringLiteral("notify-while-focused")};
+        return settings.contains(variableName)&&(valueTemplate==QLatin1String("on")||valueTemplate==QLatin1String("off"));
+    }
+    if(action==QStringLiteral("open-credential-vault"))return variableName.isEmpty()
+        &&(valueTemplate.isEmpty()||(valueTemplate.size()<=80&&validName(valueTemplate)
+            &&!valueTemplate.contains(QLatin1Char('{'))&&!valueTemplate.contains(QLatin1Char('}'))));
+    if(action==QStringLiteral("review-send-text")||action==QStringLiteral("send-text"))
+        return !valueTemplate.isEmpty()&&variableName.isEmpty();
+    if(action==QStringLiteral("run-command"))
+        return !valueTemplate.trimmed().isEmpty()&&valueTemplate.toUtf8().size()<=1024&&variableName.isEmpty();
+    if(action==QStringLiteral("run-coprocess")||action==QStringLiteral("run-silent-coprocess")){
+        if(valueTemplate.trimmed().isEmpty()||valueTemplate.toUtf8().size()>1024||!variableName.isEmpty())return false;
+        const auto arguments=QProcess::splitCommand(valueTemplate);
+        if(arguments.isEmpty()||arguments.size()>32||arguments.constFirst().isEmpty())return false;
+        auto sample=valueTemplate;
+        static const QRegularExpression captureToken(QStringLiteral(R"(\{[0-9]\})"));
+        if(captureToken.match(arguments.constFirst()).hasMatch())return false;
+        sample.replace(captureToken,QStringLiteral("capture"));
+        return !sample.contains(QLatin1Char('{'))&&!sample.contains(QLatin1Char('}'));
+    }
+    if(action==QStringLiteral("inject-data"))
+        return !valueTemplate.isEmpty()&&variableName.isEmpty()
+            &&expandOutputWatchInjectedData(valueTemplate, {}).has_value();
+    if(action==QStringLiteral("enter-tab-group")){
+        if(valueTemplate.isEmpty()||!variableName.isEmpty())return false;
+        auto sample=valueTemplate;
+        static const QRegularExpression captureToken(QStringLiteral(R"(\{[0-9]\})"));
+        sample.replace(captureToken,QStringLiteral("capture"));
+        return !sample.contains(QLatin1Char('{'))&&!sample.contains(QLatin1Char('}'))
+            &&sample.size()<=48&&validName(sample);
+    }
+    if(action==QStringLiteral("exit-tab-group"))return valueTemplate.isEmpty()&&variableName.isEmpty();
+    if(action==QStringLiteral("enter-workgroup")){
+        if(valueTemplate.isEmpty()||!variableName.isEmpty())return false;
+        auto sample=valueTemplate;
+        static const QRegularExpression captureToken(QStringLiteral(R"(\{[0-9]\})"));
+        sample.replace(captureToken,QStringLiteral("capture"));
+        return !sample.contains(QLatin1Char('{'))&&!sample.contains(QLatin1Char('}'))
+            &&sample.size()<=100&&validName(sample);
+    }
+    if(action==QStringLiteral("exit-workgroup")||action==QStringLiteral("exit-workgroup-leader"))
+        return valueTemplate.isEmpty()&&variableName.isEmpty();
+    if(action==QStringLiteral("set-title")||action==QStringLiteral("set-status"))
+        return !valueTemplate.isEmpty()&&variableName.isEmpty();
+    if(action==QStringLiteral("capture-output"))return valueTemplate.isEmpty()&&variableName.isEmpty();
+    if(action!=QStringLiteral("set-variable")||variableName.size()>64)return false;
+    static const QRegularExpression namePattern(QStringLiteral(R"(^[A-Za-z_][A-Za-z0-9_.-]{0,63}$)"));
+    return namePattern.match(variableName).hasMatch();
+}
+bool validWatchEvent(const QString &eventType,const QString &eventFilter)
+{
+    static const QSet<QString> eventTypes{
+        QStringLiteral("activity-after-idle"),QStringLiteral("bell"),QStringLiteral("command-finished"),QStringLiteral("command-failed"),
+        QStringLiteral("directory-changed"),QStringLiteral("foreground-job-started"),
+        QStringLiteral("foreground-job-ended"),QStringLiteral("host-changed"),QStringLiteral("long-running-command"),
+        QStringLiteral("notification-posted"),QStringLiteral("progress-changed"),QStringLiteral("prompt-detected"),
+        QStringLiteral("custom-escape-sequence"),
+        QStringLiteral("custom-control-string"),
+        QStringLiteral("session-ended"),QStringLiteral("silence"),QStringLiteral("user-changed"),QStringLiteral("variable-changed")};
+    if(!eventTypes.contains(eventType))return false;
+    if(eventType==QStringLiteral("activity-after-idle")||eventType==QStringLiteral("silence")){
+        if(eventFilter.isEmpty())return true;
+        bool valid=false;
+        const int seconds=eventFilter.toInt(&valid);
+        return valid&&seconds>=1&&seconds<=3600;
+    }
+    if(eventType==QStringLiteral("long-running-command")){
+        if(eventFilter.isEmpty())return true;
+        const auto separator=eventFilter.indexOf(QLatin1Char(';'));
+        const auto thresholdText=separator<0?eventFilter:eventFilter.left(separator);
+        const auto commandPattern=separator<0?QString{}:eventFilter.mid(separator+1);
+        bool valid=false;
+        const int seconds=thresholdText.toInt(&valid);
+        return valid&&seconds>=1&&seconds<=3600
+            &&(commandPattern.isEmpty()||validWatchPattern(commandPattern));
+    }
+    if(eventType==QStringLiteral("command-finished")||eventType==QStringLiteral("command-failed")){
+        if(eventFilter.isEmpty()||eventFilter==QLatin1String("failure")||eventFilter==QLatin1String("unknown"))return true;
+        if(eventFilter==QLatin1String("success"))return eventType==QLatin1String("command-finished");
+        if(eventFilter.startsWith(QLatin1String("exit:"))){
+            const auto codeText=eventFilter.mid(QStringLiteral("exit:").size());
+            static const QRegularExpression codePattern(QStringLiteral(R"(\A[0-9]{1,3}\z)"));
+            if(!codePattern.match(codeText).hasMatch())return false;
+            bool valid=false;
+            const int code=codeText.toInt(&valid);
+            return valid&&code<=255&&(eventType!=QLatin1String("command-failed")||code>0);
+        }
+        return validWatchPattern(eventFilter);
+    }
+    if(eventType==QStringLiteral("variable-changed")){
+        const auto prefix=QStringLiteral("variable:");
+        if(!eventFilter.startsWith(prefix))return eventFilter.isEmpty()||validWatchPattern(eventFilter);
+        const auto marker=QStringLiteral(";value:");
+        const auto separator=eventFilter.indexOf(marker,prefix.size());
+        if(separator<0)return false;
+        const auto namePattern=eventFilter.mid(prefix.size(),separator-prefix.size());
+        const auto valuePattern=eventFilter.mid(separator+marker.size());
+        return eventFilter.size()<=512&&validWatchPattern(namePattern)
+            &&(valuePattern.isEmpty()||validWatchPattern(valuePattern));
+    }
+    if(eventType==QStringLiteral("bell")||eventType==QStringLiteral("prompt-detected")||eventType==QStringLiteral("session-ended"))
+        return eventFilter.isEmpty();
+    return eventFilter.isEmpty()||validWatchPattern(eventFilter);
+}
 bool saveComposedWatchRecipe(const QString &name,const QStringList &phrases,const QString &mode,bool repeat,const QString &revision)
 {
-    if(!validWatchConditions(phrases,mode))return false;
-    if(phrases.size()==1)return saveOutputWatchRecipe(name,phrases.first(),repeat,revision);
-    return saveRecipe(Kind::OutputWatchRecipes,name,{{QStringLiteral("phrase"),phrases.first()},
-        {QStringLiteral("terms"),QJsonArray::fromStringList(phrases)},{QStringLiteral("mode"),mode},{QStringLiteral("repeat"),repeat}},revision);
+    return saveComposedWatchRecipe(name,phrases,mode,repeat,QStringLiteral("notify"),{}, {},false,revision);
+}
+
+bool saveComposedWatchRecipe(const QString &name,const QStringList &phrases,const QString &mode,bool repeat,
+    const QString &action,const QString &valueTemplate,const QString &variableName,bool stopProcessing,const QString &revision)
+{
+    if(!validWatchConditions(phrases,mode)||action==QStringLiteral("capture-output")
+       ||action==QStringLiteral("make-hyperlink")||action==QStringLiteral("annotate")||action==QStringLiteral("change-style")
+       ||action==QStringLiteral("report-directory")||action==QStringLiteral("report-user-host")
+       ||action==QStringLiteral("report-prompt")
+       ||action==QStringLiteral("open-credential-vault")
+       ||action==QStringLiteral("highlight-text")||action==QStringLiteral("highlight-line"))return false;
+    if(!validWatchAction(action,valueTemplate,variableName))return false;
+    const QJsonObject actionObject{{QStringLiteral("type"),action},{QStringLiteral("valueTemplate"),valueTemplate},
+        {QStringLiteral("variableName"),variableName},{QStringLiteral("stopProcessing"),stopProcessing}};
+    QJsonObject recipe{{QStringLiteral("phrase"),phrases.first()},{QStringLiteral("repeat"),repeat},
+        {QStringLiteral("action"),actionObject}};
+    if(phrases.size()>1){
+        recipe.insert(QStringLiteral("terms"),QJsonArray::fromStringList(phrases));
+        recipe.insert(QStringLiteral("mode"),mode);
+    }
+    return saveRecipe(Kind::OutputWatchRecipes,name,recipe,revision);
 }
 
 bool saveOutputWatchRecipe(const QString &name, const QString &phrase, bool repeat, const QString &revision)
@@ -1208,9 +2247,40 @@ bool saveOutputWatchRecipe(const QString &name, const QString &phrase, bool repe
 
 bool saveRegexWatchRecipe(const QString &name,const QString &pattern,bool repeat,const QString &revision)
 {
-    if(!validWatchPattern(pattern))return false;
-    return saveRecipe(Kind::OutputWatchRecipes,name,{{QStringLiteral("matchType"),QStringLiteral("regex")},
-        {QStringLiteral("phrase"),pattern},{QStringLiteral("repeat"),repeat}},revision);
+    return saveRegexWatchRecipe(name,pattern,repeat,QStringLiteral("notify"),{}, {},false,revision);
+}
+
+bool saveRegexWatchRecipe(const QString &name,const QString &pattern,bool repeat,const QString &action,
+    const QString &valueTemplate,const QString &variableName,bool stopProcessing,const QString &revision,
+    bool instant,const QString &jobFilter)
+{
+    if(!validWatchPattern(pattern)||!validWatchAction(action,valueTemplate,variableName)||!validWatchJobFilter(jobFilter)
+       ||(action==QLatin1String("report-prompt")&&!instant))return false;
+    const QJsonObject actionObject{{QStringLiteral("type"),action},{QStringLiteral("valueTemplate"),valueTemplate},
+        {QStringLiteral("variableName"),variableName},{QStringLiteral("stopProcessing"),stopProcessing}};
+    QJsonObject recipe{{QStringLiteral("matchType"),QStringLiteral("regex")},
+        {QStringLiteral("phrase"),pattern},{QStringLiteral("repeat"),repeat},{QStringLiteral("action"),actionObject}};
+    if (instant) recipe.insert(QStringLiteral("instant"), true);
+    if (!jobFilter.isEmpty()) recipe.insert(QStringLiteral("jobFilter"), jobFilter);
+    return saveRecipe(Kind::OutputWatchRecipes,name,recipe,revision);
+}
+
+bool saveEventWatchRecipe(const QString &name,const QString &eventType,const QString &eventFilter,bool repeat,
+    const QString &action,const QString &valueTemplate,const QString &variableName,bool stopProcessing,const QString &revision)
+{
+    if(!validWatchEvent(eventType,eventFilter)||!validWatchAction(action,valueTemplate,variableName)
+       ||action==QStringLiteral("highlight-text")||action==QStringLiteral("highlight-line")
+       ||action==QStringLiteral("make-hyperlink")||action==QStringLiteral("annotate")||action==QStringLiteral("change-style")
+       ||action==QStringLiteral("report-directory")||action==QStringLiteral("report-user-host")
+       ||action==QStringLiteral("report-prompt")
+       ||action==QStringLiteral("open-credential-vault")
+       ||(eventType==QStringLiteral("session-ended")&&action!=QStringLiteral("notify")
+          &&action!=QStringLiteral("show-alert")))return false;
+    const QJsonObject actionObject{{QStringLiteral("type"),action},{QStringLiteral("valueTemplate"),valueTemplate},
+        {QStringLiteral("variableName"),variableName},{QStringLiteral("stopProcessing"),stopProcessing}};
+    return saveRecipe(Kind::OutputWatchRecipes,name,{{QStringLiteral("matchType"),QStringLiteral("event")},
+        {QStringLiteral("eventType"),eventType},{QStringLiteral("eventFilter"),eventFilter},{QStringLiteral("repeat"),repeat},
+        {QStringLiteral("action"),actionObject}},revision);
 }
 
 bool removeOutputWatchRecipe(const QString &name, const QString &revision)

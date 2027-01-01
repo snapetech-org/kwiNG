@@ -7,8 +7,10 @@
 
 #include <KConfigWatcher>
 #include <QFont>
+#include <QList>
 #include <QString>
 #include <QStringList>
+#include <QVariantList>
 #include <QtQmlIntegration/qqmlintegration.h>
 
 class QEvent;
@@ -46,6 +48,9 @@ class TerminalSettings : public TerminalPreferences
     Q_PROPERTY(bool canResetAppearance READ canResetAppearance NOTIFY defaultsStateChanged)
     Q_PROPERTY(bool canResetTerminal READ canResetTerminal NOTIFY defaultsStateChanged)
     Q_PROPERTY(bool canResetBehavior READ canResetBehavior NOTIFY defaultsStateChanged)
+    Q_PROPERTY(QStringList clipboardHistory READ clipboardHistory NOTIFY clipboardHistoryChanged)
+    Q_PROPERTY(QStringList commandHistory READ commandHistory NOTIFY commandHistoryChanged)
+    Q_PROPERTY(QVariantList commandHistoryEntries READ commandHistoryEntries NOTIFY commandHistoryChanged)
 
 public:
     explicit TerminalSettings(QObject *parent = nullptr);
@@ -95,6 +100,14 @@ public:
     Q_INVOKABLE void resetTerminalDefaults();
     Q_INVOKABLE void resetBehaviorDefaults();
     [[nodiscard]] QStringList palettePins() const { return m_palettePins; }
+    [[nodiscard]] QStringList clipboardHistory() const { return m_clipboardHistory; }
+    Q_INVOKABLE void rememberClipboardHistory(const QString &text);
+    Q_INVOKABLE void clearClipboardHistory();
+    [[nodiscard]] QStringList commandHistory() const;
+    [[nodiscard]] QVariantList commandHistoryEntries() const;
+    Q_INVOKABLE void rememberCommandHistory(const QString &text, const QString &directory = {},
+        const QString &sshUser = {}, const QString &sshHost = {}, const QString &remoteDirectory = {});
+    Q_INVOKABLE void clearCommandHistory();
     Q_INVOKABLE bool setPalettePinned(const QString &actionId, bool pinned);
     Q_INVOKABLE bool clearPalettePins();
     Q_INVOKABLE bool applyColorSchemePreview();
@@ -103,6 +116,10 @@ public:
     [[nodiscard]] Q_INVOKABLE QString titleFormatError(const QString &value) const;
     [[nodiscard]] Q_INVOKABLE bool validFontOptions(const QString &options) const;
     [[nodiscard]] Q_INVOKABLE QString quickSelectPatternsError(const QString &patterns) const;
+    [[nodiscard]] Q_INVOKABLE QString quickSelectAlphabetError(const QString &alphabet) const;
+    [[nodiscard]] Q_INVOKABLE QString quickSelectUrlTemplateError(const QString &urlTemplate) const;
+    [[nodiscard]] Q_INVOKABLE QString quickSelectActionsError(const QString &actions) const;
+    [[nodiscard]] Q_INVOKABLE QVariantList parseQuickSelectActions(const QString &actions) const;
     [[nodiscard]] Q_INVOKABLE QString previewTitleFormat(const QString &value, bool remote = false) const;
 
 Q_SIGNALS:
@@ -112,6 +129,8 @@ Q_SIGNALS:
     void defaultsStateChanged();
     void saveFailedChanged();
     void palettePinsChanged();
+    void clipboardHistoryChanged();
+    void commandHistoryChanged();
     void recentColorSchemesChanged();
 
 protected:
@@ -119,15 +138,26 @@ protected:
     void usrRead() override;
 
 private:
+    struct CommandHistoryRecord {
+        QString command, directory, remoteDirectory, sshUser, sshHost;
+    };
     void invalidateFixedWidthFonts();
     void readPalettePins();
     void readRecentColorSchemes();
+    void readClipboardHistoryFromDisk();
+    void writeClipboardHistoryToDisk();
+    void eraseClipboardHistoryFromDisk();
+    void readCommandHistoryFromDisk(bool includeMemory = false);
+    void writeCommandHistoryToDisk();
+    void eraseCommandHistoryFromDisk();
     bool writePalettePins(const QStringList &pins);
     [[nodiscard]] bool canResetGroup(const QString &name) const;
     void resetGroupDefaults(const QString &name);
 
     bool m_saveFailed{false};
     QStringList m_palettePins;
+    QStringList m_clipboardHistory;
+    QList<CommandHistoryRecord> m_commandHistoryEntries;
     QStringList m_recentColorSchemes;
     QString m_previewColorScheme;
     KConfigWatcher::Ptr m_watcher{};

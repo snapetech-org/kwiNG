@@ -222,6 +222,7 @@ public:
     [[nodiscard]] std::unique_ptr<Search> createSearch();
     [[nodiscard]] int historyGridRows() const;
     [[nodiscard]] std::optional<std::pair<QPoint,QPoint>> latestCommandRange(int newestIndex = 1) const;
+    bool selectCommandOutput(int newestIndex = 1);
     [[nodiscard]] std::optional<HistoryGridRow> historyGridRow(int row) const;
     bool selectHistoryGrid(QPoint first, QPoint last);
     [[nodiscard]] std::unique_ptr<HistoryReader> createHistoryReader();
@@ -244,6 +245,7 @@ public:
     [[nodiscard]] QByteArray encodeMouse(const MouseEvent &event);
     [[nodiscard]] QByteArray encodeFocus(bool focused) const;
     [[nodiscard]] QByteArray encodePaste(QByteArray data) const;
+    [[nodiscard]] QByteArray encodePaste(QByteArray data, bool bracketed) const;
 
     [[nodiscard]] bool isModeEnabled(Mode mode) const;
     [[nodiscard]] Qt::CursorShape mouseCursorShape() const;

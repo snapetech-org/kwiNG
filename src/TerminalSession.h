@@ -8,10 +8,12 @@
 #include "settings/LaunchSettings.h"
 #include "settings/TerminalPresets.h"
 
-#include <QString>
 #include <QElapsedTimer>
+#include <QHash>
 #include <QRegularExpression>
+#include <QString>
 #include <QTimer>
+#include <QVariantMap>
 #include <ProcessLaunch.h>
 #include <QUuid>
 #include <QtQmlIntegration/qqmlintegration.h>
@@ -20,6 +22,9 @@
 #include <optional>
 
 Q_MOC_INCLUDE("settings/TerminalSettings.h")
+
+class QDBusPendingCallWatcher;
+class QProcess;
 
 namespace Kwi
 {
@@ -34,6 +39,8 @@ class TerminalSession final : public Session
     Q_PROPERTY(QString iconName READ iconName NOTIFY iconNameChanged)
     Q_PROPERTY(Kwi::TerminalSettings *settings READ settings CONSTANT)
     Q_PROPERTY(QString currentPresetName READ currentPresetName WRITE setCurrentPreset NOTIFY currentPresetChanged)
+    Q_PROPERTY(QString remoteWorkingDirectoryUrl READ remoteWorkingDirectoryUrl NOTIFY remoteWorkingDirectoryChanged)
+    Q_PROPERTY(QString commandHistoryDirectory READ commandHistoryDirectory NOTIFY commandTimelineChanged)
     Q_PROPERTY(QString presetColorScheme READ presetColorScheme NOTIFY currentPresetChanged)
     Q_PROPERTY(QString presetLightColorScheme READ presetLightColorScheme NOTIFY currentPresetChanged)
     Q_PROPERTY(QString presetDarkColorScheme READ presetDarkColorScheme NOTIFY currentPresetChanged)
@@ -42,6 +49,12 @@ class TerminalSession final : public Session
     Q_PROPERTY(qreal presetBackgroundOpacity READ presetBackgroundOpacity NOTIFY currentPresetChanged)
     Q_PROPERTY(bool backgroundTransparencySuppressed READ backgroundTransparencySuppressed NOTIFY backgroundTransparencySuppressedChanged)
     Q_PROPERTY(QString customTitle READ customTitle WRITE setCustomTitle NOTIFY titleChanged)
+    Q_PROPERTY(QString outputWatchTitle READ outputWatchTitle NOTIFY titleChanged)
+    Q_PROPERTY(QString outputWatchStatus READ outputWatchStatus NOTIFY outputWatchStatusChanged)
+    Q_PROPERTY(QString outputWatchTabColor READ outputWatchTabColor NOTIFY outputWatchTabColorChanged)
+    Q_PROPERTY(QVariantMap outputWatchUserVariables READ outputWatchUserVariables NOTIFY outputWatchUserVariablesChanged)
+    Q_PROPERTY(QVariantList outputWatchCaptures READ outputWatchCaptures NOTIFY outputWatchCapturesChanged)
+    Q_PROPERTY(QVariantList outputWatchDrafts READ outputWatchDrafts NOTIFY outputWatchDraftsChanged)
     Q_PROPERTY(bool attention READ attention WRITE setAttention NOTIFY attentionChanged)
     Q_PROPERTY(bool bellPending READ bellPending NOTIFY attentionChanged)
     Q_PROPERTY(bool hasUnreadOutput READ hasUnreadOutput NOTIFY unreadOutputChanged)
@@ -66,6 +79,10 @@ class TerminalSession final : public Session
     Q_PROPERTY(bool recording READ recording NOTIFY recordingChanged)
     Q_PROPERTY(bool recordingPaused READ recordingPaused NOTIFY recordingChanged)
     Q_PROPERTY(QString recordingStatus READ recordingStatus NOTIFY recordingChanged)
+    Q_PROPERTY(bool outputWatchCoprocessRunning READ outputWatchCoprocessRunning NOTIFY outputWatchCoprocessChanged)
+    Q_PROPERTY(bool outputWatchesInInteractiveApps READ outputWatchesInInteractiveApps NOTIFY outputWatchSettingsChanged)
+    Q_PROPERTY(QVariantMap outputWatchProfileSettings READ outputWatchProfileSettings NOTIFY outputWatchSettingsChanged)
+    Q_PROPERTY(bool outputWatchIdleInhibitActive READ outputWatchIdleInhibitActive NOTIFY outputWatchSettingsChanged)
 
 public:
     Q_INVOKABLE QString bellLocation() const;
@@ -74,6 +91,17 @@ public:
     [[nodiscard]] bool recording() const { return m_recording != nullptr; }
     [[nodiscard]] bool recordingPaused() const { return m_recordingPaused; }
     [[nodiscard]] QString recordingStatus() const { return m_recordingStatus; }
+    [[nodiscard]] bool outputWatchCoprocessRunning() const { return m_outputWatchCoprocess != nullptr; }
+    [[nodiscard]] bool outputWatchesInInteractiveApps() const { return m_outputWatchesInInteractiveApps; }
+    [[nodiscard]] QVariantMap outputWatchProfileSettings() const;
+    [[nodiscard]] bool outputWatchIdleInhibitActive() const { return m_outputWatchIdleInhibitActive; }
+    [[nodiscard]] bool bracketedPasteEnabled() const override;
+    [[nodiscard]] bool alternateScrollEnabled() const override;
+    [[nodiscard]] bool applicationTitleChangesEnabled() const override;
+    [[nodiscard]] bool mouseReportingEnabled() const override;
+    [[nodiscard]] bool mouseClickReportingEnabled() const override;
+    [[nodiscard]] bool mouseWheelReportingEnabled() const override;
+    Q_INVOKABLE bool stopOutputWatchCoprocess();
     Q_INVOKABLE bool startRecording();
     Q_INVOKABLE bool startTimestampedLog(bool confirmed);
     Q_INVOKABLE bool startRotatingLog(int segments,bool confirmed);
@@ -84,6 +112,8 @@ public:
     Q_INVOKABLE void retryReconnect();
     Q_INVOKABLE void cancelReconnect();
     [[nodiscard]] bool commandTracking() const { return m_commands.enabled(); }
+    [[nodiscard]] QString remoteWorkingDirectoryUrl() const;
+    [[nodiscard]] QString commandHistoryDirectory() const;
     [[nodiscard]] bool commandOutputCapture() const { return m_commands.captureOutput(); }
     [[nodiscard]] bool commandTextCapture() const { return m_commands.captureCommandText(); }
     [[nodiscard]] bool commandFailureWatch() const { return m_commandFailureWatch; }
@@ -106,17 +136,51 @@ public:
     Q_INVOKABLE QVariantList outputWatchRecipes() const;
     Q_INVOKABLE bool saveOutputWatchRecipe(const QString &name, const QString &phrase, bool repeat, const QString &revision);
     Q_INVOKABLE bool saveRegexWatchRecipe(const QString &name, const QString &pattern, bool repeat, const QString &revision);
+    Q_INVOKABLE bool saveConfiguredRegexWatchRecipe(const QString &name, const QString &pattern, bool repeat,
+        const QString &action, const QString &valueTemplate, const QString &variableName, bool stopProcessing, const QString &revision,
+        bool instant = false, const QString &jobFilter = {});
     Q_INVOKABLE bool removeOutputWatchRecipe(const QString &name, const QString &revision);
     Q_INVOKABLE bool addComposedOutputRule(const QString &name, const QStringList &terms, const QString &mode, bool repeat);
     Q_INVOKABLE bool testComposedOutputRule(const QStringList &terms, const QString &mode, const QString &sample) const;
     Q_INVOKABLE bool saveComposedOutputWatchRecipe(const QString &name, const QStringList &terms, const QString &mode, bool repeat, const QString &revision);
+    Q_INVOKABLE bool saveConfiguredComposedOutputWatchRecipe(const QString &name, const QStringList &terms, const QString &mode,
+        bool repeat, const QString &action, const QString &valueTemplate, const QString &variableName, bool stopProcessing, const QString &revision);
+    Q_INVOKABLE bool saveConfiguredEventWatchRecipe(const QString &name,const QString &eventType,const QString &eventFilter,bool repeat,
+        const QString &action,const QString &valueTemplate,const QString &variableName,bool stopProcessing,const QString &revision);
     Q_INVOKABLE bool addOutputRule(const QString &name, const QString &phrase, bool repeat);
     Q_INVOKABLE bool removeOutputRule(const QString &id);
     Q_INVOKABLE bool armOutputRule(const QString &id, bool enabled);
     Q_INVOKABLE bool testOutputRule(const QString &phrase, const QString &sample) const;
     Q_INVOKABLE bool validRegexOutputPattern(const QString &pattern) const;
+    Q_INVOKABLE bool validRegexOutputJobFilter(const QString &jobName) const;
     Q_INVOKABLE bool testRegexOutputRule(const QString &pattern, const QString &sample) const;
     Q_INVOKABLE bool addRegexOutputRule(const QString &name, const QString &pattern, bool repeat);
+    Q_INVOKABLE bool addConfiguredRegexOutputRule(const QString &name, const QString &pattern, bool repeat,
+        const QString &action, const QString &valueTemplate, const QString &variableName, bool stopProcessing,
+        bool instant = false, const QString &jobFilter = {});
+    Q_INVOKABLE bool addConfiguredComposedOutputRule(const QString &name, const QStringList &terms, const QString &mode, bool repeat,
+        const QString &action, const QString &valueTemplate, const QString &variableName, bool stopProcessing);
+    Q_INVOKABLE bool addConfiguredEventOutputRule(const QString &name,const QString &eventType,const QString &eventFilter,bool repeat,
+        const QString &action,const QString &valueTemplate,const QString &variableName,bool stopProcessing);
+    Q_INVOKABLE bool moveOutputRule(const QString &id, int direction);
+    Q_INVOKABLE bool validOutputWatchAction(const QString &action, const QString &valueTemplate, const QString &variableName) const;
+    Q_INVOKABLE bool validOutputWatchEvent(const QString &eventType,const QString &eventFilter) const;
+    Q_INVOKABLE bool setInputBuffering(bool enabled) override;
+    bool applyOutputWatchProfileSetting(const QString &setting, bool enabled);
+    [[nodiscard]] bool desktopNotificationEnabled(const QString &event) const;
+    [[nodiscard]] bool notifyWhileFocused() const;
+    [[nodiscard]] QString outputWatchStatus() const { return m_outputWatchStatus; }
+    [[nodiscard]] QString outputWatchTabColor() const { return privatePane() ? QString{} : m_outputWatchTabColor; }
+    [[nodiscard]] QVariantMap outputWatchUserVariables() const { return privatePane() ? QVariantMap{} : m_outputWatchUserVariables; }
+    [[nodiscard]] QVariantList outputWatchCaptures() const { return privatePane() ? QVariantList{} : m_outputWatchCaptures; }
+    [[nodiscard]] QVariantList outputWatchDrafts() const { return privatePane() ? QVariantList{} : m_outputWatchDrafts; }
+    Q_INVOKABLE void clearOutputWatchTitle();
+    Q_INVOKABLE void clearOutputWatchStatus();
+    Q_INVOKABLE void clearOutputWatchTabColor();
+    Q_INVOKABLE void clearOutputWatchUserVariables();
+    Q_INVOKABLE void clearOutputWatchCaptures();
+    Q_INVOKABLE bool removeOutputWatchDraft(const QString &id);
+    Q_INVOKABLE void clearOutputWatchDrafts();
     bool programMarksEnabled() const {return m_programMarksEnabled;}
     void setProgramMarksEnabled(bool enabled);
     Q_INVOKABLE QVariantList marks() const;
@@ -143,6 +207,7 @@ public:
     void setInitialTitle(const QString &initialTitle);
     [[nodiscard]] QString iconName() const;
     [[nodiscard]] QString customTitle() const;
+    [[nodiscard]] QString outputWatchTitle() const { return privatePane() ? QString{} : m_outputWatchTitle; }
     void setCustomTitle(const QString &newTitle);
     [[nodiscard]] QString launchContainerId() const;
     void setLaunchContainerId(const QString &id);
@@ -184,9 +249,27 @@ Q_SIGNALS:
     void marksChanged();
     void reconnectChanged();
     void commandTimelineChanged();
+    void remoteWorkingDirectoryChanged();
     void attentionNotificationRequested(const QString &kind, const QString &title, const QString &body);
     void exitWatchChanged();
     void outputRulesChanged();
+    void outputWatchStatusChanged();
+    void outputWatchTabColorChanged();
+    void outputWatchUserVariablesChanged();
+    void outputWatchCapturesChanged();
+    void outputWatchDraftsChanged();
+    void outputWatchCoprocessChanged();
+    void outputWatchSettingsChanged();
+    void outputWatchTabColorRequested(const QString &color);
+    void outputWatchTabColorResetRequested();
+    void outputWatchCredentialVaultRequested(const QString &label);
+    void outputWatchTextSendRequested(const QString &text);
+    void outputWatchTabGroupRequested(const QString &group);
+    void outputWatchWorkgroupRequested(const QString &name);
+    void outputWatchWorkgroupExitRequested();
+    void outputWatchWorkgroupLeaderExitRequested();
+    void outputWatchAlertRequested(const QString &title, const QString &message, bool sessionEnded);
+    void outputWatchAttentionRequested();
 
 private:
     void refreshPreset();
@@ -196,6 +279,30 @@ private:
     bool beginRecording(bool wallClock,int segments=1);
     void finishRecording(bool limited);
     void matchOutputRules(const QByteArray &bytes);
+    void matchEventOutputRules(const QString &eventType,const QString &value,const QString &secondaryValue = {});
+    void queueOutputWatchDraft(const QString &ruleName, const QString &text);
+    void ringOutputWatchBell();
+    void setOutputWatchTabColor(const QString &color);
+    void handleCustomEscapeSequence(const CommandTimeline::CustomEscape &escape);
+    void refreshOutputWatchSilence();
+    void setOutputWatchTitle(const QString &title);
+    void setOutputWatchStatus(const QString &status);
+    void reportRemoteWorkingDirectory(const QString &path);
+    void setOutputWatchUserVariable(const QString &name, const QString &value);
+    void reportOutputWatchUserHost(const QString &value);
+    void clearReportedSshIdentity();
+    [[nodiscard]] QString effectiveSshUserName() const;
+    [[nodiscard]] QString effectiveSshHostName() const;
+    void captureOutputWatchLine(const QString &ruleName, const QByteArray &line,
+        const QString &annotation = {}, const QString &matchedText = {});
+    bool startOutputWatchCoprocess(const QString &command, const QStringList &captures, bool silent);
+    void finishOutputWatchCoprocess();
+    void forwardOutputWatchCoprocessOutput();
+    void updateOutputWatchIdleInhibition();
+    void releaseOutputWatchIdleInhibition(bool notify = true);
+    bool addOutputWatchMark(const QString &name, const QString &note, bool stopScrolling);
+    bool createNamedMark(const QString &name, const QString &note, bool activeCursor);
+    void clearOutputWatchEffects();
     void restartSsh();
     void updateReconnectCountdown();
     void updateCommandCompletionWatch(const QString &previousLatestId);
@@ -209,6 +316,26 @@ private:
     TerminalPreset m_preset{};
     SessionTitleFormatter m_titleFormatter;
     QString m_customTitle;
+    QString m_outputWatchTitle;
+    QString m_outputWatchStatus;
+    QString m_outputWatchTabColor;
+    QVariantMap m_outputWatchUserVariables;
+    QVariantList m_outputWatchCaptures;
+    QVariantList m_outputWatchDrafts;
+    QProcess *m_outputWatchCoprocess{};
+    bool m_outputWatchCoprocessSilent{};
+    bool m_outputWatchCoprocessStopping{};
+    bool m_outputWatchesInInteractiveApps{true};
+    bool m_suppressOutputWatchBell{};
+    QString m_lastForegroundCommandName;
+    QString m_lastSshHostName;
+    QString m_lastSshUserName;
+    QString m_directoryUrlBeforeChunk;
+    QString m_reportedRemoteDirectoryUrl;
+    QString m_localDirectoryBeforeChunk;
+    QString m_lastReportedLocalDirectory;
+    bool m_progressBarWasVisible{};
+    int m_eventDispatchDepth{};
     std::optional<QString> m_pendingTitle;
     QString m_launchContainerId;
     enum class Attention { Idle, General, Bell };
@@ -234,11 +361,18 @@ private:
     QString m_recordingStatus;
     QVariantList m_marks;
     bool m_programMarksEnabled{};
+    QHash<QString, bool> m_outputWatchNotificationOverrides;
+    QHash<QString, bool> m_outputWatchProfileOverrides;
+    QDBusPendingCallWatcher *m_outputWatchIdleInhibitRequest{};
+    std::optional<quint32> m_outputWatchIdleInhibitCookie;
+    bool m_outputWatchIdleInhibitActive{};
+    bool m_outputWatchIdleInhibitUnavailable{};
     quint64 m_programMarkSequence{};
     CommandTimeline m_commands;
     bool m_commandFailureWatch{};
     bool m_commandCompletionWatch{};
     QString m_commandCompletionWatchId;
+    bool m_reportPromptPending{};
     int m_exitWatch{};
     struct OutputRule {
         QString id;
@@ -247,9 +381,21 @@ private:
         QString pattern;
         QRegularExpression expression;
         QString mode;
+        QString eventType;
+        QString eventFilter;
+        QRegularExpression eventExpression;
+        QRegularExpression eventNameExpression;
+        QRegularExpression eventValueExpression;
+        QString action{QStringLiteral("notify")};
+        QString valueTemplate;
+        QString variableName;
+        bool stopProcessing{};
         QList<qint64> starts{}, ends{};
         bool repeat{};
         bool regex{};
+        bool instant{};
+        bool instantFiredLine{};
+        QString jobFilter;
         bool armed{true};
         quint64 alerts{};
         quint64 skipped{};
@@ -263,5 +409,7 @@ private:
     qint64 m_ruleBytes{};
     QElapsedTimer m_ruleClock;
     qint64 m_lastRuleNotification{-1};
+    QElapsedTimer m_outputWatchSilenceClock;
+    QTimer m_outputWatchSilenceTimer;
 };
 }

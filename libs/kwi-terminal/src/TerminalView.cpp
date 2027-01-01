@@ -422,6 +422,8 @@ void TerminalView::changeSession(Session *newSession)
     const auto previousZoom = m_zoom;
     m_zoom = m_session ? m_session->zoomOffset() : 0;
     m_frame = {};
+    m_outputWatchHighlights.clear();
+    m_outputWatchLinks.clear();
     if (hadInlineGraphics) {
         Q_EMIT inlineGraphicsDescriptionChanged();
     }
@@ -862,6 +864,8 @@ void TerminalView::updatePolish()
             Q_EMIT inlineGraphicsDescriptionChanged();
         }
         m_searchMatches = m_search ? m_search->viewportMatches(previousOffset != m_frame.scrollOffset) : QRegion();
+        m_outputWatchHighlights = m_session->outputWatchHighlightRegions(m_frame);
+        m_outputWatchLinks = m_session->outputWatchLinkRegions(m_frame);
         ++m_frameRevision;
 
         if (m_frame.foreground != previousForeground || m_frame.background != previousBackground) {
@@ -1099,6 +1103,7 @@ QSGNode *TerminalView::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData *)
     options.preedit = m_preedit;
     options.preeditAttributes = m_preeditAttributes;
     options.searchMatches = m_searchMatches;
+    options.outputHighlights = m_outputWatchHighlights;
     options.hoveredLink = m_highlightedLink;
     const QPalette palette{QGuiApplication::palette()};
     options.searchForeground = palette.color(QPalette::Active, QPalette::Text);
@@ -1126,6 +1131,21 @@ bool TerminalView::copyText(const QString &text)
 
     QGuiApplication::clipboard()->setText(text);
     Q_EMIT clipboardTextCopied(text);
+    return true;
+}
+
+bool TerminalView::copyTextToPrimarySelection(const QString &text)
+{
+    if (text.isEmpty() || text.size() > 1024 * 1024 || text.toUtf8().size() > 1024 * 1024) {
+        return false;
+    }
+
+    auto *clipboard = QGuiApplication::clipboard();
+    if (!clipboard || !clipboard->supportsSelection()) {
+        return false;
+    }
+
+    clipboard->setText(text, QClipboard::Selection);
     return true;
 }
 
@@ -1205,6 +1225,12 @@ QUrl TerminalView::linkAtCell(const GhosttyQt::Frame &frame, QPoint cell, QRegio
         }
 
         return link;
+    }
+
+    for (auto it = m_outputWatchLinks.crbegin(); it != m_outputWatchLinks.crend(); ++it) {
+        if (!it->cells.contains(cell)) continue;
+        if (cells) *cells = it->cells;
+        return it->url;
     }
 
     QString line;
@@ -1344,6 +1370,7 @@ QVariantList TerminalView::quickSelectHints(bool includeWords, const QString &cu
         QString kind;
         QString text;
         int patternIndex{0};
+        QUrl destination;
     };
 
     static const QRegularExpression urlPattern{
@@ -1354,24 +1381,33 @@ QVariantList TerminalView::quickSelectHints(bool includeWords, const QString &cu
         QStringLiteral(R"((?:"[^"\r\n]+"|'[^'\r\n]+'):\d+(?::\d+)?)")};
     static const QRegularExpression spacedPathLinePattern{
         QStringLiteral(R"((?:[A-Za-z]:[\\/]|~?/|\.{1,2}/|[\p{L}\p{N}_.@+-]+/)[^\r\n<>"'`]*?[\p{L}\p{N}_+-][\p{L}\p{N}_.+-]*\.[\p{L}\p{N}_+-]{1,16}:\d+(?::\d+)?)")};
+    static const QRegularExpression parenthesizedPathLinePattern{
+        QStringLiteral(R"((?:"[^"\r\n]+"|'[^'\r\n]+'|(?:[A-Za-z]:[\\/]|~?/|\.{1,2}/|[\p{L}\p{N}_.@+-]+/)[^\r\n<>"'`]*?[\p{L}\p{N}_+-][\p{L}\p{N}_.+-]*\.[\p{L}\p{N}_+-]{1,16}|[\p{L}\p{N}_@+-][\p{L}\p{N}_.@+-]*\.[\p{L}\p{N}_+-]{1,16})\(\d+(?:,\d+)?\))")};
     static const QRegularExpression pathLinePattern{
         QStringLiteral(R"((?:(?:[A-Za-z]:[\\/]|~?/|\.{1,2}/)[^\s<>"'`]+|[\p{L}\p{N}_.@+-]+(?:/[\p{L}\p{N}_.@+-]+)+|[\p{L}\p{N}_@+-][\p{L}\p{N}_.@+-]*\.[\p{L}\p{N}_+-]{1,16}):\d+(?::\d+)?)")};
+    static const QRegularExpression dotNetPathLinePattern{
+        QStringLiteral(R"((?:(?:[A-Za-z]:[\\/]|~?/|\.{1,2}/|[\p{L}\p{N}_.@+-]+/)[^\r\n<>"'`]*?[\p{L}\p{N}_+-][\p{L}\p{N}_.+-]*\.[\p{L}\p{N}_+-]{1,16}|[\p{L}\p{N}_@+-][\p{L}\p{N}_.@+-]*\.[\p{L}\p{N}_+-]{1,16})\s*:\s*line\s+[1-9]\d{0,8})")};
     static const QRegularExpression pathPattern{
         QStringLiteral(R"((?:[A-Za-z]:[\\/]|~?/|\.{1,2}/)[^\s<>"'`]+|[\p{L}\p{N}_.@+-]+(?:/[\p{L}\p{N}_.@+-]+)+|[\p{L}\p{N}_@+-][\p{L}\p{N}_.@+-]*\.[\p{L}\p{N}_+-]{1,16})")};
     static const QRegularExpression ipPattern{
         QStringLiteral(R"((?<![\p{L}\p{N}_])(?:\d{1,3}\.){3}\d{1,3}(?![\p{L}\p{N}_]))")};
+    static const QRegularExpression numberPattern{
+        QStringLiteral(R"((?<![\p{L}\p{N}_.])[+-]?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?(?![\p{L}\p{N}_]))")};
     static const QRegularExpression hashPattern{
         QStringLiteral(R"((?<![0-9A-Fa-f])[0-9A-Fa-f]{7,40}(?![0-9A-Fa-f]))")};
     static const QRegularExpression wordPattern{
         QStringLiteral(R"((?<![\p{L}\p{N}_])[\p{L}\p{N}_]+(?:[-'][\p{L}\p{N}_]+)*(?![\p{L}\p{N}_]))")};
-    const std::array<std::pair<QString, const QRegularExpression *>, 9> patterns{{
+    const std::array<std::pair<QString, const QRegularExpression *>, 12> patterns{{
         {QStringLiteral("url"), &urlPattern},
         {QStringLiteral("path-line"), &pythonPathLinePattern},
         {QStringLiteral("path-line"), &quotedPathLinePattern},
         {QStringLiteral("path-line"), &spacedPathLinePattern},
+        {QStringLiteral("path-line"), &parenthesizedPathLinePattern},
         {QStringLiteral("path-line"), &pathLinePattern},
-        {QStringLiteral("path"), &pathPattern},
+        {QStringLiteral("path-line"), &dotNetPathLinePattern},
         {QStringLiteral("ip"), &ipPattern},
+        {QStringLiteral("number"), &numberPattern},
+        {QStringLiteral("path"), &pathPattern},
         {QStringLiteral("hash"), &hashPattern},
         {QStringLiteral("word"), &wordPattern},
     }};
@@ -1399,6 +1435,7 @@ QVariantList TerminalView::quickSelectHints(bool includeWords, const QString &cu
 
     QString line;
     QVector<QPoint> characterCells;
+    QVector<QString> characterLinks;
     bool skipFirstLine{m_frame.firstRowContinuation};
     constexpr qsizetype maxHints{512};
     constexpr qsizetype maxCustomMatchesPerLine{64};
@@ -1413,10 +1450,30 @@ QVariantList TerminalView::quickSelectHints(bool includeWords, const QString &cu
             skipFirstLine = false;
             line.clear();
             characterCells.clear();
+            characterLinks.clear();
             return;
         }
 
         QVector<Match> matches;
+
+        for (qsizetype start{0}; start < characterLinks.size();) {
+            const QString destinationText{characterLinks.at(start)};
+            if (destinationText.isEmpty()) {
+                ++start;
+                continue;
+            }
+
+            qsizetype end{start + 1};
+            while (end < characterLinks.size() && characterLinks.at(end) == destinationText) {
+                ++end;
+            }
+
+            const QUrl destination{destinationText, QUrl::StrictMode};
+            if (destination.isValid() && !destination.scheme().isEmpty()) {
+                matches.append({start, end - start, QStringLiteral("url"), line.mid(start, end - start), 0, destination});
+            }
+            start = end;
+        }
 
         for (const auto &[kind, pattern] : patterns) {
             if (kind == QLatin1String("word") && !includeWords) {
@@ -1427,11 +1484,16 @@ QVariantList TerminalView::quickSelectHints(bool includeWords, const QString &cu
 
             while (iterator.hasNext()) {
                 const auto match = iterator.next();
-                const QString text{trimLinkPunctuation(match.captured())};
+                const QString captured{match.captured()};
+                QString text{trimLinkPunctuation(captured)};
+                if (kind == QLatin1String("path-line") && captured.endsWith(QLatin1Char(')')) && !text.endsWith(QLatin1Char(')'))) {
+                    text.append(QLatin1Char(')'));
+                }
                 const qsizetype start{match.capturedStart()};
                 const qsizetype length{text.size()};
+                const qsizetype minimumLength{kind == QLatin1String("word") ? 2 : kind == QLatin1String("number") ? 1 : 3};
 
-                if (length < (kind == QLatin1String("word") ? 2 : 3) || start < 0 || start + length > characterCells.size()) {
+                if (length < minimumLength || start < 0 || start + length > characterCells.size()) {
                     continue;
                 }
 
@@ -1460,13 +1522,17 @@ QVariantList TerminalView::quickSelectHints(bool includeWords, const QString &cu
                         break;
                     }
 
-                    const qsizetype start{match.capturedStart()};
-                    const qsizetype length{match.capturedLength()};
-                    if (length <= 0) {
+                    const qsizetype matchStart{match.capturedStart()};
+                    const qsizetype matchLength{match.capturedLength()};
+                    if (matchLength <= 0) {
                         break;
                     }
-                    searchOffset = start + length;
+                    searchOffset = matchStart + matchLength;
                     ++matchCount;
+                    const qsizetype targetStart{match.capturedStart(QStringLiteral("target"))};
+                    const qsizetype start{targetStart >= 0 ? targetStart : matchStart};
+                    const qsizetype length{targetStart >= 0 ? match.capturedLength(QStringLiteral("target")) : matchLength};
+                    const QString text{targetStart >= 0 ? match.captured(QStringLiteral("target")) : match.captured()};
                     if (length < 2 || start < 0 || start + length > characterCells.size()) {
                         continue;
                     }
@@ -1475,7 +1541,7 @@ QVariantList TerminalView::quickSelectHints(bool includeWords, const QString &cu
                         return start < other.start + other.length && other.start < start + length;
                     });
                     if (!overlaps) {
-                        matches.append({start, length, QStringLiteral("custom"), match.captured(), patternIndex});
+                        matches.append({start, length, QStringLiteral("custom"), text, patternIndex});
                     }
                 }
             }
@@ -1505,7 +1571,9 @@ QVariantList TerminalView::quickSelectHints(bool includeWords, const QString &cu
                 hint.insert(QStringLiteral("patternIndex"), match.patternIndex);
             }
 
-            if (match.kind == QLatin1String("url")) {
+            if (!match.destination.isEmpty()) {
+                hint.insert(QStringLiteral("url"), match.destination);
+            } else if (match.kind == QLatin1String("url")) {
                 const QString urlText{match.text.startsWith(QLatin1String("www."), Qt::CaseInsensitive) ? QStringLiteral("https://") + match.text : match.text};
                 const QUrl url{urlText, QUrl::StrictMode};
 
@@ -1520,6 +1588,7 @@ QVariantList TerminalView::quickSelectHints(bool includeWords, const QString &cu
 
         line.clear();
         characterCells.clear();
+        characterLinks.clear();
     };
 
     for (qsizetype y{0}; y < m_frame.rows.size() && hints.size() < maxHints; ++y) {
@@ -1533,10 +1602,12 @@ QVariantList TerminalView::quickSelectHints(bool includeWords, const QString &cu
             }
 
             const QString text{cell.text.isEmpty() ? QStringLiteral(" ") : cell.text};
+            const QString link{m_session->terminal()->linkAt({static_cast<int>(x), static_cast<int>(y)})};
             line += text;
 
             for (qsizetype i{0}; i < text.size(); ++i) {
                 characterCells.append(QPoint(x, y));
+                characterLinks.append(link);
             }
         }
 
@@ -1684,6 +1755,15 @@ bool TerminalView::copyCommandOutput()
     return true;
 }
 
+bool TerminalView::selectCommandOutput(int newestIndex)
+{
+    if (!m_session || !m_session->terminal() || !m_session->terminal()->selectCommandOutput(newestIndex))
+        return false;
+    setKeyboardSelectionMode(false);
+    refresh();
+    return true;
+}
+
 void TerminalView::reportPasteAccepted(const QString &text, Kwi::Session *origin)
 {
     if (origin && origin == m_session && !origin->isReadOnly()) {
@@ -1828,7 +1908,7 @@ void TerminalView::encodeKey(QKeyEvent *event)
         {.capsLock = modifierKeyInfo()->isKeyLocked(Qt::Key_CapsLock), .numLock = modifierKeyInfo()->isKeyLocked(Qt::Key_NumLock)});
 
     if (!output.isEmpty()) {
-        m_session->send(output);
+        m_session->sendInteractiveInput(output);
 
         if (event->type() != QEvent::KeyRelease) {
             m_session->terminal()->scrollBottom();
@@ -2093,7 +2173,7 @@ void TerminalView::inputMethodEvent(QInputMethodEvent *event)
     }
 
     if (!event->commitString().isEmpty()) {
-        m_session->send(event->commitString().toUtf8());
+        m_session->sendInteractiveInput(event->commitString().toUtf8());
     }
 
     if (!event->commitString().isEmpty() || !event->preeditString().isEmpty()) {
@@ -2268,7 +2348,8 @@ bool TerminalView::shouldReportMouse(Qt::KeyboardModifiers modifiers) const
 
     const auto *terminal = m_session->terminal();
 
-    return terminal->mouseTracking() && (!modifiers.testFlag(Qt::ShiftModifier) || terminal->mouseShiftCapture().value_or(false));
+    return m_session->mouseClickReportingEnabled()
+        && (!modifiers.testFlag(Qt::ShiftModifier) || terminal->mouseShiftCapture().value_or(false));
 }
 
 bool TerminalView::reportMouse(QMouseEvent *event, bool release, bool motion)
@@ -2570,7 +2651,10 @@ void TerminalView::wheelEvent(QWheelEvent *event)
         return;
     }
 
-    if (event->modifiers().testFlag(Qt::ControlModifier) && (m_shortcutMode == ApplicationFirst || !shouldReportMouse(event->modifiers()))) {
+    const bool reportWheel = !m_session->isReadOnly() && m_session->mouseWheelReportingEnabled()
+        && (!event->modifiers().testFlag(Qt::ShiftModifier) || m_session->terminal()->mouseShiftCapture().value_or(false));
+
+    if (event->modifiers().testFlag(Qt::ControlModifier) && (m_shortcutMode == ApplicationFirst || !reportWheel)) {
         m_wheelAngleRemainder = {};
         m_wheelPixelRemainder = {};
         const int steps{accumulateWheelSteps(event->angleDelta().y(), 120, m_zoomWheelRemainder)};
@@ -2584,7 +2668,7 @@ void TerminalView::wheelEvent(QWheelEvent *event)
         return;
     }
 
-    if (shouldReportMouse(event->modifiers())) {
+    if (reportWheel) {
         using WheelDirection = GhosttyQt::MouseEvent::WheelDirection;
         const QPoint steps{wheelSteps(event->pixelDelta(), event->angleDelta(), true)};
 
@@ -2597,7 +2681,7 @@ void TerminalView::wheelEvent(QWheelEvent *event)
         report(qAbs(steps.y()), steps.y() > 0 ? WheelDirection::Up : WheelDirection::Down);
         report(qAbs(steps.x()), steps.x() > 0 ? WheelDirection::Left : WheelDirection::Right);
     } else if (!m_session->isReadOnly() && m_session->terminal()->isModeEnabled(GhosttyQt::Mode::AlternateScreen)
-               && m_session->terminal()->isModeEnabled(GhosttyQt::Mode::AlternateScroll)) {
+               && m_session->alternateScrollEnabled()) {
         const int steps{wheelSteps(event->pixelDelta(), event->angleDelta(), false).y()};
 
         for (int i{0}; i < qAbs(steps); ++i) {
