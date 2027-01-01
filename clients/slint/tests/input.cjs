@@ -229,6 +229,23 @@ try {
     assert.deepEqual(events.splice(0), [[keys.page, "page-up", true, false, false]]);
     window.workspace_tabs_supported = false;
     window.workspace_can_move_right = false;
+    window.local_multiplexer_supported = true;
+    window.multiplexer_attach_command = (provider, name) => name
+        ? `${provider === "tmux" ? "tmux attach-session -t" : provider} ${name}` : "";
+    window.attach_local_multiplexer = (...args) => events.push(["attach-multiplexer", ...args]);
+    window.review_local_multiplexer();
+    assert.equal(window.input_ready, false);
+    key("\u001b");
+    assert.equal(window.input_ready, true);
+    window.local_multiplexer_supported = false;
+    window.review_local_multiplexer();
+    assert.equal(window.input_ready, true);
+    window.ssh_multiplexer_enabled = true;
+    window.ssh_multiplexer_provider_value = "tmux";
+    window.ssh_multiplexer_session_name = "release-42";
+    assert.equal(window.ssh_multiplexer_command, "tmux attach-session -t release-42");
+    window.ssh_multiplexer_enabled = false;
+    window.ssh_private_session = false;
     click(927, 24);
     wheel(90);
     assert.equal(window.history_offset, 0);

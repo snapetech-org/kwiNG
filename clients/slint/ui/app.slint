@@ -151,6 +151,23 @@ export struct WorkspacePane {
     images: [TerminalImage],
 }
 
+export struct RunbookStepRow {
+    index: int,
+    label: string,
+    kind-index: int,
+}
+
+export struct RunbookExecutionStepRow {
+    index: int,
+    label: string,
+    kind-index: int,
+    state: string,
+    exit-code: int,
+    blocked-by: string,
+    has-rollback: bool,
+    rollback-state: string,
+}
+
 export struct WorkspaceDivider {
     id: int,
     vertical: bool,
@@ -168,6 +185,54 @@ export struct WorkspaceAction {
     shortcut: string,
     enabled: bool,
     unavailable-reason: string,
+    pinned: bool,
+    recent: bool,
+}
+
+export struct QuickSelectTarget {
+    text: string,
+    kind: string,
+    hint: string,
+    url: string,
+    pattern-index: int,
+    start-row: int,
+    start-column: int,
+    end-row: int,
+    end-column: int,
+    session-id: int,
+    revision: string,
+}
+
+export struct CommandSnippet {
+    name: string,
+    text: string,
+    group: string,
+    tags: string,
+}
+
+export struct DraftParameter {
+    name: string,
+    kind: string,
+    choices: string,
+    value: string,
+}
+
+export struct RemoteFileEntry {
+    name: string,
+    path: string,
+    is_directory: bool,
+    size_bytes: int,
+    detail: string,
+}
+
+export struct RemoteTransferQueueItem {
+    id: string,
+    direction: string,
+    remote_path: string,
+    local_path: string,
+    state: string,
+    error: string,
+    overwrite: bool,
 }
 
 component WorkspaceTerminalPane inherits Rectangle {
@@ -439,6 +504,157 @@ export component MainWindow inherits Window {
     in-out property <bool> workspace-actions-empty: true;
     callback refresh-action-items(string);
     callback run-workspace-action(string);
+    callback toggle-workspace-action-pin(string);
+    in-out property <bool> command-draft-visible: false;
+    in-out property <string> command-draft-name: "";
+    in-out property <string> command-draft-group: "";
+    in-out property <string> command-draft-tags: "";
+    in-out property <string> command-draft-text: "";
+    in-out property <string> command-draft-query: "";
+    in-out property <length> command-draft-scroll-y: 0px;
+    in-out property <string> command-draft-status: "";
+    in-out property <string> command-draft-delete-pending: "";
+    in-out property <[CommandSnippet]> command-snippets: [];
+    in-out property <[DraftParameter]> command-draft-parameters: [];
+    in-out property <bool> command-draft-raw-accepted: false;
+    in-out property <string> command-draft-preview: "";
+    in-out property <bool> command-draft-preview-valid: false;
+    in-out property <bool> command-draft-has-secret: false;
+    in-out property <bool> command-draft-secrets-revealed: false;
+    in-out property <int> command-draft-secret-context-id: -1;
+    in-out property <bool> command-draft-vault-supported: false;
+    in-out property <string> command-draft-transfer-json: "";
+    in-out property <bool> command-draft-replace-matching: false;
+    in-out property <bool> command-draft-import-ready: false;
+    in-out property <bool> command-draft-transfer-visible: false;
+    callback refresh-command-snippets(string);
+    callback edit-command-draft(string, string, string, string);
+    callback accept-command-draft-raw(bool);
+    callback reveal-command-draft-secrets(bool);
+    callback save-command-draft-secret(string, string);
+    callback load-command-draft-secret(string, string);
+    callback forget-command-draft-secret(string, string);
+    callback export-command-snippets() -> string;
+    callback review-command-snippet-import(string, bool);
+    callback apply-command-snippet-import(string, bool);
+    callback set-command-draft-status(string);
+    callback load-command-snippet(string);
+    callback save-command-snippet(string, string, string, string);
+    callback remove-command-snippet(string);
+    callback review-command-draft();
+    callback update-command-parameter(int, string);
+    callback paste-command-draft();
+    callback close-command-draft();
+    in-out property <bool> runbook-visible: false;
+    in-out property <int> runbook-count: 0;
+    in-out property <[string]> runbook-names: [];
+    in-out property <string> runbook-transfer-json: "";
+    in-out property <string> runbook-author-name: "New runbook";
+    in-out property <string> runbook-author-step-label: "First step";
+    in-out property <int> runbook-author-step-kind: 3;
+    in-out property <string> runbook-author-step-text: "pwd";
+    in-out property <string> runbook-author-step-advanced: "";
+    in-out property <[RunbookStepRow]> runbook-step-rows: [];
+    in-out property <int> runbook-selected-step: -1;
+    private property <[string]> runbook-kind-labels: [@tr("Draft"), @tr("Copy"), @tr("Note"), @tr("Command"), @tr("Wait")];
+    in-out property <string> runbook-remove-name: "";
+    in-out property <string> runbook-remove-token: "";
+    in-out property <string> runbook-status: "";
+    in-out property <string> runbook-review-token: "";
+    in-out property <bool> runbook-replace-matching: false;
+    in-out property <bool> runbook-import-ready: false;
+    in-out property <bool> runbook-execution-supported: false;
+    in-out property <bool> runbook-terminal-mode: false;
+    in-out property <bool> runbook-execution-open: false;
+    in-out property <bool> runbook-execution-busy: false;
+    in-out property <bool> runbook-execution-sequence-active: false;
+    in-out property <string> runbook-execution-directory: "";
+    in-out property <string> runbook-execution-input-json: "{}";
+    in-out property <string> runbook-execution-status: "";
+    in-out property <string> runbook-execution-command: "";
+    in-out property <string> runbook-execution-output: "";
+    in-out property <int> runbook-execution-selected-kind: -1;
+    in-out property <bool> runbook-execution-has-rollback: false;
+    in-out property <bool> runbook-execution-rollback-reviewed: false;
+    in-out property <[RunbookExecutionStepRow]> runbook-execution-step-rows: [];
+    in-out property <int> runbook-execution-selected-step: -1;
+    in-out property <string> runbook-execution-review-token: "";
+    in-out property <bool> runbook-execution-checkpoint-exists: false;
+    in-out property <bool> runbook-execution-checkpoint-valid: true;
+    in-out property <string> runbook-execution-checkpoint-summary: "";
+    in-out property <bool> runbook-execution-discard-ready: false;
+    callback refresh-runbook-count() -> int;
+    callback export-runbooks() -> string;
+    callback load-runbook(string) -> string;
+    callback append-runbook-step(string, string, string, int, string, string) -> string;
+    callback refresh-runbook-steps(string, string);
+    callback select-runbook-step(string, string, int);
+    callback replace-runbook-step(string, string, int, string, int, string, string) -> string;
+    callback enable-runbook-dependency-graph(string, string) -> string;
+    callback remove-runbook-step(string, string, int) -> string;
+    callback move-runbook-step(string, string, int, int) -> string;
+    callback review-runbook-removal(string) -> string;
+    callback remove-runbook(string, string);
+    callback review-runbook-import(string, bool);
+    callback apply-runbook-import(string, bool, string);
+    callback review-runbook-execution(string, string, string) -> string;
+    callback choose-runbook-execution-directory();
+    callback open-runbook-execution(string, string, string, string) -> bool;
+    callback refresh-runbook-execution(string);
+    callback select-runbook-execution-step(int);
+    callback run-runbook-step(int);
+    callback run-runbook-sequence();
+    callback stop-runbook-sequence();
+    callback run-parallel-runbook-commands();
+    callback review-runbook-rollback(int) -> string;
+    callback run-runbook-rollback(int, string);
+    callback resolve-runbook-rollback(int, string);
+    callback resolve-runbook-step(int, string);
+    callback cancel-runbook-step();
+    callback release-runbook-execution();
+    callback discard-runbook-checkpoint(string, string);
+    callback close-runbooks();
+    public function commit-runbook-draft(updated: string, message: string) {
+        if !updated.is-empty {
+            root.runbook-transfer-json = updated;
+            root.runbook-selected-step = -1;
+            root.runbook-author-step-label = "";
+            root.runbook-author-step-kind = 3;
+            root.runbook-author-step-text = "";
+            root.runbook-author-step-advanced = "";
+            root.refresh-runbook-steps(updated, root.runbook-author-name);
+            root.runbook-import-ready = false;
+            root.runbook-review-token = "";
+            root.runbook-remove-name = "";
+            root.runbook-remove-token = "";
+            root.runbook-replace-matching = false;
+            root.runbook-status = message;
+        }
+    }
+    public function open-runbooks() {
+        if (!root.modal-active) {
+            root.runbook-transfer-json = "";
+            root.runbook-author-step-advanced = "";
+            root.runbook-status = "";
+            root.runbook-import-ready = false;
+            root.runbook-review-token = "";
+            root.runbook-remove-name = "";
+            root.runbook-remove-token = "";
+            root.runbook-execution-input-json = "{}";
+            root.runbook-execution-review-token = "";
+            root.runbook-execution-rollback-reviewed = false;
+            root.runbook-execution-discard-ready = false;
+            root.runbook-count = root.refresh-runbook-count();
+            root.refresh-runbook-execution(root.runbook-author-name);
+            root.runbook-visible = true;
+        }
+    }
+    public function open-command-draft() {
+        if (!root.modal-active) {
+            root.command-draft-visible = true;
+            root.refresh-command-snippets(root.command-draft-query);
+        }
+    }
     in-out property <bool> settings-visible: false;
     in-out property <string> settings-search-query: "";
     in-out property <length> settings-scroll-y: 0px;
@@ -485,11 +701,12 @@ export component MainWindow inherits Window {
     private property <bool> light-theme: root.theme-name == "Light";
     private property <bool> high-contrast-theme: root.theme-name == "High contrast";
     private property <bool> settings-appearance-matches: root.settings-query-matches(root.settings-search-query, @tr("Appearance") + " " + @tr("Application and terminal color theme") + " " + @tr("Application language") + " " + @tr("High contrast") + " appearance theme color dark light language locale contrast");
+    private property <bool> settings-quick-select-matches: root.settings-query-matches(root.settings-search-query, @tr("Quick Select custom patterns") + " regular expression regex visible target word pattern output");
     private property <bool> settings-recovery-matches: root.settings-query-matches(root.settings-search-query, @tr("Workspace recovery") + " " + @tr("Offer workspace recovery on next launch") + " workspace startup restore recovery privacy automatic snapshot");
     private property <bool> settings-profile-matches: root.settings-query-matches(root.settings-search-query, @tr("Appearance and keyboard settings profile JSON") + " " + @tr("Export") + " " + @tr("Copy JSON") + " " + @tr("Review import") + " " + @tr("Apply reviewed settings") + " settings appearance theme language profile preferences keyboard shortcut font size json transfer export copy review import apply named profile saved local replace");
     private property <bool> settings-layout-matches: root.settings-query-matches(root.settings-search-query, @tr("Saved pane layouts") + " " + @tr("Saved pane layout name") + " " + @tr("Transfer saved layouts") + " " + @tr("Name this layout") + " pane layout split workspace geometry tabs saved name select save open fresh remove export copy review import replace apply");
     private property <bool> settings-window-set-matches: root.settings-query-matches(root.settings-search-query, @tr("Saved window sets") + " " + @tr("Saved window set name") + " " + @tr("Transfer saved window sets") + " " + @tr("Name this window set") + " window set multi-window workspace layout name save open new remove export copy review import replace apply");
-    private property <bool> settings-search-has-results: root.settings-appearance-matches || (root.workspace-recovery-supported && root.settings-recovery-matches) || root.settings-profile-matches || root.settings-layout-matches || (root.workspace-windows-supported && root.settings-window-set-matches);
+    private property <bool> settings-search-has-results: root.settings-appearance-matches || root.settings-quick-select-matches || (root.workspace-recovery-supported && root.settings-recovery-matches) || root.settings-profile-matches || root.settings-layout-matches || (root.workspace-windows-supported && root.settings-window-set-matches);
     private property <color> app-background: root.high-contrast-theme ? #000000 : root.light-theme ? #f3f6f9 : #11151b;
     private property <color> terminal-background: root.high-contrast-theme ? #000000 : root.light-theme ? #f8fafc : #0d1117;
     private property <color> panel-background: root.high-contrast-theme ? #000000 : root.light-theme ? #ffffff : #171c24;
@@ -526,6 +743,22 @@ export component MainWindow inherits Window {
     private property <int> elevation-origin: 0;
     pure callback elevation-preview(string, string, string) -> string;
     callback open-elevation(string, string, string, int, string, bool);
+    pure callback multiplexer-attach-command(string, string) -> string;
+    in property <bool> local-multiplexer-supported: false;
+    private property <bool> local-multiplexer-visible: false;
+    callback attach-local-multiplexer(string, string, string);
+    public function review-local-multiplexer() {
+        if (!root.local-multiplexer-supported || root.connecting || root.local-multiplexer-visible) { return; }
+        multiplexer-provider.current-index = 0;
+        multiplexer-session.text = "";
+        root.local-multiplexer-visible = true;
+        multiplexer-session.focus();
+    }
+    public function dismiss-local-multiplexer() {
+        root.local-multiplexer-visible = false;
+        multiplexer-session.text = "";
+        terminal-area.focus();
+    }
     public function review-elevation(mode: int) {
         if (!root.elevation-supported || root.connecting) { return; }
         root.elevation-origin = root.active-workspace-tab-id;
@@ -557,7 +790,64 @@ export component MainWindow inherits Window {
     in-out property <bool> workspace-can-move-right: false;
     in-out property <bool> workspace-can-restore: false;
     in-out property <bool> workspace-can-split: false;
+    in-out property <bool> workspace-pane-maximized: false;
     in-out property <bool> workspace-windows-supported: false;
+    in-out property <bool> remote-files-supported: false;
+    in-out property <bool> remote-file-transfers-supported: false;
+    in-out property <bool> terminal-image-transmit-supported: false;
+    in-out property <bool> remote-files-visible: false;
+    in-out property <bool> remote-files-text-preview-visible: false;
+    in-out property <string> remote-files-text-preview-path: "";
+    in-out property <string> remote-files-text-preview-content: "";
+    in-out property <string> remote-files-text-preview-original: "";
+    in-out property <bool> remote-files-text-discard-review-visible: false;
+    in-out property <string> remote-files-path: ".";
+    in-out property <string> remote-files-status: "";
+    in-out property <[RemoteFileEntry]> remote-files-entries: [];
+    in-out property <string> remote-files-new-directory-name: "";
+    in-out property <bool> remote-files-operation-pending: false;
+    in-out property <bool> remote-files-rename-review-visible: false;
+    in-out property <string> remote-files-rename-path: "";
+    in-out property <string> remote-files-rename-name: "";
+    in-out property <bool> remote-files-rename-is-directory: false;
+    in-out property <bool> remote-files-delete-review-visible: false;
+    in-out property <string> remote-files-delete-path: "";
+    in-out property <bool> remote-files-delete-is-directory: false;
+    in-out property <bool> remote-files-transfer-review-visible: false;
+    in-out property <bool> remote-files-transfer-queue-supported: false;
+    in-out property <bool> remote-files-transfer-queue-startable: false;
+    in property <bool> remote-files-mobile-staging: false;
+    in-out property <bool> remote-files-transfer-queue-recovery-available: false;
+    in-out property <bool> remote-files-transfer-queue-visible: false;
+    in-out property <bool> remote-files-transfer-queue-discard-review-visible: false;
+    in-out property <string> remote-files-transfer-queue-status: "";
+    in-out property <[RemoteTransferQueueItem]> remote-files-transfer-queue: [];
+    in-out property <string> remote-files-transfer-kind: "";
+    in-out property <string> remote-files-transfer-remote-path: "";
+    in-out property <string> remote-files-transfer-local-path: "";
+    in-out property <bool> remote-files-transfer-overwrite: false;
+    callback request-remote-files-directory(string);
+    callback request-remote-files-parent();
+    callback request-remote-files-create-directory(string);
+    callback request-remote-files-rename(string, string, bool);
+    callback request-remote-files-delete(string, bool);
+    callback request-remote-file-upload();
+    callback request-remote-file-download(string, string);
+    callback choose-terminal-image();
+    callback preview-remote-file(string);
+    callback save-remote-text-preview(string, string);
+    callback close-remote-file-preview();
+    callback confirm-remote-file-transfer();
+    callback cancel-remote-file-transfer();
+    callback open-remote-file-transfer-queue();
+    callback start-remote-file-transfer-queue();
+    callback retry-remote-file-transfer(string);
+    callback export-remote-file-transfer(string);
+    callback remove-remote-file-transfer(string);
+    callback discard-remote-file-transfer-queue();
+    callback close-remote-file-transfer-queue();
+    callback open-remote-files();
+    callback close-remote-files();
     private property <string> handled-workspace-tab-shortcut: "";
     pure function workspace-tab-index(value: string) -> int {
         if (value == "1") { return 0; }
@@ -581,6 +871,8 @@ export component MainWindow inherits Window {
     callback split-workspace-pane(int);
     callback focus-workspace-pane(int);
     callback resize-workspace-pane(int, float);
+    callback equalize-workspace-panes();
+    callback toggle-workspace-pane-maximize();
     callback drag-workspace-divider(int, float);
     callback save-workspace-layout(string);
     callback restore-workspace-layout(string);
@@ -607,10 +899,31 @@ export component MainWindow inherits Window {
     callback cancel-terminal-paste();
     in-out property <bool> ssh-supported: false;
     in-out property <bool> gateway-supported: false;
+    in-out property <bool> telnet-supported: false;
+    in-out property <bool> mosh-supported: false;
+    in-out property <bool> ssh-reconnect-available: false;
     in property <bool> macos: false;
     in-out property <bool> mobile-input-supported: false;
     in-out property <bool> terminal-text-input-visible: false;
     in-out property <bool> connection-panel-visible: false;
+    in-out property <bool> telnet-panel-visible: false;
+    in-out property <string> telnet-host: "";
+    in-out property <string> telnet-port: "23";
+    in-out property <bool> telnet-plaintext-accepted: false;
+    in-out property <string> telnet-panel-status: "";
+    in-out property <bool> mosh-panel-visible: false;
+    in-out property <string> mosh-host: "";
+    in-out property <string> mosh-username: "";
+    in-out property <string> mosh-ssh-port: "22";
+    in-out property <string> mosh-server-path: "";
+    in-out property <string> mosh-udp-port-range: "";
+    in-out property <string> mosh-panel-status: "";
+    in-out property <bool> sftp-console-supported: false;
+    in-out property <bool> sftp-console-panel-visible: false;
+    in-out property <string> sftp-console-host: "";
+    in-out property <string> sftp-console-username: "";
+    in-out property <string> sftp-console-port: "22";
+    in-out property <string> sftp-console-panel-status: "";
     changed settings-visible => {
         if (self.settings-visible) {
             root.locale-index = root.load-locale();
@@ -633,6 +946,14 @@ export component MainWindow inherits Window {
     in-out property <string> ssh-password: "";
     in-out property <bool> remember-ssh-password: false;
     in-out property <bool> ssh-private-session: false;
+    in-out property <bool> ssh-multiplexer-enabled: false;
+    in-out property <string> ssh-multiplexer-provider-value: "tmux";
+    in-out property <string> ssh-multiplexer-session-name: "";
+    out property <string> ssh-multiplexer-command: root.ssh-multiplexer-enabled
+        ? root.multiplexer-attach-command(root.ssh-multiplexer-provider-value, root.ssh-multiplexer-session-name) : "";
+    changed ssh-multiplexer-enabled => {
+        if (root.ssh-multiplexer-enabled) { root.ssh-private-session = true; }
+    }
     changed ssh-private-session => {
         if (root.ssh-private-session) { root.remember-ssh-password = false; }
     }
@@ -698,6 +1019,9 @@ export component MainWindow inherits Window {
     private property <length> terminal-font: root.font-pt * 96px / 72;
     private property <bool> save-failed: false;
     in-out property <bool> app-shortcuts: false;
+    in-out property <string> quick-select-patterns: "";
+    in-out property <string> quick-select-patterns-draft: "";
+    in-out property <string> quick-select-patterns-status: "";
     private property <bool> shortcut-save-failed: false;
     out property <length> viewport-width: root.workspace-panes.length > 1 ? terminal-area.width : terminal-view.visible-width;
     out property <length> viewport-height: root.workspace-panes.length > 1 ? terminal-area.height : terminal-view.visible-height;
@@ -705,6 +1029,7 @@ export component MainWindow inherits Window {
     out property <length> cell-height: max(glyph-probe.preferred-height, root.terminal-font * 18 / 14);
     callback save-font(float) -> bool;
     callback save-app-shortcuts(bool) -> bool;
+    callback save-quick-select-patterns(string) -> bool;
     callback lookup-host-key(string, string) -> string;
     callback search-terminal(string, bool);
     in-out property <bool> review-visible: false;
@@ -720,6 +1045,78 @@ export component MainWindow inherits Window {
     in-out property <int> end-row;
     in-out property <int> end-column;
     callback review-search(string, bool);
+    callback open-quick-select(bool);
+    pure callback quick-select-hint-index(string) -> int;
+    callback quick-select-target-current(int, string) -> bool;
+    callback quick-select-batch(int, string, [int], string, bool) -> string;
+    pure callback quick-select-target-selected(int) -> bool;
+    callback toggle-quick-select-target(int);
+    callback review-quick-select-file(int, string, string) -> bool;
+    callback open-quick-select-file(int, string, string, string, string) -> bool;
+    in-out property <bool> quick-select-visible: false;
+    in-out property <string> quick-select-query: "";
+    in-out property <[QuickSelectTarget]> quick-select-targets: [];
+    in-out property <[int]> quick-select-selected-target-indices: [];
+    in-out property <int> quick-select-current-index: 0;
+    in-out property <string> quick-select-session-revision: "";
+    in-out property <int> quick-select-session-id: -1;
+    in-out property <bool> quick-select-include-words: false;
+    in-out property <string> quick-select-joiner: "newline";
+    in-out property <string> quick-select-copy-text: "";
+    in-out property <bool> quick-select-file-editor-supported: false;
+    in-out property <bool> quick-select-file-review-visible: false;
+    in-out property <string> quick-select-file-review-path: "";
+    in-out property <int> quick-select-file-review-line: 0;
+    in-out property <int> quick-select-file-review-column: 0;
+    in-out property <[string]> quick-select-file-review-editor-labels: [];
+    in-out property <[string]> quick-select-file-review-editor-ids: [];
+    in-out property <int> quick-select-file-review-editor-index: 0;
+    public function request-quick-select(include-words: bool) {
+        if (!root.modal-active && !root.connecting && root.session-active) {
+            root.open-quick-select(include-words);
+        }
+    }
+    public function close-quick-select() {
+        root.quick-select-visible = false;
+        root.quick-select-query = "";
+        root.quick-select-targets = [];
+        root.quick-select-selected-target-indices = [];
+        root.quick-select-current-index = 0;
+        root.quick-select-session-revision = "";
+        root.quick-select-session-id = -1;
+        root.quick-select-joiner = "newline";
+        root.quick-select-copy-text = "";
+        terminal-area.focus();
+    }
+    public function close-quick-select-file-review() {
+        root.quick-select-file-review-visible = false;
+        root.quick-select-file-review-path = "";
+        root.quick-select-file-review-line = 0;
+        root.quick-select-file-review-column = 0;
+        root.quick-select-file-review-editor-labels = [];
+        root.quick-select-file-review-editor-ids = [];
+        root.quick-select-file-review-editor-index = 0;
+        quick-select-query.focus();
+    }
+    public function copy-quick-select-current() {
+        if (root.quick-select-current-index < 0
+            || root.quick-select-current-index >= root.quick-select-targets.length) { return; }
+        let batch = root.quick-select-batch(
+            root.quick-select-session-id,
+            root.quick-select-session-revision,
+            [root.quick-select-current-index], "newline",
+            root.quick-select-include-words);
+        if (batch.is-empty) {
+            root.status = @tr("Terminal output changed. Open Quick Select again.");
+            return;
+        }
+        root.quick-select-copy-text = batch;
+        quick-select-copy-buffer.select-all();
+        quick-select-copy-buffer.copy();
+        root.quick-select-visible = false;
+        root.status = @tr("Selected text copied to the clipboard.");
+        terminal-area.focus();
+    }
     public function open-review(y: int, x: int, y2: int, x2: int) {
         if (root.modal-active || root.connecting) { return; }
         root.start-row = y;
@@ -1053,12 +1450,17 @@ export component MainWindow inherits Window {
         );
     }
 
-    callback connect-ssh(string, string, string, string, string, string, string, bool, bool, bool, string, bool, bool);
+    callback connect-ssh(string, string, string, string, string, string, string, bool, bool, bool, string, bool, bool, string);
+    callback request-ssh-reconnect();
     callback submit-ssh-authentication(string);
     callback cancel-ssh-authentication();
     callback disconnect-session();
     out property <bool> disconnect-review: false;
-    private property <bool> modal-active: root.elevation-visible || root.settings-visible || root.action-palette-visible || root.connection-panel-visible || root.disconnect-review || root.close-tab-review-visible || root.window-close-review-visible || root.terminal-paste-review-visible || root.workspace-recovery-visible || root.review-visible || root.link-review-visible || root.authentication-prompt-visible;
+    private property <bool> modal-active: root.elevation-visible || root.local-multiplexer-visible || root.settings-visible || root.action-palette-visible || root.command-draft-visible || root.runbook-visible || root.quick-select-visible || root.quick-select-file-review-visible || root.connection-panel-visible || root.telnet-panel-visible || root.mosh-panel-visible || root.sftp-console-panel-visible || root.remote-files-visible || root.remote-files-rename-review-visible || root.remote-files-delete-review-visible || root.remote-files-transfer-review-visible || root.remote-files-transfer-queue-visible || root.remote-files-transfer-queue-discard-review-visible || root.disconnect-review || root.close-tab-review-visible || root.window-close-review-visible || root.terminal-paste-review-visible || root.workspace-recovery-visible || root.review-visible || root.link-review-visible || root.authentication-prompt-visible;
+
+    changed command-draft-text => {
+        if (root.command-draft-visible) { root.review-command-draft(); }
+    }
 
     public function open-action-palette() {
         if (!root.modal-active) { root.action-palette-visible = true; }
@@ -1095,6 +1497,7 @@ export component MainWindow inherits Window {
     changed workspace-can-move-right => { root.refresh-action-results(); }
     changed workspace-can-restore => { root.refresh-action-results(); }
     changed workspace-can-split => { root.refresh-action-results(); }
+    changed workspace-pane-maximized => { root.refresh-action-results(); }
     changed workspace-panes => { root.refresh-action-results(); }
 
     public function keep-session() {
@@ -1110,10 +1513,15 @@ export component MainWindow inherits Window {
         root.refresh-action-results();
         if (!self.session-active && root.disconnect-review) { root.keep-session(); }
     }
+    changed ssh-reconnect-available => { root.refresh-action-results(); }
+    changed remote-files-supported => { root.refresh-action-results(); }
 
     public function open-panel() {
         root.port-error = false;
         root.ssh-private-session = false;
+        root.ssh-multiplexer-enabled = false;
+        root.ssh-multiplexer-provider-value = "tmux";
+        root.ssh-multiplexer-session-name = "";
         root.use-ssh-agent = false;
         root.use-ssh-keyboard-interactive = false;
         root.use-ssh-private-key = false;
@@ -1125,9 +1533,119 @@ export component MainWindow inherits Window {
         host-input.focus();
     }
 
+    callback connect-telnet(string, string, bool) -> bool;
+    callback connect-mosh(string, string, string, string, string) -> bool;
+    callback connect-sftp-console(string, string, string) -> bool;
+
+    public function open-telnet-panel() {
+        if (!root.telnet-supported || root.connecting || root.modal-active) { return; }
+        root.telnet-host = "";
+        root.telnet-port = "23";
+        root.telnet-plaintext-accepted = false;
+        root.telnet-panel-status = "";
+        root.telnet-panel-visible = true;
+        telnet-host-input.focus();
+    }
+
+    public function cancel-telnet-panel() {
+        root.telnet-panel-visible = false;
+        root.telnet-host = "";
+        root.telnet-port = "23";
+        root.telnet-plaintext-accepted = false;
+        root.telnet-panel-status = "";
+        terminal-area.focus();
+    }
+
+    changed telnet-panel-visible => {
+        if (self.telnet-panel-visible) { telnet-host-input.focus(); }
+        else { terminal-area.focus(); }
+    }
+    changed telnet-host => { root.telnet-panel-status = ""; }
+    changed telnet-port => { root.telnet-panel-status = ""; }
+
+    public function open-mosh-panel() {
+        if (!root.mosh-supported || root.connecting || root.modal-active) { return; }
+        root.mosh-host = "";
+        root.mosh-username = "";
+        root.mosh-ssh-port = "22";
+        root.mosh-server-path = "";
+        root.mosh-udp-port-range = "";
+        root.mosh-panel-status = "";
+        root.mosh-panel-visible = true;
+        mosh-host-input.focus();
+    }
+
+    public function cancel-mosh-panel() {
+        root.mosh-panel-visible = false;
+        root.mosh-host = "";
+        root.mosh-username = "";
+        root.mosh-ssh-port = "22";
+        root.mosh-server-path = "";
+        root.mosh-udp-port-range = "";
+        root.mosh-panel-status = "";
+        terminal-area.focus();
+    }
+
+    changed mosh-panel-visible => {
+        if (self.mosh-panel-visible) { mosh-host-input.focus(); }
+        else { terminal-area.focus(); }
+    }
+    changed mosh-host => { root.mosh-panel-status = ""; }
+    changed mosh-username => { root.mosh-panel-status = ""; }
+    changed mosh-ssh-port => { root.mosh-panel-status = ""; }
+    changed mosh-server-path => { root.mosh-panel-status = ""; }
+    changed mosh-udp-port-range => { root.mosh-panel-status = ""; }
+
+    public function open-sftp-console-panel() {
+        if (!root.sftp-console-supported || root.connecting || root.modal-active) { return; }
+        root.sftp-console-host = "";
+        root.sftp-console-username = "";
+        root.sftp-console-port = "22";
+        root.sftp-console-panel-status = "";
+        root.sftp-console-panel-visible = true;
+        sftp-console-host-input.focus();
+    }
+
+    public function cancel-sftp-console-panel() {
+        root.sftp-console-panel-visible = false;
+        root.sftp-console-host = "";
+        root.sftp-console-username = "";
+        root.sftp-console-port = "22";
+        root.sftp-console-panel-status = "";
+        terminal-area.focus();
+    }
+
+    changed sftp-console-panel-visible => {
+        if (self.sftp-console-panel-visible) { sftp-console-host-input.focus(); }
+        else { terminal-area.focus(); }
+    }
+    changed sftp-console-host => { root.sftp-console-panel-status = ""; }
+    changed sftp-console-username => { root.sftp-console-panel-status = ""; }
+    changed sftp-console-port => { root.sftp-console-panel-status = ""; }
+
+    public function open-reconnect-panel(private-session: bool) {
+        root.port-error = false;
+        root.ssh-private-session = private-session;
+        root.ssh-multiplexer-enabled = false;
+        root.ssh-multiplexer-session-name = "";
+        root.ssh-password = "";
+        root.gateway-token = "";
+        root.ssh-private-key-passphrase = "";
+        root.use-ssh-agent = false;
+        root.use-ssh-keyboard-interactive = false;
+        root.use-ssh-private-key = false;
+        root.remember-ssh-password = false;
+        root.clear-ssh-private-key();
+        replace-session.checked = false;
+        root.connection-panel-visible = true;
+        host-input.focus();
+    }
+
     public function cancel-panel() {
         root.port-error = false;
         root.ssh-private-session = false;
+        root.ssh-multiplexer-enabled = false;
+        root.ssh-multiplexer-session-name = "";
         root.ssh-password = "";
         root.ssh-private-key-passphrase = "";
         root.gateway-token = "";
@@ -1176,6 +1694,20 @@ export component MainWindow inherits Window {
                         enabled: !root.modal-active;
                         clicked => { root.settings-visible = true; }
                     }
+                    Button {
+                        text: @tr("Snippets");
+                        accessible-id: "command-snippets-open";
+                        accessible-label: @tr("Open saved command snippets and reviewed draft");
+                        enabled: !root.modal-active;
+                        clicked => { root.open-command-draft(); }
+                    }
+                    Button {
+                        text: @tr("Runbooks");
+                        accessible-id: "runbooks-open";
+                        accessible-label: @tr("Open portable runbook review");
+                        enabled: !root.modal-active;
+                        clicked => { root.open-runbooks(); }
+                    }
                     if root.session-active: Button {
                         enabled: !root.modal-active && !root.elevation-private;
                         text: root.active-session-private ? @tr("Private") : @tr("Mark private");
@@ -1203,11 +1735,35 @@ export component MainWindow inherits Window {
                         accessible-id: "session-local-shell";
                         clicked => { root.open-local(); terminal-area.focus(); }
                     }
+                    if root.ssh-reconnect-available: Button {
+                        enabled: !root.modal-active && !root.connecting;
+                        text: @tr("Reconnect SSH");
+                        accessible-id: "session-reconnect-ssh";
+                        clicked => { root.request-ssh-reconnect(); }
+                    }
                     if root.ssh-supported: Button {
                         enabled: !root.modal-active && !root.connecting && !(root.gateway-supported && root.session-active);
                         text: @tr("Connect SSH");
                         accessible-id: "session-connect-ssh";
                         clicked => { root.open-panel(); }
+                    }
+                    if root.telnet-supported: Button {
+                        enabled: !root.modal-active && !root.connecting;
+                        text: @tr("Connect Telnet");
+                        accessible-id: "session-connect-telnet";
+                        clicked => { root.open-telnet-panel(); }
+                    }
+                    if root.mosh-supported: Button {
+                        enabled: !root.modal-active && !root.connecting;
+                        text: @tr("Connect Mosh");
+                        accessible-id: "session-connect-mosh";
+                        clicked => { root.open-mosh-panel(); }
+                    }
+                    if root.sftp-console-supported: Button {
+                        enabled: !root.modal-active && !root.connecting;
+                        text: @tr("Interactive SFTP");
+                        accessible-id: "session-connect-sftp-console";
+                        clicked => { root.open-sftp-console-panel(); }
                     }
                     if root.ssh-supported: Button {
                         enabled: !root.modal-active && (root.connecting || root.session-active);
@@ -1281,6 +1837,27 @@ export component MainWindow inherits Window {
                         accessible-id: "session-connect-ssh-sidebar";
                         visible: root.ssh-supported;
                         clicked => { root.open-panel(); }
+                    }
+                    Button {
+                        enabled: !root.modal-active && !root.connecting;
+                        text: @tr("Open interactive SFTP console");
+                        accessible-id: "session-connect-sftp-console-sidebar";
+                        visible: root.sftp-console-supported;
+                        clicked => { root.open-sftp-console-panel(); }
+                    }
+                    Button {
+                        enabled: !root.modal-active && !root.connecting;
+                        text: @tr("Connect to Mosh host");
+                        accessible-id: "session-connect-mosh-sidebar";
+                        visible: root.mosh-supported;
+                        clicked => { root.open-mosh-panel(); }
+                    }
+                    Button {
+                        enabled: !root.modal-active && !root.connecting;
+                        text: @tr("Connect to Telnet host");
+                        accessible-id: "session-connect-telnet-sidebar";
+                        visible: root.telnet-supported;
+                        clicked => { root.open-telnet-panel(); }
                     }
                 }
             }
@@ -1382,6 +1959,37 @@ export component MainWindow inherits Window {
                                     clicked => { root.split-workspace-pane(1); terminal-area.focus(); }
                                 }
                                 Button {
+                                    visible: root.workspace-panes.length > 1;
+                                    width: 34px;
+                                    text: "×";
+                                    accessible-id: "workspace-pane-close";
+                                    accessible-label: @tr("Close focused pane");
+                                    enabled: !root.modal-active && !root.connecting;
+                                    clicked => {
+                                        root.request-close-workspace-tab(root.active-workspace-tab-id);
+                                        terminal-area.focus();
+                                    }
+                                }
+                                Button {
+                                    visible: root.workspace-panes.length > 1;
+                                    width: 34px;
+                                    text: "⇔";
+                                    accessible-id: "workspace-pane-equalize";
+                                    accessible-label: @tr("Equalize pane sizes");
+                                    enabled: !root.modal-active && !root.connecting;
+                                    clicked => { root.equalize-workspace-panes(); terminal-area.focus(); }
+                                }
+                                Button {
+                                    visible: root.workspace-panes.length > 1 || root.workspace-pane-maximized;
+                                    width: 34px;
+                                    text: "□";
+                                    accessible-id: "workspace-pane-maximize";
+                                    accessible-label: root.workspace-pane-maximized
+                                        ? @tr("Restore pane layout") : @tr("Maximize focused pane");
+                                    enabled: !root.modal-active && !root.connecting;
+                                    clicked => { root.toggle-workspace-pane-maximize(); terminal-area.focus(); }
+                                }
+                                Button {
                                     visible: root.workspace-windows-supported;
                                     width: 34px;
                                     text: "↗";
@@ -1456,6 +2064,14 @@ export component MainWindow inherits Window {
                                     accessible-id: "terminal-find-open";
                                     accessible-label: @tr("Find text in terminal scrollback");
                                     clicked => { root.open-search(); }
+                                }
+                                Button {
+                                    visible: root.remote-files-supported;
+                                    enabled: root.session-active && !root.connecting && !root.modal-active;
+                                    text: @tr("Files");
+                                    accessible-id: "remote-files-open";
+                                    accessible-label: @tr("Browse files on the active SSH host");
+                                    clicked => { root.open-remote-files(); }
                                 }
                                 Button {
                                     visible: !root.gateway-supported && !root.mobile-input-supported;
@@ -1578,6 +2194,14 @@ export component MainWindow inherits Window {
                                 root.route-key-release(event.text, root.terminal-control(event.modifiers), event.modifiers.alt, event.modifiers.shift, true);
                                 accept
                             }
+                        }
+                        Button {
+                            visible: root.terminal-image-transmit-supported;
+                            enabled: root.input-ready && !root.modal-active;
+                            text: @tr("Image");
+                            accessible-id: "terminal-image-send";
+                            accessible-label: @tr("Choose a PNG image to send to the active terminal");
+                            clicked => { root.choose-terminal-image(); }
                         }
                         Button {
                             visible: !root.mobile-input-supported && root.terminal-text-input-visible;
@@ -1983,6 +2607,13 @@ export component MainWindow inherits Window {
                     accessible-label: @tr("Select, search and copy terminal output");
                     clicked => { root.open-review(0, 0, 0, 0); }
                 }
+                Button {
+                    enabled: !root.modal-active && !root.connecting && root.session-active;
+                    text: @tr("Quick Select");
+                    accessible-id: "terminal-quick-select-open";
+                    accessible-label: @tr("Quick Select visible terminal text");
+                    clicked => { root.request-quick-select(false); }
+                }
                 if root.history-lines > 0 && !root.alternate-screen: Button {
                     width: 38px;
                     enabled: !root.modal-active && root.history-offset < root.history-lines;
@@ -2082,6 +2713,327 @@ export component MainWindow inherits Window {
                 Button { text: @tr("Select all"); accessible-id: "terminal-review-select-all"; clicked => { selection.focus(); selection.select-all(); } }
                 Button { text: @tr("Copy"); accessible-id: "terminal-review-copy"; accessible-label: @tr("Copy selected text"); clicked => { selection.copy(); selection.focus(); } }
                 Button { text: @tr("Done"); accessible-id: "terminal-review-done"; clicked => { root.dismiss-review(); } }
+            }
+        }
+    }
+
+    FocusScope {
+        visible: root.quick-select-visible;
+        enabled: root.quick-select-visible;
+        changed visible => { if (self.visible) { quick-select-query.focus(); } }
+        key-pressed(event) => {
+            if (event.text == Key.Escape) { root.close-quick-select(); accept }
+            else { reject }
+        }
+        Rectangle { background: root.modal-scrim; TouchArea {} }
+        Rectangle {
+            width: min(760px, root.width - 24px);
+            height: min(640px, root.height - 24px);
+            x: (root.width - self.width) / 2;
+            y: (root.height - self.height) / 2;
+            background: root.raised-background;
+            border-color: root.border-color;
+            border-width: 1px;
+            border-radius: 9px;
+            accessible-role: region;
+            accessible-label: @tr("Quick Select visible terminal text");
+            VerticalLayout {
+                padding: 14px;
+                spacing: 8px;
+                Text {
+                    text: root.quick-select-include-words
+                        ? @tr("Quick Select visible words and targets")
+                        : @tr("Quick Select visible targets");
+                    color: root.primary-text;
+                    font-weight: 700;
+                    accessible-role: text;
+                }
+                quick-select-query := LineEdit {
+                    text <=> root.quick-select-query;
+                    placeholder-text: @tr("Type a hint or filter visible text");
+                    accessible-id: "terminal-quick-select-filter";
+                    accessible-label: @tr("Filter visible Quick Select targets");
+                    horizontal-stretch: 1;
+                    accepted(text) => {
+                        let index = root.quick-select-hint-index(text);
+                        if (index >= 0) {
+                            root.quick-select-current-index = index;
+                            root.quick-select-copy-text = "";
+                            root.copy-quick-select-current();
+                        }
+                    }
+                }
+                ScrollView {
+                    vertical-stretch: 1;
+                    horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+                    VerticalLayout {
+                        spacing: 4px;
+                        for target[index] in root.quick-select-targets: Rectangle {
+                            visible: root.settings-query-matches(
+                                root.quick-select-query,
+                                target.hint + " " + target.text + " " + target.kind
+                            );
+                            height: self.visible ? 44px : 0px;
+                            background: index == root.quick-select-current-index ? #253849 : #171c24;
+                            border-color: root.border-color;
+                            border-width: 1px;
+                            border-radius: 5px;
+                            HorizontalLayout {
+                                padding-left: 6px;
+                                padding-right: 6px;
+                                spacing: 6px;
+                                CheckBox {
+                                    checked: root.quick-select-target-selected(index);
+                                    accessible-id: "terminal-quick-select-batch-" + index;
+                                    accessible-label: @tr("Include target in batch: {}", target.text);
+                                    toggled => { root.toggle-quick-select-target(index); }
+                                }
+                                Button {
+                                    horizontal-stretch: 1;
+                                    text: target.hint + "  " + target.text + "  ·  " + target.kind;
+                                    accessible-id: "terminal-quick-select-target-" + index;
+                                    accessible-label: @tr("Select Quick Select target {}: {}", target.hint, target.text);
+                                    clicked => {
+                                        root.quick-select-current-index = index;
+                                        root.quick-select-copy-text = "";
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                quick-select-copy-buffer := TextEdit {
+                    visible: root.quick-select-current-index >= 0
+                        && root.quick-select-current-index < root.quick-select-targets.length;
+                    text: !root.quick-select-copy-text.is-empty ? root.quick-select-copy-text
+                        : root.quick-select-current-index >= 0
+                        && root.quick-select-current-index < root.quick-select-targets.length
+                        ? root.quick-select-targets[root.quick-select-current-index].text : "";
+                    read-only: true;
+                    wrap: word-wrap;
+                    height: 58px;
+                    accessible-id: "terminal-quick-select-preview";
+                    accessible-label: @tr("Selected Quick Select target preview");
+                }
+                HorizontalLayout {
+                    spacing: 6px;
+                    ComboBox {
+                        visible: root.quick-select-selected-target-indices.length > 1;
+                        model: [@tr("Line breaks"), @tr("Spaces"), @tr("Comma + space"), @tr("JSON list")];
+                        current-index: root.quick-select-joiner == "space" ? 1
+                            : root.quick-select-joiner == "comma" ? 2
+                            : root.quick-select-joiner == "json" ? 3 : 0;
+                        accessible-id: "terminal-quick-select-joiner";
+                        accessible-label: @tr("Join selected targets with");
+                        horizontal-stretch: 1;
+                        selected(value) => {
+                            root.quick-select-joiner = value == @tr("Spaces") ? "space"
+                                : value == @tr("Comma + space") ? "comma"
+                                : value == @tr("JSON list") ? "json" : "newline";
+                        }
+                    }
+                    Text {
+                        text: root.quick-select-selected-target-indices.length == 0
+                            ? @tr("Choose a target or include up to 64 targets in a batch.")
+                            : @tr("{} targets selected", root.quick-select-selected-target-indices.length);
+                        color: root.secondary-text;
+                        wrap: word-wrap;
+                        horizontal-stretch: 1;
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 6px;
+                    Button {
+                        text: @tr("Copy current");
+                        accessible-id: "terminal-quick-select-copy-current";
+                        enabled: root.quick-select-current-index >= 0
+                            && root.quick-select-current-index < root.quick-select-targets.length;
+                        clicked => { root.copy-quick-select-current(); }
+                    }
+                    Button {
+                        text: @tr("Copy selected");
+                        accessible-id: "terminal-quick-select-copy-selected";
+                        enabled: root.quick-select-selected-target-indices.length > 0;
+                        clicked => {
+                            let batch = root.quick-select-batch(
+                                root.quick-select-session-id,
+                                root.quick-select-session-revision,
+                                root.quick-select-selected-target-indices,
+                                root.quick-select-joiner,
+                                root.quick-select-include-words);
+                            if (batch.is-empty) {
+                                root.status = @tr("Terminal output changed. Select the targets again.");
+                            } else {
+                                root.quick-select-copy-text = batch;
+                                quick-select-copy-buffer.select-all();
+                                quick-select-copy-buffer.copy();
+                                root.status = @tr("Selected targets copied to the clipboard.");
+                            }
+                        }
+                    }
+                    Button {
+                        text: @tr("Insert selected");
+                        accessible-id: "terminal-quick-select-insert-selected";
+                        enabled: root.quick-select-selected-target-indices.length > 0 && root.input-ready;
+                        clicked => {
+                            let batch = root.quick-select-batch(
+                                root.quick-select-session-id,
+                                root.quick-select-session-revision,
+                                root.quick-select-selected-target-indices,
+                                root.quick-select-joiner,
+                                root.quick-select-include-words);
+                            if (batch.is-empty) {
+                                root.status = @tr("Terminal output changed. Select the targets again.");
+                            } else {
+                                root.quick-select-visible = false;
+                                root.request-terminal-paste(batch);
+                            }
+                        }
+                    }
+                    Button {
+                        visible: root.quick-select-file-editor-supported
+                            && root.quick-select-current-index >= 0
+                            && root.quick-select-current-index < root.quick-select-targets.length
+                            && (root.quick-select-targets[root.quick-select-current-index].kind == "path"
+                                || root.quick-select-targets[root.quick-select-current-index].kind == "path-line");
+                        text: @tr("Open in editor…");
+                        accessible-id: "terminal-quick-select-open-file";
+                        clicked => {
+                            let target = root.quick-select-targets[root.quick-select-current-index];
+                            if (root.quick-select-target-current(target.session-id, target.revision)) {
+                                if (root.review-quick-select-file(target.session-id, target.revision, target.text)) {
+                                    root.quick-select-file-review-visible = true;
+                                }
+                            } else {
+                                root.status = @tr("Terminal output changed. Open Quick Select again.");
+                            }
+                        }
+                    }
+                    Button {
+                        visible: root.quick-select-current-index >= 0
+                            && root.quick-select-current-index < root.quick-select-targets.length
+                            && !root.quick-select-targets[root.quick-select-current-index].url.is-empty;
+                        text: @tr("Open link");
+                        accessible-id: "terminal-quick-select-open-link";
+                        clicked => {
+                            let target = root.quick-select-targets[root.quick-select-current-index];
+                            if (root.quick-select-target-current(target.session-id, target.revision)) {
+                                root.quick-select-visible = false;
+                                root.review-terminal-link(target.url);
+                            } else {
+                                root.status = @tr("Terminal output changed. Open Quick Select again.");
+                            }
+                        }
+                    }
+                    Button {
+                        text: @tr("Done");
+                        accessible-id: "terminal-quick-select-close";
+                        clicked => { root.close-quick-select(); }
+                    }
+                }
+            }
+        }
+    }
+
+    FocusScope {
+        visible: root.quick-select-file-review-visible;
+        enabled: root.quick-select-file-review-visible;
+        changed visible => {
+            if (self.visible) { quick-select-file-editor.focus(); }
+        }
+        key-pressed(event) => {
+            if (event.text == Key.Escape) { root.close-quick-select-file-review(); accept }
+            else { reject }
+        }
+        Rectangle { background: root.modal-scrim; TouchArea {} }
+        Rectangle {
+            width: min(560px, root.width - 24px);
+            height: min(300px, root.height - 24px);
+            x: (root.width - self.width) / 2;
+            y: (root.height - self.height) / 2;
+            background: root.raised-background;
+            border-color: root.border-color;
+            border-width: 1px;
+            border-radius: 9px;
+            accessible-role: region;
+            accessible-label: @tr("Review local file before opening in an editor");
+            VerticalLayout {
+                padding: 16px;
+                spacing: 10px;
+                Text {
+                    text: @tr("Open local file in editor");
+                    color: root.primary-text;
+                    font-weight: 700;
+                    accessible-role: text;
+                }
+                Text {
+                    text: @tr("Review the resolved local destination before opening this terminal reference.");
+                    color: root.secondary-text;
+                    wrap: word-wrap;
+                }
+                TextEdit {
+                    text: root.quick-select-file-review-path;
+                    read-only: true;
+                    wrap: word-wrap;
+                    height: 64px;
+                    accessible-id: "terminal-quick-select-file-path-preview";
+                    accessible-label: @tr("Resolved file: {}", root.quick-select-file-review-path);
+                }
+                Text {
+                    visible: root.quick-select-file-review-line > 0;
+                    text: root.quick-select-file-review-column > 0
+                        ? @tr("Line {}, column {}", root.quick-select-file-review-line, root.quick-select-file-review-column)
+                        : @tr("Line {}", root.quick-select-file-review-line);
+                    color: root.secondary-text;
+                }
+                file-editor-row := HorizontalLayout {
+                    spacing: 8px;
+                    Text {
+                        text: @tr("Editor");
+                        color: root.primary-text;
+                        vertical-alignment: center;
+                    }
+                    quick-select-file-editor := ComboBox {
+                        model: root.quick-select-file-review-editor-labels;
+                        current-index <=> root.quick-select-file-review-editor-index;
+                        enabled: root.quick-select-file-review-editor-labels.length > 0;
+                        horizontal-stretch: 1;
+                        accessible-id: "terminal-quick-select-file-editor";
+                        accessible-label: @tr("Editor to open the local file");
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    Text { text: ""; horizontal-stretch: 1; }
+                    Button {
+                        text: @tr("Cancel");
+                        accessible-id: "terminal-quick-select-file-cancel";
+                        clicked => { root.close-quick-select-file-review(); }
+                    }
+                    Button {
+                        text: @tr("Open in editor");
+                        accessible-id: "terminal-quick-select-file-confirm";
+                        enabled: root.quick-select-file-review-editor-labels.length > 0
+                            && root.quick-select-file-review-editor-index >= 0
+                            && root.quick-select-file-review-editor-index < root.quick-select-file-review-editor-ids.length;
+                        clicked => {
+                            if (root.quick-select-session-id < 0
+                                || root.quick-select-file-review-editor-index < 0
+                                || root.quick-select-file-review-editor-index >= root.quick-select-file-review-editor-ids.length
+                                || root.quick-select-current-index < 0
+                                || root.quick-select-current-index >= root.quick-select-targets.length) { return; }
+                            if (root.open-quick-select-file(
+                                root.quick-select-session-id,
+                                root.quick-select-session-revision,
+                                root.quick-select-targets[root.quick-select-current-index].text,
+                                root.quick-select-file-review-path,
+                                root.quick-select-file-review-editor-ids[root.quick-select-file-review-editor-index])) {
+                                root.close-quick-select-file-review();
+                                root.close-quick-select();
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -2281,6 +3233,72 @@ export component MainWindow inherits Window {
     }
 
     FocusScope {
+        visible: root.local-multiplexer-visible;
+        enabled: root.local-multiplexer-visible;
+        key-pressed(event) => {
+            if (event.text == Key.Escape) { root.dismiss-local-multiplexer(); accept }
+            else { reject }
+        }
+        Rectangle { background: root.modal-scrim; TouchArea {} }
+        local-multiplexer-review := Rectangle {
+            width: min(520px, root.width - 24px);
+            height: min(390px, root.height - 24px);
+            x: (root.width - self.width) / 2;
+            y: (root.height - self.height) / 2;
+            background: root.raised-background;
+            border-color: root.border-color;
+            border-width: 1px;
+            border-radius: 9px;
+            accessible-role: region;
+            accessible-label: @tr("Review multiplexer reattachment");
+            private property <string> reviewed: root.local-multiplexer-visible
+                ? root.multiplexer-attach-command(multiplexer-provider.current-value, multiplexer-session.text) : "";
+            VerticalLayout {
+                padding: 18px;
+                spacing: 9px;
+                Text { text: @tr("Attach to a local multiplexer session"); color: root.primary-text; font-weight: 700; }
+                Text {
+                    text: @tr("The selected multiplexer must already have a running session on this computer.");
+                    wrap: word-wrap;
+                    color: root.secondary-text;
+                }
+                multiplexer-provider := ComboBox {
+                    model: ["tmux", "zellij", "screen"];
+                    accessible-label: @tr("Multiplexer");
+                }
+                multiplexer-session := LineEdit {
+                    placeholder-text: @tr("Session name");
+                    accessible-label: @tr("Existing multiplexer session name");
+                }
+                Text {
+                    text: local-multiplexer-review.reviewed.is-empty
+                        ? @tr("Use a session name with letters, numbers, dots, underscores or hyphens; maximum 128 characters.")
+                        : @tr("Reviewed command: {}", local-multiplexer-review.reviewed);
+                    wrap: char-wrap;
+                    color: root.warning-color;
+                }
+                Text {
+                    text: @tr("The new tab starts private. kwiNG cannot inspect commands or privilege changes inside an existing multiplexer session.");
+                    wrap: word-wrap;
+                    color: root.secondary-text;
+                }
+                HorizontalLayout {
+                    Button { text: @tr("Cancel"); accessible-id: "multiplexer-cancel"; clicked => { root.dismiss-local-multiplexer(); } }
+                    Button {
+                        text: @tr("Attach in a new private tab");
+                        accessible-id: "multiplexer-attach";
+                        enabled: !local-multiplexer-review.reviewed.is-empty && root.local-multiplexer-supported && !root.connecting;
+                        clicked => {
+                            root.attach-local-multiplexer(multiplexer-provider.current-value, multiplexer-session.text, local-multiplexer-review.reviewed);
+                            root.dismiss-local-multiplexer();
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    FocusScope {
         visible: root.elevation-visible;
         enabled: root.elevation-visible;
         key-pressed(event) => {
@@ -2408,6 +3426,1054 @@ export component MainWindow inherits Window {
                             root.terminal-paste-review-visible = false;
                             root.terminal-paste-text = "";
                             root.confirm-terminal-paste();
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    command-draft-panel := FocusScope {
+        visible: root.command-draft-visible;
+        enabled: root.command-draft-visible;
+        changed visible => {
+            if (self.visible) { command-draft-search.focus(); }
+        }
+        key-pressed(event) => {
+            if (event.text == Key.Escape) { root.close-command-draft(); accept }
+            else { reject }
+        }
+        Rectangle {
+            background: root.modal-scrim;
+            TouchArea { clicked => { root.close-command-draft(); } }
+        }
+        Rectangle {
+            width: min(680px, root.width - 24px);
+            height: min(620px, root.height - 24px);
+            x: (root.width - self.width) / 2;
+            y: (root.height - self.height) / 2;
+            background: root.raised-background;
+            border-color: root.border-color;
+            border-width: 1px;
+            border-radius: 9px;
+            accessible-role: region;
+            accessible-label: @tr("Saved command snippets and reviewed draft");
+            VerticalLayout {
+                padding: 14px;
+                spacing: 8px;
+                HorizontalLayout {
+                    Text {
+                        text: @tr("Command snippets");
+                        color: root.primary-text;
+                        font-size: 18px;
+                        font-weight: 700;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                    }
+                    Button {
+                        text: root.command-draft-transfer-visible ? @tr("Hide JSON") : @tr("Transfer JSON");
+                        accessible-id: "command-snippet-transfer-toggle";
+                        accessible-label: root.command-draft-transfer-visible
+                            ? @tr("Hide portable command snippet JSON transfer")
+                            : @tr("Show portable command snippet JSON transfer");
+                        clicked => { root.command-draft-transfer-visible = !root.command-draft-transfer-visible; }
+                    }
+                    Button {
+                        text: @tr("Close");
+                        accessible-id: "command-draft-close";
+                        clicked => { root.close-command-draft(); }
+                    }
+                }
+                command-draft-search := LineEdit {
+                    text <=> root.command-draft-query;
+                    placeholder-text: @tr("Search saved snippets by name, group or tag");
+                    accessible-id: "command-snippet-search";
+                    accessible-label: @tr("Search saved snippets by name, group or tag");
+                    edited(text) => { root.refresh-command-snippets(text); }
+                }
+        if root.command-draft-transfer-visible: VerticalLayout {
+            spacing: 5px;
+        Text {
+            text: @tr("Versioned snippet JSON contains templates and tags, never entered parameter values or saved vault secrets.");
+            color: root.secondary-text;
+            font-size: 12px;
+            wrap: word-wrap;
+            max-height: 36px;
+        }
+        snippet-transfer-editor := TextEdit {
+            text <=> root.command-draft-transfer-json;
+            height: 88px;
+            accessible-id: "command-snippet-transfer-json";
+            accessible-label: @tr("Versioned command snippet JSON import and export");
+            changed text => { root.command-draft-import-ready = false; }
+        }
+        CheckBox {
+            text: @tr("Replace matching snippets during import");
+            checked <=> root.command-draft-replace-matching;
+            accessible-id: "command-snippet-replace-matching";
+            accessible-label: @tr("Replace saved snippets with matching names");
+            changed checked => { root.command-draft-import-ready = false; }
+        }
+        HorizontalLayout {
+            spacing: 6px;
+            Button {
+                text: @tr("Export snippet JSON");
+                accessible-id: "command-snippet-export";
+                accessible-label: @tr("Export snippet JSON");
+                clicked => { root.command-draft-transfer-json = root.export-command-snippets(); }
+            }
+            Button {
+                text: @tr("Copy snippet JSON");
+                enabled: !root.command-draft-transfer-json.is-empty;
+                accessible-id: "command-snippet-copy-json";
+                accessible-label: @tr("Copy snippet JSON");
+                clicked => {
+                    snippet-transfer-editor.focus();
+                    snippet-transfer-editor.select-all();
+                    snippet-transfer-editor.copy();
+                }
+            }
+            Button {
+                text: @tr("Review import");
+                enabled: !root.command-draft-transfer-json.is-empty;
+                accessible-id: "command-snippet-review-import";
+                accessible-label: @tr("Review snippet JSON import");
+                clicked => {
+                    root.review-command-snippet-import(
+                        root.command-draft-transfer-json,
+                        root.command-draft-replace-matching,
+                    );
+                }
+            }
+            Button {
+                text: @tr("Apply reviewed import");
+                enabled: root.command-draft-import-ready;
+                accessible-id: "command-snippet-apply-import";
+                accessible-label: @tr("Apply reviewed snippet import");
+                clicked => {
+                    root.apply-command-snippet-import(
+                        root.command-draft-transfer-json,
+                        root.command-draft-replace-matching,
+                    );
+                }
+            }
+        }
+        }
+                ScrollView {
+                    height: 92px;
+                    vertical-scrollbar-policy: ScrollBarPolicy.as-needed;
+                    horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+                    VerticalLayout {
+                        spacing: 4px;
+                        if root.command-snippets.length == 0: Text {
+                            text: root.command-draft-query.is-empty
+                                ? @tr("No saved snippets yet. Enter a name and command below to save one.")
+                                : @tr("No saved snippets match this search.");
+                            color: root.secondary-text;
+                            wrap: word-wrap;
+                        }
+                        for snippet in root.command-snippets: Rectangle {
+                            height: 34px;
+                            border-color: root.border-color;
+                            border-width: 1px;
+                            border-radius: 4px;
+                            background: root.panel-background;
+                            HorizontalLayout {
+                                padding-left: 6px;
+                                padding-right: 6px;
+                                spacing: 6px;
+                                Button {
+                                    horizontal-stretch: 1;
+                                    text: snippet.group.is-empty
+                                        ? snippet.name
+                                        : snippet.name + " · " + snippet.group;
+                                    accessible-id: "command-snippet-load-" + snippet.name;
+                                    accessible-label: @tr("Load saved snippet {}", snippet.name);
+                                    clicked => { root.load-command-snippet(snippet.name); }
+                                }
+                                Button {
+                                    text: root.command-draft-delete-pending == snippet.name
+                                        ? @tr("Confirm") : "×";
+                                    accessible-label: root.command-draft-delete-pending == snippet.name
+                                        ? @tr("Confirm removal of saved snippet {}", snippet.name)
+                                        : @tr("Remove saved snippet {}", snippet.name);
+                                    clicked => { root.remove-command-snippet(snippet.name); }
+                                }
+                            }
+                        }
+                    }
+                }
+                ScrollView {
+                    min-height: 0px;
+                    vertical-stretch: 1;
+                    content-y <=> root.command-draft-scroll-y;
+                    vertical-scrollbar-policy: ScrollBarPolicy.as-needed;
+                    horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+                    VerticalLayout {
+                        spacing: 7px;
+                        HorizontalLayout {
+                            spacing: 6px;
+                            LineEdit {
+                                text <=> root.command-draft-name;
+                                placeholder-text: @tr("Snippet name");
+                                accessible-id: "command-snippet-name";
+                                accessible-label: @tr("Saved snippet name");
+                            }
+                            LineEdit {
+                                text <=> root.command-draft-group;
+                                placeholder-text: @tr("Group (optional)");
+                                accessible-id: "command-snippet-group";
+                                accessible-label: @tr("Snippet group, optional");
+                            }
+                        }
+                        LineEdit {
+                            text <=> root.command-draft-tags;
+                            placeholder-text: @tr("Tags separated by commas (optional)");
+                            accessible-id: "command-snippet-tags";
+                            accessible-label: @tr("Snippet tags, separated by commas");
+                        }
+                        TextEdit {
+                            text <=> root.command-draft-text;
+                            height: 105px;
+                            accessible-id: "command-draft-editor";
+                            accessible-label: @tr("Command or command template");
+                        }
+                        ScrollView {
+                            height: min(134px, root.height / 4);
+                            vertical-scrollbar-policy: ScrollBarPolicy.as-needed;
+                            horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+                            VerticalLayout {
+                                spacing: 5px;
+                                for parameter[index] in root.command-draft-parameters: VerticalLayout {
+                                    spacing: 4px;
+                                    HorizontalLayout {
+                                        spacing: 7px;
+                                        Text {
+                                            width: 118px;
+                                            text: parameter.name + " · " + parameter.kind;
+                                            color: root.secondary-text;
+                                            vertical-alignment: center;
+                                            overflow: elide;
+                                        }
+                                        LineEdit {
+                                            horizontal-stretch: 1;
+                                            text: parameter.value;
+                                            input-type: parameter.kind == "secret" ? password : text;
+                                            placeholder-text: parameter.kind == "choice"
+                                                ? @tr("Choose one: {}", parameter.choices)
+                                                : @tr("Enter a single-line value");
+                                            accessible-id: "command-draft-parameter-" + parameter.name;
+                                            accessible-label: parameter.kind == "secret"
+                                                ? @tr("Secret value for {}. Not saved in the snippet.", parameter.name)
+                                                : @tr("Value for {} ({})", parameter.name, parameter.kind);
+                                            edited(value) => { root.update-command-parameter(index, value); }
+                                        }
+                                    }
+                                    if parameter.kind == "secret" && root.command-draft-vault-supported: HorizontalLayout {
+                                        spacing: 5px;
+                                        Button {
+                                            text: @tr("Load saved");
+                                            enabled: root.session-active && root.active-session-private && !root.command-draft-name.is-empty;
+                                            accessible-id: "command-draft-secret-load-" + parameter.name;
+                                            accessible-label: @tr("Load saved secret for {} from the device credential store", parameter.name);
+                                            clicked => { root.load-command-draft-secret(root.command-draft-name, parameter.name); }
+                                        }
+                                        Button {
+                                            text: @tr("Save to vault");
+                                            enabled: root.session-active && root.active-session-private && !root.command-draft-name.is-empty && !parameter.value.is-empty;
+                                            accessible-id: "command-draft-secret-save-" + parameter.name;
+                                            accessible-label: @tr("Save secret for {} in the device credential store", parameter.name);
+                                            clicked => { root.save-command-draft-secret(root.command-draft-name, parameter.name); }
+                                        }
+                                        Button {
+                                            text: @tr("Forget saved");
+                                            enabled: !root.command-draft-name.is-empty;
+                                            accessible-id: "command-draft-secret-forget-" + parameter.name;
+                                            accessible-label: @tr("Forget saved secret for {} from the device credential store", parameter.name);
+                                            clicked => { root.forget-command-draft-secret(root.command-draft-name, parameter.name); }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        CheckBox {
+                            text: @tr("Allow raw placeholder values");
+                            checked <=> root.command-draft-raw-accepted;
+                            accessible-id: "command-draft-raw-accepted";
+                            accessible-label: @tr("Allow raw values without shell quoting");
+                            changed checked => { root.review-command-draft(); }
+                        }
+                        CheckBox {
+                            text: @tr("Reveal secret values in the reviewed command");
+                            checked <=> root.command-draft-secrets-revealed;
+                            enabled: root.command-draft-has-secret && root.active-session-private;
+                            accessible-id: "command-draft-secrets-revealed";
+                            accessible-label: @tr("Reveal secret values only in a private terminal session");
+                            changed checked => { root.reveal-command-draft-secrets(root.command-draft-secrets-revealed); }
+                        }
+                        command-draft-preview-editor := TextEdit {
+                            text: root.command-draft-preview;
+                            read-only: true;
+                            height: 92px;
+                            accessible-id: "command-draft-preview";
+                            accessible-label: @tr("Exact command text for review before paste");
+                        }
+                        Text {
+                            text: root.command-draft-status;
+                            color: root.command-draft-preview-valid ? root.success-color : root.secondary-text;
+                            wrap: word-wrap;
+                            max-height: 38px;
+                            accessible-role: text;
+                            accessible-label: root.command-draft-status;
+                        }
+                        Text {
+                            text: @tr("Values use POSIX single-word quoting except integers, ports, PowerShell strings and explicitly accepted raw text. This does not validate surrounding command syntax. Pasting never presses Enter.");
+                            color: root.subtle-text;
+                            font-size: 11px;
+                            wrap: word-wrap;
+                        }
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 7px;
+                    Button {
+                        text: @tr("Save / Replace");
+                        accessible-id: "command-snippet-save";
+                        clicked => {
+                            root.save-command-snippet(
+                                root.command-draft-name,
+                                root.command-draft-text,
+                                root.command-draft-group,
+                                root.command-draft-tags,
+                            );
+                        }
+                    }
+                    Button {
+                        text: @tr("Review template");
+                        accessible-id: "command-draft-review";
+                        clicked => { root.review-command-draft(); }
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                    Button {
+                        text: @tr("Copy reviewed text only");
+                        enabled: root.command-draft-preview-valid && !root.command-draft-has-secret;
+                        accessible-id: "command-draft-copy-only";
+                        accessible-label: @tr("Copy reviewed text only. No terminal input is sent.");
+                        clicked => {
+                            command-draft-preview-editor.select-all();
+                            command-draft-preview-editor.copy();
+                            root.set-command-draft-status(@tr("Copied reviewed text. No terminal input was sent."));
+                        }
+                    }
+                    Button {
+                        text: @tr("Paste reviewed text");
+                        enabled: root.command-draft-preview-valid && root.session-active;
+                        accessible-id: "command-draft-paste";
+                        clicked => { root.paste-command-draft(); }
+                    }
+                }
+            }
+        }
+    }
+
+    FocusScope {
+        visible: root.runbook-visible;
+        enabled: root.runbook-visible;
+        changed visible => {
+            if (self.visible) { runbook-transfer-editor.focus(); }
+        }
+        key-pressed(event) => {
+            if (event.text == Key.Escape) { root.close-runbooks(); accept }
+            else { reject }
+        }
+        Rectangle {
+            background: root.modal-scrim;
+            TouchArea { clicked => { root.close-runbooks(); } }
+        }
+        Rectangle {
+            width: min(760px, root.width - 24px);
+            height: min(620px, root.height - 24px);
+            x: (root.width - self.width) / 2;
+            y: (root.height - self.height) / 2;
+            background: root.raised-background;
+            border-color: root.border-color;
+            border-width: 1px;
+            border-radius: 9px;
+            accessible-role: region;
+            accessible-label: @tr("Portable runbook review");
+            VerticalLayout {
+                padding: 10px;
+                spacing: 4px;
+                HorizontalLayout {
+                    Text {
+                        text: @tr("Runbooks");
+                        color: root.primary-text;
+                        font-size: 18px;
+                        font-weight: 700;
+                        horizontal-stretch: 1;
+                    }
+                    Button {
+                        text: @tr("Refresh");
+                        accessible-id: "runbooks-refresh";
+                        clicked => {
+                            root.runbook-remove-name = "";
+                            root.runbook-remove-token = "";
+                            root.runbook-count = root.refresh-runbook-count();
+                        }
+                    }
+                    Button {
+                        text: @tr("Close");
+                        accessible-id: "runbooks-close";
+                        clicked => { root.close-runbooks(); }
+                    }
+                }
+                Text {
+                    text: @tr("{} saved runbook(s). Imports are reviewed before saving. Native desktop can run reviewed steps with a local checkpoint.", root.runbook-count);
+                    color: root.secondary-text;
+                    wrap: word-wrap;
+                    max-height: 30px;
+                }
+                Text {
+                    text: @tr("A runbook document has a version and named recipes. Each recipe contains one to sixteen ordered draft, copy, note, command or wait steps, with optional dependencies and typed command inputs.");
+                    color: root.secondary-text;
+                    font-size: 12px;
+                    wrap: word-wrap;
+                    max-height: 30px;
+                }
+                Rectangle {
+                    height: root.runbook-execution-open ? 278px : 142px;
+                    background: root.raised-background;
+                    border-color: root.border-color;
+                    border-width: 1px;
+                    border-radius: 5px;
+                    accessible-role: region;
+                    accessible-label: @tr("Runbook execution checkpoint");
+                    VerticalLayout {
+                        padding: 5px;
+                        spacing: 3px;
+                        if !root.runbook-execution-supported: Text {
+                            text: @tr("Runbook execution is unavailable on this target. You can still author and transfer definitions.");
+                            color: root.secondary-text;
+                            wrap: word-wrap;
+                            vertical-stretch: 1;
+                        }
+                        if root.runbook-execution-supported && !root.runbook-execution-open: VerticalLayout {
+                            spacing: 3px;
+                            Text {
+                                text: root.runbook-terminal-mode
+                                    ? @tr("Connect an authenticated SSH terminal. Each command needs a selected step and paste review; completion is manual, and reconnect never replays commands.")
+                                    : @tr("Execution stays on this device. Each command needs an explicit step action; interrupted work is marked uncertain.");
+                                color: root.secondary-text;
+                                font-size: 11px;
+                                wrap: word-wrap;
+                            }
+                            HorizontalLayout {
+                                spacing: 4px;
+                                LineEdit {
+                                    horizontal-stretch: 1;
+                                    visible: !root.runbook-terminal-mode;
+                                    text <=> root.runbook-execution-directory;
+                                    placeholder-text: @tr("Absolute working directory");
+                                    accessible-id: "runbooks-execution-directory";
+                                    accessible-label: @tr("Local directory for runbook commands");
+                                    edited => { root.runbook-execution-review-token = ""; }
+                                }
+                                Button {
+                                    text: @tr("Choose…");
+                                    visible: !root.runbook-terminal-mode;
+                                    accessible-id: "runbooks-execution-choose-directory";
+                                    accessible-label: @tr("Choose the local working directory for runbook commands");
+                                    clicked => { root.choose-runbook-execution-directory(); }
+                                }
+                                Button {
+                                    text: root.runbook-execution-review-token.is-empty ? @tr("Review checkpoint") : @tr("Open reviewed checkpoint");
+                                    accessible-id: "runbooks-execution-review-open";
+                                    enabled: !root.runbook-author-name.is-empty;
+                                    clicked => {
+                                        if root.runbook-execution-review-token.is-empty {
+                                            root.runbook-execution-review-token = root.review-runbook-execution(
+                                                root.runbook-author-name,
+                                                root.runbook-execution-directory,
+                                                root.runbook-execution-input-json,
+                                            );
+                                        } else if root.open-runbook-execution(
+                                            root.runbook-author-name,
+                                            root.runbook-execution-directory,
+                                            root.runbook-execution-input-json,
+                                            root.runbook-execution-review-token,
+                                        ) {
+                                            root.runbook-execution-input-json = "{}";
+                                            root.runbook-execution-review-token = "";
+                                        }
+                                    }
+                                }
+                                if root.runbook-execution-checkpoint-exists && !root.runbook-execution-review-token.is-empty: Button {
+                                    text: @tr("Discard reviewed checkpoint");
+                                    accessible-id: "runbooks-execution-discard";
+                                    clicked => {
+                                        root.discard-runbook-checkpoint(root.runbook-author-name, root.runbook-execution-review-token);
+                                        root.runbook-execution-review-token = "";
+                                    }
+                                }
+                            }
+                            TextEdit {
+                                text <=> root.runbook-execution-input-json;
+                                height: 32px;
+                                visible: !root.runbook-terminal-mode;
+                                accessible-id: "runbooks-execution-inputs";
+                                accessible-label: @tr("Transient typed input values as a JSON string map; values are not saved to the checkpoint");
+                                changed text => { root.runbook-execution-review-token = ""; }
+                            }
+                            ScrollView {
+                                height: 30px;
+                                vertical-scrollbar-policy: ScrollBarPolicy.as-needed;
+                                horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+                                Text {
+                                    text: root.runbook-execution-checkpoint-summary.is-empty
+                                        ? root.runbook-execution-status
+                                        : root.runbook-execution-checkpoint-summary + " · " + root.runbook-execution-status;
+                                    color: root.secondary-text;
+                                    font-size: 11px;
+                                    wrap: word-wrap;
+                                    accessible-role: text;
+                                    accessible-label: root.runbook-execution-checkpoint-summary + " " + root.runbook-execution-status;
+                                }
+                            }
+                        }
+                        if root.runbook-execution-supported && root.runbook-execution-open: VerticalLayout {
+                            spacing: 3px;
+                            HorizontalLayout {
+                                spacing: 4px;
+                                Text {
+                                    text: root.runbook-author-name;
+                                    color: root.primary-text;
+                                    font-weight: 700;
+                                    horizontal-stretch: 1;
+                                }
+                                Button {
+                                    text: @tr("Cancel active step");
+                                    visible: !root.runbook-terminal-mode;
+                                    enabled: root.runbook-execution-busy;
+                                    accessible-id: "runbooks-execution-cancel";
+                                    clicked => { root.cancel-runbook-step(); }
+                                }
+                                Button {
+                                    text: @tr("Release checkpoint");
+                                    enabled: !root.runbook-execution-busy;
+                                    accessible-id: "runbooks-execution-release";
+                                    clicked => { root.release-runbook-execution(); }
+                                }
+                            }
+                            HorizontalLayout {
+                                spacing: 3px;
+                                visible: !root.runbook-terminal-mode;
+                                Button {
+                                    text: @tr("Run next commands");
+                                    enabled: !root.runbook-execution-busy;
+                                    accessible-id: "runbooks-execution-run-sequence";
+                                    accessible-label: @tr("Run pending command steps in dependency order, stopping at the first manual or unresolved step");
+                                    clicked => { root.run-runbook-sequence(); }
+                                }
+                                Button {
+                                    text: @tr("Stop sequence");
+                                    enabled: root.runbook-execution-sequence-active;
+                                    accessible-id: "runbooks-execution-stop-sequence";
+                                    accessible-label: @tr("Stop scheduling later steps after the active step finishes");
+                                    clicked => { root.stop-runbook-sequence(); }
+                                }
+                            }
+                            HorizontalLayout {
+                                spacing: 3px;
+                                visible: !root.runbook-terminal-mode;
+                                Button {
+                                    text: @tr("Run ready commands in parallel");
+                                    enabled: !root.runbook-execution-busy;
+                                    accessible-id: "runbooks-execution-run-parallel";
+                                    accessible-label: @tr("Run up to four unblocked command steps from a declared dependency graph together; manual and unresolved steps are not started");
+                                    clicked => { root.run-parallel-runbook-commands(); }
+                                }
+                            }
+                            ScrollView {
+                                height: 58px;
+                                vertical-scrollbar-policy: ScrollBarPolicy.as-needed;
+                                horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+                                VerticalLayout {
+                                    spacing: 2px;
+                                    for step in root.runbook-execution-step-rows: Button {
+                                        text: step.has-rollback
+                                            ? @tr("{}. {} · {} · rollback {}", step.index + 1, step.label, step.state, step.rollback-state)
+                                            : @tr("{}. {} · {}", step.index + 1, step.label, step.state);
+                                        accessible-id: "runbooks-execution-step-" + step.index;
+                                        accessible-label: step.has-rollback
+                                            ? @tr("Step {}: {}, state {}, rollback state {}", step.index + 1, step.label, step.state, step.rollback-state)
+                                            : @tr("Step {}: {}, state {}", step.index + 1, step.label, step.state);
+                                        clicked => {
+                                            root.runbook-execution-selected-step = step.index;
+                                            root.runbook-execution-rollback-reviewed = false;
+                                            root.select-runbook-execution-step(step.index);
+                                        }
+                                    }
+                                }
+                            }
+                            HorizontalLayout {
+                                spacing: 3px;
+                                Button {
+                                    text: root.runbook-terminal-mode
+                                        ? (root.runbook-execution-selected-kind == 3 ? @tr("Send selected command") : @tr("Start selected manual step"))
+                                        : @tr("Run selected step");
+                                    enabled: root.runbook-execution-selected-step >= 0 && !root.runbook-execution-busy;
+                                    accessible-id: "runbooks-execution-run-step";
+                                    clicked => { root.run-runbook-step(root.runbook-execution-selected-step); }
+                                }
+                                Button {
+                                    text: @tr("Mark done");
+                                    enabled: root.runbook-execution-selected-step >= 0 && !root.runbook-execution-busy;
+                                    accessible-id: "runbooks-execution-mark-done";
+                                    clicked => { root.resolve-runbook-step(root.runbook-execution-selected-step, "done"); }
+                                }
+                                Button {
+                                    text: @tr("Retry");
+                                    enabled: root.runbook-execution-selected-step >= 0 && !root.runbook-execution-busy;
+                                    accessible-id: "runbooks-execution-retry";
+                                    clicked => { root.resolve-runbook-step(root.runbook-execution-selected-step, "retry"); }
+                                }
+                                Button {
+                                    text: @tr("Skip");
+                                    enabled: root.runbook-execution-selected-step >= 0 && !root.runbook-execution-busy;
+                                    accessible-id: "runbooks-execution-skip";
+                                    clicked => { root.resolve-runbook-step(root.runbook-execution-selected-step, "skip"); }
+                                }
+                                Button {
+                                    text: @tr("Copy step text");
+                                    visible: root.runbook-execution-selected-kind == 1 || root.runbook-execution-selected-kind == 0;
+                                    enabled: !root.runbook-execution-output.is-empty;
+                                    accessible-id: "runbooks-execution-copy-text";
+                                    clicked => {
+                                        runbook-execution-output-editor.select-all();
+                                        runbook-execution-output-editor.copy();
+                                        root.runbook-execution-status = @tr("Copied the reviewed step text. No terminal input was sent.");
+                                    }
+                                }
+                            }
+                            HorizontalLayout {
+                                spacing: 3px;
+                                Button {
+                                    text: @tr("Review rollback");
+                                    visible: root.runbook-execution-has-rollback;
+                                    enabled: !root.runbook-execution-busy;
+                                    accessible-id: "runbooks-execution-review-rollback";
+                                    clicked => {
+                                        let command = root.review-runbook-rollback(root.runbook-execution-selected-step);
+                                        if !command.is-empty {
+                                            root.runbook-execution-command = command;
+                                            root.runbook-execution-rollback-reviewed = true;
+                                        }
+                                    }
+                                }
+                                Button {
+                                    text: @tr("Run reviewed rollback");
+                                    visible: root.runbook-execution-has-rollback;
+                                    enabled: root.runbook-execution-rollback-reviewed && !root.runbook-execution-busy;
+                                    accessible-id: "runbooks-execution-run-rollback";
+                                    clicked => {
+                                        root.run-runbook-rollback(
+                                            root.runbook-execution-selected-step,
+                                            root.runbook-execution-command,
+                                        );
+                                        root.runbook-execution-rollback-reviewed = false;
+                                    }
+                                }
+                                Button {
+                                    text: @tr("Mark rollback done");
+                                    visible: root.runbook-execution-has-rollback;
+                                    enabled: !root.runbook-execution-busy;
+                                    accessible-id: "runbooks-execution-rollback-done";
+                                    clicked => {
+                                        root.runbook-execution-rollback-reviewed = false;
+                                        root.resolve-runbook-rollback(root.runbook-execution-selected-step, "done");
+                                    }
+                                }
+                                Button {
+                                    text: @tr("Retry rollback");
+                                    visible: root.runbook-execution-has-rollback;
+                                    enabled: !root.runbook-execution-busy;
+                                    accessible-id: "runbooks-execution-rollback-retry";
+                                    clicked => {
+                                        root.runbook-execution-rollback-reviewed = false;
+                                        root.resolve-runbook-rollback(root.runbook-execution-selected-step, "retry");
+                                    }
+                                }
+                                Button {
+                                    text: @tr("Skip rollback");
+                                    visible: root.runbook-execution-has-rollback;
+                                    enabled: !root.runbook-execution-busy;
+                                    accessible-id: "runbooks-execution-rollback-skip";
+                                    clicked => {
+                                        root.runbook-execution-rollback-reviewed = false;
+                                        root.resolve-runbook-rollback(root.runbook-execution-selected-step, "skip");
+                                    }
+                                }
+                            }
+                            ScrollView {
+                                height: 36px;
+                                vertical-scrollbar-policy: ScrollBarPolicy.as-needed;
+                                horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+                                Text {
+                                    text: root.runbook-execution-command.is-empty
+                                        ? root.runbook-execution-status
+                                        : root.runbook-execution-command;
+                                    color: root.secondary-text;
+                                    font-family: "monospace";
+                                    font-size: 11px;
+                                    wrap: word-wrap;
+                                    accessible-role: text;
+                                    accessible-label: @tr("Selected runbook step or reviewed rollback text");
+                                }
+                            }
+                            runbook-execution-output-editor := TextEdit {
+                                text <=> root.runbook-execution-output;
+                                read-only: true;
+                                height: 26px;
+                                visible: !root.runbook-execution-output.is-empty;
+                                accessible-id: "runbooks-execution-output";
+                                accessible-label: @tr("Transient runbook output or reviewed draft text");
+                            }
+                        }
+                    }
+                }
+                ScrollView {
+                    height: 42px;
+                    vertical-scrollbar-policy: ScrollBarPolicy.as-needed;
+                    horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+                    VerticalLayout {
+                        spacing: 4px;
+                        if root.runbook-names.length == 0: Text {
+                            text: @tr("No saved runbooks on this device.");
+                            color: root.secondary-text;
+                            vertical-alignment: center;
+                        }
+                        for name in root.runbook-names: HorizontalLayout {
+                            spacing: 4px;
+                            Button {
+                                horizontal-stretch: 1;
+                                text: name;
+                                enabled: !root.runbook-execution-open;
+                                accessible-id: "runbooks-load-" + name;
+                                accessible-label: @tr("Load runbook {} into the portable editor", name);
+                                clicked => {
+                                    root.runbook-transfer-json = root.load-runbook(name);
+                                    root.runbook-author-name = name;
+                                    root.runbook-author-step-label = "";
+                                    root.runbook-author-step-kind = 3;
+                                    root.runbook-author-step-text = "";
+                                    root.runbook-author-step-advanced = "";
+                                    root.runbook-selected-step = -1;
+                                    root.runbook-remove-name = "";
+                                    root.runbook-remove-token = "";
+                                    root.refresh-runbook-steps(root.runbook-transfer-json, name);
+                                    root.runbook-execution-review-token = "";
+                                    root.runbook-execution-input-json = "{}";
+                                    root.refresh-runbook-execution(name);
+                                    root.runbook-replace-matching = false;
+                                    root.runbook-import-ready = false;
+                                    root.runbook-review-token = "";
+                                    root.runbook-status = @tr("Loaded {} for editing. Review the change, then enable replacement for its saved name.", name);
+                                    runbook-transfer-editor.focus();
+                                }
+                            }
+                            Button {
+                                text: root.runbook-remove-name == name && !root.runbook-remove-token.is-empty
+                                    ? @tr("Confirm") : @tr("Remove");
+                                enabled: !root.runbook-execution-open;
+                                accessible-id: "runbooks-remove-" + name;
+                                accessible-label: root.runbook-remove-name == name && !root.runbook-remove-token.is-empty
+                                    ? @tr("Confirm removal of runbook {}", name)
+                                    : @tr("Review removal of runbook {}", name);
+                                clicked => {
+                                    if root.runbook-remove-name == name && !root.runbook-remove-token.is-empty {
+                                        root.remove-runbook(name, root.runbook-remove-token);
+                                        root.runbook-remove-name = "";
+                                        root.runbook-remove-token = "";
+                                    } else {
+                                        let token = root.review-runbook-removal(name);
+                                        if !token.is-empty {
+                                            root.runbook-remove-name = name;
+                                            root.runbook-remove-token = token;
+                                            root.runbook-status = @tr("Review removing {}. Confirm to remove this exact saved revision.", name);
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                ScrollView {
+                    height: 48px;
+                    vertical-scrollbar-policy: ScrollBarPolicy.as-needed;
+                    horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+                    VerticalLayout {
+                        spacing: 4px;
+                        if root.runbook-step-rows.length == 0: Text {
+                            text: @tr("Choose a saved runbook or add its first step below.");
+                            color: root.secondary-text;
+                            vertical-alignment: center;
+                        }
+                        for step in root.runbook-step-rows: Button {
+                            text: @tr("{}. {} · {}", step.index + 1, root.runbook-kind-labels[step.kind-index], step.label);
+                            accessible-id: "runbooks-step-" + step.index;
+                            accessible-label: @tr("Select step {}: {} ({})", step.index + 1, step.label, root.runbook-kind-labels[step.kind-index]);
+                            clicked => {
+                                root.runbook-selected-step = step.index;
+                                root.select-runbook-step(root.runbook-transfer-json, root.runbook-author-name, step.index);
+                            }
+                        }
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 6px;
+                    LineEdit {
+                        horizontal-stretch: 1;
+                        enabled: !root.runbook-execution-open;
+                        text <=> root.runbook-author-name;
+                        placeholder-text: @tr("Runbook name");
+                        accessible-id: "runbooks-author-name";
+                        accessible-label: @tr("Name for the runbook being edited");
+                        edited(text) => {
+                            root.runbook-selected-step = -1;
+                            root.runbook-author-step-advanced = "";
+                            root.refresh-runbook-steps(root.runbook-transfer-json, text);
+                            root.runbook-execution-input-json = "{}";
+                            root.runbook-execution-review-token = "";
+                            root.runbook-execution-discard-ready = false;
+                            root.refresh-runbook-execution(text);
+                        }
+                    }
+                    LineEdit {
+                        horizontal-stretch: 1;
+                        text <=> root.runbook-author-step-label;
+                        placeholder-text: @tr("Step label");
+                        accessible-id: "runbooks-author-step-label";
+                        accessible-label: @tr("Label for the next runbook step");
+                    }
+                }
+                ComboBox {
+                    model: [@tr("Draft"), @tr("Copy"), @tr("Note"), @tr("Command"), @tr("Wait")];
+                    current-index <=> root.runbook-author-step-kind;
+                    accessible-id: "runbooks-author-step-kind";
+                    accessible-label: @tr("Next runbook step type");
+                }
+                TextEdit {
+                    text <=> root.runbook-author-step-text;
+                    height: 40px;
+                    accessible-id: "runbooks-author-step-text";
+                    accessible-label: @tr("Text or command for the next runbook step");
+                }
+                Text {
+                    text: @tr("Advanced step options JSON: id, requires, rollback, timeoutSeconds, rollbackTimeoutSeconds, inputs, successExitCodes");
+                    color: root.subtle-text;
+                    font-size: 11px;
+                    wrap: word-wrap;
+                }
+                TextEdit {
+                    text <=> root.runbook-author-step-advanced;
+                    height: 36px;
+                    accessible-id: "runbooks-author-step-advanced";
+                    accessible-label: @tr("Advanced JSON options for the selected runbook step");
+                }
+                Button {
+                    text: @tr("Enable dependency graph");
+                    enabled: root.runbook-step-rows.length > 0;
+                    accessible-id: "runbooks-enable-dependency-graph";
+                    accessible-label: @tr("Give every step an ID so dependencies can be authored");
+                    clicked => {
+                        let updated = root.enable-runbook-dependency-graph(
+                            root.runbook-transfer-json,
+                            root.runbook-author-name,
+                        );
+                        root.commit-runbook-draft(
+                            updated,
+                            @tr("Enabled the dependency graph. Edit each step's requires list in its advanced options."),
+                        );
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 6px;
+                    Button {
+                        text: root.runbook-selected-step >= 0 ? @tr("Update selected step") : @tr("Add step to draft");
+                        accessible-id: "runbooks-add-step";
+                        clicked => {
+                            if root.runbook-selected-step >= 0 {
+                                let updated = root.replace-runbook-step(
+                                    root.runbook-transfer-json,
+                                    root.runbook-author-name,
+                                    root.runbook-selected-step,
+                                    root.runbook-author-step-label,
+                                    root.runbook-author-step-kind,
+                                    root.runbook-author-step-text,
+                                    root.runbook-author-step-advanced,
+                                );
+                                root.commit-runbook-draft(updated, @tr("Updated the step in the draft. Review and apply it to save the runbook."));
+                            } else {
+                                let updated = root.append-runbook-step(
+                                    root.runbook-transfer-json,
+                                    root.runbook-author-name,
+                                    root.runbook-author-step-label,
+                                    root.runbook-author-step-kind,
+                                    root.runbook-author-step-text,
+                                    root.runbook-author-step-advanced,
+                                );
+                                root.commit-runbook-draft(updated, @tr("Added step to the draft. Review and apply it to save the runbook."));
+                            }
+                        }
+                    }
+                    Text {
+                        text: @tr("For dependencies, typed inputs, timeouts and rollback, edit the JSON below.");
+                        color: root.subtle-text;
+                        font-size: 11px;
+                        wrap: word-wrap;
+                        horizontal-stretch: 1;
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 6px;
+                    Button {
+                        text: @tr("Remove step");
+                        enabled: root.runbook-selected-step >= 0;
+                        accessible-id: "runbooks-remove-step";
+                        accessible-label: @tr("Remove selected step from the draft");
+                        clicked => {
+                            let updated = root.remove-runbook-step(
+                                root.runbook-transfer-json,
+                                root.runbook-author-name,
+                                root.runbook-selected-step,
+                            );
+                            root.commit-runbook-draft(updated, @tr("Removed the step from the draft. Review and apply it to save the runbook."));
+                        }
+                    }
+                    Button {
+                        text: "↑";
+                        enabled: root.runbook-selected-step > 0;
+                        accessible-id: "runbooks-move-step-earlier";
+                        accessible-label: @tr("Move selected step earlier");
+                        clicked => {
+                            let target = root.runbook-selected-step - 1;
+                            let updated = root.move-runbook-step(root.runbook-transfer-json, root.runbook-author-name, root.runbook-selected-step, target);
+                            root.commit-runbook-draft(updated, @tr("Moved the step earlier. Review and apply it to save the runbook."));
+                            if !updated.is-empty {
+                                root.runbook-selected-step = target;
+                                root.select-runbook-step(root.runbook-transfer-json, root.runbook-author-name, target);
+                            }
+                        }
+                    }
+                    Button {
+                        text: "↓";
+                        enabled: root.runbook-selected-step >= 0 && root.runbook-selected-step + 1 < root.runbook-step-rows.length;
+                        accessible-id: "runbooks-move-step-later";
+                        accessible-label: @tr("Move selected step later");
+                        clicked => {
+                            let target = root.runbook-selected-step + 1;
+                            let updated = root.move-runbook-step(root.runbook-transfer-json, root.runbook-author-name, root.runbook-selected-step, target);
+                            root.commit-runbook-draft(updated, @tr("Moved the step later. Review and apply it to save the runbook."));
+                            if !updated.is-empty {
+                                root.runbook-selected-step = target;
+                                root.select-runbook-step(root.runbook-transfer-json, root.runbook-author-name, target);
+                            }
+                        }
+                    }
+                }
+                runbook-transfer-editor := TextEdit {
+                    text <=> root.runbook-transfer-json;
+                    vertical-stretch: 1;
+                    accessible-id: "runbooks-transfer-json";
+                    accessible-label: @tr("Versioned runbook JSON for export or reviewed import");
+                    changed text => {
+                        root.runbook-selected-step = -1;
+                        root.runbook-author-step-advanced = "";
+                        root.refresh-runbook-steps(root.runbook-transfer-json, root.runbook-author-name);
+                        root.runbook-import-ready = false;
+                        root.runbook-review-token = "";
+                        root.runbook-status = "";
+                    }
+                }
+                CheckBox {
+                    text: @tr("Replace runbooks with matching names during import");
+                    checked <=> root.runbook-replace-matching;
+                    accessible-id: "runbooks-replace-matching";
+                    changed checked => {
+                        root.runbook-import-ready = false;
+                        root.runbook-review-token = "";
+                        root.runbook-status = "";
+                    }
+                }
+                Text {
+                    text: root.runbook-status;
+                    color: root.secondary-text;
+                    wrap: word-wrap;
+                    max-height: 24px;
+                    accessible-role: text;
+                    accessible-label: root.runbook-status;
+                }
+                HorizontalLayout {
+                    spacing: 7px;
+                    Button {
+                        text: @tr("New template");
+                        enabled: !root.runbook-execution-open;
+                        accessible-id: "runbooks-new-template";
+                        clicked => {
+                            root.runbook-transfer-json = "{\"format\":\"kwing-workflow\",\"version\":1,\"kind\":\"macro-recipes\",\"entries\":{\"New runbook\":\"{\\\"steps\\\":[{\\\"label\\\":\\\"First step\\\",\\\"kind\\\":\\\"command\\\",\\\"text\\\":\\\"pwd\\\"}]}\"}}";
+                            root.runbook-author-name = "New runbook";
+                            root.runbook-author-step-label = "First step";
+                            root.runbook-author-step-kind = 3;
+                            root.runbook-author-step-text = "pwd";
+                            root.runbook-author-step-advanced = "";
+                            root.runbook-selected-step = -1;
+                            root.runbook-execution-review-token = "";
+                            root.runbook-execution-input-json = "{}";
+                            root.runbook-execution-discard-ready = false;
+                            root.refresh-runbook-steps(root.runbook-transfer-json, root.runbook-author-name);
+                            root.runbook-import-ready = false;
+                            root.runbook-review-token = "";
+                            root.runbook-remove-name = "";
+                            root.runbook-remove-token = "";
+                            root.runbook-status = @tr("Edit the example, then review and apply it to save the definition.");
+                        }
+                    }
+                    Button {
+                        text: @tr("Export saved JSON");
+                        accessible-id: "runbooks-export";
+                        clicked => { root.runbook-transfer-json = root.export-runbooks(); }
+                    }
+                    Button {
+                        text: @tr("Copy JSON");
+                        enabled: !root.runbook-transfer-json.is-empty;
+                        accessible-id: "runbooks-copy-json";
+                        clicked => {
+                            runbook-transfer-editor.focus();
+                            runbook-transfer-editor.select-all();
+                            runbook-transfer-editor.copy();
+                        }
+                    }
+                    Button {
+                        text: @tr("Review import");
+                        enabled: !root.runbook-transfer-json.is-empty;
+                        accessible-id: "runbooks-review-import";
+                        clicked => {
+                            root.review-runbook-import(
+                                root.runbook-transfer-json,
+                                root.runbook-replace-matching,
+                            );
+                        }
+                    }
+                    Button {
+                        text: @tr("Apply reviewed import");
+                        enabled: root.runbook-import-ready;
+                        accessible-id: "runbooks-apply-import";
+                        clicked => {
+                            root.apply-runbook-import(
+                                root.runbook-transfer-json,
+                                root.runbook-replace-matching,
+                                root.runbook-review-token,
+                            );
                         }
                     }
                 }
@@ -2642,6 +4708,7 @@ export component MainWindow inherits Window {
                         text: @tr("Start this as a private session");
                         accessible-id: "ssh-private-session";
                         accessible-label: @tr("Do not save this session's host key, password, connection profile, or workspace recovery details");
+                        enabled: !root.ssh-multiplexer-enabled;
                         checked <=> root.ssh-private-session;
                     }
                     Text {
@@ -2774,6 +4841,44 @@ export component MainWindow inherits Window {
                         }
                     }
                     CheckBox {
+                        visible: root.ssh-supported || root.gateway-supported;
+                        text: @tr("Attach to an existing multiplexer session after SSH login");
+                        accessible-id: "ssh-multiplexer-enable";
+                        checked <=> root.ssh-multiplexer-enabled;
+                    }
+                    if root.ssh-multiplexer-enabled: Text {
+                        text: root.ssh-multiplexer-command.is-empty
+                            ? @tr("Use a session name with letters, numbers, dots, underscores or hyphens; maximum 128 characters.")
+                            : @tr("After login, send this command once: {}", root.ssh-multiplexer-command);
+                        accessible-role: text;
+                        color: root.warning-color;
+                        wrap: word-wrap;
+                    }
+                    if root.ssh-multiplexer-enabled: HorizontalLayout {
+                        spacing: 8px;
+                        ssh-multiplexer-provider := ComboBox {
+                            model: ["tmux", "zellij", "screen"];
+                            current-value <=> root.ssh-multiplexer-provider-value;
+                            accessible-id: "ssh-multiplexer-provider";
+                            accessible-label: @tr("SSH multiplexer provider");
+                        }
+                        ssh-multiplexer-session := LineEdit {
+                            text <=> root.ssh-multiplexer-session-name;
+                            placeholder-text: @tr("Existing session name");
+                            accessible-id: "ssh-multiplexer-session";
+                            accessible-label: @tr("SSH multiplexer session name");
+                            horizontal-stretch: 1;
+                            height: 42px;
+                        }
+                    }
+                    Text {
+                        visible: root.ssh-multiplexer-enabled;
+                        text: @tr("Multiplexer sessions always start private. The attach command runs once after the interactive shell is ready and is never replayed automatically.");
+                        color: root.secondary-text;
+                        font-size: 12px;
+                        wrap: word-wrap;
+                    }
+                    CheckBox {
                         visible: root.ssh-agent-supported;
                         text: @tr("Use desktop SSH agent");
                         accessible-id: "ssh-auth-use-agent";
@@ -2885,12 +4990,314 @@ export component MainWindow inherits Window {
                         Button {
                             text: @tr("Connect");
                             accessible-id: "ssh-connect-submit";
-                            enabled: !root.connecting && (!root.session-active || replace-session.checked) && (!root.use-ssh-private-key || root.ssh-private-key-selected);
+                            enabled: !root.connecting && (!root.session-active || replace-session.checked) && (!root.use-ssh-private-key || root.ssh-private-key-selected) && (!root.ssh-multiplexer-enabled || !root.ssh-multiplexer-command.is-empty);
                             clicked => {
-                                root.connect-ssh(root.gateway-url, root.gateway-token, root.ssh-host, root.ssh-port, root.ssh-user, root.ssh-fingerprint, root.ssh-password, root.use-ssh-agent, root.use-ssh-keyboard-interactive, root.use-ssh-private-key, root.ssh-private-key-passphrase, root.remember-ssh-password, root.ssh-private-session);
+                                root.connect-ssh(root.gateway-url, root.gateway-token, root.ssh-host, root.ssh-port, root.ssh-user, root.ssh-fingerprint, root.ssh-password, root.use-ssh-agent, root.use-ssh-keyboard-interactive, root.use-ssh-private-key, root.ssh-private-key-passphrase, root.remember-ssh-password, root.ssh-private-session, root.ssh-multiplexer-command);
                                 root.ssh-private-key-passphrase = "";
                                 root.use-ssh-private-key = false;
                                 root.ssh-private-key-selected = false;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    telnet-panel := FocusScope {
+        visible: root.telnet-panel-visible;
+        enabled: root.telnet-panel-visible;
+        width: root.width;
+        height: root.height;
+        key-pressed(event) => {
+            if (event.text == Key.Escape) { root.cancel-telnet-panel(); accept }
+            else { reject }
+        }
+        Rectangle { background: root.modal-scrim; TouchArea {} }
+        Rectangle {
+            x: (root.width - self.width) / 2;
+            y: (root.height - self.height) / 2;
+            width: min(440px, root.width - 24px);
+            height: min(390px, root.height - 24px);
+            background: root.raised-background;
+            border-color: root.border-color;
+            border-width: 1px;
+            border-radius: 9px;
+            accessible-role: region;
+            accessible-label: @tr("Connect to a Telnet host");
+
+            VerticalLayout {
+                padding: 18px;
+                spacing: 10px;
+                Text {
+                    text: @tr("Connect to Telnet");
+                    color: root.primary-text;
+                    font-size: 18px;
+                    font-weight: 700;
+                }
+                Text {
+                    text: @tr("Telnet sends data without encryption. Other people on the network may read or change it. Use SSH whenever possible, and never send passwords or sensitive data over an untrusted network.");
+                    accessible-role: text;
+                    accessible-id: "telnet-plaintext-warning";
+                    color: root.warning-color;
+                    font-size: 13px;
+                    wrap: word-wrap;
+                    max-height: 96px;
+                }
+                telnet-host-input := LineEdit {
+                    text <=> root.telnet-host;
+                    placeholder-text: @tr("Host name or IP address");
+                    accessible-id: "telnet-host";
+                    accessible-label: @tr("Telnet host name or IP address");
+                    height: 42px;
+                }
+                LineEdit {
+                    text <=> root.telnet-port;
+                    placeholder-text: @tr("Port");
+                    accessible-id: "telnet-port";
+                    accessible-label: @tr("Telnet port, from 1 to 65535");
+                    height: 42px;
+                }
+                CheckBox {
+                    text: @tr("I understand this connection is plaintext");
+                    accessible-id: "telnet-plaintext-consent";
+                    accessible-label: @tr("Confirm that Telnet sends data without encryption and can be read or changed in transit");
+                    checked <=> root.telnet-plaintext-accepted;
+                }
+                Text {
+                    visible: !root.telnet-panel-status.is-empty;
+                    text: root.telnet-panel-status;
+                    accessible-role: text;
+                    accessible-id: "telnet-panel-status";
+                    color: root.warning-color;
+                    wrap: word-wrap;
+                    font-size: 12px;
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    Rectangle { horizontal-stretch: 1; }
+                    Button {
+                        text: @tr("Cancel");
+                        accessible-id: "telnet-connect-cancel";
+                        clicked => { root.cancel-telnet-panel(); }
+                    }
+                    Button {
+                        text: @tr("Connect");
+                        accessible-id: "telnet-connect-submit";
+                        enabled: !root.connecting && !root.telnet-host.is-empty
+                            && root.telnet-plaintext-accepted;
+                        clicked => {
+                            if (root.connect-telnet(root.telnet-host, root.telnet-port, root.telnet-plaintext-accepted)) {
+                                root.cancel-telnet-panel();
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    mosh-panel := FocusScope {
+        visible: root.mosh-panel-visible;
+        enabled: root.mosh-panel-visible;
+        width: root.width;
+        height: root.height;
+        key-pressed(event) => {
+            if (event.text == Key.Escape) { root.cancel-mosh-panel(); accept }
+            else { reject }
+        }
+        Rectangle { background: root.modal-scrim; TouchArea {} }
+        Rectangle {
+            x: (root.width - self.width) / 2;
+            y: (root.height - self.height) / 2;
+            width: min(480px, root.width - 24px);
+            height: min(580px, root.height - 24px);
+            background: root.raised-background;
+            border-color: root.border-color;
+            border-width: 1px;
+            border-radius: 9px;
+            accessible-role: region;
+            accessible-label: @tr("Connect to a Mosh host");
+
+            VerticalLayout {
+                padding: 18px;
+                spacing: 9px;
+                Text {
+                    text: @tr("Connect to Mosh");
+                    color: root.primary-text;
+                    font-size: 18px;
+                    font-weight: 700;
+                }
+                Text {
+                    text: @tr("Mosh uses the system OpenSSH client, SSH configuration and known_hosts file. kwiNG's saved SSH fingerprints and credentials are not used; authenticate through OpenSSH in the terminal.");
+                    accessible-role: text;
+                    accessible-id: "mosh-ssh-warning";
+                    color: root.warning-color;
+                    font-size: 12px;
+                    wrap: word-wrap;
+                    max-height: 86px;
+                }
+                Text {
+                    text: @tr("Mosh requires UDP. The default remote port range is 60000–61000; enter another single UDP port or range below when needed. It does not send complete historical scrollback after reconnect; use tmux or screen to retain command history. If mosh-server is outside the remote login PATH, enter its absolute path below.");
+                    accessible-role: text;
+                    accessible-id: "mosh-network-warning";
+                    color: root.secondary-text;
+                    font-size: 12px;
+                    wrap: word-wrap;
+                    max-height: 76px;
+                }
+                mosh-host-input := LineEdit {
+                    text <=> root.mosh-host;
+                    placeholder-text: @tr("Host name or IP address");
+                    accessible-id: "mosh-host";
+                    accessible-label: @tr("Mosh host name or IPv4 address");
+                    height: 42px;
+                }
+                LineEdit {
+                    text <=> root.mosh-username;
+                    placeholder-text: @tr("Username (optional)");
+                    accessible-id: "mosh-username";
+                    accessible-label: @tr("Optional Mosh username");
+                    height: 42px;
+                }
+                LineEdit {
+                    text <=> root.mosh-ssh-port;
+                    placeholder-text: @tr("SSH port");
+                    accessible-id: "mosh-ssh-port";
+                    accessible-label: @tr("Mosh SSH port, from 1 to 65535");
+                    height: 42px;
+                }
+                LineEdit {
+                    text <=> root.mosh-server-path;
+                    placeholder-text: @tr("Remote mosh-server path (optional)");
+                    accessible-id: "mosh-server-path";
+                    accessible-label: @tr("Optional absolute path to remote mosh-server");
+                    height: 42px;
+                }
+                LineEdit {
+                    text <=> root.mosh-udp-port-range;
+                    placeholder-text: @tr("UDP port or range (optional)");
+                    accessible-id: "mosh-udp-port-range";
+                    accessible-label: @tr("Optional Mosh UDP port or range from 1 to 65535");
+                    height: 42px;
+                }
+                Text {
+                    visible: !root.mosh-panel-status.is-empty;
+                    text: root.mosh-panel-status;
+                    accessible-role: text;
+                    accessible-id: "mosh-panel-status";
+                    color: root.warning-color;
+                    wrap: word-wrap;
+                    font-size: 12px;
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    Rectangle { horizontal-stretch: 1; }
+                    Button {
+                        text: @tr("Cancel");
+                        accessible-id: "mosh-connect-cancel";
+                        clicked => { root.cancel-mosh-panel(); }
+                    }
+                    Button {
+                        text: @tr("Connect");
+                        accessible-id: "mosh-connect-submit";
+                        enabled: !root.connecting && !root.mosh-host.is-empty;
+                        clicked => {
+                            if (root.connect-mosh(root.mosh-host, root.mosh-username, root.mosh-ssh-port, root.mosh-server-path, root.mosh-udp-port-range)) {
+                                root.cancel-mosh-panel();
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    sftp-console-panel := FocusScope {
+        visible: root.sftp-console-panel-visible;
+        enabled: root.sftp-console-panel-visible;
+        width: root.width;
+        height: root.height;
+        key-pressed(event) => {
+            if (event.text == Key.Escape) { root.cancel-sftp-console-panel(); accept }
+            else { reject }
+        }
+        Rectangle { background: root.modal-scrim; TouchArea {} }
+        Rectangle {
+            x: (root.width - self.width) / 2;
+            y: (root.height - self.height) / 2;
+            width: min(480px, root.width - 24px);
+            height: min(410px, root.height - 24px);
+            background: root.raised-background;
+            border-color: root.border-color;
+            border-width: 1px;
+            border-radius: 9px;
+            accessible-role: region;
+            accessible-label: @tr("Open an interactive SFTP console");
+
+            VerticalLayout {
+                padding: 18px;
+                spacing: 9px;
+                Text {
+                    text: @tr("Interactive SFTP console");
+                    color: root.primary-text;
+                    font-size: 18px;
+                    font-weight: 700;
+                }
+                Text {
+                    text: @tr("The interactive SFTP console uses the system OpenSSH client, SSH configuration, known_hosts file and authentication. kwiNG's saved SSH fingerprints and credentials are not used. Use Remote files on a pinned SSH connection for kwiNG-managed verification and transfers.");
+                    accessible-role: text;
+                    accessible-id: "sftp-console-ssh-warning";
+                    color: root.warning-color;
+                    font-size: 12px;
+                    wrap: word-wrap;
+                    max-height: 108px;
+                }
+                sftp-console-host-input := LineEdit {
+                    text <=> root.sftp-console-host;
+                    placeholder-text: @tr("Host name or IP address");
+                    accessible-id: "sftp-console-host";
+                    accessible-label: @tr("SFTP host name or IP address");
+                    height: 42px;
+                }
+                LineEdit {
+                    text <=> root.sftp-console-username;
+                    placeholder-text: @tr("Username (optional)");
+                    accessible-id: "sftp-console-username";
+                    accessible-label: @tr("Optional SFTP username");
+                    height: 42px;
+                }
+                LineEdit {
+                    text <=> root.sftp-console-port;
+                    placeholder-text: @tr("SSH port");
+                    accessible-id: "sftp-console-port";
+                    accessible-label: @tr("SFTP SSH port, from 1 to 65535");
+                    height: 42px;
+                }
+                Text {
+                    visible: !root.sftp-console-panel-status.is-empty;
+                    text: root.sftp-console-panel-status;
+                    accessible-role: text;
+                    accessible-id: "sftp-console-panel-status";
+                    color: root.warning-color;
+                    wrap: word-wrap;
+                    font-size: 12px;
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    Rectangle { horizontal-stretch: 1; }
+                    Button {
+                        text: @tr("Cancel");
+                        accessible-id: "sftp-console-cancel";
+                        clicked => { root.cancel-sftp-console-panel(); }
+                    }
+                    Button {
+                        text: @tr("Connect");
+                        accessible-id: "sftp-console-submit";
+                        enabled: !root.connecting && !root.sftp-console-host.is-empty;
+                        clicked => {
+                            if (root.connect-sftp-console(root.sftp-console-host, root.sftp-console-username, root.sftp-console-port)) {
+                                root.cancel-sftp-console-panel();
                             }
                         }
                     }
@@ -2986,6 +5393,49 @@ export component MainWindow inherits Window {
                                 text: @tr("Theme is active but could not be saved on this device.");
                                 color: root.warning-color;
                                 wrap: word-wrap;
+                            }
+                        }
+                        if root.settings-quick-select-matches: VerticalLayout {
+                            spacing: 8px;
+                            Rectangle { height: 1px; background: root.border-color; }
+                            Text {
+                                text: @tr("Quick Select custom patterns");
+                                color: root.primary-text;
+                                font-size: 14px;
+                                font-weight: 700;
+                            }
+                            Text {
+                                text: @tr("Enter one regular expression per line. Each full match becomes a visible target. You can save up to 16 patterns, with 128 characters per pattern.");
+                                color: root.secondary-text;
+                                font-size: 12px;
+                                wrap: word-wrap;
+                            }
+                            TextEdit {
+                                text <=> root.quick-select-patterns-draft;
+                                accessible-id: "settings-quick-select-patterns";
+                                accessible-label: @tr("Quick Select custom regular expressions, one per line");
+                                height: 96px;
+                            }
+                            HorizontalLayout {
+                                spacing: 8px;
+                                Button {
+                                    text: @tr("Save patterns");
+                                    accessible-id: "settings-quick-select-patterns-save";
+                                    clicked => {
+                                        if (root.save-quick-select-patterns(root.quick-select-patterns-draft)) {
+                                            root.quick-select-patterns = root.quick-select-patterns-draft;
+                                            root.quick-select-patterns-status = @tr("Saved Quick Select patterns on this device.");
+                                        } else {
+                                            root.quick-select-patterns-status = @tr("Patterns are invalid or could not be saved. Check the 16 pattern and 128 character limits.");
+                                        }
+                                    }
+                                }
+                                Text {
+                                    text: root.quick-select-patterns-status;
+                                    color: root.warning-color;
+                                    wrap: word-wrap;
+                                    horizontal-stretch: 1;
+                                }
                             }
                         }
                         if root.workspace-recovery-supported && root.settings-recovery-matches: VerticalLayout {
@@ -3493,6 +5943,11 @@ export component MainWindow inherits Window {
                     font-size: 11px;
                     visible: root.app-shortcuts;
                 }
+                Text {
+                    text: @tr("Pinned actions and recent actions appear first.");
+                    color: root.subtle-text;
+                    font-size: 11px;
+                }
                 ScrollView {
                     min-height: 0px;
                     vertical-stretch: 1;
@@ -3518,6 +5973,7 @@ export component MainWindow inherits Window {
                                 padding-bottom: 3px;
                                 spacing: 0px;
                                 HorizontalLayout {
+                                    spacing: 4px;
                                     Button {
                                         horizontal-stretch: 1;
                                         text: action.label;
@@ -3531,6 +5987,14 @@ export component MainWindow inherits Window {
                                             root.run-workspace-action(action.id);
                                         }
                                     }
+                                    Button {
+                                        text: action.pinned ? "★" : "☆";
+                                        accessible-id: "action-pin-" + action.id;
+                                        accessible-label: action.pinned
+                                            ? @tr("Unpin action, {}", action.label)
+                                            : @tr("Pin action, {}", action.label);
+                                        clicked => { root.toggle-workspace-action-pin(action.id); }
+                                    }
                                     Text {
                                         text: action.shortcut;
                                         color: root.secondary-text;
@@ -3538,11 +6002,21 @@ export component MainWindow inherits Window {
                                         vertical-alignment: center;
                                     }
                                 }
-                                Text {
-                                    text: action.enabled ? action.description : action.unavailable-reason;
-                                    color: action.enabled ? root.secondary-text : root.warning-color;
-                                    font-size: 11px;
-                                    wrap: word-wrap;
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    Text {
+                                        horizontal-stretch: 1;
+                                        text: action.enabled ? action.description : action.unavailable-reason;
+                                        color: action.enabled ? root.secondary-text : root.warning-color;
+                                        font-size: 11px;
+                                        wrap: word-wrap;
+                                    }
+                                    Text {
+                                        text: action.recent && !action.pinned ? @tr("Recently used") : "";
+                                        color: root.subtle-text;
+                                        font-size: 10px;
+                                        vertical-alignment: center;
+                                    }
                                 }
                             }
                         }
@@ -3552,6 +6026,810 @@ export component MainWindow inherits Window {
                     text: @tr("Use Tab to reach an action. Escape closes this panel.");
                     color: root.subtle-text;
                     font-size: 11px;
+                }
+            }
+        }
+    }
+
+    remote-files-panel := FocusScope {
+        visible: root.remote-files-visible;
+        enabled: root.remote-files-visible;
+        accessible-role: groupbox;
+        accessible-label: @tr("Remote files over SSH");
+        key-pressed(event) => {
+            if (event.text == Key.Escape) { root.close-remote-files(); accept }
+            else { reject }
+        }
+        Rectangle {
+            background: root.modal-scrim;
+            TouchArea { clicked => { root.close-remote-files(); } }
+        }
+        Rectangle {
+            x: (root.width - self.width) / 2;
+            y: (root.height - self.height) / 2;
+            width: root.width < 460px ? root.width - 24px : 620px;
+            height: root.height < 540px ? root.height - 24px : 520px;
+            border-radius: 8px;
+            background: root.raised-background;
+            border-color: root.border-color;
+            border-width: 1px;
+            VerticalLayout {
+                padding: 14px;
+                spacing: 8px;
+                HorizontalLayout {
+                    spacing: 8px;
+                    Text {
+                        horizontal-stretch: 1;
+                        text: @tr("Remote files");
+                        color: root.primary-text;
+                        font-size: 18px;
+                        font-weight: 700;
+                        vertical-alignment: center;
+                    }
+                    Button {
+                        text: @tr("Close");
+                        accessible-id: "remote-files-close";
+                        clicked => { root.close-remote-files(); }
+                    }
+                }
+                Text {
+                    text: @tr("Browse through the active host-key-verified SSH connection. Symlinks are shown as files and are not followed.");
+                    color: root.secondary-text;
+                    font-size: 11px;
+                    wrap: word-wrap;
+                }
+                HorizontalLayout {
+                    spacing: 6px;
+                    Button {
+                        text: @tr("Up");
+                        accessible-id: "remote-files-parent";
+                        accessible-label: @tr("Open parent remote directory");
+                        enabled: !root.remote-files-operation-pending && root.remote-files-path != "." && root.remote-files-path != "/";
+                        clicked => { root.request-remote-files-parent(); }
+                    }
+                    remote-files-path-input := LineEdit {
+                        text <=> root.remote-files-path;
+                        horizontal-stretch: 1;
+                        enabled: !root.remote-files-operation-pending;
+                        accessible-id: "remote-files-path";
+                        accessible-label: @tr("Remote directory path");
+                        placeholder-text: @tr("Remote directory path");
+                        accepted => { root.request-remote-files-directory(root.remote-files-path); }
+                    }
+                    Button {
+                        text: @tr("Open");
+                        accessible-id: "remote-files-open-path";
+                        enabled: !root.remote-files-operation-pending;
+                        clicked => { root.request-remote-files-directory(root.remote-files-path); }
+                    }
+                    Button {
+                        text: @tr("Refresh");
+                        accessible-id: "remote-files-refresh";
+                        enabled: !root.remote-files-operation-pending;
+                        clicked => { root.request-remote-files-directory(root.remote-files-path); }
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 6px;
+                    remote-files-new-directory-input := LineEdit {
+                        text <=> root.remote-files-new-directory-name;
+                        horizontal-stretch: 1;
+                        accessible-id: "remote-files-new-directory-name";
+                        accessible-label: @tr("New remote folder name");
+                        placeholder-text: @tr("New folder name");
+                        enabled: !root.remote-files-operation-pending;
+                        accepted => {
+                            if (!root.remote-files-new-directory-name.is-empty) {
+                                root.request-remote-files-create-directory(root.remote-files-new-directory-name);
+                            }
+                        }
+                    }
+                    Button {
+                        text: @tr("Create folder");
+                        accessible-id: "remote-files-create-directory";
+                        enabled: !root.remote-files-operation-pending && !root.remote-files-new-directory-name.is-empty;
+                        clicked => {
+                            root.request-remote-files-create-directory(root.remote-files-new-directory-name);
+                        }
+                    }
+                }
+                Button {
+                    text: @tr("Upload file…");
+                    accessible-id: "remote-files-upload";
+                    visible: root.remote-file-transfers-supported;
+                    enabled: !root.remote-files-operation-pending;
+                    clicked => { root.request-remote-file-upload(); }
+                }
+                Button {
+                    text: @tr("Transfer queue ({})", root.remote-files-transfer-queue.length);
+                    accessible-id: "remote-files-transfer-queue-open";
+                    visible: root.remote-files-transfer-queue-supported;
+                    enabled: !root.remote-files-operation-pending;
+                    clicked => { root.open-remote-file-transfer-queue(); }
+                }
+                if !root.remote-files-transfer-queue-status.is-empty: Text {
+                    text: root.remote-files-transfer-queue-status;
+                    color: root.secondary-text;
+                    font-size: 10px;
+                    wrap: word-wrap;
+                }
+                Text {
+                    accessible-id: "remote-files-status";
+                    accessible-label: @tr("Remote file browser status");
+                    text: root.remote-files-status;
+                    color: root.secondary-text;
+                    font-size: 11px;
+                    wrap: word-wrap;
+                }
+                ScrollView {
+                    vertical-stretch: 1;
+                    min-height: 0px;
+                    horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+                    VerticalLayout {
+                        spacing: 4px;
+                        if root.remote-files-entries.length == 0: Text {
+                            text: @tr("No remote entries to show.");
+                            color: root.subtle-text;
+                            accessible-label: @tr("No remote entries to show.");
+                        }
+                        for entry in root.remote-files-entries: Rectangle {
+                            height: !entry.is_directory && root.remote-file-transfers-supported ? 98px : 68px;
+                            border-radius: 4px;
+                            border-color: root.border-color;
+                            border-width: 1px;
+                            background: root.panel-background;
+                            VerticalLayout {
+                                padding-left: 8px;
+                                padding-right: 8px;
+                                spacing: 2px;
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    if entry.is_directory: Button {
+                                        horizontal-stretch: 1;
+                                        text: "▸ " + entry.name;
+                                        accessible-id: "remote-files-entry-" + entry.name;
+                                        accessible-label: @tr("Open remote folder, {}", entry.name);
+                                        enabled: !root.remote-files-operation-pending;
+                                        clicked => { root.request-remote-files-directory(entry.path); }
+                                    }
+                                    if !entry.is_directory: Text {
+                                        horizontal-stretch: 1;
+                                        text: entry.name;
+                                        accessible-id: "remote-files-entry-" + entry.name;
+                                        accessible-label: @tr("Remote file, {}", entry.name);
+                                        color: root.primary-text;
+                                        vertical-alignment: center;
+                                    }
+                                    Text {
+                                        text: entry.detail;
+                                        color: root.secondary-text;
+                                        font-size: 11px;
+                                        vertical-alignment: center;
+                                    }
+                                }
+                                HorizontalLayout {
+                                    spacing: 2px;
+                                    Button {
+                                        text: @tr("Rename…");
+                                        accessible-id: "remote-files-rename-" + entry.name;
+                                        accessible-label: @tr("Review rename of remote item, {}", entry.name);
+                                        enabled: !root.remote-files-operation-pending;
+                                        clicked => {
+                                            root.remote-files-rename-path = entry.path;
+                                            root.remote-files-rename-name = entry.name;
+                                            root.remote-files-rename-is-directory = entry.is_directory;
+                                            root.remote-files-rename-review-visible = true;
+                                        }
+                                    }
+                                    Button {
+                                        text: @tr("Delete…");
+                                        accessible-id: "remote-files-delete-" + entry.name;
+                                        accessible-label: @tr("Review deletion of remote item, {}", entry.name);
+                                        enabled: !root.remote-files-operation-pending;
+                                        clicked => {
+                                            root.remote-files-delete-path = entry.path;
+                                            root.remote-files-delete-is-directory = entry.is_directory;
+                                            root.remote-files-delete-review-visible = true;
+                                        }
+                                    }
+                                }
+                                if !entry.is_directory && root.remote-file-transfers-supported: HorizontalLayout {
+                                    spacing: 2px;
+                                    Button {
+                                        text: @tr("Preview");
+                                        accessible-id: "remote-files-preview-" + entry.name;
+                                        accessible-label: @tr("Preview remote text file, {}", entry.name);
+                                        enabled: !root.remote-files-operation-pending;
+                                        clicked => { root.preview-remote-file(entry.path); }
+                                    }
+                                    Button {
+                                        text: @tr("Download…");
+                                        accessible-id: "remote-files-download-" + entry.name;
+                                        accessible-label: @tr("Download remote file, {}", entry.name);
+                                        enabled: !root.remote-files-operation-pending;
+                                        clicked => { root.request-remote-file-download(entry.path, entry.name); }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                Text {
+                    text: @tr("Remote folders and files can be renamed. Existing names are refused. Folder deletion requires an empty folder.");
+                    color: root.subtle-text;
+                    font-size: 10px;
+                }
+            }
+        }
+        if root.remote-files-text-preview-visible: FocusScope {
+            enabled: root.remote-files-text-preview-visible;
+            accessible-role: region;
+            accessible-label: @tr("Remote text preview");
+            changed visible => {
+                if (self.visible) { remote-text-preview-close.focus(); }
+            }
+            key-pressed(event) => {
+                if (event.text == Key.Escape) {
+                    if (root.remote-files-text-preview-content != root.remote-files-text-preview-original) {
+                        root.remote-files-text-discard-review-visible = true;
+                    } else {
+                        root.close-remote-file-preview();
+                    }
+                    accept
+                } else { reject }
+            }
+            Rectangle {
+                background: root.modal-scrim;
+                TouchArea {
+                    clicked => {
+                        if (root.remote-files-text-preview-content != root.remote-files-text-preview-original) {
+                            root.remote-files-text-discard-review-visible = true;
+                        } else {
+                            root.close-remote-file-preview();
+                        }
+                    }
+                }
+            }
+            Rectangle {
+                width: root.width < 760px ? root.width - 24px : 720px;
+                height: root.height < 620px ? root.height - 24px : 580px;
+                x: (root.width - self.width) / 2;
+                y: (root.height - self.height) / 2;
+                background: root.raised-background;
+                border-color: root.border-color;
+                border-width: 1px;
+                border-radius: 9px;
+                VerticalLayout {
+                    padding: 14px;
+                    spacing: 8px;
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Text {
+                            horizontal-stretch: 1;
+                            text: root.remote-files-text-preview-path;
+                            color: root.primary-text;
+                            font-weight: 700;
+                            vertical-alignment: center;
+                            wrap: word-wrap;
+                        }
+                        Button {
+                            text: @tr("Save changes");
+                            accessible-id: "remote-files-preview-save";
+                            enabled: !root.remote-files-operation-pending
+                                && root.remote-files-text-preview-content != root.remote-files-text-preview-original;
+                            clicked => {
+                                root.save-remote-text-preview(
+                                    root.remote-files-text-preview-path,
+                                    root.remote-files-text-preview-content
+                                );
+                            }
+                        }
+                        remote-text-preview-close := Button {
+                            text: @tr("Close preview");
+                            accessible-id: "remote-files-preview-close";
+                            clicked => {
+                                if (root.remote-files-text-preview-content != root.remote-files-text-preview-original) {
+                                    root.remote-files-text-discard-review-visible = true;
+                                } else {
+                                    root.close-remote-file-preview();
+                                }
+                            }
+                        }
+                    }
+                    Text {
+                        text: @tr("Read only UTF-8 preview. Files over 1 MiB, binary content, and symbolic links are not opened.");
+                        color: root.secondary-text;
+                        font-size: 11px;
+                        wrap: word-wrap;
+                    }
+                    TextEdit {
+                        text <=> root.remote-files-text-preview-content;
+                        enabled: !root.remote-files-operation-pending;
+                        wrap: word-wrap;
+                        accessible-id: "remote-files-preview-content";
+                        accessible-label: @tr("Remote text file contents");
+                        font-family: "monospace";
+                        min-width: 0px;
+                        min-height: 0px;
+                        vertical-stretch: 1;
+                    }
+                }
+            }
+        }
+        if root.remote-files-text-discard-review-visible: FocusScope {
+            enabled: root.remote-files-text-discard-review-visible;
+            changed visible => {
+                if (self.visible) { remote-text-discard-keep.focus(); }
+            }
+            key-pressed(event) => {
+                if (event.text == Key.Escape) {
+                    root.remote-files-text-discard-review-visible = false;
+                    accept
+                } else { reject }
+            }
+            Rectangle {
+                background: root.modal-scrim;
+                TouchArea { clicked => { root.remote-files-text-discard-review-visible = false; } }
+            }
+            Rectangle {
+                width: min(440px, root.width - 24px);
+                height: min(220px, root.height - 24px);
+                x: (root.width - self.width) / 2;
+                y: (root.height - self.height) / 2;
+                background: root.raised-background;
+                border-color: root.border-color;
+                border-width: 1px;
+                border-radius: 9px;
+                accessible-role: region;
+                accessible-label: @tr("Review unsaved remote text changes");
+                VerticalLayout {
+                    padding: 16px;
+                    spacing: 9px;
+                    Text {
+                        text: @tr("Discard unsaved changes?");
+                        color: root.primary-text;
+                        font-weight: 700;
+                    }
+                    Text {
+                        text: @tr("Your edits have not been saved to the remote file.");
+                        color: root.warning-color;
+                        wrap: word-wrap;
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        remote-text-discard-keep := Button {
+                            text: @tr("Keep editing");
+                            accessible-id: "remote-files-preview-keep-editing";
+                            clicked => { root.remote-files-text-discard-review-visible = false; }
+                        }
+                        Button {
+                            text: @tr("Discard changes");
+                            accessible-id: "remote-files-preview-discard";
+                            clicked => {
+                                root.remote-files-text-discard-review-visible = false;
+                                root.close-remote-file-preview();
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if root.remote-files-rename-review-visible: FocusScope {
+            enabled: root.remote-files-rename-review-visible;
+            changed visible => {
+                if (self.visible) { remote-files-rename-name-input.focus(); }
+            }
+            key-pressed(event) => {
+                if (event.text == Key.Escape) {
+                    root.remote-files-rename-review-visible = false;
+                    accept
+                } else { reject }
+            }
+            Rectangle {
+                background: root.modal-scrim;
+                TouchArea { clicked => { root.remote-files-rename-review-visible = false; } }
+            }
+            Rectangle {
+                width: min(440px, root.width - 24px);
+                height: min(290px, root.height - 24px);
+                x: (root.width - self.width) / 2;
+                y: (root.height - self.height) / 2;
+                background: root.raised-background;
+                border-color: root.border-color;
+                border-width: 1px;
+                border-radius: 9px;
+                accessible-role: region;
+                accessible-label: @tr("Review remote rename");
+                VerticalLayout {
+                    padding: 16px;
+                    spacing: 9px;
+                    Text {
+                        text: root.remote-files-rename-is-directory ? @tr("Rename remote folder") : @tr("Rename remote file");
+                        color: root.primary-text;
+                        font-weight: 700;
+                    }
+                    Text {
+                        text: root.remote-files-rename-path;
+                        color: root.secondary-text;
+                        wrap: word-wrap;
+                    }
+                    remote-files-rename-name-input := LineEdit {
+                        text <=> root.remote-files-rename-name;
+                        accessible-id: "remote-files-rename-name";
+                        accessible-label: @tr("New name in the same remote folder");
+                        placeholder-text: @tr("New file or folder name");
+                        enabled: !root.remote-files-operation-pending;
+                        accepted => {
+                            if (!root.remote-files-rename-name.is-empty) {
+                                root.remote-files-rename-review-visible = false;
+                                root.request-remote-files-rename(root.remote-files-rename-path, root.remote-files-rename-name, root.remote-files-rename-is-directory);
+                            }
+                        }
+                    }
+                    Text {
+                        text: @tr("The destination stays in this folder. If that name already exists, the rename is refused.");
+                        color: root.secondary-text;
+                        wrap: word-wrap;
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Button {
+                            text: @tr("Cancel");
+                            accessible-id: "remote-files-rename-cancel";
+                            clicked => { root.remote-files-rename-review-visible = false; }
+                        }
+                        Button {
+                            text: @tr("Rename item");
+                            accessible-id: "remote-files-rename-confirm";
+                            enabled: !root.remote-files-operation-pending && !root.remote-files-rename-name.is-empty;
+                            clicked => {
+                                root.remote-files-rename-review-visible = false;
+                                root.request-remote-files-rename(root.remote-files-rename-path, root.remote-files-rename-name, root.remote-files-rename-is-directory);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if root.remote-files-delete-review-visible: FocusScope {
+            enabled: root.remote-files-delete-review-visible;
+            changed visible => {
+                if (self.visible) { remote-files-delete-cancel.focus(); }
+            }
+            key-pressed(event) => {
+                if (event.text == Key.Escape) {
+                    root.remote-files-delete-review-visible = false;
+                    accept
+                } else { reject }
+            }
+            Rectangle {
+                background: root.modal-scrim;
+                TouchArea { clicked => { root.remote-files-delete-review-visible = false; } }
+            }
+            Rectangle {
+                width: min(440px, root.width - 24px);
+                height: min(230px, root.height - 24px);
+                x: (root.width - self.width) / 2;
+                y: (root.height - self.height) / 2;
+                background: root.raised-background;
+                border-color: root.border-color;
+                border-width: 1px;
+                border-radius: 9px;
+                accessible-role: region;
+                accessible-label: @tr("Review remote deletion");
+                VerticalLayout {
+                    padding: 16px;
+                    spacing: 9px;
+                    Text {
+                        text: root.remote-files-delete-is-directory ? @tr("Delete remote folder?") : @tr("Delete remote item?");
+                        color: root.primary-text;
+                        font-weight: 700;
+                    }
+                    Text {
+                        text: root.remote-files-delete-path;
+                        color: root.warning-color;
+                        wrap: word-wrap;
+                    }
+                    Text {
+                        text: @tr("This permanently removes the selected item. A folder must be empty. Symbolic links are removed without following them.");
+                        color: root.secondary-text;
+                        wrap: word-wrap;
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        remote-files-delete-cancel := Button {
+                            text: @tr("Cancel");
+                            accessible-id: "remote-files-delete-cancel";
+                            clicked => { root.remote-files-delete-review-visible = false; }
+                        }
+                        Button {
+                            text: @tr("Delete permanently");
+                            accessible-id: "remote-files-delete-confirm";
+                            clicked => {
+                                root.remote-files-delete-review-visible = false;
+                                root.request-remote-files-delete(root.remote-files-delete-path, root.remote-files-delete-is-directory);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if root.remote-files-transfer-review-visible: FocusScope {
+            enabled: root.remote-files-transfer-review-visible;
+            key-pressed(event) => {
+                if (event.text == Key.Escape) {
+                    root.cancel-remote-file-transfer();
+                    accept
+                } else { reject }
+            }
+            Rectangle {
+                background: root.modal-scrim;
+                TouchArea { clicked => { root.cancel-remote-file-transfer(); } }
+            }
+            Rectangle {
+                width: min(460px, root.width - 24px);
+                height: min(280px, root.height - 24px);
+                x: (root.width - self.width) / 2;
+                y: (root.height - self.height) / 2;
+                background: root.raised-background;
+                border-color: root.border-color;
+                border-width: 1px;
+                border-radius: 9px;
+                accessible-role: region;
+                accessible-label: @tr("Review remote file transfer");
+                VerticalLayout {
+                    padding: 16px;
+                    spacing: 9px;
+                    Text {
+                        text: root.remote-files-transfer-kind == "upload" ? @tr("Review file upload") : @tr("Review file download");
+                        color: root.primary-text;
+                        font-weight: 700;
+                    }
+                    Text {
+                        text: @tr("Remote path: {}", root.remote-files-transfer-remote-path);
+                        color: root.warning-color;
+                        wrap: word-wrap;
+                    }
+                    Text {
+                        text: @tr("Local path: {}", root.remote-files-transfer-local-path);
+                        color: root.secondary-text;
+                        wrap: word-wrap;
+                    }
+                    if root.remote-files-mobile-staging: Text {
+                        text: @tr("Mobile transfers stay in private app storage until you export a completed download.");
+                        color: root.secondary-text;
+                        wrap: word-wrap;
+                    }
+                    if !root.remote-files-mobile-staging: Text {
+                        text: root.remote-files-transfer-overwrite
+                            ? @tr("A file at the destination will be replaced after the transfer completes.")
+                            : @tr("The destination must not already exist.");
+                        color: root.secondary-text;
+                        wrap: word-wrap;
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Button {
+                            text: @tr("Cancel transfer");
+                            accessible-id: "remote-files-transfer-cancel";
+                            clicked => { root.cancel-remote-file-transfer(); }
+                        }
+                        Button {
+                            text: root.remote-files-transfer-queue-supported
+                                ? @tr("Add to reviewed queue")
+                                : @tr("Start transfer");
+                            accessible-id: "remote-files-transfer-confirm";
+                            clicked => { root.confirm-remote-file-transfer(); }
+                        }
+                    }
+                }
+            }
+        }
+        if root.remote-files-transfer-queue-visible: FocusScope {
+            enabled: root.remote-files-transfer-queue-visible;
+            changed visible => {
+                if (self.visible) { remote-files-transfer-queue-close.focus(); }
+            }
+            key-pressed(event) => {
+                if (event.text == Key.Escape) {
+                    root.close-remote-file-transfer-queue();
+                    accept
+                } else { reject }
+            }
+            Rectangle {
+                background: root.modal-scrim;
+                TouchArea { clicked => { root.close-remote-file-transfer-queue(); } }
+            }
+            Rectangle {
+                width: min(720px, root.width - 24px);
+                height: min(560px, root.height - 24px);
+                x: (root.width - self.width) / 2;
+                y: (root.height - self.height) / 2;
+                background: root.raised-background;
+                border-color: root.border-color;
+                border-width: 1px;
+                border-radius: 9px;
+                accessible-role: region;
+                accessible-label: @tr("Reviewed remote transfer queue");
+                VerticalLayout {
+                    padding: 14px;
+                    spacing: 8px;
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Text {
+                            horizontal-stretch: 1;
+                            text: @tr("Transfer queue");
+                            color: root.primary-text;
+                            font-weight: 700;
+                            vertical-alignment: center;
+                        }
+                        Button {
+                            text: @tr("Start queued transfers");
+                            accessible-id: "remote-files-transfer-queue-start";
+                            visible: root.remote-files-transfer-queue-supported;
+                            enabled: root.remote-files-transfer-queue-startable
+                                && !root.remote-files-operation-pending
+                                && root.remote-files-transfer-queue.length > 0;
+                            clicked => { root.start-remote-file-transfer-queue(); }
+                        }
+                        Button {
+                            text: @tr("Forget unreadable queue…");
+                            accessible-id: "remote-files-transfer-queue-discard";
+                            visible: root.remote-files-transfer-queue-recovery-available;
+                            enabled: !root.remote-files-operation-pending;
+                            clicked => { root.remote-files-transfer-queue-discard-review-visible = true; }
+                        }
+                        remote-files-transfer-queue-close := Button {
+                            text: @tr("Close queue");
+                            accessible-id: "remote-files-transfer-queue-close";
+                            clicked => { root.close-remote-file-transfer-queue(); }
+                        }
+                    }
+                    Text {
+                        text: @tr("Saved transfers stay paused after reconnect. Review each path, then start the queue. Removing an item leaves any partial stage untouched.");
+                        color: root.secondary-text;
+                        font-size: 11px;
+                        wrap: word-wrap;
+                    }
+                    if !root.remote-files-transfer-queue-status.is-empty: Text {
+                        text: root.remote-files-transfer-queue-status;
+                        color: root.warning-color;
+                        wrap: word-wrap;
+                    }
+                    ScrollView {
+                        vertical-stretch: 1;
+                        min-height: 0px;
+                        horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+                        VerticalLayout {
+                            spacing: 6px;
+                            if root.remote-files-transfer-queue.length == 0: Text {
+                                text: root.remote-files-transfer-queue-supported
+                                    ? @tr("No saved transfers for this endpoint.")
+                                    : @tr("Queue entries are unavailable until the saved journal is recovered.");
+                                color: root.subtle-text;
+                            }
+                            for item in root.remote-files-transfer-queue: Rectangle {
+                                height: 118px;
+                                border-radius: 5px;
+                                border-color: root.border-color;
+                                border-width: 1px;
+                                background: root.panel-background;
+                                VerticalLayout {
+                                    padding: 8px;
+                                    spacing: 4px;
+                                    HorizontalLayout {
+                                        spacing: 8px;
+                                        Text {
+                                            horizontal-stretch: 1;
+                                            text: (item.direction == "upload" ? @tr("Upload") : @tr("Download"))
+                                                + " · " + (item.state == "export_pending" ? @tr("export pending") : item.state);
+                                            color: root.primary-text;
+                                            font-weight: 700;
+                                        }
+                                        if item.state == "export_pending": Button {
+                                            text: @tr("Export");
+                                            accessible-id: "remote-files-transfer-export-" + item.id;
+                                            enabled: !root.remote-files-operation-pending;
+                                            clicked => { root.export-remote-file-transfer(item.id); }
+                                        }
+                                        if item.state == "failed" || item.state == "interrupted": Button {
+                                            text: @tr("Retry");
+                                            accessible-id: "remote-files-transfer-retry-" + item.id;
+                                            enabled: !root.remote-files-operation-pending;
+                                            clicked => { root.retry-remote-file-transfer(item.id); }
+                                        }
+                                        Button {
+                                            text: @tr("Remove");
+                                            accessible-id: "remote-files-transfer-remove-" + item.id;
+                                            enabled: !root.remote-files-operation-pending && item.state != "transferring";
+                                            clicked => { root.remove-remote-file-transfer(item.id); }
+                                        }
+                                    }
+                                    Text {
+                                        text: @tr("Remote: {}", item.remote_path);
+                                        color: root.secondary-text;
+                                        font-size: 10px;
+                                        wrap: word-wrap;
+                                    }
+                                    Text {
+                                        text: @tr("Local: {}", item.local_path);
+                                        color: root.secondary-text;
+                                        font-size: 10px;
+                                        wrap: word-wrap;
+                                    }
+                                    if item.overwrite: Text {
+                                        text: @tr("Start queue includes the reviewed replacement choice.");
+                                        color: root.warning-color;
+                                        font-size: 10px;
+                                    }
+                                    if !item.error.is-empty: Text {
+                                        text: item.error;
+                                        color: root.warning-color;
+                                        font-size: 10px;
+                                        wrap: word-wrap;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if root.remote-files-transfer-queue-discard-review-visible: FocusScope {
+            enabled: root.remote-files-transfer-queue-discard-review-visible;
+            changed visible => {
+                if (self.visible) { remote-files-transfer-queue-discard-cancel.focus(); }
+            }
+            key-pressed(event) => {
+                if (event.text == Key.Escape) {
+                    root.remote-files-transfer-queue-discard-review-visible = false;
+                    accept
+                } else { reject }
+            }
+            Rectangle {
+                background: root.modal-scrim;
+                TouchArea { clicked => { root.remote-files-transfer-queue-discard-review-visible = false; } }
+            }
+            Rectangle {
+                width: min(440px, root.width - 24px);
+                height: min(250px, root.height - 24px);
+                x: (root.width - self.width) / 2;
+                y: (root.height - self.height) / 2;
+                background: root.raised-background;
+                border-color: root.border-color;
+                border-width: 1px;
+                border-radius: 9px;
+                accessible-role: region;
+                accessible-label: @tr("Review saved transfer queue removal");
+                VerticalLayout {
+                    padding: 16px;
+                    spacing: 9px;
+                    Text {
+                        text: @tr("Forget unreadable transfer queue?");
+                        color: root.primary-text;
+                        font-weight: 700;
+                    }
+                    Text {
+                        text: @tr("This removes a regular saved queue journal for the verified endpoint. Any partial transfer files remain untouched. The queue will be empty after removal.");
+                        color: root.secondary-text;
+                        wrap: word-wrap;
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        remote-files-transfer-queue-discard-cancel := Button {
+                            text: @tr("Cancel");
+                            accessible-id: "remote-files-transfer-queue-discard-cancel";
+                            clicked => { root.remote-files-transfer-queue-discard-review-visible = false; }
+                        }
+                        Button {
+                            text: @tr("Forget saved queue");
+                            accessible-id: "remote-files-transfer-queue-discard-confirm";
+                            clicked => {
+                                root.remote-files-transfer-queue-discard-review-visible = false;
+                                root.discard-remote-file-transfer-queue();
+                            }
+                        }
+                    }
                 }
             }
         }

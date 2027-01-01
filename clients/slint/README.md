@@ -34,10 +34,12 @@ Open **Settings** to choose a dark, light, or high-contrast theme. The choice
 updates the app and all open terminal tabs, then persists on this device.
 
 Settings also lets you choose the UI language or follow the device or browser
-language. The selection persists locally and travels in the portable settings
-profile. The client bundles the project's available translations so it can
-switch languages offline; strings without a matching translation remain in
-English.
+language. Automatic mode picks the first supported language from the platform's
+preference list and notices changes while the app is open; choosing a language
+keeps it fixed until you choose Automatic again. The selection persists locally
+and travels in the portable settings profile. The client bundles the project's
+available translations so it can switch languages offline; strings without a
+matching translation remain in English.
 
 Use the search field at the top of Settings to narrow the view by setting name
 or task. Search ignores letter case and spaces, and an empty result explains
@@ -79,7 +81,7 @@ match navigation, review, history,
 text size, shortcut mode, session, and tab actions. It can reset text size or
 save the current size as the device default. Profile import/export opens the
 secret-free transfer editor; private-key actions are available only on
-supporting native platforms. It shows why a platform or session-dependent
+supporting native platforms. Pin an action with its star; up to 32 pins and the 12 most recently used actions stay on this device and appear first. It shows why a platform or session-dependent
 action is unavailable before you select it.
 
 In App shortcut mode, use **Ctrl+Shift+T** to open a tab and **Ctrl+Shift+W**
@@ -100,6 +102,26 @@ successfully also returns to the live prompt. The terminal accepts keyboard
 and touch input only while a session is ready. Nothing typed during connection
 setup is queued for the new shell. Scroll the status area to read a long
 failure message on a narrow display.
+
+Use **Quick Select** to find targets in the visible terminal screen, including
+URLs, paths, file-and-line references, IP addresses and hexadecimal IDs. The
+word mode also lists visible words. Settings can hold up to 16 custom regular
+expressions; each pattern is limited to 128 characters and pattern execution
+has a bounded backtracking and scan budget. Filter candidates by text or hint,
+copy one candidate, or include up to 64 in a line-break, space, comma-and-space
+or JSON batch. Batch insertion goes through the regular paste review and never
+sends Enter. Quick Select rejects a selection if terminal output changed after
+the targets were displayed. Opening a URL shows its destination and requires a
+separate **Open link** action. On browser and TV clients, the same actions are
+available through labeled DOM controls. Paths can be copied or inserted; local
+desktop builds also let you review absolute and home-relative local file paths,
+choose an available line-aware editor, and open at a referenced line and column.
+Quick Select also recognizes MSVC's `file.cpp(line,column)` references.
+Relative paths resolve from the live local PTY directory when the OS exposes it,
+or from an OSC 7, OSC 9, or iTerm2 current-directory report that identifies an
+existing local folder. Otherwise Quick Select asks for an absolute path.
+Android, iOS, browser, and TV clients can copy or insert path targets but cannot
+open files in a local editor.
 
 On native desktop, Android and iOS builds, **Connect SSH** opens the SSH form
 for the current tab. Desktop builds also offer **Use desktop SSH agent**, and all native
@@ -156,6 +178,109 @@ the current settings and copy the JSON to another Slint client. Imported and
 saved settings profiles are limited to 4 KiB and reject unknown fields. The app
 applies all preferences together after one successful local save.
 
+## Command snippets
+
+Open **Snippets** in the toolbar or choose **Saved command snippets** from
+**Actions**. Save reusable command text with an optional group and comma
+separated tags, then search by name, group or tag. Snippets stay in app-private
+configuration storage or browser local storage, with a 1 MiB file limit and a
+256-snippet limit.
+
+Templates accept `{{name}}` or typed placeholders such as `{{path}}`,
+`{{host:host}}`, `{{count:int}}`, `{{port:port}}`,
+`{{shell:powershell}}`, `{{mode:choice:check|apply}}`, and
+`{{token:secret}}`. Values must be single-line. Shell arguments use POSIX
+single-word quoting, PowerShell values use PowerShell single quotes, numeric
+types are validated, and raw values require a separate opt-in. Secret fields
+are masked, bind to the active private terminal tab, require a separate reveal
+action before the exact command can be reviewed, are blocked from **Copy Only**,
+and are never saved with a snippet; enter them for each reviewed draft. Switching
+tabs, hiding revealed values, or leaving the private session clears the secret
+input and preview. Native clients can explicitly save, load, or forget a named
+secret parameter in the platform credential store; browser and TV clients keep
+secret values transient. Removing a snippet or replacing its secret placeholders
+also forgets their saved vault entries. Choose **Copy Only** to copy a valid
+non-secret preview without sending terminal input, or read the exact preview
+before choosing **Paste reviewed text**. The client does not add Enter, and its
+shared paste review still applies to long or risky text. Quoting does not
+validate the rest of a command or its options.
+
+Open **Transfer JSON** to export snippets or paste a versioned document from
+another device. Import first validates the exact document and reports any name
+conflicts; **Apply reviewed import** saves it only after that review. Choosing
+**Replace matching snippets during import** is required to overwrite local
+snippets. The 1 MiB transfer contains templates, groups and tags, never entered
+placeholder values or credential-store secrets. Template format version 1 is
+supported.
+
+## Runbooks
+
+The **Runbooks** toolbar opens portable, versioned `kwing-workflow` JSON with
+the `macro-recipes` kind, which can also be exchanged with the Qt client. Import
+validates recipe names, step count and size, dependency graph, typed
+command-input declarations, timeouts and accepted exit codes before saving.
+Existing names require the separate replacement option. Apply is bound to the
+exact JSON and local saved revision that were reviewed. Choose a saved name to
+load one recipe, then append draft, copy, note, command or wait steps in the
+form. Select a step to update, remove or reorder it; dependency-bound steps
+cannot be removed until their references are edited. Saved definitions can be
+removed after a second confirmation bound to the current saved revision.
+The selected step has a separate advanced-options JSON editor for dependency
+IDs, typed inputs, timeouts, accepted exit codes, and rollback commands. It
+validates the edited step with the whole dependency graph before updating the
+draft, while the full portable document remains available for transfer. A
+control can promote a plain step sequence into a dependency graph by assigning
+step IDs and empty dependency lists; dependencies can then be edited per step.
+For example, `{"id":"build","requires":["checkout"],"timeoutSeconds":300,"inputs":{"ROOT":"path"}}`
+sets a step ID, dependency, command timeout, and typed path input. Every step
+in a dependency graph needs an ID and a `requires` list.
+On native desktop, the lower execution panel opens a progress-only checkpoint
+after a separate review of the saved recipe revision, working directory, shell,
+and typed inputs. It requires an active non-private local shell outside
+alternate-screen and elevated contexts. **Run next commands** follows
+dependency order and saves each step before it starts; it stops at the first
+manual step, unresolved state, blocked dependency, or command failure. **Stop
+sequence** prevents another command from starting after the active one ends,
+and **Cancel active step** requests cancellation of the current process.
+Draft and copy text stays in the panel for review, notes and waits have
+explicit controls, and command steps run as non-interactive local shell
+processes with captured output held in memory only. Declared values are
+passed as `KWI_INPUT_NAME` environment variables and never interpolated into
+command text. Input values are not saved; a digest binds a checkpoint to the
+values entered when it was opened.
+
+The native private checkpoint stores the recipe revision, directory, shell,
+run ID and input digest, plus per-step state, attempt count, exit status,
+rollback state, rollback attempt count and rollback exit status. A running
+step recovered after interruption becomes **uncertain** and must be inspected
+before retry, completion, or skip. Failed and cancelled steps also require an
+explicit resolution. Releasing a
+checkpoint leaves its progress on the device; discarding it requires reviewing
+the exact checkpoint first. Browser, TV and mobile clients can open a separate
+terminal-assisted checkpoint for an active, authenticated, non-private SSH
+session outside alternate-screen or elevated contexts. This journal stores the
+recipe revision, SSH-route digest, per-step and rollback states, and attempt
+counts; it does not store command text, targets, typed values or output. A
+selected command is checkpointed before the existing paste review shows it; confirmation pastes the
+text and sends the terminal's encoded Enter key. The terminal session generation
+and SSH route are rechecked before confirmation. A sent command stays awaiting
+manual resolution because the terminal cannot provide a trustworthy process
+exit status. Reconnects and tab switches invalidate pending paste review, and
+saved progress never causes a command to be resent. Terminal-assisted runs do
+not accept typed environment inputs, which remain available to the native
+desktop process runner. On native desktop, **Run ready commands in parallel**
+starts up to four unblocked command steps from an
+explicitly declared dependency graph as one batch; it does not schedule a
+later batch automatically. A command
+step's rollback can be reviewed and started separately after the main step has
+finished or needs manual resolution. Rollback attempts have their own saved
+state; interrupted rollback work becomes uncertain and never retries itself.
+Cancellation terminates the runner-owned Unix process group or Windows job.
+If a Unix command deliberately detaches a descendant that keeps an output pipe
+open, the executor stops waiting after a bounded drain period and marks the
+step uncertain; a process detached outside the group may continue and needs
+separate inspection.
+
 ## Session tabs
 
 Native desktop, Android and iOS builds can keep several local or SSH sessions
@@ -172,6 +297,13 @@ reopen one of the last four closed tabs with its terminal screen, scrollback
 and search state. Closing a tab stops its local or remote connection; restoring
 it never reconnects automatically. Recently closed tabs stay in memory until
 the app exits.
+
+If an SSH or gateway session drops, choose **Reconnect SSH** in the session
+toolbar or action palette. kwiNG opens a fresh tab with that tab's host, port,
+user, verified fingerprint and privacy choice. Enter credentials again and
+confirm the host fingerprint. The old tab keeps its terminal history. Typed
+input and a reviewed tmux, Zellij or GNU Screen attach command are never
+replayed; choose the multiplexer again if you want to attach in the new shell.
 
 ## Split terminal panes
 
@@ -234,7 +366,44 @@ The WebAssembly build connects through the separately hosted gateway in
 manually supplied host-key fingerprint. It receives the SSH password, so only
 use a gateway you operate and trust. The browser requires HTTPS for the ticket
 request and WSS for the terminal stream. The gateway must use TLS, explicit
-browser-origin and SSH-target allowlists, and a strong access token.
+browser-origin and SSH-target allowlists, and a strong access token. Protocol-v2
+gateway sessions also expose the remote SFTP browser, including reviewed
+single-file upload and download capped at 64 MiB per file, with byte progress
+shown during native and browser transfers. Native transfers retain an
+interrupted partial in a hidden sibling stage. On retry, choose the same
+upload source or desktop download destination; the client compares every
+existing byte with the source before resuming and publishes the final file
+only after verification. The staging file remains in place when verification
+or publishing fails so you can inspect or remove it from the file browser.
+Native desktop, Android and iOS SSH sessions also have a reviewed transfer
+queue scoped to the verified endpoint. Queue records are atomically replaced
+under an endpoint lock; on Unix, the queue directory and records use owner-only
+permissions. They contain paths and transfer state, never credentials. Mobile
+uploads are copied into private app storage before they are queued. Mobile
+downloads stay in private app storage until you choose an export destination;
+if export is cancelled or fails, the completed download stays queued for another
+attempt. Recovered entries stay paused until you inspect them and start the
+queue. Failed or interrupted items can be explicitly retried, which verifies
+existing staged bytes before resuming. Marking a session private disables queue
+persistence, and removing a queue row leaves its partial stage alone. If the
+saved journal is unreadable, the queue offers a separate review before removing
+that endpoint's journal; the review never deletes partial transfer files.
+Browser and TV WebView clients keep reviewed transfers in an endpoint-scoped
+IndexedDB queue. It stores upload file data and completed downloads until you
+choose **Export** and confirm the browser saved the file; remove the queue row
+after you confirm. Recovered work stays paused until you start it. The browser
+queue is limited to 128 items, 128 MiB of staged file data, and 64 MiB per
+file. An interrupted download starts again from the remote file. Browser
+storage can be unavailable or cleared by the device, so the queue reports
+storage errors and keeps transfer data out of local storage and connection
+profiles.
+Select **Preview** beside a remote
+file to inspect or edit UTF-8 text up to 1 MiB in the client; previews reject
+binary data and never follow symbolic links. **Save changes** stages a remote
+temporary file and replaces the reviewed regular file with the SFTP
+`posix-rename` extension. The gateway stages browser uploads in private
+temporary files before forwarding them over SSH.
+The remote file browser can also rename a file or folder within its current parent. Each rename is reviewed, rejects path separators, rechecks the source type, and refuses a destination name that already exists.
 
 The other build entry points are:
 
@@ -293,7 +462,7 @@ and network errors.
 | BSD desktop | Hosted release builds and unit tests run on FreeBSD 15.2, NetBSD 11.1 and OpenBSD 8.0; tests exercise POSIX PTY shell output and resize; the hosted workflow generates generic user-install tarballs | Local PTY; pinned SSH password, imported private key, keyboard-interactive/MFA, and SSH agent through `SSH_AUTH_SOCK`; interactive PTY, compositor, input, native package-manager format and device qualification pending |
 | Android | NativeActivity and Gradle project; Slint Android backend; min API 26, target API 36; `armeabi-v7a`, `arm64-v8a`, `x86`, and `x86_64`; hosted Android 16 x86_64 emulator installs and launches its ABI APK | Pinned SSH password, imported private key, or keyboard-interactive/MFA; touch keyboard input |
 | iOS | XcodeGen app project; Slint Winit backend; iOS 15+; hosted simulator and unsigned arm64 device builds | Pinned SSH password, imported private key, or keyboard-interactive/MFA; touch keyboard input |
-| WebAssembly | Slint Winit canvas backend, HTML host and authenticated WebSocket gateway client; host tests cover authorization, one-use tickets, target allowlisting, password plus MFA, keyboard-interactive MFA, and terminal I/O through local SSH servers; hosted Chromium, Firefox, and WebKit launch the built app and check responsive canvas layout, accessible SSH setup and MFA dialogs, masked challenge responses, Escape behavior, Tizen-style D-pad focus and TV Back | Deployed gateway and multi-session qualification pending |
+| WebAssembly | Slint Winit canvas backend, HTML host and authenticated WebSocket gateway client; host tests cover authorization, one-use tickets, target allowlisting, protocol-v2 capability negotiation, browser-protocol SFTP browse/upload/download byte checks against an in-process SSH/SFTP fixture, password plus MFA, keyboard-interactive MFA, and terminal I/O through local SSH servers; hosted Chromium, Firefox, and WebKit launch the built app and check responsive canvas layout, accessible SSH setup and MFA dialogs, masked challenge responses, Escape behavior, Tizen-style D-pad focus and TV Back; browser SFTP transfers use the authenticated gateway | Deployed gateway, external SFTP target and multi-session qualification pending |
 | Samsung Tizen TV | Tizen TV manifest and WGT packaging script embed the shared WebAssembly build into one HTML file | Requires a local Samsung TV certificate profile and its 10-character distributor package ID; package, D-pad, text-entry, signing and TV qualification pending |
 | LG webOS TV | Official webOS CLI packages a self-contained HTML entry point generated from the Slint WebAssembly build; minimum target webOS TV 5.0 | Hosted artifact, D-pad and text-entry behavior, and TV qualification pending |
 | Amazon Fire TV (Fire OS) | Android TV remote navigation and Leanback launcher metadata; ABI-split `armeabi-v7a` and `arm64-v8a` APKs; min API 26 | Fire OS 5 and 6 expose only API 22 and 25, below Slint's minimum; qualify Fire OS 7+ install and lifecycle, remote text entry and VoiceView, and signed Appstore package |
@@ -380,9 +549,11 @@ cursor, xterm modifyOtherKeys, and Kitty keyboard modes, including repeat and
 release actions. App/terminal shortcut mode and terminal font size persist per
 device. Native desktop, Android, and WebAssembly clients render static and
 animated Kitty graphics with RGB, RGBA, grayscale, and bounded PNG data in the
-protocol's z layers. The browser client supplies Ghostty's animation clock
-from the WebAssembly monotonic clock; file and shared-memory image transmission
-remain unavailable there. Android keeps Ghostty's Kitty graphics enabled by
+protocol's z layers. Native desktop and mobile clients, plus the browser, can
+explicitly send a validated PNG to the still-active terminal in bounded Kitty APC
+chunks. The browser client supplies Ghostty's animation clock from the WebAssembly
+monotonic clock; shared-memory image transmission remains unavailable there. Android
+keeps Ghostty's Kitty graphics enabled by
 isolating its Wuffs symbols from the Android renderer at link time.
 Browser and native mobile graphics still need device qualification. Terminal IME
 composition, physical-layout and platform-modifier handling, marks, and

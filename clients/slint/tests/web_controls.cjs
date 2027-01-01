@@ -54,13 +54,16 @@ class Element {
 }
 
 const ids = [
-    "kwing-connection-panel", "kwing-disconnect-panel", "kwing-open-connection",
+    "kwing-connection-panel", "kwing-disconnect-panel", "kwing-open-connection", "kwing-reconnect-ssh",
     "kwing-cancel-connection", "kwing-request-disconnect", "kwing-show-terminal-output",
     "kwing-cancel-connection-panel", "kwing-load-host-key", "kwing-keep-session",
     "kwing-confirm-disconnect", "kwing-submit-connection", "kwing-connection-status",
     "kwing-disconnect-session", "kwing-gateway-url", "kwing-gateway-token",
     "kwing-ssh-host", "kwing-ssh-port", "kwing-ssh-user", "kwing-ssh-fingerprint",
     "kwing-ssh-password", "kwing-ssh-keyboard-interactive", "kwing-ssh-private-session",
+    "kwing-ssh-multiplexer-enabled", "kwing-ssh-multiplexer-provider",
+    "kwing-ssh-multiplexer-session", "kwing-ssh-multiplexer-command", "kwing-ssh-multiplexer-status",
+    "kwing-ssh-multiplexer-provider-label", "kwing-ssh-multiplexer-session-label",
     "kwing-toggle-private-session", "kwing-terminal-transcript", "canvas",
     "kwing-modal-backdrop", "kwing-browser-controls",
     "kwing-open-search", "kwing-terminal-search", "kwing-search-query",
@@ -73,18 +76,30 @@ const ids = [
     "kwing-close-terminal-input", "kwing-terminal-escape", "kwing-terminal-tab",
     "kwing-terminal-ctrl-c", "kwing-terminal-ctrl-d", "kwing-terminal-up",
     "kwing-terminal-down", "kwing-terminal-left", "kwing-terminal-right",
+    "kwing-send-terminal-image", "kwing-terminal-image-file", "kwing-terminal-image-status",
     "kwing-connection-profile", "kwing-profile-name", "kwing-save-profile", "kwing-remove-profile",
     "kwing-profile-transfer-json", "kwing-replace-profiles", "kwing-export-profiles", "kwing-import-profiles",
     "kwing-copy-profiles",
     "kwing-terminal-review", "kwing-review-search", "kwing-review-text",
     "kwing-review-previous", "kwing-review-next", "kwing-review-select-all",
     "kwing-review-copy", "kwing-review-close",
+    "kwing-command-draft-panel", "kwing-command-draft-search", "kwing-command-snippet-name",
+    "kwing-command-draft-editor", "kwing-command-snippet-group", "kwing-command-snippet-tags",
+    "kwing-command-snippet-save", "kwing-command-draft-review", "kwing-command-draft-close",
+    "kwing-command-draft-paste", "kwing-command-draft-copy", "kwing-command-draft-preview",
+    "kwing-command-draft-status", "kwing-command-snippet-list", "kwing-command-draft-raw",
+    "kwing-command-draft-reveal-secret", "kwing-command-snippet-transfer-json",
+    "kwing-command-snippet-replace-matching", "kwing-command-snippet-export",
+    "kwing-command-snippet-copy-json", "kwing-command-snippet-review-import",
+    "kwing-command-snippet-apply-import",
 ];
 const elements = Object.fromEntries(ids.map(id => [id, new Element(id)]));
-for (const id of ["kwing-terminal-input", "kwing-search-query", "kwing-review-search", "kwing-review-text", "kwing-ssh-host", "kwing-ssh-port", "kwing-ssh-user", "kwing-ssh-fingerprint", "kwing-ssh-password", "kwing-ssh-keyboard-interactive", "kwing-ssh-private-session", "kwing-gateway-url", "kwing-gateway-token", "kwing-profile-name", "kwing-profile-transfer-json"]) {
-    elements[id].tagName = id === "kwing-profile-transfer-json" || id === "kwing-review-text" ? "TEXTAREA" : "INPUT";
+for (const id of ["kwing-terminal-input", "kwing-terminal-image-file", "kwing-search-query", "kwing-review-search", "kwing-review-text", "kwing-ssh-host", "kwing-ssh-port", "kwing-ssh-user", "kwing-ssh-fingerprint", "kwing-ssh-password", "kwing-ssh-keyboard-interactive", "kwing-ssh-private-session", "kwing-ssh-multiplexer-enabled", "kwing-ssh-multiplexer-provider", "kwing-ssh-multiplexer-session", "kwing-ssh-multiplexer-command", "kwing-gateway-url", "kwing-gateway-token", "kwing-profile-name", "kwing-profile-transfer-json", "kwing-command-draft-editor", "kwing-command-draft-preview", "kwing-command-snippet-transfer-json"]) {
+    elements[id].tagName = id.endsWith("transfer-json") || id === "kwing-review-text" || id === "kwing-command-draft-editor" || id === "kwing-command-draft-preview" ? "TEXTAREA" : "INPUT";
 }
+for (const id of ["kwing-command-draft-raw", "kwing-command-draft-reveal-secret", "kwing-command-snippet-replace-matching"]) elements[id].type = "checkbox";
 elements["kwing-connection-profile"].tagName = "SELECT";
+elements["kwing-ssh-multiplexer-provider"].tagName = "SELECT";
 elements["kwing-ssh-password"].label = new Element("kwing-ssh-password-label");
 elements["kwing-ssh-password"].label.hidden = false;
 elements["kwing-connection-panel"].children = [
@@ -93,7 +108,11 @@ elements["kwing-connection-panel"].children = [
     elements["kwing-export-profiles"], elements["kwing-import-profiles"], elements["kwing-gateway-url"],
     elements["kwing-gateway-token"], elements["kwing-ssh-host"], elements["kwing-ssh-port"],
     elements["kwing-ssh-user"], elements["kwing-ssh-fingerprint"], elements["kwing-load-host-key"],
-    elements["kwing-ssh-keyboard-interactive"], elements["kwing-ssh-private-session"], elements["kwing-ssh-password"],
+    elements["kwing-ssh-keyboard-interactive"], elements["kwing-ssh-private-session"],
+    elements["kwing-ssh-multiplexer-enabled"], elements["kwing-ssh-multiplexer-provider"],
+    elements["kwing-ssh-multiplexer-session"], elements["kwing-ssh-multiplexer-command"],
+    elements["kwing-ssh-multiplexer-status"], elements["kwing-ssh-multiplexer-provider-label"],
+    elements["kwing-ssh-multiplexer-session-label"], elements["kwing-ssh-password"],
     elements["kwing-cancel-connection-panel"], elements["kwing-submit-connection"],
 ];
 elements["kwing-disconnect-panel"].children = [
@@ -104,28 +123,35 @@ elements["kwing-terminal-review"].children = [
     elements["kwing-review-text"], elements["kwing-review-select-all"], elements["kwing-review-copy"],
     elements["kwing-review-close"],
 ];
+elements["kwing-command-draft-panel"].children = [
+    elements["kwing-command-draft-search"], elements["kwing-command-snippet-transfer-json"],
+    elements["kwing-command-snippet-replace-matching"], elements["kwing-command-snippet-export"],
+    elements["kwing-command-snippet-copy-json"], elements["kwing-command-snippet-review-import"],
+    elements["kwing-command-snippet-apply-import"], elements["kwing-command-draft-close"],
+];
 for (const [parentId, childIds] of [
-    ["kwing-browser-controls", ["kwing-open-connection", "kwing-cancel-connection", "kwing-request-disconnect", "kwing-toggle-private-session", "kwing-open-terminal-input", "kwing-history-older", "kwing-history-newer", "kwing-zoom-out", "kwing-zoom-in", "kwing-show-terminal-output", "kwing-open-search", "kwing-open-review"]],
-    ["kwing-terminal-input-panel", ["kwing-terminal-input", "kwing-terminal-escape", "kwing-terminal-tab", "kwing-terminal-ctrl-c", "kwing-terminal-ctrl-d", "kwing-terminal-up", "kwing-terminal-down", "kwing-terminal-left", "kwing-terminal-right", "kwing-close-terminal-input"]],
+    ["kwing-browser-controls", ["kwing-open-connection", "kwing-reconnect-ssh", "kwing-cancel-connection", "kwing-request-disconnect", "kwing-toggle-private-session", "kwing-open-terminal-input", "kwing-history-older", "kwing-history-newer", "kwing-zoom-out", "kwing-zoom-in", "kwing-show-terminal-output", "kwing-open-search", "kwing-open-review"]],
+    ["kwing-terminal-input-panel", ["kwing-terminal-input", "kwing-terminal-escape", "kwing-terminal-tab", "kwing-terminal-ctrl-c", "kwing-terminal-ctrl-d", "kwing-terminal-up", "kwing-terminal-down", "kwing-terminal-left", "kwing-terminal-right", "kwing-send-terminal-image", "kwing-terminal-image-file", "kwing-terminal-image-status", "kwing-close-terminal-input"]],
     ["kwing-terminal-search", ["kwing-search-query", "kwing-search-previous", "kwing-search-next", "kwing-search-close"]],
-    ["kwing-connection-panel", ["kwing-connection-profile", "kwing-profile-name", "kwing-save-profile", "kwing-remove-profile", "kwing-profile-transfer-json", "kwing-export-profiles", "kwing-copy-profiles", "kwing-import-profiles", "kwing-gateway-url", "kwing-gateway-token", "kwing-ssh-host", "kwing-ssh-port", "kwing-ssh-user", "kwing-ssh-fingerprint", "kwing-load-host-key", "kwing-ssh-keyboard-interactive", "kwing-ssh-private-session", "kwing-ssh-password", "kwing-cancel-connection-panel", "kwing-submit-connection"]],
+    ["kwing-connection-panel", ["kwing-connection-profile", "kwing-profile-name", "kwing-save-profile", "kwing-remove-profile", "kwing-profile-transfer-json", "kwing-export-profiles", "kwing-copy-profiles", "kwing-import-profiles", "kwing-gateway-url", "kwing-gateway-token", "kwing-ssh-host", "kwing-ssh-port", "kwing-ssh-user", "kwing-ssh-fingerprint", "kwing-load-host-key", "kwing-ssh-keyboard-interactive", "kwing-ssh-private-session", "kwing-ssh-multiplexer-enabled", "kwing-ssh-multiplexer-provider", "kwing-ssh-multiplexer-session", "kwing-ssh-multiplexer-command", "kwing-ssh-multiplexer-status", "kwing-ssh-multiplexer-provider-label", "kwing-ssh-multiplexer-session-label", "kwing-ssh-password", "kwing-cancel-connection-panel", "kwing-submit-connection"]],
     ["kwing-disconnect-panel", ["kwing-keep-session", "kwing-confirm-disconnect"]],
     ["kwing-terminal-review", ["kwing-review-search", "kwing-review-previous", "kwing-review-next", "kwing-review-text", "kwing-review-select-all", "kwing-review-copy", "kwing-review-close"]],
 ]) {
     for (const id of childIds) elements[id].parentElement = elements[parentId];
 }
 const remoteFocusableIds = [
-    "canvas", "kwing-terminal-transcript", "kwing-open-connection", "kwing-cancel-connection",
+    "canvas", "kwing-terminal-transcript", "kwing-open-connection", "kwing-reconnect-ssh", "kwing-cancel-connection",
     "kwing-request-disconnect", "kwing-toggle-private-session", "kwing-open-terminal-input", "kwing-history-older", "kwing-history-newer",
     "kwing-zoom-out", "kwing-zoom-in", "kwing-show-terminal-output", "kwing-open-search", "kwing-open-review",
     "kwing-terminal-input", "kwing-terminal-escape", "kwing-terminal-tab", "kwing-terminal-ctrl-c",
     "kwing-terminal-ctrl-d", "kwing-terminal-up", "kwing-terminal-down", "kwing-terminal-left",
-    "kwing-terminal-right", "kwing-close-terminal-input", "kwing-search-query", "kwing-search-previous",
+    "kwing-terminal-right", "kwing-send-terminal-image", "kwing-close-terminal-input", "kwing-search-query", "kwing-search-previous",
     "kwing-search-next", "kwing-search-close", "kwing-connection-profile", "kwing-profile-name",
     "kwing-save-profile", "kwing-remove-profile", "kwing-profile-transfer-json", "kwing-export-profiles",
     "kwing-copy-profiles", "kwing-import-profiles", "kwing-gateway-url", "kwing-gateway-token",
     "kwing-ssh-host", "kwing-ssh-port", "kwing-ssh-user", "kwing-ssh-fingerprint", "kwing-load-host-key",
     "kwing-ssh-password", "kwing-ssh-keyboard-interactive", "kwing-ssh-private-session",
+    "kwing-ssh-multiplexer-enabled", "kwing-ssh-multiplexer-provider", "kwing-ssh-multiplexer-session",
     "kwing-cancel-connection-panel", "kwing-submit-connection", "kwing-keep-session",
     "kwing-confirm-disconnect", "kwing-review-search", "kwing-review-previous", "kwing-review-next",
     "kwing-review-text", "kwing-review-select-all", "kwing-review-copy", "kwing-review-close",
@@ -153,18 +179,25 @@ const source = fs.readFileSync(path.join(__dirname, "../src/web_accessibility.rs
 const html = fs.readFileSync(path.join(__dirname, "../web/index.html"), "utf8");
 assert.match(html, /id="kwing-open-terminal-input"/);
 assert.match(html, /id="kwing-terminal-input" type="password"/);
+assert.match(html, /id="kwing-terminal-image-file" type="file" accept="image\/png,\.png"/);
+assert.match(html, /id="kwing-send-terminal-image"/);
+assert.match(source, /terminal-image/);
 assert.match(html, /aria-label="Terminal keyboard input"/);
 assert.match(html, /id="kwing-connection-profile"/);
+assert.match(html, /id="kwing-reconnect-ssh"/);
 assert.match(html, /id="kwing-save-profile"/);
 assert.match(html, /id="kwing-export-profiles"/);
 assert.match(html, /id="kwing-import-profiles"/);
 assert.match(html, /id="kwing-copy-profiles"/);
 assert.match(html, /id="kwing-profile-transfer-json"[^>]*maxlength="131072"/);
+assert.match(html, /id="kwing-ssh-multiplexer-enabled"/);
+assert.match(html, /id="kwing-ssh-multiplexer-provider"/);
+assert.match(html, /id="kwing-ssh-multiplexer-session"[^>]*maxlength="128"/);
 assert.match(html, /Passwords and gateway tokens are not stored/);
 const match = source.match(/#\[wasm_bindgen\(inline_js = r#"\n([\s\S]*?)\n"#\)\]/);
 assert.ok(match, "inline browser bridge found");
 const script = match[1].replace(/\bexport function /g, "function ");
-const context = vm.createContext({ document, window, CustomEvent: TestEvent, Event: TestEvent, Array });
+const context = vm.createContext({ document, window, CustomEvent: TestEvent, Event: TestEvent, Array, btoa: value => Buffer.from(value, "binary").toString("base64") });
 vm.runInContext(script, context);
 
 const rawUpdateConnectionControls = context.updateConnectionControls;
@@ -172,27 +205,56 @@ function updateConnectionControlsWithPrivacy(activeSessionPrivate, sshPrivateSes
     const [panelVisible, connecting, sessionActive, disconnectReview, reviewVisible, status, portError,
         sessionTitle, host, port, username, fingerprint, gatewayUrl, searchVisible = false,
         searchQuery = "", searchStatus = "", profilesJson = "[]", selectedProfile = "",
-        profileTransferJson = ""] = legacyArgs;
+        profileTransferJson = "", multiplexerEnabled = false, multiplexerProvider = "tmux",
+        multiplexerSession = "", multiplexerCommand = "", reconnectAvailable = false] = legacyArgs;
     return rawUpdateConnectionControls(
         panelVisible, connecting, sessionActive, disconnectReview, reviewVisible, status, portError,
         sessionTitle, host, port, username, fingerprint, gatewayUrl, false, false, "", "", "", false,
         searchVisible, searchQuery, searchStatus, profilesJson, selectedProfile, profileTransferJson,
-        activeSessionPrivate, sshPrivateSession,
+        activeSessionPrivate, sshPrivateSession, false, multiplexerEnabled,
+        multiplexerProvider, multiplexerSession, multiplexerCommand, reconnectAvailable,
     );
 }
 context.updateConnectionControls = (...legacyArgs) => updateConnectionControlsWithPrivacy(false, false, ...legacyArgs);
 
 const actions = new Map();
-for (const action of ["open", "cancel", "submit", "field-update", "lookup-host-key", "disconnect-request", "session-private-toggle", "keep", "confirm-disconnect", "history-page", "review-open", "search-open", "search-close", "search-query", "search-next", "zoom", "terminal-text", "terminal-paste", "terminal-key", "terminal-key-repeat", "terminal-key-release", "profile-load", "profile-save", "profile-remove", "profile-export", "profile-transfer-update", "profile-import"]) {
+for (const action of ["open", "cancel", "submit", "field-update", "lookup-host-key", "disconnect-request", "session-private-toggle", "keep", "confirm-disconnect", "history-page", "review-open", "search-open", "search-close", "search-query", "search-next", "zoom", "terminal-text", "terminal-paste", "terminal-key", "terminal-key-repeat", "terminal-key-release", "profile-load", "profile-save", "profile-remove", "profile-export", "profile-transfer-update", "profile-import", "command-transfer-edit", "command-transfer-replace", "command-transfer-export", "command-transfer-review", "command-transfer-apply", "command-copy-status"]) {
     window.addEventListener(`kwing-connection-${action}`, event => actions.set(action, event.detail));
 }
 
 context.installConnectionControls();
 context.installConnectionControls();
+context.installCommandDraftControls();
+context.installCommandDraftControls();
+context.installConnectionActionEvents(event => {
+    actions.set(event.type.slice("kwing-connection-".length), event.detail);
+});
 assert.equal((elements["kwing-open-connection"].listeners.get("click") ?? []).length, 1);
+assert.equal((elements["kwing-reconnect-ssh"].listeners.get("click") ?? []).length, 1);
 assert.equal((elements["kwing-toggle-private-session"].listeners.get("click") ?? []).length, 1);
+assert.equal((elements["kwing-command-snippet-export"].listeners.get("click") ?? []).length, 1);
+context.updateCommandDraftControls(false, false, false, "", "", "", "", "", "", "", false, false, false, false, "[]", "[]", -1, "", false, false);
+assert.equal(elements["kwing-command-snippet-apply-import"].disabled, true);
+const snippetJson = '{"version":1,"template_version":1,"snippets":[{"name":"Deploy","text":"deploy {{token:secret}}","group":"Release","tags":[]}]}';
+elements["kwing-command-snippet-transfer-json"].value = snippetJson;
+elements["kwing-command-snippet-transfer-json"].dispatchEvent(new TestEvent("input", { target: elements["kwing-command-snippet-transfer-json"] }));
+assert.deepEqual(JSON.parse(JSON.stringify(actions.get("command-transfer-edit"))), { json: snippetJson });
+elements["kwing-command-snippet-replace-matching"].checked = true;
+elements["kwing-command-snippet-replace-matching"].dispatchEvent(new TestEvent("change", { target: elements["kwing-command-snippet-replace-matching"] }));
+assert.deepEqual(JSON.parse(JSON.stringify(actions.get("command-transfer-replace"))), { replaceMatching: true });
+elements["kwing-command-snippet-export"].click();
+assert.equal(actions.has("command-transfer-export"), true);
+elements["kwing-command-snippet-review-import"].click();
+assert.deepEqual(JSON.parse(JSON.stringify(actions.get("command-transfer-review"))), { json: snippetJson, replaceMatching: true });
+context.updateCommandDraftControls(false, false, false, "", "", "", "", "", "", "", false, false, false, false, "[]", "[]", -1, snippetJson, true, true);
+assert.equal(elements["kwing-command-snippet-replace-matching"].checked, true);
+assert.equal(elements["kwing-command-snippet-apply-import"].disabled, false);
+elements["kwing-command-snippet-apply-import"].click();
+assert.deepEqual(JSON.parse(JSON.stringify(actions.get("command-transfer-apply"))), { json: snippetJson, replaceMatching: true });
 elements["kwing-open-connection"].click();
 assert.equal(actions.has("open"), true);
+elements["kwing-reconnect-ssh"].click();
+assert.equal(actions.has("reconnect-ssh"), true);
 
 context.updateConnectionControls(true, false, false, false, false, "Ready", false, "SSH · user@host:22", "host", "22", "user", "SHA256:key", "https://gateway.example", false, "", "");
 assert.equal(elements["kwing-connection-panel"].hidden, false);
@@ -258,10 +320,47 @@ assert.deepEqual(JSON.parse(JSON.stringify(actions.get("submit"))), {
     gatewayUrl: "https://gateway.example", gatewayToken: "temporary-token",
     host: "shell.example", port: "2222", username: "keith",
     fingerprint: "SHA256:trusted", password: "temporary-password",
-    keyboardInteractive: "false", privateSession: "true",
+    keyboardInteractive: "false", privateSession: "true", multiplexerCommand: "",
 });
 assert.equal(elements["kwing-gateway-token"].value, "");
 assert.equal(elements["kwing-ssh-password"].value, "");
+
+elements["kwing-ssh-multiplexer-enabled"].checked = true;
+elements["kwing-ssh-multiplexer-enabled"].dispatchEvent(new TestEvent("change", {
+    target: elements["kwing-ssh-multiplexer-enabled"],
+}));
+assert.deepEqual(JSON.parse(JSON.stringify(actions.get("field-update"))), {
+    field: "kwing-ssh-multiplexer-enabled", value: "true",
+});
+elements["kwing-ssh-multiplexer-provider"].value = "zellij";
+elements["kwing-ssh-multiplexer-provider"].dispatchEvent(new TestEvent("change", {
+    target: elements["kwing-ssh-multiplexer-provider"],
+}));
+assert.deepEqual(JSON.parse(JSON.stringify(actions.get("field-update"))), {
+    field: "kwing-ssh-multiplexer-provider", value: "zellij",
+});
+elements["kwing-ssh-multiplexer-session"].value = "release-1";
+elements["kwing-ssh-multiplexer-session"].dispatchEvent(new TestEvent("input", {
+    target: elements["kwing-ssh-multiplexer-session"],
+}));
+assert.deepEqual(JSON.parse(JSON.stringify(actions.get("field-update"))), {
+    field: "kwing-ssh-multiplexer-session", value: "release-1",
+});
+updateConnectionControlsWithPrivacy(
+    false, false, true, false, false, false, false, "Ready", false, "SSH · user@host:22",
+    "host", "22", "user", "SHA256:key", "https://gateway.example", false, "", "", "[]", "", "",
+    true, "zellij", "release-1", "zellij attach release-1",
+);
+assert.equal(elements["kwing-ssh-private-session"].checked, true);
+assert.equal(elements["kwing-ssh-private-session"].disabled, true);
+assert.equal(elements["kwing-ssh-multiplexer-provider-label"].hidden, false);
+assert.equal(elements["kwing-ssh-multiplexer-session-label"].hidden, false);
+assert.equal(elements["kwing-ssh-multiplexer-command"].value, "zellij attach release-1");
+assert.match(elements["kwing-ssh-multiplexer-status"].textContent, /send this command once/);
+elements["kwing-gateway-token"].value = "temporary-token";
+elements["kwing-ssh-password"].value = "temporary-password";
+elements["kwing-connection-panel"].dispatchEvent(new TestEvent("submit"));
+assert.equal(JSON.parse(JSON.stringify(actions.get("submit"))).multiplexerCommand, "zellij attach release-1");
 
 elements["kwing-ssh-host"].value = "saved.example";
 elements["kwing-ssh-port"].value = "2200";
@@ -295,11 +394,16 @@ context.updateConnectionControls(false, false, true, true, false, "Connected", f
 assert.equal(elements["kwing-disconnect-panel"].hidden, false);
 assert.equal(elements["kwing-disconnect-session"].textContent, "SSH · keith@shell.example:2222");
 assert.equal(elements["kwing-session-status"].textContent, "Connected: SSH · keith@shell.example:2222");
+assert.equal(elements["kwing-reconnect-ssh"].hidden, true);
 assert.equal(document.activeElement, elements["kwing-keep-session"]);
 elements["kwing-keep-session"].click();
 assert.equal(actions.has("keep"), true);
 elements["kwing-confirm-disconnect"].click();
 assert.equal(actions.has("confirm-disconnect"), true);
+
+rawUpdateConnectionControls(false, false, false, false, false, "Disconnected", false, "SSH · keith@shell.example:2222", "shell.example", "2222", "keith", "SHA256:key", "https://gateway.example", false, false, "", "", "", false, false, "", "", "[]", "", "", true, true, false, false, "tmux", "", "", true, "7");
+assert.equal(elements["kwing-reconnect-ssh"].hidden, false);
+assert.equal(elements["kwing-terminal-input-panel"].dataset.sessionId, "7");
 
 context.updateConnectionControls(false, true, false, false, false, "Connecting", false, "SSH · keith@shell.example:2222", "", "22", "", "", "", false, "", "");
 assert.equal(elements["kwing-open-connection"].hidden, true);
@@ -461,4 +565,30 @@ window.dispatchEvent(remoteBackFromReview);
 assert.equal(remoteBackFromReview.defaultPrevented, true);
 assert.equal(elements["kwing-terminal-review"].hidden, true);
 
-console.log("browser session and search control tests passed");
+async function verifyTerminalImagePicker() {
+    context.updateConnectionControls(false, false, true, false, false, "Connected", false, "SSH · user@host:22", "host", "22", "user", "SHA256:key", "https://gateway.example", false, "", "");
+    elements["kwing-terminal-input-panel"].dataset.sessionId = "7";
+    elements["kwing-open-terminal-input"].click();
+    elements["kwing-send-terminal-image"].click();
+    elements["kwing-terminal-image-file"].files = [{
+        size: 3,
+        async arrayBuffer() {
+            elements["kwing-terminal-input-panel"].dataset.sessionId = "8";
+            return new Uint8Array([1, 2, 3]).buffer;
+        },
+    }];
+    await elements["kwing-terminal-image-file"].listeners.get("change")[0]();
+    const image = actions.get("terminal-image");
+    assert.equal(image.sessionId, "7", "image pick remains bound to the tab that opened the picker");
+    assert.equal(Buffer.from(image.base64, "base64").toString("binary"), "\x01\x02\x03");
+    assert.equal(elements["kwing-terminal-image-file"].value, "", "selected file reference is cleared immediately");
+    elements["kwing-close-terminal-input"].click();
+    assert.equal(elements["kwing-terminal-image-status"].textContent, "");
+}
+
+verifyTerminalImagePicker().then(() => {
+    console.log("browser session, search, and Kitty image picker tests passed");
+}).catch(error => {
+    console.error(error);
+    process.exitCode = 1;
+});

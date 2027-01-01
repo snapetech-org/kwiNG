@@ -21,6 +21,57 @@ pub struct AuthenticationPrompt {
     pub index: u16,
 }
 
+#[derive(Clone, Debug, PartialEq)]
+pub struct RemoteDirectoryListing {
+    pub path: String,
+    pub entries: Vec<crate::RemoteFileEntry>,
+    pub truncated: bool,
+    pub notice: Option<String>,
+    pub completed_download: Option<std::path::PathBuf>,
+    pub completed_text_preview: Option<RemoteTextPreview>,
+    pub transfer_completion: Option<RemoteTransferCompletion>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RemoteTransferCompletion {
+    pub id: String,
+    pub succeeded: bool,
+    pub error: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RemoteTextPreview {
+    pub path: String,
+    pub text: String,
+    pub saved: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RemoteTransferDirection {
+    Upload,
+    Download,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RemoteTransferProgress {
+    pub direction: RemoteTransferDirection,
+    pub transferred_bytes: u64,
+    pub total_bytes: Option<u64>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RemoteQueuedTransfer {
+    pub id: String,
+    pub direction: RemoteTransferDirection,
+    pub remote_path: String,
+    pub local_path: std::path::PathBuf,
+    pub overwrite: bool,
+    pub size_bytes: u64,
+    pub modified_unix_nanos: Option<u128>,
+    pub state: String,
+    pub error: Option<String>,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AuthenticationMethod {
     Password,
@@ -45,6 +96,135 @@ pub trait SessionTransport: Send {
     }
     fn is_local_shell(&self) -> bool {
         false
+    }
+    fn local_working_directory(&self) -> Option<std::path::PathBuf> {
+        None
+    }
+    fn supports_remote_files(&self) -> bool {
+        false
+    }
+    fn request_remote_directory(&mut self, _path: String) -> Result<()> {
+        Err(anyhow::anyhow!(
+            "remote file browsing is unavailable for this session"
+        ))
+    }
+    fn create_remote_directory(&mut self, _parent: String, _name: String) -> Result<()> {
+        Err(anyhow::anyhow!(
+            "remote directory creation is unavailable for this session"
+        ))
+    }
+    fn rename_remote_entry(
+        &mut self,
+        _path: String,
+        _name: String,
+        _is_directory: bool,
+    ) -> Result<()> {
+        Err(anyhow::anyhow!(
+            "remote file renaming is unavailable for this session"
+        ))
+    }
+    fn delete_remote_entry(&mut self, _path: String, _is_directory: bool) -> Result<()> {
+        Err(anyhow::anyhow!(
+            "remote file deletion is unavailable for this session"
+        ))
+    }
+    fn upload_remote_file(
+        &mut self,
+        _parent: String,
+        _name: String,
+        _local_path: std::path::PathBuf,
+        _overwrite: bool,
+        _cleanup_local: bool,
+    ) -> Result<()> {
+        Err(anyhow::anyhow!(
+            "remote file upload is unavailable for this session"
+        ))
+    }
+    fn download_remote_file(
+        &mut self,
+        _remote_path: String,
+        _local_path: std::path::PathBuf,
+        _overwrite: bool,
+    ) -> Result<()> {
+        Err(anyhow::anyhow!(
+            "remote file download is unavailable for this session"
+        ))
+    }
+    fn preview_remote_text(&mut self, _remote_path: String) -> Result<()> {
+        Err(anyhow::anyhow!(
+            "remote text preview is unavailable for this session"
+        ))
+    }
+    fn save_remote_text_preview(&mut self, _remote_path: String, _text: String) -> Result<()> {
+        Err(anyhow::anyhow!(
+            "remote text editing is unavailable for this session"
+        ))
+    }
+    fn drain_remote_directory_updates(&mut self) -> Vec<Result<RemoteDirectoryListing, String>> {
+        Vec::new()
+    }
+    fn drain_remote_transfer_progress(&mut self) -> Vec<RemoteTransferProgress> {
+        Vec::new()
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    fn persistent_transfer_queue_supported(&self) -> bool {
+        false
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    fn transfer_queue_entries(&self) -> Vec<RemoteQueuedTransfer> {
+        Vec::new()
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    fn transfer_queue_status(&self) -> Option<String> {
+        None
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    fn transfer_queue_recovery_available(&self) -> bool {
+        false
+    }
+    fn enqueue_reviewed_transfer(&mut self, _entry: RemoteQueuedTransfer) -> Result<()> {
+        Err(anyhow::anyhow!(
+            "saved transfer queues are unavailable for this session"
+        ))
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    fn start_transfer_queue(&mut self) -> Result<()> {
+        Err(anyhow::anyhow!(
+            "saved transfer queues are unavailable for this session"
+        ))
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    fn retry_queued_transfer(&mut self, _id: &str) -> Result<()> {
+        Err(anyhow::anyhow!(
+            "saved transfer queues are unavailable for this session"
+        ))
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    fn remove_queued_transfer(&mut self, _id: &str) -> Result<()> {
+        Err(anyhow::anyhow!(
+            "saved transfer queues are unavailable for this session"
+        ))
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    fn discard_unreadable_transfer_queue(&mut self) -> Result<()> {
+        Err(anyhow::anyhow!(
+            "saved transfer queue recovery is unavailable for this session"
+        ))
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    fn queued_download_stage(&self, _id: &str) -> Result<std::path::PathBuf> {
+        Err(anyhow::anyhow!(
+            "queued download export is unavailable for this session"
+        ))
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    fn finish_queued_download_export(&mut self, _id: &str, _result: Result<()>) -> Result<()> {
+        Err(anyhow::anyhow!(
+            "queued download export is unavailable for this session"
+        ))
+    }
+    fn set_transfer_queue_private(&mut self, _private: bool) -> Result<()> {
+        Ok(())
     }
     fn respond_to_authentication(&mut self, _response: String) -> Result<()> {
         Err(anyhow::anyhow!(
@@ -76,6 +256,9 @@ mod local_pty {
         output: Option<mpsc::Receiver<Vec<u8>>>,
         killer: Box<dyn ChildKiller + Send + Sync>,
         running: Arc<AtomicBool>,
+        #[cfg(target_os = "linux")]
+        process_id: Option<u32>,
+        local_shell: bool,
         closed: bool,
     }
 
@@ -85,6 +268,7 @@ mod local_pty {
         }
 
         pub(super) fn spawn_with(rows: u16, columns: u16, argv: Option<&[String]>) -> Result<Self> {
+            let local_shell = argv.is_none();
             let system = native_pty_system();
             let pair = system.openpty(PtySize {
                 rows,
@@ -112,19 +296,24 @@ mod local_pty {
                         "sh".to_owned()
                     }
                 });
-            let mut command = if let Some((program, args)) = argv.and_then(|a| a.split_first()) {
-                let mut command = CommandBuilder::new(program.as_str());
-                for argument in args {
-                    command.arg(argument.as_str());
+            let mut command = match argv {
+                Some([program, args @ ..]) => {
+                    let mut command = CommandBuilder::new(program.as_str());
+                    for argument in args {
+                        command.arg(argument.as_str());
+                    }
+                    #[cfg(unix)]
+                    command.cwd("/");
+                    command
                 }
-                command.cwd("/");
-                command
-            } else {
-                CommandBuilder::new(shell)
+                Some(_) => anyhow::bail!("Missing PTY command"),
+                None => CommandBuilder::new(shell),
             };
             command.env("TERM", "xterm-256color");
             command.env("COLORTERM", "truecolor");
             let mut child = pair.slave.spawn_command(command)?;
+            #[cfg(target_os = "linux")]
+            let process_id = child.process_id();
             let killer = child.clone_killer();
             let running = Arc::new(AtomicBool::new(true));
             let waiter_running = Arc::clone(&running);
@@ -169,6 +358,9 @@ mod local_pty {
                 output: Some(output),
                 killer,
                 running,
+                #[cfg(target_os = "linux")]
+                process_id,
+                local_shell,
                 closed: false,
             })
         }
@@ -192,7 +384,17 @@ mod local_pty {
         }
 
         fn is_local_shell(&self) -> bool {
-            true
+            self.local_shell
+        }
+
+        #[cfg(target_os = "linux")]
+        fn local_working_directory(&self) -> Option<std::path::PathBuf> {
+            let process_id = self.process_id?;
+            let path = std::fs::canonicalize(format!("/proc/{process_id}/cwd")).ok()?;
+            std::fs::metadata(&path)
+                .ok()
+                .filter(|metadata| metadata.is_dir())?;
+            Some(path)
         }
 
         fn write_input(&mut self, bytes: &[u8]) -> Result<()> {
@@ -354,6 +556,703 @@ pub fn spawn_local_shell(rows: u16, columns: u16) -> Result<Box<dyn SessionTrans
 }
 
 #[cfg(all(
+    not(target_arch = "wasm32"),
+    not(target_os = "android"),
+    not(target_os = "ios")
+))]
+pub fn local_telnet_command(
+    host: &str,
+    port: &str,
+    confirmed_plaintext: bool,
+) -> Option<Vec<String>> {
+    if !confirmed_plaintext {
+        return None;
+    }
+    let host = host.trim();
+    let port = port.trim();
+    if !valid_native_host(host)
+        || port.is_empty()
+        || !port.bytes().all(|byte| byte.is_ascii_digit())
+    {
+        return None;
+    }
+    let port = port.parse::<u16>().ok().filter(|port| *port != 0)?;
+    Some(vec!["telnet".to_owned(), host.to_owned(), port.to_string()])
+}
+
+#[cfg(all(
+    not(target_arch = "wasm32"),
+    not(target_os = "android"),
+    not(target_os = "ios")
+))]
+fn valid_native_host(host: &str) -> bool {
+    if host.is_empty() || host.len() > 255 || host.contains('@') {
+        return false;
+    }
+    if host
+        .chars()
+        .next()
+        .is_some_and(|character| character.is_ascii_alphanumeric() || character == '_')
+        && host
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'.' | b'-'))
+    {
+        return true;
+    }
+    host.parse::<std::net::Ipv6Addr>().is_ok()
+}
+
+#[cfg(all(
+    not(target_arch = "wasm32"),
+    not(target_os = "android"),
+    not(target_os = "ios")
+))]
+pub fn local_telnet_available() -> bool {
+    let Some(path) = std::env::var_os("PATH") else {
+        return false;
+    };
+    let executable = if cfg!(windows) {
+        "telnet.exe"
+    } else {
+        "telnet"
+    };
+    std::env::split_paths(&path).any(|directory| {
+        let candidate = directory.join(executable);
+        let Ok(metadata) = std::fs::metadata(candidate) else {
+            return false;
+        };
+        if !metadata.is_file() {
+            return false;
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            metadata.permissions().mode() & 0o111 != 0
+        }
+        #[cfg(not(unix))]
+        {
+            true
+        }
+    })
+}
+
+#[cfg(all(
+    not(target_arch = "wasm32"),
+    not(target_os = "android"),
+    not(target_os = "ios")
+))]
+pub fn spawn_local_telnet(
+    rows: u16,
+    columns: u16,
+    host: &str,
+    port: &str,
+    confirmed_plaintext: bool,
+) -> Result<Box<dyn SessionTransport>> {
+    let argv = local_telnet_command(host, port, confirmed_plaintext).ok_or_else(|| {
+        anyhow::anyhow!("Review a valid Telnet host and confirm the plaintext warning.")
+    })?;
+    Ok(Box::new(LocalPtyTransport::spawn_with(
+        rows,
+        columns,
+        Some(&argv),
+    )?))
+}
+
+#[cfg(all(
+    unix,
+    not(any(target_arch = "wasm32", target_os = "android", target_os = "ios"))
+))]
+pub fn local_mosh_command(
+    host: &str,
+    username: &str,
+    ssh_port: &str,
+    server_path: &str,
+    udp_port_range: &str,
+) -> Option<Vec<String>> {
+    let host = host.trim();
+    let username = username.trim();
+    let ssh_port = ssh_port.trim();
+    let server_path = server_path.trim();
+    let udp_port_range = udp_port_range.trim();
+    if !valid_mosh_host(host)
+        || (!username.is_empty() && !valid_mosh_username(username))
+        || (!server_path.is_empty() && !valid_mosh_server_path(server_path))
+        || (!udp_port_range.is_empty() && !valid_mosh_udp_port_range(udp_port_range))
+        || ssh_port.is_empty()
+        || !ssh_port.bytes().all(|byte| byte.is_ascii_digit())
+    {
+        return None;
+    }
+    let ssh_port = ssh_port.parse::<u16>().ok().filter(|port| *port != 0)?;
+    let mut argv = vec!["mosh".to_owned()];
+    if ssh_port != 22 {
+        // Mosh accepts one OpenSSH command string. It contains only a fixed
+        // executable, a fixed option, and the validated decimal port.
+        argv.push(format!("--ssh=ssh -p {ssh_port}"));
+    }
+    if !server_path.is_empty() {
+        argv.push(format!("--server={server_path}"));
+    }
+    if !udp_port_range.is_empty() {
+        argv.push(format!("--port={udp_port_range}"));
+    }
+    argv.push(if username.is_empty() {
+        host.to_owned()
+    } else {
+        format!("{username}@{host}")
+    });
+    Some(argv)
+}
+
+#[cfg(all(
+    unix,
+    not(any(target_arch = "wasm32", target_os = "android", target_os = "ios"))
+))]
+fn valid_mosh_udp_port_range(range: &str) -> bool {
+    let parse_port = |port: &str| {
+        (!port.is_empty() && port.bytes().all(|byte| byte.is_ascii_digit()))
+            .then(|| port.parse::<u16>().ok())
+            .flatten()
+    };
+    if let Some((first, last)) = range.split_once(':') {
+        let Some(first) = parse_port(first).filter(|port| *port != 0) else {
+            return false;
+        };
+        let Some(last) = parse_port(last).filter(|port| *port != 0) else {
+            return false;
+        };
+        first <= last
+    } else {
+        parse_port(range).is_some_and(|port| port != 0)
+    }
+}
+
+#[cfg(all(
+    unix,
+    not(any(target_arch = "wasm32", target_os = "android", target_os = "ios"))
+))]
+fn valid_mosh_server_path(path: &str) -> bool {
+    if !path.starts_with('/') || path.len() > 1024 || path.ends_with('/') {
+        return false;
+    }
+    path.split('/').skip(1).all(|component| {
+        !component.is_empty()
+            && component != "."
+            && component != ".."
+            && component
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'.'))
+    })
+}
+
+#[cfg(all(
+    unix,
+    not(any(target_arch = "wasm32", target_os = "android", target_os = "ios"))
+))]
+fn valid_mosh_host(host: &str) -> bool {
+    !host.is_empty()
+        && host.len() <= 255
+        && host
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'))
+        && host
+            .bytes()
+            .next()
+            .is_some_and(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+}
+
+#[cfg(all(
+    unix,
+    not(any(target_arch = "wasm32", target_os = "android", target_os = "ios"))
+))]
+fn valid_mosh_username(username: &str) -> bool {
+    username.len() <= 64
+        && username
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'))
+        && username
+            .bytes()
+            .next()
+            .is_some_and(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+}
+
+#[cfg(all(
+    unix,
+    not(any(target_arch = "wasm32", target_os = "android", target_os = "ios"))
+))]
+pub fn local_mosh_available() -> bool {
+    let Some(path) = std::env::var_os("PATH") else {
+        return false;
+    };
+    let directories = std::env::split_paths(&path).collect::<Vec<_>>();
+    ["mosh", "ssh"].into_iter().all(|executable| {
+        directories.iter().any(|directory| {
+            let Ok(metadata) = std::fs::metadata(directory.join(executable)) else {
+                return false;
+            };
+            if !metadata.is_file() {
+                return false;
+            }
+            use std::os::unix::fs::PermissionsExt;
+            metadata.permissions().mode() & 0o111 != 0
+        })
+    })
+}
+
+#[cfg(all(
+    unix,
+    not(any(target_arch = "wasm32", target_os = "android", target_os = "ios"))
+))]
+pub fn spawn_local_mosh(
+    rows: u16,
+    columns: u16,
+    host: &str,
+    username: &str,
+    ssh_port: &str,
+    server_path: &str,
+    udp_port_range: &str,
+) -> Result<Box<dyn SessionTransport>> {
+    let argv = local_mosh_command(host, username, ssh_port, server_path, udp_port_range)
+        .ok_or_else(|| {
+            anyhow::anyhow!(
+                "Review a valid Mosh host, username, SSH port, server path, and UDP port range."
+            )
+        })?;
+    Ok(Box::new(LocalPtyTransport::spawn_with(
+        rows,
+        columns,
+        Some(&argv),
+    )?))
+}
+
+#[cfg(all(
+    not(target_arch = "wasm32"),
+    not(target_os = "android"),
+    not(target_os = "ios")
+))]
+pub fn local_sftp_command(host: &str, username: &str, port: &str) -> Option<Vec<String>> {
+    let host = host.trim();
+    let username = username.trim();
+    let port = port.trim();
+    if !valid_native_host(host)
+        || (!username.is_empty() && !valid_sftp_username(username))
+        || port.is_empty()
+        || !port.bytes().all(|byte| byte.is_ascii_digit())
+    {
+        return None;
+    }
+    let port = port.parse::<u16>().ok().filter(|port| *port != 0)?;
+    let host = if host.parse::<std::net::Ipv6Addr>().is_ok() {
+        format!("[{host}]")
+    } else {
+        host.to_owned()
+    };
+    let target = if username.is_empty() {
+        host
+    } else {
+        format!("{username}@{host}")
+    };
+    let mut argv = vec!["sftp".to_owned()];
+    if port != 22 {
+        argv.push("-P".to_owned());
+        argv.push(port.to_string());
+    }
+    argv.push(target);
+    Some(argv)
+}
+
+#[cfg(all(
+    not(target_arch = "wasm32"),
+    not(target_os = "android"),
+    not(target_os = "ios")
+))]
+fn valid_sftp_username(username: &str) -> bool {
+    username.len() <= 64
+        && username
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'))
+        && username
+            .bytes()
+            .next()
+            .is_some_and(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+}
+
+#[cfg(all(
+    not(target_arch = "wasm32"),
+    not(target_os = "android"),
+    not(target_os = "ios")
+))]
+pub fn local_sftp_available() -> bool {
+    let Some(path) = std::env::var_os("PATH") else {
+        return false;
+    };
+    let executable = |name: &str| {
+        let name = if cfg!(windows) {
+            format!("{name}.exe")
+        } else {
+            name.to_owned()
+        };
+        std::env::split_paths(&path).any(|directory| {
+            let Ok(metadata) = std::fs::metadata(directory.join(&name)) else {
+                return false;
+            };
+            if !metadata.is_file() {
+                return false;
+            }
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                metadata.permissions().mode() & 0o111 != 0
+            }
+            #[cfg(not(unix))]
+            {
+                true
+            }
+        })
+    };
+    executable("sftp") && executable("ssh")
+}
+
+#[cfg(all(
+    not(target_arch = "wasm32"),
+    not(target_os = "android"),
+    not(target_os = "ios")
+))]
+pub fn spawn_local_sftp(
+    rows: u16,
+    columns: u16,
+    host: &str,
+    username: &str,
+    port: &str,
+) -> Result<Box<dyn SessionTransport>> {
+    let argv = local_sftp_command(host, username, port)
+        .ok_or_else(|| anyhow::anyhow!("Review a valid SFTP host, username, and port."))?;
+    Ok(Box::new(LocalPtyTransport::spawn_with(
+        rows,
+        columns,
+        Some(&argv),
+    )?))
+}
+
+#[cfg(all(
+    test,
+    not(target_arch = "wasm32"),
+    not(target_os = "android"),
+    not(target_os = "ios")
+))]
+mod local_telnet_tests {
+    use super::local_telnet_command;
+
+    #[test]
+    fn telnet_requires_plaintext_confirmation_and_uses_fixed_arguments() {
+        assert_eq!(local_telnet_command("example.org", "23", false), None);
+        assert_eq!(
+            local_telnet_command(" example.org ", " 23 ", true),
+            Some(vec!["telnet".into(), "example.org".into(), "23".into()])
+        );
+        for port in ["1", "65535"] {
+            assert_eq!(
+                local_telnet_command("192.0.2.1", port, true),
+                Some(vec!["telnet".into(), "192.0.2.1".into(), port.into()])
+            );
+        }
+        assert_eq!(
+            local_telnet_command("2001:db8::10", "23", true),
+            Some(vec!["telnet".into(), "2001:db8::10".into(), "23".into()])
+        );
+    }
+
+    #[test]
+    fn telnet_rejects_ambiguous_hosts_and_invalid_ports() {
+        for host in [
+            "",
+            "-option",
+            "user@host",
+            "two words",
+            "host;command",
+            "host|command",
+            "host\nname",
+            "https://host",
+            "host:23",
+            ":",
+            "2001:db8:zz",
+            ":::",
+        ] {
+            assert_eq!(local_telnet_command(host, "23", true), None, "{host:?}");
+        }
+        assert_eq!(local_telnet_command(&"a".repeat(256), "23", true), None);
+        for port in ["", "0", "65536", "+23", "23;command", "23 45"] {
+            assert_eq!(
+                local_telnet_command("example.org", port, true),
+                None,
+                "{port:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn telnet_spawn_requires_review_before_starting_a_child() {
+        assert!(super::spawn_local_telnet(24, 80, "example.org", "23", false).is_err());
+    }
+}
+
+#[cfg(all(
+    test,
+    unix,
+    not(any(target_arch = "wasm32", target_os = "android", target_os = "ios"))
+))]
+mod local_mosh_tests {
+    use super::local_mosh_command;
+
+    #[test]
+    fn mosh_uses_system_ssh_configuration_and_fixed_arguments() {
+        assert_eq!(
+            local_mosh_command(" example.org ", " alice ", "22", "", ""),
+            Some(vec!["mosh".into(), "alice@example.org".into()])
+        );
+        assert_eq!(
+            local_mosh_command(
+                "example.org",
+                "",
+                "2222",
+                "/usr/local/bin/mosh-server",
+                "60000:60010"
+            ),
+            Some(vec![
+                "mosh".into(),
+                "--ssh=ssh -p 2222".into(),
+                "--server=/usr/local/bin/mosh-server".into(),
+                "--port=60000:60010".into(),
+                "example.org".into()
+            ])
+        );
+    }
+
+    #[test]
+    fn mosh_rejects_command_syntax_and_invalid_ports() {
+        let long_username = "a".repeat(65);
+        for host in [
+            "",
+            "-oProxyCommand=bad",
+            "user@host",
+            "host;command",
+            "a b",
+            "https://host",
+        ] {
+            assert_eq!(
+                local_mosh_command(host, "alice", "22", "", ""),
+                None,
+                "{host:?}"
+            );
+        }
+        for username in [
+            "-oProxyCommand=bad",
+            "two words",
+            "name;command",
+            "x@y",
+            long_username.as_str(),
+        ] {
+            assert_eq!(
+                local_mosh_command("example.org", username, "22", "", ""),
+                None,
+                "{username:?}"
+            );
+        }
+        for port in ["", "0", "65536", "+22", "22;command", "22 23"] {
+            assert_eq!(
+                local_mosh_command("example.org", "alice", port, "", ""),
+                None,
+                "{port:?}"
+            );
+        }
+        for server_path in [
+            "relative/mosh-server",
+            "/tmp/../bin/mosh-server",
+            "/tmp/mosh-server;id",
+            "/tmp/my server",
+        ] {
+            assert_eq!(
+                local_mosh_command("example.org", "alice", "22", server_path, ""),
+                None,
+                "{server_path:?}"
+            );
+        }
+        for udp_port_range in [
+            "-1",
+            "0",
+            "0:22",
+            "22:0",
+            "23:",
+            ":24",
+            "24:23",
+            "65536",
+            "23;command",
+            "23 24",
+        ] {
+            assert_eq!(
+                local_mosh_command("example.org", "alice", "22", "", udp_port_range),
+                None,
+                "{udp_port_range:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn mosh_spawn_rejects_invalid_routes_before_starting_a_child() {
+        assert!(super::spawn_local_mosh(24, 80, "example.org", "", "22;command", "", "").is_err());
+    }
+}
+
+#[cfg(all(
+    test,
+    not(target_arch = "wasm32"),
+    not(target_os = "android"),
+    not(target_os = "ios")
+))]
+mod local_sftp_tests {
+    use super::local_sftp_command;
+
+    #[test]
+    fn sftp_uses_fixed_openssh_arguments_for_the_reviewed_route() {
+        assert_eq!(
+            local_sftp_command(" example.org ", " alice ", "22"),
+            Some(vec!["sftp".into(), "alice@example.org".into()])
+        );
+        assert_eq!(
+            local_sftp_command("192.0.2.1", "", "2200"),
+            Some(vec![
+                "sftp".into(),
+                "-P".into(),
+                "2200".into(),
+                "192.0.2.1".into()
+            ])
+        );
+        assert_eq!(
+            local_sftp_command("2001:db8::10", "alice", "22"),
+            Some(vec!["sftp".into(), "alice@[2001:db8::10]".into()])
+        );
+    }
+
+    #[test]
+    fn sftp_rejects_option_injection_and_invalid_ports() {
+        for host in [
+            "",
+            "-oProxyCommand=bad",
+            "user@host",
+            "host;command",
+            "two words",
+        ] {
+            assert_eq!(local_sftp_command(host, "alice", "22"), None, "{host:?}");
+        }
+        for username in ["-oProxyCommand=bad", "two words", "name;command", "x@y"] {
+            assert_eq!(
+                local_sftp_command("example.org", username, "22"),
+                None,
+                "{username:?}"
+            );
+        }
+        for port in ["", "0", "65536", "+22", "22;command", "22 23"] {
+            assert_eq!(
+                local_sftp_command("example.org", "alice", port),
+                None,
+                "{port:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn sftp_spawn_rejects_invalid_routes_before_starting_a_child() {
+        assert!(super::spawn_local_sftp(24, 80, "example.org", "", "22;command").is_err());
+    }
+}
+
+#[cfg(all(
+    unix,
+    not(any(target_arch = "wasm32", target_os = "android", target_os = "ios"))
+))]
+pub fn local_multiplexer_command(provider: &str, name: &str) -> Option<Vec<String>> {
+    crate::multiplexer::local_argv(provider, name)
+}
+
+#[cfg(all(
+    unix,
+    not(any(target_arch = "wasm32", target_os = "android", target_os = "ios"))
+))]
+pub fn spawn_local_multiplexer(
+    rows: u16,
+    columns: u16,
+    provider: &str,
+    name: &str,
+    reviewed: &str,
+) -> Result<Box<dyn SessionTransport>> {
+    let argv = local_multiplexer_command(provider, name)
+        .ok_or_else(|| anyhow::anyhow!("Review a supported multiplexer and session name."))?;
+    anyhow::ensure!(
+        argv.join(" ") == reviewed,
+        "The multiplexer request changed. Review it again."
+    );
+    Ok(Box::new(LocalPtyTransport::spawn_with(
+        rows,
+        columns,
+        Some(&argv),
+    )?))
+}
+
+#[cfg(all(
+    test,
+    unix,
+    not(any(target_arch = "wasm32", target_os = "android", target_os = "ios"))
+))]
+mod local_multiplexer_tests {
+    use super::{local_multiplexer_command, spawn_local_multiplexer};
+
+    #[test]
+    fn multiplexer_attach_commands_are_fixed_and_keep_the_session_as_one_argument() {
+        assert_eq!(
+            local_multiplexer_command("tmux", "build-42.prod"),
+            Some(vec![
+                "tmux".into(),
+                "attach-session".into(),
+                "-t".into(),
+                "build-42.prod".into(),
+            ])
+        );
+        assert_eq!(
+            local_multiplexer_command("zellij", "build-42.prod"),
+            Some(vec![
+                "zellij".into(),
+                "attach".into(),
+                "build-42.prod".into()
+            ])
+        );
+        assert_eq!(
+            local_multiplexer_command("screen", "1234.pts-2.host"),
+            Some(vec!["screen".into(), "-r".into(), "1234.pts-2.host".into()])
+        );
+    }
+
+    #[test]
+    fn multiplexer_attach_rejects_unsupported_providers_and_ambiguous_names() {
+        for provider in ["", "bash", "TMUX"] {
+            assert_eq!(local_multiplexer_command(provider, "safe"), None);
+        }
+        for name in ["", "-option", "two words", "bad;name", "line\nbreak"] {
+            assert_eq!(local_multiplexer_command("tmux", name), None);
+        }
+        assert_eq!(local_multiplexer_command("tmux", &"a".repeat(129)), None);
+    }
+
+    #[test]
+    fn multiplexer_attach_requires_the_exact_reviewed_command() {
+        assert!(
+            spawn_local_multiplexer(24, 80, "tmux", "safe", "tmux attach-session -t changed")
+                .is_err()
+        );
+        assert!(spawn_local_multiplexer(24, 80, "unsupported", "safe", "anything").is_err());
+    }
+}
+
+#[cfg(all(
     unix,
     not(any(target_arch = "wasm32", target_os = "android", target_os = "ios"))
 ))]
@@ -372,14 +1271,25 @@ pub(crate) fn spawn_elevation(
 
 #[cfg(not(target_arch = "wasm32"))]
 mod ssh {
-    use super::{AuthenticationMethod, AuthenticationPrompt, SessionTransport, TransportState};
+    #[cfg(not(target_arch = "wasm32"))]
+    use super::RemoteQueuedTransfer;
+    use super::{
+        AuthenticationMethod, AuthenticationPrompt, RemoteDirectoryListing, RemoteTextPreview,
+        RemoteTransferCompletion, RemoteTransferDirection, RemoteTransferProgress,
+        SessionTransport, TransportState,
+    };
     use anyhow::{Context, Result, bail};
     use russh::client::{self, AuthResult, Handler, KeyboardInteractiveAuthResponse};
     use russh::keys::agent::{AgentIdentity, client::AgentClient};
     use russh::keys::{PrivateKeyWithHashAlg, PublicKeyOrCertificate, ssh_key::HashAlg};
     use russh::{ChannelMsg, Disconnect};
+    use russh_sftp::client::SftpSession;
+    use russh_sftp::protocol::{FileAttributes, OpenFlags};
+    use sha2::{Digest, Sha256};
+    use std::path::PathBuf;
     use std::sync::{Arc, Mutex};
     use std::time::Duration;
+    use tokio::io::{AsyncReadExt, AsyncSeek, AsyncSeekExt, AsyncWriteExt, SeekFrom};
     use tokio::sync::{mpsc, watch};
 
     const CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
@@ -390,12 +1300,84 @@ mod ssh {
     const MAX_AUTH_RESPONSE_BYTES: usize = 4096;
     const INPUT_QUEUE_CAPACITY: usize = 128;
     const OUTPUT_QUEUE_CAPACITY: usize = 256;
+    const REMOTE_FILE_EVENT_CAPACITY: usize = 8;
+    const REMOTE_FILE_COMMAND_CAPACITY: usize = 8;
+    const SFTP_START_TIMEOUT: Duration = Duration::from_secs(10);
 
     enum Command {
         Input(Vec<u8>),
         Resize(u16, u16),
         AuthenticationResponse(String),
+        BrowseRemote(String),
+        CreateRemoteDirectory {
+            parent: String,
+            name: String,
+        },
+        RenameRemoteEntry {
+            path: String,
+            name: String,
+            is_directory: bool,
+        },
+        DeleteRemoteEntry {
+            path: String,
+            is_directory: bool,
+        },
+        UploadRemoteFile {
+            parent: String,
+            name: String,
+            local_path: PathBuf,
+            overwrite: bool,
+            cleanup_local: bool,
+            transfer_id: Option<String>,
+        },
+        DownloadRemoteFile {
+            remote_path: String,
+            local_path: PathBuf,
+            overwrite: bool,
+            transfer_id: Option<String>,
+        },
+        PreviewRemoteText(String),
+        SaveRemoteTextPreview {
+            path: String,
+            text: String,
+        },
         Close,
+    }
+
+    enum SftpCommand {
+        Browse(String),
+        CreateDirectory {
+            parent: String,
+            name: String,
+        },
+        RenameEntry {
+            path: String,
+            name: String,
+            is_directory: bool,
+        },
+        DeleteEntry {
+            path: String,
+            is_directory: bool,
+        },
+        UploadFile {
+            parent: String,
+            name: String,
+            local_path: PathBuf,
+            overwrite: bool,
+            cleanup_local: bool,
+            transfer_id: Option<String>,
+        },
+        DownloadFile {
+            remote_path: String,
+            local_path: PathBuf,
+            overwrite: bool,
+            transfer_id: Option<String>,
+        },
+        PreviewText(String),
+        SaveTextPreview {
+            path: String,
+            text: String,
+        },
     }
 
     enum AgentAuthOutcome {
@@ -431,9 +1413,19 @@ mod ssh {
         commands: mpsc::Sender<Command>,
         output: mpsc::Receiver<Vec<u8>>,
         pending_output: Option<Vec<u8>>,
+        remote_output: mpsc::Receiver<Result<RemoteDirectoryListing, String>>,
+        remote_progress: mpsc::UnboundedReceiver<RemoteTransferProgress>,
         state: Arc<Mutex<TransportState>>,
         cancelled: watch::Sender<bool>,
         closed: bool,
+        #[cfg(not(target_arch = "wasm32"))]
+        transfer_queue: Option<crate::transfer_queue::TransferQueue>,
+        #[cfg(not(target_arch = "wasm32"))]
+        transfer_queue_error: Option<String>,
+        #[cfg(not(target_arch = "wasm32"))]
+        transfer_queue_endpoint: (String, u16, String, String),
+        #[cfg(not(target_arch = "wasm32"))]
+        private_session: bool,
     }
 
     impl SshSessionTransport {
@@ -446,9 +1438,12 @@ mod ssh {
             authentication: AuthenticationMethod,
             private_key: Option<zeroize::Zeroizing<String>>,
             private_key_passphrase: Option<zeroize::Zeroizing<String>>,
+            private_session: bool,
             rows: u16,
             columns: u16,
         ) -> Result<Self> {
+            #[cfg(any(target_os = "android", target_os = "ios"))]
+            let _ = private_session;
             if host.is_empty()
                 || host.len() > 253
                 || host
@@ -495,9 +1490,35 @@ mod ssh {
 
             let (command_tx, command_rx) = mpsc::channel(INPUT_QUEUE_CAPACITY);
             let (output_tx, output_rx) = mpsc::channel(OUTPUT_QUEUE_CAPACITY);
+            let (remote_output_tx, remote_output) = mpsc::channel(REMOTE_FILE_EVENT_CAPACITY);
+            let (remote_progress_tx, remote_progress) = mpsc::unbounded_channel();
             let (cancel_tx, cancel_rx) = watch::channel(false);
             let state = Arc::new(Mutex::new(TransportState::Connecting));
             let worker_state = Arc::clone(&state);
+            #[cfg(not(target_arch = "wasm32"))]
+            let (transfer_queue, transfer_queue_error) = if private_session {
+                (
+                    None,
+                    Some("Private sessions do not save transfer queues.".to_owned()),
+                )
+            } else {
+                match crate::transfer_queue::TransferQueue::open(
+                    &host,
+                    port,
+                    &username,
+                    &expected_fingerprint,
+                ) {
+                    Ok(queue) => (Some(queue), None),
+                    Err(error) => (None, Some(error)),
+                }
+            };
+            #[cfg(not(target_arch = "wasm32"))]
+            let transfer_queue_endpoint = (
+                host.clone(),
+                port,
+                username.clone(),
+                expected_fingerprint.clone(),
+            );
             std::thread::Builder::new()
                 .name("kwing-slint-ssh".into())
                 .spawn(move || {
@@ -518,6 +1539,8 @@ mod ssh {
                             columns,
                             command_rx,
                             output_tx,
+                            remote_output_tx,
+                            remote_progress_tx,
                             Arc::clone(&worker_state),
                             cancel_rx,
                         )),
@@ -535,10 +1558,158 @@ mod ssh {
                 commands: command_tx,
                 output: output_rx,
                 pending_output: None,
+                remote_output,
+                remote_progress,
                 state,
                 cancelled: cancel_tx,
                 closed: false,
+                #[cfg(not(target_arch = "wasm32"))]
+                transfer_queue,
+                #[cfg(not(target_arch = "wasm32"))]
+                transfer_queue_error,
+                #[cfg(not(target_arch = "wasm32"))]
+                transfer_queue_endpoint,
+                #[cfg(not(target_arch = "wasm32"))]
+                private_session,
             })
+        }
+
+        #[cfg(not(target_arch = "wasm32"))]
+        fn start_next_queued_transfer(&mut self) -> Result<bool> {
+            if self.state() != TransportState::Running {
+                bail!("SSH session is not ready for remote file transfer");
+            }
+            let Some(queue) = self.transfer_queue.as_mut() else {
+                bail!(
+                    "{}",
+                    self.transfer_queue_error
+                        .as_deref()
+                        .unwrap_or("saved transfer queue is unavailable")
+                );
+            };
+            if queue
+                .entries()
+                .iter()
+                .any(|entry| entry.state == crate::transfer_queue::State::Transferring)
+            {
+                bail!("A transfer is already running for this endpoint.");
+            }
+            if queue
+                .entries()
+                .iter()
+                .any(|entry| entry.state == crate::transfer_queue::State::ExportPending)
+            {
+                bail!("Export the completed download before starting the next queued transfer.");
+            }
+            let Some(entry) = queue
+                .entries()
+                .iter()
+                .find(|entry| entry.state == crate::transfer_queue::State::Queued)
+                .cloned()
+            else {
+                return Ok(false);
+            };
+            #[cfg(any(target_os = "android", target_os = "ios"))]
+            if !queue
+                .is_expected_stage_file(&entry.id, entry.direction, &entry.local_path)
+                .unwrap_or(false)
+            {
+                let message = "The queued transfer stage is outside private app storage.";
+                queue
+                    .update(
+                        &entry.id,
+                        crate::transfer_queue::State::Failed,
+                        Some(message.to_owned()),
+                    )
+                    .map_err(anyhow::Error::msg)?;
+                bail!("{message}");
+            }
+            if entry.direction == crate::transfer_queue::Direction::Upload {
+                let metadata = match std::fs::symlink_metadata(&entry.local_path) {
+                    Ok(metadata) => metadata,
+                    Err(error) => {
+                        let message = format!(
+                            "Could not inspect the queued upload source: {error}. Review and queue it again."
+                        );
+                        queue
+                            .update(
+                                &entry.id,
+                                crate::transfer_queue::State::Failed,
+                                Some(message.clone()),
+                            )
+                            .map_err(anyhow::Error::msg)?;
+                        bail!("{message}");
+                    }
+                };
+                let modified_unix_nanos = metadata
+                    .modified()
+                    .ok()
+                    .and_then(|modified| modified.duration_since(std::time::UNIX_EPOCH).ok())
+                    .map(|duration| duration.as_nanos());
+                if !metadata.is_file()
+                    || metadata.file_type().is_symlink()
+                    || metadata.len() != entry.size_bytes
+                    || entry
+                        .modified_unix_nanos
+                        .is_some_and(|expected| modified_unix_nanos != Some(expected))
+                {
+                    queue
+                        .update(
+                            &entry.id,
+                            crate::transfer_queue::State::Failed,
+                            Some(
+                                "The local upload source changed. Review and queue it again."
+                                    .to_owned(),
+                            ),
+                        )
+                        .map_err(anyhow::Error::msg)?;
+                    bail!("The local upload source changed. Review and queue it again.");
+                }
+            }
+            crate::remote_files::validate_deletable_path(&entry.remote_path)
+                .map_err(anyhow::Error::msg)?;
+            let command = match entry.direction {
+                crate::transfer_queue::Direction::Upload => {
+                    let name = entry
+                        .remote_path
+                        .rsplit('/')
+                        .next()
+                        .filter(|name| !name.is_empty())
+                        .ok_or_else(|| anyhow::anyhow!("The queued upload path is invalid."))?;
+                    let parent = crate::remote_files::parent_directory(&entry.remote_path);
+                    crate::remote_files::validate_new_directory_name(name)
+                        .map_err(anyhow::Error::msg)?;
+                    Command::UploadRemoteFile {
+                        parent: parent.to_owned(),
+                        name: name.to_owned(),
+                        local_path: entry.local_path,
+                        overwrite: entry.overwrite,
+                        cleanup_local: false,
+                        transfer_id: Some(entry.id.clone()),
+                    }
+                }
+                crate::transfer_queue::Direction::Download => Command::DownloadRemoteFile {
+                    remote_path: entry.remote_path,
+                    local_path: entry.local_path,
+                    overwrite: entry.overwrite,
+                    transfer_id: Some(entry.id.clone()),
+                },
+            };
+            queue
+                .update(&entry.id, crate::transfer_queue::State::Transferring, None)
+                .map_err(anyhow::Error::msg)?;
+            if let Err(error) = self.commands.try_send(command) {
+                let message = format!("Remote transfer could not start: {error}");
+                if let Some(queue) = self.transfer_queue.as_mut() {
+                    let _ = queue.update(
+                        &entry.id,
+                        crate::transfer_queue::State::Failed,
+                        Some(message.clone()),
+                    );
+                }
+                bail!("{message}");
+            }
+            Ok(true)
         }
     }
 
@@ -589,6 +1760,516 @@ mod ssh {
             get_state(&self.state)
         }
 
+        fn supports_remote_files(&self) -> bool {
+            true
+        }
+
+        fn request_remote_directory(&mut self, path: String) -> Result<()> {
+            if self.state() != TransportState::Running {
+                bail!("SSH session is not ready for remote file browsing");
+            }
+            self.commands
+                .try_send(Command::BrowseRemote(path))
+                .map_err(|error| {
+                    anyhow::anyhow!("remote file request queue is unavailable: {error}")
+                })
+        }
+
+        fn create_remote_directory(&mut self, parent: String, name: String) -> Result<()> {
+            if self.state() != TransportState::Running {
+                bail!("SSH session is not ready for remote file browsing");
+            }
+            self.commands
+                .try_send(Command::CreateRemoteDirectory { parent, name })
+                .map_err(|error| {
+                    anyhow::anyhow!("remote file request queue is unavailable: {error}")
+                })
+        }
+
+        fn rename_remote_entry(
+            &mut self,
+            path: String,
+            name: String,
+            is_directory: bool,
+        ) -> Result<()> {
+            if self.state() != TransportState::Running {
+                bail!("SSH session is not ready for remote file browsing");
+            }
+            self.commands
+                .try_send(Command::RenameRemoteEntry {
+                    path,
+                    name,
+                    is_directory,
+                })
+                .map_err(|error| {
+                    anyhow::anyhow!("remote file request queue is unavailable: {error}")
+                })
+        }
+
+        fn delete_remote_entry(&mut self, path: String, is_directory: bool) -> Result<()> {
+            if self.state() != TransportState::Running {
+                bail!("SSH session is not ready for remote file browsing");
+            }
+            self.commands
+                .try_send(Command::DeleteRemoteEntry { path, is_directory })
+                .map_err(|error| {
+                    anyhow::anyhow!("remote file request queue is unavailable: {error}")
+                })
+        }
+
+        fn upload_remote_file(
+            &mut self,
+            parent: String,
+            name: String,
+            local_path: PathBuf,
+            overwrite: bool,
+            cleanup_local: bool,
+        ) -> Result<()> {
+            if self.state() != TransportState::Running {
+                bail!("SSH session is not ready for remote file transfer");
+            }
+            self.commands
+                .try_send(Command::UploadRemoteFile {
+                    parent,
+                    name,
+                    local_path,
+                    overwrite,
+                    cleanup_local,
+                    transfer_id: None,
+                })
+                .map_err(|error| {
+                    anyhow::anyhow!("remote file request queue is unavailable: {error}")
+                })
+        }
+
+        fn download_remote_file(
+            &mut self,
+            remote_path: String,
+            local_path: PathBuf,
+            overwrite: bool,
+        ) -> Result<()> {
+            if self.state() != TransportState::Running {
+                bail!("SSH session is not ready for remote file transfer");
+            }
+            self.commands
+                .try_send(Command::DownloadRemoteFile {
+                    remote_path,
+                    local_path,
+                    overwrite,
+                    transfer_id: None,
+                })
+                .map_err(|error| {
+                    anyhow::anyhow!("remote file request queue is unavailable: {error}")
+                })
+        }
+
+        fn preview_remote_text(&mut self, remote_path: String) -> Result<()> {
+            if self.state() != TransportState::Running {
+                bail!("SSH session is not ready for remote file browsing");
+            }
+            self.commands
+                .try_send(Command::PreviewRemoteText(remote_path))
+                .map_err(|error| {
+                    anyhow::anyhow!("remote file request queue is unavailable: {error}")
+                })
+        }
+
+        fn save_remote_text_preview(&mut self, remote_path: String, text: String) -> Result<()> {
+            if self.state() != TransportState::Running {
+                bail!("SSH session is not ready for remote file editing");
+            }
+            crate::remote_files::decode_text_preview(text.as_bytes())
+                .map_err(|error| anyhow::anyhow!(error))?;
+            self.commands
+                .try_send(Command::SaveRemoteTextPreview {
+                    path: remote_path,
+                    text,
+                })
+                .map_err(|error| {
+                    anyhow::anyhow!("remote file request queue is unavailable: {error}")
+                })
+        }
+
+        fn drain_remote_directory_updates(
+            &mut self,
+        ) -> Vec<Result<RemoteDirectoryListing, String>> {
+            let mut updates = Vec::new();
+            while let Ok(update) = self.remote_output.try_recv() {
+                #[cfg(not(target_arch = "wasm32"))]
+                {
+                    let completion = update
+                        .as_ref()
+                        .ok()
+                        .and_then(|listing| listing.transfer_completion.clone());
+                    let mut start_next = false;
+                    if let Some(completion) = completion
+                        && let Some(queue) = self.transfer_queue.as_mut()
+                    {
+                        #[cfg(any(target_os = "android", target_os = "ios"))]
+                        let entry = queue
+                            .entries()
+                            .iter()
+                            .find(|entry| entry.id == completion.id)
+                            .cloned();
+                        if completion.succeeded {
+                            #[cfg(any(target_os = "android", target_os = "ios"))]
+                            let needs_export = entry.as_ref().is_some_and(|entry| {
+                                entry.direction == crate::transfer_queue::Direction::Download
+                            });
+                            #[cfg(not(any(target_os = "android", target_os = "ios")))]
+                            let needs_export = false;
+                            if needs_export {
+                                if let Err(error) = queue.update(
+                                    &completion.id,
+                                    crate::transfer_queue::State::ExportPending,
+                                    None,
+                                ) {
+                                    let _ = queue.update(
+                                        &completion.id,
+                                        crate::transfer_queue::State::Failed,
+                                        Some(format!(
+                                            "The download completed, but its export state could not be saved: {error}"
+                                        )),
+                                    );
+                                }
+                            } else if let Err(error) = queue.remove(&completion.id) {
+                                let _ = queue.update(
+                                    &completion.id,
+                                    crate::transfer_queue::State::Failed,
+                                    Some(format!(
+                                        "Transfer finished, but its queue record could not be cleared: {error}"
+                                    )),
+                                );
+                            } else {
+                                #[cfg(any(target_os = "android", target_os = "ios"))]
+                                if let Some(entry) = entry.as_ref()
+                                    && entry.direction == crate::transfer_queue::Direction::Upload
+                                {
+                                    let _ = queue.remove_stage_file(&entry.local_path);
+                                }
+                                start_next = true;
+                            }
+                        } else {
+                            let _ = queue.update(
+                                &completion.id,
+                                crate::transfer_queue::State::Failed,
+                                completion.error.clone(),
+                            );
+                        }
+                    }
+                    if start_next {
+                        let _ = self.start_next_queued_transfer();
+                    }
+                }
+                updates.push(update);
+            }
+            updates
+        }
+
+        fn drain_remote_transfer_progress(&mut self) -> Vec<RemoteTransferProgress> {
+            let mut progress = Vec::new();
+            while let Ok(update) = self.remote_progress.try_recv() {
+                progress.push(update);
+            }
+            progress
+        }
+
+        #[cfg(not(target_arch = "wasm32"))]
+        fn persistent_transfer_queue_supported(&self) -> bool {
+            self.transfer_queue.is_some()
+        }
+
+        #[cfg(not(target_arch = "wasm32"))]
+        fn transfer_queue_entries(&self) -> Vec<RemoteQueuedTransfer> {
+            self.transfer_queue
+                .as_ref()
+                .map(|queue| {
+                    queue
+                        .entries()
+                        .iter()
+                        .map(|entry| RemoteQueuedTransfer {
+                            id: entry.id.clone(),
+                            direction: match entry.direction {
+                                crate::transfer_queue::Direction::Upload => {
+                                    RemoteTransferDirection::Upload
+                                }
+                                crate::transfer_queue::Direction::Download => {
+                                    RemoteTransferDirection::Download
+                                }
+                            },
+                            remote_path: entry.remote_path.clone(),
+                            local_path: entry.local_path.clone(),
+                            overwrite: entry.overwrite,
+                            size_bytes: entry.size_bytes,
+                            modified_unix_nanos: entry.modified_unix_nanos,
+                            state: match entry.state {
+                                crate::transfer_queue::State::Queued => "queued",
+                                crate::transfer_queue::State::Transferring => "transferring",
+                                crate::transfer_queue::State::ExportPending => "export_pending",
+                                crate::transfer_queue::State::Interrupted => "interrupted",
+                                crate::transfer_queue::State::Failed => "failed",
+                            }
+                            .to_owned(),
+                            error: entry.error.clone(),
+                        })
+                        .collect()
+                })
+                .unwrap_or_default()
+        }
+
+        #[cfg(not(target_arch = "wasm32"))]
+        fn transfer_queue_status(&self) -> Option<String> {
+            self.transfer_queue_error.clone()
+        }
+
+        #[cfg(not(target_arch = "wasm32"))]
+        fn transfer_queue_recovery_available(&self) -> bool {
+            !self.private_session && self.transfer_queue.is_none()
+        }
+
+        #[cfg(not(target_arch = "wasm32"))]
+        fn enqueue_reviewed_transfer(&mut self, entry: RemoteQueuedTransfer) -> Result<()> {
+            let queue = self.transfer_queue.as_mut().ok_or_else(|| {
+                anyhow::anyhow!(
+                    "{}",
+                    self.transfer_queue_error
+                        .as_deref()
+                        .unwrap_or("saved transfer queue is unavailable")
+                )
+            })?;
+            #[allow(unused_mut)]
+            let mut local_path = entry.local_path;
+            #[allow(unused_mut)]
+            let mut size_bytes = entry.size_bytes;
+            #[allow(unused_mut)]
+            let mut modified_unix_nanos = entry.modified_unix_nanos;
+            #[cfg(any(target_os = "android", target_os = "ios"))]
+            let mut staged_upload = None;
+            #[cfg(any(target_os = "android", target_os = "ios"))]
+            match entry.direction {
+                RemoteTransferDirection::Upload => {
+                    let (path, size, modified) = queue
+                        .stage_upload_source(&entry.id, &local_path)
+                        .map_err(anyhow::Error::msg)?;
+                    local_path = path.clone();
+                    size_bytes = size;
+                    modified_unix_nanos = modified;
+                    staged_upload = Some(path);
+                }
+                RemoteTransferDirection::Download => {
+                    local_path = queue
+                        .download_stage_path(&entry.id)
+                        .map_err(anyhow::Error::msg)?;
+                }
+            }
+            #[cfg(any(target_os = "android", target_os = "ios"))]
+            let overwrite = if entry.direction == RemoteTransferDirection::Download {
+                true
+            } else {
+                entry.overwrite
+            };
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
+            let overwrite = entry.overwrite;
+            let add_result = queue.add(crate::transfer_queue::Entry {
+                id: entry.id,
+                direction: match entry.direction {
+                    RemoteTransferDirection::Upload => crate::transfer_queue::Direction::Upload,
+                    RemoteTransferDirection::Download => crate::transfer_queue::Direction::Download,
+                },
+                remote_path: entry.remote_path,
+                local_path,
+                overwrite,
+                size_bytes,
+                modified_unix_nanos,
+                state: crate::transfer_queue::State::Queued,
+                error: None,
+            });
+            if let Err(error) = add_result {
+                #[cfg(any(target_os = "android", target_os = "ios"))]
+                if let Some(path) = staged_upload {
+                    let _ = queue.remove_stage_file(&path);
+                }
+                return Err(anyhow::Error::msg(error));
+            }
+            Ok(())
+        }
+
+        #[cfg(not(target_arch = "wasm32"))]
+        fn start_transfer_queue(&mut self) -> Result<()> {
+            self.start_next_queued_transfer()?;
+            Ok(())
+        }
+
+        #[cfg(not(target_arch = "wasm32"))]
+        fn retry_queued_transfer(&mut self, id: &str) -> Result<()> {
+            let queue = self.transfer_queue.as_mut().ok_or_else(|| {
+                anyhow::anyhow!(
+                    "{}",
+                    self.transfer_queue_error
+                        .as_deref()
+                        .unwrap_or("saved transfer queue is unavailable")
+                )
+            })?;
+            let entry = queue
+                .entries()
+                .iter()
+                .find(|entry| entry.id == id)
+                .ok_or_else(|| anyhow::anyhow!("The queued transfer no longer exists."))?;
+            if !matches!(
+                entry.state,
+                crate::transfer_queue::State::Interrupted | crate::transfer_queue::State::Failed
+            ) {
+                bail!("Only an interrupted or failed transfer can be retried.");
+            }
+            queue
+                .update(id, crate::transfer_queue::State::Queued, None)
+                .map_err(anyhow::Error::msg)
+        }
+
+        #[cfg(not(target_arch = "wasm32"))]
+        fn remove_queued_transfer(&mut self, id: &str) -> Result<()> {
+            let queue = self.transfer_queue.as_mut().ok_or_else(|| {
+                anyhow::anyhow!(
+                    "{}",
+                    self.transfer_queue_error
+                        .as_deref()
+                        .unwrap_or("saved transfer queue is unavailable")
+                )
+            })?;
+            if queue.remove(id).map_err(anyhow::Error::msg)? {
+                Ok(())
+            } else {
+                bail!("The queued transfer no longer exists.");
+            }
+        }
+
+        #[cfg(not(target_arch = "wasm32"))]
+        fn queued_download_stage(&self, id: &str) -> Result<std::path::PathBuf> {
+            let queue = self.transfer_queue.as_ref().ok_or_else(|| {
+                anyhow::anyhow!(
+                    "{}",
+                    self.transfer_queue_error
+                        .as_deref()
+                        .unwrap_or("saved transfer queue is unavailable")
+                )
+            })?;
+            let entry = queue
+                .entries()
+                .iter()
+                .find(|entry| entry.id == id)
+                .ok_or_else(|| anyhow::anyhow!("The queued transfer no longer exists."))?;
+            if entry.direction != crate::transfer_queue::Direction::Download
+                || entry.state != crate::transfer_queue::State::ExportPending
+            {
+                bail!("Only a completed queued download can be exported.");
+            }
+            #[cfg(any(target_os = "android", target_os = "ios"))]
+            if !queue
+                .is_expected_stage_file(
+                    &entry.id,
+                    crate::transfer_queue::Direction::Download,
+                    &entry.local_path,
+                )
+                .map_err(anyhow::Error::msg)?
+            {
+                bail!("The completed download stage is outside private app storage.");
+            }
+            let metadata = std::fs::symlink_metadata(&entry.local_path)
+                .map_err(|_| anyhow::anyhow!("The completed download stage is unavailable."))?;
+            if !metadata.is_file() || metadata.file_type().is_symlink() {
+                bail!("The completed download stage is not a regular file.");
+            }
+            Ok(entry.local_path.clone())
+        }
+
+        #[cfg(not(target_arch = "wasm32"))]
+        fn finish_queued_download_export(&mut self, id: &str, result: Result<()>) -> Result<()> {
+            let queue = self.transfer_queue.as_mut().ok_or_else(|| {
+                anyhow::anyhow!(
+                    "{}",
+                    self.transfer_queue_error
+                        .as_deref()
+                        .unwrap_or("saved transfer queue is unavailable")
+                )
+            })?;
+            let entry = queue
+                .entries()
+                .iter()
+                .find(|entry| entry.id == id)
+                .cloned()
+                .ok_or_else(|| anyhow::anyhow!("The queued transfer no longer exists."))?;
+            if entry.direction != crate::transfer_queue::Direction::Download
+                || entry.state != crate::transfer_queue::State::ExportPending
+            {
+                bail!("Only a completed queued download can be exported.");
+            }
+            match result {
+                Ok(()) => {
+                    queue.remove(id).map_err(anyhow::Error::msg)?;
+                    #[cfg(any(target_os = "android", target_os = "ios"))]
+                    queue
+                        .remove_stage_file(&entry.local_path)
+                        .map_err(anyhow::Error::msg)?;
+                    let _ = self.start_next_queued_transfer();
+                }
+                Err(error) => queue
+                    .update(
+                        id,
+                        crate::transfer_queue::State::ExportPending,
+                        Some(error.to_string()),
+                    )
+                    .map_err(anyhow::Error::msg)?,
+            }
+            Ok(())
+        }
+
+        #[cfg(not(target_arch = "wasm32"))]
+        fn discard_unreadable_transfer_queue(&mut self) -> Result<()> {
+            if self.private_session {
+                bail!("Private sessions do not save transfer queues.");
+            }
+            if self.transfer_queue.is_some() {
+                bail!("The saved transfer queue is readable and does not need recovery.");
+            }
+            let (host, port, username, fingerprint) = &self.transfer_queue_endpoint;
+            crate::transfer_queue::TransferQueue::discard_saved(host, *port, username, fingerprint)
+                .map_err(anyhow::Error::msg)?;
+            self.transfer_queue = Some(
+                crate::transfer_queue::TransferQueue::open(host, *port, username, fingerprint)
+                    .map_err(anyhow::Error::msg)?,
+            );
+            self.transfer_queue_error = None;
+            Ok(())
+        }
+
+        #[cfg(not(target_arch = "wasm32"))]
+        fn set_transfer_queue_private(&mut self, private: bool) -> Result<()> {
+            if self.private_session == private {
+                return Ok(());
+            }
+            if private {
+                if self
+                    .transfer_queue
+                    .as_ref()
+                    .is_some_and(|queue| !queue.entries().is_empty())
+                {
+                    bail!("Remove or finish saved transfers before making this session private.");
+                }
+                self.transfer_queue.take();
+                self.transfer_queue_error =
+                    Some("Private sessions do not save transfer queues.".to_owned());
+            } else {
+                let (host, port, username, fingerprint) = &self.transfer_queue_endpoint;
+                let queue =
+                    crate::transfer_queue::TransferQueue::open(host, *port, username, fingerprint)
+                        .map_err(anyhow::Error::msg)?;
+                self.transfer_queue = Some(queue);
+                self.transfer_queue_error = None;
+            }
+            self.private_session = private;
+            Ok(())
+        }
+
         fn respond_to_authentication(&mut self, response: String) -> Result<()> {
             if !matches!(self.state(), TransportState::AwaitingAuthentication(_)) {
                 bail!("SSH session is not waiting for authentication input");
@@ -632,6 +2313,8 @@ mod ssh {
         columns: u16,
         mut commands: mpsc::Receiver<Command>,
         output: mpsc::Sender<Vec<u8>>,
+        remote_output: mpsc::Sender<Result<RemoteDirectoryListing, String>>,
+        remote_progress: mpsc::UnboundedSender<RemoteTransferProgress>,
         state: Arc<Mutex<TransportState>>,
         mut cancelled: watch::Receiver<bool>,
     ) -> Result<()> {
@@ -785,6 +2468,7 @@ mod ssh {
             _ = cancelled.changed() => bail!("SSH connection cancelled"),
         };
         set_state(&state, TransportState::Running);
+        let mut sftp_commands = None;
 
         loop {
             tokio::select! {
@@ -793,6 +2477,150 @@ mod ssh {
                         Some(Command::Input(bytes)) => channel.data_bytes(bytes).await?,
                         Some(Command::Resize(rows, columns)) => {
                             channel.window_change(u32::from(columns), u32::from(rows), 0, 0).await?;
+                        }
+                        Some(Command::BrowseRemote(path)) => {
+                            match ensure_sftp_browser(
+                                &session,
+                                &mut sftp_commands,
+                                remote_output.clone(),
+                                remote_progress.clone(),
+                            )
+                            .await {
+                                Ok(()) => {
+                                    if let Some(sender) = &sftp_commands
+                                        && let Err(error) = sender.try_send(SftpCommand::Browse(path))
+                                    {
+                                        let _ = remote_output.try_send(Err(format!("Remote file request was not queued: {error}")));
+                                    }
+                                }
+                                Err(error) => { let _ = remote_output.try_send(Err(error.to_string())); }
+                            }
+                        }
+                        Some(Command::CreateRemoteDirectory { parent, name }) => {
+                            match ensure_sftp_browser(
+                                &session,
+                                &mut sftp_commands,
+                                remote_output.clone(),
+                                remote_progress.clone(),
+                            )
+                            .await {
+                                Ok(()) => {
+                                    if let Some(sender) = &sftp_commands
+                                        && let Err(error) = sender.try_send(SftpCommand::CreateDirectory { parent, name })
+                                    {
+                                        let _ = remote_output.try_send(Err(format!("Remote file request was not queued: {error}")));
+                                    }
+                                }
+                                Err(error) => { let _ = remote_output.try_send(Err(error.to_string())); }
+                            }
+                        }
+                        Some(Command::RenameRemoteEntry { path, name, is_directory }) => {
+                            match ensure_sftp_browser(
+                                &session,
+                                &mut sftp_commands,
+                                remote_output.clone(),
+                                remote_progress.clone(),
+                            )
+                            .await {
+                                Ok(()) => {
+                                    if let Some(sender) = &sftp_commands
+                                        && let Err(error) = sender.try_send(SftpCommand::RenameEntry { path, name, is_directory })
+                                    {
+                                        let _ = remote_output.try_send(Err(format!("Remote file request was not queued: {error}")));
+                                    }
+                                }
+                                Err(error) => { let _ = remote_output.try_send(Err(error.to_string())); }
+                            }
+                        }
+                        Some(Command::DeleteRemoteEntry { path, is_directory }) => {
+                            match ensure_sftp_browser(
+                                &session,
+                                &mut sftp_commands,
+                                remote_output.clone(),
+                                remote_progress.clone(),
+                            )
+                            .await {
+                                Ok(()) => {
+                                    if let Some(sender) = &sftp_commands
+                                        && let Err(error) = sender.try_send(SftpCommand::DeleteEntry { path, is_directory })
+                                    {
+                                        let _ = remote_output.try_send(Err(format!("Remote file request was not queued: {error}")));
+                                    }
+                                }
+                                Err(error) => { let _ = remote_output.try_send(Err(error.to_string())); }
+                            }
+                        }
+                        Some(Command::UploadRemoteFile { parent, name, local_path, overwrite, cleanup_local, transfer_id }) => {
+                            match ensure_sftp_browser(
+                                &session,
+                                &mut sftp_commands,
+                                remote_output.clone(),
+                                remote_progress.clone(),
+                            )
+                            .await {
+                                Ok(()) => {
+                                    if let Some(sender) = &sftp_commands
+                                        && let Err(error) = sender.try_send(SftpCommand::UploadFile { parent, name, local_path, overwrite, cleanup_local, transfer_id: transfer_id.clone() })
+                                    {
+                                        emit_transfer_start_failure(&remote_output, transfer_id, format!("Remote file request was not queued: {error}"));
+                                    }
+                                }
+                                Err(error) => { emit_transfer_start_failure(&remote_output, transfer_id, error); }
+                            }
+                        }
+                        Some(Command::DownloadRemoteFile { remote_path, local_path, overwrite, transfer_id }) => {
+                            match ensure_sftp_browser(
+                                &session,
+                                &mut sftp_commands,
+                                remote_output.clone(),
+                                remote_progress.clone(),
+                            )
+                            .await {
+                                Ok(()) => {
+                                    if let Some(sender) = &sftp_commands
+                                        && let Err(error) = sender.try_send(SftpCommand::DownloadFile { remote_path, local_path, overwrite, transfer_id: transfer_id.clone() })
+                                    {
+                                        emit_transfer_start_failure(&remote_output, transfer_id, format!("Remote file request was not queued: {error}"));
+                                    }
+                                }
+                                Err(error) => { emit_transfer_start_failure(&remote_output, transfer_id, error.to_string()); }
+                            }
+                        }
+                        Some(Command::PreviewRemoteText(path)) => {
+                            match ensure_sftp_browser(
+                                &session,
+                                &mut sftp_commands,
+                                remote_output.clone(),
+                                remote_progress.clone(),
+                            )
+                            .await {
+                                Ok(()) => {
+                                    if let Some(sender) = &sftp_commands
+                                        && let Err(error) = sender.try_send(SftpCommand::PreviewText(path))
+                                    {
+                                        let _ = remote_output.try_send(Err(format!("Remote file request was not queued: {error}")));
+                                    }
+                                }
+                                Err(error) => { let _ = remote_output.try_send(Err(error.to_string())); }
+                            }
+                        }
+                        Some(Command::SaveRemoteTextPreview { path, text }) => {
+                            match ensure_sftp_browser(
+                                &session,
+                                &mut sftp_commands,
+                                remote_output.clone(),
+                                remote_progress.clone(),
+                            )
+                            .await {
+                                Ok(()) => {
+                                    if let Some(sender) = &sftp_commands
+                                        && let Err(error) = sender.try_send(SftpCommand::SaveTextPreview { path, text })
+                                    {
+                                        let _ = remote_output.try_send(Err(format!("Remote file request was not queued: {error}")));
+                                    }
+                                }
+                                Err(error) => { let _ = remote_output.try_send(Err(error.to_string())); }
+                            }
                         }
                         Some(Command::AuthenticationResponse(_)) => {}
                         Some(Command::Close) | None => {
@@ -825,6 +2653,1105 @@ mod ssh {
             .disconnect(Disconnect::ByApplication, "Session closed", "en")
             .await;
         Ok(())
+    }
+
+    async fn ensure_sftp_browser(
+        session: &client::Handle<VerifyPinnedHostKey>,
+        sftp_commands: &mut Option<mpsc::Sender<SftpCommand>>,
+        remote_output: mpsc::Sender<Result<RemoteDirectoryListing, String>>,
+        remote_progress: mpsc::UnboundedSender<RemoteTransferProgress>,
+    ) -> std::result::Result<(), String> {
+        if sftp_commands.is_some() {
+            return Ok(());
+        }
+        let sender = tokio::time::timeout(
+            SFTP_START_TIMEOUT,
+            start_sftp_browser(session, remote_output, remote_progress),
+        )
+        .await
+        .map_err(|_| "SFTP startup timed out.".to_owned())?
+        .map_err(|error| format!("SFTP could not start: {error}"))?;
+        *sftp_commands = Some(sender);
+        Ok(())
+    }
+
+    async fn start_sftp_browser(
+        session: &client::Handle<VerifyPinnedHostKey>,
+        remote_output: mpsc::Sender<Result<RemoteDirectoryListing, String>>,
+        remote_progress: mpsc::UnboundedSender<RemoteTransferProgress>,
+    ) -> Result<mpsc::Sender<SftpCommand>> {
+        let mut channel = session
+            .channel_open_session()
+            .await
+            .context("could not open an SSH channel for SFTP")?;
+        channel
+            .request_subsystem(true, "sftp")
+            .await
+            .context("could not request the SFTP subsystem")?;
+        loop {
+            match channel
+                .wait()
+                .await
+                .context("SSH channel closed before SFTP startup")?
+            {
+                ChannelMsg::Success => break,
+                ChannelMsg::Failure => bail!("SSH server rejected the SFTP subsystem"),
+                ChannelMsg::Data { .. } | ChannelMsg::ExtendedData { .. } => {
+                    bail!("SSH server sent unexpected data before SFTP startup")
+                }
+                ChannelMsg::Eof | ChannelMsg::Close => {
+                    bail!("SFTP channel closed during startup")
+                }
+                _ => {}
+            }
+        }
+        let sftp = SftpSession::new(channel.into_stream())
+            .await
+            .context("could not initialize the SFTP subsystem")?;
+        let (command_tx, command_rx) = mpsc::channel(REMOTE_FILE_COMMAND_CAPACITY);
+        tokio::spawn(run_sftp_browser(
+            sftp,
+            command_rx,
+            remote_output,
+            remote_progress,
+        ));
+        Ok(command_tx)
+    }
+
+    fn emit_transfer_start_failure(
+        output: &mpsc::Sender<Result<RemoteDirectoryListing, String>>,
+        transfer_id: Option<String>,
+        error: String,
+    ) {
+        let result = transfer_id
+            .map(|id| attach_transfer_completion(Err(error.clone()), id))
+            .unwrap_or(Err(error));
+        let _ = output.try_send(result);
+    }
+
+    fn attach_transfer_completion(
+        result: Result<RemoteDirectoryListing, String>,
+        id: String,
+    ) -> Result<RemoteDirectoryListing, String> {
+        match result {
+            Ok(mut listing) => {
+                listing.transfer_completion = Some(RemoteTransferCompletion {
+                    id,
+                    succeeded: true,
+                    error: None,
+                });
+                Ok(listing)
+            }
+            Err(error) => Ok(RemoteDirectoryListing {
+                path: String::new(),
+                entries: Vec::new(),
+                truncated: false,
+                notice: None,
+                completed_download: None,
+                completed_text_preview: None,
+                transfer_completion: Some(RemoteTransferCompletion {
+                    id,
+                    succeeded: false,
+                    error: Some(error),
+                }),
+            }),
+        }
+    }
+
+    async fn run_sftp_browser(
+        sftp: SftpSession,
+        mut commands: mpsc::Receiver<SftpCommand>,
+        remote_output: mpsc::Sender<Result<RemoteDirectoryListing, String>>,
+        remote_progress: mpsc::UnboundedSender<RemoteTransferProgress>,
+    ) {
+        while let Some(command) = commands.recv().await {
+            let transfer_id = match &command {
+                SftpCommand::UploadFile { transfer_id, .. }
+                | SftpCommand::DownloadFile { transfer_id, .. } => transfer_id.clone(),
+                _ => None,
+            };
+            let result = match command {
+                SftpCommand::Browse(path) => list_remote_directory(&sftp, &path).await,
+                SftpCommand::CreateDirectory { parent, name } => {
+                    create_remote_directory(&sftp, &parent, &name).await
+                }
+                SftpCommand::RenameEntry {
+                    path,
+                    name,
+                    is_directory,
+                } => rename_remote_entry(&sftp, &path, &name, is_directory).await,
+                SftpCommand::DeleteEntry { path, is_directory } => {
+                    delete_remote_entry(&sftp, &path, is_directory).await
+                }
+                SftpCommand::UploadFile {
+                    parent,
+                    name,
+                    local_path,
+                    overwrite,
+                    cleanup_local,
+                    transfer_id: _,
+                } => upload_remote_file(
+                    &sftp,
+                    &parent,
+                    &name,
+                    &local_path,
+                    overwrite,
+                    cleanup_local,
+                    &remote_progress,
+                )
+                .await
+                .map_err(transfer_resume_hint),
+                SftpCommand::DownloadFile {
+                    remote_path,
+                    local_path,
+                    overwrite,
+                    transfer_id: _,
+                } => download_remote_file(
+                    &sftp,
+                    &remote_path,
+                    &local_path,
+                    overwrite,
+                    &remote_progress,
+                )
+                .await
+                .map_err(transfer_resume_hint),
+                SftpCommand::PreviewText(path) => preview_remote_text(&sftp, &path).await,
+                SftpCommand::SaveTextPreview { path, text } => {
+                    save_remote_text_preview(&sftp, &path, &text).await
+                }
+            };
+            let result = if let Some(id) = transfer_id {
+                attach_transfer_completion(result, id)
+            } else {
+                result
+            };
+            if remote_output.send(result).await.is_err() {
+                break;
+            }
+        }
+        let _ = sftp.close().await;
+    }
+
+    async fn list_remote_directory(
+        sftp: &SftpSession,
+        requested_path: &str,
+    ) -> Result<RemoteDirectoryListing, String> {
+        let path =
+            crate::remote_files::validate_requested_path(requested_path).map_err(str::to_owned)?;
+        let path = sftp
+            .canonicalize(path)
+            .await
+            .map_err(|error| format!("Could not resolve remote directory: {error}"))?
+            .to_string();
+        if path.is_empty()
+            || path.len() > crate::remote_files::MAX_REMOTE_PATH_BYTES
+            || path.chars().any(char::is_control)
+        {
+            return Err("The server returned an invalid remote directory path.".to_owned());
+        }
+        let directory = sftp
+            .read_dir(&path)
+            .await
+            .map_err(|error| format!("Could not read remote directory: {error}"))?;
+        let mut entries = Vec::new();
+        let mut truncated = false;
+        for entry in directory.take(crate::remote_files::MAX_REMOTE_DIRECTORY_ENTRIES + 1) {
+            if entries.len() == crate::remote_files::MAX_REMOTE_DIRECTORY_ENTRIES {
+                truncated = true;
+                break;
+            }
+            let name = entry.file_name().to_string();
+            let file_type = entry.file_type();
+            let metadata = entry.metadata();
+            let Some(mut entry) = crate::remote_files::entry_from_wire(
+                &path,
+                &name,
+                file_type.is_dir(),
+                metadata.size,
+            ) else {
+                continue;
+            };
+            entry.detail = if file_type.is_dir() {
+                "Folder".into()
+            } else if file_type.is_symlink() {
+                "Symbolic link · not followed".into()
+            } else if file_type.is_file() {
+                metadata
+                    .size
+                    .map(|size| format!("{size} bytes").into())
+                    .unwrap_or_else(|| "File".into())
+            } else {
+                "Other item".into()
+            };
+            entries.push(entry);
+        }
+        entries.sort_by(|left, right| {
+            right
+                .is_directory
+                .cmp(&left.is_directory)
+                .then_with(|| {
+                    left.name
+                        .as_str()
+                        .to_lowercase()
+                        .cmp(&right.name.as_str().to_lowercase())
+                })
+                .then_with(|| left.name.as_str().cmp(right.name.as_str()))
+        });
+        Ok(RemoteDirectoryListing {
+            path,
+            entries,
+            truncated,
+            notice: None,
+            completed_download: None,
+            completed_text_preview: None,
+            transfer_completion: None,
+        })
+    }
+
+    async fn preview_remote_text(
+        sftp: &SftpSession,
+        remote_path: &str,
+    ) -> Result<RemoteDirectoryListing, String> {
+        let path =
+            crate::remote_files::validate_deletable_path(remote_path).map_err(str::to_owned)?;
+        let metadata = sftp
+            .symlink_metadata(path)
+            .await
+            .map_err(|error| format!("Could not inspect the remote text file: {error}"))?;
+        if !metadata.file_type().is_file() {
+            return Err(
+                "Only regular remote files can be previewed; symbolic links are not followed."
+                    .to_owned(),
+            );
+        }
+        if metadata
+            .size
+            .is_some_and(|size| size > crate::remote_files::MAX_REMOTE_TEXT_PREVIEW_BYTES as u64)
+        {
+            return Err("Remote text previews are limited to 1 MiB.".to_owned());
+        }
+        let remote = sftp
+            .open(path)
+            .await
+            .map_err(|error| format!("Could not open the remote text file: {error}"))?;
+        let mut bytes = Vec::new();
+        remote
+            .take((crate::remote_files::MAX_REMOTE_TEXT_PREVIEW_BYTES + 1) as u64)
+            .read_to_end(&mut bytes)
+            .await
+            .map_err(|error| format!("Could not read the remote text file: {error}"))?;
+        let text = crate::remote_files::decode_text_preview(&bytes).map_err(str::to_owned)?;
+        let parent = crate::remote_files::parent_directory(path).to_owned();
+        let mut listing = list_remote_directory(sftp, &parent).await?;
+        listing.completed_text_preview = Some(RemoteTextPreview {
+            path: path.to_owned(),
+            text,
+            saved: false,
+        });
+        Ok(listing)
+    }
+
+    async fn save_remote_text_preview(
+        sftp: &SftpSession,
+        remote_path: &str,
+        text: &str,
+    ) -> Result<RemoteDirectoryListing, String> {
+        let path =
+            crate::remote_files::validate_deletable_path(remote_path).map_err(str::to_owned)?;
+        crate::remote_files::decode_text_preview(text.as_bytes()).map_err(str::to_owned)?;
+        let metadata = sftp
+            .symlink_metadata(path)
+            .await
+            .map_err(|error| format!("Could not inspect the remote text file: {error}"))?;
+        if !metadata.file_type().is_file() {
+            return Err(
+                "Only regular remote files can be edited; symbolic links are not followed."
+                    .to_owned(),
+            );
+        }
+        let parent = crate::remote_files::parent_directory(path).to_owned();
+        let temp_name = format!(".{}", next_transfer_suffix());
+        let temp_path = crate::remote_files::entry_from_wire(&parent, &temp_name, false, None)
+            .ok_or_else(|| "Could not create a safe temporary remote path.".to_owned())?
+            .path
+            .to_string();
+        let transfer = async {
+            let mut remote = sftp
+                .open_with_flags(
+                    temp_path.as_str(),
+                    OpenFlags::CREATE | OpenFlags::WRITE | OpenFlags::EXCLUDE,
+                )
+                .await
+                .map_err(|error| format!("Could not create a temporary remote file: {error}"))?;
+            remote
+                .write_all(text.as_bytes())
+                .await
+                .map_err(|error| format!("Could not write the remote text file: {error}"))?;
+            remote
+                .close()
+                .await
+                .map_err(|error| format!("Could not finish the remote text file: {error}"))?;
+            Ok::<_, String>(())
+        }
+        .await;
+        if let Err(error) = transfer {
+            let _ = sftp.remove_file(temp_path.as_str()).await;
+            return Err(error);
+        }
+        let current = sftp
+            .symlink_metadata(path)
+            .await
+            .map_err(|error| format!("Could not recheck the remote text file: {error}"))?;
+        if !current.file_type().is_file() {
+            let _ = sftp.remove_file(temp_path.as_str()).await;
+            return Err("The remote item changed type. Review it again before saving.".to_owned());
+        }
+        match sftp.posix_rename(temp_path.as_str(), path).await {
+            Ok(true) => {}
+            Ok(false) => {
+                let _ = sftp.remove_file(temp_path.as_str()).await;
+                return Err(
+                    "The SSH server does not support safe replacement of this remote file."
+                        .to_owned(),
+                );
+            }
+            Err(error) => {
+                let _ = sftp.remove_file(temp_path.as_str()).await;
+                return Err(format!(
+                    "Could not safely replace the remote text file: {error}"
+                ));
+            }
+        }
+        let mut listing = list_remote_directory(sftp, &parent).await?;
+        listing.notice = Some("Remote text file saved.".to_owned());
+        listing.completed_text_preview = Some(RemoteTextPreview {
+            path: path.to_owned(),
+            text: text.to_owned(),
+            saved: true,
+        });
+        Ok(listing)
+    }
+
+    async fn create_remote_directory(
+        sftp: &SftpSession,
+        parent: &str,
+        name: &str,
+    ) -> Result<RemoteDirectoryListing, String> {
+        let parent = crate::remote_files::validate_requested_path(parent).map_err(str::to_owned)?;
+        let name = crate::remote_files::validate_new_directory_name(name).map_err(str::to_owned)?;
+        let parent = sftp
+            .canonicalize(parent)
+            .await
+            .map_err(|error| format!("Could not resolve remote parent directory: {error}"))?
+            .to_string();
+        let entry = crate::remote_files::entry_from_wire(&parent, name, true, None)
+            .ok_or_else(|| "The new remote folder path is too long or invalid.".to_owned())?;
+        sftp.create_dir(entry.path.as_str())
+            .await
+            .map_err(|error| format!("Could not create remote folder: {error}"))?;
+        let mut listing = list_remote_directory(sftp, &parent).await?;
+        listing.notice = Some("Remote folder created.".to_owned());
+        Ok(listing)
+    }
+
+    async fn rename_remote_entry(
+        sftp: &SftpSession,
+        path: &str,
+        name: &str,
+        expected_directory: bool,
+    ) -> Result<RemoteDirectoryListing, String> {
+        let path = crate::remote_files::validate_renamable_path(path).map_err(str::to_owned)?;
+        let name = crate::remote_files::validate_new_entry_name(name).map_err(str::to_owned)?;
+        let metadata = sftp
+            .symlink_metadata(path)
+            .await
+            .map_err(|error| format!("Could not recheck the reviewed remote entry: {error}"))?;
+        let actual_directory = metadata.file_type().is_dir();
+        if actual_directory != expected_directory {
+            return Err(
+                "The remote entry changed type. Review it again before renaming.".to_owned(),
+            );
+        }
+        let parent = crate::remote_files::parent_directory(path);
+        let parent = sftp
+            .canonicalize(parent)
+            .await
+            .map_err(|error| format!("Could not resolve remote parent directory: {error}"))?
+            .to_string();
+        let destination =
+            crate::remote_files::entry_from_wire(&parent, name, actual_directory, None)
+                .ok_or_else(|| {
+                    "The new remote file name or path is too long or invalid.".to_owned()
+                })?;
+        match sftp.symlink_metadata(destination.path.as_str()).await {
+            Ok(_) => {
+                return Err("A remote item already uses that name. Choose another name.".to_owned());
+            }
+            Err(russh_sftp::client::error::Error::Status(status))
+                if status.status_code == russh_sftp::protocol::StatusCode::NoSuchFile => {}
+            Err(error) => {
+                return Err(format!("Could not check the new remote name: {error}"));
+            }
+        }
+        sftp.rename(path, destination.path.as_str())
+            .await
+            .map_err(|error| format!("Could not rename the remote item: {error}"))?;
+        let mut listing = list_remote_directory(sftp, &parent).await?;
+        listing.notice = Some(if actual_directory {
+            "Remote folder renamed.".to_owned()
+        } else {
+            "Remote file renamed.".to_owned()
+        });
+        Ok(listing)
+    }
+
+    async fn delete_remote_entry(
+        sftp: &SftpSession,
+        path: &str,
+        expected_directory: bool,
+    ) -> Result<RemoteDirectoryListing, String> {
+        let path = crate::remote_files::validate_deletable_path(path).map_err(str::to_owned)?;
+        let metadata = sftp
+            .symlink_metadata(path)
+            .await
+            .map_err(|error| format!("Could not recheck the reviewed remote entry: {error}"))?;
+        let actual_directory = metadata.file_type().is_dir();
+        if actual_directory != expected_directory {
+            return Err(
+                "The remote entry changed type. Review it again before deleting.".to_owned(),
+            );
+        }
+        if actual_directory {
+            sftp.remove_dir(path)
+                .await
+                .map_err(|error| format!("Could not delete remote folder: {error}"))?;
+        } else {
+            sftp.remove_file(path)
+                .await
+                .map_err(|error| format!("Could not delete remote file: {error}"))?;
+        }
+        let parent = crate::remote_files::parent_directory(path).to_owned();
+        let mut listing = list_remote_directory(sftp, &parent).await?;
+        listing.notice = Some(if actual_directory {
+            "Remote folder deleted.".to_owned()
+        } else if metadata.file_type().is_symlink() {
+            "Remote symbolic link deleted without following it.".to_owned()
+        } else {
+            "Remote file deleted.".to_owned()
+        });
+        Ok(listing)
+    }
+
+    fn next_transfer_suffix() -> String {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static SEQUENCE: AtomicU64 = AtomicU64::new(1);
+        format!(
+            "kwing-transfer-{}-{}",
+            std::process::id(),
+            SEQUENCE.fetch_add(1, Ordering::Relaxed)
+        )
+    }
+
+    fn stable_transfer_stage_name(identity: &str) -> String {
+        let digest = Sha256::digest(identity.as_bytes());
+        let mut suffix = String::with_capacity(32);
+        for byte in digest.iter().take(16) {
+            use std::fmt::Write as _;
+            let _ = write!(&mut suffix, "{byte:02x}");
+        }
+        format!(".kwing-transfer-{suffix}")
+    }
+
+    fn transfer_resume_hint(error: String) -> String {
+        format!(
+            "{error} If a partial stage exists, choose the same file and destination to verify and resume it."
+        )
+    }
+
+    #[cfg(test)]
+    mod transfer_resume_tests {
+        use super::{compare_prefix, stable_transfer_stage_name};
+        use std::sync::atomic::{AtomicU64, Ordering};
+
+        #[test]
+        fn stage_names_are_stable_bounded_and_do_not_expose_paths() {
+            let first = stable_transfer_stage_name("/srv/builds/release.tar");
+            assert_eq!(first, stable_transfer_stage_name("/srv/builds/release.tar"));
+            assert_ne!(first, stable_transfer_stage_name("/srv/builds/debug.tar"));
+            assert_eq!(first.len(), 48);
+            assert!(!first.contains("release"));
+            assert!(first.starts_with(".kwing-transfer-"));
+        }
+
+        #[tokio::test]
+        async fn resume_prefix_must_match_every_saved_byte() {
+            static SEQUENCE: AtomicU64 = AtomicU64::new(1);
+            let folder = std::env::temp_dir().join(format!(
+                "kwing-slint-resume-test-{}-{}",
+                std::process::id(),
+                SEQUENCE.fetch_add(1, Ordering::Relaxed)
+            ));
+            std::fs::create_dir(&folder).expect("create task-owned test folder");
+            let remote_path = folder.join("remote-stage");
+            let local_path = folder.join("local-source");
+            std::fs::write(&remote_path, b"verified prefix").expect("write remote test data");
+            std::fs::write(&local_path, b"verified prefix plus rest")
+                .expect("write local test data");
+            let mut remote = tokio::fs::File::open(&remote_path)
+                .await
+                .expect("open remote test stage");
+            let mut local = tokio::fs::File::open(&local_path)
+                .await
+                .expect("open selected source");
+            assert!(compare_prefix(&mut remote, &mut local, 15).await.is_ok());
+
+            std::fs::write(&local_path, b"different prefix and rest")
+                .expect("replace local test data");
+            let mut remote = tokio::fs::File::open(&remote_path)
+                .await
+                .expect("reopen remote test stage");
+            let mut local = tokio::fs::File::open(&local_path)
+                .await
+                .expect("reopen selected source");
+            assert!(compare_prefix(&mut remote, &mut local, 15).await.is_err());
+            std::fs::remove_dir_all(folder).expect("remove task-owned test folder");
+        }
+    }
+
+    async fn compare_prefix<R, L>(remote: &mut R, local: &mut L, length: u64) -> Result<(), String>
+    where
+        R: tokio::io::AsyncRead + AsyncSeek + Unpin,
+        L: tokio::io::AsyncRead + AsyncSeek + Unpin,
+    {
+        remote
+            .seek(SeekFrom::Start(0))
+            .await
+            .map_err(|error| format!("Could not seek the remote staging file: {error}"))?;
+        local
+            .seek(SeekFrom::Start(0))
+            .await
+            .map_err(|error| format!("Could not seek the local transfer file: {error}"))?;
+        let mut remote_bytes = [0_u8; 64 * 1024];
+        let mut local_bytes = [0_u8; 64 * 1024];
+        let mut compared = 0_u64;
+        while compared < length {
+            let count = (length - compared).min(remote_bytes.len() as u64) as usize;
+            remote
+                .read_exact(&mut remote_bytes[..count])
+                .await
+                .map_err(|error| format!("Could not verify the saved remote prefix: {error}"))?;
+            local
+                .read_exact(&mut local_bytes[..count])
+                .await
+                .map_err(|error| format!("Could not read the selected local file: {error}"))?;
+            if remote_bytes[..count] != local_bytes[..count] {
+                return Err(
+                    "Saved partial bytes differ from the selected file. Nothing was published."
+                        .to_owned(),
+                );
+            }
+            compared += count as u64;
+        }
+        Ok(())
+    }
+
+    struct RemoveLocalFileOnDrop(Option<PathBuf>);
+
+    impl Drop for RemoveLocalFileOnDrop {
+        fn drop(&mut self) {
+            let Some(path) = self.0.take() else { return };
+            let parent = path
+                .parent()
+                .filter(|parent| {
+                    parent
+                        .file_name()
+                        .and_then(|name| name.to_str())
+                        .is_some_and(|name| name.starts_with("kwing-remote-upload-"))
+                })
+                .map(PathBuf::from);
+            let _ = std::fs::remove_file(path);
+            if let Some(parent) = parent {
+                let _ = std::fs::remove_dir(parent);
+            }
+        }
+    }
+
+    async fn upload_remote_file(
+        sftp: &SftpSession,
+        parent: &str,
+        name: &str,
+        local_path: &PathBuf,
+        overwrite: bool,
+        cleanup_local: bool,
+        remote_progress: &mpsc::UnboundedSender<RemoteTransferProgress>,
+    ) -> Result<RemoteDirectoryListing, String> {
+        let _cleanup = RemoveLocalFileOnDrop(cleanup_local.then(|| local_path.clone()));
+        let parent = crate::remote_files::validate_requested_path(parent).map_err(str::to_owned)?;
+        let name = crate::remote_files::validate_new_directory_name(name).map_err(str::to_owned)?;
+        let parent = sftp
+            .canonicalize(parent)
+            .await
+            .map_err(|error| format!("Could not resolve remote upload folder: {error}"))?
+            .to_string();
+        let target = crate::remote_files::entry_from_wire(&parent, name, false, None)
+            .ok_or_else(|| "The remote upload path is too long or invalid.".to_owned())?
+            .path
+            .to_string();
+        let local_metadata = tokio::fs::symlink_metadata(local_path)
+            .await
+            .map_err(|error| format!("Could not inspect the selected local file: {error}"))?;
+        if !local_metadata.is_file() || local_metadata.file_type().is_symlink() {
+            return Err("Select a regular local file to upload.".to_owned());
+        }
+        crate::remote_files::validate_transfer_size(local_metadata.len()).map_err(str::to_owned)?;
+        let target_exists = sftp
+            .try_exists(target.as_str())
+            .await
+            .map_err(|error| format!("Could not check the remote upload destination: {error}"))?;
+        if target_exists && !overwrite {
+            return Err(
+                "A remote item with this name already exists. Review replacement first.".to_owned(),
+            );
+        }
+
+        let temp_name = stable_transfer_stage_name(&target);
+        let temp_path = crate::remote_files::entry_from_wire(&parent, &temp_name, false, None)
+            .ok_or_else(|| "Could not create a safe temporary remote path.".to_owned())?
+            .path
+            .to_string();
+        let stage_exists = sftp
+            .try_exists(temp_path.as_str())
+            .await
+            .map_err(|error| format!("Could not inspect the saved upload stage: {error}"))?;
+        let mut remote = if stage_exists {
+            let stage_metadata = sftp
+                .symlink_metadata(temp_path.as_str())
+                .await
+                .map_err(|error| format!("Could not inspect the saved upload stage: {error}"))?;
+            if !stage_metadata.file_type().is_file() {
+                return Err(
+                    "The saved upload stage is not a regular file. It was left untouched."
+                        .to_owned(),
+                );
+            }
+            if stage_metadata.size.unwrap_or(u64::MAX) > local_metadata.len() {
+                return Err(
+                    "The saved upload stage is larger than the selected file. It was left untouched."
+                        .to_owned(),
+                );
+            }
+            sftp.open_with_flags(temp_path.as_str(), OpenFlags::READ | OpenFlags::WRITE)
+                .await
+                .map_err(|error| format!("Could not open the saved upload stage: {error}"))?
+        } else {
+            sftp.open_with_flags_and_attributes(
+                temp_path.as_str(),
+                OpenFlags::CREATE | OpenFlags::READ | OpenFlags::WRITE | OpenFlags::EXCLUDE,
+                FileAttributes {
+                    permissions: Some(0o600),
+                    ..FileAttributes::default()
+                },
+            )
+            .await
+            .map_err(|error| format!("Could not create a temporary remote file: {error}"))?
+        };
+        let mut input = tokio::fs::File::open(local_path)
+            .await
+            .map_err(|error| format!("Could not open the selected local file: {error}"))?;
+        let stage_size = remote
+            .metadata()
+            .await
+            .map_err(|error| format!("Could not inspect the saved upload stage: {error}"))?
+            .size
+            .unwrap_or(0);
+        compare_prefix(&mut remote, &mut input, stage_size).await?;
+        remote
+            .seek(SeekFrom::Start(stage_size))
+            .await
+            .map_err(|error| format!("Could not resume the remote upload stage: {error}"))?;
+        input
+            .seek(SeekFrom::Start(stage_size))
+            .await
+            .map_err(|error| format!("Could not resume the selected local file: {error}"))?;
+        let mut total = stage_size;
+        let mut reported = 0_u64;
+        if stage_size > 0 {
+            let _ = remote_progress.send(RemoteTransferProgress {
+                direction: RemoteTransferDirection::Upload,
+                transferred_bytes: stage_size,
+                total_bytes: Some(local_metadata.len()),
+            });
+        }
+        let mut buffer = [0_u8; 64 * 1024];
+        loop {
+            let count = input
+                .read(&mut buffer)
+                .await
+                .map_err(|error| format!("Could not read the selected local file: {error}"))?;
+            if count == 0 {
+                break;
+            }
+            total += count as u64;
+            if total > crate::remote_files::MAX_REMOTE_TRANSFER_BYTES {
+                return Err("Remote file transfers are limited to 64 MiB per file.".to_owned());
+            }
+            remote
+                .write_all(&buffer[..count])
+                .await
+                .map_err(|error| format!("Could not write the temporary remote file: {error}"))?;
+            if total == local_metadata.len() || total.saturating_sub(reported) >= 1024 * 1024 {
+                let _ = remote_progress.send(RemoteTransferProgress {
+                    direction: RemoteTransferDirection::Upload,
+                    transferred_bytes: total,
+                    total_bytes: Some(local_metadata.len()),
+                });
+                reported = total;
+            }
+        }
+        if total != local_metadata.len() {
+            return Err(
+                "The selected local file changed during upload. The stage was retained.".to_owned(),
+            );
+        }
+        remote
+            .sync_all()
+            .await
+            .map_err(|error| format!("Could not sync the remote upload stage: {error}"))?;
+        compare_prefix(&mut remote, &mut input, total).await?;
+        remote
+            .set_metadata(FileAttributes {
+                permissions: Some(0o600),
+                ..FileAttributes::default()
+            })
+            .await
+            .map_err(|error| format!("Could not make the remote upload stage private: {error}"))?;
+        if remote
+            .metadata()
+            .await
+            .map_err(|error| format!("Could not verify the remote upload stage: {error}"))?
+            .size
+            != Some(total)
+        {
+            return Err(
+                "The remote upload stage has an unexpected final size. It was retained.".to_owned(),
+            );
+        }
+        remote
+            .close()
+            .await
+            .map_err(|error| format!("Could not finish the remote file: {error}"))?;
+
+        let target_exists = match sftp.try_exists(target.as_str()).await {
+            Ok(exists) => exists,
+            Err(error) => {
+                return Err(format!(
+                    "Could not recheck the remote upload destination: {error}. The verified stage was retained."
+                ));
+            }
+        };
+        if target_exists && !overwrite {
+            return Err(
+                "A remote item with this name appeared during upload. Review replacement first."
+                    .to_owned(),
+            );
+        }
+        if target_exists {
+            match sftp.posix_rename(temp_path.as_str(), target.as_str()).await {
+                Ok(true) => {}
+                Ok(false) => {
+                    return Err("The SSH server does not support safe replacement of an existing remote file.".to_owned());
+                }
+                Err(error) => {
+                    return Err(format!(
+                        "Could not replace the reviewed remote file: {error}. The verified stage was retained."
+                    ));
+                }
+            }
+        } else if let Err(error) = sftp.rename(temp_path.as_str(), target.as_str()).await {
+            return Err(format!(
+                "Could not place the uploaded remote file: {error}. The verified stage was retained."
+            ));
+        }
+
+        let mut listing = list_remote_directory(sftp, &parent).await?;
+        listing.notice = Some("Remote file uploaded.".to_owned());
+        Ok(listing)
+    }
+
+    async fn download_remote_file(
+        sftp: &SftpSession,
+        remote_path: &str,
+        local_path: &PathBuf,
+        overwrite: bool,
+        remote_progress: &mpsc::UnboundedSender<RemoteTransferProgress>,
+    ) -> Result<RemoteDirectoryListing, String> {
+        let remote_path =
+            crate::remote_files::validate_deletable_path(remote_path).map_err(str::to_owned)?;
+        let metadata = sftp
+            .symlink_metadata(remote_path)
+            .await
+            .map_err(|error| format!("Could not recheck the remote download item: {error}"))?;
+        if !metadata.file_type().is_file() {
+            return Err(
+                "Only regular remote files can be downloaded; symbolic links are not followed."
+                    .to_owned(),
+            );
+        }
+        if let Some(size) = metadata.size {
+            crate::remote_files::validate_transfer_size(size).map_err(str::to_owned)?;
+        }
+        let target_metadata = match tokio::fs::symlink_metadata(local_path).await {
+            Ok(metadata) => Some(metadata),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+            Err(error) => {
+                return Err(format!(
+                    "Could not inspect the local download destination: {error}"
+                ));
+            }
+        };
+        if target_metadata
+            .as_ref()
+            .is_some_and(|metadata| metadata.is_dir())
+        {
+            return Err("Choose a file path, not a folder, for the download.".to_owned());
+        }
+        if target_metadata.is_some() && !overwrite {
+            return Err(
+                "A local file with this name already exists. Review replacement first.".to_owned(),
+            );
+        }
+        let local_name = local_path
+            .file_name()
+            .ok_or_else(|| "Choose a valid local file name for the download.".to_owned())?;
+        let temp_path =
+            local_path.with_file_name(stable_transfer_stage_name(&local_path.to_string_lossy()));
+        let stage_metadata = match tokio::fs::symlink_metadata(&temp_path).await {
+            Ok(metadata) => {
+                if !metadata.is_file() || metadata.file_type().is_symlink() {
+                    return Err(
+                        "The saved local download stage is not a regular file. It was left untouched."
+                            .to_owned(),
+                    );
+                }
+                if metadata.len() > crate::remote_files::MAX_REMOTE_TRANSFER_BYTES {
+                    return Err("The saved local download stage has invalid metadata. It was left untouched.".to_owned());
+                }
+                Some(metadata)
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+            Err(error) => {
+                return Err(format!(
+                    "Could not inspect the saved local download stage: {error}"
+                ));
+            }
+        };
+        if stage_metadata
+            .as_ref()
+            .is_some_and(|stage| metadata.size.is_some_and(|size| stage.len() > size))
+        {
+            return Err(
+                "The saved local download stage is larger than the remote file. It was left untouched."
+                    .to_owned(),
+            );
+        }
+        let mut remote = sftp
+            .open(remote_path)
+            .await
+            .map_err(|error| format!("Could not open the remote file: {error}"))?;
+        let mut output = match stage_metadata {
+            Some(_) => tokio::fs::OpenOptions::new()
+                .read(true)
+                .write(true)
+                .open(&temp_path)
+                .await
+                .map_err(|error| {
+                    format!("Could not open the saved local download stage: {error}")
+                })?,
+            None => {
+                let mut options = tokio::fs::OpenOptions::new();
+                options.read(true).write(true).create_new(true);
+                #[cfg(unix)]
+                options.mode(0o600);
+                options.open(&temp_path).await.map_err(|error| {
+                    format!("Could not create a temporary local download file: {error}")
+                })?
+            }
+        };
+        let stage_size = output
+            .metadata()
+            .await
+            .map_err(|error| format!("Could not inspect the local download stage: {error}"))?
+            .len();
+        compare_prefix(&mut remote, &mut output, stage_size).await?;
+        remote
+            .seek(SeekFrom::Start(stage_size))
+            .await
+            .map_err(|error| format!("Could not resume the remote download: {error}"))?;
+        output
+            .seek(SeekFrom::Start(stage_size))
+            .await
+            .map_err(|error| format!("Could not resume the local download stage: {error}"))?;
+        let mut total = stage_size;
+        let mut reported = 0_u64;
+        if stage_size > 0 {
+            let _ = remote_progress.send(RemoteTransferProgress {
+                direction: RemoteTransferDirection::Download,
+                transferred_bytes: stage_size,
+                total_bytes: metadata.size,
+            });
+        }
+        let mut buffer = [0_u8; 64 * 1024];
+        loop {
+            let count = remote
+                .read(&mut buffer)
+                .await
+                .map_err(|error| format!("Could not read the remote file: {error}"))?;
+            if count == 0 {
+                break;
+            }
+            total += count as u64;
+            if total > crate::remote_files::MAX_REMOTE_TRANSFER_BYTES {
+                return Err("Remote file transfers are limited to 64 MiB per file.".to_owned());
+            }
+            output
+                .write_all(&buffer[..count])
+                .await
+                .map_err(|error| format!("Could not write the local download file: {error}"))?;
+            if metadata.size.is_some_and(|size| total == size)
+                || total.saturating_sub(reported) >= 1024 * 1024
+            {
+                let _ = remote_progress.send(RemoteTransferProgress {
+                    direction: RemoteTransferDirection::Download,
+                    transferred_bytes: total,
+                    total_bytes: metadata.size,
+                });
+                reported = total;
+            }
+        }
+        if metadata.size.is_some_and(|size| size != total) {
+            return Err(
+                "The remote file changed size during download. The partial stage was retained."
+                    .to_owned(),
+            );
+        }
+        remote
+            .close()
+            .await
+            .map_err(|error| format!("Could not finish reading the remote file: {error}"))?;
+        output.flush().await.map_err(|error| {
+            format!("Could not finish writing the local download file: {error}")
+        })?;
+        output
+            .sync_all()
+            .await
+            .map_err(|error| format!("Could not sync the local download file: {error}"))?;
+        drop(output);
+        let mut source_for_verify = sftp.open(remote_path).await.map_err(|error| {
+            format!("Could not reopen the remote file for verification: {error}")
+        })?;
+        let mut stage_for_verify = tokio::fs::File::open(&temp_path).await.map_err(|error| {
+            format!("Could not reopen the local stage for verification: {error}")
+        })?;
+        if stage_for_verify
+            .metadata()
+            .await
+            .map_err(|error| {
+                format!("Could not inspect the local stage for verification: {error}")
+            })?
+            .len()
+            != total
+        {
+            return Err(
+                "The local download stage has an unexpected final size. It was retained."
+                    .to_owned(),
+            );
+        }
+        compare_prefix(&mut source_for_verify, &mut stage_for_verify, total).await?;
+        source_for_verify
+            .seek(SeekFrom::Start(total))
+            .await
+            .map_err(|error| format!("Could not verify the remote file length: {error}"))?;
+        if source_for_verify
+            .read(&mut [0_u8; 1])
+            .await
+            .map_err(|error| format!("Could not verify the remote file length: {error}"))?
+            != 0
+        {
+            return Err(
+                "The remote source grew during download. The stage was retained.".to_owned(),
+            );
+        }
+        let final_source_metadata = sftp
+            .symlink_metadata(remote_path)
+            .await
+            .map_err(|error| format!("Could not recheck the remote download source: {error}"))?;
+        if !final_source_metadata.file_type().is_file()
+            || final_source_metadata.size.is_some_and(|size| size != total)
+        {
+            return Err(
+                "The remote source changed during download. The verified stage was retained."
+                    .to_owned(),
+            );
+        }
+
+        let target_metadata = match tokio::fs::symlink_metadata(local_path).await {
+            Ok(metadata) => Some(metadata),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+            Err(error) => {
+                return Err(format!(
+                    "Could not recheck the local download destination: {error}. The verified stage was retained."
+                ));
+            }
+        };
+        if target_metadata
+            .as_ref()
+            .is_some_and(|metadata| metadata.is_dir())
+        {
+            return Err(
+                "The local download destination became a folder. The verified stage was retained."
+                    .to_owned(),
+            );
+        }
+        if target_metadata.is_some() && overwrite {
+            let backup_path =
+                local_path.with_file_name(format!(".{}.backup", next_transfer_suffix()));
+            tokio::fs::rename(local_path, &backup_path)
+                .await
+                .map_err(|error| {
+                    format!("Could not move the reviewed local destination aside: {error}. The verified stage was retained.")
+                })?;
+            if let Err(error) = tokio::fs::rename(&temp_path, local_path).await {
+                let _ = tokio::fs::rename(&backup_path, local_path).await;
+                return Err(format!(
+                    "Could not install the downloaded file: {error}. The verified stage was retained."
+                ));
+            }
+            tokio::fs::remove_file(backup_path)
+                .await
+                .map_err(|error| format!("The download completed, but the previous local file could not be removed: {error}"))?;
+        } else {
+            tokio::fs::hard_link(&temp_path, local_path)
+                .await
+                .map_err(|error| {
+                    format!(
+                        "Could not install the download without replacing a local file: {error}. The verified stage was retained."
+                    )
+                })?;
+            tokio::fs::remove_file(&temp_path).await.map_err(|error| {
+                format!(
+                    "The download completed, but its temporary file could not be removed: {error}"
+                )
+            })?;
+        }
+
+        let parent = crate::remote_files::parent_directory(remote_path);
+        let mut listing = list_remote_directory(sftp, parent).await?;
+        listing.notice = Some(format!(
+            "Downloaded {} locally.",
+            local_name.to_string_lossy()
+        ));
+        listing.completed_download = Some(local_path.clone());
+        Ok(listing)
     }
 
     #[cfg(unix)]
@@ -980,7 +3907,18 @@ mod ssh {
                                     match commands.recv().await {
                                         Some(Command::AuthenticationResponse(response)) => return Ok(response),
                                         Some(Command::Close) | None => bail!("SSH connection cancelled"),
-                                        Some(Command::Input(_) | Command::Resize(_, _)) => {}
+                                        Some(
+                                            Command::Input(_)
+                                            | Command::Resize(_, _)
+                                            | Command::BrowseRemote(_)
+                                            | Command::CreateRemoteDirectory { .. }
+                                            | Command::RenameRemoteEntry { .. }
+                                            | Command::DeleteRemoteEntry { .. }
+                                            | Command::UploadRemoteFile { .. }
+                                            | Command::DownloadRemoteFile { .. }
+                                            | Command::PreviewRemoteText(_)
+                                            | Command::SaveRemoteTextPreview { .. },
+                                        ) => {}
                                     }
                                 }
                             }) => result.context("SSH authentication response timed out")??,
@@ -1062,6 +4000,7 @@ pub fn spawn_ssh_session(
     authentication: AuthenticationMethod,
     private_key: Option<zeroize::Zeroizing<String>>,
     private_key_passphrase: Option<zeroize::Zeroizing<String>>,
+    private_session: bool,
     rows: u16,
     columns: u16,
 ) -> Result<Box<dyn SessionTransport>> {
@@ -1074,6 +4013,7 @@ pub fn spawn_ssh_session(
         authentication,
         private_key,
         private_key_passphrase,
+        private_session,
         rows,
         columns,
     )?))

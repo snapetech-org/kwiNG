@@ -2319,3 +2319,31 @@ The stream fixture checks the new mark event separately from unchanged VT bytes.
   and remains in progress. K01 still requires its completed 24-hour result, a
   72-hour candidate soak, native GPU/compositor measurements, and the broader
   supported-hardware matrix.
+
+### January 1 Slint cross-target qualification follow-up
+
+- The Slint candidate's release library suite passed **183/183** headlessly.
+  Gateway tests passed **12/12** with `--locked` after refreshing the gateway
+  lockfile; desktop and TV bundle tests passed **10/10** and **6/6**. The release
+  client built, `wasm-pack build` succeeded, and `wasm-pack test --node` passed
+  **4/4**.
+- Native headless X11, Openbox and Weston smoke checks passed. The browser
+  transfer-queue storage test passed in Chromium, Firefox and WebKit. The
+  WebKit test uses a disposable persistent profile to exercise IndexedDB Blob
+  storage; this addresses the test context's storage mode and does not change
+  the client behavior.
+- The settings-version fixture now rejects a future schema version. The
+  accessibility probe searches the expected control by its stable ID across
+  scroll positions, and the compact-toolbar probe scrolls until its target is
+  fully visible. These changes fix test assumptions exposed by the full suite.
+- The corresponding private GitHub Actions qualification has not completed.
+  Queued jobs remain blocked in the private runner route, and recent PR
+  startup-failure runs had no jobs to execute. Treat the local results as
+  headless qualification only until the corrected immutable revision passes
+  private JIT CI.
+- The active 24-hour headless idle soak runs separately against baseline main
+  `18e7c71` as `kwing-k01-soak-bc894ed8-attempt1.service`. It started at
+  `2027-01-01T05:04:20Z` and has not completed. K01 remains open for its paired
+  performance bar, sustained idle and soak results, open/close cycles, first
+  usable prompt, compositor/hardware measurements and supported-platform
+  matrix. Manual screen-reader and real IME runs also remain outstanding.

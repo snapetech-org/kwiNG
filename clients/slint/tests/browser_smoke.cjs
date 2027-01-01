@@ -243,6 +243,7 @@ async function main() {
                 constructor(socketUrl) {
                     super();
                     this.url = socketUrl;
+                    window.__kwingGatewaySocket = this;
                     this.readyState = MockGatewaySocket.CONNECTING;
                     this.bufferedAmount = 0;
                     this.binaryType = "arraybuffer";
@@ -253,7 +254,16 @@ async function main() {
                 }
 
                 send(value) {
-                    if (typeof value !== "string") return;
+                    if (typeof value !== "string") {
+                        const bytes = value instanceof ArrayBuffer
+                            ? new Uint8Array(value)
+                            : ArrayBuffer.isView(value) ? new Uint8Array(value.buffer, value.byteOffset, value.byteLength) : null;
+                        if (bytes) {
+                            window.__kwingGatewayInput ??= [];
+                            window.__kwingGatewayInput.push(new TextDecoder().decode(bytes));
+                        }
+                        return;
+                    }
                     const request = JSON.parse(value);
                     if (request.host) {
                         window.__kwingGatewayConnectRequest = request;
@@ -298,7 +308,17 @@ async function main() {
         await page.locator("#kwing-ssh-fingerprint").fill(`SHA256:${"a".repeat(43)}`);
         await page.locator("#kwing-ssh-password").fill("must-not-reach-the-gateway");
         await page.getByRole("checkbox", { name: "Use keyboard-interactive / MFA" }).check();
-        await page.getByRole("checkbox", { name: "Start this as a private session" }).check();
+        await page.getByRole("checkbox", { name: "Attach to an existing multiplexer session after SSH login" }).check();
+        await page.locator("#kwing-ssh-multiplexer-provider").selectOption("tmux");
+        await page.locator("#kwing-ssh-multiplexer-session").fill("browser-restore");
+        await page.waitForFunction(() => {
+            const command = document.getElementById("kwing-ssh-multiplexer-command");
+            const privateSession = document.getElementById("kwing-ssh-private-session");
+            return command?.value === "tmux attach-session -t browser-restore"
+                && privateSession?.checked === true
+                && privateSession?.disabled === true;
+        });
+        assert.match(await page.locator("#kwing-ssh-multiplexer-status").textContent(), /send this command once/);
         await page.waitForFunction(() => document.getElementById("kwing-save-profile")?.disabled === true);
         await page.waitForFunction(() => {
             const password = document.getElementById("kwing-ssh-password");
@@ -319,6 +339,10 @@ async function main() {
             type: "auth-response",
             response: "843921",
         });
+        await page.waitForFunction(() => window.__kwingGatewayInput?.length === 1);
+        assert.deepEqual(await page.evaluate(() => window.__kwingGatewayInput), ["tmux attach-session -t browser-restore\r"]);
+        assert.equal(Object.hasOwn(await page.evaluate(() => window.__kwingGatewayConnectRequest), "multiplexerCommand"), false);
+        await authenticationDialog.waitFor({ state: "hidden" });
         assert.match(await page.locator("#kwing-session-status").textContent(), /Private session/);
         assert.equal(await page.evaluate(() => localStorage.getItem("kwing-slint.known-host-keys")), null);
         const privateToggle = page.getByRole("button", { name: "Private session", exact: true });
@@ -362,7 +386,151 @@ async function main() {
         const restoredPrivateToggle = page.getByRole("button", { name: "Private session", exact: true });
         await restoredPrivateToggle.waitFor({ state: "visible" });
         assert.equal(await restoredPrivateToggle.getAttribute("aria-pressed"), "true");
-        await authenticationDialog.waitFor({ state: "hidden" });
+
+        await page.getByRole("button", { name: "Snippets" }).click();
+        const commandDraft = page.getByRole("dialog", { name: "Command snippets" });
+        await commandDraft.waitFor({ state: "visible" });
+        await page.locator("#kwing-command-snippet-name").fill("Safe path search");
+        await page.locator("#kwing-command-snippet-group").fill("Ops");
+        await page.locator("#kwing-command-snippet-tags").fill("audit, files");
+        await page.locator("#kwing-command-draft-editor").fill("find {{path}} -maxdepth 2");
+        const pathParameter = page.locator("#kwing-command-draft-parameter-0");
+        await pathParameter.waitFor({ state: "visible" });
+        await pathParameter.fill("reports and logs");
+        try {
+            await page.waitForFunction(() => document.getElementById("kwing-command-draft-preview")?.value
+                === "find 'reports and logs' -maxdepth 2");
+        } catch (error) {
+            const draftState = await page.evaluate(() => ({
+                parameter: document.getElementById("kwing-command-draft-parameter-0")?.value,
+                preview: document.getElementById("kwing-command-draft-preview")?.value,
+                status: document.getElementById("kwing-command-draft-status")?.textContent,
+                visible: document.getElementById("kwing-command-draft-panel")?.hidden,
+            }));
+            throw new Error(`${error.message}; command draft state=${JSON.stringify(draftState)}; page=${pageErrors}; console=${browserErrors}`);
+        }
+        await page.getByRole("button", { name: "Save / Replace" }).click();
+        await page.waitForFunction(() => {
+            const stored = localStorage.getItem("kwing-slint.command-snippets");
+            return stored && JSON.parse(stored).snippets?.length === 1;
+        });
+        const savedDraft = await page.evaluate(() => JSON.parse(localStorage.getItem("kwing-slint.command-snippets")));
+        assert.equal(savedDraft.snippets[0].text, "find {{path}} -maxdepth 2");
+        assert.equal(JSON.stringify(savedDraft).includes("reports and logs"), false,
+            "filled values are not persisted with the reusable snippet");
+        await page.getByRole("button", { name: "Copy Only" }).click();
+        await page.waitForFunction(() => document.getElementById("kwing-command-draft-status")?.textContent
+            === "Copied reviewed text. No terminal input was sent.");
+        const snippetTransfer = page.locator("#kwing-command-snippet-transfer");
+        await snippetTransfer.locator("summary").click();
+        await snippetTransfer.getByRole("button", { name: "Export snippet JSON" }).click();
+        const snippetJson = page.locator("#kwing-command-snippet-transfer-json");
+        try {
+            await page.waitForFunction(() => document.getElementById("kwing-command-snippet-transfer-json")?.value
+                .includes('"template_version":1'), null, { timeout: 5_000 });
+        } catch (error) {
+            const transferState = await page.evaluate(() => ({
+                json: document.getElementById("kwing-command-snippet-transfer-json")?.value,
+                status: document.getElementById("kwing-command-draft-status")?.textContent,
+                stored: localStorage.getItem("kwing-slint.command-snippets"),
+                button: document.getElementById("kwing-command-snippet-export")?.outerHTML,
+            }));
+            throw new Error(`${error.message}; snippet transfer state=${JSON.stringify(transferState)}; page=${pageErrors}; console=${browserErrors}`);
+        }
+        const exportedSnippets = JSON.parse(await snippetJson.inputValue());
+        assert.equal(exportedSnippets.snippets[0].text, "find {{path}} -maxdepth 2");
+        assert.equal(JSON.stringify(exportedSnippets).includes("reports and logs"), false,
+            "portable snippets exclude entered placeholder values");
+        exportedSnippets.snippets[0].text = "find {{path}} -maxdepth 3";
+        await snippetJson.fill(JSON.stringify(exportedSnippets));
+        await snippetTransfer.getByRole("button", { name: "Review snippet JSON import" }).click();
+        await page.waitForFunction(() => document.getElementById("kwing-command-draft-status")?.textContent
+            .includes("Select Replace matching snippets to continue"));
+        assert.equal(await page.locator("#kwing-command-snippet-apply-import").isDisabled(), true);
+        await page.getByRole("checkbox", { name: "Replace matching snippets during import" }).check();
+        await snippetTransfer.getByRole("button", { name: "Review snippet JSON import" }).click();
+        await page.getByRole("button", { name: "Apply reviewed snippet import" }).waitFor({ state: "visible" });
+        await page.waitForFunction(() => document.getElementById("kwing-command-snippet-apply-import")?.disabled === false);
+        await snippetTransfer.getByRole("button", { name: "Apply reviewed snippet import" }).click();
+        await page.waitForFunction(() => {
+            const stored = localStorage.getItem("kwing-slint.command-snippets");
+            return stored && JSON.parse(stored).snippets?.[0]?.text === "find {{path}} -maxdepth 3";
+        });
+        await page.getByRole("button", { name: "Paste reviewed text" }).click();
+        await commandDraft.waitFor({ state: "hidden" });
+
+        await page.getByRole("button", { name: "Snippets" }).click();
+        await commandDraft.waitFor({ state: "visible" });
+        await page.getByRole("button", { name: "Safe path search · Ops" }).click();
+        await page.locator("#kwing-command-draft-editor").fill("login --token {{token:secret}}");
+        const secretParameter = page.locator("#kwing-command-draft-parameter-0");
+        await secretParameter.waitFor({ state: "visible" });
+        await secretParameter.fill("do-not-store-this-token");
+        await page.waitForFunction(() => document.getElementById("kwing-command-draft-parameter-0")?.type === "password");
+        assert.equal(await secretParameter.getAttribute("type"), "password");
+        await page.getByRole("checkbox", { name: "Reveal secret values only in a private terminal session" }).check();
+        await page.waitForFunction(() => document.getElementById("kwing-command-draft-preview")?.value
+            === "login --token 'do-not-store-this-token'");
+        await page.waitForFunction(() => document.getElementById("kwing-command-draft-copy")?.disabled === true);
+        await page.evaluate(() => window.dispatchEvent(new CustomEvent("kwing-connection-session-private-toggle")));
+        try {
+            await page.waitForFunction(() => {
+                const secret = document.getElementById("kwing-command-draft-parameter-0");
+                const preview = document.getElementById("kwing-command-draft-preview");
+                const reveal = document.getElementById("kwing-command-draft-reveal-secret");
+                return secret?.value === "" && preview?.value === "" && reveal?.checked === false;
+            });
+        } catch (error) {
+            const state = await page.evaluate(() => ({
+                session: document.getElementById("kwing-toggle-private-session")?.outerHTML,
+                secret: document.getElementById("kwing-command-draft-parameter-0")?.value,
+                preview: document.getElementById("kwing-command-draft-preview")?.value,
+                reveal: document.getElementById("kwing-command-draft-reveal-secret")?.checked,
+                status: document.getElementById("kwing-command-draft-status")?.textContent,
+            }));
+            throw new Error(`${error.message}; privacy transition state=${JSON.stringify(state)}`);
+        }
+        assert.equal(await page.locator("#kwing-command-draft-paste").isDisabled(), true,
+            "leaving a private session clears the secret draft and blocks paste");
+        await page.getByRole("button", { name: "Save / Replace" }).click();
+        await page.waitForFunction(() => {
+            const stored = localStorage.getItem("kwing-slint.command-snippets");
+            return stored && JSON.parse(stored).snippets?.[0]?.text === "login --token {{token:secret}}";
+        });
+        const savedSecretTemplate = await page.evaluate(() => localStorage.getItem("kwing-slint.command-snippets"));
+        assert.equal(savedSecretTemplate.includes("do-not-store-this-token"), false,
+            "masked secret values never enter saved snippets");
+        const removeSnippet = page.locator("#kwing-command-snippet-list button[data-command-delete]");
+        await removeSnippet.click();
+        assert.equal(await removeSnippet.textContent(), "Confirm");
+        await removeSnippet.click();
+        await page.waitForFunction(() => {
+            const stored = localStorage.getItem("kwing-slint.command-snippets");
+            return stored && JSON.parse(stored).snippets?.length === 0;
+        });
+        await page.getByRole("button", { name: "Close", exact: true }).click();
+        await commandDraft.waitFor({ state: "hidden" });
+
+        await page.evaluate(() => window.dispatchEvent(new CustomEvent("kwing-connection-session-private-toggle")));
+        await page.waitForFunction(() => document.getElementById("kwing-toggle-private-session")?.getAttribute("aria-pressed") === "true");
+        await page.evaluate(() => window.__kwingGatewaySocket.close());
+        const reconnectButton = page.getByRole("button", { name: "Reconnect SSH", exact: true });
+        await reconnectButton.waitFor({ state: "visible" });
+        await reconnectButton.click();
+        const reconnectDialog = page.getByRole("dialog", { name: "Connect to SSH" });
+        await reconnectDialog.waitFor({ state: "visible" });
+        assert.equal(await page.locator("#kwing-gateway-url").inputValue(), "https://gateway.example");
+        assert.equal(await page.locator("#kwing-ssh-host").inputValue(), "ssh.example");
+        assert.equal(await page.locator("#kwing-ssh-port").inputValue(), "22");
+        assert.equal(await page.locator("#kwing-ssh-user").inputValue(), "browser-test");
+        assert.equal(await page.locator("#kwing-ssh-fingerprint").inputValue(), `SHA256:${"a".repeat(43)}`);
+        assert.equal(await page.locator("#kwing-ssh-password").inputValue(), "");
+        assert.equal(await page.locator("#kwing-gateway-token").inputValue(), "");
+        assert.equal(await page.getByRole("checkbox", { name: "Start this as a private session" }).isChecked(), true);
+        assert.equal(await page.getByRole("checkbox", { name: "Attach to an existing multiplexer session after SSH login" }).isChecked(), false,
+            "a reviewed one-shot attach command is not replayed on reconnect");
+        await page.keyboard.press("Escape");
+        await reconnectDialog.waitFor({ state: "hidden" });
 
         const tvPage = await browser.newPage({
             viewport: { width: 1280, height: 800 },
@@ -396,6 +564,23 @@ async function main() {
         });
         assert.equal(backPrevented, true, "TV Back dismisses the connection dialog");
         await tvDialog.waitFor({ state: "hidden" });
+        await tvPage.getByRole("button", { name: "Snippets" }).click();
+        const tvDraft = tvPage.getByRole("dialog", { name: "Command snippets" });
+        await tvDraft.waitFor({ state: "visible" });
+        const tvSnippetTransfer = tvPage.locator("#kwing-command-snippet-transfer");
+        await tvSnippetTransfer.locator("summary").click();
+        await tvSnippetTransfer.getByRole("button", { name: "Export snippet JSON" }).click();
+        await tvPage.waitForFunction(() => document.getElementById("kwing-command-snippet-transfer-json")?.value
+            .includes('"template_version":1'));
+        const tvExport = JSON.parse(await tvPage.locator("#kwing-command-snippet-transfer-json").inputValue());
+        assert.equal(tvExport.snippets.length, 0, "TV snippet export uses the portable versioned format");
+        const draftBackPrevented = await tvPage.evaluate(() => {
+            const event = new KeyboardEvent("keydown", { key: "Back", keyCode: 10009, bubbles: true, cancelable: true });
+            window.dispatchEvent(event);
+            return event.defaultPrevented;
+        });
+        assert.equal(draftBackPrevented, true, "TV Back dismisses the command snippet dialog");
+        await tvDraft.waitFor({ state: "hidden" });
         await tvPage.close();
 
         const failedStartupPage = await browser.newPage({ viewport: { width: 1280, height: 800 } });

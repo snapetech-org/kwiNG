@@ -1,9 +1,16 @@
 // SPDX-FileCopyrightText: 2026 SnapeTech contributors
 // SPDX-License-Identifier: GPL-3.0-only
 
+use slint::ComponentHandle;
+
 // 10.5 pt at 96 logical pixels per inch preserves the original 14 px display.
 pub const INITIAL_POINTS: f32 = 10.5;
 pub const DEFAULT_THEME: &str = "Dark";
+thread_local! {
+    static SELECTED_TRANSLATION: std::cell::Cell<Option<&'static str>> = const {
+        std::cell::Cell::new(None)
+    };
+}
 const LOCALES: &[(&str, &str)] = &[
     ("ar", "العربية"),
     ("az", "Azərbaycan dili"),
@@ -54,7 +61,8 @@ const LOCALES: &[(&str, &str)] = &[
     ("zh_CN", "简体中文"),
     ("zh_TW", "繁體中文"),
 ];
-const SETTINGS_PROFILE_VERSION: u8 = 2;
+const SETTINGS_PROFILE_VERSION: u8 = 3;
+const SETTINGS_PROFILE_STORE_KEY: &str = "preferences-v3";
 const SETTINGS_PROFILE_LIMIT: usize = 4096;
 const NAMED_SETTINGS_PROFILE_STORE_KEY: &str = "settings-profiles-v1";
 const NAMED_SETTINGS_PROFILE_VERSION: u8 = 1;
@@ -71,6 +79,8 @@ pub struct SettingsProfile {
     pub font_size_pt: f32,
     pub app_shortcuts: bool,
     pub locale: String,
+    #[serde(default)]
+    pub quick_select_patterns: String,
 }
 
 #[derive(serde::Deserialize)]
@@ -82,6 +92,8 @@ struct SettingsProfileDocument {
     app_shortcuts: bool,
     #[serde(default)]
     locale: Option<String>,
+    #[serde(default)]
+    quick_select_patterns: String,
 }
 
 #[derive(Clone, Debug, PartialEq, serde::Deserialize, serde::Serialize)]
@@ -106,10 +118,16 @@ impl SettingsProfile {
             font_size_pt: INITIAL_POINTS,
             app_shortcuts: false,
             locale: "auto".to_owned(),
+            quick_select_patterns: String::new(),
         }
     }
 
-    fn current() -> Self {
+    pub(crate) fn current() -> Self {
+        if let Some(saved) = store::read(SETTINGS_PROFILE_STORE_KEY)
+            && let Ok(saved) = parse_settings_profile(&saved)
+        {
+            return saved;
+        }
         if let Some(saved) = store::read("preferences-v2")
             && let Ok(saved) = parse_settings_profile(&saved)
         {
@@ -139,6 +157,7 @@ impl SettingsProfile {
             .and_then(parse_locale)
             .unwrap_or("auto")
             .to_owned();
+        profile.quick_select_patterns = store::read("quick-select-patterns").unwrap_or_default();
         profile
     }
 }
@@ -151,7 +170,7 @@ pub fn parse_settings_profile(json: &str) -> Result<SettingsProfile, &'static st
         serde_json::from_str(json).map_err(|_| "Settings profile JSON is invalid.")?;
     let locale = match (document.version, document.locale) {
         (1, None) => "auto",
-        (SETTINGS_PROFILE_VERSION, Some(locale)) => {
+        (2 | SETTINGS_PROFILE_VERSION, Some(locale)) => {
             parse_locale(&locale).ok_or("Settings profile has an unsupported language.")?
         }
         _ => return Err("Settings profile version is not supported."),
@@ -162,6 +181,7 @@ pub fn parse_settings_profile(json: &str) -> Result<SettingsProfile, &'static st
         font_size_pt: document.font_size_pt,
         app_shortcuts: document.app_shortcuts,
         locale: locale.to_owned(),
+        quick_select_patterns: document.quick_select_patterns,
     };
     let Some(theme) = parse_theme(&profile.theme) else {
         return Err("Settings profile has an unsupported theme.");
@@ -170,6 +190,7 @@ pub fn parse_settings_profile(json: &str) -> Result<SettingsProfile, &'static st
         return Err("Settings profile font size must be between 6 and 72 points.");
     }
     profile.theme = theme.to_owned();
+    crate::quick_select::validate_patterns(&profile.quick_select_patterns)?;
     Ok(profile)
 }
 
@@ -322,7 +343,7 @@ pub fn save_settings_profile(profile: &SettingsProfile) -> bool {
     let Ok(json) = serde_json::to_string(profile) else {
         return false;
     };
-    parse_settings_profile(&json).is_ok() && store::write("preferences-v2", &json)
+    parse_settings_profile(&json).is_ok() && store::write(SETTINGS_PROFILE_STORE_KEY, &json)
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -478,39 +499,71 @@ pub fn select_locale(locale: &str) -> bool {
     let Some(locale) = parse_locale(locale) else {
         return false;
     };
-    let active_locale = if locale == "auto" {
+    select_translation(if locale == "auto" {
         detected_locale()
     } else {
         locale
-    };
-    slint::select_bundled_translation(active_locale).is_ok()
+    })
+}
+
+pub fn refresh_auto_locale() {
+    if SettingsProfile::current().locale != "auto" {
+        return;
+    }
+    let active_locale = detected_locale();
+    let selected = SELECTED_TRANSLATION.with(std::cell::Cell::get);
+    if should_refresh_auto_locale("auto", selected, active_locale) {
+        let _ = select_translation(active_locale);
+    }
+}
+
+fn should_refresh_auto_locale(preference: &str, selected: Option<&str>, detected: &str) -> bool {
+    parse_locale(preference) == Some("auto") && selected != Some(detected)
+}
+
+fn select_translation(locale: &'static str) -> bool {
+    if slint::select_bundled_translation(locale).is_err() {
+        return false;
+    }
+    SELECTED_TRANSLATION.with(|selected| selected.set(Some(locale)));
+    true
 }
 
 fn detected_locale() -> &'static str {
-    let Some(locale) = sys_locale::get_locale() else {
-        return "";
-    };
+    detected_locale_from(sys_locale::get_locales())
+}
+
+fn detected_locale_from<T: AsRef<str>>(locales: impl IntoIterator<Item = T>) -> &'static str {
+    locales
+        .into_iter()
+        .find_map(|locale| locale_for_system_tag(locale.as_ref()))
+        .unwrap_or("")
+}
+
+fn locale_for_system_tag(locale: &str) -> Option<&'static str> {
     let locale = locale.to_ascii_lowercase().replace('_', "-");
     if locale.contains("valencia") {
-        return "ca@valencia";
+        return Some("ca@valencia");
     }
     let parts = locale.split('-').collect::<Vec<_>>();
     let language = parts.first().copied().unwrap_or_default();
     if language == "pt" && parts.iter().any(|part| *part == "br") {
-        return "pt_BR";
+        return Some("pt_BR");
     }
     if language == "zh" {
-        return if parts
-            .iter()
-            .any(|part| matches!(*part, "tw" | "hk" | "mo" | "hant"))
-        {
-            "zh_TW"
-        } else {
-            "zh_CN"
-        };
+        return Some(
+            if parts
+                .iter()
+                .any(|part| matches!(*part, "tw" | "hk" | "mo" | "hant"))
+            {
+                "zh_TW"
+            } else {
+                "zh_CN"
+            },
+        );
     }
     if language == "sr" {
-        return if parts.iter().any(|part| *part == "ijekavian") {
+        return Some(if parts.iter().any(|part| *part == "ijekavian") {
             if parts.iter().any(|part| *part == "latn") {
                 "sr@ijekavianlatin"
             } else {
@@ -520,12 +573,27 @@ fn detected_locale() -> &'static str {
             "sr@latin"
         } else {
             "sr"
-        };
+        });
     }
     LOCALES
         .iter()
         .find(|(code, _)| *code == language)
-        .map_or("", |(code, _)| code)
+        .map(|(code, _)| *code)
+}
+
+pub fn start_locale_monitor(window: &crate::MainWindow) -> slint::Timer {
+    let weak_window = window.as_weak();
+    let timer = slint::Timer::default();
+    timer.start(
+        slint::TimerMode::Repeated,
+        std::time::Duration::from_secs(1),
+        move || {
+            if weak_window.upgrade().is_some() {
+                refresh_auto_locale();
+            }
+        },
+    );
+    timer
 }
 
 pub fn terminal_colors(theme: &str) -> (ghostty_vt::style::RgbColor, ghostty_vt::style::RgbColor) {
@@ -597,7 +665,7 @@ pub(crate) mod store {
 }
 
 #[cfg(target_arch = "wasm32")]
-mod store {
+pub(crate) mod store {
     use wasm_bindgen::prelude::*;
 
     #[wasm_bindgen(inline_js = r#"
@@ -662,13 +730,45 @@ mod tests {
     }
 
     #[test]
+    fn detected_locale_maps_regions_and_scripts_to_bundled_catalogs() {
+        for (system, expected) in [
+            (&["pt-BR"][..], "pt_BR"),
+            (&["zh-Hans-CN"][..], "zh_CN"),
+            (&["zh-Hant-TW"][..], "zh_TW"),
+            (&["sr-Latn-RS"][..], "sr@latin"),
+            (&["ca-ES-valencia"][..], "ca@valencia"),
+            (&["de-DE"][..], "de"),
+            (&["xx-YY"][..], ""),
+            (&["xx-YY", "fr-CA"][..], "fr"),
+            (&["xx-YY", "en-GB"][..], "en"),
+        ] {
+            assert_eq!(
+                detected_locale_from(system.iter().copied()),
+                expected,
+                "{system:?}"
+            );
+        }
+        assert_eq!(detected_locale_from(std::iter::empty::<&str>()), "");
+    }
+
+    #[test]
+    fn explicit_language_is_not_replaced_by_automatic_locale_refresh() {
+        assert_eq!(detected_locale_from(["ja-JP"]), "ja");
+        assert!(!should_refresh_auto_locale("fr", Some("fr"), "ja"));
+        assert!(should_refresh_auto_locale("auto", Some("en"), "ja"));
+        assert!(!should_refresh_auto_locale("auto", Some("ja"), "ja"));
+        assert!(!should_refresh_auto_locale("unknown", Some("en"), "ja"));
+    }
+
+    #[test]
     fn settings_profiles_are_versioned_bounded_and_strict() {
         let profile = SettingsProfile {
-            version: 2,
+            version: SETTINGS_PROFILE_VERSION,
             theme: "High contrast".to_owned(),
             font_size_pt: 16.5,
             app_shortcuts: true,
             locale: "fr".to_owned(),
+            quick_select_patterns: String::new(),
         };
         let json = serde_json::to_string(&profile).expect("serialize settings profile");
         assert_eq!(parse_settings_profile(&json), Ok(profile.clone()));
@@ -681,7 +781,7 @@ mod tests {
 
         for json in [
             r#"{"version":2,"theme":"Dark","font_size_pt":10.5,"app_shortcuts":false}"#,
-            r#"{"version":3,"theme":"Dark","font_size_pt":10.5,"app_shortcuts":false,"locale":"auto"}"#,
+            r#"{"version":4,"theme":"Dark","font_size_pt":10.5,"app_shortcuts":false,"locale":"auto"}"#,
             r#"{"version":1,"theme":"Blue","font_size_pt":10.5,"app_shortcuts":false}"#,
             r#"{"version":1,"theme":"Dark","font_size_pt":5.9,"app_shortcuts":false}"#,
             r#"{"version":1,"theme":"Dark","font_size_pt":72.1,"app_shortcuts":false}"#,

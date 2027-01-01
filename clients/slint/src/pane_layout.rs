@@ -238,6 +238,10 @@ impl PaneLayout {
         self.root.adjust_divider(id, &mut 0, amount)
     }
 
+    pub fn equalize(&mut self) -> bool {
+        self.root.equalize()
+    }
+
     pub fn dividers(&self) -> Vec<Divider> {
         let mut dividers = Vec::new();
         self.root.dividers(
@@ -268,6 +272,40 @@ impl PaneLayout {
 }
 
 impl Node {
+    fn weight(&self, orientation: Orientation) -> usize {
+        match self {
+            Self::Pane(_) => 1,
+            Self::Split {
+                orientation: current,
+                first,
+                second,
+                ..
+            } if *current == orientation => first.weight(orientation) + second.weight(orientation),
+            Self::Split { .. } => 1,
+        }
+    }
+
+    fn equalize(&mut self) -> bool {
+        match self {
+            Self::Pane(_) => false,
+            Self::Split {
+                orientation,
+                ratio,
+                first,
+                second,
+            } => {
+                let first_weight = first.weight(*orientation);
+                let second_weight = second.weight(*orientation);
+                let balanced_ratio = first_weight as f32 / (first_weight + second_weight) as f32;
+                let mut changed = (*ratio - balanced_ratio).abs() > f32::EPSILON;
+                *ratio = balanced_ratio;
+                changed |= first.equalize();
+                changed |= second.equalize();
+                changed
+            }
+        }
+    }
+
     fn template(&self) -> PaneTemplate {
         match self {
             Self::Pane(_) => PaneTemplate::Pane,
@@ -591,5 +629,40 @@ mod tests {
         assert!(!layout.split(1, 2, Orientation::Horizontal, f32::NAN));
         assert!(!layout.split(4, 2, Orientation::Horizontal, 0.5));
         assert_eq!(layout.pane_ids(), vec![1]);
+    }
+
+    #[test]
+    fn equalize_balances_nested_split_weights_and_keeps_active_pane() {
+        let mut layout = PaneLayout::new(1);
+        assert!(layout.split_active(2, Orientation::Horizontal));
+        assert!(layout.split(1, 3, Orientation::Horizontal, 0.35));
+        assert!(layout.split(2, 4, Orientation::Vertical, 0.4));
+        assert!(layout.adjust_divider(0, 0.1));
+        assert!(layout.focus(3));
+        assert_eq!(layout.active_id(), 3);
+
+        assert!(layout.equalize());
+        assert!(!layout.equalize());
+        assert_eq!(layout.active_id(), 3);
+        assert_eq!(layout.pane_ids(), vec![1, 3, 2, 4]);
+        assert_eq!(
+            layout.template(),
+            PaneTemplate::Split {
+                orientation: Orientation::Horizontal,
+                ratio: 2.0 / 3.0,
+                first: Box::new(PaneTemplate::Split {
+                    orientation: Orientation::Horizontal,
+                    ratio: 0.5,
+                    first: Box::new(PaneTemplate::Pane),
+                    second: Box::new(PaneTemplate::Pane),
+                }),
+                second: Box::new(PaneTemplate::Split {
+                    orientation: Orientation::Vertical,
+                    ratio: 0.5,
+                    first: Box::new(PaneTemplate::Pane),
+                    second: Box::new(PaneTemplate::Pane),
+                }),
+            }
+        );
     }
 }

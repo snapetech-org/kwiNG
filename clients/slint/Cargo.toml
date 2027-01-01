@@ -26,7 +26,8 @@ slint = { version = "=1.19.1", default-features = false, features = ["backend-wi
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 russh = { version = "=0.67.1", default-features = false, features = ["aws-lc-rs", "cipher-aes-cbc", "cipher-aes-ctr", "cipher-aes-gcm", "hash-sha1", "kex-dh", "kex-ecdh", "key-ecdsa", "key-encryption", "key-rsa"] }
-tokio = { version = "1", features = ["macros", "net", "rt", "sync", "time"] }
+russh-sftp = "=4.0.0"
+tokio = { version = "1", features = ["fs", "io-util", "macros", "net", "rt", "sync", "time"] }
 zeroize = "1"
 
 [target.'cfg(all(not(target_arch = "wasm32"), not(target_os = "android"), not(target_os = "ios")))'.dependencies]
@@ -37,7 +38,7 @@ sys-locale = { version = "=0.3.2", features = ["js"] }
 wasm-bindgen = "0.2"
 wasm-bindgen-futures = "0.4"
 js-sys = "0.3"
-web-sys = { version = "0.3", features = ["AbortController", "AbortSignal", "BinaryType", "CloseEvent", "ErrorEvent", "Event", "Headers", "MessageEvent", "Request", "RequestInit", "Response", "Url", "WebSocket", "Window", "console"] }
+web-sys = { version = "0.3", features = ["AbortController", "AbortSignal", "BinaryType", "Blob", "CloseEvent", "Document", "ErrorEvent", "Event", "File", "FileList", "Headers", "HtmlAnchorElement", "HtmlElement", "HtmlInputElement", "MessageEvent", "Request", "RequestInit", "Response", "Url", "WebSocket", "Window", "console"] }
 zeroize = "1"
 
 [target.'cfg(target_arch = "wasm32")'.dev-dependencies]
@@ -61,16 +62,33 @@ keyring-core = "=1.1.1"
 
 [dependencies]
 anyhow = "=1.0.102"
+base64 = "=0.22.1"
 ghostty-vt = { version = "=0.9.0", features = ["png"] }
 i-slint-core = { version = "=1.19.1", default-features = false }
 icy_sixel = "=0.7.0"
 png = "=0.18.1"
+fancy-regex = "=0.22.0"
+sha2 = "=0.10.9"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sys-locale = "=0.3.2"
 url = "=2.5.9"
 webbrowser = "=1.2.9"
 web-time = "=1.1.0"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = {
+    version = "0.61.2",
+    features = [
+        "Win32_Foundation",
+        "Win32_Security",
+        "Win32_System_JobObjects",
+        "Win32_System_Threading",
+    ],
+}
 
 [patch.crates-io]
 ghostty-vt-sys = { path = "vendor/ghostty-vt-sys" }

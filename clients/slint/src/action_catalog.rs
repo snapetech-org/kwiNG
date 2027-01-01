@@ -65,6 +65,34 @@ const ACTIONS: &[ActionDefinition] = &[
         search_terms: "search history output text",
     },
     ActionDefinition {
+        id: "terminal.quick-select",
+        label: "Quick Select visible targets",
+        description: "Find visible URLs, paths, file and line references, IPv4 addresses and hexadecimal IDs. Copy or insert up to 64 ordered targets.",
+        shortcut: "",
+        search_terms: "quick select visible hint url address path file line ip hash copy batch paste",
+    },
+    ActionDefinition {
+        id: "terminal.quick-select.words",
+        label: "Quick Select visible words",
+        description: "Find visible words and other Quick Select targets, then copy or insert up to 64 ordered targets.",
+        shortcut: "",
+        search_terms: "quick select word visible hint custom pattern copy batch paste",
+    },
+    ActionDefinition {
+        id: "terminal.command-draft",
+        label: "Saved command snippets",
+        description: "Save reusable command text, fill typed placeholders, review the exact result and paste it into the active terminal.",
+        shortcut: "",
+        search_terms: "snippet template draft command recipe reusable saved fill parameters paste",
+    },
+    ActionDefinition {
+        id: "workflow.runbooks",
+        label: "Review portable runbooks",
+        description: "Edit, export and review versioned runbook definitions before importing them on this device.",
+        shortcut: "",
+        search_terms: "runbook workflow recipe steps dependencies export import review portable",
+    },
+    ActionDefinition {
         id: "terminal.search.previous",
         label: "Previous search match",
         description: "Move to the previous match in terminal history.",
@@ -149,6 +177,13 @@ const ACTIONS: &[ActionDefinition] = &[
         search_terms: "shell command prompt local",
     },
     ActionDefinition {
+        id: "session.attach-multiplexer",
+        label: "Attach to a local multiplexer session",
+        description: "Review and attach to an existing local tmux, Zellij, or GNU Screen session in a new private tab.",
+        shortcut: "",
+        search_terms: "tmux zellij screen multiplexer reattach persistent session resume",
+    },
+    ActionDefinition {
         id: "session.connect-ssh",
         label: "Connect to an SSH host",
         description: "Open the pinned-host SSH connection form.",
@@ -156,11 +191,46 @@ const ACTIONS: &[ActionDefinition] = &[
         search_terms: "remote server connect login",
     },
     ActionDefinition {
+        id: "session.connect-telnet",
+        label: "Connect to a Telnet host",
+        description: "Open a private legacy Telnet session after reviewing the plaintext warning.",
+        shortcut: "",
+        search_terms: "remote server console legacy plaintext unencrypted connect login",
+    },
+    ActionDefinition {
+        id: "session.connect-mosh",
+        label: "Connect to a Mosh host",
+        description: "Open a private roaming terminal through the installed Mosh provider.",
+        shortcut: "",
+        search_terms: "remote server console mobile shell roaming udp connect login",
+    },
+    ActionDefinition {
+        id: "session.connect-sftp-console",
+        label: "Open an interactive SFTP console",
+        description: "Open the installed OpenSSH SFTP command line in a private terminal tab.",
+        shortcut: "",
+        search_terms: "interactive file transfer cli command line terminal connect login",
+    },
+    ActionDefinition {
+        id: "session.reconnect-ssh",
+        label: "Reconnect current SSH session",
+        description: "Open a new tab with this disconnected session's non-secret route; credentials and any attach command must be reviewed again.",
+        shortcut: "",
+        search_terms: "retry resume lost closed reconnect remote gateway",
+    },
+    ActionDefinition {
         id: "session.disconnect",
         label: "Disconnect current session",
         description: "Review and confirm stopping the active session.",
         shortcut: "",
         search_terms: "cancel stop close connection",
+    },
+    ActionDefinition {
+        id: "files.remote-browse",
+        label: "Browse remote files",
+        description: "Open the SFTP browser to browse remote directories, preview and edit bounded UTF-8 text files, create folders, rename and review deletion of remote items, and transfer files over the active verified SSH connection.",
+        shortcut: "",
+        search_terms: "remote files sftp browse folder directory server create rename delete remove upload download transfer",
     },
     ActionDefinition {
         id: "ssh.key.import",
@@ -312,6 +382,27 @@ const ACTIONS: &[ActionDefinition] = &[
         search_terms: "resize pane divider shorter rows",
     },
     ActionDefinition {
+        id: "workspace.pane.close",
+        label: "Close focused pane",
+        description: "Review and close the focused session pane, retaining its terminal output for restoration.",
+        shortcut: "",
+        search_terms: "close remove pane split session terminal tab",
+    },
+    ActionDefinition {
+        id: "workspace.pane.equalize",
+        label: "Equalize pane sizes",
+        description: "Balance visible panes while preserving nested split directions.",
+        shortcut: "",
+        search_terms: "balance panes equal size layout split",
+    },
+    ActionDefinition {
+        id: "workspace.pane.maximize",
+        label: "Maximize or restore focused pane",
+        description: "Show the focused pane by itself, or restore the previous split layout.",
+        shortcut: "",
+        search_terms: "maximize expand full screen pane zoom restore split layout",
+    },
+    ActionDefinition {
         id: "workspace.layout.manage",
         label: "Manage saved pane layouts",
         description: "Save the current split, or open a saved split as fresh sessions.",
@@ -355,9 +446,15 @@ struct ActionContext {
     search_query_empty: bool,
     connecting: bool,
     local_supported: bool,
+    local_multiplexer_supported: bool,
     elevation_supported: bool,
     ssh_supported: bool,
+    telnet_supported: bool,
+    mosh_supported: bool,
+    sftp_console_supported: bool,
+    ssh_reconnect_available: bool,
     gateway_supported: bool,
+    remote_files_supported: bool,
     ssh_private_key_supported: bool,
     ssh_private_key_selected: bool,
     workspace_tabs_supported: bool,
@@ -365,6 +462,7 @@ struct ActionContext {
     workspace_can_move_right: bool,
     workspace_can_restore: bool,
     workspace_can_split: bool,
+    workspace_pane_maximized: bool,
     workspace_windows_supported: bool,
     workspace_tab_count: usize,
     workspace_pane_count: usize,
@@ -386,8 +484,14 @@ impl ActionContext {
             connecting: window.get_connecting(),
             elevation_supported: window.get_elevation_supported(),
             local_supported: window.get_local_supported(),
+            local_multiplexer_supported: window.get_local_multiplexer_supported(),
             ssh_supported: window.get_ssh_supported(),
+            telnet_supported: window.get_telnet_supported(),
+            mosh_supported: window.get_mosh_supported(),
+            sftp_console_supported: window.get_sftp_console_supported(),
+            ssh_reconnect_available: window.get_ssh_reconnect_available(),
             gateway_supported: window.get_gateway_supported(),
+            remote_files_supported: window.get_remote_files_supported(),
             ssh_private_key_supported: window.get_ssh_private_key_supported(),
             ssh_private_key_selected: window.get_ssh_private_key_selected(),
             workspace_tabs_supported: window.get_workspace_tabs_supported(),
@@ -395,6 +499,7 @@ impl ActionContext {
             workspace_can_move_right: window.get_workspace_can_move_right(),
             workspace_can_restore: window.get_workspace_can_restore(),
             workspace_can_split: window.get_workspace_can_split(),
+            workspace_pane_maximized: window.get_workspace_pane_maximized(),
             workspace_windows_supported: window.get_workspace_windows_supported(),
             workspace_tab_count: window.get_workspace_tabs().row_count(),
             workspace_pane_count: window.get_workspace_panes().row_count(),
@@ -443,6 +548,14 @@ impl ActionContext {
                 },
             ),
             "terminal.review" => (
+                self.session_active,
+                if self.session_active {
+                    ""
+                } else {
+                    "Connect to a session first."
+                },
+            ),
+            "terminal.quick-select" | "terminal.quick-select.words" => (
                 self.session_active,
                 if self.session_active {
                     ""
@@ -512,6 +625,16 @@ impl ActionContext {
                     ""
                 },
             ),
+            "session.attach-multiplexer" => (
+                self.local_multiplexer_supported && !self.connecting,
+                if !self.local_multiplexer_supported {
+                    "Local multiplexer attachment is unavailable on this platform."
+                } else if self.connecting {
+                    "Wait for the current connection attempt to finish."
+                } else {
+                    ""
+                },
+            ),
             "session.connect-ssh" => (
                 self.ssh_supported
                     && !self.connecting
@@ -526,12 +649,64 @@ impl ActionContext {
                     ""
                 },
             ),
+            "session.connect-telnet" => (
+                self.telnet_supported && !self.connecting,
+                if !self.telnet_supported {
+                    "The Telnet provider is unavailable on this platform or not installed."
+                } else if self.connecting {
+                    "Wait for the current connection attempt to finish."
+                } else {
+                    ""
+                },
+            ),
+            "session.connect-mosh" => (
+                self.mosh_supported && !self.connecting,
+                if !self.mosh_supported {
+                    "The Mosh provider is unavailable on this platform or not installed."
+                } else if self.connecting {
+                    "Wait for the current connection attempt to finish."
+                } else {
+                    ""
+                },
+            ),
+            "session.connect-sftp-console" => (
+                self.sftp_console_supported && !self.connecting,
+                if !self.sftp_console_supported {
+                    "The system SFTP client is unavailable on this platform or not installed."
+                } else if self.connecting {
+                    "Wait for the current connection attempt to finish."
+                } else {
+                    ""
+                },
+            ),
             "session.disconnect" => (
                 self.session_active || self.connecting,
                 if self.session_active || self.connecting {
                     ""
                 } else {
                     "There is no active session or connection attempt."
+                },
+            ),
+            "session.reconnect-ssh" => (
+                self.ssh_supported && self.ssh_reconnect_available && !self.connecting,
+                if !self.ssh_supported {
+                    "SSH connections are unavailable on this platform."
+                } else if self.connecting {
+                    "Wait for the current connection attempt to finish."
+                } else if self.ssh_reconnect_available {
+                    ""
+                } else {
+                    "There is no disconnected SSH route to reconnect."
+                },
+            ),
+            "files.remote-browse" => (
+                self.session_active && self.remote_files_supported && !self.connecting,
+                if self.connecting {
+                    "Wait for the current connection attempt to finish."
+                } else if self.remote_files_supported && self.session_active {
+                    ""
+                } else {
+                    "Connect to a native SSH session first."
                 },
             ),
             "ssh.key.import" => (
@@ -607,6 +782,23 @@ impl ActionContext {
                     "The workspace already has four visible panes."
                 },
             ),
+            "workspace.pane.maximize" => {
+                let available = self.workspace_tabs_supported
+                    && (self.workspace_pane_count > 1 || self.workspace_pane_maximized)
+                    && !self.connecting;
+                (
+                    available,
+                    if !self.workspace_tabs_supported {
+                        "Session tabs are unavailable on this platform."
+                    } else if self.connecting {
+                        "Wait for the current connection attempt to finish."
+                    } else if available {
+                        ""
+                    } else {
+                        "Split a terminal pane first."
+                    },
+                )
+            }
             "workspace.pane.focus-left"
             | "workspace.pane.focus-right"
             | "workspace.pane.focus-up"
@@ -614,7 +806,9 @@ impl ActionContext {
             | "workspace.pane.resize-horizontal"
             | "workspace.pane.resize-vertical"
             | "workspace.pane.shrink-horizontal"
-            | "workspace.pane.shrink-vertical" => (
+            | "workspace.pane.shrink-vertical"
+            | "workspace.pane.close"
+            | "workspace.pane.equalize" => (
                 self.workspace_tabs_supported && self.workspace_pane_count > 1 && !self.connecting,
                 if !self.workspace_tabs_supported {
                     "Session tabs are unavailable on this platform."
@@ -684,21 +878,41 @@ fn search_query_empty(query: &str) -> bool {
 }
 
 pub fn search(query: &str, window: &MainWindow) -> Vec<WorkspaceAction> {
-    search_with_context(query, ActionContext::from_window(window))
+    search_with_preferences(
+        query,
+        ActionContext::from_window(window),
+        &crate::action_preferences::load(),
+    )
 }
 
+#[cfg(test)]
 fn search_with_context(query: &str, context: ActionContext) -> Vec<WorkspaceAction> {
+    search_with_preferences(
+        query,
+        context,
+        &crate::action_preferences::ActionPreferences::default(),
+    )
+}
+
+fn search_with_preferences(
+    query: &str,
+    context: ActionContext,
+    preferences: &crate::action_preferences::ActionPreferences,
+) -> Vec<WorkspaceAction> {
     let query = query.trim().to_lowercase();
-    ACTIONS
+    let mut results: Vec<_> = ACTIONS
         .iter()
+        .enumerate()
         .map(|action| {
+            let (index, action) = action;
             (
+                index,
                 action,
                 crate::appearance::translate(action.label),
                 crate::appearance::translate(action.description),
             )
         })
-        .filter(|(action, label, description)| {
+        .filter(|(_, action, label, description)| {
             query.is_empty()
                 || query.split_whitespace().all(|term| {
                     label.to_lowercase().contains(term)
@@ -707,7 +921,7 @@ fn search_with_context(query: &str, context: ActionContext) -> Vec<WorkspaceActi
                         || action.search_terms.contains(term)
                 })
         })
-        .map(|(action, label, description)| {
+        .map(|(index, action, label, description)| {
             let (enabled, reason) = context.availability(action.id);
             let shortcut = if action.id == "terminal.paste" && context.macos {
                 "⌘+V".to_owned()
@@ -724,16 +938,45 @@ fn search_with_context(query: &str, context: ActionContext) -> Vec<WorkspaceActi
             } else {
                 action.shortcut.to_owned()
             };
-            WorkspaceAction {
-                id: action.id.into(),
-                label: label.into(),
-                description: description.into(),
-                shortcut: shortcut.into(),
-                enabled,
-                unavailable_reason: crate::appearance::translate(reason).into(),
-            }
+            let pinned = preferences.pinned.iter().any(|id| id == action.id);
+            let recent = preferences.recent.iter().any(|id| id == action.id);
+            (
+                index,
+                WorkspaceAction {
+                    id: action.id.into(),
+                    label: label.into(),
+                    description: description.into(),
+                    shortcut: shortcut.into(),
+                    enabled,
+                    unavailable_reason: crate::appearance::translate(reason).into(),
+                    pinned,
+                    recent,
+                },
+            )
         })
-        .collect()
+        .collect();
+    results.sort_by_key(|(catalog_index, action)| {
+        if let Some(index) = preferences
+            .pinned
+            .iter()
+            .position(|id| id == action.id.as_str())
+        {
+            (0, index, *catalog_index)
+        } else if let Some(index) = preferences
+            .recent
+            .iter()
+            .position(|id| id == action.id.as_str())
+        {
+            (1, index, *catalog_index)
+        } else {
+            (2, *catalog_index, *catalog_index)
+        }
+    });
+    results.into_iter().map(|(_, action)| action).collect()
+}
+
+pub fn contains_action_id(id: &str) -> bool {
+    ACTIONS.iter().any(|action| action.id == id)
 }
 
 #[cfg(test)]
@@ -759,6 +1002,201 @@ mod tests {
             search_with_context("named settings profile", ActionContext::default());
         assert_eq!(named_settings.len(), 1);
         assert_eq!(named_settings[0].id.as_str(), "appearance.settings");
+
+        let mux = search_with_context("reattach persistent tmux", ActionContext::default());
+        assert_eq!(mux.len(), 1);
+        assert_eq!(mux[0].id.as_str(), "session.attach-multiplexer");
+        assert!(!mux[0].enabled);
+    }
+
+    #[test]
+    fn pinned_and_recent_actions_keep_their_saved_order_ahead_of_other_results() {
+        let preferences = crate::action_preferences::ActionPreferences {
+            version: 1,
+            pinned: vec![
+                "session.connect-ssh".to_owned(),
+                "appearance.settings".to_owned(),
+            ],
+            recent: vec!["terminal.find".to_owned(), "session.connect-ssh".to_owned()],
+        };
+        let actions = search_with_preferences("", ActionContext::default(), &preferences);
+        assert_eq!(actions[0].id.as_str(), "session.connect-ssh");
+        assert!(actions[0].pinned && actions[0].recent);
+        assert_eq!(actions[1].id.as_str(), "appearance.settings");
+        assert!(actions[1].pinned);
+        assert_eq!(actions[2].id.as_str(), "terminal.find");
+        assert!(!actions[2].pinned && actions[2].recent);
+
+        let filtered = search_with_preferences(
+            "session.connect-ssh",
+            ActionContext::default(),
+            &preferences,
+        );
+        assert_eq!(filtered.len(), 1);
+        assert_eq!(filtered[0].id.as_str(), "session.connect-ssh");
+    }
+
+    #[test]
+    fn ssh_reconnect_requires_a_disconnected_route_and_idle_connection_state() {
+        let disconnected = search_with_context("reconnect current ssh", ActionContext::default())
+            .into_iter()
+            .next()
+            .expect("SSH reconnect action");
+        assert_eq!(disconnected.id.as_str(), "session.reconnect-ssh");
+        assert!(!disconnected.enabled);
+        assert_eq!(
+            disconnected.unavailable_reason.as_str(),
+            "SSH connections are unavailable on this platform."
+        );
+
+        let available = ActionContext {
+            ssh_supported: true,
+            ssh_reconnect_available: true,
+            ..Default::default()
+        }
+        .availability("session.reconnect-ssh");
+        assert_eq!(available, (true, ""));
+
+        let connecting = ActionContext {
+            ssh_supported: true,
+            ssh_reconnect_available: true,
+            connecting: true,
+            ..Default::default()
+        }
+        .availability("session.reconnect-ssh");
+        assert_eq!(
+            connecting,
+            (false, "Wait for the current connection attempt to finish.")
+        );
+    }
+
+    #[test]
+    fn telnet_action_requires_an_installed_native_provider_and_idle_workspace() {
+        let unavailable = search_with_context("connect telnet", ActionContext::default())
+            .into_iter()
+            .next()
+            .expect("Telnet action");
+        assert_eq!(unavailable.id.as_str(), "session.connect-telnet");
+        assert!(!unavailable.enabled);
+        assert_eq!(
+            unavailable.unavailable_reason.as_str(),
+            "The Telnet provider is unavailable on this platform or not installed."
+        );
+
+        let available = search_with_context(
+            "connect telnet",
+            ActionContext {
+                telnet_supported: true,
+                ..ActionContext::default()
+            },
+        )
+        .into_iter()
+        .next()
+        .expect("available Telnet action");
+        assert!(available.enabled);
+
+        let connecting = search_with_context(
+            "connect telnet",
+            ActionContext {
+                telnet_supported: true,
+                connecting: true,
+                ..ActionContext::default()
+            },
+        )
+        .into_iter()
+        .next()
+        .expect("connecting Telnet action");
+        assert!(!connecting.enabled);
+        assert_eq!(
+            connecting.unavailable_reason.as_str(),
+            "Wait for the current connection attempt to finish."
+        );
+    }
+
+    #[test]
+    fn mosh_action_requires_an_installed_unix_desktop_provider_and_idle_workspace() {
+        let unavailable = search_with_context("connect mosh", ActionContext::default())
+            .into_iter()
+            .next()
+            .expect("Mosh action");
+        assert_eq!(unavailable.id.as_str(), "session.connect-mosh");
+        assert!(!unavailable.enabled);
+        assert_eq!(
+            unavailable.unavailable_reason.as_str(),
+            "The Mosh provider is unavailable on this platform or not installed."
+        );
+
+        let available = search_with_context(
+            "connect mosh",
+            ActionContext {
+                mosh_supported: true,
+                ..ActionContext::default()
+            },
+        )
+        .into_iter()
+        .next()
+        .expect("available Mosh action");
+        assert!(available.enabled);
+
+        let connecting = search_with_context(
+            "connect mosh",
+            ActionContext {
+                mosh_supported: true,
+                connecting: true,
+                ..ActionContext::default()
+            },
+        )
+        .into_iter()
+        .next()
+        .expect("connecting Mosh action");
+        assert!(!connecting.enabled);
+        assert_eq!(
+            connecting.unavailable_reason.as_str(),
+            "Wait for the current connection attempt to finish."
+        );
+    }
+
+    #[test]
+    fn sftp_console_action_requires_an_installed_native_provider_and_idle_workspace() {
+        let unavailable = search_with_context("interactive sftp", ActionContext::default())
+            .into_iter()
+            .next()
+            .expect("interactive SFTP action");
+        assert_eq!(unavailable.id.as_str(), "session.connect-sftp-console");
+        assert!(!unavailable.enabled);
+        assert_eq!(
+            unavailable.unavailable_reason.as_str(),
+            "The system SFTP client is unavailable on this platform or not installed."
+        );
+
+        let available = search_with_context(
+            "interactive sftp",
+            ActionContext {
+                sftp_console_supported: true,
+                ..ActionContext::default()
+            },
+        )
+        .into_iter()
+        .next()
+        .expect("available interactive SFTP action");
+        assert!(available.enabled);
+
+        let connecting = search_with_context(
+            "interactive sftp",
+            ActionContext {
+                sftp_console_supported: true,
+                connecting: true,
+                ..ActionContext::default()
+            },
+        )
+        .into_iter()
+        .next()
+        .expect("connecting interactive SFTP action");
+        assert!(!connecting.enabled);
+        assert_eq!(
+            connecting.unavailable_reason.as_str(),
+            "Wait for the current connection attempt to finish."
+        );
     }
 
     #[test]
@@ -817,6 +1255,33 @@ mod tests {
         .expect("local shell action");
         assert!(local.enabled);
         assert_eq!(local.unavailable_reason.as_str(), "");
+
+        let mux = search_with_context("attach to local multiplexer", context)
+            .into_iter()
+            .next()
+            .expect("multiplexer attach action");
+        assert!(!mux.enabled);
+        assert_eq!(
+            mux.unavailable_reason.as_str(),
+            "Local multiplexer attachment is unavailable on this platform."
+        );
+        let available_mux = search_with_context(
+            "attach to local multiplexer",
+            ActionContext {
+                local_multiplexer_supported: true,
+                ..context
+            },
+        );
+        assert!(available_mux[0].enabled);
+        let busy_mux = search_with_context(
+            "attach to local multiplexer",
+            ActionContext {
+                local_multiplexer_supported: true,
+                connecting: true,
+                ..context
+            },
+        );
+        assert!(!busy_mux[0].enabled);
     }
 
     #[test]
@@ -1114,6 +1579,37 @@ mod tests {
     }
 
     #[test]
+    fn remote_file_action_requires_an_active_session_with_file_support() {
+        let unavailable = search_with_context("remote file browser", ActionContext::default())
+            .into_iter()
+            .next()
+            .expect("remote file browser action");
+        assert_eq!(unavailable.id.as_str(), "files.remote-browse");
+        assert!(!unavailable.enabled);
+
+        let available = ActionContext {
+            session_active: true,
+            remote_files_supported: true,
+            ..ActionContext::default()
+        };
+        assert!(search_with_context("remote file browser", available)[0].enabled);
+
+        let gateway = ActionContext {
+            session_active: true,
+            gateway_supported: true,
+            remote_files_supported: false,
+            ..ActionContext::default()
+        };
+        assert!(!search_with_context("remote file browser", gateway)[0].enabled);
+
+        let gateway_with_remote_files = ActionContext {
+            remote_files_supported: true,
+            ..gateway
+        };
+        assert!(search_with_context("remote file browser", gateway_with_remote_files)[0].enabled);
+    }
+
+    #[test]
     fn tab_selection_actions_follow_workspace_edges() {
         let context = ActionContext {
             workspace_tabs_supported: true,
@@ -1194,6 +1690,17 @@ mod tests {
         };
         assert!(search_with_context("focus pane left", split)[0].enabled);
         assert!(search_with_context("expand current pane horizontally", split)[0].enabled);
+        assert!(search_with_context("close focused pane", split)[0].enabled);
+        assert!(search_with_context("equalize pane sizes", split)[0].enabled);
+        assert!(search_with_context("maximize focused pane", split)[0].enabled);
+        assert!(!search_with_context("maximize focused pane", single)[0].enabled);
+
+        let maximized = ActionContext {
+            workspace_pane_count: 1,
+            workspace_pane_maximized: true,
+            ..single
+        };
+        assert!(search_with_context("maximize focused pane", maximized)[0].enabled);
 
         let full = ActionContext {
             workspace_can_split: false,

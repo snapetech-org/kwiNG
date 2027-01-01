@@ -25,10 +25,14 @@ cargo test --locked --manifest-path clients/slint/gateway/Cargo.toml
 
 These tests cover token and origin rejection, bounded ticket issuance, the
 no-store ticket response, ticket expiry and single-use behavior, SSH target
-allowlisting, and complete password and keyboard-interactive SSH sessions
-through the WebSocket gateway. The session tests use in-process SSH servers and
-verify terminal output, input forwarding, and an MFA challenge response without
-external services.
+allowlisting, protocol-v2 capability negotiation, bounded remote paths and
+names, private upload staging permissions and cleanup, and complete password
+and keyboard-interactive SSH sessions through the WebSocket gateway. The
+session tests use in-process SSH servers and verify terminal output, input
+forwarding, and an MFA challenge response without external services. An
+in-process SSH/SFTP fixture also exercises browser-protocol directory listing,
+upload, download, bounded text preview, and atomic text replacement through
+the gateway and checks the exact transferred and saved bytes.
 
 Set a strong token, the exact origins allowed to request tickets, and the
 exact SSH `host:port` targets the gateway may contact:
@@ -63,6 +67,18 @@ rotate it by restarting the gateway with a new value. Use proxy-side request
 rate limits and operational monitoring appropriate to the deployment; the
 gateway itself does not provide user accounts or a persistent identity store.
 
+## Remote files
+
+Protocol-v2 browser sessions can list remote directories, create folders,
+delete reviewed empty folders, and upload or download one file at a time. File
+transfers use 32 KiB WebSocket chunks, show byte progress in the browser, and
+are capped at 64 MiB per file. Uploads are staged in gateway-owned temporary
+directories with private Unix permissions;
+the staging files are removed when the operation finishes or the session exits.
+Existing SSH transport checks still apply, including host-key pinning and
+remote symlink restrictions. Protocol-v1 clients continue to get terminal
+access without the remote-file capability.
+
 ## Current scope
 
 This gateway supports the browser client's independent terminal tabs, with one
@@ -70,6 +86,7 @@ gateway session per tab. Browser clients can use password authentication with
 server-requested MFA, or keyboard-interactive authentication; MFA responses
 remain in memory and are not logged or stored. The gateway does not provide
 key-based SSH authentication, account management, durable host-key records,
-audit storage, or multi-user policy. A browser deployment still needs its own
-CSP, accessible interaction surface, reconnect behavior, and real-browser
+audit storage, or multi-user policy. SFTP behavior still needs qualification
+against deployed SSH/SFTP servers, and a browser deployment needs its own CSP,
+accessible interaction surface, reconnect behavior, and real-browser
 qualification. Do not expose the service without TLS.
