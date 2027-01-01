@@ -623,6 +623,7 @@ Q_SIGNALS:
      */
     void exited(int code);
     void applicationTitleChanged();
+    void protocolReplyRequested(const QByteArray &bytes);
     void launchedProgramNameChanged();
     void workingDirectoryChanged(const QString &directory);
     void sshInfoChanged();
@@ -691,8 +692,14 @@ Q_SIGNALS:
 
 protected:
     [[nodiscard]] virtual bool requiresOutputRowCheckpoints() const { return false; }
+    [[nodiscard]] virtual bool applicationTitleReportingEnabled() const { return false; }
+    void clearApplicationTitle();
 
 private:
+    enum class TitleReportParserState : quint8 { Ground, Escape, Csi, Osc, OscEscape, ControlString, ControlStringEscape };
+    [[nodiscard]] QList<qsizetype> processTitleReportRequests(const QByteArray &bytes);
+    [[nodiscard]] bool feedTerminalBytes(const QByteArray &bytes);
+
     friend class TerminalView;
     QPointer<TerminalView> m_view;
 
@@ -727,6 +734,8 @@ private:
     QString m_error;
     QString m_applicationTitle;
     bool m_hasApplicationTitle{false};
+    TitleReportParserState m_titleReportParserState{TitleReportParserState::Ground};
+    QByteArray m_titleReportCsi;
     QString m_launchedProgramName;
     QString m_currentDirectory;
     QString m_reportedWorkingDirectory;

@@ -134,6 +134,7 @@ private Q_SLOTS:
     void sessionSharingPolicy();
     void workflowStoreAndDraftPolicy();
     void sixelPreferenceAppliesToExistingSessions();
+    void presetApplicationTitlePolicyAppliesToLiveSessions();
     void workspaceReviewAndRestore();
     void workspaceCrashRecovery();
     void crossPaneSearchAndOneShotWatch();
@@ -2332,8 +2333,10 @@ void TabModelTest::outputWatchCommandTimelineSettings()
     session->feed("\x1b]2;accepted-title\a");
     QCOMPARE(session->applicationTitle(), QStringLiteral("accepted-title"));
     QVERIFY(session->applyOutputWatchProfileSetting(QStringLiteral("allow-application-title"), false));
+    QVERIFY(!session->hasApplicationTitle());
+    QVERIFY(session->applicationTitle().isEmpty());
     session->feed("\x1b]2;suppressed-title\a");
-    QCOMPARE(session->applicationTitle(), QStringLiteral("accepted-title"));
+    QVERIFY(session->applicationTitle().isEmpty());
     QVERIFY(session->applyOutputWatchProfileSetting(QStringLiteral("allow-application-title"), true));
     session->feed("\x1b]2;resumed-title\a");
     QCOMPARE(session->applicationTitle(), QStringLiteral("resumed-title"));
@@ -5995,6 +5998,59 @@ void TabModelTest::sixelPreferenceAppliesToExistingSessions()
     GhosttyQt::Frame frame;
     QVERIFY(session.snapshot(frame));
     QCOMPARE(frame.cursor, QPoint(0, 2));
+}
+
+void TabModelTest::presetApplicationTitlePolicyAppliesToLiveSessions()
+{
+    TerminalSettings settings;
+    TerminalPresets presets{&settings};
+    const QString name = QStringLiteral("Title policy ") + QUuid::createUuid().toString(QUuid::WithoutBraces);
+    const LaunchSettings recipe{.command = {QStringLiteral("/bin/sh")}};
+    QVERIFY(presets.savePreset(name, recipe, true, {}, {}, 0, -1, {}, {}, {}, -1, -2, 0, 1));
+    QVERIFY(presets.setDefaultPreset(name));
+
+    TerminalSession session{&settings, &presets};
+    QVERIFY(!session.applicationTitleChangesEnabled());
+    session.feed("\x1b]2;blocked-by-preset\a");
+    QVERIFY(!session.hasApplicationTitle());
+
+    QVERIFY(session.applyOutputWatchProfileSetting(QStringLiteral("allow-application-title"), true));
+    QVERIFY(session.applicationTitleChangesEnabled());
+    session.feed("\x1b]2;allowed-by-watch\a");
+    QCOMPARE(session.applicationTitle(), QStringLiteral("allowed-by-watch"));
+
+    QSignalSpy titleReportSpy(&session, &Session::protocolReplyRequested);
+    session.feed("\x1b]2;bad;$(touch /tmp/pwn)&\"hi\a");
+    session.feed("\x1b[21");
+    QCOMPARE(titleReportSpy.count(), 0);
+    session.feed("t");
+    QCOMPARE(titleReportSpy.count(), 1);
+    QCOMPARE(titleReportSpy.takeFirst().at(0).toByteArray(), QByteArray("\x1b]lbad touch /tmp/pwn hi\x1b\\"));
+
+    session.feed("\x1b]2;title-before-query\a\x1b[21t");
+    QCOMPARE(titleReportSpy.count(), 1);
+    QCOMPARE(titleReportSpy.takeFirst().at(0).toByteArray(), QByteArray("\x1b]ltitle-before-query\x1b\\"));
+
+    session.feed("\x1b]2;hidden \x1b[21t query\a\x1bPignored \x1b[21t query\x1b\\");
+    QCOMPARE(titleReportSpy.count(), 0);
+    session.setPrivatePane(true);
+    session.feed("\x1b[21t");
+    QCOMPARE(titleReportSpy.count(), 0);
+    session.setPrivatePane(false);
+
+    QVERIFY(session.applyOutputWatchProfileSetting(QStringLiteral("allow-application-title"), false));
+    QVERIFY(!session.hasApplicationTitle());
+    session.feed("\x1b]2;blocked-again\a");
+    QVERIFY(!session.hasApplicationTitle());
+
+    session.setPrivatePane(true);
+    session.setPrivatePane(false);
+    QVERIFY(presets.savePreset(name, recipe, true, {}, {}, 0, -1, {}, {}, {}, -1, -2, 1, 0));
+    QVERIFY(session.applicationTitleChangesEnabled());
+    session.feed("\x1b]2;allowed-after-preset-edit\a");
+    QCOMPARE(session.applicationTitle(), QStringLiteral("allowed-after-preset-edit"));
+    session.feed("\x1b[21t");
+    QCOMPARE(titleReportSpy.count(), 0);
 }
 
 void TabModelTest::credentialVaultPolicy()

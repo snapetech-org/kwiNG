@@ -66,7 +66,8 @@ bool validPaletteReference(const QString &colorScheme)
 
 bool validAppearance(const QString &colorScheme, const QString &fontFamily, qreal fontPointSize, qreal backgroundOpacity = -1,
                      const QString &lightColorScheme = {}, const QString &darkColorScheme = {},
-                     const QString &cursorStyle = {}, int cursorBlinking = -1, int scrollbackLines = -2)
+                     const QString &cursorStyle = {}, int cursorBlinking = -1, int scrollbackLines = -2,
+                     int applicationTitleChanges = -1, int titleReporting = -1)
 {
     const auto hasUnsafeCharacter = [](const QString &value) {
         return std::any_of(value.cbegin(), value.cend(), [](QChar character) {
@@ -80,6 +81,7 @@ bool validAppearance(const QString &colorScheme, const QString &fontFamily, qrea
         || (!cursorStyle.isEmpty() && cursorStyle != QLatin1String("block") && cursorStyle != QLatin1String("beam")
             && cursorStyle != QLatin1String("underline"))
         || cursorBlinking < -1 || cursorBlinking > 1 || scrollbackLines < -2 || scrollbackLines > 100000
+        || applicationTitleChanges < -1 || applicationTitleChanges > 1 || titleReporting < -1 || titleReporting > 1
         || !validPaletteReference(colorScheme) || !validPaletteReference(lightColorScheme) || !validPaletteReference(darkColorScheme)) {
         return false;
     }
@@ -101,7 +103,7 @@ std::optional<TerminalPreset> readPreset(const QString &path)
     const KConfigGroup general{&config, QStringLiteral("General")};
 
     const int version{general.readEntry("Version", 0)};
-    if (general.readEntry("Format", QString{}) != QLatin1String("KwiLaunchPreset") || (version < 1 || version > 6)) {
+    if (general.readEntry("Format", QString{}) != QLatin1String("KwiLaunchPreset") || (version < 1 || version > 8)) {
         return {};
     }
 
@@ -136,9 +138,11 @@ std::optional<TerminalPreset> readPreset(const QString &path)
             preset.cursorBlinking = appearance.readEntry("CursorBlinking", -1);
         }
         if (version >= 6) preset.scrollbackLines = appearance.readEntry("ScrollbackLines", -2);
+        if (version >= 7) preset.applicationTitleChanges = appearance.readEntry("ApplicationTitleChanges", -1);
+        if (version >= 8) preset.titleReporting = appearance.readEntry("TitleReporting", -1);
         if (!validAppearance(preset.colorScheme, preset.fontFamily, preset.fontPointSize, preset.backgroundOpacity,
                              preset.lightColorScheme, preset.darkColorScheme, preset.cursorStyle, preset.cursorBlinking,
-                             preset.scrollbackLines)) return {};
+                             preset.scrollbackLines, preset.applicationTitleChanges, preset.titleReporting)) return {};
     }
     const QString mode{launch.readEntry("DirectoryMode", QStringLiteral("Current"))};
 
@@ -158,11 +162,12 @@ std::optional<TerminalPreset> readPreset(const QString &path)
 bool writePreset(const QString &path, const QString &name, const LaunchSettings &launch,
                  const QString &colorScheme, const QString &fontFamily, qreal fontPointSize, qreal backgroundOpacity,
                  const QString &lightColorScheme = {}, const QString &darkColorScheme = {},
-                 const QString &cursorStyle = {}, int cursorBlinking = -1, int scrollbackLines = -2)
+                 const QString &cursorStyle = {}, int cursorBlinking = -1, int scrollbackLines = -2,
+                 int applicationTitleChanges = -1, int titleReporting = -1)
 {
     if (QFileInfo(path).isSymLink() || (QFileInfo::exists(path) && !QFileInfo(path).isFile())
         || !validAppearance(colorScheme, fontFamily, fontPointSize, backgroundOpacity, lightColorScheme, darkColorScheme,
-                            cursorStyle, cursorBlinking, scrollbackLines)) return false;
+                            cursorStyle, cursorBlinking, scrollbackLines, applicationTitleChanges, titleReporting)) return false;
     QTemporaryFile scratch;
     if (!scratch.open() || !scratch.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner)) return false;
     const auto scratchPath = scratch.fileName();
@@ -170,7 +175,7 @@ bool writePreset(const QString &path, const QString &name, const LaunchSettings 
     KConfig config{scratchPath, KConfig::SimpleConfig};
     KConfigGroup general{&config, QStringLiteral("General")};
     general.writeEntry("Format", QStringLiteral("KwiLaunchPreset"));
-    general.writeEntry("Version", 6);
+    general.writeEntry("Version", 8);
     general.writeEntry("Name", name);
     KConfigGroup values{&config, QStringLiteral("Launch")};
     values.writeEntry("Command", launch.command);
@@ -192,6 +197,8 @@ bool writePreset(const QString &path, const QString &name, const LaunchSettings 
     appearance.writeEntry("CursorStyle", cursorStyle);
     appearance.writeEntry("CursorBlinking", cursorBlinking);
     appearance.writeEntry("ScrollbackLines", scrollbackLines);
+    appearance.writeEntry("ApplicationTitleChanges", applicationTitleChanges);
+    appearance.writeEntry("TitleReporting", titleReporting);
 
     if (!syncConfig(config)) return false;
     QFile source(scratchPath);
@@ -230,6 +237,8 @@ struct Import {
     QString cursorStyle;
     int cursorBlinking{-1};
     int scrollbackLines{-2};
+    int applicationTitleChanges{-1};
+    int titleReporting{-1};
     int environmentCount{};
 };
 std::optional<Import> decodeImport(const QByteArray &bytes)
@@ -238,7 +247,7 @@ std::optional<Import> decodeImport(const QByteArray &bytes)
     const auto object = QJsonDocument::fromJson(bytes).object();
     if (object.value(QStringLiteral("format")).toString() == QLatin1String("kwiNG-launch-preset")) {
         const int version{object.value(QStringLiteral("version")).toInt()};
-        if (version < 1 || version > 6) return std::nullopt;
+        if (version < 1 || version > 8) return std::nullopt;
         Import result;
         result.name = object.value(QStringLiteral("name")).toString();
         const auto launch = object.value(QStringLiteral("launch")).toObject();
@@ -296,9 +305,23 @@ std::optional<Import> decodeImport(const QByteArray &bytes)
                     || std::floor(lines) != lines) return std::nullopt;
                 result.scrollbackLines = scrollbackLinesValue.toInt();
             }
+            if (version >= 7) {
+                const auto titleChangesValue = appearance.value(QStringLiteral("applicationTitleChanges"));
+                const double titleChanges = titleChangesValue.toDouble();
+                if (!titleChangesValue.isDouble() || !std::isfinite(titleChanges) || titleChanges < -1 || titleChanges > 1
+                    || std::floor(titleChanges) != titleChanges) return std::nullopt;
+                result.applicationTitleChanges = titleChangesValue.toInt();
+            }
+            if (version >= 8) {
+                const auto titleReportingValue = appearance.value(QStringLiteral("titleReporting"));
+                const double titleReporting = titleReportingValue.toDouble();
+                if (!titleReportingValue.isDouble() || !std::isfinite(titleReporting) || titleReporting < -1 || titleReporting > 1
+                    || std::floor(titleReporting) != titleReporting) return std::nullopt;
+                result.titleReporting = titleReportingValue.toInt();
+            }
             if (!validAppearance(result.colorScheme, result.fontFamily, result.fontPointSize, result.backgroundOpacity,
                                  result.lightColorScheme, result.darkColorScheme, result.cursorStyle, result.cursorBlinking,
-                                 result.scrollbackLines)) return std::nullopt;
+                                 result.scrollbackLines, result.applicationTitleChanges, result.titleReporting)) return std::nullopt;
         }
         // Portable documents never accept environment data, even when an untrusted source includes it.
         result.environmentCount = launch.value(QStringLiteral("environment")).toArray().size();
@@ -315,6 +338,8 @@ std::optional<Import> decodeImport(const QByteArray &bytes)
                   preset->fontFamily, preset->fontPointSize, preset->backgroundOpacity,
                   preset->cursorStyle, preset->cursorBlinking,
                   preset->scrollbackLines,
+                  preset->applicationTitleChanges,
+                  preset->titleReporting,
                   static_cast<int>(preset->launch.environment.size())};
     result.launch.environment.clear();
     return result;
@@ -336,7 +361,8 @@ LaunchSettings selectedLaunch(const LaunchSettings &source, bool command, bool d
 QVariantMap summary(const QString &name, const LaunchSettings &launch, int ignoredEnvironment,
                     const QString &colorScheme = {}, const QString &fontFamily = {}, qreal fontPointSize = 0, qreal backgroundOpacity = -1,
                     const QString &lightColorScheme = {}, const QString &darkColorScheme = {},
-                    const QString &cursorStyle = {}, int cursorBlinking = -1, int scrollbackLines = -2)
+                    const QString &cursorStyle = {}, int cursorBlinking = -1, int scrollbackLines = -2,
+                    int applicationTitleChanges = -1, int titleReporting = -1)
 {
     // Arguments are separate rows in a plain-text preview; no shell quoting is inferred.
     return {{QStringLiteral("valid"), true}, {QStringLiteral("name"), name}, {QStringLiteral("command"), launch.command},
@@ -346,9 +372,11 @@ QVariantMap summary(const QString &name, const LaunchSettings &launch, int ignor
         {QStringLiteral("backgroundOpacity"), backgroundOpacity}, {QStringLiteral("lightColorScheme"), lightColorScheme},
         {QStringLiteral("darkColorScheme"), darkColorScheme}, {QStringLiteral("cursorStyle"), cursorStyle},
         {QStringLiteral("cursorBlinking"), cursorBlinking}, {QStringLiteral("scrollbackLines"), scrollbackLines},
+        {QStringLiteral("applicationTitleChanges"), applicationTitleChanges},
+        {QStringLiteral("titleReporting"), titleReporting},
         {QStringLiteral("hasAppearance"), !colorScheme.isEmpty() || !fontFamily.isEmpty() || fontPointSize > 0 || backgroundOpacity >= 0
              || !lightColorScheme.isEmpty() || !darkColorScheme.isEmpty() || !cursorStyle.isEmpty() || cursorBlinking >= 0
-             || scrollbackLines != -2},
+             || scrollbackLines != -2 || applicationTitleChanges != -1 || titleReporting != -1},
         {QStringLiteral("omittedEnvironment"), ignoredEnvironment}};
 }
 
@@ -362,17 +390,20 @@ struct AppearanceSettings {
     QString cursorStyle;
     int cursorBlinking{-1};
     int scrollbackLines{-2};
+    int applicationTitleChanges{-1};
+    int titleReporting{-1};
 };
 AppearanceSettings selectedAppearance(const TerminalPreset &source, bool include)
 {
     return include ? AppearanceSettings{source.colorScheme, source.fontFamily, source.fontPointSize, source.backgroundOpacity,
                                         source.lightColorScheme, source.darkColorScheme, source.cursorStyle, source.cursorBlinking,
-                                        source.scrollbackLines} : AppearanceSettings{};
+                                        source.scrollbackLines, source.applicationTitleChanges, source.titleReporting} : AppearanceSettings{};
 }
 QByteArray portable(const QString &name, const LaunchSettings &launch, const QString &colorScheme,
                     const QString &fontFamily, qreal fontPointSize, qreal backgroundOpacity,
                     const QString &lightColorScheme = {}, const QString &darkColorScheme = {},
-                    const QString &cursorStyle = {}, int cursorBlinking = -1, int scrollbackLines = -2)
+                    const QString &cursorStyle = {}, int cursorBlinking = -1, int scrollbackLines = -2,
+                    int applicationTitleChanges = -1, int titleReporting = -1)
 {
     const QJsonObject launchObject{{QStringLiteral("command"), QJsonArray::fromStringList(launch.command)},
             {QStringLiteral("directoryMode"), static_cast<int>(launch.directoryMode)}, {QStringLiteral("directory"), launch.directory},
@@ -383,7 +414,9 @@ QByteArray portable(const QString &name, const LaunchSettings &launch, const QSt
                                        {QStringLiteral("cursorStyle"), cursorStyle}, {QStringLiteral("cursorBlinking"), cursorBlinking}};
     auto appearanceObjectWithScrollback = appearanceObject;
     appearanceObjectWithScrollback.insert(QStringLiteral("scrollbackLines"), scrollbackLines);
-    return QJsonDocument(QJsonObject{{QStringLiteral("format"), QStringLiteral("kwiNG-launch-preset")}, {QStringLiteral("version"), 6},
+    appearanceObjectWithScrollback.insert(QStringLiteral("applicationTitleChanges"), applicationTitleChanges);
+    appearanceObjectWithScrollback.insert(QStringLiteral("titleReporting"), titleReporting);
+    return QJsonDocument(QJsonObject{{QStringLiteral("format"), QStringLiteral("kwiNG-launch-preset")}, {QStringLiteral("version"), 8},
                                      {QStringLiteral("name"), name}, {QStringLiteral("launch"), launchObject},
                                      {QStringLiteral("appearance"), appearanceObjectWithScrollback}})
         .toJson(QJsonDocument::Indented);
@@ -588,7 +621,8 @@ void TerminalPresets::loadPresets(bool notify)
 bool TerminalPresets::savePreset(const QString &name, const LaunchSettings &launch, bool replaceExisting,
                                  const QString &colorScheme, const QString &fontFamily, qreal fontPointSize, qreal backgroundOpacity,
                                  const QString &lightColorScheme, const QString &darkColorScheme,
-                                 const QString &cursorStyle, int cursorBlinking, int scrollbackLines)
+                                 const QString &cursorStyle, int cursorBlinking, int scrollbackLines, int applicationTitleChanges,
+                                 int titleReporting)
 {
     if (!validName(name) || name == builtinPresetName()) {
         // i18n: System Shell is the reserved storage identifier and must remain untranslated.
@@ -599,7 +633,7 @@ bool TerminalPresets::savePreset(const QString &name, const LaunchSettings &laun
 
     if (!validateLaunchSettings(launch, &error)
         || !validAppearance(colorScheme, fontFamily, fontPointSize, backgroundOpacity, lightColorScheme, darkColorScheme,
-                            cursorStyle, cursorBlinking, scrollbackLines)) {
+                            cursorStyle, cursorBlinking, scrollbackLines, applicationTitleChanges, titleReporting)) {
         if (error.isEmpty()) error = i18n("Choose valid terminal profile settings.");
         return setError(error);
     }
@@ -619,7 +653,7 @@ bool TerminalPresets::savePreset(const QString &name, const LaunchSettings &laun
                                : userDirectory() + QLatin1Char('/') + QUuid::createUuid().toString(QUuid::WithoutBraces) + QStringLiteral(".preset")};
 
     if (!writePreset(path, name, launch, colorScheme, fontFamily, fontPointSize, backgroundOpacity, lightColorScheme, darkColorScheme,
-                     cursorStyle, cursorBlinking, scrollbackLines)) {
+                     cursorStyle, cursorBlinking, scrollbackLines, applicationTitleChanges, titleReporting)) {
         return setError(i18n("The terminal preset could not be saved."));
     }
 
@@ -632,7 +666,8 @@ bool TerminalPresets::savePreset(const QString &name, const LaunchSettings &laun
 bool TerminalPresets::updatePreset(const QString &name, const QString &newName, const LaunchSettings &launch,
                                    const QString &colorScheme, const QString &fontFamily, qreal fontPointSize, qreal backgroundOpacity,
                                    const QString &lightColorScheme, const QString &darkColorScheme,
-                                   const QString &cursorStyle, int cursorBlinking, int scrollbackLines)
+                                   const QString &cursorStyle, int cursorBlinking, int scrollbackLines, int applicationTitleChanges,
+                                   int titleReporting)
 {
     QLockFile lock(QDir(userDirectory()).filePath(QStringLiteral(".presets.lock")));
     if (!lock.tryLock(0)) return setError(i18n("Another preset change is in progress. Try again."));
@@ -647,13 +682,13 @@ bool TerminalPresets::updatePreset(const QString &name, const QString &newName, 
 
     if (!validateLaunchSettings(launch, &error)
         || !validAppearance(colorScheme, fontFamily, fontPointSize, backgroundOpacity, lightColorScheme, darkColorScheme,
-                            cursorStyle, cursorBlinking, scrollbackLines)) {
+                            cursorStyle, cursorBlinking, scrollbackLines, applicationTitleChanges, titleReporting)) {
         if (error.isEmpty()) error = i18n("Choose valid terminal profile settings.");
         return setError(error);
     }
 
     if (!writePreset(current->path, newName, launch, colorScheme, fontFamily, fontPointSize, backgroundOpacity, lightColorScheme, darkColorScheme,
-                     cursorStyle, cursorBlinking, scrollbackLines)) {
+                     cursorStyle, cursorBlinking, scrollbackLines, applicationTitleChanges, titleReporting)) {
         return setError(i18n("The terminal preset could not be saved."));
     }
 
@@ -697,7 +732,7 @@ QVariantMap TerminalPresets::reviewPresetImport(const QUrl &url) const
     auto review = summary(incoming->name, incoming->launch, incoming->environmentCount,
                           incoming->colorScheme, incoming->fontFamily, incoming->fontPointSize, incoming->backgroundOpacity,
                           incoming->lightColorScheme, incoming->darkColorScheme, incoming->cursorStyle, incoming->cursorBlinking,
-                          incoming->scrollbackLines);
+                          incoming->scrollbackLines, incoming->applicationTitleChanges, incoming->titleReporting);
     review.insert(QStringLiteral("revision"), hash(bytes));
     review.insert(QStringLiteral("conflict"), preset(incoming->name).has_value());
     return review;
@@ -715,10 +750,12 @@ bool TerminalPresets::importReviewedPreset(const QUrl &url, const QString &revis
                                     appearance ? imported->fontPointSize : 0, appearance ? imported->backgroundOpacity : -1,
                                     appearance ? imported->lightColorScheme : QString{}, appearance ? imported->darkColorScheme : QString{},
                                     appearance ? imported->cursorStyle : QString{}, appearance ? imported->cursorBlinking : -1,
-                                    appearance ? imported->scrollbackLines : -2};
+                                    appearance ? imported->scrollbackLines : -2, appearance ? imported->applicationTitleChanges : -1,
+                                    appearance ? imported->titleReporting : -1};
     return savePreset(name, selectedLaunch(imported->launch, command, directory, container), false,
                       visual.colorScheme, visual.fontFamily, visual.fontPointSize, visual.backgroundOpacity,
-                      visual.lightColorScheme, visual.darkColorScheme, visual.cursorStyle, visual.cursorBlinking, visual.scrollbackLines);
+                      visual.lightColorScheme, visual.darkColorScheme, visual.cursorStyle, visual.cursorBlinking, visual.scrollbackLines,
+                      visual.applicationTitleChanges, visual.titleReporting);
 }
 QVariantMap TerminalPresets::reviewPresetExport(const QString &name, bool command, bool directory, bool container, bool appearance) const
 {
@@ -728,10 +765,12 @@ QVariantMap TerminalPresets::reviewPresetExport(const QString &name, bool comman
     const auto visual = selectedAppearance(*entry, appearance);
     auto review = summary(name, launch, static_cast<int>(entry->launch.environment.size()), visual.colorScheme, visual.fontFamily,
                           visual.fontPointSize, visual.backgroundOpacity, visual.lightColorScheme, visual.darkColorScheme,
-                          visual.cursorStyle, visual.cursorBlinking, visual.scrollbackLines);
+                          visual.cursorStyle, visual.cursorBlinking, visual.scrollbackLines, visual.applicationTitleChanges,
+                          visual.titleReporting);
     review.insert(QStringLiteral("revision"), hash(portable(name, launch, visual.colorScheme, visual.fontFamily, visual.fontPointSize,
                                                             visual.backgroundOpacity, visual.lightColorScheme, visual.darkColorScheme,
-                                                            visual.cursorStyle, visual.cursorBlinking, visual.scrollbackLines)));
+                                                            visual.cursorStyle, visual.cursorBlinking, visual.scrollbackLines,
+                                                            visual.applicationTitleChanges, visual.titleReporting)));
     return review;
 }
 QByteArray TerminalPresets::portablePreset(const QString &name, bool command, bool directory, bool container, bool appearance) const
@@ -741,7 +780,8 @@ QByteArray TerminalPresets::portablePreset(const QString &name, bool command, bo
     const auto visual = selectedAppearance(*entry, appearance);
     return portable(name, selectedLaunch(entry->launch, command, directory, container), visual.colorScheme, visual.fontFamily,
                     visual.fontPointSize, visual.backgroundOpacity, visual.lightColorScheme, visual.darkColorScheme,
-                    visual.cursorStyle, visual.cursorBlinking, visual.scrollbackLines);
+                    visual.cursorStyle, visual.cursorBlinking, visual.scrollbackLines, visual.applicationTitleChanges,
+                    visual.titleReporting);
 }
 QVariantMap TerminalPresets::reviewPortablePreset(const QByteArray &bytes) const
 {
@@ -754,7 +794,7 @@ QVariantMap TerminalPresets::reviewPortablePreset(const QByteArray &bytes) const
     auto review=summary(incoming->name,incoming->launch,incoming->environmentCount,
                         incoming->colorScheme,incoming->fontFamily,incoming->fontPointSize,incoming->backgroundOpacity,
                         incoming->lightColorScheme,incoming->darkColorScheme,incoming->cursorStyle,incoming->cursorBlinking,
-                        incoming->scrollbackLines);
+                        incoming->scrollbackLines,incoming->applicationTitleChanges,incoming->titleReporting);
     review.insert(QStringLiteral("revision"),hash(bytes));
     review.insert(QStringLiteral("conflict"),preset(incoming->name).has_value());
     return review;
@@ -772,10 +812,12 @@ bool TerminalPresets::importPortablePreset(const QByteArray &bytes, const QStrin
                                     appearance ? imported->fontPointSize : 0, appearance ? imported->backgroundOpacity : -1,
                                     appearance ? imported->lightColorScheme : QString{}, appearance ? imported->darkColorScheme : QString{},
                                     appearance ? imported->cursorStyle : QString{}, appearance ? imported->cursorBlinking : -1,
-                                    appearance ? imported->scrollbackLines : -2};
+                                    appearance ? imported->scrollbackLines : -2, appearance ? imported->applicationTitleChanges : -1,
+                                    appearance ? imported->titleReporting : -1};
     return savePreset(name, selectedLaunch(imported->launch, command, directory, container), false,
                       visual.colorScheme, visual.fontFamily, visual.fontPointSize, visual.backgroundOpacity,
-                      visual.lightColorScheme, visual.darkColorScheme, visual.cursorStyle, visual.cursorBlinking, visual.scrollbackLines);
+                      visual.lightColorScheme, visual.darkColorScheme, visual.cursorStyle, visual.cursorBlinking, visual.scrollbackLines,
+                      visual.applicationTitleChanges, visual.titleReporting);
 }
 
 bool TerminalPresets::applySyncedPreset(const QString &name,const QByteArray &expected,const QByteArray &incoming)
@@ -793,10 +835,10 @@ bool TerminalPresets::applySyncedPreset(const QString &name,const QByteArray &ex
     launch.environment=current->launch.environment;
     if(!validateLaunchSettings(launch)||!validAppearance(decoded->colorScheme,decoded->fontFamily,decoded->fontPointSize,decoded->backgroundOpacity,
                                                           decoded->lightColorScheme,decoded->darkColorScheme,decoded->cursorStyle,decoded->cursorBlinking,
-                                                          decoded->scrollbackLines)
+                                                          decoded->scrollbackLines,decoded->applicationTitleChanges,decoded->titleReporting)
         ||!writePreset(current->path,name,launch,decoded->colorScheme,decoded->fontFamily,decoded->fontPointSize,decoded->backgroundOpacity,
                        decoded->lightColorScheme,decoded->darkColorScheme,decoded->cursorStyle,decoded->cursorBlinking,
-                       decoded->scrollbackLines))return false;
+                       decoded->scrollbackLines,decoded->applicationTitleChanges,decoded->titleReporting))return false;
     refresh();
     return true;
 }
@@ -811,7 +853,7 @@ bool TerminalPresets::exportPreset(const QString &name, const QUrl &url, const Q
     const auto bytes = portable(name, selectedLaunch(entry->launch, command, directory, container),
                                 visual.colorScheme, visual.fontFamily, visual.fontPointSize, visual.backgroundOpacity,
                                 visual.lightColorScheme, visual.darkColorScheme, visual.cursorStyle, visual.cursorBlinking,
-                                visual.scrollbackLines);
+                                visual.scrollbackLines, visual.applicationTitleChanges, visual.titleReporting);
     if (revision.isEmpty() || hash(bytes) != revision) return setError(i18n("The preset changed. Review the export again."));
     const QFileInfo info(url.toLocalFile());
     if (!url.isLocalFile() || !url.host().isEmpty() || !info.isAbsolute() || info.exists() || info.isSymLink()

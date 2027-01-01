@@ -2969,3 +2969,21 @@ no local test or build was run.
   Regression coverage checks validation, persistence, portable v5 inheritance,
   independent sync merge and split-pane inheritance/override behavior. No local
   build or tests were run; private JIT validation is pending.
+
+### January 1 Per-preset application-title policy
+
+- Launch presets now inherit, allow, or ignore application title changes.
+  The policy applies to live panes, and the output-watch per-session permission
+  takes precedence. Blocking title updates clears the current application title
+  so the regular kwiNG title formatter takes over. Presets also control title
+  query replies separately: CSI 21 t requests receive a sanitized OSC l title
+  response only when enabled, and private panes do not answer. The parser keeps
+  state across PTY chunks and ignores requests inside OSC and control strings.
+- Preset editing, local KConfig and portable JSON version 8, reviewed transfer,
+  and encrypted profile sync carry both policies; old versions inherit title
+  change behavior and keep title reporting disabled. Sync merges each policy
+  independently. Headless regression coverage checks invalid modes, persistence,
+  v6/v7 inheritance, reviewed import, sync merges, live preset edits,
+  output-watch precedence, split query sequences, sanitization, embedded-query
+  rejection and private-pane suppression. No local build or tests were run;
+  private JIT validation is pending.

@@ -701,17 +701,29 @@ history while an independent heartbeat timer runs; million-line throughput
 still requires the private runner result and broader qualification.
 
 
-### Implementation slice: cursor and scrollback in launch presets
+### Implementation slice: cursor, scrollback and title policy in launch presets
 
-iTerm2, Konsole and Windows Terminal expose profile-level terminal settings.
+Windows Terminal exposes profile-level suppression of application title-change
+messages. iTerm2's similarly named option controls replies to requests for the
+current window title, a separate protocol behavior. kwiNG presets now control
+both independently: title-change policy can inherit, allow, or ignore changes;
+title reporting can inherit, allow, or suppress CSI 21 t requests. Allowed
+replies use OSC l with a sanitized title, and private panes do not answer.
+Konsole and the same profile systems also expose terminal appearance settings.
 kwiNG launch presets store block, beam or underline cursor shape and an
 independent On, Off or Follow application setting for blink. They also set
 scrollback to the application limit, disabled, unlimited, or a chosen cap up to
-100,000 lines. The settings apply when a pane selects the preset, update live
-after preset edits, and are available through KPart's effective history
-properties. Local KConfig and portable preset JSON version 6 carry scrollback;
-older documents inherit the application limit. Encrypted profile sync merges
-scrollback independently. The preset editor and review dialog show the choices.
+100,000 lines, and choose whether terminal programs may change the visible
+title. The title policy can inherit the application default, allow changes, or
+ignore them. Output-watch per-session permission overrides the preset policy.
+The settings apply when a pane selects the preset and update live after preset
+edits; title updates suppressed by a new policy are cleared immediately. KPart's
+effective history properties include the selected scrollback policy. Local
+KConfig and portable preset JSON version 8 carry both title policies and
+scrollback; older documents retain the prior application-default behavior.
+Encrypted profile sync merges each policy independently. The preset editor and
+review dialog show the choices.
 [iTerm2 Terminal Profile Preferences](https://iterm2.com/documentation-preferences-profiles-terminal.html),
 [Konsole profiles](https://docs.kde.org/stable_kf6/en/konsole/konsole/profiles.html),
-[Windows Terminal advanced profile settings](https://learn.microsoft.com/en-us/windows/terminal/customize-settings/profile-advanced)
+[Windows Terminal advanced profile settings](https://learn.microsoft.com/en-us/windows/terminal/customize-settings/profile-advanced),
+[XTerm control sequences](https://invisible-island.net/xterm/ctlseqs/ctlseqs.html)

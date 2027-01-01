@@ -2119,6 +2119,7 @@ bool TerminalSession::applyOutputWatchProfileSetting(const QString &setting, boo
         if (existing == m_outputWatchProfileOverrides.cend() || existing.value() != enabled) {
             m_outputWatchProfileOverrides.insert(setting, enabled);
             if (setting == QLatin1String("sixel-scrolls-right")) Session::setSixelScrollsRight(enabled);
+            if (setting == QLatin1String("allow-application-title") && !enabled) clearApplicationTitle();
             Q_EMIT outputWatchSettingsChanged();
         }
         return m_outputWatchProfileOverrides.value(setting) == enabled;
@@ -2242,7 +2243,13 @@ bool TerminalSession::alternateScrollEnabled() const
 bool TerminalSession::applicationTitleChangesEnabled() const
 {
     const auto override = m_outputWatchProfileOverrides.constFind(QStringLiteral("allow-application-title"));
-    return override == m_outputWatchProfileOverrides.cend() || override.value();
+    if (override != m_outputWatchProfileOverrides.cend()) return override.value();
+    return m_preset.applicationTitleChanges < 0 || m_preset.applicationTitleChanges == 1;
+}
+
+bool TerminalSession::applicationTitleReportingEnabled() const
+{
+    return !privatePane() && m_preset.titleReporting == 1;
 }
 
 bool TerminalSession::mouseReportingEnabled() const
@@ -2533,15 +2540,19 @@ void TerminalSession::refreshPreset()
 
 void TerminalSession::updatePreset(TerminalPreset preset)
 {
+    const bool titleChangesWereEnabled = applicationTitleChangesEnabled();
     const bool changed{m_preset.name != preset.name || m_preset.colorScheme != preset.colorScheme
                        || m_preset.lightColorScheme != preset.lightColorScheme || m_preset.darkColorScheme != preset.darkColorScheme
                        || m_preset.fontFamily != preset.fontFamily
                        || !qFuzzyCompare(m_preset.fontPointSize + 1, preset.fontPointSize + 1)
                        || !qFuzzyCompare(m_preset.backgroundOpacity + 2, preset.backgroundOpacity + 2)
                        || m_preset.cursorStyle != preset.cursorStyle || m_preset.cursorBlinking != preset.cursorBlinking
-                       || m_preset.scrollbackLines != preset.scrollbackLines};
+                       || m_preset.scrollbackLines != preset.scrollbackLines
+                       || m_preset.applicationTitleChanges != preset.applicationTitleChanges
+                       || m_preset.titleReporting != preset.titleReporting};
     m_preset = std::move(preset);
     setScrollbackLines(m_preset.scrollbackLines == -2 ? m_settings->scrollbackLines() : m_preset.scrollbackLines);
+    if (titleChangesWereEnabled && !applicationTitleChangesEnabled()) clearApplicationTitle();
 
     if (changed) {
         Q_EMIT currentPresetChanged();

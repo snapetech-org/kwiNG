@@ -497,6 +497,40 @@ SettingsPage {
             }
 
             Forms.FormEntry {
+                title: KI18n.i18nc("@label:listbox", "Application title changes:")
+                contentItem: Controls.ComboBox {
+                    objectName: "presetApplicationTitleChanges"
+                    Layout.fillWidth: true
+                    textRole: "label"
+                    valueRole: "value"
+                    model: [
+                        { label: KI18n.i18nc("@item", "Application default"), value: -1 },
+                        { label: KI18n.i18nc("@item", "Allow"), value: 1 },
+                        { label: KI18n.i18nc("@item", "Ignore"), value: 0 }
+                    ]
+                    currentIndex: Math.max(0, model.findIndex(entry => entry.value === root.editor.applicationTitleChanges))
+                    onActivated: index => root.editor.applicationTitleChanges = model[index].value
+                }
+            }
+
+            Forms.FormEntry {
+                title: KI18n.i18nc("@label:listbox", "Report window title to applications:")
+                contentItem: Controls.ComboBox {
+                    objectName: "presetTitleReporting"
+                    Layout.fillWidth: true
+                    textRole: "label"
+                    valueRole: "value"
+                    model: [
+                        { label: KI18n.i18nc("@item", "Default (disabled)"), value: -1 },
+                        { label: KI18n.i18nc("@item", "Allow reports"), value: 1 },
+                        { label: KI18n.i18nc("@item", "Suppress reports"), value: 0 }
+                    ]
+                    currentIndex: Math.max(0, model.findIndex(entry => entry.value === root.editor.titleReporting))
+                    onActivated: index => root.editor.titleReporting = model[index].value
+                }
+            }
+
+            Forms.FormEntry {
                 title: KI18n.i18nc("@label:listbox", "Scrollback retention:")
                 contentItem: ColumnLayout {
                     Controls.ComboBox {
@@ -538,7 +572,7 @@ SettingsPage {
 
             Controls.Label {
                 Layout.fillWidth: true
-                text: KI18n.i18nc("@info", "Leave appearance overrides and scrollback retention at Application setting to inherit the application defaults. Scrollback can be disabled, unlimited, or capped at 100,000 lines. Font sizes are 6–48 pt, or 0 to follow the application. Missing fonts or color schemes use platform fallback.")
+                text: KI18n.i18nc("@info", "Leave appearance overrides, application title changes and scrollback retention at their application defaults to inherit. A preset can allow or ignore title changes from terminal programs. Scrollback can be disabled, unlimited, or capped at 100,000 lines. Font sizes are 6–48 pt, or 0 to follow the application. Missing fonts or color schemes use platform fallback.")
                 wrapMode: Text.WordWrap
             }
 
@@ -986,13 +1020,13 @@ SettingsPage {
                 }
                 Controls.CheckBox {
                     id: includeAppearance
-                    text: KI18n.i18nc("@option:check", "Include terminal appearance and scrollback overrides")
+                    text: KI18n.i18nc("@option:check", "Include terminal appearance, title and scrollback overrides")
                     enabled: transferReview.review.valid && transferReview.review.hasAppearance
                     Accessible.description: !transferReview.review.valid
                         ? KI18n.i18nc("@info:accessibility", "The source preset could not be read.")
                         : !enabled
-                            ? KI18n.i18nc("@info:accessibility", "This preset follows the application appearance and scrollback settings and has no overrides to include.")
-                            : KI18n.i18nc("@info:accessibility", "Review color, font, opacity, cursor and scrollback settings before including them.")
+                            ? KI18n.i18nc("@info:accessibility", "This preset follows the application appearance, title and scrollback settings and has no overrides to include.")
+                            : KI18n.i18nc("@info:accessibility", "Review color, font, opacity, cursor, title and scrollback settings before including them.")
                 }
                 Controls.Label {
                     Layout.fillWidth: true
@@ -1015,7 +1049,13 @@ SettingsPage {
                                ? KI18n.i18nc("@info", "%1 retained lines", transferReview.review.scrollbackLines)
                                : transferReview.review.scrollbackLines === -1 ? KI18n.i18nc("@info", "Unlimited scrollback")
                                : transferReview.review.scrollbackLines === 0 ? KI18n.i18nc("@info", "Scrollback disabled")
-                               : KI18n.i18nc("@info", "Application scrollback setting")].join(" · ")
+                               : KI18n.i18nc("@info", "Application scrollback setting"),
+                           transferReview.review.applicationTitleChanges === 1 ? KI18n.i18nc("@info", "Application title changes allowed")
+                               : transferReview.review.applicationTitleChanges === 0 ? KI18n.i18nc("@info", "Application title changes ignored")
+                               : KI18n.i18nc("@info", "Application title behavior inherited"),
+                           transferReview.review.titleReporting === 1 ? KI18n.i18nc("@info", "Title reports allowed")
+                               : transferReview.review.titleReporting === 0 ? KI18n.i18nc("@info", "Title reports suppressed")
+                               : KI18n.i18nc("@info", "Title reports disabled by default")].join(" · ")
                     textFormat: Text.PlainText
                     wrapMode: Text.WrapAnywhere
                 }

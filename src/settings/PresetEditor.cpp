@@ -106,6 +106,16 @@ int PresetEditor::scrollbackLines() const
     return m_scrollbackLines;
 }
 
+int PresetEditor::applicationTitleChanges() const
+{
+    return m_applicationTitleChanges;
+}
+
+int PresetEditor::titleReporting() const
+{
+    return m_titleReporting;
+}
+
 QVariantList PresetEditor::environmentEntries() const
 {
     QVariantList entries{};
@@ -144,7 +154,8 @@ bool PresetEditor::isDirty() const
         || !qFuzzyCompare(m_fontPointSize + 1, m_savedFontPointSize + 1)
         || !qFuzzyCompare(m_backgroundOpacity + 2, m_savedBackgroundOpacity + 2)
         || m_cursorStyle != m_savedCursorStyle || m_cursorBlinking != m_savedCursorBlinking
-        || m_scrollbackLines != m_savedScrollbackLines;
+        || m_scrollbackLines != m_savedScrollbackLines || m_applicationTitleChanges != m_savedApplicationTitleChanges
+        || m_titleReporting != m_savedTitleReporting;
 }
 
 bool PresetEditor::setError(const QString &error)
@@ -294,6 +305,24 @@ void PresetEditor::setScrollbackLines(int newScrollbackLines)
     }
 }
 
+void PresetEditor::setApplicationTitleChanges(int value)
+{
+    if (value < -1 || value > 1) return;
+    if (m_applicationTitleChanges != value) {
+        m_applicationTitleChanges = value;
+        Q_EMIT changed();
+    }
+}
+
+void PresetEditor::setTitleReporting(int value)
+{
+    if (value < -1 || value > 1) return;
+    if (m_titleReporting != value) {
+        m_titleReporting = value;
+        Q_EMIT changed();
+    }
+}
+
 void PresetEditor::setDirectoryUrl(const QUrl &url)
 {
     if (url.isLocalFile()) {
@@ -416,6 +445,10 @@ void PresetEditor::loadValues(const QString &presetName)
     m_savedCursorBlinking = m_cursorBlinking;
     m_scrollbackLines = preset->scrollbackLines;
     m_savedScrollbackLines = m_scrollbackLines;
+    m_applicationTitleChanges = preset->applicationTitleChanges;
+    m_savedApplicationTitleChanges = m_applicationTitleChanges;
+    m_titleReporting = preset->titleReporting;
+    m_savedTitleReporting = m_titleReporting;
     setError({});
 
     Q_EMIT changed();
@@ -511,9 +544,11 @@ bool PresetEditor::save()
     m_saving = true;
     const bool result{current && !detach
                           ? m_presets->updatePreset(current->name, m_name, launch, m_colorScheme, m_fontFamily, m_fontPointSize, m_backgroundOpacity,
-                                                    m_lightColorScheme, m_darkColorScheme, m_cursorStyle, m_cursorBlinking, m_scrollbackLines)
+                                                    m_lightColorScheme, m_darkColorScheme, m_cursorStyle, m_cursorBlinking, m_scrollbackLines,
+                                                    m_applicationTitleChanges, m_titleReporting)
                           : m_presets->savePreset(m_name, launch, true, m_colorScheme, m_fontFamily, m_fontPointSize, m_backgroundOpacity,
-                                                  m_lightColorScheme, m_darkColorScheme, m_cursorStyle, m_cursorBlinking, m_scrollbackLines)};
+                                                  m_lightColorScheme, m_darkColorScheme, m_cursorStyle, m_cursorBlinking, m_scrollbackLines,
+                                                  m_applicationTitleChanges, m_titleReporting)};
     const bool defaultSaved{result && makeDefault ? m_presets->setDefaultPreset(m_name) : true};
     m_saving = false;
 

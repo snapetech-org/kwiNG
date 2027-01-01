@@ -37,6 +37,8 @@ class PresetEditor final : public QObject
     Q_PROPERTY(QString cursorStyle READ cursorStyle WRITE setCursorStyle NOTIFY changed)
     Q_PROPERTY(int cursorBlinking READ cursorBlinking WRITE setCursorBlinking NOTIFY changed)
     Q_PROPERTY(int scrollbackLines READ scrollbackLines WRITE setScrollbackLines NOTIFY changed)
+    Q_PROPERTY(int applicationTitleChanges READ applicationTitleChanges WRITE setApplicationTitleChanges NOTIFY changed)
+    Q_PROPERTY(int titleReporting READ titleReporting WRITE setTitleReporting NOTIFY changed)
     Q_PROPERTY(QVariantList environmentEntries READ environmentEntries NOTIFY changed)
     Q_PROPERTY(bool canRemove READ canRemove NOTIFY changed)
     Q_PROPERTY(bool dirty READ isDirty NOTIFY changed)
@@ -61,6 +63,8 @@ public:
     [[nodiscard]] QString cursorStyle() const;
     [[nodiscard]] int cursorBlinking() const;
     [[nodiscard]] int scrollbackLines() const;
+    [[nodiscard]] int applicationTitleChanges() const;
+    [[nodiscard]] int titleReporting() const;
     [[nodiscard]] QVariantList environmentEntries() const;
     [[nodiscard]] bool canRemove() const;
     [[nodiscard]] bool isDirty() const;
@@ -78,6 +82,8 @@ public:
     void setFontFamily(const QString &newFontFamily);
     void setFontPointSize(qreal newFontPointSize);
     void setBackgroundOpacity(qreal newBackgroundOpacity);
+    void setApplicationTitleChanges(int value);
+    void setTitleReporting(int value);
     void setCursorStyle(const QString &newCursorStyle);
     void setCursorBlinking(int newCursorBlinking);
     void setScrollbackLines(int newScrollbackLines);
@@ -138,6 +144,10 @@ private:
     int m_savedCursorBlinking{-1};
     int m_scrollbackLines{-2};
     int m_savedScrollbackLines{-2};
+    int m_applicationTitleChanges{-1};
+    int m_savedApplicationTitleChanges{-1};
+    int m_titleReporting{-1};
+    int m_savedTitleReporting{-1};
     QStringList m_environment{};
     QStringList m_savedEnvironment{};
 

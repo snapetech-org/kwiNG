@@ -44,6 +44,7 @@ private Q_SLOTS:
     void reviewedPortablePresets();
     void presetCursorAppearance();
     void presetScrollbackRetention();
+    void presetApplicationTitlePolicy();
 };
 
 void TerminalPresetsTest::init()
@@ -239,7 +240,7 @@ void TerminalPresetsTest::presetCursorAppearance()
 
     const QByteArray portable = reopened.portablePreset(QStringLiteral("Cursor profile"), true, true, true, true);
     const auto document = QJsonDocument::fromJson(portable).object();
-    QCOMPARE(document.value(QStringLiteral("version")).toInt(), 6);
+    QCOMPARE(document.value(QStringLiteral("version")).toInt(), 8);
     const auto review = reopened.reviewPortablePreset(portable);
     QVERIFY(review.value(QStringLiteral("valid")).toBool());
     QCOMPARE(review.value(QStringLiteral("cursorStyle")).toString(), QStringLiteral("underline"));
@@ -303,7 +304,7 @@ void TerminalPresetsTest::presetScrollbackRetention()
     QVERIFY(saved);
     QCOMPARE(saved->scrollbackLines, 42000);
     const KConfig config{saved->path, KConfig::SimpleConfig};
-    QCOMPARE(KConfigGroup(&config, QStringLiteral("General")).readEntry("Version", 0), 6);
+    QCOMPARE(KConfigGroup(&config, QStringLiteral("General")).readEntry("Version", 0), 8);
     QCOMPARE(KConfigGroup(&config, QStringLiteral("Appearance")).readEntry("ScrollbackLines", -2), 42000);
 
     const QString legacyPath = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation)
@@ -323,7 +324,7 @@ void TerminalPresetsTest::presetScrollbackRetention()
     QCOMPARE(reopened.preset(QStringLiteral("Long build"))->scrollbackLines, 42000);
     const QByteArray portable = reopened.portablePreset(QStringLiteral("Long build"), true, true, true, true);
     const auto document = QJsonDocument::fromJson(portable).object();
-    QCOMPARE(document.value(QStringLiteral("version")).toInt(), 6);
+    QCOMPARE(document.value(QStringLiteral("version")).toInt(), 8);
     const auto review = reopened.reviewPortablePreset(portable);
     QVERIFY(review.value(QStringLiteral("valid")).toBool());
     QCOMPARE(review.value(QStringLiteral("scrollbackLines")).toInt(), 42000);
@@ -362,6 +363,122 @@ void TerminalPresetsTest::presetScrollbackRetention()
     const auto mergedAppearance = merged.document.value(QStringLiteral("appearance")).toObject();
     QCOMPARE(mergedAppearance.value(QStringLiteral("scrollbackLines")).toInt(), 9000);
     QCOMPARE(mergedAppearance.value(QStringLiteral("cursorBlinking")).toInt(), 0);
+}
+
+void TerminalPresetsTest::presetApplicationTitlePolicy()
+{
+    TerminalSettings settings;
+    TerminalPresets presets{&settings};
+    const LaunchSettings recipe{.command = {QStringLiteral("/bin/sh")}};
+    QVERIFY(!presets.savePreset(QStringLiteral("Invalid title mode"), recipe, true, {}, {}, 0, -1, {}, {}, {}, -1, -2, -2));
+    QVERIFY(!presets.savePreset(QStringLiteral("Invalid title mode"), recipe, true, {}, {}, 0, -1, {}, {}, {}, -1, -2, 2));
+    QVERIFY(!presets.savePreset(QStringLiteral("Invalid reporting mode"), recipe, true, {}, {}, 0, -1, {}, {}, {}, -1, -2, 0, 2));
+    QVERIFY(presets.savePreset(QStringLiteral("Quiet title"), recipe, true, {}, {}, 0, -1, {}, {}, {}, -1, -2, 0, 1));
+    const auto saved = presets.preset(QStringLiteral("Quiet title"));
+    QVERIFY(saved);
+    QCOMPARE(saved->applicationTitleChanges, 0);
+    QCOMPARE(saved->titleReporting, 1);
+    const KConfig local{saved->path, KConfig::SimpleConfig};
+    QCOMPARE(KConfigGroup(&local, QStringLiteral("General")).readEntry("Version", 0), 8);
+    QCOMPARE(KConfigGroup(&local, QStringLiteral("Appearance")).readEntry("ApplicationTitleChanges", -1), 0);
+    QCOMPARE(KConfigGroup(&local, QStringLiteral("Appearance")).readEntry("TitleReporting", -1), 1);
+
+    const QString legacyPath = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation)
+        + QStringLiteral("/kwi/presets/legacy-title-v6.preset");
+    QVERIFY(QDir().mkpath(QFileInfo(legacyPath).absolutePath()));
+    KConfig legacyConfig{legacyPath, KConfig::SimpleConfig};
+    KConfigGroup legacyGeneral{&legacyConfig, QStringLiteral("General")};
+    legacyGeneral.writeEntry("Format", QStringLiteral("KwiLaunchPreset"));
+    legacyGeneral.writeEntry("Version", 6);
+    legacyGeneral.writeEntry("Name", QStringLiteral("Legacy title v6"));
+    QVERIFY(Kwi::syncConfig(legacyConfig));
+    presets.refresh();
+    QCOMPARE(presets.preset(QStringLiteral("Legacy title v6"))->applicationTitleChanges, -1);
+    QCOMPARE(presets.preset(QStringLiteral("Legacy title v6"))->titleReporting, -1);
+
+    TerminalSettings reopenedSettings;
+    TerminalPresets reopened{&reopenedSettings};
+    const QByteArray portable = reopened.portablePreset(QStringLiteral("Quiet title"), true, true, true, true);
+    const auto document = QJsonDocument::fromJson(portable).object();
+    QCOMPARE(document.value(QStringLiteral("version")).toInt(), 8);
+    const auto review = reopened.reviewPortablePreset(portable);
+    QVERIFY(review.value(QStringLiteral("valid")).toBool());
+    QCOMPARE(review.value(QStringLiteral("applicationTitleChanges")).toInt(), 0);
+    QCOMPARE(review.value(QStringLiteral("titleReporting")).toInt(), 1);
+    QVERIFY(reopened.importPortablePreset(portable, review.value(QStringLiteral("revision")).toString(),
+                                          QStringLiteral("Imported title policy"), true, true, true, true));
+    QCOMPARE(reopened.preset(QStringLiteral("Imported title policy"))->applicationTitleChanges, 0);
+    QCOMPARE(reopened.preset(QStringLiteral("Imported title policy"))->titleReporting, 1);
+    QVERIFY(reopened.importPortablePreset(portable, review.value(QStringLiteral("revision")).toString(),
+                                          QStringLiteral("Inherited title policy"), true, true, true, false));
+    QCOMPARE(reopened.preset(QStringLiteral("Inherited title policy"))->applicationTitleChanges, -1);
+    QCOMPARE(reopened.preset(QStringLiteral("Inherited title policy"))->titleReporting, -1);
+
+    auto legacy = document;
+    legacy.insert(QStringLiteral("version"), 6);
+    auto legacyAppearance = legacy.value(QStringLiteral("appearance")).toObject();
+    legacyAppearance.remove(QStringLiteral("applicationTitleChanges"));
+    legacyAppearance.remove(QStringLiteral("titleReporting"));
+    legacy.insert(QStringLiteral("appearance"), legacyAppearance);
+    const auto legacyReview = reopened.reviewPortablePreset(QJsonDocument(legacy).toJson(QJsonDocument::Compact));
+    QVERIFY(legacyReview.value(QStringLiteral("valid")).toBool());
+    QCOMPARE(legacyReview.value(QStringLiteral("applicationTitleChanges")).toInt(), -1);
+    QCOMPARE(legacyReview.value(QStringLiteral("titleReporting")).toInt(), -1);
+
+    auto legacyV7 = document;
+    legacyV7.insert(QStringLiteral("version"), 7);
+    auto legacyV7Appearance = legacyV7.value(QStringLiteral("appearance")).toObject();
+    legacyV7Appearance.remove(QStringLiteral("titleReporting"));
+    legacyV7.insert(QStringLiteral("appearance"), legacyV7Appearance);
+    const auto legacyV7Review = reopened.reviewPortablePreset(QJsonDocument(legacyV7).toJson(QJsonDocument::Compact));
+    QVERIFY(legacyV7Review.value(QStringLiteral("valid")).toBool());
+    QCOMPARE(legacyV7Review.value(QStringLiteral("applicationTitleChanges")).toInt(), 0);
+    QCOMPARE(legacyV7Review.value(QStringLiteral("titleReporting")).toInt(), -1);
+    const auto legacyV7Merge = ProfileSync::merge(legacyV7, {legacyV7});
+    QVERIFY(legacyV7Merge.ok);
+    QCOMPARE(legacyV7Merge.document.value(QStringLiteral("version")).toInt(), 8);
+    QCOMPARE(legacyV7Merge.document.value(QStringLiteral("appearance")).toObject().value(QStringLiteral("titleReporting")).toInt(), -1);
+
+    auto invalid = document;
+    auto invalidAppearance = invalid.value(QStringLiteral("appearance")).toObject();
+    invalidAppearance.insert(QStringLiteral("applicationTitleChanges"), 2);
+    invalid.insert(QStringLiteral("appearance"), invalidAppearance);
+    QVERIFY(!reopened.reviewPortablePreset(QJsonDocument(invalid).toJson(QJsonDocument::Compact)).value(QStringLiteral("valid")).toBool());
+
+    auto remote = document;
+    auto remoteAppearance = remote.value(QStringLiteral("appearance")).toObject();
+    remoteAppearance.insert(QStringLiteral("applicationTitleChanges"), 1);
+    remote.insert(QStringLiteral("appearance"), remoteAppearance);
+    auto localDocument = document;
+    auto localAppearance = localDocument.value(QStringLiteral("appearance")).toObject();
+    localAppearance.insert(QStringLiteral("scrollbackLines"), 12000);
+    localDocument.insert(QStringLiteral("appearance"), localAppearance);
+    const auto merged = ProfileSync::merge(document, {remote, localDocument});
+    QVERIFY(merged.ok);
+    const auto mergedAppearance = merged.document.value(QStringLiteral("appearance")).toObject();
+    QCOMPARE(mergedAppearance.value(QStringLiteral("applicationTitleChanges")).toInt(), 1);
+    QCOMPARE(mergedAppearance.value(QStringLiteral("scrollbackLines")).toInt(), 12000);
+
+    auto remoteReporting = document;
+    auto remoteReportingAppearance = remoteReporting.value(QStringLiteral("appearance")).toObject();
+    remoteReportingAppearance.insert(QStringLiteral("titleReporting"), 0);
+    remoteReporting.insert(QStringLiteral("appearance"), remoteReportingAppearance);
+    auto localTitleChanges = document;
+    auto localTitleChangesAppearance = localTitleChanges.value(QStringLiteral("appearance")).toObject();
+    localTitleChangesAppearance.insert(QStringLiteral("applicationTitleChanges"), 1);
+    localTitleChanges.insert(QStringLiteral("appearance"), localTitleChangesAppearance);
+    const auto independentMerge = ProfileSync::merge(document, {remoteReporting, localTitleChanges});
+    QVERIFY(independentMerge.ok);
+    const auto independentAppearance = independentMerge.document.value(QStringLiteral("appearance")).toObject();
+    QCOMPARE(independentAppearance.value(QStringLiteral("titleReporting")).toInt(), 0);
+    QCOMPARE(independentAppearance.value(QStringLiteral("applicationTitleChanges")).toInt(), 1);
+
+    auto invalidReporting = document;
+    auto invalidReportingAppearance = invalidReporting.value(QStringLiteral("appearance")).toObject();
+    invalidReportingAppearance.insert(QStringLiteral("titleReporting"), 3);
+    invalidReporting.insert(QStringLiteral("appearance"), invalidReportingAppearance);
+    QVERIFY(!reopened.reviewPortablePreset(QJsonDocument(invalidReporting).toJson(QJsonDocument::Compact))
+                 .value(QStringLiteral("valid")).toBool());
 }
 
 int main(int argc, char **argv)

@@ -53,6 +53,23 @@ bool stableOutputRowPosition(const QByteArray &segment)
     }
     return !controls.contains(QChar(0x1b));
 }
+
+QString safeWindowTitleReport(const QString &title)
+{
+    QString safe;
+    safe.reserve(std::min<qsizetype>(title.size(), 256));
+    for (const QChar character : title) {
+        const bool allowed = character.isLetterOrNumber() || character.isSpace() || QStringLiteral("-_./:@+").contains(character);
+        safe.append(allowed ? character : QLatin1Char(' '));
+        if (safe.size() >= 256) break;
+    }
+    safe = safe.simplified();
+    if (safe.size() > 256) {
+        safe.truncate(256);
+        if (!safe.isEmpty() && safe.back().isHighSurrogate()) safe.chop(1);
+    }
+    return safe;
+}
 }
 
 Session::Session(QObject *parent)
@@ -91,6 +108,7 @@ Session::Session(QObject *parent)
 
         // Read-only mode still allows terminal protocol replies.
         connect(m_terminal.get(), &GhosttyQt::Terminal::writeRequested, &m_process, &PtyProcess::write);
+        connect(this, &Session::protocolReplyRequested, &m_process, &PtyProcess::write);
         connect(m_terminal.get(), &GhosttyQt::Terminal::titleChanged, this, [this](const QString &value) {
             if (!applicationTitleChangesEnabled()) return;
             QString title{value.left(256)};
@@ -279,6 +297,8 @@ bool Session::start(const TerminalLaunch &launch, int masterFd)
 
     const bool recipeChanged{m_executable != launch.program || m_arguments != launch.arguments || m_initialDirectory != launch.directory
                              || m_environmentChanges != changes};
+    m_titleReportParserState = TitleReportParserState::Ground;
+    m_titleReportCsi.clear();
     m_executable = launch.program;
     m_arguments = launch.arguments;
     m_initialDirectory = launch.directory;
@@ -350,6 +370,8 @@ bool Session::attachTeletype(int masterFd)
         return false;
     }
 
+    m_titleReportParserState = TitleReportParserState::Ground;
+    m_titleReportCsi.clear();
     m_started = false;
     m_exitCode = 0;
     m_error.clear();
@@ -408,6 +430,8 @@ void Session::finish(int code, QProcess::ExitStatus status)
     }
 
     const bool crashed{status == QProcess::CrashExit && !m_closeRequested};
+    m_titleReportParserState = TitleReportParserState::Ground;
+    m_titleReportCsi.clear();
     const State result{crashed || (!m_started && !m_error.isEmpty()) ? State::Failed : State::Exited};
     discardInputBuffer();
     m_exitCode = code;
@@ -526,6 +550,14 @@ void Session::refreshSessionMetadata()
 QString Session::applicationTitle() const
 {
     return m_applicationTitle;
+}
+
+void Session::clearApplicationTitle()
+{
+    if (!m_hasApplicationTitle && m_applicationTitle.isEmpty()) return;
+    m_hasApplicationTitle = false;
+    m_applicationTitle.clear();
+    Q_EMIT applicationTitleChanged();
 }
 
 bool Session::hasApplicationTitle() const
@@ -876,7 +908,7 @@ void Session::feed(const QByteArray &bytes)
             const bool newlineTerminated = newline >= 0;
             const qsizetype end = newlineTerminated ? newline + 1 : bytes.size();
             const QByteArray segment = bytes.mid(start, end - start);
-            const bool processed = m_terminal->feed(segment);
+            const bool processed = feedTerminalBytes(segment);
             if (!processed)
                 reportError(i18nd("kwi-terminal", "The terminal could not process output."));
             const auto activeRow = m_terminal->activeCursorHistoryRow();
@@ -894,7 +926,7 @@ void Session::feed(const QByteArray &bytes)
         m_outputCheckpointLineStartRow = lineStartRow;
         m_outputCheckpointLineExact = lineStartExact;
     } else {
-        if (!m_terminalOutputSuppressed && m_terminal && !m_terminal->feed(bytes))
+        if (!m_terminalOutputSuppressed && m_terminal && !feedTerminalBytes(bytes))
             reportError(i18nd("kwi-terminal", "The terminal could not process output."));
         if (needsRowCheckpoints) Q_EMIT outputRowCheckpoint(-1, -1, false);
         m_outputCheckpointLineStartRow = -1;
@@ -932,8 +964,101 @@ void Session::feed(const QByteArray &bytes)
     }
 }
 
+QList<qsizetype> Session::processTitleReportRequests(const QByteArray &bytes)
+{
+    QList<qsizetype> offsets;
+    if (m_terminalOutputSuppressed || !applicationTitleReportingEnabled()) {
+        m_titleReportParserState = TitleReportParserState::Ground;
+        m_titleReportCsi.clear();
+        return offsets;
+    }
+    for (qsizetype index = 0; index < bytes.size(); ++index) {
+        const char rawByte = bytes.at(index);
+        const auto byte = static_cast<unsigned char>(rawByte);
+        switch (m_titleReportParserState) {
+        case TitleReportParserState::Ground:
+            if (byte == 0x1b) m_titleReportParserState = TitleReportParserState::Escape;
+            break;
+        case TitleReportParserState::Escape:
+            if (byte == '[') {
+                m_titleReportCsi.clear();
+                m_titleReportParserState = TitleReportParserState::Csi;
+            } else if (byte == ']') {
+                m_titleReportParserState = TitleReportParserState::Osc;
+            } else if (byte == 'P' || byte == 'X' || byte == '^' || byte == '_') {
+                m_titleReportParserState = TitleReportParserState::ControlString;
+            } else if (byte != 0x1b) {
+                m_titleReportParserState = TitleReportParserState::Ground;
+            }
+            break;
+        case TitleReportParserState::Csi:
+            if (byte == 0x1b) {
+                m_titleReportCsi.clear();
+                m_titleReportParserState = TitleReportParserState::Escape;
+            } else if (byte == 0x18 || byte == 0x1a) {
+                m_titleReportCsi.clear();
+                m_titleReportParserState = TitleReportParserState::Ground;
+            } else if (byte >= 0x40 && byte <= 0x7e) {
+                const bool reportsTitle = byte == 't' && m_titleReportCsi == QByteArrayLiteral("21");
+                m_titleReportCsi.clear();
+                m_titleReportParserState = TitleReportParserState::Ground;
+                if (reportsTitle) offsets.append(index + 1);
+            } else if (byte >= 0x20 && byte <= 0x3f && m_titleReportCsi.size() < 16) {
+                m_titleReportCsi.append(char(byte));
+            } else {
+                m_titleReportCsi.clear();
+                m_titleReportParserState = TitleReportParserState::Ground;
+            }
+            break;
+        case TitleReportParserState::Osc:
+            if (byte == 0x07 || byte == 0x18 || byte == 0x1a) m_titleReportParserState = TitleReportParserState::Ground;
+            else if (byte == 0x1b) m_titleReportParserState = TitleReportParserState::OscEscape;
+            break;
+        case TitleReportParserState::OscEscape:
+            if (byte == '\\' || byte == 0x18 || byte == 0x1a) m_titleReportParserState = TitleReportParserState::Ground;
+            else m_titleReportParserState = byte == 0x1b ? TitleReportParserState::OscEscape : TitleReportParserState::Osc;
+            break;
+        case TitleReportParserState::ControlString:
+            if (byte == 0x18 || byte == 0x1a) m_titleReportParserState = TitleReportParserState::Ground;
+            else if (byte == 0x1b) m_titleReportParserState = TitleReportParserState::ControlStringEscape;
+            break;
+        case TitleReportParserState::ControlStringEscape:
+            if (byte == '\\' || byte == 0x18 || byte == 0x1a) m_titleReportParserState = TitleReportParserState::Ground;
+            else m_titleReportParserState = byte == 0x1b ? TitleReportParserState::ControlStringEscape : TitleReportParserState::ControlString;
+            break;
+        }
+    }
+    return offsets;
+}
+
+bool Session::feedTerminalBytes(const QByteArray &bytes)
+{
+    const auto titleQueries = processTitleReportRequests(bytes);
+    qsizetype start{};
+    bool processed = true;
+    for (const qsizetype end : titleQueries) {
+        if (end <= start || end > bytes.size()) continue;
+        const auto segment = bytes.mid(start, end - start);
+        const bool segmentProcessed = m_terminal->feed(segment);
+        if (!segmentProcessed) processed = false;
+        if (segmentProcessed && applicationTitleReportingEnabled()) {
+            QByteArray reply{"\x1b]l"};
+            reply += safeWindowTitleReport(applicationTitle()).toUtf8();
+            reply += "\x1b\\";
+            Q_EMIT protocolReplyRequested(reply);
+        }
+        start = end;
+    }
+    if (start < bytes.size() && !m_terminal->feed(bytes.mid(start))) processed = false;
+    return processed;
+}
+
 void Session::setTerminalOutputSuppressed(bool suppressed)
 {
+    if (suppressed) {
+        m_titleReportParserState = TitleReportParserState::Ground;
+        m_titleReportCsi.clear();
+    }
     m_terminalOutputSuppressed = suppressed;
 }
 

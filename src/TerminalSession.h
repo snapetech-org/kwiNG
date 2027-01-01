@@ -102,6 +102,7 @@ public:
     [[nodiscard]] bool bracketedPasteEnabled() const override;
     [[nodiscard]] bool alternateScrollEnabled() const override;
     [[nodiscard]] bool applicationTitleChangesEnabled() const override;
+    [[nodiscard]] bool applicationTitleReportingEnabled() const override;
     [[nodiscard]] bool mouseReportingEnabled() const override;
     [[nodiscard]] bool mouseClickReportingEnabled() const override;
     [[nodiscard]] bool mouseWheelReportingEnabled() const override;
