@@ -771,7 +771,8 @@ bool TerminalSession::beginRecording(bool wallClock,int segments)
         return false;
     }
     auto writer = std::make_unique<RecordingStore::Writer>();
-    if (!writer->start(gridSize(),wallClock,segments)) {
+    const auto recordingHost=hasSshInfo()?sshHostName():QString{};
+    if (!writer->start(gridSize(),wallClock,segments,recordingHost)) {
         m_recordingStatus = i18n("Recording unavailable: check local storage and recording limits.");
         Q_EMIT recordingChanged();
         return false;

@@ -236,6 +236,7 @@ Controls.Dialog {
                 Layout.fillWidth: true
                 model: dialog.records.map(record => (record.bookmarked ? "★ " : "") + record.started
                     + (record.group ? " · " + KI18n.i18nc("@info","Capture %1 · segment %2",record.group.slice(0,8),record.segment) : "")
+                    + (record.host ? " · " + TextFormatting.escapeBidiControls(record.host) : "")
                     + (record.wallClock ? " · " + KI18n.i18nc("@info", "Timestamped log") : "")
                     + (record.note ? " · " + TextFormatting.escapeBidiControls(record.note.replace(/\s+/g, " ")).slice(0, 60) : "")
                     + " · " + Math.ceil(record.size / 1024) + " KiB")

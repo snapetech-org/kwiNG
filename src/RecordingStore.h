@@ -47,6 +47,7 @@ struct Recording {
     bool wallClock{};
     bool bookmarked{};
     QString group;
+    QString host;
     int segment{};
     QString note;
     QString metadataRevision;
@@ -64,7 +65,7 @@ class Writer final
 public:
     Writer();
     ~Writer();
-    [[nodiscard]] bool start(QSize grid, bool wallClock = false, int segments = 1);
+    [[nodiscard]] bool start(QSize grid, bool wallClock = false, int segments = 1, const QString &host = {});
     [[nodiscard]] bool append(const QByteArray &bytes);
     [[nodiscard]] bool appendAt(qint64 time, const QByteArray &bytes);
     [[nodiscard]] bool resize(QSize grid);
@@ -84,7 +85,7 @@ private:
     bool startSegment(QSize grid);
     std::unique_ptr<QSaveFile> m_file;
     QElapsedTimer m_clock;
-    QString m_id,m_group;
+    QString m_id,m_group,m_host;
     QSize m_grid;
     int m_segment{},m_segments{1},m_savedSegments{};
     qint64 m_written{};

@@ -502,7 +502,7 @@ void TabModelTest::recordingPrivacyAndReplay()
     // that crossed a segment boundary. Use the actual bounded file writer.
     RecordingStore::Writer writer;
     QVERIFY(!writer.start(QSize(80,24),false,2));
-    QVERIFY(writer.start(QSize(80,24),true,2));
+    QVERIFY(writer.start(QSize(80,24),true,2,QStringLiteral("ops.example.net")));
     QByteArray payload;
     for(int i=0;i<150;++i)payload.append(QByteArray(65536,char(i)));
     QVERIFY(writer.append(payload));
@@ -520,10 +520,20 @@ void TabModelTest::recordingPrivacyAndReplay()
         if(row.value(QStringLiteral("group")).toString().isEmpty())continue;
         const auto segment=row.value(QStringLiteral("segment")).toInt();
         QVERIFY(segment>=1&&segment<=2);
+        QCOMPARE(row.value(QStringLiteral("host")).toString(),QStringLiteral("ops.example.net"));
         QVERIFY(RecordingStore::read(row.value(QStringLiteral("id")).toString(),data));
         if(group.isEmpty())group=data.group;
         QCOMPARE(data.group,group);
         QCOMPARE(data.segment,segment);
+        QCOMPARE(data.host,QStringLiteral("ops.example.net"));
+        if(segment==1){
+            QVERIFY(RecordingStore::updateMetadata(row.value(QStringLiteral("id")).toString(),QStringLiteral("release capture"),true,
+                                                   data.metadataRevision));
+            QVERIFY(RecordingStore::read(row.value(QStringLiteral("id")).toString(),data));
+            QCOMPARE(data.host,QStringLiteral("ops.example.net"));
+            QCOMPARE(data.note,QStringLiteral("release capture"));
+            QVERIFY(data.bookmarked);
+        }
         for(const auto &event:data.events)recovered[segment-1]+=event.output;
         ids[segment-1]=row.value(QStringLiteral("id")).toString();
     }
@@ -538,6 +548,10 @@ void TabModelTest::recordingPrivacyAndReplay()
     const auto combinedHeader=combinedFile.readLine();
     QVERIFY(combinedHeader.contains("\"version\":2"));
     QVERIFY(combinedHeader.contains("\"segments\":2"));
+    const auto combinedBytes=combinedHeader+combinedFile.readAll();
+    QVERIFY(!combinedBytes.contains("ops.example.net"));
+    QVERIFY(!combinedBytes.contains("release capture"));
+    QVERIFY(!combinedBytes.contains("bookmarked"));
     QVERIFY(RecordingStore::remove(ids[0]));
     QVERIFY(RecordingStore::remove(ids[1]));
 

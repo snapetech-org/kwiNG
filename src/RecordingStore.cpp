@@ -98,10 +98,11 @@ bool rotationInfo(const QJsonObject &header,QString &group,int &segment)
         uuid.toString(QUuid::WithoutBraces)==group&&segment>=1&&segment<=MaxSegments;
 }
 
-void recordingMetadata(const QJsonObject &header,QString &note,bool &bookmarked)
+void recordingMetadata(const QJsonObject &header,QString &note,bool &bookmarked,QString &host)
 {
     note.clear();
     bookmarked=false;
+    host.clear();
     const auto noteValue=header.value(QStringLiteral("note"));
     if(noteValue.isString()){
         const auto candidate=noteValue.toString();
@@ -109,6 +110,11 @@ void recordingMetadata(const QJsonObject &header,QString &note,bool &bookmarked)
     }
     const auto bookmarkedValue=header.value(QStringLiteral("bookmarked"));
     if(bookmarkedValue.isBool())bookmarked=bookmarkedValue.toBool();
+    const auto hostValue=header.value(QStringLiteral("host"));
+    if(hostValue.isString()){
+        const auto candidate=hostValue.toString();
+        if(candidate.size()<=255&&candidate.toUtf8().size()<=1024)host=candidate;
+    }
 }
 
 QString metadataRevision(const QJsonObject &header)
@@ -150,16 +156,16 @@ QVariantList entries()
             continue;
         }
         const auto header = lineObject(file);
-        QString group,note;int segment=0;bool bookmarked=false;
+        QString group,note,host;int segment=0;bool bookmarked=false;
         if (header.value(QStringLiteral("version")).toInt() != 1 || !validGrid(parseGrid(header))
             ||!rotationInfo(header,group,segment)) {
             continue;
         }
-        recordingMetadata(header,note,bookmarked);
+        recordingMetadata(header,note,bookmarked,host);
         result.append(QVariantMap{{QStringLiteral("id"), info.completeBaseName()},
                                   {QStringLiteral("started"), header.value(QStringLiteral("started")).toString()},
                                   {QStringLiteral("size"), info.size()}, {QStringLiteral("wallClock"), header.value(QStringLiteral("wallClock")).toBool()},
-                                  {QStringLiteral("group"),group},{QStringLiteral("segment"),segment},
+                                  {QStringLiteral("group"),group},{QStringLiteral("segment"),segment},{QStringLiteral("host"),host},
                                   {QStringLiteral("note"),note},{QStringLiteral("bookmarked"),bookmarked},
                                   {QStringLiteral("metadataRevision"),metadataRevision(header)}});
     }
@@ -227,7 +233,7 @@ bool read(const QString &id, Recording &recording)
         ||!rotationInfo(header,next.group,next.segment)) {
         return false;
     }
-    recordingMetadata(header,next.note,next.bookmarked);
+    recordingMetadata(header,next.note,next.bookmarked,next.host);
     next.metadataRevision=metadataRevision(header);
     while (!file.atEnd()) {
         const auto item = lineObject(file);
@@ -278,10 +284,11 @@ bool read(const QString &id, Recording &recording)
 Writer::Writer() = default;
 Writer::~Writer() { (void)finish(); }
 
-bool Writer::start(QSize grid,bool wallClock,int segments)
+bool Writer::start(QSize grid,bool wallClock,int segments,const QString &host)
 {
     if(m_file||segments<1||segments>MaxSegments||(!wallClock&&segments!=1))return false;
     m_wallClock=wallClock;m_segments=segments;m_segment=1;m_savedSegments=0;
+    m_host=host.size()<=255&&host.toUtf8().size()<=1024?host:QString{};
     m_group=segments>1?QUuid::createUuid().toString(QUuid::WithoutBraces):QString{};
     return startSegment(grid);
 }
@@ -317,6 +324,7 @@ bool Writer::startSegment(QSize grid)
     if(!m_group.isEmpty()){
         metadata.insert(QStringLiteral("group"),m_group);metadata.insert(QStringLiteral("segment"),m_segment);
     }
+    if(!m_host.isEmpty())metadata.insert(QStringLiteral("host"),m_host);
     const QByteArray header=QJsonDocument(metadata).toJson(QJsonDocument::Compact)+'\n';
     m_written = m_file->write(header);
     if (m_written != header.size()) {
