@@ -61,6 +61,9 @@
             <min>0</min>
             <max>999999</max>
         </entry>
+        <entry name="quickSelectUrlTemplate" key="QuickSelectUrlTemplate" type="String">
+            <default></default>
+        </entry>
         <entry name="padding" key="Padding" type="Int">
             <default>1</default>
             <min>SettingsConstraints::MinimumPadding</min>

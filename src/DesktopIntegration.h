@@ -69,6 +69,7 @@ public:
     Q_INVOKABLE void openCurrentDirectory(Kwi::TerminalSession *session);
     [[nodiscard]] Q_INVOKABLE QVariantMap reviewQuickSelectFile(Kwi::TerminalSession *session, const QString &text) const;
     Q_INVOKABLE bool openQuickSelectFile(Kwi::TerminalSession *session, const QString &text, const QString &expectedPath, const QString &editorId);
+    [[nodiscard]] Q_INVOKABLE QUrl quickSelectUrlFromTemplate(const QString &urlTemplate, const QString &target) const;
     [[nodiscard]] QString errorString() const;
     Q_INVOKABLE void clearError();
     [[nodiscard]] QVariantList attentionHistory() const;

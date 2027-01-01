@@ -66,7 +66,7 @@ Kirigami.AbstractApplicationWindow {
     property bool focusMode: false
     property bool gettingStartedHintEligible: false
     property string pendingRecovery: ""
-    readonly property bool terminalActionsEnabled: root.terminal !== null && !root.desktopIntegration.windowBlocked && !elevationDialog.visible && !reviewLoader.showing && !closeLoader.showing && !pasteLoader.showing && !clipboardHistoryLoader.showing && !renameLoader.showing && !tabColorLoader.item?.visible && !chooserLoader.showing && !quickSelectLoader.showing && !quickSelectFileLoader.showing && !actionPickerLoader.showing && !panePickerLoader.showing && !detailsDialog.showing && !draftDialog.showing && !sshDialog.showing && !workspacesDialog.showing && !workgroupsDialog.showing && !workgroupReviewPromptLoader.showing && !workgroupClippingsLoader.showing && !paneHistoryDialog.showing && !groupInputDialog.showing && !redactedOutputDialog.showing && !consoleToolsDialog.showing && !recordingDialog.showing && !marksDialog.showing && !localFilesDialog.showing && !outputWatchesDialog.showing && !workflowTransferDialog.showing && !localSystemDialog.showing && !workflowHelpDialog.showing && !gettingStartedDialog.showing && !tabOrganizer.showing && !managedTunnelDialog.showing && !remoteFilesDialog.showing && !commandTimelineDialog.showing && !attentionHistoryDialog.showing && !remoteSystemDialog.showing && !sshAgentDialog.showing && !credentialVaultDialog.showing && !outputWatchAlertDialog.showing && !teamTransferDialog.showing && !projectToolsDialog.showing && !sessionShareDialog.showing && !root.saveDialog?.visible && !layoutErrorLoader.showing && !settingsView.configViewItem
+    readonly property bool terminalActionsEnabled: root.terminal !== null && !root.desktopIntegration.windowBlocked && !elevationDialog.visible && !reviewLoader.showing && !closeLoader.showing && !pasteLoader.showing && !clipboardHistoryLoader.showing && !renameLoader.showing && !tabColorLoader.item?.visible && !chooserLoader.showing && !quickSelectLoader.showing && !quickSelectFileLoader.showing && !quickSelectUrlActionLoader.showing && !actionPickerLoader.showing && !panePickerLoader.showing && !detailsDialog.showing && !draftDialog.showing && !sshDialog.showing && !workspacesDialog.showing && !workgroupsDialog.showing && !workgroupReviewPromptLoader.showing && !workgroupClippingsLoader.showing && !paneHistoryDialog.showing && !groupInputDialog.showing && !redactedOutputDialog.showing && !consoleToolsDialog.showing && !recordingDialog.showing && !marksDialog.showing && !localFilesDialog.showing && !outputWatchesDialog.showing && !workflowTransferDialog.showing && !localSystemDialog.showing && !workflowHelpDialog.showing && !gettingStartedDialog.showing && !tabOrganizer.showing && !managedTunnelDialog.showing && !remoteFilesDialog.showing && !commandTimelineDialog.showing && !attentionHistoryDialog.showing && !remoteSystemDialog.showing && !sshAgentDialog.showing && !credentialVaultDialog.showing && !outputWatchAlertDialog.showing && !teamTransferDialog.showing && !projectToolsDialog.showing && !sessionShareDialog.showing && !root.saveDialog?.visible && !layoutErrorLoader.showing && !settingsView.configViewItem
     readonly property bool historyScrollActionsEnabled: root.terminalActionsEnabled && root.currentSession && root.terminal.activeFocus && !root.currentSession.alternateScreen && !root.terminal.keyboardSelectionMode
     readonly property bool tabBarVisible: !root.focusMode && (!root.appSettings.autoHideTabBar || root.sessionModel.count > 1)
     readonly property bool tabsOnLeft: root.appSettings.tabBarPosition === AppSettings.Left
@@ -541,6 +541,50 @@ Kirigami.AbstractApplicationWindow {
 
         if (root.desktopIntegration.openQuickSelectFile(targetSession, entry.text, dialog.review.path, dialog.editorPicker.currentValue))
             dialog.accept();
+    }
+
+    function reviewQuickSelectUrlAction(entry): void {
+        const quickSelectDialog = quickSelectLoader.dialog as QuickSelectDialog;
+        const targetSession = quickSelectDialog.targetSession;
+        if (targetSession !== root.currentSession || entry.kind !== "custom" || !root.terminal.selectTextHint(entry)) {
+            quickSelectDialog.close();
+            root.showPassiveNotification(KI18n.i18nc("@info", "Terminal output changed. Open Quick Select again."));
+            return;
+        }
+
+        const targetUrl = root.desktopIntegration.quickSelectUrlFromTemplate(root.appSettings.quickSelectUrlTemplate, entry.text);
+        if (!targetUrl || targetUrl.toString().length === 0) {
+            const error = root.appSettings.quickSelectUrlTemplateError(root.appSettings.quickSelectUrlTemplate);
+            root.showPassiveNotification(error.length > 0 ? error : KI18n.i18nc("@info", "The selected target cannot be used in a URL."));
+            return;
+        }
+
+        quickSelectDialog.close();
+        const dialog = quickSelectUrlActionLoader.load() as QuickSelectUrlActionDialog;
+        dialog.targetSession = targetSession;
+        dialog.entry = entry;
+        dialog.targetUrl = targetUrl;
+        dialog.open();
+    }
+
+    function openQuickSelectUrlAction(dialog): void {
+        const targetSession = dialog.targetSession;
+        const entry = dialog.entry;
+        if (targetSession !== root.currentSession || !root.terminal.selectTextHint(entry)) {
+            dialog.close();
+            root.showPassiveNotification(KI18n.i18nc("@info", "Terminal output changed. Review the Quick Select URL again."));
+            return;
+        }
+
+        const targetUrl = root.desktopIntegration.quickSelectUrlFromTemplate(root.appSettings.quickSelectUrlTemplate, entry.text);
+        if (!targetUrl || targetUrl.toString().length === 0 || targetUrl.toString() !== dialog.targetUrl.toString()) {
+            dialog.close();
+            root.showPassiveNotification(KI18n.i18nc("@info", "The Quick Select URL changed. Review it again before opening."));
+            return;
+        }
+
+        dialog.close();
+        root.desktopIntegration.openUrl(targetUrl);
     }
 
     function copyQuickSelectBatch(dialog): void {
@@ -4332,6 +4376,11 @@ Kirigami.AbstractApplicationWindow {
         sourceComponent: QuickSelectFileDialog {}
     }
 
+    DialogLoader {
+        id: quickSelectUrlActionLoader
+        sourceComponent: QuickSelectUrlActionDialog {}
+    }
+
     component QuickSelectFileDialog: Kirigami.PromptDialog {
         id: quickSelectFileDialog
 
@@ -4399,6 +4448,69 @@ Kirigami.AbstractApplicationWindow {
             targetSession = null;
             entry = null;
             review = ({});
+            root.focusTerminal();
+        }
+    }
+
+    component QuickSelectUrlActionDialog: Kirigami.PromptDialog {
+        id: quickSelectUrlActionDialog
+
+        objectName: "quickSelectUrlActionReview"
+        property var targetSession: null
+        property var entry: null
+        property var targetUrl: null
+
+        parent: Controls.Overlay.overlay
+        preferredWidth: Kirigami.Units.gridUnit * 34
+        closePolicy: Controls.Popup.CloseOnEscape
+        title: KI18n.i18nc("@title:window", "Review Quick Select URL")
+        footer: PromptDialogFooter {
+            onRejected: quickSelectUrlActionDialog.reject()
+
+            action: Kirigami.Action {
+                objectName: "openReviewedQuickSelectUrlButton"
+                text: KI18n.i18nc("@action:button", "Open URL")
+                icon.name: "internet-services"
+                enabled: quickSelectUrlActionDialog.targetSession === root.currentSession && !!quickSelectUrlActionDialog.targetUrl
+                    && !root.desktopIntegration.windowBlocked
+
+                onTriggered: root.openQuickSelectUrlAction(quickSelectUrlActionDialog)
+            }
+        }
+
+        ColumnLayout {
+            Layout.fillWidth: true
+            spacing: Kirigami.Units.largeSpacing
+
+            Controls.Label {
+                Layout.fillWidth: true
+                text: KI18n.i18nc("@info", "Review the selected terminal text and the URL that will open in your browser.")
+                wrapMode: Text.WordWrap
+            }
+
+            Controls.Label {
+                objectName: "quickSelectUrlActionTarget"
+                Layout.fillWidth: true
+                text: KI18n.i18nc("@label", "Selected target: %1", quickSelectUrlActionDialog.entry?.text ?? "")
+                textFormat: Text.PlainText
+                wrapMode: Text.WrapAnywhere
+                Accessible.name: text
+            }
+
+            Controls.Label {
+                objectName: "quickSelectUrlActionResolvedUrl"
+                Layout.fillWidth: true
+                text: KI18n.i18nc("@label", "Resolved URL: %1", quickSelectUrlActionDialog.targetUrl?.toString() ?? "")
+                textFormat: Text.PlainText
+                wrapMode: Text.WrapAnywhere
+                Accessible.name: text
+            }
+        }
+
+        onClosed: {
+            targetSession = null;
+            entry = null;
+            targetUrl = null;
             root.focusTerminal();
         }
     }
@@ -4516,7 +4628,7 @@ Kirigami.AbstractApplicationWindow {
                     objectName: "quickSelectBatchMenuButton"
                     Controls.DialogButtonBox.buttonRole: Controls.DialogButtonBox.ActionRole
                     visible: quickSelectDialog.selectedEntries.length > 0
-                    enabled: visible && quickSelectDialog.targetSession === root.currentSession
+                    enabled: visible && quickSelectDialog.targetSession === root.currentSession && !root.desktopIntegration.windowBlocked
                     text: KI18n.i18nc("@action:button", "Selected (%1)", quickSelectDialog.selectedEntries.length)
                     icon.name: "edit-select-all"
                     Accessible.name: KI18n.i18nc("@action:button", "Actions for %1 selected targets", quickSelectDialog.selectedEntries.length)
@@ -4560,6 +4672,19 @@ Kirigami.AbstractApplicationWindow {
                     icon.name: "document-open"
 
                     onClicked: root.reviewQuickSelectFile((quickSelectDialog.currentItem as QuickSelectDelegate).modelData)
+                }
+
+                Controls.Button {
+                    objectName: "reviewQuickSelectUrlActionButton"
+                    Controls.DialogButtonBox.buttonRole: Controls.DialogButtonBox.ActionRole
+                    visible: quickSelectDialog.currentItem !== null && (quickSelectDialog.currentItem as QuickSelectDelegate).modelData.kind === "custom"
+                        && root.appSettings.quickSelectUrlTemplate.length > 0
+                        && root.appSettings.quickSelectUrlTemplateError(root.appSettings.quickSelectUrlTemplate).length === 0
+                    enabled: visible && quickSelectDialog.targetSession === root.currentSession && !root.desktopIntegration.windowBlocked
+                    text: KI18n.i18nc("@action:button", "Open with URL Template…")
+                    icon.name: "internet-services"
+
+                    onClicked: root.reviewQuickSelectUrlAction((quickSelectDialog.currentItem as QuickSelectDelegate).modelData)
                 }
 
                 Controls.Button {

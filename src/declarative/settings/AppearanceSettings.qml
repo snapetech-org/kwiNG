@@ -709,6 +709,53 @@ SettingsPage {
                     Controls.Label {
                         Layout.fillWidth: true
                         wrapMode: Text.WordWrap
+                        text: KI18n.i18nc("@info", "Create a reviewed browser action for custom Quick Select matches. Include exactly one {{target}} in the URL path, query or fragment; kwiNG percent-encodes the selected text before inserting it.")
+                    }
+
+                    Controls.TextField {
+                        id: quickSelectUrlTemplateField
+                        objectName: "quickSelectUrlTemplateSetting"
+                        Layout.fillWidth: true
+                        maximumLength: 2048
+                        enabled: !root.appSettings.isQuickSelectUrlTemplateImmutable
+                        Accessible.name: KI18n.i18nc("@label", "Quick Select URL template")
+                        Accessible.description: root.lockedSettingDescription(root.appSettings.isQuickSelectUrlTemplateImmutable)
+                        text: root.appSettings.quickSelectUrlTemplate
+                        placeholderText: "https://search.example/?q={{target}}"
+                    }
+
+                    Controls.Label {
+                        Layout.fillWidth: true
+                        visible: root.appSettings.quickSelectUrlTemplateError(quickSelectUrlTemplateField.text).length > 0
+                        text: root.appSettings.quickSelectUrlTemplateError(quickSelectUrlTemplateField.text)
+                        wrapMode: Text.WordWrap
+                        Accessible.role: Accessible.StatusBar
+                    }
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        Item { Layout.fillWidth: true }
+                        Controls.Button {
+                            objectName: "saveQuickSelectUrlTemplateButton"
+                            text: KI18n.i18nc("@action:button", "Save URL Template")
+                            enabled: !root.appSettings.isQuickSelectUrlTemplateImmutable
+                                && quickSelectUrlTemplateField.text !== root.appSettings.quickSelectUrlTemplate
+                                && root.appSettings.quickSelectUrlTemplateError(quickSelectUrlTemplateField.text).length === 0
+                            onClicked: {
+                                root.appSettings.quickSelectUrlTemplate = quickSelectUrlTemplateField.text;
+                                root.appSettings.saveChanges();
+                            }
+                        }
+                    }
+                }
+            }
+
+            Forms.FormEntry {
+                fullWidth: true
+                contentItem: ColumnLayout {
+                    Controls.Label {
+                        Layout.fillWidth: true
+                        wrapMode: Text.WordWrap
                         text: KI18n.i18nc("@info", "Choose 2 to 64 unique visible ASCII characters for keyboard hints. When more targets are visible than characters, each hint uses the same number of characters so one hint cannot be a prefix of another.")
                     }
 

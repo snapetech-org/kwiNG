@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
 
 #include "TerminalSettings.h"
+#include "../QuickSelectUrlTemplate.h"
 #include "ConfigSync_p.h"
 #include "SettingsConstraints_p.h"
 #include "TerminalColors.h"
@@ -494,6 +495,9 @@ void TerminalSettings::usrRead()
     if (TerminalPreferences::quickSelectHintOffset() < 0 || TerminalPreferences::quickSelectHintOffset() > 999999) {
         TerminalPreferences::setQuickSelectHintOffset(0);
     }
+    if (!quickSelectUrlTemplateError(TerminalPreferences::quickSelectUrlTemplate()).isEmpty()) {
+        TerminalPreferences::setQuickSelectUrlTemplate({});
+    }
 
     if (!std::isfinite(TerminalPreferences::fontPointSize()) || TerminalPreferences::fontPointSize() < 0) {
         TerminalPreferences::setFontPointSize(defaultFontPointSizeValue());
@@ -615,6 +619,30 @@ QString TerminalSettings::quickSelectAlphabetError(const QString &alphabet) cons
         }
     }
     return {};
+}
+
+QString TerminalSettings::quickSelectUrlTemplateError(const QString &urlTemplate) const
+{
+    switch (validateQuickSelectUrlTemplate(urlTemplate)) {
+    case QuickSelectUrlTemplateError::None:
+    case QuickSelectUrlTemplateError::Empty:
+        return {};
+    case QuickSelectUrlTemplateError::TooLong:
+        return i18n("Quick Select URL templates must fit within 2048 characters.");
+    case QuickSelectUrlTemplateError::MissingTarget:
+        return i18n("Add exactly one {{target}} placeholder to the URL template.");
+    case QuickSelectUrlTemplateError::MultipleTargets:
+        return i18n("Use only one {{target}} placeholder in the URL template.");
+    case QuickSelectUrlTemplateError::InvalidUrl:
+        return i18n("Enter a complete HTTP or HTTPS URL with a host.");
+    case QuickSelectUrlTemplateError::UnsupportedScheme:
+        return i18n("Quick Select URL actions support only HTTP and HTTPS URLs.");
+    case QuickSelectUrlTemplateError::Credentials:
+        return i18n("Quick Select URL actions cannot include a username or password.");
+    case QuickSelectUrlTemplateError::TargetInHost:
+        return i18n("Keep the {{target}} placeholder in the URL path, query or fragment, not in the host.");
+    }
+    return i18n("The Quick Select URL template is invalid.");
 }
 
 qreal TerminalSettings::backgroundOpacity() const

@@ -3,6 +3,7 @@
 
 #include "DesktopIntegration.h"
 #include "QuickSelectFileReference.h"
+#include "QuickSelectUrlTemplate.h"
 #include "OutputSaveJob.h"
 #include "TabModel.h"
 #include "TerminalSession.h"
@@ -676,6 +677,11 @@ QVariantMap DesktopIntegration::reviewQuickSelectFile(TerminalSession *session, 
             {QStringLiteral("line"), reference.line},
             {QStringLiteral("column"), reference.column},
             {QStringLiteral("editors"), editors}};
+}
+
+QUrl DesktopIntegration::quickSelectUrlFromTemplate(const QString &urlTemplate, const QString &target) const
+{
+    return resolveQuickSelectUrlTemplate(urlTemplate, target);
 }
 
 bool DesktopIntegration::openQuickSelectFile(TerminalSession *session, const QString &text, const QString &expectedPath, const QString &editorId)

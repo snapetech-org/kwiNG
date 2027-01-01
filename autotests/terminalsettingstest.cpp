@@ -39,6 +39,7 @@ private Q_SLOTS:
     void palettePinsPersistAndValidate();
     void quickSelectAlphabetPersistsAndValidates();
     void quickSelectHintOffsetPersistsAndResets();
+    void quickSelectUrlTemplatePersistsAndValidates();
     void persistentClipboardHistoryIsOptInBoundedAndErased();
     void persistentCommandHistoryIsOptInBoundedAndErased();
     void commandHistoryScopesAndLegacyMigration();
@@ -288,6 +289,29 @@ void TerminalSettingsTest::quickSelectHintOffsetPersistsAndResets()
     QVERIFY(reopened.canResetAppearance());
     reopened.resetAppearanceDefaults();
     QCOMPARE(reopened.quickSelectHintOffset(), 0);
+}
+
+void TerminalSettingsTest::quickSelectUrlTemplatePersistsAndValidates()
+{
+    TerminalSettings settings;
+    QCOMPARE(settings.quickSelectUrlTemplate(), QString{});
+    QVERIFY(settings.quickSelectUrlTemplateError(QStringLiteral("https://search.example/?q={{target}}")).isEmpty());
+    QVERIFY(!settings.quickSelectUrlTemplateError(QStringLiteral("https://user:pass@example.test/?q={{target}}")).isEmpty());
+    QVERIFY(!settings.quickSelectUrlTemplateError(QString(2049, QLatin1Char('x'))).isEmpty());
+
+    const QString urlTemplate{QStringLiteral("https://search.example/?q={{target}}")};
+    QSignalSpy changed{&settings, &TerminalPreferences::quickSelectUrlTemplateChanged};
+    settings.setQuickSelectUrlTemplate(urlTemplate);
+    QCOMPARE(changed.count(), 1);
+    QVERIFY(settings.saveChanges());
+
+    const KConfig file{QStringLiteral("kwingterminalrc"), KConfig::NoGlobals};
+    QCOMPARE(file.group(QStringLiteral("Appearance")).readEntry("QuickSelectUrlTemplate"), urlTemplate);
+    TerminalSettings reopened;
+    QCOMPARE(reopened.quickSelectUrlTemplate(), urlTemplate);
+    QVERIFY(reopened.canResetAppearance());
+    reopened.resetAppearanceDefaults();
+    QCOMPARE(reopened.quickSelectUrlTemplate(), QString{});
 }
 
 void TerminalSettingsTest::persistentClipboardHistoryIsOptInBoundedAndErased()

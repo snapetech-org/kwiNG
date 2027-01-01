@@ -5,6 +5,7 @@
 #include "WorkspaceHistorySearch.h"
 #include "DesktopIntegration.h"
 #include "QuickSelectFileReference.h"
+#include "QuickSelectUrlTemplate.h"
 #include "PaneNode.h"
 #include "SessionShare.h"
 #include "SettingsTestSupport.h"
@@ -232,6 +233,7 @@ private Q_SLOTS:
     void quickSelectUppercaseHints();
     void quickSelectTargetKindFilters();
     void quickSelectFileReferenceParsing();
+    void quickSelectUrlTemplateResolution();
     void quickSelectHintOffsets();
     void workspaceSetRoundTrip();
     void workspaceSetPortableTemplate();
@@ -1889,6 +1891,29 @@ void WindowManagerTest::quickSelectFileReferenceParsing()
     QCOMPARE(colon.path, QStringLiteral("src/main.cpp"));
     QCOMPARE(colon.line, 11);
     QCOMPARE(colon.column, 4);
+}
+
+void WindowManagerTest::quickSelectUrlTemplateResolution()
+{
+    const QString urlTemplate{QStringLiteral("https://search.example.test/find?q={{target}}")};
+    QCOMPARE(validateQuickSelectUrlTemplate(urlTemplate), QuickSelectUrlTemplateError::None);
+
+    const QUrl url{resolveQuickSelectUrlTemplate(urlTemplate, QStringLiteral("a b/c?d&x=é%"))};
+    QCOMPARE(url.toString(QUrl::FullyEncoded), QStringLiteral("https://search.example.test/find?q=a%20b%2Fc%3Fd%26x%3D%C3%A9%25"));
+    QVERIFY(!resolveQuickSelectUrlTemplate(urlTemplate, {}).isValid());
+    QVERIFY(!resolveQuickSelectUrlTemplate(urlTemplate, QString(4097, QLatin1Char('x'))).isValid());
+    QVERIFY(!resolveQuickSelectUrlTemplate(urlTemplate, QStringLiteral("bad") + QChar::Null + QStringLiteral("target")).isValid());
+
+    QCOMPARE(validateQuickSelectUrlTemplate(QStringLiteral("https://search.example.test/?q=none")), QuickSelectUrlTemplateError::MissingTarget);
+    QCOMPARE(validateQuickSelectUrlTemplate(QStringLiteral("https://search.example.test/?a={{target}}&b={{target}}")),
+             QuickSelectUrlTemplateError::MultipleTargets);
+    QCOMPARE(validateQuickSelectUrlTemplate(QStringLiteral("javascript:alert({{target}}")), QuickSelectUrlTemplateError::InvalidUrl);
+    QCOMPARE(validateQuickSelectUrlTemplate(QStringLiteral("ftp://search.example.test/?q={{target}}")), QuickSelectUrlTemplateError::UnsupportedScheme);
+    QCOMPARE(validateQuickSelectUrlTemplate(QStringLiteral("https://user:pass@search.example.test/?q={{target}}")),
+             QuickSelectUrlTemplateError::Credentials);
+    QCOMPARE(validateQuickSelectUrlTemplate(QStringLiteral("https://@search.example.test/?q={{target}}")), QuickSelectUrlTemplateError::Credentials);
+    QCOMPARE(validateQuickSelectUrlTemplate(QStringLiteral("https://{{target}}.search.example.test/")), QuickSelectUrlTemplateError::TargetInHost);
+    QCOMPARE(validateQuickSelectUrlTemplate(QStringLiteral("https://my-kwing-target.example.test/?q={{target}}")), QuickSelectUrlTemplateError::None);
 }
 
 void WindowManagerTest::quickSelectHintOffsets()
