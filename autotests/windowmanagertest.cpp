@@ -1786,6 +1786,42 @@ void WindowManagerTest::quickSelectBatchJoiners()
         QVariantMap{{QStringLiteral("startRow"), 2}, {QStringLiteral("startColumn"), 8}, {QStringLiteral("text"), QStringLiteral("-1.25")}, {QStringLiteral("kind"), QStringLiteral("number")}}
     };
     QCOMPARE(batchText(numberEntries, QStringLiteral("auto"), 1), QStringLiteral("22 -1.25"));
+
+    const QVariantList capturedEntries{
+        QVariantMap{{QStringLiteral("startRow"), 1}, {QStringLiteral("startColumn"), 0}, {QStringLiteral("text"), QStringLiteral("BUG-1")},
+                    {QStringLiteral("kind"), QStringLiteral("custom")},
+                    {QStringLiteral("captures"), QVariantMap{{QStringLiteral("target"), QStringLiteral("BUG-1")},
+                                                              {QStringLiteral("owner"), QStringLiteral("alice")}}}},
+        QVariantMap{{QStringLiteral("startRow"), 2}, {QStringLiteral("startColumn"), 0}, {QStringLiteral("text"), QStringLiteral("BUG-2")},
+                    {QStringLiteral("kind"), QStringLiteral("custom")},
+                    {QStringLiteral("captures"), QVariantMap{{QStringLiteral("target"), QStringLiteral("BUG-2")},
+                                                              {QStringLiteral("owner"), QStringLiteral("bob")}}}}
+    };
+    QVariant batchEntryValue;
+    QVERIFY(QMetaObject::invokeMethod(window, "quickSelectBatchActionEntry", Q_RETURN_ARG(QVariant, batchEntryValue),
+                                      Q_ARG(QVariant, QVariant::fromValue(capturedEntries)), Q_ARG(QString, QStringLiteral("comma")), Q_ARG(int, 1),
+                                      Q_ARG(QString, QStringLiteral("never"))));
+    const QVariantMap batchEntry{batchEntryValue.toMap()};
+    QCOMPARE(batchEntry.value(QStringLiteral("text")).toString(), QStringLiteral("BUG-1, BUG-2"));
+    QCOMPARE(batchEntry.value(QStringLiteral("count")).toInt(), 2);
+    QCOMPARE(batchEntry.value(QStringLiteral("captures")).toMap().value(QStringLiteral("owner")).toString(), QStringLiteral("alice, bob"));
+
+    const QVariantMap reviewedHint{{QStringLiteral("kind"), QStringLiteral("custom")},
+                                   {QStringLiteral("text"), QStringLiteral("BUG-1")},
+                                   {QStringLiteral("startColumn"), 4}, {QStringLiteral("startRow"), 7},
+                                   {QStringLiteral("endColumn"), 8}, {QStringLiteral("endRow"), 7},
+                                   {QStringLiteral("patternIndex"), 2}, {QStringLiteral("revision"), QStringLiteral("12")},
+                                   {QStringLiteral("captures"), QVariantMap{{QStringLiteral("owner"), QStringLiteral("alice")}}}};
+    QVariantMap refreshedHint{reviewedHint};
+    refreshedHint.insert(QStringLiteral("revision"), QStringLiteral("93"));
+    bool hintsMatch{false};
+    QVERIFY(QMetaObject::invokeMethod(window, "quickSelectHintsMatch", Q_RETURN_ARG(bool, hintsMatch),
+                                      Q_ARG(QVariant, reviewedHint), Q_ARG(QVariant, refreshedHint)));
+    QVERIFY(hintsMatch);
+    refreshedHint.insert(QStringLiteral("captures"), QVariantMap{{QStringLiteral("owner"), QStringLiteral("mallory")}});
+    QVERIFY(QMetaObject::invokeMethod(window, "quickSelectHintsMatch", Q_RETURN_ARG(bool, hintsMatch),
+                                      Q_ARG(QVariant, reviewedHint), Q_ARG(QVariant, refreshedHint)));
+    QVERIFY(!hintsMatch);
 }
 
 void WindowManagerTest::quickSelectHintLabels()
