@@ -31,7 +31,8 @@ public:
                            const QString &target, int targetPort, bool reverseAccepted);
     Q_INVOKABLE bool startWithReconnect(const QString &type,const QString &destination,int listenPort,
         const QString &target,int targetPort,bool reverseAccepted,bool reconnect,const QString &user = {}, int sshPort = 0,
-        const QString &jumpHost = {}, const QString &identityFile = {});
+        const QString &jumpHost = {}, const QString &identityFile = {}, const QString &proxyType = {},
+        const QString &proxyHost = {}, int proxyPort = 0);
     Q_INVOKABLE bool stop(const QString &id);
     Q_INVOKABLE bool forget(const QString &id);
 Q_SIGNALS:

@@ -10,6 +10,7 @@
 #include "LocalFiles.h"
 #include "LocalSystem.h"
 #include "ManagedTunnels.h"
+#include "SshProxyHelper.h"
 #include "RemoteFiles.h"
 #include "CommandTimeline.h"
 #include "RemoteSystem.h"
@@ -53,6 +54,8 @@
 #include <QUrl>
 #include <QUuid>
 #include <QSignalSpy>
+#include <QTcpServer>
+#include <QTcpSocket>
 #include <QScopeGuard>
 #include <QSettings>
 #include <QSslConfiguration>
@@ -68,6 +71,7 @@
 #include <memory>
 #include <algorithm>
 #include <limits>
+#include <cstring>
 #include <signal.h>
 
 using namespace Kwi;
@@ -133,6 +137,8 @@ private Q_SLOTS:
     void liveRememberedAccount();
     void sessionSharingPolicy();
     void workflowStoreAndDraftPolicy();
+    void sshProxyHttpHandshake();
+    void sshProxySocksHandshake();
     void sixelPreferenceAppliesToExistingSessions();
     void presetApplicationTitlePolicyAppliesToLiveSessions();
     void presetMouseReportingPoliciesApplyToLiveSessions();
@@ -716,8 +722,10 @@ void TabModelTest::workflowImportReview()
     QVERIFY(!saveSshHost(hostName, QStringLiteral("ops@db.example"), childGroup,
         {QStringLiteral("critical"), QStringLiteral("CRITICAL")}));
     QVERIFY(saveSshGroupSettings(rootGroup, QStringLiteral("teamuser"), 2222, QStringLiteral("bastion.example"),
-        QStringLiteral("LANG=en_US.UTF-8\nAPP_ENV=production\nREMOVE_ME=parent"), rootIdentity));
-    QVERIFY(saveSshGroupSettings(childGroup, {}, 2200, {}, QStringLiteral("APP_ENV=staging\n-REMOVE_ME")));
+        QStringLiteral("LANG=en_US.UTF-8\nAPP_ENV=production\nREMOVE_ME=parent"), rootIdentity, false,
+        QStringLiteral("http"), QStringLiteral("proxy.corp.example"), 8080));
+    QVERIFY(saveSshGroupSettings(childGroup, {}, 2200, {}, QStringLiteral("APP_ENV=staging\n-REMOVE_ME"), {}, false,
+        QStringLiteral("socks5"), QStringLiteral("socks.db.example"), 1080));
     QVERIFY(saveSshHost(hostName, QStringLiteral("ops@db.example"), childGroup,
         {QStringLiteral("critical"), QStringLiteral("on-call")}, QStringLiteral("dbadmin"), 2201, {},
         QStringLiteral("APP_ENV=host\nDB_ROLE=primary"), hostIdentity));
@@ -740,6 +748,28 @@ void TabModelTest::workflowImportReview()
     QCOMPARE(host.value(QStringLiteral("connectionJumpHostSource")).toString(), rootGroup);
     QCOMPARE(host.value(QStringLiteral("connectionIdentityFile")).toString(), hostIdentity);
     QCOMPARE(host.value(QStringLiteral("connectionIdentityFileSource")).toString(), QStringLiteral("host override"));
+    QCOMPARE(host.value(QStringLiteral("connectionProxyType")).toString(), QStringLiteral("socks5"));
+    QCOMPARE(host.value(QStringLiteral("connectionProxyHost")).toString(), QStringLiteral("socks.db.example"));
+    QCOMPARE(host.value(QStringLiteral("connectionProxyPort")).toInt(), 1080);
+    QCOMPARE(host.value(QStringLiteral("connectionProxySource")).toString(), childGroup);
+    QVERIFY(saveSshHost(hostName, QStringLiteral("ops@db.example"), childGroup,
+        {QStringLiteral("critical"), QStringLiteral("on-call")}, QStringLiteral("dbadmin"), 2201, {},
+        QStringLiteral("APP_ENV=host\nDB_ROLE=primary"), hostIdentity, false,
+        QStringLiteral("http"), QStringLiteral("proxy.host.example"), 3128));
+    host = hostEntry();
+    QCOMPARE(host.value(QStringLiteral("connectionProxyType")).toString(), QStringLiteral("http"));
+    QCOMPARE(host.value(QStringLiteral("connectionProxyHost")).toString(), QStringLiteral("proxy.host.example"));
+    QCOMPARE(host.value(QStringLiteral("connectionProxySource")).toString(), QStringLiteral("host override"));
+    QVERIFY(saveSshHost(hostName, QStringLiteral("ops@db.example"), childGroup,
+        {QStringLiteral("critical"), QStringLiteral("on-call")}, QStringLiteral("dbadmin"), 2201, {},
+        QStringLiteral("APP_ENV=host\nDB_ROLE=primary"), hostIdentity, false, {}, {}, 0, true));
+    host = hostEntry();
+    QVERIFY(host.value(QStringLiteral("connectionProxyType")).toString().isEmpty());
+    QCOMPARE(host.value(QStringLiteral("connectionProxySource")).toString(), QStringLiteral("host override"));
+    QVERIFY(saveSshHost(hostName, QStringLiteral("ops@db.example"), childGroup,
+        {QStringLiteral("critical"), QStringLiteral("on-call")}, QStringLiteral("dbadmin"), 2201, {},
+        QStringLiteral("APP_ENV=host\nDB_ROLE=primary"), hostIdentity));
+    host = hostEntry();
     QCOMPARE(host.value(QStringLiteral("connectionEnvironment")).toStringList(),
         QStringList({QStringLiteral("APP_ENV=host"), QStringLiteral("DB_ROLE=primary"), QStringLiteral("LANG=en_US.UTF-8")}));
     const auto hostEnvironmentSources = host.value(QStringLiteral("connectionEnvironmentSources")).toMap();
@@ -754,6 +784,21 @@ void TabModelTest::workflowImportReview()
     QCOMPARE(inherited.value(QStringLiteral("jumpHost")).toString(), QStringLiteral("bastion.example"));
     QCOMPARE(inherited.value(QStringLiteral("identityFile")).toString(), rootIdentity);
     QCOMPARE(inherited.value(QStringLiteral("identityFileSource")).toString(), rootGroup);
+    QCOMPARE(inherited.value(QStringLiteral("proxyType")).toString(), QStringLiteral("socks5"));
+    QCOMPARE(inherited.value(QStringLiteral("proxyHost")).toString(), QStringLiteral("socks.db.example"));
+    QCOMPARE(inherited.value(QStringLiteral("proxySource")).toString(), childGroup);
+    const auto rootProxy = resolveSshSettings(rootGroup, {}, 0, {}, QStringLiteral("db.example"));
+    QCOMPARE(rootProxy.value(QStringLiteral("proxyType")).toString(), QStringLiteral("http"));
+    QCOMPARE(rootProxy.value(QStringLiteral("proxySource")).toString(), rootGroup);
+    const auto hostProxyOverride = resolveSshSettings(childGroup, {}, 0, {}, QStringLiteral("db.example"), {}, {}, false,
+        QStringLiteral("http"), QStringLiteral("proxy.host.example"), 3128);
+    QCOMPARE(hostProxyOverride.value(QStringLiteral("proxyType")).toString(), QStringLiteral("http"));
+    QCOMPARE(hostProxyOverride.value(QStringLiteral("proxyHost")).toString(), QStringLiteral("proxy.host.example"));
+    QCOMPARE(hostProxyOverride.value(QStringLiteral("proxySource")).toString(), QStringLiteral("host override"));
+    const auto directHost = resolveSshSettings(childGroup, {}, 0, {}, QStringLiteral("db.example"), {}, {}, false,
+        {}, {}, 0, true);
+    QVERIFY(directHost.value(QStringLiteral("proxyType")).toString().isEmpty());
+    QCOMPARE(directHost.value(QStringLiteral("proxySource")).toString(), QStringLiteral("host override"));
     const auto resetIdentity = resolveSshSettings(childGroup, {}, 0, {}, QStringLiteral("db.example"), {}, {}, true);
     QVERIFY(resetIdentity.value(QStringLiteral("identityFile")).toString().isEmpty());
     QCOMPARE(resetIdentity.value(QStringLiteral("identityFileSource")).toString(), QStringLiteral("host override"));
@@ -767,6 +812,9 @@ void TabModelTest::workflowImportReview()
     QVERIFY(sshGroupPaths().contains(childGroup));
     QVERIFY(!saveSshGroupSettings(rootGroup, {}, 0, {}, QStringLiteral("BAD KEY=value")));
     QVERIFY(!saveSshGroupSettings(rootGroup, {}, 0, {}, {}, rootIdentity, true));
+    QVERIFY(!saveSshGroupSettings(rootGroup, {}, 0, {}, {}, {}, false, QStringLiteral("socks5"), QStringLiteral("bad host"), 1080));
+    QVERIFY(!saveSshGroupSettings(rootGroup, {}, 0, {}, {}, {}, false, QStringLiteral("http"), QStringLiteral("proxy.example"), 0));
+    QVERIFY(!saveSshGroupSettings(rootGroup, {}, 0, {}, {}, {}, false, {}, QStringLiteral("proxy.example"), 8080));
     QVERIFY(!saveSshHost(hostName, QStringLiteral("db.example"), childGroup, {}, {}, 0, {}, {},
         dir.filePath(QStringLiteral("missing_identity"))));
     QVERIFY(!saveSshHost(hostName, QStringLiteral("db.example"), childGroup, {}, {}, 0, {}, QStringLiteral("BAD KEY=x")));
@@ -798,6 +846,9 @@ void TabModelTest::workflowImportReview()
     QCOMPARE(incomingSettings.value(QStringLiteral("port")).toInt(), 2201);
     QCOMPARE(incomingSettings.value(QStringLiteral("jumpHost")).toString(), QStringLiteral("bastion.example"));
     QCOMPARE(incomingSettings.value(QStringLiteral("identityFile")).toString(), hostIdentity);
+    QCOMPARE(incomingSettings.value(QStringLiteral("proxyType")).toString(), QStringLiteral("socks5"));
+    QCOMPARE(incomingSettings.value(QStringLiteral("proxyHost")).toString(), QStringLiteral("socks.db.example"));
+    QCOMPARE(incomingSettings.value(QStringLiteral("proxyPort")).toInt(), 1080);
     QCOMPARE(incomingSettings.value(QStringLiteral("environment")).toStringList(),
         QStringList({QStringLiteral("APP_ENV=host"), QStringLiteral("DB_ROLE=primary"), QStringLiteral("LANG=en_US.UTF-8")}));
     QVERIFY(!importFile(Kind::Hosts, hostUrl, hostReview.value(QStringLiteral("revision")).toString(), {hostName}, false));
@@ -809,6 +860,8 @@ void TabModelTest::workflowImportReview()
     QCOMPARE(host.value(QStringLiteral("connectionPort")).toInt(), 2201);
     QCOMPARE(host.value(QStringLiteral("connectionJumpHost")).toString(), QStringLiteral("bastion.example"));
     QCOMPARE(host.value(QStringLiteral("connectionIdentityFile")).toString(), hostIdentity);
+    QCOMPARE(host.value(QStringLiteral("connectionProxyType")).toString(), QStringLiteral("socks5"));
+    QCOMPARE(host.value(QStringLiteral("connectionProxySource")).toString(), childGroup);
     QCOMPARE(sshGroupSettings(rootGroup).value(QStringLiteral("user")).toString(), QStringLiteral("teamuser"));
     QCOMPARE(sshGroupSettings(childGroup).value(QStringLiteral("port")).toInt(), 2200);
     QVERIFY(remove(Kind::Hosts, hostName));
@@ -6186,6 +6239,48 @@ void TabModelTest::workflowStoreAndDraftPolicy()
     QVERIFY(identityForward.contains(identityPath));
     const auto identityReconnect = WorkflowStore::reconnectingSshCommand(QStringLiteral("db.example"), {}, 0, {}, {}, identityPath);
     QVERIFY(identityReconnect.contains(identityPath));
+    if (!WorkflowStore::sshProxyHelperAvailable()) {
+        QVERIFY(WorkflowStore::sshProfileArguments(QStringLiteral("db.example"), {}, 0, {}, {}, {},
+            QStringLiteral("http"), QStringLiteral("proxy.corp.example"), 8080).isEmpty());
+        QVERIFY(WorkflowStore::reconnectingSshCommand(QStringLiteral("db.example"), {}, 0, {}, {}, {},
+            QStringLiteral("socks5"), QStringLiteral("proxy.corp.example"), 1080).isEmpty());
+    }
+    if (WorkflowStore::sshProxyHelperAvailable()) {
+        const auto httpProxy = WorkflowStore::sshProfileArguments(QStringLiteral("db.example"), {}, 0, {}, {}, {},
+            QStringLiteral("http"), QStringLiteral("proxy.corp.example"), 8080);
+        QCOMPARE(httpProxy.size(), 2);
+        QCOMPARE(httpProxy.first(), QStringLiteral("-o"));
+        QVERIFY(httpProxy.last().startsWith(QStringLiteral("ProxyCommand=")));
+        QVERIFY(httpProxy.last().contains(QStringLiteral("--kwing-internal-ssh-proxy")));
+        QVERIFY(httpProxy.last().contains(QStringLiteral("--type' 'http")));
+        QVERIFY(httpProxy.last().contains(QStringLiteral("--target-host' '%h")));
+        QVERIFY(!httpProxy.contains(QStringLiteral("-J")));
+
+        const auto chainedProxy = WorkflowStore::sshProfileArguments(QStringLiteral("db.example"), {}, 0,
+            QStringLiteral("edge.example,core.example"), {}, {}, QStringLiteral("socks5"),
+            QStringLiteral("proxy.corp.example"), 1080);
+        QCOMPARE(chainedProxy.size(), 2);
+        QVERIFY(!chainedProxy.contains(QStringLiteral("-J")));
+        QVERIFY(chainedProxy.last().contains(QStringLiteral("edge.example")));
+        QVERIFY(chainedProxy.last().contains(QStringLiteral("core.example")));
+        QVERIFY(chainedProxy.last().contains(QStringLiteral("%%%%h")));
+        QVERIFY(chainedProxy.last().contains(QStringLiteral("%%h")));
+        QVERIFY(chainedProxy.last().contains(QStringLiteral("-W")));
+
+        const auto proxySftp = WorkflowStore::remoteCommand(QStringLiteral("sftp"), QStringLiteral("db.example"),
+            0, {}, 0, {}, 0, {}, {}, {}, QStringLiteral("socks5"), QStringLiteral("proxy.corp.example"), 1080);
+        QVERIFY(proxySftp.contains(QStringLiteral("ProxyCommand=")));
+        const auto proxyMosh = WorkflowStore::remoteCommand(QStringLiteral("mosh"), QStringLiteral("db.example"),
+            0, {}, 0, {}, 0, {}, {}, {}, QStringLiteral("http"), QStringLiteral("proxy.corp.example"), 8080);
+        QVERIFY(proxyMosh.at(1).contains(QStringLiteral("--kwing-internal-ssh-proxy")));
+        const auto proxyForward = WorkflowStore::remoteCommand(QStringLiteral("forward"), QStringLiteral("db.example"),
+            8080, QStringLiteral("localhost"), 80, {}, 0, {}, {}, {}, QStringLiteral("http"),
+            QStringLiteral("proxy.corp.example"), 8080);
+        QVERIFY(proxyForward.contains(QStringLiteral("ProxyCommand=")));
+        const auto proxyReconnect = WorkflowStore::reconnectingSshCommand(QStringLiteral("db.example"), {}, 0, {}, {}, {},
+            QStringLiteral("socks5"), QStringLiteral("proxy.corp.example"), 1080);
+        QVERIFY(proxyReconnect.contains(QStringLiteral("ProxyCommand=")));
+    }
     const QStringList sshEnvironment{QStringLiteral("APP_ENV=staging"), QStringLiteral("LABEL=green blue")};
     QVERIFY(WorkflowStore::validSshEnvironmentRules(QStringLiteral("APP_ENV=staging\n-LANG")));
     QVERIFY(!WorkflowStore::validSshEnvironmentRules(QStringLiteral("APP ENV=staging")));
@@ -6578,6 +6673,60 @@ void TabModelTest::liveCredentialVault()
     QVERIFY(account.ok);QCOMPARE(account.secret,synthetic);
     QVERIFY(CredentialVault::operateScoped(Mode::Remove,scope,label,{},2400).ok);
     QVERIFY(!CredentialVault::operateScoped(Mode::Read,scope,label,{},2400).ok);
+}
+
+void TabModelTest::sshProxyHttpHandshake()
+{
+    QTcpServer proxy;
+    QVERIFY(proxy.listen(QHostAddress::LocalHost, 0));
+    QProcess helper;
+    helper.setProcessChannelMode(QProcess::MergedChannels);
+    helper.start(QCoreApplication::applicationFilePath(), {QStringLiteral("--kwing-internal-ssh-proxy"),
+        QStringLiteral("--type"), QStringLiteral("http"), QStringLiteral("--proxy-host"), QStringLiteral("127.0.0.1"),
+        QStringLiteral("--proxy-port"), QString::number(proxy.serverPort()), QStringLiteral("--target-host"),
+        QStringLiteral("target.example"), QStringLiteral("--target-port"), QStringLiteral("22")});
+    QVERIFY(helper.waitForStarted(5000));
+    QTRY_VERIFY_WITH_TIMEOUT(proxy.hasPendingConnections(), 5000);
+    auto *peer = proxy.nextPendingConnection();
+    QVERIFY(peer);
+    QTRY_VERIFY_WITH_TIMEOUT(peer->bytesAvailable() > 0 || peer->waitForReadyRead(100), 5000);
+    const auto request = peer->readAll();
+    QVERIFY(request.startsWith(QByteArrayLiteral("CONNECT target.example:22 HTTP/1.1\r\n")));
+    QVERIFY(request.contains(QByteArrayLiteral("Host: target.example:22\r\n")));
+    peer->write(QByteArrayLiteral("HTTP/1.1 200 Connection Established\r\n\r\n"));
+    QVERIFY(peer->waitForBytesWritten(5000));
+    peer->disconnectFromHost();
+    QVERIFY(helper.waitForFinished(5000));
+    QCOMPARE(helper.exitCode(), 0);
+    peer->deleteLater();
+}
+
+void TabModelTest::sshProxySocksHandshake()
+{
+    QTcpServer proxy;
+    QVERIFY(proxy.listen(QHostAddress::LocalHost, 0));
+    QProcess helper;
+    helper.setProcessChannelMode(QProcess::MergedChannels);
+    helper.start(QCoreApplication::applicationFilePath(), {QStringLiteral("--kwing-internal-ssh-proxy"),
+        QStringLiteral("--type"), QStringLiteral("socks5"), QStringLiteral("--proxy-host"), QStringLiteral("127.0.0.1"),
+        QStringLiteral("--proxy-port"), QString::number(proxy.serverPort()), QStringLiteral("--target-host"),
+        QStringLiteral("db.example"), QStringLiteral("--target-port"), QStringLiteral("2222")});
+    QVERIFY(helper.waitForStarted(5000));
+    QTRY_VERIFY_WITH_TIMEOUT(proxy.hasPendingConnections(), 5000);
+    auto *peer = proxy.nextPendingConnection();
+    QVERIFY(peer);
+    QTRY_VERIFY_WITH_TIMEOUT(peer->bytesAvailable() >= 3 || peer->waitForReadyRead(100), 5000);
+    QCOMPARE(peer->read(3), QByteArray::fromHex("050100"));
+    peer->write(QByteArray::fromHex("0500"));
+    QVERIFY(peer->waitForBytesWritten(5000));
+    QTRY_VERIFY_WITH_TIMEOUT(peer->bytesAvailable() >= 17 || peer->waitForReadyRead(100), 5000);
+    QCOMPARE(peer->read(17), QByteArray::fromHex("050100030a64622e6578616d706c6508ae"));
+    peer->write(QByteArray::fromHex("050000017f0000010000"));
+    QVERIFY(peer->waitForBytesWritten(5000));
+    peer->disconnectFromHost();
+    QVERIFY(helper.waitForFinished(5000));
+    QCOMPARE(helper.exitCode(), 0);
+    peer->deleteLater();
 }
 
 void TabModelTest::sshAgentPolicy()
@@ -7994,6 +8143,10 @@ void TabModelTest::transfersRunningPane()
 
 int main(int argc, char **argv)
 {
+    if (argc > 1 && std::strcmp(argv[1], "--kwing-internal-ssh-proxy") == 0) {
+        QCoreApplication application{argc, argv};
+        return SshProxyHelper::run(application.arguments());
+    }
     const bool crashRecoveryChild = argc >= 4 && QString::fromLocal8Bit(argv[1]) == QLatin1String("--write-crash-workspace");
     QTemporaryDir configuration{QDir{QDir::tempPath()}.canonicalPath() + QStringLiteral("/sessionmodeltest-XXXXXX")};
 

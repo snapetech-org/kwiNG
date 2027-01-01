@@ -184,7 +184,8 @@ Controls.Dialog {
                         const route = dialog.selectedConnection ?? {};
                         if (dialog.manager.startWithReconnect(dialog.type, destination.text.trim(), port.value, target.text.trim(), targetPort.value,
                             reverseConsent.checked, reconnect.checked, route.connectionUser ?? "", route.connectionPort ?? 0,
-                            route.connectionJumpHost ?? "", route.connectionIdentityFile ?? "")) {
+                            route.connectionJumpHost ?? "", route.connectionIdentityFile ?? "", route.connectionProxyType ?? "",
+                            route.connectionProxyHost ?? "", route.connectionProxyPort ?? 0)) {
                             reverseConsent.checked = false;
                         }
                     }

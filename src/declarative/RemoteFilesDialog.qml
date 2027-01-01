@@ -451,7 +451,7 @@ Controls.Dialog {
     contentItem: ColumnLayout {
         Controls.Label {
             Layout.fillWidth: true
-            text: KI18n.i18nc("@info", "The KDE SFTP worker handles authentication and host verification. Enter the actual SSH user and host; OpenSSH aliases, jump hosts and custom config may not resolve the same way. No password is stored by kwiNG.")
+            text: KI18n.i18nc("@info", "The KDE SFTP worker handles authentication and host verification. Enter the actual SSH user and host; OpenSSH aliases, jump hosts, proxy routes and custom config may not resolve the same way. No password is stored by kwiNG.")
             wrapMode: Text.WordWrap
         }
         Kirigami.InlineMessage {
@@ -510,6 +510,12 @@ Controls.Dialog {
             visible: !dialog.connected && !!dialog.selectedConnection?.connectionIdentityFile
             type: Kirigami.MessageType.Warning
             text: KI18n.i18nc("@info", "This saved host prefers identity file %1. The KDE SFTP browser uses libssh and cannot apply the OpenSSH identity-file selection; use the interactive SFTP console to use this key.", dialog.selectedConnection?.connectionIdentityFile ?? "")
+        }
+        Kirigami.InlineMessage {
+            Layout.fillWidth: true
+            visible: !dialog.connected && !!dialog.selectedConnection?.connectionProxyType
+            type: Kirigami.MessageType.Warning
+            text: KI18n.i18nc("@info", "This saved host uses a %1 proxy route. The KDE SFTP browser uses libssh and cannot apply the OpenSSH proxy route; use the interactive SFTP console.", dialog.selectedConnection?.connectionProxyType ?? "")
         }
         RowLayout {
             Layout.fillWidth: true

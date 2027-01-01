@@ -69,6 +69,10 @@ Controls.Dialog {
         const identity = settings?.identityFile ? KI18n.i18nc("@info", "%1 (from %2)", settings.identityFile, settings.identityFileSource)
             : settings?.identityFileSource ? KI18n.i18nc("@info", "OpenSSH defaults (from %1)", settings.identityFileSource)
             : KI18n.i18nc("@info", "OpenSSH config");
+        const proxy = settings?.proxyType ? KI18n.i18nc("@info", "%1 %2:%3 (from %4)", settings.proxyType,
+            settings.proxyHost, settings.proxyPort, settings.proxySource)
+            : settings?.proxySource ? KI18n.i18nc("@info", "Direct connection (from %1)", settings.proxySource)
+            : KI18n.i18nc("@info", "OpenSSH config");
         const environment = (settings?.environment ?? []).map(assignment => {
             const equals = assignment.indexOf("=");
             const name = equals > 0 ? assignment.slice(0, equals) : assignment;
@@ -76,8 +80,8 @@ Controls.Dialog {
             return KI18n.i18nc("@info", "%1 (from %2)", assignment, source);
         });
         const environmentLabel = environment.length > 0 ? environment.join(", ") : KI18n.i18nc("@info", "OpenSSH config");
-        return KI18n.i18nc("@info", "Group: %1\nTags: %2\nResolved user: %3\nResolved SSH port: %4\nResolved jump host: %5\nResolved identity file: %6\nResolved environment: %7",
-            groupLabel, tagLabel, user, port, jump, identity, environmentLabel);
+        return KI18n.i18nc("@info", "Group: %1\nTags: %2\nResolved user: %3\nResolved SSH port: %4\nResolved jump host: %5\nResolved identity file: %6\nResolved proxy: %7\nResolved environment: %8",
+            groupLabel, tagLabel, user, port, jump, identity, proxy, environmentLabel);
     }
     function review(url: url): void {
         resetReview();
@@ -261,7 +265,9 @@ Controls.Dialog {
                                     port: dialog.detail.connectionPort, portSource: dialog.detail.connectionPortSource,
                                     jumpHost: dialog.detail.connectionJumpHost, jumpHostSource: dialog.detail.connectionJumpHostSource,
                                     identityFile: dialog.detail.connectionIdentityFile,
-                                    identityFileSource: dialog.detail.connectionIdentityFileSource})) : ""
+                                    identityFileSource: dialog.detail.connectionIdentityFileSource,
+                                    proxyType: dialog.detail.connectionProxyType, proxyHost: dialog.detail.connectionProxyHost,
+                                    proxyPort: dialog.detail.connectionProxyPort, proxySource: dialog.detail.connectionProxySource})) : ""
                         Accessible.name: KI18n.i18nc("@info:accessibility", "SSH group, tags and resolved connection settings")
                     }
                     Controls.Label {

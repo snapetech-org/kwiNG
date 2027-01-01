@@ -22,7 +22,8 @@ Controls.Dialog {
         const route = selectedConnection ?? {};
         probe.query(destination.text.trim(), processes.checked, route.connectionUser ?? "",
             route.connectionPort ?? 0, route.connectionJumpHost ?? "", route.connectionEnvironment ?? [],
-            route.connectionIdentityFile ?? "");
+            route.connectionIdentityFile ?? "", route.connectionProxyType ?? "", route.connectionProxyHost ?? "",
+            route.connectionProxyPort ?? 0);
     }
     function routeDescription(): string {
         if (!selectedConnection) return "";
@@ -32,6 +33,9 @@ Controls.Dialog {
         if (selectedConnection.connectionJumpHost) parts.push(KI18n.i18nc("@info", "jump chain %1 from %2", selectedConnection.connectionJumpHost, selectedConnection.connectionJumpHostSource));
         if (selectedConnection.connectionIdentityFile) parts.push(KI18n.i18nc("@info", "identity file %1 from %2", selectedConnection.connectionIdentityFile, selectedConnection.connectionIdentityFileSource));
         else if (selectedConnection.connectionIdentityFileSource) parts.push(KI18n.i18nc("@info", "OpenSSH default identity from %1", selectedConnection.connectionIdentityFileSource));
+        if (selectedConnection.connectionProxyType) parts.push(KI18n.i18nc("@info", "%1 proxy %2:%3 from %4",
+            selectedConnection.connectionProxyType, selectedConnection.connectionProxyHost,
+            selectedConnection.connectionProxyPort, selectedConnection.connectionProxySource));
         (selectedConnection.connectionEnvironment ?? []).forEach(assignment => parts.push(KI18n.i18nc("@info", "environment %1", assignment)));
         return parts.join(" · ");
     }

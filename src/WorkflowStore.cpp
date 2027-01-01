@@ -6,6 +6,7 @@
 #include <QDir>
 #include <QDirIterator>
 #include <QCryptographicHash>
+#include <QCoreApplication>
 #include <QLockFile>
 #include <QSet>
 #include <QColor>
@@ -548,6 +549,37 @@ bool validSshUser(const QString &user)
     return pattern.match(user).hasMatch();
 }
 
+bool validSshProxyHost(const QString &host)
+{
+    static const QRegularExpression pattern(QStringLiteral("\\A(?:[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,253}|[a-fA-F0-9:]{2,45})\\z"));
+    return pattern.match(host).hasMatch() && !host.contains(QStringLiteral(":::"));
+}
+
+bool validSshProxyProfile(const QString &type, const QString &host, int port)
+{
+    if (type.isEmpty()) return host.isEmpty() && port == 0;
+    return (type == QLatin1String("http") || type == QLatin1String("socks5"))
+        && validSshProxyHost(host) && port >= 1 && port <= 65535;
+}
+
+bool validStoredSshProxy(const QJsonObject &fields)
+{
+    const auto type = fields.value(QStringLiteral("proxyType"));
+    const auto host = fields.value(QStringLiteral("proxyHost"));
+    const auto port = fields.value(QStringLiteral("proxyPort"));
+    const auto useDefault = fields.value(QStringLiteral("useDefaultProxy"));
+    if ((fields.contains(QStringLiteral("proxyType")) && !type.isString())
+        || (fields.contains(QStringLiteral("proxyHost")) && !host.isString())
+        || (fields.contains(QStringLiteral("proxyPort")) && (!port.isDouble() || port.toInt(-1) < 0 || port.toInt(-1) > 65535
+            || port.toDouble() != port.toInt(-1)))
+        || (fields.contains(QStringLiteral("useDefaultProxy")) && !useDefault.isBool())) return false;
+    const auto proxyType = type.toString();
+    const auto proxyHost = host.toString();
+    const auto proxyPort = port.toInt();
+    return validSshProxyProfile(proxyType, proxyHost, proxyPort)
+        && !(useDefault.toBool() && !proxyType.isEmpty());
+}
+
 bool validIdentityFileReference(const QString &path)
 {
     return path.isEmpty() || (path.size() <= 4096 && path == path.trimmed() && validText(path)
@@ -659,7 +691,7 @@ bool validHostMetadata(const QJsonObject &metadata, const QJsonObject &records)
         const auto tags = fields.value(QStringLiteral("tags")).toArray();
         const auto environment = fields.value(QStringLiteral("environment"));
         const auto unsetEnvironment = fields.value(QStringLiteral("unsetEnvironment"));
-        if (fields.size() < 2 || fields.size() > 9 || !fields.value(QStringLiteral("groupPath")).isString()
+        if (fields.size() < 2 || fields.size() > 13 || !fields.value(QStringLiteral("groupPath")).isString()
             || !fields.value(QStringLiteral("tags")).isArray()
             || !validHostGroupPath(fields.value(QStringLiteral("groupPath")).toString()) || tags.size() > 12) return false;
         if ((fields.contains(QStringLiteral("user"))
@@ -678,12 +710,15 @@ bool validHostMetadata(const QJsonObject &metadata, const QJsonObject &records)
             || (fields.contains(QStringLiteral("useDefaultIdentity")) && !fields.value(QStringLiteral("useDefaultIdentity")).isBool())
             || (!fields.value(QStringLiteral("identityFile")).toString().isEmpty()
                 && fields.value(QStringLiteral("useDefaultIdentity")).toBool())
+            || !validStoredSshProxy(fields)
             || !validStoredSshEnvironment(environment.toObject(), unsetEnvironment.toArray())) return false;
         if (std::ranges::any_of(fields.keys(), [](const QString &key) {
                 return key != QLatin1String("groupPath") && key != QLatin1String("tags") && key != QLatin1String("user")
                     && key != QLatin1String("port") && key != QLatin1String("jumpHost")
                     && key != QLatin1String("environment") && key != QLatin1String("unsetEnvironment")
-                    && key != QLatin1String("identityFile") && key != QLatin1String("useDefaultIdentity");
+                    && key != QLatin1String("identityFile") && key != QLatin1String("useDefaultIdentity")
+                    && key != QLatin1String("proxyType") && key != QLatin1String("proxyHost")
+                    && key != QLatin1String("proxyPort") && key != QLatin1String("useDefaultProxy");
             })) return false;
         QSet<QString> seen;
         for (const auto &tag : tags) {
@@ -705,7 +740,7 @@ bool validHostGroupSettings(const QJsonObject &settings)
         const auto port = fields.value(QStringLiteral("port"));
         const auto environment = fields.value(QStringLiteral("environment"));
         const auto unsetEnvironment = fields.value(QStringLiteral("unsetEnvironment"));
-        if (fields.size() < 3 || fields.size() > 7 || !fields.value(QStringLiteral("user")).isString()
+        if (fields.size() < 3 || fields.size() > 11 || !fields.value(QStringLiteral("user")).isString()
             || !validSshUser(fields.value(QStringLiteral("user")).toString()) || !port.isDouble()
             || port.toInt(-1) < 0 || port.toInt(-1) > 65535 || port.toDouble() != port.toInt(-1)
             || !fields.value(QStringLiteral("jumpHost")).isString()
@@ -718,11 +753,14 @@ bool validHostGroupSettings(const QJsonObject &settings)
             || (fields.contains(QStringLiteral("useDefaultIdentity")) && !fields.value(QStringLiteral("useDefaultIdentity")).isBool())
             || (!fields.value(QStringLiteral("identityFile")).toString().isEmpty()
                 && fields.value(QStringLiteral("useDefaultIdentity")).toBool())
+            || !validStoredSshProxy(fields)
             || !validStoredSshEnvironment(environment.toObject(), unsetEnvironment.toArray())) return false;
         if (std::ranges::any_of(fields.keys(), [](const QString &key) {
                 return key != QLatin1String("user") && key != QLatin1String("port") && key != QLatin1String("jumpHost")
                     && key != QLatin1String("environment") && key != QLatin1String("unsetEnvironment")
-                    && key != QLatin1String("identityFile") && key != QLatin1String("useDefaultIdentity");
+                    && key != QLatin1String("identityFile") && key != QLatin1String("useDefaultIdentity")
+                    && key != QLatin1String("proxyType") && key != QLatin1String("proxyHost")
+                    && key != QLatin1String("proxyPort") && key != QLatin1String("useDefaultProxy");
             })) return false;
     }
     return true;
@@ -747,7 +785,11 @@ QJsonObject hostMetadataValue(const QJsonObject &metadata, const QString &name)
         {QStringLiteral("environment"), fields.value(QStringLiteral("environment")).toObject()},
         {QStringLiteral("unsetEnvironment"), fields.value(QStringLiteral("unsetEnvironment")).toArray()},
         {QStringLiteral("identityFile"), fields.value(QStringLiteral("identityFile")).toString()},
-        {QStringLiteral("useDefaultIdentity"), fields.value(QStringLiteral("useDefaultIdentity")).toBool()}};
+        {QStringLiteral("useDefaultIdentity"), fields.value(QStringLiteral("useDefaultIdentity")).toBool()},
+        {QStringLiteral("proxyType"), fields.value(QStringLiteral("proxyType")).toString()},
+        {QStringLiteral("proxyHost"), fields.value(QStringLiteral("proxyHost")).toString()},
+        {QStringLiteral("proxyPort"), fields.value(QStringLiteral("proxyPort")).toInt()},
+        {QStringLiteral("useDefaultProxy"), fields.value(QStringLiteral("useDefaultProxy")).toBool()}};
 }
 
 QStringList hostGroupAncestors(const QString &path)
@@ -773,7 +815,11 @@ QJsonObject groupSettingsForPath(const QJsonObject &settings, const QString &gro
                 {QStringLiteral("environment"), fields.value(QStringLiteral("environment")).toObject()},
                 {QStringLiteral("unsetEnvironment"), fields.value(QStringLiteral("unsetEnvironment")).toArray()},
                 {QStringLiteral("identityFile"), fields.value(QStringLiteral("identityFile")).toString()},
-                {QStringLiteral("useDefaultIdentity"), fields.value(QStringLiteral("useDefaultIdentity")).toBool()}});
+                {QStringLiteral("useDefaultIdentity"), fields.value(QStringLiteral("useDefaultIdentity")).toBool()},
+                {QStringLiteral("proxyType"), fields.value(QStringLiteral("proxyType")).toString()},
+                {QStringLiteral("proxyHost"), fields.value(QStringLiteral("proxyHost")).toString()},
+                {QStringLiteral("proxyPort"), fields.value(QStringLiteral("proxyPort")).toInt()},
+                {QStringLiteral("useDefaultProxy"), fields.value(QStringLiteral("useDefaultProxy")).toBool()}});
         }
     }
     return result;
@@ -790,12 +836,16 @@ void mergeGroupSettingsForPath(QJsonObject &local, const QJsonObject &incoming, 
 QVariantMap resolvedSshSettings(const QString &groupPath, const QJsonObject &groupSettings,
                                 const QString &userOverride, int portOverride, const QString &jumpHostOverride,
                                 const QString &destination, const QString &environmentOverride = {},
-                                const QString &identityFileOverride = {}, bool useDefaultIdentity = false)
+                                const QString &identityFileOverride = {}, bool useDefaultIdentity = false,
+                                const QString &proxyTypeOverride = {}, const QString &proxyHostOverride = {},
+                                int proxyPortOverride = 0, bool useDefaultProxy = false)
 {
     QVariantMap result{{QStringLiteral("user"), QString{}}, {QStringLiteral("userSource"), QString{}},
         {QStringLiteral("port"), 0}, {QStringLiteral("portSource"), QString{}},
         {QStringLiteral("jumpHost"), QString{}}, {QStringLiteral("jumpHostSource"), QString{}},
-        {QStringLiteral("identityFile"), QString{}}, {QStringLiteral("identityFileSource"), QString{}}};
+        {QStringLiteral("identityFile"), QString{}}, {QStringLiteral("identityFileSource"), QString{}},
+        {QStringLiteral("proxyType"), QString{}}, {QStringLiteral("proxyHost"), QString{}},
+        {QStringLiteral("proxyPort"), 0}, {QStringLiteral("proxySource"), QString{}}};
     QJsonObject effectiveEnvironment;
     QVariantMap environmentSources;
     for (const auto &ancestor : hostGroupAncestors(groupPath)) {
@@ -804,6 +854,7 @@ QVariantMap resolvedSshSettings(const QString &groupPath, const QJsonObject &gro
         const int port = fields.value(QStringLiteral("port")).toInt();
         const auto jump = fields.value(QStringLiteral("jumpHost")).toString();
         const auto identityFile = fields.value(QStringLiteral("identityFile")).toString();
+        const auto proxyType = fields.value(QStringLiteral("proxyType")).toString();
         if (!user.isEmpty()) {
             result.insert(QStringLiteral("user"), user);
             result.insert(QStringLiteral("userSource"), ancestor);
@@ -822,6 +873,17 @@ QVariantMap resolvedSshSettings(const QString &groupPath, const QJsonObject &gro
         } else if (!identityFile.isEmpty()) {
             result.insert(QStringLiteral("identityFile"), identityFile);
             result.insert(QStringLiteral("identityFileSource"), ancestor);
+        }
+        if (fields.value(QStringLiteral("useDefaultProxy")).toBool()) {
+            result.insert(QStringLiteral("proxyType"), QString{});
+            result.insert(QStringLiteral("proxyHost"), QString{});
+            result.insert(QStringLiteral("proxyPort"), 0);
+            result.insert(QStringLiteral("proxySource"), ancestor);
+        } else if (!proxyType.isEmpty()) {
+            result.insert(QStringLiteral("proxyType"), proxyType);
+            result.insert(QStringLiteral("proxyHost"), fields.value(QStringLiteral("proxyHost")).toString());
+            result.insert(QStringLiteral("proxyPort"), fields.value(QStringLiteral("proxyPort")).toInt());
+            result.insert(QStringLiteral("proxySource"), ancestor);
         }
         for (const auto &nameValue : fields.value(QStringLiteral("unsetEnvironment")).toArray()) {
             const auto name = nameValue.toString();
@@ -852,6 +914,17 @@ QVariantMap resolvedSshSettings(const QString &groupPath, const QJsonObject &gro
     } else if (!identityFileOverride.isEmpty()) {
         result.insert(QStringLiteral("identityFile"), identityFileOverride);
         result.insert(QStringLiteral("identityFileSource"), QStringLiteral("host override"));
+    }
+    if (useDefaultProxy) {
+        result.insert(QStringLiteral("proxyType"), QString{});
+        result.insert(QStringLiteral("proxyHost"), QString{});
+        result.insert(QStringLiteral("proxyPort"), 0);
+        result.insert(QStringLiteral("proxySource"), QStringLiteral("host override"));
+    } else if (!proxyTypeOverride.isEmpty()) {
+        result.insert(QStringLiteral("proxyType"), proxyTypeOverride);
+        result.insert(QStringLiteral("proxyHost"), proxyHostOverride);
+        result.insert(QStringLiteral("proxyPort"), proxyPortOverride);
+        result.insert(QStringLiteral("proxySource"), QStringLiteral("host override"));
     }
     const auto hostRules = parseSshEnvironmentRules(environmentOverride);
     if (hostRules) {
@@ -1312,6 +1385,20 @@ QString canonicalSshIdentityFilePath(const QString &path)
     return canonicalSshIdentityFile(path);
 }
 
+QString canonicalSshProxyHost(const QString &host)
+{
+    return validSshProxyHost(host) ? host : QString{};
+}
+
+bool sshProxyHelperAvailable()
+{
+#ifdef Q_OS_UNIX
+    return !QCoreApplication::applicationFilePath().isEmpty();
+#else
+    return false;
+#endif
+}
+
 QVariantList entries(Kind kind)
 {
     const auto records = load(kind);
@@ -1337,13 +1424,19 @@ QVariantList entries(Kind kind)
             entry.insert(QStringLiteral("jumpHostOverride"), fields.value(QStringLiteral("jumpHost")).toString());
             entry.insert(QStringLiteral("identityFileOverride"), fields.value(QStringLiteral("identityFile")).toString());
             entry.insert(QStringLiteral("useDefaultIdentity"), fields.value(QStringLiteral("useDefaultIdentity")).toBool());
+            entry.insert(QStringLiteral("proxyTypeOverride"), fields.value(QStringLiteral("proxyType")).toString());
+            entry.insert(QStringLiteral("proxyHostOverride"), fields.value(QStringLiteral("proxyHost")).toString());
+            entry.insert(QStringLiteral("proxyPortOverride"), fields.value(QStringLiteral("proxyPort")).toInt());
+            entry.insert(QStringLiteral("useDefaultProxy"), fields.value(QStringLiteral("useDefaultProxy")).toBool());
             const auto environmentRules = environmentRulesText(fields.value(QStringLiteral("environment")).toObject(),
                 fields.value(QStringLiteral("unsetEnvironment")).toArray());
             entry.insert(QStringLiteral("environmentOverride"), environmentRules);
             const auto effective = resolvedSshSettings(fields.value(QStringLiteral("groupPath")).toString(), groupSettings,
                 fields.value(QStringLiteral("user")).toString(), fields.value(QStringLiteral("port")).toInt(),
                 fields.value(QStringLiteral("jumpHost")).toString(), it.value().toString(), environmentRules,
-                fields.value(QStringLiteral("identityFile")).toString(), fields.value(QStringLiteral("useDefaultIdentity")).toBool());
+                fields.value(QStringLiteral("identityFile")).toString(), fields.value(QStringLiteral("useDefaultIdentity")).toBool(),
+                fields.value(QStringLiteral("proxyType")).toString(), fields.value(QStringLiteral("proxyHost")).toString(),
+                fields.value(QStringLiteral("proxyPort")).toInt(), fields.value(QStringLiteral("useDefaultProxy")).toBool());
             entry.insert(QStringLiteral("connectionUser"), effective.value(QStringLiteral("user")));
             entry.insert(QStringLiteral("connectionUserSource"), effective.value(QStringLiteral("userSource")));
             entry.insert(QStringLiteral("connectionPort"), effective.value(QStringLiteral("port")));
@@ -1352,6 +1445,10 @@ QVariantList entries(Kind kind)
             entry.insert(QStringLiteral("connectionJumpHostSource"), effective.value(QStringLiteral("jumpHostSource")));
             entry.insert(QStringLiteral("connectionIdentityFile"), effective.value(QStringLiteral("identityFile")));
             entry.insert(QStringLiteral("connectionIdentityFileSource"), effective.value(QStringLiteral("identityFileSource")));
+            entry.insert(QStringLiteral("connectionProxyType"), effective.value(QStringLiteral("proxyType")));
+            entry.insert(QStringLiteral("connectionProxyHost"), effective.value(QStringLiteral("proxyHost")));
+            entry.insert(QStringLiteral("connectionProxyPort"), effective.value(QStringLiteral("proxyPort")));
+            entry.insert(QStringLiteral("connectionProxySource"), effective.value(QStringLiteral("proxySource")));
             entry.insert(QStringLiteral("connectionEnvironment"), effective.value(QStringLiteral("environment")));
             entry.insert(QStringLiteral("connectionEnvironmentSources"), effective.value(QStringLiteral("environmentSources")));
         }
@@ -1407,19 +1504,25 @@ QVariantMap sshGroupSettings(const QString &groupPath)
         {QStringLiteral("jumpHost"), fields.value(QStringLiteral("jumpHost")).toString()},
         {QStringLiteral("identityFile"), fields.value(QStringLiteral("identityFile")).toString()},
         {QStringLiteral("useDefaultIdentity"), fields.value(QStringLiteral("useDefaultIdentity")).toBool()},
+        {QStringLiteral("proxyType"), fields.value(QStringLiteral("proxyType")).toString()},
+        {QStringLiteral("proxyHost"), fields.value(QStringLiteral("proxyHost")).toString()},
+        {QStringLiteral("proxyPort"), fields.value(QStringLiteral("proxyPort")).toInt()},
+        {QStringLiteral("useDefaultProxy"), fields.value(QStringLiteral("useDefaultProxy")).toBool()},
         {QStringLiteral("environmentRules"), environmentRulesText(fields.value(QStringLiteral("environment")).toObject(),
             fields.value(QStringLiteral("unsetEnvironment")).toArray())}};
 }
 
 QVariantMap resolveSshSettings(const QString &groupPath, const QString &userOverride, int portOverride,
                                const QString &jumpHostOverride, const QString &destination, const QString &environmentRules,
-                               const QString &identityFileOverride, bool useDefaultIdentity)
+                               const QString &identityFileOverride, bool useDefaultIdentity,
+                               const QString &proxyType, const QString &proxyHost, int proxyPort, bool useDefaultProxy)
 {
     if (!validHostGroupPath(groupPath) || !validSshUser(userOverride) || portOverride < 0 || portOverride > 65535
         || !validJumpHost(jumpHostOverride) || !validDestination(destination) || !parseSshEnvironmentRules(environmentRules)
-        || !validIdentityFileReference(identityFileOverride) || (!identityFileOverride.isEmpty() && useDefaultIdentity)) return {};
+        || !validIdentityFileReference(identityFileOverride) || (!identityFileOverride.isEmpty() && useDefaultIdentity)
+        || !validSshProxyProfile(proxyType, proxyHost, proxyPort) || (useDefaultProxy && !proxyType.isEmpty())) return {};
     return resolvedSshSettings(groupPath, readHostGroupSettings(), userOverride, portOverride, jumpHostOverride, destination,
-        environmentRules, identityFileOverride, useDefaultIdentity);
+        environmentRules, identityFileOverride, useDefaultIdentity, proxyType, proxyHost, proxyPort, useDefaultProxy);
 }
 
 bool save(Kind kind, const QString &name, const QString &value)
@@ -1460,11 +1563,13 @@ bool saveSnippet(const QString &name, const QString &text, const QString &group,
 
 bool saveSshHost(const QString &name, const QString &destination, const QString &groupPath, const QStringList &tags,
                  const QString &userOverride, int portOverride, const QString &jumpHostOverride, const QString &environmentRules,
-                 const QString &identityFileOverride, bool useDefaultIdentity)
+                 const QString &identityFileOverride, bool useDefaultIdentity, const QString &proxyType,
+                 const QString &proxyHost, int proxyPort, bool useDefaultProxy)
 {
     if (!validName(name) || !validValue(Kind::Hosts, destination) || !validHostGroupPath(groupPath) || tags.size() > 12
         || !validSshUser(userOverride) || portOverride < 0 || portOverride > 65535 || !validJumpHost(jumpHostOverride)
-        || (!identityFileOverride.isEmpty() && useDefaultIdentity)) return false;
+        || (!identityFileOverride.isEmpty() && useDefaultIdentity) || !validSshProxyProfile(proxyType, proxyHost, proxyPort)
+        || (useDefaultProxy && !proxyType.isEmpty())) return false;
     const auto canonicalIdentity = canonicalSshIdentityFile(identityFileOverride);
     if (!identityFileOverride.isEmpty() && canonicalIdentity.isEmpty()) return false;
     const auto parsedEnvironment = parseSshEnvironmentRules(environmentRules);
@@ -1486,19 +1591,24 @@ bool saveSshHost(const QString &name, const QString &destination, const QString 
     auto metadata = readHostMetadata();
     if (groupPath.isEmpty() && tags.isEmpty() && userOverride.isEmpty() && portOverride == 0 && jumpHostOverride.isEmpty()
         && canonicalIdentity.isEmpty() && !useDefaultIdentity
+        && proxyType.isEmpty() && !useDefaultProxy
         && parsedEnvironment->assignments.isEmpty() && parsedEnvironment->removals.isEmpty()) metadata.remove(name);
     else metadata.insert(name, QJsonObject{{QStringLiteral("groupPath"), groupPath}, {QStringLiteral("tags"), tagArray},
         {QStringLiteral("user"), userOverride}, {QStringLiteral("port"), portOverride}, {QStringLiteral("jumpHost"), jumpHostOverride},
         {QStringLiteral("environment"), parsedEnvironment->assignments}, {QStringLiteral("unsetEnvironment"), parsedEnvironment->removals},
-        {QStringLiteral("identityFile"), canonicalIdentity}, {QStringLiteral("useDefaultIdentity"), useDefaultIdentity}});
+        {QStringLiteral("identityFile"), canonicalIdentity}, {QStringLiteral("useDefaultIdentity"), useDefaultIdentity},
+        {QStringLiteral("proxyType"), proxyType}, {QStringLiteral("proxyHost"), proxyHost},
+        {QStringLiteral("proxyPort"), proxyPort}, {QStringLiteral("useDefaultProxy"), useDefaultProxy}});
     return write(Kind::Hosts, *records, metadata);
 }
 
 bool saveSshGroupSettings(const QString &groupPath, const QString &user, int port, const QString &jumpHost,
-                          const QString &environmentRules, const QString &identityFile, bool useDefaultIdentity)
+                          const QString &environmentRules, const QString &identityFile, bool useDefaultIdentity,
+                          const QString &proxyType, const QString &proxyHost, int proxyPort, bool useDefaultProxy)
 {
     if (!validHostGroupPath(groupPath) || groupPath.isEmpty() || !validSshUser(user)
-        || port < 0 || port > 65535 || !validJumpHost(jumpHost) || (!identityFile.isEmpty() && useDefaultIdentity)) return false;
+        || port < 0 || port > 65535 || !validJumpHost(jumpHost) || (!identityFile.isEmpty() && useDefaultIdentity)
+        || !validSshProxyProfile(proxyType, proxyHost, proxyPort) || (useDefaultProxy && !proxyType.isEmpty())) return false;
     const auto canonicalIdentity = canonicalSshIdentityFile(identityFile);
     if (!identityFile.isEmpty() && canonicalIdentity.isEmpty()) return false;
     const auto parsedEnvironment = parseSshEnvironmentRules(environmentRules);
@@ -1509,12 +1619,15 @@ bool saveSshGroupSettings(const QString &groupPath, const QString &user, int por
     if (!records) return false;
     auto settings = readHostGroupSettings();
     if (user.isEmpty() && port == 0 && jumpHost.isEmpty() && canonicalIdentity.isEmpty() && !useDefaultIdentity
+        && proxyType.isEmpty() && !useDefaultProxy
         && parsedEnvironment->assignments.isEmpty()
         && parsedEnvironment->removals.isEmpty()) settings.remove(groupPath);
     else settings.insert(groupPath, QJsonObject{{QStringLiteral("user"), user}, {QStringLiteral("port"), port},
         {QStringLiteral("jumpHost"), jumpHost}, {QStringLiteral("environment"), parsedEnvironment->assignments},
         {QStringLiteral("unsetEnvironment"), parsedEnvironment->removals}, {QStringLiteral("identityFile"), canonicalIdentity},
-        {QStringLiteral("useDefaultIdentity"), useDefaultIdentity}});
+        {QStringLiteral("useDefaultIdentity"), useDefaultIdentity}, {QStringLiteral("proxyType"), proxyType},
+        {QStringLiteral("proxyHost"), proxyHost}, {QStringLiteral("proxyPort"), proxyPort},
+        {QStringLiteral("useDefaultProxy"), useDefaultProxy}});
     return write(Kind::Hosts, *records, readHostMetadata(), settings);
 }
 
@@ -1652,14 +1765,22 @@ QVariantMap reviewImportBytes(Kind kind,const QByteArray &bytes)
                 environmentRulesText(incomingHostMetadata.value(QStringLiteral("environment")).toObject(),
                     incomingHostMetadata.value(QStringLiteral("unsetEnvironment")).toArray()),
                 incomingHostMetadata.value(QStringLiteral("identityFile")).toString(),
-                incomingHostMetadata.value(QStringLiteral("useDefaultIdentity")).toBool());
+                incomingHostMetadata.value(QStringLiteral("useDefaultIdentity")).toBool(),
+                incomingHostMetadata.value(QStringLiteral("proxyType")).toString(),
+                incomingHostMetadata.value(QStringLiteral("proxyHost")).toString(),
+                incomingHostMetadata.value(QStringLiteral("proxyPort")).toInt(),
+                incomingHostMetadata.value(QStringLiteral("useDefaultProxy")).toBool());
             const auto existingSettings = resolvedSshSettings(localGroupPath, localGroupSettings,
                 existingMetadata.value(QStringLiteral("user")).toString(), existingMetadata.value(QStringLiteral("port")).toInt(),
                 existingMetadata.value(QStringLiteral("jumpHost")).toString(), local->value(it.key()).toString(),
                 environmentRulesText(existingMetadata.value(QStringLiteral("environment")).toObject(),
                     existingMetadata.value(QStringLiteral("unsetEnvironment")).toArray()),
                 existingMetadata.value(QStringLiteral("identityFile")).toString(),
-                existingMetadata.value(QStringLiteral("useDefaultIdentity")).toBool());
+                existingMetadata.value(QStringLiteral("useDefaultIdentity")).toBool(),
+                existingMetadata.value(QStringLiteral("proxyType")).toString(),
+                existingMetadata.value(QStringLiteral("proxyHost")).toString(),
+                existingMetadata.value(QStringLiteral("proxyPort")).toInt(),
+                existingMetadata.value(QStringLiteral("useDefaultProxy")).toBool());
             entry.insert(QStringLiteral("incomingConnectionSettings"), incomingSettings);
             entry.insert(QStringLiteral("existingConnectionSettings"), existingSettings);
             entry.insert(QStringLiteral("incomingGroupSettings"), incomingGroupSettings.toVariantMap());
@@ -1779,19 +1900,70 @@ QString shellQuote(const QString &value)
     quoted.replace(QLatin1Char('\''), QStringLiteral("'\\''"));
     return QLatin1Char('\'') + quoted + QLatin1Char('\'');
 }
+
+QString escapedSshToken(const QString &token, int depth)
+{
+    QString result;
+    result.reserve((1 << depth) + token.size());
+    result.append(QString(1 << depth, QLatin1Char('%')));
+    result.append(token);
+    return result;
+}
+
+QString directProxyCommand(const QString &type, const QString &host, int port, int tokenDepth)
+{
+    const auto application = QCoreApplication::applicationFilePath();
+    if (application.isEmpty()) return {};
+    const auto targetHost = escapedSshToken(QStringLiteral("h"), tokenDepth);
+    const auto targetPort = escapedSshToken(QStringLiteral("p"), tokenDepth);
+    const QStringList args{application, QStringLiteral("--kwing-internal-ssh-proxy"), QStringLiteral("--type"), type,
+        QStringLiteral("--proxy-host"), host, QStringLiteral("--proxy-port"), QString::number(port),
+        QStringLiteral("--target-host"), targetHost, QStringLiteral("--target-port"), targetPort};
+    QStringList quoted;
+    quoted.reserve(args.size());
+    for (const auto &arg : args) quoted.append(shellQuote(arg));
+    return quoted.join(QLatin1Char(' '));
+}
+
+QString sshProxyCommand(const QString &type, const QString &host, int port, const QString &jumpHost)
+{
+    if (type.isEmpty()) return {};
+    if (!validSshProxyProfile(type, host, port) || !sshProxyHelperAvailable()) return {};
+    const auto hops = jumpHost.split(QLatin1Char(','), Qt::SkipEmptyParts);
+    if (hops.size() > 8) return {};
+    QString command = directProxyCommand(type, host, port, hops.size());
+    if (command.isEmpty()) return {};
+    for (qsizetype i = 0; i < hops.size(); ++i) {
+        const int depth = int(hops.size() - i - 1);
+        const QString forwardedDestination = escapedSshToken(QStringLiteral("h"), depth)
+            + QLatin1Char(':') + escapedSshToken(QStringLiteral("p"), depth);
+        const QStringList args{QStringLiteral("ssh"), QStringLiteral("-o"), QStringLiteral("ProxyCommand=") + command,
+            QStringLiteral("-W"), forwardedDestination, hops.at(i)};
+        QStringList quoted;
+        quoted.reserve(args.size());
+        for (const auto &arg : args) quoted.append(shellQuote(arg));
+        command = quoted.join(QLatin1Char(' '));
+    }
+    return command;
+}
 }
 
 QStringList sshProfileArguments(const QString &destination, const QString &user, int port, const QString &jumpHost,
-                                const QStringList &environment, const QString &identityFile)
+                                const QStringList &environment, const QString &identityFile, const QString &proxyType,
+                                const QString &proxyHost, int proxyPort)
 {
     const auto canonicalIdentity = canonicalSshIdentityFile(identityFile);
     if (!validSshProfile(destination, user, port, jumpHost) || !validSshEnvironment(environment)
-        || (!identityFile.isEmpty() && canonicalIdentity.isEmpty())) return {};
+        || (!identityFile.isEmpty() && canonicalIdentity.isEmpty()) || !validSshProxyProfile(proxyType, proxyHost, proxyPort)) return {};
     QStringList arguments;
     // An explicit user in the destination wins over inherited profile defaults.
     if (!user.isEmpty() && !destination.contains(QLatin1Char('@'))) arguments.append({QStringLiteral("-l"), user});
     if (port > 0) arguments.append({QStringLiteral("-p"), QString::number(port)});
-    if (!jumpHost.isEmpty()) arguments.append({QStringLiteral("-J"), jumpHost});
+    if (!proxyType.isEmpty()) {
+        const auto proxy = sshProxyCommand(proxyType, proxyHost, proxyPort, jumpHost);
+        if (proxy.isEmpty()) return {};
+        arguments.append({QStringLiteral("-o"), QStringLiteral("ProxyCommand=") + proxy});
+    } else if (!jumpHost.isEmpty()) arguments.append({QStringLiteral("-J"), jumpHost});
     if (!canonicalIdentity.isEmpty()) arguments.append({QStringLiteral("-i"), identityFileOption(canonicalIdentity),
         QStringLiteral("-o"), QStringLiteral("IdentitiesOnly=yes")});
     if (!environment.isEmpty()) arguments.append({QStringLiteral("-o"), setEnvironmentOption(environment)});
@@ -1799,10 +1971,12 @@ QStringList sshProfileArguments(const QString &destination, const QString &user,
 }
 
 QStringList reconnectingSshCommand(const QString &destination, const QString &user, int port, const QString &jumpHost,
-                                   const QStringList &environment, const QString &identityFile)
+                                   const QStringList &environment, const QString &identityFile, const QString &proxyType,
+                                   const QString &proxyHost, int proxyPort)
 {
     if (!validSshProfile(destination, user, port, jumpHost) || !validSshEnvironment(environment)
-        || (!identityFile.isEmpty() && canonicalSshIdentityFile(identityFile).isEmpty())) return {};
+        || (!identityFile.isEmpty() && canonicalSshIdentityFile(identityFile).isEmpty())
+        || !validSshProxyProfile(proxyType, proxyHost, proxyPort)) return {};
     // A fresh interactive shell only. Never replay remote commands, inherited
     // forwarding, authentication prompts, agent forwarding or local shell hooks.
     QStringList command{QStringLiteral("ssh"),QStringLiteral("-tt"),
@@ -1818,7 +1992,10 @@ QStringList reconnectingSshCommand(const QString &destination, const QString &us
         QStringLiteral("-o"),QStringLiteral("ServerAliveInterval=15"),
         QStringLiteral("-o"),QStringLiteral("ServerAliveCountMax=3"),
         QStringLiteral("-o"),QStringLiteral("ConnectTimeout=15")};
-    command.append(sshProfileArguments(destination, user, port, jumpHost, environment, identityFile));
+    const auto profileArguments = sshProfileArguments(destination, user, port, jumpHost, environment, identityFile,
+        proxyType, proxyHost, proxyPort);
+    if (!proxyType.isEmpty() && profileArguments.isEmpty()) return {};
+    command.append(profileArguments);
     command.append(destination);
     return command;
 }
@@ -1966,11 +2143,13 @@ QStringList containerProjectCommand(const QString &runtime,const QString &contex
 }
 QStringList remoteCommand(const QString &mode, const QString &destination, int localPort, const QString &targetHost,
                           int targetPort, const QString &user, int sshPort, const QString &jumpHost,
-                          const QStringList &environment, const QString &identityFile)
+                          const QStringList &environment, const QString &identityFile, const QString &proxyType,
+                          const QString &proxyHost, int proxyPort)
 {
     const auto program = remoteProgram(mode);
     const auto canonicalIdentity = canonicalSshIdentityFile(identityFile);
-    if (program.isEmpty() || !validSshProfile(destination, user, sshPort, jumpHost) || !validSshEnvironment(environment)) {
+    if (program.isEmpty() || !validSshProfile(destination, user, sshPort, jumpHost) || !validSshEnvironment(environment)
+        || !validSshProxyProfile(proxyType, proxyHost, proxyPort)) {
         return {};
     }
     if (!identityFile.isEmpty() && canonicalIdentity.isEmpty()) return {};
@@ -1993,33 +2172,34 @@ QStringList remoteCommand(const QString &mode, const QString &destination, int l
         }
     }
     if (mode == QLatin1String("mosh")) {
-        // Mosh shell-tokenizes --ssh. When SetEnv values are present, quote each
-        // generated SSH argument so their spaces and shell metacharacters stay data.
         QStringList sshCommand{QStringLiteral("ssh")};
-        if (!user.isEmpty() && !destination.contains(QLatin1Char('@'))) sshCommand.append({QStringLiteral("-l"), user});
-        if (sshPort > 0) sshCommand.append({QStringLiteral("-p"), QString::number(sshPort)});
-        if (!jumpHost.isEmpty()) sshCommand.append({QStringLiteral("-J"), jumpHost});
-        if (!canonicalIdentity.isEmpty()) sshCommand.append({QStringLiteral("-i"), identityFileOption(canonicalIdentity),
-            QStringLiteral("-o"), QStringLiteral("IdentitiesOnly=yes")});
-        if (!environment.isEmpty()) sshCommand.append({QStringLiteral("-o"), setEnvironmentOption(environment)});
+        const auto profileArguments = sshProfileArguments(destination, user, sshPort, jumpHost, environment,
+            canonicalIdentity, proxyType, proxyHost, proxyPort);
+        if (!proxyType.isEmpty() && profileArguments.isEmpty()) return {};
+        sshCommand.append(profileArguments);
         if (sshCommand.size() > 1) {
             QStringList rendered;
-            if (environment.isEmpty() && canonicalIdentity.isEmpty()) rendered = sshCommand;
-            else for (const auto &argument : sshCommand) rendered.append(shellQuote(argument));
+            for (const auto &argument : sshCommand) rendered.append(shellQuote(argument));
             command.append(QStringLiteral("--ssh=") + rendered.join(QLatin1Char(' ')));
         }
     } else if (mode == QLatin1String("sftp")) {
         if (!user.isEmpty() && !destination.contains(QLatin1Char('@'))) command.append({QStringLiteral("-o"), QStringLiteral("User=") + user});
         if (sshPort > 0) command.append({QStringLiteral("-P"), QString::number(sshPort)});
-        if (!jumpHost.isEmpty()) command.append({QStringLiteral("-o"), QStringLiteral("ProxyJump=") + jumpHost});
+        if (!proxyType.isEmpty()) {
+            const auto proxy = sshProxyCommand(proxyType, proxyHost, proxyPort, jumpHost);
+            if (proxy.isEmpty()) return {};
+            command.append({QStringLiteral("-o"), QStringLiteral("ProxyCommand=") + proxy});
+        } else if (!jumpHost.isEmpty()) command.append({QStringLiteral("-o"), QStringLiteral("ProxyJump=") + jumpHost});
         if (!canonicalIdentity.isEmpty()) command.append({QStringLiteral("-i"), identityFileOption(canonicalIdentity),
             QStringLiteral("-o"), QStringLiteral("IdentitiesOnly=yes")});
         if (!environment.isEmpty()) command.append({QStringLiteral("-o"), setEnvironmentOption(environment)});
     } else {
         // Saved profile values are explicit OpenSSH runtime options. Remaining
         // settings and host identity verification stay with the installed client.
-        command.append(sshProfileArguments(destination, user, sshPort, jumpHost,
-            mode == QLatin1String("ssh") ? environment : QStringList{}, canonicalIdentity));
+        const auto profileArguments = sshProfileArguments(destination, user, sshPort, jumpHost,
+            mode == QLatin1String("ssh") ? environment : QStringList{}, canonicalIdentity, proxyType, proxyHost, proxyPort);
+        if (!proxyType.isEmpty() && profileArguments.isEmpty()) return {};
+        command.append(profileArguments);
     }
     // sftp requires brackets around an IPv6 literal because a colon denotes
     // its remote path separator. The user and host are still one operand.

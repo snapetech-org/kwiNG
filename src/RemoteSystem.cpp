@@ -104,14 +104,16 @@ RemoteSystem::~RemoteSystem()
 }
 bool RemoteSystem::available() const { return !QStandardPaths::findExecutable(QStringLiteral("ssh")).isEmpty(); }
 bool RemoteSystem::query(const QString &destination, bool includeProcesses, const QString &user, int port,
-                         const QString &jumpHost, const QStringList &environment, const QString &identityFile)
+                         const QString &jumpHost, const QStringList &environment, const QString &identityFile,
+                         const QString &proxyType, const QString &proxyHost, int proxyPort)
 {
     if (busy()) return false;
     const auto binary = QStandardPaths::findExecutable(QStringLiteral("ssh"));
     if (binary.isEmpty() || !WorkflowStore::validSshProfile(destination, user, port, jumpHost)
         || !WorkflowStore::validSshEnvironment(environment)
+        || (!proxyType.isEmpty() && !WorkflowStore::sshProxyHelperAvailable())
         || (!identityFile.isEmpty() && WorkflowStore::canonicalSshIdentityFilePath(identityFile).isEmpty())) {
-        m_message = i18n("Install OpenSSH and check the SSH destination and saved identity file.");
+        m_message = i18n("Install OpenSSH and check the SSH destination, saved identity and proxy route.");
         Q_EMIT changed();
         return false;
     }
@@ -129,7 +131,14 @@ bool RemoteSystem::query(const QString &destination, bool includeProcesses, cons
         QStringLiteral("-o"), QStringLiteral("ForwardX11=no"), QStringLiteral("-o"), QStringLiteral("Tunnel=no"),
         QStringLiteral("-o"), QStringLiteral("RemoteCommand=none"), QStringLiteral("-o"), QStringLiteral("PermitLocalCommand=no"),
         QStringLiteral("-o"), QStringLiteral("ConnectTimeout=10")};
-    arguments.append(WorkflowStore::sshProfileArguments(destination, user, port, jumpHost, environment, identityFile));
+    const auto profileArguments = WorkflowStore::sshProfileArguments(destination, user, port, jumpHost, environment,
+        identityFile, proxyType, proxyHost, proxyPort);
+    if (!proxyType.isEmpty() && profileArguments.isEmpty()) {
+        m_message = i18n("The selected HTTP or SOCKS5 proxy route is invalid or unavailable.");
+        Q_EMIT changed();
+        return false;
+    }
+    arguments.append(profileArguments);
     arguments.append({destination, script(includeProcesses)});
     m_process.start(binary, arguments, QIODevice::ReadOnly);
     m_timeout.start();

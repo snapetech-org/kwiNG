@@ -28,7 +28,8 @@ Controls.Dialog {
         dialog.settingsRevision;
         return sessionModel.resolveSshSettings(groupPathField.text.trim(), hostUserOverride.text.trim(),
             hostPortOverride.value, hostJumpOverride.text.trim(), destination.text.trim(), hostEnvironmentOverride.text,
-            hostIdentityFile.text.trim(), hostUseDefaultIdentity.checked);
+            hostIdentityFile.text.trim(), hostUseDefaultIdentity.checked, hostProxyType.currentValue ?? "",
+            hostProxyHost.text.trim(), hostProxyPort.value, hostUseDefaultProxy.checked);
     }
 
     objectName: "sshConnections"
@@ -50,6 +51,10 @@ Controls.Dialog {
         groupJumpHost.clear();
         groupIdentityFile.clear();
         groupUseDefaultIdentity.checked = false;
+        groupProxyType.currentIndex = 0;
+        groupProxyHost.clear();
+        groupProxyPort.value = 0;
+        groupUseDefaultProxy.checked = false;
         groupEnvironmentRules.clear();
         savedBox.currentIndex = -1;
         aliasesBox.model = sessionModel.sshAliases();
@@ -67,6 +72,10 @@ Controls.Dialog {
         groupJumpHost.text = settings.jumpHost ?? "";
         groupIdentityFile.text = settings.identityFile ?? "";
         groupUseDefaultIdentity.checked = settings.useDefaultIdentity ?? false;
+        groupProxyType.currentIndex = Math.max(0, groupProxyType.indexOfValue(settings.proxyType ?? ""));
+        groupProxyHost.text = settings.proxyHost ?? "";
+        groupProxyPort.value = settings.proxyPort ?? 0;
+        groupUseDefaultProxy.checked = settings.useDefaultProxy ?? false;
         groupEnvironmentRules.text = settings.environmentRules ?? "";
     }
 
@@ -79,6 +88,10 @@ Controls.Dialog {
         hostEnvironmentOverride.clear();
         hostIdentityFile.clear();
         hostUseDefaultIdentity.checked = false;
+        hostProxyType.currentIndex = 0;
+        hostProxyHost.clear();
+        hostProxyPort.value = 0;
+        hostUseDefaultProxy.checked = false;
         applyGroupSettings(path);
     }
 
@@ -89,6 +102,10 @@ Controls.Dialog {
         if (resolvedSettings.jumpHost) parts.push(KI18n.i18nc("@info", "jump chain %1 from %2", resolvedSettings.jumpHost, resolvedSettings.jumpHostSource));
         if (resolvedSettings.identityFile) parts.push(KI18n.i18nc("@info", "identity file %1 from %2", resolvedSettings.identityFile, resolvedSettings.identityFileSource));
         else if (resolvedSettings.identityFileSource) parts.push(KI18n.i18nc("@info", "OpenSSH default identity from %1", resolvedSettings.identityFileSource));
+        if (resolvedSettings.proxyType) parts.push(KI18n.i18nc("@info", "%1 proxy %2:%3 from %4",
+            resolvedSettings.proxyType === "http" ? KI18n.i18nc("@item", "HTTP CONNECT") : KI18n.i18nc("@item", "SOCKS5"),
+            resolvedSettings.proxyHost, resolvedSettings.proxyPort, resolvedSettings.proxySource));
+        else if (resolvedSettings.proxySource) parts.push(KI18n.i18nc("@info", "Direct connection from %1", resolvedSettings.proxySource));
         (resolvedSettings.environment ?? []).forEach(assignment => {
             const equals = assignment.indexOf("=");
             if (equals > 0) {
@@ -109,6 +126,13 @@ Controls.Dialog {
 
     function validIdentityField(path: string, reset: bool): bool {
         return !(reset && path.length > 0) && (path.length === 0 || sessionModel.canonicalSshIdentityFilePath(path) === path);
+    }
+
+    function validProxyField(type: string, host: string, port: int, reset: bool): bool {
+        if (reset) return type.length === 0 && host.length === 0 && port === 0;
+        if (type.length === 0) return host.length === 0 && port === 0;
+        return (type === "http" || type === "socks5") && host.length > 0
+            && sessionModel.canonicalSshProxyHost(host) === host && port >= 1 && port <= 65535;
     }
 
     Dialogs.FileDialog {
@@ -172,6 +196,14 @@ Controls.Dialog {
         groupEnvironmentRules.clear();
         groupIdentityFile.clear();
         groupUseDefaultIdentity.checked = false;
+        groupProxyType.currentIndex = 0;
+        groupProxyHost.clear();
+        groupProxyPort.value = 0;
+        groupUseDefaultProxy.checked = false;
+        hostProxyType.currentIndex = 0;
+        hostProxyHost.clear();
+        hostProxyPort.value = 0;
+        hostUseDefaultProxy.checked = false;
         records = [];
         aliasesBox.model = [];
         deleting = false;
@@ -186,7 +218,7 @@ Controls.Dialog {
 
         Controls.Label {
             Layout.fillWidth: true
-            text: KI18n.i18nc("@info", "Open a new tab with the system's SSH client. Group and host profiles can set a login user, port, jump-host chain, preferred local identity file and remote environment variables. The identity path is a local file reference; key bytes and passwords are never stored here. Environment values are portable, non-secret host metadata; the server must allow each variable through AcceptEnv.")
+            text: KI18n.i18nc("@info", "Open a new tab with the system's SSH client. Nested groups can inherit a login user, port, jump-host chain, local identity path, HTTP or SOCKS5 proxy, and remote environment variables. Identity and proxy settings store local route references only; kwiNG does not save key or proxy-password bytes. Environment values are portable host metadata; the server must allow each variable through AcceptEnv.")
             wrapMode: Text.WordWrap
         }
 
@@ -266,6 +298,10 @@ Controls.Dialog {
                     hostEnvironmentOverride.text = record.environmentOverride ?? "";
                     hostIdentityFile.text = record.identityFileOverride ?? "";
                     hostUseDefaultIdentity.checked = record.useDefaultIdentity ?? false;
+                    hostProxyType.currentIndex = Math.max(0, hostProxyType.indexOfValue(record.proxyTypeOverride ?? ""));
+                    hostProxyHost.text = record.proxyHostOverride ?? "";
+                    hostProxyPort.value = record.proxyPortOverride ?? 0;
+                    hostUseDefaultProxy.checked = record.useDefaultProxy ?? false;
                     const groupIndex = groupFilter.model.findIndex(option => option.value === (record.groupPath ?? ""));
                     if (groupIndex >= 0) {
                         dialog.selectedGroupPath = record.groupPath ?? "";
@@ -308,7 +344,7 @@ Controls.Dialog {
                 Controls.Label {
                     Layout.fillWidth: true
                     wrapMode: Text.WordWrap
-                    text: KI18n.i18nc("@info", "Child groups inherit parent values. Blank user, jump-chain and identity fields and port 0 leave that value inherited. A reset uses OpenSSH's default identities. Enter comma-separated hops in route order. Environment rules use NAME=value; -NAME removes a parent value.")
+                    text: KI18n.i18nc("@info", "Child groups inherit parent values. Blank user, jump-chain, identity and proxy fields and port 0 leave that value inherited. Direct connection and OpenSSH-default identity resets stop inheritance. Proxy profiles support unauthenticated HTTP CONNECT and SOCKS5. Enter comma-separated hops in route order. Environment rules use NAME=value; -NAME removes a parent value.")
                 }
                 RowLayout {
                     Layout.fillWidth: true
@@ -355,6 +391,58 @@ Controls.Dialog {
                     text: KI18n.i18nc("@option:check", "Reset inherited identity to OpenSSH defaults")
                     Accessible.name: text
                 }
+                RowLayout {
+                    Layout.fillWidth: true
+                    Controls.ComboBox {
+                        id: groupProxyType
+                        Layout.fillWidth: true
+                        textRole: "label"
+                        valueRole: "value"
+                        model: [
+                            {label: KI18n.i18nc("@item", "Inherit parent proxy"), value: ""},
+                            {label: KI18n.i18nc("@item", "HTTP CONNECT"), value: "http"},
+                            {label: KI18n.i18nc("@item", "SOCKS5"), value: "socks5"}
+                        ]
+                        Accessible.name: KI18n.i18nc("@info:accessibility", "SSH group proxy type")
+                        onActivated: if (currentValue) groupUseDefaultProxy.checked = false
+                        enabled: !groupUseDefaultProxy.checked
+                    }
+                    Controls.TextField {
+                        id: groupProxyHost
+                        Layout.fillWidth: true
+                        enabled: !groupUseDefaultProxy.checked && groupProxyType.currentValue !== ""
+                        placeholderText: KI18n.i18nc("@info:placeholder", "Proxy host")
+                        Accessible.name: KI18n.i18nc("@info:accessibility", "SSH group proxy host")
+                    }
+                    Controls.SpinBox {
+                        id: groupProxyPort
+                        from: 0
+                        to: 65535
+                        value: 0
+                        editable: true
+                        enabled: !groupUseDefaultProxy.checked && groupProxyType.currentValue !== ""
+                        Accessible.name: KI18n.i18nc("@info:accessibility", "SSH group proxy port")
+                    }
+                }
+                Controls.CheckBox {
+                    id: groupUseDefaultProxy
+                    Layout.fillWidth: true
+                    text: KI18n.i18nc("@option:check", "Use a direct connection for this group")
+                    Accessible.name: text
+                    onToggled: if (checked) {
+                        groupProxyType.currentIndex = 0;
+                        groupProxyHost.clear();
+                        groupProxyPort.value = 0;
+                    }
+                }
+                Controls.Label {
+                    Layout.fillWidth: true
+                    visible: !dialog.validProxyField(groupProxyType.currentValue ?? "", groupProxyHost.text.trim(),
+                        groupProxyPort.value, groupUseDefaultProxy.checked)
+                    color: Kirigami.Theme.negativeTextColor
+                    wrapMode: Text.WordWrap
+                    text: KI18n.i18nc("@info", "Choose HTTP CONNECT or SOCKS5 with a valid proxy host and port, or clear the proxy fields before selecting a direct connection.")
+                }
                 Controls.TextArea {
                     id: groupEnvironmentRules
                     Layout.fillWidth: true
@@ -383,13 +471,16 @@ Controls.Dialog {
                     enabled: dialog.selectedGroupPath.length > 0
                         && dialog.sessionModel.validSshEnvironmentRules(groupEnvironmentRules.text)
                         && dialog.validIdentityField(groupIdentityFile.text.trim(), groupUseDefaultIdentity.checked)
+                        && dialog.validProxyField(groupProxyType.currentValue ?? "", groupProxyHost.text.trim(),
+                            groupProxyPort.value, groupUseDefaultProxy.checked)
                     onClicked: {
                         const ok = dialog.sessionModel.saveSshGroupSettings(dialog.selectedGroupPath,
                             groupUser.text.trim(), groupPort.value, groupJumpHost.text.trim(), groupEnvironmentRules.text,
-                            groupIdentityFile.text.trim(), groupUseDefaultIdentity.checked);
+                            groupIdentityFile.text.trim(), groupUseDefaultIdentity.checked, groupProxyType.currentValue ?? "",
+                            groupProxyHost.text.trim(), groupProxyPort.value, groupUseDefaultProxy.checked);
                         dialog.settingsRevision++;
                         dialog.message = ok ? KI18n.i18nc("@info", "Group defaults saved for %1.", dialog.selectedGroupPath)
-                            : KI18n.i18nc("@info", "Could not save. Check the SSH user, port, jump-host chain, environment rules and local identity file.");
+                            : KI18n.i18nc("@info", "Could not save. Check the SSH user, port, jump-host chain, proxy, environment rules and local identity file.");
                     }
                 }
             }
@@ -535,6 +626,58 @@ Controls.Dialog {
                     text: KI18n.i18nc("@option:check", "Use OpenSSH default identity for this host")
                     Accessible.name: text
                 }
+                RowLayout {
+                    Layout.fillWidth: true
+                    Controls.ComboBox {
+                        id: hostProxyType
+                        Layout.fillWidth: true
+                        textRole: "label"
+                        valueRole: "value"
+                        model: [
+                            {label: KI18n.i18nc("@item", "Inherit group proxy"), value: ""},
+                            {label: KI18n.i18nc("@item", "HTTP CONNECT"), value: "http"},
+                            {label: KI18n.i18nc("@item", "SOCKS5"), value: "socks5"}
+                        ]
+                        Accessible.name: KI18n.i18nc("@info:accessibility", "Host proxy type")
+                        onActivated: if (currentValue) hostUseDefaultProxy.checked = false
+                        enabled: !hostUseDefaultProxy.checked
+                    }
+                    Controls.TextField {
+                        id: hostProxyHost
+                        Layout.fillWidth: true
+                        enabled: !hostUseDefaultProxy.checked && hostProxyType.currentValue !== ""
+                        placeholderText: KI18n.i18nc("@info:placeholder", "Proxy host override")
+                        Accessible.name: KI18n.i18nc("@info:accessibility", "Host proxy server override")
+                    }
+                    Controls.SpinBox {
+                        id: hostProxyPort
+                        from: 0
+                        to: 65535
+                        value: 0
+                        editable: true
+                        enabled: !hostUseDefaultProxy.checked && hostProxyType.currentValue !== ""
+                        Accessible.name: KI18n.i18nc("@info:accessibility", "Host proxy port override")
+                    }
+                }
+                Controls.CheckBox {
+                    id: hostUseDefaultProxy
+                    Layout.fillWidth: true
+                    text: KI18n.i18nc("@option:check", "Use a direct connection for this host")
+                    Accessible.name: text
+                    onToggled: if (checked) {
+                        hostProxyType.currentIndex = 0;
+                        hostProxyHost.clear();
+                        hostProxyPort.value = 0;
+                    }
+                }
+                Controls.Label {
+                    Layout.fillWidth: true
+                    visible: !dialog.validProxyField(hostProxyType.currentValue ?? "", hostProxyHost.text.trim(),
+                        hostProxyPort.value, hostUseDefaultProxy.checked)
+                    color: Kirigami.Theme.negativeTextColor
+                    wrapMode: Text.WordWrap
+                    text: KI18n.i18nc("@info", "A proxy override needs HTTP CONNECT or SOCKS5, a valid host and a port from 1 to 65535. Leave all fields blank to inherit.")
+                }
                 Controls.Label {
                     Layout.fillWidth: true
                     visible: !dialog.sessionModel.validSshEnvironmentRules(hostEnvironmentOverride.text)
@@ -557,6 +700,12 @@ Controls.Dialog {
             text: dialog.describeResolvedSettings()
             Accessible.name: text
         }
+        Kirigami.InlineMessage {
+            Layout.fillWidth: true
+            visible: !!dialog.resolvedSettings.proxyType && !dialog.sessionModel.sshProxyHelperAvailable()
+            type: Kirigami.MessageType.Warning
+            text: KI18n.i18nc("@info", "This platform cannot run kwiNG's HTTP or SOCKS5 SSH proxy helper. The saved route remains portable and can be used on a supported Unix host.")
+        }
         Controls.Label {
             Layout.fillWidth: true
             wrapMode: Text.WordWrap
@@ -577,12 +726,15 @@ Controls.Dialog {
                 enabled: nameField.text.trim().length > 0 && destination.text.trim().length > 0
                     && dialog.sessionModel.validSshEnvironmentRules(hostEnvironmentOverride.text)
                     && dialog.validIdentityField(hostIdentityFile.text.trim(), hostUseDefaultIdentity.checked)
+                    && dialog.validProxyField(hostProxyType.currentValue ?? "", hostProxyHost.text.trim(),
+                        hostProxyPort.value, hostUseDefaultProxy.checked)
                 onClicked: {
                     const tags = tagField.text.split(",").map(tag => tag.trim()).filter(tag => tag.length > 0);
                     const ok = dialog.sessionModel.saveSshHost(nameField.text.trim(), destination.text.trim(), groupPathField.text.trim(), tags,
                         hostUserOverride.text.trim(), hostPortOverride.value, hostJumpOverride.text.trim(), hostEnvironmentOverride.text,
-                        hostIdentityFile.text.trim(), hostUseDefaultIdentity.checked);
-                    dialog.message = ok ? KI18n.i18nc("@info", "Connection saved.") : KI18n.i18nc("@info", "Could not save. Check the destination, nested group path, tags, connection overrides and local identity file.");
+                        hostIdentityFile.text.trim(), hostUseDefaultIdentity.checked, hostProxyType.currentValue ?? "",
+                        hostProxyHost.text.trim(), hostProxyPort.value, hostUseDefaultProxy.checked);
+                    dialog.message = ok ? KI18n.i18nc("@info", "Connection saved.") : KI18n.i18nc("@info", "Could not save. Check the destination, nested group path, tags, connection overrides, proxy and local identity file.");
                     if (ok)
                         dialog.refresh();
                 }
@@ -638,15 +790,20 @@ Controls.Dialog {
             enabled: dialog.providerAvailable && destination.text.trim().length > 0
                 && dialog.sessionModel.validSshEnvironmentRules(hostEnvironmentOverride.text)
                 && dialog.validIdentityField(hostIdentityFile.text.trim(), hostUseDefaultIdentity.checked)
+                && dialog.validProxyField(hostProxyType.currentValue ?? "", hostProxyHost.text.trim(),
+                    hostProxyPort.value, hostUseDefaultProxy.checked)
+                && (!dialog.resolvedSettings.proxyType || dialog.sessionModel.sshProxyHelperAvailable())
                 && dialog.validIdentityField(dialog.resolvedSettings.identityFile ?? "", false)
             onClicked: {
                 const settings = dialog.resolvedSettings;
                 const started = dialog.mode === "ssh" && reconnectShell.checked
                     ? dialog.sessionModel.connectSshWithReconnectProfile(destination.text.trim(), settings.user ?? "", settings.port ?? 0,
-                        settings.jumpHost ?? "", settings.environment ?? [], settings.identityFile ?? "")
+                        settings.jumpHost ?? "", settings.environment ?? [], settings.identityFile ?? "", settings.proxyType ?? "",
+                        settings.proxyHost ?? "", settings.proxyPort ?? 0)
                     : dialog.sessionModel.connectRemoteWithSshProfile(dialog.mode, destination.text.trim(), localPort.value,
                         targetHost.text.trim(), targetPort.value, settings.user ?? "", settings.port ?? 0, settings.jumpHost ?? "",
-                        settings.environment ?? [], settings.identityFile ?? "");
+                        settings.environment ?? [], settings.identityFile ?? "", settings.proxyType ?? "",
+                        settings.proxyHost ?? "", settings.proxyPort ?? 0);
                 if (started) {
                     dialog.close();
                 } else {

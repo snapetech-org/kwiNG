@@ -24,7 +24,7 @@ add_library(kwi-core STATIC
     DirectoryPage.h LocalFiles.cpp LocalFiles.h
     LocalSystem.cpp LocalSystem.h
     ConsoleProbe.cpp ConsoleProbe.h
-    ManagedTunnels.cpp ManagedTunnels.h
+    ManagedTunnels.cpp ManagedTunnels.h SshProxyHelper.cpp SshProxyHelper.h
     RemoteFiles.cpp RemoteFiles.h ResumableSftp.cpp ResumableSftp.h
     CommandTimeline.cpp CommandTimeline.h
     RemoteSystem.cpp RemoteSystem.h
