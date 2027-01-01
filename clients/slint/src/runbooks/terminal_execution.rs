@@ -8,16 +8,41 @@
 //! and output are never stored. Terminal sessions do not expose a reliable
 //! command exit status, so a sent step remains awaiting manual resolution.
 
-use super::{Runbook, StepKind, revision};
+use super::{InputKind, Runbook, Step, StepKind, revision};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use slint::ComponentHandle;
+use std::collections::BTreeMap;
 
 const VERSION: u8 = 1;
 const MAX_JOURNAL_BYTES: usize = 16 * 1024;
 #[cfg(not(target_arch = "wasm32"))]
 const MAX_JOURNALS: usize = 256;
 const MAX_ATTEMPTS: u16 = 1000;
+const MAX_INPUT_JSON_BYTES: usize = 64 * 1024;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ShellMode {
+    Posix,
+    PowerShell,
+}
+
+impl ShellMode {
+    fn from_index(index: i32) -> Result<Self, &'static str> {
+        match index {
+            0 => Ok(Self::Posix),
+            1 => Ok(Self::PowerShell),
+            _ => Err("Choose POSIX sh or PowerShell for typed terminal inputs."),
+        }
+    }
+
+    fn index(self) -> i32 {
+        match self {
+            Self::Posix => 0,
+            Self::PowerShell => 1,
+        }
+    }
+}
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -93,6 +118,8 @@ pub struct CheckpointReview {
 
 pub struct Execution {
     runbook: Runbook,
+    bindings: BTreeMap<String, String>,
+    shell: ShellMode,
     revision: String,
     binding: String,
     rows: Vec<Row>,
@@ -148,13 +175,152 @@ fn decode(contents: &str) -> Result<Journal, &'static str> {
     Ok(journal)
 }
 
-pub fn review(runbook: &Runbook, route: &str) -> Result<CheckpointReview, &'static str> {
-    super::validate(runbook)?;
-    if runbook.steps.iter().any(|step| step.inputs.is_some()) {
-        return Err(
-            "Terminal runbooks cannot bind typed environment inputs. Use a local desktop checkpoint for this runbook.",
-        );
+fn parse_bindings(encoded: &str) -> Result<BTreeMap<String, String>, &'static str> {
+    if encoded.len() > MAX_INPUT_JSON_BYTES {
+        return Err("Runbook input JSON exceeds 64 KiB.");
     }
+    serde_json::from_str(encoded)
+        .map_err(|_| "Runbook inputs must be a JSON object whose values are strings.")
+}
+
+fn validate_bindings(
+    runbook: &Runbook,
+    values: &BTreeMap<String, String>,
+) -> Result<(), &'static str> {
+    let mut schema = BTreeMap::<String, InputKind>::new();
+    for step in &runbook.steps {
+        if let Some(inputs) = &step.inputs {
+            schema.extend(inputs.iter().map(|(name, kind)| (name.clone(), *kind)));
+        }
+    }
+    if schema.keys().ne(values.keys()) {
+        return Err("Enter every declared runbook input before opening its checkpoint.");
+    }
+    for (name, kind) in schema {
+        let value = values.get(&name).ok_or("A runbook input is missing.")?;
+        if value.is_empty()
+            || value.encode_utf16().count() > 1024
+            || value.chars().any(char::is_control)
+        {
+            return Err(
+                "Runbook inputs must be non-empty, bounded text without control characters.",
+            );
+        }
+        match kind {
+            InputKind::Text => {}
+            InputKind::Integer => {
+                let parsed = value
+                    .parse::<i64>()
+                    .map_err(|_| "A runbook integer input is invalid.")?;
+                if parsed.to_string() != *value {
+                    return Err("A runbook integer input is invalid.");
+                }
+            }
+            InputKind::Boolean if value != "true" && value != "false" => {
+                return Err("A runbook boolean input must be true or false.");
+            }
+            InputKind::Boolean => {}
+            InputKind::Path => {
+                let bytes = value.as_bytes();
+                let absolute_windows = (bytes.len() >= 3
+                    && bytes[0].is_ascii_alphabetic()
+                    && bytes[1] == b':'
+                    && matches!(bytes[2], b'\\' | b'/'))
+                    || value.starts_with("\\\\");
+                if !value.starts_with('/') && !absolute_windows {
+                    return Err("Runbook path inputs must use an absolute POSIX or Windows path.");
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+fn quote_posix(value: &str) -> String {
+    format!("'{}'", value.replace('\'', "'\\''"))
+}
+
+fn quote_powershell(value: &str) -> String {
+    format!("'{}'", value.replace('\'', "''"))
+}
+
+fn command_for(
+    step: &Step,
+    text: &str,
+    bindings: &BTreeMap<String, String>,
+    shell: ShellMode,
+) -> Result<String, &'static str> {
+    let Some(inputs) = &step.inputs else {
+        return Ok(text.to_owned());
+    };
+    let command = match shell {
+        ShellMode::Posix => {
+            let assignments = inputs
+                .keys()
+                .map(|name| {
+                    let value = bindings
+                        .get(name)
+                        .ok_or("A declared runbook input is missing.")?;
+                    Ok(format!("KWI_INPUT_{name}={}", quote_posix(value)))
+                })
+                .collect::<Result<Vec<_>, &'static str>>()?
+                .join(" ");
+            let mut command = String::new();
+            for name in bindings.keys().filter(|name| !inputs.contains_key(*name)) {
+                command.push_str("unset KWI_INPUT_");
+                command.push_str(name);
+                command.push_str("; ");
+            }
+            command.push_str(text);
+            format!("{assignments} sh -c {}", quote_posix(&command))
+        }
+        ShellMode::PowerShell => {
+            let mut setup = Vec::new();
+            let mut restore = Vec::new();
+            for (index, name) in bindings.keys().enumerate() {
+                let replacement = if inputs.contains_key(name) {
+                    quote_powershell(
+                        bindings
+                            .get(name)
+                            .ok_or("A declared runbook input is missing.")?,
+                    )
+                } else {
+                    "$null".to_owned()
+                };
+                let env_name = format!("KWI_INPUT_{name}");
+                let old_name = format!("$__kwi_runbook_old_{index}");
+                setup.push(format!(
+                    "{old_name} = [Environment]::GetEnvironmentVariable({}, [EnvironmentVariableTarget]::Process); [Environment]::SetEnvironmentVariable({}, {replacement}, [EnvironmentVariableTarget]::Process)",
+                    quote_powershell(&env_name),
+                    quote_powershell(&env_name),
+                ));
+                restore.push(format!(
+                    "[Environment]::SetEnvironmentVariable({}, {old_name}, [EnvironmentVariableTarget]::Process)",
+                    quote_powershell(&env_name),
+                ));
+            }
+            format!(
+                "& {{ {}; try {{ & ([ScriptBlock]::Create({})) }} finally {{ {} }} }}",
+                setup.join("; "),
+                quote_powershell(text),
+                restore.join("; "),
+            )
+        }
+    };
+    if command.len() > crate::paste::MAX_PASTE_BYTES {
+        return Err("The resolved runbook command exceeds the terminal paste limit.");
+    }
+    Ok(command)
+}
+
+pub fn review(
+    runbook: &Runbook,
+    route: &str,
+    bindings: &BTreeMap<String, String>,
+    shell: ShellMode,
+) -> Result<CheckpointReview, &'static str> {
+    super::validate(runbook)?;
+    validate_bindings(runbook, bindings)?;
     let revision = revision(runbook).ok_or("Could not calculate the runbook revision.")?;
     let binding = binding_digest(route)?;
     let key = journal_key(&runbook.name, &binding)?;
@@ -180,7 +346,15 @@ pub fn review(runbook: &Runbook, route: &str) -> Result<CheckpointReview, &'stat
             ),
         },
     };
-    let token = digest(format!("{revision}\n{binding}\n{checkpoint_digest}").as_bytes());
+    let input_digest =
+        digest(serde_json::to_vec(bindings).map_err(|_| "Runbook inputs could not be reviewed.")?);
+    let token = digest(
+        format!(
+            "{revision}\n{binding}\n{checkpoint_digest}\n{}\n{input_digest}",
+            shell.index()
+        )
+        .as_bytes(),
+    );
     Ok(CheckpointReview {
         token,
         exists,
@@ -209,13 +383,20 @@ impl Execution {
         Ok(())
     }
 
-    pub fn open(runbook: Runbook, route: &str, reviewed_token: &str) -> Result<Self, &'static str> {
+    pub fn open(
+        runbook: Runbook,
+        route: &str,
+        bindings: BTreeMap<String, String>,
+        shell: ShellMode,
+        reviewed_token: &str,
+    ) -> Result<Self, &'static str> {
+        validate_bindings(&runbook, &bindings)?;
         let revision = revision(&runbook).ok_or("Could not calculate the runbook revision.")?;
         let binding = binding_digest(route)?;
         let key = journal_key(&runbook.name, &binding)?;
         let lock = storage::acquire(&key)
             .map_err(|_| "This runbook checkpoint is already open in another window.")?;
-        let review = review(&runbook, route)?;
+        let review = review(&runbook, route, &bindings, shell)?;
         if review.token != reviewed_token {
             return Err("The runbook or terminal route changed. Review the checkpoint again.");
         }
@@ -252,6 +433,8 @@ impl Execution {
         }
         let mut execution = Self {
             runbook,
+            bindings,
+            shell,
             revision,
             binding,
             rows,
@@ -312,15 +495,15 @@ impl Execution {
 
     pub fn begin_step(&mut self, index: usize) -> Result<String, &'static str> {
         self.ensure_saved_revision()?;
-        let (kind, command) = self
+        let step = self
             .runbook
             .steps
             .get(index)
-            .map(|step| (step.kind, step.text.clone()))
             .ok_or("The selected runbook step no longer exists.")?;
-        if kind != StepKind::Command {
+        if step.kind != StepKind::Command {
             return Err("Only command steps can be sent to a terminal.");
         }
+        let command = command_for(step, &step.text, &self.bindings, self.shell)?;
         let progress = self.progress();
         let row = self
             .rows
@@ -395,6 +578,7 @@ impl Execution {
             .as_ref()
             .ok_or("The selected command step has no rollback command.")?
             .clone();
+        let command = command_for(step, &command, &self.bindings, self.shell)?;
         let row = self
             .rows
             .get(index)
@@ -572,7 +756,13 @@ impl Execution {
         }
     }
 
-    pub fn discard(name: &str, route: &str, reviewed_token: &str) -> Result<bool, &'static str> {
+    pub fn discard(
+        name: &str,
+        route: &str,
+        bindings: &BTreeMap<String, String>,
+        shell: ShellMode,
+        reviewed_token: &str,
+    ) -> Result<bool, &'static str> {
         let binding = binding_digest(route)?;
         let key = journal_key(name, &binding)?;
         let lock = storage::acquire(&key)
@@ -581,7 +771,7 @@ impl Execution {
             .into_iter()
             .find(|runbook| runbook.name == name)
             .ok_or("The selected runbook no longer exists.")?;
-        let review = review(&runbook, route)?;
+        let review = review(&runbook, route, bindings, shell)?;
         if review.token != reviewed_token {
             return Err("The runbook or checkpoint changed. Review it again before discarding.");
         }
@@ -715,9 +905,23 @@ pub fn install_callbacks(
     let review_route = std::rc::Rc::clone(&context);
     let review_state = std::rc::Rc::clone(&state);
     let review_window = window.as_weak();
-    window.on_review_runbook_execution(move |name, _directory, _inputs| {
+    window.on_review_runbook_execution(move |name, _directory, inputs| {
         let Some(window) = review_window.upgrade() else {
             return "".into();
+        };
+        let bindings = match parse_bindings(inputs.as_str()) {
+            Ok(bindings) => bindings,
+            Err(error) => {
+                window.set_runbook_execution_status(error.into());
+                return "".into();
+            }
+        };
+        let shell = match ShellMode::from_index(window.get_runbook_execution_shell_index()) {
+            Ok(shell) => shell,
+            Err(error) => {
+                window.set_runbook_execution_status(error.into());
+                return "".into();
+            }
         };
         let Some((route, _session)) = review_route() else {
             window.set_runbook_execution_status(
@@ -736,7 +940,7 @@ pub fn install_callbacks(
                 return "".into();
             }
         };
-        match review(&runbook, &route) {
+        match review(&runbook, &route, &bindings, shell) {
             Ok(checkpoint) => {
                 window.set_runbook_execution_checkpoint_exists(checkpoint.exists);
                 window.set_runbook_execution_checkpoint_valid(checkpoint.valid);
@@ -757,8 +961,22 @@ pub fn install_callbacks(
     let open_route = std::rc::Rc::clone(&context);
     let open_state = std::rc::Rc::clone(&state);
     let open_window = window.as_weak();
-    window.on_open_runbook_execution(move |name, _directory, _inputs, token| {
+    window.on_open_runbook_execution(move |name, _directory, inputs, token| {
         let Some(window) = open_window.upgrade() else { return false };
+        let bindings = match parse_bindings(inputs.as_str()) {
+            Ok(bindings) => bindings,
+            Err(error) => {
+                window.set_runbook_execution_status(error.into());
+                return false;
+            }
+        };
+        let shell = match ShellMode::from_index(window.get_runbook_execution_shell_index()) {
+            Ok(shell) => shell,
+            Err(error) => {
+                window.set_runbook_execution_status(error.into());
+                return false;
+            }
+        };
         if open_state.borrow().execution.is_some() {
             window.set_runbook_execution_status("Release the current checkpoint before opening another runbook.".into());
             return false;
@@ -771,7 +989,7 @@ pub fn install_callbacks(
             Some(runbook) => runbook,
             None => { window.set_runbook_execution_status("The selected runbook no longer exists.".into()); return false; }
         };
-        match Execution::open(runbook, &route, token.as_str()) {
+        match Execution::open(runbook, &route, bindings, shell, token.as_str()) {
             Ok(execution) => {
                 let recovered = execution.progress().iter().any(|row| row.state == StepState::Uncertain || row.rollback_state == RollbackState::Uncertain);
                 let mut state = open_state.borrow_mut();
@@ -812,7 +1030,21 @@ pub fn install_callbacks(
             return;
         };
         let Some(runbook) = super::list().ok().and_then(|items| items.into_iter().find(|item| item.name == name.as_str())) else { return };
-        match review(&runbook, &route) {
+        let bindings = match parse_bindings(window.get_runbook_execution_input_json().as_str()) {
+            Ok(bindings) => bindings,
+            Err(error) => {
+                window.set_runbook_execution_status(error.into());
+                return;
+            }
+        };
+        let shell = match ShellMode::from_index(window.get_runbook_execution_shell_index()) {
+            Ok(shell) => shell,
+            Err(error) => {
+                window.set_runbook_execution_status(error.into());
+                return;
+            }
+        };
+        match review(&runbook, &route, &bindings, shell) {
             Ok(checkpoint) => {
                 window.set_runbook_execution_checkpoint_exists(checkpoint.exists);
                 window.set_runbook_execution_checkpoint_valid(checkpoint.valid);
@@ -1015,8 +1247,22 @@ pub fn install_callbacks(
             );
             return;
         };
+        let bindings = match parse_bindings(window.get_runbook_execution_input_json().as_str()) {
+            Ok(bindings) => bindings,
+            Err(error) => {
+                window.set_runbook_execution_status(error.into());
+                return;
+            }
+        };
+        let shell = match ShellMode::from_index(window.get_runbook_execution_shell_index()) {
+            Ok(shell) => shell,
+            Err(error) => {
+                window.set_runbook_execution_status(error.into());
+                return;
+            }
+        };
         window.set_runbook_execution_status(
-            match Execution::discard(name.as_str(), &route, token.as_str()) {
+            match Execution::discard(name.as_str(), &route, &bindings, shell, token.as_str()) {
                 Ok(true) => "Reviewed terminal checkpoint discarded.".into(),
                 Ok(false) => "No terminal checkpoint exists.".into(),
                 Err(error) => error.into(),

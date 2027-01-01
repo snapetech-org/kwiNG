@@ -570,6 +570,7 @@ export component MainWindow inherits Window {
     in-out property <bool> runbook-execution-sequence-active: false;
     in-out property <string> runbook-execution-directory: "";
     in-out property <string> runbook-execution-input-json: "{}";
+    in-out property <int> runbook-execution-shell-index: 0;
     in-out property <string> runbook-execution-status: "";
     in-out property <string> runbook-execution-command: "";
     in-out property <string> runbook-execution-output: "";
@@ -3841,7 +3842,7 @@ export component MainWindow inherits Window {
                     max-height: 30px;
                 }
                 Rectangle {
-                    height: root.runbook-execution-open ? 278px : 142px;
+                    height: root.runbook-execution-open ? 278px : (root.runbook-terminal-mode ? 238px : 142px);
                     background: root.raised-background;
                     border-color: root.border-color;
                     border-width: 1px;
@@ -3916,12 +3917,40 @@ export component MainWindow inherits Window {
                                     }
                                 }
                             }
+                            if root.runbook-terminal-mode: HorizontalLayout {
+                                spacing: 4px;
+                                Text {
+                                    text: @tr("Remote shell for typed inputs");
+                                    color: root.secondary-text;
+                                    vertical-alignment: center;
+                                }
+                                ComboBox {
+                                    model: [@tr("POSIX sh"), @tr("PowerShell")];
+                                    current-index <=> root.runbook-execution-shell-index;
+                                    accessible-id: "runbooks-execution-shell";
+                                    accessible-label: @tr("Remote shell used to scope typed runbook inputs");
+                                    changed current-index => { root.runbook-execution-review-token = ""; }
+                                }
+                            }
+                            if root.runbook-terminal-mode: Text {
+                                text: @tr("Inputs are exposed as KWI_INPUT_<NAME>: use $KWI_INPUT_NAME in POSIX sh or $env:KWI_INPUT_NAME in PowerShell. Values appear in the reviewed command and may enter remote shell history; do not enter secrets.");
+                                color: root.secondary-text;
+                                font-size: 10px;
+                                wrap: word-wrap;
+                            }
+                            Text {
+                                text: @tr("Enter declared inputs as a JSON object whose values are strings.");
+                                color: root.secondary-text;
+                                font-size: 10px;
+                                wrap: word-wrap;
+                            }
                             TextEdit {
                                 text <=> root.runbook-execution-input-json;
-                                height: 32px;
-                                visible: !root.runbook-terminal-mode;
+                                height: root.runbook-terminal-mode ? 38px : 32px;
                                 accessible-id: "runbooks-execution-inputs";
-                                accessible-label: @tr("Transient typed input values as a JSON string map; values are not saved to the checkpoint");
+                                accessible-label: root.runbook-terminal-mode
+                                    ? @tr("Transient typed input values as a JSON string map; values appear in the reviewed terminal command and are not saved to the checkpoint")
+                                    : @tr("Transient typed input values as a JSON string map; values are not saved to the checkpoint");
                                 changed text => { root.runbook-execution-review-token = ""; }
                             }
                             ScrollView {

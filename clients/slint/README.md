@@ -266,9 +266,16 @@ text and sends the terminal's encoded Enter key. The terminal session generation
 and SSH route are rechecked before confirmation. A sent command stays awaiting
 manual resolution because the terminal cannot provide a trustworthy process
 exit status. Reconnects and tab switches invalidate pending paste review, and
-saved progress never causes a command to be resent. Terminal-assisted runs do
-not accept typed environment inputs, which remain available to the native
-desktop process runner. On native desktop, **Run ready commands in parallel**
+saved progress never causes a command to be resent. Terminal-assisted runs can
+accept the same transient typed inputs as the local runner. Select POSIX `sh`
+or PowerShell for a command step with declared inputs; the client wraps the
+command so those values are scoped to that invocation and exposed as
+`KWI_INPUT_<NAME>` environment variables. For an input named `HOST`, read
+`$KWI_INPUT_HOST` in POSIX `sh` or `$env:KWI_INPUT_HOST` in PowerShell. The
+exact wrapper and values appear in the terminal paste review and may enter
+remote shell history, so do not enter secrets. Inputs remain in memory while
+the checkpoint is open and are never saved with progress. On native desktop,
+**Run ready commands in parallel**
 starts up to four unblocked command steps from an
 explicitly declared dependency graph as one batch; it does not schedule a
 later batch automatically. A command
