@@ -726,7 +726,7 @@ export component MainWindow inherits Window {
     private property <bool> light-theme: root.theme-name == "Light";
     private property <bool> high-contrast-theme: root.theme-name == "High contrast";
     private property <bool> settings-appearance-matches: root.settings-query-matches(root.settings-search-query, @tr("Appearance") + " " + @tr("Application and terminal color theme") + " " + @tr("Application language") + " " + @tr("High contrast") + " appearance theme color dark light language locale contrast");
-    private property <bool> settings-quick-select-matches: root.settings-query-matches(root.settings-search-query, @tr("Quick Select custom patterns") + " regular expression regex visible target word pattern output");
+    private property <bool> settings-quick-select-matches: root.settings-query-matches(root.settings-search-query, @tr("Quick Select custom patterns") + " " + @tr("Quick Select hint alphabet") + " " + @tr("Quick Select hint offset") + " regular expression regex visible target word pattern output keyboard hints");
     private property <bool> settings-recovery-matches: root.settings-query-matches(root.settings-search-query, @tr("Workspace recovery") + " " + @tr("Offer workspace recovery on next launch") + " workspace startup restore recovery privacy automatic snapshot");
     private property <bool> settings-profile-matches: root.settings-query-matches(root.settings-search-query, @tr("Appearance and keyboard settings profile JSON") + " " + @tr("Export") + " " + @tr("Copy JSON") + " " + @tr("Review import") + " " + @tr("Apply reviewed settings") + " settings appearance theme language profile preferences keyboard shortcut font size json transfer export copy review import apply named profile saved local replace");
     private property <bool> settings-layout-matches: root.settings-query-matches(root.settings-search-query, @tr("Saved pane layouts") + " " + @tr("Saved pane layout name") + " " + @tr("Transfer saved layouts") + " " + @tr("Name this layout") + " pane layout split workspace geometry tabs saved name select save open fresh remove export copy review import replace apply");
@@ -1051,6 +1051,11 @@ export component MainWindow inherits Window {
     in-out property <string> quick-select-patterns: "";
     in-out property <string> quick-select-patterns-draft: "";
     in-out property <string> quick-select-patterns-status: "";
+    in-out property <string> quick-select-hint-alphabet: "ASDFGHJKLQWERTYUIOPZXCVBNM";
+    in-out property <string> quick-select-hint-alphabet-draft: "ASDFGHJKLQWERTYUIOPZXCVBNM";
+    in-out property <int> quick-select-hint-offset: 0;
+    in-out property <int> quick-select-hint-offset-draft: 0;
+    in-out property <string> quick-select-hint-settings-status: "";
     private property <bool> shortcut-save-failed: false;
     out property <length> viewport-width: root.workspace-panes.length > 1 ? terminal-area.width : terminal-view.visible-width;
     out property <length> viewport-height: root.workspace-panes.length > 1 ? terminal-area.height : terminal-view.visible-height;
@@ -1059,6 +1064,8 @@ export component MainWindow inherits Window {
     callback save-font(float) -> bool;
     callback save-app-shortcuts(bool) -> bool;
     callback save-quick-select-patterns(string) -> bool;
+    callback save-quick-select-hint-settings(string, int) -> bool;
+    pure callback quick-select-hint-alphabet-error(string) -> string;
     callback lookup-host-key(string, string) -> string;
     callback search-terminal(string, bool);
     in-out property <bool> review-visible: false;
@@ -1076,6 +1083,7 @@ export component MainWindow inherits Window {
     callback review-search(string, bool);
     callback open-quick-select(bool);
     pure callback quick-select-hint-index(string) -> int;
+    pure callback quick-select-uppercase-hint-index(string) -> int;
     callback quick-select-target-current(int, string) -> bool;
     callback quick-select-batch(int, string, [int], string, int, string, bool) -> string;
     pure callback quick-select-target-selected(int) -> bool;
@@ -1149,9 +1157,9 @@ export component MainWindow inherits Window {
         root.quick-select-file-review-editor-index = 0;
         quick-select-query.focus();
     }
-    public function copy-quick-select-current() {
+    public function copy-quick-select-current() -> string {
         if (root.quick-select-current-index < 0
-            || root.quick-select-current-index >= root.quick-select-targets.length) { return; }
+            || root.quick-select-current-index >= root.quick-select-targets.length) { return ""; }
         let batch = root.quick-select-batch(
             root.quick-select-session-id,
             root.quick-select-session-revision,
@@ -1159,7 +1167,7 @@ export component MainWindow inherits Window {
             root.quick-select-include-words);
         if (batch.is-empty) {
             root.status = @tr("Terminal output changed. Open Quick Select again.");
-            return;
+            return "";
         }
         root.quick-select-copy-text = batch;
         quick-select-copy-buffer.select-all();
@@ -1167,6 +1175,7 @@ export component MainWindow inherits Window {
         root.quick-select-visible = false;
         root.status = @tr("Selected text copied to the clipboard.");
         terminal-area.focus();
+        return batch;
     }
     public function open-review(y: int, x: int, y2: int, x2: int) {
         if (root.modal-active || root.connecting) { return; }
@@ -2845,6 +2854,18 @@ export component MainWindow inherits Window {
                             root.quick-select-current-index = index;
                             root.quick-select-copy-text = "";
                             root.copy-quick-select-current();
+                        } else {
+                            let uppercase-index = root.quick-select-uppercase-hint-index(text);
+                            if (uppercase-index >= 0 && uppercase-index < root.quick-select-targets.length
+                                && (root.quick-select-type-filter == "all"
+                                    || root.quick-select-type-filter == root.quick-select-targets[uppercase-index].kind)) {
+                                root.quick-select-current-index = uppercase-index;
+                                root.quick-select-copy-text = "";
+                                let selected-text = root.copy-quick-select-current();
+                                if (!selected-text.is-empty) {
+                                    root.request-terminal-paste(selected-text);
+                                }
+                            }
                         }
                     }
                 }
@@ -5785,6 +5806,74 @@ export component MainWindow inherits Window {
                                 DirectionalText {
                                     right-to-left: root.locale-is-rtl;
                                     text: root.quick-select-patterns-status;
+                                    color: root.warning-color;
+                                    wrap: word-wrap;
+                                    horizontal-stretch: 1;
+                                }
+                            }
+                            DirectionalText {
+                                right-to-left: root.locale-is-rtl;
+                                text: @tr("Choose 2 to 64 unique visible ASCII characters for keyboard hints. When more targets are visible than characters, each hint uses the same number of characters so one hint cannot be a prefix of another.");
+                                color: root.secondary-text;
+                                font-size: 12px;
+                                wrap: word-wrap;
+                            }
+                            DirectionalLineEdit {
+                                right-to-left: root.locale-is-rtl;
+                                text <=> root.quick-select-hint-alphabet-draft;
+                                accessible-id: "settings-quick-select-hint-alphabet";
+                                accessible-label: @tr("Quick Select hint alphabet");
+                                placeholder-text: "ASDFGHJKLQWERTYUIOPZXCVBNM";
+                            }
+                            DirectionalText {
+                                right-to-left: root.locale-is-rtl;
+                                visible: !root.quick-select-hint-alphabet-draft.is-empty
+                                    && !root.quick-select-hint-alphabet-error(root.quick-select-hint-alphabet-draft).is-empty;
+                                text: root.quick-select-hint-alphabet-error(root.quick-select-hint-alphabet-draft);
+                                color: root.warning-color;
+                                wrap: word-wrap;
+                            }
+                            DirectionalText {
+                                right-to-left: root.locale-is-rtl;
+                                text: @tr("Start labels at a zero-based offset in the hint alphabet. Labels stay fixed-width and unambiguous when the range crosses an alphabet boundary.");
+                                color: root.secondary-text;
+                                font-size: 12px;
+                                wrap: word-wrap;
+                            }
+                            DirectionalRow {
+                                right-to-left: root.locale-is-rtl;
+                                spacing: 8px;
+                                SpinBox {
+                                    minimum: 0;
+                                    maximum: 999999;
+                                    value: root.quick-select-hint-offset-draft;
+                                    step-size: 1;
+                                    accessible-id: "settings-quick-select-hint-offset";
+                                    accessible-label: @tr("Quick Select hint offset");
+                                    horizontal-stretch: 1;
+                                    edited(value) => { root.quick-select-hint-offset-draft = value; }
+                                }
+                                Button {
+                                    text: @tr("Save hint settings");
+                                    accessible-id: "settings-quick-select-hint-settings-save";
+                                    enabled: (root.quick-select-hint-alphabet-draft != root.quick-select-hint-alphabet
+                                            || root.quick-select-hint-offset-draft != root.quick-select-hint-offset)
+                                        && root.quick-select-hint-alphabet-error(root.quick-select-hint-alphabet-draft).is-empty;
+                                    clicked => {
+                                        if (root.save-quick-select-hint-settings(
+                                            root.quick-select-hint-alphabet-draft,
+                                            root.quick-select-hint-offset-draft)) {
+                                            root.quick-select-hint-alphabet = root.quick-select-hint-alphabet-draft;
+                                            root.quick-select-hint-offset = root.quick-select-hint-offset-draft;
+                                            root.quick-select-hint-settings-status = @tr("Saved Quick Select hint settings on this device.");
+                                        } else {
+                                            root.quick-select-hint-settings-status = @tr("Hint settings are invalid or could not be saved.");
+                                        }
+                                    }
+                                }
+                                DirectionalText {
+                                    right-to-left: root.locale-is-rtl;
+                                    text: root.quick-select-hint-settings-status;
                                     color: root.warning-color;
                                     wrap: word-wrap;
                                     horizontal-stretch: 1;

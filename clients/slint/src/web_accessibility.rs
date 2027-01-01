@@ -449,6 +449,7 @@ use wasm_bindgen::{JsCast, closure::Closure, prelude::*};
             ));
         }
         if (quickSelectFilter) quickSelectFilter.addEventListener("input", () => filterQuickSelectTargets());
+        if (quickSelectFilter) quickSelectFilter.addEventListener("keydown", event => submitQuickSelectHint(event));
         if (quickSelectKind) quickSelectKind.addEventListener("change", () => filterQuickSelectTargets());
         if (quickSelectJoiner) quickSelectJoiner.addEventListener("change", () => updateQuickSelectSelection());
         if (quickSelectIndex) quickSelectIndex.addEventListener("change", () => updateQuickSelectSelection());
@@ -477,20 +478,21 @@ use wasm_bindgen::{JsCast, closure::Closure, prelude::*};
             });
         }
 
-        async function copyQuickSelect(mode) {
+        async function copyQuickSelect(mode, explicitIndex = null) {
             const panel = document.getElementById("kwing-quick-select-panel");
             const list = document.getElementById("kwing-quick-select-targets");
             const status = document.getElementById("kwing-quick-select-status");
             if (!panel || !list) return;
-            const indices = mode === "current"
-                ? [Number(panel.dataset.currentIndex ?? -1)]
+            const currentTarget = mode === "current" || mode === "insert-hint";
+            const indices = currentTarget
+                ? [Number(explicitIndex ?? panel.dataset.currentIndex ?? -1)]
                 : Array.from(list.querySelectorAll("input[type=checkbox]:checked"), checkbox => Number(checkbox.dataset.index));
             if (indices.length === 0 || indices.some(index => !Number.isInteger(index) || index < 0)) return;
             const detail = {
                 indicesJson: JSON.stringify(indices),
-                joiner: mode === "current" ? "newline" : value("kwing-quick-select-joiner"),
-                selectedIndex: mode === "current" ? 1 : (Number(value("kwing-quick-select-index")) || 1),
-                trailingSpace: mode === "current" ? "never" : value("kwing-quick-select-trailing-space"),
+                joiner: currentTarget ? "newline" : value("kwing-quick-select-joiner"),
+                selectedIndex: currentTarget ? 1 : (Number(value("kwing-quick-select-index")) || 1),
+                trailingSpace: currentTarget ? "never" : value("kwing-quick-select-trailing-space"),
                 includeWords: panel.dataset.includeWords === "true",
                 sessionId: panel.dataset.sessionId || "",
                 revision: panel.dataset.revision || "",
@@ -502,10 +504,34 @@ use wasm_bindgen::{JsCast, closure::Closure, prelude::*};
                 if (status) status.textContent = "Terminal output changed. Select the targets again.";
                 return;
             }
-            if (mode === "insert") {
+            let copiedForInsertHint = false;
+            if (mode === "insert-hint") {
+                const preview = document.getElementById("kwing-quick-select-preview");
+                if (preview) preview.value = detail.result;
+                try {
+                    if (navigator.clipboard?.writeText && window.isSecureContext) {
+                        await navigator.clipboard.writeText(detail.result);
+                        copiedForInsertHint = true;
+                    } else if (preview) {
+                        preview.focus();
+                        preview.select();
+                        copiedForInsertHint = document.execCommand("copy");
+                    }
+                } catch {
+                    if (preview) {
+                        preview.focus();
+                        preview.select();
+                    }
+                }
+            }
+            if (mode === "insert" || mode === "insert-hint") {
                 dispatch("terminal-paste", { text: detail.result });
                 dispatch("quick-select-close");
-                if (status) status.textContent = "Text sent to the terminal paste review. Enter is not sent.";
+                if (status) status.textContent = mode === "insert-hint"
+                    ? copiedForInsertHint
+                        ? "Selected target copied and sent to the terminal paste review. Enter is not sent."
+                        : "Selected target sent to the terminal paste review. The preview is selected for copying. Enter is not sent."
+                    : "Text sent to the terminal paste review. Enter is not sent.";
                 return;
             }
             const preview = document.getElementById("kwing-quick-select-preview");
@@ -526,6 +552,33 @@ use wasm_bindgen::{JsCast, closure::Closure, prelude::*};
                     preview.select();
                 }
                 if (status) status.textContent = "Clipboard access failed. The preview is selected for copying.";
+            }
+        }
+
+        function submitQuickSelectHint(event) {
+            if (event.isComposing || event.key !== "Enter") return;
+            const panel = document.getElementById("kwing-quick-select-panel");
+            const list = document.getElementById("kwing-quick-select-targets");
+            const filter = document.getElementById("kwing-quick-select-filter");
+            if (!panel || !list || !filter) return;
+            const query = filter.value;
+            if (!query) return;
+            const kind = value("kwing-quick-select-kind") || "all";
+            const candidates = Array.from(list.querySelectorAll(".quick-select-row"))
+                .filter(row => kind === "all" || row.dataset.kind === kind);
+            const exact = candidates.find(row => row.dataset.hint === query);
+            if (exact) {
+                event.preventDefault();
+                void copyQuickSelect("current", Number(exact.dataset.index));
+                return;
+            }
+            if (query !== query.toUpperCase()) return;
+            const uppercase = candidates.filter(row => row.dataset.hint
+                && row.dataset.hint !== row.dataset.hint.toUpperCase()
+                && row.dataset.hint.toUpperCase() === query);
+            if (uppercase.length === 1) {
+                event.preventDefault();
+                void copyQuickSelect("insert-hint", Number(uppercase[0].dataset.index));
             }
         }
         button("kwing-search-close", () => dispatch("search-close"));
@@ -1198,6 +1251,7 @@ use wasm_bindgen::{JsCast, closure::Closure, prelude::*};
             row.className = "quick-select-row";
             row.setAttribute("role", "listitem");
             row.dataset.index = String(target.index);
+            row.dataset.hint = typeof target.hint === "string" ? target.hint : "";
             row.dataset.kind = typeof target.kind === "string" ? target.kind : "";
             row.dataset.search = `${target.hint || ""} ${target.text} ${target.kind || ""}`.toLocaleLowerCase();
             row.dataset.text = target.text;

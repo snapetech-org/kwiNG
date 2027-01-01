@@ -109,22 +109,19 @@ pub fn run() {
 fn quick_select_target_model(
     session_id: i32,
     hints: Vec<quick_select::Hint>,
+    alphabet: &str,
+    offset: i32,
 ) -> Vec<QuickSelectTarget> {
-    let alphabet = "ASDFGHJKLQWERTYUIOPZXCVBNM";
-    let use_pairs = hints.len() > alphabet.len();
+    let count = hints.len();
     hints
         .into_iter()
         .enumerate()
         .map(|(index, hint)| {
-            let label = if use_pairs {
-                format!(
-                    "{}{}",
-                    alphabet.chars().nth(index / alphabet.len()).unwrap_or('A'),
-                    alphabet.chars().nth(index % alphabet.len()).unwrap_or('A')
-                )
-            } else {
-                alphabet.chars().nth(index).unwrap_or('A').to_string()
-            };
+            let label = quick_select::hint_label(index, count, alphabet, offset)
+                .or_else(|| {
+                    quick_select::hint_label(index, count, quick_select::DEFAULT_HINT_ALPHABET, 0)
+                })
+                .unwrap_or_default();
             QuickSelectTarget {
                 text: hint.text.into(),
                 kind: hint.kind.into(),
@@ -353,6 +350,10 @@ pub(crate) fn initialize_window(window: &MainWindow) {
     let settings = appearance::SettingsProfile::current();
     window.set_quick_select_patterns(settings.quick_select_patterns.clone().into());
     window.set_quick_select_patterns_draft(settings.quick_select_patterns.into());
+    window.set_quick_select_hint_alphabet(settings.quick_select_alphabet.clone().into());
+    window.set_quick_select_hint_alphabet_draft(settings.quick_select_alphabet.into());
+    window.set_quick_select_hint_offset(settings.quick_select_hint_offset);
+    window.set_quick_select_hint_offset_draft(settings.quick_select_hint_offset);
     let save_quick_select_window = window.as_weak();
     window.on_save_quick_select_patterns(move |patterns| {
         let Some(window) = save_quick_select_window.upgrade() else {
@@ -367,6 +368,23 @@ pub(crate) fn initialize_window(window: &MainWindow) {
             ));
         }
         saved
+    });
+    window.on_quick_select_hint_alphabet_error(|alphabet| {
+        crate::quick_select::validate_hint_alphabet(alphabet.as_str())
+            .err()
+            .unwrap_or_default()
+            .into()
+    });
+    window.on_save_quick_select_hint_settings(|alphabet, offset| {
+        if crate::quick_select::validate_hint_alphabet(alphabet.as_str()).is_err()
+            || crate::quick_select::validate_hint_offset(offset).is_err()
+        {
+            return false;
+        }
+        let mut profile = appearance::SettingsProfile::current();
+        profile.quick_select_alphabet = alphabet.to_string();
+        profile.quick_select_hint_offset = offset;
+        appearance::save_settings_profile(&profile)
     });
     #[cfg(not(target_arch = "wasm32"))]
     {
@@ -511,6 +529,10 @@ pub(crate) fn initialize_window(window: &MainWindow) {
         );
         window.set_quick_select_patterns(profile.quick_select_patterns.clone().into());
         window.set_quick_select_patterns_draft(profile.quick_select_patterns.into());
+        window.set_quick_select_hint_alphabet(profile.quick_select_alphabet.clone().into());
+        window.set_quick_select_hint_alphabet_draft(profile.quick_select_alphabet.into());
+        window.set_quick_select_hint_offset(profile.quick_select_hint_offset);
+        window.set_quick_select_hint_offset_draft(profile.quick_select_hint_offset);
         window.set_settings_profile_json(appearance::export_settings_profile().into());
         window.set_settings_profile_status(crate::translate_status(
             "Preferences applied and saved on this device.".into(),
@@ -2006,9 +2028,36 @@ fn install_action_callbacks(window: &MainWindow) {
             .find(|row| {
                 model
                     .row_data(*row)
-                    .is_some_and(|target| target.hint.eq_ignore_ascii_case(hint.as_str()))
+                    .is_some_and(|target| target.hint.as_str() == hint.as_str())
             })
             .map_or(-1, |index| index as i32)
+    });
+
+    let quick_select_uppercase_hint_window = window.as_weak();
+    window.on_quick_select_uppercase_hint_index(move |hint| {
+        let typed = hint.as_str();
+        let uppercase_typed = typed.to_ascii_uppercase();
+        if typed.is_empty() || typed != uppercase_typed.as_str() {
+            return -1;
+        }
+        let Some(window) = quick_select_uppercase_hint_window.upgrade() else {
+            return -1;
+        };
+        let model = window.get_quick_select_targets();
+        let mut match_index = None;
+        for row in 0..model.row_count() {
+            let Some(target) = model.row_data(row) else {
+                continue;
+            };
+            let upper = target.hint.as_str().to_ascii_uppercase();
+            if target.hint.as_str() != upper.as_str() && upper == uppercase_typed {
+                if match_index.is_some() {
+                    return -1;
+                }
+                match_index = Some(row as i32);
+            }
+        }
+        match_index.unwrap_or(-1)
     });
 
     window.on_toggle_quick_select_target(move |index| {

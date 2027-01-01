@@ -61,8 +61,8 @@ const LOCALES: &[(&str, &str)] = &[
     ("zh_CN", "简体中文"),
     ("zh_TW", "繁體中文"),
 ];
-const SETTINGS_PROFILE_VERSION: u8 = 3;
-const SETTINGS_PROFILE_STORE_KEY: &str = "preferences-v3";
+const SETTINGS_PROFILE_VERSION: u8 = 4;
+const SETTINGS_PROFILE_STORE_KEY: &str = "preferences-v4";
 const SETTINGS_PROFILE_LIMIT: usize = 4096;
 const NAMED_SETTINGS_PROFILE_STORE_KEY: &str = "settings-profiles-v1";
 const NAMED_SETTINGS_PROFILE_VERSION: u8 = 1;
@@ -81,6 +81,10 @@ pub struct SettingsProfile {
     pub locale: String,
     #[serde(default)]
     pub quick_select_patterns: String,
+    #[serde(default = "default_quick_select_alphabet")]
+    pub quick_select_alphabet: String,
+    #[serde(default)]
+    pub quick_select_hint_offset: i32,
 }
 
 #[derive(serde::Deserialize)]
@@ -94,6 +98,14 @@ struct SettingsProfileDocument {
     locale: Option<String>,
     #[serde(default)]
     quick_select_patterns: String,
+    #[serde(default = "default_quick_select_alphabet")]
+    quick_select_alphabet: String,
+    #[serde(default)]
+    quick_select_hint_offset: i32,
+}
+
+fn default_quick_select_alphabet() -> String {
+    crate::quick_select::DEFAULT_HINT_ALPHABET.to_owned()
 }
 
 #[derive(Clone, Debug, PartialEq, serde::Deserialize, serde::Serialize)]
@@ -119,11 +131,18 @@ impl SettingsProfile {
             app_shortcuts: false,
             locale: "auto".to_owned(),
             quick_select_patterns: String::new(),
+            quick_select_alphabet: default_quick_select_alphabet(),
+            quick_select_hint_offset: 0,
         }
     }
 
     pub(crate) fn current() -> Self {
         if let Some(saved) = store::read(SETTINGS_PROFILE_STORE_KEY)
+            && let Ok(saved) = parse_settings_profile(&saved)
+        {
+            return saved;
+        }
+        if let Some(saved) = store::read("preferences-v3")
             && let Ok(saved) = parse_settings_profile(&saved)
         {
             return saved;
@@ -158,6 +177,13 @@ impl SettingsProfile {
             .unwrap_or("auto")
             .to_owned();
         profile.quick_select_patterns = store::read("quick-select-patterns").unwrap_or_default();
+        profile.quick_select_alphabet = store::read("quick-select-alphabet")
+            .filter(|value| crate::quick_select::validate_hint_alphabet(value).is_ok())
+            .unwrap_or_else(default_quick_select_alphabet);
+        profile.quick_select_hint_offset = store::read("quick-select-hint-offset")
+            .and_then(|value| value.parse().ok())
+            .filter(|offset| crate::quick_select::validate_hint_offset(*offset).is_ok())
+            .unwrap_or(0);
         profile
     }
 }
@@ -170,7 +196,7 @@ pub fn parse_settings_profile(json: &str) -> Result<SettingsProfile, &'static st
         serde_json::from_str(json).map_err(|_| "Settings profile JSON is invalid.")?;
     let locale = match (document.version, document.locale) {
         (1, None) => "auto",
-        (2 | SETTINGS_PROFILE_VERSION, Some(locale)) => {
+        (2 | 3 | SETTINGS_PROFILE_VERSION, Some(locale)) => {
             parse_locale(&locale).ok_or("Settings profile has an unsupported language.")?
         }
         _ => return Err("Settings profile version is not supported."),
@@ -182,6 +208,8 @@ pub fn parse_settings_profile(json: &str) -> Result<SettingsProfile, &'static st
         app_shortcuts: document.app_shortcuts,
         locale: locale.to_owned(),
         quick_select_patterns: document.quick_select_patterns,
+        quick_select_alphabet: document.quick_select_alphabet,
+        quick_select_hint_offset: document.quick_select_hint_offset,
     };
     let Some(theme) = parse_theme(&profile.theme) else {
         return Err("Settings profile has an unsupported theme.");
@@ -191,6 +219,8 @@ pub fn parse_settings_profile(json: &str) -> Result<SettingsProfile, &'static st
     }
     profile.theme = theme.to_owned();
     crate::quick_select::validate_patterns(&profile.quick_select_patterns)?;
+    crate::quick_select::validate_hint_alphabet(&profile.quick_select_alphabet)?;
+    crate::quick_select::validate_hint_offset(profile.quick_select_hint_offset)?;
     Ok(profile)
 }
 
@@ -792,6 +822,8 @@ mod tests {
             app_shortcuts: true,
             locale: "fr".to_owned(),
             quick_select_patterns: String::new(),
+            quick_select_alphabet: crate::quick_select::DEFAULT_HINT_ALPHABET.to_owned(),
+            quick_select_hint_offset: 0,
         };
         let json = serde_json::to_string(&profile).expect("serialize settings profile");
         assert_eq!(parse_settings_profile(&json), Ok(profile.clone()));

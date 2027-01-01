@@ -13,6 +13,62 @@ const MAX_CUSTOM_LINE_BYTES: usize = 16_384;
 const MAX_CUSTOM_SCAN_BYTES: usize = 1_000_000;
 const MAX_CUSTOM_MATCHES_PER_LINE: usize = 64;
 const REGEX_BACKTRACK_LIMIT: usize = 25_000;
+pub(crate) const DEFAULT_HINT_ALPHABET: &str = "ASDFGHJKLQWERTYUIOPZXCVBNM";
+
+pub(crate) fn validate_hint_alphabet(alphabet: &str) -> Result<(), &'static str> {
+    let characters = alphabet.chars().collect::<Vec<_>>();
+    if !(2..=64).contains(&characters.len()) {
+        return Err("The Quick Select hint alphabet must contain 2 to 64 characters.");
+    }
+    for (index, character) in characters.iter().enumerate() {
+        if !('!'..='~').contains(character) {
+            return Err("Use visible ASCII characters without spaces for Quick Select hints.");
+        }
+        if characters[..index].contains(character) {
+            return Err("Each character in the Quick Select hint alphabet must be unique.");
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn validate_hint_offset(offset: i32) -> Result<(), &'static str> {
+    (0..=999_999)
+        .contains(&offset)
+        .then_some(())
+        .ok_or("The Quick Select hint offset must be between 0 and 999999.")
+}
+
+pub(crate) fn hint_label(
+    index: usize,
+    count: usize,
+    alphabet: &str,
+    offset: i32,
+) -> Option<String> {
+    validate_hint_alphabet(alphabet).ok()?;
+    validate_hint_offset(offset).ok()?;
+    if index >= count || count == 0 {
+        return None;
+    }
+
+    let base = alphabet.len();
+    let first_index = usize::try_from(offset).ok()?;
+    let end = first_index.checked_add(count)?;
+    let mut width = 1usize;
+    let mut capacity = base;
+    while capacity < end {
+        capacity = capacity.checked_mul(base)?;
+        width += 1;
+    }
+
+    let mut value = first_index.checked_add(index)?;
+    let symbols = alphabet.as_bytes();
+    let mut label = vec![symbols[0]; width];
+    for position in (0..width).rev() {
+        label[position] = symbols[value % base];
+        value /= base;
+    }
+    (value == 0).then(|| label.into_iter().map(char::from).collect())
+}
 
 fn compile_regex(source: &str) -> Option<Regex> {
     RegexBuilder::new(source)

@@ -3874,9 +3874,14 @@ fn run_with_layout(
             return;
         }
         let revision = hints[0].revision.to_string();
+        let alphabet = window.get_quick_select_hint_alphabet();
+        let hint_offset = window.get_quick_select_hint_offset();
         window.set_quick_select_targets(
             Rc::new(slint::VecModel::from(crate::quick_select_target_model(
-                session_id, hints,
+                session_id,
+                hints,
+                alphabet.as_str(),
+                hint_offset,
             )))
             .into(),
         );
