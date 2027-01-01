@@ -3,7 +3,12 @@
 
 #pragma once
 
+#include <QByteArray>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QList>
+#include <QMetaType>
 #include <QProcess>
 #include <QString>
 #include <QStringList>
@@ -115,6 +120,7 @@ enum class QuickSelectActionsError {
     DuplicateName,
     InvalidTemplate,
     InvalidCommand,
+    InvalidHandler,
     InvalidBufferName,
 };
 
@@ -286,6 +292,26 @@ inline QuickSelectActionsParseResult parseQuickSelectActions(const QString &text
             action.kind = QStringLiteral("buffer");
             action.bufferName = bufferName;
             result.actions.append(action);
+        } else if (configuration.startsWith(QStringLiteral("handler:"))) {
+            const QString commandLine{configuration.mid(QStringLiteral("handler:").size()).trimmed()};
+            const QStringList command{QProcess::splitCommand(commandLine)};
+            if (commandLine.isEmpty() || commandLine.size() > 2048 || command.isEmpty() || command.front().isEmpty()
+                || command.size() > 65 || commandLine.contains(QChar::Null)
+                || std::any_of(command.cbegin(), command.cend(), [](const QString &argument) {
+                       return argument.contains(QChar::Null) || argument.contains(QStringLiteral("{{"))
+                           || argument.contains(QStringLiteral("}}"));
+                   })) {
+                result.error = QuickSelectActionsError::InvalidHandler;
+                result.line = index + 1;
+                return result;
+            }
+            QuickSelectActionEntry action;
+            action.name = name;
+            action.configuration = configuration;
+            action.kind = QStringLiteral("handler");
+            action.program = command.front();
+            action.arguments = command.mid(1);
+            result.actions.append(action);
         } else if (configuration.startsWith(QStringLiteral("command:"))) {
             const QString commandLine{configuration.mid(QStringLiteral("command:").size()).trimmed()};
             const QStringList command{QProcess::splitCommand(commandLine)};
@@ -345,6 +371,94 @@ inline QuickSelectActionsParseResult parseQuickSelectActions(const QString &text
         names.append(name.toCaseFolded());
     }
     return result;
+}
+
+inline QByteArray quickSelectHandlerPayload(const QVariantList &entries)
+{
+    constexpr qsizetype maximumEntries{64};
+    constexpr qsizetype maximumCaptureNames{16};
+    constexpr qsizetype maximumCaptureBytes{8192};
+    constexpr qsizetype maximumPayloadBytes{512 * 1024};
+    if (entries.isEmpty() || entries.size() > maximumEntries) {
+        return {};
+    }
+
+    QVariantList orderedEntries{entries};
+    std::stable_sort(orderedEntries.begin(), orderedEntries.end(), [](const QVariant &left, const QVariant &right) {
+        const QVariantMap leftEntry{left.toMap()};
+        const QVariantMap rightEntry{right.toMap()};
+        const int leftRow{leftEntry.value(QStringLiteral("startRow")).toInt()};
+        const int rightRow{rightEntry.value(QStringLiteral("startRow")).toInt()};
+        if (leftRow != rightRow) return leftRow < rightRow;
+        return leftEntry.value(QStringLiteral("startColumn")).toInt() < rightEntry.value(QStringLiteral("startColumn")).toInt();
+    });
+
+    QJsonArray matches;
+    for (const QVariant &value : orderedEntries) {
+        const QVariantMap entry{value.toMap()};
+        const QString text{entry.value(QStringLiteral("text")).toString()};
+        const QString kind{entry.value(QStringLiteral("kind")).toString()};
+        const QVariantMap captures{entry.value(QStringLiteral("captures")).toMap()};
+        const QVariant patternIndexValue{entry.value(QStringLiteral("patternIndex"))};
+        const QUrl destination{entry.value(QStringLiteral("url")).toUrl()};
+        bool startRowValid{false};
+        bool startColumnValid{false};
+        bool endRowValid{false};
+        bool endColumnValid{false};
+        const int startRow{entry.value(QStringLiteral("startRow")).toInt(&startRowValid)};
+        const int startColumn{entry.value(QStringLiteral("startColumn")).toInt(&startColumnValid)};
+        const int endRow{entry.value(QStringLiteral("endRow")).toInt(&endRowValid)};
+        const int endColumn{entry.value(QStringLiteral("endColumn")).toInt(&endColumnValid)};
+        bool patternIndexValid{true};
+        const int patternIndex{patternIndexValue.isValid() ? patternIndexValue.toInt(&patternIndexValid) : 0};
+        if (text.isEmpty() || text.contains(QChar::Null) || text.toUtf8().size() > 64 * 1024 || kind.isEmpty() || kind.size() > 64
+            || kind.contains(QChar::Null) || !startRowValid || !startColumnValid || !endRowValid || !endColumnValid
+            || startRow < 0 || startColumn < 0 || endRow < startRow || endColumn < 0
+            || (endRow == startRow && endColumn < startColumn) || !patternIndexValid || patternIndex < 0 || captures.size() > maximumCaptureNames
+            || (destination.isValid() && destination.toEncoded(QUrl::FullyEncoded).size() > 8192)) {
+            return {};
+        }
+
+        qsizetype captureBytes{0};
+        QJsonObject jsonCaptures;
+        for (auto capture = captures.cbegin(); capture != captures.cend(); ++capture) {
+            const QString captureName{capture.key()};
+            const QString captureValue{capture.value().toString()};
+            if (!isQuickSelectCaptureName(captureName) || capture.value().metaType() != QMetaType::fromType<QString>()
+                || captureValue.contains(QChar::Null) || captureValue.size() > 4096) {
+                return {};
+            }
+            captureBytes += captureValue.toUtf8().size();
+            if (captureBytes > maximumCaptureBytes) {
+                return {};
+            }
+            jsonCaptures.insert(captureName, captureValue);
+        }
+
+        QJsonObject matchObject{
+            {QStringLiteral("text"), text},
+            {QStringLiteral("kind"), kind},
+            {QStringLiteral("start"), QJsonObject{{QStringLiteral("row"), startRow}, {QStringLiteral("column"), startColumn}}},
+            {QStringLiteral("end"), QJsonObject{{QStringLiteral("row"), endRow}, {QStringLiteral("column"), endColumn}}},
+            {QStringLiteral("captures"), jsonCaptures},
+        };
+        if (patternIndex > 0) {
+            matchObject.insert(QStringLiteral("patternIndex"), patternIndex);
+        }
+        if (!destination.isEmpty()) {
+            matchObject.insert(QStringLiteral("url"), destination.toString(QUrl::FullyEncoded));
+        }
+        matches.append(matchObject);
+    }
+
+    QByteArray payload{QJsonDocument{QJsonObject{{QStringLiteral("version"), 1}, {QStringLiteral("matches"), matches}}}.toJson(QJsonDocument::Compact)};
+    for (const ushort codepoint : {ushort{0x061c}, ushort{0x200e}, ushort{0x200f}, ushort{0x202a}, ushort{0x202b}, ushort{0x202c},
+                                   ushort{0x202d}, ushort{0x202e}, ushort{0x2066}, ushort{0x2067}, ushort{0x2068}, ushort{0x2069}}) {
+        const QString control{QChar{codepoint}};
+        const QByteArray encodedEscape{QStringLiteral("\\u%1").arg(static_cast<uint>(codepoint), 4, 16, QLatin1Char('0')).toUtf8()};
+        payload.replace(control.toUtf8(), encodedEscape);
+    }
+    return payload.size() <= maximumPayloadBytes ? payload : QByteArray{};
 }
 
 struct QuickSelectCommandInvocation {

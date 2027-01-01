@@ -709,7 +709,7 @@ SettingsPage {
                     Controls.Label {
                         Layout.fillWidth: true
                         wrapMode: Text.WordWrap
-                        text: KI18n.i18nc("@info", "Create up to 16 named Quick Select actions, one per line. Use an HTTP(S) URL with {{target}}, command:PROGRAM ARGUMENT {{target}}, clipboard:primary, clipboard:standard, or buffer:NAME. Custom regex actions may also use {{group:name}} for a named capture. Select Use Multiple Actions to review and run several destinations for one target in settings order. Named buffers stay in memory and can be pasted through the normal terminal paste review. Command arguments are passed directly without shell expansion.")
+                        text: KI18n.i18nc("@info", "Create up to 16 named Quick Select actions, one per line. Use an HTTP(S) URL with {{target}}, command:PROGRAM ARGUMENT {{target}}, handler:PROGRAM [ARGUMENT…], clipboard:primary, clipboard:standard, or buffer:NAME. Custom regex actions may also use {{group:name}} for a named capture. A handler receives one bounded JSON document on standard input with every selected target and its captures; the exact payload is reviewed before launch. Use only trusted programs. Handlers are disabled in private or privileged panes. Select Use Multiple Actions to review and run several destinations for one target or a batch in settings order. Named buffers stay in memory and can be pasted through the normal terminal paste review. Command and handler arguments are passed directly without shell expansion.")
                     }
 
                     Controls.TextArea {
@@ -721,7 +721,7 @@ SettingsPage {
                         Accessible.name: KI18n.i18nc("@label", "Quick Select actions")
                         Accessible.description: root.lockedSettingDescription(root.appSettings.isQuickSelectActionsImmutable)
                         text: root.appSettings.quickSelectActions
-                        placeholderText: "Issue tracker = https://issues.example/browse/{{target}}\nWeb search = https://search.example/?q={{target}}\nOpen in editor = command:code --goto {{target}}\nOpen issue owner = command:issue-tool show {{target}} --owner {{group:owner}}\nCopy to primary = clipboard:primary\nSave build label = buffer:build-label"
+                        placeholderText: "Issue tracker = https://issues.example/browse/{{target}}\nWeb search = https://search.example/?q={{target}}\nOpen in editor = command:code --goto {{target}}\nOpen issue owner = command:issue-tool show {{target}} --owner {{group:owner}}\nAnalyze selected targets = handler:target-tool --mode explain\nCopy to primary = clipboard:primary\nSave build label = buffer:build-label"
                         textFormat: TextEdit.PlainText
                         wrapMode: TextEdit.WrapAnywhere
                     }

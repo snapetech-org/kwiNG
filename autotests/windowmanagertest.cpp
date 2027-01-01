@@ -1978,9 +1978,14 @@ void WindowManagerTest::quickSelectActionsAndTemplateValidation()
     QCOMPARE(command.arguments, QStringList({QStringLiteral("--goto"), QStringLiteral("src/a file.cpp:11")}));
     const auto captureActions{parseQuickSelectActions(QStringLiteral(
         "Owner issue = command:issue-tool show {{target}} --owner {{group:owner}} --id {{group:issue}}\n"
-        "Owner URL = https://issues.example.test/{{target}}?owner={{group:owner}}"))};
+        "Owner URL = https://issues.example.test/{{target}}?owner={{group:owner}}\n"
+        "Custom handler = handler:python3 -u \"/home/user/handle targets.py\" --format json"))};
     QCOMPARE(captureActions.error, QuickSelectActionsError::None);
-    QCOMPARE(captureActions.actions.size(), 2);
+    QCOMPARE(captureActions.actions.size(), 3);
+    QCOMPARE(captureActions.actions.at(2).kind, QStringLiteral("handler"));
+    QCOMPARE(captureActions.actions.at(2).program, QStringLiteral("python3"));
+    QCOMPARE(captureActions.actions.at(2).arguments,
+             QStringList({QStringLiteral("-u"), QStringLiteral("/home/user/handle targets.py"), QStringLiteral("--format"), QStringLiteral("json")}));
     const auto captureCommand{resolveQuickSelectCommand(captureActions.actions.first().program,
                                                         captureActions.actions.first().arguments,
                                                         QStringLiteral("BUG-27"),
@@ -1997,6 +2002,54 @@ void WindowManagerTest::quickSelectActionsAndTemplateValidation()
                                        {QStringLiteral("show"), QStringLiteral("{{target}}"), QStringLiteral("--owner"), QStringLiteral("{{group:owner}}")},
                                        QStringLiteral("BUG-27"), QVariantMap{{QStringLiteral("owner"), QString(9000, QLatin1Char('x'))}})
                  .valid);
+    const QVariantList handlerEntries{
+        QVariantMap{{QStringLiteral("text"), QStringLiteral("BUG-28")}, {QStringLiteral("kind"), QStringLiteral("custom")},
+                    {QStringLiteral("startRow"), 5}, {QStringLiteral("startColumn"), 8},
+                    {QStringLiteral("endRow"), 5}, {QStringLiteral("endColumn"), 13},
+                    {QStringLiteral("captures"), QVariantMap{{QStringLiteral("owner"), QStringLiteral("bob")}}},
+                    {QStringLiteral("url"), QUrl(QStringLiteral("https://issues.example.test/BUG-28"))}},
+        QVariantMap{{QStringLiteral("text"), QStringLiteral("BUG-27")}, {QStringLiteral("kind"), QStringLiteral("custom")},
+                    {QStringLiteral("startRow"), 4}, {QStringLiteral("startColumn"), 8},
+                    {QStringLiteral("endRow"), 4}, {QStringLiteral("endColumn"), 13},
+                    {QStringLiteral("captures"), captures}, {QStringLiteral("revision"), QStringLiteral("77")},
+                    {QStringLiteral("patternIndex"), 2}}
+    };
+    const QJsonDocument handlerDocument{QJsonDocument::fromJson(quickSelectHandlerPayload(handlerEntries))};
+    QVERIFY(handlerDocument.isObject());
+    QCOMPARE(handlerDocument.object().value(QStringLiteral("version")).toInt(), 1);
+    const QJsonArray handlerMatches{handlerDocument.object().value(QStringLiteral("matches")).toArray()};
+    QCOMPARE(handlerMatches.size(), 2);
+    const QJsonObject handlerMatch{handlerMatches.first().toObject()};
+    QCOMPARE(handlerMatch.value(QStringLiteral("text")).toString(), QStringLiteral("BUG-27"));
+    QCOMPARE(handlerMatch.value(QStringLiteral("start")).toObject().value(QStringLiteral("row")).toInt(), 4);
+    QCOMPARE(handlerMatch.value(QStringLiteral("patternIndex")).toInt(), 2);
+    QCOMPARE(handlerMatch.value(QStringLiteral("captures")).toObject().value(QStringLiteral("owner")).toString(), QStringLiteral("alice & bob"));
+    QVERIFY(!handlerMatch.contains(QStringLiteral("revision")));
+    QCOMPARE(handlerMatches.at(1).toObject().value(QStringLiteral("url")).toString(), QStringLiteral("https://issues.example.test/BUG-28"));
+    QVariantList tooManyHandlerEntries;
+    for (int index{0}; index < 65; ++index) {
+        tooManyHandlerEntries.append(handlerEntries.first());
+    }
+    QVERIFY(quickSelectHandlerPayload(tooManyHandlerEntries).isEmpty());
+    QVariantList oversizedHandlerEntries;
+    for (int index{0}; index < 64; ++index) {
+        oversizedHandlerEntries.append(QVariantMap{{QStringLiteral("text"), QString(8192, QLatin1Char('x'))},
+                                                   {QStringLiteral("kind"), QStringLiteral("word")},
+                                                   {QStringLiteral("startRow"), index}, {QStringLiteral("startColumn"), 0},
+                                                   {QStringLiteral("endRow"), index}, {QStringLiteral("endColumn"), 8191}});
+    }
+    QVERIFY(quickSelectHandlerPayload(oversizedHandlerEntries).isEmpty());
+    QVariantList bidiHandlerEntries{handlerEntries.last()};
+    const QString bidiTarget{QStringLiteral("BUG-") + QChar{ushort{0x202e}} + QStringLiteral("27")};
+    QVariantMap bidiEntry{bidiHandlerEntries.first().toMap()};
+    bidiEntry.insert(QStringLiteral("text"), bidiTarget);
+    bidiHandlerEntries[0] = bidiEntry;
+    const QByteArray bidiPayload{quickSelectHandlerPayload(bidiHandlerEntries)};
+    QVERIFY(bidiPayload.contains("\\u202e"));
+    QCOMPARE(QJsonDocument::fromJson(bidiPayload).object().value(QStringLiteral("matches")).toArray().first().toObject()
+                 .value(QStringLiteral("text")).toString(), bidiTarget);
+    QCOMPARE(parseQuickSelectActions(QStringLiteral("Custom handler = handler:python3 --pattern {{target}}\n")).error,
+             QuickSelectActionsError::InvalidHandler);
     const auto windowsLineEndings{parseQuickSelectActions(QStringLiteral(
         "Search = https://search.example.test/?q={{target}}\r\nIssues = https://issues.example.test/{{target}}\r\n"))};
     QCOMPARE(windowsLineEndings.error, QuickSelectActionsError::None);
@@ -2101,10 +2154,32 @@ void WindowManagerTest::quickSelectMultiActionSummary()
                                                                                 QStringLiteral("{{group:owner}}")}}};
     QVariant resolvedAction;
     QVERIFY(QMetaObject::invokeMethod(window, "resolveQuickSelectAction", Q_RETURN_ARG(QVariant, resolvedAction),
-                                      Q_ARG(QVariant, QVariant::fromValue(matchEntry)), Q_ARG(QVariant, QVariant::fromValue(captureAction))));
+                                      Q_ARG(QVariant, QVariant::fromValue(matchEntry)), Q_ARG(QVariant, QVariant::fromValue(captureAction)),
+                                      Q_ARG(QVariant, QVariant::fromValue(QVariantList{QVariant::fromValue(matchEntry)}))));
     const QVariantMap resolved{resolvedAction.toMap()};
     QCOMPARE(resolved.value(QStringLiteral("arguments")).toStringList(),
              QStringList({QStringLiteral("show"), QStringLiteral("BUG-27"), QStringLiteral("--owner"), QStringLiteral("alice & bob")}));
+
+    const QVariantMap handlerEntry{{QStringLiteral("text"), QStringLiteral("BUG-27")}, {QStringLiteral("kind"), QStringLiteral("custom")},
+                                   {QStringLiteral("startRow"), 3}, {QStringLiteral("startColumn"), 4},
+                                   {QStringLiteral("endRow"), 3}, {QStringLiteral("endColumn"), 9},
+                                   {QStringLiteral("captures"), QVariantMap{{QStringLiteral("owner"), QStringLiteral("alice")}}}};
+    const QVariantMap handlerAction{{QStringLiteral("name"), QStringLiteral("Custom handler")},
+                                    {QStringLiteral("kind"), QStringLiteral("handler")},
+                                    {QStringLiteral("configuration"), QStringLiteral("handler:target-tool --format=json")},
+                                    {QStringLiteral("program"), QStringLiteral("target-tool")},
+                                    {QStringLiteral("arguments"), QStringList{QStringLiteral("--format=json")}}};
+    QVERIFY(QMetaObject::invokeMethod(window, "resolveQuickSelectAction", Q_RETURN_ARG(QVariant, resolvedAction),
+                                      Q_ARG(QVariant, QVariant::fromValue(handlerEntry)), Q_ARG(QVariant, QVariant::fromValue(handlerAction)),
+                                      Q_ARG(QVariant, QVariant::fromValue(QVariantList{QVariant::fromValue(handlerEntry)}))));
+    const QVariantMap resolvedHandler{resolvedAction.toMap()};
+    QVERIFY(!resolvedHandler.value(QStringLiteral("handlerPayload")).toString().isEmpty());
+    const QJsonDocument resolvedHandlerPayload{QJsonDocument::fromJson(resolvedHandler.value(QStringLiteral("handlerPayload")).toString().toUtf8())};
+    QCOMPARE(resolvedHandlerPayload.object().value(QStringLiteral("matches")).toArray().first().toObject().value(QStringLiteral("text")).toString(),
+             QStringLiteral("BUG-27"));
+    QVERIFY(QMetaObject::invokeMethod(window, "quickSelectActionSummary", Q_RETURN_ARG(QString, summary),
+                                      Q_ARG(QVariant, QVariant::fromValue(resolvedHandler))));
+    QVERIFY(summary.contains(QStringLiteral("Send reviewed target JSON")));
 
     const QVariantMap bufferAction{
         {QStringLiteral("kind"), QStringLiteral("buffer")},

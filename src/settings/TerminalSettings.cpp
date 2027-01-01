@@ -673,7 +673,7 @@ QString TerminalSettings::quickSelectActionsError(const QString &actions) const
         error = i18n("Configure at most 16 Quick Select actions.");
         break;
     case QuickSelectActionsError::InvalidLine:
-        error = i18n("Use one action per line, such as Name = https://example.test/?q={{target}}, Name = command:PROGRAM ARGUMENT {{target}}, Name = clipboard:primary, or Name = buffer:NAME. Custom patterns can also use {{group:name}} captures.");
+        error = i18n("Use one action per line, such as Name = https://example.test/?q={{target}}, Name = command:PROGRAM ARGUMENT {{target}}, Name = handler:PROGRAM ARGUMENT, Name = clipboard:primary, or Name = buffer:NAME. Custom patterns can also use {{group:name}} captures.");
         break;
     case QuickSelectActionsError::InvalidName:
         error = i18n("Action names must start with a letter or number and use only letters, numbers, spaces, hyphens or underscores (maximum 64 characters).");
@@ -689,6 +689,9 @@ QString TerminalSettings::quickSelectActionsError(const QString &actions) const
         break;
     case QuickSelectActionsError::InvalidCommand:
         error = i18n("Command actions must name a program and include {{target}} in exactly one argument. Named captures use {{group:name}}. kwiNG passes arguments directly without invoking a shell.");
+        break;
+    case QuickSelectActionsError::InvalidHandler:
+        error = i18n("Handler actions must name a program and use static arguments without shell expansion or template placeholders.");
         break;
     case QuickSelectActionsError::InvalidBufferName:
         error = i18n("Buffer names must use 1 to 64 ASCII letters, numbers, hyphens or underscores.");

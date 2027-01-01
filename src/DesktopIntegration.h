@@ -75,7 +75,9 @@ public:
                                                                           const QVariantList &arguments,
                                                                           const QString &target,
                                                                           const QVariantMap &captures) const;
+    [[nodiscard]] Q_INVOKABLE QString quickSelectHandlerPayloadPreview(const QVariantList &entries) const;
     Q_INVOKABLE bool runQuickSelectCommand(const QString &program, const QVariantList &arguments);
+    Q_INVOKABLE bool runQuickSelectHandler(const QString &program, const QVariantList &arguments, const QVariantList &entries);
     Q_INVOKABLE bool storeQuickSelectBuffer(const QString &name, const QString &text);
     [[nodiscard]] Q_INVOKABLE QStringList quickSelectBufferNames() const;
     [[nodiscard]] Q_INVOKABLE QString quickSelectBuffer(const QString &name) const;

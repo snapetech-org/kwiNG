@@ -698,6 +698,12 @@ QVariantMap DesktopIntegration::quickSelectCommandFromTemplate(const QString &pr
     return invocation.valid ? QVariantMap{{QStringLiteral("program"), invocation.program}, {QStringLiteral("arguments"), invocation.arguments}} : QVariantMap{};
 }
 
+QString DesktopIntegration::quickSelectHandlerPayloadPreview(const QVariantList &entries) const
+{
+    const QByteArray payload{quickSelectHandlerPayload(entries)};
+    return payload.isEmpty() ? QString{} : QString::fromUtf8(payload);
+}
+
 bool DesktopIntegration::runQuickSelectCommand(const QString &program, const QVariantList &arguments)
 {
     if (windowBlocked() || program.isEmpty() || program.contains(QChar::Null) || arguments.size() > 64) {
@@ -718,6 +724,54 @@ bool DesktopIntegration::runQuickSelectCommand(const QString &program, const QVa
         stringArguments.append(value);
     }
     launchHostCommand(program, stringArguments);
+    return true;
+}
+
+bool DesktopIntegration::runQuickSelectHandler(const QString &program, const QVariantList &arguments, const QVariantList &entries)
+{
+    if (windowBlocked() || program.isEmpty() || program.contains(QChar::Null) || arguments.size() > 64) {
+        return false;
+    }
+    QStringList stringArguments;
+    stringArguments.reserve(arguments.size());
+    qsizetype totalLength{program.size()};
+    for (const QVariant &argument : arguments) {
+        const QString value = argument.toString();
+        if (value.contains(QChar::Null)) {
+            return false;
+        }
+        totalLength += value.size();
+        if (totalLength > 32768) {
+            return false;
+        }
+        stringArguments.append(value);
+    }
+    const QByteArray payload{quickSelectHandlerPayload(entries)};
+    if (payload.isEmpty()) {
+        return false;
+    }
+
+    auto *process = new QProcess{this};
+    process->setProgram(program);
+    process->setArguments(stringArguments);
+    process->setStandardOutputFile(QProcess::nullDevice());
+    process->setStandardErrorFile(QProcess::nullDevice());
+    connect(process, &QProcess::started, process, [process, payload] {
+        if (process->write(payload) != payload.size()) {
+            process->kill();
+            return;
+        }
+        process->closeWriteChannel();
+    });
+    connect(process, qOverload<int, QProcess::ExitStatus>(&QProcess::finished), process, [process] {
+        process->deleteLater();
+    });
+    connect(process, &QProcess::errorOccurred, process, [process](QProcess::ProcessError error) {
+        if (error == QProcess::FailedToStart) {
+            process->deleteLater();
+        }
+    });
+    KSandbox::startHostProcess(*process, QIODevice::ReadWrite);
     return true;
 }
 

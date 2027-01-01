@@ -103,7 +103,7 @@ See [Workspace tools](workspace-tools.md) for usage. The separate [desktop autom
 | K20 | History/record/replay | Bounded recent extraction, consented local recording, quotas, pause/seek/play on isolated renderer, asciicast v2/v3 import and selectable v2/v3 export with output, resize, markers, v3 exit status and millisecond timing; imported input content is discarded | Long-recording indexed seek, consented redaction, recording rotation policy, cross-engine visual round trips and long-run tests. |
 | K21 | Marks/notes/highlights | Named tracked retained-grid bookmarks, in-memory notes, expiry and jump | Persistent logical-line marks across reflow, bounded pattern highlighting and renderer stress tests. |
 | K22 | Find | Literal recent cross-pane search | Full cancellable history search, regex budget, exact hit anchors, all windows and command filters. |
-| K23 | Selection/copy | Existing mouse selection; dedicated Keyboard Selection Mode moves a cursor with arrows, Home/End and Page Up/Down, extends with Shift, jumps to retained-buffer bounds with Ctrl+Home/End, copies with Enter or Ctrl+C, and exits without copying on Escape; opt-in mouse copy-on-select; Quick Select labels with target-type filters for visible URLs, OSC 8 terminal hyperlinks, paths, file:line references, IPv4 addresses, signed/decimal/exponent numbers and hexadecimal IDs; custom regexes with named target captures and bounded `{{group:name}}` actions; individual-word picker; explicit single-target actions and reviewed single-target or joined-batch multi-action execution; ordered copy/insert batches of up to 64 with line, space, comma, empty, JSON, automatic-by-kind and indexed single-target joining; automatic/always/never trailing-space behavior; a validated configurable hint alphabet, optional zero-based hint offset and unambiguous fixed-width labels; full uppercase hints copy and insert through normal paste policy; reviewed system and platform-supported primary selection destinations plus bounded volatile named buffers with explicit guarded paste, joined-batch save review and private-pane clearing; bounded clipboard history shared by windows in one process, opt-in per-window collection and opt-in local disk persistence with erase-on-disable, no implicit Enter | Build/runtime validation, offset and prefix-free label behavior, custom regex capture ranges, wrapped-cell fidelity, batch limits/order, stale-frame handling, ordered multi-action review and partial-failure behavior, exact joined-text preview and named-buffer limits, primary-selection platform behavior, named-buffer overwrite/privacy, accessibility review, history privacy and richer copy formats. iTerm2 additionally persists shell-integrated command, directory and host history. |
+| K23 | Selection/copy | Existing mouse selection; dedicated Keyboard Selection Mode moves a cursor with arrows, Home/End and Page Up/Down, extends with Shift, jumps to retained-buffer bounds with Ctrl+Home/End, copies with Enter or Ctrl+C, and exits without copying on Escape; opt-in mouse copy-on-select; Quick Select labels with target-type filters for visible URLs, OSC 8 terminal hyperlinks, paths, file:line references, IPv4 addresses, signed/decimal/exponent numbers and hexadecimal IDs; custom regexes with named target captures and bounded `{{group:name}}` actions; reviewed `handler:PROGRAM` actions with versioned JSON for each selected match and captures on stdin; individual-word picker; explicit single-target actions and reviewed single-target or joined-batch multi-action execution; ordered copy/insert batches of up to 64 with line, space, comma, empty, JSON, automatic-by-kind and indexed single-target joining; automatic/always/never trailing-space behavior; a validated configurable hint alphabet, optional zero-based hint offset and unambiguous fixed-width labels; full uppercase hints copy and insert through normal paste policy; reviewed system and platform-supported primary selection destinations plus bounded volatile named buffers with explicit guarded paste, joined-batch save review and private-pane clearing; bounded clipboard history shared by windows in one process, opt-in per-window collection and opt-in local disk persistence with erase-on-disable, no implicit Enter | Build/runtime validation, offset and prefix-free label behavior, custom regex capture ranges, wrapped-cell fidelity, batch limits/order, handler JSON preview and execution, stale-frame handling, ordered multi-action review and partial-failure behavior, exact joined-text preview and named-buffer limits, primary-selection platform behavior, named-buffer overwrite/privacy, accessibility review, history privacy and richer copy formats. iTerm2 additionally persists shell-integrated command, directory and host history. |
 | K24 | Links | Quick Select reviews local file locations from quoted/spaced paths, MSVC `path(line[,column])` diagnostics, Python tracebacks and .NET `path:line N` frames, then opens them in VS Code, VSCodium, Kate or common JetBrains IDEs; launch rechecks the canonical file and rejects private, SSH and container sessions | Remote/container editor resolution, issue links, broader previews and trust cues; runtime qualification remains outstanding. |
 | K25 | Output export | Reviewed selected/retained plain and JSONL exports, case-sensitive literal redaction preview and export, selected-text print, and opt-in timestamped live logs with bounded rotation | Richer incident formats and printer pagination qualification. |
 | K26 | Media | Bounded Kitty placements, iTerm inline images and static Sixel; all 16 documented VT340 default RGB registers plus opaque black extended registers, private/shared palettes, DECSDM, pending-wrap replay with ordinary and DEC origin/horizontal/vertical margins, unchanged fixed-screen cursor, natural-height scrolling through active margins, and XTerm/RLogin `?8452` cursor-to-right mode with DECRQM; persisted XTerm-style `sixelScrollsRight` setting with live application, active horizontal/vertical margin wrap and scroll | Cross-engine palette/margin/wrap/resize fixtures; broader iTerm image compatibility, diagnostics and accessibility. tmux cannot reconstruct pre-attach graphics from `capture-pane` text/attributes; a provider image-payload API or pre-attach retained stream is required. |
@@ -2867,8 +2867,8 @@ no local test or build was run.
 - Updated capture-bearing action previews and revalidation paths, with regression
   coverage for regex capture extraction, URL encoding, literal argv values,
   missing names and size limits. Private JIT validation remains blocked before
-  job creation; no local build or test was run. Full Python matcher/action
-  callback extensibility remains open.
+  job creation; no local build or test was run. Arbitrary user-defined Python matcher callbacks remain open; structured executable
+  action handlers are covered in the January 1 section below.
 
 
 ### January 1 Quick Select actions for selected batches
@@ -2887,4 +2887,22 @@ no local test or build was run.
   review. Headless coverage verifies ordered target and capture joining plus
   revision-independent hint identity. Private
   runner validation is still blocked before job creation; no local test or build
+  was run.
+
+
+### January 1 Structured Quick Select handlers
+
+- Added `handler:PROGRAM [ARGUMENT…]` as a reviewed action. After review, kwiNG
+  launches the executable directly and sends one compact JSON document on stdin
+  with a version and screen-ordered matches, each including text, kind, cell
+  coordinates, optional URL and regex-pattern metadata, and named captures. Single-target and selected-batch runs use the
+  same schema; the exact JSON appears in review, and no shell or process-argument
+  interpolation carries the match data.
+- Payload generation rejects malformed entries, NULs, invalid capture maps and
+  documents over 512 KiB; bidi controls are represented with JSON escapes. Handlers
+  are unavailable in private or privileged panes. Headless regression cases cover
+  parsing, argument preservation, schema, target ordering, capture values and the
+  batch limit. Arbitrary Python match
+  callbacks, output/status capture and broader platform qualification remain open.
+  Private PR run `53103695038` ended before creating jobs; no local build or test
   was run.
