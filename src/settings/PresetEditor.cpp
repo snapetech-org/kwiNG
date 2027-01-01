@@ -91,6 +91,16 @@ qreal PresetEditor::backgroundOpacity() const
     return m_backgroundOpacity;
 }
 
+QString PresetEditor::cursorStyle() const
+{
+    return m_cursorStyle;
+}
+
+int PresetEditor::cursorBlinking() const
+{
+    return m_cursorBlinking;
+}
+
 QVariantList PresetEditor::environmentEntries() const
 {
     QVariantList entries{};
@@ -127,7 +137,8 @@ bool PresetEditor::isDirty() const
         || m_environment != m_savedEnvironment || m_colorScheme != m_savedColorScheme
         || m_lightColorScheme != m_savedLightColorScheme || m_darkColorScheme != m_savedDarkColorScheme || m_fontFamily != m_savedFontFamily
         || !qFuzzyCompare(m_fontPointSize + 1, m_savedFontPointSize + 1)
-        || !qFuzzyCompare(m_backgroundOpacity + 2, m_savedBackgroundOpacity + 2);
+        || !qFuzzyCompare(m_backgroundOpacity + 2, m_savedBackgroundOpacity + 2)
+        || m_cursorStyle != m_savedCursorStyle || m_cursorBlinking != m_savedCursorBlinking;
 }
 
 bool PresetEditor::setError(const QString &error)
@@ -249,6 +260,25 @@ void PresetEditor::setBackgroundOpacity(qreal newBackgroundOpacity)
     }
 }
 
+void PresetEditor::setCursorStyle(const QString &newCursorStyle)
+{
+    if (!newCursorStyle.isEmpty() && newCursorStyle != QLatin1String("block") && newCursorStyle != QLatin1String("beam")
+        && newCursorStyle != QLatin1String("underline")) return;
+    if (m_cursorStyle != newCursorStyle) {
+        m_cursorStyle = newCursorStyle;
+        Q_EMIT changed();
+    }
+}
+
+void PresetEditor::setCursorBlinking(int newCursorBlinking)
+{
+    if (newCursorBlinking < -1 || newCursorBlinking > 1) return;
+    if (m_cursorBlinking != newCursorBlinking) {
+        m_cursorBlinking = newCursorBlinking;
+        Q_EMIT changed();
+    }
+}
+
 void PresetEditor::setDirectoryUrl(const QUrl &url)
 {
     if (url.isLocalFile()) {
@@ -365,6 +395,10 @@ void PresetEditor::loadValues(const QString &presetName)
     m_savedFontPointSize = m_fontPointSize;
     m_backgroundOpacity = preset->backgroundOpacity;
     m_savedBackgroundOpacity = m_backgroundOpacity;
+    m_cursorStyle = preset->cursorStyle;
+    m_savedCursorStyle = m_cursorStyle;
+    m_cursorBlinking = preset->cursorBlinking;
+    m_savedCursorBlinking = m_cursorBlinking;
     setError({});
 
     Q_EMIT changed();
@@ -460,9 +494,9 @@ bool PresetEditor::save()
     m_saving = true;
     const bool result{current && !detach
                           ? m_presets->updatePreset(current->name, m_name, launch, m_colorScheme, m_fontFamily, m_fontPointSize, m_backgroundOpacity,
-                                                    m_lightColorScheme, m_darkColorScheme)
+                                                    m_lightColorScheme, m_darkColorScheme, m_cursorStyle, m_cursorBlinking)
                           : m_presets->savePreset(m_name, launch, true, m_colorScheme, m_fontFamily, m_fontPointSize, m_backgroundOpacity,
-                                                  m_lightColorScheme, m_darkColorScheme)};
+                                                  m_lightColorScheme, m_darkColorScheme, m_cursorStyle, m_cursorBlinking)};
     const bool defaultSaved{result && makeDefault ? m_presets->setDefaultPreset(m_name) : true};
     m_saving = false;
 

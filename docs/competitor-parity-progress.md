@@ -2944,3 +2944,15 @@ no local test or build was run.
   Python example in `docs/quick-select-custom-matchers.md`. No local build or
   tests were run; private-runner validation is pending. kitty-specific
   in-process objects remain a documented difference.
+
+### January 1 Per-preset cursor appearance
+
+- Launch presets now store cursor shape and a tri-state cursor blinking policy
+  that can follow the application, force blinking on, or force it off. The
+  preset editor, live pane, KPart properties, reviewed portable JSON import and
+  export, and encrypted profile sync carry the values. Old preset documents
+  inherit the application defaults; sync merges shape and blinking separately.
+- Added headless regression coverage for preset persistence, shape/blink
+  validation, portable v5 round trips and v4 inheritance, profile-sync merging,
+  and using an explicit preset on a new split. Validation will run through the
+  private JIT runner; no local build or test was run.

@@ -2462,6 +2462,16 @@ qreal TerminalSession::presetBackgroundOpacity() const
     return m_preset.backgroundOpacity;
 }
 
+QString TerminalSession::presetCursorStyle() const
+{
+    return m_preset.cursorStyle;
+}
+
+int TerminalSession::presetCursorBlinking() const
+{
+    return m_preset.cursorBlinking;
+}
+
 bool TerminalSession::backgroundTransparencySuppressed() const
 {
     return m_backgroundTransparencySuppressed;
@@ -2523,7 +2533,8 @@ void TerminalSession::updatePreset(TerminalPreset preset)
                        || m_preset.lightColorScheme != preset.lightColorScheme || m_preset.darkColorScheme != preset.darkColorScheme
                        || m_preset.fontFamily != preset.fontFamily
                        || !qFuzzyCompare(m_preset.fontPointSize + 1, preset.fontPointSize + 1)
-                       || !qFuzzyCompare(m_preset.backgroundOpacity + 2, preset.backgroundOpacity + 2)};
+                       || !qFuzzyCompare(m_preset.backgroundOpacity + 2, preset.backgroundOpacity + 2)
+                       || m_preset.cursorStyle != preset.cursorStyle || m_preset.cursorBlinking != preset.cursorBlinking};
     m_preset = std::move(preset);
 
     if (changed) {

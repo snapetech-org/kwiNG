@@ -158,11 +158,12 @@ QVariant property(const TerminalSession *session, const QString &name)
     }
 
     if (name == u"CursorShape") {
-        return settings->cursorStyle() == u"beam" ? 1 : settings->cursorStyle() == u"underline" ? 2 : 0;
+        const QString style{session->presetCursorStyle().isEmpty() ? settings->cursorStyle() : session->presetCursorStyle()};
+        return style == u"beam" ? 1 : style == u"underline" ? 2 : 0;
     }
 
     if (name == u"BlinkingCursorEnabled") {
-        return settings->cursorBlinking();
+        return session->presetCursorBlinking() >= 0 ? session->presetCursorBlinking() == 1 : settings->cursorBlinking();
     }
 
     if (name == u"AutoCopySelectedText") {

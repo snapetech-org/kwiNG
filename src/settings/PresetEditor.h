@@ -34,6 +34,8 @@ class PresetEditor final : public QObject
     Q_PROPERTY(QString fontFamily READ fontFamily WRITE setFontFamily NOTIFY changed)
     Q_PROPERTY(qreal fontPointSize READ fontPointSize WRITE setFontPointSize NOTIFY changed)
     Q_PROPERTY(qreal backgroundOpacity READ backgroundOpacity WRITE setBackgroundOpacity NOTIFY changed)
+    Q_PROPERTY(QString cursorStyle READ cursorStyle WRITE setCursorStyle NOTIFY changed)
+    Q_PROPERTY(int cursorBlinking READ cursorBlinking WRITE setCursorBlinking NOTIFY changed)
     Q_PROPERTY(QVariantList environmentEntries READ environmentEntries NOTIFY changed)
     Q_PROPERTY(bool canRemove READ canRemove NOTIFY changed)
     Q_PROPERTY(bool dirty READ isDirty NOTIFY changed)
@@ -55,6 +57,8 @@ public:
     [[nodiscard]] QString fontFamily() const;
     [[nodiscard]] qreal fontPointSize() const;
     [[nodiscard]] qreal backgroundOpacity() const;
+    [[nodiscard]] QString cursorStyle() const;
+    [[nodiscard]] int cursorBlinking() const;
     [[nodiscard]] QVariantList environmentEntries() const;
     [[nodiscard]] bool canRemove() const;
     [[nodiscard]] bool isDirty() const;
@@ -72,6 +76,8 @@ public:
     void setFontFamily(const QString &newFontFamily);
     void setFontPointSize(qreal newFontPointSize);
     void setBackgroundOpacity(qreal newBackgroundOpacity);
+    void setCursorStyle(const QString &newCursorStyle);
+    void setCursorBlinking(int newCursorBlinking);
     Q_INVOKABLE void setDirectoryUrl(const QUrl &url);
 
     [[nodiscard]] Q_INVOKABLE QString environmentVariableError(int index, const QString &variableName, const QString &value) const;
@@ -123,6 +129,10 @@ private:
     qreal m_savedFontPointSize{};
     qreal m_backgroundOpacity{-1};
     qreal m_savedBackgroundOpacity{-1};
+    QString m_cursorStyle{};
+    QString m_savedCursorStyle{};
+    int m_cursorBlinking{-1};
+    int m_savedCursorBlinking{-1};
     QStringList m_environment{};
     QStringList m_savedEnvironment{};
 

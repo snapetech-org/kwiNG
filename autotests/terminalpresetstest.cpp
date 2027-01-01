@@ -4,6 +4,7 @@
 #include "settings/TerminalPresets.h"
 #include "settings/ConfigSync_p.h"
 #include "settings/TerminalSettings.h"
+#include "ProfileSync.h"
 
 #include <KConfig>
 #include <KConfigGroup>
@@ -14,6 +15,8 @@
 #include <QFileInfo>
 #include <QGuiApplication>
 #include <QIODevice>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QObject>
 #include <QStandardPaths>
 #include <QString>
@@ -38,6 +41,7 @@ private Q_SLOTS:
     void defersPresetDiscoveryUntilNeeded();
     void rejectsOversizedPresetFiles();
     void reviewedPortablePresets();
+    void presetCursorAppearance();
 };
 
 void TerminalPresetsTest::init()
@@ -209,6 +213,72 @@ void TerminalPresetsTest::reviewedPortablePresets()
     QVERIFY(presets.importReviewedPreset(QUrl::fromLocalFile(original->path), legacy.value(QStringLiteral("revision")).toString(), QStringLiteral("Legacy safe"), true, false, false, false));
     QCOMPARE(presets.preset(QStringLiteral("Legacy safe"))->launch.command, recipe.command);
     QVERIFY(presets.preset(QStringLiteral("Legacy safe"))->launch.environment.isEmpty());
+}
+
+void TerminalPresetsTest::presetCursorAppearance()
+{
+    TerminalSettings settings;
+    TerminalPresets presets{&settings};
+    const LaunchSettings recipe{.command = {QStringLiteral("/bin/sh")}};
+    QVERIFY(!presets.savePreset(QStringLiteral("Invalid style"), recipe, true, {}, {}, 0, -1, {}, {}, QStringLiteral("beam-cursor"), 1));
+    QVERIFY(!presets.savePreset(QStringLiteral("Invalid blink"), recipe, true, {}, {}, 0, -1, {}, {}, {}, 2));
+    QVERIFY(presets.savePreset(QStringLiteral("Cursor profile"), recipe, true, {}, {}, 0, -1, {}, {}, QStringLiteral("underline"), 1));
+    const auto saved = presets.preset(QStringLiteral("Cursor profile"));
+    QVERIFY(saved);
+    QCOMPARE(saved->cursorStyle, QStringLiteral("underline"));
+    QCOMPARE(saved->cursorBlinking, 1);
+
+    TerminalSettings reopenedSettings;
+    TerminalPresets reopened{&reopenedSettings};
+    const auto loaded = reopened.preset(QStringLiteral("Cursor profile"));
+    QVERIFY(loaded);
+    QCOMPARE(loaded->cursorStyle, QStringLiteral("underline"));
+    QCOMPARE(loaded->cursorBlinking, 1);
+
+    const QByteArray portable = reopened.portablePreset(QStringLiteral("Cursor profile"), true, true, true, true);
+    const auto document = QJsonDocument::fromJson(portable).object();
+    QCOMPARE(document.value(QStringLiteral("version")).toInt(), 5);
+    const auto review = reopened.reviewPortablePreset(portable);
+    QVERIFY(review.value(QStringLiteral("valid")).toBool());
+    QCOMPARE(review.value(QStringLiteral("cursorStyle")).toString(), QStringLiteral("underline"));
+    QCOMPARE(review.value(QStringLiteral("cursorBlinking")).toInt(), 1);
+    QVERIFY(reopened.importPortablePreset(portable, review.value(QStringLiteral("revision")).toString(),
+                                          QStringLiteral("Imported cursor"), true, true, true, true));
+    QCOMPARE(reopened.preset(QStringLiteral("Imported cursor"))->cursorStyle, QStringLiteral("underline"));
+    QCOMPARE(reopened.preset(QStringLiteral("Imported cursor"))->cursorBlinking, 1);
+    QVERIFY(reopened.importPortablePreset(portable, review.value(QStringLiteral("revision")).toString(),
+                                          QStringLiteral("Application cursor"), true, true, true, false));
+    QCOMPARE(reopened.preset(QStringLiteral("Application cursor"))->cursorStyle, QString{});
+    QCOMPARE(reopened.preset(QStringLiteral("Application cursor"))->cursorBlinking, -1);
+
+    auto legacy = document;
+    legacy.insert(QStringLiteral("version"), 4);
+    auto legacyAppearance = legacy.value(QStringLiteral("appearance")).toObject();
+    legacyAppearance.remove(QStringLiteral("cursorStyle"));
+    legacyAppearance.remove(QStringLiteral("cursorBlinking"));
+    legacy.insert(QStringLiteral("appearance"), legacyAppearance);
+    const auto legacyBytes = QJsonDocument(legacy).toJson(QJsonDocument::Compact);
+    const auto legacyReview = reopened.reviewPortablePreset(legacyBytes);
+    QVERIFY(legacyReview.value(QStringLiteral("valid")).toBool());
+    QCOMPARE(legacyReview.value(QStringLiteral("cursorBlinking")).toInt(), -1);
+    QVERIFY(reopened.importPortablePreset(legacyBytes, legacyReview.value(QStringLiteral("revision")).toString(),
+                                          QStringLiteral("Legacy cursor"), true, true, true, true));
+    QCOMPARE(reopened.preset(QStringLiteral("Legacy cursor"))->cursorStyle, QString{});
+    QCOMPARE(reopened.preset(QStringLiteral("Legacy cursor"))->cursorBlinking, -1);
+
+    auto remote = document;
+    auto remoteAppearance = remote.value(QStringLiteral("appearance")).toObject();
+    remoteAppearance.insert(QStringLiteral("cursorStyle"), QStringLiteral("beam"));
+    remote.insert(QStringLiteral("appearance"), remoteAppearance);
+    auto local = document;
+    auto localAppearance = local.value(QStringLiteral("appearance")).toObject();
+    localAppearance.insert(QStringLiteral("cursorBlinking"), 0);
+    local.insert(QStringLiteral("appearance"), localAppearance);
+    const auto merged = ProfileSync::merge(document, {remote, local});
+    QVERIFY(merged.ok);
+    const auto mergedAppearance = merged.document.value(QStringLiteral("appearance")).toObject();
+    QCOMPARE(mergedAppearance.value(QStringLiteral("cursorStyle")).toString(), QStringLiteral("beam"));
+    QCOMPARE(mergedAppearance.value(QStringLiteral("cursorBlinking")).toInt(), 0);
 }
 
 int main(int argc, char **argv)

@@ -48,6 +48,8 @@ class TerminalSession final : public Session
     Q_PROPERTY(QString presetFontFamily READ presetFontFamily NOTIFY currentPresetChanged)
     Q_PROPERTY(qreal presetFontPointSize READ presetFontPointSize NOTIFY currentPresetChanged)
     Q_PROPERTY(qreal presetBackgroundOpacity READ presetBackgroundOpacity NOTIFY currentPresetChanged)
+    Q_PROPERTY(QString presetCursorStyle READ presetCursorStyle NOTIFY currentPresetChanged)
+    Q_PROPERTY(int presetCursorBlinking READ presetCursorBlinking NOTIFY currentPresetChanged)
     Q_PROPERTY(bool backgroundTransparencySuppressed READ backgroundTransparencySuppressed NOTIFY backgroundTransparencySuppressedChanged)
     Q_PROPERTY(QString customTitle READ customTitle WRITE setCustomTitle NOTIFY titleChanged)
     Q_PROPERTY(QString outputWatchTitle READ outputWatchTitle NOTIFY titleChanged)
@@ -199,6 +201,8 @@ public:
     [[nodiscard]] QString presetFontFamily() const;
     [[nodiscard]] qreal presetFontPointSize() const;
     [[nodiscard]] qreal presetBackgroundOpacity() const;
+    [[nodiscard]] QString presetCursorStyle() const;
+    [[nodiscard]] int presetCursorBlinking() const;
     [[nodiscard]] bool backgroundTransparencySuppressed() const;
     Q_INVOKABLE void toggleBackgroundTransparency();
     [[nodiscard]] QString presetPath() const;

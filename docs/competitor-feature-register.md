@@ -699,3 +699,18 @@ The mapped-history scanner now uses its elapsed-time UI slice without an
 additional 64-row cap. A headless regression searches a 100,000-row retained
 history while an independent heartbeat timer runs; million-line throughput
 still requires the private runner result and broader qualification.
+
+
+### Implementation slice: cursor appearance in launch presets
+
+iTerm2, Konsole and Windows Terminal expose cursor appearance in profile or
+profile-like settings. kwiNG launch presets now store a block, beam or underline
+cursor and a separate On, Off or Follow application setting for blink. The
+values apply when a pane selects the preset, remain visible through preset
+refresh, and are available through the KPart preset property view. Portable
+preset JSON version 5 and encrypted profile sync include both fields; older
+preset documents inherit the application cursor settings. Profile sync merges
+shape and blink independently. The preset editor and import review show both
+choices. [iTerm2 Text Profile Preferences](https://iterm2.com/documentation-preferences-profiles-text.html),
+[Konsole profiles](https://docs.kde.org/stable_kf6/en/konsole/konsole/profiles.html),
+[Windows Terminal profile appearance](https://learn.microsoft.com/en-us/windows/terminal/customize-settings/profile-appearance)

@@ -4184,7 +4184,8 @@ void WindowManagerTest::splitLaunchOptions()
     QVERIFY(directory.isValid());
     QVERIFY(fixture.presets.savePreset(
         QStringLiteral("Split task"),
-        {.command = {QStringLiteral("/bin/false")}, .environment = {QStringLiteral("KWI_SESSION_ID=preset-value"), QStringLiteral("KWI_SPLIT_RECIPE=named")}}));
+        {.command = {QStringLiteral("/bin/false")}, .environment = {QStringLiteral("KWI_SESSION_ID=preset-value"), QStringLiteral("KWI_SPLIT_RECIPE=named")}},
+        true, {}, {}, 0, -1, {}, {}, QStringLiteral("beam"), 1));
     const LaunchOptions options{
         .launch = {.command =
                        QStringList{
@@ -4212,6 +4213,8 @@ void WindowManagerTest::splitLaunchOptions()
     QVERIFY(created->historyText().contains(QStringLiteral("DIRECTORY=%1\n").arg(directory.path())));
     QVERIFY(created->historyText().contains(explicitPreset ? QStringLiteral("PRESET=named") : QStringLiteral("PRESET=\n")));
     QCOMPARE(created->currentPresetName(), explicitPreset ? QStringLiteral("Split task") : target->currentPresetName());
+    QCOMPARE(created->presetCursorStyle(), explicitPreset ? QStringLiteral("beam") : target->presetCursorStyle());
+    QCOMPARE(created->presetCursorBlinking(), explicitPreset ? 1 : target->presetCursorBlinking());
     QCOMPARE(fixture.manager.launch({.splitEdge = Qt::BottomEdge, .targetId = created->id()}), window);
     QCOMPARE(model->currentTab()->paneCount(), 3);
 }

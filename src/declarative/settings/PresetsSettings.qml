@@ -461,6 +461,41 @@ SettingsPage {
                 }
             }
 
+            Forms.FormEntry {
+                title: KI18n.i18nc("@label:listbox", "Cursor shape:")
+                contentItem: Controls.ComboBox {
+                    objectName: "presetCursorStyle"
+                    Layout.fillWidth: true
+                    textRole: "label"
+                    valueRole: "value"
+                    model: [
+                        { label: KI18n.i18nc("@item", "Application setting"), value: "" },
+                        { label: KI18n.i18nc("@item", "Block"), value: "block" },
+                        { label: KI18n.i18nc("@item", "Underline"), value: "underline" },
+                        { label: KI18n.i18nc("@item", "Beam"), value: "beam" }
+                    ]
+                    currentIndex: Math.max(0, model.findIndex(entry => entry.value === root.editor.cursorStyle))
+                    onActivated: index => root.editor.cursorStyle = model[index].value
+                }
+            }
+
+            Forms.FormEntry {
+                title: KI18n.i18nc("@label:listbox", "Cursor blinking:")
+                contentItem: Controls.ComboBox {
+                    objectName: "presetCursorBlinking"
+                    Layout.fillWidth: true
+                    textRole: "label"
+                    valueRole: "value"
+                    model: [
+                        { label: KI18n.i18nc("@item", "Application setting"), value: -1 },
+                        { label: KI18n.i18nc("@item", "On"), value: 1 },
+                        { label: KI18n.i18nc("@item", "Off"), value: 0 }
+                    ]
+                    currentIndex: Math.max(0, model.findIndex(entry => entry.value === root.editor.cursorBlinking))
+                    onActivated: index => root.editor.cursorBlinking = model[index].value
+                }
+            }
+
             Controls.Label {
                 Layout.fillWidth: true
                 text: KI18n.i18nc("@info", "Leave color scheme, light and dark appearance schemes, font and background opacity at Application default to follow Appearance settings. Font sizes are 6–48 pt, or 0 to follow the application. Missing fonts or color schemes use platform fallback.")
@@ -917,7 +952,7 @@ SettingsPage {
                         ? KI18n.i18nc("@info:accessibility", "The source preset could not be read.")
                         : !enabled
                             ? KI18n.i18nc("@info:accessibility", "This preset follows the application appearance and has no overrides to include.")
-                            : KI18n.i18nc("@info:accessibility", "Review the color scheme and font settings before including them.")
+                            : KI18n.i18nc("@info:accessibility", "Review color, font, opacity and cursor settings before including them.")
                 }
                 Controls.Label {
                     Layout.fillWidth: true
@@ -931,7 +966,11 @@ SettingsPage {
                                : KI18n.i18nc("@info", "Application dark scheme"),
                            transferReview.review.fontFamily || KI18n.i18nc("@info", "Application font"),
                            transferReview.review.fontPointSize > 0 ? KI18n.i18nc("@info", "%1 pt", transferReview.review.fontPointSize) : KI18n.i18nc("@info", "Application font size"),
-                           transferReview.review.backgroundOpacity >= 0 ? KI18n.i18nc("@info", "%1% background opacity", Math.round(transferReview.review.backgroundOpacity * 100)) : KI18n.i18nc("@info", "Application background opacity")].join(" · ")
+                           transferReview.review.backgroundOpacity >= 0 ? KI18n.i18nc("@info", "%1% background opacity", Math.round(transferReview.review.backgroundOpacity * 100)) : KI18n.i18nc("@info", "Application background opacity"),
+                           transferReview.review.cursorStyle || KI18n.i18nc("@info", "Application cursor shape"),
+                           transferReview.review.cursorBlinking >= 0 ? (transferReview.review.cursorBlinking === 1
+                               ? KI18n.i18nc("@info", "Cursor blinking on") : KI18n.i18nc("@info", "Cursor blinking off"))
+                               : KI18n.i18nc("@info", "Application cursor blinking")].join(" · ")
                     textFormat: Text.PlainText
                     wrapMode: Text.WrapAnywhere
                 }

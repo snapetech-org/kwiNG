@@ -68,8 +68,10 @@ TerminalComponents.Terminal {
         : applicationSession?.presetBackgroundOpacity >= 0 ? applicationSession.presetBackgroundOpacity
         : settings ? settings.backgroundOpacity : 1
     view.padding: settings ? settings.padding : 1
-    view.cursorStyle: settings ? settings.cursorStyle : "block"
-    view.cursorBlinking: root.profileSetting("cursor-blink", settings ? settings.cursorBlinking : false)
+    view.cursorStyle: applicationSession?.presetCursorStyle.length ? applicationSession.presetCursorStyle
+        : settings ? settings.cursorStyle : "block"
+    view.cursorBlinking: root.profileSetting("cursor-blink", applicationSession?.presetCursorBlinking >= 0
+        ? applicationSession.presetCursorBlinking === 1 : settings ? settings.cursorBlinking : false)
     view.confirmMultilinePaste: !!applicationSession?.privilegeBoundary
         || root.profileSetting("confirm-multiline-paste", settings ? settings.confirmMultilinePaste : true)
     view.copyOnSelect: root.profileSetting("copy-on-select", settings ? settings.copyOnSelect : false)
