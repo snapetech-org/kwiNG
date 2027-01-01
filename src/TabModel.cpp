@@ -369,11 +369,6 @@ QString groupInputBlocker(const TerminalSession &session, bool allowPendingInput
     return {};
 }
 
-bool acceptsGroupInput(const TerminalSession &session, bool allowPendingInput = false)
-{
-    return groupInputBlocker(session, allowPendingInput).isEmpty();
-}
-
 QString inputBroadcastBlocker(const TerminalSession &session)
 {
     if (!session.hasSshInfo()) return groupInputBlocker(session);
