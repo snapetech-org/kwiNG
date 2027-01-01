@@ -10,6 +10,8 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: 'true'
 concurrency:
   group: check-native-pty-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}-${{ github.run_id }}
   cancel-in-progress: false
@@ -27,22 +29,18 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Install pinned CMake on the Linux runner
+        if: matrix.os == 'linux-x64'
+        uses: lukka/get-cmake@56d043d188c3612951d8755da8f4b709ec951ad6 # v3.31.6
+        with:
+          cmakeVersion: 3.31.6
+          useCloudCache: false
+          useLocalCache: false
       - name: Configure native transport
         run: cmake -S platform -B native-build -DBUILD_TESTING=ON -DCMAKE_BUILD_TYPE=Release
       - name: Build
         id: build
         run: cmake --build native-build --config Release --parallel 2
-      - name: Prepare isolated macOS keychain
-        if: runner.os == 'macOS'
-        shell: bash
-        run: |
-          set -euo pipefail
-          keychain="$RUNNER_TEMP/kwing-qualification.keychain-db"
-          password="$(openssl rand -hex 32)"
-          security create-keychain -p "$password" "$keychain"
-          security unlock-keychain -p "$password" "$keychain"
-          security default-keychain -s "$keychain"
-          security list-keychains -d user -s "$keychain"
       - name: Native PTY and credential lifecycle
         run: ctest --test-dir native-build -C Release --output-on-failure -E native-pty-benchmark
       - name: Native OS PTY performance evidence (not GPU timing)
@@ -59,7 +57,3 @@ jobs:
           name: native-pty-evidence-${{ matrix.os }}
           path: native-evidence/
           if-no-files-found: warn
-      - name: Remove qualification keychain
-        if: always() && runner.os == 'macOS'
-        shell: bash
-        run: security delete-keychain "$RUNNER_TEMP/kwing-qualification.keychain-db"
