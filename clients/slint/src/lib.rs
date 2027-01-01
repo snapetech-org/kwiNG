@@ -147,6 +147,8 @@ fn quick_select_batch_text(
     revision: &str,
     indices: &[i32],
     joiner: &str,
+    selected_index: i32,
+    trailing_space: &str,
     include_words: bool,
     custom_patterns: &str,
 ) -> Option<String> {
@@ -172,15 +174,116 @@ fn quick_select_batch_text(
         if hint.revision != revision {
             return None;
         }
-        values.push(hint.text.as_str());
+        values.push((hint.text.as_str(), hint.kind));
     }
-    let text = match joiner {
-        "space" => values.join(" "),
-        "comma" => values.join(", "),
-        "json" => serde_json::to_string(&values).ok()?,
-        _ => values.join("\n"),
-    };
+    let text = quick_select_join_text(&values, joiner, selected_index, trailing_space)?;
     (text.len() <= MAX_BATCH_BYTES).then_some(text)
+}
+
+fn quick_select_join_text(
+    values: &[(&str, &str)],
+    joiner: &str,
+    selected_index: i32,
+    trailing_space: &str,
+) -> Option<String> {
+    let texts = values.iter().map(|(text, _)| *text).collect::<Vec<_>>();
+    let mut text = match joiner {
+        "newline" => texts.join("\n"),
+        "space" => texts.join(" "),
+        "comma" => texts.join(", "),
+        "empty" => texts.join(""),
+        "json" => serde_json::to_string(&texts).ok()?,
+        "auto" => {
+            let word_like = values
+                .iter()
+                .all(|(_, kind)| matches!(*kind, "word" | "url" | "ip" | "number" | "hash"));
+            texts.join(if word_like { " " } else { "\n" })
+        }
+        "index" => {
+            let index = usize::try_from(selected_index.checked_sub(1)?).ok()?;
+            texts.get(index)?.to_string()
+        }
+        _ => return None,
+    };
+    if !matches!(trailing_space, "auto" | "always" | "never") {
+        return None;
+    }
+    if !text.is_empty()
+        && (trailing_space == "always" || (trailing_space == "auto" && values.len() > 1))
+    {
+        text.push(' ');
+    }
+    Some(text)
+}
+
+#[cfg(test)]
+mod quick_select_batch_tests {
+    use super::quick_select_join_text;
+
+    #[test]
+    fn supports_all_batch_joiners_and_screen_order_indexing() {
+        let targets = [
+            ("https://one.invalid", "url"),
+            ("10.0.0.2", "ip"),
+            ("src/main.rs:12", "path-line"),
+        ];
+        assert_eq!(
+            quick_select_join_text(&targets, "newline", 1, "never").as_deref(),
+            Some("https://one.invalid\n10.0.0.2\nsrc/main.rs:12")
+        );
+        assert_eq!(
+            quick_select_join_text(&targets, "space", 1, "never").as_deref(),
+            Some("https://one.invalid 10.0.0.2 src/main.rs:12")
+        );
+        assert_eq!(
+            quick_select_join_text(&targets, "comma", 1, "never").as_deref(),
+            Some("https://one.invalid, 10.0.0.2, src/main.rs:12")
+        );
+        assert_eq!(
+            quick_select_join_text(&targets, "empty", 1, "never").as_deref(),
+            Some("https://one.invalid10.0.0.2src/main.rs:12")
+        );
+        assert_eq!(
+            quick_select_join_text(&targets, "json", 1, "never").as_deref(),
+            Some("[\"https://one.invalid\",\"10.0.0.2\",\"src/main.rs:12\"]")
+        );
+        assert_eq!(
+            quick_select_join_text(&targets, "index", 2, "never").as_deref(),
+            Some("10.0.0.2")
+        );
+        assert_eq!(quick_select_join_text(&targets, "index", 0, "never"), None);
+        assert_eq!(quick_select_join_text(&targets, "index", 4, "never"), None);
+    }
+
+    #[test]
+    fn automatic_joiner_and_trailing_space_match_target_types_and_policy() {
+        let words = [("alpha", "word"), ("beta", "word"), ("gamma", "hash")];
+        let mixed = [("alpha", "word"), ("/tmp/file", "path")];
+        assert_eq!(
+            quick_select_join_text(&words, "auto", 1, "never").as_deref(),
+            Some("alpha beta gamma")
+        );
+        assert_eq!(
+            quick_select_join_text(&mixed, "auto", 1, "never").as_deref(),
+            Some("alpha\n/tmp/file")
+        );
+        assert_eq!(
+            quick_select_join_text(&words, "newline", 1, "auto").as_deref(),
+            Some("alpha\nbeta\ngamma ")
+        );
+        assert_eq!(
+            quick_select_join_text(&words[..1], "space", 1, "auto").as_deref(),
+            Some("alpha")
+        );
+        assert_eq!(
+            quick_select_join_text(&words[..1], "space", 1, "always").as_deref(),
+            Some("alpha ")
+        );
+        assert_eq!(
+            quick_select_join_text(&words[..1], "space", 1, "never").as_deref(),
+            Some("alpha")
+        );
+    }
 }
 
 #[cfg(target_os = "android")]

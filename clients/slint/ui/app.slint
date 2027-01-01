@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 SnapeTech contributors
 // SPDX-License-Identifier: GPL-3.0-only
-import { Button, CheckBox, ComboBox, LineEdit, ScrollView, TextEdit } from "std-widgets.slint";
+import { Button, CheckBox, ComboBox, LineEdit, ScrollView, SpinBox, TextEdit } from "std-widgets.slint";
 
 component DirectionalRow inherits FlexboxLayout {
     in property <bool> right-to-left: false;
@@ -1077,7 +1077,7 @@ export component MainWindow inherits Window {
     callback open-quick-select(bool);
     pure callback quick-select-hint-index(string) -> int;
     callback quick-select-target-current(int, string) -> bool;
-    callback quick-select-batch(int, string, [int], string, bool) -> string;
+    callback quick-select-batch(int, string, [int], string, int, string, bool) -> string;
     pure callback quick-select-target-selected(int) -> bool;
     callback toggle-quick-select-target(int);
     callback review-quick-select-file(int, string, string) -> bool;
@@ -1092,6 +1092,8 @@ export component MainWindow inherits Window {
     in-out property <int> quick-select-session-id: -1;
     in-out property <bool> quick-select-include-words: false;
     in-out property <string> quick-select-joiner: "newline";
+    in-out property <int> quick-select-selected-index: 1;
+    in-out property <string> quick-select-trailing-space: "auto";
     in-out property <string> quick-select-copy-text: "";
     in-out property <bool> quick-select-file-editor-supported: false;
     in-out property <bool> quick-select-remote-file-supported: false;
@@ -1104,6 +1106,10 @@ export component MainWindow inherits Window {
     in-out property <int> quick-select-file-review-editor-index: 0;
     public function request-quick-select(include-words: bool) {
         if (!root.modal-active && !root.connecting && root.session-active) {
+            root.quick-select-joiner = "newline";
+            root.quick-select-selected-index = 1;
+            root.quick-select-trailing-space = "auto";
+            root.quick-select-selected-target-indices = [];
             root.open-quick-select(include-words);
         }
     }
@@ -1116,8 +1122,19 @@ export component MainWindow inherits Window {
         root.quick-select-session-revision = "";
         root.quick-select-session-id = -1;
         root.quick-select-joiner = "newline";
+        root.quick-select-selected-index = 1;
+        root.quick-select-trailing-space = "auto";
         root.quick-select-copy-text = "";
         terminal-area.focus();
+    }
+    changed quick-select-selected-target-indices => {
+        if (root.quick-select-selected-target-indices.length == 0) {
+            root.quick-select-selected-index = 1;
+        } else if (root.quick-select-selected-index < 1) {
+            root.quick-select-selected-index = 1;
+        } else if (root.quick-select-selected-index > root.quick-select-selected-target-indices.length) {
+            root.quick-select-selected-index = root.quick-select-selected-target-indices.length;
+        }
     }
     public function close-quick-select-file-review() {
         root.quick-select-file-review-visible = false;
@@ -1135,7 +1152,7 @@ export component MainWindow inherits Window {
         let batch = root.quick-select-batch(
             root.quick-select-session-id,
             root.quick-select-session-revision,
-            [root.quick-select-current-index], "newline",
+            [root.quick-select-current-index], "newline", 1, "never",
             root.quick-select-include-words);
         if (batch.is-empty) {
             root.status = @tr("Terminal output changed. Open Quick Select again.");
@@ -2879,32 +2896,71 @@ export component MainWindow inherits Window {
                     accessible-id: "terminal-quick-select-preview";
                     accessible-label: @tr("Selected Quick Select target preview");
                 }
-                DirectionalRow {
-                    right-to-left: root.locale-is-rtl;
-                    spacing: 6px;
-                    ComboBox {
-                        visible: root.quick-select-selected-target-indices.length > 1;
-                        model: [@tr("Line breaks"), @tr("Spaces"), @tr("Comma + space"), @tr("JSON list")];
-                        current-index: root.quick-select-joiner == "space" ? 1
-                            : root.quick-select-joiner == "comma" ? 2
-                            : root.quick-select-joiner == "json" ? 3 : 0;
-                        accessible-id: "terminal-quick-select-joiner";
-                        accessible-label: @tr("Join selected targets with");
-                        horizontal-stretch: 1;
-                        selected(value) => {
-                            root.quick-select-joiner = value == @tr("Spaces") ? "space"
-                                : value == @tr("Comma + space") ? "comma"
-                                : value == @tr("JSON list") ? "json" : "newline";
+                VerticalLayout {
+                    spacing: 4px;
+                    DirectionalRow {
+                        right-to-left: root.locale-is-rtl;
+                        spacing: 6px;
+                        ComboBox {
+                            visible: root.quick-select-selected-target-indices.length > 1;
+                            model: [@tr("Line breaks"), @tr("Spaces"), @tr("Comma + space"), @tr("No separator"), @tr("JSON list"), @tr("Automatic by target type"), @tr("Use one target")];
+                            current-index: root.quick-select-joiner == "space" ? 1
+                                : root.quick-select-joiner == "comma" ? 2
+                                : root.quick-select-joiner == "empty" ? 3
+                                : root.quick-select-joiner == "json" ? 4
+                                : root.quick-select-joiner == "auto" ? 5
+                                : root.quick-select-joiner == "index" ? 6 : 0;
+                            accessible-id: "terminal-quick-select-joiner";
+                            accessible-label: @tr("Join selected targets with");
+                            horizontal-stretch: 1;
+                            selected(value) => {
+                                root.quick-select-joiner = value == @tr("Spaces") ? "space"
+                                    : value == @tr("Comma + space") ? "comma"
+                                    : value == @tr("No separator") ? "empty"
+                                    : value == @tr("JSON list") ? "json"
+                                    : value == @tr("Automatic by target type") ? "auto"
+                                    : value == @tr("Use one target") ? "index" : "newline";
+                            }
+                        }
+                        SpinBox {
+                            visible: root.quick-select-selected-target-indices.length > 1
+                                && root.quick-select-joiner == "index";
+                            minimum: 1;
+                            maximum: root.quick-select-selected-target-indices.length > 0
+                                ? root.quick-select-selected-target-indices.length : 1;
+                            value: root.quick-select-selected-index;
+                            step-size: 1;
+                            width: 88px;
+                            accessible-id: "terminal-quick-select-selected-index";
+                            accessible-label: @tr("Target number in screen order");
+                            edited(value) => { root.quick-select-selected-index = value; }
                         }
                     }
-                    DirectionalText {
+                    DirectionalRow {
                         right-to-left: root.locale-is-rtl;
-                        text: root.quick-select-selected-target-indices.length == 0
-                            ? @tr("Choose a target or include up to 64 targets in a batch.")
-                            : @tr("{} targets selected", root.quick-select-selected-target-indices.length);
-                        color: root.secondary-text;
-                        wrap: word-wrap;
-                        horizontal-stretch: 1;
+                        spacing: 6px;
+                        ComboBox {
+                            visible: root.quick-select-selected-target-indices.length > 0;
+                            model: [@tr("Automatic for multiple targets"), @tr("Always add a trailing space"), @tr("Never add a trailing space")];
+                            current-index: root.quick-select-trailing-space == "always" ? 1
+                                : root.quick-select-trailing-space == "never" ? 2 : 0;
+                            accessible-id: "terminal-quick-select-trailing-space";
+                            accessible-label: @tr("Trailing space");
+                            horizontal-stretch: 1;
+                            selected(value) => {
+                                root.quick-select-trailing-space = value == @tr("Always add a trailing space") ? "always"
+                                    : value == @tr("Never add a trailing space") ? "never" : "auto";
+                            }
+                        }
+                        DirectionalText {
+                            right-to-left: root.locale-is-rtl;
+                            text: root.quick-select-selected-target-indices.length == 0
+                                ? @tr("Choose a target or include up to 64 targets in a batch.")
+                                : @tr("{} targets selected", root.quick-select-selected-target-indices.length);
+                            color: root.secondary-text;
+                            wrap: word-wrap;
+                            horizontal-stretch: 1;
+                        }
                     }
                 }
                 DirectionalRow {
@@ -2927,6 +2983,8 @@ export component MainWindow inherits Window {
                                 root.quick-select-session-revision,
                                 root.quick-select-selected-target-indices,
                                 root.quick-select-joiner,
+                                root.quick-select-selected-index,
+                                root.quick-select-trailing-space,
                                 root.quick-select-include-words);
                             if (batch.is-empty) {
                                 root.status = @tr("Terminal output changed. Select the targets again.");
@@ -2948,6 +3006,8 @@ export component MainWindow inherits Window {
                                 root.quick-select-session-revision,
                                 root.quick-select-selected-target-indices,
                                 root.quick-select-joiner,
+                                root.quick-select-selected-index,
+                                root.quick-select-trailing-space,
                                 root.quick-select-include-words);
                             if (batch.is-empty) {
                                 root.status = @tr("Terminal output changed. Select the targets again.");

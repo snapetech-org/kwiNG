@@ -3904,7 +3904,13 @@ fn run_with_layout(
     let quick_select_batch_workspace = Rc::clone(&workspace);
     let quick_select_batch_window = window.as_weak();
     window.on_quick_select_batch(
-        move |session_id, revision, indices, joiner, include_words| {
+        move |session_id,
+              revision,
+              indices,
+              joiner,
+              selected_index,
+              trailing_space,
+              include_words| {
             let Some(window) = quick_select_batch_window.upgrade() else {
                 return "".into();
             };
@@ -3922,6 +3928,8 @@ fn run_with_layout(
                 revision.as_str(),
                 &indices,
                 joiner.as_str(),
+                selected_index,
+                trailing_space.as_str(),
                 include_words,
                 patterns.as_str(),
             )

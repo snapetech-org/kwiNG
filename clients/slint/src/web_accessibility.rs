@@ -430,6 +430,8 @@ use wasm_bindgen::{JsCast, closure::Closure, prelude::*};
         const quickSelectTargets = document.getElementById("kwing-quick-select-targets");
         const quickSelectFilter = document.getElementById("kwing-quick-select-filter");
         const quickSelectJoiner = document.getElementById("kwing-quick-select-joiner");
+        const quickSelectIndex = document.getElementById("kwing-quick-select-index");
+        const quickSelectTrailingSpace = document.getElementById("kwing-quick-select-trailing-space");
         if (quickSelectPanel) {
             quickSelectPanel.addEventListener("keydown", event => trapDialogKeys(
                 event,
@@ -447,6 +449,8 @@ use wasm_bindgen::{JsCast, closure::Closure, prelude::*};
         }
         if (quickSelectFilter) quickSelectFilter.addEventListener("input", () => filterQuickSelectTargets());
         if (quickSelectJoiner) quickSelectJoiner.addEventListener("change", () => updateQuickSelectSelection());
+        if (quickSelectIndex) quickSelectIndex.addEventListener("change", () => updateQuickSelectSelection());
+        if (quickSelectTrailingSpace) quickSelectTrailingSpace.addEventListener("change", () => updateQuickSelectSelection());
         if (quickSelectTargets) {
             quickSelectTargets.addEventListener("change", event => {
                 const checkbox = event.target;
@@ -483,6 +487,8 @@ use wasm_bindgen::{JsCast, closure::Closure, prelude::*};
             const detail = {
                 indicesJson: JSON.stringify(indices),
                 joiner: mode === "current" ? "newline" : value("kwing-quick-select-joiner"),
+                selectedIndex: mode === "current" ? 1 : (Number(value("kwing-quick-select-index")) || 1),
+                trailingSpace: mode === "current" ? "never" : value("kwing-quick-select-trailing-space"),
                 includeWords: panel.dataset.includeWords === "true",
                 sessionId: panel.dataset.sessionId || "",
                 revision: panel.dataset.revision || "",
@@ -1016,6 +1022,14 @@ use wasm_bindgen::{JsCast, closure::Closure, prelude::*};
             quickSelectPanel.dataset.sessionId = quickSelectSessionId;
             quickSelectPanel.dataset.revision = quickSelectRevision;
             quickSelectPanel.dataset.includeWords = quickSelectIncludeWords ? "true" : "false";
+            if (quickSelectVisible && !wasQuickSelectVisible) {
+                const joiner = document.getElementById("kwing-quick-select-joiner");
+                const selectedIndex = document.getElementById("kwing-quick-select-index");
+                const trailingSpace = document.getElementById("kwing-quick-select-trailing-space");
+                if (joiner) joiner.value = "newline";
+                if (selectedIndex) selectedIndex.value = "1";
+                if (trailingSpace) trailingSpace.value = "auto";
+            }
             renderQuickSelectTargets(quickSelectTargetsJson);
             updateQuickSelectSelection();
             if (quickSelectVisible && !wasQuickSelectVisible) {
@@ -1233,6 +1247,9 @@ use wasm_bindgen::{JsCast, closure::Closure, prelude::*};
         const preview = document.getElementById("kwing-quick-select-preview");
         const count = document.getElementById("kwing-quick-select-selected-count");
         const joiner = document.getElementById("kwing-quick-select-joiner");
+        const selectedIndex = document.getElementById("kwing-quick-select-index");
+        const selectedIndexLabel = document.getElementById("kwing-quick-select-index-label");
+        const trailingSpace = document.getElementById("kwing-quick-select-trailing-space");
         if (currentCopy) currentCopy.disabled = !current;
         if (selectedCopy) selectedCopy.disabled = selected.length === 0;
         if (insert) insert.disabled = selected.length === 0;
@@ -1242,6 +1259,13 @@ use wasm_bindgen::{JsCast, closure::Closure, prelude::*};
             ? "Choose a target or include up to 64 targets in a batch."
             : `${selected.length} target${selected.length === 1 ? "" : "s"} selected`;
         if (joiner?.parentElement) joiner.parentElement.hidden = selected.length < 2;
+        if (selectedIndex) {
+            selectedIndex.max = String(Math.max(1, selected.length));
+            const value = Number(selectedIndex.value);
+            selectedIndex.value = String(Math.min(Math.max(1, Number.isInteger(value) ? value : 1), Math.max(1, selected.length)));
+        }
+        if (selectedIndexLabel) selectedIndexLabel.hidden = selected.length < 2 || joiner?.value !== "index";
+        if (trailingSpace?.parentElement) trailingSpace.parentElement.hidden = selected.length === 0;
     }
 
     function focus(id) {
@@ -1562,6 +1586,13 @@ pub fn install_connection_events(window: &super::MainWindow) {
                 let session_id = string_field("sessionId").parse::<i32>().unwrap_or(-1);
                 let revision = string_field("revision");
                 let joiner = string_field("joiner");
+                let selected_index = js_sys::Reflect::get(&detail, &"selectedIndex".into())
+                    .ok()
+                    .and_then(|value| value.as_f64())
+                    .filter(|value| value.is_finite())
+                    .map(|value| value as i32)
+                    .unwrap_or(1);
+                let trailing_space = string_field("trailingSpace");
                 let include_words = bool_field("includeWords");
                 let indices = std::rc::Rc::new(slint::VecModel::from(indices));
                 let result = if session_id == window.get_quick_select_session_id()
@@ -1573,6 +1604,8 @@ pub fn install_connection_events(window: &super::MainWindow) {
                         revision.into(),
                         indices.into(),
                         joiner.into(),
+                        selected_index,
+                        trailing_space.into(),
                         include_words,
                     )
                 } else {
