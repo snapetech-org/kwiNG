@@ -13,6 +13,16 @@ component DirectionalText inherits Text {
     horizontal-alignment: root.right-to-left ? right : left;
 }
 
+component DirectionalLineEdit inherits LineEdit {
+    in property <bool> right-to-left: false;
+    horizontal-alignment: root.right-to-left ? right : left;
+}
+
+component DirectionalTextEdit inherits TextEdit {
+    in property <bool> right-to-left: false;
+    horizontal-alignment: root.right-to-left ? right : left;
+}
+
 component PasswordInput inherits Rectangle {
     in-out property <string> text: "";
     in property <color> theme-background: #10151c;
@@ -65,7 +75,8 @@ component TerminalSearchBar inherits DirectionalRow {
     public function focus-query() { query-input.focus(); }
     changed visible => { if (self.visible) { query-input.focus(); } }
 
-    query-input := LineEdit {
+    query-input := DirectionalLineEdit {
+        right-to-left: root.right-to-left;
         horizontal-stretch: 1;
         min-width: 120px;
         height: 38px;
@@ -2713,7 +2724,8 @@ export component MainWindow inherits Window {
             DirectionalRow {
                 right-to-left: root.locale-is-rtl;
                 spacing: 4px;
-                review-query := LineEdit {
+                review-query := DirectionalLineEdit {
+                    right-to-left: root.locale-is-rtl;
                     min-width: 0px;
                     horizontal-stretch: 1;
                     placeholder-text: @tr("Find exact text");
@@ -2798,7 +2810,8 @@ export component MainWindow inherits Window {
                     font-weight: 700;
                     accessible-role: text;
                 }
-                quick-select-query := LineEdit {
+                quick-select-query := DirectionalLineEdit {
+                    right-to-left: root.locale-is-rtl;
                     text <=> root.quick-select-query;
                     placeholder-text: @tr("Type a hint or filter visible text");
                     accessible-id: "terminal-quick-select-filter";
@@ -3607,7 +3620,8 @@ export component MainWindow inherits Window {
                         clicked => { root.close-command-draft(); }
                     }
                 }
-                command-draft-search := LineEdit {
+                command-draft-search := DirectionalLineEdit {
+                    right-to-left: root.locale-is-rtl;
                     text <=> root.command-draft-query;
                     placeholder-text: @tr("Search saved snippets by name, group or tag");
                     accessible-id: "command-snippet-search";
@@ -3741,20 +3755,23 @@ export component MainWindow inherits Window {
                         DirectionalRow {
                             right-to-left: root.locale-is-rtl;
                             spacing: 6px;
-                            LineEdit {
+                            DirectionalLineEdit {
+                                right-to-left: root.locale-is-rtl;
                                 text <=> root.command-draft-name;
                                 placeholder-text: @tr("Snippet name");
                                 accessible-id: "command-snippet-name";
                                 accessible-label: @tr("Saved snippet name");
                             }
-                            LineEdit {
+                            DirectionalLineEdit {
+                                right-to-left: root.locale-is-rtl;
                                 text <=> root.command-draft-group;
                                 placeholder-text: @tr("Group (optional)");
                                 accessible-id: "command-snippet-group";
                                 accessible-label: @tr("Snippet group, optional");
                             }
                         }
-                        LineEdit {
+                        DirectionalLineEdit {
+                            right-to-left: root.locale-is-rtl;
                             text <=> root.command-draft-tags;
                             placeholder-text: @tr("Tags separated by commas (optional)");
                             accessible-id: "command-snippet-tags";
@@ -4416,7 +4433,8 @@ export component MainWindow inherits Window {
                 DirectionalRow {
                     right-to-left: root.locale-is-rtl;
                     spacing: 6px;
-                    LineEdit {
+                    DirectionalLineEdit {
+                        right-to-left: root.locale-is-rtl;
                         horizontal-stretch: 1;
                         enabled: !root.runbook-execution-open;
                         text <=> root.runbook-author-name;
@@ -4433,7 +4451,8 @@ export component MainWindow inherits Window {
                             root.refresh-runbook-execution(text);
                         }
                     }
-                    LineEdit {
+                    DirectionalLineEdit {
+                        right-to-left: root.locale-is-rtl;
                         horizontal-stretch: 1;
                         text <=> root.runbook-author-step-label;
                         placeholder-text: @tr("Step label");
@@ -4447,7 +4466,8 @@ export component MainWindow inherits Window {
                     accessible-id: "runbooks-author-step-kind";
                     accessible-label: @tr("Next runbook step type");
                 }
-                TextEdit {
+                DirectionalTextEdit {
+                    right-to-left: root.locale-is-rtl && root.runbook-author-step-kind != 3;
                     text <=> root.runbook-author-step-text;
                     height: 40px;
                     accessible-id: "runbooks-author-step-text";
@@ -5071,7 +5091,8 @@ export component MainWindow inherits Window {
                             accessible-id: "ssh-multiplexer-provider";
                             accessible-label: @tr("SSH multiplexer provider");
                         }
-                        ssh-multiplexer-session := LineEdit {
+                        ssh-multiplexer-session := DirectionalLineEdit {
+                            right-to-left: root.locale-is-rtl;
                             text <=> root.ssh-multiplexer-session-name;
                             placeholder-text: @tr("Existing session name");
                             accessible-id: "ssh-multiplexer-session";
@@ -5561,7 +5582,8 @@ export component MainWindow inherits Window {
                     font-size: 18px;
                     font-weight: 700;
                 }
-                settings-search := LineEdit {
+                settings-search := DirectionalLineEdit {
+                    right-to-left: root.locale-is-rtl;
                     text <=> root.settings-search-query;
                     accessible-id: "settings-search";
                     accessible-label: @tr("Search settings by name or task");
@@ -5724,7 +5746,8 @@ export component MainWindow inherits Window {
                                 font-size: 12px;
                                 wrap: word-wrap;
                             }
-                            LineEdit {
+                            DirectionalLineEdit {
+                                right-to-left: root.locale-is-rtl;
                                 text <=> root.settings-profile-name;
                                 accessible-id: "settings-profile-name";
                                 accessible-label: @tr("Named appearance and keyboard profile name");
@@ -5879,7 +5902,8 @@ export component MainWindow inherits Window {
                                 font-size: 12px;
                                 wrap: word-wrap;
                             }
-                            LineEdit {
+                            DirectionalLineEdit {
+                                right-to-left: root.locale-is-rtl;
                                 visible: root.settings-layout-matches;
                                 text <=> root.workspace-layout-name;
                                 accessible-id: "workspace-layout-name";
@@ -6020,7 +6044,8 @@ export component MainWindow inherits Window {
                             font-size: 12px;
                             wrap: word-wrap;
                         }
-                        if root.workspace-windows-supported && root.settings-window-set-matches: LineEdit {
+                        if root.workspace-windows-supported && root.settings-window-set-matches: DirectionalLineEdit {
+                            right-to-left: root.locale-is-rtl;
                             text <=> root.workspace-set-name;
                             accessible-id: "workspace-set-name";
                             accessible-label: @tr("Saved window set name");
@@ -6193,7 +6218,8 @@ export component MainWindow inherits Window {
                     font-size: 18px;
                     font-weight: 700;
                 }
-                action-search := LineEdit {
+                action-search := DirectionalLineEdit {
+                    right-to-left: root.locale-is-rtl;
                     text <=> root.action-query;
                     placeholder-text: @tr("Search actions by name or task");
                     accessible-id: "action-search-input";
@@ -6391,7 +6417,8 @@ export component MainWindow inherits Window {
                 DirectionalRow {
                     right-to-left: root.locale-is-rtl;
                     spacing: 6px;
-                    remote-files-new-directory-input := LineEdit {
+                    remote-files-new-directory-input := DirectionalLineEdit {
+                        right-to-left: root.locale-is-rtl;
                         text <=> root.remote-files-new-directory-name;
                         horizontal-stretch: 1;
                         accessible-id: "remote-files-new-directory-name";
@@ -6776,7 +6803,8 @@ export component MainWindow inherits Window {
                         color: root.secondary-text;
                         wrap: word-wrap;
                     }
-                    remote-files-rename-name-input := LineEdit {
+                    remote-files-rename-name-input := DirectionalLineEdit {
+                        right-to-left: root.locale-is-rtl;
                         text <=> root.remote-files-rename-name;
                         accessible-id: "remote-files-rename-name";
                         accessible-label: @tr("New name in the same remote folder");
