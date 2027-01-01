@@ -5,6 +5,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Controls as Controls
+import QtQuick.Dialogs as Dialogs
 import QtQuick.Layouts
 import org.kde.ki18n
 import org.kde.kirigami as Kirigami
@@ -17,6 +18,8 @@ Controls.Dialog {
     required property TabModel sessionModel
     property var records: []
     property var selectedIds: []
+    property var recipientSetImportPreview: ({})
+    property string recipientSetExportName: ""
     property string message: ""
     property bool remoteBroadcastAcknowledged: false
     readonly property int oneShotRecipientLimit: 16
@@ -121,10 +124,10 @@ Controls.Dialog {
         if (!saved) return false;
         let resolvedIds = saved.recipientIds ? saved.recipientIds.slice() : [];
         let unavailable = resolvedIds.filter(id => !records.some(record => record.id === id && record.broadcastEligible));
-        if (saved.persistent) {
+        if (saved.persistent || resolvedIds.length === 0) {
             resolvedIds = [];
             unavailable = [];
-            for (const targetKey of saved.targetKeys) {
+            for (const targetKey of (saved.targetKeys || [])) {
                 const matches = records.filter(record => record.targetKey === targetKey && record.broadcastEligible);
                 if (matches.length !== 1) {
                     unavailable.push(targetKey);
@@ -144,6 +147,18 @@ Controls.Dialog {
         remoteBroadcastAcknowledged = false;
         message = "";
         tabGroupSelector.currentIndex = -1;
+        return true;
+    }
+
+    function importRecipientSet(name: string, targetKeys: var, persistAcrossRestarts: bool): bool {
+        if (!sessionModel.importInputRecipientSet(name, targetKeys, persistAcrossRestarts)) {
+            message = KI18n.i18nc("@info", "The recipient set could not be imported. Check the name, capacity and saved target identities.");
+            return false;
+        }
+        recipientSetSelector.currentIndex = -1;
+        message = persistAcrossRestarts
+            ? KI18n.i18nc("@info", "Imported the set on this device. Load it and review the resolved recipients before sending input.")
+            : KI18n.i18nc("@info", "Imported the set into this window. Load it and review the resolved recipients before sending input.");
         return true;
     }
 
@@ -256,6 +271,35 @@ Controls.Dialog {
                 enabled: recipientSetSelector.currentIndex >= 0
                 onClicked: dialog.forgetSelectedRecipientSet()
             }
+        }
+        RowLayout {
+            Layout.fillWidth: true
+            Controls.Label {
+                Layout.fillWidth: true
+                text: KI18n.i18nc("@label", "Move a recipient set between installs")
+            }
+            Controls.Button {
+                objectName: "exportInputRecipientSet"
+                text: KI18n.i18nc("@action:button", "Export…")
+                Accessible.description: KI18n.i18nc("@info", "Export files can contain SSH host names, aliases and pane placement.")
+                enabled: recipientSetSelector.currentIndex >= 0
+                onClicked: {
+                    const saved = dialog.sessionModel.savedInputRecipientSets[recipientSetSelector.currentIndex];
+                    if (!saved) return;
+                    dialog.recipientSetExportName = saved.name;
+                    exportRecipientSetFile.open();
+                }
+            }
+            Controls.Button {
+                objectName: "importInputRecipientSet"
+                text: KI18n.i18nc("@action:button", "Import…")
+                onClicked: importRecipientSetFile.open()
+            }
+        }
+        Controls.Label {
+            Layout.fillWidth: true
+            wrapMode: Text.WordWrap
+            text: KI18n.i18nc("@info", "Imported and exported files can contain SSH host names, aliases and pane placement.")
         }
 
         Controls.ScrollView {
@@ -506,6 +550,116 @@ Controls.Dialog {
                         inputField.clear();
                     submitReview.close();
                     dialog.refresh();
+                }
+            }
+        }
+    }
+
+    Dialogs.FileDialog {
+        id: exportRecipientSetFile
+        objectName: "exportInputRecipientSetFileDialog"
+        title: KI18n.i18nc("@title:window", "Export Recipient Set")
+        fileMode: Dialogs.FileDialog.SaveFile
+        nameFilters: [KI18n.i18nc("@item:inlistbox", "kwiNG recipient set (*.json)")]
+        defaultSuffix: "json"
+        onAccepted: {
+            if (dialog.sessionModel.exportInputRecipientSet(dialog.recipientSetExportName, selectedFile)) {
+                dialog.message = KI18n.i18nc("@info", "Exported the recipient identities. Review targets again before sending input.");
+            } else {
+                dialog.message = KI18n.i18nc("@info", "The recipient set could not be exported to that file.");
+            }
+            dialog.recipientSetExportName = "";
+        }
+        onRejected: dialog.recipientSetExportName = ""
+    }
+
+    Dialogs.FileDialog {
+        id: importRecipientSetFile
+        objectName: "importInputRecipientSetFileDialog"
+        title: KI18n.i18nc("@title:window", "Choose Recipient Set to Import")
+        fileMode: Dialogs.FileDialog.OpenFile
+        nameFilters: [KI18n.i18nc("@item:inlistbox", "kwiNG recipient set (*.json)")]
+        onAccepted: {
+            const preview = dialog.sessionModel.previewInputRecipientSetImport(selectedFile);
+            if (!preview.valid) {
+                dialog.message = KI18n.i18nc("@info", "This file is not a valid kwiNG recipient set.");
+                return;
+            }
+            dialog.recipientSetImportPreview = preview;
+            importedRecipientSetName.text = preview.name;
+            rememberImportedRecipientSetAcrossRestarts.checked = false;
+            importRecipientSetReview.open();
+        }
+    }
+
+    Controls.Dialog {
+        id: importRecipientSetReview
+        objectName: "importInputRecipientSetReview"
+        modal: true
+        anchors.centerIn: parent
+        width: Math.min(parent.width - Kirigami.Units.largeSpacing * 2, Kirigami.Units.gridUnit * 36)
+        title: KI18n.i18nc("@title:window", "Review Recipient Set Import")
+        onClosed: dialog.recipientSetImportPreview = ({})
+
+        contentItem: ColumnLayout {
+            spacing: Kirigami.Units.smallSpacing
+            Controls.Label {
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                text: KI18n.i18nc("@info", "Import adds pane identities only. It never sends input. Review each position and SSH route, then review the resolved recipients again before use.")
+            }
+            Controls.TextField {
+                id: importedRecipientSetName
+                objectName: "importedRecipientSetName"
+                Layout.fillWidth: true
+                maximumLength: 40
+                Accessible.name: KI18n.i18nc("@info:accessibility", "Imported recipient set name")
+            }
+            Controls.ScrollView {
+                id: recipientSetImportPreviewScroll
+                objectName: "importedRecipientSetTargetPreviewScroll"
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                Layout.preferredHeight: Kirigami.Units.gridUnit * 12
+                contentWidth: availableWidth
+                Controls.Label {
+                    objectName: "importedRecipientSetTargetPreview"
+                    width: recipientSetImportPreviewScroll.availableWidth
+                    wrapMode: Text.WordWrap
+                    textFormat: Text.PlainText
+                    text: (dialog.recipientSetImportPreview.targetSummaries || [])
+                        .map(summary => TextFormatting.escapeBidiControls(summary)).join("\n")
+                }
+            }
+            Controls.Label {
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                text: KI18n.i18nc("@info", "The file can contain SSH host names, aliases and pane placement. Import stores no commands or session output.")
+            }
+            Controls.CheckBox {
+                id: rememberImportedRecipientSetAcrossRestarts
+                objectName: "rememberImportedRecipientSetAcrossRestarts"
+                Layout.fillWidth: true
+                text: KI18n.i18nc("@option:check", "Keep this set on this device after restart")
+                Accessible.description: KI18n.i18nc("@info", "Off by default. Saves the imported target identities in local app settings.")
+            }
+        }
+
+        footer: RowLayout {
+            Controls.Button {
+                text: KI18n.i18nc("@action:button", "Cancel")
+                onClicked: importRecipientSetReview.close()
+            }
+            Controls.Button {
+                objectName: "acceptInputRecipientSetImport"
+                text: KI18n.i18nc("@action:button", "Import Set")
+                enabled: importedRecipientSetName.text.trim().length > 0 && dialog.recipientSetImportPreview.valid
+                onClicked: {
+                    if (dialog.importRecipientSet(importedRecipientSetName.text.trim(),
+                                                  dialog.recipientSetImportPreview.targetKeys,
+                                                  rememberImportedRecipientSetAcrossRestarts.checked)) {
+                        importRecipientSetReview.close();
+                    }
                 }
             }
         }

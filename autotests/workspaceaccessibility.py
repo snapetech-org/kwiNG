@@ -161,6 +161,9 @@ ApplicationWindow {
   function addGroupCommandToHistory(command,persistAcrossRestarts){groupCommandHistory=[command,...groupCommandHistory.filter(item=>item!==command)].slice(0,20);if(persistAcrossRestarts)durableGroupCommandHistory=[command,...durableGroupCommandHistory.filter(item=>item!==command)].slice(0,20);return true}
   function clearGroupCommandHistory(){groupCommandHistory=[];durableGroupCommandHistory=[];return true}
   function saveInputRecipientSet(name, recipientIds, persistAcrossRestarts){const existing=savedInputRecipientSets.findIndex(item=>item.name.toLowerCase()===name.trim().toLowerCase());if(existing<0&&savedInputRecipientSets.length>=20)return false;const targetKeys=inputRecipientFixture.filter(item=>recipientIds.includes(item.id)).map(item=>item.targetKey);if(targetKeys.length!==recipientIds.length)return false;const sets=savedInputRecipientSets.filter(item=>item.name.toLowerCase()!==name.trim().toLowerCase());savedInputRecipientSets=[{name:name.trim(),recipientIds:persistAcrossRestarts?[]:recipientIds.slice(),targetKeys,persistent:!!persistAcrossRestarts},...sets];return true}
+  function importInputRecipientSet(name, targetKeys, persistAcrossRestarts){if(savedInputRecipientSets.length>=20||savedInputRecipientSets.some(item=>item.name.toLowerCase()===name.trim().toLowerCase())||!targetKeys.length)return false;savedInputRecipientSets=[{name:name.trim(),recipientIds:[],targetKeys:targetKeys.slice(),persistent:!!persistAcrossRestarts},...savedInputRecipientSets];return true}
+  function exportInputRecipientSet(name, file){return savedInputRecipientSets.some(item=>item.name===name)&&file.toString().length>0}
+  function previewInputRecipientSetImport(file){return file.toString().length>0?{valid:true,name:"Imported Targets",targetKeys:["slot-a"],targetSummaries:["Tab 1, pane 1 · local shell"]}:{valid:false}}
   function removeInputRecipientSet(name){const sets=savedInputRecipientSets.filter(item=>item.name.toLowerCase()!==name.toLowerCase());if(sets.length===savedInputRecipientSets.length)return false;savedInputRecipientSets=sets;return true}
   function startInputBroadcast(recipients, acknowledgeRemoteRisk){return acknowledgeRemoteRisk}
   function submitToPanes(recipients, command, acknowledgeRemoteRisk){return {accepted:recipients.length,failed:0,partial:0,error:""}}
@@ -385,6 +388,10 @@ help_dialog.close()
 QTest.qWait(200)
 
 group = open_dialog("groupInputDialog")
+assert find("importInputRecipientSet").text == "Import…"
+assert find("exportInputRecipientSet").text == "Export…"
+assert find("importInputRecipientSetReview") is not None
+assert find("importedRecipientSetTargetPreview") is not None
 reach("Shell 1")
 key(Qt.Key_Down)
 assert current_name() == "Shell 2"
@@ -474,6 +481,15 @@ assert props(group, "validOneShotSelection")
 find("groupInputRecipientSetSelector").setProperty("currentIndex", 0)
 find("forgetInputRecipientSet").click()
 assert props(sample, "savedInputRecipientSets") == [{"name": "Build Targets", "recipientIds": ["a", "remote"], "targetKeys": ["slot-a", "slot-remote"], "persistent": False}]
+find("groupInputRecipientSetSelector").setProperty("currentIndex", 0)
+find("forgetInputRecipientSet").click()
+assert props(sample, "savedInputRecipientSets") == []
+assert group.importRecipientSet("Imported Targets", ["slot-a"], False)
+assert not group.importRecipientSet("imported targets", ["slot-a"], False)
+assert not group.importRecipientSet("Invalid Targets", [], False)
+assert props(sample, "savedInputRecipientSets") == [{"name": "Imported Targets", "recipientIds": [], "targetKeys": ["slot-a"], "persistent": False}]
+assert group.loadRecipientSet("Imported Targets")
+assert props(group, "selectedIds") == ["a"]
 find("groupInputRecipientSetSelector").setProperty("currentIndex", 0)
 find("forgetInputRecipientSet").click()
 assert props(sample, "savedInputRecipientSets") == []

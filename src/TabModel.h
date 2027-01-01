@@ -218,6 +218,9 @@ public:
     Q_INVOKABLE bool clearGroupCommandHistory();
     [[nodiscard]] QVariantList savedInputRecipientSets() const;
     Q_INVOKABLE bool saveInputRecipientSet(const QString &name, const QStringList &recipientIds, bool persistAcrossRestarts = false);
+    Q_INVOKABLE bool exportInputRecipientSet(const QString &name, const QUrl &file) const;
+    [[nodiscard]] Q_INVOKABLE QVariantMap previewInputRecipientSetImport(const QUrl &file) const;
+    Q_INVOKABLE bool importInputRecipientSet(const QString &name, const QStringList &targetKeys, bool persistAcrossRestarts = false);
     Q_INVOKABLE bool removeInputRecipientSet(const QString &name);
     Q_INVOKABLE bool startInputBroadcast(const QVariantList &recipients, bool acknowledgeRemoteRisk = false);
     Q_INVOKABLE bool pauseInputBroadcast();
