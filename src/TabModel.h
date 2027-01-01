@@ -54,11 +54,15 @@ class TabModel final : public QAbstractListModel
     Q_PROPERTY(QString inputBroadcastStatus READ inputBroadcastStatus NOTIFY inputBroadcastChanged)
     Q_PROPERTY(QStringList inputBroadcastRecipientIds READ inputBroadcastRecipientIds NOTIFY inputBroadcastChanged)
     Q_PROPERTY(int inputBroadcastRecipientLimit READ inputBroadcastRecipientLimit CONSTANT)
+    Q_PROPERTY(QStringList groupCommandHistory READ groupCommandHistory NOTIFY groupCommandHistoryChanged)
+    Q_PROPERTY(QVariantList savedInputRecipientSets READ savedInputRecipientSets NOTIFY savedInputRecipientSetsChanged)
     Q_PROPERTY(QVariantList activePeerShortcuts READ activePeerShortcuts NOTIFY workgroupChanged)
     Q_PROPERTY(QVariantList activeWorkgroupToolbarShortcuts READ activeWorkgroupToolbarShortcuts NOTIFY workgroupChanged)
 
 public:
     static constexpr int MaxInputBroadcastRecipients = 256;
+    static constexpr int GroupCommandHistoryLimit = 20;
+    static constexpr int SavedInputRecipientSetLimit = 20;
 
     enum Roles {
         TabRole = Qt::UserRole + 1
@@ -209,12 +213,18 @@ public:
     [[nodiscard]] QString inputBroadcastStatus() const { return m_inputBroadcastStatus; }
     [[nodiscard]] QStringList inputBroadcastRecipientIds() const;
     [[nodiscard]] int inputBroadcastRecipientLimit() const { return MaxInputBroadcastRecipients; }
+    [[nodiscard]] QStringList groupCommandHistory() const;
+    Q_INVOKABLE bool addGroupCommandToHistory(const QString &command, bool persistAcrossRestarts = false);
+    Q_INVOKABLE bool clearGroupCommandHistory();
+    [[nodiscard]] QVariantList savedInputRecipientSets() const;
+    Q_INVOKABLE bool saveInputRecipientSet(const QString &name, const QStringList &recipientIds);
+    Q_INVOKABLE bool removeInputRecipientSet(const QString &name);
     Q_INVOKABLE bool startInputBroadcast(const QVariantList &recipients, bool acknowledgeRemoteRisk = false);
     Q_INVOKABLE bool pauseInputBroadcast();
     Q_INVOKABLE bool resumeInputBroadcast();
     Q_INVOKABLE void stopInputBroadcast(const QString &reason = {});
-    Q_INVOKABLE QVariantMap pasteToPanes(const QVariantList &recipients, const QString &text);
-    Q_INVOKABLE QVariantMap submitToPanes(const QVariantList &recipients, const QString &text);
+    Q_INVOKABLE QVariantMap pasteToPanes(const QVariantList &recipients, const QString &text, bool acknowledgeRemoteRisk = false);
+    Q_INVOKABLE QVariantMap submitToPanes(const QVariantList &recipients, const QString &text, bool acknowledgeRemoteRisk = false);
     [[nodiscard]] Q_INVOKABLE QVariantMap searchPaneHistory(const QString &query, bool matchCase, bool wholeWord);
     [[nodiscard]] QList<QPointer<TerminalSession>> sessionSnapshot() const;
 
@@ -312,6 +322,8 @@ Q_SIGNALS:
     void currentIndexChanged();
     void currentSessionChanged();
     void inputBroadcastChanged();
+    void groupCommandHistoryChanged();
+    void savedInputRecipientSetsChanged();
     void closeConfirmationRequested(quint64 requestId, Kwi::TabModel::CloseScope scope, const QString &title);
     void closeConfirmationCancelled(quint64 requestId);
     void closeRequestCancelled();
@@ -413,6 +425,12 @@ private:
     QList<InputBroadcastRecipient> m_inputBroadcastRecipients;
     bool m_inputBroadcastPaused{false};
     QString m_inputBroadcastStatus;
+    QStringList m_groupCommandHistory;
+    struct SavedInputRecipientSet {
+        QString name;
+        QStringList recipientIds;
+    };
+    QList<SavedInputRecipientSet> m_savedInputRecipientSets;
     struct ActiveWorkgroup {
         struct PeerShortcut {
             QPointer<TerminalSession> session{};

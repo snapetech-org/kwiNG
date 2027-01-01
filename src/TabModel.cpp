@@ -431,6 +431,17 @@ QString inputBroadcastRevision(const TerminalSession &session)
     return revisionOf(bytes);
 }
 
+QString oneShotInputBlocker(const TerminalSession &session, bool allowPendingInput = false)
+{
+    if (session.hasSshInfo()) return inputBroadcastBlocker(session);
+    return groupInputBlocker(session, allowPendingInput);
+}
+
+QString oneShotInputRevision(const TerminalSession &session)
+{
+    return session.hasSshInfo() ? inputBroadcastRevision(session) : inputRevision(session);
+}
+
 QVariantMap reviewLayout(const QByteArray &bytes, const QString &name, TerminalPresets *presets)
 {
     const auto failure = [] {
@@ -795,6 +806,7 @@ TabModel::TabModel(TerminalSettings *settings, TerminalPresets *presets, QObject
     , m_containers{new ContainerRegistry(this)}
 {
     connect(m_containers, &ContainerRegistry::containersChanged, this, &TabModel::availableContainersChanged);
+    connect(m_settings, &TerminalSettings::groupInputCommandHistoryChanged, this, &TabModel::groupCommandHistoryChanged);
     connect(this, &TabModel::currentSessionChanged, this, &TabModel::clearVisibleUnreadOutput);
     connect(this, &TabModel::currentSessionChanged, this, [this] {
         if (inputBroadcastActive()) (void)validateInputBroadcast();
@@ -2112,6 +2124,106 @@ bool TabModel::copyDraft(const QString &text) const
     return false;
 }
 
+QStringList TabModel::groupCommandHistory() const
+{
+    QStringList history = m_groupCommandHistory;
+    for (const auto &command : m_settings->groupInputCommandHistory()) {
+        if (history.size() >= GroupCommandHistoryLimit) break;
+        if (!history.contains(command)) history.append(command);
+    }
+    return history;
+}
+
+bool TabModel::addGroupCommandToHistory(const QString &command, bool persistAcrossRestarts)
+{
+    if (command.isEmpty() || command.size() > 1024 || !validDraft(command) || command.contains(QLatin1Char('\n'))
+        || command.contains(QLatin1Char('\r')) || command.contains(QLatin1Char('\t'))) {
+        return false;
+    }
+    QStringList updated = m_groupCommandHistory;
+    updated.removeAll(command);
+    updated.prepend(command);
+    while (updated.size() > GroupCommandHistoryLimit) updated.removeLast();
+    if (updated != m_groupCommandHistory) {
+        m_groupCommandHistory = std::move(updated);
+        Q_EMIT groupCommandHistoryChanged();
+    }
+    return !persistAcrossRestarts || m_settings->rememberGroupInputCommandHistory(command);
+}
+
+bool TabModel::clearGroupCommandHistory()
+{
+    const auto before = groupCommandHistory();
+    const bool persistentCleared = m_settings->clearGroupInputCommandHistory();
+    m_groupCommandHistory.clear();
+    if (groupCommandHistory() != before) Q_EMIT groupCommandHistoryChanged();
+    return persistentCleared;
+}
+
+QVariantList TabModel::savedInputRecipientSets() const
+{
+    QVariantList result;
+    result.reserve(m_savedInputRecipientSets.size());
+    for (const auto &saved : m_savedInputRecipientSets)
+        result.append(QVariantMap{{QStringLiteral("name"), saved.name},
+                                  {QStringLiteral("recipientIds"), saved.recipientIds}});
+    return result;
+}
+
+bool TabModel::saveInputRecipientSet(const QString &name, const QStringList &recipientIds)
+{
+    const QString cleanName = name.simplified();
+    if (name.contains(QLatin1Char('\n')) || name.contains(QLatin1Char('\r')) || name.contains(QLatin1Char('\t'))
+        || cleanName.isEmpty() || cleanName.size() > 40 || !WorkflowStore::validText(cleanName)
+        || cleanName.contains(QLatin1Char('\n')) || cleanName.contains(QLatin1Char('\r'))
+        || cleanName.contains(QLatin1Char('\t')) || recipientIds.isEmpty() || recipientIds.size() > MaxInputBroadcastRecipients) {
+        return false;
+    }
+
+    const auto sessions = sessionSnapshot();
+    QSet<QUuid> seen;
+    QStringList canonicalIds;
+    canonicalIds.reserve(recipientIds.size());
+    for (const auto &value : recipientIds) {
+        const QUuid id(value);
+        const auto it = std::ranges::find_if(sessions, [&id](const auto &session) { return session && session->id() == id; });
+        if (id.isNull() || seen.contains(id) || it == sessions.cend() || !*it || (*it)->privatePane()
+            || !oneShotInputBlocker(**it).isEmpty()) {
+            return false;
+        }
+        seen.insert(id);
+        canonicalIds.append(id.toString(QUuid::WithoutBraces));
+    }
+
+    const auto foldedName = cleanName.toCaseFolded();
+    const auto existing = std::ranges::find_if(m_savedInputRecipientSets, [&foldedName](const auto &saved) {
+        return saved.name.toCaseFolded() == foldedName;
+    });
+    if (existing == m_savedInputRecipientSets.end() && m_savedInputRecipientSets.size() >= SavedInputRecipientSetLimit)
+        return false;
+    if (existing != m_savedInputRecipientSets.end() && existing == m_savedInputRecipientSets.begin()
+        && existing->name == cleanName && existing->recipientIds == canonicalIds) {
+        return true;
+    }
+
+    if (existing != m_savedInputRecipientSets.end()) m_savedInputRecipientSets.erase(existing);
+    m_savedInputRecipientSets.prepend(SavedInputRecipientSet{cleanName, canonicalIds});
+    Q_EMIT savedInputRecipientSetsChanged();
+    return true;
+}
+
+bool TabModel::removeInputRecipientSet(const QString &name)
+{
+    const auto foldedName = name.simplified().toCaseFolded();
+    const auto existing = std::ranges::find_if(m_savedInputRecipientSets, [&foldedName](const auto &saved) {
+        return saved.name.toCaseFolded() == foldedName;
+    });
+    if (existing == m_savedInputRecipientSets.end()) return false;
+    m_savedInputRecipientSets.erase(existing);
+    Q_EMIT savedInputRecipientSetsChanged();
+    return true;
+}
+
 QString TabModel::currentPaneId() const
 {
     const auto *session = currentSession();
@@ -2146,20 +2258,31 @@ QVariantList TabModel::inputRecipients() const
         }
         const QString reason = groupInputBlocker(*session);
         const bool eligible = reason.isEmpty();
+        const QString oneShotReason = oneShotInputBlocker(*session);
+        const bool oneShotEligible = oneShotReason.isEmpty();
         const QString broadcastReason = inputBroadcastBlocker(*session);
         const bool broadcastEligible = broadcastReason.isEmpty();
-        const auto *tab = tabForSession(session.data());
+        auto *tab = tabForSession(session.data());
+        const bool activeInTab = tab && tab->sessions().contains(session.data());
+        const bool visible = activeInTab && (!tab->maximized() || tab->currentSession() == session.data());
+        const int tabIndex = tab ? m_tabs.indexOf(tab) : -1;
         result.append(QVariantMap{{QStringLiteral("id"), session->id().toString(QUuid::WithoutBraces)},
                                   {QStringLiteral("label"), session->title()},
                                   {QStringLiteral("context"), session->workingDirectory()},
                                   {QStringLiteral("eligible"), eligible},
                                   {QStringLiteral("reason"), reason},
                                   {QStringLiteral("revision"), eligible ? inputRevision(*session) : QString{}},
+                                  {QStringLiteral("oneShotEligible"), oneShotEligible},
+                                  {QStringLiteral("oneShotReason"), oneShotReason},
+                                  {QStringLiteral("oneShotRevision"), oneShotEligible ? oneShotInputRevision(*session) : QString{}},
                                   {QStringLiteral("broadcastEligible"), broadcastEligible},
                                   {QStringLiteral("broadcastReason"), broadcastReason},
                                   {QStringLiteral("broadcastRevision"), broadcastEligible ? inputBroadcastRevision(*session) : QString{}},
                                   {QStringLiteral("remote"), session->hasSshInfo()},
                                   {QStringLiteral("broadcastContext"), inputBroadcastContext(*session)},
+                                  {QStringLiteral("tabIndex"), tabIndex},
+                                  {QStringLiteral("activeInTab"), activeInTab},
+                                  {QStringLiteral("visible"), visible},
                                   {QStringLiteral("tabGroup"), tab ? tab->group() : QString{}}});
     }
     return result;
@@ -2364,7 +2487,7 @@ void TabModel::handleInteractiveInput(TerminalSession &source, const QByteArray 
     }
 }
 
-QVariantMap TabModel::pasteToPanes(const QVariantList &recipients, const QString &text)
+QVariantMap TabModel::pasteToPanes(const QVariantList &recipients, const QString &text, bool acknowledgeRemoteRisk)
 {
     const auto failure = [](const QString &message) {
         return QVariantMap{{QStringLiteral("accepted"), 0}, {QStringLiteral("failed"), 0}, {QStringLiteral("error"), message}};
@@ -2375,24 +2498,30 @@ QVariantMap TabModel::pasteToPanes(const QVariantList &recipients, const QString
     }
     const auto sessions = sessionSnapshot();
     QList<QPointer<TerminalSession>> targets;
+    QStringList revisions;
+    bool hasRemote = false;
     for (const auto &recipient : recipients) {
         const auto request = recipient.toMap();
         const QUuid id(request.value(QStringLiteral("id")).toString());
         const auto it = std::ranges::find_if(sessions, [&id](const auto &session) { return session && session->id() == id; });
-        if (id.isNull() || it == sessions.cend() || !*it || targets.contains(*it) || !acceptsGroupInput(**it)
-            || inputRevision(**it) != request.value(QStringLiteral("revision")).toString()) {
+        const QString revision = it != sessions.cend() && *it ? oneShotInputRevision(**it) : QString{};
+        if (id.isNull() || it == sessions.cend() || !*it || targets.contains(*it) || !oneShotInputBlocker(**it).isEmpty()
+            || revision != request.value(QStringLiteral("oneShotRevision")).toString()) {
             return failure(i18nc("@info", "A target changed or is no longer eligible. No text was sent; refresh the recipient list."));
         }
         targets.append(*it);
+        revisions.append(revision);
+        hasRemote |= (*it)->hasSshInfo();
     }
+    if (hasRemote && !acknowledgeRemoteRisk)
+        return failure(i18nc("@info", "Review the SSH endpoints and acknowledge that remote foreground programs cannot be inspected."));
 
     // All targets have passed preflight. PTY writes are not transactional:
     // report rejections individually and never send an implicit newline.
     int accepted = 0;
     for (qsizetype i = 0; i < targets.size(); ++i) {
         const auto &target = targets.at(i);
-        if (!target || !acceptsGroupInput(*target)
-            || inputRevision(*target) != recipients.at(i).toMap().value(QStringLiteral("revision")).toString()) break;
+        if (!target || !oneShotInputBlocker(*target).isEmpty() || oneShotInputRevision(*target) != revisions.at(i)) break;
         if (target->pasteApprovedText(text)) {
             ++accepted;
         }
@@ -2400,7 +2529,7 @@ QVariantMap TabModel::pasteToPanes(const QVariantList &recipients, const QString
     return {{QStringLiteral("accepted"), accepted}, {QStringLiteral("failed"), targets.size() - accepted}, {QStringLiteral("error"), QString{}}};
 }
 
-QVariantMap TabModel::submitToPanes(const QVariantList &recipients, const QString &text)
+QVariantMap TabModel::submitToPanes(const QVariantList &recipients, const QString &text, bool acknowledgeRemoteRisk)
 {
     const auto result = [](int accepted, int failed, int partial, const QString &error = QString{}) {
         return QVariantMap{{QStringLiteral("accepted"), accepted}, {QStringLiteral("failed"), failed},
@@ -2415,23 +2544,28 @@ QVariantMap TabModel::submitToPanes(const QVariantList &recipients, const QStrin
     const auto sessions = sessionSnapshot();
     QList<QPointer<TerminalSession>> targets;
     QStringList revisions;
+    bool hasRemote = false;
     for (const auto &recipient : recipients) {
         const auto request = recipient.toMap();
         const QUuid id(request.value(QStringLiteral("id")).toString());
         const auto it = std::ranges::find_if(sessions, [&id](const auto &session) { return session && session->id() == id; });
-        if (id.isNull() || it == sessions.cend() || !*it || targets.contains(*it) || !acceptsGroupInput(**it)
-            || inputRevision(**it) != request.value(QStringLiteral("revision")).toString()) {
+        const QString revision = it != sessions.cend() && *it ? oneShotInputRevision(**it) : QString{};
+        if (id.isNull() || it == sessions.cend() || !*it || targets.contains(*it) || !oneShotInputBlocker(**it).isEmpty()
+            || revision != request.value(QStringLiteral("oneShotRevision")).toString()) {
             return result(0, 0, 0, i18nc("@info", "A target changed or is no longer eligible. No command was sent; refresh the recipient list."));
         }
         targets.append(*it);
-        revisions.append(request.value(QStringLiteral("revision")).toString());
+        revisions.append(revision);
+        hasRemote |= (*it)->hasSshInfo();
     }
+    if (hasRemote && !acknowledgeRemoteRisk)
+        return result(0, 0, 0, i18nc("@info", "Review the SSH endpoints and acknowledge that remote foreground programs cannot be inspected."));
 
     // Recheck the full reviewed set immediately before the first write. PTY
     // writes cannot be rolled back if a target disappears during dispatch.
     for (qsizetype i = 0; i < targets.size(); ++i) {
         const auto &target = targets.at(i);
-        if (!target || !acceptsGroupInput(*target) || inputRevision(*target) != revisions.at(i)) {
+        if (!target || !oneShotInputBlocker(*target).isEmpty() || oneShotInputRevision(*target) != revisions.at(i)) {
             return result(0, targets.size(), 0,
                           i18nc("@info", "A target changed before dispatch. No command was sent; refresh the recipient list."));
         }
@@ -2442,7 +2576,7 @@ QVariantMap TabModel::submitToPanes(const QVariantList &recipients, const QStrin
     int partial = 0;
     for (qsizetype i = 0; i < targets.size(); ++i) {
         const auto &target = targets.at(i);
-        if (!target || !acceptsGroupInput(*target) || inputRevision(*target) != revisions.at(i)) {
+        if (!target || !oneShotInputBlocker(*target).isEmpty() || oneShotInputRevision(*target) != revisions.at(i)) {
             failed += targets.size() - i;
             return result(accepted, failed, partial,
                           i18nc("@info", "A target changed during dispatch. Stop and inspect every selected shell before retrying."));
@@ -2453,7 +2587,7 @@ QVariantMap TabModel::submitToPanes(const QVariantList &recipients, const QStrin
         }
         // The accepted paste itself marks process metadata busy before Enter is sent.
         // Permit that expected state while retaining the identity and context checks.
-        if (!target || !acceptsGroupInput(*target, true) || inputRevision(*target) != revisions.at(i)
+        if (!target || !oneShotInputBlocker(*target, true).isEmpty() || oneShotInputRevision(*target) != revisions.at(i)
             || !target->sendInput(QStringLiteral("\r"))) {
             ++failed;
             ++partial;
