@@ -599,6 +599,72 @@ SettingsPage {
             }
 
             Forms.FormEntry {
+                title: KI18n.i18nc("@label:listbox", "Application alternate scrolling:")
+                contentItem: Controls.ComboBox {
+                    objectName: "presetAlternateScroll"
+                    Layout.fillWidth: true
+                    textRole: "label"
+                    valueRole: "value"
+                    model: [
+                        { label: KI18n.i18nc("@item", "Application default"), value: -1 },
+                        { label: KI18n.i18nc("@item", "Allow"), value: 1 },
+                        { label: KI18n.i18nc("@item", "Suppress"), value: 0 }
+                    ]
+                    currentIndex: Math.max(0, model.findIndex(entry => entry.value === root.editor.alternateScroll))
+                    onActivated: index => root.editor.alternateScroll = model[index].value
+                }
+            }
+
+            Forms.FormEntry {
+                title: KI18n.i18nc("@label:listbox", "Automatic alternate scrolling:")
+                contentItem: Controls.ComboBox {
+                    objectName: "presetAutomaticAlternateScroll"
+                    Layout.fillWidth: true
+                    textRole: "label"
+                    valueRole: "value"
+                    model: [
+                        { label: KI18n.i18nc("@item", "Off"), value: -1 },
+                        { label: KI18n.i18nc("@item", "On in alternate-screen apps"), value: 1 }
+                    ]
+                    currentIndex: Math.max(0, model.findIndex(entry => entry.value === root.editor.automaticAlternateScroll))
+                    onActivated: index => root.editor.automaticAlternateScroll = model[index].value
+                }
+            }
+
+            Forms.FormEntry {
+                title: KI18n.i18nc("@label:listbox", "Alternate scroll directions:")
+                contentItem: Controls.ComboBox {
+                    objectName: "presetAlternateScrollVerticalOnly"
+                    Layout.fillWidth: true
+                    textRole: "label"
+                    valueRole: "value"
+                    model: [
+                        { label: KI18n.i18nc("@item", "Vertical only"), value: -1 },
+                        { label: KI18n.i18nc("@item", "Vertical and horizontal"), value: 0 }
+                    ]
+                    currentIndex: Math.max(0, model.findIndex(entry => entry.value === root.editor.restrictAlternateScrollToVertical))
+                    onActivated: index => root.editor.restrictAlternateScrollToVertical = model[index].value
+                }
+            }
+
+            Forms.FormEntry {
+                title: KI18n.i18nc("@label:listbox", "Drag selection in alternate-screen apps:")
+                contentItem: Controls.ComboBox {
+                    objectName: "presetDisableAlternateScreenDragAutoscroll"
+                    Layout.fillWidth: true
+                    textRole: "label"
+                    valueRole: "value"
+                    model: [
+                        { label: KI18n.i18nc("@item", "Application default"), value: -1 },
+                        { label: KI18n.i18nc("@item", "Allow edge autoscroll"), value: 0 },
+                        { label: KI18n.i18nc("@item", "Disable edge autoscroll"), value: 1 }
+                    ]
+                    currentIndex: Math.max(0, model.findIndex(entry => entry.value === root.editor.disableAlternateScreenDragAutoscroll))
+                    onActivated: index => root.editor.disableAlternateScreenDragAutoscroll = model[index].value
+                }
+            }
+
+            Forms.FormEntry {
                 title: KI18n.i18nc("@label:listbox", "Scrollback retention:")
                 contentItem: ColumnLayout {
                     Controls.ComboBox {
@@ -640,7 +706,7 @@ SettingsPage {
 
             Controls.Label {
                 Layout.fillWidth: true
-                text: KI18n.i18nc("@info", "Leave appearance, mouse reporting, application title and scrollback settings at their application defaults to inherit. Presets can separately allow or suppress application mouse tracking, wheel events and clicks or drags, and restrict mouse reports to the alternate screen. Output Watch per-pane settings take precedence. Scrollback can be disabled, unlimited, or capped at 100,000 lines. Font sizes are 6–48 pt, or 0 to follow the application. Missing fonts or color schemes use platform fallback.")
+                text: KI18n.i18nc("@info", "Leave appearance, mouse reporting, application title and scrollback settings at their application defaults to inherit. Presets can separately allow or suppress application mouse tracking, wheel events, clicks and drags, and alternate scrolling. They can auto-enable alternate scrolling in full-screen apps, allow horizontal arrow keys, and disable edge autoscroll while selecting in the alternate screen. Output Watch per-pane settings take precedence for alternate scrolling. Scrollback can be disabled, unlimited, or capped at 100,000 lines. Font sizes are 6–48 pt, or 0 to follow the application. Missing fonts or color schemes use platform fallback.")
                 wrapMode: Text.WordWrap
             }
 
@@ -1088,13 +1154,13 @@ SettingsPage {
                 }
                 Controls.CheckBox {
                     id: includeAppearance
-                    text: KI18n.i18nc("@option:check", "Include terminal appearance, title and scrollback overrides")
+                    text: KI18n.i18nc("@option:check", "Include terminal appearance, mouse, scrolling, title and scrollback overrides")
                     enabled: transferReview.review.valid && transferReview.review.hasAppearance
                     Accessible.description: !transferReview.review.valid
                         ? KI18n.i18nc("@info:accessibility", "The source preset could not be read.")
                         : !enabled
-                            ? KI18n.i18nc("@info:accessibility", "This preset follows the application appearance, mouse, title and scrollback settings and has no overrides to include.")
-                            : KI18n.i18nc("@info:accessibility", "Review color, font, opacity, cursor, mouse, title and scrollback settings before including them.")
+                            ? KI18n.i18nc("@info:accessibility", "This preset follows the application appearance, mouse, scrolling, title and scrollback settings and has no overrides to include.")
+                            : KI18n.i18nc("@info:accessibility", "Review color, font, opacity, cursor, mouse, scrolling, title and scrollback settings before including them.")
                 }
                 Controls.Label {
                     Layout.fillWidth: true
@@ -1135,7 +1201,17 @@ SettingsPage {
                                : KI18n.i18nc("@info", "Mouse click behavior inherited"),
                            transferReview.review.mouseAlternateScreenOnly === 1 ? KI18n.i18nc("@info", "Mouse reporting restricted to alternate screen")
                                : transferReview.review.mouseAlternateScreenOnly === 0 ? KI18n.i18nc("@info", "Mouse reporting allowed on any screen")
-                               : KI18n.i18nc("@info", "Mouse screen restriction inherited")].join(" · ")
+                               : KI18n.i18nc("@info", "Mouse screen restriction inherited"),
+                           transferReview.review.alternateScroll === 1 ? KI18n.i18nc("@info", "Application alternate scrolling allowed")
+                               : transferReview.review.alternateScroll === 0 ? KI18n.i18nc("@info", "Application alternate scrolling suppressed")
+                               : KI18n.i18nc("@info", "Application alternate scrolling inherited"),
+                           transferReview.review.automaticAlternateScroll === 1 ? KI18n.i18nc("@info", "Automatic alternate scrolling on")
+                               : KI18n.i18nc("@info", "Automatic alternate scrolling off"),
+                           transferReview.review.restrictAlternateScrollToVertical === 0 ? KI18n.i18nc("@info", "Horizontal and vertical alternate scrolling")
+                               : KI18n.i18nc("@info", "Vertical alternate scrolling only"),
+                           transferReview.review.disableAlternateScreenDragAutoscroll === 1 ? KI18n.i18nc("@info", "Alternate-screen drag autoscroll disabled")
+                               : transferReview.review.disableAlternateScreenDragAutoscroll === 0 ? KI18n.i18nc("@info", "Alternate-screen drag autoscroll enabled")
+                               : KI18n.i18nc("@info", "Alternate-screen drag autoscroll inherited")].join(" · ")
                     textFormat: Text.PlainText
                     wrapMode: Text.WrapAnywhere
                 }

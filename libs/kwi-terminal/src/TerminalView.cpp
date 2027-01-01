@@ -2557,7 +2557,7 @@ bool TerminalView::updateSelection(GhosttyQt::SelectionEvent::Type type, QPointF
             },
     });
 
-    if (m_session->terminal()->selectionAutoscroll()) {
+    if (m_session->selectionAutoscrollEnabled() && m_session->terminal()->selectionAutoscroll()) {
         const qreal bottom{m_padding + m_frame.rows.size() * m_cellHeight};
         const qreal distance{qMax(m_padding - position.y(), position.y() - bottom)};
         const int acceleration{qBound(1, int(distance / m_cellHeight) + 1, 10)};
@@ -2940,11 +2940,17 @@ void TerminalView::wheelEvent(QWheelEvent *event)
         report(qAbs(steps.x()), steps.x() > 0 ? WheelDirection::Left : WheelDirection::Right);
     } else if (!m_session->isReadOnly() && m_session->terminal()->isModeEnabled(GhosttyQt::Mode::AlternateScreen)
                && m_session->alternateScrollEnabled()) {
-        const int steps{wheelSteps(event->pixelDelta(), event->angleDelta(), false).y()};
+        const QPoint steps{wheelSteps(event->pixelDelta(), event->angleDelta(), false)};
 
-        for (int i{0}; i < qAbs(steps); ++i) {
-            QKeyEvent key(QEvent::KeyPress, steps > 0 ? Qt::Key_Up : Qt::Key_Down, Qt::NoModifier);
+        for (int i{0}; i < qAbs(steps.y()); ++i) {
+            QKeyEvent key(QEvent::KeyPress, steps.y() > 0 ? Qt::Key_Up : Qt::Key_Down, Qt::NoModifier);
             encodeKey(&key);
+        }
+        if (m_session->alternateScrollHorizontalEnabled()) {
+            for (int i{0}; i < qAbs(steps.x()); ++i) {
+                QKeyEvent key(QEvent::KeyPress, steps.x() > 0 ? Qt::Key_Left : Qt::Key_Right, Qt::NoModifier);
+                encodeKey(&key);
+            }
         }
     } else {
         scrollHistory(event->pixelDelta(), event->angleDelta(), event->modifiers());

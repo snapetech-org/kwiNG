@@ -51,7 +51,7 @@ bool validGraph(const QMap<QString,ProfileSync::Node> &graph){
 bool documentShape(const QJsonObject &obj,const QString &name){
     const int version=obj.value(QStringLiteral("version")).toInt();
     if(obj.value(QStringLiteral("format")).toString()!=QLatin1String("kwiNG-launch-preset")
-        ||(version<1||version>9)||obj.value(QStringLiteral("name")).toString()!=name
+        ||(version<1||version>10)||obj.value(QStringLiteral("name")).toString()!=name
         ||!obj.value(QStringLiteral("launch")).isObject())return false;
     if((version==1&&obj.size()!=4)||(version>=2&&(obj.size()!=5||!obj.value(QStringLiteral("appearance")).isObject())))return false;
     const auto launch=obj.value(QStringLiteral("launch")).toObject();
@@ -132,7 +132,24 @@ bool documentShape(const QJsonObject &obj,const QString &name){
         &&std::floor(titleReportingNumber)==titleReportingNumber&&validPolicy(QStringLiteral("mouseReporting"))
         &&validPolicy(QStringLiteral("mouseWheelReporting"))&&validPolicy(QStringLiteral("mouseClickReporting"))
         &&validPolicy(QStringLiteral("mouseAlternateScreenOnly"));
-    return (oldAppearance||v3Appearance||v4Appearance||v5Appearance||v6Appearance||v7Appearance||v8Appearance||v9Appearance)&&appearance.value(QStringLiteral("colorScheme")).isString()
+    const bool v10Appearance=version==10&&appearance.size()==19&&appearance.value(QStringLiteral("backgroundOpacity")).isDouble()
+        &&appearance.value(QStringLiteral("lightColorScheme")).isString()&&appearance.value(QStringLiteral("darkColorScheme")).isString()
+        &&cursorStyle.isString()&&cursorBlinking.isDouble()&&std::isfinite(cursorBlinkingNumber)
+        &&cursorBlinkingNumber>=-1&&cursorBlinkingNumber<=1&&std::floor(cursorBlinkingNumber)==cursorBlinkingNumber
+        &&(cursorStyle.toString().isEmpty()||cursorStyle.toString()==QLatin1String("block")
+            ||cursorStyle.toString()==QLatin1String("beam")||cursorStyle.toString()==QLatin1String("underline"))
+        &&cursorBlinking.toInt()>=-1&&cursorBlinking.toInt()<=1&&scrollbackLines.isDouble()
+        &&std::isfinite(scrollbackLinesNumber)&&scrollbackLinesNumber>=-2&&scrollbackLinesNumber<=100000
+        &&std::floor(scrollbackLinesNumber)==scrollbackLinesNumber&&applicationTitleChanges.isDouble()
+        &&std::isfinite(applicationTitleChangesNumber)&&applicationTitleChangesNumber>=-1&&applicationTitleChangesNumber<=1
+        &&std::floor(applicationTitleChangesNumber)==applicationTitleChangesNumber&&titleReporting.isDouble()
+        &&std::isfinite(titleReportingNumber)&&titleReportingNumber>=-1&&titleReportingNumber<=1
+        &&std::floor(titleReportingNumber)==titleReportingNumber&&validPolicy(QStringLiteral("mouseReporting"))
+        &&validPolicy(QStringLiteral("mouseWheelReporting"))&&validPolicy(QStringLiteral("mouseClickReporting"))
+        &&validPolicy(QStringLiteral("mouseAlternateScreenOnly"))&&validPolicy(QStringLiteral("alternateScroll"))
+        &&validPolicy(QStringLiteral("automaticAlternateScroll"))&&validPolicy(QStringLiteral("restrictAlternateScrollToVertical"))
+        &&validPolicy(QStringLiteral("disableAlternateScreenDragAutoscroll"));
+    return (oldAppearance||v3Appearance||v4Appearance||v5Appearance||v6Appearance||v7Appearance||v8Appearance||v9Appearance||v10Appearance)&&appearance.value(QStringLiteral("colorScheme")).isString()
         &&appearance.value(QStringLiteral("fontFamily")).isString()&&appearance.value(QStringLiteral("fontPointSize")).isDouble()
         &&bytes(obj).size()<=MaxPlain;
 }
@@ -145,7 +162,9 @@ QJsonObject normalizeDocument(QJsonObject obj){
             {QStringLiteral("cursorStyle"),QString{}},{QStringLiteral("cursorBlinking"),-1},
             {QStringLiteral("scrollbackLines"),-2},{QStringLiteral("applicationTitleChanges"),-1},{QStringLiteral("titleReporting"),-1},
             {QStringLiteral("mouseReporting"),-1},{QStringLiteral("mouseWheelReporting"),-1},
-            {QStringLiteral("mouseClickReporting"),-1},{QStringLiteral("mouseAlternateScreenOnly"),-1}});
+            {QStringLiteral("mouseClickReporting"),-1},{QStringLiteral("mouseAlternateScreenOnly"),-1},
+            {QStringLiteral("alternateScroll"),-1},{QStringLiteral("automaticAlternateScroll"),-1},
+            {QStringLiteral("restrictAlternateScrollToVertical"),-1},{QStringLiteral("disableAlternateScreenDragAutoscroll"),-1}});
     }else{
         auto appearance=obj.value(QStringLiteral("appearance")).toObject();
         if(version==2)appearance.insert(QStringLiteral("backgroundOpacity"),-1.0);
@@ -156,9 +175,11 @@ QJsonObject normalizeDocument(QJsonObject obj){
         if(version<8)appearance.insert(QStringLiteral("titleReporting"),-1);
         if(version<9){appearance.insert(QStringLiteral("mouseReporting"),-1);appearance.insert(QStringLiteral("mouseWheelReporting"),-1);
             appearance.insert(QStringLiteral("mouseClickReporting"),-1);appearance.insert(QStringLiteral("mouseAlternateScreenOnly"),-1);}
+        if(version<10){appearance.insert(QStringLiteral("alternateScroll"),-1);appearance.insert(QStringLiteral("automaticAlternateScroll"),-1);
+            appearance.insert(QStringLiteral("restrictAlternateScrollToVertical"),-1);appearance.insert(QStringLiteral("disableAlternateScreenDragAutoscroll"),-1);}
         obj.insert(QStringLiteral("appearance"),appearance);
     }
-    if(version<9)obj.insert(QStringLiteral("version"),9);
+    if(version<10)obj.insert(QStringLiteral("version"),10);
     return obj;
 }
 QJsonObject subset(const QJsonObject &launch,const QStringList &keys){QJsonObject out;for(const auto &key:keys)out.insert(key,launch.value(key));return out;}
@@ -197,7 +218,9 @@ ProfileSync::Merge ProfileSync::merge(const QJsonObject &sourceBase,const QList<
         {QStringLiteral("backgroundOpacity")},{QStringLiteral("lightColorScheme")},{QStringLiteral("darkColorScheme")},
         {QStringLiteral("cursorStyle")},{QStringLiteral("cursorBlinking")},{QStringLiteral("scrollbackLines")},
         {QStringLiteral("applicationTitleChanges")},{QStringLiteral("titleReporting")},{QStringLiteral("mouseReporting")},
-        {QStringLiteral("mouseWheelReporting")},{QStringLiteral("mouseClickReporting")},{QStringLiteral("mouseAlternateScreenOnly")}};
+        {QStringLiteral("mouseWheelReporting")},{QStringLiteral("mouseClickReporting")},{QStringLiteral("mouseAlternateScreenOnly")},
+        {QStringLiteral("alternateScroll")},{QStringLiteral("automaticAlternateScroll")},{QStringLiteral("restrictAlternateScrollToVertical")},
+        {QStringLiteral("disableAlternateScreenDragAutoscroll")}};
     const auto mergeFields=[&](const QJsonObject &original,const QString &section,const QList<QStringList> &groups){
         auto merged=original;
         for(const auto &keys:groups){

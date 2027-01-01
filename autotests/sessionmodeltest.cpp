@@ -136,6 +136,7 @@ private Q_SLOTS:
     void sixelPreferenceAppliesToExistingSessions();
     void presetApplicationTitlePolicyAppliesToLiveSessions();
     void presetMouseReportingPoliciesApplyToLiveSessions();
+    void presetAlternateScrollPoliciesApplyToLiveSessions();
     void workspaceReviewAndRestore();
     void workspaceCrashRecovery();
     void crossPaneSearchAndOneShotWatch();
@@ -6088,6 +6089,47 @@ void TabModelTest::presetMouseReportingPoliciesApplyToLiveSessions()
     QVERIFY(!session.mouseWheelReportingEnabled());
     QVERIFY(session.applyOutputWatchProfileSetting(QStringLiteral("allow-mouse-clicks-and-drags"), false));
     QVERIFY(!session.mouseClickReportingEnabled());
+}
+
+void TabModelTest::presetAlternateScrollPoliciesApplyToLiveSessions()
+{
+    TerminalSettings settings;
+    TerminalPresets presets{&settings};
+    const QString name = QStringLiteral("Alternate scroll policy ") + QUuid::createUuid().toString(QUuid::WithoutBraces);
+    const LaunchSettings recipe{.command = {QStringLiteral("/bin/sh")}};
+    QVERIFY(presets.savePreset(name, recipe, true, {}, {}, 0, -1, {}, {}, {}, -1, -2, -1, -1,
+                               -1, -1, -1, -1, -1, 0, 0, -1, 1));
+    QVERIFY(presets.setDefaultPreset(name));
+
+    TerminalSession session{&settings, &presets};
+    QVERIFY(session.selectionAutoscrollEnabled());
+    session.feed("\x1b[?1007h");
+    QVERIFY(!session.alternateScrollEnabled());
+    QVERIFY(!session.alternateScrollHorizontalEnabled());
+
+    session.feed("\x1b[?1007l");
+    session.feed("\x1b[?1049h");
+    QVERIFY(!session.selectionAutoscrollEnabled());
+    QVERIFY(!session.alternateScrollEnabled());
+    QVERIFY(session.applyOutputWatchProfileSetting(QStringLiteral("allow-alternate-scroll"), true));
+    QVERIFY(!session.alternateScrollEnabled()); // A pane override still requires the app mode or the preset auto policy.
+
+    QVERIFY(presets.savePreset(name, recipe, true, {}, {}, 0, -1, {}, {}, {}, -1, -2, -1, -1,
+                               -1, -1, -1, -1, -1, 0, 1, 0, 1));
+    QVERIFY(session.alternateScrollEnabled());
+    QVERIFY(session.alternateScrollHorizontalEnabled());
+    QVERIFY(!session.selectionAutoscrollEnabled());
+    QVERIFY(session.applyOutputWatchProfileSetting(QStringLiteral("allow-alternate-scroll"), false));
+    QVERIFY(!session.alternateScrollEnabled());
+
+    QVERIFY(session.applyOutputWatchProfileSetting(QStringLiteral("allow-alternate-scroll"), true));
+    session.feed("\x1b[?1007l");
+    QVERIFY(session.alternateScrollEnabled()); // Automatic mode stays active without DECSET 1007.
+    QVERIFY(session.applyOutputWatchProfileSetting(QStringLiteral("allow-alternate-scroll"), false));
+    QVERIFY(!session.alternateScrollEnabled());
+
+    session.feed("\x1b[?1049l");
+    QVERIFY(session.selectionAutoscrollEnabled());
 }
 
 void TabModelTest::credentialVaultPolicy()

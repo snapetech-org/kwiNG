@@ -136,6 +136,26 @@ int PresetEditor::mouseAlternateScreenOnly() const
     return m_mouseAlternateScreenOnly;
 }
 
+int PresetEditor::alternateScroll() const
+{
+    return m_alternateScroll;
+}
+
+int PresetEditor::automaticAlternateScroll() const
+{
+    return m_automaticAlternateScroll;
+}
+
+int PresetEditor::restrictAlternateScrollToVertical() const
+{
+    return m_restrictAlternateScrollToVertical;
+}
+
+int PresetEditor::disableAlternateScreenDragAutoscroll() const
+{
+    return m_disableAlternateScreenDragAutoscroll;
+}
+
 QVariantList PresetEditor::environmentEntries() const
 {
     QVariantList entries{};
@@ -177,7 +197,10 @@ bool PresetEditor::isDirty() const
         || m_scrollbackLines != m_savedScrollbackLines || m_applicationTitleChanges != m_savedApplicationTitleChanges
         || m_titleReporting != m_savedTitleReporting || m_mouseReporting != m_savedMouseReporting
         || m_mouseWheelReporting != m_savedMouseWheelReporting || m_mouseClickReporting != m_savedMouseClickReporting
-        || m_mouseAlternateScreenOnly != m_savedMouseAlternateScreenOnly;
+        || m_mouseAlternateScreenOnly != m_savedMouseAlternateScreenOnly || m_alternateScroll != m_savedAlternateScroll
+        || m_automaticAlternateScroll != m_savedAutomaticAlternateScroll
+        || m_restrictAlternateScrollToVertical != m_savedRestrictAlternateScrollToVertical
+        || m_disableAlternateScreenDragAutoscroll != m_savedDisableAlternateScreenDragAutoscroll;
 }
 
 bool PresetEditor::setError(const QString &error)
@@ -381,6 +404,46 @@ void PresetEditor::setMouseAlternateScreenOnly(int value)
     }
 }
 
+void PresetEditor::setAlternateScroll(int value)
+{
+    if (value < -1 || value > 1) return;
+    beginEdit();
+    if (m_alternateScroll != value) {
+        m_alternateScroll = value;
+        Q_EMIT changed();
+    }
+}
+
+void PresetEditor::setAutomaticAlternateScroll(int value)
+{
+    if (value < -1 || value > 1) return;
+    beginEdit();
+    if (m_automaticAlternateScroll != value) {
+        m_automaticAlternateScroll = value;
+        Q_EMIT changed();
+    }
+}
+
+void PresetEditor::setRestrictAlternateScrollToVertical(int value)
+{
+    if (value < -1 || value > 1) return;
+    beginEdit();
+    if (m_restrictAlternateScrollToVertical != value) {
+        m_restrictAlternateScrollToVertical = value;
+        Q_EMIT changed();
+    }
+}
+
+void PresetEditor::setDisableAlternateScreenDragAutoscroll(int value)
+{
+    if (value < -1 || value > 1) return;
+    beginEdit();
+    if (m_disableAlternateScreenDragAutoscroll != value) {
+        m_disableAlternateScreenDragAutoscroll = value;
+        Q_EMIT changed();
+    }
+}
+
 void PresetEditor::setDirectoryUrl(const QUrl &url)
 {
     if (url.isLocalFile()) {
@@ -515,6 +578,14 @@ void PresetEditor::loadValues(const QString &presetName)
     m_savedMouseClickReporting = m_mouseClickReporting;
     m_mouseAlternateScreenOnly = preset->mouseAlternateScreenOnly;
     m_savedMouseAlternateScreenOnly = m_mouseAlternateScreenOnly;
+    m_alternateScroll = preset->alternateScroll;
+    m_savedAlternateScroll = m_alternateScroll;
+    m_automaticAlternateScroll = preset->automaticAlternateScroll;
+    m_savedAutomaticAlternateScroll = m_automaticAlternateScroll;
+    m_restrictAlternateScrollToVertical = preset->restrictAlternateScrollToVertical;
+    m_savedRestrictAlternateScrollToVertical = m_restrictAlternateScrollToVertical;
+    m_disableAlternateScreenDragAutoscroll = preset->disableAlternateScreenDragAutoscroll;
+    m_savedDisableAlternateScreenDragAutoscroll = m_disableAlternateScreenDragAutoscroll;
     setError({});
 
     Q_EMIT changed();
@@ -612,11 +683,15 @@ bool PresetEditor::save()
                           ? m_presets->updatePreset(current->name, m_name, launch, m_colorScheme, m_fontFamily, m_fontPointSize, m_backgroundOpacity,
                                                     m_lightColorScheme, m_darkColorScheme, m_cursorStyle, m_cursorBlinking, m_scrollbackLines,
                                                     m_applicationTitleChanges, m_titleReporting, m_mouseReporting, m_mouseWheelReporting,
-                                                    m_mouseClickReporting, m_mouseAlternateScreenOnly)
+                                                    m_mouseClickReporting, m_mouseAlternateScreenOnly, m_alternateScroll,
+                                                    m_automaticAlternateScroll, m_restrictAlternateScrollToVertical,
+                                                    m_disableAlternateScreenDragAutoscroll)
                           : m_presets->savePreset(m_name, launch, true, m_colorScheme, m_fontFamily, m_fontPointSize, m_backgroundOpacity,
                                                   m_lightColorScheme, m_darkColorScheme, m_cursorStyle, m_cursorBlinking, m_scrollbackLines,
                                                   m_applicationTitleChanges, m_titleReporting, m_mouseReporting, m_mouseWheelReporting,
-                                                  m_mouseClickReporting, m_mouseAlternateScreenOnly)};
+                                                  m_mouseClickReporting, m_mouseAlternateScreenOnly, m_alternateScroll,
+                                                  m_automaticAlternateScroll, m_restrictAlternateScrollToVertical,
+                                                  m_disableAlternateScreenDragAutoscroll)};
     const bool defaultSaved{result && makeDefault ? m_presets->setDefaultPreset(m_name) : true};
     m_saving = false;
 

@@ -43,6 +43,10 @@ class PresetEditor final : public QObject
     Q_PROPERTY(int mouseWheelReporting READ mouseWheelReporting WRITE setMouseWheelReporting NOTIFY changed)
     Q_PROPERTY(int mouseClickReporting READ mouseClickReporting WRITE setMouseClickReporting NOTIFY changed)
     Q_PROPERTY(int mouseAlternateScreenOnly READ mouseAlternateScreenOnly WRITE setMouseAlternateScreenOnly NOTIFY changed)
+    Q_PROPERTY(int alternateScroll READ alternateScroll WRITE setAlternateScroll NOTIFY changed)
+    Q_PROPERTY(int automaticAlternateScroll READ automaticAlternateScroll WRITE setAutomaticAlternateScroll NOTIFY changed)
+    Q_PROPERTY(int restrictAlternateScrollToVertical READ restrictAlternateScrollToVertical WRITE setRestrictAlternateScrollToVertical NOTIFY changed)
+    Q_PROPERTY(int disableAlternateScreenDragAutoscroll READ disableAlternateScreenDragAutoscroll WRITE setDisableAlternateScreenDragAutoscroll NOTIFY changed)
     Q_PROPERTY(QVariantList environmentEntries READ environmentEntries NOTIFY changed)
     Q_PROPERTY(bool canRemove READ canRemove NOTIFY changed)
     Q_PROPERTY(bool dirty READ isDirty NOTIFY changed)
@@ -73,6 +77,10 @@ public:
     [[nodiscard]] int mouseWheelReporting() const;
     [[nodiscard]] int mouseClickReporting() const;
     [[nodiscard]] int mouseAlternateScreenOnly() const;
+    [[nodiscard]] int alternateScroll() const;
+    [[nodiscard]] int automaticAlternateScroll() const;
+    [[nodiscard]] int restrictAlternateScrollToVertical() const;
+    [[nodiscard]] int disableAlternateScreenDragAutoscroll() const;
     [[nodiscard]] QVariantList environmentEntries() const;
     [[nodiscard]] bool canRemove() const;
     [[nodiscard]] bool isDirty() const;
@@ -96,6 +104,10 @@ public:
     void setMouseWheelReporting(int value);
     void setMouseClickReporting(int value);
     void setMouseAlternateScreenOnly(int value);
+    void setAlternateScroll(int value);
+    void setAutomaticAlternateScroll(int value);
+    void setRestrictAlternateScrollToVertical(int value);
+    void setDisableAlternateScreenDragAutoscroll(int value);
     void setCursorStyle(const QString &newCursorStyle);
     void setCursorBlinking(int newCursorBlinking);
     void setScrollbackLines(int newScrollbackLines);
@@ -168,6 +180,14 @@ private:
     int m_savedMouseClickReporting{-1};
     int m_mouseAlternateScreenOnly{-1};
     int m_savedMouseAlternateScreenOnly{-1};
+    int m_alternateScroll{-1};
+    int m_savedAlternateScroll{-1};
+    int m_automaticAlternateScroll{-1};
+    int m_savedAutomaticAlternateScroll{-1};
+    int m_restrictAlternateScrollToVertical{-1};
+    int m_savedRestrictAlternateScrollToVertical{-1};
+    int m_disableAlternateScreenDragAutoscroll{-1};
+    int m_savedDisableAlternateScreenDragAutoscroll{-1};
     QStringList m_environment{};
     QStringList m_savedEnvironment{};
 

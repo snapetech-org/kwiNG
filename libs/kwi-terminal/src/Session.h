@@ -478,6 +478,8 @@ public:
     void setReadOnly(bool readOnly);
     [[nodiscard]] virtual bool bracketedPasteEnabled() const;
     [[nodiscard]] virtual bool alternateScrollEnabled() const;
+    [[nodiscard]] virtual bool alternateScrollHorizontalEnabled() const;
+    [[nodiscard]] virtual bool selectionAutoscrollEnabled() const;
     [[nodiscard]] virtual bool applicationTitleChangesEnabled() const;
     [[nodiscard]] virtual bool mouseReportingEnabled() const;
     [[nodiscard]] virtual bool mouseClickReportingEnabled() const;

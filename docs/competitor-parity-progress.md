@@ -3007,6 +3007,22 @@ no local test or build was run.
   changes and Output Watch precedence. No local build or test was run; private
   runner validation is pending.
 
+### January 1 Per-preset alternate-screen scrolling
+
+- Presets now gate application-requested alternate scrolling, optionally turn
+  it on automatically inside alternate-screen apps, choose vertical-only or
+  horizontal and vertical wheel-to-arrow conversion, and disable drag-selection
+  edge autoscroll in alternate-screen apps. Output Watch alternate-scroll
+  overrides remain above preset policy, and live preset edits apply to existing
+  panes.
+- KConfig and portable preset JSON version 10 carry the four policies; reviewed
+  transfer and encrypted profile sync preserve them and merge each one
+  independently. Older presets inherit current behavior. Headless regression
+  coverage was added for persistence, invalid settings, old-document migration,
+  independent sync merges, automatic mode, Output Watch precedence, and
+  alternate-screen selection behavior. No local build or tests were run; the
+  private runner validation is pending.
+
 ### January 1 K01 first usable prompt and input response
 
 - Extended the prompt qualification harness to wait for the shell prompt, send

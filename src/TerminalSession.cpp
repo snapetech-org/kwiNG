@@ -2235,9 +2235,24 @@ bool TerminalSession::bracketedPasteEnabled() const
 
 bool TerminalSession::alternateScrollEnabled() const
 {
-    if (!Session::alternateScrollEnabled()) return false;
     const auto override = m_outputWatchProfileOverrides.constFind(QStringLiteral("allow-alternate-scroll"));
-    return override == m_outputWatchProfileOverrides.cend() || override.value();
+    const bool permitted = override == m_outputWatchProfileOverrides.cend() ? m_preset.alternateScroll != 0 : override.value();
+    if (!permitted) return false;
+    const bool applicationRequested = Session::alternateScrollEnabled();
+    const bool automatic = m_preset.automaticAlternateScroll == 1 && terminal()
+        && terminal()->isModeEnabled(GhosttyQt::Mode::AlternateScreen);
+    return applicationRequested || automatic;
+}
+
+bool TerminalSession::alternateScrollHorizontalEnabled() const
+{
+    return alternateScrollEnabled() && m_preset.restrictAlternateScrollToVertical == 0;
+}
+
+bool TerminalSession::selectionAutoscrollEnabled() const
+{
+    return m_preset.disableAlternateScreenDragAutoscroll != 1 || !terminal()
+        || !terminal()->isModeEnabled(GhosttyQt::Mode::AlternateScreen);
 }
 
 bool TerminalSession::applicationTitleChangesEnabled() const
@@ -2554,7 +2569,11 @@ void TerminalSession::updatePreset(TerminalPreset preset)
                        || m_preset.applicationTitleChanges != preset.applicationTitleChanges
                        || m_preset.titleReporting != preset.titleReporting || m_preset.mouseReporting != preset.mouseReporting
                        || m_preset.mouseWheelReporting != preset.mouseWheelReporting || m_preset.mouseClickReporting != preset.mouseClickReporting
-                       || m_preset.mouseAlternateScreenOnly != preset.mouseAlternateScreenOnly};
+                       || m_preset.mouseAlternateScreenOnly != preset.mouseAlternateScreenOnly
+                       || m_preset.alternateScroll != preset.alternateScroll
+                       || m_preset.automaticAlternateScroll != preset.automaticAlternateScroll
+                       || m_preset.restrictAlternateScrollToVertical != preset.restrictAlternateScrollToVertical
+                       || m_preset.disableAlternateScreenDragAutoscroll != preset.disableAlternateScreenDragAutoscroll};
     m_preset = std::move(preset);
     setScrollbackLines(m_preset.scrollbackLines == -2 ? m_settings->scrollbackLines() : m_preset.scrollbackLines);
     if (titleChangesWereEnabled && !applicationTitleChangesEnabled()) clearApplicationTitle();

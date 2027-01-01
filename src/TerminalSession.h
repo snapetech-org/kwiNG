@@ -101,6 +101,8 @@ public:
     [[nodiscard]] bool outputWatchIdleInhibitActive() const { return m_outputWatchIdleInhibitActive; }
     [[nodiscard]] bool bracketedPasteEnabled() const override;
     [[nodiscard]] bool alternateScrollEnabled() const override;
+    [[nodiscard]] bool alternateScrollHorizontalEnabled() const override;
+    [[nodiscard]] bool selectionAutoscrollEnabled() const override;
     [[nodiscard]] bool applicationTitleChangesEnabled() const override;
     [[nodiscard]] bool applicationTitleReportingEnabled() const override;
     [[nodiscard]] bool mouseReportingEnabled() const override;

@@ -775,6 +775,16 @@ bool Session::alternateScrollEnabled() const
     return m_terminal && m_terminal->isModeEnabled(GhosttyQt::Mode::AlternateScroll);
 }
 
+bool Session::alternateScrollHorizontalEnabled() const
+{
+    return false;
+}
+
+bool Session::selectionAutoscrollEnabled() const
+{
+    return true;
+}
+
 bool Session::applicationTitleChangesEnabled() const
 {
     return true;
