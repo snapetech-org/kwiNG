@@ -7,8 +7,6 @@ on:
   push:
     branches: [main]
     paths: ['platform/**', '.github/workflows/native-pty.yml']
-  pull_request:
-    paths: ['platform/**', '.github/workflows/native-pty.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -24,7 +22,7 @@ jobs:
       matrix:
         os: [linux-x64, macos-arm64, windows-x64]
     timeout-minutes: 120
-    runs-on: ${{ github.event_name == 'pull_request' && (matrix.os == 'macos-arm64' && fromJSON(format('{{"group":"public-fork-jit","labels":["self-hosted","macOS","ARM64","private-apple","public-pr-kwing","ng-public-run-{0}","gha-{0}-{1}-native"]}}', github.run_id, strategy.job-index)) || matrix.os == 'windows-x64' && fromJSON(format('{{"group":"public-fork-jit","labels":["self-hosted","Windows","X64","public-pr-kwing","ng-public-run-{0}","gha-{0}-{1}-native"]}}', github.run_id, strategy.job-index)) || fromJSON(format('{{"group":"public-fork-jit","labels":["self-hosted","linux","x64","public-pr-kwing","ng-public-run-{0}","gha-{0}-{1}-native"]}}', github.run_id, strategy.job-index))) || (matrix.os == 'macos-arm64' && fromJSON(format('{{"group":"private-apple-builds","labels":["self-hosted","macOS","ARM64","private-apple","ng-shared-main-kwing","ng-main-run-{0}","gha-{0}-{1}-native"]}}', github.run_id, strategy.job-index)) || matrix.os == 'windows-x64' && fromJSON(format('{{"group":"packer-windows","labels":["self-hosted","Windows","X64","on-demand","packer-windows","kwiNG","gha-{0}-{1}-native"]}}', github.run_id, strategy.job-index)) || fromJSON(format('{{"group":"ng-shared-main-jit","labels":["self-hosted","linux","x64","ng-shared-main-kwing","ng-main-run-{0}","gha-{0}-{1}-native"]}}', github.run_id, strategy.job-index))) }}
+    runs-on: ${{ matrix.os == 'macos-arm64' && fromJSON(format('{{"group":"private-apple-builds","labels":["self-hosted","macOS","ARM64","private-apple","ng-shared-main-kwing","ng-main-run-{0}","gha-{0}-{1}-native"]}}', github.run_id, strategy.job-index)) || matrix.os == 'windows-x64' && fromJSON(format('{{"group":"packer-windows","labels":["self-hosted","Windows","X64","on-demand","packer-windows","kwiNG","gha-{0}-{1}-native"]}}', github.run_id, strategy.job-index)) || fromJSON(format('{{"group":"ng-shared-main-jit","labels":["self-hosted","linux","x64","ng-shared-main-kwing","ng-main-run-{0}","gha-{0}-{1}-native"]}}', github.run_id, strategy.job-index)) }}
     steps:
       - uses: actions/checkout@v4
         with:
