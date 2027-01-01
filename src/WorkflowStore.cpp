@@ -2254,7 +2254,8 @@ bool saveRegexWatchRecipe(const QString &name,const QString &pattern,bool repeat
     const QString &valueTemplate,const QString &variableName,bool stopProcessing,const QString &revision,
     bool instant,const QString &jobFilter)
 {
-    if(!validWatchPattern(pattern)||!validWatchAction(action,valueTemplate,variableName)||!validWatchJobFilter(jobFilter))return false;
+    if(!validWatchPattern(pattern)||!validWatchAction(action,valueTemplate,variableName)||!validWatchJobFilter(jobFilter)
+       ||(action==QLatin1String("report-prompt")&&!instant))return false;
     const QJsonObject actionObject{{QStringLiteral("type"),action},{QStringLiteral("valueTemplate"),valueTemplate},
         {QStringLiteral("variableName"),variableName},{QStringLiteral("stopProcessing"),stopProcessing}};
     QJsonObject recipe{{QStringLiteral("matchType"),QStringLiteral("regex")},

@@ -366,11 +366,22 @@ TerminalSession::TerminalSession(TerminalSettings *settings, TerminalPresets *pr
         const QString sshHost = effectiveSshHostName();
         const bool remoteSsh = hasSshInfo() || !sshHost.isEmpty();
         const QString previousHistoryDirectory = commandHistoryDirectory();
+        bool syntheticPromptChanged = false;
         const bool changed = m_commands.feed(bytes, gridSize(), failed, &promptDetected,
             observesCustomOsc || observesControlStrings ? &customEscapes : nullptr,
             observesCustomOsc, observesControlStrings,
             remoteSsh ? QString{} : m_localDirectoryBeforeChunk, sshUser, sshHost,
             m_directoryUrlBeforeChunk, remoteSsh);
+        if (m_reportPromptPending) {
+            m_reportPromptPending = false;
+            if (!privatePane() && !alternateScreen() && terminal() && !m_commands.hasNativePromptMarkers()) {
+                const QByteArray semanticPrompt = QByteArrayLiteral("\x1b]133;A\a");
+                if (terminal()->feed(semanticPrompt)) {
+                    if (commandTracking()) m_commands.reportPromptBoundary();
+                    syntheticPromptChanged = true;
+                }
+            }
+        }
         const QString remoteDirectory = remoteSsh ? m_commands.remoteDirectoryUrl() : QString{};
         if (!remoteDirectory.isEmpty() && remoteDirectory != m_reportedRemoteDirectoryUrl) {
             m_reportedRemoteDirectoryUrl = remoteDirectory;
@@ -427,7 +438,7 @@ TerminalSession::TerminalSession(TerminalSettings *settings, TerminalPresets *pr
                 Q_EMIT attentionNotificationRequested(QStringLiteral("command-failure"), title, body);
                 Q_EMIT iconNameChanged();
             }
-            if (changed || failed) Q_EMIT commandTimelineChanged();
+            if (changed || failed || syntheticPromptChanged) Q_EMIT commandTimelineChanged();
         }
     });
     connect(this, &Session::gridSizeChanged, this, [this] {
@@ -843,6 +854,12 @@ QStringList regexWatchCaptures(const QRegularExpression &expression,const QByteA
     for(int index=0;index<=qMin(9,match.lastCapturedIndex());++index)captures.append(match.captured(index));
     return captures;
 }
+bool regexWatchMatchesAtCursor(const QRegularExpression &expression, const QByteArray &line)
+{
+    const auto text = QString::fromUtf8(line);
+    const auto match = expression.match(text);
+    return match.hasMatch() && match.capturedEnd(0) == text.size();
+}
 QString longRunningCommandPattern(const QString &filter)
 {
     const auto separator=filter.indexOf(QLatin1Char(';'));
@@ -1016,9 +1033,11 @@ bool TerminalSession::addConfiguredRegexOutputRule(const QString &name,const QSt
 {
     if(privatePane()||state()!=State::Running||m_outputRules.size()>=8||!WorkflowStore::validName(name)
        ||!WorkflowStore::validWatchPattern(pattern)||!WorkflowStore::validWatchJobFilter(jobFilter)
-       ||!WorkflowStore::validWatchAction(action,valueTemplate,variableName))return false;
+       ||!WorkflowStore::validWatchAction(action,valueTemplate,variableName)
+       ||(action==QLatin1String("report-prompt")&&!instant))return false;
     auto expression=regexWatchExpression(pattern);
     if(!expression.isValid())return false;
+    if (action == QLatin1String("report-prompt") && !commandTracking() && !startCommandTracking(false, false)) return false;
     m_outputRules.append(OutputRule{.id=QUuid::createUuid().toString(QUuid::WithoutBraces),.name=name,
         .terms={},.pattern=pattern,.expression=std::move(expression),.mode=QStringLiteral("any"),
         .action=action,.valueTemplate=valueTemplate,.variableName=variableName,.stopProcessing=stopProcessing,
@@ -1218,7 +1237,8 @@ bool TerminalSession::armOutputRule(const QString &id, bool enabled)
         if (rule.id == id) {
             const bool requiresTracking = rule.eventType == QStringLiteral("prompt-detected")
                 || rule.eventType == QStringLiteral("command-finished") || rule.eventType == QStringLiteral("command-failed")
-                || rule.eventType == QStringLiteral("long-running-command");
+                || rule.eventType == QStringLiteral("long-running-command")
+                || rule.action == QStringLiteral("report-prompt");
             if (enabled && requiresTracking && !commandTracking() && !startCommandTracking(false, false)) return false;
             rule.armed = enabled;
             rule.lastAlert = -1;
@@ -1266,7 +1286,8 @@ void TerminalSession::matchOutputRules(const QByteArray &bytes)
     bool notificationRequested=false;
     QString notificationBody;
     const auto eligible=[&](const OutputRule &rule){
-        return rule.armed&&!(rule.lastAlert>=0&&now-rule.lastAlert<5000)
+        return rule.armed&&(rule.action==QLatin1String("report-prompt")
+                ||!(rule.lastAlert>=0&&now-rule.lastAlert<5000))
             &&(rule.jobFilter.isEmpty()||QString::compare(rule.jobFilter,foregroundName,Qt::CaseInsensitive)==0);
     };
     // Keep matching bounded while collecting one decision per rule. Actions
@@ -1329,7 +1350,7 @@ void TerminalSession::matchOutputRules(const QByteArray &bytes)
         ++rule.alerts;rule.lastAlert=now;
         rule.lastMatched=QDateTime::currentDateTime().toString(Qt::ISODate);
         rule.starts.fill(-1);rule.ends.fill(-1);
-        if(!rule.repeat)rule.armed=false;
+        if(!rule.repeat && rule.action!=QLatin1String("report-prompt"))rule.armed=false;
         changed=true;
         if(rule.action==QStringLiteral("set-title")){
             setOutputWatchTitle(expandOutputWatchTemplate(rule.valueTemplate,captures,128));
@@ -1423,7 +1444,9 @@ void TerminalSession::matchOutputRules(const QByteArray &bytes)
         }else if(rule.action==QStringLiteral("report-user-host")){
             reportOutputWatchUserHost(expandOutputWatchTemplate(rule.valueTemplate, captures, 512));
         }else if(rule.action==QStringLiteral("report-prompt")){
-            // Bridge the regex report into app watches without fabricating terminal prompt marks.
+            // The terminal marker is added after this output chunk has been parsed,
+            // once native shell markers in the same chunk have had a chance to win.
+            m_reportPromptPending = true;
             matchEventOutputRules(QStringLiteral("prompt-detected"), QString{});
         }else{
             notificationRequested=true;
@@ -1436,6 +1459,7 @@ void TerminalSession::matchOutputRules(const QByteArray &bytes)
         auto &rule=m_outputRules[index];
         if(stopped){rule.starts.fill(-1);rule.ends.fill(-1);continue;}
         if(!matches[index].matched)continue;
+        if (rule.action == QLatin1String("report-prompt") && !regexWatchMatchesAtCursor(rule.expression, m_ruleLine)) continue;
         fire(rule,matches[index].captures,matches[index].line);
         stopped=rule.stopProcessing;
     }

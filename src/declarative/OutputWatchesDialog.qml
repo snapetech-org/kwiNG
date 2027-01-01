@@ -187,6 +187,7 @@ Controls.Dialog {
                 || actionMode.currentValue === "report-directory" || actionMode.currentValue === "report-user-host"
                 || actionMode.currentValue === "report-prompt")
             && (!regexMode || eventMode)) return false;
+        if (actionMode.currentValue === "report-prompt" && !instantWatch.checked) return false;
         return !eventMode || eventTypeField.currentValue !== "session-ended"
             || actionMode.currentValue === "notify" || actionMode.currentValue === "show-alert";
     }
@@ -204,6 +205,8 @@ Controls.Dialog {
             ? KI18n.i18nc("@info:accessibility", "Choose a supported event and valid filter.")
             : regexMode ? KI18n.i18nc("@info:accessibility", "Enter a valid bounded regular expression pattern.")
                 : KI18n.i18nc("@info:accessibility", "Enter a phrase to watch for.");
+        if (!validActionDefinition() && actionMode.currentValue === "report-prompt" && !instantWatch.checked)
+            return KI18n.i18nc("@info:accessibility", "Turn on Instant so the prompt boundary is placed while the matching prompt is still at the cursor.");
         if (!validActionDefinition())
             return actionMode.currentValue === "highlight-text" || actionMode.currentValue === "highlight-line"
                     || actionMode.currentValue === "make-hyperlink"
@@ -289,7 +292,7 @@ Controls.Dialog {
         paneSettingField.currentIndex = settingIndex >= 0 ? settingIndex : 0;
         paneSettingStateField.currentIndex = action.valueTemplate === "off" ? 1 : 0;
         stopProcessing.checked = action.stopProcessing ?? false;
-        instantWatch.checked = recipe.instant ?? false;
+        instantWatch.checked = action.type === "report-prompt" || (recipe.instant ?? false);
         jobFilterField.text = recipe.jobFilter ?? "";
         testField.clear();
         message = KI18n.i18nc("@info", "Recipe loaded for review. It is not armed.");
@@ -465,7 +468,7 @@ Controls.Dialog {
         Controls.Label {
             Layout.fillWidth: true
             wrapMode: Text.WordWrap
-            text: KI18n.i18nc("@info", "Watch literal phrases in new incoming bytes, use a bounded regular expression at line end or immediately as it matches, or react to session events: prompts, tracked command completion or failure, custom OSC identifiers and DCS/APC/PM/SOS strings, directory and SSH identity changes, foreground jobs, long-running commands, idle and resumed activity, bells, notifications, progress, kwiNG session variables, iTerm OSC 1337 SetUserVar updates, and session end. Regex watches can be gated to an exact foreground job name, matched without case sensitivity. Command-finished and command-failed events can filter success, known failure, unknown status, or one exact exit code with `exit:N`; bounded regular-expression filters remain available. Other event data can be filtered with a bounded regular expression; custom OSC filters match the identifier and expose payload as {1}. Variable Changed accepts variable:<name-regex>;value:<optional-value-regex> and exposes the new value as {0} and variable name as {1}; leave the value regex empty to match every value for names that match. Control-string filters match a family-prefixed sequence such as DCS:q;item and expose family as {0} and payload as {1}. Long-running filters use seconds and can add a command-name regex after a semicolon. Idle and command thresholds use seconds. Adding a prompt, command or long-running-command watch starts metadata-only command tracking; shell marks must still be available. Session-ended watches can notify or show an alert; they cannot change pane settings. Rules can notify, show an in-app alert, request native window attention without activating the window, start or stop typed-input buffering for the matching pane, set program marks, command failure/completion alerts, pane activity/silence monitors, alternate-screen text-watch inspection, seven desktop-notification categories, or focused-pane notification delivery on or off, ring the terminal bell, set a pane title, tab status or color, report a validated existing local directory or user/host identity from a regex capture, or emit an app-level prompt-detected event from a regex match. Prompt reports notify other watches but do not create semantic shell prompt marks. Other actions can create a named mark, highlight matched text or its visible line, change matched text foreground/background and bold/italic/underline/strike style with a bounded `fg=#rrggbb;bg=#rrggbb;bold=on;italic=off` definition, make matched text a safe HTTP or HTTPS link, annotate a matched line with a note, open the credential vault with an optional static saved label, set a session variable, capture output, or prepare text for review. Directory reports are ignored in detected SSH sessions and never accept relative, missing, or non-directory paths. User and host reports update session-local context and their change events without changing the actual SSH connection identity. Alert text is a user-authored template shown in this window and queued in memory. The vault action opens the pane that matched and fixes the target; the pane must be private and the user still confirms the authenticated paste. Prepared text stays in this pane until you inspect it and explicitly insert it into the current terminal input without sending Enter. Captures, annotations, highlights, text styles, links and pending text are bounded and clear on private mode or session end. Recipes store definitions only, never sampled output.")
+            text: KI18n.i18nc("@info", "Watch literal phrases in new incoming bytes, use a bounded regular expression at line end or immediately as it matches, or react to session events: prompts, tracked command completion or failure, custom OSC identifiers and DCS/APC/PM/SOS strings, directory and SSH identity changes, foreground jobs, long-running commands, idle and resumed activity, bells, notifications, progress, kwiNG session variables, iTerm OSC 1337 SetUserVar updates, and session end. Regex watches can be gated to an exact foreground job name, matched without case sensitivity. Command-finished and command-failed events can filter success, known failure, unknown status, or one exact exit code with `exit:N`; bounded regular-expression filters remain available. Other event data can be filtered with a bounded regular expression; custom OSC filters match the identifier and expose payload as {1}. Variable Changed accepts variable:<name-regex>;value:<optional-value-regex> and exposes the new value as {0} and variable name as {1}; leave the value regex empty to match every value for names that match. Control-string filters match a family-prefixed sequence such as DCS:q;item and expose family as {0} and payload as {1}. Long-running filters use seconds and can add a command-name regex after a semicolon. Idle and command thresholds use seconds. Adding a native prompt, command or long-running-command event watch starts metadata-only command tracking. An Instant regex Report Prompt action can supply a local semantic prompt boundary for shells without native OSC 133 marks. Session-ended watches can notify or show an alert; they cannot change pane settings. Rules can notify, show an in-app alert, request native window attention without activating the window, start or stop typed-input buffering for the matching pane, set program marks, command failure/completion alerts, pane activity/silence monitors, alternate-screen text-watch inspection, seven desktop-notification categories, or focused-pane notification delivery on or off, ring the terminal bell, set a pane title, tab status or color, report a validated existing local directory or user/host identity from a regex capture, or use an Instant regex to report a semantic prompt boundary for shells without native OSC 133 markers and emit a prompt-detected event for other watches. The full match must end at the current terminal cursor; later bytes in the same output chunk suppress the boundary. Native shell markers remain authoritative, and synthetic markers are not sent to the shell. Other actions can create a named mark, highlight matched text or its visible line, change matched text foreground/background and bold/italic/underline/strike style with a bounded `fg=#rrggbb;bg=#rrggbb;bold=on;italic=off` definition, make matched text a safe HTTP or HTTPS link, annotate a matched line with a note, open the credential vault with an optional static saved label, set a session variable, capture output, or prepare text for review. Directory reports are ignored in detected SSH sessions and never accept relative, missing, or non-directory paths. User and host reports update session-local context and their change events without changing the actual SSH connection identity. Alert text is a user-authored template shown in this window and queued in memory. The vault action opens the pane that matched and fixes the target; the pane must be private and the user still confirms the authenticated paste. Prepared text stays in this pane until you inspect it and explicitly insert it into the current terminal input without sending Enter. Captures, annotations, highlights, text styles, links and pending text are bounded and clear on private mode or session end. Recipes store definitions only, never sampled output.")
         }
         Controls.Label {
             Layout.fillWidth: true
@@ -952,6 +955,7 @@ Controls.Dialog {
             valueRole: "value"
             Accessible.name: KI18n.i18nc("@label", "Action for a matching watch")
             onActivated: {
+                if (currentValue === "report-prompt") instantWatch.checked = true;
                 if (currentValue === "notify" || currentValue === "request-attention" || currentValue === "capture-output" || currentValue === "ring-bell"
                     || currentValue === "set-tab-color" || currentValue === "report-prompt" || currentValue === "exit-tab-group"
                     || currentValue === "exit-workgroup" || currentValue === "exit-workgroup-leader") {
@@ -1173,7 +1177,7 @@ Controls.Dialog {
                 ? KI18n.i18nc("@info", "Local reports must name an existing absolute directory. When the session has a reported SSH host, absolute remote POSIX or Windows paths become inert file URLs; kwiNG does not probe the remote filesystem. A later native directory report replaces this context.")
                 : actionMode.currentValue === "report-user-host"
                     ? KI18n.i18nc("@info", "Reported identity stays in session context and fires user or host change watches. It does not change the SSH connection or authentication identity.")
-                    : KI18n.i18nc("@info", "A regex match emits a prompt-detected event for other watches. It does not create a semantic shell prompt mark.")
+                    : KI18n.i18nc("@info", "Use Instant so the regex matches while the prompt is still at the cursor. A match emits a prompt-detected event and places a local semantic prompt boundary when the shell has not supplied native OSC 133 markers. The full regex match must end at the current terminal cursor; later bytes in the same output chunk suppress the boundary. The marker is never sent to the shell, and this action runs on every cursor-ending match.")
         }
         Controls.CheckBox {
             id: stopProcessing
@@ -1208,6 +1212,7 @@ Controls.Dialog {
             Controls.CheckBox {
                 id: repeatWatch
                 Layout.fillWidth: true
+                visible: actionMode.currentValue !== "report-prompt"
                 text: KI18n.i18nc("@option:check", "Repeat (at most once every 5 seconds)")
             }
             Controls.Button {

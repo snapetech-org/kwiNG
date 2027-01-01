@@ -246,6 +246,22 @@ void CommandTimeline::clear()
     m_clock.invalidate();
     resetParser();
 }
+bool CommandTimeline::reportPromptBoundary()
+{
+    if (!m_enabled || m_nativePromptMarkersSeen) return false;
+    m_hasShellMarks = true;
+    m_contextCommand.clear();
+    const bool active = !m_results.isEmpty() && m_results.first().running;
+    if (active) finish(-1);
+    m_pendingCommand.clear();
+    m_pendingCommandCaptured = false;
+    m_pendingCommandTruncated = false;
+    m_pendingPromptKind = QStringLiteral("i");
+    m_pendingShellId.clear();
+    m_pendingPromptKinds = {QStringLiteral("i")};
+    m_seenPrompt = true;
+    return true;
+}
 void CommandTimeline::reportRemoteDirectoryUrl(const QString &directoryUrl)
 {
     const auto safe = safeDirectoryUrl(QUrl(directoryUrl, QUrl::StrictMode));
@@ -366,6 +382,12 @@ bool CommandTimeline::marker(const QByteArray &token, qsizetype length, QSize gr
         }
         return changed;
     }
+    const bool validSemanticPromptPrefix = token.startsWith("133;") && token.size() >= 5
+        && (token.size() == 5 || token.at(5) == ';')
+        && (token.at(4) == 'A' || token.at(4) == 'N' || token.at(4) == 'P');
+    const bool validLegacyPromptPrefix = token.startsWith("633;A")
+        && (token.size() == 5 || token.at(5) == ';');
+    if (validSemanticPromptPrefix || validLegacyPromptPrefix) m_nativePromptMarkersSeen = true;
     if (!m_enabled) return false;
     if ((!token.startsWith("133;") && !token.startsWith("633;")) || token.size() < 5 || (token.size() > 5 && token.at(5) != ';')) return false;
     const bool semantic133 = token.startsWith("133;");
@@ -602,7 +624,9 @@ bool CommandTimeline::feed(const QByteArray &bytes, QSize grid, bool &failed, bo
                 m_parse = Parse::Ground;
             } else if (ch == '\x1b') m_parse = Parse::OscEscape;
             else if (ch == '\x18' || ch == '\x1a') m_parse = Parse::Ground;
-            else if (!m_enabled && !customEscapes && m_token.size() >= 5 && !m_token.startsWith("3008;")) m_overflow = true;
+            else if (!m_enabled && !customEscapes && m_token.size() >= 5 && !m_token.startsWith("3008;")
+                && !m_token.startsWith("133;A") && !m_token.startsWith("133;N") && !m_token.startsWith("133;P")
+                && !m_token.startsWith("633;A")) m_overflow = true;
             else if (m_token.size() < MaxOscPayloadBytes) m_token.append(ch);
             else m_overflow = true;
             break;

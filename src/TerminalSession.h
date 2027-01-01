@@ -372,6 +372,7 @@ private:
     bool m_commandFailureWatch{};
     bool m_commandCompletionWatch{};
     QString m_commandCompletionWatchId;
+    bool m_reportPromptPending{};
     int m_exitWatch{};
     struct OutputRule {
         QString id;

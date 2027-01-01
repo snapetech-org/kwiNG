@@ -37,6 +37,8 @@ public:
     [[nodiscard]] bool enabled() const { return m_enabled; }
     [[nodiscard]] bool captureOutput() const { return m_capture; }
     [[nodiscard]] bool captureCommandText() const { return m_captureCommandText; }
+    [[nodiscard]] bool hasNativePromptMarkers() const { return m_nativePromptMarkersSeen; }
+    bool reportPromptBoundary();
     [[nodiscard]] QString localDirectory() const { return m_observedLocalDirectory; }
     [[nodiscard]] QString remoteDirectoryUrl() const { return m_observedDirectoryUrl; }
     [[nodiscard]] bool hasLocalDirectoryReport() const { return m_hasLocalDirectoryReport; }
@@ -82,7 +84,7 @@ private:
     QElapsedTimer m_clock;
     TerminalContext m_context;
     std::string m_contextCommand;
-    bool m_localBoundary{}, m_hasShellMarks{};
+    bool m_localBoundary{}, m_hasShellMarks{}, m_nativePromptMarkersSeen{};
     Parse m_parse{Parse::Ground};
     QByteArray m_token;
     QByteArray m_otherPayload;

@@ -141,6 +141,7 @@ private Q_SLOTS:
     void groupInputSubmit();
     void recordingPrivacyAndReplay();
     void marksAndExitWatch();
+    void reportPromptRegexCreatesSemanticBoundary();
     void outputRulePrivacyAndCooldown();
     void inputBuffering();
     void outputWatchInjectedData();
@@ -2421,6 +2422,52 @@ void TabModelTest::outputWatchNotificationProfileSettings()
     settings.setNotifyWhileFocused(originalFocused);
 }
 
+void TabModelTest::reportPromptRegexCreatesSemanticBoundary()
+{
+    TerminalSettings settings;
+    settings.setDefaultPreset(m_shellPreset);
+    TerminalPresets presets{&settings};
+    TabModel model{&settings, &presets};
+    QVERIFY(model.launchTab({.directory = QDir::tempPath()}));
+    auto *session = model.currentSession();
+    QTRY_COMPARE(session->state(), Session::State::Running);
+    const auto promptRegex = QStringLiteral(R"(^prompt> ?\r?$)");
+    QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Report prompt from text"), promptRegex, false,
+        QStringLiteral("report-prompt"), {}, {}, false, true));
+    QVERIFY(session->commandTracking());
+    QVERIFY(session->addConfiguredEventOutputRule(QStringLiteral("Prompt detected from regex report"),
+        QStringLiteral("prompt-detected"), {}, false, QStringLiteral("set-variable"), QStringLiteral("regex-seen"),
+        QStringLiteral("event.prompt"), false));
+    QSignalSpy reportedPromptWrites(session->terminal(), &GhosttyQt::Terminal::writeRequested);
+    session->feed("prompt> \r\ntrailing output");
+    QVERIFY(!session->outputWatchUserVariables().contains(QStringLiteral("event.prompt")));
+    session->feed("\r\n");
+    session->feed("prompt> ");
+    QCOMPARE(session->outputWatchUserVariables().value(QStringLiteral("event.prompt")).toString(), QStringLiteral("regex-seen"));
+    session->feed("\r\nprompt> ");
+    session->feed("\r\n");
+    session->feed(QByteArray("history line\r\n").repeated(40));
+
+    GhosttyQt::Frame frame;
+    QVERIFY(session->snapshot(frame));
+    const auto bottom = frame.scrollOffset;
+    session->scrollPrompt(-1);
+    QVERIFY(session->snapshot(frame));
+    QVERIFY(frame.scrollOffset < bottom);
+    const auto firstPromptOffset = frame.scrollOffset;
+    session->scrollPrompt(-1);
+    QVERIFY(session->snapshot(frame));
+    QVERIFY(frame.scrollOffset < firstPromptOffset);
+    QVERIFY(reportedPromptWrites.isEmpty());
+
+    const auto rules = session->outputRules();
+    const auto rule = std::find_if(rules.cbegin(), rules.cend(), [](const QVariant &entry) {
+        return entry.toMap().value(QStringLiteral("name")).toString() == QStringLiteral("Report prompt from text");
+    });
+    QVERIFY(rule != rules.cend());
+    QCOMPARE(rule->toMap().value(QStringLiteral("alerts")).toInt(), 2);
+}
+
 void TabModelTest::outputRulePrivacyAndCooldown()
 {
     TerminalSettings settings;
@@ -2739,7 +2786,7 @@ void TabModelTest::outputRulePrivacyAndCooldown()
         identityActionRecipe->toMap().value(QStringLiteral("revision")).toString()));
     const auto promptRegex=QStringLiteral(R"(^prompt> ?\r?$)");
     QVERIFY(session->saveConfiguredRegexWatchRecipe(QStringLiteral("Report prompt event"),promptRegex,false,
-        QStringLiteral("report-prompt"),{}, {},false,{}));
+        QStringLiteral("report-prompt"),{}, {},false,{},true));
     const auto promptActionRecipes=session->outputWatchRecipes();
     const auto promptActionRecipe=std::find_if(promptActionRecipes.cbegin(),promptActionRecipes.cend(),
         [](const QVariant &entry){return entry.toMap().value(QStringLiteral("name")).toString()==QStringLiteral("Report prompt event");});
@@ -3257,18 +3304,25 @@ void TabModelTest::outputRulePrivacyAndCooldown()
     });
     QVERIFY(trackedPromptRule!=trackedPromptRules.cend());
     QVERIFY(session->removeOutputRule(trackedPromptRule->toMap().value(QStringLiteral("id")).toString()));
+    QVERIFY(!session->addConfiguredRegexOutputRule(QStringLiteral("Report prompt needs Instant"),promptRegex,false,
+        QStringLiteral("report-prompt"),{}, {},false,false));
+    QVERIFY(!WorkflowStore::saveRegexWatchRecipe(QStringLiteral("Report prompt needs Instant"), promptRegex, false,
+        QStringLiteral("report-prompt"), {}, {}, false, {}, false));
+    QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Report prompt from text"),promptRegex,false,
+        QStringLiteral("report-prompt"),{}, {},false,true));
+    QVERIFY(session->commandTracking());
     QVERIFY(session->addConfiguredEventOutputRule(QStringLiteral("Prompt detected from regex report"),QStringLiteral("prompt-detected"),{},false,
         QStringLiteral("set-variable"),QStringLiteral("regex-seen"),QStringLiteral("event.prompt"),false));
-    QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Report prompt from text"),promptRegex,false,
-        QStringLiteral("report-prompt"),{}, {},false));
-    session->feed("prompt> \r\n");
+    session->feed("prompt> ");
     QCOMPARE(session->outputWatchUserVariables().value(QStringLiteral("event.prompt")).toString(),QStringLiteral("regex-seen"));
+    session->feed("\r\nprompt> ");
+    session->feed("\r\n");
     const auto promptRules=session->outputRules();
     const auto promptRule=std::find_if(promptRules.cbegin(),promptRules.cend(),[](const QVariant &entry){
         return entry.toMap().value(QStringLiteral("name")).toString()==QStringLiteral("Report prompt from text");
     });
     QVERIFY(promptRule!=promptRules.cend());
-    QCOMPARE(promptRule->toMap().value(QStringLiteral("alerts")).toInt(),1);
+    QCOMPARE(promptRule->toMap().value(QStringLiteral("alerts")).toInt(),2);
     QVERIFY(session->validOutputWatchEvent(QStringLiteral("custom-escape-sequence"),QStringLiteral("^1337$")));
     QVERIFY(!session->validOutputWatchEvent(QStringLiteral("custom-escape-sequence"),QStringLiteral("(")));
     QVERIFY(session->addConfiguredEventOutputRule(QStringLiteral("Custom OSC"),QStringLiteral("custom-escape-sequence"),
@@ -6024,6 +6078,40 @@ void TabModelTest::commandTimelineSemantics()
     QVERIFY(semanticPreview.value(QStringLiteral("text")).toString().contains(QStringLiteral("outer output")));
     QVERIFY(!semanticPreview.value(QStringLiteral("text")).toString().contains(QStringLiteral("133;P")));
     semantic.stop();
+
+    semanticFailure = false;
+    CommandTimeline reportedPrompt;
+    reportedPrompt.start(false, false);
+    QVERIFY(reportedPrompt.reportPromptBoundary());
+    QVERIFY(!reportedPrompt.hasNativePromptMarkers());
+    QVERIFY(reportedPrompt.feed(QByteArray("\x1b]133;B\a\x1b]133;C\areported command\x1b]133;D;0\a"),
+        QSize(80, 24), semanticFailure));
+    QCOMPARE(reportedPrompt.entries().size(), 1);
+    QCOMPARE(reportedPrompt.entries().first().toMap().value(QStringLiteral("command")).toString(), QStringLiteral(""));
+    reportedPrompt.stop();
+
+    CommandTimeline nativePrompt;
+    nativePrompt.start(false, false);
+    QVERIFY(!nativePrompt.feed(QByteArray("\x1b]133;A\a"), QSize(80, 24), semanticFailure));
+    QVERIFY(nativePrompt.hasNativePromptMarkers());
+    QVERIFY(!nativePrompt.reportPromptBoundary());
+    nativePrompt.stop();
+    nativePrompt.start(false, false);
+    QVERIFY(nativePrompt.hasNativePromptMarkers());
+    QVERIFY(!nativePrompt.reportPromptBoundary());
+    nativePrompt.stop();
+
+    CommandTimeline stoppedTimeline;
+    stoppedTimeline.start(false, false);
+    stoppedTimeline.stop();
+    QVERIFY(!stoppedTimeline.feed(QByteArray("\x1b]133;A\a"), QSize(80, 24), semanticFailure));
+    QVERIFY(stoppedTimeline.hasNativePromptMarkers());
+
+    CommandTimeline stoppedTimelineWithProperties;
+    stoppedTimelineWithProperties.start(false, false);
+    stoppedTimelineWithProperties.stop();
+    QVERIFY(!stoppedTimelineWithProperties.feed(QByteArray("\x1b]133;A;aid=runner\a"), QSize(80, 24), semanticFailure));
+    QVERIFY(stoppedTimelineWithProperties.hasNativePromptMarkers());
 
     semantic.start(false, false);
     QVERIFY(!semantic.feed(QByteArray("\x1b]133;N;aid=outer\a"), QSize(80, 24), semanticFailure, &promptDetected));
