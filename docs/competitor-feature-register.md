@@ -694,3 +694,8 @@ controls to force matching or disable smart case. The headless Qt regression
 types without pressing Enter, verifies live filter changes and checks that a
 mixed-case query finds the exact pane. Million-line responsiveness and native
 mixed-script and reflow qualification remain open.
+
+The mapped-history scanner now uses its elapsed-time UI slice without an
+additional 64-row cap. A headless regression searches a 100,000-row retained
+history while an independent heartbeat timer runs; million-line throughput
+still requires the private runner result and broader qualification.

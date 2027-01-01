@@ -3601,6 +3601,24 @@ void WindowManagerTest::fullWorkspaceHistorySearch()
     QCOMPARE(liveSearch->property("hits").toList().size(), 2);
     QVERIFY(QMetaObject::invokeMethod(historyDialog, "close"));
 
+    // Search a long retained history in short slices while the event loop
+    // continues to deliver unrelated timers.
+    const QString longHistoryNeedle = QStringLiteral("large-history-tail-marker-51c9");
+    a->feed(QByteArray("bulk history row for mapped search\r\n").repeated(100000)
+            + longHistoryNeedle.toUtf8() + QByteArray("\r\n"));
+    int heartbeatCount = 0;
+    QTimer heartbeat;
+    heartbeat.setInterval(2);
+    connect(&heartbeat, &QTimer::timeout, &heartbeat, [&heartbeatCount] { ++heartbeatCount; });
+    heartbeat.start();
+    QVERIFY(search.startFiltered(&fixture.manager, first, false, longHistoryNeedle, false, true, false));
+    QTRY_VERIFY_WITH_TIMEOUT(!search.busy(), 45000);
+    heartbeat.stop();
+    QVERIFY(heartbeatCount > 1);
+    QCOMPARE(search.limited(), 0);
+    QCOMPARE(search.hits().size(), 1);
+    QCOMPARE(search.hits().constFirst().toMap().value(QStringLiteral("id")).toString(), aId);
+
     search.cancel();
     QVERIFY(!search.started());
     QVERIFY(search.hits().isEmpty());
