@@ -28,6 +28,7 @@ class PromptStartupPairQualificationTest(unittest.TestCase):
             "first_prompt_ms": 200.0,
             "first_prompt_to_frame_ms": 10.0,
             "process_to_first_input_response_ms": 500.0,
+            "prompt_to_input_dispatch_ms": 0.0,
             "first_prompt_to_input_response_ms": 300.0,
             "first_input_round_trip_ms": 20.0,
             "wayland_frame_callback_ms": 20.0,
@@ -41,6 +42,10 @@ class PromptStartupPairQualificationTest(unittest.TestCase):
         record["first_prompt_ms"] = 200.0
         record.pop("process_to_first_input_response_ms")
         with self.assertRaisesRegex(ValueError, "process_to_first_input_response_ms"):
+            pair.validate_trial(record, wayland_frame_callback=False)
+        record["process_to_first_input_response_ms"] = 500.0
+        record["prompt_to_input_dispatch_ms"] = -1.0
+        with self.assertRaisesRegex(ValueError, "prompt_to_input_dispatch_ms"):
             pair.validate_trial(record, wayland_frame_callback=False)
 
     def test_thirty_pairs_apply_the_shared_ten_percent_bootstrap_bar(self):

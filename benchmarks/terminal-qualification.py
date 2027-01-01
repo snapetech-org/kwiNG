@@ -234,7 +234,7 @@ def poll_child_exit(child, already_exited=False):
     return waited == child
 
 
-def prompt_worker(marker):
+def prompt_worker(marker, input_dwell_ms=0):
     if os.name != "posix" or not sys.stdout.isatty():
         (marker / "error").write_text("interactive prompt worker requires a POSIX terminal")
         return 2
@@ -272,8 +272,9 @@ def prompt_worker(marker):
     pending_input = bytearray()
     prompt_seen = False
     prompt_ns = None
-    input_deadline = None
+    input_deadline_ns = None
     input_sent_ns = None
+    prompt_to_input_dispatch_ns = None
     input_response_ns = None
     exit_sent = False
     forwarded = 0
@@ -294,7 +295,7 @@ def prompt_worker(marker):
 
     try:
         while time.monotonic() < deadline:
-            readable, _, _ = select.select([terminal], [], [], 0.05)
+            readable, _, _ = select.select([terminal], [], [], 0.005 if input_response_ns is None else 0.05)
             if readable:
                 try:
                     data = os.read(terminal, 4096)
@@ -314,7 +315,7 @@ def prompt_worker(marker):
                         if prompt in pending:
                             prompt_seen = True
                             prompt_ns = time.monotonic_ns()
-                            input_deadline = time.monotonic() + 0.25
+                            input_deadline_ns = prompt_ns + input_dwell_ms * 1_000_000
                         elif len(pending) >= len(prompt):
                             del pending[:-len(prompt) + 1]
                     elif input_sent_ns is not None and input_response_ns is None:
@@ -326,8 +327,9 @@ def prompt_worker(marker):
                 elif child_exited:
                     break
 
-            if prompt_seen and input_sent_ns is None and time.monotonic() >= input_deadline:
+            if prompt_seen and input_sent_ns is None and time.monotonic_ns() >= input_deadline_ns:
                 input_sent_ns = time.monotonic_ns()
+                prompt_to_input_dispatch_ns = input_sent_ns - prompt_ns
                 write_terminal(input_command)
 
             if input_response_ns is not None and not exit_sent:
@@ -357,6 +359,8 @@ def prompt_worker(marker):
         return 2
     result = {
         "writer_ns": prompt_ns - started,
+        "input_dwell_ms": input_dwell_ms,
+        "prompt_to_input_dispatch_ns": prompt_to_input_dispatch_ns,
         "prompt_to_input_response_ns": input_response_ns - prompt_ns,
         "input_round_trip_ns": input_response_ns - input_sent_ns,
         "bytes": forwarded,
@@ -406,8 +410,11 @@ def run(
     trace_prompt=False,
     trace_wayland_frame=False,
     extra_environment=None,
+    prompt_input_dwell_ms=0,
 ):
     trace_prompt = trace_prompt or trace_wayland_frame
+    if not 0 <= prompt_input_dwell_ms <= 5000:
+        raise ValueError("prompt input dwell must be from 0 through 5000 milliseconds")
     try:
         import psutil
     except ImportError:
@@ -418,7 +425,8 @@ def run(
         marker=Path(directory)
         if profile:
             (marker / "profile-phases").touch()
-        child=[sys.executable,str(Path(__file__).resolve()),"--worker",directory,workload,str(count)]
+        worker_arg = prompt_input_dwell_ms if workload == "prompt" else count
+        child=[sys.executable,str(Path(__file__).resolve()),"--worker",directory,workload,str(worker_arg)]
         args=expand(template, child)
         before=time.monotonic_ns()
         environment = os.environ.copy() if (
@@ -553,15 +561,19 @@ def run(
                         trace_output, "first-prompt-to-input-response"
                     )
                     try:
+                        input_dispatch_ns = int(result["prompt_to_input_dispatch_ns"])
                         input_round_trip_ns = int(result["input_round_trip_ns"])
                     except (KeyError, TypeError, ValueError) as error:
-                        raise ValueError("prompt worker did not report a numeric first-input round trip") from error
+                        raise ValueError("prompt worker did not report numeric first-input dispatch and round-trip intervals") from error
                     if (
                         row["process_to_first_input_response_ms"] <= 0
                         or row["first_prompt_to_input_response_ms"] <= 0
+                        or input_dispatch_ns < 0
                         or input_round_trip_ns <= 0
                     ):
                         raise ValueError("first input response timings must be positive")
+                    row["input_dwell_ms"] = int(result["input_dwell_ms"])
+                    row["prompt_to_input_dispatch_ms"] = input_dispatch_ns / 1e6
                     row["first_input_round_trip_ms"] = input_round_trip_ns / 1e6
                     if trace_wayland_frame:
                         row["wayland_frame_callback_ms"] = wayland_frame_callback_elapsed_ms(trace_output)
@@ -578,7 +590,7 @@ def run(
 def main():
     if len(sys.argv)>1 and sys.argv[1]=="--worker":
         marker=Path(sys.argv[2])
-        if sys.argv[3]=="prompt": return prompt_worker(marker)
+        if sys.argv[3]=="prompt": return prompt_worker(marker, int(sys.argv[4]) if len(sys.argv)>4 else 0)
         return worker(sys.argv[2],sys.argv[3],int(sys.argv[4]))
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--apps",nargs="+",default=["kwing","kitty","alacritty","wezterm","konsole","gnome-terminal","xterm"])

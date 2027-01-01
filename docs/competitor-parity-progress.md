@@ -2952,19 +2952,29 @@ no local test or build was run.
 ### January 1 K01 first usable prompt and input response
 
 - Extended the prompt qualification harness to wait for the shell prompt, send
-  a safe controlled command, and measure its unique response. The application
-  startup trace now records process-to-first-input-response and
-  prompt-to-response intervals. A nested headless PTY regression test checks
-  that the response is observed and the measured intervals are present.
-- A 30-trial headless Weston probe on the `4464514b` application measured
-  first prompt at **143.5 ms p50 / 160.2 ms p95**, prompt-to-input response at
-  **250.6/251.4 ms**, and process-to-input response at **394.1/411.5 ms**.
-  First command round-trip was **0.175/0.247 ms** and the Wayland frame callback
-  was **28.9/31.9 ms**. This controlled response is a functional-use proxy;
-  it does not establish physical glyph presentation or scanout. No comparative
-  win is claimed. Full records are at
-  `/home/keith/.codex/task-scratch/kwing-k01-scale-20261230/first-usable-prompt-wayland-20270101-attempt2/evidence.json`.
-- The Release build, benchmark tests (**73/73**) and full headless CTest suite
+  a safe controlled command, and measure its unique response. The app trace
+  records process-to-response and prompt-to-response intervals; the worker
+  separately records its own prompt-observation-to-input-dispatch interval.
+  Input is sent immediately by default. `--input-dwell-ms` is an explicit
+  option for compositor callback probes that need to leave time for a frame.
+  Nested headless PTY tests cover immediate input and configured dwell.
+- The first 30-trial Weston run used a fixed 250 ms worker dwell, so its
+  prompt-to-response result mostly measured harness delay. Those figures are
+  superseded by the corrected 30-trial no-dwell probe on the same
+  `4464514b` application: all **30/30** controlled inputs completed. First
+  prompt was **191.23/209.56 ms p50/p95**; prompt-to-input response was
+  **0.098/0.150 ms**; worker prompt-to-dispatch was **0.00030/0.00060 ms**;
+  process-to-input response was **191.35/209.65 ms**; and command round-trip
+  was **0.103/0.143 ms**. The no-dwell run did not request a Wayland frame
+  callback because the input response can precede the compositor callback.
+  A separate five-trial headless Weston probe with a configured 250 ms dwell
+  completed **5/5** callback checks and measured **31.47/31.89 ms p50/p95**.
+  Both probes use software rendering and controlled shell input; they do not
+  establish physical glyph presentation, keyboard latency or scanout. No
+  comparative win is claimed. Corrected records are at
+  `/home/keith/.codex/task-scratch/kwing-k01-scale-20261230/first-usable-prompt-wayland-20270101-attempt6/evidence.json` and
+  `/home/keith/.codex/task-scratch/kwing-k01-scale-20261230/first-usable-prompt-wayland-20270101-attempt7/evidence.json`.
+- The Release build, benchmark tests (**74/74**) and full headless CTest suite
   (**69/69**) passed. The baseline 24-hour soak against `18e7c71` and candidate
   72-hour soak against `4464514b` are both active. K01 remains open for soak
   completion, a paired 10% improvement, native compositor and hardware
