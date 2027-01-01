@@ -2229,7 +2229,8 @@ void TabModelTest::outputWatchCommandTimelineSettings()
         QStringLiteral("bold-bright-colors"), QStringLiteral("sixel-scrolls-right"),
         QStringLiteral("confirm-multiline-paste"),
         QStringLiteral("copy-on-select"), QStringLiteral("require-ctrl-for-links"),
-        QStringLiteral("prevent-idle-sleep"), QStringLiteral("allow-bracketed-paste")};
+        QStringLiteral("prevent-idle-sleep"), QStringLiteral("allow-bracketed-paste"),
+        QStringLiteral("allow-alternate-scroll")};
     for (const auto &setting : liveSettings) {
         QVERIFY(session->validOutputWatchAction(QStringLiteral("set-profile-setting"), QStringLiteral("on"), setting));
         QVERIFY(session->applyOutputWatchProfileSetting(setting, true));
@@ -2250,6 +2251,14 @@ void TabModelTest::outputWatchCommandTimelineSettings()
     QVERIFY(session->bracketedPasteEnabled());
     session->feed("\x1b[?2004l");
     QVERIFY(!session->bracketedPasteEnabled());
+    session->feed("\x1b[?1007h");
+    QVERIFY(session->alternateScrollEnabled());
+    QVERIFY(session->applyOutputWatchProfileSetting(QStringLiteral("allow-alternate-scroll"), false));
+    QVERIFY(!session->alternateScrollEnabled());
+    QVERIFY(session->applyOutputWatchProfileSetting(QStringLiteral("allow-alternate-scroll"), true));
+    QVERIFY(session->alternateScrollEnabled());
+    session->feed("\x1b[?1007l");
+    QVERIFY(!session->alternateScrollEnabled());
     session->setPrivatePane(true);
     QVERIFY(session->outputWatchProfileSettings().isEmpty());
     QVERIFY(!session->applyOutputWatchProfileSetting(QStringLiteral("command-timeline"), true));

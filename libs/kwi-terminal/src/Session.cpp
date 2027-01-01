@@ -720,6 +720,11 @@ bool Session::bracketedPasteEnabled() const
     return m_terminal && m_terminal->isModeEnabled(GhosttyQt::Mode::BracketedPaste);
 }
 
+bool Session::alternateScrollEnabled() const
+{
+    return m_terminal && m_terminal->isModeEnabled(GhosttyQt::Mode::AlternateScroll);
+}
+
 QString Session::foregroundCommandName() const
 {
     return m_process.foregroundProcessName();

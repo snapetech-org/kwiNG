@@ -104,6 +104,7 @@ Controls.Dialog {
         { label: KI18n.i18nc("@item", "Terminal · Copy selected text"), value: "copy-on-select" },
         { label: KI18n.i18nc("@item", "Terminal · Require Ctrl to open links"), value: "require-ctrl-for-links" },
         { label: KI18n.i18nc("@item", "Terminal · Allow applications to bracket paste"), value: "allow-bracketed-paste" },
+        { label: KI18n.i18nc("@item", "Terminal · Allow alternate mouse scrolling"), value: "allow-alternate-scroll" },
         { label: KI18n.i18nc("@item", "Session · Program marks"), value: "program-marks" },
         { label: KI18n.i18nc("@item", "Session · Command failure alerts"), value: "command-failure-watch" },
         { label: KI18n.i18nc("@item", "Session · Command completion alerts"), value: "command-completion-watch" },

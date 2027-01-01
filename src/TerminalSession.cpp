@@ -2042,7 +2042,8 @@ bool TerminalSession::applyOutputWatchProfileSetting(const QString &setting, boo
         QStringLiteral("visual-bell"), QStringLiteral("cursor-blink"),
         QStringLiteral("bold-font"), QStringLiteral("bold-bright-colors"),
         QStringLiteral("sixel-scrolls-right"), QStringLiteral("confirm-multiline-paste"), QStringLiteral("copy-on-select"),
-        QStringLiteral("require-ctrl-for-links"), QStringLiteral("allow-bracketed-paste")};
+        QStringLiteral("require-ctrl-for-links"), QStringLiteral("allow-bracketed-paste"),
+        QStringLiteral("allow-alternate-scroll")};
     if (liveTerminalSettings.contains(setting)) {
         const auto existing = m_outputWatchProfileOverrides.constFind(setting);
         if (existing == m_outputWatchProfileOverrides.cend() || existing.value() != enabled) {
@@ -2158,6 +2159,13 @@ bool TerminalSession::bracketedPasteEnabled() const
 {
     if (!Session::bracketedPasteEnabled()) return false;
     const auto override = m_outputWatchProfileOverrides.constFind(QStringLiteral("allow-bracketed-paste"));
+    return override == m_outputWatchProfileOverrides.cend() || override.value().toBool();
+}
+
+bool TerminalSession::alternateScrollEnabled() const
+{
+    if (!Session::alternateScrollEnabled()) return false;
+    const auto override = m_outputWatchProfileOverrides.constFind(QStringLiteral("allow-alternate-scroll"));
     return override == m_outputWatchProfileOverrides.cend() || override.value().toBool();
 }
 

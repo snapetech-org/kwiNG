@@ -2617,7 +2617,7 @@ void TerminalView::wheelEvent(QWheelEvent *event)
         report(qAbs(steps.y()), steps.y() > 0 ? WheelDirection::Up : WheelDirection::Down);
         report(qAbs(steps.x()), steps.x() > 0 ? WheelDirection::Left : WheelDirection::Right);
     } else if (!m_session->isReadOnly() && m_session->terminal()->isModeEnabled(GhosttyQt::Mode::AlternateScreen)
-               && m_session->terminal()->isModeEnabled(GhosttyQt::Mode::AlternateScroll)) {
+               && m_session->alternateScrollEnabled()) {
         const int steps{wheelSteps(event->pixelDelta(), event->angleDelta(), false).y()};
 
         for (int i{0}; i < qAbs(steps); ++i) {

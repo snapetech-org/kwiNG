@@ -530,6 +530,10 @@ private Q_SLOTS:
         terminal.feed("\x1b[?2004l");
         QCOMPARE(terminal.encodePaste("hello"), QByteArray("hello"));
         QCOMPARE(terminal.encodePaste("hello", true), QByteArray("\x1b[200~hello\x1b[201~"));
+        terminal.feed("\x1b[?1007h");
+        QVERIFY(terminal.isModeEnabled(Mode::AlternateScroll));
+        terminal.feed("\x1b[?1007l");
+        QVERIFY(!terminal.isModeEnabled(Mode::AlternateScroll));
         MouseEvent mouse;
         mouse.button = Qt::LeftButton;
         mouse.position = {25, 35};
