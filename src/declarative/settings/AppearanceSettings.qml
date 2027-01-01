@@ -704,6 +704,53 @@ SettingsPage {
             }
 
             Forms.FormEntry {
+                title: KI18n.i18nc("@label:textbox", "Custom matcher command:")
+                fullWidth: true
+                contentItem: ColumnLayout {
+                    Controls.Label {
+                        Layout.fillWidth: true
+                        wrapMode: Text.WordWrap
+                        text: KI18n.i18nc("@info", "Runs this executable when Quick Select opens. It receives the visible screen text as version 1 JSON on stdin and returns match ranges and optional JSON metadata on stdout. The command is launched directly without a shell and is unavailable in private or privileged panes.")
+                    }
+
+                    Controls.TextField {
+                        id: quickSelectMatcherField
+                        objectName: "quickSelectMatcherSetting"
+                        Layout.fillWidth: true
+                        enabled: !root.appSettings.isQuickSelectMatcherImmutable
+                        Accessible.name: KI18n.i18nc("@label", "Custom Quick Select matcher command")
+                        Accessible.description: root.lockedSettingDescription(root.appSettings.isQuickSelectMatcherImmutable)
+                        text: root.appSettings.quickSelectMatcher
+                        placeholderText: KI18n.i18nc("@info:placeholder", "python3 /absolute/path/quick-select-matcher.py")
+                    }
+
+                    Controls.Label {
+                        Layout.fillWidth: true
+                        visible: root.appSettings.quickSelectMatcherError(quickSelectMatcherField.text).length > 0
+                        text: root.appSettings.quickSelectMatcherError(quickSelectMatcherField.text)
+                        wrapMode: Text.WordWrap
+                        Accessible.role: Accessible.StatusBar
+                    }
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        Item { Layout.fillWidth: true }
+                        Controls.Button {
+                            objectName: "saveQuickSelectMatcherButton"
+                            text: KI18n.i18nc("@action:button", "Save Matcher")
+                            enabled: !root.appSettings.isQuickSelectMatcherImmutable
+                                && quickSelectMatcherField.text !== root.appSettings.quickSelectMatcher
+                                && root.appSettings.quickSelectMatcherError(quickSelectMatcherField.text).length === 0
+                            onClicked: {
+                                root.appSettings.quickSelectMatcher = quickSelectMatcherField.text;
+                                root.appSettings.saveChanges();
+                            }
+                        }
+                    }
+                }
+            }
+
+            Forms.FormEntry {
                 fullWidth: true
                 contentItem: ColumnLayout {
                     Controls.Label {

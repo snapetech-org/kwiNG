@@ -5,6 +5,7 @@
 #include "WorkspaceHistorySearch.h"
 #include "DesktopIntegration.h"
 #include "QuickSelectFileReference.h"
+#include "QuickSelectMatcher_p.h"
 #include "QuickSelectUrlTemplate.h"
 #include "PaneNode.h"
 #include "SessionShare.h"
@@ -1933,6 +1934,14 @@ void WindowManagerTest::quickSelectFileReferenceParsing()
 
 void WindowManagerTest::quickSelectActionsAndTemplateValidation()
 {
+    const auto matcherCommand{parseQuickSelectMatcherCommand(QStringLiteral("python3 \"/tmp/matcher with spaces.py\" --kind issue"))};
+    QVERIFY(matcherCommand.valid);
+    QCOMPARE(matcherCommand.program, QStringLiteral("python3"));
+    QCOMPARE(matcherCommand.arguments,
+             QStringList({QStringLiteral("/tmp/matcher with spaces.py"), QStringLiteral("--kind"), QStringLiteral("issue")}));
+    QVERIFY(!parseQuickSelectMatcherCommand(QString{}).valid);
+    QVERIFY(!parseQuickSelectMatcherCommand(QStringLiteral("python3") + QChar::Null).valid);
+
     const QString urlTemplate{QStringLiteral("https://search.example.test/find?q={{target}}")};
     QCOMPARE(validateQuickSelectUrlTemplate(urlTemplate), QuickSelectUrlTemplateError::None);
 
@@ -2012,7 +2021,8 @@ void WindowManagerTest::quickSelectActionsAndTemplateValidation()
                     {QStringLiteral("startRow"), 4}, {QStringLiteral("startColumn"), 8},
                     {QStringLiteral("endRow"), 4}, {QStringLiteral("endColumn"), 13},
                     {QStringLiteral("captures"), captures}, {QStringLiteral("revision"), QStringLiteral("77")},
-                    {QStringLiteral("patternIndex"), 2}}
+                    {QStringLiteral("patternIndex"), 2},
+                    {QStringLiteral("metadata"), QVariantMap{{QStringLiteral("ownerId"), 42}, {QStringLiteral("source"), QStringLiteral("custom matcher")}}}}
     };
     const QJsonDocument handlerDocument{QJsonDocument::fromJson(quickSelectHandlerPayload(handlerEntries))};
     QVERIFY(handlerDocument.isObject());
@@ -2024,6 +2034,8 @@ void WindowManagerTest::quickSelectActionsAndTemplateValidation()
     QCOMPARE(handlerMatch.value(QStringLiteral("start")).toObject().value(QStringLiteral("row")).toInt(), 4);
     QCOMPARE(handlerMatch.value(QStringLiteral("patternIndex")).toInt(), 2);
     QCOMPARE(handlerMatch.value(QStringLiteral("captures")).toObject().value(QStringLiteral("owner")).toString(), QStringLiteral("alice & bob"));
+    QCOMPARE(handlerMatch.value(QStringLiteral("metadata")).toObject().value(QStringLiteral("ownerId")).toInt(), 42);
+    QCOMPARE(handlerMatch.value(QStringLiteral("metadata")).toObject().value(QStringLiteral("source")).toString(), QStringLiteral("custom matcher"));
     QVERIFY(!handlerMatch.contains(QStringLiteral("revision")));
     QCOMPARE(handlerMatches.at(1).toObject().value(QStringLiteral("url")).toString(), QStringLiteral("https://issues.example.test/BUG-28"));
     QVariantList tooManyHandlerEntries;

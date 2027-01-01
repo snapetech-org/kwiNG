@@ -66,6 +66,8 @@ Kirigami.AbstractApplicationWindow {
     property bool focusMode: false
     property bool gettingStartedHintEligible: false
     property string pendingRecovery: ""
+    property int quickSelectMatcherRequestSequence: 0
+    property var pendingQuickSelectMatcherRequest: null
     readonly property bool terminalActionsEnabled: root.terminal !== null && !root.desktopIntegration.windowBlocked && !elevationDialog.visible && !reviewLoader.showing && !closeLoader.showing && !pasteLoader.showing && !clipboardHistoryLoader.showing && !renameLoader.showing && !tabColorLoader.item?.visible && !chooserLoader.showing && !quickSelectLoader.showing && !quickSelectFileLoader.showing && !quickSelectActionLoader.showing && !quickSelectMultiActionLoader.showing && !quickSelectBufferSaveLoader.showing && !quickSelectBufferLoader.showing && !actionPickerLoader.showing && !panePickerLoader.showing && !detailsDialog.showing && !draftDialog.showing && !sshDialog.showing && !workspacesDialog.showing && !workgroupsDialog.showing && !workgroupReviewPromptLoader.showing && !workgroupClippingsLoader.showing && !paneHistoryDialog.showing && !groupInputDialog.showing && !redactedOutputDialog.showing && !consoleToolsDialog.showing && !recordingDialog.showing && !marksDialog.showing && !localFilesDialog.showing && !outputWatchesDialog.showing && !workflowTransferDialog.showing && !localSystemDialog.showing && !workflowHelpDialog.showing && !gettingStartedDialog.showing && !tabOrganizer.showing && !managedTunnelDialog.showing && !remoteFilesDialog.showing && !commandTimelineDialog.showing && !attentionHistoryDialog.showing && !remoteSystemDialog.showing && !sshAgentDialog.showing && !credentialVaultDialog.showing && !outputWatchAlertDialog.showing && !teamTransferDialog.showing && !projectToolsDialog.showing && !sessionShareDialog.showing && !root.saveDialog?.visible && !layoutErrorLoader.showing && !settingsView.configViewItem
     readonly property bool historyScrollActionsEnabled: root.terminalActionsEnabled && root.currentSession && root.terminal.activeFocus && !root.currentSession.alternateScreen && !root.terminal.keyboardSelectionMode
     readonly property bool tabBarVisible: !root.focusMode && (!root.appSettings.autoHideTabBar || root.sessionModel.count > 1)
@@ -118,6 +120,18 @@ Kirigami.AbstractApplicationWindow {
         target: root.desktopIntegration
 
         function onContextHelpRequested(): void { root.showWorkflowHelp(); }
+
+        function onQuickSelectMatcherFinished(requestId, hints, error): void {
+            const pending = root.pendingQuickSelectMatcherRequest;
+            if (!pending || pending.id !== requestId) return;
+            root.pendingQuickSelectMatcherRequest = null;
+            if (pending.session !== root.currentSession || pending.session.privatePane || pending.session.privilegeBoundary) return;
+            if (error.length > 0) {
+                root.showPassiveNotification(KI18n.i18nc("@info", "Custom Quick Select matcher: %1", error));
+            }
+            const scriptHints = hints.map(match => Object.assign({}, match, { matcherCommand: pending.command }));
+            root.presentQuickSelectHints(pending.includeWords, pending.nativeHints.concat(scriptHints));
+        }
 
         function onBareAltReleased(): void {
             // Finish delivering Alt to the current focus item before moving focus.
@@ -375,12 +389,13 @@ Kirigami.AbstractApplicationWindow {
         }
     }
 
-    function showQuickSelect(includeWords: bool): void {
-        const matches = root.terminal.quickSelectHints(includeWords, root.appSettings.quickSelectPatterns);
+    function presentQuickSelectHints(includeWords: bool, matches: var): void {
         if (matches.length === 0) {
             root.showPassiveNotification(KI18n.i18nc("@info", "No quick-select targets are visible."));
             return;
         }
+
+        matches.sort((left, right) => left.startRow - right.startRow || left.startColumn - right.startColumn);
 
         const alphabet = root.appSettings.quickSelectAlphabet;
         const entries = matches.map((match, index) => {
@@ -399,17 +414,48 @@ Kirigami.AbstractApplicationWindow {
         dialog.open();
     }
 
+    function showQuickSelect(includeWords: bool): void {
+        const nativeHints = root.terminal.quickSelectHints(includeWords, root.appSettings.quickSelectPatterns);
+        const command = root.appSettings.quickSelectMatcher;
+        if (command.length === 0) {
+            root.presentQuickSelectHints(includeWords, nativeHints);
+            return;
+        }
+        const error = root.appSettings.quickSelectMatcherError(command);
+        if (error.length > 0) {
+            root.showPassiveNotification(KI18n.i18nc("@info", "Custom Quick Select matcher: %1", error));
+            root.presentQuickSelectHints(includeWords, nativeHints);
+            return;
+        }
+
+        const requestId = ++root.quickSelectMatcherRequestSequence;
+        root.pendingQuickSelectMatcherRequest = {
+            id: requestId,
+            session: root.currentSession,
+            includeWords: includeWords,
+            nativeHints: nativeHints,
+            command: command,
+        };
+        root.desktopIntegration.startQuickSelectMatcher(root.terminal, root.currentSession, command, requestId);
+    }
+
     function quickSelectHintsMatch(left, right): bool {
         return left && right && left.kind === right.kind && left.text === right.text
             && left.startColumn === right.startColumn && left.startRow === right.startRow
             && left.endColumn === right.endColumn && left.endRow === right.endRow
-            && (left.kind !== "custom" || (left.patternIndex === right.patternIndex
-                && JSON.stringify(left.captures ?? {}) === JSON.stringify(right.captures ?? {})))
+            && (left.kind !== "custom" || ((left.matcherScript ?? false) === (right.matcherScript ?? false)
+                && left.patternIndex === right.patternIndex
+                && JSON.stringify(left.captures ?? {}) === JSON.stringify(right.captures ?? {})
+                && JSON.stringify(left.metadata ?? {}) === JSON.stringify(right.metadata ?? {})))
             && (left.kind !== "url" || (left.url?.toString() ?? "") === (right.url?.toString() ?? ""));
     }
 
     function quickSelectCurrentEntry(entry): var {
         if (!root.terminal || !entry) return null;
+        if (entry.matcherScript) {
+            if (entry.matcherCommand !== root.appSettings.quickSelectMatcher) return null;
+            return root.terminal.selectTextHint(entry) ? entry : null;
+        }
         const current = root.terminal.quickSelectHints(true, root.appSettings.quickSelectPatterns)
             .find(match => root.quickSelectHintsMatch(match, entry));
         return current && root.terminal.selectTextHint(current) ? current : null;

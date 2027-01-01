@@ -3,6 +3,7 @@
 
 #include "TerminalSettings.h"
 #include "../QuickSelectUrlTemplate.h"
+#include <QuickSelectMatcher_p.h>
 #include "ConfigSync_p.h"
 #include "SettingsConstraints_p.h"
 #include "TerminalColors.h"
@@ -506,6 +507,9 @@ void TerminalSettings::usrRead()
     if (!quickSelectActionsError(TerminalPreferences::quickSelectActions()).isEmpty()) {
         TerminalPreferences::setQuickSelectActions({});
     }
+    if (!quickSelectMatcherError(TerminalPreferences::quickSelectMatcher()).isEmpty()) {
+        TerminalPreferences::setQuickSelectMatcher({});
+    }
 
     if (!std::isfinite(TerminalPreferences::fontPointSize()) || TerminalPreferences::fontPointSize() < 0) {
         TerminalPreferences::setFontPointSize(defaultFontPointSizeValue());
@@ -607,6 +611,17 @@ QString TerminalSettings::quickSelectPatternsError(const QString &patterns) cons
         if (!expression.isValid()) {
             return i18n("Quick Select pattern on line %1 is invalid: %2", index + 1, expression.errorString());
         }
+    }
+    return {};
+}
+
+QString TerminalSettings::quickSelectMatcherError(const QString &commandLine) const
+{
+    if (commandLine.isEmpty()) {
+        return {};
+    }
+    if (!parseQuickSelectMatcherCommand(commandLine).valid) {
+        return i18n("Enter a program and at most 32 arguments within 32 KiB. The matcher runs directly without a shell.");
     }
     return {};
 }

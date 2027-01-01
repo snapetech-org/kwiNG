@@ -9,6 +9,7 @@
 #include <QList>
 #include <QObject>
 #include <QPointer>
+#include <QProcess>
 #include <QString>
 #include <QStringList>
 #include <QUrl>
@@ -26,6 +27,7 @@ namespace Kwi
 {
 class TabModel;
 class TerminalSession;
+class TerminalView;
 
 class DesktopIntegration final : public QObject
 {
@@ -76,6 +78,10 @@ public:
                                                                           const QString &target,
                                                                           const QVariantMap &captures) const;
     [[nodiscard]] Q_INVOKABLE QString quickSelectHandlerPayloadPreview(const QVariantList &entries) const;
+    Q_INVOKABLE void startQuickSelectMatcher(Kwi::TerminalView *terminal,
+                                             Kwi::TerminalSession *session,
+                                             const QString &commandLine,
+                                             int requestId);
     Q_INVOKABLE bool runQuickSelectCommand(const QString &program, const QVariantList &arguments);
     Q_INVOKABLE bool runQuickSelectHandler(const QString &program, const QVariantList &arguments, const QVariantList &entries);
     Q_INVOKABLE bool storeQuickSelectBuffer(const QString &name, const QString &text);
@@ -94,6 +100,7 @@ Q_SIGNALS:
     void windowBlockedChanged();
     void attentionHistoryChanged();
     void quickSelectBuffersChanged();
+    void quickSelectMatcherFinished(int requestId, const QVariantList &hints, const QString &error);
     void contextHelpEnabledChanged();
     void contextHelpRequested();
     void bareAltReleased();
@@ -114,6 +121,7 @@ private:
     TabModel *m_sessions;
     QPointer<QWindow> m_window{};
     QHash<TerminalSession *, QPointer<KNotification>> m_notifications{};
+    QHash<int, QPointer<QProcess>> m_quickSelectMatcherProcesses{};
     struct AttentionEvent {
         QString id;
         QString kind;

@@ -399,6 +399,7 @@ inline QByteArray quickSelectHandlerPayload(const QVariantList &entries)
         const QString text{entry.value(QStringLiteral("text")).toString()};
         const QString kind{entry.value(QStringLiteral("kind")).toString()};
         const QVariantMap captures{entry.value(QStringLiteral("captures")).toMap()};
+        const QVariantMap metadata{entry.value(QStringLiteral("metadata")).toMap()};
         const QVariant patternIndexValue{entry.value(QStringLiteral("patternIndex"))};
         const QUrl destination{entry.value(QStringLiteral("url")).toUrl()};
         bool startRowValid{false};
@@ -442,6 +443,13 @@ inline QByteArray quickSelectHandlerPayload(const QVariantList &entries)
             {QStringLiteral("end"), QJsonObject{{QStringLiteral("row"), endRow}, {QStringLiteral("column"), endColumn}}},
             {QStringLiteral("captures"), jsonCaptures},
         };
+        if (!metadata.isEmpty()) {
+            const QJsonObject jsonMetadata{QJsonObject::fromVariantMap(metadata)};
+            if (jsonMetadata.size() > 32 || QJsonDocument{jsonMetadata}.toJson(QJsonDocument::Compact).size() > maximumCaptureBytes) {
+                return {};
+            }
+            matchObject.insert(QStringLiteral("metadata"), jsonMetadata);
+        }
         if (patternIndex > 0) {
             matchObject.insert(QStringLiteral("patternIndex"), patternIndex);
         }

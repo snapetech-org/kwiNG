@@ -7,6 +7,8 @@
 #include "OutputSaveJob.h"
 #include "TabModel.h"
 #include "TerminalSession.h"
+#include "QuickSelectMatcher_p.h"
+#include <TerminalView.h>
 #include "settings/TerminalSettings.h"
 
 #include <KIO/CommandLauncherJob>
@@ -38,11 +40,13 @@
 #include <QProcessEnvironment>
 #include <QRegularExpression>
 #include <QStandardPaths>
+#include <QTimer>
 #include <QUrl>
 #include <QVariantList>
 #include <QVariantMap>
 #include <QWindow>
 #include <algorithm>
+#include <memory>
 #include <utility>
 
 namespace Kwi
@@ -702,6 +706,133 @@ QString DesktopIntegration::quickSelectHandlerPayloadPreview(const QVariantList 
 {
     const QByteArray payload{quickSelectHandlerPayload(entries)};
     return payload.isEmpty() ? QString{} : QString::fromUtf8(payload);
+}
+
+void DesktopIntegration::startQuickSelectMatcher(TerminalView *terminal,
+                                                 TerminalSession *session,
+                                                 const QString &commandLine,
+                                                 int requestId)
+{
+    const auto previousProcesses{m_quickSelectMatcherProcesses.values()};
+    m_quickSelectMatcherProcesses.clear();
+    for (const QPointer<QProcess> &previous : previousProcesses) {
+        if (previous && previous->state() != QProcess::NotRunning) {
+            previous->kill();
+        }
+    }
+    const auto reject = [this, requestId](const QString &reason) {
+        Q_EMIT quickSelectMatcherFinished(requestId, {}, reason);
+    };
+    if (windowBlocked() || !terminal || !session || terminal->session() != session || requestId < 0) {
+        reject(i18n("The custom Quick Select matcher is unavailable for this pane."));
+        return;
+    }
+    if (session->privatePane() || session->privilegeBoundary()) {
+        reject(i18n("Custom Quick Select matchers cannot read private or privileged panes."));
+        return;
+    }
+
+    const QuickSelectMatcherCommand command{parseQuickSelectMatcherCommand(commandLine)};
+    if (!command.valid) {
+        reject(i18n("Enter a valid matcher program and arguments in Quick Select settings."));
+        return;
+    }
+    QString frameRevision;
+    const QString screenText{terminal->quickSelectMatcherText(&frameRevision)};
+    const QByteArray payload{quickSelectMatcherRequest(screenText)};
+    if (payload.isEmpty()) {
+        reject(i18n("The visible terminal text is empty, contains unsupported NUL data, or exceeds the 512 KiB matcher limit."));
+        return;
+    }
+
+    auto *process = new QProcess{this};
+    m_quickSelectMatcherProcesses.insert(requestId, process);
+    process->setProgram(command.program);
+    process->setArguments(command.arguments);
+    process->setStandardErrorFile(QProcess::nullDevice());
+    auto output = std::make_shared<QByteArray>();
+    auto failure = std::make_shared<QString>();
+    auto completed = std::make_shared<bool>(false);
+    const QPointer<TerminalView> terminalGuard{terminal};
+    const auto complete = [this, process, terminalGuard, requestId, frameRevision, output, failure, completed](const QString &requestedError = {}) {
+        if (*completed) {
+            return;
+        }
+        *completed = true;
+        QVariantList hints;
+        QString error{requestedError.isEmpty() ? *failure : requestedError};
+        if (error.isEmpty()) {
+            if (!terminalGuard) {
+                error = i18n("The terminal pane closed before the matcher finished.");
+            } else if (!terminalGuard->quickSelectMatcherHints(*output, frameRevision, &hints, &error)) {
+                hints.clear();
+            }
+        }
+        Q_EMIT quickSelectMatcherFinished(requestId, hints, error);
+        if (m_quickSelectMatcherProcesses.value(requestId).data() == process) {
+            m_quickSelectMatcherProcesses.remove(requestId);
+        }
+        process->deleteLater();
+    };
+
+    connect(process, &QProcess::started, process, [process, payload, failure] {
+        if (process->write(payload) != payload.size()) {
+            *failure = i18n("Could not send the visible text to the Quick Select matcher.");
+            process->kill();
+            return;
+        }
+        process->closeWriteChannel();
+    });
+    connect(session, &TerminalSession::privatePaneChanged, process, [process, session] {
+        if (session->privatePane()) {
+            process->kill();
+        }
+    });
+    connect(session, &TerminalSession::privilegeChanged, process, [process, session] {
+        if (session->privilegeBoundary()) {
+            process->kill();
+        }
+    });
+    connect(process, &QProcess::readyReadStandardOutput, process, [process, output, failure] {
+        output->append(process->readAllStandardOutput());
+        if (output->size() > QuickSelectMatcherMaximumPayloadBytes) {
+            *failure = i18n("Quick Select matcher output exceeds 512 KiB.");
+            process->kill();
+        }
+    });
+    connect(process,
+            qOverload<int, QProcess::ExitStatus>(&QProcess::finished),
+            process,
+            [process, output, failure, complete](int exitCode, QProcess::ExitStatus status) {
+                output->append(process->readAllStandardOutput());
+                if (output->size() > QuickSelectMatcherMaximumPayloadBytes && failure->isEmpty()) {
+                    *failure = i18n("Quick Select matcher output exceeds 512 KiB.");
+                }
+                if (failure->isEmpty() && (status != QProcess::NormalExit || exitCode != 0)) {
+                    *failure = i18n("The Quick Select matcher exited with an error.");
+                }
+                complete();
+            });
+    connect(process, &QProcess::errorOccurred, process, [process, complete](QProcess::ProcessError error) {
+        if (error == QProcess::FailedToStart) {
+            complete(i18n("Could not start the configured Quick Select matcher."));
+        }
+    });
+
+    auto *timeout = new QTimer{process};
+    timeout->setSingleShot(true);
+    connect(timeout, &QTimer::timeout, process, [process, failure, complete] {
+        *failure = i18n("The Quick Select matcher exceeded its 2 second time limit.");
+        if (process->state() == QProcess::NotRunning) {
+            complete();
+        } else {
+            process->kill();
+        }
+    });
+    connect(process, qOverload<int, QProcess::ExitStatus>(&QProcess::finished), timeout, &QTimer::stop);
+
+    timeout->start(2000);
+    KSandbox::startHostProcess(*process, QIODevice::ReadWrite);
 }
 
 bool DesktopIntegration::runQuickSelectCommand(const QString &program, const QVariantList &arguments)

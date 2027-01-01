@@ -116,6 +116,7 @@ public:
     [[nodiscard]] Q_INVOKABLE QString titleFormatError(const QString &value) const;
     [[nodiscard]] Q_INVOKABLE bool validFontOptions(const QString &options) const;
     [[nodiscard]] Q_INVOKABLE QString quickSelectPatternsError(const QString &patterns) const;
+    [[nodiscard]] Q_INVOKABLE QString quickSelectMatcherError(const QString &commandLine) const;
     [[nodiscard]] Q_INVOKABLE QString quickSelectAlphabetError(const QString &alphabet) const;
     [[nodiscard]] Q_INVOKABLE QString quickSelectUrlTemplateError(const QString &urlTemplate) const;
     [[nodiscard]] Q_INVOKABLE QString quickSelectActionsError(const QString &actions) const;

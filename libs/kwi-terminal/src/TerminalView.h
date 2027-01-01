@@ -5,6 +5,7 @@
 
 #include "Session.h"
 #include "kwiterminal_export.h"
+#include <QByteArray>
 #include <QColor>
 #include <QFont>
 #include <QInputMethodEvent>
@@ -399,6 +400,13 @@ public:
      * for explicit open actions.
      */
     [[nodiscard]] Q_INVOKABLE QVariantList quickSelectHints(bool includeWords = false, const QString &customPatterns = {}) const;
+    // Internal host integration for bounded custom matcher processes. Offsets
+    // in matcher responses count Unicode scalar values in this visible text.
+    [[nodiscard]] QString quickSelectMatcherText(QString *frameRevision) const;
+    [[nodiscard]] bool quickSelectMatcherHints(const QByteArray &response,
+                                               const QString &expectedFrameRevision,
+                                               QVariantList *hints,
+                                               QString *error) const;
     /*!
      * \qmlmethod bool TerminalView::copyText(string text)
      * Copies an explicit text value to the clipboard and reports it through

@@ -53,6 +53,9 @@
         <entry name="quickSelectPatterns" key="QuickSelectPatterns" type="String">
             <default></default>
         </entry>
+        <entry name="quickSelectMatcher" key="QuickSelectMatcher" type="String">
+            <default></default>
+        </entry>
         <entry name="quickSelectAlphabet" key="QuickSelectAlphabet" type="String">
             <default>ASDFGHJKLQWERTYUIOPZXCVBNM</default>
         </entry>

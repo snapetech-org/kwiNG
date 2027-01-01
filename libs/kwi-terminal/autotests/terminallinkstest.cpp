@@ -12,6 +12,9 @@
 #include <QGuiApplication>
 #include <QHoverEvent>
 #include <QIODevice>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QLatin1Char>
 #include <QMouseEvent>
 #include <QObject>
@@ -46,6 +49,7 @@ private Q_SLOTS:
     void quickSelectNumericTargets();
     void quickSelectCompilerLocationHints();
     void quickSelectNamedRegexTargets();
+    void quickSelectCustomMatcherRanges();
 };
 
 // File links resolve to the expected paths.
@@ -269,6 +273,51 @@ void TerminalLinksTest::quickSelectNamedRegexTargets()
     QCOMPARE(captures.value(QStringLiteral("owner")).toString(), QStringLiteral("alice"));
     QVERIFY(view.selectTextHint(selectedTarget));
     QCOMPARE(view.selectedText(), QStringLiteral("BUG-READY"));
+}
+
+// Custom matcher offsets count Unicode scalar values and map back to live cells.
+void TerminalLinksTest::quickSelectCustomMatcherRanges()
+{
+    Session session;
+    QQuickWindow window;
+    TerminalView view{window.contentItem()};
+    window.resize(1280, 400);
+    view.setSize(QSizeF(window.size()));
+    view.setSession(&session);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    QVERIFY(QQuickTest::qWaitForPolish(&view));
+
+    session.feed(QStringLiteral("emoji=😀 ticket=BUG-42 owner=alice").toUtf8());
+    QVERIFY(QQuickTest::qWaitForPolish(&view));
+    QString revision;
+    const QString visibleText{view.quickSelectMatcherText(&revision)};
+    const qsizetype utf16Start{visibleText.indexOf(QStringLiteral("BUG-42"))};
+    QVERIFY(utf16Start >= 0);
+    const qsizetype scalarStart{visibleText.left(utf16Start).toUcs4().size()};
+    const QJsonObject match{{QStringLiteral("start"), static_cast<double>(scalarStart)},
+                            {QStringLiteral("end"), static_cast<double>(scalarStart + 6)},
+                            {QStringLiteral("captures"), QJsonObject{{QStringLiteral("ticket"), QStringLiteral("BUG-42")}}},
+                            {QStringLiteral("metadata"), QJsonObject{{QStringLiteral("owner"), QStringLiteral("alice")},
+                                                                     {QStringLiteral("rank"), 2}}}};
+    const QByteArray response{QJsonDocument{QJsonObject{{QStringLiteral("version"), 1},
+                                                        {QStringLiteral("matches"), QJsonArray{match}}}}
+                                  .toJson(QJsonDocument::Compact)};
+
+    QVariantList hints;
+    QString error;
+    QVERIFY2(view.quickSelectMatcherHints(response, revision, &hints, &error), qPrintable(error));
+    QCOMPARE(hints.size(), 1);
+    const QVariantMap hint{hints.constFirst().toMap()};
+    QCOMPARE(hint.value(QStringLiteral("text")).toString(), QStringLiteral("BUG-42"));
+    QCOMPARE(hint.value(QStringLiteral("captures")).toMap().value(QStringLiteral("ticket")).toString(), QStringLiteral("BUG-42"));
+    QCOMPARE(hint.value(QStringLiteral("metadata")).toMap().value(QStringLiteral("owner")).toString(), QStringLiteral("alice"));
+    QVERIFY(view.selectTextHint(hint));
+    QCOMPARE(view.selectedText(), QStringLiteral("BUG-42"));
+
+    QVERIFY(!view.quickSelectMatcherHints(response, QStringLiteral("stale"), &hints, &error));
+    QVERIFY(hints.isEmpty());
+    QVERIFY(error.contains(QStringLiteral("changed"), Qt::CaseInsensitive));
 }
 
 int main(int argc, char **argv)
