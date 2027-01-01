@@ -284,6 +284,7 @@ Q_SIGNALS:
     void outputWatchAttentionRequested();
 
 private:
+    [[nodiscard]] bool clipboardPasteEventsAllowed(QClipboard::Mode location) const override;
     [[nodiscard]] bool effectiveSixelScrollsRight() const;
     [[nodiscard]] bool effectiveTerminalClipboardWritesEnabled() const;
     void updateTerminalClipboardWritePolicy();

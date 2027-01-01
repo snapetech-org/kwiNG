@@ -7,6 +7,7 @@
 #include "kwiterminal_export.h"
 #include "process/PtyProcess.h"
 #include <QByteArray>
+#include <QClipboard>
 #include <QColor>
 #include <QElapsedTimer>
 #include <QList>
@@ -541,6 +542,7 @@ public:
      * \sa TerminalView::requestPaste(), TerminalView::multilinePasteRequested()
      */
     Q_INVOKABLE bool pasteApprovedText(const QString &text);
+    bool pasteClipboard(QClipboard::Mode location, const QString &clipboardText);
     /*!
      * \qmlmethod string Session::sanitizedPasteText(string text)
      * Returns the exact text pasteApprovedText() will send after filtering
@@ -702,6 +704,7 @@ Q_SIGNALS:
     void outputWatchLinksChanged();
 
 protected:
+    [[nodiscard]] virtual bool clipboardPasteEventsAllowed(QClipboard::Mode location) const;
     [[nodiscard]] virtual bool requiresOutputRowCheckpoints() const { return false; }
     [[nodiscard]] virtual bool applicationTitleReportingEnabled() const { return false; }
     void clearApplicationTitle();

@@ -2321,6 +2321,11 @@ int TerminalSession::effectiveTerminalClipboardReadPolicy(QClipboard::Mode locat
     return primary ? m_preset.interaction.allowTerminalPrimaryReads : m_preset.interaction.allowTerminalClipboardReads;
 }
 
+bool TerminalSession::clipboardPasteEventsAllowed(QClipboard::Mode location) const
+{
+    return !privatePane() && effectiveTerminalClipboardReadPolicy(location) != 0;
+}
+
 GhosttyQt::ClipboardReadReply TerminalSession::readTerminalClipboard(const GhosttyQt::ClipboardReadRequest &request)
 {
     using ReadReply = GhosttyQt::ClipboardReadReply;

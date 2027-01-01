@@ -60,6 +60,12 @@ public:
     bool allowMouseClickAndDragReporting{true};
     bool allowMouseWheelReporting{true};
     bool restrictMouseReportingToAlternateScreen{false};
+    bool allowClipboardPasteEvents{true};
+
+    [[nodiscard]] bool clipboardPasteEventsAllowed(QClipboard::Mode) const override
+    {
+        return allowClipboardPasteEvents;
+    }
 
     [[nodiscard]] bool mouseReportingEnabled() const override
     {
@@ -202,6 +208,9 @@ private Q_SLOTS:
     void selectionKeepsShiftArrows();
     void confirmsAndSanitizesPaste();
     void confirmsUnsafeAndLargePastesByPolicy();
+    void kittyPasteEventCarriesClipboardFormatsAndGrant();
+    void kittyPasteEventFallsBackForTextNeedingSanitization();
+    void kittyPasteEventHonorsReadPrivacy();
     void reportsMouseTrackingModes_data();
     void reportsMouseTrackingModes();
     void mouseShiftCapture_data();
@@ -579,6 +588,121 @@ void TerminalInputTest::confirmsUnsafeAndLargePastesByPolicy()
     QCOMPARE(requested.first().at(2).toBool(), false);
     QCOMPARE(requested.first().at(3).toBool(), false);
     QCOMPARE(requested.first().at(4).toBool(), true);
+}
+
+// Kitty paste mode sends a MIME listing with a one-time grant and reads data only after the app asks.
+void TerminalInputTest::kittyPasteEventCarriesClipboardFormatsAndGrant()
+{
+    InputFixture fixture;
+    QVERIFY(fixture.start());
+    auto *clipboard = QGuiApplication::clipboard();
+    const QString originalText = clipboard->text();
+    const bool hasSelection = clipboard->supportsSelection();
+    const QString originalSelection = hasSelection ? clipboard->text(QClipboard::Selection) : QString{};
+    const QScopeGuard restoreClipboard{[clipboard, originalText, hasSelection, originalSelection] {
+        clipboard->setText(originalText);
+        if (hasSelection) clipboard->setText(originalSelection, QClipboard::Selection);
+    }};
+    auto *mimeData = new QMimeData;
+    mimeData->setText(QStringLiteral("clipboard text"));
+    mimeData->setData(QStringLiteral("image/png"), QByteArray("opaque image bytes"));
+    clipboard->setMimeData(mimeData);
+
+    GhosttyQt::ClipboardReadRequest received;
+    fixture.session.setClipboardReadHandler([&received](const GhosttyQt::ClipboardReadRequest &request) {
+        received = request;
+        GhosttyQt::ClipboardReadReply reply;
+        reply.result = GhosttyQt::ClipboardReadReply::Result::Success;
+        reply.contents.insert(QStringLiteral("text/plain"), QByteArray("clipboard text"));
+        return reply;
+    });
+    fixture.session.feed("\x1b[?5522h");
+    QSignalSpy input{&fixture.session, &Session::interactiveInputSent};
+
+    fixture.view.paste();
+
+    QTRY_COMPARE(input.size(), 1);
+    const QByteArray event = input.constFirst().constFirst().toByteArray();
+    const QByteArray okPrefix("\x1b]5522;type=read:status=OK:pw=");
+    QVERIFY(event.startsWith(okPrefix));
+    QVERIFY(!event.contains("clipboard text"));
+    const qsizetype passwordEnd = event.indexOf('\x1b', okPrefix.size());
+    QVERIFY(passwordEnd > okPrefix.size());
+    const QByteArray password = event.mid(okPrefix.size(), passwordEnd - okPrefix.size());
+    const qsizetype listingStart = event.indexOf("mime=Lg==");
+    QVERIFY(listingStart >= 0);
+    const qsizetype listingSeparator = event.indexOf(';', listingStart);
+    const qsizetype listingEnd = event.indexOf('\x1b', listingSeparator);
+    QVERIFY(listingSeparator > listingStart && listingEnd > listingSeparator);
+    const QByteArray available = QByteArray::fromBase64(event.mid(listingSeparator + 1, listingEnd - listingSeparator - 1));
+    QVERIFY(available.contains("image/png"));
+    QVERIFY(available.contains("text/plain"));
+
+    fixture.session.feed(QByteArray("\x1b]5522;type=read:pw=") + password
+                         + ":name=UGFzdGUgZXZlbnQ=;dGV4dC9wbGFpbg==\x1b\\");
+    QVERIFY(received.granted);
+    QCOMPARE(received.name, QStringLiteral("Paste event"));
+    QCOMPARE(received.mimeTypes, QStringList{QStringLiteral("text/plain")});
+
+    if (hasSelection) {
+        clipboard->setText(QStringLiteral("primary selection"), QClipboard::Selection);
+        input.clear();
+        fixture.view.pasteSelection();
+        QTRY_COMPARE(input.size(), 1);
+        QVERIFY(input.constFirst().constFirst().toByteArray().contains("loc=primary"));
+    }
+}
+
+// A paste event cannot bypass the text sanitizer when the clipboard text would be transformed.
+void TerminalInputTest::kittyPasteEventFallsBackForTextNeedingSanitization()
+{
+    InputFixture fixture;
+    QVERIFY(fixture.start());
+    auto *clipboard = QGuiApplication::clipboard();
+    const QString originalText = clipboard->text();
+    const QScopeGuard restoreClipboard{[clipboard, originalText] { clipboard->setText(originalText); }};
+    fixture.session.setClipboardReadHandler([](const GhosttyQt::ClipboardReadRequest &) {
+        return GhosttyQt::ClipboardReadReply{};
+    });
+    fixture.session.feed("\x1b[?5522h");
+    fixture.view.setConfirmMultilinePaste(false);
+    clipboard->setText(QStringLiteral("first\nsecond"));
+    QSignalSpy input{&fixture.session, &Session::interactiveInputSent};
+
+    fixture.view.paste();
+
+    QTRY_COMPARE(input.size(), 1);
+    const QByteArray bytes = input.constFirst().constFirst().toByteArray();
+    QVERIFY(!bytes.contains("type=read:status=OK"));
+    QCOMPARE(bytes, QByteArray("first\rsecond"));
+}
+
+// Explicit clipboard-read denial must prevent MIME listings, while manual plain text paste remains available.
+void TerminalInputTest::kittyPasteEventHonorsReadPrivacy()
+{
+    InputFixture fixture;
+    QVERIFY(fixture.start());
+    auto *clipboard = QGuiApplication::clipboard();
+    const QString originalText = clipboard->text();
+    const QScopeGuard restoreClipboard{[clipboard, originalText] { clipboard->setText(originalText); }};
+    auto *mimeData = new QMimeData;
+    mimeData->setText(QStringLiteral("clipboard text"));
+    mimeData->setData(QStringLiteral("image/png"), QByteArray("opaque image bytes"));
+    clipboard->setMimeData(mimeData);
+    fixture.session.setClipboardReadHandler([](const GhosttyQt::ClipboardReadRequest &) {
+        return GhosttyQt::ClipboardReadReply{};
+    });
+    fixture.session.allowClipboardPasteEvents = false;
+    fixture.session.feed("\x1b[?5522h");
+    QSignalSpy input{&fixture.session, &Session::interactiveInputSent};
+
+    fixture.view.paste();
+
+    QTRY_COMPARE(input.size(), 1);
+    const QByteArray bytes = input.constFirst().constFirst().toByteArray();
+    QVERIFY(!bytes.contains("type=read:status=OK"));
+    QVERIFY(!bytes.contains("image/png"));
+    QCOMPARE(bytes, QByteArray("clipboard text"));
 }
 
 void TerminalInputTest::reportsMouseTrackingModes_data()

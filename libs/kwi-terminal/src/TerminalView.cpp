@@ -1965,12 +1965,39 @@ void TerminalView::requestPaste(const QString &text)
 
 void TerminalView::paste()
 {
-    requestPaste(QGuiApplication::clipboard()->text());
+    requestClipboardPaste(QClipboard::Clipboard);
 }
 
 void TerminalView::pasteSelection()
 {
-    requestPaste(QGuiApplication::clipboard()->text(QClipboard::Selection));
+    requestClipboardPaste(QClipboard::Selection);
+}
+
+void TerminalView::requestClipboardPaste(QClipboard::Mode location)
+{
+    if (!m_session || m_session->isReadOnly()) return;
+    auto *clipboard = QGuiApplication::clipboard();
+    if (!clipboard || (location == QClipboard::Selection && !clipboard->supportsSelection())) return;
+    const QMimeData *mimeData = clipboard->mimeData(location);
+    if (!mimeData) return;
+
+    const QString text = mimeData->hasText() ? mimeData->text() : QString{};
+    constexpr qsizetype LargePasteThresholdBytes{16 * 1024};
+    const bool multiline = text.contains(QLatin1Char('\n')) || text.contains(QLatin1Char('\r'));
+    const bool controlCodes = Session::containsUnsafePasteControlCodes(text);
+    const bool large = text.toUtf8().size() > LargePasteThresholdBytes;
+    if ((m_confirmMultilinePaste && multiline) || (m_confirmControlCodePaste && controlCodes) || (m_confirmLargePaste && large)) {
+        Q_EMIT pasteConfirmationRequested(m_session, text, multiline, controlCodes, large);
+        if (m_confirmMultilinePaste && multiline) Q_EMIT multilinePasteRequested(m_session, text);
+        return;
+    }
+
+    bool accepted = m_session->pasteClipboard(location, text);
+    if (!accepted && !text.isEmpty()) accepted = m_session->pasteApprovedText(text);
+    if (accepted && !text.isEmpty()) Q_EMIT pasteAccepted(text);
+    refresh();
+    forceActiveFocus();
+    if (!text.isEmpty()) resetCursorBlink();
 }
 
 bool TerminalView::copyCommandOutput()

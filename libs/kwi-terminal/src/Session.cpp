@@ -703,6 +703,21 @@ bool Session::pasteApprovedText(const QString &text)
     return accepted;
 }
 
+bool Session::pasteClipboard(QClipboard::Mode location, const QString &clipboardText)
+{
+    if (!m_terminal || m_readOnly || !clipboardPasteEventsAllowed(location) || sanitizedPasteText(clipboardText) != clipboardText) return false;
+    const QByteArray bytes = m_terminal->encodeClipboardPaste(location);
+    if (bytes.isEmpty() || !sendInteractiveInput(bytes)) return false;
+    m_terminal->scrollBottom();
+    m_terminal->clearSelection();
+    return true;
+}
+
+bool Session::clipboardPasteEventsAllowed(QClipboard::Mode) const
+{
+    return true;
+}
+
 QString Session::sanitizedPasteText(const QString &text) const
 {
     QString clean{text};

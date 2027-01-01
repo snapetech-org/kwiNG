@@ -15,6 +15,7 @@
 #include <QByteArray>
 #include <QChar>
 #include <QElapsedTimer>
+#include <QGuiApplication>
 #include <QHash>
 #include <QImageReader>
 #include <QJsonDocument>
@@ -1335,6 +1336,8 @@ public:
     ClipboardWriteHandler clipboardWriteHandler;
     bool clipboardWritesEnabled{true};
     ClipboardReadHandler clipboardReadHandler;
+    bool capturingPtyOutput{false};
+    QByteArray capturedPtyOutput;
     static void clipboardReadCallback(GhosttyTerminal terminal, void *data, const GhosttyClipboardRead *request);
     QTimer holdTimer;
     QTimer animationTimer;
@@ -1463,7 +1466,10 @@ Terminal::Terminal(int columns, int rows, qint64 scrollbackLines, QObject *paren
     };
 
     setCallback(GHOSTTY_TERMINAL_OPT_WRITE_PTY, [](GhosttyTerminal, void *data, const uint8_t *bytes, size_t length) {
-        Q_EMIT static_cast<Private *>(data)->q->writeRequested(QByteArray(reinterpret_cast<const char *>(bytes), qsizetype(length)));
+        auto *d = static_cast<Private *>(data);
+        const QByteArray output(reinterpret_cast<const char *>(bytes), qsizetype(length));
+        if (d->capturingPtyOutput) d->capturedPtyOutput.append(output);
+        else Q_EMIT d->q->writeRequested(output);
     });
 
     setCallback(GHOSTTY_TERMINAL_OPT_BELL, [](GhosttyTerminal, void *data) {
@@ -1686,6 +1692,85 @@ void Terminal::setClipboardReadHandler(ClipboardReadHandler handler)
     d->clipboardReadHandler = std::move(handler);
     ghostty_terminal_set(d->terminal, GHOSTTY_TERMINAL_OPT_CLIPBOARD_READ,
                          d->clipboardReadHandler ? reinterpret_cast<const void *>(+Private::clipboardReadCallback) : nullptr);
+}
+
+QByteArray Terminal::encodeClipboardPaste(QClipboard::Mode location)
+{
+    d->assertThread();
+    if (!d->terminal || !d->clipboardReadHandler || !isModeEnabled(Mode::KittyPasteEvents)) return {};
+
+    auto *clipboard = QGuiApplication::clipboard();
+    if (!clipboard || (location == QClipboard::Selection && !clipboard->supportsSelection())) return {};
+    const QMimeData *mimeData = clipboard->mimeData(location);
+    if (!mimeData) return {};
+
+    QStringList formats = mimeData->formats();
+    if (mimeData->hasText()) {
+        formats.removeAll(QStringLiteral("text/plain"));
+        formats.prepend(QStringLiteral("text/plain"));
+    }
+    if (formats.isEmpty() || formats.size() > 128) return {};
+
+    QVector<QByteArray> mimeBytes;
+    QVector<GhosttyString> mimes;
+    mimeBytes.reserve(formats.size());
+    mimes.reserve(formats.size());
+    qsizetype totalMimeBytes{};
+    for (const QString &format : formats) {
+        QByteArray bytes = format.toUtf8();
+        if (bytes.isEmpty() || bytes.size() > 1024 || bytes.size() > 32 * 1024 - totalMimeBytes) return {};
+        totalMimeBytes += bytes.size();
+        mimeBytes.append(std::move(bytes));
+    }
+    for (const QByteArray &bytes : mimeBytes) {
+        mimes.append({reinterpret_cast<const uint8_t *>(bytes.constData()), size_t(bytes.size())});
+    }
+
+    struct ReaderContext {
+        const QMimeData *mimeData;
+    } context{mimeData};
+    const auto readMime = [](void *userdata, GhosttyString mime, GhosttyWriter writer) {
+        const auto *reader = static_cast<const ReaderContext *>(userdata);
+        if (!reader || !reader->mimeData || !writer.write || mime.len > 1024) return false;
+        const QString name = QString::fromUtf8(reinterpret_cast<const char *>(mime.ptr), qsizetype(mime.len));
+        QByteArray bytes;
+        if (name == QLatin1String("text/plain") && !reader->mimeData->hasFormat(name) && reader->mimeData->hasText()) {
+            bytes = reader->mimeData->text().toUtf8();
+        } else if (reader->mimeData->hasFormat(name)) {
+            bytes = reader->mimeData->data(name);
+        } else {
+            return false;
+        }
+        if (bytes.size() > 64 * 1024 * 1024) return false;
+        for (qsizetype offset{}; offset < bytes.size();) {
+            const qsizetype count = std::min<qsizetype>(64 * 1024, bytes.size() - offset);
+            if (!writer.write(writer.userdata, reinterpret_cast<const uint8_t *>(bytes.constData() + offset), size_t(count))) return false;
+            offset += count;
+        }
+        return true;
+    };
+
+    GhosttyPaste paste{GHOSTTY_INIT_SIZED(GhosttyPaste)};
+    paste.location = location == QClipboard::Selection ? GHOSTTY_CLIPBOARD_LOCATION_PRIMARY : GHOSTTY_CLIPBOARD_LOCATION_STANDARD;
+    paste.source = GHOSTTY_PASTE_SOURCE_CLIPBOARD;
+    paste.mimes = mimes.constData();
+    paste.mimes_len = size_t(mimes.size());
+    paste.reader = {readMime, &context};
+    paste.allow_unsafe = false;
+
+    Q_ASSERT(!d->capturingPtyOutput);
+    d->capturedPtyOutput.clear();
+    d->capturingPtyOutput = true;
+    bool pasted{false};
+    const GhosttyResult result = ghostty_terminal_paste(d->terminal, &paste, &pasted);
+    d->capturingPtyOutput = false;
+    if (result != GHOSTTY_SUCCESS || !pasted) {
+        d->capturedPtyOutput.clear();
+        return {};
+    }
+    QByteArray output = std::move(d->capturedPtyOutput);
+    d->capturedPtyOutput.clear();
+    return output;
 }
 
 bool Terminal::isValid() const
@@ -3442,6 +3527,8 @@ bool Terminal::isModeEnabled(Mode mode) const
         return d->mode(GHOSTTY_MODE_MOUSE_ALTERNATE_SCROLL);
     case Mode::SynchronizedOutput:
         return d->mode(GHOSTTY_MODE_SYNCHRONIZED_OUTPUT);
+    case Mode::KittyPasteEvents:
+        return d->mode(GHOSTTY_MODE_KITTY_PASTE_EVENTS);
     case Mode::AlternateScreen: {
         GhosttyTerminalScreen screen{GHOSTTY_TERMINAL_SCREEN_PRIMARY};
         ghostty_terminal_get(d->terminal, GHOSTTY_TERMINAL_DATA_ACTIVE_SCREEN, &screen);

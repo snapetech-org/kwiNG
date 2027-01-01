@@ -41,6 +41,7 @@ enum class Mode {
     AlternateScreen,
     AlternateScroll,
     SynchronizedOutput,
+    KittyPasteEvents,
 };
 
 struct KeyboardLocks {
@@ -227,6 +228,7 @@ public:
     void setClipboardWritesEnabled(bool enabled);
     using ClipboardReadHandler = std::function<ClipboardReadReply(const ClipboardReadRequest &)>;
     void setClipboardReadHandler(ClipboardReadHandler handler);
+    [[nodiscard]] QByteArray encodeClipboardPaste(QClipboard::Mode location);
 
     void scroll(qint64 rows);
     void scrollTo(quint64 offset);

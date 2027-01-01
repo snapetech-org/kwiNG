@@ -656,6 +656,7 @@ private:
     static constexpr qreal MaximumPadding{64};
 
     void changeSession(Session *newSession);
+    void requestClipboardPaste(QClipboard::Mode location);
     bool isQmlInitializationPending() const;
     QPoint wheelSteps(QPoint pixelDelta, QPoint angleDelta, bool mouseReporting);
 
