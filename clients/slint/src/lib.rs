@@ -224,8 +224,16 @@ pub(crate) fn initialize_window(window: &MainWindow) {
         std::rc::Rc::new(slint::VecModel::from(appearance::locale_names())).into(),
     );
     window.set_locale_index(appearance::locale_index() as i32);
+    window.set_locale_is_rtl(appearance::locale_is_right_to_left());
     window.on_load_locale(|| appearance::locale_index() as i32);
-    window.on_save_locale(|index| appearance::save_locale(index.max(0) as usize));
+    let locale_window = window.as_weak();
+    window.on_save_locale(move |index| {
+        let saved = appearance::save_locale(index.max(0) as usize);
+        if let Some(window) = locale_window.upgrade() {
+            window.set_locale_is_rtl(appearance::locale_is_right_to_left());
+        }
+        saved
+    });
     window.on_open_terminal_link(|value| {
         let Some(uri) = terminal_core::TerminalCore::normalize_hyperlink_uri(value.as_str()) else {
             return false;
@@ -391,6 +399,7 @@ pub(crate) fn initialize_window(window: &MainWindow) {
             window.set_settings_profile_ready(false);
             return;
         }
+        window.set_locale_is_rtl(appearance::locale_is_right_to_left());
         window.invoke_apply_imported_settings(
             profile.theme.clone().into(),
             profile.font_size_pt,

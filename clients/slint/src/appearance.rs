@@ -481,6 +481,17 @@ pub fn locale_label(locale: &str) -> String {
         .to_owned()
 }
 
+pub fn locale_is_right_to_left() -> bool {
+    SELECTED_TRANSLATION.with(|selected| selected.get().is_some_and(is_right_to_left_locale))
+}
+
+fn is_right_to_left_locale(locale: &str) -> bool {
+    matches!(
+        locale.split(['-', '_', '@']).next().unwrap_or(locale),
+        "ar" | "fa" | "he" | "ug"
+    )
+}
+
 pub fn translate(message: &str) -> String {
     let arguments: &[String] = &[];
     i_slint_core::translations::translate(message, "", "kwing-slint-client", arguments, 1, "")
@@ -589,8 +600,9 @@ pub fn start_locale_monitor(window: &crate::MainWindow) -> slint::Timer {
         slint::TimerMode::Repeated,
         std::time::Duration::from_secs(1),
         move || {
-            if weak_window.upgrade().is_some() {
+            if let Some(window) = weak_window.upgrade() {
                 refresh_auto_locale();
+                window.set_locale_is_rtl(locale_is_right_to_left());
             }
         },
     );
@@ -750,6 +762,16 @@ mod tests {
             );
         }
         assert_eq!(detected_locale_from(std::iter::empty::<&str>()), "");
+    }
+
+    #[test]
+    fn locale_direction_marks_supported_rtl_languages() {
+        for locale in ["ar", "ar-EG", "fa", "he_IL", "ug", "ug@latin"] {
+            assert!(is_right_to_left_locale(locale), "{locale}");
+        }
+        for locale in ["en", "az", "sr@latin", "zh_CN", "pt_BR", ""] {
+            assert!(!is_right_to_left_locale(locale), "{locale}");
+        }
     }
 
     #[test]
