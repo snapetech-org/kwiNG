@@ -781,7 +781,7 @@ mod tests {
 
         for json in [
             r#"{"version":2,"theme":"Dark","font_size_pt":10.5,"app_shortcuts":false}"#,
-            r#"{"version":3,"theme":"Dark","font_size_pt":10.5,"app_shortcuts":false,"locale":"auto"}"#,
+            r#"{"version":4,"theme":"Dark","font_size_pt":10.5,"app_shortcuts":false,"locale":"auto"}"#,
             r#"{"version":1,"theme":"Blue","font_size_pt":10.5,"app_shortcuts":false}"#,
             r#"{"version":1,"theme":"Dark","font_size_pt":5.9,"app_shortcuts":false}"#,
             r#"{"version":1,"theme":"Dark","font_size_pt":72.1,"app_shortcuts":false}"#,
