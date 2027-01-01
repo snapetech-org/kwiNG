@@ -347,6 +347,7 @@ pub struct NativeTab {
     pub ssh_reconnect: Option<crate::reconnect::ReconnectDetails>,
     remote_preview_line: u32,
     remote_preview_column: u32,
+    remote_preview_identity: String,
 }
 
 impl NativeTab {
@@ -370,6 +371,7 @@ impl NativeTab {
             ssh_reconnect: None,
             remote_preview_line: 0,
             remote_preview_column: 0,
+            remote_preview_identity: String::new(),
         }
     }
 
@@ -435,6 +437,7 @@ impl NativeTab {
         self.ssh_reconnect = None;
         self.remote_preview_line = 0;
         self.remote_preview_column = 0;
+        self.remote_preview_identity.clear();
     }
 
     fn stop_transport_preserving_output(&mut self) {
@@ -1131,6 +1134,13 @@ fn run_with_layout(
         let active = workspace.active_mut();
         active.remote_preview_line = 0;
         active.remote_preview_column = 0;
+        active.remote_preview_identity = active
+            .ssh_reconnect
+            .as_ref()
+            .map(crate::reconnect::ReconnectDetails::remote_preview_identity)
+            .unwrap_or_default();
+        window
+            .set_remote_files_text_preview_identity(active.remote_preview_identity.clone().into());
         let result = active
             .transport
             .as_mut()
@@ -1194,7 +1204,9 @@ fn run_with_layout(
             let active = workspace.active_mut();
             active.remote_preview_line = 0;
             active.remote_preview_column = 0;
+            active.remote_preview_identity.clear();
             window.set_remote_files_text_preview_visible(false);
+            window.set_remote_files_text_preview_identity("".into());
             window.set_remote_files_text_preview_content("".into());
             window.set_remote_files_text_preview_original("".into());
             window.set_remote_files_text_preview_line(0);
@@ -1735,6 +1747,7 @@ fn run_with_layout(
             window.set_remote_files_text_preview_visible(false);
             window.set_remote_files_text_preview_content("".into());
             window.set_remote_files_text_preview_original("".into());
+            window.set_remote_files_text_preview_identity("".into());
             window.set_remote_files_text_discard_review_visible(false);
             window.set_remote_files_rename_review_visible(false);
             window.set_remote_files_delete_review_visible(false);
@@ -3836,11 +3849,19 @@ fn run_with_layout(
         }
         active.remote_preview_line = target.line;
         active.remote_preview_column = target.column;
+        active.remote_preview_identity = active
+            .ssh_reconnect
+            .as_ref()
+            .map(crate::reconnect::ReconnectDetails::remote_preview_identity)
+            .unwrap_or_default();
         match transport.preview_remote_text(path.clone()) {
             Ok(()) => {
                 window.set_remote_files_supported(true);
                 window.set_remote_files_path(crate::remote_files::parent_directory(&path).into());
                 window.set_remote_files_text_preview_path(path.into());
+                window.set_remote_files_text_preview_identity(
+                    active.remote_preview_identity.clone().into(),
+                );
                 window.set_remote_files_text_preview_content("".into());
                 window.set_remote_files_text_preview_original("".into());
                 window.set_remote_files_text_preview_line(target.line as i32);
@@ -6382,6 +6403,7 @@ fn refresh_tabs(window: &MainWindow, workspace: &mut NativeWorkspace) {
         .is_some_and(|transport| transport.supports_remote_files());
     window.set_remote_files_supported(remote_files_supported);
     window.set_remote_file_transfers_supported(remote_files_supported);
+    window.set_remote_files_text_preview_identity(active.remote_preview_identity.clone().into());
     if !remote_files_supported {
         window.set_remote_files_visible(false);
         window.set_remote_files_transfer_queue_visible(false);
@@ -6389,6 +6411,7 @@ fn refresh_tabs(window: &MainWindow, workspace: &mut NativeWorkspace) {
         window.set_remote_files_text_preview_visible(false);
         window.set_remote_files_text_preview_content("".into());
         window.set_remote_files_text_preview_original("".into());
+        window.set_remote_files_text_preview_identity("".into());
         window.set_remote_files_text_discard_review_visible(false);
     }
     refresh_workspace_panes(window, workspace);

@@ -804,6 +804,7 @@ export component MainWindow inherits Window {
     in-out property <int> remote-files-text-preview-line: 0;
     in-out property <int> remote-files-text-preview-column: 0;
     in-out property <int> remote-files-text-preview-byte-offset: -1;
+    in-out property <string> remote-files-text-preview-identity: "";
     in-out property <bool> remote-files-text-discard-review-visible: false;
     in-out property <string> remote-files-path: ".";
     in-out property <string> remote-files-status: "";
@@ -6410,7 +6411,15 @@ export component MainWindow inherits Window {
                         accessible-id: "remote-files-preview-location";
                     }
                     Text {
-                        text: @tr("Read only UTF-8 preview. Files over 1 MiB, binary content, and symbolic links are not opened.");
+                        visible: root.remote-files-text-preview-identity != "";
+                        text: @tr("Verified SSH endpoint and pinned host key: {}", root.remote-files-text-preview-identity);
+                        color: root.secondary-text;
+                        font-size: 11px;
+                        wrap: word-wrap;
+                        accessible-id: "remote-files-preview-identity";
+                    }
+                    Text {
+                        text: @tr("UTF-8 text preview and editor. Saves replace the remote file after validation. Files over 1 MiB, binary content, and symbolic links are not opened.");
                         color: root.secondary-text;
                         font-size: 11px;
                         wrap: word-wrap;

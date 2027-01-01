@@ -169,6 +169,7 @@ struct BrowserTab {
     remote_text_preview_original: String,
     remote_text_preview_line: u32,
     remote_text_preview_column: u32,
+    remote_text_preview_identity: String,
     remote_text_preview_visible: bool,
     remote_files_pending_id: Option<u64>,
     remote_files_next_id: u64,
@@ -234,6 +235,7 @@ impl BrowserTab {
             remote_text_preview_original: String::new(),
             remote_text_preview_line: 0,
             remote_text_preview_column: 0,
+            remote_text_preview_identity: String::new(),
             remote_text_preview_visible: false,
             remote_files_pending_id: None,
             remote_files_next_id: 1,
@@ -292,6 +294,7 @@ impl BrowserTab {
         self.remote_text_preview_original.clear();
         self.remote_text_preview_line = 0;
         self.remote_text_preview_column = 0;
+        self.remote_text_preview_identity.clear();
     }
 
     fn apply_queued_output(&mut self) {
@@ -745,6 +748,7 @@ fn show_active_tab(window: &MainWindow, tab: &mut BrowserTab) {
     tab.remote_text_preview_original.clear();
     tab.remote_text_preview_line = 0;
     tab.remote_text_preview_column = 0;
+    tab.remote_text_preview_identity.clear();
     window.set_session_title(tab.title.clone().into());
     crate::set_active_session_privacy(window, tab.private_session);
     sync_browser_transfer_queue(window, tab);
@@ -792,6 +796,7 @@ fn show_active_tab(window: &MainWindow, tab: &mut BrowserTab) {
     window.set_remote_files_text_preview_original(tab.remote_text_preview_original.clone().into());
     window.set_remote_files_text_preview_line(tab.remote_text_preview_line as i32);
     window.set_remote_files_text_preview_column(tab.remote_text_preview_column as i32);
+    window.set_remote_files_text_preview_identity(tab.remote_text_preview_identity.clone().into());
     window.set_remote_files_text_preview_byte_offset(
         crate::remote_files::text_preview_byte_offset(
             &tab.remote_text_preview_content,
@@ -2003,6 +2008,11 @@ fn request_browser_remote_text_preview(
     tab.remote_text_preview_original.clear();
     tab.remote_text_preview_line = line;
     tab.remote_text_preview_column = column;
+    tab.remote_text_preview_identity = tab
+        .reconnect_details
+        .as_ref()
+        .map(crate::reconnect::ReconnectDetails::remote_preview_identity)
+        .unwrap_or_default();
     tab.remote_text_preview_visible = false;
     tab.remote_files_status = "Loading remote text preview…".to_owned();
     Ok(())
@@ -2426,6 +2436,7 @@ pub fn run(window: &MainWindow) -> slint::Timer {
         tab.remote_text_preview_original.clear();
         tab.remote_text_preview_line = 0;
         tab.remote_text_preview_column = 0;
+        tab.remote_text_preview_identity.clear();
         window.set_remote_files_text_discard_review_visible(false);
         sync_remote_file_panel(&window, &tab);
     });
@@ -3004,10 +3015,12 @@ pub fn run(window: &MainWindow) -> slint::Timer {
             tab.remote_text_preview_original.clear();
             tab.remote_text_preview_line = 0;
             tab.remote_text_preview_column = 0;
+            tab.remote_text_preview_identity.clear();
             window.set_remote_files_visible(false);
             window.set_remote_files_text_preview_visible(false);
             window.set_remote_files_text_preview_content("".into());
             window.set_remote_files_text_preview_original("".into());
+            window.set_remote_files_text_preview_identity("".into());
             window.set_remote_files_text_preview_line(0);
             window.set_remote_files_text_preview_column(0);
             window.set_remote_files_text_preview_byte_offset(-1);
