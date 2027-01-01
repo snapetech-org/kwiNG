@@ -148,7 +148,8 @@ def qualify(name):
                 os.write(fd, b"Import-Module PSReadLine\r")
                 read_prompt(b"> ")
             elif name == "tcsh":
-                read_prompt(b"> ")
+                # tcsh uses a different default prompt for root and regular users.
+                read_prompt(re.compile(rb"(?:# |> )"))
             elif name == "xonsh":
                 read_prompt(b"KWI_FIXTURE_READY> ")
             elif name == "nushell":
