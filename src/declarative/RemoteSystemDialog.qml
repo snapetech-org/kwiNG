@@ -21,7 +21,7 @@ Controls.Dialog {
         if (probe.busy) return;
         const route = selectedConnection ?? {};
         probe.query(destination.text.trim(), processes.checked, route.connectionUser ?? "",
-            route.connectionPort ?? 0, route.connectionJumpHost ?? "");
+            route.connectionPort ?? 0, route.connectionJumpHost ?? "", route.connectionEnvironment ?? []);
     }
     function routeDescription(): string {
         if (!selectedConnection) return "";
@@ -29,6 +29,7 @@ Controls.Dialog {
         if (selectedConnection.connectionUser) parts.push(KI18n.i18nc("@info", "user %1 from %2", selectedConnection.connectionUser, selectedConnection.connectionUserSource));
         if ((selectedConnection.connectionPort ?? 0) > 0) parts.push(KI18n.i18nc("@info", "SSH port %1 from %2", selectedConnection.connectionPort, selectedConnection.connectionPortSource));
         if (selectedConnection.connectionJumpHost) parts.push(KI18n.i18nc("@info", "jump chain %1 from %2", selectedConnection.connectionJumpHost, selectedConnection.connectionJumpHostSource));
+        (selectedConnection.connectionEnvironment ?? []).forEach(assignment => parts.push(KI18n.i18nc("@info", "environment %1", assignment)));
         return parts.join(" · ");
     }
 
@@ -66,7 +67,7 @@ Controls.Dialog {
     contentItem: ColumnLayout {
         Controls.Label {
             Layout.fillWidth: true
-            text: KI18n.i18nc("@info", "Request a fixed read-only Linux snapshot through OpenSSH. A trusted host key and noninteractive authentication are required. No command arguments, environments, passwords or process-killing actions are collected or executed.")
+            text: KI18n.i18nc("@info", "Request a fixed read-only Linux snapshot through OpenSSH. A trusted host key and noninteractive authentication are required. The selected saved environment profile is sent through SetEnv; arbitrary command input, passwords and process-killing actions are not collected or executed.")
             wrapMode: Text.WordWrap
         }
         GridLayout {

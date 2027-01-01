@@ -26,7 +26,7 @@ Controls.Dialog {
     readonly property var resolvedSettings: {
         dialog.settingsRevision;
         return sessionModel.resolveSshSettings(groupPathField.text.trim(), hostUserOverride.text.trim(),
-            hostPortOverride.value, hostJumpOverride.text.trim(), destination.text.trim());
+            hostPortOverride.value, hostJumpOverride.text.trim(), destination.text.trim(), hostEnvironmentOverride.text);
     }
 
     objectName: "sshConnections"
@@ -46,6 +46,7 @@ Controls.Dialog {
         groupUser.clear();
         groupPort.value = 0;
         groupJumpHost.clear();
+        groupEnvironmentRules.clear();
         savedBox.currentIndex = -1;
         aliasesBox.model = sessionModel.sshAliases();
         aliasesBox.currentIndex = -1;
@@ -60,6 +61,7 @@ Controls.Dialog {
         groupUser.text = settings.user ?? "";
         groupPort.value = settings.port ?? 0;
         groupJumpHost.text = settings.jumpHost ?? "";
+        groupEnvironmentRules.text = settings.environmentRules ?? "";
     }
 
     function chooseGroup(path: string): void {
@@ -68,6 +70,7 @@ Controls.Dialog {
         hostUserOverride.clear();
         hostPortOverride.value = 0;
         hostJumpOverride.clear();
+        hostEnvironmentOverride.clear();
         applyGroupSettings(path);
     }
 
@@ -76,6 +79,14 @@ Controls.Dialog {
         if (resolvedSettings.user) parts.push(KI18n.i18nc("@info", "user %1 from %2", resolvedSettings.user, resolvedSettings.userSource));
         if (resolvedSettings.port > 0) parts.push(KI18n.i18nc("@info", "port %1 from %2", resolvedSettings.port, resolvedSettings.portSource));
         if (resolvedSettings.jumpHost) parts.push(KI18n.i18nc("@info", "jump chain %1 from %2", resolvedSettings.jumpHost, resolvedSettings.jumpHostSource));
+        (resolvedSettings.environment ?? []).forEach(assignment => {
+            const equals = assignment.indexOf("=");
+            if (equals > 0) {
+                const name = assignment.slice(0, equals);
+                parts.push(KI18n.i18nc("@info", "environment %1=%2 from %3", name, assignment.slice(equals + 1),
+                    resolvedSettings.environmentSources?.[name] ?? KI18n.i18nc("@info", "group profile")));
+            }
+        });
         return parts.length > 0
             ? KI18n.i18nc("@info", "Saved connection overrides: %1. Other SSH options and host-key checks use OpenSSH.", parts.join("; "))
             : KI18n.i18nc("@info", "No saved connection overrides. SSH options and host-key checks use OpenSSH.");
@@ -91,6 +102,7 @@ Controls.Dialog {
         hostUserOverride.clear();
         hostPortOverride.value = 0;
         hostJumpOverride.clear();
+        hostEnvironmentOverride.clear();
         message = "";
         deleting = false;
         modeBox.currentIndex = 0;
@@ -109,6 +121,7 @@ Controls.Dialog {
         hostUserOverride.clear();
         hostPortOverride.value = 0;
         hostJumpOverride.clear();
+        hostEnvironmentOverride.clear();
         records = [];
         aliasesBox.model = [];
         deleting = false;
@@ -123,7 +136,7 @@ Controls.Dialog {
 
         Controls.Label {
             Layout.fillWidth: true
-            text: KI18n.i18nc("@info", "Open a new tab with the system's SSH client. Optional group and host profiles can set a login user, port and jump-host chain; OpenSSH handles the remaining options, authentication and host-key checks. No password or key material is stored here.")
+            text: KI18n.i18nc("@info", "Open a new tab with the system's SSH client. Group and host profiles can set a login user, port, jump-host chain and remote environment variables. Environment values are portable, non-secret host metadata; the server must allow each variable through AcceptEnv. No password or key material is stored here.")
             wrapMode: Text.WordWrap
         }
 
@@ -153,6 +166,12 @@ Controls.Dialog {
                     : dialog.mode === "mosh"
                         ? KI18n.i18nc("@info", "Mosh must also be available on the remote host and permitted by its network.")
                         : KI18n.i18nc("@info", "Use the interactive SFTP console to list, upload or download files.")
+        }
+        Kirigami.InlineMessage {
+            Layout.fillWidth: true
+            visible: dialog.tunnel && (dialog.resolvedSettings.environment?.length ?? 0) > 0
+            type: Kirigami.MessageType.Information
+            text: KI18n.i18nc("@info", "SSH forwarding opens no remote session, so the saved environment profile is not sent by this tunnel.")
         }
 
         RowLayout {
@@ -192,6 +211,7 @@ Controls.Dialog {
                     hostUserOverride.text = record.userOverride ?? "";
                     hostPortOverride.value = record.portOverride ?? 0;
                     hostJumpOverride.text = record.jumpHostOverride ?? "";
+                    hostEnvironmentOverride.text = record.environmentOverride ?? "";
                     const groupIndex = groupFilter.model.findIndex(option => option.value === (record.groupPath ?? ""));
                     if (groupIndex >= 0) {
                         dialog.selectedGroupPath = record.groupPath ?? "";
@@ -234,7 +254,7 @@ Controls.Dialog {
                 Controls.Label {
                     Layout.fillWidth: true
                     wrapMode: Text.WordWrap
-                    text: KI18n.i18nc("@info", "Child groups inherit parent values. Blank user or jump-chain fields and port 0 leave that value inherited. Enter comma-separated hops in route order.")
+                    text: KI18n.i18nc("@info", "Child groups inherit parent values. Blank user or jump-chain fields and port 0 leave that value inherited. Enter comma-separated hops in route order. Environment rules use NAME=value; -NAME removes a parent value.")
                 }
                 RowLayout {
                     Layout.fillWidth: true
@@ -261,16 +281,31 @@ Controls.Dialog {
                         Accessible.name: KI18n.i18nc("@info:accessibility", "Group default SSH jump-host chain")
                     }
                 }
+                Controls.TextArea {
+                    id: groupEnvironmentRules
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: Kirigami.Units.gridUnit * 3
+                    placeholderText: KI18n.i18nc("@info:placeholder", "Environment rules, one per line (for example LANG=en_US.UTF-8)")
+                    wrapMode: TextEdit.Wrap
+                    Accessible.name: KI18n.i18nc("@info:accessibility", "SSH group environment rules; NAME=value sets a value and -NAME removes a parent value")
+                }
+                Controls.Label {
+                    Layout.fillWidth: true
+                    visible: !dialog.sessionModel.validSshEnvironmentRules(groupEnvironmentRules.text)
+                    color: Kirigami.Theme.negativeTextColor
+                    wrapMode: Text.WordWrap
+                    text: KI18n.i18nc("@info", "Use up to 16 unique NAME=value or -NAME rules. Values are limited to 1024 UTF-8 bytes and cannot contain control characters.")
+                }
                 Controls.Button {
                     Layout.alignment: Qt.AlignRight
                     text: KI18n.i18nc("@action:button", "Save Group Defaults")
                     enabled: dialog.selectedGroupPath.length > 0
                     onClicked: {
                         const ok = dialog.sessionModel.saveSshGroupSettings(dialog.selectedGroupPath,
-                            groupUser.text.trim(), groupPort.value, groupJumpHost.text.trim());
+                            groupUser.text.trim(), groupPort.value, groupJumpHost.text.trim(), groupEnvironmentRules.text);
                         dialog.settingsRevision++;
                         dialog.message = ok ? KI18n.i18nc("@info", "Group defaults saved for %1.", dialog.selectedGroupPath)
-                            : KI18n.i18nc("@info", "Could not save. Check the SSH user, port and jump-host chain.");
+                            : KI18n.i18nc("@info", "Could not save. Check the SSH user, port, jump-host chain and environment rules.");
                     }
                 }
             }
@@ -355,7 +390,7 @@ Controls.Dialog {
                 Controls.Label {
                     Layout.fillWidth: true
                     wrapMode: Text.WordWrap
-                    text: KI18n.i18nc("@info", "Host overrides take precedence over group defaults. A user written in user@destination takes precedence over the saved user fields.")
+                    text: KI18n.i18nc("@info", "Host overrides take precedence over group defaults. A user written in user@destination takes precedence over the saved user fields. Environment rules use NAME=value; -NAME removes an inherited value.")
                 }
                 RowLayout {
                     Layout.fillWidth: true
@@ -381,6 +416,21 @@ Controls.Dialog {
                     placeholderText: KI18n.i18nc("@info:placeholder", "Jump-host chain override")
                     Accessible.name: KI18n.i18nc("@info:accessibility", "Host-specific SSH jump-host chain override")
                 }
+                }
+                Controls.TextArea {
+                    id: hostEnvironmentOverride
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: Kirigami.Units.gridUnit * 3
+                    placeholderText: KI18n.i18nc("@info:placeholder", "Host environment overrides, one per line")
+                    wrapMode: TextEdit.Wrap
+                    Accessible.name: KI18n.i18nc("@info:accessibility", "Host-specific SSH environment overrides")
+                }
+                Controls.Label {
+                    Layout.fillWidth: true
+                    visible: !dialog.sessionModel.validSshEnvironmentRules(hostEnvironmentOverride.text)
+                    color: Kirigami.Theme.negativeTextColor
+                    wrapMode: Text.WordWrap
+                    text: KI18n.i18nc("@info", "Use up to 16 unique NAME=value or -NAME rules. Values are limited to 1024 UTF-8 bytes and cannot contain control characters.")
                 }
             }
         }
@@ -411,7 +461,7 @@ Controls.Dialog {
                 onClicked: {
                     const tags = tagField.text.split(",").map(tag => tag.trim()).filter(tag => tag.length > 0);
                     const ok = dialog.sessionModel.saveSshHost(nameField.text.trim(), destination.text.trim(), groupPathField.text.trim(), tags,
-                        hostUserOverride.text.trim(), hostPortOverride.value, hostJumpOverride.text.trim());
+                        hostUserOverride.text.trim(), hostPortOverride.value, hostJumpOverride.text.trim(), hostEnvironmentOverride.text);
                     dialog.message = ok ? KI18n.i18nc("@info", "Connection saved.") : KI18n.i18nc("@info", "Could not save. Check the destination, nested group path, tags and connection overrides.");
                     if (ok)
                         dialog.refresh();
@@ -466,12 +516,15 @@ Controls.Dialog {
             text: KI18n.i18nc("@action:button", "Connect in New Tab")
             Controls.DialogButtonBox.buttonRole: Controls.DialogButtonBox.ActionRole
             enabled: dialog.providerAvailable && destination.text.trim().length > 0
+                && dialog.sessionModel.validSshEnvironmentRules(hostEnvironmentOverride.text)
             onClicked: {
                 const settings = dialog.resolvedSettings;
                 const started = dialog.mode === "ssh" && reconnectShell.checked
-                    ? dialog.sessionModel.connectSshWithReconnectProfile(destination.text.trim(), settings.user ?? "", settings.port ?? 0, settings.jumpHost ?? "")
+                    ? dialog.sessionModel.connectSshWithReconnectProfile(destination.text.trim(), settings.user ?? "", settings.port ?? 0,
+                        settings.jumpHost ?? "", settings.environment ?? [])
                     : dialog.sessionModel.connectRemoteWithSshProfile(dialog.mode, destination.text.trim(), localPort.value,
-                        targetHost.text.trim(), targetPort.value, settings.user ?? "", settings.port ?? 0, settings.jumpHost ?? "");
+                        targetHost.text.trim(), targetPort.value, settings.user ?? "", settings.port ?? 0, settings.jumpHost ?? "",
+                        settings.environment ?? []);
                 if (started) {
                     dialog.close();
                 } else {

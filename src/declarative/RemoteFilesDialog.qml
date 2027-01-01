@@ -499,6 +499,12 @@ Controls.Dialog {
             type: Kirigami.MessageType.Warning
             text: KI18n.i18nc("@info", "This saved host has jump chain %1. The KDE SFTP browser uses libssh and cannot apply this per-host chain; configure a supported route in OpenSSH or use the interactive SFTP console.", dialog.selectedConnection?.connectionJumpHost ?? "")
         }
+        Kirigami.InlineMessage {
+            Layout.fillWidth: true
+            visible: !dialog.connected && (dialog.selectedConnection?.connectionEnvironment?.length ?? 0) > 0
+            type: Kirigami.MessageType.Warning
+            text: KI18n.i18nc("@info", "This saved host sends SSH environment variables through OpenSSH. The KDE SFTP browser uses libssh and cannot apply these SetEnv values; use the interactive SFTP console to send them.")
+        }
         RowLayout {
             Layout.fillWidth: true
             Controls.Label {

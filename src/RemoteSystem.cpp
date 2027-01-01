@@ -103,11 +103,13 @@ RemoteSystem::~RemoteSystem()
     if (busy()) { m_process.kill(); m_process.waitForFinished(500); }
 }
 bool RemoteSystem::available() const { return !QStandardPaths::findExecutable(QStringLiteral("ssh")).isEmpty(); }
-bool RemoteSystem::query(const QString &destination, bool includeProcesses, const QString &user, int port, const QString &jumpHost)
+bool RemoteSystem::query(const QString &destination, bool includeProcesses, const QString &user, int port,
+                         const QString &jumpHost, const QStringList &environment)
 {
     if (busy()) return false;
     const auto binary = QStandardPaths::findExecutable(QStringLiteral("ssh"));
-    if (binary.isEmpty() || !WorkflowStore::validSshProfile(destination, user, port, jumpHost)) {
+    if (binary.isEmpty() || !WorkflowStore::validSshProfile(destination, user, port, jumpHost)
+        || !WorkflowStore::validSshEnvironment(environment)) {
         m_message = i18n("Install OpenSSH and enter a valid SSH destination.");
         Q_EMIT changed();
         return false;
@@ -126,7 +128,7 @@ bool RemoteSystem::query(const QString &destination, bool includeProcesses, cons
         QStringLiteral("-o"), QStringLiteral("ForwardX11=no"), QStringLiteral("-o"), QStringLiteral("Tunnel=no"),
         QStringLiteral("-o"), QStringLiteral("RemoteCommand=none"), QStringLiteral("-o"), QStringLiteral("PermitLocalCommand=no"),
         QStringLiteral("-o"), QStringLiteral("ConnectTimeout=10")};
-    arguments.append(WorkflowStore::sshProfileArguments(destination, user, port, jumpHost));
+    arguments.append(WorkflowStore::sshProfileArguments(destination, user, port, jumpHost, environment));
     arguments.append({destination, script(includeProcesses)});
     m_process.start(binary, arguments, QIODevice::ReadOnly);
     m_timeout.start();

@@ -142,6 +142,12 @@ Controls.Dialog {
                 text: KI18n.i18nc("@info", "Saved route: %1", dialog.routeDescription())
                 Accessible.name: text
             }
+            Kirigami.InlineMessage {
+                Layout.fillWidth: true
+                visible: (dialog.selectedConnection?.connectionEnvironment?.length ?? 0) > 0
+                type: Kirigami.MessageType.Information
+                text: KI18n.i18nc("@info", "The saved environment profile is not sent by managed forwarding because SSH opens no remote session for a tunnel.")
+            }
             Controls.Label {
                 Layout.fillWidth: true
                 textFormat: Text.PlainText

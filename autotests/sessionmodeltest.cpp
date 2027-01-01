@@ -703,10 +703,12 @@ void TabModelTest::workflowImportReview()
     QVERIFY(!saveSshHost(hostName, QStringLiteral("ops@db.example"), rootGroup + QStringLiteral("//Database"), {}));
     QVERIFY(!saveSshHost(hostName, QStringLiteral("ops@db.example"), childGroup,
         {QStringLiteral("critical"), QStringLiteral("CRITICAL")}));
-    QVERIFY(saveSshGroupSettings(rootGroup, QStringLiteral("teamuser"), 2222, QStringLiteral("bastion.example")));
-    QVERIFY(saveSshGroupSettings(childGroup, {}, 2200, {}));
+    QVERIFY(saveSshGroupSettings(rootGroup, QStringLiteral("teamuser"), 2222, QStringLiteral("bastion.example"),
+        QStringLiteral("LANG=en_US.UTF-8\nAPP_ENV=production\nREMOVE_ME=parent")));
+    QVERIFY(saveSshGroupSettings(childGroup, {}, 2200, {}, QStringLiteral("APP_ENV=staging\n-REMOVE_ME")));
     QVERIFY(saveSshHost(hostName, QStringLiteral("ops@db.example"), childGroup,
-        {QStringLiteral("critical"), QStringLiteral("on-call")}, QStringLiteral("dbadmin"), 2201, {}));
+        {QStringLiteral("critical"), QStringLiteral("on-call")}, QStringLiteral("dbadmin"), 2201, {},
+        QStringLiteral("APP_ENV=host\nDB_ROLE=primary")));
     const auto hostEntry = [&hostName] {
         for (const auto &candidate : entries(Kind::Hosts)) {
             const auto value = candidate.toMap();
@@ -724,17 +726,28 @@ void TabModelTest::workflowImportReview()
     QCOMPARE(host.value(QStringLiteral("connectionPortSource")).toString(), QStringLiteral("host override"));
     QCOMPARE(host.value(QStringLiteral("connectionJumpHost")).toString(), QStringLiteral("bastion.example"));
     QCOMPARE(host.value(QStringLiteral("connectionJumpHostSource")).toString(), rootGroup);
+    QCOMPARE(host.value(QStringLiteral("connectionEnvironment")).toStringList(),
+        QStringList({QStringLiteral("APP_ENV=host"), QStringLiteral("DB_ROLE=primary"), QStringLiteral("LANG=en_US.UTF-8")}));
+    const auto hostEnvironmentSources = host.value(QStringLiteral("connectionEnvironmentSources")).toMap();
+    QCOMPARE(hostEnvironmentSources.value(QStringLiteral("APP_ENV")).toString(), QStringLiteral("host override"));
+    QCOMPARE(hostEnvironmentSources.value(QStringLiteral("LANG")).toString(), rootGroup);
+    QVERIFY(!host.value(QStringLiteral("connectionEnvironment")).toStringList().contains(QStringLiteral("REMOVE_ME=parent")));
     const auto inherited = resolveSshSettings(childGroup, {}, 0, {}, QStringLiteral("db.example"));
     QCOMPARE(inherited.value(QStringLiteral("user")).toString(), QStringLiteral("teamuser"));
     QCOMPARE(inherited.value(QStringLiteral("userSource")).toString(), rootGroup);
     QCOMPARE(inherited.value(QStringLiteral("port")).toInt(), 2200);
     QCOMPARE(inherited.value(QStringLiteral("portSource")).toString(), childGroup);
     QCOMPARE(inherited.value(QStringLiteral("jumpHost")).toString(), QStringLiteral("bastion.example"));
+    QCOMPARE(inherited.value(QStringLiteral("environment")).toStringList(),
+        QStringList({QStringLiteral("APP_ENV=staging"), QStringLiteral("LANG=en_US.UTF-8")}));
+    QCOMPARE(inherited.value(QStringLiteral("environmentSources")).toMap().value(QStringLiteral("APP_ENV")).toString(), childGroup);
     const auto explicitDestinationUser = resolveSshSettings(childGroup, QStringLiteral("hostuser"), 0, {}, QStringLiteral("ops@db.example"));
     QCOMPARE(explicitDestinationUser.value(QStringLiteral("user")).toString(), QStringLiteral("ops"));
     QCOMPARE(explicitDestinationUser.value(QStringLiteral("userSource")).toString(), QStringLiteral("destination"));
     QVERIFY(sshGroupPaths().contains(rootGroup));
     QVERIFY(sshGroupPaths().contains(childGroup));
+    QVERIFY(!saveSshGroupSettings(rootGroup, {}, 0, {}, QStringLiteral("BAD KEY=value")));
+    QVERIFY(!saveSshHost(hostName, QStringLiteral("db.example"), childGroup, {}, {}, 0, {}, QStringLiteral("BAD KEY=x")));
     const auto groupedHosts = filterSshHosts(rootGroup, QStringLiteral("CRIT on"));
     QVERIFY(std::ranges::any_of(groupedHosts, [&hostName](const QVariant &candidate) {
         return candidate.toMap().value(QStringLiteral("name")).toString() == hostName;
@@ -744,7 +757,8 @@ void TabModelTest::workflowImportReview()
         return candidate.toMap().value(QStringLiteral("name")).toString() == hostName;
     }));
     QVERIFY(exportFile(Kind::Hosts, hostUrl));
-    QVERIFY(saveSshGroupSettings(rootGroup, QStringLiteral("stageuser"), 2223, QStringLiteral("staging-bastion.example")));
+    QVERIFY(saveSshGroupSettings(rootGroup, QStringLiteral("stageuser"), 2223, QStringLiteral("staging-bastion.example"),
+        QStringLiteral("LANG=staging.UTF-8")));
     QVERIFY(saveSshGroupSettings(childGroup, {}, 0, {}));
     QVERIFY(saveSshHost(hostName, QStringLiteral("ops@db.example"), QStringLiteral("Staging/Database"), {QStringLiteral("staging")}));
     auto hostReview = reviewImport(Kind::Hosts, hostUrl);
@@ -761,6 +775,8 @@ void TabModelTest::workflowImportReview()
     QCOMPARE(incomingSettings.value(QStringLiteral("user")).toString(), QStringLiteral("ops"));
     QCOMPARE(incomingSettings.value(QStringLiteral("port")).toInt(), 2201);
     QCOMPARE(incomingSettings.value(QStringLiteral("jumpHost")).toString(), QStringLiteral("bastion.example"));
+    QCOMPARE(incomingSettings.value(QStringLiteral("environment")).toStringList(),
+        QStringList({QStringLiteral("APP_ENV=host"), QStringLiteral("DB_ROLE=primary"), QStringLiteral("LANG=en_US.UTF-8")}));
     QVERIFY(!importFile(Kind::Hosts, hostUrl, hostReview.value(QStringLiteral("revision")).toString(), {hostName}, false));
     QVERIFY(importFile(Kind::Hosts, hostUrl, hostReview.value(QStringLiteral("revision")).toString(), {hostName}, true));
     host = hostEntry();
@@ -6118,6 +6134,29 @@ void TabModelTest::workflowStoreAndDraftPolicy()
         2222, QStringLiteral("bastion.example"));
     QVERIFY(reconnectProfile.contains(QStringLiteral("-l")));
     QVERIFY(reconnectProfile.contains(QStringLiteral("-J")));
+    const QStringList sshEnvironment{QStringLiteral("APP_ENV=staging"), QStringLiteral("LABEL=green blue")};
+    QVERIFY(WorkflowStore::validSshEnvironmentRules(QStringLiteral("APP_ENV=staging\n-LANG")));
+    QVERIFY(!WorkflowStore::validSshEnvironmentRules(QStringLiteral("APP ENV=staging")));
+    QVERIFY(!WorkflowStore::validSshEnvironmentRules(QStringLiteral("APP_ENV=staging\nAPP_ENV=duplicate")));
+    QVERIFY(WorkflowStore::validSshEnvironmentRules(QStringLiteral("TERM=x")));
+    const auto sshEnvironmentArgs = WorkflowStore::sshProfileArguments(QStringLiteral("db.example"), {}, 0, {}, sshEnvironment);
+    QCOMPARE(sshEnvironmentArgs, (QStringList{QStringLiteral("-o"), QStringLiteral("SetEnv=APP_ENV=\"staging\" LABEL=\"green blue\"")}));
+    const auto sshEnvironmentCommand = WorkflowStore::remoteCommand(QStringLiteral("ssh"), QStringLiteral("db.example"),
+        0, {}, 0, {}, 0, {}, sshEnvironment);
+    QCOMPARE(sshEnvironmentCommand.count(QStringLiteral("SetEnv=APP_ENV=\"staging\" LABEL=\"green blue\"")), 1);
+    const auto sftpEnvironmentCommand = WorkflowStore::remoteCommand(QStringLiteral("sftp"), QStringLiteral("db.example"),
+        0, {}, 0, {}, 0, {}, sshEnvironment);
+    QCOMPARE(sftpEnvironmentCommand.count(QStringLiteral("SetEnv=APP_ENV=\"staging\" LABEL=\"green blue\"")), 1);
+    const auto forwardingEnvironmentCommand = WorkflowStore::remoteCommand(QStringLiteral("forward"), QStringLiteral("db.example"),
+        8080, QStringLiteral("localhost"), 80, {}, 0, {}, sshEnvironment);
+    QVERIFY(!forwardingEnvironmentCommand.contains(QStringLiteral("SetEnv=APP_ENV=\"staging\" LABEL=\"green blue\"")));
+    const auto moshEnvironmentCommand = WorkflowStore::remoteCommand(QStringLiteral("mosh"), QStringLiteral("db.example"),
+        0, {}, 0, {}, 0, {}, sshEnvironment);
+    QCOMPARE(moshEnvironmentCommand.at(1), QStringLiteral("--ssh='ssh' '-o' 'SetEnv=APP_ENV=\"staging\" LABEL=\"green blue\"'"));
+    const auto reconnectEnvironmentCommand = WorkflowStore::reconnectingSshCommand(QStringLiteral("db.example"), {}, 0, {}, sshEnvironment);
+    QVERIFY(reconnectEnvironmentCommand.contains(QStringLiteral("SetEnv=APP_ENV=\"staging\" LABEL=\"green blue\"")));
+    QVERIFY(WorkflowStore::remoteCommand(QStringLiteral("ssh"), QStringLiteral("db.example"), 0, {}, 0,
+        {}, 0, {}, {QStringLiteral("BAD KEY=value")}).isEmpty());
     QVERIFY(WorkflowStore::remoteCommand(QStringLiteral("ssh"), QStringLiteral("db.example"), 0, {}, 0,
         QStringLiteral("team user"), 2222, {}).isEmpty());
     QVERIFY(WorkflowStore::remoteCommand(QStringLiteral("ssh"), QStringLiteral("db.example"), 0, {}, 0,

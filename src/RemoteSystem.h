@@ -3,6 +3,7 @@
 #pragma once
 #include <QObject>
 #include <QProcess>
+#include <QStringList>
 #include <QTimer>
 #include <QVariantMap>
 #include <QtQmlIntegration/qqmlintegration.h>
@@ -26,7 +27,7 @@ public:
     [[nodiscard]] QString message() const { return m_message; }
     [[nodiscard]] static QVariantMap parse(const QByteArray &bytes, bool includeProcesses);
     Q_INVOKABLE bool query(const QString &destination, bool includeProcesses, const QString &user = {}, int port = 0,
-                           const QString &jumpHost = {});
+                           const QString &jumpHost = {}, const QStringList &environment = {});
     Q_INVOKABLE void cancel();
     Q_INVOKABLE void clear();
 Q_SIGNALS:

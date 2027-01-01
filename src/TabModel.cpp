@@ -1985,9 +1985,16 @@ QVariantMap TabModel::sshGroupSettings(const QString &groupPath) const
 }
 
 QVariantMap TabModel::resolveSshSettings(const QString &groupPath, const QString &userOverride, int portOverride,
-                                         const QString &jumpHostOverride, const QString &destination) const
+                                         const QString &jumpHostOverride, const QString &destination,
+                                         const QString &environmentRules) const
 {
-    return WorkflowStore::resolveSshSettings(groupPath, userOverride, portOverride, jumpHostOverride, destination);
+    return WorkflowStore::resolveSshSettings(groupPath, userOverride, portOverride, jumpHostOverride, destination,
+        environmentRules);
+}
+
+bool TabModel::validSshEnvironmentRules(const QString &rules) const
+{
+    return WorkflowStore::validSshEnvironmentRules(rules);
 }
 
 QStringList TabModel::sshAliases() const
@@ -1996,14 +2003,17 @@ QStringList TabModel::sshAliases() const
 }
 
 bool TabModel::saveSshHost(const QString &name, const QString &destination, const QString &groupPath, const QStringList &tags,
-                           const QString &userOverride, int portOverride, const QString &jumpHostOverride)
+                           const QString &userOverride, int portOverride, const QString &jumpHostOverride,
+                           const QString &environmentRules)
 {
-    return WorkflowStore::saveSshHost(name, destination, groupPath, tags, userOverride, portOverride, jumpHostOverride);
+    return WorkflowStore::saveSshHost(name, destination, groupPath, tags, userOverride, portOverride, jumpHostOverride,
+        environmentRules);
 }
 
-bool TabModel::saveSshGroupSettings(const QString &groupPath, const QString &user, int port, const QString &jumpHost)
+bool TabModel::saveSshGroupSettings(const QString &groupPath, const QString &user, int port, const QString &jumpHost,
+                                    const QString &environmentRules)
 {
-    return WorkflowStore::saveSshGroupSettings(groupPath, user, port, jumpHost);
+    return WorkflowStore::saveSshGroupSettings(groupPath, user, port, jumpHost, environmentRules);
 }
 
 bool TabModel::removeSshHost(const QString &name)
@@ -2088,9 +2098,10 @@ bool TabModel::connectSshWithReconnect(const QString &destination)
     return launchTab({.command=args,.directory=QDir::homePath(),.container=QString{}},
         TerminalPresets::builtinPresetName(),true,i18nc("@title","SSH: %1",destination),true);
 }
-bool TabModel::connectSshWithReconnectProfile(const QString &destination, const QString &user, int port, const QString &jumpHost)
+bool TabModel::connectSshWithReconnectProfile(const QString &destination, const QString &user, int port,
+                                              const QString &jumpHost, const QStringList &environment)
 {
-    auto args = WorkflowStore::reconnectingSshCommand(destination, user, port, jumpHost);
+    auto args = WorkflowStore::reconnectingSshCommand(destination, user, port, jumpHost, environment);
     if (args.isEmpty()) return false;
     const auto executable = QStandardPaths::findExecutable(args.first());
     if (executable.isEmpty()) return false;
@@ -2113,10 +2124,10 @@ bool TabModel::connectRemote(const QString &mode, const QString &destination, in
 
 bool TabModel::connectRemoteWithSshProfile(const QString &mode, const QString &destination, int localPort,
                                            const QString &targetHost, int targetPort, const QString &user,
-                                           int sshPort, const QString &jumpHost)
+                                           int sshPort, const QString &jumpHost, const QStringList &environment)
 {
     return launchProvider(WorkflowStore::remoteCommand(mode, destination, localPort, targetHost, targetPort,
-        user, sshPort, jumpHost), mode == QLatin1String("forward") ? i18nc("@title", "SSH local tunnel")
+        user, sshPort, jumpHost, environment), mode == QLatin1String("forward") ? i18nc("@title", "SSH local tunnel")
         : mode == QLatin1String("socks") ? i18nc("@title", "SSH SOCKS proxy") : QString{});
 }
 

@@ -66,8 +66,15 @@ Controls.Dialog {
         const user = settings?.user ? KI18n.i18nc("@info", "%1 (from %2)", settings.user, settings.userSource) : KI18n.i18nc("@info", "OpenSSH config");
         const port = settings?.port > 0 ? KI18n.i18nc("@info", "%1 (from %2)", settings.port, settings.portSource) : KI18n.i18nc("@info", "OpenSSH config");
         const jump = settings?.jumpHost ? KI18n.i18nc("@info", "%1 (from %2)", settings.jumpHost, settings.jumpHostSource) : KI18n.i18nc("@info", "OpenSSH config");
-        return KI18n.i18nc("@info", "Group: %1\nTags: %2\nResolved user: %3\nResolved SSH port: %4\nResolved jump host: %5",
-            groupLabel, tagLabel, user, port, jump);
+        const environment = (settings?.environment ?? []).map(assignment => {
+            const equals = assignment.indexOf("=");
+            const name = equals > 0 ? assignment.slice(0, equals) : assignment;
+            const source = settings?.environmentSources?.[name] ?? KI18n.i18nc("@info", "group profile");
+            return KI18n.i18nc("@info", "%1 (from %2)", assignment, source);
+        });
+        const environmentLabel = environment.length > 0 ? environment.join(", ") : KI18n.i18nc("@info", "OpenSSH config");
+        return KI18n.i18nc("@info", "Group: %1\nTags: %2\nResolved user: %3\nResolved SSH port: %4\nResolved jump host: %5\nResolved environment: %6",
+            groupLabel, tagLabel, user, port, jump, environmentLabel);
     }
     function review(url: url): void {
         resetReview();

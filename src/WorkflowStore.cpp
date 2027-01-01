@@ -548,6 +548,82 @@ bool validSshUser(const QString &user)
     return pattern.match(user).hasMatch();
 }
 
+struct SshEnvironmentRules {
+    QJsonObject assignments;
+    QJsonArray removals;
+};
+
+bool validEnvironmentName(const QString &name)
+{
+    static const QRegularExpression pattern(QStringLiteral("\\A[A-Za-z_][A-Za-z0-9_]{0,63}\\z"));
+    return pattern.match(name).hasMatch();
+}
+
+bool validEnvironmentValue(const QString &value)
+{
+    return value.toUtf8().size() <= 1024 && validText(value) && !value.contains(QLatin1Char('\n'))
+        && !value.contains(QLatin1Char('\r')) && !value.contains(QLatin1Char('\t'));
+}
+
+std::optional<SshEnvironmentRules> parseSshEnvironmentRules(const QString &text)
+{
+    if (text.toUtf8().size() > 8192 || !validText(text) || text.contains(QLatin1Char('\r'))
+        || text.contains(QLatin1Char('\t'))) return std::nullopt;
+    SshEnvironmentRules result;
+    QSet<QString> names;
+    qsizetype totalValueBytes = 0;
+    const auto lines = text.split(QLatin1Char('\n'), Qt::KeepEmptyParts);
+    for (const auto &line : lines) {
+        if (line.isEmpty()) continue;
+        QString name;
+        bool remove = false;
+        QString value;
+        if (line.startsWith(QLatin1Char('-'))) {
+            remove = true;
+            name = line.mid(1);
+        } else {
+            const auto equals = line.indexOf(QLatin1Char('='));
+            if (equals <= 0) return std::nullopt;
+            name = line.left(equals);
+            value = line.mid(equals + 1);
+            if (!validEnvironmentValue(value)) return std::nullopt;
+            totalValueBytes += value.toUtf8().size();
+        }
+        if (!validEnvironmentName(name) || names.contains(name)) return std::nullopt;
+        names.insert(name);
+        if (remove) result.removals.append(name);
+        else result.assignments.insert(name, value);
+        if (names.size() > 16 || totalValueBytes > 4096) return std::nullopt;
+    }
+    return result;
+}
+
+bool validStoredSshEnvironment(const QJsonObject &assignments, const QJsonArray &removals)
+{
+    if (assignments.size() > 16 || removals.size() > 16) return false;
+    QSet<QString> names;
+    qsizetype totalValueBytes = 0;
+    for (auto it = assignments.constBegin(); it != assignments.constEnd(); ++it) {
+        if (!validEnvironmentName(it.key()) || !it.value().isString() || !validEnvironmentValue(it.value().toString())) return false;
+        names.insert(it.key());
+        totalValueBytes += it.value().toString().toUtf8().size();
+    }
+    for (const auto &value : removals) {
+        const auto name = value.toString();
+        if (!value.isString() || !validEnvironmentName(name) || names.contains(name)) return false;
+        names.insert(name);
+    }
+    return names.size() <= 16 && totalValueBytes <= 4096;
+}
+
+QString environmentRulesText(const QJsonObject &assignments, const QJsonArray &removals)
+{
+    QStringList lines;
+    for (const auto &name : assignments.keys()) lines.append(name + QLatin1Char('=') + assignments.value(name).toString());
+    for (const auto &value : removals) lines.append(QLatin1Char('-') + value.toString());
+    return lines.join(QLatin1Char('\n'));
+}
+
 bool validJumpHost(const QString &host)
 {
     if (host.isEmpty()) return true;
@@ -564,7 +640,9 @@ bool validHostMetadata(const QJsonObject &metadata, const QJsonObject &records)
         if (!records.contains(it.key()) || !validName(it.key()) || !it.value().isObject()) return false;
         const auto fields = it.value().toObject();
         const auto tags = fields.value(QStringLiteral("tags")).toArray();
-        if (fields.size() < 2 || fields.size() > 5 || !fields.value(QStringLiteral("groupPath")).isString()
+        const auto environment = fields.value(QStringLiteral("environment"));
+        const auto unsetEnvironment = fields.value(QStringLiteral("unsetEnvironment"));
+        if (fields.size() < 2 || fields.size() > 7 || !fields.value(QStringLiteral("groupPath")).isString()
             || !fields.value(QStringLiteral("tags")).isArray()
             || !validHostGroupPath(fields.value(QStringLiteral("groupPath")).toString()) || tags.size() > 12) return false;
         if ((fields.contains(QStringLiteral("user"))
@@ -574,10 +652,14 @@ bool validHostMetadata(const QJsonObject &metadata, const QJsonObject &records)
                     || fields.value(QStringLiteral("port")).toInt(-1) > 65535
                     || fields.value(QStringLiteral("port")).toDouble() != fields.value(QStringLiteral("port")).toInt(-1)))
             || (fields.contains(QStringLiteral("jumpHost"))
-                && (!fields.value(QStringLiteral("jumpHost")).isString() || !validJumpHost(fields.value(QStringLiteral("jumpHost")).toString())))) return false;
+                && (!fields.value(QStringLiteral("jumpHost")).isString() || !validJumpHost(fields.value(QStringLiteral("jumpHost")).toString())))
+            || (fields.contains(QStringLiteral("environment")) && !environment.isObject())
+            || (fields.contains(QStringLiteral("unsetEnvironment")) && !unsetEnvironment.isArray())
+            || !validStoredSshEnvironment(environment.toObject(), unsetEnvironment.toArray())) return false;
         if (std::ranges::any_of(fields.keys(), [](const QString &key) {
                 return key != QLatin1String("groupPath") && key != QLatin1String("tags") && key != QLatin1String("user")
-                    && key != QLatin1String("port") && key != QLatin1String("jumpHost");
+                    && key != QLatin1String("port") && key != QLatin1String("jumpHost")
+                    && key != QLatin1String("environment") && key != QLatin1String("unsetEnvironment");
             })) return false;
         QSet<QString> seen;
         for (const auto &tag : tags) {
@@ -597,11 +679,20 @@ bool validHostGroupSettings(const QJsonObject &settings)
         if (!validHostGroupPath(it.key()) || it.key().isEmpty() || !it.value().isObject()) return false;
         const auto fields = it.value().toObject();
         const auto port = fields.value(QStringLiteral("port"));
-        if (fields.size() != 3 || !fields.value(QStringLiteral("user")).isString()
+        const auto environment = fields.value(QStringLiteral("environment"));
+        const auto unsetEnvironment = fields.value(QStringLiteral("unsetEnvironment"));
+        if (fields.size() < 3 || fields.size() > 5 || !fields.value(QStringLiteral("user")).isString()
             || !validSshUser(fields.value(QStringLiteral("user")).toString()) || !port.isDouble()
             || port.toInt(-1) < 0 || port.toInt(-1) > 65535 || port.toDouble() != port.toInt(-1)
             || !fields.value(QStringLiteral("jumpHost")).isString()
-            || !validJumpHost(fields.value(QStringLiteral("jumpHost")).toString())) return false;
+            || !validJumpHost(fields.value(QStringLiteral("jumpHost")).toString())
+            || (fields.contains(QStringLiteral("environment")) && !environment.isObject())
+            || (fields.contains(QStringLiteral("unsetEnvironment")) && !unsetEnvironment.isArray())
+            || !validStoredSshEnvironment(environment.toObject(), unsetEnvironment.toArray())) return false;
+        if (std::ranges::any_of(fields.keys(), [](const QString &key) {
+                return key != QLatin1String("user") && key != QLatin1String("port") && key != QLatin1String("jumpHost")
+                    && key != QLatin1String("environment") && key != QLatin1String("unsetEnvironment");
+            })) return false;
     }
     return true;
 }
@@ -621,7 +712,9 @@ QJsonObject hostMetadataValue(const QJsonObject &metadata, const QString &name)
         {QStringLiteral("tags"), fields.value(QStringLiteral("tags")).isArray() ? fields.value(QStringLiteral("tags")) : QJsonArray{}},
         {QStringLiteral("user"), fields.value(QStringLiteral("user")).toString()},
         {QStringLiteral("port"), fields.value(QStringLiteral("port")).toInt()},
-        {QStringLiteral("jumpHost"), fields.value(QStringLiteral("jumpHost")).toString()}};
+        {QStringLiteral("jumpHost"), fields.value(QStringLiteral("jumpHost")).toString()},
+        {QStringLiteral("environment"), fields.value(QStringLiteral("environment")).toObject()},
+        {QStringLiteral("unsetEnvironment"), fields.value(QStringLiteral("unsetEnvironment")).toArray()}};
 }
 
 QStringList hostGroupAncestors(const QString &path)
@@ -639,7 +732,14 @@ QJsonObject groupSettingsForPath(const QJsonObject &settings, const QString &gro
 {
     QJsonObject result;
     for (const auto &ancestor : hostGroupAncestors(groupPath)) {
-        if (settings.contains(ancestor)) result.insert(ancestor, settings.value(ancestor));
+        if (settings.contains(ancestor)) {
+            const auto fields = settings.value(ancestor).toObject();
+            result.insert(ancestor, QJsonObject{{QStringLiteral("user"), fields.value(QStringLiteral("user"))},
+                {QStringLiteral("port"), fields.value(QStringLiteral("port"))},
+                {QStringLiteral("jumpHost"), fields.value(QStringLiteral("jumpHost"))},
+                {QStringLiteral("environment"), fields.value(QStringLiteral("environment")).toObject()},
+                {QStringLiteral("unsetEnvironment"), fields.value(QStringLiteral("unsetEnvironment")).toArray()}});
+        }
     }
     return result;
 }
@@ -654,11 +754,13 @@ void mergeGroupSettingsForPath(QJsonObject &local, const QJsonObject &incoming, 
 
 QVariantMap resolvedSshSettings(const QString &groupPath, const QJsonObject &groupSettings,
                                 const QString &userOverride, int portOverride, const QString &jumpHostOverride,
-                                const QString &destination)
+                                const QString &destination, const QString &environmentOverride = {})
 {
     QVariantMap result{{QStringLiteral("user"), QString{}}, {QStringLiteral("userSource"), QString{}},
         {QStringLiteral("port"), 0}, {QStringLiteral("portSource"), QString{}},
         {QStringLiteral("jumpHost"), QString{}}, {QStringLiteral("jumpHostSource"), QString{}}};
+    QJsonObject effectiveEnvironment;
+    QVariantMap environmentSources;
     for (const auto &ancestor : hostGroupAncestors(groupPath)) {
         const auto fields = groupSettings.value(ancestor).toObject();
         const auto user = fields.value(QStringLiteral("user")).toString();
@@ -676,6 +778,16 @@ QVariantMap resolvedSshSettings(const QString &groupPath, const QJsonObject &gro
             result.insert(QStringLiteral("jumpHost"), jump);
             result.insert(QStringLiteral("jumpHostSource"), ancestor);
         }
+        for (const auto &nameValue : fields.value(QStringLiteral("unsetEnvironment")).toArray()) {
+            const auto name = nameValue.toString();
+            effectiveEnvironment.remove(name);
+            environmentSources.remove(name);
+        }
+        const auto groupEnvironment = fields.value(QStringLiteral("environment")).toObject();
+        for (auto it = groupEnvironment.constBegin(); it != groupEnvironment.constEnd(); ++it) {
+            effectiveEnvironment.insert(it.key(), it.value());
+            environmentSources.insert(it.key(), ancestor);
+        }
     }
     if (!userOverride.isEmpty()) {
         result.insert(QStringLiteral("user"), userOverride);
@@ -689,6 +801,24 @@ QVariantMap resolvedSshSettings(const QString &groupPath, const QJsonObject &gro
         result.insert(QStringLiteral("jumpHost"), jumpHostOverride);
         result.insert(QStringLiteral("jumpHostSource"), QStringLiteral("host override"));
     }
+    const auto hostRules = parseSshEnvironmentRules(environmentOverride);
+    if (hostRules) {
+        for (const auto &nameValue : hostRules->removals) {
+            const auto name = nameValue.toString();
+            effectiveEnvironment.remove(name);
+            environmentSources.remove(name);
+        }
+        for (auto it = hostRules->assignments.constBegin(); it != hostRules->assignments.constEnd(); ++it) {
+            effectiveEnvironment.insert(it.key(), it.value());
+            environmentSources.insert(it.key(), QStringLiteral("host override"));
+        }
+    }
+    QStringList effectiveAssignments;
+    for (const auto &name : effectiveEnvironment.keys()) {
+        effectiveAssignments.append(name + QLatin1Char('=') + effectiveEnvironment.value(name).toString());
+    }
+    result.insert(QStringLiteral("environment"), effectiveAssignments);
+    result.insert(QStringLiteral("environmentSources"), environmentSources);
     const int at = destination.indexOf(QLatin1Char('@'));
     if (at > 0) {
         result.insert(QStringLiteral("user"), destination.left(at));
@@ -1148,15 +1278,20 @@ QVariantList entries(Kind kind)
             entry.insert(QStringLiteral("userOverride"), fields.value(QStringLiteral("user")).toString());
             entry.insert(QStringLiteral("portOverride"), fields.value(QStringLiteral("port")).toInt());
             entry.insert(QStringLiteral("jumpHostOverride"), fields.value(QStringLiteral("jumpHost")).toString());
+            const auto environmentRules = environmentRulesText(fields.value(QStringLiteral("environment")).toObject(),
+                fields.value(QStringLiteral("unsetEnvironment")).toArray());
+            entry.insert(QStringLiteral("environmentOverride"), environmentRules);
             const auto effective = resolvedSshSettings(fields.value(QStringLiteral("groupPath")).toString(), groupSettings,
                 fields.value(QStringLiteral("user")).toString(), fields.value(QStringLiteral("port")).toInt(),
-                fields.value(QStringLiteral("jumpHost")).toString(), it.value().toString());
+                fields.value(QStringLiteral("jumpHost")).toString(), it.value().toString(), environmentRules);
             entry.insert(QStringLiteral("connectionUser"), effective.value(QStringLiteral("user")));
             entry.insert(QStringLiteral("connectionUserSource"), effective.value(QStringLiteral("userSource")));
             entry.insert(QStringLiteral("connectionPort"), effective.value(QStringLiteral("port")));
             entry.insert(QStringLiteral("connectionPortSource"), effective.value(QStringLiteral("portSource")));
             entry.insert(QStringLiteral("connectionJumpHost"), effective.value(QStringLiteral("jumpHost")));
             entry.insert(QStringLiteral("connectionJumpHostSource"), effective.value(QStringLiteral("jumpHostSource")));
+            entry.insert(QStringLiteral("connectionEnvironment"), effective.value(QStringLiteral("environment")));
+            entry.insert(QStringLiteral("connectionEnvironmentSources"), effective.value(QStringLiteral("environmentSources")));
         }
         result.append(entry);
     }
@@ -1207,15 +1342,18 @@ QVariantMap sshGroupSettings(const QString &groupPath)
     const auto fields = readHostGroupSettings().value(groupPath).toObject();
     return {{QStringLiteral("groupPath"), groupPath}, {QStringLiteral("user"), fields.value(QStringLiteral("user")).toString()},
         {QStringLiteral("port"), fields.value(QStringLiteral("port")).toInt()},
-        {QStringLiteral("jumpHost"), fields.value(QStringLiteral("jumpHost")).toString()}};
+        {QStringLiteral("jumpHost"), fields.value(QStringLiteral("jumpHost")).toString()},
+        {QStringLiteral("environmentRules"), environmentRulesText(fields.value(QStringLiteral("environment")).toObject(),
+            fields.value(QStringLiteral("unsetEnvironment")).toArray())}};
 }
 
 QVariantMap resolveSshSettings(const QString &groupPath, const QString &userOverride, int portOverride,
-                               const QString &jumpHostOverride, const QString &destination)
+                               const QString &jumpHostOverride, const QString &destination, const QString &environmentRules)
 {
     if (!validHostGroupPath(groupPath) || !validSshUser(userOverride) || portOverride < 0 || portOverride > 65535
-        || !validJumpHost(jumpHostOverride) || !validDestination(destination)) return {};
-    return resolvedSshSettings(groupPath, readHostGroupSettings(), userOverride, portOverride, jumpHostOverride, destination);
+        || !validJumpHost(jumpHostOverride) || !validDestination(destination) || !parseSshEnvironmentRules(environmentRules)) return {};
+    return resolvedSshSettings(groupPath, readHostGroupSettings(), userOverride, portOverride, jumpHostOverride, destination,
+        environmentRules);
 }
 
 bool save(Kind kind, const QString &name, const QString &value)
@@ -1255,10 +1393,12 @@ bool saveSnippet(const QString &name, const QString &text, const QString &group,
 }
 
 bool saveSshHost(const QString &name, const QString &destination, const QString &groupPath, const QStringList &tags,
-                 const QString &userOverride, int portOverride, const QString &jumpHostOverride)
+                 const QString &userOverride, int portOverride, const QString &jumpHostOverride, const QString &environmentRules)
 {
     if (!validName(name) || !validValue(Kind::Hosts, destination) || !validHostGroupPath(groupPath) || tags.size() > 12
         || !validSshUser(userOverride) || portOverride < 0 || portOverride > 65535 || !validJumpHost(jumpHostOverride)) return false;
+    const auto parsedEnvironment = parseSshEnvironmentRules(environmentRules);
+    if (!parsedEnvironment) return false;
     QSet<QString> seen;
     QJsonArray tagArray;
     for (const auto &tag : tags) {
@@ -1274,24 +1414,31 @@ bool saveSshHost(const QString &name, const QString &destination, const QString 
     if (!records) return false;
     records->insert(name, destination);
     auto metadata = readHostMetadata();
-    if (groupPath.isEmpty() && tags.isEmpty() && userOverride.isEmpty() && portOverride == 0 && jumpHostOverride.isEmpty()) metadata.remove(name);
+    if (groupPath.isEmpty() && tags.isEmpty() && userOverride.isEmpty() && portOverride == 0 && jumpHostOverride.isEmpty()
+        && parsedEnvironment->assignments.isEmpty() && parsedEnvironment->removals.isEmpty()) metadata.remove(name);
     else metadata.insert(name, QJsonObject{{QStringLiteral("groupPath"), groupPath}, {QStringLiteral("tags"), tagArray},
-        {QStringLiteral("user"), userOverride}, {QStringLiteral("port"), portOverride}, {QStringLiteral("jumpHost"), jumpHostOverride}});
+        {QStringLiteral("user"), userOverride}, {QStringLiteral("port"), portOverride}, {QStringLiteral("jumpHost"), jumpHostOverride},
+        {QStringLiteral("environment"), parsedEnvironment->assignments}, {QStringLiteral("unsetEnvironment"), parsedEnvironment->removals}});
     return write(Kind::Hosts, *records, metadata);
 }
 
-bool saveSshGroupSettings(const QString &groupPath, const QString &user, int port, const QString &jumpHost)
+bool saveSshGroupSettings(const QString &groupPath, const QString &user, int port, const QString &jumpHost,
+                          const QString &environmentRules)
 {
     if (!validHostGroupPath(groupPath) || groupPath.isEmpty() || !validSshUser(user)
         || port < 0 || port > 65535 || !validJumpHost(jumpHost)) return false;
+    const auto parsedEnvironment = parseSshEnvironmentRules(environmentRules);
+    if (!parsedEnvironment) return false;
     const auto lock = lockStore(Kind::Hosts);
     if (!lock) return false;
     const auto records = load(Kind::Hosts);
     if (!records) return false;
     auto settings = readHostGroupSettings();
-    if (user.isEmpty() && port == 0 && jumpHost.isEmpty()) settings.remove(groupPath);
+    if (user.isEmpty() && port == 0 && jumpHost.isEmpty() && parsedEnvironment->assignments.isEmpty()
+        && parsedEnvironment->removals.isEmpty()) settings.remove(groupPath);
     else settings.insert(groupPath, QJsonObject{{QStringLiteral("user"), user}, {QStringLiteral("port"), port},
-        {QStringLiteral("jumpHost"), jumpHost}});
+        {QStringLiteral("jumpHost"), jumpHost}, {QStringLiteral("environment"), parsedEnvironment->assignments},
+        {QStringLiteral("unsetEnvironment"), parsedEnvironment->removals}});
     return write(Kind::Hosts, *records, readHostMetadata(), settings);
 }
 
@@ -1425,10 +1572,14 @@ QVariantMap reviewImportBytes(Kind kind,const QByteArray &bytes)
             entry.insert(QStringLiteral("existingTags"), existingMetadata.value(QStringLiteral("tags")).toArray().toVariantList());
             const auto incomingSettings = resolvedSshSettings(incomingGroupPath, document->hostGroupSettings,
                 incomingHostMetadata.value(QStringLiteral("user")).toString(), incomingHostMetadata.value(QStringLiteral("port")).toInt(),
-                incomingHostMetadata.value(QStringLiteral("jumpHost")).toString(), it.value().toString());
+                incomingHostMetadata.value(QStringLiteral("jumpHost")).toString(), it.value().toString(),
+                environmentRulesText(incomingHostMetadata.value(QStringLiteral("environment")).toObject(),
+                    incomingHostMetadata.value(QStringLiteral("unsetEnvironment")).toArray()));
             const auto existingSettings = resolvedSshSettings(localGroupPath, localGroupSettings,
                 existingMetadata.value(QStringLiteral("user")).toString(), existingMetadata.value(QStringLiteral("port")).toInt(),
-                existingMetadata.value(QStringLiteral("jumpHost")).toString(), local->value(it.key()).toString());
+                existingMetadata.value(QStringLiteral("jumpHost")).toString(), local->value(it.key()).toString(),
+                environmentRulesText(existingMetadata.value(QStringLiteral("environment")).toObject(),
+                    existingMetadata.value(QStringLiteral("unsetEnvironment")).toArray()));
             entry.insert(QStringLiteral("incomingConnectionSettings"), incomingSettings);
             entry.insert(QStringLiteral("existingConnectionSettings"), existingSettings);
             entry.insert(QStringLiteral("incomingGroupSettings"), incomingGroupSettings.toVariantMap());
@@ -1499,20 +1650,67 @@ bool validSshProfile(const QString &destination, const QString &user, int port, 
     return validDestination(destination) && validSshUser(user) && port >= 0 && port <= 65535 && validJumpHost(jumpHost);
 }
 
-QStringList sshProfileArguments(const QString &destination, const QString &user, int port, const QString &jumpHost)
+bool validSshEnvironmentRules(const QString &rules)
 {
-    if (!validSshProfile(destination, user, port, jumpHost)) return {};
+    return parseSshEnvironmentRules(rules).has_value();
+}
+
+bool validSshEnvironment(const QStringList &environment)
+{
+    if (environment.size() > 16) return false;
+    QSet<QString> names;
+    qsizetype totalValueBytes = 0;
+    for (const auto &assignment : environment) {
+        const auto equals = assignment.indexOf(QLatin1Char('='));
+        if (equals <= 0) return false;
+        const auto name = assignment.left(equals);
+        const auto value = assignment.mid(equals + 1);
+        if (!validEnvironmentName(name) || names.contains(name) || !validEnvironmentValue(value)) return false;
+        names.insert(name);
+        totalValueBytes += value.toUtf8().size();
+    }
+    return totalValueBytes <= 4096;
+}
+
+namespace {
+QString setEnvironmentOption(const QStringList &environment)
+{
+    QStringList values;
+    for (const auto &assignment : environment) {
+        const auto equals = assignment.indexOf(QLatin1Char('='));
+        auto value = assignment.mid(equals + 1);
+        value.replace(QLatin1Char('\\'), QStringLiteral("\\\\"));
+        value.replace(QLatin1Char('"'), QStringLiteral("\\\""));
+        values.append(assignment.left(equals) + QStringLiteral("=\"") + value + QLatin1Char('"'));
+    }
+    return QStringLiteral("SetEnv=") + values.join(QLatin1Char(' '));
+}
+
+QString shellQuote(const QString &value)
+{
+    QString quoted = value;
+    quoted.replace(QLatin1Char('\''), QStringLiteral("'\\''"));
+    return QLatin1Char('\'') + quoted + QLatin1Char('\'');
+}
+}
+
+QStringList sshProfileArguments(const QString &destination, const QString &user, int port, const QString &jumpHost,
+                                const QStringList &environment)
+{
+    if (!validSshProfile(destination, user, port, jumpHost) || !validSshEnvironment(environment)) return {};
     QStringList arguments;
     // An explicit user in the destination wins over inherited profile defaults.
     if (!user.isEmpty() && !destination.contains(QLatin1Char('@'))) arguments.append({QStringLiteral("-l"), user});
     if (port > 0) arguments.append({QStringLiteral("-p"), QString::number(port)});
     if (!jumpHost.isEmpty()) arguments.append({QStringLiteral("-J"), jumpHost});
+    if (!environment.isEmpty()) arguments.append({QStringLiteral("-o"), setEnvironmentOption(environment)});
     return arguments;
 }
 
-QStringList reconnectingSshCommand(const QString &destination, const QString &user, int port, const QString &jumpHost)
+QStringList reconnectingSshCommand(const QString &destination, const QString &user, int port, const QString &jumpHost,
+                                   const QStringList &environment)
 {
-    if (!validSshProfile(destination, user, port, jumpHost)) return {};
+    if (!validSshProfile(destination, user, port, jumpHost) || !validSshEnvironment(environment)) return {};
     // A fresh interactive shell only. Never replay remote commands, inherited
     // forwarding, authentication prompts, agent forwarding or local shell hooks.
     QStringList command{QStringLiteral("ssh"),QStringLiteral("-tt"),
@@ -1528,7 +1726,7 @@ QStringList reconnectingSshCommand(const QString &destination, const QString &us
         QStringLiteral("-o"),QStringLiteral("ServerAliveInterval=15"),
         QStringLiteral("-o"),QStringLiteral("ServerAliveCountMax=3"),
         QStringLiteral("-o"),QStringLiteral("ConnectTimeout=15")};
-    command.append(sshProfileArguments(destination, user, port, jumpHost));
+    command.append(sshProfileArguments(destination, user, port, jumpHost, environment));
     command.append(destination);
     return command;
 }
@@ -1675,10 +1873,11 @@ QStringList containerProjectCommand(const QString &runtime,const QString &contex
     return args+QStringList{QStringLiteral("exec"),QStringLiteral("-it"),QStringLiteral("--workdir"),directory,QStringLiteral("--"),container,QStringLiteral("/bin/sh"),QStringLiteral("-l")};
 }
 QStringList remoteCommand(const QString &mode, const QString &destination, int localPort, const QString &targetHost,
-                          int targetPort, const QString &user, int sshPort, const QString &jumpHost)
+                          int targetPort, const QString &user, int sshPort, const QString &jumpHost,
+                          const QStringList &environment)
 {
     const auto program = remoteProgram(mode);
-    if (program.isEmpty() || !validSshProfile(destination, user, sshPort, jumpHost)) {
+    if (program.isEmpty() || !validSshProfile(destination, user, sshPort, jumpHost) || !validSshEnvironment(environment)) {
         return {};
     }
     QStringList command{program};
@@ -1700,21 +1899,29 @@ QStringList remoteCommand(const QString &mode, const QString &destination, int l
         }
     }
     if (mode == QLatin1String("mosh")) {
-        // Mosh shell-tokenizes --ssh; username and jump-chain tokens are
-        // validated without whitespace or shell metacharacters, and port is numeric.
+        // Mosh shell-tokenizes --ssh. When SetEnv values are present, quote each
+        // generated SSH argument so their spaces and shell metacharacters stay data.
         QStringList sshCommand{QStringLiteral("ssh")};
         if (!user.isEmpty() && !destination.contains(QLatin1Char('@'))) sshCommand.append({QStringLiteral("-l"), user});
         if (sshPort > 0) sshCommand.append({QStringLiteral("-p"), QString::number(sshPort)});
         if (!jumpHost.isEmpty()) sshCommand.append({QStringLiteral("-J"), jumpHost});
-        if (sshCommand.size() > 1) command.append(QStringLiteral("--ssh=") + sshCommand.join(QLatin1Char(' ')));
+        if (!environment.isEmpty()) sshCommand.append({QStringLiteral("-o"), setEnvironmentOption(environment)});
+        if (sshCommand.size() > 1) {
+            QStringList rendered;
+            if (environment.isEmpty()) rendered = sshCommand;
+            else for (const auto &argument : sshCommand) rendered.append(shellQuote(argument));
+            command.append(QStringLiteral("--ssh=") + rendered.join(QLatin1Char(' ')));
+        }
     } else if (mode == QLatin1String("sftp")) {
         if (!user.isEmpty() && !destination.contains(QLatin1Char('@'))) command.append({QStringLiteral("-o"), QStringLiteral("User=") + user});
         if (sshPort > 0) command.append({QStringLiteral("-P"), QString::number(sshPort)});
         if (!jumpHost.isEmpty()) command.append({QStringLiteral("-o"), QStringLiteral("ProxyJump=") + jumpHost});
+        if (!environment.isEmpty()) command.append({QStringLiteral("-o"), setEnvironmentOption(environment)});
     } else {
         // Saved profile values are explicit OpenSSH runtime options. Remaining
         // settings and host identity verification stay with the installed client.
-        command.append(sshProfileArguments(destination, user, sshPort, jumpHost));
+        command.append(sshProfileArguments(destination, user, sshPort, jumpHost,
+            mode == QLatin1String("ssh") ? environment : QStringList{}));
     }
     // sftp requires brackets around an IPv6 literal because a colon denotes
     // its remote path separator. The user and host are still one operand.
