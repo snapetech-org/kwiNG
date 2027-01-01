@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: 2026 SnapeTech contributors
 # SPDX-License-Identifier: CC0-1.0
 name: Fedora RPM
+run-name: 'action:ci:pool:private'
 on:
   push:
     branches: [main]
@@ -28,12 +29,15 @@ jobs:
           - arch: aarch64
             runner_arch: arm64
     container: fedora:rawhide
+    env:
+      # Keep Fedora signature checks and avoid arbitrary metalink hosts.
+      RAWHIDE_BASE: https://dl.fedoraproject.org/pub/fedora/linux/development/rawhide/Everything
     defaults:
       run:
         shell: bash
     steps:
       - name: Install RPM tooling
-        run: dnf -y install git gzip rpm-build dnf5-plugins
+        run: dnf -y --repo=rawhide --setopt=rawhide.metalink= --setopt=rawhide.baseurl="$RAWHIDE_BASE/$(uname -m)/os/" install git gzip rpm-build dnf5-plugins
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
@@ -41,7 +45,7 @@ jobs:
         run: |
           set -euo pipefail
           spec=packaging/rpm/kwing.spec
-          dnf -y builddep "$spec"
+          dnf -y --repo=rawhide --setopt=rawhide.metalink= --setopt=rawhide.baseurl="$RAWHIDE_BASE/$(uname -m)/os/" builddep "$spec"
           version=$(rpmspec -q --srpm --qf '%{VERSION}' "$spec")
           test -n "$version"
           if [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" != "v$version" ]]; then
@@ -54,7 +58,7 @@ jobs:
           rpmbuild -ba --define "_topdir $topdir" "$spec"
           rpm=$(find "$topdir/RPMS" -name "kwing-$version-*.rpm" -print)
           test -f "$rpm"
-          dnf -y install "$rpm"
+          dnf -y --repo=rawhide --setopt=rawhide.metalink= --setopt=rawhide.baseurl="$RAWHIDE_BASE/$(uname -m)/os/" install "$rpm"
           QT_QPA_PLATFORM=offscreen kwing --version
           mkdir "$RUNNER_TEMP/kwing-rpm"
           cp "$rpm" "$RUNNER_TEMP/kwing-rpm/"

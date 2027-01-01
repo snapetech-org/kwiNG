@@ -66,11 +66,47 @@ Kirigami.AbstractApplicationWindow {
     property bool focusMode: false
     property bool gettingStartedHintEligible: false
     property string pendingRecovery: ""
-    readonly property bool terminalActionsEnabled: root.terminal !== null && !root.desktopIntegration.windowBlocked && !elevationDialog.visible && !reviewLoader.showing && !closeLoader.showing && !pasteLoader.showing && !clipboardHistoryLoader.showing && !renameLoader.showing && !tabColorLoader.item?.visible && !chooserLoader.showing && !quickSelectLoader.showing && !quickSelectFileLoader.showing && !actionPickerLoader.showing && !panePickerLoader.showing && !detailsDialog.showing && !draftDialog.showing && !sshDialog.showing && !workspacesDialog.showing && !paneHistoryDialog.showing && !groupInputDialog.showing && !redactedOutputDialog.showing && !consoleToolsDialog.showing && !recordingDialog.showing && !marksDialog.showing && !localFilesDialog.showing && !outputWatchesDialog.showing && !workflowTransferDialog.showing && !localSystemDialog.showing && !workflowHelpDialog.showing && !gettingStartedDialog.showing && !tabOrganizer.showing && !managedTunnelDialog.showing && !remoteFilesDialog.showing && !commandTimelineDialog.showing && !attentionHistoryDialog.showing && !remoteSystemDialog.showing && !sshAgentDialog.showing && !credentialVaultDialog.showing && !teamTransferDialog.showing && !projectToolsDialog.showing && !sessionShareDialog.showing && !root.saveDialog?.visible && !layoutErrorLoader.showing && !settingsView.configViewItem
+    property int quickSelectMatcherRequestSequence: 0
+    property var pendingQuickSelectMatcherRequest: null
+    readonly property bool terminalActionsEnabled: root.terminal !== null && !root.desktopIntegration.windowBlocked && !elevationDialog.visible && !reviewLoader.showing && !closeLoader.showing && !pasteLoader.showing && !clipboardHistoryLoader.showing && !renameLoader.showing && !tabColorLoader.item?.visible && !chooserLoader.showing && !quickSelectLoader.showing && !quickSelectFileLoader.showing && !quickSelectActionLoader.showing && !quickSelectMultiActionLoader.showing && !quickSelectBufferSaveLoader.showing && !quickSelectBufferLoader.showing && !actionPickerLoader.showing && !panePickerLoader.showing && !detailsDialog.showing && !draftDialog.showing && !sshDialog.showing && !workspacesDialog.showing && !workgroupsDialog.showing && !workgroupReviewPromptLoader.showing && !workgroupClippingsLoader.showing && !paneHistoryDialog.showing && !groupInputDialog.showing && !redactedOutputDialog.showing && !consoleToolsDialog.showing && !recordingDialog.showing && !marksDialog.showing && !localFilesDialog.showing && !outputWatchesDialog.showing && !workflowTransferDialog.showing && !localSystemDialog.showing && !workflowHelpDialog.showing && !gettingStartedDialog.showing && !tabOrganizer.showing && !managedTunnelDialog.showing && !remoteFilesDialog.showing && !commandTimelineDialog.showing && !attentionHistoryDialog.showing && !remoteSystemDialog.showing && !sshAgentDialog.showing && !credentialVaultDialog.showing && !outputWatchAlertDialog.showing && !teamTransferDialog.showing && !projectToolsDialog.showing && !sessionShareDialog.showing && !root.saveDialog?.visible && !layoutErrorLoader.showing && !settingsView.configViewItem
     readonly property bool historyScrollActionsEnabled: root.terminalActionsEnabled && root.currentSession && root.terminal.activeFocus && !root.currentSession.alternateScreen && !root.terminal.keyboardSelectionMode
     readonly property bool tabBarVisible: !root.focusMode && (!root.appSettings.autoHideTabBar || root.sessionModel.count > 1)
     readonly property bool tabsOnLeft: root.appSettings.tabBarPosition === AppSettings.Left
+    readonly property string inputBroadcastRecipientSummary: {
+        const ids = root.sessionModel.inputBroadcastRecipientIds;
+        return root.sessionModel.inputRecipients().filter(record => ids.includes(record.id))
+            .map(record => TextFormatting.escapeBidiControls(record.label) + " — "
+                + TextFormatting.escapeBidiControls(record.remote ? record.broadcastContext : record.context)
+                + " [" + record.id.slice(0, 8) + "]"
+                + (record.id === root.sessionModel.currentPaneId() ? KI18n.i18nc("@info", " (source)") : ""))
+            .join(", ");
+    }
     readonly property bool useLocalMenuBar: root.appSettings.showMenuBar && !Kirigami.Settings.hasPlatformMenuBar && !root.focusMode
+    readonly property var quickSelectJoinerOptions: [
+        { label: KI18n.i18nc("@item:inlistbox", "Line breaks"), value: "newline" },
+        { label: KI18n.i18nc("@item:inlistbox", "Spaces"), value: "space" },
+        { label: KI18n.i18nc("@item:inlistbox", "Comma + space"), value: "comma" },
+        { label: KI18n.i18nc("@item:inlistbox", "No separator"), value: "empty" },
+        { label: KI18n.i18nc("@item:inlistbox", "JSON list"), value: "json" },
+        { label: KI18n.i18nc("@item:inlistbox", "Automatic by target type"), value: "auto" },
+        { label: KI18n.i18nc("@item:inlistbox", "Use one target…"), value: "index" },
+    ]
+    readonly property var quickSelectKindOptions: [
+        { label: KI18n.i18nc("@item:inlistbox", "All target types"), value: "all" },
+        { label: KI18n.i18nc("@item:inlistbox", "URLs and hyperlinks"), value: "url" },
+        { label: KI18n.i18nc("@item:inlistbox", "Paths"), value: "path" },
+        { label: KI18n.i18nc("@item:inlistbox", "File and line"), value: "path-line" },
+        { label: KI18n.i18nc("@item:inlistbox", "IP addresses"), value: "ip" },
+        { label: KI18n.i18nc("@item:inlistbox", "Numbers"), value: "number" },
+        { label: KI18n.i18nc("@item:inlistbox", "Hashes"), value: "hash" },
+        { label: KI18n.i18nc("@item:inlistbox", "Words"), value: "word" },
+        { label: KI18n.i18nc("@item:inlistbox", "Custom patterns"), value: "custom" },
+    ]
+    readonly property var quickSelectTrailingSpaceOptions: [
+        { label: KI18n.i18nc("@item:inlistbox", "Automatic for multiple targets"), value: "auto" },
+        { label: KI18n.i18nc("@item:inlistbox", "Always add a trailing space"), value: "always" },
+        { label: KI18n.i18nc("@item:inlistbox", "Never add a trailing space"), value: "never" },
+    ]
     property bool menuBarRevealed: false
     property Item menuReturnFocus: null
 
@@ -93,6 +129,18 @@ Kirigami.AbstractApplicationWindow {
         target: root.desktopIntegration
 
         function onContextHelpRequested(): void { root.showWorkflowHelp(); }
+
+        function onQuickSelectMatcherFinished(requestId, hints, error): void {
+            const pending = root.pendingQuickSelectMatcherRequest;
+            if (!pending || pending.id !== requestId) return;
+            root.pendingQuickSelectMatcherRequest = null;
+            if (pending.session !== root.currentSession || pending.session.privatePane || pending.session.privilegeBoundary) return;
+            if (error.length > 0) {
+                root.showPassiveNotification(KI18n.i18nc("@info", "Custom Quick Select matcher: %1", error));
+            }
+            const scriptHints = hints.map(match => Object.assign({}, match, { matcherCommand: pending.command }));
+            root.presentQuickSelectHints(pending.includeWords, pending.nativeHints.concat(scriptHints));
+        }
 
         function onBareAltReleased(): void {
             // Finish delivering Alt to the current focus item before moving focus.
@@ -350,17 +398,17 @@ Kirigami.AbstractApplicationWindow {
         }
     }
 
-    function showQuickSelect(includeWords: bool): void {
-        const matches = root.terminal.quickSelectHints(includeWords, root.appSettings.quickSelectPatterns);
+    function presentQuickSelectHints(includeWords: bool, matches: var): void {
         if (matches.length === 0) {
             root.showPassiveNotification(KI18n.i18nc("@info", "No quick-select targets are visible."));
             return;
         }
 
-        const alphabet = "ASDFGHJKLQWERTYUIOPZXCVBNM";
-        const usePairs = matches.length > alphabet.length;
+        matches.sort((left, right) => left.startRow - right.startRow || left.startColumn - right.startColumn);
+
+        const alphabet = root.appSettings.quickSelectAlphabet;
         const entries = matches.map((match, index) => {
-            const hint = usePairs ? alphabet[Math.floor(index / alphabet.length)] + alphabet[index % alphabet.length] : alphabet[index];
+            const hint = root.quickSelectHintWithOffset(index, matches.length, alphabet, root.appSettings.quickSelectHintOffset);
             return Object.assign({}, match, { hint: hint });
         });
 
@@ -368,22 +416,203 @@ Kirigami.AbstractApplicationWindow {
         dialog.targetSession = root.currentSession;
         dialog.selectedEntries = [];
         dialog.selectedJoiner = "newline";
+        dialog.selectedTrailingSpace = "auto";
+        dialog.selectedIndex = 1;
+        dialog.selectedKind = "all";
         dialog.entries = entries;
         dialog.open();
     }
 
-    function chooseQuickSelectHint(entry): void {
+    function showQuickSelect(includeWords: bool): void {
+        const nativeHints = root.terminal.quickSelectHints(includeWords, root.appSettings.quickSelectPatterns);
+        const command = root.appSettings.quickSelectMatcher;
+        if (command.length === 0) {
+            root.presentQuickSelectHints(includeWords, nativeHints);
+            return;
+        }
+        const error = root.appSettings.quickSelectMatcherError(command);
+        if (error.length > 0) {
+            root.showPassiveNotification(KI18n.i18nc("@info", "Custom Quick Select matcher: %1", error));
+            root.presentQuickSelectHints(includeWords, nativeHints);
+            return;
+        }
+
+        const requestId = ++root.quickSelectMatcherRequestSequence;
+        root.pendingQuickSelectMatcherRequest = {
+            id: requestId,
+            session: root.currentSession,
+            includeWords: includeWords,
+            nativeHints: nativeHints,
+            command: command,
+        };
+        root.desktopIntegration.startQuickSelectMatcher(root.terminal, root.currentSession, command, requestId);
+    }
+
+    function quickSelectHintsMatch(left, right): bool {
+        return left && right && left.kind === right.kind && left.text === right.text
+            && left.startColumn === right.startColumn && left.startRow === right.startRow
+            && left.endColumn === right.endColumn && left.endRow === right.endRow
+            && (left.kind !== "custom" || ((left.matcherScript ?? false) === (right.matcherScript ?? false)
+                && left.patternIndex === right.patternIndex
+                && JSON.stringify(left.captures ?? {}) === JSON.stringify(right.captures ?? {})
+                && JSON.stringify(left.metadata ?? {}) === JSON.stringify(right.metadata ?? {})))
+            && (left.kind !== "url" || (left.url?.toString() ?? "") === (right.url?.toString() ?? ""));
+    }
+
+    function quickSelectCurrentEntry(entry): var {
+        if (!root.terminal || !entry) return null;
+        if (entry.matcherScript) {
+            if (entry.matcherCommand !== root.appSettings.quickSelectMatcher) return null;
+            return root.terminal.selectTextHint(entry) ? entry : null;
+        }
+        const current = root.terminal.quickSelectHints(true, root.appSettings.quickSelectPatterns)
+            .find(match => root.quickSelectHintsMatch(match, entry));
+        return current && root.terminal.selectTextHint(current) ? current : null;
+    }
+
+    function quickSelectEntryIsCurrent(entry): bool {
+        return root.quickSelectCurrentEntry(entry) !== null;
+    }
+
+    function quickSelectKindMatches(entry: var, kind: string): bool {
+        return kind === "all" || entry.kind === kind;
+    }
+
+    function quickSelectBatchText(entries: var, joiner: string, selectedIndex: int): string {
+        const ordered = [...entries].sort((left, right) => left.startRow - right.startRow || left.startColumn - right.startColumn);
+        const values = ordered.map(entry => entry.text);
+        if (joiner === "index") return values[selectedIndex - 1] ?? "";
+        if (joiner === "json") return JSON.stringify(values);
+        if (joiner === "empty") return values.join("");
+        if (joiner === "space") return values.join(" ");
+        if (joiner === "comma") return values.join(", ");
+        if (joiner === "auto") {
+            const wordLikeKinds = ["word", "url", "ip", "number", "hash"];
+            const useSpaces = ordered.length > 0 && ordered.every(entry => wordLikeKinds.includes(entry.kind));
+            return values.join(useSpaces ? " " : "\n");
+        }
+        return values.join("\n");
+    }
+
+    function quickSelectBatchOutputText(entries: var, joiner: string, selectedIndex: int, trailingSpace: string): string {
+        const text = root.quickSelectBatchText(entries, joiner, selectedIndex);
+        if (text.length === 0) return text;
+        if (trailingSpace === "always" || (trailingSpace === "auto" && entries.length > 1)) return text + " ";
+        return text;
+    }
+
+    function quickSelectBatchActionEntry(entries: var, joiner: string, selectedIndex: int, trailingSpace: string): var {
+        if (!entries || entries.length === 0 || entries.length > 64) return null;
+        const ordered = [...entries].sort((left, right) => left.startRow - right.startRow || left.startColumn - right.startColumn);
+        const captures = {};
+        const firstCaptures = ordered[0].captures ?? {};
+        for (const name of Object.keys(firstCaptures)) {
+            if (!ordered.every(entry => Object.prototype.hasOwnProperty.call(entry.captures ?? {}, name))) continue;
+            const captureEntries = ordered.map(entry => ({
+                text: entry.captures[name],
+                kind: entry.kind,
+                startRow: entry.startRow,
+                startColumn: entry.startColumn
+            }));
+            captures[name] = root.quickSelectBatchOutputText(captureEntries, joiner, selectedIndex, trailingSpace);
+        }
+        const text = root.quickSelectBatchOutputText(ordered, joiner, selectedIndex, trailingSpace);
+        if (text.length === 0) return null;
+        return {
+            text: text,
+            captures: captures,
+            count: ordered.length
+        };
+    }
+
+    function quickSelectCurrentBatch(entries, joiner: string, selectedIndex: int, trailingSpace: string, expectedEntry): var {
+        if (!entries || entries.length === 0 || entries.length > 64 || !expectedEntry) return null;
+        const currentEntries = [];
+        for (const entry of entries) {
+            const current = root.quickSelectCurrentEntry(entry);
+            if (!current) return null;
+            currentEntries.push(current);
+        }
+        const current = root.quickSelectBatchActionEntry(currentEntries, joiner, selectedIndex, trailingSpace);
+        if (!current || current.text !== expectedEntry.text
+            || (expectedEntry.count !== undefined && current.count !== expectedEntry.count)
+            || JSON.stringify(current.captures) !== JSON.stringify(expectedEntry.captures ?? {})) return null;
+        return { entries: currentEntries, entry: current };
+    }
+
+    function quickSelectActionDefinitionSignature(actions: var): string {
+        return JSON.stringify(actions.map(action => [action.name, action.kind, action.configuration]));
+    }
+
+    function quickSelectHint(index: int, count: int, alphabet: string): string {
+        return root.quickSelectHintWithOffset(index, count, alphabet, 0);
+    }
+
+    function quickSelectHintWithOffset(index: int, count: int, alphabet: string, offset: int): string {
+        if (index < 0 || index >= count || alphabet.length < 2) return "";
+        const base = alphabet.length;
+        const firstIndex = Math.max(0, offset);
+        let width = 1;
+        let capacity = base;
+        while (capacity < firstIndex + count) {
+            capacity *= base;
+            width++;
+        }
+        const characters = new Array(width);
+        let remainder = index + firstIndex;
+        for (let position = width - 1; position >= 0; position--) {
+            characters[position] = alphabet[remainder % base];
+            remainder = Math.floor(remainder / base);
+        }
+        return characters.join("");
+    }
+
+    function quickSelectUppercaseTargetIndex(entries: var, typed: string): int {
+        if (typed.length === 0 || typed !== typed.toUpperCase()) return -1;
+        if (entries.some(entry => entry.hint === typed)) return -1;
+
+        const matches = entries
+            .map((entry, index) => ({ entry, index }))
+            .filter(item => item.entry.hint !== item.entry.hint.toUpperCase() && item.entry.hint.toUpperCase() === typed);
+        return matches.length === 1 ? matches[0].index : -1;
+    }
+
+    function chooseQuickSelectHint(entry, pasteAfterCopy = false): void {
         const dialog = quickSelectLoader.dialog as QuickSelectDialog;
         const targetSession = dialog.targetSession;
         dialog.close();
 
-        if (targetSession !== root.currentSession || !root.terminal.selectTextHint(entry)) {
+        if (targetSession !== root.currentSession || !root.quickSelectEntryIsCurrent(entry)) {
             root.showPassiveNotification(KI18n.i18nc("@info", "Terminal output changed. Open Quick Select again."));
             return;
         }
 
         root.terminal.copy();
+        if (pasteAfterCopy) {
+            if (targetSession.readOnly) {
+                root.showPassiveNotification(KI18n.i18nc("@info", "Selected text copied. The terminal is read-only, so it was not inserted."));
+                return;
+            }
+            root.terminal.requestPaste(entry.text);
+            return;
+        }
         root.showPassiveNotification(KI18n.i18nc("@info", "Selected text copied to the clipboard."));
+    }
+
+    function copyQuickSelectPrimarySelection(entry): void {
+        const dialog = quickSelectLoader.dialog as QuickSelectDialog;
+        const targetSession = dialog.targetSession;
+        dialog.close();
+
+        if (targetSession !== root.currentSession || !root.quickSelectEntryIsCurrent(entry)) {
+            root.showPassiveNotification(KI18n.i18nc("@info", "Terminal output changed. Open Quick Select again."));
+            return;
+        }
+        if (!root.terminal.copyTextToPrimarySelection(entry.text)) {
+            root.showPassiveNotification(KI18n.i18nc("@info", "Primary selection is unavailable on this desktop or the target exceeds the 1 MiB copy limit."));
+            return;
+        }
+        root.showPassiveNotification(KI18n.i18nc("@info", "Selected text copied to the primary selection."));
     }
 
     function insertQuickSelectHint(entry): void {
@@ -391,7 +620,7 @@ Kirigami.AbstractApplicationWindow {
         const targetSession = dialog.targetSession;
         dialog.close();
 
-        if (targetSession !== root.currentSession || !root.terminal.selectTextHint(entry)) {
+        if (targetSession !== root.currentSession || !root.quickSelectEntryIsCurrent(entry)) {
             root.showPassiveNotification(KI18n.i18nc("@info", "Terminal output changed. Open Quick Select again."));
             return;
         }
@@ -404,24 +633,26 @@ Kirigami.AbstractApplicationWindow {
         const targetSession = dialog.targetSession;
         dialog.close();
 
-        if (targetSession !== root.currentSession || entry.kind !== "url" || !entry.url || !root.terminal.selectTextHint(entry)) {
+        const currentEntry = root.quickSelectCurrentEntry(entry);
+        if (targetSession !== root.currentSession || !currentEntry || currentEntry.kind !== "url" || !currentEntry.url) {
             root.showPassiveNotification(KI18n.i18nc("@info", "Terminal output changed. Open Quick Select again."));
             return;
         }
 
-        root.desktopIntegration.openUrl(entry.url);
+        root.desktopIntegration.openUrl(currentEntry.url);
     }
 
     function reviewQuickSelectFile(entry): void {
         const quickSelectDialog = quickSelectLoader.dialog as QuickSelectDialog;
         const targetSession = quickSelectDialog.targetSession;
-        if (targetSession !== root.currentSession || !root.terminal.selectTextHint(entry)) {
+        const currentEntry = root.quickSelectCurrentEntry(entry);
+        if (targetSession !== root.currentSession || !currentEntry) {
             quickSelectDialog.close();
             root.showPassiveNotification(KI18n.i18nc("@info", "Terminal output changed. Open Quick Select again."));
             return;
         }
 
-        const review = root.desktopIntegration.reviewQuickSelectFile(targetSession, entry.text);
+        const review = root.desktopIntegration.reviewQuickSelectFile(targetSession, currentEntry.text);
         if (!review.valid) {
             root.showPassiveNotification(review.error);
             return;
@@ -430,7 +661,7 @@ Kirigami.AbstractApplicationWindow {
         quickSelectDialog.close();
         const dialog = quickSelectFileLoader.load() as QuickSelectFileDialog;
         dialog.targetSession = targetSession;
-        dialog.entry = entry;
+        dialog.entry = currentEntry;
         dialog.review = review;
         dialog.open();
     }
@@ -438,25 +669,394 @@ Kirigami.AbstractApplicationWindow {
     function openQuickSelectFileReview(dialog): void {
         const targetSession = dialog.targetSession;
         const entry = dialog.entry;
-        if (targetSession !== root.currentSession || !root.terminal.selectTextHint(entry)) {
+        const currentEntry = root.quickSelectCurrentEntry(entry);
+        if (targetSession !== root.currentSession || !currentEntry) {
             dialog.close();
             root.showPassiveNotification(KI18n.i18nc("@info", "Terminal output changed. Open Quick Select again."));
             return;
         }
 
-        if (root.desktopIntegration.openQuickSelectFile(targetSession, entry.text, dialog.review.path, dialog.editorPicker.currentValue))
+        if (root.desktopIntegration.openQuickSelectFile(targetSession, currentEntry.text, dialog.review.path, dialog.editorPicker.currentValue))
             dialog.accept();
+    }
+
+    function reviewQuickSelectAction(entry, actionIndex: int): void {
+        const quickSelectDialog = quickSelectLoader.dialog as QuickSelectDialog;
+        const targetSession = quickSelectDialog.targetSession;
+        const currentEntry = root.quickSelectCurrentEntry(entry);
+        if (targetSession !== root.currentSession || !currentEntry) {
+            quickSelectDialog.close();
+            root.showPassiveNotification(KI18n.i18nc("@info", "Terminal output changed. Open Quick Select again."));
+            return;
+        }
+
+        const actions = root.appSettings.parseQuickSelectActions(root.appSettings.quickSelectActions);
+        if (actionIndex < 0 || actionIndex >= actions.length) {
+            const error = root.appSettings.quickSelectActionsError(root.appSettings.quickSelectActions);
+            root.showPassiveNotification(error.length > 0 ? error : KI18n.i18nc("@info", "The Quick Select action changed. Choose it again."));
+            return;
+        }
+        const action = actions[actionIndex];
+        if (action.kind === "buffer" && (targetSession.privatePane || targetSession.privilegeBoundary)) {
+            root.showPassiveNotification(KI18n.i18nc("@info", "Named Quick Select buffers are unavailable in private or privileged panes."));
+            return;
+        }
+        if (action.kind === "handler" && (targetSession.privatePane || targetSession.privilegeBoundary)) {
+            root.showPassiveNotification(KI18n.i18nc("@info", "Custom Quick Select handlers are unavailable in private or privileged panes."));
+            return;
+        }
+        const targetUrl = action.kind === "url" ? root.desktopIntegration.quickSelectUrlFromTemplate(action.urlTemplate, currentEntry.text, currentEntry.captures ?? {}) : null;
+        const targetCommand = action.kind === "command"
+            ? root.desktopIntegration.quickSelectCommandFromTemplate(action.program, action.arguments, currentEntry.text, currentEntry.captures ?? {})
+            : action.kind === "handler" ? { program: action.program, arguments: action.arguments,
+                                              payload: root.desktopIntegration.quickSelectHandlerPayloadPreview([currentEntry]) } : null;
+        if ((action.kind === "url" && (!targetUrl || targetUrl.toString().length === 0))
+            || (["command", "handler"].includes(action.kind) && (!targetCommand || !targetCommand.program))
+            || (action.kind === "handler" && !targetCommand.payload)
+            || (action.kind === "buffer" && !action.bufferName)) {
+            const error = root.appSettings.quickSelectActionsError(root.appSettings.quickSelectActions);
+            root.showPassiveNotification(error.length > 0 ? error : KI18n.i18nc("@info", "The selected target cannot be used by this action."));
+            return;
+        }
+
+        quickSelectDialog.close();
+        const dialog = quickSelectActionLoader.load() as QuickSelectActionDialog;
+        dialog.targetSession = targetSession;
+        dialog.entry = currentEntry;
+        dialog.actionName = action.name;
+        dialog.actionKind = action.kind;
+        dialog.actionConfiguration = action.configuration;
+        dialog.targetUrl = targetUrl;
+        dialog.program = targetCommand?.program ?? "";
+        dialog.commandArguments = targetCommand?.arguments ?? [];
+        dialog.handlerPayload = action.kind === "handler" ? targetCommand.payload : "";
+        dialog.bufferName = action.bufferName ?? "";
+        dialog.open();
+    }
+
+    function resolveQuickSelectAction(entry, action, matches): var {
+        const targetUrl = action.kind === "url"
+            ? root.desktopIntegration.quickSelectUrlFromTemplate(action.urlTemplate, entry.text, entry.captures ?? {}) : null;
+        const targetCommand = action.kind === "command"
+            ? root.desktopIntegration.quickSelectCommandFromTemplate(action.program, action.arguments, entry.text, entry.captures ?? {}) : null;
+        const handlerEntries = matches && matches.length > 0 ? matches : [entry];
+        const targetHandler = action.kind === "handler"
+            ? { program: action.program, arguments: action.arguments,
+                payload: root.desktopIntegration.quickSelectHandlerPayloadPreview(handlerEntries) } : null;
+        if ((action.kind === "url" && (!targetUrl || targetUrl.toString().length === 0))
+            || (action.kind === "command" && (!targetCommand || !targetCommand.program || targetCommand.arguments.length === 0))
+            || (action.kind === "handler" && (!targetHandler || !targetHandler.program || !targetHandler.payload)))
+            return null;
+        return {
+            name: action.name,
+            kind: action.kind,
+            configuration: action.configuration,
+            url: targetUrl?.toString() ?? "",
+            program: targetCommand?.program ?? targetHandler?.program ?? "",
+            arguments: targetCommand?.arguments ?? targetHandler?.arguments ?? [],
+            handlerPayload: targetHandler?.payload ?? "",
+            bufferName: action.bufferName ?? ""
+        };
+    }
+
+    function quickSelectActionSummary(action): string {
+        if (action.kind === "url")
+            return KI18n.i18nc("@label", "Open URL: %1", TextFormatting.escapeBidiControls(action.url));
+        if (action.kind === "command")
+            return KI18n.i18nc("@label", "Run without a shell: %1", TextFormatting.escapeBidiControls(JSON.stringify([action.program].concat(action.arguments))));
+        if (action.kind === "handler")
+            return KI18n.i18nc("@label", "Send reviewed target JSON to: %1", TextFormatting.escapeBidiControls(JSON.stringify([action.program].concat(action.arguments))));
+        if (action.kind === "primary")
+            return KI18n.i18nc("@label", "Copy to primary selection");
+        if (action.kind === "clipboard")
+            return KI18n.i18nc("@label", "Copy to system clipboard");
+        const overwrite = root.desktopIntegration.quickSelectBuffer(action.bufferName).length > 0;
+        return overwrite
+            ? KI18n.i18nc("@label", "Replace named buffer %1", action.bufferName)
+            : KI18n.i18nc("@label", "Save to named buffer %1", action.bufferName);
+    }
+
+    function reviewQuickSelectActions(entry): void {
+        const quickSelectDialog = quickSelectLoader.dialog as QuickSelectDialog;
+        const targetSession = quickSelectDialog.targetSession;
+        const currentEntry = root.quickSelectCurrentEntry(entry);
+        if (targetSession !== root.currentSession || !currentEntry) {
+            quickSelectDialog.close();
+            root.showPassiveNotification(KI18n.i18nc("@info", "Terminal output changed. Open Quick Select again."));
+            return;
+        }
+
+        const actions = root.appSettings.parseQuickSelectActions(root.appSettings.quickSelectActions);
+        const parseError = root.appSettings.quickSelectActionsError(root.appSettings.quickSelectActions);
+        if (parseError.length > 0) {
+            root.showPassiveNotification(parseError);
+            return;
+        }
+        if (actions.length < 2) return;
+        const resolvedActions = actions.map(action => root.resolveQuickSelectAction(currentEntry, action, [currentEntry]));
+        if (resolvedActions.some(action => action === null)) {
+            const error = root.appSettings.quickSelectActionsError(root.appSettings.quickSelectActions);
+            root.showPassiveNotification(error.length > 0 ? error : KI18n.i18nc("@info", "At least one configured action cannot use this target."));
+            return;
+        }
+
+        quickSelectDialog.close();
+        const dialog = quickSelectMultiActionLoader.load() as QuickSelectMultiActionDialog;
+        dialog.targetSession = targetSession;
+        dialog.entry = currentEntry;
+        dialog.actionEntries = resolvedActions;
+        dialog.actionDefinitionSignature = root.quickSelectActionDefinitionSignature(actions);
+        dialog.batchEntries = [];
+        dialog.selectedActionNames = [];
+        dialog.open();
+    }
+
+    function reviewQuickSelectBatchActions(quickSelectDialog): void {
+        const targetSession = quickSelectDialog.targetSession;
+        const selectedEntries = [...quickSelectDialog.selectedEntries]
+            .sort((left, right) => left.startRow - right.startRow || left.startColumn - right.startColumn);
+        const expectedEntry = root.quickSelectBatchActionEntry(selectedEntries, quickSelectDialog.selectedJoiner,
+                                                               quickSelectDialog.selectedIndex, quickSelectDialog.selectedTrailingSpace);
+        const currentBatch = targetSession === root.currentSession
+            ? root.quickSelectCurrentBatch(selectedEntries, quickSelectDialog.selectedJoiner, quickSelectDialog.selectedIndex,
+                                           quickSelectDialog.selectedTrailingSpace, expectedEntry) : null;
+        if (!currentBatch) {
+            quickSelectDialog.close();
+            root.showPassiveNotification(KI18n.i18nc("@info", "Terminal output or selected targets changed. Open Quick Select again."));
+            return;
+        }
+
+        const actions = root.appSettings.parseQuickSelectActions(root.appSettings.quickSelectActions);
+        const parseError = root.appSettings.quickSelectActionsError(root.appSettings.quickSelectActions);
+        if (parseError.length > 0) {
+            root.showPassiveNotification(parseError);
+            return;
+        }
+        const entry = currentBatch.entry;
+        const resolvedActions = actions.map(action => root.resolveQuickSelectAction(entry, action, currentBatch.entries)).filter(action => action !== null);
+        if (resolvedActions.length === 0) {
+            root.showPassiveNotification(KI18n.i18nc("@info", "No configured action can use this selected target batch."));
+            return;
+        }
+
+        quickSelectDialog.close();
+        const dialog = quickSelectMultiActionLoader.load() as QuickSelectMultiActionDialog;
+        dialog.targetSession = targetSession;
+        dialog.entry = entry;
+        dialog.actionEntries = resolvedActions;
+        dialog.actionDefinitionSignature = root.quickSelectActionDefinitionSignature(actions);
+        dialog.batchEntries = currentBatch.entries;
+        dialog.batchJoiner = quickSelectDialog.selectedJoiner;
+        dialog.batchSelectedIndex = quickSelectDialog.selectedIndex;
+        dialog.batchTrailingSpace = quickSelectDialog.selectedTrailingSpace;
+        dialog.selectedActionNames = [];
+        dialog.open();
+    }
+
+    function runQuickSelectActions(dialog): void {
+        const targetSession = dialog.targetSession;
+        let entry = null;
+        if (targetSession === root.currentSession && dialog.batchEntries.length > 0) {
+            const currentBatch = root.quickSelectCurrentBatch(dialog.batchEntries, dialog.batchJoiner, dialog.batchSelectedIndex,
+                                                              dialog.batchTrailingSpace, dialog.entry);
+            if (currentBatch) {
+                dialog.batchEntries = currentBatch.entries;
+                entry = currentBatch.entry;
+            }
+        } else if (targetSession === root.currentSession) {
+            entry = root.quickSelectCurrentEntry(dialog.entry);
+        }
+        if (!entry) {
+            dialog.reject();
+            root.showPassiveNotification(KI18n.i18nc("@info", "Terminal output or selected targets changed. Review the Quick Select actions again."));
+            return;
+        }
+        dialog.entry = entry;
+
+        const selected = dialog.actionEntries.filter(action => dialog.selectedActionNames.includes(action.name));
+        const configuredActions = root.appSettings.parseQuickSelectActions(root.appSettings.quickSelectActions);
+        const actionSetIsCurrent = dialog.actionDefinitionSignature.length > 0
+            ? dialog.actionDefinitionSignature === root.quickSelectActionDefinitionSignature(configuredActions)
+            : configuredActions.length === dialog.actionEntries.length
+                && configuredActions.every((action, index) => action.name === dialog.actionEntries[index].name
+                    && action.kind === dialog.actionEntries[index].kind
+                    && action.configuration === dialog.actionEntries[index].configuration);
+        if (selected.length === 0 || !actionSetIsCurrent) {
+            dialog.reject();
+            root.showPassiveNotification(KI18n.i18nc("@info", "The configured Quick Select actions changed. Review them again."));
+            return;
+        }
+
+        const currentActions = selected.map(reviewed => {
+            const configured = configuredActions.find(action => action.name === reviewed.name && action.kind === reviewed.kind
+                && action.configuration === reviewed.configuration);
+            return configured ? root.resolveQuickSelectAction(entry, configured, dialog.batchEntries.length > 0 ? dialog.batchEntries : [entry]) : null;
+        });
+        const stillCurrent = currentActions.every((action, index) => action !== null
+            && action.url === selected[index].url && action.program === selected[index].program
+            && JSON.stringify(action.arguments) === JSON.stringify(selected[index].arguments)
+            && action.handlerPayload === selected[index].handlerPayload
+            && action.bufferName === selected[index].bufferName);
+        if (!stillCurrent || (selected.some(action => ["buffer", "handler"].includes(action.kind))
+            && (targetSession.privatePane || targetSession.privilegeBoundary))) {
+            dialog.reject();
+            root.showPassiveNotification(KI18n.i18nc("@info", "The target context or a configured action changed. Review the Quick Select actions again."));
+            return;
+        }
+
+        let completed = 0;
+        for (const action of selected) {
+            let succeeded = true;
+            if (action.kind === "url") {
+                const targetUrl = root.desktopIntegration.quickSelectUrlFromTemplate(action.configuration, entry.text, entry.captures ?? {});
+                root.desktopIntegration.openUrl(targetUrl);
+            } else if (action.kind === "command") {
+                succeeded = root.desktopIntegration.runQuickSelectCommand(action.program, action.arguments);
+            } else if (action.kind === "handler") {
+                const matches = dialog.batchEntries.length > 0 ? dialog.batchEntries : [entry];
+                succeeded = root.desktopIntegration.runQuickSelectHandler(action.program, action.arguments, matches);
+            } else if (action.kind === "primary") {
+                succeeded = root.terminal.copyTextToPrimarySelection(entry.text);
+            } else if (action.kind === "clipboard") {
+                succeeded = root.terminal.copyText(entry.text);
+            } else if (action.kind === "buffer") {
+                succeeded = root.desktopIntegration.storeQuickSelectBuffer(action.bufferName, entry.text);
+            }
+            if (!succeeded) {
+                dialog.reject();
+                root.showPassiveNotification(completed === 0
+                    ? KI18n.i18nc("@info", "The selected Quick Select action could not be completed.")
+                    : KI18n.i18nc("@info", "An action failed after %1 earlier action(s) completed; those effects remain.", completed));
+                return;
+            }
+            ++completed;
+        }
+
+        dialog.accept();
+        root.showPassiveNotification(selected.some(action => action.kind === "handler")
+            ? KI18n.i18nc("@info", "Started %1 reviewed Quick Select action(s).", completed)
+            : KI18n.i18nc("@info", "Completed %1 reviewed Quick Select action(s).", completed));
+    }
+
+    function clearQuickSelectBuffersForPrivacy(): void {
+        root.desktopIntegration.clearQuickSelectBuffers();
+        const bufferDialog = quickSelectBufferLoader.dialog as QuickSelectBufferDialog;
+        if (bufferDialog?.visible)
+            bufferDialog.reject();
+        const actionDialog = quickSelectActionLoader.dialog as QuickSelectActionDialog;
+        if (actionDialog?.visible && ["buffer", "handler"].includes(actionDialog.actionKind))
+            actionDialog.reject();
+        const multiActionDialog = quickSelectMultiActionLoader.dialog as QuickSelectMultiActionDialog;
+        if (multiActionDialog?.visible && multiActionDialog.actionEntries.some(action => ["buffer", "handler"].includes(action.kind)))
+            multiActionDialog.reject();
+        const saveDialog = quickSelectBufferSaveLoader.dialog as QuickSelectBufferSaveDialog;
+        if (saveDialog?.visible)
+            saveDialog.reject();
+    }
+
+    function openQuickSelectAction(dialog): void {
+        const targetSession = dialog.targetSession;
+        const entry = targetSession === root.currentSession ? root.quickSelectCurrentEntry(dialog.entry) : null;
+        if (!entry) {
+            dialog.close();
+            root.showPassiveNotification(KI18n.i18nc("@info", "Terminal output changed. Review the Quick Select action again."));
+            return;
+        }
+        if (dialog.actionKind === "buffer" && (targetSession.privatePane || targetSession.privilegeBoundary)) {
+            dialog.reject();
+            root.showPassiveNotification(KI18n.i18nc("@info", "Named Quick Select buffers are unavailable in private or privileged panes."));
+            return;
+        }
+        if (dialog.actionKind === "handler" && (targetSession.privatePane || targetSession.privilegeBoundary)) {
+            dialog.reject();
+            root.showPassiveNotification(KI18n.i18nc("@info", "Custom Quick Select handlers are unavailable in private or privileged panes."));
+            return;
+        }
+
+        const actions = root.appSettings.parseQuickSelectActions(root.appSettings.quickSelectActions);
+        const configuredAction = actions.find(action => action.name === dialog.actionName && action.kind === dialog.actionKind
+            && action.configuration === dialog.actionConfiguration);
+        const actionIsCurrent = configuredAction !== undefined;
+        const targetUrl = actionIsCurrent && dialog.actionKind === "url"
+            ? root.desktopIntegration.quickSelectUrlFromTemplate(dialog.actionConfiguration, entry.text, entry.captures ?? {}) : null;
+        const targetCommand = actionIsCurrent && dialog.actionKind === "command"
+            ? root.desktopIntegration.quickSelectCommandFromTemplate(configuredAction.program, configuredAction.arguments, entry.text, entry.captures ?? {}) : null;
+        const targetHandler = actionIsCurrent && dialog.actionKind === "handler"
+            ? { program: configuredAction.program, arguments: configuredAction.arguments,
+                payload: root.desktopIntegration.quickSelectHandlerPayloadPreview([entry]) } : null;
+        const targetBufferName = actionIsCurrent && dialog.actionKind === "buffer" ? configuredAction.bufferName : "";
+        const urlIsCurrent = dialog.actionKind === "url" && targetUrl && targetUrl.toString() === dialog.targetUrl?.toString();
+        const commandIsCurrent = dialog.actionKind === "command" && targetCommand && targetCommand.program === dialog.program
+            && JSON.stringify(targetCommand.arguments) === JSON.stringify(dialog.commandArguments);
+        const handlerIsCurrent = dialog.actionKind === "handler" && targetHandler && targetHandler.program === dialog.program
+            && JSON.stringify(targetHandler.arguments) === JSON.stringify(dialog.commandArguments)
+            && targetHandler.payload === dialog.handlerPayload;
+        const primarySelectionIsCurrent = dialog.actionKind === "primary" && dialog.actionConfiguration === "clipboard:primary";
+        const clipboardIsCurrent = dialog.actionKind === "clipboard" && dialog.actionConfiguration === "clipboard:standard";
+        const bufferIsCurrent = dialog.actionKind === "buffer" && targetBufferName.length > 0 && targetBufferName === dialog.bufferName;
+        if (!urlIsCurrent && !commandIsCurrent && !handlerIsCurrent && !primarySelectionIsCurrent && !clipboardIsCurrent && !bufferIsCurrent) {
+            dialog.close();
+            root.showPassiveNotification(KI18n.i18nc("@info", "The Quick Select action changed. Review it again before running it."));
+            return;
+        }
+
+        if (dialog.actionKind === "primary") {
+            if (!root.terminal.copyTextToPrimarySelection(entry.text)) {
+                root.showPassiveNotification(KI18n.i18nc("@info", "Primary selection is unavailable on this desktop or the target exceeds 1 MiB."));
+                return;
+            }
+            dialog.accept();
+            root.showPassiveNotification(KI18n.i18nc("@info", "Selected text copied to the primary selection."));
+            return;
+        }
+        if (dialog.actionKind === "clipboard") {
+            if (!root.terminal.copyText(entry.text)) {
+                root.showPassiveNotification(KI18n.i18nc("@info", "The selected target is empty or exceeds the 1 MiB copy limit."));
+                return;
+            }
+            dialog.accept();
+            root.showPassiveNotification(KI18n.i18nc("@info", "Selected text copied to the clipboard."));
+            return;
+        }
+        if (dialog.actionKind === "buffer") {
+            if (!root.desktopIntegration.storeQuickSelectBuffer(targetBufferName, entry.text)) {
+                root.showPassiveNotification(KI18n.i18nc("@info", "The named buffer is full or the selected target is too large."));
+                return;
+            }
+            dialog.accept();
+            root.showPassiveNotification(KI18n.i18nc("@info", "Selected text saved to buffer %1.", targetBufferName));
+            return;
+        }
+        if (dialog.actionKind === "command") {
+            if (!root.desktopIntegration.runQuickSelectCommand(targetCommand.program, targetCommand.arguments)) {
+                root.showPassiveNotification(KI18n.i18nc("@info", "The reviewed command could not be started."));
+                return;
+            }
+            dialog.accept();
+        } else if (dialog.actionKind === "handler") {
+            if (!root.desktopIntegration.runQuickSelectHandler(targetHandler.program, targetHandler.arguments, [entry])) {
+                root.showPassiveNotification(KI18n.i18nc("@info", "The reviewed Quick Select handler could not be started with this target."));
+                return;
+            }
+            dialog.accept();
+        } else {
+            dialog.close();
+            root.desktopIntegration.openUrl(targetUrl);
+        }
     }
 
     function copyQuickSelectBatch(dialog): void {
         const targetSession = dialog.targetSession;
         const selected = dialog.selectedEntries;
-        if (targetSession !== root.currentSession || selected.length === 0 || selected.some(entry => !root.terminal.selectTextHint(entry))) {
+        const expected = root.quickSelectBatchActionEntry(selected, dialog.selectedJoiner, dialog.selectedIndex, dialog.selectedTrailingSpace);
+        const current = targetSession === root.currentSession
+            ? root.quickSelectCurrentBatch(selected, dialog.selectedJoiner, dialog.selectedIndex, dialog.selectedTrailingSpace, expected) : null;
+        if (!current) {
             root.showPassiveNotification(KI18n.i18nc("@info", "Terminal output changed. Select the targets again."));
             return;
         }
 
-        if (!root.terminal.copyText(dialog.selectedText())) {
+        if (!root.terminal.copyText(current.entry.text)) {
             root.showPassiveNotification(KI18n.i18nc("@info", "The selected targets are empty or exceed the 1 MiB copy limit."));
             return;
         }
@@ -465,39 +1065,107 @@ Kirigami.AbstractApplicationWindow {
         root.showPassiveNotification(KI18n.i18nc("@info", "Selected targets copied to the clipboard."));
     }
 
+    function copyQuickSelectBatchToPrimary(dialog): void {
+        const targetSession = dialog.targetSession;
+        const selected = dialog.selectedEntries;
+        const expected = root.quickSelectBatchActionEntry(selected, dialog.selectedJoiner, dialog.selectedIndex, dialog.selectedTrailingSpace);
+        const current = targetSession === root.currentSession
+            ? root.quickSelectCurrentBatch(selected, dialog.selectedJoiner, dialog.selectedIndex, dialog.selectedTrailingSpace, expected) : null;
+        if (!current) {
+            root.showPassiveNotification(KI18n.i18nc("@info", "Terminal output changed. Select the targets again."));
+            return;
+        }
+        if (!root.terminal.copyTextToPrimarySelection(current.entry.text)) {
+            root.showPassiveNotification(KI18n.i18nc("@info", "Primary selection is unavailable on this desktop or the selection exceeds 1 MiB."));
+            return;
+        }
+        dialog.close();
+        root.showPassiveNotification(KI18n.i18nc("@info", "Selected targets copied to the primary selection."));
+    }
+
     function insertQuickSelectBatch(dialog): void {
         const targetSession = dialog.targetSession;
         const selected = dialog.selectedEntries;
-        if (targetSession !== root.currentSession || targetSession?.readOnly || selected.length === 0 || selected.some(entry => !root.terminal.selectTextHint(entry))) {
+        const expected = root.quickSelectBatchActionEntry(selected, dialog.selectedJoiner, dialog.selectedIndex, dialog.selectedTrailingSpace);
+        const current = targetSession === root.currentSession && !targetSession?.readOnly
+            ? root.quickSelectCurrentBatch(selected, dialog.selectedJoiner, dialog.selectedIndex, dialog.selectedTrailingSpace, expected) : null;
+        if (!current) {
             root.showPassiveNotification(KI18n.i18nc("@info", "Terminal output changed or input is disabled. Select the targets again."));
             return;
         }
 
-        const text = dialog.selectedText();
+        const text = current.entry.text;
         if (text.length > 256 * 1024) {
-            root.showPassiveNotification(KI18n.i18nc("@info", "The selected targets exceed the 1 MiB insert limit."));
+            root.showPassiveNotification(KI18n.i18nc("@info", "The selected targets exceed the 256 KiB insert limit."));
             return;
         }
         root.terminal.requestPaste(text);
         dialog.close();
     }
 
-    property var clipboardHistory: []
+    function reviewQuickSelectBatchBuffer(dialog): void {
+        const targetSession = dialog.targetSession;
+        const selected = dialog.selectedEntries;
+        const expected = root.quickSelectBatchActionEntry(selected, dialog.selectedJoiner, dialog.selectedIndex, dialog.selectedTrailingSpace);
+        const current = targetSession === root.currentSession && !targetSession?.privatePane && !targetSession?.privilegeBoundary
+            ? root.quickSelectCurrentBatch(selected, dialog.selectedJoiner, dialog.selectedIndex, dialog.selectedTrailingSpace, expected) : null;
+        if (!current) {
+            root.showPassiveNotification(KI18n.i18nc("@info", "Terminal output changed or named buffers are unavailable in this pane."));
+            return;
+        }
+        const text = current.entry.text;
+        if (text.length === 0 || text.length > 32768) {
+            root.showPassiveNotification(KI18n.i18nc("@info", "The joined targets are empty or exceed the 32,768-character named-buffer limit."));
+            return;
+        }
+
+        dialog.close();
+        const saveDialog = quickSelectBufferSaveLoader.load() as QuickSelectBufferSaveDialog;
+        saveDialog.targetSession = targetSession;
+        saveDialog.selectedEntries = current.entries;
+        saveDialog.reviewedText = text;
+        saveDialog.reviewedContext = targetSession.contextRevision;
+        saveDialog.selectedJoiner = dialog.selectedJoiner;
+        saveDialog.selectedIndex = dialog.selectedIndex;
+        saveDialog.selectedTrailingSpace = dialog.selectedTrailingSpace;
+        saveDialog.bufferName = "";
+        saveDialog.open();
+    }
+
+    function saveQuickSelectBatchBuffer(dialog): void {
+        const targetSession = dialog.targetSession;
+        const selected = dialog.selectedEntries;
+        const expected = { text: dialog.reviewedText, captures: root.quickSelectBatchActionEntry(selected, dialog.selectedJoiner,
+                                                                                                 dialog.selectedIndex, dialog.selectedTrailingSpace)?.captures ?? {} };
+        const current = targetSession === root.currentSession
+            ? root.quickSelectCurrentBatch(selected, dialog.selectedJoiner, dialog.selectedIndex, dialog.selectedTrailingSpace, expected) : null;
+        if (!targetSession || targetSession !== root.currentSession || targetSession.contextRevision !== dialog.reviewedContext
+            || targetSession.privatePane || targetSession.privilegeBoundary || !current) {
+            dialog.reject();
+            root.showPassiveNotification(KI18n.i18nc("@info", "The target context changed. Review the selected targets again."));
+            return;
+        }
+        const bufferName = dialog.bufferName;
+        if (!root.desktopIntegration.storeQuickSelectBuffer(bufferName, current.entry.text)) {
+            root.showPassiveNotification(KI18n.i18nc("@info", "The buffer name is invalid, the joined text is too large, or the named-buffer capacity is full."));
+            return;
+        }
+
+        dialog.accept();
+        root.showPassiveNotification(KI18n.i18nc("@info", "Selected targets saved to buffer %1.", bufferName));
+    }
+
     property bool clipboardHistoryEnabled: false
 
     function rememberClipboardHistory(text: string): void {
         if (!clipboardHistoryEnabled || !root.currentSession || root.currentSession.privilegeBoundary || root.currentSession.privatePane || text.length === 0 || text.length > 32768)
             return;
 
-        const entries = root.clipboardHistory.filter(entry => entry !== text);
-        entries.unshift(text);
-        while (entries.length > 20)
-            entries.pop();
-        root.clipboardHistory = entries;
+        root.appSettings.rememberClipboardHistory(text);
     }
 
     function clearClipboardHistory(stopRemembering: bool): void {
-        root.clipboardHistory = [];
+        root.appSettings.clearClipboardHistory();
         if (stopRemembering)
             root.clipboardHistoryEnabled = false;
         const dialog = clipboardHistoryLoader.dialog as ClipboardHistoryDialog;
@@ -516,7 +1184,7 @@ Kirigami.AbstractApplicationWindow {
         const dialog = clipboardHistoryLoader.load() as ClipboardHistoryDialog;
         dialog.targetSession = root.currentSession;
         dialog.reviewedContext = root.currentSession.contextRevision;
-        dialog.entries = root.clipboardHistory.slice();
+        dialog.entries = root.appSettings.clipboardHistory.slice();
         dialog.open();
     }
 
@@ -544,13 +1212,44 @@ Kirigami.AbstractApplicationWindow {
         root.terminal.requestPaste(text);
     }
 
+    function showQuickSelectBuffers(quickSelectDialog): void {
+        const targetSession = quickSelectDialog.targetSession;
+        const names = root.desktopIntegration.quickSelectBufferNames;
+        if (targetSession !== root.currentSession || targetSession?.privatePane || targetSession?.privilegeBoundary
+            || targetSession?.readOnly || names.length === 0) {
+            root.showPassiveNotification(KI18n.i18nc("@info", "No named Quick Select buffers can be pasted into this pane."));
+            return;
+        }
+
+        const dialog = quickSelectBufferLoader.load() as QuickSelectBufferDialog;
+        dialog.targetSession = targetSession;
+        dialog.reviewedContext = targetSession.contextRevision;
+        dialog.entries = names.map(name => ({ name: name }));
+        quickSelectDialog.close();
+        dialog.open();
+    }
+
+    function pasteQuickSelectBuffer(dialog, name: string): void {
+        const targetSession = dialog.targetSession;
+        const text = root.desktopIntegration.quickSelectBuffer(name);
+        if (!targetSession || targetSession !== root.currentSession || targetSession.contextRevision !== dialog.reviewedContext
+            || targetSession.privilegeBoundary || targetSession.privatePane || targetSession.readOnly || !targetSession.active || text.length === 0) {
+            dialog.reject();
+            root.showPassiveNotification(KI18n.i18nc("@info", "The named buffer or terminal context changed. Review the paste again."));
+            return;
+        }
+
+        dialog.close();
+        root.terminal.requestPaste(text);
+    }
+
     // Recency is deliberately per-window and transient. No command or query is recorded.
     property var recentPaletteActions: []
 
     function actionKeywords(action): string {
         if (action === root.windowActions?.focusModeAction) return KI18n.i18nc("@info:keywords", "focus zen hide chrome titlebar tabs distraction minimal view");
         if (action === root.windowActions?.quickSelectAction || action === root.windowActions?.quickSelectWordsAction) return KI18n.i18nc("@info:keywords", "quick select hint regex custom pattern word path file line URL address IP hash commit copy visible output");
-        if (action === root.windowActions?.pasteHistoryAction) return KI18n.i18nc("@info:keywords", "paste history clipboard recent copy paste command local memory");
+        if (action === root.windowActions?.pasteHistoryAction) return KI18n.i18nc("@info:keywords", "paste history clipboard recent copy paste command local memory disk persistent erase private");
         if (action === root.windowActions?.defaultFontSizeAction || action === root.windowActions?.saveFontSizeAction || action === root.windowActions?.resetZoomAction)
             return KI18n.i18nc("@info:keywords", "appearance terminal text font size points zoom default new windows tabs panes");
         if (action === root.windowActions?.settingsAction) return KI18n.i18nc("@info:keywords", "preferences appearance behavior default window size rows columns grid font");
@@ -561,7 +1260,7 @@ Kirigami.AbstractApplicationWindow {
         if (action === root.windowActions?.saveOutputAction || action === root.windowActions?.saveSelectedOutputAction || action === root.windowActions?.saveRedactedOutputAction || action === root.windowActions?.printSelectionAction) return KI18n.i18nc("@info:keywords", "save export redact sensitive literal output selected text transcript JSONL timestamp");
         if (action === root.windowActions?.recordingsAction) return KI18n.i18nc("@info:keywords", "capture replay transcript playback log");
         if (action === root.windowActions?.paneMarksAction) return KI18n.i18nc("@info:keywords", "bookmark mark note checkpoint exit status success failure");
-        if (action === root.windowActions?.outputWatchesAction) return KI18n.i18nc("@info:keywords", "rule automation watch match phrase notification");
+        if (action === root.windowActions?.outputWatchesAction) return KI18n.i18nc("@info:keywords", "rule automation watch match phrase regex title tab status variable trigger order");
         if (action === root.windowActions?.runMacrosAction) return KI18n.i18nc("@info:keywords", "macro runbook execute command sequence recovery delay retry checkpoint");
         if (action === root.windowActions?.draftAction) return KI18n.i18nc("@info:keywords", "snippet template parameter compose command macro runbook recovery automation");
         if (action === root.windowActions?.workflowTransferAction) return KI18n.i18nc("@info:keywords", "backup share export import commands hosts");
@@ -584,7 +1283,8 @@ Kirigami.AbstractApplicationWindow {
         if (action === root.windowActions?.workspacesAction) return KI18n.i18nc("@info:keywords", "layout session save restore workspace template");
         if (action === root.windowActions?.previousWorkspaceAction) return KI18n.i18nc("@info:keywords", "workspace switch previous running session group");
         if (action === root.windowActions?.paneHistoryAction) return KI18n.i18nc("@info:keywords", "search all terminal output history panes");
-        if (action === root.windowActions?.groupInputAction) return KI18n.i18nc("@info:keywords", "broadcast multi paste selected terminals");
+        if (action === root.windowActions?.groupInputAction) return KI18n.i18nc("@info:keywords", "broadcast multi paste synchronized keystrokes pause resume stop selected panes");
+        if (action === root.windowActions?.stopInputBroadcastAction) return KI18n.i18nc("@info:keywords", "emergency stop cancel broadcast synchronized keyboard input panes");
         if (action === root.windowActions?.privatePaneAction) return KI18n.i18nc("@info:keywords", "privacy sensitive exclude history automation");
         if (action === root.windowActions?.toggleBackgroundOpacityAction) return KI18n.i18nc("@info:keywords", "transparency opaque background opacity profile appearance toggle");
         if (action === root.windowActions?.gettingStartedAction) return KI18n.i18nc("@info:keywords", "welcome first run tutorial onboarding basics tabs panes keyboard shortcuts");
@@ -621,6 +1321,10 @@ Kirigami.AbstractApplicationWindow {
             return KI18n.i18nc("@info:status", "Unavailable in a private pane");
         if ((action === root.windowActions?.copyAction || action === root.windowActions?.saveSelectedOutputAction || action === root.windowActions?.printSelectionAction) && !root.terminal?.hasSelection)
             return KI18n.i18nc("@info:status", "Select terminal text first");
+        if (action === root.windowActions?.inputBufferAction && root.currentSession.readOnly)
+            return KI18n.i18nc("@info:status", "Pane is read-only");
+        if (action === root.windowActions?.inputBufferAction && root.currentSession.privatePane)
+            return KI18n.i18nc("@info:status", "Input buffering is unavailable in a private pane");
         if ((action === root.windowActions?.pasteAction || action === root.windowActions?.pasteSelectionAction) && root.currentSession.readOnly)
             return KI18n.i18nc("@info:status", "Pane is read-only");
         if (action === root.windowActions?.toggleBackgroundOpacityAction && root.currentSession && !root.currentSession.backgroundTransparencySuppressed)
@@ -748,15 +1452,15 @@ Kirigami.AbstractApplicationWindow {
             [root.windowActions?.organizeTabsAction, KI18n.i18nc("@info", "Pin tabs to keep them at the start and protect from closure, collapse groups, or select several tabs to move, group, pin or close. Recently closed local layouts reopen as fresh shells."), "workspace-tools.md#tabs-and-quick-terminal"],
             [root.windowActions?.workspacesAction, KI18n.i18nc("@info", "Save one-window layouts or named sets of multiple windows. Review missing directories and profiles before opening fresh local shells. Customize pane plans or import and export portable single-window layouts."), "workspace-tools.md#workspace-layouts"],
             [root.windowActions?.draftAction, KI18n.i18nc("@info", "Review text before paste or copy. Use {{name}} for a quoted POSIX argument, :int for digits, :secret for a masked field and :raw for explicit raw syntax. For common errors, review a redacted non-private output preview and request an offline diagnostic draft. Use Edit macros to create command, delay, draft, note and clipboard steps. Run macros opens a local execution checkpoint; reviewed command steps run in new terminal tabs and stop at failures or manual review. Use explicit prerequisites to block dependent steps when a prerequisite is skipped. Author optional compensation commands; review and run rollback separately. Find named runbooks in the action palette. Recover uncertain steps only after inspecting their effects. The shell may echo pasted values or store them in history."), "workspace-tools.md#runbooks-and-shortcut-conflicts"],
-            [root.windowActions?.commandTimelineAction, KI18n.i18nc("@info", "Use OSC 133 or OSC 633 shell marks from Bash, Zsh, Fish, PowerShell, Nushell or Elvish. Move between marked commands, search the timeline, and opt in separately to bounded shell-reported command text or output. Copy a command or insert it as an unsubmitted draft. Track duration and reported exit status, and arm one-shot failure or command-completion alerts. Shell marks are not verified process results."), "workspace-tools.md#output-local-files-and-portability"],
+            [root.windowActions?.commandTimelineAction, KI18n.i18nc("@info", "Use OSC 133 or OSC 633 shell marks from Bash, Zsh, Fish, PowerShell, Nushell, Elvish, tcsh or Xonsh. Move between marked commands, select the latest marked command output, search the timeline, and opt in separately to bounded shell-reported command text or output. Optionally keep up to 200 captured commands with local directories from OSC 7 or Windows Terminal/ConEmu OSC 9;9 reports, remote OSC 7/9;9 or Report Directory URLs when a host is available, and active or regex-reported nested SSH user/host context in the local settings file across restarts. Scope saved commands by local directory, remote directory or SSH identity; remote URLs are inert context. Copy a command or insert it as an unsubmitted draft; preview or copy captured output as text. Track duration and reported exit status, and arm one-shot failure or command-completion alerts. Shell marks are not verified process results."), "workspace-tools.md#output-local-files-and-portability"],
             [root.windowActions?.attentionHistoryAction, KI18n.i18nc("@info", "Review recent terminal bells, activity, silence, output watch matches, process exits, and shell command completion or failure. The per-window history stores event kind and time only, never terminal output, command text or notification bodies. Show an open pane or dismiss individual events."), "workspace-tools.md#attention-history"],
-            [root.windowActions?.quickSelectAction, KI18n.i18nc("@info", "Find visible web addresses, paths, file-and-line locations, IPv4 addresses, hexadecimal IDs or configured regular-expression matches. Select up to 64 targets, choose line-break, space, comma or JSON joining, then copy or insert them in screen order through the normal paste policy. Open a URL explicitly, or review a local file and editor before jumping to its line. SSH and container paths are not opened as local files."), "workspace-tools.md#output-local-files-and-portability"],
-            [root.windowActions?.quickSelectWordsAction, KI18n.i18nc("@info", "Choose visible words or configured regular-expression matches. Filter the list or use keyboard labels; select up to 64 targets for an ordered copy or guarded batch insert. A batch never sends Enter."), "workspace-tools.md#output-local-files-and-portability"],
-            [root.windowActions?.pasteHistoryAction, KI18n.i18nc("@info", "Opt in to a per-window in-memory history of text copied from or pasted into this terminal. It keeps at most 20 bounded entries, never watches unrelated clipboard changes, and clears when a private pane is entered."), "workspace-tools.md#output-local-files-and-portability"],
+            [root.windowActions?.quickSelectAction, KI18n.i18nc("@info", "Find visible web addresses and terminal hyperlinks, paths, file-and-line locations, IPv4 addresses, standalone numbers, hexadecimal IDs or configured regular-expression matches. A named target capture group selects only that part of a custom match. Filter candidates by target type or text. Select up to 64 targets, join them with line breaks, spaces, comma-space, no separator, JSON or an automatic separator based on target type, or choose one target by its 1-based screen-order position. Choose whether the result gets a trailing space. Copy or insert through the normal paste policy. A full uppercase hint copies and inserts its target through that policy. Open a URL explicitly, or review a local file and editor before jumping to its line. SSH and container paths are not opened as local files."), "workspace-tools.md#output-local-files-and-portability"],
+            [root.windowActions?.quickSelectWordsAction, KI18n.i18nc("@info", "Choose visible words or configured regular-expression matches. Filter the list or use keyboard labels; select up to 64 targets for an ordered copy or guarded batch insert, or use one screen-order index from that selection. Hint labels use the configurable alphabet from Appearance settings. Typing a full uppercase hint copies and inserts its exact target through the normal paste policy; partial filters never insert. A batch never sends Enter."), "workspace-tools.md#output-local-files-and-portability"],
+            [root.windowActions?.pasteHistoryAction, KI18n.i18nc("@info", "Opt in to remembering explicit copies and accepted pastes from this window. Keep up to 20 bounded entries in memory or optionally on this device across restarts. Persistence is disabled by default and turning it off erases the saved list; private panes clear history."), "workspace-tools.md#output-local-files-and-portability"],
             [root.windowActions?.saveOutputAction, KI18n.i18nc("@info", "Save complete retained text or choose structured JSON Lines with an export-time timestamp and ordered text chunks. Select text and use Save Selected Text As to export only that reviewed selection. Times are export times, not historical command times. Use Print Selected Text for a native print review of the non-private selection."), "workspace-tools.md#output-local-files-and-portability"],
             [root.windowActions?.recordingsAction, KI18n.i18nc("@info", "Explicitly start recording incoming output only. Pause or stop at any time. Review styled graphical playback or accessible text in a standalone viewer with adjustable speed and no attached PTY. Separately start a timestamped log to preserve UTC receipt times and new incoming bytes for JSON Lines export. Select up to eight segments for bounded rotation and export the listed consecutive saved segments together. Output may contain secrets, so recordings stay local."), "workspace-tools.md#output-local-files-and-portability"],
             [root.windowActions?.paneMarksAction, KI18n.i18nc("@info", "Mark the selected text's starting row or the viewport's top row, name it and add a note. Positions can expire. A process-exit watch retains the pane on a matching result; it is not a per-command watch."), "workspace-tools.md#output-local-files-and-portability"],
-            [root.windowActions?.outputWatchesAction, KI18n.i18nc("@info", "Watch up to four literal case-sensitive phrases in new stream bytes with any, all or ordered matching. Save a named recipe or test a sample without arming it. Load and review a saved recipe, then arm once or repeat with a cooldown. Watches never execute commands; recipes never contain sampled output."), "workspace-tools.md#output-local-files-and-portability"],
+            [root.windowActions?.outputWatchesAction, KI18n.i18nc("@info", "Watch bounded output matches and session events, including shell commands, OSC and DCS/APC/PM/SOS strings, directory changes, foreground jobs, idle, bells, notifications and progress. Long-running command watches can filter by command name; command-finished/failed events can filter success, failure, unknown status or an exact exit code. Rules can post notifications or user-authored in-window alerts, request native window attention without activating the window, buffer typed input per pane and send the exact bytes when buffering stops, ring the bell, set title/status/tab color, add marks or variables, highlight or restyle matched text, create hyperlinks, annotate output, open the credential vault for a private reviewed paste, capture output, or prepare text for explicit review before insertion without Enter; start one local session coprocess that can return bytes through normal pane input safeguards, with silent mode diverting incoming output from the visible terminal; set program marks, command failure/completion alerts, activity/silence monitors, read-only input, idle-sleep inhibition while a foreground job is busy, or whether text watches inspect alternate-screen apps. Event watches remain active when alternate-screen text watches are off. Set Profile Setting uses a searchable, category-labeled picker for program marks, command alerts, activity/silence monitoring, read-only input, desktop idle inhibition during foreground jobs, alternate-screen text-watch inspection, metadata-only command-timeline tracking, separate command-text/output capture, and terminal checkbox overrides for scrollbar visibility/auto-hide, visual bell, cursor blink, bold font and bright bold colors, Sixel rightward scrolling, multiline-paste confirmation, copy-on-select, link-click modifiers, alternate-mouse-scroll, application-title, mouse-reporting and separate mouse-wheel, click/drag and alternate-screen-only permissions, and application-controlled bracketed-paste framing for approved clipboard pastes. Alternate scroll follows the application mode by default; turning off application title changes suppresses subsequent terminal title messages while manual kwiNG titles remain separate. Mouse reporting follows app-requested modes unless disabled per pane. Separate settings control wheel and click/drag delivery, and an optional alternate-screen restriction suppresses mouse reports outside full-screen apps. Turning alternate mouse scroll off suppresses its wheel-to-arrow conversion while preserving other scroll and mouse-reporting behavior. Turning that setting off suppresses framing but keeps paste sanitization, multiline confirmation, read-only and target checks. Capture changes apply at shell command boundaries; turning capture off erases unfinished active command data, and captured text or output can contain secrets. Idle inhibition is released when the job ends, the setting turns off, the pane becomes private, or the session ends; desktops without the freedesktop idle-inhibit service ignore the request. The setting never changes saved application preferences. It also overrides all seven desktop-notification categories and focused-pane delivery per session, falling back to saved application policy until set. The alert queue holds eight pending messages and reports overflow; live-pane alerts close on privacy or pane removal, while session-ended alerts remain one-shot. Review captures before exporting a local snapshot. Move rules to set priority and stop lower-priority actions. Recipes store definitions only; private mode and session exit clear runtime watch data."), "workspace-tools.md#output-local-files-and-portability"],
             [root.windowActions?.sessionShareAction, KI18n.i18nc("@info","Share the current graphical viewport with up to eight separately invited peers. For remote guests, first establish an authenticated SSH forward. Retained history is opt-in. Independently grant draft suggestions, revoke guests or pause the stream; resume only after reviewing the viewport. No remote keyboard control."), "workspace-tools.md#secure-session-sharing"],
             [root.windowActions?.projectToolsAction, KI18n.i18nc("@info","Discover Git worktrees, project issues, tmux, Screen and Zellij sessions. In tmux Control Workspace, review the live layout and explicitly enable direct input for one pane; copy mode has separate controls. Choose the exact provider account, resource or container for cloud sessions and logs. Review signed sandboxed extensions and their one-time proposed actions. Native and web console availability depends on installed providers."), "workspace-tools.md#projects-consoles-and-extensions"],
             [root.windowActions?.teamTransferAction, KI18n.i18nc("@info","Review and encrypt presets, layouts, snippets and hosts for sharing. Synchronize eligible launch profiles continuously across devices through a folder or your HTTPS relay account; recover missing profiles and review conflicting edits. Remember credentials only through the native keychain. Local credentials, environment and profile deletion do not propagate."), "workspace-tools.md#continuous-encrypted-profile-synchronization"],
@@ -771,7 +1475,8 @@ Kirigami.AbstractApplicationWindow {
             [root.windowActions?.localSystemAction, KI18n.i18nc("@info", "Read local memory, volume, load and process snapshots. Process details exclude command-line arguments and environments; these are not remote server metrics."), "workspace-tools.md#output-local-files-and-portability"],
             [root.windowActions?.workflowTransferAction, KI18n.i18nc("@info", "Export snippets, SSH bookmarks, serial profiles, watches or runbooks as local JSON. Review and select exact additions or replacements. Import does not run commands or arm rules."), "workspace-tools.md#portable-reviewed-workflows"],
             [root.windowActions?.paneHistoryAction, KI18n.i18nc("@info", "Search full retained history across every open window or one window. Use case, whole word, regex and a marked command range, then preview and open an exact numbered match. Recent mode samples a smaller snapshot. Private and alternate-screen panes are excluded."), "workspace-tools.md#search-and-pane-privacy"],
-            [root.windowActions?.groupInputAction, KI18n.i18nc("@info", "Select recipients explicitly and paste one line to recognized idle local shells. No Enter and no live keyboard broadcast. Private, remote or busy panes are excluded."), "workspace-tools.md#search-and-pane-privacy"],
+            [root.windowActions?.groupInputAction, KI18n.i18nc("@info", "Review exact local or SSH recipients for one-shot paste and command submission, or choose all eligible panes in this window, the current tab, or currently visible panes, or choose a named tab group; then review and edit the exact broadcast recipients. SSH requires endpoint and remote-state acknowledgement. Remember confirmed group commands and named recipient sets in this window on request; live broadcast has Pause, Resume, Change Recipients and Stop controls."), "workspace-tools.md#search-and-pane-privacy"],
+            [root.windowActions?.stopInputBroadcastAction, KI18n.i18nc("@info", "Immediately stop synchronized keyboard input to every other selected pane. Available while a broadcast is active and bound to Ctrl+Shift+Backspace."), "workspace-tools.md#search-and-pane-privacy"],
             [root.windowActions?.privatePaneAction, KI18n.i18nc("@info", "Private panes are excluded from cross-pane tools, automated capture, saved layouts and crash checkpoints. Enabling privacy also clears marks, output rules, the command timeline and captured output, stops recording and sharing, and leaves shell history, clipboard and saved recordings intact."), "workspace-tools.md#search-and-pane-privacy"],
             [root.windowActions?.toggleBackgroundOpacityAction, KI18n.i18nc("@info", "Temporarily make this pane opaque, then restore its launch preset or application opacity. This does not change saved settings."), "workspace-tools.md#output-local-files-and-portability"],
             [root.windowActions?.defaultFontSizeAction, KI18n.i18nc("@info", "Choose the default font size for windows, tabs and panes in Appearance. Keep the system font family or choose your own. Use System Size follows desktop size changes again."), "workspace-tools.md#font-and-window-size"],
@@ -828,16 +1533,17 @@ Kirigami.AbstractApplicationWindow {
             [KI18n.i18nc("@title:group", "Panes"), [paneActions?.splitRight, paneActions?.splitBelow,
                 paneActions?.splitAutomatically, paneActions?.duplicate, paneActions?.close, paneActions?.maximize, paneActions?.equalize,
                 paneActions?.detach, paneActions?.moveToTab, paneActions?.next, paneActions?.previous,
+                paneActions?.nextPeer, paneActions?.previousPeer,
                 paneActions?.focusLeft, paneActions?.focusRight, paneActions?.focusUp, paneActions?.focusDown,
                 paneActions?.focusDivider, paneActions?.resizeLeft, paneActions?.resizeRight,
                 paneActions?.resizeUp, paneActions?.resizeDown]],
             [KI18n.i18nc("@title:group", "Terminal"), [root.windowActions?.copyAction, root.windowActions?.pasteAction, root.windowActions?.pasteSelectionAction, root.windowActions?.pasteHistoryAction,
-                root.windowActions?.selectAllAction, root.windowActions?.selectionModeAction, root.windowActions?.readOnlyAction, root.windowActions?.findAction, root.windowActions?.findNextAction,
+                root.windowActions?.selectAllAction, root.windowActions?.selectionModeAction, root.windowActions?.readOnlyAction, root.windowActions?.inputBufferAction, root.windowActions?.findAction, root.windowActions?.findNextAction,
                 root.windowActions?.findPreviousAction, root.windowActions?.scrollLineUpAction, root.windowActions?.scrollLineDownAction, root.windowActions?.scrollPageUpAction, root.windowActions?.scrollPageDownAction,
                 root.windowActions?.zoomInAction, root.windowActions?.zoomOutAction, root.windowActions?.resetZoomAction, root.windowActions?.defaultFontSizeAction, root.windowActions?.saveFontSizeAction,
                 root.windowActions?.saveOutputAction, root.windowActions?.saveSelectedOutputAction, root.windowActions?.saveRedactedOutputAction, root.windowActions?.printSelectionAction, root.windowActions?.toggleBackgroundOpacityAction,
                 root.windowActions?.clearHistoryAction, root.windowActions?.resetTerminalAction, root.windowActions?.previousPromptAction, root.windowActions?.nextPromptAction,
-                root.windowActions?.copyCommandOutputAction, root.windowActions?.openDirectoryAction, root.windowActions?.openLinkChooserAction, root.windowActions?.quickSelectAction, root.windowActions?.quickSelectWordsAction, root.windowActions?.monitorActivityAction,
+                root.windowActions?.copyCommandOutputAction, root.windowActions?.selectCommandOutputAction, root.windowActions?.openDirectoryAction, root.windowActions?.openLinkChooserAction, root.windowActions?.quickSelectAction, root.windowActions?.quickSelectWordsAction, root.windowActions?.monitorActivityAction,
                 root.windowActions?.monitorSilenceAction, root.windowActions?.sessionDetailsAction, root.windowActions?.draftAction, root.windowActions?.runMacrosAction, root.windowActions?.sshAction, root.windowActions?.sshAgentAction, root.windowActions?.credentialVaultAction, root.windowActions?.managedTunnelAction, root.windowActions?.paneHistoryAction, root.windowActions?.privatePaneAction, root.windowActions?.activityOnceAction, root.windowActions?.silenceOnceAction, root.windowActions?.groupInputAction, root.windowActions?.consoleToolsAction, root.windowActions?.recordingsAction, root.windowActions?.commandTimelineAction, root.windowActions?.attentionHistoryAction, root.windowActions?.paneMarksAction, root.windowActions?.localFilesAction, root.windowActions?.remoteFilesAction, root.windowActions?.outputWatchesAction, root.windowActions?.workflowTransferAction, root.windowActions?.teamTransferAction, root.windowActions?.projectToolsAction, root.windowActions?.sessionShareAction, root.windowActions?.localSystemAction, root.windowActions?.remoteSystemAction]],
             [KI18n.i18nc("@title:group", "Presets"), presetActions.actions],
             [KI18n.i18nc("@title:group", "Application"), [root.windowActions?.settingsAction, root.windowActions?.notificationsAction,
@@ -1044,8 +1750,10 @@ Kirigami.AbstractApplicationWindow {
         }
 
         function onCurrentSessionChanged(): void {
-            if (root.sessionModel.currentSession?.privatePane)
+            if (root.sessionModel.currentSession?.privatePane) {
                 root.clearClipboardHistory(true);
+                root.clearQuickSelectBuffersForPrivacy();
+            }
             const pasteDialog = pasteLoader.dialog as PasteDialog;
             if (pasteDialog?.visible && pasteDialog.targetSession !== root.sessionModel.currentSession) {
                 pasteDialog.reject();
@@ -1058,6 +1766,15 @@ Kirigami.AbstractApplicationWindow {
             if (historyDialog?.visible && historyDialog.targetSession !== root.sessionModel.currentSession) {
                 historyDialog.reject();
             }
+            const bufferDialog = quickSelectBufferLoader.dialog as QuickSelectBufferDialog;
+            if (bufferDialog?.visible && bufferDialog.targetSession !== root.sessionModel.currentSession)
+                bufferDialog.reject();
+            const multiActionDialog = quickSelectMultiActionLoader.dialog as QuickSelectMultiActionDialog;
+            if (multiActionDialog?.visible && multiActionDialog.targetSession !== root.sessionModel.currentSession)
+                multiActionDialog.reject();
+            const saveDialog = quickSelectBufferSaveLoader.dialog as QuickSelectBufferSaveDialog;
+            if (saveDialog?.visible && saveDialog.targetSession !== root.sessionModel.currentSession)
+                saveDialog.reject();
         }
 
         function onCloseConfirmationRequested(requestId: double, scope: int, title: string): void {
@@ -1094,11 +1811,25 @@ Kirigami.AbstractApplicationWindow {
             const history = clipboardHistoryLoader.dialog as ClipboardHistoryDialog;
             if (history?.visible && history.reviewedContext !== root.currentSession?.contextRevision)
                 history.reject();
+            const bufferDialog = quickSelectBufferLoader.dialog as QuickSelectBufferDialog;
+            if (bufferDialog?.visible && bufferDialog.reviewedContext !== root.currentSession?.contextRevision)
+                bufferDialog.reject();
+            const actionDialog = quickSelectActionLoader.dialog as QuickSelectActionDialog;
+            if (actionDialog?.visible && actionDialog.actionKind === "buffer")
+                actionDialog.reject();
+            const multiActionDialog = quickSelectMultiActionLoader.dialog as QuickSelectMultiActionDialog;
+            if (multiActionDialog?.visible && multiActionDialog.actionEntries.some(action => action.kind === "buffer"))
+                multiActionDialog.reject();
+            const saveDialog = quickSelectBufferSaveLoader.dialog as QuickSelectBufferSaveDialog;
+            if (saveDialog?.visible && saveDialog.reviewedContext !== root.currentSession?.contextRevision)
+                saveDialog.reject();
         }
 
         function onPrivatePaneChanged(): void {
-            if (root.currentSession?.privatePane)
+            if (root.currentSession?.privatePane) {
                 root.clearClipboardHistory(true);
+                root.clearQuickSelectBuffersForPrivacy();
+            }
         }
     }
 
@@ -1112,6 +1843,16 @@ Kirigami.AbstractApplicationWindow {
         function onPasteAccepted(text: string): void {
             if (root.currentSession?.mayRememberPaste())
                 root.rememberClipboardHistory(text);
+        }
+    }
+
+    Connections {
+        target: root.appSettings
+
+        function onClipboardHistoryChanged(): void {
+            const dialog = clipboardHistoryLoader.dialog as ClipboardHistoryDialog;
+            if (dialog?.visible)
+                dialog.entries = root.appSettings.clipboardHistory.slice();
         }
     }
 
@@ -1270,9 +2011,13 @@ Kirigami.AbstractApplicationWindow {
         initialProperties: ({
             parent: Controls.Overlay.overlay,
             session: root.currentSession,
+            sessionModel: root.sessionModel,
+            desktopIntegration: root.desktopIntegration,
         })
         beforeOpen: function(loaded) {
             loaded.session = root.currentSession;
+            loaded.sessionModel = root.sessionModel;
+            loaded.desktopIntegration = root.desktopIntegration;
         }
         returnFocusOnClose: true
     }
@@ -1378,6 +2123,111 @@ Kirigami.AbstractApplicationWindow {
         returnFocusOnClose: true
     }
 
+    DialogLoader {
+        id: workgroupsDialog
+        source: Qt.resolvedUrl("WorkgroupsDialog.qml")
+        initialProperties: ({ parent: Controls.Overlay.overlay, sessionModel: root.sessionModel, terminalPresets: root.terminalPresets })
+        returnFocusOnClose: true
+    }
+
+    DialogLoader {
+        id: workgroupReviewPromptLoader
+        source: Qt.resolvedUrl("WorkgroupReviewPromptDialog.qml")
+        initialProperties: ({ parent: Controls.Overlay.overlay, sessionModel: root.sessionModel })
+        returnFocusOnClose: true
+    }
+
+    DialogLoader {
+        id: workgroupGitNavigatorLoader
+        source: Qt.resolvedUrl("WorkgroupGitNavigatorDialog.qml")
+        initialProperties: ({ parent: Controls.Overlay.overlay, sessionModel: root.sessionModel })
+        returnFocusOnClose: true
+    }
+
+    DialogLoader {
+        id: workgroupClippingsLoader
+        objectName: "workgroupClippingsDialogLoader"
+        source: Qt.resolvedUrl("WorkgroupClippingsDialog.qml")
+        initialProperties: ({ parent: Controls.Overlay.overlay, sessionModel: root.sessionModel })
+        returnFocusOnClose: true
+    }
+
+    Connections {
+        target: root.sessionModel
+        function onWorkgroupReviewPromptRequested(session, name): void {
+            if (!session || root.sessionModel.indexOf(session) < 0 || workgroupReviewPromptLoader.showing) return;
+            workgroupReviewPromptLoader.load().openForWorkgroup(session, name);
+        }
+    }
+
+    Connections {
+        target: root.sessionModel
+        function onWorkgroupClippingsRequested(session): void {
+            if (!session || root.sessionModel.indexOf(session) < 0 || workgroupClippingsLoader.showing) return;
+            workgroupClippingsLoader.load().openForSession(session);
+        }
+    }
+
+    Connections {
+        target: root.sessionModel
+        function onWorkgroupGitNavigatorRequested(session): void {
+            if (!session || root.sessionModel.indexOf(session) < 0 || workgroupGitNavigatorLoader.showing) return;
+            workgroupGitNavigatorLoader.load().openForSession(session, "open");
+        }
+    }
+
+    Connections {
+        target: root.sessionModel
+        function onWorkgroupGitNavigatorActionRequested(session, action): void {
+            if (!session || root.sessionModel.indexOf(session) < 0) return;
+            workgroupGitNavigatorLoader.load().openForSession(session, action);
+        }
+    }
+
+    Instantiator {
+        model: root.sessionModel.activePeerShortcuts
+
+        delegate: Shortcut {
+            required property var modelData
+
+            sequence: modelData.sequence
+            context: Qt.WindowShortcut
+            enabled: root.terminalActionsEnabled
+                && root.sessionModel.tabForSession(modelData.session) === root.sessionModel.currentTab
+
+            onActivated: {
+                const tab = root.sessionModel.tabForSession(modelData.session)
+                if (tab && tab === root.sessionModel.currentTab) {
+                    tab.setCurrentSession(modelData.session)
+                    root.focusTerminal()
+                }
+            }
+            onActivatedAmbiguously: root.showPassiveNotification(
+                KI18n.i18nc("@info", "This Workgroup shortcut conflicts with another active shortcut."))
+        }
+    }
+
+    Instantiator {
+        model: root.sessionModel.activeWorkgroupToolbarShortcuts
+
+        delegate: Shortcut {
+            required property var modelData
+
+            sequence: modelData.sequence
+            context: Qt.WindowShortcut
+            enabled: root.terminalActionsEnabled
+                && root.sessionModel.tabForSession(modelData.session) === root.sessionModel.currentTab
+
+            onActivated: {
+                const tab = root.sessionModel.tabForSession(modelData.session)
+                if (tab && tab === root.sessionModel.currentTab)
+                    root.sessionModel.requestWorkgroupGitNavigatorAction(modelData.session, modelData.action)
+            }
+            onActivatedAmbiguously: root.showPassiveNotification(
+                KI18n.i18nc("@info", "This Workgroup toolbar shortcut conflicts with another active shortcut."))
+        }
+    }
+
 
     DialogLoader {
         id: consoleToolsDialog
@@ -1455,6 +2305,48 @@ Kirigami.AbstractApplicationWindow {
             sessionModel: root.sessionModel,
         })
         returnFocusOnClose: true
+    }
+
+    DialogLoader {
+        id: outputWatchAlertDialog
+        objectName: "outputWatchAlertDialogLoader"
+        source: Qt.resolvedUrl("OutputWatchAlertDialog.qml")
+        initialProperties: ({
+            parent: Controls.Overlay.overlay,
+            sessionModel: root.sessionModel,
+        })
+        returnFocusOnClose: true
+    }
+
+    Connections {
+        target: root.sessionModel
+        function onOutputWatchCredentialVaultRequested(session, label): void {
+            if (!session || root.sessionModel.indexOf(session) < 0) return;
+            root.sessionModel.activateSession(session);
+            const vaultDialog = credentialVaultDialog.load();
+            if (vaultDialog) vaultDialog.openForWatch(label);
+        }
+        function onOutputWatchTextSendRequested(session, text): void {
+            if (!session || root.sessionModel.indexOf(session) < 0 || session.privatePane || session.readOnly || !session.active || !text) {
+                return;
+            }
+            root.sessionModel.activateSession(session);
+            if (root.currentSession === session && root.terminal) {
+                root.terminal.requestPaste(text);
+            }
+        }
+        function onOutputWatchAlertRequested(session, title, message): void {
+            if (session && root.sessionModel.indexOf(session) < 0) return;
+            if (session) root.sessionModel.activateSession(session);
+            const alertDialog = outputWatchAlertDialog.load();
+            if (alertDialog) alertDialog.openForWatch(session, title, message);
+        }
+        function onOutputWatchAttentionRequested(): void {
+            root.alert(0);
+        }
+        function onSessionRemoved(session): void {
+            outputWatchAlertDialog.dialog?.discardSession(session);
+        }
     }
 
     required property ProfileSync continuousProfileSync
@@ -1750,6 +2642,11 @@ Kirigami.AbstractApplicationWindow {
         Controls.MenuItem { action: root.windowActions?.quickTerminalAction ?? null }
         Controls.MenuSeparator {}
         Controls.MenuItem { action: root.windowActions?.workspacesAction ?? null }
+        Controls.MenuItem {
+            text: KI18n.i18nc("@action:inmenu", "Terminal Workgroups…")
+            enabled: root.sessionModel.currentSession && !root.sessionModel.currentSession.privatePane
+            onTriggered: (workgroupsDialog.load()).open()
+        }
         Controls.MenuItem { action: root.windowActions?.previousWorkspaceAction ?? null }
         Controls.MenuItem {
             text: KI18n.i18nc("@action:inmenu", "Save Terminal Layout")
@@ -1782,8 +2679,10 @@ Kirigami.AbstractApplicationWindow {
         Controls.MenuItem { action: root.windowActions?.runMacrosAction ?? null }
         Controls.MenuSeparator {}
         Controls.MenuItem { action: root.windowActions?.selectAllAction ?? null }
+        Controls.MenuItem { action: root.windowActions?.selectCommandOutputAction ?? null }
         Controls.MenuItem { action: root.windowActions?.selectionModeAction ?? null }
         Controls.MenuItem { action: root.windowActions?.readOnlyAction ?? null }
+        Controls.MenuItem { action: root.windowActions?.inputBufferAction ?? null }
         Controls.MenuSeparator {}
         Controls.MenuItem { action: root.windowActions?.findAction ?? null }
         Controls.MenuItem { action: root.windowActions?.findNextAction ?? null }
@@ -1836,6 +2735,8 @@ Kirigami.AbstractApplicationWindow {
         Controls.MenuItem { action: paneActions?.splitBelow; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions?.splitBelow) }
         Controls.MenuItem { action: paneActions?.splitAutomatically; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions?.splitAutomatically) }
         Controls.MenuItem { action: paneActions?.duplicate; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions?.duplicate) }
+        Controls.MenuItem { action: paneActions?.nextPeer; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions?.nextPeer) }
+        Controls.MenuItem { action: paneActions?.previousPeer; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions?.previousPeer) }
         Controls.MenuSeparator {}
         Controls.MenuItem { action: root.windowActions?.searchPanesAction ?? null; Accessible.description: enabled ? "" : root.actionUnavailableReason(root.windowActions?.searchPanesAction) }
         Controls.MenuItem { action: paneActions?.maximize; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions?.maximize) }
@@ -1848,6 +2749,7 @@ Kirigami.AbstractApplicationWindow {
         Controls.MenuItem { action: paneActions?.focusDivider; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions?.focusDivider) }
         Controls.MenuSeparator {}
         Controls.MenuItem { action: root.windowActions?.groupInputAction ?? null; Accessible.description: enabled ? "" : root.actionUnavailableReason(root.windowActions?.groupInputAction) }
+        Controls.MenuItem { action: root.windowActions?.stopInputBroadcastAction ?? null; Accessible.description: enabled ? "" : root.actionUnavailableReason(root.windowActions?.stopInputBroadcastAction) }
         Controls.MenuItem { action: root.windowActions?.privatePaneAction ?? null; Accessible.description: enabled ? "" : root.actionUnavailableReason(root.windowActions?.privatePaneAction) }
         Controls.MenuSeparator {}
         Controls.MenuItem { action: paneActions?.moveToTab; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions?.moveToTab) }
@@ -2006,6 +2908,11 @@ Kirigami.AbstractApplicationWindow {
                 NativeMenuItem { action: root.windowActions?.quickTerminalAction ?? null }
                 Platform.MenuSeparator {}
                 NativeMenuItem { action: root.windowActions?.workspacesAction ?? null }
+                Platform.MenuItem {
+                    text: KI18n.i18nc("@action:inmenu", "Terminal Workgroups…")
+                    enabled: root.terminalActionsEnabled && root.sessionModel.currentSession && !root.sessionModel.currentSession.privatePane
+                    onTriggered: (workgroupsDialog.load()).open()
+                }
                 NativeMenuItem { action: root.windowActions?.previousWorkspaceAction ?? null }
                 Platform.MenuItem {
                     text: KI18n.i18nc("@action:inmenu", "Save Terminal Layout")
@@ -2031,7 +2938,7 @@ Kirigami.AbstractApplicationWindow {
             NativeMenu {
                 title: KI18n.i18nc("@title:menu", "Edit")
                 actions: [root.windowActions?.copyAction, root.windowActions?.pasteAction, root.windowActions?.pasteSelectionAction, root.windowActions?.pasteHistoryAction, root.windowActions?.draftAction, root.windowActions?.runMacrosAction, root.windowActions?.menuSeparator,
-                          root.windowActions?.selectAllAction, root.windowActions?.selectionModeAction, root.windowActions?.readOnlyAction, root.windowActions?.menuSeparator,
+                          root.windowActions?.selectAllAction, root.windowActions?.selectionModeAction, root.windowActions?.readOnlyAction, root.windowActions?.inputBufferAction, root.windowActions?.menuSeparator,
                           root.windowActions?.findAction, root.windowActions?.findNextAction, root.windowActions?.findPreviousAction, root.windowActions?.paneHistoryAction]
             }
 
@@ -2069,6 +2976,7 @@ Kirigami.AbstractApplicationWindow {
                 NativeMenuItem { action: paneActions?.focusDivider; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions?.focusDivider) }
                 Platform.MenuSeparator {}
                 NativeMenuItem { action: root.windowActions?.groupInputAction ?? null; Accessible.description: enabled ? "" : root.actionUnavailableReason(root.windowActions?.groupInputAction) }
+                NativeMenuItem { action: root.windowActions?.stopInputBroadcastAction ?? null; Accessible.description: enabled ? "" : root.actionUnavailableReason(root.windowActions?.stopInputBroadcastAction) }
                 NativeMenuItem { action: root.windowActions?.privatePaneAction ?? null; Accessible.description: enabled ? "" : root.actionUnavailableReason(root.windowActions?.privatePaneAction) }
                 Platform.MenuSeparator {}
                 NativeMenuItem { action: paneActions?.moveToTab; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions?.moveToTab) }
@@ -2079,7 +2987,7 @@ Kirigami.AbstractApplicationWindow {
             NativeMenu {
                 title: KI18n.i18nc("@title:menu", "Output")
                 actions: [root.windowActions?.recordingsAction, root.windowActions?.commandTimelineAction, root.windowActions?.attentionHistoryAction, root.windowActions?.paneMarksAction, root.windowActions?.outputWatchesAction, root.windowActions?.menuSeparator,
-                          root.windowActions?.previousPromptAction, root.windowActions?.nextPromptAction, root.windowActions?.copyCommandOutputAction, root.windowActions?.openLinkChooserAction, root.windowActions?.quickSelectAction, root.windowActions?.quickSelectWordsAction, root.windowActions?.menuSeparator,
+                          root.windowActions?.previousPromptAction, root.windowActions?.nextPromptAction, root.windowActions?.copyCommandOutputAction, root.windowActions?.selectCommandOutputAction, root.windowActions?.openLinkChooserAction, root.windowActions?.quickSelectAction, root.windowActions?.quickSelectWordsAction, root.windowActions?.menuSeparator,
                           root.windowActions?.monitorActivityAction, root.windowActions?.monitorSilenceAction, root.windowActions?.activityOnceAction, root.windowActions?.silenceOnceAction, root.windowActions?.menuSeparator,
                           root.windowActions?.clearHistoryAction, root.windowActions?.resetTerminalAction]
             }
@@ -2259,6 +3167,7 @@ Kirigami.AbstractApplicationWindow {
                     Controls.ToolButton {
                         action: root.windowActions?.newTabAction ?? null
                         objectName: "newTabButton"
+                        Accessible.name: root.windowActions?.newTabAction?.text ?? KI18n.i18nc("@action:button", "New Tab")
 
                         // Terminal Alt keys are reserved for explicitly configured shortcuts.
                         Kirigami.MnemonicData.enabled: false
@@ -2509,7 +3418,7 @@ Kirigami.AbstractApplicationWindow {
                     activeFocusOnTab: true
                     hoverEnabled: true
                     cursorShape: Qt.SplitHCursor
-                    Accessible.role: Accessible.Grip
+                    Accessible.role: Accessible.Splitter
                     Accessible.name: KI18n.i18nc("@info:accessibility", "Tab sidebar width")
                     Accessible.description: KI18n.i18nc("@info", "Drag or use Left and Right to resize. Double-click or press Home to reset.")
                     Controls.ToolTip.text: Accessible.description
@@ -2577,6 +3486,83 @@ Kirigami.AbstractApplicationWindow {
                             Kirigami.Action {
                                 text: KI18n.i18nc("@action", "Dismiss")
                                 onTriggered: root.dismissGettingStarted()
+                            }
+                        ]
+                    }
+                }
+
+                Loader {
+                    id: inputBroadcastStatusLoader
+                    objectName: "inputBroadcastStatusLoader"
+                    Layout.fillWidth: true
+                    visible: root.sessionModel.inputBroadcastActive || root.sessionModel.inputBroadcastStatus.length > 0
+                    active: (root.sessionModel.inputBroadcastActive || root.sessionModel.inputBroadcastStatus.length > 0) || item !== null
+                    sourceComponent: Kirigami.InlineMessage {
+                        objectName: "inputBroadcastStatusMessage"
+                        visible: root.sessionModel.inputBroadcastActive || root.sessionModel.inputBroadcastStatus.length > 0
+                        type: root.sessionModel.inputBroadcastPaused ? Kirigami.MessageType.Warning
+                            : root.sessionModel.inputBroadcastActive ? Kirigami.MessageType.Information : Kirigami.MessageType.Error
+                        text: root.sessionModel.inputBroadcastActive
+                            ? root.sessionModel.inputBroadcastStatus + " "
+                                + KI18n.i18nc("@info", "Recipients: %1", root.inputBroadcastRecipientSummary)
+                            : root.sessionModel.inputBroadcastStatus
+                        Accessible.role: Accessible.StatusBar
+                        Accessible.name: text
+                        onTextChanged: if (visible && text.length > 0) Accessible.announce(text, Accessible.Polite)
+                        actions: [
+                            Kirigami.Action {
+                                text: root.sessionModel.inputBroadcastPaused
+                                    ? KI18n.i18nc("@action", "Resume")
+                                    : KI18n.i18nc("@action", "Pause")
+                                visible: root.sessionModel.inputBroadcastActive
+                                onTriggered: root.sessionModel.inputBroadcastPaused
+                                    ? root.sessionModel.resumeInputBroadcast() : root.sessionModel.pauseInputBroadcast()
+                            },
+                            Kirigami.Action {
+                                text: KI18n.i18nc("@action", "Change Recipients")
+                                visible: root.sessionModel.inputBroadcastActive
+                                onTriggered: {
+                                    root.sessionModel.pauseInputBroadcast();
+                                    groupInputDialog.load().open();
+                                }
+                            },
+                            Kirigami.Action {
+                                text: KI18n.i18nc("@action", "Stop Broadcast")
+                                visible: root.sessionModel.inputBroadcastActive
+                                onTriggered: root.sessionModel.stopInputBroadcast()
+                            },
+                            Kirigami.Action {
+                                text: KI18n.i18nc("@action", "Dismiss")
+                                visible: !root.sessionModel.inputBroadcastActive
+                                onTriggered: root.sessionModel.stopInputBroadcast("")
+                            }
+                        ]
+                    }
+                }
+
+                Loader {
+                    id: inputBufferStatusLoader
+                    objectName: "inputBufferStatusLoader"
+                    Layout.fillWidth: true
+                    visible: root.currentSession?.inputBuffering ?? false
+                    active: (root.currentSession?.inputBuffering ?? false) || item !== null
+                    sourceComponent: Kirigami.InlineMessage {
+                        objectName: "inputBufferStatusMessage"
+                        visible: root.currentSession?.inputBuffering ?? false
+                        type: Kirigami.MessageType.Warning
+                        text: root.currentSession?.inputBufferOverflowed
+                            ? KI18n.i18nc("@info", "Input buffer is full. New input is blocked until you send or discard the buffered bytes.")
+                            : KI18n.i18nc("@info", "Input is held for this pane in memory (%1 bytes). Sending releases it exactly as typed.", root.currentSession?.bufferedInputBytes ?? 0)
+                        actions: [
+                            Kirigami.Action {
+                                text: KI18n.i18nc("@action", "Send buffered input")
+                                enabled: root.currentSession?.state === TerminalComponents.Session.Running
+                                    && !root.currentSession?.readOnly
+                                onTriggered: root.currentSession?.setInputBuffering(false)
+                            },
+                            Kirigami.Action {
+                                text: KI18n.i18nc("@action", "Discard")
+                                onTriggered: root.currentSession?.discardInputBuffer()
                             }
                         ]
                     }
@@ -2883,6 +3869,10 @@ Kirigami.AbstractApplicationWindow {
 
                     Controls.MenuItem {
                         action: root.windowActions?.copyCommandOutputAction ?? null
+                    }
+
+                    Controls.MenuItem {
+                        action: root.windowActions?.selectCommandOutputAction ?? null
                     }
 
                     Controls.MenuItem {
@@ -3430,9 +4420,22 @@ Kirigami.AbstractApplicationWindow {
         footer: RowLayout {
             Controls.CheckBox {
                 objectName: "rememberClipboardHistoryCheckBox"
-                text: KI18n.i18nc("@option:check", "Remember in this window")
+                text: KI18n.i18nc("@option:check", "Remember copies and pastes here")
                 checked: root.clipboardHistoryEnabled
                 onToggled: root.clipboardHistoryEnabled = checked
+            }
+
+            Controls.CheckBox {
+                objectName: "persistClipboardHistoryCheckBox"
+                text: KI18n.i18nc("@option:check", "Keep on this device after restart")
+                enabled: !root.appSettings.isPersistClipboardHistoryImmutable
+                checked: root.appSettings.persistClipboardHistory
+                Accessible.description: KI18n.i18nc("@info:accessibility", "Stores up to 20 copied or pasted values in the local kwiNG settings file. Turning this off removes saved history.")
+                onToggled: {
+                    root.appSettings.persistClipboardHistory = checked;
+                    if (!root.appSettings.saveChanges())
+                        root.showPassiveNotification(KI18n.i18nc("@info", "Clipboard history settings could not be saved."));
+                }
             }
 
             Item { Layout.fillWidth: true }
@@ -3443,7 +4446,7 @@ Kirigami.AbstractApplicationWindow {
                 icon.name: "edit-clear-history"
                 enabled: clipboardHistoryDialog.entries.length > 0
                 onClicked: {
-                    root.clipboardHistory = [];
+                    root.appSettings.clearClipboardHistory();
                     clipboardHistoryDialog.entries = [];
                     clipboardHistoryDialog.text = "";
                 }
@@ -3976,6 +4979,11 @@ Kirigami.AbstractApplicationWindow {
                         const session = root.currentSession;
                         if (!session)
                             return KI18n.i18nc("@info", "Session closed.");
+                        const variables = session.outputWatchUserVariables ?? ({ });
+                        const variableNames = Object.keys(variables).sort();
+                        const variableSummary = variableNames.length > 0
+                            ? variableNames.map(name => name + " = " + variables[name]).join("\n")
+                            : KI18n.i18nc("@info", "None");
                         return [
                             KI18n.i18nc("@info", "Title: %1", session.title),
                             KI18n.i18nc("@info", "Preset: %1", session.currentPresetName),
@@ -3984,6 +4992,7 @@ Kirigami.AbstractApplicationWindow {
                             KI18n.i18nc("@info", "Reported directory: %1", session.workingDirectory),
                             KI18n.i18nc("@info", "Program: %1", session.launchedProgramName),
                             KI18n.i18nc("@info", "Foreground process: %1", session.foregroundCommandName),
+                            KI18n.i18nc("@info", "Session variables set by output watches: %1", variableSummary),
                             KI18n.i18nc("@info", "Local process ID: %1", session.processId),
                             KI18n.i18nc("@info", "Grid: %1 × %2", session.gridSize.width, session.gridSize.height),
                             KI18n.i18nc("@info", "Font: %1, %2 pt (default %3 pt)", root.appSettings.fontFamily,
@@ -4012,6 +5021,26 @@ Kirigami.AbstractApplicationWindow {
     DialogLoader {
         id: quickSelectFileLoader
         sourceComponent: QuickSelectFileDialog {}
+    }
+
+    DialogLoader {
+        id: quickSelectActionLoader
+        sourceComponent: QuickSelectActionDialog {}
+    }
+
+    DialogLoader {
+        id: quickSelectMultiActionLoader
+        sourceComponent: QuickSelectMultiActionDialog {}
+    }
+
+    DialogLoader {
+        id: quickSelectBufferSaveLoader
+        sourceComponent: QuickSelectBufferSaveDialog {}
+    }
+
+    DialogLoader {
+        id: quickSelectBufferLoader
+        sourceComponent: QuickSelectBufferDialog {}
     }
 
     component QuickSelectFileDialog: Kirigami.PromptDialog {
@@ -4085,6 +5114,462 @@ Kirigami.AbstractApplicationWindow {
         }
     }
 
+    component QuickSelectActionDialog: Kirigami.PromptDialog {
+        id: quickSelectActionDialog
+
+        objectName: "quickSelectActionReview"
+        property var targetSession: null
+        property var entry: null
+        property string actionName: ""
+        property string actionKind: "url"
+        property string actionConfiguration: ""
+        property var targetUrl: null
+        property string program: ""
+        property var commandArguments: []
+        property string handlerPayload: ""
+        property string bufferName: ""
+
+        parent: Controls.Overlay.overlay
+        preferredWidth: Kirigami.Units.gridUnit * 34
+        closePolicy: Controls.Popup.CloseOnEscape
+        title: KI18n.i18nc("@title:window", "Review Quick Select Action")
+        footer: PromptDialogFooter {
+            onRejected: quickSelectActionDialog.reject()
+
+            action: Kirigami.Action {
+                objectName: "runReviewedQuickSelectActionButton"
+                text: quickSelectActionDialog.actionKind === "url" ? KI18n.i18nc("@action:button", "Open URL")
+                    : quickSelectActionDialog.actionKind === "command" ? KI18n.i18nc("@action:button", "Run Command")
+                    : quickSelectActionDialog.actionKind === "handler" ? KI18n.i18nc("@action:button", "Run Handler")
+                    : quickSelectActionDialog.actionKind === "primary" ? KI18n.i18nc("@action:button", "Copy to Primary Selection")
+                    : quickSelectActionDialog.actionKind === "clipboard" ? KI18n.i18nc("@action:button", "Copy to Clipboard")
+                    : KI18n.i18nc("@action:button", "Save Named Buffer")
+                icon.name: ["command", "handler"].includes(quickSelectActionDialog.actionKind) ? "system-run"
+                    : quickSelectActionDialog.actionKind === "buffer" ? "document-save" : "edit-copy"
+                enabled: quickSelectActionDialog.targetSession === root.currentSession && !root.desktopIntegration.windowBlocked
+                    && (quickSelectActionDialog.actionKind === "url" ? !!quickSelectActionDialog.targetUrl
+                        : ["command", "handler"].includes(quickSelectActionDialog.actionKind) ? quickSelectActionDialog.program.length > 0 : true)
+
+                onTriggered: root.openQuickSelectAction(quickSelectActionDialog)
+            }
+        }
+
+        ColumnLayout {
+            Layout.fillWidth: true
+            spacing: Kirigami.Units.largeSpacing
+
+            Controls.Label {
+                Layout.fillWidth: true
+                text: KI18n.i18nc("@info", "Review the selected terminal text and the action destination or program arguments before continuing.")
+                wrapMode: Text.WordWrap
+            }
+
+            Controls.Label {
+                objectName: "quickSelectActionName"
+                Layout.fillWidth: true
+                text: KI18n.i18nc("@label", "Action: %1", quickSelectActionDialog.actionName)
+                textFormat: Text.PlainText
+                wrapMode: Text.WordWrap
+            }
+
+            Controls.Label {
+                objectName: "quickSelectActionTarget"
+                Layout.fillWidth: true
+                text: KI18n.i18nc("@label", "Selected target: %1", TextFormatting.escapeBidiControls(quickSelectActionDialog.entry?.text ?? ""))
+                textFormat: Text.PlainText
+                wrapMode: Text.WrapAnywhere
+                Accessible.name: text
+            }
+
+            Controls.Label {
+                objectName: "quickSelectActionResolvedUrl"
+                Layout.fillWidth: true
+                visible: quickSelectActionDialog.actionKind === "url"
+                text: KI18n.i18nc("@label", "Resolved URL: %1", quickSelectActionDialog.targetUrl?.toString() ?? "")
+                textFormat: Text.PlainText
+                wrapMode: Text.WrapAnywhere
+                Accessible.name: text
+            }
+
+            Controls.Label {
+                objectName: "quickSelectActionResolvedCommand"
+                Layout.fillWidth: true
+                visible: ["command", "handler"].includes(quickSelectActionDialog.actionKind)
+                text: quickSelectActionDialog.actionKind === "handler"
+                    ? KI18n.i18nc("@label", "Handler program and arguments: %1", JSON.stringify([quickSelectActionDialog.program].concat(quickSelectActionDialog.commandArguments)))
+                    : KI18n.i18nc("@label", "Program and arguments: %1", JSON.stringify([quickSelectActionDialog.program].concat(quickSelectActionDialog.commandArguments)))
+                textFormat: Text.PlainText
+                wrapMode: Text.WrapAnywhere
+                Accessible.name: text
+            }
+
+            Controls.Label {
+                Layout.fillWidth: true
+                visible: quickSelectActionDialog.actionKind === "handler"
+                text: KI18n.i18nc("@info", "After you confirm, kwiNG sends the reviewed JSON to this program’s standard input. It contains each selected target, type, screen position, optional link destination and custom pattern index, and named captures. Use only a program you trust. No shell is used; handlers are unavailable in private or privileged panes.")
+                wrapMode: Text.WordWrap
+            }
+
+            Controls.ScrollView {
+                objectName: "quickSelectHandlerPayloadReview"
+                Layout.fillWidth: true
+                Layout.preferredHeight: Kirigami.Units.gridUnit * 8
+                visible: quickSelectActionDialog.actionKind === "handler"
+                Controls.TextArea {
+                    text: quickSelectActionDialog.handlerPayload
+                    textFormat: TextEdit.PlainText
+                    wrapMode: TextEdit.WrapAnywhere
+                    readOnly: true
+                    selectByMouse: true
+                    Accessible.name: KI18n.i18nc("@label", "Exact JSON sent to the handler")
+                }
+            }
+
+            Controls.Label {
+                objectName: "quickSelectActionClipboardDestination"
+                Layout.fillWidth: true
+                visible: ["primary", "clipboard", "buffer"].includes(quickSelectActionDialog.actionKind)
+                text: quickSelectActionDialog.actionKind === "primary" ? KI18n.i18nc("@label", "Destination: Primary selection")
+                    : quickSelectActionDialog.actionKind === "clipboard" ? KI18n.i18nc("@label", "Destination: System clipboard")
+                    : KI18n.i18nc("@label", "Destination: Named buffer %1", quickSelectActionDialog.bufferName)
+                textFormat: Text.PlainText
+                wrapMode: Text.WrapAnywhere
+                Accessible.name: text
+            }
+
+            Controls.Label {
+                objectName: "quickSelectBufferOverwriteNotice"
+                Layout.fillWidth: true
+                visible: quickSelectActionDialog.actionKind === "buffer"
+                    && root.desktopIntegration.quickSelectBuffer(quickSelectActionDialog.bufferName).length > 0
+                text: KI18n.i18nc("@info", "Saving this target replaces the existing contents of the named buffer.")
+                wrapMode: Text.WordWrap
+                Accessible.name: text
+            }
+        }
+
+        onClosed: {
+            targetSession = null;
+            entry = null;
+            actionName = "";
+            actionConfiguration = "";
+            actionKind = "url";
+            targetUrl = null;
+            program = "";
+            commandArguments = [];
+            handlerPayload = "";
+            bufferName = "";
+            root.focusTerminal();
+        }
+    }
+
+    component QuickSelectBufferDelegate: Controls.ItemDelegate {
+        required property var modelData
+        required property var ownerDialog
+
+        text: modelData.name
+        Accessible.description: KI18n.i18nc("@info:accessibility", "Paste this temporary named buffer through the normal terminal paste review.")
+        onClicked: root.pasteQuickSelectBuffer(ownerDialog, modelData.name)
+    }
+
+    component QuickSelectMultiActionDelegate: Controls.CheckDelegate {
+        required property var modelData
+        required property var ownerDialog
+
+        width: ListView.view.width
+        text: modelData.name
+        enabled: !["buffer", "handler"].includes(modelData.kind)
+            || (!ownerDialog.targetSession?.privatePane && !ownerDialog.targetSession?.privilegeBoundary)
+        checked: ownerDialog.selectedActionNames.includes(modelData.name)
+        Accessible.description: enabled ? root.quickSelectActionSummary(modelData)
+            : modelData.kind === "handler"
+                ? KI18n.i18nc("@info:accessibility", "Custom handlers are unavailable in private or privileged panes.")
+                : KI18n.i18nc("@info:accessibility", "Named buffers are unavailable in private or privileged panes.")
+        contentItem: ColumnLayout {
+            spacing: Kirigami.Units.smallSpacing
+            Controls.Label {
+                Layout.fillWidth: true
+                text: modelData.name
+                font.weight: Font.DemiBold
+                textFormat: Text.PlainText
+                wrapMode: Text.WrapAnywhere
+            }
+            Controls.Label {
+                Layout.fillWidth: true
+                text: root.quickSelectActionSummary(modelData)
+                textFormat: Text.PlainText
+                wrapMode: Text.WrapAnywhere
+                font: Kirigami.Theme.smallFont
+            }
+        }
+        onToggled: ownerDialog.setActionSelected(modelData.name, checked)
+    }
+
+    component QuickSelectMultiActionDialog: Kirigami.PromptDialog {
+        id: quickSelectMultiActionDialog
+
+        objectName: "quickSelectMultiActionReview"
+        property var targetSession: null
+        property var entry: null
+        property var actionEntries: []
+        property var selectedActionNames: []
+        property var batchEntries: []
+        property string batchJoiner: "newline"
+        property int batchSelectedIndex: 1
+        property string batchTrailingSpace: "auto"
+        property string actionDefinitionSignature: ""
+        readonly property string selectedHandlerPayload: {
+            const selected = actionEntries.find(action => action.kind === "handler" && selectedActionNames.includes(action.name));
+            return selected?.handlerPayload ?? "";
+        }
+
+        function setActionSelected(name: string, selected: bool): void {
+            if (selected) {
+                if (!selectedActionNames.includes(name))
+                    selectedActionNames = [...selectedActionNames, name];
+            } else {
+                selectedActionNames = selectedActionNames.filter(actionName => actionName !== name);
+            }
+        }
+
+        parent: Controls.Overlay.overlay
+        height: Math.min(Kirigami.Units.gridUnit * 28, parent.height - topMargin - bottomMargin)
+        preferredWidth: Kirigami.Units.gridUnit * 42
+        closePolicy: Controls.Popup.CloseOnEscape
+        title: batchEntries.length > 0
+            ? KI18n.i18nc("@title:window", "Review Actions for Selected Targets")
+            : KI18n.i18nc("@title:window", "Review Quick Select Actions")
+        footer: PromptDialogFooter {
+            onRejected: quickSelectMultiActionDialog.reject()
+
+            action: Kirigami.Action {
+                objectName: "runReviewedQuickSelectActionsButton"
+                text: quickSelectMultiActionDialog.batchEntries.length > 0
+                    ? KI18n.i18nc("@action:button", "Run on Selected Targets")
+                    : KI18n.i18nc("@action:button", "Run Selected Actions")
+                icon.name: "system-run"
+                enabled: quickSelectMultiActionDialog.targetSession === root.currentSession
+                    && quickSelectMultiActionDialog.selectedActionNames.length > 0 && !root.desktopIntegration.windowBlocked
+                onTriggered: root.runQuickSelectActions(quickSelectMultiActionDialog)
+            }
+        }
+
+        ColumnLayout {
+            Layout.fillWidth: true
+            spacing: Kirigami.Units.largeSpacing
+
+            Controls.Label {
+                Layout.fillWidth: true
+                text: quickSelectMultiActionDialog.batchEntries.length > 0
+                    ? KI18n.i18nc("@info", "Choose destinations for the reviewed joined target batch. Template actions appear only when their referenced captures are available for every selected target; a handler receives each target’s own captures. Each action runs once in settings order; earlier effects remain if a later action fails.")
+                    : KI18n.i18nc("@info", "Choose actions for this target. Destinations, direct command arguments and handler programs are shown below. Actions run in settings order; earlier effects remain if a later action fails.")
+                wrapMode: Text.WordWrap
+            }
+
+            Controls.Label {
+                objectName: "quickSelectMultiActionTarget"
+                Layout.fillWidth: true
+                text: quickSelectMultiActionDialog.batchEntries.length > 0
+                    ? KI18n.i18nc("@label", "Joined text for %1 selected targets: %2", quickSelectMultiActionDialog.batchEntries.length,
+                                  TextFormatting.escapeBidiControls(quickSelectMultiActionDialog.entry?.text ?? ""))
+                    : KI18n.i18nc("@label", "Selected target: %1", TextFormatting.escapeBidiControls(quickSelectMultiActionDialog.entry?.text ?? ""))
+                textFormat: Text.PlainText
+                wrapMode: Text.WrapAnywhere
+                Accessible.name: text
+            }
+
+            ListView {
+                id: quickSelectMultiActionList
+                objectName: "quickSelectMultiActionList"
+                Layout.fillWidth: true
+                Layout.preferredHeight: Math.min(Kirigami.Units.gridUnit * (quickSelectMultiActionDialog.selectedHandlerPayload.length > 0 ? 12 : 18),
+                                                 Math.max(Kirigami.Units.gridUnit * 6, contentHeight))
+                clip: true
+                model: quickSelectMultiActionDialog.actionEntries
+                delegate: QuickSelectMultiActionDelegate {
+                    ownerDialog: quickSelectMultiActionDialog
+                }
+                Controls.ScrollBar.vertical: Controls.ScrollBar {}
+            }
+
+            Controls.ScrollView {
+                objectName: "quickSelectMultiHandlerPayloadReview"
+                Layout.fillWidth: true
+                Layout.preferredHeight: Kirigami.Units.gridUnit * 6
+                visible: quickSelectMultiActionDialog.selectedHandlerPayload.length > 0
+                Controls.TextArea {
+                    text: quickSelectMultiActionDialog.selectedHandlerPayload
+                    textFormat: TextEdit.PlainText
+                    wrapMode: TextEdit.WrapAnywhere
+                    readOnly: true
+                    selectByMouse: true
+                    Accessible.name: KI18n.i18nc("@label", "Exact JSON sent to the selected handler")
+                }
+            }
+        }
+
+        onClosed: {
+            targetSession = null;
+            entry = null;
+            actionEntries = [];
+            selectedActionNames = [];
+            batchEntries = [];
+            batchJoiner = "newline";
+            batchSelectedIndex = 1;
+            batchTrailingSpace = "auto";
+            actionDefinitionSignature = "";
+            root.focusTerminal();
+        }
+    }
+
+    component QuickSelectBufferSaveDialog: Kirigami.PromptDialog {
+        id: quickSelectBufferSaveDialog
+
+        objectName: "quickSelectBufferSaveReview"
+        property var targetSession: null
+        property var selectedEntries: []
+        property string reviewedText: ""
+        property string reviewedContext: ""
+        property string selectedJoiner: "newline"
+        property int selectedIndex: 1
+        property string selectedTrailingSpace: "auto"
+        property alias bufferName: quickSelectBufferSaveName.text
+        readonly property bool validBufferName: /^[A-Za-z0-9_-]{1,64}$/.test(bufferName)
+
+        parent: Controls.Overlay.overlay
+        preferredWidth: Kirigami.Units.gridUnit * 40
+        closePolicy: Controls.Popup.CloseOnEscape
+        title: KI18n.i18nc("@title:window", "Save Quick Select Batch to a Named Buffer")
+        footer: PromptDialogFooter {
+            onRejected: quickSelectBufferSaveDialog.reject()
+
+            action: Kirigami.Action {
+                objectName: "saveQuickSelectBatchBufferButton"
+                text: KI18n.i18nc("@action:button", "Save Named Buffer")
+                icon.name: "document-save"
+                enabled: quickSelectBufferSaveDialog.targetSession === root.currentSession
+                    && quickSelectBufferSaveDialog.validBufferName && quickSelectBufferSaveDialog.reviewedText.length > 0
+                    && !quickSelectBufferSaveDialog.targetSession?.privatePane
+                    && !quickSelectBufferSaveDialog.targetSession?.privilegeBoundary && !root.desktopIntegration.windowBlocked
+                onTriggered: root.saveQuickSelectBatchBuffer(quickSelectBufferSaveDialog)
+            }
+        }
+
+        ColumnLayout {
+            Layout.fillWidth: true
+            spacing: Kirigami.Units.largeSpacing
+
+            Controls.Label {
+                Layout.fillWidth: true
+                text: KI18n.i18nc("@info", "Review the exact text produced by the selected batch joiner. Bidi controls appear escaped in this preview. Saving an existing name replaces its contents.")
+                wrapMode: Text.WordWrap
+            }
+
+            Controls.TextField {
+                id: quickSelectBufferSaveName
+                objectName: "quickSelectBatchBufferName"
+                Layout.fillWidth: true
+                Accessible.name: KI18n.i18nc("@label", "Named buffer name")
+                Accessible.description: KI18n.i18nc("@info:accessibility", "Use 1 to 64 ASCII letters, numbers, hyphens or underscores.")
+                placeholderText: KI18n.i18nc("@info:placeholder", "Buffer name")
+            }
+
+            Controls.Label {
+                Layout.fillWidth: true
+                visible: quickSelectBufferSaveDialog.validBufferName
+                    && root.desktopIntegration.quickSelectBuffer(quickSelectBufferSaveDialog.bufferName).length > 0
+                text: KI18n.i18nc("@info", "This replaces the current contents of buffer %1.", quickSelectBufferSaveDialog.bufferName)
+                wrapMode: Text.WordWrap
+            }
+
+            Controls.Label {
+                Layout.fillWidth: true
+                text: KI18n.i18nc("@label", "Joined targets")
+                font.weight: Font.DemiBold
+            }
+
+            Controls.TextArea {
+                objectName: "quickSelectBatchBufferTextPreview"
+                Layout.fillWidth: true
+                Layout.preferredHeight: Kirigami.Units.gridUnit * 8
+                text: TextFormatting.escapeBidiControls(quickSelectBufferSaveDialog.reviewedText)
+                textFormat: TextEdit.PlainText
+                wrapMode: TextEdit.WrapAnywhere
+                readOnly: true
+                Accessible.name: KI18n.i18nc("@label", "Reviewed joined target text")
+            }
+        }
+
+        onClosed: {
+            targetSession = null;
+            selectedEntries = [];
+            reviewedText = "";
+            reviewedContext = "";
+            selectedJoiner = "newline";
+            selectedIndex = 1;
+            selectedTrailingSpace = "auto";
+            bufferName = "";
+            root.focusTerminal();
+        }
+    }
+
+    component QuickSelectBufferDialog: KirigamiDialogs.SearchDialog {
+        id: quickSelectBufferDialog
+
+        objectName: "quickSelectBufferDialog"
+        property var entries: []
+        property var targetSession: null
+        property string reviewedContext: ""
+
+        parent: Controls.Overlay.overlay
+        height: Math.min(Kirigami.Units.gridUnit * 20, parent.height - topMargin - bottomMargin)
+        title: KI18n.i18nc("@title:window", "Paste a Named Quick Select Buffer")
+        model: {
+            const query = text.toLocaleLowerCase();
+            if (query.length === 0) return entries;
+            return entries.filter(entry => entry.name.toLocaleLowerCase().includes(query));
+        }
+        searchFieldPlaceholderText: KI18n.i18nc("@info:placeholder", "Search temporary named buffers…")
+        emptyText: KI18n.i18nc("@info", "No named buffers are available. Add a Buffer action in Quick Select settings first.")
+
+        delegate: QuickSelectBufferDelegate {
+            ownerDialog: quickSelectBufferDialog
+        }
+
+        footer: RowLayout {
+            Controls.Label {
+                Layout.fillWidth: true
+                text: KI18n.i18nc("@info", "Buffers stay in memory and clear when you enter a private pane.")
+                wrapMode: Text.WordWrap
+            }
+
+            Controls.Button {
+                objectName: "clearQuickSelectBuffersButton"
+                text: KI18n.i18nc("@action:button", "Clear All")
+                icon.name: "edit-clear-history"
+                enabled: quickSelectBufferDialog.entries.length > 0
+                onClicked: {
+                    root.desktopIntegration.clearQuickSelectBuffers();
+                    quickSelectBufferDialog.entries = [];
+                    quickSelectBufferDialog.text = "";
+                }
+            }
+        }
+
+        onAccepted: {
+            if (currentItem)
+                root.pasteQuickSelectBuffer(quickSelectBufferDialog, (currentItem as QuickSelectBufferDelegate).modelData.name);
+        }
+
+        onClosed: {
+            entries = [];
+            targetSession = null;
+            reviewedContext = "";
+            text = "";
+            root.focusTerminal();
+        }
+    }
+
     component QuickSelectDialog: KirigamiDialogs.SearchDialog {
         id: quickSelectDialog
 
@@ -4093,6 +5578,12 @@ Kirigami.AbstractApplicationWindow {
         property var selectedEntries: []
         property var targetSession: null
         property string selectedJoiner: "newline"
+        property string selectedTrailingSpace: "auto"
+        property string selectedKind: "all"
+        property int selectedIndex: 1
+        property int selectedActionIndex: 0
+        readonly property var actions: root.appSettings.parseQuickSelectActions(root.appSettings.quickSelectActions)
+        readonly property int activeActionIndex: Math.max(0, Math.min(selectedActionIndex, actions.length - 1))
 
         function targetKey(entry): string {
             return [entry.startRow, entry.startColumn, entry.endRow, entry.endColumn, entry.text].join(":");
@@ -4107,6 +5598,7 @@ Kirigami.AbstractApplicationWindow {
             const key = targetKey(entry);
             if (isSelected(entry)) {
                 selectedEntries = selectedEntries.filter(selected => targetKey(selected) !== key);
+                selectedIndex = selectedEntries.length > 0 ? Math.min(selectedIndex, selectedEntries.length) : 1;
                 return;
             }
             if (selectedEntries.length >= 64) {
@@ -4114,114 +5606,239 @@ Kirigami.AbstractApplicationWindow {
                 return;
             }
             selectedEntries = [...selectedEntries, entry];
+            selectedIndex = Math.min(selectedIndex, selectedEntries.length);
         }
 
         function selectedText(): string {
-            const values = [...selectedEntries]
-                .sort((left, right) => left.startRow - right.startRow || left.startColumn - right.startColumn)
-                .map(entry => entry.text);
-            if (selectedJoiner === "json")
-                return JSON.stringify(values);
-            const separator = selectedJoiner === "space" ? " " : selectedJoiner === "comma" ? ", " : "\n";
-            return values.join(separator);
+            return root.quickSelectBatchOutputText(selectedEntries, selectedJoiner, selectedIndex, selectedTrailingSpace);
         }
 
         parent: Controls.Overlay.overlay
         height: Math.min(Kirigami.Units.gridUnit * 20, parent.height - topMargin - bottomMargin)
         model: {
+            const candidates = entries.filter(entry => root.quickSelectKindMatches(entry, selectedKind));
             const query = text.toLocaleLowerCase();
-            if (query.length === 0) return entries;
-            const hintMatches = entries.filter(entry => entry.hint.toLocaleLowerCase().startsWith(query));
-            return hintMatches.length > 0 ? hintMatches : entries.filter(entry => entry.text.toLocaleLowerCase().includes(query));
+            if (query.length === 0) return candidates;
+            const hintMatches = candidates.filter(entry => entry.hint.toLocaleLowerCase().startsWith(query));
+            return hintMatches.length > 0 ? hintMatches : candidates.filter(entry => entry.text.toLocaleLowerCase().includes(query));
         }
-        searchFieldPlaceholderText: KI18n.i18nc("@info:placeholder", "Type a hint or filter visible text…")
-        emptyText: entries.length === 0 ? KI18n.i18nc("@info", "No quick-select targets are visible.") : KI18n.i18nc("@info", "No matching targets.")
+        searchFieldPlaceholderText: KI18n.i18nc("@info:placeholder", "Type a hint to copy, uppercase it to insert, or filter visible text…")
+        emptyText: entries.length === 0 ? KI18n.i18nc("@info", "No quick-select targets are visible.")
+            : selectedKind === "all" ? KI18n.i18nc("@info", "No matching targets.") : KI18n.i18nc("@info", "No targets of this type match.")
 
         delegate: QuickSelectDelegate {
             ownerDialog: quickSelectDialog
         }
 
-        footer: Controls.DialogButtonBox {
+        footer: ColumnLayout {
             Controls.ComboBox {
-                objectName: "quickSelectBatchJoiner"
-                Controls.DialogButtonBox.buttonRole: Controls.DialogButtonBox.ActionRole
-                visible: quickSelectDialog.selectedEntries.length > 1
-                model: [
-                    { label: KI18n.i18nc("@item:inlistbox", "Line breaks"), value: "newline" },
-                    { label: KI18n.i18nc("@item:inlistbox", "Spaces"), value: "space" },
-                    { label: KI18n.i18nc("@item:inlistbox", "Comma + space"), value: "comma" },
-                    { label: KI18n.i18nc("@item:inlistbox", "JSON list"), value: "json" },
-                ]
+                objectName: "quickSelectTargetKind"
+                Layout.fillWidth: true
+                model: root.quickSelectKindOptions
                 textRole: "label"
                 valueRole: "value"
-                currentIndex: model.findIndex(option => option.value === quickSelectDialog.selectedJoiner)
-                Accessible.name: KI18n.i18nc("@label", "Join selected targets with")
-
-                onActivated: quickSelectDialog.selectedJoiner = currentValue
+                currentIndex: model.findIndex(option => option.value === quickSelectDialog.selectedKind)
+                Accessible.name: KI18n.i18nc("@label", "Filter Quick Select targets by type")
+                onActivated: quickSelectDialog.selectedKind = currentValue
             }
 
-            MenuButton {
-                objectName: "quickSelectBatchMenuButton"
-                Controls.DialogButtonBox.buttonRole: Controls.DialogButtonBox.ActionRole
-                visible: quickSelectDialog.selectedEntries.length > 0
-                enabled: visible && quickSelectDialog.targetSession === root.currentSession
-                text: KI18n.i18nc("@action:button", "Selected (%1)", quickSelectDialog.selectedEntries.length)
-                icon.name: "edit-select-all"
-                Accessible.name: KI18n.i18nc("@action:button", "Actions for %1 selected targets", quickSelectDialog.selectedEntries.length)
+            Controls.ComboBox {
+                objectName: "quickSelectActionPicker"
+                Layout.fillWidth: true
+                visible: quickSelectDialog.actions.length > 1
+                model: quickSelectDialog.actions
+                textRole: "name"
+                valueRole: "configuration"
+                currentIndex: quickSelectDialog.activeActionIndex
+                Accessible.name: KI18n.i18nc("@label", "Quick Select action")
+                onActivated: quickSelectDialog.selectedActionIndex = currentIndex
+            }
 
-                menu: Controls.Menu {
-                    Controls.MenuItem {
-                        objectName: "copyQuickSelectTargetsButton"
-                        text: KI18n.i18nc("@action:menu", "Copy Selected")
-                        icon.name: "edit-copy"
-                        onTriggered: root.copyQuickSelectBatch(quickSelectDialog)
-                    }
+            Controls.DialogButtonBox {
+                Layout.fillWidth: true
+                Controls.ComboBox {
+                    objectName: "quickSelectBatchJoiner"
+                    Controls.DialogButtonBox.buttonRole: Controls.DialogButtonBox.ActionRole
+                    visible: quickSelectDialog.selectedEntries.length > 1
+                    model: root.quickSelectJoinerOptions
+                    textRole: "label"
+                    valueRole: "value"
+                    currentIndex: model.findIndex(option => option.value === quickSelectDialog.selectedJoiner)
+                    Accessible.name: KI18n.i18nc("@label", "Join selected targets with")
 
-                    Controls.MenuItem {
-                        objectName: "insertQuickSelectTargetsButton"
-                        text: KI18n.i18nc("@action:menu", "Insert Selected")
-                        icon.name: "go-next"
-                        enabled: !quickSelectDialog.targetSession?.readOnly
-                        Accessible.description: KI18n.i18nc("@info:accessibility", "Targets are joined in terminal order and use the normal paste policy.")
-                        onTriggered: root.insertQuickSelectBatch(quickSelectDialog)
+                    onActivated: quickSelectDialog.selectedJoiner = currentValue
+                }
+
+                Controls.ComboBox {
+                    objectName: "quickSelectBatchTrailingSpace"
+                    Controls.DialogButtonBox.buttonRole: Controls.DialogButtonBox.ActionRole
+                    visible: quickSelectDialog.selectedEntries.length > 0
+                    model: root.quickSelectTrailingSpaceOptions
+                    textRole: "label"
+                    valueRole: "value"
+                    currentIndex: model.findIndex(option => option.value === quickSelectDialog.selectedTrailingSpace)
+                    Accessible.name: KI18n.i18nc("@label", "Trailing space after selected targets")
+
+                    onActivated: quickSelectDialog.selectedTrailingSpace = currentValue
+                }
+
+                Controls.SpinBox {
+                    objectName: "quickSelectBatchIndex"
+                    Controls.DialogButtonBox.buttonRole: Controls.DialogButtonBox.ActionRole
+                    visible: quickSelectDialog.selectedEntries.length > 1 && quickSelectDialog.selectedJoiner === "index"
+                    from: 1
+                    to: Math.max(1, quickSelectDialog.selectedEntries.length)
+                    value: Math.min(quickSelectDialog.selectedIndex, to)
+                    Accessible.name: KI18n.i18nc("@label", "Target number in screen order")
+                    Accessible.description: KI18n.i18nc("@info:accessibility", "Choose a 1-based position from the selected targets in screen order.")
+                    onValueModified: quickSelectDialog.selectedIndex = value
+                }
+
+                MenuButton {
+                    objectName: "quickSelectBatchMenuButton"
+                    Controls.DialogButtonBox.buttonRole: Controls.DialogButtonBox.ActionRole
+                    visible: quickSelectDialog.selectedEntries.length > 0
+                    enabled: visible && quickSelectDialog.targetSession === root.currentSession && !root.desktopIntegration.windowBlocked
+                    text: KI18n.i18nc("@action:button", "Selected (%1)", quickSelectDialog.selectedEntries.length)
+                    icon.name: "edit-select-all"
+                    Accessible.name: KI18n.i18nc("@action:button", "Actions for %1 selected targets", quickSelectDialog.selectedEntries.length)
+
+                    menu: Controls.Menu {
+                        Controls.MenuItem {
+                            objectName: "copyQuickSelectTargetsButton"
+                            text: KI18n.i18nc("@action:menu", "Copy Selected")
+                            icon.name: "edit-copy"
+                            onTriggered: root.copyQuickSelectBatch(quickSelectDialog)
+                        }
+
+                        Controls.MenuItem {
+                            objectName: "copyQuickSelectTargetsToPrimaryButton"
+                            text: KI18n.i18nc("@action:menu", "Copy Selected to Primary Selection")
+                            icon.name: "edit-copy"
+                            onTriggered: root.copyQuickSelectBatchToPrimary(quickSelectDialog)
+                        }
+
+                        Controls.MenuItem {
+                            objectName: "runQuickSelectBatchActionsButton"
+                            text: KI18n.i18nc("@action:menu", "Run Actions on Selected…")
+                            icon.name: "system-run"
+                            visible: quickSelectDialog.actions.length > 0
+                            enabled: quickSelectDialog.targetSession === root.currentSession
+                                && !root.desktopIntegration.windowBlocked
+                            onTriggered: root.reviewQuickSelectBatchActions(quickSelectDialog)
+                        }
+
+                        Controls.MenuItem {
+                            objectName: "saveQuickSelectTargetsToBufferButton"
+                            text: KI18n.i18nc("@action:menu", "Save Selected to Named Buffer…")
+                            icon.name: "document-save"
+                            enabled: quickSelectDialog.targetSession === root.currentSession
+                                && !quickSelectDialog.targetSession?.privatePane && !quickSelectDialog.targetSession?.privilegeBoundary
+                            onTriggered: root.reviewQuickSelectBatchBuffer(quickSelectDialog)
+                        }
+
+                        Controls.MenuItem {
+                            objectName: "insertQuickSelectTargetsButton"
+                            text: KI18n.i18nc("@action:menu", "Insert Selected")
+                            icon.name: "go-next"
+                            enabled: !quickSelectDialog.targetSession?.readOnly
+                            Accessible.description: KI18n.i18nc("@info:accessibility", "Targets are joined in terminal order and use the normal paste policy.")
+                            onTriggered: root.insertQuickSelectBatch(quickSelectDialog)
+                        }
                     }
                 }
-            }
 
-            Controls.Button {
-                objectName: "openQuickSelectLinkButton"
-                Controls.DialogButtonBox.buttonRole: Controls.DialogButtonBox.ActionRole
-                visible: quickSelectDialog.currentItem !== null && (quickSelectDialog.currentItem as QuickSelectDelegate).modelData.kind === "url"
-                enabled: visible && quickSelectDialog.targetSession === root.currentSession
-                text: KI18n.i18nc("@action:button", "Open Link")
-                icon.name: "internet-services"
+                Controls.Button {
+                    objectName: "openQuickSelectLinkButton"
+                    Controls.DialogButtonBox.buttonRole: Controls.DialogButtonBox.ActionRole
+                    visible: quickSelectDialog.currentItem !== null && (quickSelectDialog.currentItem as QuickSelectDelegate).modelData.kind === "url"
+                    enabled: visible && quickSelectDialog.targetSession === root.currentSession
+                    text: KI18n.i18nc("@action:button", "Open Link")
+                    icon.name: "internet-services"
 
-                onClicked: root.openQuickSelectHint((quickSelectDialog.currentItem as QuickSelectDelegate).modelData)
-            }
+                    onClicked: root.openQuickSelectHint((quickSelectDialog.currentItem as QuickSelectDelegate).modelData)
+                }
 
-            Controls.Button {
-                objectName: "openQuickSelectFileButton"
-                Controls.DialogButtonBox.buttonRole: Controls.DialogButtonBox.ActionRole
-                visible: quickSelectDialog.currentItem !== null && ["path", "path-line"].includes((quickSelectDialog.currentItem as QuickSelectDelegate).modelData.kind)
-                enabled: visible && quickSelectDialog.targetSession === root.currentSession
-                text: KI18n.i18nc("@action:button", "Open in Editor…")
-                icon.name: "document-open"
+                Controls.Button {
+                    objectName: "copyQuickSelectTargetToPrimaryButton"
+                    Controls.DialogButtonBox.buttonRole: Controls.DialogButtonBox.ActionRole
+                    visible: quickSelectDialog.currentItem !== null
+                    enabled: visible && quickSelectDialog.targetSession === root.currentSession
+                    text: KI18n.i18nc("@action:button", "Copy to Primary")
+                    icon.name: "edit-copy"
+                    onClicked: root.copyQuickSelectPrimarySelection((quickSelectDialog.currentItem as QuickSelectDelegate).modelData)
+                }
 
-                onClicked: root.reviewQuickSelectFile((quickSelectDialog.currentItem as QuickSelectDelegate).modelData)
-            }
+                Controls.Button {
+                    objectName: "openQuickSelectFileButton"
+                    Controls.DialogButtonBox.buttonRole: Controls.DialogButtonBox.ActionRole
+                    visible: quickSelectDialog.currentItem !== null && ["path", "path-line"].includes((quickSelectDialog.currentItem as QuickSelectDelegate).modelData.kind)
+                    enabled: visible && quickSelectDialog.targetSession === root.currentSession
+                    text: KI18n.i18nc("@action:button", "Open in Editor…")
+                    icon.name: "document-open"
 
-            Controls.Button {
-                objectName: "insertQuickSelectTargetButton"
-                Controls.DialogButtonBox.buttonRole: Controls.DialogButtonBox.ActionRole
-                enabled: quickSelectDialog.currentItem !== null && quickSelectDialog.targetSession === root.currentSession && !quickSelectDialog.targetSession?.readOnly
-                text: KI18n.i18nc("@action:button", "Insert into Terminal")
-                icon.name: "go-next"
+                    onClicked: root.reviewQuickSelectFile((quickSelectDialog.currentItem as QuickSelectDelegate).modelData)
+                }
 
-                onClicked: root.insertQuickSelectHint((quickSelectDialog.currentItem as QuickSelectDelegate).modelData)
+                Controls.Button {
+                    objectName: "reviewQuickSelectActionButton"
+                    Controls.DialogButtonBox.buttonRole: Controls.DialogButtonBox.ActionRole
+                    visible: quickSelectDialog.currentItem !== null && quickSelectDialog.actions.length > 0
+                    enabled: visible && quickSelectDialog.targetSession === root.currentSession && !root.desktopIntegration.windowBlocked
+                        && quickSelectDialog.activeActionIndex < quickSelectDialog.actions.length
+                    text: KI18n.i18nc("@action:button", "Use Quick Select Action…")
+                    icon.name: "system-run"
+
+                    onClicked: root.reviewQuickSelectAction((quickSelectDialog.currentItem as QuickSelectDelegate).modelData, quickSelectDialog.activeActionIndex)
+                }
+
+                Controls.Button {
+                    objectName: "reviewQuickSelectMultipleActionsButton"
+                    Controls.DialogButtonBox.buttonRole: Controls.DialogButtonBox.ActionRole
+                    visible: quickSelectDialog.currentItem !== null && quickSelectDialog.actions.length > 1
+                    enabled: visible && quickSelectDialog.targetSession === root.currentSession && !root.desktopIntegration.windowBlocked
+                    text: KI18n.i18nc("@action:button", "Use Multiple Actions…")
+                    icon.name: "system-run"
+                    Accessible.description: KI18n.i18nc("@info:accessibility", "Choose and review several configured actions for the selected target.")
+                    onClicked: root.reviewQuickSelectActions((quickSelectDialog.currentItem as QuickSelectDelegate).modelData)
+                }
+
+                Controls.Button {
+                    objectName: "insertQuickSelectTargetButton"
+                    Controls.DialogButtonBox.buttonRole: Controls.DialogButtonBox.ActionRole
+                    enabled: quickSelectDialog.currentItem !== null && quickSelectDialog.targetSession === root.currentSession && !quickSelectDialog.targetSession?.readOnly
+                    text: KI18n.i18nc("@action:button", "Insert into Terminal")
+                    icon.name: "go-next"
+
+                    onClicked: root.insertQuickSelectHint((quickSelectDialog.currentItem as QuickSelectDelegate).modelData)
+                }
+
+                Controls.Button {
+                    objectName: "pasteQuickSelectBufferButton"
+                    Controls.DialogButtonBox.buttonRole: Controls.DialogButtonBox.ActionRole
+                    visible: root.desktopIntegration.quickSelectBufferNames.length > 0
+                    enabled: visible && quickSelectDialog.targetSession === root.currentSession
+                        && !quickSelectDialog.targetSession?.readOnly && !quickSelectDialog.targetSession?.privatePane
+                        && !quickSelectDialog.targetSession?.privilegeBoundary
+                    text: KI18n.i18nc("@action:button", "Paste Named Buffer…")
+                    icon.name: "edit-paste"
+                    onClicked: root.showQuickSelectBuffers(quickSelectDialog)
+                }
             }
         }
 
         onAccepted: {
+            const candidates = entries.filter(entry => root.quickSelectKindMatches(entry, selectedKind));
+            const exactHintIndex = candidates.findIndex(entry => entry.hint === text);
+            if (exactHintIndex >= 0) {
+                root.chooseQuickSelectHint(candidates[exactHintIndex]);
+                return;
+            }
+            const uppercaseIndex = root.quickSelectUppercaseTargetIndex(candidates, text);
+            if (uppercaseIndex >= 0) {
+                root.chooseQuickSelectHint(candidates[uppercaseIndex], true);
+                return;
+            }
             if (currentItem)
                 root.chooseQuickSelectHint((currentItem as QuickSelectDelegate).modelData);
         }
@@ -4230,6 +5847,8 @@ Kirigami.AbstractApplicationWindow {
             entries = [];
             selectedEntries = [];
             selectedJoiner = "newline";
+            selectedKind = "all";
+            selectedActionIndex = 0;
             targetSession = null;
             text = "";
             root.focusTerminal();

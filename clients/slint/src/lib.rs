@@ -2116,15 +2116,20 @@ mod accessibility_tests {
     use super::*;
     use i_slint_backend_testing::{AccessibleRole, ElementHandle};
 
-    fn accessible_id_at_any_settings_scroll(window: &MainWindow, label: &str) -> Option<String> {
-        for offset in [
-            0.0, -40.0, -80.0, -120.0, -160.0, -200.0, -240.0, -280.0, -320.0, -360.0, -400.0,
-        ] {
+    fn accessible_id_at_any_settings_scroll(
+        window: &MainWindow,
+        label: &str,
+        expected_accessible_id: &str,
+    ) -> Option<String> {
+        for step in 0..=40 {
+            let offset = -40.0 * step as f32;
             window.set_settings_scroll_y(offset);
-            if let Some(control) = ElementHandle::find_by_accessible_label(window, label).next() {
-                return control
-                    .accessible_id()
-                    .map(|accessible_id| accessible_id.to_string());
+            for control in ElementHandle::find_by_accessible_label(window, label) {
+                if let Some(accessible_id) = control.accessible_id()
+                    && accessible_id.as_str() == expected_accessible_id
+                {
+                    return Some(accessible_id.to_string());
+                }
             }
         }
         None
@@ -2217,7 +2222,7 @@ mod accessibility_tests {
             ("Settings profile review status", "settings-profile-status"),
         ] {
             assert_eq!(
-                accessible_id_at_any_settings_scroll(&window, label).as_deref(),
+                accessible_id_at_any_settings_scroll(&window, label, accessible_id).as_deref(),
                 Some(accessible_id),
                 "{label} control in Slint accessibility tree"
             );
@@ -2252,7 +2257,7 @@ mod accessibility_tests {
             ("Remove saved settings", "settings-profile-remove"),
         ] {
             assert_eq!(
-                accessible_id_at_any_settings_scroll(&window, label).as_deref(),
+                accessible_id_at_any_settings_scroll(&window, label, accessible_id).as_deref(),
                 Some(accessible_id),
                 "{label} control in Slint accessibility tree"
             );
@@ -2271,7 +2276,8 @@ mod accessibility_tests {
         assert_eq!(
             accessible_id_at_any_settings_scroll(
                 &window,
-                "Offer workspace recovery on next launch"
+                "Offer workspace recovery on next launch",
+                "settings-workspace-recovery"
             )
             .as_deref(),
             Some("settings-workspace-recovery")
@@ -2904,7 +2910,15 @@ mod accessibility_tests {
             let scroll_size = scroll.size();
             let mut action = ElementHandle::find_by_accessible_label(&window, action_label).next();
             let initial_x = action.as_ref().map(|item| item.absolute_position().x);
-            for _ in 0..6 {
+            for _ in 0..12 {
+                let action_is_visible = action.as_ref().is_some_and(|item| {
+                    let item_x = item.absolute_position().x;
+                    let item_right = item_x + item.size().width;
+                    item_x >= scroll_origin.x && item_right <= scroll_origin.x + scroll_size.width
+                });
+                if action_is_visible {
+                    break;
+                }
                 scroll.mock_drag(
                     slint::LogicalPosition::new(
                         scroll_origin.x + 12.0,
@@ -2913,9 +2927,6 @@ mod accessibility_tests {
                     PointerEventButton::Left,
                 );
                 action = ElementHandle::find_by_accessible_label(&window, action_label).next();
-                if action.is_some() {
-                    break;
-                }
             }
             let action =
                 action.unwrap_or_else(|| panic!("touch scroll did not reveal {action_label}"));

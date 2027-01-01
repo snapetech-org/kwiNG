@@ -660,7 +660,7 @@ SettingsPage {
                     Controls.Label {
                         Layout.fillWidth: true
                         wrapMode: Text.WordWrap
-                        text: KI18n.i18nc("@info", "Add up to 16 regular expressions, one per line, each at most 128 characters, with 4096 characters total. Each full match in visible terminal output becomes a Quick Select target.")
+                        text: KI18n.i18nc("@info", "Add up to 16 regular expressions, one per line, each at most 128 characters, with 4096 characters total. Name a target capture group to select only that part; other named groups can fill reviewed actions. Captures are limited to 16 groups and 8 KiB per match; matches over those limits are omitted. Without a target group, the full match becomes a Quick Select target.")
                     }
 
                     Controls.TextArea {
@@ -672,7 +672,7 @@ SettingsPage {
                         Accessible.name: KI18n.i18nc("@label", "Custom Quick Select patterns")
                         Accessible.description: root.lockedSettingDescription(root.appSettings.isQuickSelectPatternsImmutable)
                         text: root.appSettings.quickSelectPatterns
-                        placeholderText: KI18n.i18nc("@info:placeholder", "\\bBUG-[0-9]{4}\\b")
+                        placeholderText: KI18n.i18nc("@info:placeholder", "issue=(?<target>[A-Z]+-[A-Z]+)")
                         textFormat: TextEdit.PlainText
                         wrapMode: TextEdit.WrapAnywhere
                     }
@@ -696,6 +696,186 @@ SettingsPage {
                                 && root.appSettings.quickSelectPatternsError(quickSelectPatternField.text).length === 0
                             onClicked: {
                                 root.appSettings.quickSelectPatterns = quickSelectPatternField.text;
+                                root.appSettings.saveChanges();
+                            }
+                        }
+                    }
+                }
+            }
+
+            Forms.FormEntry {
+                title: KI18n.i18nc("@label:textbox", "Custom matcher command:")
+                fullWidth: true
+                contentItem: ColumnLayout {
+                    Controls.Label {
+                        Layout.fillWidth: true
+                        wrapMode: Text.WordWrap
+                        text: KI18n.i18nc("@info", "Runs this executable when Quick Select opens. It receives the visible screen text as version 1 JSON on stdin and returns match ranges and optional JSON metadata on stdout. The command is launched directly without a shell and is unavailable in private or privileged panes.")
+                    }
+
+                    Controls.TextField {
+                        id: quickSelectMatcherField
+                        objectName: "quickSelectMatcherSetting"
+                        Layout.fillWidth: true
+                        enabled: !root.appSettings.isQuickSelectMatcherImmutable
+                        Accessible.name: KI18n.i18nc("@label", "Custom Quick Select matcher command")
+                        Accessible.description: root.lockedSettingDescription(root.appSettings.isQuickSelectMatcherImmutable)
+                        text: root.appSettings.quickSelectMatcher
+                        placeholderText: KI18n.i18nc("@info:placeholder", "python3 /absolute/path/quick-select-matcher.py")
+                    }
+
+                    Controls.Label {
+                        Layout.fillWidth: true
+                        visible: root.appSettings.quickSelectMatcherError(quickSelectMatcherField.text).length > 0
+                        text: root.appSettings.quickSelectMatcherError(quickSelectMatcherField.text)
+                        wrapMode: Text.WordWrap
+                        Accessible.role: Accessible.StatusBar
+                    }
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        Item { Layout.fillWidth: true }
+                        Controls.Button {
+                            objectName: "saveQuickSelectMatcherButton"
+                            text: KI18n.i18nc("@action:button", "Save Matcher")
+                            enabled: !root.appSettings.isQuickSelectMatcherImmutable
+                                && quickSelectMatcherField.text !== root.appSettings.quickSelectMatcher
+                                && root.appSettings.quickSelectMatcherError(quickSelectMatcherField.text).length === 0
+                            onClicked: {
+                                root.appSettings.quickSelectMatcher = quickSelectMatcherField.text;
+                                root.appSettings.saveChanges();
+                            }
+                        }
+                    }
+                }
+            }
+
+            Forms.FormEntry {
+                fullWidth: true
+                contentItem: ColumnLayout {
+                    Controls.Label {
+                        Layout.fillWidth: true
+                        wrapMode: Text.WordWrap
+                        text: KI18n.i18nc("@info", "Create up to 16 named Quick Select actions, one per line. Use an HTTP(S) URL with {{target}}, command:PROGRAM ARGUMENT {{target}}, handler:PROGRAM [ARGUMENT…], clipboard:primary, clipboard:standard, or buffer:NAME. Custom regex actions may also use {{group:name}} for a named capture. A handler receives one bounded JSON document on standard input with every selected target and its captures; the exact payload is reviewed before launch. Use only trusted programs. Handlers are disabled in private or privileged panes. Select Use Multiple Actions to review and run several destinations for one target or a batch in settings order. Named buffers stay in memory and can be pasted through the normal terminal paste review. Command and handler arguments are passed directly without shell expansion.")
+                    }
+
+                    Controls.TextArea {
+                        id: quickSelectActionsField
+                        objectName: "quickSelectActionsSetting"
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: Kirigami.Units.gridUnit * 6
+                        enabled: !root.appSettings.isQuickSelectActionsImmutable
+                        Accessible.name: KI18n.i18nc("@label", "Quick Select actions")
+                        Accessible.description: root.lockedSettingDescription(root.appSettings.isQuickSelectActionsImmutable)
+                        text: root.appSettings.quickSelectActions
+                        placeholderText: "Issue tracker = https://issues.example/browse/{{target}}\nWeb search = https://search.example/?q={{target}}\nOpen in editor = command:code --goto {{target}}\nOpen issue owner = command:issue-tool show {{target}} --owner {{group:owner}}\nAnalyze selected targets = handler:target-tool --mode explain\nCopy to primary = clipboard:primary\nSave build label = buffer:build-label"
+                        textFormat: TextEdit.PlainText
+                        wrapMode: TextEdit.WrapAnywhere
+                    }
+
+                    Controls.Label {
+                        Layout.fillWidth: true
+                        visible: root.appSettings.quickSelectActionsError(quickSelectActionsField.text).length > 0
+                        text: root.appSettings.quickSelectActionsError(quickSelectActionsField.text)
+                        wrapMode: Text.WordWrap
+                        Accessible.role: Accessible.StatusBar
+                    }
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        Item { Layout.fillWidth: true }
+                        Controls.Button {
+                            objectName: "saveQuickSelectActionsButton"
+                            text: KI18n.i18nc("@action:button", "Save Quick Select Actions")
+                            enabled: !root.appSettings.isQuickSelectActionsImmutable
+                                && quickSelectActionsField.text !== root.appSettings.quickSelectActions
+                                && root.appSettings.quickSelectActionsError(quickSelectActionsField.text).length === 0
+                            onClicked: {
+                                root.appSettings.quickSelectActions = quickSelectActionsField.text;
+                                root.appSettings.saveChanges();
+                            }
+                        }
+                    }
+                }
+            }
+
+            Forms.FormEntry {
+                fullWidth: true
+                contentItem: ColumnLayout {
+                    Controls.Label {
+                        Layout.fillWidth: true
+                        wrapMode: Text.WordWrap
+                        text: KI18n.i18nc("@info", "Choose 2 to 64 unique visible ASCII characters for keyboard hints. When more targets are visible than characters, each hint uses the same number of characters so one hint cannot be a prefix of another.")
+                    }
+
+                    Controls.TextField {
+                        id: quickSelectAlphabetField
+                        objectName: "quickSelectAlphabetSetting"
+                        Layout.fillWidth: true
+                        enabled: !root.appSettings.isQuickSelectAlphabetImmutable
+                        Accessible.name: KI18n.i18nc("@label", "Quick Select hint alphabet")
+                        Accessible.description: root.lockedSettingDescription(root.appSettings.isQuickSelectAlphabetImmutable)
+                        text: root.appSettings.quickSelectAlphabet
+                    }
+
+                    Controls.Label {
+                        Layout.fillWidth: true
+                        visible: root.appSettings.quickSelectAlphabetError(quickSelectAlphabetField.text).length > 0
+                        text: root.appSettings.quickSelectAlphabetError(quickSelectAlphabetField.text)
+                        wrapMode: Text.WordWrap
+                        Accessible.role: Accessible.StatusBar
+                    }
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        Item { Layout.fillWidth: true }
+                        Controls.Button {
+                            objectName: "saveQuickSelectAlphabetButton"
+                            text: KI18n.i18nc("@action:button", "Save Hint Alphabet")
+                            enabled: !root.appSettings.isQuickSelectAlphabetImmutable
+                                && quickSelectAlphabetField.text !== root.appSettings.quickSelectAlphabet
+                                && root.appSettings.quickSelectAlphabetError(quickSelectAlphabetField.text).length === 0
+                            onClicked: {
+                                root.appSettings.quickSelectAlphabet = quickSelectAlphabetField.text;
+                                root.appSettings.saveChanges();
+                            }
+                        }
+                    }
+                }
+            }
+
+            Forms.FormEntry {
+                fullWidth: true
+                contentItem: ColumnLayout {
+                    Controls.Label {
+                        Layout.fillWidth: true
+                        wrapMode: Text.WordWrap
+                        text: KI18n.i18nc("@info", "Start labels at a zero-based offset in the hint alphabet. Labels stay fixed-width and unambiguous when the range crosses an alphabet boundary.")
+                    }
+
+                    Controls.SpinBox {
+                        id: quickSelectHintOffsetField
+                        objectName: "quickSelectHintOffsetSetting"
+                        Layout.fillWidth: true
+                        from: 0
+                        to: 999999
+                        editable: true
+                        enabled: !root.appSettings.isQuickSelectHintOffsetImmutable
+                        value: root.appSettings.quickSelectHintOffset
+                        Accessible.name: KI18n.i18nc("@label", "Quick Select hint offset")
+                        Accessible.description: root.lockedSettingDescription(root.appSettings.isQuickSelectHintOffsetImmutable)
+                    }
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        Item { Layout.fillWidth: true }
+                        Controls.Button {
+                            objectName: "saveQuickSelectHintOffsetButton"
+                            text: KI18n.i18nc("@action:button", "Save Hint Offset")
+                            enabled: !root.appSettings.isQuickSelectHintOffsetImmutable
+                                && quickSelectHintOffsetField.value !== root.appSettings.quickSelectHintOffset
+                            onClicked: {
+                                root.appSettings.quickSelectHintOffset = quickSelectHintOffsetField.value;
                                 root.appSettings.saveChanges();
                             }
                         }

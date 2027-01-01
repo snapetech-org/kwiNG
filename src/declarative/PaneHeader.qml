@@ -35,6 +35,7 @@ Controls.ToolBar {
     Accessible.description: [active ? KI18n.i18nc("@info:accessibility", "Active pane") : "", bell.description,
         session?.privilegeLabel ?? "",
         session?.privatePane ? KI18n.i18nc("@info", "Private pane") : "",
+        session?.outputWatchCoprocessRunning ? KI18n.i18nc("@info", "Output-watch coprocess running") : "",
         session?.readOnly ? KI18n.i18nc("@info", "Read-only") : "", progress.description].filter(text => text.length > 0).join("\n")
 
     background: Rectangle {

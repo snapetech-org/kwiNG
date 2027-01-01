@@ -151,6 +151,8 @@ class Test(unittest.TestCase):
                 "print('kwing-startup phase=first-frame elapsed_ms=16.250', file=sys.stderr, flush=True)\n"
                 "print('kwing-startup phase=first-prompt elapsed_ms=321.500', file=sys.stderr, flush=True)\n"
                 "print('kwing-startup phase=first-prompt-to-frame duration_ms=15.625', file=sys.stderr, flush=True)\n"
+                "print('kwing-startup phase=first-input-response elapsed_ms=589.500', file=sys.stderr, flush=True)\n"
+                "print('kwing-startup phase=first-prompt-to-input-response duration_ms=268.000', file=sys.stderr, flush=True)\n"
                 "print(f'kwing-startup timestamp phase=first-prompt unix_us={prompt_us}', file=sys.stderr, flush=True)\n"
                 "frame_time=prompt_time+timedelta(milliseconds=19)\n"
                 "callback_time=prompt_time+timedelta(milliseconds=37)\n"
@@ -176,6 +178,9 @@ class Test(unittest.TestCase):
             self.assertEqual(measured["status"], "ok", measured)
             self.assertEqual(measured["first_prompt_ms"], 321.5)
             self.assertEqual(measured["first_prompt_to_frame_ms"], 15.625)
+            self.assertEqual(measured["process_to_first_input_response_ms"], 589.5)
+            self.assertEqual(measured["first_prompt_to_input_response_ms"], 268.0)
+            self.assertGreater(measured["first_input_round_trip_ms"], 0)
             self.assertAlmostEqual(measured["wayland_frame_callback_ms"], 37, delta=1)
             self.assertEqual(measured["startup_phases"]["first-prompt-to-frame"],
                              {"kind": "duration", "ms": 15.625})

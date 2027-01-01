@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
+const os = require("node:os");
 const path = require("node:path");
 const { chromium, firefox, webkit } = require("playwright");
 
@@ -17,9 +18,23 @@ async function main() {
     const engineName = process.env.KWING_BROWSER || "chromium";
     const engine = { chromium, firefox, webkit }[engineName];
     assert.ok(engine, `supported browser engine: ${engineName}`);
-    const browser = await engine.launch({ headless: true });
+    let browser;
+    let context;
+    let persistentProfile;
     try {
-        const page = await browser.newPage({ acceptDownloads: true });
+        let page;
+        if (engineName === "webkit") {
+            // Playwright's non-persistent WebKit context cannot store Blob values in IndexedDB.
+            persistentProfile = fs.mkdtempSync(path.join(os.tmpdir(), "kwing-webkit-transfer-"));
+            context = await engine.launchPersistentContext(persistentProfile, {
+                acceptDownloads: true,
+                headless: true,
+            });
+            page = await context.newPage();
+        } else {
+            browser = await engine.launch({ headless: true });
+            page = await browser.newPage({ acceptDownloads: true });
+        }
         await page.route("http://127.0.0.1/", route => route.fulfill({ body: "<!doctype html><title>kwiNG queue test</title>" }));
         await page.goto("http://127.0.0.1/");
         await page.addScriptTag({ content: script });
@@ -191,7 +206,9 @@ async function main() {
         assert.equal(cleared, 0, "confirmed browser export can be removed under the endpoint lock");
         console.log(`browser transfer queue storage passed (${engineName}: ${result.engine})`);
     } finally {
-        await browser.close();
+        if (context) await context.close();
+        if (browser) await browser.close();
+        if (persistentProfile) fs.rmSync(persistentProfile, { force: true, recursive: true });
     }
 }
 

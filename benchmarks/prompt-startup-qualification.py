@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-only
-"""Measure the controlled interactive shell prompt and its next app frame."""
+"""Measure a controlled shell prompt, immediate first input, and app frame."""
 
 import argparse
 import hashlib
@@ -40,7 +40,16 @@ def summarize(records: list[dict[str, object]], *, wayland_frame_callback: bool 
     if not records or any(record.get("status") != "ok" for record in records):
         raise ValueError("every prompt trial must complete successfully")
     summary: dict[str, object] = {}
-    metrics = ["first_prompt_ms", "first_prompt_to_frame_ms"]
+    metrics = [
+        "first_prompt_ms",
+        "first_prompt_to_frame_ms",
+        "process_to_first_input_response_ms",
+        "process_to_worker_input_response_ms",
+        "prompt_to_input_dispatch_ms",
+        "first_prompt_to_input_response_ms",
+        "worker_prompt_to_input_response_ms",
+        "first_input_round_trip_ms",
+    ]
     if wayland_frame_callback:
         metrics.append("wayland_frame_callback_ms")
     for metric in metrics:
@@ -48,8 +57,14 @@ def summarize(records: list[dict[str, object]], *, wayland_frame_callback: bool 
             values = [float(record[metric]) for record in records]
         except (KeyError, TypeError, ValueError) as error:
             raise ValueError(f"every prompt trial must include a numeric {metric}") from error
-        if any(value <= 0 for value in values):
-            raise ValueError(f"{metric} observations must be positive")
+        invalid = (
+            any(value < 0 for value in values)
+            if metric == "prompt_to_input_dispatch_ms"
+            else any(value <= 0 for value in values)
+        )
+        if invalid:
+            requirement = "non-negative" if metric == "prompt_to_input_dispatch_ms" else "positive"
+            raise ValueError(f"{metric} observations must be {requirement}")
         summary[metric] = {
             "p50_ms": statistics.median(values),
             "p95_ms": nearest_rank(values, 95),
@@ -60,7 +75,14 @@ def summarize(records: list[dict[str, object]], *, wayland_frame_callback: bool 
     return summary
 
 
-def run_one(binary: Path, timeout: int, *, wayland_frame_callback: bool = False) -> dict[str, object]:
+def run_one(
+    binary: Path,
+    timeout: int,
+    *,
+    wayland_frame_callback: bool = False,
+    input_dwell_ms: int = 0,
+    trace_input_response: bool = True,
+) -> dict[str, object]:
     try:
         return _qualification.run(
             "kwing-prompt",
@@ -70,7 +92,9 @@ def run_one(binary: Path, timeout: int, *, wayland_frame_callback: bool = False)
             timeout,
             attributable=True,
             trace_prompt=True,
+            trace_input_response=trace_input_response,
             trace_wayland_frame=wayland_frame_callback,
+            prompt_input_dwell_ms=input_dwell_ms,
         )
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         return {"status": "error", "reason": str(error)}
@@ -82,6 +106,12 @@ def main() -> int:
     parser.add_argument("--repeats", type=int, default=30)
     parser.add_argument("--timeout", type=int, default=15)
     parser.add_argument(
+        "--input-dwell-ms",
+        type=int,
+        default=0,
+        help="Minimum time after prompt observation before controlled input; zero sends immediately",
+    )
+    parser.add_argument(
         "--wayland-frame-callback",
         action="store_true",
         help="Measure the compositor's Wayland wl_surface.frame callback after the prompt commit",
@@ -91,12 +121,17 @@ def main() -> int:
     binary = options.binary.resolve()
     if not binary.is_file() or not binary.stat().st_mode & 0o111:
         parser.error(f"application executable is missing or not executable: {binary}")
-    if not 1 <= options.repeats <= 30 or not 5 <= options.timeout <= 60:
-        parser.error("repeats must be in 1–30 and timeout in 5–60 seconds")
+    if not 1 <= options.repeats <= 30 or not 5 <= options.timeout <= 60 or not 0 <= options.input_dwell_ms <= 5000:
+        parser.error("repeats must be in 1–30, timeout in 5–60 seconds, and input dwell in 0–5000 ms")
 
     records = []
     for iteration in range(1, options.repeats + 1):
-        measured = run_one(binary, options.timeout, wayland_frame_callback=options.wayland_frame_callback)
+        measured = run_one(
+            binary,
+            options.timeout,
+            wayland_frame_callback=options.wayland_frame_callback,
+            input_dwell_ms=options.input_dwell_ms,
+        )
         record = {"iteration": iteration, **measured}
         records.append(record)
         print(json.dumps(record), flush=True)
@@ -106,16 +141,18 @@ def main() -> int:
     except ValueError:
         summary = None
     output = {
-        "protocol": "One controlled /bin/sh -i prompt per fresh application process. The prompt is PS1=KWI_FIRST_PROMPT_READY>; the benchmark worker forwards the nested shell PTY bytes to kwiNG's PTY. The app records raw outputChunkReceived marker time from process entry and elapsed time to the next QQuickWindow::frameSwapped. With --wayland-frame-callback, WAYLAND_DEBUG records the initial kwiNG surface's next attached-buffer commit and matching compositor wl_surface.frame callback. P95 uses the nearest-rank method.",
+        "protocol": f"One controlled /bin/sh -i prompt per fresh application process. The prompt is PS1=KWI_FIRST_PROMPT_READY>; after an input dwell of {options.input_dwell_ms} ms, the benchmark worker sends one controlled printf command as soon as its PTY read observes the prompt. It records the worker's prompt-to-dispatch and prompt-to-response intervals plus the unique command response marker, which is absent from the echoed command text. The worker leaves the shell open for 100 ms after the response so the app can emit its next frame trace before clean exit. The app records the prompt and first command-response markers, the prompt-to-next-QQuickWindow::frameSwapped interval, and the app-process-to-first-command-response interval. With --wayland-frame-callback, WAYLAND_DEBUG records the initial kwiNG surface's next attached-buffer commit and matching compositor wl_surface.frame callback. P95 uses the nearest-rank method.",
         "platform": platform.platform(),
         "machine": platform.machine(),
         "python": sys.version,
         "repeats": options.repeats,
         "timeout_seconds": options.timeout,
+        "input_dwell_ms": options.input_dwell_ms,
+        "post_response_frame_settle_ms": 100,
         "binary": {"path": str(binary), "sha256": sha256(binary)},
         "records": records,
         "summary": summary,
-        "caveat": "The prompt time ends when the app receives the prompt bytes, not when prompt glyphs are physically presented. frameSwapped is app-internal. Wayland frame callback completion is compositor pacing/acknowledgment after the corresponding buffer commit, not wp_presentation feedback or proof of physical scanout. A headless Weston result does not qualify a native display, named reference, or first usable input.",
+        "caveat": "The first command-response marker shows that a controlled shell accepted and completed input after the configured dwell (zero by default) once the benchmark worker observed the prompt. Worker-observed and app-traced response intervals are reported separately; this remains a headless functional-use proxy, not proof that prompt glyphs were physically presented. frameSwapped is app-internal. Wayland frame callback completion is compositor pacing/acknowledgment after the corresponding buffer commit, not wp_presentation feedback or proof of physical scanout. A headless Weston result does not qualify a native display, named reference, or physical scanout.",
     }
     options.out.parent.mkdir(parents=True, exist_ok=True)
     options.out.write_text(json.dumps(output, indent=2) + "\n")

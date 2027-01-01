@@ -32,6 +32,7 @@ public:
         bool cursorBlinkVisible{true};
         bool textBlinkVisible{true};
         QRegion searchMatches; // Viewport cell coordinates.
+        QVector<CellHighlight> outputHighlights; // Ordered so the latest matching rule is painted on top.
         QRegion hoveredLink; // Viewport cell coordinates.
         QColor searchForeground;
         QColor searchBackground;

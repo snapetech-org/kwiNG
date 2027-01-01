@@ -83,9 +83,14 @@ void SessionTest::outputReceivedReflectsTerminalContents()
 {
     Session session;
     QSignalSpy output{&session, &Session::outputReceived};
+    QSignalSpy processed{&session, &Session::outputChunkProcessed};
     QSignalSpy activity{&session, &Session::activityDetected};
     QString lastOutput;
+    QString lastProcessed;
     int progress{-1};
+    connect(&session, &Session::outputChunkProcessed, this, [&](const QByteArray &) {
+        lastProcessed = session.historyText();
+    });
     connect(&session, &Session::outputReceived, this, [&] {
         lastOutput = session.historyText();
         progress = session.progressPercent();
@@ -93,6 +98,8 @@ void SessionTest::outputReceivedReflectsTerminalContents()
 
     session.feed(QByteArrayLiteral("\x1b]9;4;1;42\afirst\r\n"));
     QCOMPARE(output.count(), 1);
+    QCOMPARE(processed.count(), 1);
+    QVERIFY(lastProcessed.contains(QStringLiteral("first")));
     QVERIFY(lastOutput.contains(QStringLiteral("first")));
     QCOMPARE(progress, 42);
     QCOMPARE(activity.count(), 0);

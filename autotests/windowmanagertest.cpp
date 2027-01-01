@@ -4,6 +4,9 @@
 #include "WindowManager.h"
 #include "WorkspaceHistorySearch.h"
 #include "DesktopIntegration.h"
+#include "QuickSelectFileReference.h"
+#include "QuickSelectMatcher_p.h"
+#include "QuickSelectUrlTemplate.h"
 #include "PaneNode.h"
 #include "SessionShare.h"
 #include "SettingsTestSupport.h"
@@ -81,6 +84,16 @@ QQuickItem *findVisualItem(QQuickItem *item, const QString &name)
         }
     }
 
+    return nullptr;
+}
+
+QQuickItem *findVisibleVisualItem(QQuickItem *item, const QString &name)
+{
+    if (!item) return nullptr;
+    if (item->objectName() == name && item->isVisible()) return item;
+    for (auto *child : item->childItems()) {
+        if (auto *match = findVisibleVisualItem(child, name)) return match;
+    }
     return nullptr;
 }
 
@@ -226,13 +239,23 @@ private Q_SLOTS:
     void terminalTabIcons();
     void missingTabIconTheme();
     void workflowDialogs();
+    void quickSelectBatchJoiners();
+    void quickSelectHintLabels();
+    void quickSelectUppercaseHints();
+    void quickSelectTargetKindFilters();
+    void quickSelectFileReferenceParsing();
+    void quickSelectActionsAndTemplateValidation();
+    void quickSelectHintOffsets();
     void workspaceSetRoundTrip();
     void workspaceSetPortableTemplate();
     void workspacePlanMultiplexerReattach();
     void workspaceLivePanePreview();
     void workspaceSetLiveSwitch();
     void workspaceSetCrashRecovery();
+    void outputWatchCoprocessLifecycle();
     void privatePaneAutomation();
+    void quickSelectNamedBuffers();
+    void quickSelectMultiActionSummary();
     void attentionHistoryPrivacyAndNavigation();
     void commandDraftSnippetSearch();
     void fullWorkspaceHistorySearch();
@@ -496,6 +519,21 @@ void WindowManagerTest::reviewPasteAndResizeTabs()
     auto *handle = findVisualItem(window->contentItem(), QStringLiteral("tabRailResize"));
     QVERIFY(handle);
     QTRY_VERIFY(handle->isVisible());
+    auto *newTabButton = findVisualItem(window->contentItem(), QStringLiteral("newTabButton"));
+    QVERIFY(newTabButton);
+    {
+        AccessibleActivation accessibility;
+        auto *accessibleHandle = QAccessible::queryAccessibleInterface(handle);
+        QVERIFY(accessibleHandle);
+        QCOMPARE(accessibleHandle->role(), QAccessible::Splitter);
+        QVERIFY(accessibleHandle->text(QAccessible::Name).contains(QStringLiteral("Tab sidebar width")));
+        QVERIFY(accessibleHandle->text(QAccessible::Description).contains(QStringLiteral("Left and Right to resize")));
+
+        auto *accessibleNewTab = QAccessible::queryAccessibleInterface(newTabButton);
+        QVERIFY(accessibleNewTab);
+        QCOMPARE(accessibleNewTab->role(), QAccessible::Button);
+        QVERIFY(accessibleNewTab->text(QAccessible::Name).contains(QStringLiteral("New Tab")));
+    }
     handle->forceActiveFocus();
     QTest::keyClick(window, Qt::Key_Right);
     QTRY_COMPARE(fixture.settings.tabRailWidth(), 9);
@@ -1216,6 +1254,18 @@ void WindowManagerTest::workflowDialogs()
     QVERIFY(window);
     auto *model = fixture.manager.sessions(window);
     QVERIFY(model && model->currentSession());
+    auto *currentSession = qobject_cast<TerminalSession *>(model->currentSession());
+    QVERIFY(currentSession);
+    QTRY_COMPARE(currentSession->state(), Session::State::Running);
+    QVERIFY(model->currentTab());
+    auto *terminalView = view(fixture.manager, model->currentTab()->paneForSession(currentSession));
+    QVERIFY(terminalView);
+    const bool savedCopyOnSelect = currentSession->settings()->copyOnSelect();
+    QVERIFY(currentSession->applyOutputWatchProfileSetting(QStringLiteral("copy-on-select"), !savedCopyOnSelect));
+    QTRY_COMPARE(terminalView->property("copyOnSelect").toBool(), !savedCopyOnSelect);
+    QCOMPARE(currentSession->settings()->copyOnSelect(), savedCopyOnSelect);
+    QVERIFY(currentSession->applyOutputWatchProfileSetting(QStringLiteral("copy-on-select"), savedCopyOnSelect));
+    QTRY_COMPARE(terminalView->property("copyOnSelect").toBool(), savedCopyOnSelect);
     const auto bindings = fixture.manager.appliedShortcutNames();
     QVERIFY(bindings.value(QStringLiteral("io.github.snapetech_org.kwing.tabs/focus_tabs")).toStringList().contains(QStringLiteral("Ctrl+Shift+F6")));
     auto *hint=findVisualItem(window->contentItem(),QStringLiteral("gettingStartedHint"));
@@ -1295,6 +1345,71 @@ void WindowManagerTest::workflowDialogs()
         if(item.first==QLatin1String("sessionShareAction")) QVERIFY(window->findChild<QObject *>(QStringLiteral("sessionSharingService")));
         if(item.first==QLatin1String("managedTunnelAction")) QVERIFY(window->findChild<QObject *>(QStringLiteral("managedTunnelService")));
         QTRY_VERIFY(dialog->property("visible").toBool());
+        if(item.first==QLatin1String("outputWatchesAction")){
+            auto *watchAction=dialog->findChild<QObject *>(QStringLiteral("outputWatchAction"));
+            QVERIFY(watchAction);
+            QCOMPARE(watchAction->property("count").toInt(),34);
+            auto *paneSetting=window->findChild<QObject *>(QStringLiteral("outputWatchPaneSetting"));
+            auto *paneSettingState=window->findChild<QObject *>(QStringLiteral("outputWatchPaneSettingState"));
+            auto *paneSettingSearch=window->findChild<QObject *>(QStringLiteral("outputWatchPaneSettingSearch"));
+            QVERIFY(paneSetting);
+            QVERIFY(paneSettingState);
+            QVERIFY(paneSettingSearch);
+            QCOMPARE(paneSetting->property("count").toInt(), 36);
+            dialog->setProperty("paneSettingSearchText", QStringLiteral("capture"));
+            QCOMPARE(paneSetting->property("count").toInt(), 2);
+            dialog->setProperty("paneSettingSearchText", QStringLiteral("scrollbar"));
+            QCOMPARE(paneSetting->property("count").toInt(), 2);
+            dialog->setProperty("paneSettingSearchText", QString{});
+            QCOMPARE(paneSetting->property("count").toInt(), 36);
+            QCOMPARE(paneSettingState->property("count").toInt(),2);
+            QVERIFY(window->findChild<QObject *>(QStringLiteral("outputWatchAlertDialogLoader")));
+            auto *watchType=dialog->findChild<QObject *>(QStringLiteral("outputWatchType"));
+            QVERIFY(watchType);
+            QCOMPARE(watchType->property("count").toInt(),3);
+            auto *eventType=dialog->findChild<QObject *>(QStringLiteral("outputWatchEventType"));
+            QVERIFY(eventType);
+            QCOMPARE(eventType->property("count").toInt(),18);
+            auto *eventFilter=dialog->findChild<QObject *>(QStringLiteral("outputWatchEventFilter"));
+            QVERIFY(eventFilter);
+            watchType->setProperty("currentIndex",2);
+            eventType->setProperty("currentIndex",1);
+            QTRY_VERIFY(eventFilter->property("placeholderText").toString().contains(QStringLiteral("exit:3")));
+            QVERIFY(dialog->findChild<QObject *>(QStringLiteral("outputWatchActionTemplate")));
+            QVERIFY(dialog->findChild<QObject *>(QStringLiteral("outputWatchVariableName")));
+            QVERIFY(dialog->findChild<QObject *>(QStringLiteral("outputWatchStopProcessing")));
+            QVERIFY(dialog->findChild<QObject *>(QStringLiteral("outputWatchInstant")));
+            QVERIFY(dialog->findChild<QObject *>(QStringLiteral("outputWatchJobFilter")));
+            QVERIFY(dialog->findChild<QObject *>(QStringLiteral("outputWatchCapturesView")));
+            QVERIFY(dialog->findChild<QObject *>(QStringLiteral("outputWatchPreparedTextView")));
+            QVERIFY(dialog->findChild<QObject *>(QStringLiteral("outputWatchReviewedText")));
+            QVERIFY(dialog->findChild<QObject *>(QStringLiteral("outputWatchReviewedTextConfirmation")));
+            QVERIFY(dialog->findChild<QObject *>(QStringLiteral("stopOutputWatchCoprocess")));
+            QVERIFY(dialog->findChild<QObject *>(QStringLiteral("outputWatchClearTabColor")));
+            QVERIFY(dialog->findChild<QObject *>(QStringLiteral("outputWatchClearHighlights")));
+            QVERIFY(dialog->findChild<QObject *>(QStringLiteral("outputWatchClearLinks")));
+            QVERIFY(dialog->findChild<QObject *>(QStringLiteral("outputWatchReviewCaptureExport")));
+            auto *captureReviewDialog=dialog->findChild<QObject *>(QStringLiteral("outputWatchCaptureExportReview"));
+            QVERIFY(captureReviewDialog);
+            QVERIFY(captureReviewDialog->findChild<QObject *>(QStringLiteral("outputWatchCaptureExportPreview")));
+            auto *captureConfirmation=captureReviewDialog->findChild<QObject *>(QStringLiteral("outputWatchCaptureExportConfirmation"));
+            auto *saveReviewedCaptures=captureReviewDialog->findChild<QObject *>(QStringLiteral("outputWatchSaveReviewedCaptures"));
+            QVERIFY(captureConfirmation && saveReviewedCaptures);
+            auto *watchSession=model->currentSession();
+            QVERIFY(watchSession->addConfiguredRegexOutputRule(QStringLiteral("Dialog capture export"),QStringLiteral("UI_CAPTURE_EXPORT"),
+                false,QStringLiteral("capture-output"),{}, {},false));
+            watchSession->feed("UI_CAPTURE_EXPORT line\r\n");
+            QTRY_COMPARE(watchSession->outputWatchCaptures().size(),1);
+            QVERIFY(QMetaObject::invokeMethod(dialog,"reviewCapturedOutputForExport"));
+            QTRY_VERIFY(captureReviewDialog->property("visible").toBool());
+            auto *capturePreview=captureReviewDialog->findChild<QObject *>(QStringLiteral("outputWatchCaptureExportPreview"));
+            QVERIFY(capturePreview->property("text").toString().contains(QStringLiteral("UI_CAPTURE_EXPORT line")));
+            QVERIFY(captureConfirmation->setProperty("checked",true));
+            QTRY_VERIFY(saveReviewedCaptures->property("enabled").toBool());
+            QVERIFY(QMetaObject::invokeMethod(captureReviewDialog,"close"));
+            for(const auto &rule:watchSession->outputRules())watchSession->removeOutputRule(rule.toMap().value(QStringLiteral("id")).toString());
+            watchSession->clearOutputWatchCaptures();
+        }
         if (item.first == QLatin1String("groupInputAction")) {
             QVERIFY(dialog->findChild<QObject *>(QStringLiteral("groupSubmitButton")));
             auto *review = dialog->findChild<QObject *>(QStringLiteral("groupSubmitReview"));
@@ -1413,6 +1528,28 @@ void WindowManagerTest::workflowDialogs()
             const auto regexRow=std::find_if(savedRows.cbegin(),savedRows.cend(),[&](const QVariant &row){return row.toMap().value(QStringLiteral("name")).toString()==regexName;});
             QVERIFY(regexRow!=savedRows.cend());
             QVERIFY(session->removeOutputWatchRecipe(regexName,regexRow->toMap().value(QStringLiteral("revision")).toString()));
+            const auto eventName=QStringLiteral("Saved directory event");
+            const auto eventFilter=QStringLiteral(R"(^/srv/(.+)$)");
+            QVERIFY(session->saveConfiguredEventWatchRecipe(eventName,QStringLiteral("directory-changed"),eventFilter,false,
+                QStringLiteral("notify"),{}, {},false,{}));
+            QVERIFY(QMetaObject::invokeMethod(dialog,"refreshRecipes"));
+            const auto eventRows=dialog->property("recipes").toList();
+            auto eventIndex=-1;
+            for(qsizetype i=0;i<eventRows.size();++i)if(eventRows.at(i).toMap().value(QStringLiteral("name")).toString()==eventName)eventIndex=int(i);
+            QVERIFY(eventIndex>=0);
+            QVERIFY(QMetaObject::invokeMethod(dialog,"loadRecipe",Q_ARG(int,eventIndex)));
+            QCOMPARE(watchType->property("currentIndex").toInt(),2);
+            auto *eventType=dialog->findChild<QObject *>(QStringLiteral("outputWatchEventType"));
+            auto *eventFilterEditor=dialog->findChild<QObject *>(QStringLiteral("outputWatchEventFilter"));
+            QVERIFY(eventType && eventFilterEditor);
+            QCOMPARE(eventType->property("currentValue").toString(),QStringLiteral("directory-changed"));
+            QCOMPARE(eventFilterEditor->property("text").toString(),eventFilter);
+            const auto updatedRows=session->outputWatchRecipes();
+            const auto eventRow=std::find_if(updatedRows.cbegin(),updatedRows.cend(),[&](const QVariant &row){
+                return row.toMap().value(QStringLiteral("name")).toString()==eventName;
+            });
+            QVERIFY(eventRow!=updatedRows.cend());
+            QVERIFY(session->removeOutputWatchRecipe(eventName,eventRow->toMap().value(QStringLiteral("revision")).toString()));
         }
         if (item.first == QLatin1String("consoleToolsAction")) {
             const auto name=QStringLiteral("Test framing");
@@ -1486,6 +1623,123 @@ void WindowManagerTest::workflowDialogs()
         QTRY_VERIFY(!review->property("visible").toBool());
         QCOMPARE(model->currentSession()->privatePane(), originalPrivacy);
     }
+    auto *alertSession = model->currentSession();
+    QVERIFY(alertSession);
+    Q_EMIT model->outputWatchAlertRequested(alertSession, QStringLiteral("First watch"), QStringLiteral("First alert body"));
+    Q_EMIT model->outputWatchAlertRequested(alertSession, QStringLiteral("Second watch"), QStringLiteral("Second alert body"));
+    auto *alertDialog = window->findChild<QObject *>(QStringLiteral("outputWatchAlertDialog"));
+    QTRY_VERIFY(alertDialog && alertDialog->property("visible").toBool());
+    auto *alertMessage = alertDialog->findChild<QObject *>(QStringLiteral("outputWatchAlertMessage"));
+    QVERIFY(alertMessage);
+    QCOMPARE(alertMessage->property("text").toString(), QStringLiteral("First alert body"));
+    QVERIFY(QMetaObject::invokeMethod(alertDialog, "accept"));
+    QTRY_COMPARE(alertMessage->property("text").toString(), QStringLiteral("Second alert body"));
+    QVERIFY(alertDialog->property("visible").toBool());
+    QVERIFY(QMetaObject::invokeMethod(alertDialog, "accept"));
+    QTRY_VERIFY(!alertDialog->property("visible").toBool());
+    const auto reviewWorkgroup = QStringLiteral("Review prompt UI ") + QUuid::createUuid().toString(QUuid::WithoutBraces);
+    QVERIFY(model->saveWorkgroupRecipe(reviewWorkgroup, {QVariantMap{
+        {QStringLiteral("kind"), QStringLiteral("peer")}, {QStringLiteral("id"), QStringLiteral("review")},
+        {QStringLiteral("name"), QStringLiteral("Review")},
+        {QStringLiteral("command"), QStringLiteral("printf %s \\(codeReviewModelFlag) \\(codeReviewPrompt)")},
+        {QStringLiteral("mode"), QStringLiteral("code-review")}}}, {}));
+    QVERIFY(!model->enterWorkgroup(model->currentSession(), reviewWorkgroup));
+    auto *reviewPrompt = window->findChild<QObject *>(QStringLiteral("workgroupReviewPromptDialog"));
+    QTRY_VERIFY(reviewPrompt && reviewPrompt->property("visible").toBool());
+    auto *reviewText = reviewPrompt->findChild<QObject *>(QStringLiteral("workgroupReviewPrompt"));
+    auto *reviewCommand = reviewPrompt->findChild<QObject *>(QStringLiteral("workgroupReviewCommandPreview"));
+    auto *reviewModel = reviewPrompt->findChild<QObject *>(QStringLiteral("workgroupReviewModel"));
+    auto *savedPromptName = reviewPrompt->findChild<QObject *>(QStringLiteral("savedPromptName"));
+    auto *savedPromptPicker = reviewPrompt->findChild<QObject *>(QStringLiteral("savedReviewPromptPicker"));
+    QVERIFY(reviewText && reviewCommand && reviewModel && savedPromptName && savedPromptPicker);
+    QVERIFY(reviewText->setProperty("text", QString(4097, QLatin1Char('x'))));
+    QTRY_COMPARE(reviewText->property("text").toString().size(), 4096);
+    QVERIFY(reviewText->setProperty("text", QStringLiteral("Review this change")));
+    QVERIFY(reviewModel->setProperty("text", QStringLiteral("sonnet")));
+    QTRY_VERIFY(reviewCommand->property("text").toString().contains(QStringLiteral("Review this change")));
+    QTRY_VERIFY(reviewCommand->property("text").toString().contains(QStringLiteral("--model 'sonnet'")));
+    const QString savedReviewPromptName = QStringLiteral("Review-") + QUuid::createUuid().toString(QUuid::WithoutBraces);
+    const auto removeSavedReviewPrompt = qScopeGuard([model, savedReviewPromptName] {
+        (void)model->removeWorkgroupReviewPrompt(savedReviewPromptName);
+    });
+    QVERIFY(savedPromptName->setProperty("text", savedReviewPromptName));
+    QVERIFY(QMetaObject::invokeMethod(reviewPrompt, "savePrompt"));
+    QVariantList savedPromptRows;
+    QTRY_VERIFY(([&] {
+        savedPromptRows = reviewPrompt->property("savedPrompts").toList();
+        return std::any_of(savedPromptRows.cbegin(), savedPromptRows.cend(), [&](const QVariant &row) {
+            return row.toMap().value(QStringLiteral("name")).toString() == savedReviewPromptName;
+        });
+    })());
+    int savedReviewPromptIndex = -1;
+    for (qsizetype index = 0; index < savedPromptRows.size(); ++index) {
+        if (savedPromptRows.at(index).toMap().value(QStringLiteral("name")).toString() == savedReviewPromptName)
+            savedReviewPromptIndex = int(index);
+    }
+    QVERIFY(savedReviewPromptIndex >= 0);
+    QVERIFY(savedPromptPicker->setProperty("currentIndex", savedReviewPromptIndex));
+    QVERIFY(QMetaObject::invokeMethod(reviewPrompt, "removePrompt"));
+    QTRY_VERIFY(([&] {
+        const auto remaining = reviewPrompt->property("savedPrompts").toList();
+        return std::none_of(remaining.cbegin(), remaining.cend(), [&](const QVariant &row) {
+            return row.toMap().value(QStringLiteral("name")).toString() == savedReviewPromptName;
+        });
+    })());
+    QVERIFY(QMetaObject::invokeMethod(reviewPrompt, "reject"));
+    QTRY_VERIFY(!reviewPrompt->property("visible").toBool());
+    const auto savedReviewRecipes = model->workgroupRecipes();
+    const auto savedReview = std::find_if(savedReviewRecipes.cbegin(), savedReviewRecipes.cend(), [&](const QVariant &row) {
+        return row.toMap().value(QStringLiteral("name")).toString() == reviewWorkgroup;
+    });
+    QVERIFY(savedReview != savedReviewRecipes.cend());
+    QVERIFY(model->removeWorkgroupRecipe(reviewWorkgroup, savedReview->toMap().value(QStringLiteral("revision")).toString()));
+    const auto gitWorkgroup = QStringLiteral("Git navigator UI ") + QUuid::createUuid().toString(QUuid::WithoutBraces);
+    auto *gitWorkgroupMain = model->currentSession();
+    const auto cleanupGitWorkgroup = qScopeGuard([model, gitWorkgroup, gitWorkgroupMain] {
+        if (!model->activeWorkgroup(gitWorkgroupMain).isEmpty()) model->exitWorkgroup(gitWorkgroupMain);
+        const auto recipes = model->workgroupRecipes();
+        const auto recipe = std::find_if(recipes.cbegin(), recipes.cend(), [&](const QVariant &row) {
+            return row.toMap().value(QStringLiteral("name")).toString() == gitWorkgroup;
+        });
+        if (recipe != recipes.cend())
+            model->removeWorkgroupRecipe(gitWorkgroup, recipe->toMap().value(QStringLiteral("revision")).toString());
+    });
+    QVERIFY(model->saveWorkgroupRecipe(gitWorkgroup, {QVariantMap{
+        {QStringLiteral("kind"), QStringLiteral("peer")}, {QStringLiteral("id"), QStringLiteral("git")},
+        {QStringLiteral("name"), QStringLiteral("Git")}, {QStringLiteral("command"), QString{}}}}, {}));
+    QVERIFY(model->enterWorkgroup(model->currentSession(), gitWorkgroup));
+    QVERIFY(model->workgroupToolbarItems(gitWorkgroupMain).contains(QStringLiteral("git-navigator")));
+    auto *gitWorkgroupContent = fixture.manager.paneContent(model->currentTab()->paneForSession(gitWorkgroupMain));
+    QVERIFY(gitWorkgroupContent);
+    const bool gitNavigatorVisible = QTest::qWaitFor([gitWorkgroupContent] {
+        return findVisibleVisualItem(gitWorkgroupContent, QStringLiteral("workgroupToolbarItem_git-navigator"));
+    }, 5000);
+    QVERIFY(gitNavigatorVisible);
+    auto *gitNavigatorButton = findVisibleVisualItem(gitWorkgroupContent, QStringLiteral("workgroupToolbarItem_git-navigator"));
+    QVERIFY(QMetaObject::invokeMethod(gitNavigatorButton, "click"));
+    auto *gitNavigator = window->findChild<QObject *>(QStringLiteral("workgroupGitNavigatorDialog"));
+    QTRY_VERIFY(gitNavigator && gitNavigator->property("visible").toBool());
+    auto *gitStatus = gitNavigator->findChild<QObject *>(QStringLiteral("workgroupGitStatus"));
+    QTRY_VERIFY(gitStatus && !gitStatus->property("text").toString().isEmpty());
+    QVERIFY(QMetaObject::invokeMethod(gitNavigator, "reject"));
+    QTRY_VERIFY(!gitNavigator->property("visible").toBool());
+    QVERIFY(model->exitWorkgroup(model->currentSession()));
+    const auto gitRecipes = model->workgroupRecipes();
+    const auto gitRecipe = std::find_if(gitRecipes.cbegin(), gitRecipes.cend(), [&](const QVariant &row) {
+        return row.toMap().value(QStringLiteral("name")).toString() == gitWorkgroup;
+    });
+    QVERIFY(gitRecipe != gitRecipes.cend());
+    QVERIFY(model->removeWorkgroupRecipe(gitWorkgroup, gitRecipe->toMap().value(QStringLiteral("revision")).toString()));
+    Q_EMIT model->outputWatchAlertRequested(alertSession, QStringLiteral("Private watch"), QStringLiteral("Private alert body"));
+    QTRY_VERIFY(alertDialog->property("visible").toBool());
+    alertSession->setPrivatePane(true);
+    QTRY_VERIFY(!alertDialog->property("visible").toBool());
+    alertSession->setPrivatePane(false);
+    Q_EMIT model->outputWatchAlertRequested(nullptr, QStringLiteral("Ended session"), QStringLiteral("This alert survives pane closure"));
+    QTRY_VERIFY(alertDialog->property("visible").toBool());
+    QCOMPARE(alertMessage->property("text").toString(), QStringLiteral("This alert survives pane closure"));
+    QVERIFY(QMetaObject::invokeMethod(alertDialog, "accept"));
+    QTRY_VERIFY(!alertDialog->property("visible").toBool());
     // A dedicated quick terminal must reuse its session, even when minimized.
     auto *quick = fixture.manager.launch({.quickTerminal = true});
     QVERIFY(quick && quick != window);
@@ -1500,6 +1754,506 @@ void WindowManagerTest::workflowDialogs()
     QCOMPARE(fixture.manager.launch({.quickTerminal = true}), quick);
     QCOMPARE(fixture.manager.sessions(quick)->currentSession(), quickSession);
     QCOMPARE(fixture.manager.count(), 2);
+}
+
+void WindowManagerTest::quickSelectBatchJoiners()
+{
+    Windows fixture;
+    auto *window = fixture.open();
+    QVERIFY(window);
+    const auto joinerOptions = window->property("quickSelectJoinerOptions").toList();
+    QCOMPARE(joinerOptions.size(), 7);
+    QStringList joiners;
+    for (const auto &option : joinerOptions) {
+        joiners.append(option.toMap().value(QStringLiteral("value")).toString());
+    }
+    for (const auto &joiner : {QStringLiteral("newline"), QStringLiteral("space"), QStringLiteral("comma"), QStringLiteral("empty"),
+                               QStringLiteral("json"), QStringLiteral("auto"), QStringLiteral("index")}) {
+        QVERIFY(joiners.contains(joiner));
+    }
+    const auto trailingSpaceOptions = window->property("quickSelectTrailingSpaceOptions").toList();
+    QCOMPARE(trailingSpaceOptions.size(), 3);
+    QStringList trailingSpaceModes;
+    for (const auto &option : trailingSpaceOptions) {
+        trailingSpaceModes.append(option.toMap().value(QStringLiteral("value")).toString());
+    }
+    QCOMPARE(trailingSpaceModes, (QStringList{QStringLiteral("auto"), QStringLiteral("always"), QStringLiteral("never")}));
+
+    const QVariantList outOfOrder{
+        QVariantMap{{QStringLiteral("startRow"), 9}, {QStringLiteral("startColumn"), 4}, {QStringLiteral("text"), QStringLiteral("second")}, {QStringLiteral("kind"), QStringLiteral("word")}},
+        QVariantMap{{QStringLiteral("startRow"), 3}, {QStringLiteral("startColumn"), 8}, {QStringLiteral("text"), QStringLiteral("first")}, {QStringLiteral("kind"), QStringLiteral("word")}}
+    };
+    const auto batchText = [window](const QVariantList &entries, const QString &joiner, int index) {
+        QString result;
+        const bool invoked = QMetaObject::invokeMethod(window, "quickSelectBatchText", Q_RETURN_ARG(QString, result),
+                                                       Q_ARG(QVariant, QVariant::fromValue(entries)), Q_ARG(QString, joiner), Q_ARG(int, index));
+        return invoked ? result : QStringLiteral("<invoke-failed>");
+    };
+    const auto outputText = [window](const QVariantList &entries, const QString &joiner, int index, const QString &trailingSpace) {
+        QString result;
+        const bool invoked = QMetaObject::invokeMethod(window, "quickSelectBatchOutputText", Q_RETURN_ARG(QString, result),
+                                                       Q_ARG(QVariant, QVariant::fromValue(entries)), Q_ARG(QString, joiner), Q_ARG(int, index), Q_ARG(QString, trailingSpace));
+        return invoked ? result : QStringLiteral("<invoke-failed>");
+    };
+    QCOMPARE(batchText(outOfOrder, QStringLiteral("newline"), 1), QStringLiteral("first\nsecond"));
+    QCOMPARE(batchText(outOfOrder, QStringLiteral("space"), 1), QStringLiteral("first second"));
+    QCOMPARE(batchText(outOfOrder, QStringLiteral("comma"), 1), QStringLiteral("first, second"));
+    QCOMPARE(batchText(outOfOrder, QStringLiteral("empty"), 1), QStringLiteral("firstsecond"));
+    QCOMPARE(batchText(outOfOrder, QStringLiteral("json"), 1), QStringLiteral("[\"first\",\"second\"]"));
+    QCOMPARE(batchText(outOfOrder, QStringLiteral("index"), 2), QStringLiteral("second"));
+    QCOMPARE(batchText(outOfOrder, QStringLiteral("index"), 3), QString{});
+    QCOMPARE(batchText(outOfOrder, QStringLiteral("auto"), 1), QStringLiteral("first second"));
+    QCOMPARE(outputText(outOfOrder, QStringLiteral("newline"), 1, QStringLiteral("auto")), QStringLiteral("first\nsecond "));
+    QCOMPARE(outputText(outOfOrder, QStringLiteral("comma"), 1, QStringLiteral("never")), QStringLiteral("first, second"));
+    QCOMPARE(outputText(outOfOrder, QStringLiteral("index"), 2, QStringLiteral("always")), QStringLiteral("second "));
+    QCOMPARE(outputText(outOfOrder, QStringLiteral("index"), 3, QStringLiteral("auto")), QString{});
+    const QVariantList oneEntry{outOfOrder.at(1)};
+    QCOMPARE(outputText(oneEntry, QStringLiteral("newline"), 1, QStringLiteral("auto")), QStringLiteral("first"));
+    QCOMPARE(outputText(oneEntry, QStringLiteral("newline"), 1, QStringLiteral("always")), QStringLiteral("first "));
+    const QVariantList pathEntries{
+        QVariantMap{{QStringLiteral("startRow"), 2}, {QStringLiteral("startColumn"), 0}, {QStringLiteral("text"), QStringLiteral("src/main.cpp:5")}, {QStringLiteral("kind"), QStringLiteral("path-line")}},
+        QVariantMap{{QStringLiteral("startRow"), 2}, {QStringLiteral("startColumn"), 20}, {QStringLiteral("text"), QStringLiteral("src/test.cpp:8")}, {QStringLiteral("kind"), QStringLiteral("path-line")}}
+    };
+    QCOMPARE(batchText(pathEntries, QStringLiteral("auto"), 1), QStringLiteral("src/main.cpp:5\nsrc/test.cpp:8"));
+    const QVariantList numberEntries{
+        QVariantMap{{QStringLiteral("startRow"), 2}, {QStringLiteral("startColumn"), 1}, {QStringLiteral("text"), QStringLiteral("22")}, {QStringLiteral("kind"), QStringLiteral("number")}},
+        QVariantMap{{QStringLiteral("startRow"), 2}, {QStringLiteral("startColumn"), 8}, {QStringLiteral("text"), QStringLiteral("-1.25")}, {QStringLiteral("kind"), QStringLiteral("number")}}
+    };
+    QCOMPARE(batchText(numberEntries, QStringLiteral("auto"), 1), QStringLiteral("22 -1.25"));
+
+    const QVariantList capturedEntries{
+        QVariantMap{{QStringLiteral("startRow"), 1}, {QStringLiteral("startColumn"), 0}, {QStringLiteral("text"), QStringLiteral("BUG-1")},
+                    {QStringLiteral("kind"), QStringLiteral("custom")},
+                    {QStringLiteral("captures"), QVariantMap{{QStringLiteral("target"), QStringLiteral("BUG-1")},
+                                                              {QStringLiteral("owner"), QStringLiteral("alice")}}}},
+        QVariantMap{{QStringLiteral("startRow"), 2}, {QStringLiteral("startColumn"), 0}, {QStringLiteral("text"), QStringLiteral("BUG-2")},
+                    {QStringLiteral("kind"), QStringLiteral("custom")},
+                    {QStringLiteral("captures"), QVariantMap{{QStringLiteral("target"), QStringLiteral("BUG-2")},
+                                                              {QStringLiteral("owner"), QStringLiteral("bob")}}}}
+    };
+    QVariant batchEntryValue;
+    QVERIFY(QMetaObject::invokeMethod(window, "quickSelectBatchActionEntry", Q_RETURN_ARG(QVariant, batchEntryValue),
+                                      Q_ARG(QVariant, QVariant::fromValue(capturedEntries)), Q_ARG(QString, QStringLiteral("comma")), Q_ARG(int, 1),
+                                      Q_ARG(QString, QStringLiteral("never"))));
+    const QVariantMap batchEntry{batchEntryValue.toMap()};
+    QCOMPARE(batchEntry.value(QStringLiteral("text")).toString(), QStringLiteral("BUG-1, BUG-2"));
+    QCOMPARE(batchEntry.value(QStringLiteral("count")).toInt(), 2);
+    QCOMPARE(batchEntry.value(QStringLiteral("captures")).toMap().value(QStringLiteral("owner")).toString(), QStringLiteral("alice, bob"));
+
+    const QVariantMap reviewedHint{{QStringLiteral("kind"), QStringLiteral("custom")},
+                                   {QStringLiteral("text"), QStringLiteral("BUG-1")},
+                                   {QStringLiteral("startColumn"), 4}, {QStringLiteral("startRow"), 7},
+                                   {QStringLiteral("endColumn"), 8}, {QStringLiteral("endRow"), 7},
+                                   {QStringLiteral("patternIndex"), 2}, {QStringLiteral("revision"), QStringLiteral("12")},
+                                   {QStringLiteral("captures"), QVariantMap{{QStringLiteral("owner"), QStringLiteral("alice")}}}};
+    QVariantMap refreshedHint{reviewedHint};
+    refreshedHint.insert(QStringLiteral("revision"), QStringLiteral("93"));
+    bool hintsMatch{false};
+    QVERIFY(QMetaObject::invokeMethod(window, "quickSelectHintsMatch", Q_RETURN_ARG(bool, hintsMatch),
+                                      Q_ARG(QVariant, reviewedHint), Q_ARG(QVariant, refreshedHint)));
+    QVERIFY(hintsMatch);
+    refreshedHint.insert(QStringLiteral("captures"), QVariantMap{{QStringLiteral("owner"), QStringLiteral("mallory")}});
+    QVERIFY(QMetaObject::invokeMethod(window, "quickSelectHintsMatch", Q_RETURN_ARG(bool, hintsMatch),
+                                      Q_ARG(QVariant, reviewedHint), Q_ARG(QVariant, refreshedHint)));
+    QVERIFY(!hintsMatch);
+}
+
+void WindowManagerTest::quickSelectHintLabels()
+{
+    Windows fixture;
+    auto *window = fixture.open();
+    QVERIFY(window);
+    const auto hint = [window](int index, int count, const QString &alphabet) {
+        QString result;
+        const bool invoked = QMetaObject::invokeMethod(window, "quickSelectHint", Q_RETURN_ARG(QString, result), Q_ARG(int, index), Q_ARG(int, count), Q_ARG(QString, alphabet));
+        return invoked ? result : QStringLiteral("<invoke-failed>");
+    };
+    QCOMPARE(hint(0, 2, QStringLiteral("ab")), QStringLiteral("a"));
+    QCOMPARE(hint(1, 2, QStringLiteral("ab")), QStringLiteral("b"));
+    QCOMPARE(hint(0, 3, QStringLiteral("ab")), QStringLiteral("aa"));
+    QCOMPARE(hint(1, 3, QStringLiteral("ab")), QStringLiteral("ab"));
+    QCOMPARE(hint(2, 3, QStringLiteral("ab")), QStringLiteral("ba"));
+    QCOMPARE(hint(4, 5, QStringLiteral("abc")), QStringLiteral("bb"));
+    QCOMPARE(hint(5, 5, QStringLiteral("abc")), QString{});
+}
+
+void WindowManagerTest::quickSelectUppercaseHints()
+{
+    Windows fixture;
+    auto *window = fixture.open();
+    QVERIFY(window);
+    const QVariantList entries{
+        QVariantMap{{QStringLiteral("hint"), QStringLiteral("a")}},
+        QVariantMap{{QStringLiteral("hint"), QStringLiteral("bb")}},
+        QVariantMap{{QStringLiteral("hint"), QStringLiteral("c1")}},
+        QVariantMap{{QStringLiteral("hint"), QStringLiteral("D")}}
+    };
+    const auto targetIndex = [window](const QVariantList &candidates, const QString &typed) {
+        int result = -1;
+        const bool invoked = QMetaObject::invokeMethod(window, "quickSelectUppercaseTargetIndex", Q_RETURN_ARG(int, result),
+                                                       Q_ARG(QVariant, QVariant::fromValue(candidates)), Q_ARG(QString, typed));
+        return invoked ? result : -2;
+    };
+
+    QCOMPARE(targetIndex(entries, QStringLiteral("A")), 0);
+    QCOMPARE(targetIndex(entries, QStringLiteral("BB")), 1);
+    QCOMPARE(targetIndex(entries, QStringLiteral("C1")), 2);
+    QCOMPARE(targetIndex(entries, QStringLiteral("A1")), -1);
+    QCOMPARE(targetIndex(entries, QStringLiteral("B")), -1);
+    QCOMPARE(targetIndex(entries, QStringLiteral("bB")), -1);
+    QCOMPARE(targetIndex(entries, QStringLiteral("a")), -1);
+    QCOMPARE(targetIndex(entries, QStringLiteral("D")), -1);
+
+    const QVariantList caseAmbiguousEntries{
+        QVariantMap{{QStringLiteral("hint"), QStringLiteral("a")}},
+        QVariantMap{{QStringLiteral("hint"), QStringLiteral("A")}}
+    };
+    QCOMPARE(targetIndex(caseAmbiguousEntries, QStringLiteral("A")), -1);
+}
+
+void WindowManagerTest::quickSelectTargetKindFilters()
+{
+    Windows fixture;
+    auto *window = fixture.open();
+    QVERIFY(window);
+    const auto options = window->property("quickSelectKindOptions").toList();
+    QStringList kinds;
+    for (const auto &option : options)
+        kinds.append(option.toMap().value(QStringLiteral("value")).toString());
+    QCOMPARE(kinds, (QStringList{QStringLiteral("all"), QStringLiteral("url"), QStringLiteral("path"), QStringLiteral("path-line"),
+                                QStringLiteral("ip"), QStringLiteral("number"), QStringLiteral("hash"), QStringLiteral("word"), QStringLiteral("custom")}));
+
+    const QVariantMap urlEntry{{QStringLiteral("kind"), QStringLiteral("url")}};
+    const QVariantMap numberEntry{{QStringLiteral("kind"), QStringLiteral("number")}};
+    const auto matchesKind = [window](const QVariantMap &entry, const QString &kind) {
+        bool result = false;
+        const bool invoked = QMetaObject::invokeMethod(window, "quickSelectKindMatches", Q_RETURN_ARG(bool, result),
+                                                       Q_ARG(QVariant, QVariant::fromValue(entry)), Q_ARG(QString, kind));
+        return invoked && result;
+    };
+    QVERIFY(matchesKind(urlEntry, QStringLiteral("all")));
+    QVERIFY(matchesKind(urlEntry, QStringLiteral("url")));
+    QVERIFY(matchesKind(numberEntry, QStringLiteral("number")));
+    QVERIFY(!matchesKind(numberEntry, QStringLiteral("url")));
+}
+
+void WindowManagerTest::quickSelectFileReferenceParsing()
+{
+    const auto msvc = parseQuickSelectFileReference(QStringLiteral("C:/Build Output/source file.cpp(23,7)"));
+    QCOMPARE(msvc.path, QStringLiteral("C:/Build Output/source file.cpp"));
+    QCOMPARE(msvc.line, 23);
+    QCOMPARE(msvc.column, 7);
+
+    const auto relative = parseQuickSelectFileReference(QStringLiteral("src/Feature Module/test file.cpp(5)"));
+    QCOMPARE(relative.path, QStringLiteral("src/Feature Module/test file.cpp"));
+    QCOMPARE(relative.line, 5);
+    QCOMPARE(relative.column, 0);
+
+    const auto dotNet = parseQuickSelectFileReference(QStringLiteral("/tmp/My Project/Program.cs :line 41"));
+    QCOMPARE(dotNet.path, QStringLiteral("/tmp/My Project/Program.cs"));
+    QCOMPARE(dotNet.line, 41);
+    QCOMPARE(dotNet.column, 0);
+
+    const auto python = parseQuickSelectFileReference(QStringLiteral("File '/tmp/My Project/app.py', line 31"));
+    QCOMPARE(python.path, QStringLiteral("/tmp/My Project/app.py"));
+    QCOMPARE(python.line, 31);
+    QCOMPARE(python.column, 0);
+
+    const auto colon = parseQuickSelectFileReference(QStringLiteral("src/main.cpp:11:4"));
+    QCOMPARE(colon.path, QStringLiteral("src/main.cpp"));
+    QCOMPARE(colon.line, 11);
+    QCOMPARE(colon.column, 4);
+}
+
+void WindowManagerTest::quickSelectActionsAndTemplateValidation()
+{
+    const auto matcherCommand{parseQuickSelectMatcherCommand(QStringLiteral("python3 \"/tmp/matcher with spaces.py\" --kind issue"))};
+    QVERIFY(matcherCommand.valid);
+    QCOMPARE(matcherCommand.program, QStringLiteral("python3"));
+    QCOMPARE(matcherCommand.arguments,
+             QStringList({QStringLiteral("/tmp/matcher with spaces.py"), QStringLiteral("--kind"), QStringLiteral("issue")}));
+    QVERIFY(!parseQuickSelectMatcherCommand(QString{}).valid);
+    QVERIFY(!parseQuickSelectMatcherCommand(QStringLiteral("python3") + QChar::Null).valid);
+
+    const QString urlTemplate{QStringLiteral("https://search.example.test/find?q={{target}}")};
+    QCOMPARE(validateQuickSelectUrlTemplate(urlTemplate), QuickSelectUrlTemplateError::None);
+
+    const QUrl url{resolveQuickSelectUrlTemplate(urlTemplate, QStringLiteral("a b/c?d&x=é%"))};
+    QCOMPARE(url.toString(QUrl::FullyEncoded), QStringLiteral("https://search.example.test/find?q=a%20b%2Fc%3Fd%26x%3D%C3%A9%25"));
+    QVERIFY(!resolveQuickSelectUrlTemplate(urlTemplate, {}).isValid());
+    QVERIFY(!resolveQuickSelectUrlTemplate(urlTemplate, QString(4097, QLatin1Char('x'))).isValid());
+    QVERIFY(!resolveQuickSelectUrlTemplate(urlTemplate, QStringLiteral("bad") + QChar::Null + QStringLiteral("target")).isValid());
+    const QVariantMap captures{{QStringLiteral("owner"), QStringLiteral("alice & bob")}, {QStringLiteral("issue"), QStringLiteral("BUG-27")}};
+    const QString captureUrlTemplate{QStringLiteral("https://issues.example.test/{{group:owner}}/{{target}}?id={{group:issue}}")};
+    QCOMPARE(validateQuickSelectUrlTemplate(captureUrlTemplate), QuickSelectUrlTemplateError::None);
+    QCOMPARE(resolveQuickSelectUrlTemplate(captureUrlTemplate, QStringLiteral("BUG-27"), captures).toString(QUrl::FullyEncoded),
+             QStringLiteral("https://issues.example.test/alice%20%26%20bob/BUG-27?id=BUG-27"));
+    QVERIFY(!resolveQuickSelectUrlTemplate(QStringLiteral("https://issues.example.test/{{target}}/{{group:missing}}"),
+                                           QStringLiteral("BUG-27"), captures).isValid());
+    QCOMPARE(validateQuickSelectUrlTemplate(QStringLiteral("https://{{group:owner}}.example.test/{{target}}")), QuickSelectUrlTemplateError::TargetInHost);
+    QCOMPARE(validateQuickSelectUrlTemplate(QStringLiteral("https://issues.example.test/{{group:bad-name}}/{{target}}")),
+             QuickSelectUrlTemplateError::InvalidPlaceholder);
+
+    QCOMPARE(validateQuickSelectUrlTemplate(QStringLiteral("https://search.example.test/?q=none")), QuickSelectUrlTemplateError::MissingTarget);
+    QCOMPARE(validateQuickSelectUrlTemplate(QStringLiteral("https://search.example.test/?a={{target}}&b={{target}}")),
+             QuickSelectUrlTemplateError::MultipleTargets);
+    QCOMPARE(validateQuickSelectUrlTemplate(QStringLiteral("javascript:alert({{target}}")), QuickSelectUrlTemplateError::InvalidUrl);
+    QCOMPARE(validateQuickSelectUrlTemplate(QStringLiteral("ftp://search.example.test/?q={{target}}")), QuickSelectUrlTemplateError::UnsupportedScheme);
+    QCOMPARE(validateQuickSelectUrlTemplate(QStringLiteral("https://user:pass@search.example.test/?q={{target}}")),
+             QuickSelectUrlTemplateError::Credentials);
+    QCOMPARE(validateQuickSelectUrlTemplate(QStringLiteral("https://@search.example.test/?q={{target}}")), QuickSelectUrlTemplateError::Credentials);
+    QCOMPARE(validateQuickSelectUrlTemplate(QStringLiteral("https://{{target}}.search.example.test/")), QuickSelectUrlTemplateError::TargetInHost);
+    QCOMPARE(validateQuickSelectUrlTemplate(QStringLiteral("https://my-kwing-target.example.test/?q={{target}}")), QuickSelectUrlTemplateError::None);
+
+    const auto actions{parseQuickSelectActions(QStringLiteral(
+        "Issue tracker = https://issues.example.test/browse/{{target}}\nWeb search = https://search.example.test/?q={{target}}\nOpen in editor = command:code --goto \"{{target}}\""))};
+    QCOMPARE(actions.error, QuickSelectActionsError::None);
+    QCOMPARE(actions.actions.size(), 3);
+    QCOMPARE(actions.actions.at(0).name, QStringLiteral("Issue tracker"));
+    QCOMPARE(actions.actions.at(1).urlTemplate, QStringLiteral("https://search.example.test/?q={{target}}"));
+    QCOMPARE(actions.actions.at(2).kind, QStringLiteral("command"));
+    QCOMPARE(actions.actions.at(2).program, QStringLiteral("code"));
+    QCOMPARE(actions.actions.at(2).arguments, QStringList({QStringLiteral("--goto"), QStringLiteral("{{target}}")}));
+    const auto command{resolveQuickSelectCommand(actions.actions.at(2).program, actions.actions.at(2).arguments, QStringLiteral("src/a file.cpp:11"))};
+    QVERIFY(command.valid);
+    QCOMPARE(command.program, QStringLiteral("code"));
+    QCOMPARE(command.arguments, QStringList({QStringLiteral("--goto"), QStringLiteral("src/a file.cpp:11")}));
+    const auto captureActions{parseQuickSelectActions(QStringLiteral(
+        "Owner issue = command:issue-tool show {{target}} --owner {{group:owner}} --id {{group:issue}}\n"
+        "Owner URL = https://issues.example.test/{{target}}?owner={{group:owner}}\n"
+        "Custom handler = handler:python3 -u \"/home/user/handle targets.py\" --format json"))};
+    QCOMPARE(captureActions.error, QuickSelectActionsError::None);
+    QCOMPARE(captureActions.actions.size(), 3);
+    QCOMPARE(captureActions.actions.at(2).kind, QStringLiteral("handler"));
+    QCOMPARE(captureActions.actions.at(2).program, QStringLiteral("python3"));
+    QCOMPARE(captureActions.actions.at(2).arguments,
+             QStringList({QStringLiteral("-u"), QStringLiteral("/home/user/handle targets.py"), QStringLiteral("--format"), QStringLiteral("json")}));
+    const auto captureCommand{resolveQuickSelectCommand(captureActions.actions.first().program,
+                                                        captureActions.actions.first().arguments,
+                                                        QStringLiteral("BUG-27"),
+                                                        captures)};
+    QVERIFY(captureCommand.valid);
+    QCOMPARE(captureCommand.arguments,
+             QStringList({QStringLiteral("show"), QStringLiteral("BUG-27"), QStringLiteral("--owner"), QStringLiteral("alice & bob"),
+                          QStringLiteral("--id"), QStringLiteral("BUG-27")}));
+    QVERIFY(!resolveQuickSelectCommand(QStringLiteral("issue-tool"),
+                                       {QStringLiteral("show"), QStringLiteral("{{target}}"), QStringLiteral("--owner"), QStringLiteral("{{group:missing}}")},
+                                       QStringLiteral("BUG-27"), captures)
+                 .valid);
+    QVERIFY(!resolveQuickSelectCommand(QStringLiteral("issue-tool"),
+                                       {QStringLiteral("show"), QStringLiteral("{{target}}"), QStringLiteral("--owner"), QStringLiteral("{{group:owner}}")},
+                                       QStringLiteral("BUG-27"), QVariantMap{{QStringLiteral("owner"), QString(9000, QLatin1Char('x'))}})
+                 .valid);
+    const QVariantList handlerEntries{
+        QVariantMap{{QStringLiteral("text"), QStringLiteral("BUG-28")}, {QStringLiteral("kind"), QStringLiteral("custom")},
+                    {QStringLiteral("startRow"), 5}, {QStringLiteral("startColumn"), 8},
+                    {QStringLiteral("endRow"), 5}, {QStringLiteral("endColumn"), 13},
+                    {QStringLiteral("captures"), QVariantMap{{QStringLiteral("owner"), QStringLiteral("bob")}}},
+                    {QStringLiteral("url"), QUrl(QStringLiteral("https://issues.example.test/BUG-28"))}},
+        QVariantMap{{QStringLiteral("text"), QStringLiteral("BUG-27")}, {QStringLiteral("kind"), QStringLiteral("custom")},
+                    {QStringLiteral("startRow"), 4}, {QStringLiteral("startColumn"), 8},
+                    {QStringLiteral("endRow"), 4}, {QStringLiteral("endColumn"), 13},
+                    {QStringLiteral("captures"), captures}, {QStringLiteral("revision"), QStringLiteral("77")},
+                    {QStringLiteral("patternIndex"), 2},
+                    {QStringLiteral("metadata"), QVariantMap{{QStringLiteral("ownerId"), 42}, {QStringLiteral("source"), QStringLiteral("custom matcher")}}}}
+    };
+    const QJsonDocument handlerDocument{QJsonDocument::fromJson(quickSelectHandlerPayload(handlerEntries))};
+    QVERIFY(handlerDocument.isObject());
+    QCOMPARE(handlerDocument.object().value(QStringLiteral("version")).toInt(), 1);
+    const QJsonArray handlerMatches = handlerDocument.object().value(QStringLiteral("matches")).toArray();
+    QCOMPARE(handlerMatches.size(), 2);
+    const QJsonObject handlerMatch{handlerMatches.first().toObject()};
+    QCOMPARE(handlerMatch.value(QStringLiteral("text")).toString(), QStringLiteral("BUG-27"));
+    QCOMPARE(handlerMatch.value(QStringLiteral("start")).toObject().value(QStringLiteral("row")).toInt(), 4);
+    QCOMPARE(handlerMatch.value(QStringLiteral("patternIndex")).toInt(), 2);
+    QCOMPARE(handlerMatch.value(QStringLiteral("captures")).toObject().value(QStringLiteral("owner")).toString(), QStringLiteral("alice & bob"));
+    QCOMPARE(handlerMatch.value(QStringLiteral("metadata")).toObject().value(QStringLiteral("ownerId")).toInt(), 42);
+    QCOMPARE(handlerMatch.value(QStringLiteral("metadata")).toObject().value(QStringLiteral("source")).toString(), QStringLiteral("custom matcher"));
+    QVERIFY(!handlerMatch.contains(QStringLiteral("revision")));
+    QCOMPARE(handlerMatches.at(1).toObject().value(QStringLiteral("url")).toString(), QStringLiteral("https://issues.example.test/BUG-28"));
+    QVariantList tooManyHandlerEntries;
+    for (int index{0}; index < 65; ++index) {
+        tooManyHandlerEntries.append(handlerEntries.first());
+    }
+    QVERIFY(quickSelectHandlerPayload(tooManyHandlerEntries).isEmpty());
+    QVariantList oversizedHandlerEntries;
+    for (int index{0}; index < 64; ++index) {
+        oversizedHandlerEntries.append(QVariantMap{{QStringLiteral("text"), QString(8192, QLatin1Char('x'))},
+                                                   {QStringLiteral("kind"), QStringLiteral("word")},
+                                                   {QStringLiteral("startRow"), index}, {QStringLiteral("startColumn"), 0},
+                                                   {QStringLiteral("endRow"), index}, {QStringLiteral("endColumn"), 8191}});
+    }
+    QVERIFY(quickSelectHandlerPayload(oversizedHandlerEntries).isEmpty());
+    QVariantList bidiHandlerEntries{handlerEntries.last()};
+    const QString bidiTarget{QStringLiteral("BUG-") + QChar{ushort{0x202e}} + QStringLiteral("27")};
+    QVariantMap bidiEntry{bidiHandlerEntries.first().toMap()};
+    bidiEntry.insert(QStringLiteral("text"), bidiTarget);
+    bidiHandlerEntries[0] = bidiEntry;
+    const QByteArray bidiPayload{quickSelectHandlerPayload(bidiHandlerEntries)};
+    QVERIFY(bidiPayload.contains("\\u202e"));
+    QCOMPARE(QJsonDocument::fromJson(bidiPayload).object().value(QStringLiteral("matches")).toArray().first().toObject()
+                 .value(QStringLiteral("text")).toString(), bidiTarget);
+    QCOMPARE(parseQuickSelectActions(QStringLiteral("Custom handler = handler:python3 --pattern {{target}}\n")).error,
+             QuickSelectActionsError::InvalidHandler);
+    const auto windowsLineEndings{parseQuickSelectActions(QStringLiteral(
+        "Search = https://search.example.test/?q={{target}}\r\nIssues = https://issues.example.test/{{target}}\r\n"))};
+    QCOMPARE(windowsLineEndings.error, QuickSelectActionsError::None);
+    QCOMPARE(windowsLineEndings.actions.size(), 2);
+    const auto clipboardActions{parseQuickSelectActions(QStringLiteral(
+        "Primary = clipboard:primary\nSystem = clipboard:standard\nBuild label = buffer:build-label"))};
+    QCOMPARE(clipboardActions.error, QuickSelectActionsError::None);
+    QCOMPARE(clipboardActions.actions.at(0).kind, QStringLiteral("primary"));
+    QCOMPARE(clipboardActions.actions.at(1).kind, QStringLiteral("clipboard"));
+    QCOMPARE(clipboardActions.actions.at(2).kind, QStringLiteral("buffer"));
+    QCOMPARE(clipboardActions.actions.at(2).bufferName, QStringLiteral("build-label"));
+    QCOMPARE(parseQuickSelectActions(QStringLiteral("Invalid buffer = buffer:bad/name")).error,
+             QuickSelectActionsError::InvalidBufferName);
+    QCOMPARE(parseQuickSelectActions(QStringLiteral("Search = https://search.example.test/?q={{target}}\nsearch = https://other.example/?q={{target}}")).error,
+             QuickSelectActionsError::DuplicateName);
+    QCOMPARE(parseQuickSelectActions(QStringLiteral("-invalid = https://search.example.test/?q={{target}}\n")).error,
+             QuickSelectActionsError::InvalidName);
+    QCOMPARE(parseQuickSelectActions(QStringLiteral("Invalid action line")).error, QuickSelectActionsError::InvalidLine);
+    QCOMPARE(parseQuickSelectActions(QStringLiteral("Search = javascript:alert({{target}}\n")).error,
+             QuickSelectActionsError::InvalidTemplate);
+    QCOMPARE(parseQuickSelectActions(QStringLiteral("Editor = command:{{target}} --open\n")).error,
+             QuickSelectActionsError::InvalidCommand);
+    QCOMPARE(parseQuickSelectActions(QStringLiteral("Editor = command:code --open\n")).error,
+             QuickSelectActionsError::InvalidCommand);
+    QString tooManyActions;
+    for (int index{0}; index < 17; ++index) {
+        if (index > 0) {
+            tooManyActions.append(QLatin1Char('\n'));
+        }
+        tooManyActions.append(QStringLiteral("Action %1 = https://search.example.test/?q={{target}}").arg(index));
+    }
+    QCOMPARE(parseQuickSelectActions(tooManyActions).error, QuickSelectActionsError::TooManyActions);
+}
+
+void WindowManagerTest::quickSelectNamedBuffers()
+{
+    Windows fixture;
+    auto *window = fixture.open();
+    QVERIFY(window);
+    auto *desktop = qobject_cast<DesktopIntegration *>(window->property("desktopIntegration").value<QObject *>());
+    QVERIFY(desktop);
+
+    QSignalSpy changed(desktop, &DesktopIntegration::quickSelectBuffersChanged);
+    QVERIFY(desktop->storeQuickSelectBuffer(QStringLiteral("build-label"), QStringLiteral("release candidate")));
+    QCOMPARE(desktop->quickSelectBuffer(QStringLiteral("build-label")), QStringLiteral("release candidate"));
+    QCOMPARE(desktop->quickSelectBufferNames(), QStringList{QStringLiteral("build-label")});
+    QVERIFY(desktop->storeQuickSelectBuffer(QStringLiteral("build-label"), QStringLiteral("stable")));
+    QCOMPARE(desktop->quickSelectBuffer(QStringLiteral("build-label")), QStringLiteral("stable"));
+    QCOMPARE(changed.size(), 2);
+
+    for (int index{0}; index < 15; ++index) {
+        QVERIFY(desktop->storeQuickSelectBuffer(QStringLiteral("buffer-%1").arg(index), QStringLiteral("value")));
+    }
+    QVERIFY(!desktop->storeQuickSelectBuffer(QStringLiteral("overflow"), QStringLiteral("value")));
+    QVERIFY(!desktop->storeQuickSelectBuffer(QStringLiteral("bad/name"), QStringLiteral("value")));
+    QVERIFY(!desktop->storeQuickSelectBuffer(QStringLiteral("large"), QString(32769, QLatin1Char('x'))));
+    QCOMPARE(desktop->quickSelectBufferNames().size(), 16);
+
+    desktop->clearQuickSelectBuffers();
+    QVERIFY(desktop->quickSelectBufferNames().isEmpty());
+    QVERIFY(desktop->quickSelectBuffer(QStringLiteral("build-label")).isEmpty());
+
+    const QString largestBuffer(32768, QLatin1Char('x'));
+    for (int index{0}; index < 8; ++index) {
+        QVERIFY(desktop->storeQuickSelectBuffer(QStringLiteral("large-%1").arg(index), largestBuffer));
+    }
+    QVERIFY(!desktop->storeQuickSelectBuffer(QStringLiteral("over-byte-limit"), QStringLiteral("x")));
+
+    desktop->clearQuickSelectBuffers();
+    QVERIFY(desktop->storeQuickSelectBuffer(QStringLiteral("private-check"), QStringLiteral("temporary")));
+    auto *model = fixture.manager.sessions(window);
+    QVERIFY(model);
+    QVERIFY(model->currentSession());
+    model->currentSession()->setPrivatePane(true);
+    QVERIFY(desktop->quickSelectBufferNames().isEmpty());
+}
+
+void WindowManagerTest::quickSelectMultiActionSummary()
+{
+    Windows fixture;
+    auto *window = fixture.open();
+    QVERIFY(window);
+
+    const QVariantMap commandAction{
+        {QStringLiteral("kind"), QStringLiteral("command")},
+        {QStringLiteral("program"), QStringLiteral("git")},
+        {QStringLiteral("arguments"), QVariantList{QStringLiteral("show"), QStringLiteral("two words; $(still data)")}}
+    };
+    QString summary;
+    QVERIFY(QMetaObject::invokeMethod(window, "quickSelectActionSummary", Q_RETURN_ARG(QString, summary),
+                                      Q_ARG(QVariant, QVariant::fromValue(commandAction))));
+    QVERIFY(summary.contains(QStringLiteral("Run without a shell")));
+    QVERIFY(summary.contains(QStringLiteral("[\"git\",\"show\",\"two words; $(still data)\"]")));
+
+    const QVariantMap matchEntry{{QStringLiteral("text"), QStringLiteral("BUG-27")},
+                                 {QStringLiteral("captures"), QVariantMap{{QStringLiteral("owner"), QStringLiteral("alice & bob")}}}};
+    const QVariantMap captureAction{{QStringLiteral("name"), QStringLiteral("Issue owner")},
+                                    {QStringLiteral("kind"), QStringLiteral("command")},
+                                    {QStringLiteral("configuration"), QStringLiteral("command:issue-tool show {{target}} --owner {{group:owner}}")},
+                                    {QStringLiteral("program"), QStringLiteral("issue-tool")},
+                                    {QStringLiteral("arguments"), QStringList{QStringLiteral("show"), QStringLiteral("{{target}}"), QStringLiteral("--owner"),
+                                                                                QStringLiteral("{{group:owner}}")}}};
+    QVariant resolvedAction;
+    QVERIFY(QMetaObject::invokeMethod(window, "resolveQuickSelectAction", Q_RETURN_ARG(QVariant, resolvedAction),
+                                      Q_ARG(QVariant, QVariant::fromValue(matchEntry)), Q_ARG(QVariant, QVariant::fromValue(captureAction)),
+                                      Q_ARG(QVariant, QVariant::fromValue(QVariantList{QVariant::fromValue(matchEntry)}))));
+    const QVariantMap resolved{resolvedAction.toMap()};
+    QCOMPARE(resolved.value(QStringLiteral("arguments")).toStringList(),
+             QStringList({QStringLiteral("show"), QStringLiteral("BUG-27"), QStringLiteral("--owner"), QStringLiteral("alice & bob")}));
+
+    const QVariantMap handlerEntry{{QStringLiteral("text"), QStringLiteral("BUG-27")}, {QStringLiteral("kind"), QStringLiteral("custom")},
+                                   {QStringLiteral("startRow"), 3}, {QStringLiteral("startColumn"), 4},
+                                   {QStringLiteral("endRow"), 3}, {QStringLiteral("endColumn"), 9},
+                                   {QStringLiteral("captures"), QVariantMap{{QStringLiteral("owner"), QStringLiteral("alice")}}}};
+    const QVariantMap handlerAction{{QStringLiteral("name"), QStringLiteral("Custom handler")},
+                                    {QStringLiteral("kind"), QStringLiteral("handler")},
+                                    {QStringLiteral("configuration"), QStringLiteral("handler:target-tool --format=json")},
+                                    {QStringLiteral("program"), QStringLiteral("target-tool")},
+                                    {QStringLiteral("arguments"), QStringList{QStringLiteral("--format=json")}}};
+    QVERIFY(QMetaObject::invokeMethod(window, "resolveQuickSelectAction", Q_RETURN_ARG(QVariant, resolvedAction),
+                                      Q_ARG(QVariant, QVariant::fromValue(handlerEntry)), Q_ARG(QVariant, QVariant::fromValue(handlerAction)),
+                                      Q_ARG(QVariant, QVariant::fromValue(QVariantList{QVariant::fromValue(handlerEntry)}))));
+    const QVariantMap resolvedHandler{resolvedAction.toMap()};
+    QVERIFY(!resolvedHandler.value(QStringLiteral("handlerPayload")).toString().isEmpty());
+    const QJsonDocument resolvedHandlerPayload{QJsonDocument::fromJson(resolvedHandler.value(QStringLiteral("handlerPayload")).toString().toUtf8())};
+    QCOMPARE(resolvedHandlerPayload.object().value(QStringLiteral("matches")).toArray().first().toObject().value(QStringLiteral("text")).toString(),
+             QStringLiteral("BUG-27"));
+    QVERIFY(QMetaObject::invokeMethod(window, "quickSelectActionSummary", Q_RETURN_ARG(QString, summary),
+                                      Q_ARG(QVariant, QVariant::fromValue(resolvedHandler))));
+    QVERIFY(summary.contains(QStringLiteral("Send reviewed target JSON")));
+
+    const QVariantMap bufferAction{
+        {QStringLiteral("kind"), QStringLiteral("buffer")},
+        {QStringLiteral("bufferName"), QStringLiteral("build-label")}
+    };
+    QVERIFY(QMetaObject::invokeMethod(window, "quickSelectActionSummary", Q_RETURN_ARG(QString, summary),
+                                      Q_ARG(QVariant, QVariant::fromValue(bufferAction))));
+    QVERIFY(summary.contains(QStringLiteral("Save to named buffer")));
+    QVERIFY(summary.contains(QStringLiteral("build-label")));
+}
+
+void WindowManagerTest::quickSelectHintOffsets()
+{
+    Windows fixture;
+    auto *window = fixture.open();
+    QVERIFY(window);
+    const auto hint = [window](int index, int count, const QString &alphabet, int offset) {
+        QString result;
+        const bool invoked = QMetaObject::invokeMethod(window, "quickSelectHintWithOffset", Q_RETURN_ARG(QString, result), Q_ARG(int, index),
+                                                       Q_ARG(int, count), Q_ARG(QString, alphabet), Q_ARG(int, offset));
+        return invoked ? result : QStringLiteral("<invoke-failed>");
+    };
+    QCOMPARE(hint(0, 2, QStringLiteral("abc"), 0), QStringLiteral("a"));
+    QCOMPARE(hint(0, 2, QStringLiteral("abc"), 1), QStringLiteral("b"));
+    QCOMPARE(hint(1, 2, QStringLiteral("abc"), 1), QStringLiteral("c"));
+    QCOMPARE(hint(0, 3, QStringLiteral("ab"), 1), QStringLiteral("ab"));
+    QCOMPARE(hint(1, 3, QStringLiteral("ab"), 1), QStringLiteral("ba"));
+    QCOMPARE(hint(2, 3, QStringLiteral("ab"), 1), QStringLiteral("bb"));
+    QCOMPARE(hint(0, 2, QStringLiteral("abc"), -1), QStringLiteral("a"));
 }
 
 void WindowManagerTest::workspaceSetRoundTrip()
@@ -2235,6 +2989,62 @@ void WindowManagerTest::privatePaneAutomation()
     QVERIFY(fixture.manager.focusSession(privateSession->id()));
 }
 
+void WindowManagerTest::outputWatchCoprocessLifecycle()
+{
+    Windows fixture;
+    auto *window = fixture.open();
+    QVERIFY(window);
+    auto *session = fixture.manager.sessions(window)->currentSession();
+    QVERIFY(session);
+    QVERIFY(session->validOutputWatchAction(QStringLiteral("run-coprocess"),
+        QStringLiteral("sed -n \"/^REMOTE:{1}$/s/^REMOTE:/LOCAL:/p\""), {}));
+    QVERIFY(session->validOutputWatchAction(QStringLiteral("run-silent-coprocess"),
+        QStringLiteral("sed -n \"s/^SOURCE:/REPLY:/p\""), {}));
+    QVERIFY(!session->validOutputWatchAction(QStringLiteral("run-coprocess"), QString{}, {}));
+    QVERIFY(!session->validOutputWatchAction(QStringLiteral("run-coprocess"), QStringLiteral("sed {x}"), {}));
+    QVERIFY(!session->validOutputWatchAction(QStringLiteral("run-coprocess"), QStringLiteral("{1} --worker"), {}));
+
+    QSignalSpy rawOutput(session, &Session::outputChunkReceived);
+    QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Start regular coprocess"),
+        QStringLiteral("BEGIN-COPROCESS-([^\\r\\n]+)"), false, QStringLiteral("run-coprocess"),
+        QStringLiteral("sed -u -n \"/^REMOTE:{1}$/s/^REMOTE:/LOCAL:/p\""), {}, false));
+    session->feed("BEGIN-COPROCESS-alpha beta\r\n");
+    QTRY_VERIFY_WITH_TIMEOUT(session->outputWatchCoprocessRunning(), 5000);
+    session->feed("REMOTE:alpha beta\n");
+    const auto rawContains = [&rawOutput](const QByteArray &needle) {
+        for (const auto &row : rawOutput) {
+            if (!row.isEmpty() && row.constFirst().toByteArray().contains(needle)) return true;
+        }
+        return false;
+    };
+    const bool receivedLocal = QTest::qWaitFor([&rawContains] { return rawContains("LOCAL:alpha beta"); }, 5000);
+    if (!receivedLocal) {
+        QByteArray receivedBytes;
+        for (const auto &row : rawOutput) {
+            if (!row.isEmpty()) receivedBytes.append(row.constFirst().toByteArray());
+        }
+        qWarning().noquote() << "Coprocess output chunks:" << QString::fromUtf8(receivedBytes);
+    }
+    QVERIFY(receivedLocal);
+    QVERIFY(session->stopOutputWatchCoprocess());
+    QTRY_VERIFY_WITH_TIMEOUT(!session->outputWatchCoprocessRunning(), 5000);
+
+    QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Start silent coprocess"),
+        QStringLiteral("BEGIN-SILENT"), false, QStringLiteral("run-silent-coprocess"),
+        QStringLiteral("sed -u -n \"s/^SOURCE:/REPLY:/p\""), {}, false));
+    session->feed("BEGIN-SILENT\r\n");
+    QTRY_VERIFY_WITH_TIMEOUT(session->outputWatchCoprocessRunning() && session->terminalOutputSuppressed(), 5000);
+    rawOutput.clear();
+    session->feed("SOURCE:beta\r\n");
+    QTRY_VERIFY_WITH_TIMEOUT(rawContains("REPLY:beta"), 5000);
+    bool complete = false;
+    QVERIFY(!session->recentHistorySample(complete).contains(QStringLiteral("SOURCE:beta")));
+
+    session->setPrivatePane(true);
+    QTRY_VERIFY_WITH_TIMEOUT(!session->outputWatchCoprocessRunning(), 5000);
+    QVERIFY(!session->terminalOutputSuppressed());
+}
+
 void WindowManagerTest::terminalShortcutPriority()
 {
     Windows fixture;
@@ -2393,6 +3203,54 @@ void WindowManagerTest::fullWorkspaceHistorySearch()
     const auto redactedHeader=QJsonDocument::fromJson(redactedBytes.split('\n').constFirst()).object();
     QCOMPARE(redactedHeader.value(QStringLiteral("version")).toInt(),2);
     QCOMPARE(redactedHeader.value(QStringLiteral("redactionMethod")).toString(),QStringLiteral("literal-case-sensitive"));
+    QVERIFY(a->addConfiguredRegexOutputRule(QStringLiteral("Capture for export"),QStringLiteral("CAPTURE_EXPORT"),false,
+        QStringLiteral("capture-output"),{}, {},false));
+    a->feed("CAPTURE_EXPORT reviewed line\r\n");
+    QVERIFY(a->addConfiguredRegexOutputRule(QStringLiteral("Annotate for export"),QStringLiteral("CAPTURE_ANNOTATE (.+)"),false,
+        QStringLiteral("annotate"),QStringLiteral("Review deployment {1}"),{},false));
+    a->feed("CAPTURE_ANNOTATE production\r\n");
+    const auto hasAnnotationCapture = [a] {
+        for (const auto &entry : a->outputWatchCaptures()) {
+            const auto capture = entry.toMap();
+            if (capture.value(QStringLiteral("ruleName")).toString() == QLatin1String("Annotate for export")
+                && capture.value(QStringLiteral("annotation")).toString() == QLatin1String("Review deployment production")) {
+                return true;
+            }
+        }
+        return false;
+    };
+    QTRY_VERIFY_WITH_TIMEOUT(hasAnnotationCapture(), 5000);
+    const auto captureReview=desktop->reviewOutputWatchCaptures(a);
+    QVERIFY(captureReview.value(QStringLiteral("valid")).toBool());
+    QVERIFY(captureReview.value(QStringLiteral("preview")).toString().contains(QStringLiteral("CAPTURE_EXPORT reviewed line")));
+    QVERIFY(captureReview.value(QStringLiteral("preview")).toString().contains(QStringLiteral("Review deployment production")));
+    const auto capturesPath=exportDir.filePath(QStringLiteral("watch-captures.txt"));
+    desktop->exportOutputWatchCaptures(QUrl::fromLocalFile(capturesPath),a,captureReview.value(QStringLiteral("revision")).toString());
+    QTRY_VERIFY(QFile::exists(capturesPath));
+    QFile capturesFile{capturesPath};
+    QVERIFY(capturesFile.open(QIODevice::ReadOnly));
+    const auto captureBytes=capturesFile.readAll();
+    QVERIFY(captureBytes.contains("CAPTURE_EXPORT reviewed line"));
+    QVERIFY(captureBytes.contains("Review deployment production"));
+    const auto staleCaptureReview=desktop->reviewOutputWatchCaptures(a);
+    QVERIFY(staleCaptureReview.value(QStringLiteral("valid")).toBool());
+    QVERIFY(a->addConfiguredRegexOutputRule(QStringLiteral("Capture after review"),QStringLiteral("CAPTURE_AFTER_REVIEW"),false,
+        QStringLiteral("capture-output"),{}, {},false));
+    a->feed("CAPTURE_AFTER_REVIEW changed after review\r\n");
+    const auto hasChangedCapture = [a] {
+        for (const auto &entry : a->outputWatchCaptures()) {
+            if (entry.toMap().value(QStringLiteral("line")).toString()
+                == QLatin1String("CAPTURE_AFTER_REVIEW changed after review")) return true;
+        }
+        return false;
+    };
+    QTRY_VERIFY_WITH_TIMEOUT(hasChangedCapture(), 5000);
+    const auto staleCapturePath=exportDir.filePath(QStringLiteral("stale-captures.txt"));
+    desktop->exportOutputWatchCaptures(QUrl::fromLocalFile(staleCapturePath),a,
+        staleCaptureReview.value(QStringLiteral("revision")).toString());
+    QVERIFY(!QFile::exists(staleCapturePath));
+    QVERIFY(desktop->errorString().contains(QStringLiteral("changed"),Qt::CaseInsensitive));
+    desktop->clearError();
     const auto stalePath=exportDir.filePath(QStringLiteral("stale.txt"));
     desktop->exportOutput(QUrl::fromLocalFile(stalePath),a,false,revision+QLatin1Char('x'));
     QVERIFY(!QFile::exists(stalePath));
@@ -2413,6 +3271,7 @@ void WindowManagerTest::fullWorkspaceHistorySearch()
     // Results disappear immediately on privacy/screen changes, including in
     // another window, and may not be revived by the next native scan tick.
     a->setPrivatePane(true);
+    QVERIFY(!desktop->reviewOutputWatchCaptures(a).value(QStringLiteral("valid")).toBool());
     const auto privatePreview=desktop->previewRedactedOutput(a,{}, {QStringLiteral("workspace-needle")});
     QVERIFY(!privatePreview.value(QStringLiteral("valid")).toBool());
     QVERIFY(privatePreview.value(QStringLiteral("error")).toString().contains(QStringLiteral("private"),Qt::CaseInsensitive));

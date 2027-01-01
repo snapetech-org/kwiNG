@@ -121,6 +121,44 @@ namespace
         return i18n("-e requires a program.");
     }
 
+    const bool addClipping{parser.isSet(QStringLiteral("add-workgroup-clipping"))};
+    const bool deleteClipping{parser.isSet(QStringLiteral("delete-workgroup-clipping"))};
+    const bool archiveClippings{parser.isSet(QStringLiteral("archive-workgroup-clippings"))};
+    const bool reviewAddClipping{parser.isSet(QStringLiteral("workgroup-review-add-clipping"))};
+    const bool reviewDeleteClipping{parser.isSet(QStringLiteral("workgroup-review-delete-clipping"))};
+    const int clippingActions = static_cast<int>(addClipping) + static_cast<int>(deleteClipping) + static_cast<int>(archiveClippings)
+        + static_cast<int>(reviewAddClipping) + static_cast<int>(reviewDeleteClipping);
+    if (clippingActions > 1) return i18n("Choose only one Workgroup Clippings action.");
+    if ((reviewAddClipping || reviewDeleteClipping) && parser.isSet(QStringLiteral("target")))
+        return i18n("Review-only Workgroup Clippings actions always use the current session.");
+    if (clippingActions > 0) {
+        bool invalidPayload{false};
+        if (addClipping || reviewAddClipping) {
+            invalidPayload = parser.value(QStringLiteral("clipping-detail")).trimmed().isEmpty();
+        } else if (deleteClipping || reviewDeleteClipping) {
+            const auto clippingId = reviewDeleteClipping ? parser.value(QStringLiteral("workgroup-review-delete-clipping"))
+                                                         : parser.value(QStringLiteral("delete-workgroup-clipping"));
+            invalidPayload = clippingId.trimmed().isEmpty()
+                || parser.isSet(QStringLiteral("clipping-type")) || parser.isSet(QStringLiteral("clipping-title"))
+                || parser.isSet(QStringLiteral("clipping-detail"));
+        } else {
+            invalidPayload = parser.isSet(QStringLiteral("clipping-type")) || parser.isSet(QStringLiteral("clipping-title"))
+                || parser.isSet(QStringLiteral("clipping-detail"));
+        }
+        if (invalidPayload) return i18n("Workgroup Clippings actions require a detail for add, an ID for delete, or no extra fields for archive.");
+        if (!command.isEmpty() || parser.isSet(QStringLiteral("execute")) || parser.isSet(QStringLiteral("workdir")) || parser.isSet(QStringLiteral("preset"))
+            || parser.isSet(QStringLiteral("hold")) || parser.isSet(QStringLiteral("new-tab")) || parser.isSet(QStringLiteral("fullscreen"))
+            || parser.isSet(QStringLiteral("summon")) || parser.isSet(QStringLiteral("split")) || parser.isSet(QStringLiteral("tab-title"))
+            || parser.isSet(QStringLiteral("ssh-project")) || parser.isSet(QStringLiteral("wsl-project")) || parser.isSet(QStringLiteral("container-project"))
+            || parser.isSet(QStringLiteral("remote-workdir")) || parser.isSet(QStringLiteral("list-sessions")) || parser.isSet(QStringLiteral("focus-session"))
+            || parser.isSet(QStringLiteral("watch-sessions"))) {
+            return i18n("Workgroup Clippings actions cannot be combined with terminal launch options or session queries.");
+        }
+    } else if (parser.isSet(QStringLiteral("clipping-type")) || parser.isSet(QStringLiteral("clipping-title"))
+               || parser.isSet(QStringLiteral("clipping-detail"))) {
+        return i18n("--clipping-type, --clipping-title and --clipping-detail require a Workgroup Clippings add action.");
+    }
+
     const bool listSessions{parser.isSet(QStringLiteral("list-sessions"))};
     const bool focusSession{parser.isSet(QStringLiteral("focus-session"))};
     const bool watchSessions{parser.isSet(QStringLiteral("watch-sessions"))};
@@ -148,7 +186,7 @@ namespace
         return i18n("--split requires --target.");
     }
 
-    if (target && !split) {
+    if (target && !split && clippingActions == 0) {
         return i18n("--target requires --split.");
     }
 
@@ -314,6 +352,20 @@ private:
 
 int runAutomationQuery(const QCommandLineParser &parser)
 {
+    QString clippingOperation;
+    if (parser.isSet(QStringLiteral("add-workgroup-clipping")) || parser.isSet(QStringLiteral("workgroup-review-add-clipping")))
+        clippingOperation = QStringLiteral("addClipping");
+    else if (parser.isSet(QStringLiteral("delete-workgroup-clipping"))) clippingOperation = QStringLiteral("deleteClipping");
+    else if (parser.isSet(QStringLiteral("workgroup-review-delete-clipping"))) clippingOperation = QStringLiteral("deleteClipping");
+    else if (parser.isSet(QStringLiteral("archive-workgroup-clippings"))) clippingOperation = QStringLiteral("archiveClippings");
+    const auto sessionId = parser.value(QStringLiteral("target")).isEmpty()
+        ? qEnvironmentVariable("KWI_SESSION_ID") : parser.value(QStringLiteral("target"));
+    const auto type = clippingOperation == QLatin1String("addClipping") && parser.value(QStringLiteral("clipping-type")).isEmpty()
+        ? QStringLiteral("Note") : parser.value(QStringLiteral("clipping-type"));
+    const auto title = parser.value(QStringLiteral("clipping-title"));
+    const auto detail = parser.value(QStringLiteral("clipping-detail"));
+    const auto clippingId = parser.isSet(QStringLiteral("workgroup-review-delete-clipping"))
+        ? parser.value(QStringLiteral("workgroup-review-delete-clipping")) : parser.value(QStringLiteral("delete-workgroup-clipping"));
 #if defined(Q_OS_WIN) || defined(Q_OS_MACOS)
     Kwi::NativeActivation client;
     if (parser.isSet(QStringLiteral("watch-sessions"))) {
@@ -346,9 +398,11 @@ int runAutomationQuery(const QCommandLineParser &parser)
                    {QStringLiteral("message"), QStringLiteral("No running kwiNG automation service is available.")}});
         return 1;
     }
-    const auto operation = parser.isSet(QStringLiteral("list-sessions")) ? QStringLiteral("listSessions") : QStringLiteral("focusSession");
+    const auto operation = !clippingOperation.isEmpty() ? clippingOperation
+        : parser.isSet(QStringLiteral("list-sessions")) ? QStringLiteral("listSessions") : QStringLiteral("focusSession");
     if (client.prepare() == Kwi::NativeActivation::Role::Secondary) {
-        if (const auto result = client.forwardAutomation(operation, parser.value(QStringLiteral("focus-session")))) {
+        const auto target = clippingOperation.isEmpty() ? parser.value(QStringLiteral("focus-session")) : sessionId;
+        if (const auto result = client.forwardAutomation(operation, target, type, title, detail, clippingId)) {
             writeJson(*result);
             return result->value(QStringLiteral("ok")).toBool() ? 0 : 1;
         }
@@ -362,6 +416,18 @@ int runAutomationQuery(const QCommandLineParser &parser)
     QDBusInterface automation{QStringLiteral("io.github.snapetech_org.kwing"),
                               QStringLiteral("/io/github/snapetech_org/kwing/Automation"),
                               QStringLiteral("io.github.snapetech_org.kwing.Automation1")};
+    if (!clippingOperation.isEmpty()) {
+        const QDBusReply<QVariantMap> reply{automation.call(QStringLiteral("WorkgroupClippingAction"), clippingOperation,
+                                                            sessionId, type, title, detail, clippingId)};
+        if (!reply.isValid()) {
+            writeJson({{QStringLiteral("schemaVersion"), 1}, {QStringLiteral("ok"), false},
+                       {QStringLiteral("code"), QStringLiteral("service_unavailable")},
+                       {QStringLiteral("message"), reply.error().message()}});
+            return 1;
+        }
+        writeJson(QJsonObject::fromVariantMap(reply.value()));
+        return reply.value().value(QStringLiteral("ok")).toBool() ? 0 : 1;
+    }
     if (parser.isSet(QStringLiteral("watch-sessions"))) {
         const auto service = QStringLiteral("io.github.snapetech_org.kwing");
         const auto path = QStringLiteral("/io/github/snapetech_org/kwing/Automation");
@@ -516,6 +582,18 @@ void setupCommandLineParser(KAboutData &about, QCommandLineParser &parser)
     parser.addOption({QStringLiteral("focus-session"),
                       i18n("Focus a pane by session ID and print the versioned JSON result."),
                       i18nc("@info:shell command-line argument", "id")});
+    parser.addOption({QStringLiteral("add-workgroup-clipping"), i18n("Add a clipping to the active Workgroup for the target pane.")});
+    parser.addOption({QStringLiteral("delete-workgroup-clipping"),
+                      i18n("Delete a live Workgroup clipping by ID."), i18nc("@info:shell command-line argument", "id")});
+    parser.addOption({QStringLiteral("workgroup-review-add-clipping"),
+                      i18n("Add a clipping from a Code Review session without allowing a different target pane.")});
+    parser.addOption({QStringLiteral("workgroup-review-delete-clipping"),
+                      i18n("Delete a clipping from a Code Review session without allowing a different target pane."),
+                      i18nc("@info:shell command-line argument", "id")});
+    parser.addOption({QStringLiteral("archive-workgroup-clippings"), i18n("Archive and clear the live Workgroup clipping list.")});
+    parser.addOption({QStringLiteral("clipping-type"), i18n("Set the clipping type for --add-workgroup-clipping (defaults to Note)."), QStringLiteral("type")});
+    parser.addOption({QStringLiteral("clipping-title"), i18n("Set the title for --add-workgroup-clipping."), QStringLiteral("title")});
+    parser.addOption({QStringLiteral("clipping-detail"), i18n("Set the body for --add-workgroup-clipping."), QStringLiteral("text")});
     parser.addOption(
         {{QStringLiteral("T"), QStringLiteral("tab-title")}, i18n("Set the initial tab title."), i18nc("@info:shell command-line argument", "title")});
     parser.addOption({{QStringLiteral("e"), QStringLiteral("execute")}, i18n("Run the specified program.")});
@@ -620,7 +698,10 @@ int main(int argc, char **argv)
         QCommandLineParser::showMessageAndExit(QCommandLineParser::MessageType::Error, error + QLatin1Char{'\n'}, 2);
     }
 
-    if (parser.isSet(QStringLiteral("list-sessions")) || parser.isSet(QStringLiteral("focus-session")) || parser.isSet(QStringLiteral("watch-sessions"))) {
+    if (parser.isSet(QStringLiteral("list-sessions")) || parser.isSet(QStringLiteral("focus-session")) || parser.isSet(QStringLiteral("watch-sessions"))
+        || parser.isSet(QStringLiteral("add-workgroup-clipping")) || parser.isSet(QStringLiteral("delete-workgroup-clipping"))
+        || parser.isSet(QStringLiteral("workgroup-review-add-clipping")) || parser.isSet(QStringLiteral("workgroup-review-delete-clipping"))
+        || parser.isSet(QStringLiteral("archive-workgroup-clippings"))) {
         return runAutomationQuery(parser);
     }
 
@@ -689,33 +770,47 @@ int main(int argc, char **argv)
         auto *session = model ? model->currentSession() : nullptr;
         if (session) {
             struct PromptTraceState {
-                const QByteArray marker{"KWI_FIRST_PROMPT_READY>"};
-                QByteArray pendingOutput;
+                const QByteArray promptMarker{"KWI_FIRST_PROMPT_READY>"};
+                const QByteArray inputResponseMarker{"KWI_FIRST_INPUT_OK"};
+                QByteArray pendingPromptOutput;
+                QByteArray pendingInputOutput;
                 QElapsedTimer timer;
-                bool observed{false};
+                bool promptObserved{false};
                 bool frameLogged{false};
+                bool inputResponseLogged{false};
             };
             const auto promptState{std::make_shared<PromptTraceState>()};
             QObject::connect(session, &Kwi::Session::outputChunkReceived, &app, [promptState, &traceStartup, initialWindow](const QByteArray &bytes) {
-                if (promptState->observed) {
-                    return;
+                if (!promptState->promptObserved) {
+                    promptState->pendingPromptOutput.append(bytes);
+                    if (promptState->pendingPromptOutput.contains(promptState->promptMarker)) {
+                        promptState->promptObserved = true;
+                        promptState->timer.start();
+                        traceStartup("first-prompt");
+                        const auto promptWallTimeUs{
+                            std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::system_clock::now().time_since_epoch()).count()};
+                        Kwi::StartupTrace::timestamp("first-prompt", static_cast<qint64>(promptWallTimeUs));
+                        // Make the next-frame measurement independent of unrelated future invalidations.
+                        initialWindow->update();
+                    } else if (promptState->pendingPromptOutput.size() >= promptState->promptMarker.size()) {
+                        promptState->pendingPromptOutput.remove(
+                            0, promptState->pendingPromptOutput.size() - promptState->promptMarker.size() + 1);
+                    }
                 }
-                promptState->pendingOutput.append(bytes);
-                if (promptState->pendingOutput.contains(promptState->marker)) {
-                    promptState->observed = true;
-                    promptState->timer.start();
-                    traceStartup("first-prompt");
-                    const auto promptWallTimeUs{
-                        std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::system_clock::now().time_since_epoch()).count()};
-                    Kwi::StartupTrace::timestamp("first-prompt", static_cast<qint64>(promptWallTimeUs));
-                    // Make the next-frame measurement independent of unrelated future invalidations.
-                    initialWindow->update();
-                } else if (promptState->pendingOutput.size() >= promptState->marker.size()) {
-                    promptState->pendingOutput.remove(0, promptState->pendingOutput.size() - promptState->marker.size() + 1);
+                if (promptState->promptObserved && !promptState->inputResponseLogged) {
+                    promptState->pendingInputOutput.append(bytes);
+                    if (promptState->pendingInputOutput.contains(promptState->inputResponseMarker)) {
+                        promptState->inputResponseLogged = true;
+                        traceStartup("first-input-response");
+                        Kwi::StartupTrace::duration("first-prompt-to-input-response", promptState->timer.nsecsElapsed());
+                    } else if (promptState->pendingInputOutput.size() >= promptState->inputResponseMarker.size()) {
+                        promptState->pendingInputOutput.remove(
+                            0, promptState->pendingInputOutput.size() - promptState->inputResponseMarker.size() + 1);
+                    }
                 }
             });
             QObject::connect(initialWindow, &QQuickWindow::frameSwapped, &app, [promptState] {
-                if (!promptState->observed || promptState->frameLogged) {
+                if (!promptState->promptObserved || promptState->frameLogged) {
                     return;
                 }
                 promptState->frameLogged = true;
@@ -743,7 +838,13 @@ int main(int argc, char **argv)
 
     Kwi::TerminalAutomation automation{windows};
 #if defined(Q_OS_WIN) || defined(Q_OS_MACOS)
-    service.setAutomationHandler([&automation](const QString &operation, const QString &sessionId) {
+    service.setAutomationHandler([&automation](const QString &operation, const QString &sessionId, const QString &type,
+                                                const QString &title, const QString &detail, const QString &clippingId) {
+        if (operation == QLatin1String("getCapabilities")) {
+            auto result = automation.GetCapabilities();
+            result.insert(QStringLiteral("transport"), QStringLiteral("per-user native activation"));
+            return QJsonObject::fromVariantMap(result);
+        }
         if (operation == QLatin1String("listSessions")) {
             auto result = automation.GetSessionsSnapshot();
             result.remove(QStringLiteral("privatePanes"));
@@ -758,6 +859,10 @@ int main(int argc, char **argv)
         }
         if (operation == QLatin1String("focusSession")) {
             return QJsonObject::fromVariantMap(automation.FocusSessionResult(sessionId));
+        }
+        if (operation == QLatin1String("addClipping") || operation == QLatin1String("deleteClipping")
+            || operation == QLatin1String("archiveClippings")) {
+            return QJsonObject::fromVariantMap(automation.WorkgroupClippingAction(operation, sessionId, type, title, detail, clippingId));
         }
         return QJsonObject{{QStringLiteral("schemaVersion"), 1},
                            {QStringLiteral("ok"), false},

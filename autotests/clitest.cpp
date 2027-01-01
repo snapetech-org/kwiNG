@@ -125,6 +125,7 @@ private Q_SLOTS:
     void literalArgumentsAndWorkingDirectory();
     void forwardingAndCommandLineErrors();
     void invalidRemoteProjectOptions();
+    void reviewClippingActionsCannotTargetOtherPanes();
     void invalidSplitOptions_data();
     void invalidSplitOptions();
     void splitWithoutInstance();
@@ -305,6 +306,23 @@ void CliTest::invalidRemoteProjectOptions()
     }){
         QProcess process;prepare(process);process.setArguments(arguments);process.start();
         QVERIFY(process.waitForFinished(10000));QCOMPARE(process.exitCode(),2);
+    }
+}
+
+void CliTest::reviewClippingActionsCannotTargetOtherPanes()
+{
+    const auto target = QUuid::createUuid().toString(QUuid::WithoutBraces);
+    const QList<QStringList> requests{
+        {QStringLiteral("--workgroup-review-add-clipping"), QStringLiteral("--target"), target,
+         QStringLiteral("--clipping-detail"), QStringLiteral("finding")},
+        {QStringLiteral("--workgroup-review-delete-clipping"), QStringLiteral("finding-id"),
+         QStringLiteral("--target"), target}};
+    for (const auto &arguments : requests) {
+        m_primary.setArguments(arguments);
+        m_primary.start();
+        QVERIFY2(m_primary.waitForFinished(10000), qPrintable(m_primary.errorString()));
+        QCOMPARE(m_primary.exitCode(), 2);
+        QVERIFY(!m_primary.readAllStandardError().isEmpty());
     }
 }
 
@@ -502,6 +520,10 @@ void CliTest::forwardsSplitRequests()
     QCOMPARE(cliContract.value(QStringLiteral("schemaVersion")).toInt(), 1);
     QCOMPARE(cliContract.value(QStringLiteral("encoding")).toString(), QStringLiteral("JSON"));
     QCOMPARE(cliContract.value(QStringLiteral("watchSessions")).toString(), QStringLiteral("kwing --watch-sessions"));
+    QVERIFY(cliContract.value(QStringLiteral("reviewAddWorkgroupClipping")).toString()
+                .startsWith(QStringLiteral("kwing --workgroup-review-add-clipping")));
+    QVERIFY(cliContract.value(QStringLiteral("reviewDeleteWorkgroupClipping")).toString()
+                .startsWith(QStringLiteral("kwing --workgroup-review-delete-clipping")));
     const auto events = qdbus_cast<QVariantMap>(capabilities.value().value(QStringLiteral("events")).value<QDBusArgument>());
     QCOMPARE(events.value(QStringLiteral("subscriptions")).toBool(), true);
     QCOMPARE(events.value(QStringLiteral("signal")).toString(), QStringLiteral("SessionsChanged(a{sv})"));
@@ -514,6 +536,27 @@ void CliTest::forwardsSplitRequests()
     }
     QVERIFY(operationNames.contains(QStringLiteral("GetSessionsSnapshot")));
     QVERIFY(operationNames.contains(QStringLiteral("FocusSessionResult")));
+    QVERIFY(operationNames.contains(QStringLiteral("WorkgroupClippingAction")));
+
+    const QDBusReply<QVariantMap> clippingOutsideWorkgroup{automation.call(QStringLiteral("WorkgroupClippingAction"),
+                                                                            QStringLiteral("addClipping"), target,
+                                                                            QStringLiteral("Code Review Comment"), QStringLiteral("Review"),
+                                                                            QStringLiteral("Finding"), QString{})};
+    QVERIFY2(clippingOutsideWorkgroup.isValid(), qPrintable(clippingOutsideWorkgroup.error().message()));
+    QCOMPARE(clippingOutsideWorkgroup.value().value(QStringLiteral("code")).toString(), QStringLiteral("not_in_workgroup"));
+
+    QProcess clippingClient;
+    prepare(clippingClient);
+    clippingClient.setArguments({QStringLiteral("--add-workgroup-clipping"), QStringLiteral("--target"), target,
+                                 QStringLiteral("--clipping-type"), QStringLiteral("Code Review Comment"),
+                                 QStringLiteral("--clipping-title"), QStringLiteral("Review"),
+                                 QStringLiteral("--clipping-detail"), QStringLiteral("Finding")});
+    clippingClient.start();
+    QVERIFY2(clippingClient.waitForFinished(10000), qPrintable(clippingClient.errorString()));
+    QCOMPARE(clippingClient.exitCode(), 1);
+    const auto clippingResult = QJsonDocument::fromJson(clippingClient.readAllStandardOutput()).object();
+    QCOMPARE(clippingResult.value(QStringLiteral("code")).toString(), QStringLiteral("not_in_workgroup"));
+    QCOMPARE(clippingResult.value(QStringLiteral("sessionId")).toString(), target);
 
     const QDBusReply<QVariantMap> snapshot{automation.call(QStringLiteral("GetSessionsSnapshot"))};
     QVERIFY2(snapshot.isValid(), qPrintable(snapshot.error().message()));

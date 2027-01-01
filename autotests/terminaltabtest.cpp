@@ -54,6 +54,8 @@ private Q_SLOTS:
     void removingPanesCollapsesBranches();
     void movingPanesPreservesIdentity();
     void transferringSubtreesPreservesIdentity();
+    void peersSwitchInPlaceAcrossPanes();
+    void takingPeerLeavesItsPaneAndSiblingsIntact();
     void equalizingRespectsOrientation();
     void navigationAndResizing();
     void titlesStatusAndMaximization();
@@ -197,6 +199,61 @@ void TerminalTabTest::transferringSubtreesPreservesIdentity()
     QCOMPARE(source.root(), pane.release());
     QCOMPARE(source.currentSession(), first);
     QCOMPARE(destination.sessions(), QList<TerminalSession *>({third, second}));
+}
+
+// Peer sessions share one layout row while retaining their own session identity.
+void TerminalTabTest::peersSwitchInPlaceAcrossPanes()
+{
+    Sessions sessions;
+    auto *main = sessions.create();
+    auto *peer = sessions.create();
+    peer->setParent(nullptr); // Production peers arrive unparented in their owning unique_ptr.
+    auto *side = sessions.create();
+    TerminalTab tab{main};
+    QAbstractItemModelTester tester{&tab, QAbstractItemModelTester::FailureReportingMode::QtTest};
+    QVERIFY(tab.addPeer(main, peer));
+    QVERIFY(tab.splitPane(main, side, Qt::RightEdge));
+    QCOMPARE(tab.sessions(), QList<TerminalSession *>({main, side}));
+    QCOMPARE(tab.allSessions(), QList<TerminalSession *>({main, peer, side}));
+    QCOMPARE(tab.paneForSession(main), tab.paneForSession(peer));
+
+    tab.setCurrentSession(side);
+    tab.setCurrentSession(peer);
+    QCOMPARE(tab.currentSession(), peer);
+    QCOMPARE(tab.sessionAt(0), peer);
+    QCOMPARE(tab.paneForSession(peer)->activePeerIndex(), 1);
+    QCOMPARE(tab.paneCount(), 2);
+    QCOMPARE(tab.sessions(), QList<TerminalSession *>({peer, side}));
+
+    tab.setCurrentSession(main);
+    QCOMPARE(tab.currentSession(), main);
+    QCOMPARE(tab.paneForSession(main)->activePeerIndex(), 0);
+    QCOMPARE(tab.sessions(), QList<TerminalSession *>({main, side}));
+}
+
+// Detaching a peer makes a standalone pane and keeps the group's other peers.
+void TerminalTabTest::takingPeerLeavesItsPaneAndSiblingsIntact()
+{
+    Sessions sessions;
+    auto *main = sessions.create();
+    auto *firstPeer = sessions.create();
+    auto *secondPeer = sessions.create();
+    firstPeer->setParent(nullptr);
+    secondPeer->setParent(nullptr);
+    TerminalTab tab{main};
+    QVERIFY(tab.addPeer(main, firstPeer));
+    QVERIFY(tab.addPeer(main, secondPeer));
+    tab.setCurrentSession(firstPeer);
+
+    std::unique_ptr<PaneNode> detached{tab.takePane(firstPeer)};
+    QVERIFY(detached);
+    QCOMPARE(detached->session(), firstPeer);
+    QCOMPARE(detached->peerCount(), 1);
+    QCOMPARE(tab.paneCount(), 1);
+    QCOMPARE(tab.currentSession(), secondPeer);
+    QCOMPARE(tab.sessions(), QList<TerminalSession *>({secondPeer}));
+    QCOMPARE(tab.allSessions(), QList<TerminalSession *>({main, secondPeer}));
+    QCOMPARE(tab.paneForSession(main), tab.paneForSession(secondPeer));
 }
 
 // Equalizing gives columns the same width and preserves their row divisions.

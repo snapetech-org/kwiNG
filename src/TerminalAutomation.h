@@ -27,6 +27,9 @@ public Q_SLOTS:
     [[nodiscard]] Q_SCRIPTABLE QVariantList ListSessions() const;
     [[nodiscard]] Q_SCRIPTABLE bool FocusSession(const QString &sessionId);
     [[nodiscard]] Q_SCRIPTABLE QVariantMap FocusSessionResult(const QString &sessionId);
+    [[nodiscard]] Q_SCRIPTABLE QVariantMap WorkgroupClippingAction(const QString &operation, const QString &sessionId,
+                                                                   const QString &type, const QString &title,
+                                                                   const QString &detail, const QString &clippingId);
 
 Q_SIGNALS:
     Q_SCRIPTABLE void SessionsChanged(const QVariantMap &event);

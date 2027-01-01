@@ -4,6 +4,7 @@
 #pragma once
 #include <optional>
 
+#include <QColor>
 #include <QString>
 #include <QByteArray>
 #include <QStringList>
@@ -13,15 +14,46 @@
 
 namespace Kwi::WorkflowStore
 {
+struct OutputWatchStyle {
+    std::optional<QColor> foreground;
+    std::optional<QColor> background;
+    std::optional<bool> bold;
+    std::optional<bool> italic;
+    std::optional<bool> underline;
+    std::optional<bool> strike;
+};
+
 // Store only user-authored text and explicit SSH destinations. No credentials,
 // input history or automatically captured terminal output enter this store.
-enum class Kind { Snippets, Hosts, SerialProfiles, OutputWatchRecipes, MacroRecipes };
+enum class Kind { Snippets, Hosts, SerialProfiles, OutputWatchRecipes, MacroRecipes, Workgroups };
 constexpr qsizetype MaxText = 16384;
 [[nodiscard]] QVariantList entries(Kind kind);
 [[nodiscard]] bool save(Kind kind, const QString &name, const QString &value);
 [[nodiscard]] bool saveSnippet(const QString &name, const QString &text, const QString &group, const QStringList &tags);
 [[nodiscard]] bool saveNew(Kind kind, const QString &name, const QString &value);
 [[nodiscard]] bool validMacroRecipe(const QString &value);
+[[nodiscard]] bool validWorkgroupRecipe(const QString &value);
+[[nodiscard]] QVariantList workgroupRecipes();
+[[nodiscard]] QVariantList workgroupClippingArchives(const QString &name, const QString &revision);
+[[nodiscard]] bool saveWorkgroupClippingArchives(const QString &name, const QString &revision, const QVariantList &archives);
+[[nodiscard]] bool removeWorkgroupClippingArchives(const QString &name);
+[[nodiscard]] bool saveWorkgroupRecipe(const QString &name, const QVariantList &sessions, const QString &revision,
+                                       bool autoReviewWhenIdle = false, bool autoSendClippingsWhenIdle = false,
+                                       const QStringList &mainToolbarItems = {}, bool configureMainToolbar = false,
+                                       const QVariantMap &mainToolbarShortcuts = {},
+                                       const QString &mainFileCommand = {}, const QString &mainUsageCommand = {},
+                                       int mainUsageInterval = 60);
+[[nodiscard]] QVariantMap parseWorkgroupUsageOutput(const QByteArray &output);
+[[nodiscard]] bool removeWorkgroupRecipe(const QString &name, const QString &revision);
+[[nodiscard]] QVariantList workgroupReviewPrompts();
+[[nodiscard]] bool saveWorkgroupReviewPrompt(const QString &name, const QString &text);
+[[nodiscard]] bool removeWorkgroupReviewPrompt(const QString &name);
+[[nodiscard]] QString workgroupReviewSystemPrompt();
+[[nodiscard]] QString workgroupReviewSystemPromptFile();
+[[nodiscard]] bool saveWorkgroupReviewSystemPrompt(const QString &text);
+[[nodiscard]] QString workgroupReviewSettingsFile();
+[[nodiscard]] QString workgroupReviewModel();
+[[nodiscard]] bool saveWorkgroupReviewModel(const QString &model);
 [[nodiscard]] bool remove(Kind kind, const QString &name);
 [[nodiscard]] bool exportFile(Kind kind, const QUrl &file);
 [[nodiscard]] QByteArray portableEntry(Kind kind, const QString &name);
@@ -33,8 +65,15 @@ constexpr qsizetype MaxText = 16384;
 [[nodiscard]] bool validText(const QString &text);
 [[nodiscard]] bool validWatchPhrase(const QString &phrase);
 [[nodiscard]] bool validWatchPattern(const QString &pattern);
+[[nodiscard]] bool validWatchJobFilter(const QString &jobName);
 [[nodiscard]] bool validWatchConditions(const QStringList &phrases, const QString &mode);
+[[nodiscard]] std::optional<OutputWatchStyle> parseOutputWatchStyle(const QString &value);
+[[nodiscard]] std::optional<QByteArray> expandOutputWatchInjectedData(const QString &valueTemplate, const QStringList &captures);
+[[nodiscard]] bool validWatchAction(const QString &action, const QString &valueTemplate, const QString &variableName);
+[[nodiscard]] bool validWatchEvent(const QString &eventType, const QString &eventFilter);
 [[nodiscard]] bool saveComposedWatchRecipe(const QString &name, const QStringList &phrases, const QString &mode, bool repeat, const QString &revision);
+[[nodiscard]] bool saveComposedWatchRecipe(const QString &name, const QStringList &phrases, const QString &mode, bool repeat,
+    const QString &action, const QString &valueTemplate, const QString &variableName, bool stopProcessing, const QString &revision);
 [[nodiscard]] QVariantList outputWatchRecipes();
 [[nodiscard]] QVariantList macroRecipes();
 [[nodiscard]] QVariantList orderedMacroSteps(const QVariantList &steps);
@@ -44,6 +83,11 @@ constexpr qsizetype MaxText = 16384;
 [[nodiscard]] bool removeMacroRecipe(const QString &name,const QString &revision);
 [[nodiscard]] bool saveOutputWatchRecipe(const QString &name, const QString &phrase, bool repeat, const QString &revision);
 [[nodiscard]] bool saveRegexWatchRecipe(const QString &name, const QString &pattern, bool repeat, const QString &revision);
+[[nodiscard]] bool saveRegexWatchRecipe(const QString &name, const QString &pattern, bool repeat, const QString &action,
+    const QString &valueTemplate, const QString &variableName, bool stopProcessing, const QString &revision,
+    bool instant = false, const QString &jobFilter = {});
+[[nodiscard]] bool saveEventWatchRecipe(const QString &name,const QString &eventType,const QString &eventFilter,bool repeat,
+    const QString &action,const QString &valueTemplate,const QString &variableName,bool stopProcessing,const QString &revision);
 [[nodiscard]] bool removeOutputWatchRecipe(const QString &name, const QString &revision);
 // Inspect and expand explicitly typed command parameters.
 [[nodiscard]] QVariantMap templateInfo(const QString &text);
@@ -54,6 +98,12 @@ constexpr qsizetype MaxText = 16384;
 [[nodiscard]] QString remoteProgram(const QString &mode);
 [[nodiscard]] QStringList reconnectingSshCommand(const QString &destination);
 [[nodiscard]] QStringList remoteProjectCommand(const QString &destination,const QString &directory);
+[[nodiscard]] QString workgroupWaitForChangesCommand(const QString &command);
+[[nodiscard]] QString workgroupReviewCommand(const QString &command, const QString &prompt, const QString &model = {},
+                                             const QString &systemPromptFile = {}, const QString &settingsFile = {});
+[[nodiscard]] QString workgroupFileCommand(const QString &command, const QString &file, const QString &baseRevision);
+[[nodiscard]] QStringList workgroupSshCommand(const QString &destination, int port, const QString &directory, const QString &command,
+                                               bool waitForChanges = false);
 [[nodiscard]] QStringList wslProjectCommand(const QString &distro,const QString &directory);
 [[nodiscard]] QStringList containerProjectCommand(const QString &runtime,const QString &context,const QString &container,const QString &directory);
 [[nodiscard]] QString serialProvider();

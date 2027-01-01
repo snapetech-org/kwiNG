@@ -145,7 +145,29 @@ ApplicationWindow {
  width: 1050; height:700; visible: true
  TextField {objectName:"base";focus:true}
  QtObject {id: sample
+  objectName: "sample"
   property int version: 1
+  property bool inputBroadcastActive: false
+  property var inputBroadcastRecipientIds: []
+  property string inputBroadcastStatus: ""
+  property int inputBroadcastRecipientLimit: 16
+  property int currentIndex: 0
+  property var groupCommandHistory: []
+  property var durableGroupCommandHistory: []
+  property var savedInputRecipientSets: []
+  property var inputRecipientFixture: []
+  function currentPaneId(){return "a"}
+  function tabGroups(){return ["build", "run"]}
+  function addGroupCommandToHistory(command,persistAcrossRestarts){groupCommandHistory=[command,...groupCommandHistory.filter(item=>item!==command)].slice(0,20);if(persistAcrossRestarts)durableGroupCommandHistory=[command,...durableGroupCommandHistory.filter(item=>item!==command)].slice(0,20);return true}
+  function clearGroupCommandHistory(){groupCommandHistory=[];durableGroupCommandHistory=[];return true}
+  function saveInputRecipientSet(name, recipientIds, persistAcrossRestarts){const existing=savedInputRecipientSets.findIndex(item=>item.name.toLowerCase()===name.trim().toLowerCase());if(existing<0&&savedInputRecipientSets.length>=20)return false;const targetKeys=inputRecipientFixture.filter(item=>recipientIds.includes(item.id)).map(item=>item.targetKey);if(targetKeys.length!==recipientIds.length)return false;const sets=savedInputRecipientSets.filter(item=>item.name.toLowerCase()!==name.trim().toLowerCase());savedInputRecipientSets=[{name:name.trim(),recipientIds:persistAcrossRestarts?[]:recipientIds.slice(),targetKeys,persistent:!!persistAcrossRestarts},...sets];return true}
+  function importInputRecipientSet(name, targetKeys, persistAcrossRestarts){if(savedInputRecipientSets.length>=20||savedInputRecipientSets.some(item=>item.name.toLowerCase()===name.trim().toLowerCase())||!targetKeys.length)return false;savedInputRecipientSets=[{name:name.trim(),recipientIds:[],targetKeys:targetKeys.slice(),persistent:!!persistAcrossRestarts},...savedInputRecipientSets];return true}
+  function exportInputRecipientSet(name, file){return savedInputRecipientSets.some(item=>item.name===name)&&file.toString().length>0}
+  function previewInputRecipientSetImport(file){return file.toString().length>0?{valid:true,name:"Imported Targets",targetKeys:["slot-a"],targetSummaries:["Tab 1, pane 1 · local shell"]}:{valid:false}}
+  function removeInputRecipientSet(name){const sets=savedInputRecipientSets.filter(item=>item.name.toLowerCase()!==name.toLowerCase());if(sets.length===savedInputRecipientSets.length)return false;savedInputRecipientSets=sets;return true}
+  function startInputBroadcast(recipients, acknowledgeRemoteRisk){return acknowledgeRemoteRisk}
+  function submitToPanes(recipients, command, acknowledgeRemoteRisk){return {accepted:recipients.length,failed:0,partial:0,error:""}}
+  function pasteToPanes(recipients, text, acknowledgeRemoteRisk){return {accepted:recipients.length,failed:0,error:""}}
   function previewLocalFile(path){return {ok:true, text:version===1?"from disk":"external",revision:version,editable:true}}
   function saveLocalFile(...args){version++; return {ok:false, conflict:true, error:"File changed"}}
   function saveLocalCopy(source, name, text, crlf, bom){
@@ -159,7 +181,7 @@ ApplicationWindow {
     const rows=[{name:"hello",path:"/hello",directory:true},{name:"readme",size:52,path:"/readme",previewable:true}]
     localFilesReady({ok:true, path:path,parent:"/",entries:rows.filter(e=>e.name.includes(filter.toLowerCase())),before:0,after:0,total:2})
   }
-  function inputRecipients(){return [{label:"Shell 1",context:"Host A",eligible:true,id:"a"},{label:"Shell 2",context:"Host B",eligible:true,id:"b"}]}
+  function inputRecipients(){return inputRecipientFixture.length?inputRecipientFixture:[{label:"Shell 1",context:"Host A",eligible:true,oneShotEligible:true,broadcastEligible:true,remote:false,broadcastContext:"Host A",tabIndex:0,activeInTab:true,visible:true,tabGroup:"build",id:"a"},{label:"Shell 2",context:"Host B",eligible:true,oneShotEligible:true,broadcastEligible:true,remote:false,broadcastContext:"Host B",tabIndex:1,activeInTab:true,visible:false,tabGroup:"build",id:"b"}]}
  }
  TerminalSearchBar {
   objectName: "inlineFind"
@@ -366,6 +388,10 @@ help_dialog.close()
 QTest.qWait(200)
 
 group = open_dialog("groupInputDialog")
+assert find("importInputRecipientSet").text == "Import…"
+assert find("exportInputRecipientSet").text == "Export…"
+assert find("importInputRecipientSetReview") is not None
+assert find("importedRecipientSetTargetPreview") is not None
 reach("Shell 1")
 key(Qt.Key_Down)
 assert current_name() == "Shell 2"
@@ -377,13 +403,150 @@ assert current_name() == "Shell 1" and props(group, "selectedIds") == ["b"]
 group.refresh()
 wait()
 assert props(group, "selectedIds") == []
-group.setProperty(
-    "records",
+sample = find("sample")
+recipient_fixture = [
+    {"label": "Local", "context": "/tmp", "eligible": True, "oneShotEligible": True, "broadcastEligible": True,
+     "tabIndex": 0, "activeInTab": True, "visible": True,
+     "remote": False, "broadcastContext": "/tmp", "tabGroup": "build", "id": "a", "targetKey": "slot-a"},
+    {"label": "Remote", "context": "", "eligible": False, "oneShotEligible": True, "broadcastEligible": True,
+     "tabIndex": 0, "activeInTab": True, "visible": False,
+     "remote": True, "broadcastContext": "alice@example.test:22 (SSH alias: build)", "tabGroup": "build", "id": "remote", "targetKey": "slot-remote"},
+    {"label": "Other", "context": "/srv", "eligible": True, "oneShotEligible": True, "broadcastEligible": True,
+     "tabIndex": 1, "activeInTab": True, "visible": False,
+     "remote": False, "broadcastContext": "/srv", "tabGroup": "run", "id": "other", "targetKey": "slot-other"},
+]
+sample.setProperty(
+    "inputRecipientFixture",
+    recipient_fixture,
+)
+group.refresh()
+group.selectAllEligibleRecipients()
+wait()
+assert props(group, "selectedIds") == ["a", "remote", "other"]
+group.selectCurrentTabRecipients()
+wait()
+assert props(group, "selectedIds") == ["a", "remote"]
+group.selectVisibleRecipients()
+wait()
+assert props(group, "selectedIds") == ["a"]
+group.selectTabGroup("build")
+wait()
+assert props(group, "selectedIds") == ["a", "remote"]
+assert props(group, "hasRemoteBroadcastRecipients")
+assert not props(group, "validBroadcastSelection")
+assert not props(group, "validOneShotSelection")
+find("saveInputRecipientSet").click()
+wait()
+find("inputRecipientSetName").setProperty("text", "Build Targets")
+assert not props(find("rememberRecipientSetAcrossRestarts"), "checked")
+find("saveInputRecipientSetConfirm").click()
+wait()
+assert props(sample, "savedInputRecipientSets") == [{"name": "Build Targets", "recipientIds": ["a", "remote"], "targetKeys": ["slot-a", "slot-remote"], "persistent": False}]
+assert group.loadRecipientSet("Build Targets")
+assert props(group, "selectedIds") == ["a", "remote"]
+assert not props(group, "remoteBroadcastAcknowledged")
+find("saveInputRecipientSet").click()
+wait()
+find("inputRecipientSetName").setProperty("text", "Restart Targets")
+assert not props(find("rememberRecipientSetAcrossRestarts"), "checked")
+find("rememberRecipientSetAcrossRestarts").click()
+find("saveInputRecipientSetConfirm").click()
+wait()
+assert props(sample, "savedInputRecipientSets")[0] == {"name": "Restart Targets", "recipientIds": [], "targetKeys": ["slot-a", "slot-remote"], "persistent": True}
+assert group.loadRecipientSet("Restart Targets")
+assert props(group, "selectedIds") == ["a", "remote"]
+restored_recipient_fixture = [dict(record, id=record["id"] + "-restored") for record in recipient_fixture]
+sample.setProperty("inputRecipientFixture", restored_recipient_fixture)
+assert group.loadRecipientSet("Restart Targets")
+assert props(group, "selectedIds") == ["a-restored", "remote-restored"]
+sample.setProperty("inputRecipientFixture", recipient_fixture)
+sample.setProperty("inputRecipientFixture", [recipient_fixture[0], recipient_fixture[2]])
+assert not group.loadRecipientSet("Build Targets")
+assert props(group, "selectedIds") == []
+assert "changed or ambiguous identity" in props(group, "message")
+ambiguous_recipient_fixture = recipient_fixture + [dict(recipient_fixture[0], id="a-duplicate")]
+sample.setProperty("inputRecipientFixture", ambiguous_recipient_fixture)
+assert not group.loadRecipientSet("Restart Targets")
+assert props(group, "selectedIds") == []
+assert "changed or ambiguous identity" in props(group, "message")
+sample.setProperty("inputRecipientFixture", recipient_fixture)
+assert group.loadRecipientSet("Build Targets")
+assert props(group, "selectedIds") == ["a", "remote"]
+ack = find("groupRemoteBroadcastAcknowledgement")
+ack.forceActiveFocus()
+key(Qt.Key_Space)
+assert props(group, "remoteBroadcastAcknowledged")
+assert props(group, "validBroadcastSelection")
+assert props(group, "validOneShotSelection")
+find("groupInputRecipientSetSelector").setProperty("currentIndex", 0)
+find("forgetInputRecipientSet").click()
+assert props(sample, "savedInputRecipientSets") == [{"name": "Build Targets", "recipientIds": ["a", "remote"], "targetKeys": ["slot-a", "slot-remote"], "persistent": False}]
+find("groupInputRecipientSetSelector").setProperty("currentIndex", 0)
+find("forgetInputRecipientSet").click()
+assert props(sample, "savedInputRecipientSets") == []
+assert group.importRecipientSet("Imported Targets", ["slot-a"], False)
+assert not group.importRecipientSet("imported targets", ["slot-a"], False)
+assert not group.importRecipientSet("Invalid Targets", [], False)
+assert props(sample, "savedInputRecipientSets") == [{"name": "Imported Targets", "recipientIds": [], "targetKeys": ["slot-a"], "persistent": False}]
+assert group.loadRecipientSet("Imported Targets")
+assert props(group, "selectedIds") == ["a"]
+find("groupInputRecipientSetSelector").setProperty("currentIndex", 0)
+find("forgetInputRecipientSet").click()
+assert props(sample, "savedInputRecipientSets") == []
+group.refresh()
+wait()
+assert not props(group, "remoteBroadcastAcknowledged")
+assert props(group, "selectedIds") == []
+group.setProperty("selectedIds", ["a"])
+find("groupInputText").setProperty("text", "printf 'UNREMEMBERED_GROUP_COMMAND'")
+review = find("groupSubmitReview")
+review.open()
+wait()
+assert not props(find("rememberGroupCommand"), "checked")
+assert not props(find("rememberGroupCommandAcrossRestarts"), "checked")
+find("groupSubmitConfirmButton").click()
+wait()
+assert props(sample, "groupCommandHistory") == []
+assert props(sample, "durableGroupCommandHistory") == []
+group.setProperty("selectedIds", ["a"])
+find("groupInputText").setProperty("text", "printf 'REMEMBERED_GROUP_COMMAND'")
+review.open()
+wait()
+find("rememberGroupCommand").click()
+find("groupSubmitConfirmButton").click()
+wait()
+assert props(sample, "groupCommandHistory") == ["printf 'REMEMBERED_GROUP_COMMAND'"]
+assert props(sample, "durableGroupCommandHistory") == []
+review.close()
+group.setProperty("selectedIds", ["a"])
+find("groupInputText").setProperty("text", "printf 'PERSISTED_GROUP_COMMAND'")
+review.open()
+wait()
+assert not props(find("rememberGroupCommand"), "checked")
+assert not props(find("rememberGroupCommandAcrossRestarts"), "checked")
+find("rememberGroupCommandAcrossRestarts").click()
+find("groupSubmitConfirmButton").click()
+wait()
+assert props(sample, "groupCommandHistory") == ["printf 'PERSISTED_GROUP_COMMAND'", "printf 'REMEMBERED_GROUP_COMMAND'"]
+assert props(sample, "durableGroupCommandHistory") == ["printf 'PERSISTED_GROUP_COMMAND'"]
+group.setProperty("selectedIds", [])
+find("groupInputText").setProperty("text", "")
+assert props(find("groupCommandHistory"), "visible")
+group.loadGroupCommand("printf 'REMEMBERED_GROUP_COMMAND'")
+assert props(find("groupInputText"), "text") == "printf 'REMEMBERED_GROUP_COMMAND'"
+find("clearGroupCommandHistory").forceActiveFocus()
+key(Qt.Key_Space)
+assert props(find("groupCommandHistory"), "visible") is False
+sample.setProperty(
+    "inputRecipientFixture",
     [
-        {"label": f"Pane {i}", "context": "Local", "eligible": True, "id": str(i)}
+        {"label": f"Pane {i}", "context": "Local", "eligible": True, "oneShotEligible": True,
+         "broadcastEligible": True, "remote": False, "tabIndex": 0, "activeInTab": True,
+         "visible": True, "id": str(i)}
         for i in range(17)
     ],
 )
+group.refresh()
 wait()
 reach("Pane 0")
 for i in range(16):

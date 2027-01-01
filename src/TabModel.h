@@ -32,6 +32,7 @@ class TerminalSession;
 class TerminalTab;
 class PaneNode;
 class ContainerRegistry;
+struct WorkgroupUsageGaugeState;
 
 class TabModel final : public QAbstractListModel
 {
@@ -48,8 +49,21 @@ class TabModel final : public QAbstractListModel
     Q_PROPERTY(int currentIndex READ currentIndex WRITE setCurrentIndex NOTIFY currentIndexChanged)
     Q_PROPERTY(Kwi::TerminalTab *currentTab READ currentTab NOTIFY currentIndexChanged)
     Q_PROPERTY(Kwi::TerminalSession *currentSession READ currentSession NOTIFY currentSessionChanged)
+    Q_PROPERTY(bool inputBroadcastActive READ inputBroadcastActive NOTIFY inputBroadcastChanged)
+    Q_PROPERTY(bool inputBroadcastPaused READ inputBroadcastPaused NOTIFY inputBroadcastChanged)
+    Q_PROPERTY(QString inputBroadcastStatus READ inputBroadcastStatus NOTIFY inputBroadcastChanged)
+    Q_PROPERTY(QStringList inputBroadcastRecipientIds READ inputBroadcastRecipientIds NOTIFY inputBroadcastChanged)
+    Q_PROPERTY(int inputBroadcastRecipientLimit READ inputBroadcastRecipientLimit CONSTANT)
+    Q_PROPERTY(QStringList groupCommandHistory READ groupCommandHistory NOTIFY groupCommandHistoryChanged)
+    Q_PROPERTY(QVariantList savedInputRecipientSets READ savedInputRecipientSets NOTIFY savedInputRecipientSetsChanged)
+    Q_PROPERTY(QVariantList activePeerShortcuts READ activePeerShortcuts NOTIFY workgroupChanged)
+    Q_PROPERTY(QVariantList activeWorkgroupToolbarShortcuts READ activeWorkgroupToolbarShortcuts NOTIFY workgroupChanged)
 
 public:
+    static constexpr int MaxInputBroadcastRecipients = 256;
+    static constexpr int GroupCommandHistoryLimit = 20;
+    static constexpr int SavedInputRecipientSetLimit = 20;
+
     enum Roles {
         TabRole = Qt::UserRole + 1
     };
@@ -87,6 +101,59 @@ public:
     Q_INVOKABLE QVariantList macroRecipes() const;
     Q_INVOKABLE bool saveMacroRecipe(const QString &name,const QVariantList &steps,const QString &revision);
     Q_INVOKABLE bool removeMacroRecipe(const QString &name,const QString &revision);
+    [[nodiscard]] Q_INVOKABLE QVariantList workgroupRecipes() const;
+    Q_INVOKABLE bool saveWorkgroupRecipe(const QString &name, const QVariantList &sessions, const QString &revision,
+                                         bool autoReviewWhenIdle = false, bool autoSendClippingsWhenIdle = false,
+                                         const QStringList &mainToolbarItems = {}, bool configureMainToolbar = false,
+                                         const QVariantMap &mainToolbarShortcuts = {},
+                                         const QString &mainFileCommand = {}, const QString &mainUsageCommand = {},
+                                         int mainUsageInterval = 60);
+    Q_INVOKABLE bool removeWorkgroupRecipe(const QString &name, const QString &revision);
+    [[nodiscard]] Q_INVOKABLE QString activeWorkgroup(Kwi::TerminalSession *session) const;
+    [[nodiscard]] Q_INVOKABLE QStringList workgroupToolbarItems(Kwi::TerminalSession *session) const;
+    [[nodiscard]] Q_INVOKABLE QVariantMap workgroupUsageGauge(Kwi::TerminalSession *session) const;
+    Q_INVOKABLE void refreshWorkgroupUsageGauge(Kwi::TerminalSession *session);
+    [[nodiscard]] Q_INVOKABLE bool workgroupAutoReviewWhenIdle(Kwi::TerminalSession *session) const;
+    [[nodiscard]] Q_INVOKABLE bool workgroupAutoSendClippingsWhenIdle(Kwi::TerminalSession *session) const;
+    [[nodiscard]] Q_INVOKABLE bool canSetWorkgroupAutoReviewWhenIdle(Kwi::TerminalSession *session) const;
+    [[nodiscard]] Q_INVOKABLE bool canSetWorkgroupAutoSendClippingsWhenIdle(Kwi::TerminalSession *session) const;
+    Q_INVOKABLE bool setWorkgroupAutoReviewWhenIdle(Kwi::TerminalSession *session, bool enabled);
+    Q_INVOKABLE bool setWorkgroupAutoSendClippingsWhenIdle(Kwi::TerminalSession *session, bool enabled);
+    [[nodiscard]] QVariantList activePeerShortcuts() const;
+    [[nodiscard]] QVariantList activeWorkgroupToolbarShortcuts() const;
+    [[nodiscard]] Q_INVOKABLE QVariantList workgroupClippings(Kwi::TerminalSession *session) const;
+    [[nodiscard]] Q_INVOKABLE QVariantMap workgroupClippingArchiveStatus(Kwi::TerminalSession *session) const;
+    Q_INVOKABLE QString addWorkgroupClipping(Kwi::TerminalSession *session, const QString &title, const QString &detail);
+    Q_INVOKABLE QString addTypedWorkgroupClipping(Kwi::TerminalSession *session, const QString &type,
+                                                  const QString &title, const QString &detail);
+    Q_INVOKABLE bool removeWorkgroupClipping(Kwi::TerminalSession *session, const QString &id);
+    Q_INVOKABLE bool archiveWorkgroupClippings(Kwi::TerminalSession *session);
+    Q_INVOKABLE bool previousWorkgroupClippingArchive(Kwi::TerminalSession *session);
+    Q_INVOKABLE bool nextWorkgroupClippingArchive(Kwi::TerminalSession *session);
+    Q_INVOKABLE bool copyWorkgroupClippings(Kwi::TerminalSession *session, const QStringList &ids) const;
+    Q_INVOKABLE bool sendWorkgroupClippings(Kwi::TerminalSession *session, const QStringList &ids);
+    Q_INVOKABLE void requestWorkgroupClippings(Kwi::TerminalSession *session);
+    Q_INVOKABLE void requestWorkgroupReviewPrompt(Kwi::TerminalSession *session);
+    [[nodiscard]] Q_INVOKABLE QVariantList workgroupReviewPrompts() const;
+    Q_INVOKABLE bool saveWorkgroupReviewPrompt(const QString &name, const QString &text);
+    Q_INVOKABLE bool removeWorkgroupReviewPrompt(const QString &name);
+    [[nodiscard]] Q_INVOKABLE QString workgroupReviewSystemPrompt(Kwi::TerminalSession *contextSession = nullptr) const;
+    Q_INVOKABLE bool saveWorkgroupReviewSystemPrompt(const QString &text, Kwi::TerminalSession *contextSession = nullptr);
+    [[nodiscard]] Q_INVOKABLE QString workgroupReviewModel() const;
+    [[nodiscard]] Q_INVOKABLE QVariantList previewWorkgroupReviewCommands(const QString &name, const QString &prompt,
+                                                                          const QString &model,
+                                                                          Kwi::TerminalSession *contextSession = nullptr) const;
+    Q_INVOKABLE void requestWorkgroupGitNavigator(Kwi::TerminalSession *session);
+    [[nodiscard]] Q_INVOKABLE bool workgroupGitSupported(Kwi::TerminalSession *session) const;
+    Q_INVOKABLE void requestWorkgroupGitNavigatorAction(Kwi::TerminalSession *session, const QString &action);
+    [[nodiscard]] Q_INVOKABLE quint64 refreshWorkgroupGitSnapshot(Kwi::TerminalSession *session, const QString &base);
+    Q_INVOKABLE bool copyWorkgroupGitBranch(Kwi::TerminalSession *session, const QString &branch) const;
+    [[nodiscard]] Q_INVOKABLE QString previewWorkgroupFileCommand(Kwi::TerminalSession *session, const QString &file, const QString &baseRevision) const;
+    Q_INVOKABLE bool runWorkgroupFileCommand(Kwi::TerminalSession *session, const QString &file, const QString &baseRevision);
+    Q_INVOKABLE bool enterWorkgroup(Kwi::TerminalSession *session, const QString &name);
+    Q_INVOKABLE bool enterWorkgroupWithReviewPrompt(Kwi::TerminalSession *session, const QString &name, const QString &prompt,
+                                                     const QString &model, const QString &revision);
+    Q_INVOKABLE bool exitWorkgroup(Kwi::TerminalSession *session);
     Q_INVOKABLE bool saveSnippet(const QString &name, const QString &text, const QString &group = {}, const QStringList &tags = {});
     Q_INVOKABLE bool removeSnippet(const QString &name);
     Q_INVOKABLE bool exportWorkflow(bool hosts, const QUrl &file) const;
@@ -141,8 +208,26 @@ public:
     [[nodiscard]] Q_INVOKABLE QString currentPaneId() const;
     [[nodiscard]] Q_INVOKABLE bool hasPrivatePanes() const;
     [[nodiscard]] Q_INVOKABLE QVariantList inputRecipients() const;
-    Q_INVOKABLE QVariantMap pasteToPanes(const QVariantList &recipients, const QString &text);
-    Q_INVOKABLE QVariantMap submitToPanes(const QVariantList &recipients, const QString &text);
+    [[nodiscard]] bool inputBroadcastActive() const { return !m_inputBroadcastSource.isNull(); }
+    [[nodiscard]] bool inputBroadcastPaused() const { return m_inputBroadcastPaused; }
+    [[nodiscard]] QString inputBroadcastStatus() const { return m_inputBroadcastStatus; }
+    [[nodiscard]] QStringList inputBroadcastRecipientIds() const;
+    [[nodiscard]] int inputBroadcastRecipientLimit() const { return MaxInputBroadcastRecipients; }
+    [[nodiscard]] QStringList groupCommandHistory() const;
+    Q_INVOKABLE bool addGroupCommandToHistory(const QString &command, bool persistAcrossRestarts = false);
+    Q_INVOKABLE bool clearGroupCommandHistory();
+    [[nodiscard]] QVariantList savedInputRecipientSets() const;
+    Q_INVOKABLE bool saveInputRecipientSet(const QString &name, const QStringList &recipientIds, bool persistAcrossRestarts = false);
+    Q_INVOKABLE bool exportInputRecipientSet(const QString &name, const QUrl &file) const;
+    [[nodiscard]] Q_INVOKABLE QVariantMap previewInputRecipientSetImport(const QUrl &file) const;
+    Q_INVOKABLE bool importInputRecipientSet(const QString &name, const QStringList &targetKeys, bool persistAcrossRestarts = false);
+    Q_INVOKABLE bool removeInputRecipientSet(const QString &name);
+    Q_INVOKABLE bool startInputBroadcast(const QVariantList &recipients, bool acknowledgeRemoteRisk = false);
+    Q_INVOKABLE bool pauseInputBroadcast();
+    Q_INVOKABLE bool resumeInputBroadcast();
+    Q_INVOKABLE void stopInputBroadcast(const QString &reason = {});
+    Q_INVOKABLE QVariantMap pasteToPanes(const QVariantList &recipients, const QString &text, bool acknowledgeRemoteRisk = false);
+    Q_INVOKABLE QVariantMap submitToPanes(const QVariantList &recipients, const QString &text, bool acknowledgeRemoteRisk = false);
     [[nodiscard]] Q_INVOKABLE QVariantMap searchPaneHistory(const QString &query, bool matchCase, bool wholeWord);
     [[nodiscard]] QList<QPointer<TerminalSession>> sessionSnapshot() const;
 
@@ -239,12 +324,28 @@ Q_SIGNALS:
     void closedTabsChanged();
     void currentIndexChanged();
     void currentSessionChanged();
+    void inputBroadcastChanged();
+    void groupCommandHistoryChanged();
+    void savedInputRecipientSetsChanged();
     void closeConfirmationRequested(quint64 requestId, Kwi::TabModel::CloseScope scope, const QString &title);
     void closeConfirmationCancelled(quint64 requestId);
     void closeRequestCancelled();
     void allClosed();
     void sessionAdded(Kwi::TerminalSession *session);
     void sessionRemoved(Kwi::TerminalSession *session);
+    void outputWatchCredentialVaultRequested(Kwi::TerminalSession *session, const QString &label);
+    void outputWatchTextSendRequested(Kwi::TerminalSession *session, const QString &text);
+    void outputWatchAlertRequested(Kwi::TerminalSession *session, const QString &title, const QString &message);
+    void outputWatchAttentionRequested();
+    void workgroupsChanged();
+    void workgroupChanged();
+    void workgroupUsageGaugeChanged(Kwi::TerminalSession *session);
+    void workgroupReviewPromptRequested(Kwi::TerminalSession *session, const QString &name);
+    void workgroupGitNavigatorRequested(Kwi::TerminalSession *session);
+    void workgroupGitNavigatorActionRequested(Kwi::TerminalSession *session, const QString &action);
+    void workgroupClippingsRequested(Kwi::TerminalSession *session);
+    void workgroupClippingsChanged(const QString &name);
+    void workgroupGitSnapshotReady(Kwi::TerminalSession *session, quint64 requestId, const QVariantMap &snapshot);
     void availableContainersChanged();
     void newWindowRequested(const QString &presetName, const QString &contextDirectory, const QString &inheritedContainer);
     void quitRequested(bool force);
@@ -254,6 +355,9 @@ private:
     bool restorePreparedWorkspace(const QByteArray &bytes, bool allowReplacement);
     void scheduleRecoverySnapshot();
     void writeRecoverySnapshot();
+    std::shared_ptr<WorkgroupUsageGaugeState> startWorkgroupUsageGauge(TerminalSession *session,
+                                                                         const QString &command, int interval);
+    void runWorkgroupUsageGauge(TerminalSession *session);
     void removeRecoverySnapshot();
     [[nodiscard]] QByteArray readWorkspaceSource(const QString &name) const;
     struct CloseRequest {
@@ -282,6 +386,9 @@ private:
     void moveTabUnchecked(int from, int to);
     void closeProcesses(const QList<TerminalSession *> &sessions);
     void watchSession(TerminalSession &session);
+    bool setWorkgroupAutomaticOption(TerminalSession *session, bool reviewOption, bool enabled);
+    void requestAutomaticWorkgroupReview(TerminalSession *mainSession);
+    void requestAutomaticWorkgroupClippings(TerminalSession *reviewSession);
     void clearVisibleUnreadOutput();
     void unwatchSession(TerminalSession *session);
     void closeTab(TerminalTab *tab, bool force);
@@ -310,6 +417,95 @@ private:
     QString m_recoveryPath{};
     std::unique_ptr<QLockFile> m_recoveryLock{};
     std::optional<CloseRequest> m_pendingClose;
+    struct InputBroadcastRecipient {
+        QPointer<TerminalSession> session{};
+        QString identityRevision;
+    };
+    bool validateInputBroadcast(bool allowBusySource = false);
+    void handleInteractiveInput(TerminalSession &source, const QByteArray &bytes, bool sourceWasBusy);
+    QPointer<TerminalSession> m_inputBroadcastSource;
+    QString m_inputBroadcastSourceRevision;
+    QList<InputBroadcastRecipient> m_inputBroadcastRecipients;
+    bool m_inputBroadcastPaused{false};
+    QString m_inputBroadcastStatus;
+    QStringList m_groupCommandHistory;
+    struct SavedInputRecipientSet {
+        QString name;
+        QStringList recipientIds;
+        QStringList targetKeys;
+        bool persistent{false};
+    };
+    QList<SavedInputRecipientSet> m_savedInputRecipientSets;
+    struct ActiveWorkgroup {
+        struct PeerShortcut {
+            QPointer<TerminalSession> session{};
+            QString sequence;
+        };
+        QPointer<TerminalSession> main{};
+        QString name;
+        QString recipeRevision;
+        QStringList mainToolbarItems{};
+        QVariantMap mainToolbarShortcuts{};
+        std::shared_ptr<WorkgroupUsageGaugeState> mainUsageGauge{};
+        struct SessionToolbarItems {
+            QPointer<TerminalSession> session{};
+            QStringList items{};
+            QVariantMap shortcuts{};
+            std::shared_ptr<WorkgroupUsageGaugeState> usageGauge{};
+        };
+        QList<SessionToolbarItems> sessionToolbarItems{};
+        struct ReviewPeer {
+            QPointer<TerminalSession> session{};
+            QString command{};
+        };
+        QList<ReviewPeer> reviewPeers{};
+        QList<QPointer<TerminalSession>> companions{};
+        bool autoReviewWhenIdle{false};
+        bool mainWasBusy{false};
+        QPointer<TerminalSession> reviewSession{};
+        QString reviewCommand;
+        QString reviewModel;
+        bool reviewRequestPending{false};
+        bool reviewRequestSawBusy{false};
+        bool autoSendClippingsWhenIdle{false};
+        bool reviewWasBusy{false};
+        struct Clipping {
+            QString id;
+            QString type;
+            QString title;
+            QString detail;
+            QPointer<TerminalSession> source{};
+            bool sentToMain{false};
+        };
+        struct ArchivedClipping {
+            QString id;
+            QString type;
+            QString title;
+            QString detail;
+            QString sourceName;
+            QPointer<TerminalSession> source{};
+            bool sentToMain{false};
+        };
+        struct ClippingArchive {
+            QString id;
+            QString archivedAt;
+            QList<ArchivedClipping> clippings{};
+        };
+        QList<Clipping> clippings{};
+        QList<ClippingArchive> clippingArchives{};
+        int clippingArchiveIndex{-1};
+        QList<PeerShortcut> peerShortcuts{};
+        struct FileCommand {
+            QPointer<TerminalSession> session{};
+            QString command;
+        };
+        QList<FileCommand> fileCommands{};
+    };
+    void restoreWorkgroupClippingArchives(ActiveWorkgroup &workgroup) const;
+    [[nodiscard]] bool persistWorkgroupClippingArchives(const ActiveWorkgroup &workgroup) const;
+    QList<ActiveWorkgroup> m_workgroups;
+    QHash<TerminalSession *, quint64> m_workgroupGitRequests;
+    quint64 m_workgroupGitRequestSerial{0};
     quint64 m_closeRequestSerial{0};
     int m_currentIndex{-1};
     int m_historyIndex{-1};

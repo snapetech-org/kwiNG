@@ -1,0 +1,121 @@
+# ng-runner-policy: private-jit-only-v1
+name: KwiNG fork-safe Slint validation
+on:
+  workflow_call:
+permissions:
+  contents: read
+jobs:
+  validate:
+    name: Linux x64 Slint validation
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.action == 'labeled' &&
+      github.actor == 'snapetech' &&
+      (startsWith(github.event.label.name, 'action:') || startsWith(github.event.label.name, 'pool:')) &&
+      contains(github.event.pull_request.labels.*.name, 'action:ci') &&
+      (contains(github.event.pull_request.labels.*.name, 'pool:public') || contains(github.event.pull_request.labels.*.name, 'pool:hybrid')) &&
+      github.event.pull_request.head.repo.fork == true &&
+      github.event.pull_request.head.repo.full_name != github.event.pull_request.base.repo.full_name &&
+      github.event.pull_request.base.repo.full_name == 'snapetech-org/kwiNG' &&
+      github.event.pull_request.base.ref == 'main'
+    runs-on:
+      group: public-fork-jit
+      labels: [self-hosted, linux, x64, public-pr-kwing, "ng-public-run-${{ github.run_id }}"]
+    container:
+      image: archlinux:base-devel
+      options: --cap-add=IPC_LOCK
+    timeout-minutes: 240
+    permissions:
+      contents: read
+    env:
+      AWS_LC_SYS_USE_SYSTEM: '0'
+      SLINT_EMIT_DEBUG_INFO: '1'
+    steps:
+      - name: Install Linux core and Slint dependencies
+        run: |
+          pacman -Syu --needed --noconfirm git cmake ninja python rust rustfmt pkgconf extra-cmake-modules \
+            qt6-base qt6-declarative kconfig kcoreaddons kcolorscheme kdbusaddons \
+            kguiaddons ki18n kio kirigami kirigami-addons kirigami-app-components \
+            kitemmodels knotifications kpty kwindowsystem libghostty-vt libx11 ncurses \
+            qqc2-desktop-style appstream desktop-file-utils openssh kio-extras curl openssl \
+            gnome-keyring libsecret wasmtime wabt tmux screen zellij zsh fish \
+            fontconfig freetype2 fribidi harfbuzz libunibreak libxcursor libxkbcommon \
+            libxkbcommon-x11 wayland sdl2 glslang
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Verify exact public fork revision
+        env:
+          EXPECTED_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          actual_sha="$(git rev-parse HEAD)"
+          if [[ "$actual_sha" != "$EXPECTED_SHA" ]]; then
+            printf 'Checked out %s but expected PR head %s\n' "$actual_sha" "$EXPECTED_SHA" >&2
+            exit 1
+          fi
+          printf 'Validating fork head %s\n' "$actual_sha" >> "$GITHUB_STEP_SUMMARY"
+      - name: Verify signed WASI package SDK
+        run: PYTHONDONTWRITEBYTECODE=1 python -m unittest discover -s integrations/extension-sdk -p test_package.py -v
+      - name: Qualify actual interactive shell hooks
+        run: PYTHONDONTWRITEBYTECODE=1 python integrations/shell/test_hooks.py
+      - name: Reject incomplete native signing inputs before build
+        run: bash packaging/native/test-signing-preflight.sh
+      - name: Build native Linux desktop application
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr -DBUILD_TESTING=ON -DBUILD_KPART=OFF
+          cmake --build build --parallel 4
+      - name: Run Linux desktop and workflow tests
+        env:
+          QT_QPA_PLATFORM: offscreen
+          QT_QUICK_BACKEND: software
+        run: |
+          ctest --test-dir build --output-on-failure \
+            -R '^(appstreamtest|clitest|containerparsingtest|containerregistrytest|launchsettingstest|terminalpresetstest|terminalsettingstest|windowmanager-applicationMenu|windowmanager-compactTabGeometry|windowmanager-privatePaneAutomation|windowmanager-fullWorkspaceHistorySearch|windowmanager-workflowDialogs|windowmanager-workspaceSetCrashRecovery|workflowfeatures|native-pty-transport|secure-envelope|native-activation)$'
+          desktop-file-validate build/data/io.github.snapetech_org.kwing.desktop
+          appstreamcli validate --no-net build/data/io.github.snapetech_org.kwing.metainfo.xml
+      - name: Build and test the native PTY transport
+        run: |
+          cmake -S platform -B native-build -DBUILD_TESTING=ON -DCMAKE_BUILD_TYPE=Release
+          cmake --build native-build --config Release --parallel 2
+          ctest --test-dir native-build -C Release --output-on-failure -E native-pty-benchmark
+      - name: Build qmltc-enabled application
+        run: |
+          cmake -S . -B build-qmltc -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr -DBUILD_TESTING=ON -DBUILD_KPART=OFF -DKWI_ENABLE_QMLTC=ON
+          cmake --build build-qmltc --target kwi applicationtest windowmanagertest --parallel 4
+      - name: Test qmltc-enabled wallpaper and window components
+        env:
+          QT_QPA_PLATFORM: offscreen
+          QT_QUICK_BACKEND: software
+        run: ctest --test-dir build-qmltc --output-on-failure -R '^(application-desktopWallpaperFallback|application-desktopWallpaperPreferences|application-desktopWallpaperReuse|windowmanagertest)$'
+      - name: Install verified Linux Zig
+        run: bash .github/scripts/install-linux-zig.sh
+      - name: Check Rust formatting
+        run: cargo fmt --manifest-path clients/slint/Cargo.toml -- --check
+      - name: Test portable desktop bundle generation
+        run: python3 -m unittest discover -s clients/slint/tests -p 'test_desktop_bundle.py' -v
+      - name: Build native desktop client
+        run: cargo build --locked --release --manifest-path clients/slint/Cargo.toml
+      - name: Run native Slint client tests
+        run: cargo test --locked --release --lib --manifest-path clients/slint/Cargo.toml
+      - name: Exercise Linux Secret Service credential storage
+        run: |
+          set -euo pipefail
+          vault="$RUNNER_TEMP/kwing-slint-secret-service"
+          mkdir -p "$vault/run" "$vault/data" "$vault/config"
+          chmod 700 "$vault" "$vault/run" "$vault/data" "$vault/config"
+          trap 'rm -rf -- "$vault"' EXIT
+          env XDG_RUNTIME_DIR="$vault/run" XDG_DATA_HOME="$vault/data" XDG_CONFIG_HOME="$vault/config" \
+            dbus-run-session -- bash -ec '
+              printf "%s" "$(openssl rand -hex 32)" | gnome-keyring-daemon --unlock --components=secrets >/dev/null
+              default=$(gdbus call --session --timeout 10 --dest org.freedesktop.secrets --object-path /org/freedesktop/secrets --method org.freedesktop.Secret.Service.ReadAlias default)
+              if [[ "$default" != *"/org/freedesktop/secrets/collection/"* ]]; then
+                gdbus call --session --timeout 10 --dest org.freedesktop.secrets --object-path /org/freedesktop/secrets --method org.freedesktop.Secret.Service.SetAlias default /org/freedesktop/secrets/collection/login >/dev/null
+              fi
+              KWING_TEST_NATIVE_CREDENTIAL_STORE=1 cargo test --locked --release --lib --manifest-path clients/slint/Cargo.toml credentials::tests::native_credential_store_round_trips_when_qualified
+            '
+      - name: Test browser SSH gateway ticket and WebSocket flow
+        env:
+          CARGO_TARGET_DIR: clients/slint/target
+        run: cargo test --locked --manifest-path clients/slint/gateway/Cargo.toml

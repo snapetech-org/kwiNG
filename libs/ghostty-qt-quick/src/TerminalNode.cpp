@@ -631,6 +631,7 @@ public:
         QRectF backgroundBounds;
         QVector<Cell> cells;
         QRegion searchMatches;
+        QVector<CellHighlight> outputHighlights;
         QRegion hoveredLink;
         std::array<quint64, 2> identity{};
         quint64 version{0};
@@ -854,6 +855,25 @@ public:
                 cell.background = options.searchBackground.rgb();
                 cell.underlineColor = options.searchForeground.rgb();
                 cell.defaultBackground = false;
+            }
+        }
+
+        for (const auto &highlight : row.outputHighlights) {
+            for (const QRect &match : highlight.cells) {
+                for (int column{match.left()}; column <= match.right(); ++column) {
+                    auto &cell = cells[column];
+                    if (highlight.overrideForeground) {
+                        cell.foreground = highlight.foreground.rgb();
+                        cell.underlineColor = highlight.foreground.rgb();
+                    }
+                    if (highlight.overrideBackground) {
+                        cell.background = highlight.background.rgb();
+                        cell.defaultBackground = false;
+                    }
+                    cell.flags = quint16((cell.flags & quint16(~highlight.styleMask))
+                        | (highlight.styleFlags & highlight.styleMask));
+                    if (highlight.styleMask & Underline) cell.underline = 0;
+                }
             }
         }
 
@@ -1383,6 +1403,13 @@ void TerminalNode::prepare(const Frame &frame, const Options &options)
         const bool cursorRowChanged{row.cursorColumn != cursorColumn || (cursorChanged && cursorColumn >= 0)};
         const QRect rowRect{0, y, int(frame.rows[y].size()), 1};
         const QRegion matches{options.searchMatches.isEmpty() ? QRegion{} : options.searchMatches.intersected(rowRect).translated(0, -y)};
+        QVector<CellHighlight> highlights;
+        for (const auto &highlight : options.outputHighlights) {
+            auto cells = highlight.cells.intersected(rowRect).translated(0, -y);
+            if (cells.isEmpty()) continue;
+            highlights.append({std::move(cells), highlight.foreground, highlight.background, highlight.styleMask,
+                highlight.styleFlags, highlight.overrideForeground, highlight.overrideBackground});
+        }
         const QRegion link{options.hoveredLink.isEmpty() ? QRegion{} : options.hoveredLink.intersected(rowRect).translated(0, -y)};
 
         const QPointF position{options.contentRect.x(), options.contentRect.y() + y * d->metrics.cellSize.height()};
@@ -1393,9 +1420,11 @@ void TerminalNode::prepare(const Frame &frame, const Options &options)
         const bool backgroundChanged{row.backgroundBounds != backgroundBounds};
         row.backgroundBounds = backgroundBounds;
 
-        if (appearanceChanged || cursorRowChanged || (blinkChanged && row.blink) || row.searchMatches != matches || row.hoveredLink != link
+        if (appearanceChanged || cursorRowChanged || (blinkChanged && row.blink) || row.searchMatches != matches
+            || row.outputHighlights != highlights || row.hoveredLink != link
             || ((version != row.version || row.cells.isEmpty()) && row.cells != frame.rows[y])) {
             row.searchMatches = matches;
+            row.outputHighlights = std::move(highlights);
             row.hoveredLink = link;
             d->rebuildRow(row, frame.rows[y], cursorColumn);
             cursorContentChanged |= y == frame.cursor.y();

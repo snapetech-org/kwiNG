@@ -7,6 +7,7 @@
 #include <QImage>
 #include <QPoint>
 #include <QRect>
+#include <QRegion>
 #include <QSize>
 #include <QString>
 #include <QVector>
@@ -59,6 +60,7 @@ enum class ImageLayer {
 struct ImagePlacement {
     quint32 imageId{0};
     quint32 placementId{0};
+    quint64 imageGeneration{0}; // Native image revision before any frame-local remapping.
     quint64 generation{0}; // Opaque pixel revision, unique across screen switches and resets.
     ImageLayer layer{ImageLayer::AboveText};
     qint32 z{0};
@@ -112,5 +114,17 @@ struct Frame {
 
         return cell;
     }
+};
+
+struct CellHighlight {
+    QRegion cells; // Viewport cell coordinates.
+    QColor foreground;
+    QColor background;
+    quint16 styleMask{0};
+    quint16 styleFlags{0};
+    bool overrideForeground{true};
+    bool overrideBackground{true};
+
+    bool operator==(const CellHighlight &) const = default;
 };
 }

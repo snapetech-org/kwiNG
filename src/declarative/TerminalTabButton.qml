@@ -24,7 +24,10 @@ AccentedTabButton {
     readonly property string programStatusDescription: showStatusIcons ? (session?.programStatusDescription ?? "") : ""
     readonly property string statusIcon: !showStatusIcons ? "" : tab?.attention ? "notifications"
         : programStatusIcon.length > 0 ? programStatusIcon : (session?.iconName ?? "")
-    readonly property string statusDescription: [bell.description, session?.privilegeLabel ?? "", tab?.paneStatus ?? "", tab?.hasUnreadOutput ? KI18n.i18nc("@info", "New output") : "", programStatusDescription, progressDescription, pinDescription, monitoringDescription].filter(text => text.length > 0).join("\n")
+    readonly property string statusDescription: [bell.description, session?.privilegeLabel ?? "", tab?.paneStatus ?? "",
+        session?.outputWatchStatus ? KI18n.i18nc("@info", "Watch status: %1", session.outputWatchStatus) : "",
+        tab?.hasUnreadOutput ? KI18n.i18nc("@info", "New output") : "", programStatusDescription, progressDescription, pinDescription, monitoringDescription]
+        .filter(text => text.length > 0).join("\n")
     property bool showStatusIcons: true
     property string renameShortcut: ""
     property bool draggable: false
@@ -192,6 +195,19 @@ AccentedTabButton {
                     const unread = Qt.tint(normal, Qt.alpha(Kirigami.Theme.activeTextColor, 0.5));
                     return control.checked ? WindowColorSchemes.withContrast(unread, control.selectionSurface, normal, 4.5) : unread;
                 }
+            }
+
+            Controls.Label {
+                objectName: "terminalTabWatchStatus" + control.index
+                visible: !!control.session?.outputWatchStatus
+                text: control.session?.outputWatchStatus ?? ""
+                font: control.font
+                opacity: 0.78
+                textFormat: Text.PlainText
+                elide: Text.ElideRight
+                Layout.maximumWidth: Math.min(Kirigami.Units.gridUnit * 10, Math.max(0, control.width * 0.38))
+                Accessible.name: KI18n.i18nc("@info:accessibility", "Watch status: %1", text)
+                color: control.checked ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.neutralTextColor
             }
 
             TabCloseButton {

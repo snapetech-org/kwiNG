@@ -4,13 +4,16 @@
 set(_kwi_shell_dir "${PROJECT_SOURCE_DIR}/integrations/shell")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
     "${_kwi_shell_dir}/bash.sh" "${_kwi_shell_dir}/zsh.zsh" "${_kwi_shell_dir}/fish.fish"
-    "${_kwi_shell_dir}/powershell.ps1" "${_kwi_shell_dir}/nushell.nu" "${_kwi_shell_dir}/elvish.elv")
+    "${_kwi_shell_dir}/powershell.ps1" "${_kwi_shell_dir}/nushell.nu" "${_kwi_shell_dir}/elvish.elv"
+    "${_kwi_shell_dir}/tcsh.tcsh" "${_kwi_shell_dir}/xonsh.xsh")
 file(READ "${_kwi_shell_dir}/bash.sh" KWI_BASH_HOOK)
 file(READ "${_kwi_shell_dir}/zsh.zsh" KWI_ZSH_HOOK)
 file(READ "${_kwi_shell_dir}/fish.fish" KWI_FISH_HOOK)
 file(READ "${_kwi_shell_dir}/powershell.ps1" KWI_POWERSHELL_HOOK)
 file(READ "${_kwi_shell_dir}/nushell.nu" KWI_NUSHELL_HOOK)
 file(READ "${_kwi_shell_dir}/elvish.elv" KWI_ELVISH_HOOK)
+file(READ "${_kwi_shell_dir}/tcsh.tcsh" KWI_TCSH_HOOK)
+file(READ "${_kwi_shell_dir}/xonsh.xsh" KWI_XONSH_HOOK)
 configure_file("${_kwi_shell_dir}/hooks.h.in" "${CMAKE_CURRENT_BINARY_DIR}/ShellHooks.generated.h" @ONLY)
 
 add_library(kwi-core STATIC
@@ -49,7 +52,7 @@ target_include_directories(kwi-core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAK
 target_link_libraries(kwi-core
     PUBLIC Qt6::Core Qt6::Gui Qt6::QmlIntegration KF6::ConfigCore KF6::ConfigGui
         KF6::I18n kwi-terminal
-    PRIVATE Qt6::Concurrent Qt6::Network Qt6::Widgets Qt6::PrintSupport KF6::CoreAddons KF6::KIOCore KF6::KIOGui KF6::Notifications KF6::WindowSystem)
+    PRIVATE ghostty-qt Qt6::Concurrent Qt6::Network Qt6::Widgets Qt6::PrintSupport KF6::CoreAddons KF6::KIOCore KF6::KIOGui KF6::Notifications KF6::WindowSystem)
 if(TARGET KF6::GlobalAccel)
     target_link_libraries(kwi-core PRIVATE KF6::GlobalAccel)
     target_compile_definitions(kwi-core PRIVATE KWI_HAVE_GLOBAL_ACCEL)
@@ -124,6 +127,11 @@ if(BUILD_APP)
         declarative/RunbookExecutionDialog.qml
         declarative/SshConnections.qml
         declarative/WorkspacesDialog.qml
+        declarative/WorkgroupsDialog.qml
+        declarative/WorkgroupReviewPromptDialog.qml
+        declarative/WorkgroupGitNavigatorDialog.qml
+        declarative/WorkgroupClippingsDialog.qml
+        declarative/WorkgroupToolbarItemsEditor.qml
         declarative/PaneHistorySearch.qml
         declarative/GroupInputDialog.qml
         declarative/ConsoleTools.qml
@@ -144,6 +152,7 @@ if(BUILD_APP)
         declarative/RemoteFilesDialog.qml
         declarative/CommandTimelineDialog.qml
         declarative/AttentionHistoryDialog.qml
+        declarative/OutputWatchAlertDialog.qml
         declarative/RedactedOutputDialog.qml
         declarative/RemoteSystemDialog.qml
         declarative/SshAgentDialog.qml
