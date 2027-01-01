@@ -103,12 +103,14 @@ Controls.Dialog {
         { label: KI18n.i18nc("@item", "Terminal · Confirm multiline paste"), value: "confirm-multiline-paste" },
         { label: KI18n.i18nc("@item", "Terminal · Copy selected text"), value: "copy-on-select" },
         { label: KI18n.i18nc("@item", "Terminal · Require Ctrl to open links"), value: "require-ctrl-for-links" },
+        { label: KI18n.i18nc("@item", "Terminal · Allow applications to bracket paste"), value: "allow-bracketed-paste" },
         { label: KI18n.i18nc("@item", "Session · Program marks"), value: "program-marks" },
         { label: KI18n.i18nc("@item", "Session · Command failure alerts"), value: "command-failure-watch" },
         { label: KI18n.i18nc("@item", "Session · Command completion alerts"), value: "command-completion-watch" },
         { label: KI18n.i18nc("@item", "Session · Monitor activity"), value: "monitor-activity" },
         { label: KI18n.i18nc("@item", "Session · Monitor silence"), value: "monitor-silence" },
         { label: KI18n.i18nc("@item", "Session · Read-only input"), value: "read-only" },
+        { label: KI18n.i18nc("@item", "Session · Keep desktop awake while a job runs"), value: "prevent-idle-sleep" },
         { label: KI18n.i18nc("@item", "Output watches · Inspect interactive apps"), value: "interactive-app-output-watches" },
         { label: KI18n.i18nc("@item", "Notifications · Bell"), value: "notify-bell" },
         { label: KI18n.i18nc("@item", "Notifications · Activity"), value: "notify-activity" },
@@ -443,6 +445,16 @@ Controls.Dialog {
             textFormat: Text.PlainText
             elide: Text.ElideRight
             text: dialog.target ? KI18n.i18nc("@info", "Pane: %1", dialog.target.title) : KI18n.i18nc("@info", "Pane closed")
+        }
+        Controls.Label {
+            Layout.fillWidth: true
+            visible: dialog.target?.outputWatchIdleInhibitActive ?? false
+            text: KI18n.i18nc("@status", "Desktop idle actions are inhibited while this pane has a foreground job.")
+        }
+        Controls.Label {
+            Layout.fillWidth: true
+            wrapMode: Text.WordWrap
+            text: KI18n.i18nc("@info", "Keep desktop awake while a job runs holds an idle-inhibit request only while the pane is busy. It releases when the job ends, the setting turns off, the pane becomes private, or the session ends.")
         }
         Controls.Label {
             Layout.fillWidth: true

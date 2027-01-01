@@ -650,7 +650,7 @@ bool Session::pasteApprovedText(const QString &text)
         return (code < 0x20 && code != '\t' && code != '\r') || (code >= 0x7f && code <= 0x9f);
     });
 
-    const bool accepted{sendInteractiveInput(m_terminal->encodePaste(clean.toUtf8()))};
+    const bool accepted{sendInteractiveInput(m_terminal->encodePaste(clean.toUtf8(), bracketedPasteEnabled()))};
 
     if (accepted) {
         m_terminal->scrollBottom();
@@ -707,12 +707,17 @@ QString Session::pasteContext() const
 {
     // Read the helper again at confirmation, even before the next process poll.
     return foregroundHelper() + (alternateScreen() ? QStringLiteral("/alt") : QStringLiteral("/normal"))
-        + (m_terminal && m_terminal->isModeEnabled(GhosttyQt::Mode::BracketedPaste) ? QStringLiteral("/bracketed") : QStringLiteral("/plain"));
+        + (bracketedPasteEnabled() ? QStringLiteral("/bracketed") : QStringLiteral("/plain"));
 }
 
 bool Session::safeForPasteHistory() const
 {
-    return m_terminal && m_process.safeForPasteHistory(m_terminal->isModeEnabled(GhosttyQt::Mode::BracketedPaste));
+    return m_terminal && m_process.safeForPasteHistory(bracketedPasteEnabled());
+}
+
+bool Session::bracketedPasteEnabled() const
+{
+    return m_terminal && m_terminal->isModeEnabled(GhosttyQt::Mode::BracketedPaste);
 }
 
 QString Session::foregroundCommandName() const

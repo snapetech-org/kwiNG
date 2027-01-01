@@ -49,6 +49,7 @@ TerminalComponents.Terminal {
         applicationSession && applicationSession.readOnly ? KI18n.i18nc("@info:accessibility", "Read-only terminal") : "",
         applicationSession && applicationSession.privatePane ? KI18n.i18nc("@info:accessibility", "Private pane. Excluded from cross-pane tools, automatic capture, and saved layouts.") : "",
         applicationSession?.inputBuffering ? KI18n.i18nc("@info:accessibility", "Input buffering is active. %1 bytes are held and not yet sent.", applicationSession.bufferedInputBytes) : "",
+        applicationSession?.outputWatchIdleInhibitActive ? KI18n.i18nc("@info:accessibility", "Desktop idle actions are inhibited while this foreground job runs.") : "",
         applicationSession && applicationSession.backgroundTransparencySuppressed ? KI18n.i18nc("@info:accessibility", "Terminal background transparency is temporarily off.") : "",
         !applicationSession ? KI18n.i18nc("@info:accessibility", "Terminal output and command input.") : "",
         view.inlineGraphicsDescription

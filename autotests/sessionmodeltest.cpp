@@ -38,6 +38,7 @@
 #include <QDir>
 #include <QClipboard>
 #include <QCryptographicHash>
+#include <QDBusConnection>
 #include <QStandardPaths>
 #include <QFile>
 #include <QJsonArray>
@@ -69,6 +70,30 @@
 #include <signal.h>
 
 using namespace Kwi;
+
+class FakeIdleInhibitService : public QObject
+{
+    Q_OBJECT
+    Q_CLASSINFO("D-Bus Interface", "org.freedesktop.ScreenSaver")
+
+public:
+    int inhibitCount{};
+    QList<quint32> releasedCookies;
+    QString lastReason;
+
+public Q_SLOTS:
+    quint32 Inhibit(const QString &, const QString &reason)
+    {
+        ++inhibitCount;
+        lastReason = reason;
+        return quint32(inhibitCount - 1);
+    }
+
+    void UnInhibit(quint32 cookie)
+    {
+        releasedCookies.append(cookie);
+    }
+};
 
 class TabModelTest : public QObject
 {
@@ -123,6 +148,7 @@ private Q_SLOTS:
     void outputWatchNamedMarks();
     void outputWatchInteractiveAppSetting();
     void outputWatchCommandTimelineSettings();
+    void outputWatchIdleSleepInhibition();
     void outputWatchNotificationProfileSettings();
     void workflowImportReview();
     void workgroupLifecycle();
@@ -2202,7 +2228,8 @@ void TabModelTest::outputWatchCommandTimelineSettings()
         QStringLiteral("visual-bell"), QStringLiteral("cursor-blink"), QStringLiteral("bold-font"),
         QStringLiteral("bold-bright-colors"), QStringLiteral("sixel-scrolls-right"),
         QStringLiteral("confirm-multiline-paste"),
-        QStringLiteral("copy-on-select"), QStringLiteral("require-ctrl-for-links")};
+        QStringLiteral("copy-on-select"), QStringLiteral("require-ctrl-for-links"),
+        QStringLiteral("prevent-idle-sleep"), QStringLiteral("allow-bracketed-paste")};
     for (const auto &setting : liveSettings) {
         QVERIFY(session->validOutputWatchAction(QStringLiteral("set-profile-setting"), QStringLiteral("on"), setting));
         QVERIFY(session->applyOutputWatchProfileSetting(setting, true));
@@ -2212,9 +2239,78 @@ void TabModelTest::outputWatchCommandTimelineSettings()
     QVERIFY(session->outputWatchProfileSettings().contains(QStringLiteral("copy-on-select")));
     QCOMPARE(session->outputWatchProfileSettings().value(QStringLiteral("copy-on-select")).toBool(), false);
     QCOMPARE(settings.copyOnSelect(), savedCopyOnSelect);
+    QVERIFY(!session->outputWatchIdleInhibitActive());
+    session->feed("\x1b[?2004h");
+    QVERIFY(session->bracketedPasteEnabled());
+    QVERIFY(session->pasteContext().endsWith(QStringLiteral("/normal/bracketed")));
+    QVERIFY(session->applyOutputWatchProfileSetting(QStringLiteral("allow-bracketed-paste"), false));
+    QVERIFY(!session->bracketedPasteEnabled());
+    QVERIFY(session->pasteContext().endsWith(QStringLiteral("/normal/plain")));
+    QVERIFY(session->applyOutputWatchProfileSetting(QStringLiteral("allow-bracketed-paste"), true));
+    QVERIFY(session->bracketedPasteEnabled());
+    session->feed("\x1b[?2004l");
+    QVERIFY(!session->bracketedPasteEnabled());
     session->setPrivatePane(true);
     QVERIFY(session->outputWatchProfileSettings().isEmpty());
     QVERIFY(!session->applyOutputWatchProfileSetting(QStringLiteral("command-timeline"), true));
+}
+
+void TabModelTest::outputWatchIdleSleepInhibition()
+{
+    auto bus = QDBusConnection::sessionBus();
+    if (!bus.isConnected()) QSKIP("A session bus is required to test desktop idle inhibition.");
+
+    constexpr auto serviceName = "org.freedesktop.ScreenSaver";
+    if (!bus.registerService(QString::fromLatin1(serviceName)))
+        QSKIP("The desktop already owns the standard idle-inhibit service.");
+    FakeIdleInhibitService fake;
+    const auto cleanup = qScopeGuard([&] {
+        bus.unregisterObject(QStringLiteral("/org/freedesktop/ScreenSaver"));
+        bus.unregisterService(QString::fromLatin1(serviceName));
+    });
+    QVERIFY(bus.registerObject(QStringLiteral("/org/freedesktop/ScreenSaver"), &fake,
+        QDBusConnection::ExportAllSlots));
+
+    TerminalSettings settings;
+    settings.setDefaultPreset(m_shellPreset);
+    TerminalPresets presets{&settings};
+    TabModel model{&settings, &presets};
+    QVERIFY(model.launchTab({.directory = QDir::tempPath()}));
+    auto *session = model.currentSession();
+    QVERIFY(session);
+    QTRY_COMPARE(session->state(), Session::State::Running);
+    QTRY_VERIFY_WITH_TIMEOUT(!session->isBusy(), 5000);
+
+    QVERIFY(session->applyOutputWatchProfileSetting(QStringLiteral("prevent-idle-sleep"), true));
+    QTest::qWait(50);
+    QCOMPARE(fake.inhibitCount, 0);
+    QVERIFY(session->applyOutputWatchProfileSetting(QStringLiteral("prevent-idle-sleep"), false));
+
+    QVERIFY(session->sendInput(QStringLiteral("sleep 1\n")));
+    QTRY_VERIFY_WITH_TIMEOUT(session->isBusy(), 5000);
+    QVERIFY(session->applyOutputWatchProfileSetting(QStringLiteral("prevent-idle-sleep"), true));
+    QTRY_VERIFY_WITH_TIMEOUT(session->outputWatchIdleInhibitActive(), 5000);
+    QCOMPARE(fake.inhibitCount, 1);
+    QVERIFY(!fake.lastReason.isEmpty());
+    QTRY_VERIFY_WITH_TIMEOUT(!session->isBusy(), 7000);
+    QTRY_VERIFY_WITH_TIMEOUT(!session->outputWatchIdleInhibitActive(), 5000);
+    QTRY_COMPARE(fake.releasedCookies.size(), 1);
+    QCOMPARE(fake.releasedCookies.constFirst(), quint32(0));
+
+    QVERIFY(session->sendInput(QStringLiteral("sleep 3\n")));
+    QTRY_VERIFY_WITH_TIMEOUT(session->isBusy(), 5000);
+    QTRY_VERIFY_WITH_TIMEOUT(session->outputWatchIdleInhibitActive(), 5000);
+    QVERIFY(session->applyOutputWatchProfileSetting(QStringLiteral("prevent-idle-sleep"), false));
+    QTRY_VERIFY_WITH_TIMEOUT(!session->outputWatchIdleInhibitActive(), 5000);
+    QTRY_COMPARE(fake.releasedCookies.size(), 2);
+
+    QVERIFY(session->applyOutputWatchProfileSetting(QStringLiteral("prevent-idle-sleep"), true));
+    QTRY_VERIFY_WITH_TIMEOUT(session->outputWatchIdleInhibitActive(), 5000);
+    session->setPrivatePane(true);
+    QTRY_VERIFY_WITH_TIMEOUT(!session->outputWatchIdleInhibitActive(), 5000);
+    QTRY_COMPARE(fake.releasedCookies.size(), 3);
+    QVERIFY(session->outputWatchProfileSettings().isEmpty());
+    QVERIFY(!session->applyOutputWatchProfileSetting(QStringLiteral("prevent-idle-sleep"), true));
 }
 
 void TabModelTest::outputWatchNotificationProfileSettings()

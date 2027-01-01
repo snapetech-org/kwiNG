@@ -245,6 +245,7 @@ public:
     [[nodiscard]] QByteArray encodeMouse(const MouseEvent &event);
     [[nodiscard]] QByteArray encodeFocus(bool focused) const;
     [[nodiscard]] QByteArray encodePaste(QByteArray data) const;
+    [[nodiscard]] QByteArray encodePaste(QByteArray data, bool bracketed) const;
 
     [[nodiscard]] bool isModeEnabled(Mode mode) const;
     [[nodiscard]] Qt::CursorShape mouseCursorShape() const;

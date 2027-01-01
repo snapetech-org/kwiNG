@@ -476,6 +476,7 @@ public:
 
     [[nodiscard]] bool isReadOnly() const;
     void setReadOnly(bool readOnly);
+    [[nodiscard]] virtual bool bracketedPasteEnabled() const;
     [[nodiscard]] bool inputBuffering() const { return m_inputBuffering; }
     [[nodiscard]] qulonglong bufferedInputBytes() const { return qulonglong(m_bufferedInput.size()); }
     [[nodiscard]] bool inputBufferOverflowed() const { return m_inputBufferOverflowed; }

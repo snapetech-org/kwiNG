@@ -10,6 +10,11 @@
 #include "settings/TerminalSettings.h"
 
 #include <KLocalizedString>
+#include <QCoreApplication>
+#include <QDBusConnection>
+#include <QDBusMessage>
+#include <QDBusPendingCallWatcher>
+#include <QDBusPendingReply>
 #include <QProcess>
 #include <QPointer>
 #include <QTimer>
@@ -156,7 +161,9 @@ TerminalSession::TerminalSession(TerminalSettings *settings, TerminalPresets *pr
         m_lastForegroundCommandName = current;
         if (!previous.isEmpty()) matchEventOutputRules(QStringLiteral("foreground-job-ended"), previous);
         if (!current.isEmpty()) matchEventOutputRules(QStringLiteral("foreground-job-started"), current);
+        updateOutputWatchIdleInhibition();
     });
+    connect(this, &Session::processInfoChanged, this, &TerminalSession::updateOutputWatchIdleInhibition);
     connect(this, &Session::alternateScreenChanged, this, &TerminalSession::refreshPrivilege);
     connect(this, &Session::stateChanged, this, [this] {
         if (state() == State::Starting || isFinished()) {
@@ -170,6 +177,7 @@ TerminalSession::TerminalSession(TerminalSettings *settings, TerminalPresets *pr
         if (state() == State::Starting) m_lastReportedLocalDirectory = workingDirectory();
         if (state() == State::Starting || isFinished()) stopOutputWatchCoprocess();
         if (state() == State::Starting) m_progressBarWasVisible = false;
+        updateOutputWatchIdleInhibition();
         refreshPrivilege();
     });
     connect(this, &Session::outputChunkReceived, this, [this](const QByteArray &bytes) {
@@ -583,6 +591,7 @@ void TerminalSession::cancelReconnect()
 
 TerminalSession::~TerminalSession()
 {
+    releaseOutputWatchIdleInhibition(false);
     if (m_recording) {
         (void)m_recording->finish();
     }
@@ -1852,6 +1861,7 @@ void TerminalSession::clearOutputWatchEffects()
         if (restoreSixelSetting) Session::setSixelScrollsRight(m_settings->sixelScrollsRight());
         Q_EMIT outputWatchSettingsChanged();
     }
+    updateOutputWatchIdleInhibition();
     stopOutputWatchCoprocess();
     clearOutputWatchHighlights();
     clearOutputWatchLinks();
@@ -1983,6 +1993,16 @@ bool TerminalSession::applyOutputWatchProfileSetting(const QString &setting, boo
         }
         return captureText ? m_commands.captureCommandText() == enabled : m_commands.captureOutput() == enabled;
     }
+    if (setting == QLatin1String("prevent-idle-sleep")) {
+        const auto existing = m_outputWatchProfileOverrides.constFind(setting);
+        if (existing == m_outputWatchProfileOverrides.cend() || existing.value() != enabled) {
+            m_outputWatchProfileOverrides.insert(setting, enabled);
+            m_outputWatchIdleInhibitUnavailable = false;
+            updateOutputWatchIdleInhibition();
+            Q_EMIT outputWatchSettingsChanged();
+        }
+        return m_outputWatchProfileOverrides.value(setting) == enabled;
+    }
     if (setting == QLatin1String("interactive-app-output-watches")) {
         if (m_outputWatchesInInteractiveApps != enabled) {
             m_outputWatchesInInteractiveApps = enabled;
@@ -2022,7 +2042,7 @@ bool TerminalSession::applyOutputWatchProfileSetting(const QString &setting, boo
         QStringLiteral("visual-bell"), QStringLiteral("cursor-blink"),
         QStringLiteral("bold-font"), QStringLiteral("bold-bright-colors"),
         QStringLiteral("sixel-scrolls-right"), QStringLiteral("confirm-multiline-paste"), QStringLiteral("copy-on-select"),
-        QStringLiteral("require-ctrl-for-links")};
+        QStringLiteral("require-ctrl-for-links"), QStringLiteral("allow-bracketed-paste")};
     if (liveTerminalSettings.contains(setting)) {
         const auto existing = m_outputWatchProfileOverrides.constFind(setting);
         if (existing == m_outputWatchProfileOverrides.cend() || existing.value() != enabled) {
@@ -2052,6 +2072,79 @@ bool TerminalSession::applyOutputWatchProfileSetting(const QString &setting, boo
     return false;
 }
 
+void TerminalSession::updateOutputWatchIdleInhibition()
+{
+    const bool requested = !privatePane() && state() == State::Running && isBusy()
+        && m_outputWatchProfileOverrides.value(QStringLiteral("prevent-idle-sleep")).toBool();
+    if (!requested) {
+        m_outputWatchIdleInhibitUnavailable = false;
+        releaseOutputWatchIdleInhibition();
+        return;
+    }
+    if (m_outputWatchIdleInhibitCookie.has_value() || m_outputWatchIdleInhibitRequest || m_outputWatchIdleInhibitUnavailable) return;
+
+    auto request = QDBusMessage::createMethodCall(QStringLiteral("org.freedesktop.ScreenSaver"),
+        QStringLiteral("/org/freedesktop/ScreenSaver"), QStringLiteral("org.freedesktop.ScreenSaver"),
+        QStringLiteral("Inhibit"));
+    request << QStringLiteral("io.github.snapetech_org.kwing")
+            << i18n("A foreground terminal job is running.");
+    auto *watcher = new QDBusPendingCallWatcher(QDBusConnection::sessionBus().asyncCall(request), QCoreApplication::instance());
+    m_outputWatchIdleInhibitRequest = watcher;
+    const QPointer<TerminalSession> session{this};
+    connect(watcher, &QDBusPendingCallWatcher::finished, QCoreApplication::instance(), [session, watcher] {
+        const QDBusPendingReply<quint32> reply = *watcher;
+        watcher->deleteLater();
+        const bool succeeded = !reply.isError();
+        const quint32 cookie = succeeded ? reply.value() : 0;
+        if (!session) {
+            if (succeeded) {
+                auto release = QDBusMessage::createMethodCall(QStringLiteral("org.freedesktop.ScreenSaver"),
+                    QStringLiteral("/org/freedesktop/ScreenSaver"), QStringLiteral("org.freedesktop.ScreenSaver"),
+                    QStringLiteral("UnInhibit"));
+                release << cookie;
+                QDBusConnection::sessionBus().asyncCall(release);
+            }
+            return;
+        }
+        if (session->m_outputWatchIdleInhibitRequest == watcher)
+            session->m_outputWatchIdleInhibitRequest = nullptr;
+        if (!succeeded) {
+            session->m_outputWatchIdleInhibitUnavailable = true;
+            return;
+        }
+        const bool stillRequested = !session->privatePane() && session->state() == State::Running
+            && session->isBusy()
+            && session->m_outputWatchProfileOverrides.value(QStringLiteral("prevent-idle-sleep")).toBool();
+        if (!stillRequested) {
+            auto release = QDBusMessage::createMethodCall(QStringLiteral("org.freedesktop.ScreenSaver"),
+                QStringLiteral("/org/freedesktop/ScreenSaver"), QStringLiteral("org.freedesktop.ScreenSaver"),
+                QStringLiteral("UnInhibit"));
+            release << cookie;
+            QDBusConnection::sessionBus().asyncCall(release);
+            return;
+        }
+        session->m_outputWatchIdleInhibitCookie = cookie;
+        session->m_outputWatchIdleInhibitActive = true;
+        Q_EMIT session->outputWatchSettingsChanged();
+    });
+}
+
+void TerminalSession::releaseOutputWatchIdleInhibition(bool notify)
+{
+    if (m_outputWatchIdleInhibitCookie.has_value()) {
+        auto release = QDBusMessage::createMethodCall(QStringLiteral("org.freedesktop.ScreenSaver"),
+            QStringLiteral("/org/freedesktop/ScreenSaver"), QStringLiteral("org.freedesktop.ScreenSaver"),
+            QStringLiteral("UnInhibit"));
+        release << *m_outputWatchIdleInhibitCookie;
+        QDBusConnection::sessionBus().asyncCall(release);
+        m_outputWatchIdleInhibitCookie.reset();
+    }
+    if (m_outputWatchIdleInhibitActive) {
+        m_outputWatchIdleInhibitActive = false;
+        if (notify) Q_EMIT outputWatchSettingsChanged();
+    }
+}
+
 QVariantMap TerminalSession::outputWatchProfileSettings() const
 {
     QVariantMap result;
@@ -2059,6 +2152,13 @@ QVariantMap TerminalSession::outputWatchProfileSettings() const
     for (auto it = m_outputWatchProfileOverrides.cbegin(); it != m_outputWatchProfileOverrides.cend(); ++it)
         result.insert(it.key(), it.value());
     return result;
+}
+
+bool TerminalSession::bracketedPasteEnabled() const
+{
+    if (!Session::bracketedPasteEnabled()) return false;
+    const auto override = m_outputWatchProfileOverrides.constFind(QStringLiteral("allow-bracketed-paste"));
+    return override == m_outputWatchProfileOverrides.cend() || override.value().toBool();
 }
 
 bool TerminalSession::desktopNotificationEnabled(const QString &event) const

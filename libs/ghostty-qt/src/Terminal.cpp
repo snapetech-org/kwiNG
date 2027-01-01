@@ -2878,13 +2878,18 @@ QByteArray Terminal::encodeFocus(bool focused) const
 
 QByteArray Terminal::encodePaste(QByteArray data) const
 {
+    return encodePaste(std::move(data), isModeEnabled(Mode::BracketedPaste));
+}
+
+QByteArray Terminal::encodePaste(QByteArray data, bool bracketed) const
+{
     d->assertThread();
     QByteArray result(data.size() + 32, Qt::Uninitialized);
     size_t length{0};
 
     if (ghostty_paste_encode(data.data(),
                              size_t(data.size()),
-                             isModeEnabled(Mode::BracketedPaste),
+                             bracketed,
                              reinterpret_cast<uint8_t *>(result.data()),
                              size_t(result.size()),
                              &length)

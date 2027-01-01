@@ -23,6 +23,7 @@
 
 Q_MOC_INCLUDE("settings/TerminalSettings.h")
 
+class QDBusPendingCallWatcher;
 class QProcess;
 
 namespace Kwi
@@ -81,6 +82,7 @@ class TerminalSession final : public Session
     Q_PROPERTY(bool outputWatchCoprocessRunning READ outputWatchCoprocessRunning NOTIFY outputWatchCoprocessChanged)
     Q_PROPERTY(bool outputWatchesInInteractiveApps READ outputWatchesInInteractiveApps NOTIFY outputWatchSettingsChanged)
     Q_PROPERTY(QVariantMap outputWatchProfileSettings READ outputWatchProfileSettings NOTIFY outputWatchSettingsChanged)
+    Q_PROPERTY(bool outputWatchIdleInhibitActive READ outputWatchIdleInhibitActive NOTIFY outputWatchSettingsChanged)
 
 public:
     Q_INVOKABLE QString bellLocation() const;
@@ -92,6 +94,8 @@ public:
     [[nodiscard]] bool outputWatchCoprocessRunning() const { return m_outputWatchCoprocess != nullptr; }
     [[nodiscard]] bool outputWatchesInInteractiveApps() const { return m_outputWatchesInInteractiveApps; }
     [[nodiscard]] QVariantMap outputWatchProfileSettings() const;
+    [[nodiscard]] bool outputWatchIdleInhibitActive() const { return m_outputWatchIdleInhibitActive; }
+    [[nodiscard]] bool bracketedPasteEnabled() const override;
     Q_INVOKABLE bool stopOutputWatchCoprocess();
     Q_INVOKABLE bool startRecording();
     Q_INVOKABLE bool startTimestampedLog(bool confirmed);
@@ -289,6 +293,8 @@ private:
     bool startOutputWatchCoprocess(const QString &command, const QStringList &captures, bool silent);
     void finishOutputWatchCoprocess();
     void forwardOutputWatchCoprocessOutput();
+    void updateOutputWatchIdleInhibition();
+    void releaseOutputWatchIdleInhibition(bool notify = true);
     bool addOutputWatchMark(const QString &name, const QString &note, bool stopScrolling);
     bool createNamedMark(const QString &name, const QString &note, bool activeCursor);
     void clearOutputWatchEffects();
@@ -352,6 +358,10 @@ private:
     bool m_programMarksEnabled{};
     QHash<QString, bool> m_outputWatchNotificationOverrides;
     QHash<QString, bool> m_outputWatchProfileOverrides;
+    QDBusPendingCallWatcher *m_outputWatchIdleInhibitRequest{};
+    std::optional<quint32> m_outputWatchIdleInhibitCookie;
+    bool m_outputWatchIdleInhibitActive{};
+    bool m_outputWatchIdleInhibitUnavailable{};
     quint64 m_programMarkSequence{};
     CommandTimeline m_commands;
     bool m_commandFailureWatch{};

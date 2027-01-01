@@ -525,6 +525,11 @@ private Q_SLOTS:
         QCOMPARE(terminal.encodeKey(controlC), QByteArray(1, '\x03'));
         QCOMPARE(terminal.encodeFocus(true), QByteArray("\x1b[I"));
         QCOMPARE(terminal.encodePaste("hello"), QByteArray("\x1b[200~hello\x1b[201~"));
+        QCOMPARE(terminal.encodePaste("hello", false), QByteArray("hello"));
+        QCOMPARE(terminal.encodePaste("hello", true), QByteArray("\x1b[200~hello\x1b[201~"));
+        terminal.feed("\x1b[?2004l");
+        QCOMPARE(terminal.encodePaste("hello"), QByteArray("hello"));
+        QCOMPARE(terminal.encodePaste("hello", true), QByteArray("\x1b[200~hello\x1b[201~"));
         MouseEvent mouse;
         mouse.button = Qt::LeftButton;
         mouse.position = {25, 35};
