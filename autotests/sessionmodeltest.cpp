@@ -5383,6 +5383,10 @@ void TabModelTest::tmuxControlPolicy()
     QCOMPARE(graphics.images.size(),1);
     QVERIFY(replay.historyText().contains(QStringLiteral("before")));
     QVERIFY(replay.historyText().contains(QStringLiteral("after")));
+    ReplayBuffer historyRange(20,2);
+    QVERIFY(historyRange.feed("zero\r\none\r\ntwo\r\nthree\r\nfour"));
+    QVERIFY(historyRange.scrollFromBottom(1));
+    QVERIFY(!historyRange.scrollFromBottom(100)); // Never clamp a historical graphics request to another viewport.
     // Wrapped Sixel and iTerm bitmaps share the native image store but must
     // not move the tmux server cursor, even if their normal protocol would.
     replay.reset();

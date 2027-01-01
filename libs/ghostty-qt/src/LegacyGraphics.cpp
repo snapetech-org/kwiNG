@@ -22,6 +22,37 @@ constexpr int MaxAnimationFrames=32;
 constexpr int MaxDimension=2048,MaxPixels=2*1024*1024,MaxSixelOperations=4*1024*1024;
 constexpr char Esc='\x1b',Bel='\x07',Can='\x18',Sub='\x1a';
 
+QRgb sixelHlsColor(int hue,int lightness,int saturation)
+{
+    // XTerm follows the DEC hue wheel (blue at zero) and quantizes HLS
+    // channels to integer percentages before converting them to RGB. Keep
+    // that intermediate quantization: converting directly to 8-bit RGB can
+    // differ by one channel value for colors such as H=30,L=50,S=100.
+    int rotatedHue=(hue-120)%360;
+    if(rotatedHue<0)rotatedHue+=360;
+    const double l=lightness/100.0;
+    const double s=saturation/100.0;
+    const double c2=std::abs((2.0*l)-1.0);
+    const double c=(1.0-c2)*s;
+    const int offset=std::abs((rotatedHue%120)-60);
+    const double x=((60-offset)/60.0)*c;
+    const double m=l-(0.5*c);
+    double r{},g{},b{};
+    switch(rotatedHue/60){
+    case 0:r=c;g=x;break;
+    case 1:r=x;g=c;break;
+    case 2:g=c;b=x;break;
+    case 3:g=x;b=c;break;
+    case 4:r=x;b=c;break;
+    default:r=c;b=x;break;
+    }
+    const auto channel=[m](double component){
+        const int percent=std::clamp(int(std::lround((component+m)*100.0)),0,100);
+        return percent*255/100;
+    };
+    return qRgb(channel(r),channel(g),channel(b));
+}
+
 bool validDimensions(int w,int h)
 {
     return w>0&&h>0&&w<=MaxDimension&&h<=MaxDimension&&qint64(w)*h<=MaxPixels;
@@ -317,8 +348,7 @@ bool sixelPass(QByteArrayView body,SixelGeometry &geometry,std::array<QRgb,MaxSi
                     if(n[1]==2&&n[2]<=100&&n[3]<=100&&n[4]<=100)
                         palette[color]=qRgb(n[2]*255/100,n[3]*255/100,n[4]*255/100);
                     else if(n[1]==1&&n[2]<=360&&n[3]<=100&&n[4]<=100){
-                        // DEC hue zero is blue; Qt HSL hue zero is red.
-                        palette[color]=QColor::fromHslF(((n[2]+240)%360)/360.0,n[4]/100.0,n[3]/100.0).rgb();
+                        palette[color]=sixelHlsColor(n[2],n[3],n[4]);
                     }else return false;
                 }
             }else {

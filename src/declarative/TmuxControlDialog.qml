@@ -301,6 +301,11 @@ Controls.Dialog {
             Controls.Label {
                 Layout.fillWidth: true
                 wrapMode: Text.WordWrap
+                text: KI18n.i18nc("@info", "Historical graphics may be incomplete. tmux provides text and attributes for copy-mode captures; kwiNG can restore images only from matching pane output observed since attach.")
+            }
+            Controls.Label {
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
                 text: mux.copyState.historyFallback
                     ? KI18n.i18nc("@info", "This tmux version shows a retained history slice; native search and selection highlights may not be visible.")
                     : !mux.copyState.screenAvailable
