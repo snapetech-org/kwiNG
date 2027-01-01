@@ -118,7 +118,9 @@ TerminalSession::TerminalSession(TerminalSettings *settings, TerminalPresets *pr
         setScrollbackLines(m_settings->scrollbackLines());
     });
     connect(settings, &TerminalSettings::sixelScrollsRightChanged, this, [this] {
-        Session::setSixelScrollsRight(m_settings->sixelScrollsRight());
+        const auto override = m_outputWatchProfileOverrides.constFind(QStringLiteral("sixel-scrolls-right"));
+        Session::setSixelScrollsRight(override == m_outputWatchProfileOverrides.cend()
+            ? m_settings->sixelScrollsRight() : override.value());
     });
     connect(settings, &TerminalSettings::silenceSecondsChanged, this, [this] {
         setSilenceSeconds(m_settings->silenceSeconds());
@@ -1844,6 +1846,12 @@ void TerminalSession::clearOutputWatchCaptures()
 
 void TerminalSession::clearOutputWatchEffects()
 {
+    if (!m_outputWatchProfileOverrides.isEmpty()) {
+        const bool restoreSixelSetting = m_outputWatchProfileOverrides.contains(QStringLiteral("sixel-scrolls-right"));
+        m_outputWatchProfileOverrides.clear();
+        if (restoreSixelSetting) Session::setSixelScrollsRight(m_settings->sixelScrollsRight());
+        Q_EMIT outputWatchSettingsChanged();
+    }
     stopOutputWatchCoprocess();
     clearOutputWatchHighlights();
     clearOutputWatchLinks();
@@ -2009,6 +2017,21 @@ bool TerminalSession::applyOutputWatchProfileSetting(const QString &setting, boo
         setReadOnly(enabled);
         return isReadOnly() == enabled;
     }
+    static const QSet<QString> liveTerminalSettings{
+        QStringLiteral("show-scrollbar"), QStringLiteral("auto-hide-scrollbar"),
+        QStringLiteral("visual-bell"), QStringLiteral("cursor-blink"),
+        QStringLiteral("bold-font"), QStringLiteral("bold-bright-colors"),
+        QStringLiteral("sixel-scrolls-right"), QStringLiteral("confirm-multiline-paste"), QStringLiteral("copy-on-select"),
+        QStringLiteral("require-ctrl-for-links")};
+    if (liveTerminalSettings.contains(setting)) {
+        const auto existing = m_outputWatchProfileOverrides.constFind(setting);
+        if (existing == m_outputWatchProfileOverrides.cend() || existing.value() != enabled) {
+            m_outputWatchProfileOverrides.insert(setting, enabled);
+            if (setting == QLatin1String("sixel-scrolls-right")) Session::setSixelScrollsRight(enabled);
+            Q_EMIT outputWatchSettingsChanged();
+        }
+        return m_outputWatchProfileOverrides.value(setting) == enabled;
+    }
     static const QHash<QString, QString> notificationSettings{
         {QStringLiteral("notify-bell"), QStringLiteral("bell")},
         {QStringLiteral("notify-activity"), QStringLiteral("activity")},
@@ -2027,6 +2050,15 @@ bool TerminalSession::applyOutputWatchProfileSetting(const QString &setting, boo
         return true;
     }
     return false;
+}
+
+QVariantMap TerminalSession::outputWatchProfileSettings() const
+{
+    QVariantMap result;
+    if (privatePane()) return result;
+    for (auto it = m_outputWatchProfileOverrides.cbegin(); it != m_outputWatchProfileOverrides.cend(); ++it)
+        result.insert(it.key(), it.value());
+    return result;
 }
 
 bool TerminalSession::desktopNotificationEnabled(const QString &event) const

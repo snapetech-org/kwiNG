@@ -2197,7 +2197,23 @@ void TabModelTest::outputWatchCommandTimelineSettings()
     QVERIFY(session->commandTracking());
     QVERIFY(!session->commandTextCapture());
     QVERIFY(!session->commandOutputCapture());
+    const auto savedCopyOnSelect = settings.copyOnSelect();
+    const QStringList liveSettings{QStringLiteral("show-scrollbar"), QStringLiteral("auto-hide-scrollbar"),
+        QStringLiteral("visual-bell"), QStringLiteral("cursor-blink"), QStringLiteral("bold-font"),
+        QStringLiteral("bold-bright-colors"), QStringLiteral("sixel-scrolls-right"),
+        QStringLiteral("confirm-multiline-paste"),
+        QStringLiteral("copy-on-select"), QStringLiteral("require-ctrl-for-links")};
+    for (const auto &setting : liveSettings) {
+        QVERIFY(session->validOutputWatchAction(QStringLiteral("set-profile-setting"), QStringLiteral("on"), setting));
+        QVERIFY(session->applyOutputWatchProfileSetting(setting, true));
+        QCOMPARE(session->outputWatchProfileSettings().value(setting).toBool(), true);
+    }
+    QVERIFY(session->applyOutputWatchProfileSetting(QStringLiteral("copy-on-select"), false));
+    QVERIFY(session->outputWatchProfileSettings().contains(QStringLiteral("copy-on-select")));
+    QCOMPARE(session->outputWatchProfileSettings().value(QStringLiteral("copy-on-select")).toBool(), false);
+    QCOMPARE(settings.copyOnSelect(), savedCopyOnSelect);
     session->setPrivatePane(true);
+    QVERIFY(session->outputWatchProfileSettings().isEmpty());
     QVERIFY(!session->applyOutputWatchProfileSetting(QStringLiteral("command-timeline"), true));
 }
 

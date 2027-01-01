@@ -14,11 +14,15 @@ TerminalComponents.Terminal {
     property bool activePane: false
     readonly property AppSettings settings: applicationSession ? applicationSession.settings : null
     readonly property alias terminal: root.view
+    function profileSetting(name, fallback) {
+        const overrides = applicationSession?.outputWatchProfileSettings ?? ({})
+        return overrides[name] === undefined ? fallback : overrides[name]
+    }
 
     session: applicationSession
-    showScrollBar: settings ? settings.showScrollBar : true
-    autoHideScrollBar: settings ? settings.autoHideScrollBar : true
-    visualBell: settings ? settings.visualBell : true
+    showScrollBar: root.profileSetting("show-scrollbar", settings ? settings.showScrollBar : true)
+    autoHideScrollBar: root.profileSetting("auto-hide-scrollbar", settings ? settings.autoHideScrollBar : true)
+    visualBell: root.profileSetting("visual-bell", settings ? settings.visualBell : true)
     // A bell that rang while this window was inactive is still pending on
     // return. Observe input without consuming it or treating shortcuts such
     // as Ctrl+Shift+O (Search Tabs) as an acknowledgement.
@@ -57,18 +61,19 @@ TerminalComponents.Terminal {
     view.colorScheme: settings ? settings.resolveColorScheme(applicationSession?.presetLightColorScheme ?? "",
         applicationSession?.presetDarkColorScheme ?? "",
         applicationSession?.presetColorScheme.length ? applicationSession.presetColorScheme : settings.activeColorScheme) : "system"
-    view.boldFontEnabled: !settings || settings.boldTextStyle !== AppSettings.BrightColors
-    view.boldIsBright: settings ? settings.boldTextStyle !== AppSettings.BoldFont : false
+    view.boldFontEnabled: root.profileSetting("bold-font", !settings || settings.boldTextStyle !== AppSettings.BrightColors)
+    view.boldIsBright: root.profileSetting("bold-bright-colors", settings ? settings.boldTextStyle !== AppSettings.BoldFont : false)
     view.backgroundOpacity: applicationSession?.backgroundTransparencySuppressed ? 1
         : applicationSession?.presetBackgroundOpacity >= 0 ? applicationSession.presetBackgroundOpacity
         : settings ? settings.backgroundOpacity : 1
     view.padding: settings ? settings.padding : 1
     view.cursorStyle: settings ? settings.cursorStyle : "block"
-    view.cursorBlinking: settings ? settings.cursorBlinking : false
-    view.confirmMultilinePaste: !!applicationSession?.privilegeBoundary || !settings || settings.confirmMultilinePaste
-    view.copyOnSelect: settings ? settings.copyOnSelect : false
+    view.cursorBlinking: root.profileSetting("cursor-blink", settings ? settings.cursorBlinking : false)
+    view.confirmMultilinePaste: !!applicationSession?.privilegeBoundary
+        || root.profileSetting("confirm-multiline-paste", settings ? settings.confirmMultilinePaste : true)
+    view.copyOnSelect: root.profileSetting("copy-on-select", settings ? settings.copyOnSelect : false)
     view.shortcutMode: settings ? settings.shortcutMode : 0
-    view.requireCtrlForLinks: settings ? settings.requireCtrlForLinks : true
+    view.requireCtrlForLinks: root.profileSetting("require-ctrl-for-links", settings ? settings.requireCtrlForLinks : true)
 
     Rectangle {
         id: inputBufferBadge

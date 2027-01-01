@@ -2094,7 +2094,11 @@ bool validWatchAction(const QString &action,const QString &valueTemplate,const Q
     if(action==QStringLiteral("show-alert"))return !valueTemplate.isEmpty()&&variableName.isEmpty();
     if(action==QStringLiteral("set-profile-setting")){
         static const QSet<QString> settings{QStringLiteral("command-timeline"),QStringLiteral("command-text-capture"),
-            QStringLiteral("command-output-capture"),QStringLiteral("program-marks"),QStringLiteral("command-failure-watch"),
+            QStringLiteral("command-output-capture"),QStringLiteral("show-scrollbar"),QStringLiteral("auto-hide-scrollbar"),
+            QStringLiteral("visual-bell"),QStringLiteral("cursor-blink"),QStringLiteral("bold-font"),
+            QStringLiteral("bold-bright-colors"),QStringLiteral("sixel-scrolls-right"),QStringLiteral("confirm-multiline-paste"),
+            QStringLiteral("copy-on-select"),QStringLiteral("require-ctrl-for-links"),QStringLiteral("program-marks"),
+            QStringLiteral("command-failure-watch"),
             QStringLiteral("command-completion-watch"),QStringLiteral("monitor-activity"),QStringLiteral("monitor-silence"),
             QStringLiteral("read-only"),QStringLiteral("interactive-app-output-watches"),
             QStringLiteral("notify-bell"),QStringLiteral("notify-activity"),QStringLiteral("notify-silence"),

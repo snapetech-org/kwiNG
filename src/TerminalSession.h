@@ -80,6 +80,7 @@ class TerminalSession final : public Session
     Q_PROPERTY(QString recordingStatus READ recordingStatus NOTIFY recordingChanged)
     Q_PROPERTY(bool outputWatchCoprocessRunning READ outputWatchCoprocessRunning NOTIFY outputWatchCoprocessChanged)
     Q_PROPERTY(bool outputWatchesInInteractiveApps READ outputWatchesInInteractiveApps NOTIFY outputWatchSettingsChanged)
+    Q_PROPERTY(QVariantMap outputWatchProfileSettings READ outputWatchProfileSettings NOTIFY outputWatchSettingsChanged)
 
 public:
     Q_INVOKABLE QString bellLocation() const;
@@ -90,6 +91,7 @@ public:
     [[nodiscard]] QString recordingStatus() const { return m_recordingStatus; }
     [[nodiscard]] bool outputWatchCoprocessRunning() const { return m_outputWatchCoprocess != nullptr; }
     [[nodiscard]] bool outputWatchesInInteractiveApps() const { return m_outputWatchesInInteractiveApps; }
+    [[nodiscard]] QVariantMap outputWatchProfileSettings() const;
     Q_INVOKABLE bool stopOutputWatchCoprocess();
     Q_INVOKABLE bool startRecording();
     Q_INVOKABLE bool startTimestampedLog(bool confirmed);
@@ -349,6 +351,7 @@ private:
     QVariantList m_marks;
     bool m_programMarksEnabled{};
     QHash<QString, bool> m_outputWatchNotificationOverrides;
+    QHash<QString, bool> m_outputWatchProfileOverrides;
     quint64 m_programMarkSequence{};
     CommandTimeline m_commands;
     bool m_commandFailureWatch{};
