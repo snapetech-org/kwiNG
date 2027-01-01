@@ -2650,7 +2650,7 @@ void TabModel::handleInteractiveInput(TerminalSession &source, const QByteArray 
     if (bytes.isEmpty() || !inputBroadcastActive() || m_inputBroadcastSource != &source || m_inputBroadcastPaused) return;
     const int reviewedRecipientCount = m_inputBroadcastRecipients.size();
     if (!validateInputBroadcast(!sourceWasBusy)) {
-        if ((!m_inputBroadcastActive() || m_inputBroadcastPaused) && reviewedRecipientCount > 0) {
+        if ((!inputBroadcastActive() || m_inputBroadcastPaused) && reviewedRecipientCount > 0) {
             const QString detail = i18nc("@info", "The latest input reached only the source pane (1 of %1 reviewed panes).")
                                        .arg(reviewedRecipientCount);
             m_inputBroadcastStatus = m_inputBroadcastStatus.isEmpty() ? detail : m_inputBroadcastStatus + QLatin1Char(' ') + detail;
