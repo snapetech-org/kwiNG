@@ -920,7 +920,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PR_SHA: ${{ inputs.pr_sha }}
-          PR_SHA: ${{ inputs.pr_sha }}
           DESKTOP_RESULT: ${{ needs.desktop.result }}
           RPM_RESULT: ${{ needs.rpm.result }}
           WEBASSEMBLY_RESULT: ${{ needs.webassembly.result }}

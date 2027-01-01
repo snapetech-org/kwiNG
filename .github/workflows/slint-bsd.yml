@@ -367,7 +367,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PR_SHA: ${{ inputs.pr_sha }}
-          PR_SHA: ${{ inputs.pr_sha }}
           FREEBSD_RESULT: ${{ needs.freebsd.result }}
           NETBSD_RESULT: ${{ needs.netbsd.result }}
           OPENBSD_RESULT: ${{ needs.openbsd.result }}
