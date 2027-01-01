@@ -424,12 +424,26 @@ use wasm_bindgen::{JsCast, closure::Closure, prelude::*};
                 revision: panel?.dataset.revision ?? "",
             });
         });
+        button("kwing-quick-select-url-action-review", () => {
+            const panel = document.getElementById("kwing-quick-select-panel");
+            const action = document.getElementById("kwing-quick-select-url-action");
+            dispatch("quick-select-url-action", {
+                index: Number(panel?.dataset.currentIndex ?? -1),
+                actionIndex: Number(action?.value ?? -1),
+                sessionId: panel?.dataset.sessionId ?? "",
+                revision: panel?.dataset.revision ?? "",
+                includeWords: panel?.dataset.includeWords === "true",
+            });
+        });
         button("kwing-quick-select-link-cancel", () => dispatch("quick-select-link-cancel"));
         button("kwing-quick-select-link-confirm", () => dispatch("quick-select-link-confirm"));
         const quickSelectPanel = document.getElementById("kwing-quick-select-panel");
         const quickSelectTargets = document.getElementById("kwing-quick-select-targets");
         const quickSelectFilter = document.getElementById("kwing-quick-select-filter");
+        const quickSelectKind = document.getElementById("kwing-quick-select-kind");
         const quickSelectJoiner = document.getElementById("kwing-quick-select-joiner");
+        const quickSelectIndex = document.getElementById("kwing-quick-select-index");
+        const quickSelectTrailingSpace = document.getElementById("kwing-quick-select-trailing-space");
         if (quickSelectPanel) {
             quickSelectPanel.addEventListener("keydown", event => trapDialogKeys(
                 event,
@@ -446,7 +460,11 @@ use wasm_bindgen::{JsCast, closure::Closure, prelude::*};
             ));
         }
         if (quickSelectFilter) quickSelectFilter.addEventListener("input", () => filterQuickSelectTargets());
+        if (quickSelectFilter) quickSelectFilter.addEventListener("keydown", event => submitQuickSelectHint(event));
+        if (quickSelectKind) quickSelectKind.addEventListener("change", () => filterQuickSelectTargets());
         if (quickSelectJoiner) quickSelectJoiner.addEventListener("change", () => updateQuickSelectSelection());
+        if (quickSelectIndex) quickSelectIndex.addEventListener("change", () => updateQuickSelectSelection());
+        if (quickSelectTrailingSpace) quickSelectTrailingSpace.addEventListener("change", () => updateQuickSelectSelection());
         if (quickSelectTargets) {
             quickSelectTargets.addEventListener("change", event => {
                 const checkbox = event.target;
@@ -471,18 +489,21 @@ use wasm_bindgen::{JsCast, closure::Closure, prelude::*};
             });
         }
 
-        async function copyQuickSelect(mode) {
+        async function copyQuickSelect(mode, explicitIndex = null) {
             const panel = document.getElementById("kwing-quick-select-panel");
             const list = document.getElementById("kwing-quick-select-targets");
             const status = document.getElementById("kwing-quick-select-status");
             if (!panel || !list) return;
-            const indices = mode === "current"
-                ? [Number(panel.dataset.currentIndex ?? -1)]
+            const currentTarget = mode === "current" || mode === "insert-hint";
+            const indices = currentTarget
+                ? [Number(explicitIndex ?? panel.dataset.currentIndex ?? -1)]
                 : Array.from(list.querySelectorAll("input[type=checkbox]:checked"), checkbox => Number(checkbox.dataset.index));
             if (indices.length === 0 || indices.some(index => !Number.isInteger(index) || index < 0)) return;
             const detail = {
                 indicesJson: JSON.stringify(indices),
-                joiner: mode === "current" ? "newline" : value("kwing-quick-select-joiner"),
+                joiner: currentTarget ? "newline" : value("kwing-quick-select-joiner"),
+                selectedIndex: currentTarget ? 1 : (Number(value("kwing-quick-select-index")) || 1),
+                trailingSpace: currentTarget ? "never" : value("kwing-quick-select-trailing-space"),
                 includeWords: panel.dataset.includeWords === "true",
                 sessionId: panel.dataset.sessionId || "",
                 revision: panel.dataset.revision || "",
@@ -494,10 +515,34 @@ use wasm_bindgen::{JsCast, closure::Closure, prelude::*};
                 if (status) status.textContent = "Terminal output changed. Select the targets again.";
                 return;
             }
-            if (mode === "insert") {
+            let copiedForInsertHint = false;
+            if (mode === "insert-hint") {
+                const preview = document.getElementById("kwing-quick-select-preview");
+                if (preview) preview.value = detail.result;
+                try {
+                    if (navigator.clipboard?.writeText && window.isSecureContext) {
+                        await navigator.clipboard.writeText(detail.result);
+                        copiedForInsertHint = true;
+                    } else if (preview) {
+                        preview.focus();
+                        preview.select();
+                        copiedForInsertHint = document.execCommand("copy");
+                    }
+                } catch {
+                    if (preview) {
+                        preview.focus();
+                        preview.select();
+                    }
+                }
+            }
+            if (mode === "insert" || mode === "insert-hint") {
                 dispatch("terminal-paste", { text: detail.result });
                 dispatch("quick-select-close");
-                if (status) status.textContent = "Text sent to the terminal paste review. Enter is not sent.";
+                if (status) status.textContent = mode === "insert-hint"
+                    ? copiedForInsertHint
+                        ? "Selected target copied and sent to the terminal paste review. Enter is not sent."
+                        : "Selected target sent to the terminal paste review. The preview is selected for copying. Enter is not sent."
+                    : "Text sent to the terminal paste review. Enter is not sent.";
                 return;
             }
             const preview = document.getElementById("kwing-quick-select-preview");
@@ -518,6 +563,33 @@ use wasm_bindgen::{JsCast, closure::Closure, prelude::*};
                     preview.select();
                 }
                 if (status) status.textContent = "Clipboard access failed. The preview is selected for copying.";
+            }
+        }
+
+        function submitQuickSelectHint(event) {
+            if (event.isComposing || event.key !== "Enter") return;
+            const panel = document.getElementById("kwing-quick-select-panel");
+            const list = document.getElementById("kwing-quick-select-targets");
+            const filter = document.getElementById("kwing-quick-select-filter");
+            if (!panel || !list || !filter) return;
+            const query = filter.value;
+            if (!query) return;
+            const kind = value("kwing-quick-select-kind") || "all";
+            const candidates = Array.from(list.querySelectorAll(".quick-select-row"))
+                .filter(row => kind === "all" || row.dataset.kind === kind);
+            const exact = candidates.find(row => row.dataset.hint === query);
+            if (exact) {
+                event.preventDefault();
+                void copyQuickSelect("current", Number(exact.dataset.index));
+                return;
+            }
+            if (query !== query.toUpperCase()) return;
+            const uppercase = candidates.filter(row => row.dataset.hint
+                && row.dataset.hint !== row.dataset.hint.toUpperCase()
+                && row.dataset.hint.toUpperCase() === query);
+            if (uppercase.length === 1) {
+                event.preventDefault();
+                void copyQuickSelect("insert-hint", Number(uppercase[0].dataset.index));
             }
         }
         button("kwing-search-close", () => dispatch("search-close"));
@@ -913,12 +985,12 @@ use wasm_bindgen::{JsCast, closure::Closure, prelude::*};
     }
 
     export function installConnectionActionEvents(callback) {
-        for (const name of ["open", "reconnect-ssh", "cancel", "submit", "field-update", "lookup-host-key", "disconnect-request", "session-private-toggle", "keep", "confirm-disconnect", "authentication-submit", "authentication-cancel", "history-page", "review-open", "search-open", "search-close", "search-query", "search-next", "zoom", "terminal-text", "terminal-paste", "terminal-image", "terminal-key", "terminal-key-repeat", "terminal-key-release", "quick-select-open", "quick-select-close", "quick-select-current", "quick-select-batch", "quick-select-open-link", "quick-select-link-cancel", "quick-select-link-confirm", "profile-load", "profile-save", "profile-remove", "profile-export", "profile-transfer-update", "profile-import", "command-open", "command-search", "command-edit", "command-raw", "command-reveal", "command-save", "command-review", "command-parameter", "command-load", "command-remove", "command-paste", "command-close", "command-copy-status", "command-transfer-edit", "command-transfer-replace", "command-transfer-export", "command-transfer-review", "command-transfer-apply"]) {
+        for (const name of ["open", "reconnect-ssh", "cancel", "submit", "field-update", "lookup-host-key", "disconnect-request", "session-private-toggle", "keep", "confirm-disconnect", "authentication-submit", "authentication-cancel", "history-page", "review-open", "search-open", "search-close", "search-query", "search-next", "zoom", "terminal-text", "terminal-paste", "terminal-image", "terminal-key", "terminal-key-repeat", "terminal-key-release", "quick-select-open", "quick-select-close", "quick-select-current", "quick-select-batch", "quick-select-open-link", "quick-select-url-action", "quick-select-link-cancel", "quick-select-link-confirm", "profile-load", "profile-save", "profile-remove", "profile-export", "profile-transfer-update", "profile-import", "command-open", "command-search", "command-edit", "command-raw", "command-reveal", "command-save", "command-review", "command-parameter", "command-load", "command-remove", "command-paste", "command-close", "command-copy-status", "command-transfer-edit", "command-transfer-replace", "command-transfer-export", "command-transfer-review", "command-transfer-apply"]) {
             window.addEventListener(`kwing-connection-${name}`, callback);
         }
     }
 
-    export function updateConnectionControls(panelVisible, connecting, sessionActive, disconnectReview, reviewVisible, status, portError, sessionTitle, host, port, username, fingerprint, gatewayUrl, keyboardInteractive, authenticationVisible, authenticationName, authenticationInstructions, authenticationPrompt, authenticationEcho, searchVisible, searchQuery, searchStatus, profilesJson = "[]", selectedProfile = "", profileTransferJson = "", activeSessionPrivate = false, sshPrivateSession = false, commandDraftVisible = false, multiplexerEnabled = false, multiplexerProvider = "tmux", multiplexerSession = "", multiplexerCommand = "", reconnectAvailable = false, activeSessionId = "", quickSelectVisible = false, quickSelectAvailable = false, quickSelectIncludeWords = false, quickSelectTargetsJson = "[]", quickSelectCurrentIndex = -1, quickSelectSessionId = "", quickSelectRevision = "", linkReviewVisible = false, terminalLinkUrl = "") {
+    export function updateConnectionControls(panelVisible, connecting, sessionActive, disconnectReview, reviewVisible, status, portError, sessionTitle, host, port, username, fingerprint, gatewayUrl, keyboardInteractive, authenticationVisible, authenticationName, authenticationInstructions, authenticationPrompt, authenticationEcho, searchVisible, searchQuery, searchStatus, profilesJson = "[]", selectedProfile = "", profileTransferJson = "", activeSessionPrivate = false, sshPrivateSession = false, commandDraftVisible = false, multiplexerEnabled = false, multiplexerProvider = "tmux", multiplexerSession = "", multiplexerCommand = "", reconnectAvailable = false, activeSessionId = "", quickSelectVisible = false, quickSelectAvailable = false, quickSelectIncludeWords = false, quickSelectTargetsJson = "[]", quickSelectCurrentIndex = -1, quickSelectSessionId = "", quickSelectRevision = "", linkReviewVisible = false, terminalLinkUrl = "", quickSelectActionNamesJson = "[]") {
         const panel = document.getElementById("kwing-connection-panel");
         const disconnectPanel = document.getElementById("kwing-disconnect-panel");
         const authenticationPanel = document.getElementById("kwing-authentication-panel");
@@ -979,6 +1051,8 @@ use wasm_bindgen::{JsCast, closure::Closure, prelude::*};
         const quickSelectLinkPanel = document.getElementById("kwing-quick-select-link-panel");
         const quickSelectOpen = document.getElementById("kwing-open-quick-select");
         const quickSelectWordsOpen = document.getElementById("kwing-open-quick-select-words");
+        const quickSelectUrlAction = document.getElementById("kwing-quick-select-url-action");
+        const quickSelectUrlActionButton = document.getElementById("kwing-quick-select-url-action-review");
         const wasQuickSelectVisible = quickSelectPanel && quickSelectPanel.dataset.visible === "true";
         const wasQuickSelectLinkVisible = quickSelectLinkPanel && quickSelectLinkPanel.dataset.visible === "true";
         const profileSelect = document.getElementById("kwing-connection-profile");
@@ -1016,7 +1090,46 @@ use wasm_bindgen::{JsCast, closure::Closure, prelude::*};
             quickSelectPanel.dataset.sessionId = quickSelectSessionId;
             quickSelectPanel.dataset.revision = quickSelectRevision;
             quickSelectPanel.dataset.includeWords = quickSelectIncludeWords ? "true" : "false";
+            if (quickSelectUrlAction && quickSelectUrlAction.dataset.actions !== quickSelectActionNamesJson) {
+                let actionNames = [];
+                try { actionNames = JSON.parse(quickSelectActionNamesJson); } catch { actionNames = []; }
+                while (quickSelectUrlAction.firstChild) quickSelectUrlAction.removeChild(quickSelectUrlAction.firstChild);
+                if (Array.isArray(actionNames)) {
+                    for (const [index, name] of actionNames.entries()) {
+                        if (typeof name !== "string") continue;
+                        const option = document.createElement("option");
+                        option.value = String(index);
+                        option.textContent = name;
+                        quickSelectUrlAction.appendChild(option);
+                    }
+                }
+                quickSelectUrlAction.dataset.actions = quickSelectActionNamesJson;
+            }
+            const quickSelectActionLabel = quickSelectUrlAction?.closest("label");
+            const quickSelectActionRow = quickSelectUrlAction?.closest(".quick-select-actions");
+            const hasQuickSelectActions = Boolean(quickSelectUrlAction?.options.length);
+            if (quickSelectActionLabel) quickSelectActionLabel.hidden = !hasQuickSelectActions;
+            if (quickSelectActionRow) quickSelectActionRow.hidden = !hasQuickSelectActions;
+            if (quickSelectUrlActionButton) {
+                quickSelectUrlActionButton.hidden = !hasQuickSelectActions;
+                quickSelectUrlActionButton.disabled = !quickSelectVisible || quickSelectCurrentIndex < 0
+                    || !hasQuickSelectActions;
+            }
+            if (quickSelectVisible && !wasQuickSelectVisible) {
+                const joiner = document.getElementById("kwing-quick-select-joiner");
+                const selectedIndex = document.getElementById("kwing-quick-select-index");
+                const trailingSpace = document.getElementById("kwing-quick-select-trailing-space");
+                const kind = document.getElementById("kwing-quick-select-kind");
+                const filter = document.getElementById("kwing-quick-select-filter");
+                if (joiner) joiner.value = "newline";
+                if (selectedIndex) selectedIndex.value = "1";
+                if (trailingSpace) trailingSpace.value = "auto";
+                if (kind) kind.value = "all";
+                if (filter) filter.value = "";
+                if (quickSelectUrlAction) quickSelectUrlAction.selectedIndex = 0;
+            }
             renderQuickSelectTargets(quickSelectTargetsJson);
+            filterQuickSelectTargets();
             updateQuickSelectSelection();
             if (quickSelectVisible && !wasQuickSelectVisible) {
                 focus("kwing-quick-select-filter");
@@ -1177,6 +1290,8 @@ use wasm_bindgen::{JsCast, closure::Closure, prelude::*};
             row.className = "quick-select-row";
             row.setAttribute("role", "listitem");
             row.dataset.index = String(target.index);
+            row.dataset.hint = typeof target.hint === "string" ? target.hint : "";
+            row.dataset.kind = typeof target.kind === "string" ? target.kind : "";
             row.dataset.search = `${target.hint || ""} ${target.text} ${target.kind || ""}`.toLocaleLowerCase();
             row.dataset.text = target.text;
             row.dataset.url = typeof target.url === "string" ? target.url : "";
@@ -1209,8 +1324,10 @@ use wasm_bindgen::{JsCast, closure::Closure, prelude::*};
         const filter = document.getElementById("kwing-quick-select-filter");
         if (!list) return;
         const query = (filter?.value || "").toLocaleLowerCase();
+        const kind = value("kwing-quick-select-kind") || "all";
         for (const row of list.querySelectorAll(".quick-select-row")) {
-            row.hidden = query.length > 0 && !row.dataset.search.includes(query);
+            row.hidden = (kind !== "all" && row.dataset.kind !== kind)
+                || (query.length > 0 && !row.dataset.search.includes(query));
         }
     }
 
@@ -1233,6 +1350,9 @@ use wasm_bindgen::{JsCast, closure::Closure, prelude::*};
         const preview = document.getElementById("kwing-quick-select-preview");
         const count = document.getElementById("kwing-quick-select-selected-count");
         const joiner = document.getElementById("kwing-quick-select-joiner");
+        const selectedIndex = document.getElementById("kwing-quick-select-index");
+        const selectedIndexLabel = document.getElementById("kwing-quick-select-index-label");
+        const trailingSpace = document.getElementById("kwing-quick-select-trailing-space");
         if (currentCopy) currentCopy.disabled = !current;
         if (selectedCopy) selectedCopy.disabled = selected.length === 0;
         if (insert) insert.disabled = selected.length === 0;
@@ -1242,6 +1362,13 @@ use wasm_bindgen::{JsCast, closure::Closure, prelude::*};
             ? "Choose a target or include up to 64 targets in a batch."
             : `${selected.length} target${selected.length === 1 ? "" : "s"} selected`;
         if (joiner?.parentElement) joiner.parentElement.hidden = selected.length < 2;
+        if (selectedIndex) {
+            selectedIndex.max = String(Math.max(1, selected.length));
+            const value = Number(selectedIndex.value);
+            selectedIndex.value = String(Math.min(Math.max(1, Number.isInteger(value) ? value : 1), Math.max(1, selected.length)));
+        }
+        if (selectedIndexLabel) selectedIndexLabel.hidden = selected.length < 2 || joiner?.value !== "index";
+        if (trailingSpace?.parentElement) trailingSpace.parentElement.hidden = selected.length === 0;
     }
 
     function focus(id) {
@@ -1442,6 +1569,7 @@ extern "C" {
         quick_select_revision: &str,
         link_review_visible: bool,
         terminal_link_url: &str,
+        quick_select_action_names_json: &str,
     );
 
     #[wasm_bindgen(js_name = updateCommandDraftControls)]
@@ -1562,6 +1690,13 @@ pub fn install_connection_events(window: &super::MainWindow) {
                 let session_id = string_field("sessionId").parse::<i32>().unwrap_or(-1);
                 let revision = string_field("revision");
                 let joiner = string_field("joiner");
+                let selected_index = js_sys::Reflect::get(&detail, &"selectedIndex".into())
+                    .ok()
+                    .and_then(|value| value.as_f64())
+                    .filter(|value| value.is_finite())
+                    .map(|value| value as i32)
+                    .unwrap_or(1);
+                let trailing_space = string_field("trailingSpace");
                 let include_words = bool_field("includeWords");
                 let indices = std::rc::Rc::new(slint::VecModel::from(indices));
                 let result = if session_id == window.get_quick_select_session_id()
@@ -1573,6 +1708,8 @@ pub fn install_connection_events(window: &super::MainWindow) {
                         revision.into(),
                         indices.into(),
                         joiner.into(),
+                        selected_index,
+                        trailing_space.into(),
                         include_words,
                     )
                 } else {
@@ -1613,16 +1750,84 @@ pub fn install_connection_events(window: &super::MainWindow) {
                     window.invoke_review_terminal_link(target.url);
                 }
             }
+            "kwing-connection-quick-select-url-action" => {
+                let Ok(detail) = js_sys::Reflect::get(&event, &"detail".into()) else {
+                    return;
+                };
+                let number_field = |name: &str| {
+                    js_sys::Reflect::get(&detail, &name.into())
+                        .ok()
+                        .and_then(|value| value.as_f64())
+                        .filter(|value| {
+                            value.is_finite()
+                                && value.fract() == 0.0
+                                && *value >= i32::MIN as f64
+                                && *value <= i32::MAX as f64
+                        })
+                        .map(|value| value as i32)
+                        .unwrap_or(-1)
+                };
+                let bool_field = |name: &str| {
+                    js_sys::Reflect::get(&detail, &name.into())
+                        .ok()
+                        .and_then(|value| value.as_bool())
+                        .unwrap_or(false)
+                };
+                let session_id = js_sys::Reflect::get(&detail, &"sessionId".into())
+                    .ok()
+                    .and_then(|value| value.as_string())
+                    .and_then(|value| value.parse::<i32>().ok());
+                let revision = js_sys::Reflect::get(&detail, &"revision".into())
+                    .ok()
+                    .and_then(|value| value.as_string())
+                    .unwrap_or_default();
+                let target_index = number_field("index");
+                let action_index = number_field("actionIndex");
+                let include_words = bool_field("includeWords");
+                let url = session_id
+                    .filter(|session_id| {
+                        *session_id == window.get_quick_select_session_id()
+                            && target_index >= 0
+                            && action_index >= 0
+                            && window.invoke_quick_select_target_current(
+                                *session_id,
+                                revision.clone().into(),
+                            )
+                    })
+                    .map(|session_id| {
+                        window.invoke_resolve_quick_select_url_action(
+                            session_id,
+                            revision.into(),
+                            target_index,
+                            action_index,
+                            include_words,
+                        )
+                    })
+                    .unwrap_or_default();
+                if url.is_empty() {
+                    crate::set_status(
+                        &window,
+                        "Could not resolve this Quick Select action. Check the action and target."
+                            .into(),
+                    );
+                } else {
+                    window.invoke_close_quick_select();
+                    window.invoke_review_terminal_link(url);
+                }
+            }
             "kwing-connection-quick-select-link-cancel" => window.invoke_dismiss_link_review(),
             "kwing-connection-quick-select-link-confirm" => {
                 let url = window.get_terminal_link_url();
                 if window.get_link_review_visible() && !url.is_empty() {
                     let opened = window.invoke_open_terminal_link(url);
-                    window.set_status(if opened {
-                        "Opened terminal link.".into()
-                    } else {
-                        "Could not open terminal link.".into()
-                    });
+                    crate::set_status(
+                        &window,
+                        if opened {
+                            "Opened terminal link.".into()
+                        } else {
+                            "Could not open terminal link.".into()
+                        },
+                    );
                     window.invoke_dismiss_link_review();
                 }
             }
@@ -1934,7 +2139,7 @@ pub fn install_connection_events(window: &super::MainWindow) {
                     "Loaded saved host key."
                 };
                 window.set_ssh_fingerprint(fingerprint.clone());
-                window.set_status(status.into());
+                crate::set_status(&window, status.into());
                 set_saved_host_key(fingerprint.as_str(), status);
             }
             "kwing-connection-disconnect-request" => {
@@ -2122,6 +2327,14 @@ pub fn sync_connection_controls(window: &super::MainWindow) {
             .collect::<Vec<_>>(),
     )
     .unwrap_or_else(|_| "[]".into());
+    let quick_select_action_names = window.get_quick_select_action_names();
+    let quick_select_action_names_json = serde_json::to_string(
+        &(0..quick_select_action_names.row_count())
+            .filter_map(|index| quick_select_action_names.row_data(index))
+            .map(|name| name.to_string())
+            .collect::<Vec<_>>(),
+    )
+    .unwrap_or_else(|_| "[]".into());
     update_connection_controls(
         window.get_connection_panel_visible(),
         window.get_connecting(),
@@ -2166,6 +2379,7 @@ pub fn sync_connection_controls(window: &super::MainWindow) {
         window.get_quick_select_session_revision().as_str(),
         window.get_link_review_visible(),
         window.get_terminal_link_url().as_str(),
+        &quick_select_action_names_json,
     );
     let snippets = window.get_command_snippets();
     let snippets_json = serde_json::to_string(

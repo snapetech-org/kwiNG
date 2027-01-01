@@ -1,6 +1,27 @@
 // SPDX-FileCopyrightText: 2026 SnapeTech contributors
 // SPDX-License-Identifier: GPL-3.0-only
-import { Button, CheckBox, ComboBox, LineEdit, ScrollView, TextEdit } from "std-widgets.slint";
+import { Button, CheckBox, ComboBox, LineEdit, ScrollView, SpinBox, TextEdit } from "std-widgets.slint";
+
+component DirectionalRow inherits FlexboxLayout {
+    in property <bool> right-to-left: false;
+    flex-direction: root.right-to-left ? row-reverse : row;
+    flex-wrap: no-wrap;
+}
+
+component DirectionalText inherits Text {
+    in property <bool> right-to-left: false;
+    horizontal-alignment: root.right-to-left ? right : left;
+}
+
+component DirectionalLineEdit inherits LineEdit {
+    in property <bool> right-to-left: false;
+    horizontal-alignment: root.right-to-left ? right : left;
+}
+
+component DirectionalTextEdit inherits TextEdit {
+    in property <bool> right-to-left: false;
+    horizontal-alignment: root.right-to-left ? right : left;
+}
 
 component PasswordInput inherits Rectangle {
     in-out property <string> text: "";
@@ -39,7 +60,7 @@ component PasswordInput inherits Rectangle {
     }
 }
 
-component TerminalSearchBar inherits HorizontalLayout {
+component TerminalSearchBar inherits DirectionalRow {
     in-out property <string> query: "";
     in-out property <string> result-status: "";
     in property <color> secondary-text-color: #a9b5c3;
@@ -54,7 +75,8 @@ component TerminalSearchBar inherits HorizontalLayout {
     public function focus-query() { query-input.focus(); }
     changed visible => { if (self.visible) { query-input.focus(); } }
 
-    query-input := LineEdit {
+    query-input := DirectionalLineEdit {
+        right-to-left: root.right-to-left;
         horizontal-stretch: 1;
         min-width: 120px;
         height: 38px;
@@ -84,7 +106,8 @@ component TerminalSearchBar inherits HorizontalLayout {
         accessible-label: @tr("Next search match");
         clicked => { root.search(root.query, false); query-input.focus(); }
     }
-    Text {
+    DirectionalText {
+        right-to-left: root.right-to-left;
         min-width: 80px;
         text: root.result-status;
         accessible-role: text;
@@ -496,6 +519,7 @@ export component MainWindow inherits Window {
 
     in-out property <string> theme-name: "Dark";
     in-out property <[string]> locale-names: [];
+    in-out property <bool> locale-is-rtl: false;
     in-out property <int> locale-index: 0;
     in-out property <bool> locale-save-failed: false;
     in-out property <bool> action-palette-visible: false;
@@ -570,6 +594,7 @@ export component MainWindow inherits Window {
     in-out property <bool> runbook-execution-sequence-active: false;
     in-out property <string> runbook-execution-directory: "";
     in-out property <string> runbook-execution-input-json: "{}";
+    in-out property <int> runbook-execution-shell-index: 0;
     in-out property <string> runbook-execution-status: "";
     in-out property <string> runbook-execution-command: "";
     in-out property <string> runbook-execution-output: "";
@@ -701,7 +726,7 @@ export component MainWindow inherits Window {
     private property <bool> light-theme: root.theme-name == "Light";
     private property <bool> high-contrast-theme: root.theme-name == "High contrast";
     private property <bool> settings-appearance-matches: root.settings-query-matches(root.settings-search-query, @tr("Appearance") + " " + @tr("Application and terminal color theme") + " " + @tr("Application language") + " " + @tr("High contrast") + " appearance theme color dark light language locale contrast");
-    private property <bool> settings-quick-select-matches: root.settings-query-matches(root.settings-search-query, @tr("Quick Select custom patterns") + " regular expression regex visible target word pattern output");
+    private property <bool> settings-quick-select-matches: root.settings-query-matches(root.settings-search-query, @tr("Quick Select custom patterns") + " " + @tr("Quick Select reviewed URL actions") + " " + @tr("Quick Select hint alphabet") + " " + @tr("Quick Select hint offset") + " regular expression regex visible target word pattern output keyboard hints");
     private property <bool> settings-recovery-matches: root.settings-query-matches(root.settings-search-query, @tr("Workspace recovery") + " " + @tr("Offer workspace recovery on next launch") + " workspace startup restore recovery privacy automatic snapshot");
     private property <bool> settings-profile-matches: root.settings-query-matches(root.settings-search-query, @tr("Appearance and keyboard settings profile JSON") + " " + @tr("Export") + " " + @tr("Copy JSON") + " " + @tr("Review import") + " " + @tr("Apply reviewed settings") + " settings appearance theme language profile preferences keyboard shortcut font size json transfer export copy review import apply named profile saved local replace");
     private property <bool> settings-layout-matches: root.settings-query-matches(root.settings-search-query, @tr("Saved pane layouts") + " " + @tr("Saved pane layout name") + " " + @tr("Transfer saved layouts") + " " + @tr("Name this layout") + " pane layout split workspace geometry tabs saved name select save open fresh remove export copy review import replace apply");
@@ -800,6 +825,10 @@ export component MainWindow inherits Window {
     in-out property <string> remote-files-text-preview-path: "";
     in-out property <string> remote-files-text-preview-content: "";
     in-out property <string> remote-files-text-preview-original: "";
+    in-out property <int> remote-files-text-preview-line: 0;
+    in-out property <int> remote-files-text-preview-column: 0;
+    in-out property <int> remote-files-text-preview-byte-offset: -1;
+    in-out property <string> remote-files-text-preview-identity: "";
     in-out property <bool> remote-files-text-discard-review-visible: false;
     in-out property <string> remote-files-path: ".";
     in-out property <string> remote-files-status: "";
@@ -1022,6 +1051,15 @@ export component MainWindow inherits Window {
     in-out property <string> quick-select-patterns: "";
     in-out property <string> quick-select-patterns-draft: "";
     in-out property <string> quick-select-patterns-status: "";
+    in-out property <string> quick-select-actions: "";
+    in-out property <string> quick-select-actions-draft: "";
+    in-out property <string> quick-select-actions-status: "";
+    in-out property <[string]> quick-select-action-names: [];
+    in-out property <string> quick-select-hint-alphabet: "ASDFGHJKLQWERTYUIOPZXCVBNM";
+    in-out property <string> quick-select-hint-alphabet-draft: "ASDFGHJKLQWERTYUIOPZXCVBNM";
+    in-out property <int> quick-select-hint-offset: 0;
+    in-out property <int> quick-select-hint-offset-draft: 0;
+    in-out property <string> quick-select-hint-settings-status: "";
     private property <bool> shortcut-save-failed: false;
     out property <length> viewport-width: root.workspace-panes.length > 1 ? terminal-area.width : terminal-view.visible-width;
     out property <length> viewport-height: root.workspace-panes.length > 1 ? terminal-area.height : terminal-view.visible-height;
@@ -1030,6 +1068,9 @@ export component MainWindow inherits Window {
     callback save-font(float) -> bool;
     callback save-app-shortcuts(bool) -> bool;
     callback save-quick-select-patterns(string) -> bool;
+    callback save-quick-select-actions(string) -> bool;
+    callback save-quick-select-hint-settings(string, int) -> bool;
+    pure callback quick-select-hint-alphabet-error(string) -> string;
     callback lookup-host-key(string, string) -> string;
     callback search-terminal(string, bool);
     in-out property <bool> review-visible: false;
@@ -1047,23 +1088,31 @@ export component MainWindow inherits Window {
     callback review-search(string, bool);
     callback open-quick-select(bool);
     pure callback quick-select-hint-index(string) -> int;
+    pure callback quick-select-uppercase-hint-index(string) -> int;
     callback quick-select-target-current(int, string) -> bool;
-    callback quick-select-batch(int, string, [int], string, bool) -> string;
+    callback quick-select-batch(int, string, [int], string, int, string, bool) -> string;
     pure callback quick-select-target-selected(int) -> bool;
     callback toggle-quick-select-target(int);
     callback review-quick-select-file(int, string, string) -> bool;
     callback open-quick-select-file(int, string, string, string, string) -> bool;
+    callback open-quick-select-remote-file(int, string, string, string) -> bool;
+    callback resolve-quick-select-url-action(int, string, int, int, bool) -> string;
     in-out property <bool> quick-select-visible: false;
     in-out property <string> quick-select-query: "";
+    in-out property <string> quick-select-type-filter: "all";
     in-out property <[QuickSelectTarget]> quick-select-targets: [];
     in-out property <[int]> quick-select-selected-target-indices: [];
     in-out property <int> quick-select-current-index: 0;
+    in-out property <int> quick-select-action-index: 0;
     in-out property <string> quick-select-session-revision: "";
     in-out property <int> quick-select-session-id: -1;
     in-out property <bool> quick-select-include-words: false;
     in-out property <string> quick-select-joiner: "newline";
+    in-out property <int> quick-select-selected-index: 1;
+    in-out property <string> quick-select-trailing-space: "auto";
     in-out property <string> quick-select-copy-text: "";
     in-out property <bool> quick-select-file-editor-supported: false;
+    in-out property <bool> quick-select-remote-file-supported: false;
     in-out property <bool> quick-select-file-review-visible: false;
     in-out property <string> quick-select-file-review-path: "";
     in-out property <int> quick-select-file-review-line: 0;
@@ -1073,20 +1122,39 @@ export component MainWindow inherits Window {
     in-out property <int> quick-select-file-review-editor-index: 0;
     public function request-quick-select(include-words: bool) {
         if (!root.modal-active && !root.connecting && root.session-active) {
+            root.quick-select-joiner = "newline";
+            root.quick-select-type-filter = "all";
+            root.quick-select-selected-index = 1;
+            root.quick-select-trailing-space = "auto";
+            root.quick-select-selected-target-indices = [];
+            root.quick-select-action-index = 0;
             root.open-quick-select(include-words);
         }
     }
     public function close-quick-select() {
         root.quick-select-visible = false;
         root.quick-select-query = "";
+        root.quick-select-type-filter = "all";
         root.quick-select-targets = [];
         root.quick-select-selected-target-indices = [];
         root.quick-select-current-index = 0;
+        root.quick-select-action-index = 0;
         root.quick-select-session-revision = "";
         root.quick-select-session-id = -1;
         root.quick-select-joiner = "newline";
+        root.quick-select-selected-index = 1;
+        root.quick-select-trailing-space = "auto";
         root.quick-select-copy-text = "";
         terminal-area.focus();
+    }
+    changed quick-select-selected-target-indices => {
+        if (root.quick-select-selected-target-indices.length == 0) {
+            root.quick-select-selected-index = 1;
+        } else if (root.quick-select-selected-index < 1) {
+            root.quick-select-selected-index = 1;
+        } else if (root.quick-select-selected-index > root.quick-select-selected-target-indices.length) {
+            root.quick-select-selected-index = root.quick-select-selected-target-indices.length;
+        }
     }
     public function close-quick-select-file-review() {
         root.quick-select-file-review-visible = false;
@@ -1098,17 +1166,17 @@ export component MainWindow inherits Window {
         root.quick-select-file-review-editor-index = 0;
         quick-select-query.focus();
     }
-    public function copy-quick-select-current() {
+    public function copy-quick-select-current() -> string {
         if (root.quick-select-current-index < 0
-            || root.quick-select-current-index >= root.quick-select-targets.length) { return; }
+            || root.quick-select-current-index >= root.quick-select-targets.length) { return ""; }
         let batch = root.quick-select-batch(
             root.quick-select-session-id,
             root.quick-select-session-revision,
-            [root.quick-select-current-index], "newline",
+            [root.quick-select-current-index], "newline", 1, "never",
             root.quick-select-include-words);
         if (batch.is-empty) {
             root.status = @tr("Terminal output changed. Open Quick Select again.");
-            return;
+            return "";
         }
         root.quick-select-copy-text = batch;
         quick-select-copy-buffer.select-all();
@@ -1116,6 +1184,7 @@ export component MainWindow inherits Window {
         root.quick-select-visible = false;
         root.status = @tr("Selected text copied to the clipboard.");
         terminal-area.focus();
+        return batch;
     }
     public function open-review(y: int, x: int, y2: int, x2: int) {
         if (root.modal-active || root.connecting) { return; }
@@ -1162,7 +1231,8 @@ export component MainWindow inherits Window {
     }
 
 
-    glyph-probe := Text {
+    glyph-probe := DirectionalText {
+        right-to-left: root.locale-is-rtl;
         visible: false;
         text: "MMMMMMMMMM";
         font-family: "monospace";
@@ -1676,11 +1746,13 @@ export component MainWindow inherits Window {
                 mouse-drag-pan-enabled: true;
                 horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
                 vertical-scrollbar-policy: ScrollBarPolicy.always-off;
-                HorizontalLayout {
+                DirectionalRow {
+                    right-to-left: root.locale-is-rtl;
                     padding-left: root.width >= 720px ? 18px : 6px;
                     padding-right: root.width >= 720px ? 18px : 6px;
                     spacing: root.width >= 720px ? 12px : 4px;
-                    Text {
+                    DirectionalText {
+                        right-to-left: root.locale-is-rtl;
                         text: "kwiNG";
                         color: root.primary-text;
                         font-size: 18px;
@@ -1715,14 +1787,16 @@ export component MainWindow inherits Window {
                         accessible-label: root.active-session-private ? @tr("Private session is enabled") : @tr("Mark this session private");
                         clicked => { root.set-active-session-private(!root.active-session-private); }
                     }
-                    if root.width >= 720px: Text {
+                    if root.width >= 720px: DirectionalText {
+                        right-to-left: root.locale-is-rtl;
                         text: @tr("Cross-platform client · Slint");
                         color: root.secondary-text;
                         font-size: 13px;
                         vertical-alignment: center;
                     }
                     Rectangle { horizontal-stretch: 1; }
-                    if root.width >= 720px: Text {
+                    if root.width >= 720px: DirectionalText {
+                        right-to-left: root.locale-is-rtl;
                         text: root.connecting ? @tr("CONNECTING") : root.session-active ? @tr("CONNECTED") : @tr("DISCONNECTED");
                         color: root.connecting ? root.warning-color : root.session-active ? root.success-color : root.idle-color;
                         font-size: 11px;
@@ -1783,7 +1857,8 @@ export component MainWindow inherits Window {
             }
         }
 
-        HorizontalLayout {
+        DirectionalRow {
+            right-to-left: root.locale-is-rtl;
             spacing: 0px;
 
             Rectangle {
@@ -1795,7 +1870,8 @@ export component MainWindow inherits Window {
                 VerticalLayout {
                     padding: 16px;
                     spacing: 10px;
-                    Text {
+                    DirectionalText {
+                        right-to-left: root.locale-is-rtl;
                         text: @tr("SESSIONS");
                         color: root.secondary-text;
                         font-size: 11px;
@@ -1805,11 +1881,15 @@ export component MainWindow inherits Window {
                         height: 38px;
                         border-radius: 6px;
                         background: root.raised-background;
-                        HorizontalLayout {
+                        DirectionalRow {
+                            right-to-left: root.locale-is-rtl;
                             padding-left: 10px;
                             spacing: 9px;
-                            Text { text: "●"; color: root.connecting ? root.warning-color : root.session-active ? root.success-color : root.idle-color; vertical-alignment: center; }
-                            Text {
+                            DirectionalText {
+                                right-to-left: root.locale-is-rtl;
+                                text: "●"; color: root.connecting ? root.warning-color : root.session-active ? root.success-color : root.idle-color; vertical-alignment: center; }
+                            DirectionalText {
+                                right-to-left: root.locale-is-rtl;
                                 text: root.context-label == "" ? root.session-title : root.context-label + " · " + root.session-title;
                                 min-width: 0px;
                                 overflow: elide;
@@ -1820,12 +1900,14 @@ export component MainWindow inherits Window {
                         }
                     }
                     Rectangle { vertical-stretch: 1; }
-                    Text {
+                    DirectionalText {
+                        right-to-left: root.locale-is-rtl;
                         text: @tr("Remote access");
                         color: root.secondary-text;
                         font-size: 12px;
                     }
-                    Text {
+                    DirectionalText {
+                        right-to-left: root.locale-is-rtl;
                         text: @tr("SSH sessions verify a pinned server fingerprint before authentication.");
                         color: root.subtle-text;
                         font-size: 11px;
@@ -1881,7 +1963,8 @@ export component MainWindow inherits Window {
                             mouse-drag-pan-enabled: true;
                             horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
                             vertical-scrollbar-policy: ScrollBarPolicy.always-off;
-                            HorizontalLayout {
+                            DirectionalRow {
+                                right-to-left: root.locale-is-rtl;
                                 padding-left: 8px;
                                 padding-right: 8px;
                                 spacing: 4px;
@@ -1901,7 +1984,8 @@ export component MainWindow inherits Window {
                                     enabled: root.workspace-can-move-right && !root.modal-active && !root.connecting;
                                     clicked => { root.move-workspace-tab(1); terminal-area.focus(); }
                                 }
-                                for tab in root.workspace-tabs: HorizontalLayout {
+                                for tab in root.workspace-tabs: DirectionalRow {
+                                    right-to-left: root.locale-is-rtl;
                                     spacing: 2px;
                                     Button {
                                         enabled: !tab.active && !root.modal-active && !root.connecting;
@@ -2010,7 +2094,8 @@ export component MainWindow inherits Window {
                             mouse-drag-pan-enabled: true;
                             horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
                             vertical-scrollbar-policy: ScrollBarPolicy.always-off;
-                            HorizontalLayout {
+                            DirectionalRow {
+                                right-to-left: root.locale-is-rtl;
                                 padding-left: 14px;
                                 padding-right: 14px;
                                 spacing: 4px;
@@ -2098,7 +2183,8 @@ export component MainWindow inherits Window {
                                     clicked => { root.open-action-palette(); }
                                 }
                                 Rectangle { horizontal-stretch: 1; }
-                                if root.width >= 880px: Text {
+                                if root.width >= 880px: DirectionalText {
+                                    right-to-left: root.locale-is-rtl;
                                     text: root.app-shortcuts
                                         ? @tr("Shift+PageUp/PageDown scrolls history")
                                         : @tr("Keyboard input goes to the terminal");
@@ -2110,6 +2196,7 @@ export component MainWindow inherits Window {
                         }
                     }
                     search-bar := TerminalSearchBar {
+                        right-to-left: root.locale-is-rtl;
                         secondary-text-color: root.secondary-text;
                         visible: root.search-visible;
                         query <=> root.search-query;
@@ -2130,7 +2217,8 @@ export component MainWindow inherits Window {
                             }
                         }
                     }
-                    HorizontalLayout {
+                    DirectionalRow {
+                        right-to-left: root.locale-is-rtl;
                         visible: root.mobile-input-supported || root.terminal-text-input-visible;
                         height: self.visible ? 40px : 0px;
                         spacing: 6px;
@@ -2218,7 +2306,8 @@ export component MainWindow inherits Window {
                         mouse-drag-pan-enabled: true;
                         horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
                         vertical-scrollbar-policy: ScrollBarPolicy.always-off;
-                        HorizontalLayout {
+                        DirectionalRow {
+                            right-to-left: root.locale-is-rtl;
                             spacing: 3px;
                             Button {
                                 enabled: root.input-ready;
@@ -2307,7 +2396,8 @@ export component MainWindow inherits Window {
                         border-width: 1px;
                         accessible-role: region;
                         accessible-label: root.context-label;
-                        Text {
+                        DirectionalText {
+                            right-to-left: root.locale-is-rtl;
                             x: 8px;
                             width: max(0px, parent.width - 16px);
                             text: root.context-label;
@@ -2384,7 +2474,8 @@ export component MainWindow inherits Window {
                                         width: segment.columns * root.cell-width;
                                         height: root.cell-height;
                                         background: transparent;
-                                        Text {
+                                        DirectionalText {
+                                            right-to-left: root.locale-is-rtl;
                                             accessible-role: none;
                                             x: 0px;
                                             y: 0px;
@@ -2578,7 +2669,8 @@ export component MainWindow inherits Window {
         Rectangle {
             height: !root.input-error.is-empty || (!root.session-active && root.width < 600px) ? 60px : 30px;
             background: root.panel-background;
-            HorizontalLayout {
+            DirectionalRow {
+                right-to-left: root.locale-is-rtl;
                 padding-left: 12px;
                 padding-right: 12px;
                 spacing: 3px;
@@ -2587,7 +2679,8 @@ export component MainWindow inherits Window {
                     horizontal-stretch: 1;
                     horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
                     content-height: max(self.visible-height, status-text.preferred-height + 6px);
-                    status-text := Text {
+                    status-text := DirectionalText {
+                        right-to-left: root.locale-is-rtl;
                         width: max(1px, status-view.visible-width - 12px);
                         height: status-view.content-height;
                         accessible-role: text;
@@ -2637,7 +2730,8 @@ export component MainWindow inherits Window {
                     accessible-label: @tr("Return to the latest terminal output");
                     clicked => { root.history-offset = 0; terminal-area.focus(); }
                 }
-                if root.width >= 600px: Text {
+                if root.width >= 600px: DirectionalText {
+                    right-to-left: root.locale-is-rtl;
                     text: @tr("Default: {} pt", root.default-font-pt);
                     color: root.subtle-text;
                     font-size: 11px;
@@ -2658,15 +2752,18 @@ export component MainWindow inherits Window {
         VerticalLayout {
             padding: 8px;
             spacing: 6px;
-            Text {
+            DirectionalText {
+                right-to-left: root.locale-is-rtl;
                 text: root.review-pending ? @tr("Reading terminal history…") : @tr("Select and copy · output paused for review");
                 color: root.primary-text;
                 wrap: word-wrap;
                 accessible-role: text;
             }
-            HorizontalLayout {
+            DirectionalRow {
+                right-to-left: root.locale-is-rtl;
                 spacing: 4px;
-                review-query := LineEdit {
+                review-query := DirectionalLineEdit {
+                    right-to-left: root.locale-is-rtl;
                     min-width: 0px;
                     horizontal-stretch: 1;
                     placeholder-text: @tr("Find exact text");
@@ -2689,7 +2786,8 @@ export component MainWindow inherits Window {
                     enabled: !review-query.text.is-empty;
                     clicked => { root.review-search(review-query.text, false); }
                 }
-                Text {
+                DirectionalText {
+                    right-to-left: root.locale-is-rtl;
                     text: root.review-count;
                     color: root.primary-text;
                     accessible-role: text;
@@ -2708,7 +2806,8 @@ export component MainWindow inherits Window {
                 vertical-stretch: 1;
                 accessible-label: @tr("Terminal history snapshot");
             }
-            HorizontalLayout {
+            DirectionalRow {
+                right-to-left: root.locale-is-rtl;
                 spacing: 4px;
                 Button { text: @tr("Select all"); accessible-id: "terminal-review-select-all"; clicked => { selection.focus(); selection.select-all(); } }
                 Button { text: @tr("Copy"); accessible-id: "terminal-review-copy"; accessible-label: @tr("Copy selected text"); clicked => { selection.copy(); selection.focus(); } }
@@ -2740,7 +2839,8 @@ export component MainWindow inherits Window {
             VerticalLayout {
                 padding: 14px;
                 spacing: 8px;
-                Text {
+                DirectionalText {
+                    right-to-left: root.locale-is-rtl;
                     text: root.quick-select-include-words
                         ? @tr("Quick Select visible words and targets")
                         : @tr("Quick Select visible targets");
@@ -2748,7 +2848,8 @@ export component MainWindow inherits Window {
                     font-weight: 700;
                     accessible-role: text;
                 }
-                quick-select-query := LineEdit {
+                quick-select-query := DirectionalLineEdit {
+                    right-to-left: root.locale-is-rtl;
                     text <=> root.quick-select-query;
                     placeholder-text: @tr("Type a hint or filter visible text");
                     accessible-id: "terminal-quick-select-filter";
@@ -2756,10 +2857,86 @@ export component MainWindow inherits Window {
                     horizontal-stretch: 1;
                     accepted(text) => {
                         let index = root.quick-select-hint-index(text);
-                        if (index >= 0) {
+                        if (index >= 0 && index < root.quick-select-targets.length
+                            && (root.quick-select-type-filter == "all"
+                                || root.quick-select-type-filter == root.quick-select-targets[index].kind)) {
                             root.quick-select-current-index = index;
                             root.quick-select-copy-text = "";
                             root.copy-quick-select-current();
+                        } else {
+                            let uppercase-index = root.quick-select-uppercase-hint-index(text);
+                            if (uppercase-index >= 0 && uppercase-index < root.quick-select-targets.length
+                                && (root.quick-select-type-filter == "all"
+                                    || root.quick-select-type-filter == root.quick-select-targets[uppercase-index].kind)) {
+                                root.quick-select-current-index = uppercase-index;
+                                root.quick-select-copy-text = "";
+                                let selected-text = root.copy-quick-select-current();
+                                if (!selected-text.is-empty) {
+                                    root.request-terminal-paste(selected-text);
+                                }
+                            }
+                        }
+                    }
+                }
+                DirectionalRow {
+                    right-to-left: root.locale-is-rtl;
+                    ComboBox {
+                        model: [@tr("All target types"), @tr("URLs and hyperlinks"), @tr("Paths"), @tr("File and line"), @tr("IP addresses"), @tr("Numbers"), @tr("Hashes"), @tr("Words"), @tr("Custom patterns")];
+                        current-index: root.quick-select-type-filter == "url" ? 1
+                            : root.quick-select-type-filter == "path" ? 2
+                            : root.quick-select-type-filter == "path-line" ? 3
+                            : root.quick-select-type-filter == "ip" ? 4
+                            : root.quick-select-type-filter == "number" ? 5
+                            : root.quick-select-type-filter == "hash" ? 6
+                            : root.quick-select-type-filter == "word" ? 7
+                            : root.quick-select-type-filter == "custom" ? 8 : 0;
+                        accessible-id: "terminal-quick-select-type-filter";
+                        accessible-label: @tr("Filter Quick Select targets by type");
+                        horizontal-stretch: 1;
+                        selected(value) => {
+                            root.quick-select-type-filter = value == @tr("URLs and hyperlinks") ? "url"
+                                : value == @tr("Paths") ? "path"
+                                : value == @tr("File and line") ? "path-line"
+                                : value == @tr("IP addresses") ? "ip"
+                                : value == @tr("Numbers") ? "number"
+                                : value == @tr("Hashes") ? "hash"
+                                : value == @tr("Words") ? "word"
+                                : value == @tr("Custom patterns") ? "custom" : "all";
+                        }
+                    }
+                }
+                DirectionalRow {
+                    right-to-left: root.locale-is-rtl;
+                    visible: root.quick-select-action-names.length > 0;
+                    spacing: 6px;
+                    ComboBox {
+                        model: root.quick-select-action-names;
+                        current-index: root.quick-select-action-index;
+                        accessible-id: "terminal-quick-select-url-action";
+                        accessible-label: @tr("Choose a reviewed Quick Select URL action");
+                        horizontal-stretch: 1;
+                        selected(value) => { root.quick-select-action-index = self.current-index; }
+                    }
+                    Button {
+                        text: @tr("Review action");
+                        accessible-id: "terminal-quick-select-url-action-review";
+                        enabled: root.quick-select-current-index >= 0
+                            && root.quick-select-current-index < root.quick-select-targets.length
+                            && root.quick-select-action-index >= 0
+                            && root.quick-select-action-index < root.quick-select-action-names.length;
+                        clicked => {
+                            let url = root.resolve-quick-select-url-action(
+                                root.quick-select-session-id,
+                                root.quick-select-session-revision,
+                                root.quick-select-current-index,
+                                root.quick-select-action-index,
+                                root.quick-select-include-words);
+                            if (!url.is-empty) {
+                                root.quick-select-visible = false;
+                                root.review-terminal-link(url);
+                            } else {
+                                root.status = @tr("Could not resolve this Quick Select action. Check the action and target.");
+                            }
                         }
                     }
                 }
@@ -2769,16 +2946,19 @@ export component MainWindow inherits Window {
                     VerticalLayout {
                         spacing: 4px;
                         for target[index] in root.quick-select-targets: Rectangle {
-                            visible: root.settings-query-matches(
-                                root.quick-select-query,
-                                target.hint + " " + target.text + " " + target.kind
-                            );
+                            visible: (root.quick-select-type-filter == "all"
+                                    || root.quick-select-type-filter == target.kind)
+                                && root.settings-query-matches(
+                                    root.quick-select-query,
+                                    target.hint + " " + target.text + " " + target.kind
+                                );
                             height: self.visible ? 44px : 0px;
                             background: index == root.quick-select-current-index ? #253849 : #171c24;
                             border-color: root.border-color;
                             border-width: 1px;
                             border-radius: 5px;
-                            HorizontalLayout {
+                            DirectionalRow {
+                                right-to-left: root.locale-is-rtl;
                                 padding-left: 6px;
                                 padding-right: 6px;
                                 spacing: 6px;
@@ -2815,33 +2995,75 @@ export component MainWindow inherits Window {
                     accessible-id: "terminal-quick-select-preview";
                     accessible-label: @tr("Selected Quick Select target preview");
                 }
-                HorizontalLayout {
-                    spacing: 6px;
-                    ComboBox {
-                        visible: root.quick-select-selected-target-indices.length > 1;
-                        model: [@tr("Line breaks"), @tr("Spaces"), @tr("Comma + space"), @tr("JSON list")];
-                        current-index: root.quick-select-joiner == "space" ? 1
-                            : root.quick-select-joiner == "comma" ? 2
-                            : root.quick-select-joiner == "json" ? 3 : 0;
-                        accessible-id: "terminal-quick-select-joiner";
-                        accessible-label: @tr("Join selected targets with");
-                        horizontal-stretch: 1;
-                        selected(value) => {
-                            root.quick-select-joiner = value == @tr("Spaces") ? "space"
-                                : value == @tr("Comma + space") ? "comma"
-                                : value == @tr("JSON list") ? "json" : "newline";
+                VerticalLayout {
+                    spacing: 4px;
+                    DirectionalRow {
+                        right-to-left: root.locale-is-rtl;
+                        spacing: 6px;
+                        ComboBox {
+                            visible: root.quick-select-selected-target-indices.length > 1;
+                        model: [@tr("Line breaks"), @tr("Spaces"), @tr("Comma + space"), @tr("No separator"), @tr("JSON list"), @tr("Automatic by target type"), @tr("Use one target…")];
+                            current-index: root.quick-select-joiner == "space" ? 1
+                                : root.quick-select-joiner == "comma" ? 2
+                                : root.quick-select-joiner == "empty" ? 3
+                                : root.quick-select-joiner == "json" ? 4
+                                : root.quick-select-joiner == "auto" ? 5
+                                : root.quick-select-joiner == "index" ? 6 : 0;
+                            accessible-id: "terminal-quick-select-joiner";
+                            accessible-label: @tr("Join selected targets with");
+                            horizontal-stretch: 1;
+                            selected(value) => {
+                                root.quick-select-joiner = value == @tr("Spaces") ? "space"
+                                    : value == @tr("Comma + space") ? "comma"
+                                    : value == @tr("No separator") ? "empty"
+                                    : value == @tr("JSON list") ? "json"
+                                    : value == @tr("Automatic by target type") ? "auto"
+                                    : value == @tr("Use one target…") ? "index" : "newline";
+                            }
+                        }
+                        SpinBox {
+                            visible: root.quick-select-selected-target-indices.length > 1
+                                && root.quick-select-joiner == "index";
+                            minimum: 1;
+                            maximum: root.quick-select-selected-target-indices.length > 0
+                                ? root.quick-select-selected-target-indices.length : 1;
+                            value: root.quick-select-selected-index;
+                            step-size: 1;
+                            width: 88px;
+                            accessible-id: "terminal-quick-select-selected-index";
+                            accessible-label: @tr("Target number in screen order");
+                            edited(value) => { root.quick-select-selected-index = value; }
                         }
                     }
-                    Text {
-                        text: root.quick-select-selected-target-indices.length == 0
-                            ? @tr("Choose a target or include up to 64 targets in a batch.")
-                            : @tr("{} targets selected", root.quick-select-selected-target-indices.length);
-                        color: root.secondary-text;
-                        wrap: word-wrap;
-                        horizontal-stretch: 1;
+                    DirectionalRow {
+                        right-to-left: root.locale-is-rtl;
+                        spacing: 6px;
+                        ComboBox {
+                            visible: root.quick-select-selected-target-indices.length > 0;
+                            model: [@tr("Automatic for multiple targets"), @tr("Always add a trailing space"), @tr("Never add a trailing space")];
+                            current-index: root.quick-select-trailing-space == "always" ? 1
+                                : root.quick-select-trailing-space == "never" ? 2 : 0;
+                            accessible-id: "terminal-quick-select-trailing-space";
+                            accessible-label: @tr("Trailing space after selected targets");
+                            horizontal-stretch: 1;
+                            selected(value) => {
+                                root.quick-select-trailing-space = value == @tr("Always add a trailing space") ? "always"
+                                    : value == @tr("Never add a trailing space") ? "never" : "auto";
+                            }
+                        }
+                        DirectionalText {
+                            right-to-left: root.locale-is-rtl;
+                            text: root.quick-select-selected-target-indices.length == 0
+                                ? @tr("Choose a target or include up to 64 targets in a batch.")
+                                : @tr("{} targets selected", root.quick-select-selected-target-indices.length);
+                            color: root.secondary-text;
+                            wrap: word-wrap;
+                            horizontal-stretch: 1;
+                        }
                     }
                 }
-                HorizontalLayout {
+                DirectionalRow {
+                    right-to-left: root.locale-is-rtl;
                     spacing: 6px;
                     Button {
                         text: @tr("Copy current");
@@ -2860,6 +3082,8 @@ export component MainWindow inherits Window {
                                 root.quick-select-session-revision,
                                 root.quick-select-selected-target-indices,
                                 root.quick-select-joiner,
+                                root.quick-select-selected-index,
+                                root.quick-select-trailing-space,
                                 root.quick-select-include-words);
                             if (batch.is-empty) {
                                 root.status = @tr("Terminal output changed. Select the targets again.");
@@ -2881,6 +3105,8 @@ export component MainWindow inherits Window {
                                 root.quick-select-session-revision,
                                 root.quick-select-selected-target-indices,
                                 root.quick-select-joiner,
+                                root.quick-select-selected-index,
+                                root.quick-select-trailing-space,
                                 root.quick-select-include-words);
                             if (batch.is-empty) {
                                 root.status = @tr("Terminal output changed. Select the targets again.");
@@ -2903,6 +3129,29 @@ export component MainWindow inherits Window {
                             if (root.quick-select-target-current(target.session-id, target.revision)) {
                                 if (root.review-quick-select-file(target.session-id, target.revision, target.text)) {
                                     root.quick-select-file-review-visible = true;
+                                }
+                            } else {
+                                root.status = @tr("Terminal output changed. Open Quick Select again.");
+                            }
+                        }
+                    }
+                    Button {
+                        visible: root.quick-select-remote-file-supported
+                            && root.quick-select-current-index >= 0
+                            && root.quick-select-current-index < root.quick-select-targets.length
+                            && (root.quick-select-targets[root.quick-select-current-index].kind == "path"
+                                || root.quick-select-targets[root.quick-select-current-index].kind == "path-line");
+                        text: @tr("Preview remote file");
+                        accessible-id: "terminal-quick-select-preview-remote-file";
+                        clicked => {
+                            let target = root.quick-select-targets[root.quick-select-current-index];
+                            if (root.quick-select-target-current(target.session-id, target.revision)) {
+                                if (root.open-quick-select-remote-file(
+                                    target.session-id,
+                                    target.revision,
+                                    target.kind,
+                                    target.text)) {
+                                    root.quick-select-visible = false;
                                 }
                             } else {
                                 root.status = @tr("Terminal output changed. Open Quick Select again.");
@@ -2960,13 +3209,15 @@ export component MainWindow inherits Window {
             VerticalLayout {
                 padding: 16px;
                 spacing: 10px;
-                Text {
+                DirectionalText {
+                    right-to-left: root.locale-is-rtl;
                     text: @tr("Open local file in editor");
                     color: root.primary-text;
                     font-weight: 700;
                     accessible-role: text;
                 }
-                Text {
+                DirectionalText {
+                    right-to-left: root.locale-is-rtl;
                     text: @tr("Review the resolved local destination before opening this terminal reference.");
                     color: root.secondary-text;
                     wrap: word-wrap;
@@ -2979,16 +3230,19 @@ export component MainWindow inherits Window {
                     accessible-id: "terminal-quick-select-file-path-preview";
                     accessible-label: @tr("Resolved file: {}", root.quick-select-file-review-path);
                 }
-                Text {
+                DirectionalText {
+                    right-to-left: root.locale-is-rtl;
                     visible: root.quick-select-file-review-line > 0;
                     text: root.quick-select-file-review-column > 0
                         ? @tr("Line {}, column {}", root.quick-select-file-review-line, root.quick-select-file-review-column)
                         : @tr("Line {}", root.quick-select-file-review-line);
                     color: root.secondary-text;
                 }
-                file-editor-row := HorizontalLayout {
+                file-editor-row := DirectionalRow {
+                    right-to-left: root.locale-is-rtl;
                     spacing: 8px;
-                    Text {
+                    DirectionalText {
+                        right-to-left: root.locale-is-rtl;
                         text: @tr("Editor");
                         color: root.primary-text;
                         vertical-alignment: center;
@@ -3002,9 +3256,12 @@ export component MainWindow inherits Window {
                         accessible-label: @tr("Editor to open the local file");
                     }
                 }
-                HorizontalLayout {
+                DirectionalRow {
+                    right-to-left: root.locale-is-rtl;
                     spacing: 8px;
-                    Text { text: ""; horizontal-stretch: 1; }
+                    DirectionalText {
+                        right-to-left: root.locale-is-rtl;
+                        text: ""; horizontal-stretch: 1; }
                     Button {
                         text: @tr("Cancel");
                         accessible-id: "terminal-quick-select-file-cancel";
@@ -3058,14 +3315,20 @@ export component MainWindow inherits Window {
             VerticalLayout {
                 padding: 16px;
                 spacing: 8px;
-                Text { text: @tr("Disconnect this session?"); color: root.primary-text; font-weight: 700; }
-                Text { text: root.session-title; color: root.warning-color; overflow: elide; min-width: 0px; }
-                Text {
+                DirectionalText {
+                    right-to-left: root.locale-is-rtl;
+                    text: @tr("Disconnect this session?"); color: root.primary-text; font-weight: 700; }
+                DirectionalText {
+                    right-to-left: root.locale-is-rtl;
+                    text: root.session-title; color: root.warning-color; overflow: elide; min-width: 0px; }
+                DirectionalText {
+                    right-to-left: root.locale-is-rtl;
                     text: @tr("This clears the terminal history and may stop running commands.");
                     color: root.secondary-text;
                     wrap: word-wrap;
                 }
-                HorizontalLayout {
+                DirectionalRow {
+                    right-to-left: root.locale-is-rtl;
                     spacing: 8px;
                     keep := Button {
                         text: @tr("Keep session");
@@ -3110,8 +3373,11 @@ export component MainWindow inherits Window {
             VerticalLayout {
                 padding: 16px;
                 spacing: 9px;
-                Text { text: @tr("Open terminal link?"); color: root.primary-text; font-weight: 700; }
-                Text {
+                DirectionalText {
+                    right-to-left: root.locale-is-rtl;
+                    text: @tr("Open terminal link?"); color: root.primary-text; font-weight: 700; }
+                DirectionalText {
+                    right-to-left: root.locale-is-rtl;
                     text: root.terminal-link-url;
                     color: root.accent-color;
                     wrap: word-wrap;
@@ -3120,13 +3386,15 @@ export component MainWindow inherits Window {
                     accessible-role: text;
                     accessible-label: @tr("Link destination");
                 }
-                Text {
+                DirectionalText {
+                    right-to-left: root.locale-is-rtl;
                     text: @tr("Terminal output supplied this destination. Open it only if you trust the source.");
                     color: root.secondary-text;
                     wrap: word-wrap;
                     font-size: 12px;
                 }
-                HorizontalLayout {
+                DirectionalRow {
+                    right-to-left: root.locale-is-rtl;
                     spacing: 8px;
                     Rectangle { horizontal-stretch: 1; }
                     Button { text: @tr("Cancel"); accessible-id: "terminal-link-cancel"; clicked => { root.dismiss-link-review(); } }
@@ -3166,14 +3434,20 @@ export component MainWindow inherits Window {
             VerticalLayout {
                 padding: 16px;
                 spacing: 9px;
-                Text { text: @tr("Close terminal tab?"); color: root.primary-text; font-weight: 700; }
-                Text { text: root.close-tab-title; color: root.warning-color; overflow: elide; min-width: 0px; }
-                Text {
+                DirectionalText {
+                    right-to-left: root.locale-is-rtl;
+                    text: @tr("Close terminal tab?"); color: root.primary-text; font-weight: 700; }
+                DirectionalText {
+                    right-to-left: root.locale-is-rtl;
+                    text: root.close-tab-title; color: root.warning-color; overflow: elide; min-width: 0px; }
+                DirectionalText {
+                    right-to-left: root.locale-is-rtl;
                     text: @tr("The shell or remote connection will stop. You can restore this tab's terminal history later, but its session will stay disconnected.");
                     color: root.secondary-text;
                     wrap: word-wrap;
                 }
-                HorizontalLayout {
+                DirectionalRow {
+                    right-to-left: root.locale-is-rtl;
                     spacing: 8px;
                     Button { text: @tr("Keep tab"); accessible-id: "workspace-tab-close-cancel"; clicked => { root.close-tab-review-visible = false; terminal-area.focus(); } }
                     Button {
@@ -3209,13 +3483,17 @@ export component MainWindow inherits Window {
             VerticalLayout {
                 padding: 16px;
                 spacing: 9px;
-                Text { text: @tr("Close kwiNG?"); color: root.primary-text; font-weight: 700; }
-                Text {
+                DirectionalText {
+                    right-to-left: root.locale-is-rtl;
+                    text: @tr("Close kwiNG?"); color: root.primary-text; font-weight: 700; }
+                DirectionalText {
+                    right-to-left: root.locale-is-rtl;
                     text: @tr("One or more session tabs have a connection, terminal history, or recently closed tab history. Closing the app stops connections and discards that history.");
                     color: root.secondary-text;
                     wrap: word-wrap;
                 }
-                HorizontalLayout {
+                DirectionalRow {
+                    right-to-left: root.locale-is-rtl;
                     spacing: 8px;
                     window-close-cancel-button := Button {
                         text: @tr("Keep sessions open");
@@ -3256,8 +3534,11 @@ export component MainWindow inherits Window {
             VerticalLayout {
                 padding: 18px;
                 spacing: 9px;
-                Text { text: @tr("Attach to a local multiplexer session"); color: root.primary-text; font-weight: 700; }
-                Text {
+                DirectionalText {
+                    right-to-left: root.locale-is-rtl;
+                    text: @tr("Attach to a local multiplexer session"); color: root.primary-text; font-weight: 700; }
+                DirectionalText {
+                    right-to-left: root.locale-is-rtl;
                     text: @tr("The selected multiplexer must already have a running session on this computer.");
                     wrap: word-wrap;
                     color: root.secondary-text;
@@ -3270,19 +3551,22 @@ export component MainWindow inherits Window {
                     placeholder-text: @tr("Session name");
                     accessible-label: @tr("Existing multiplexer session name");
                 }
-                Text {
+                DirectionalText {
+                    right-to-left: root.locale-is-rtl;
                     text: local-multiplexer-review.reviewed.is-empty
                         ? @tr("Use a session name with letters, numbers, dots, underscores or hyphens; maximum 128 characters.")
                         : @tr("Reviewed command: {}", local-multiplexer-review.reviewed);
                     wrap: char-wrap;
                     color: root.warning-color;
                 }
-                Text {
+                DirectionalText {
+                    right-to-left: root.locale-is-rtl;
                     text: @tr("The new tab starts private. kwiNG cannot inspect commands or privilege changes inside an existing multiplexer session.");
                     wrap: word-wrap;
                     color: root.secondary-text;
                 }
-                HorizontalLayout {
+                DirectionalRow {
+                    right-to-left: root.locale-is-rtl;
                     Button { text: @tr("Cancel"); accessible-id: "multiplexer-cancel"; clicked => { root.dismiss-local-multiplexer(); } }
                     Button {
                         text: @tr("Attach in a new private tab");
@@ -3322,8 +3606,11 @@ export component MainWindow inherits Window {
             VerticalLayout {
                 padding: 18px;
                 spacing: 9px;
-                Text { text: @tr("Local administrator session"); color: root.primary-text; font-weight: 700; }
-                Text {
+                DirectionalText {
+                    right-to-left: root.locale-is-rtl;
+                    text: @tr("Local administrator session"); color: root.primary-text; font-weight: 700; }
+                DirectionalText {
+                    right-to-left: root.locale-is-rtl;
                     text: @tr("Opens a private session on this computer, even from an SSH tab. The operating system handles authentication.");
                     wrap: word-wrap;
                     color: root.secondary-text;
@@ -3350,13 +3637,15 @@ export component MainWindow inherits Window {
                 elevation-highlight := CheckBox {
                     text: @tr("Highlight privilege changes");
                 }
-                Text {
+                DirectionalText {
+                    right-to-left: root.locale-is-rtl;
                     text: local-review.reviewed.is-empty ? @tr("Check the account and path, or select an installed provider.") : local-review.reviewed;
                     wrap: char-wrap;
                     color: root.warning-color;
                     overflow: elide;
                 }
-                HorizontalLayout {
+                DirectionalRow {
+                    right-to-left: root.locale-is-rtl;
                     Button { text: @tr("Cancel"); accessible-id: "elevation-cancel"; clicked => { root.dismiss-elevation(); } }
                     Button {
                         text: @tr("Open locally");
@@ -3399,8 +3688,11 @@ export component MainWindow inherits Window {
             VerticalLayout {
                 padding: 16px;
                 spacing: 9px;
-                Text { text: @tr("Review terminal paste"); color: root.primary-text; font-weight: 700; }
-                Text {
+                DirectionalText {
+                    right-to-left: root.locale-is-rtl;
+                    text: @tr("Review terminal paste"); color: root.primary-text; font-weight: 700; }
+                DirectionalText {
+                    right-to-left: root.locale-is-rtl;
                     text: (root.privilege-boundary ? root.context-label + " · " : "") + @tr("This paste contains control characters, multiple lines, or a large amount of text. Review it before sending it to the active terminal.");
                     color: root.warning-color;
                     wrap: word-wrap;
@@ -3412,7 +3704,8 @@ export component MainWindow inherits Window {
                     accessible-label: @tr("Text waiting to be pasted into the terminal");
                     height: 210px;
                 }
-                HorizontalLayout {
+                DirectionalRow {
+                    right-to-left: root.locale-is-rtl;
                     spacing: 8px;
                     terminal-paste-cancel-button := Button {
                         text: @tr("Cancel paste");
@@ -3461,8 +3754,10 @@ export component MainWindow inherits Window {
             VerticalLayout {
                 padding: 14px;
                 spacing: 8px;
-                HorizontalLayout {
-                    Text {
+                DirectionalRow {
+                    right-to-left: root.locale-is-rtl;
+                    DirectionalText {
+                        right-to-left: root.locale-is-rtl;
                         text: @tr("Command snippets");
                         color: root.primary-text;
                         font-size: 18px;
@@ -3484,7 +3779,8 @@ export component MainWindow inherits Window {
                         clicked => { root.close-command-draft(); }
                     }
                 }
-                command-draft-search := LineEdit {
+                command-draft-search := DirectionalLineEdit {
+                    right-to-left: root.locale-is-rtl;
                     text <=> root.command-draft-query;
                     placeholder-text: @tr("Search saved snippets by name, group or tag");
                     accessible-id: "command-snippet-search";
@@ -3493,7 +3789,8 @@ export component MainWindow inherits Window {
                 }
         if root.command-draft-transfer-visible: VerticalLayout {
             spacing: 5px;
-        Text {
+        DirectionalText {
+            right-to-left: root.locale-is-rtl;
             text: @tr("Versioned snippet JSON contains templates and tags, never entered parameter values or saved vault secrets.");
             color: root.secondary-text;
             font-size: 12px;
@@ -3514,7 +3811,8 @@ export component MainWindow inherits Window {
             accessible-label: @tr("Replace saved snippets with matching names");
             changed checked => { root.command-draft-import-ready = false; }
         }
-        HorizontalLayout {
+        DirectionalRow {
+            right-to-left: root.locale-is-rtl;
             spacing: 6px;
             Button {
                 text: @tr("Export snippet JSON");
@@ -3565,7 +3863,8 @@ export component MainWindow inherits Window {
                     horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
                     VerticalLayout {
                         spacing: 4px;
-                        if root.command-snippets.length == 0: Text {
+                        if root.command-snippets.length == 0: DirectionalText {
+                            right-to-left: root.locale-is-rtl;
                             text: root.command-draft-query.is-empty
                                 ? @tr("No saved snippets yet. Enter a name and command below to save one.")
                                 : @tr("No saved snippets match this search.");
@@ -3578,7 +3877,8 @@ export component MainWindow inherits Window {
                             border-width: 1px;
                             border-radius: 4px;
                             background: root.panel-background;
-                            HorizontalLayout {
+                            DirectionalRow {
+                                right-to-left: root.locale-is-rtl;
                                 padding-left: 6px;
                                 padding-right: 6px;
                                 spacing: 6px;
@@ -3611,22 +3911,26 @@ export component MainWindow inherits Window {
                     horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
                     VerticalLayout {
                         spacing: 7px;
-                        HorizontalLayout {
+                        DirectionalRow {
+                            right-to-left: root.locale-is-rtl;
                             spacing: 6px;
-                            LineEdit {
+                            DirectionalLineEdit {
+                                right-to-left: root.locale-is-rtl;
                                 text <=> root.command-draft-name;
                                 placeholder-text: @tr("Snippet name");
                                 accessible-id: "command-snippet-name";
                                 accessible-label: @tr("Saved snippet name");
                             }
-                            LineEdit {
+                            DirectionalLineEdit {
+                                right-to-left: root.locale-is-rtl;
                                 text <=> root.command-draft-group;
                                 placeholder-text: @tr("Group (optional)");
                                 accessible-id: "command-snippet-group";
                                 accessible-label: @tr("Snippet group, optional");
                             }
                         }
-                        LineEdit {
+                        DirectionalLineEdit {
+                            right-to-left: root.locale-is-rtl;
                             text <=> root.command-draft-tags;
                             placeholder-text: @tr("Tags separated by commas (optional)");
                             accessible-id: "command-snippet-tags";
@@ -3646,9 +3950,11 @@ export component MainWindow inherits Window {
                                 spacing: 5px;
                                 for parameter[index] in root.command-draft-parameters: VerticalLayout {
                                     spacing: 4px;
-                                    HorizontalLayout {
+                                    DirectionalRow {
+                                        right-to-left: root.locale-is-rtl;
                                         spacing: 7px;
-                                        Text {
+                                        DirectionalText {
+                                            right-to-left: root.locale-is-rtl;
                                             width: 118px;
                                             text: parameter.name + " · " + parameter.kind;
                                             color: root.secondary-text;
@@ -3669,7 +3975,8 @@ export component MainWindow inherits Window {
                                             edited(value) => { root.update-command-parameter(index, value); }
                                         }
                                     }
-                                    if parameter.kind == "secret" && root.command-draft-vault-supported: HorizontalLayout {
+                                    if parameter.kind == "secret" && root.command-draft-vault-supported: DirectionalRow {
+                                        right-to-left: root.locale-is-rtl;
                                         spacing: 5px;
                                         Button {
                                             text: @tr("Load saved");
@@ -3718,7 +4025,8 @@ export component MainWindow inherits Window {
                             accessible-id: "command-draft-preview";
                             accessible-label: @tr("Exact command text for review before paste");
                         }
-                        Text {
+                        DirectionalText {
+                            right-to-left: root.locale-is-rtl;
                             text: root.command-draft-status;
                             color: root.command-draft-preview-valid ? root.success-color : root.secondary-text;
                             wrap: word-wrap;
@@ -3726,7 +4034,8 @@ export component MainWindow inherits Window {
                             accessible-role: text;
                             accessible-label: root.command-draft-status;
                         }
-                        Text {
+                        DirectionalText {
+                            right-to-left: root.locale-is-rtl;
                             text: @tr("Values use POSIX single-word quoting except integers, ports, PowerShell strings and explicitly accepted raw text. This does not validate surrounding command syntax. Pasting never presses Enter.");
                             color: root.subtle-text;
                             font-size: 11px;
@@ -3734,7 +4043,8 @@ export component MainWindow inherits Window {
                         }
                     }
                 }
-                HorizontalLayout {
+                DirectionalRow {
+                    right-to-left: root.locale-is-rtl;
                     spacing: 7px;
                     Button {
                         text: @tr("Save / Replace");
@@ -3804,8 +4114,10 @@ export component MainWindow inherits Window {
             VerticalLayout {
                 padding: 10px;
                 spacing: 4px;
-                HorizontalLayout {
-                    Text {
+                DirectionalRow {
+                    right-to-left: root.locale-is-rtl;
+                    DirectionalText {
+                        right-to-left: root.locale-is-rtl;
                         text: @tr("Runbooks");
                         color: root.primary-text;
                         font-size: 18px;
@@ -3827,13 +4139,15 @@ export component MainWindow inherits Window {
                         clicked => { root.close-runbooks(); }
                     }
                 }
-                Text {
+                DirectionalText {
+                    right-to-left: root.locale-is-rtl;
                     text: @tr("{} saved runbook(s). Imports are reviewed before saving. Native desktop can run reviewed steps with a local checkpoint.", root.runbook-count);
                     color: root.secondary-text;
                     wrap: word-wrap;
                     max-height: 30px;
                 }
-                Text {
+                DirectionalText {
+                    right-to-left: root.locale-is-rtl;
                     text: @tr("A runbook document has a version and named recipes. Each recipe contains one to sixteen ordered draft, copy, note, command or wait steps, with optional dependencies and typed command inputs.");
                     color: root.secondary-text;
                     font-size: 12px;
@@ -3841,7 +4155,7 @@ export component MainWindow inherits Window {
                     max-height: 30px;
                 }
                 Rectangle {
-                    height: root.runbook-execution-open ? 278px : 142px;
+                    height: root.runbook-execution-open ? 278px : (root.runbook-terminal-mode ? 238px : 142px);
                     background: root.raised-background;
                     border-color: root.border-color;
                     border-width: 1px;
@@ -3851,7 +4165,8 @@ export component MainWindow inherits Window {
                     VerticalLayout {
                         padding: 5px;
                         spacing: 3px;
-                        if !root.runbook-execution-supported: Text {
+                        if !root.runbook-execution-supported: DirectionalText {
+                            right-to-left: root.locale-is-rtl;
                             text: @tr("Runbook execution is unavailable on this target. You can still author and transfer definitions.");
                             color: root.secondary-text;
                             wrap: word-wrap;
@@ -3859,7 +4174,8 @@ export component MainWindow inherits Window {
                         }
                         if root.runbook-execution-supported && !root.runbook-execution-open: VerticalLayout {
                             spacing: 3px;
-                            Text {
+                            DirectionalText {
+                                right-to-left: root.locale-is-rtl;
                                 text: root.runbook-terminal-mode
                                     ? @tr("Connect an authenticated SSH terminal. Each command needs a selected step and paste review; completion is manual, and reconnect never replays commands.")
                                     : @tr("Execution stays on this device. Each command needs an explicit step action; interrupted work is marked uncertain.");
@@ -3867,7 +4183,8 @@ export component MainWindow inherits Window {
                                 font-size: 11px;
                                 wrap: word-wrap;
                             }
-                            HorizontalLayout {
+                            DirectionalRow {
+                                right-to-left: root.locale-is-rtl;
                                 spacing: 4px;
                                 LineEdit {
                                     horizontal-stretch: 1;
@@ -3916,19 +4233,52 @@ export component MainWindow inherits Window {
                                     }
                                 }
                             }
+                            if root.runbook-terminal-mode: DirectionalRow {
+                                right-to-left: root.locale-is-rtl;
+                                spacing: 4px;
+                                DirectionalText {
+                                    right-to-left: root.locale-is-rtl;
+                                    text: @tr("Remote shell for typed inputs");
+                                    color: root.secondary-text;
+                                    vertical-alignment: center;
+                                }
+                                ComboBox {
+                                    model: [@tr("POSIX sh"), @tr("PowerShell")];
+                                    current-index <=> root.runbook-execution-shell-index;
+                                    accessible-id: "runbooks-execution-shell";
+                                    accessible-label: @tr("Remote shell used to scope typed runbook inputs");
+                                    changed current-index => { root.runbook-execution-review-token = ""; }
+                                }
+                            }
+                            if root.runbook-terminal-mode: DirectionalText {
+                                right-to-left: root.locale-is-rtl;
+                                text: @tr("Inputs are exposed as KWI_INPUT_<NAME>: use $KWI_INPUT_NAME in POSIX sh or $env:KWI_INPUT_NAME in PowerShell. Values appear in the reviewed command and may enter remote shell history; do not enter secrets.");
+                                color: root.secondary-text;
+                                font-size: 10px;
+                                wrap: word-wrap;
+                            }
+                            DirectionalText {
+                                right-to-left: root.locale-is-rtl;
+                                text: @tr("Enter declared inputs as a JSON object whose values are strings.");
+                                color: root.secondary-text;
+                                font-size: 10px;
+                                wrap: word-wrap;
+                            }
                             TextEdit {
                                 text <=> root.runbook-execution-input-json;
-                                height: 32px;
-                                visible: !root.runbook-terminal-mode;
+                                height: root.runbook-terminal-mode ? 38px : 32px;
                                 accessible-id: "runbooks-execution-inputs";
-                                accessible-label: @tr("Transient typed input values as a JSON string map; values are not saved to the checkpoint");
+                                accessible-label: root.runbook-terminal-mode
+                                    ? @tr("Transient typed input values as a JSON string map; values appear in the reviewed terminal command and are not saved to the checkpoint")
+                                    : @tr("Transient typed input values as a JSON string map; values are not saved to the checkpoint");
                                 changed text => { root.runbook-execution-review-token = ""; }
                             }
                             ScrollView {
                                 height: 30px;
                                 vertical-scrollbar-policy: ScrollBarPolicy.as-needed;
                                 horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
-                                Text {
+                                DirectionalText {
+                                    right-to-left: root.locale-is-rtl;
                                     text: root.runbook-execution-checkpoint-summary.is-empty
                                         ? root.runbook-execution-status
                                         : root.runbook-execution-checkpoint-summary + " · " + root.runbook-execution-status;
@@ -3942,9 +4292,11 @@ export component MainWindow inherits Window {
                         }
                         if root.runbook-execution-supported && root.runbook-execution-open: VerticalLayout {
                             spacing: 3px;
-                            HorizontalLayout {
+                            DirectionalRow {
+                                right-to-left: root.locale-is-rtl;
                                 spacing: 4px;
-                                Text {
+                                DirectionalText {
+                                    right-to-left: root.locale-is-rtl;
                                     text: root.runbook-author-name;
                                     color: root.primary-text;
                                     font-weight: 700;
@@ -3964,7 +4316,8 @@ export component MainWindow inherits Window {
                                     clicked => { root.release-runbook-execution(); }
                                 }
                             }
-                            HorizontalLayout {
+                            DirectionalRow {
+                                right-to-left: root.locale-is-rtl;
                                 spacing: 3px;
                                 visible: !root.runbook-terminal-mode;
                                 Button {
@@ -3982,7 +4335,8 @@ export component MainWindow inherits Window {
                                     clicked => { root.stop-runbook-sequence(); }
                                 }
                             }
-                            HorizontalLayout {
+                            DirectionalRow {
+                                right-to-left: root.locale-is-rtl;
                                 spacing: 3px;
                                 visible: !root.runbook-terminal-mode;
                                 Button {
@@ -4015,7 +4369,8 @@ export component MainWindow inherits Window {
                                     }
                                 }
                             }
-                            HorizontalLayout {
+                            DirectionalRow {
+                                right-to-left: root.locale-is-rtl;
                                 spacing: 3px;
                                 Button {
                                     text: root.runbook-terminal-mode
@@ -4055,7 +4410,8 @@ export component MainWindow inherits Window {
                                     }
                                 }
                             }
-                            HorizontalLayout {
+                            DirectionalRow {
+                                right-to-left: root.locale-is-rtl;
                                 spacing: 3px;
                                 Button {
                                     text: @tr("Review rollback");
@@ -4118,7 +4474,8 @@ export component MainWindow inherits Window {
                                 height: 36px;
                                 vertical-scrollbar-policy: ScrollBarPolicy.as-needed;
                                 horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
-                                Text {
+                                DirectionalText {
+                                    right-to-left: root.locale-is-rtl;
                                     text: root.runbook-execution-command.is-empty
                                         ? root.runbook-execution-status
                                         : root.runbook-execution-command;
@@ -4147,12 +4504,14 @@ export component MainWindow inherits Window {
                     horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
                     VerticalLayout {
                         spacing: 4px;
-                        if root.runbook-names.length == 0: Text {
+                        if root.runbook-names.length == 0: DirectionalText {
+                            right-to-left: root.locale-is-rtl;
                             text: @tr("No saved runbooks on this device.");
                             color: root.secondary-text;
                             vertical-alignment: center;
                         }
-                        for name in root.runbook-names: HorizontalLayout {
+                        for name in root.runbook-names: DirectionalRow {
+                            right-to-left: root.locale-is-rtl;
                             spacing: 4px;
                             Button {
                                 horizontal-stretch: 1;
@@ -4213,7 +4572,8 @@ export component MainWindow inherits Window {
                     horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
                     VerticalLayout {
                         spacing: 4px;
-                        if root.runbook-step-rows.length == 0: Text {
+                        if root.runbook-step-rows.length == 0: DirectionalText {
+                            right-to-left: root.locale-is-rtl;
                             text: @tr("Choose a saved runbook or add its first step below.");
                             color: root.secondary-text;
                             vertical-alignment: center;
@@ -4229,9 +4589,11 @@ export component MainWindow inherits Window {
                         }
                     }
                 }
-                HorizontalLayout {
+                DirectionalRow {
+                    right-to-left: root.locale-is-rtl;
                     spacing: 6px;
-                    LineEdit {
+                    DirectionalLineEdit {
+                        right-to-left: root.locale-is-rtl;
                         horizontal-stretch: 1;
                         enabled: !root.runbook-execution-open;
                         text <=> root.runbook-author-name;
@@ -4248,7 +4610,8 @@ export component MainWindow inherits Window {
                             root.refresh-runbook-execution(text);
                         }
                     }
-                    LineEdit {
+                    DirectionalLineEdit {
+                        right-to-left: root.locale-is-rtl;
                         horizontal-stretch: 1;
                         text <=> root.runbook-author-step-label;
                         placeholder-text: @tr("Step label");
@@ -4262,13 +4625,15 @@ export component MainWindow inherits Window {
                     accessible-id: "runbooks-author-step-kind";
                     accessible-label: @tr("Next runbook step type");
                 }
-                TextEdit {
+                DirectionalTextEdit {
+                    right-to-left: root.locale-is-rtl && root.runbook-author-step-kind != 3;
                     text <=> root.runbook-author-step-text;
                     height: 40px;
                     accessible-id: "runbooks-author-step-text";
                     accessible-label: @tr("Text or command for the next runbook step");
                 }
-                Text {
+                DirectionalText {
+                    right-to-left: root.locale-is-rtl;
                     text: @tr("Advanced step options JSON: id, requires, rollback, timeoutSeconds, rollbackTimeoutSeconds, inputs, successExitCodes");
                     color: root.subtle-text;
                     font-size: 11px;
@@ -4296,7 +4661,8 @@ export component MainWindow inherits Window {
                         );
                     }
                 }
-                HorizontalLayout {
+                DirectionalRow {
+                    right-to-left: root.locale-is-rtl;
                     spacing: 6px;
                     Button {
                         text: root.runbook-selected-step >= 0 ? @tr("Update selected step") : @tr("Add step to draft");
@@ -4326,7 +4692,8 @@ export component MainWindow inherits Window {
                             }
                         }
                     }
-                    Text {
+                    DirectionalText {
+                        right-to-left: root.locale-is-rtl;
                         text: @tr("For dependencies, typed inputs, timeouts and rollback, edit the JSON below.");
                         color: root.subtle-text;
                         font-size: 11px;
@@ -4334,7 +4701,8 @@ export component MainWindow inherits Window {
                         horizontal-stretch: 1;
                     }
                 }
-                HorizontalLayout {
+                DirectionalRow {
+                    right-to-left: root.locale-is-rtl;
                     spacing: 6px;
                     Button {
                         text: @tr("Remove step");
@@ -4405,7 +4773,8 @@ export component MainWindow inherits Window {
                         root.runbook-status = "";
                     }
                 }
-                Text {
+                DirectionalText {
+                    right-to-left: root.locale-is-rtl;
                     text: root.runbook-status;
                     color: root.secondary-text;
                     wrap: word-wrap;
@@ -4413,7 +4782,8 @@ export component MainWindow inherits Window {
                     accessible-role: text;
                     accessible-label: root.runbook-status;
                 }
-                HorizontalLayout {
+                DirectionalRow {
+                    right-to-left: root.locale-is-rtl;
                     spacing: 7px;
                     Button {
                         text: @tr("New template");
@@ -4506,19 +4876,22 @@ export component MainWindow inherits Window {
             VerticalLayout {
                 padding: 16px;
                 spacing: 10px;
-                Text {
+                DirectionalText {
+                    right-to-left: root.locale-is-rtl;
                     text: @tr("Recover workspace layout");
                     color: root.primary-text;
                     font-size: 18px;
                     font-weight: 700;
                 }
-                Text {
+                DirectionalText {
+                    right-to-left: root.locale-is-rtl;
                     text: root.workspace-recovery-message;
                     color: root.secondary-text;
                     wrap: word-wrap;
                     vertical-stretch: 1;
                 }
-                HorizontalLayout {
+                DirectionalRow {
+                    right-to-left: root.locale-is-rtl;
                     spacing: 8px;
                     Rectangle { horizontal-stretch: 1; }
                     Button {
@@ -4566,14 +4939,16 @@ export component MainWindow inherits Window {
             VerticalLayout {
                 padding: 18px;
                 spacing: 10px;
-                Text {
+                DirectionalText {
+                    right-to-left: root.locale-is-rtl;
                     text: root.authentication-name.is-empty ? @tr("Additional SSH authentication") : root.authentication-name;
                     color: root.primary-text;
                     font-size: 18px;
                     font-weight: 700;
                     wrap: word-wrap;
                 }
-                Text {
+                DirectionalText {
+                    right-to-left: root.locale-is-rtl;
                     visible: !root.authentication-instructions.is-empty;
                     text: root.authentication-instructions;
                     color: root.secondary-text;
@@ -4581,7 +4956,8 @@ export component MainWindow inherits Window {
                     wrap: word-wrap;
                     max-height: 110px;
                 }
-                Text {
+                DirectionalText {
+                    right-to-left: root.locale-is-rtl;
                     text: root.authentication-prompt;
                     color: root.primary-text;
                     wrap: word-wrap;
@@ -4605,7 +4981,8 @@ export component MainWindow inherits Window {
                     input-placeholder: "Response is not saved";
                 }
                 Rectangle { vertical-stretch: 1; }
-                HorizontalLayout {
+                DirectionalRow {
+                    right-to-left: root.locale-is-rtl;
                     spacing: 8px;
                     Rectangle { horizontal-stretch: 1; }
                     Button {
@@ -4656,13 +5033,15 @@ export component MainWindow inherits Window {
                 VerticalLayout {
                     padding: 18px;
                     spacing: 8px;
-                    Text {
+                    DirectionalText {
+                        right-to-left: root.locale-is-rtl;
                         text: @tr("Connect to SSH");
                         color: root.primary-text;
                         font-size: 18px;
                         font-weight: 700;
                     }
-                    Text {
+                    DirectionalText {
+                        right-to-left: root.locale-is-rtl;
                         text: @tr("Use a SHA256 fingerprint from a trusted channel or load a saved host key. SSH authentication starts only after the host key matches; responses are not saved.");
                         color: root.secondary-text;
                         font-size: 12px;
@@ -4687,7 +5066,8 @@ export component MainWindow inherits Window {
                         accessible-label: @tr("Connection profile name");
                         height: 42px;
                     }
-                    HorizontalLayout {
+                    DirectionalRow {
+                        right-to-left: root.locale-is-rtl;
                         spacing: 8px;
                         Button {
                             text: @tr("Save profile");
@@ -4711,14 +5091,16 @@ export component MainWindow inherits Window {
                         enabled: !root.ssh-multiplexer-enabled;
                         checked <=> root.ssh-private-session;
                     }
-                    Text {
+                    DirectionalText {
+                        right-to-left: root.locale-is-rtl;
                         text: @tr("Private sessions keep session-specific details on this device in memory. Existing saved profiles, host keys, and passwords are unchanged.");
                         color: root.secondary-text;
                         font-size: 12px;
                         wrap: word-wrap;
                         max-height: 42px;
                     }
-                    Text {
+                    DirectionalText {
+                        right-to-left: root.locale-is-rtl;
                         text: @tr("Profiles and exported JSON never contain passwords or tokens. Remembered SSH passwords use the device credential store.");
                         color: root.secondary-text;
                         font-size: 12px;
@@ -4736,7 +5118,8 @@ export component MainWindow inherits Window {
                         accessible-id: "ssh-profile-replace-matching";
                         checked <=> root.replace-profiles-on-import;
                     }
-                    HorizontalLayout {
+                    DirectionalRow {
+                        right-to-left: root.locale-is-rtl;
                         spacing: 8px;
                         Button {
                             text: @tr("Export profile JSON");
@@ -4760,7 +5143,8 @@ export component MainWindow inherits Window {
                             clicked => { root.import-profiles(root.profile-transfer-json, root.replace-profiles-on-import); }
                         }
                     }
-                    Text {
+                    DirectionalText {
+                        right-to-left: root.locale-is-rtl;
                         visible: root.gateway-supported;
                         text: @tr("Browser access needs a trusted HTTPS gateway. The gateway receives the SSH password to open this connection.");
                         color: root.warning-color;
@@ -4793,7 +5177,8 @@ export component MainWindow inherits Window {
                         accessible-label: @tr("SSH host name or IP address");
                         height: 42px;
                     }
-                    HorizontalLayout {
+                    DirectionalRow {
+                        right-to-left: root.locale-is-rtl;
                         spacing: 8px;
                         port-input := LineEdit {
                             text <=> root.ssh-port;
@@ -4812,7 +5197,8 @@ export component MainWindow inherits Window {
                             height: 42px;
                         }
                     }
-                    if root.port-error: Text {
+                    if root.port-error: DirectionalText {
+                        right-to-left: root.locale-is-rtl;
                         text: @tr("Enter an SSH port from 1 to 65535.");
                         accessible-role: text;
                         color: root.warning-color;
@@ -4846,7 +5232,8 @@ export component MainWindow inherits Window {
                         accessible-id: "ssh-multiplexer-enable";
                         checked <=> root.ssh-multiplexer-enabled;
                     }
-                    if root.ssh-multiplexer-enabled: Text {
+                    if root.ssh-multiplexer-enabled: DirectionalText {
+                        right-to-left: root.locale-is-rtl;
                         text: root.ssh-multiplexer-command.is-empty
                             ? @tr("Use a session name with letters, numbers, dots, underscores or hyphens; maximum 128 characters.")
                             : @tr("After login, send this command once: {}", root.ssh-multiplexer-command);
@@ -4854,7 +5241,8 @@ export component MainWindow inherits Window {
                         color: root.warning-color;
                         wrap: word-wrap;
                     }
-                    if root.ssh-multiplexer-enabled: HorizontalLayout {
+                    if root.ssh-multiplexer-enabled: DirectionalRow {
+                        right-to-left: root.locale-is-rtl;
                         spacing: 8px;
                         ssh-multiplexer-provider := ComboBox {
                             model: ["tmux", "zellij", "screen"];
@@ -4862,7 +5250,8 @@ export component MainWindow inherits Window {
                             accessible-id: "ssh-multiplexer-provider";
                             accessible-label: @tr("SSH multiplexer provider");
                         }
-                        ssh-multiplexer-session := LineEdit {
+                        ssh-multiplexer-session := DirectionalLineEdit {
+                            right-to-left: root.locale-is-rtl;
                             text <=> root.ssh-multiplexer-session-name;
                             placeholder-text: @tr("Existing session name");
                             accessible-id: "ssh-multiplexer-session";
@@ -4871,7 +5260,8 @@ export component MainWindow inherits Window {
                             height: 42px;
                         }
                     }
-                    Text {
+                    DirectionalText {
+                        right-to-left: root.locale-is-rtl;
                         visible: root.ssh-multiplexer-enabled;
                         text: @tr("Multiplexer sessions always start private. The attach command runs once after the interactive shell is ready and is never replayed automatically.");
                         color: root.secondary-text;
@@ -4897,7 +5287,8 @@ export component MainWindow inherits Window {
                         accessible-id: "ssh-auth-use-private-key";
                         checked <=> root.use-ssh-private-key;
                     }
-                    HorizontalLayout {
+                    DirectionalRow {
+                        right-to-left: root.locale-is-rtl;
                         visible: root.ssh-private-key-supported;
                         spacing: 8px;
                         Button {
@@ -4905,7 +5296,8 @@ export component MainWindow inherits Window {
                             accessible-id: "ssh-private-key-import";
                             clicked => { root.import-ssh-private-key(); }
                         }
-                        Text {
+                        DirectionalText {
+                            right-to-left: root.locale-is-rtl;
                             text: root.ssh-private-key-selected ? @tr("SSH private key loaded for this attempt") : @tr("Key file is not saved");
                             color: root.secondary-text;
                             wrap: word-wrap;
@@ -4949,7 +5341,8 @@ export component MainWindow inherits Window {
                         checked <=> root.remember-ssh-password;
                         accessible-label: @tr("Remember SSH password in the device credential store after a successful connection");
                     }
-                    HorizontalLayout {
+                    DirectionalRow {
+                        right-to-left: root.locale-is-rtl;
                         visible: root.ssh-supported && !root.gateway-supported
                             && !root.use-ssh-agent && !root.use-ssh-keyboard-interactive && !root.use-ssh-private-key;
                         spacing: 8px;
@@ -4973,13 +5366,15 @@ export component MainWindow inherits Window {
                         text: @tr("Replace the current session");
                         accessible-id: "ssh-session-replace";
                     }
-                    Text {
+                    DirectionalText {
+                        right-to-left: root.locale-is-rtl;
                         text: root.port-error ? "" : root.status;
                         color: root.warning-color;
                         wrap: word-wrap;
                         font-size: 12px;
                     }
-                    HorizontalLayout {
+                    DirectionalRow {
+                        right-to-left: root.locale-is-rtl;
                         spacing: 8px;
                         Rectangle { horizontal-stretch: 1; }
                         Button {
@@ -5029,13 +5424,15 @@ export component MainWindow inherits Window {
             VerticalLayout {
                 padding: 18px;
                 spacing: 10px;
-                Text {
+                DirectionalText {
+                    right-to-left: root.locale-is-rtl;
                     text: @tr("Connect to Telnet");
                     color: root.primary-text;
                     font-size: 18px;
                     font-weight: 700;
                 }
-                Text {
+                DirectionalText {
+                    right-to-left: root.locale-is-rtl;
                     text: @tr("Telnet sends data without encryption. Other people on the network may read or change it. Use SSH whenever possible, and never send passwords or sensitive data over an untrusted network.");
                     accessible-role: text;
                     accessible-id: "telnet-plaintext-warning";
@@ -5064,7 +5461,8 @@ export component MainWindow inherits Window {
                     accessible-label: @tr("Confirm that Telnet sends data without encryption and can be read or changed in transit");
                     checked <=> root.telnet-plaintext-accepted;
                 }
-                Text {
+                DirectionalText {
+                    right-to-left: root.locale-is-rtl;
                     visible: !root.telnet-panel-status.is-empty;
                     text: root.telnet-panel-status;
                     accessible-role: text;
@@ -5073,7 +5471,8 @@ export component MainWindow inherits Window {
                     wrap: word-wrap;
                     font-size: 12px;
                 }
-                HorizontalLayout {
+                DirectionalRow {
+                    right-to-left: root.locale-is-rtl;
                     spacing: 8px;
                     Rectangle { horizontal-stretch: 1; }
                     Button {
@@ -5122,13 +5521,15 @@ export component MainWindow inherits Window {
             VerticalLayout {
                 padding: 18px;
                 spacing: 9px;
-                Text {
+                DirectionalText {
+                    right-to-left: root.locale-is-rtl;
                     text: @tr("Connect to Mosh");
                     color: root.primary-text;
                     font-size: 18px;
                     font-weight: 700;
                 }
-                Text {
+                DirectionalText {
+                    right-to-left: root.locale-is-rtl;
                     text: @tr("Mosh uses the system OpenSSH client, SSH configuration and known_hosts file. kwiNG's saved SSH fingerprints and credentials are not used; authenticate through OpenSSH in the terminal.");
                     accessible-role: text;
                     accessible-id: "mosh-ssh-warning";
@@ -5137,7 +5538,8 @@ export component MainWindow inherits Window {
                     wrap: word-wrap;
                     max-height: 86px;
                 }
-                Text {
+                DirectionalText {
+                    right-to-left: root.locale-is-rtl;
                     text: @tr("Mosh requires UDP. The default remote port range is 60000–61000; enter another single UDP port or range below when needed. It does not send complete historical scrollback after reconnect; use tmux or screen to retain command history. If mosh-server is outside the remote login PATH, enter its absolute path below.");
                     accessible-role: text;
                     accessible-id: "mosh-network-warning";
@@ -5181,7 +5583,8 @@ export component MainWindow inherits Window {
                     accessible-label: @tr("Optional Mosh UDP port or range from 1 to 65535");
                     height: 42px;
                 }
-                Text {
+                DirectionalText {
+                    right-to-left: root.locale-is-rtl;
                     visible: !root.mosh-panel-status.is-empty;
                     text: root.mosh-panel-status;
                     accessible-role: text;
@@ -5190,7 +5593,8 @@ export component MainWindow inherits Window {
                     wrap: word-wrap;
                     font-size: 12px;
                 }
-                HorizontalLayout {
+                DirectionalRow {
+                    right-to-left: root.locale-is-rtl;
                     spacing: 8px;
                     Rectangle { horizontal-stretch: 1; }
                     Button {
@@ -5238,13 +5642,15 @@ export component MainWindow inherits Window {
             VerticalLayout {
                 padding: 18px;
                 spacing: 9px;
-                Text {
+                DirectionalText {
+                    right-to-left: root.locale-is-rtl;
                     text: @tr("Interactive SFTP console");
                     color: root.primary-text;
                     font-size: 18px;
                     font-weight: 700;
                 }
-                Text {
+                DirectionalText {
+                    right-to-left: root.locale-is-rtl;
                     text: @tr("The interactive SFTP console uses the system OpenSSH client, SSH configuration, known_hosts file and authentication. kwiNG's saved SSH fingerprints and credentials are not used. Use Remote files on a pinned SSH connection for kwiNG-managed verification and transfers.");
                     accessible-role: text;
                     accessible-id: "sftp-console-ssh-warning";
@@ -5274,7 +5680,8 @@ export component MainWindow inherits Window {
                     accessible-label: @tr("SFTP SSH port, from 1 to 65535");
                     height: 42px;
                 }
-                Text {
+                DirectionalText {
+                    right-to-left: root.locale-is-rtl;
                     visible: !root.sftp-console-panel-status.is-empty;
                     text: root.sftp-console-panel-status;
                     accessible-role: text;
@@ -5283,7 +5690,8 @@ export component MainWindow inherits Window {
                     wrap: word-wrap;
                     font-size: 12px;
                 }
-                HorizontalLayout {
+                DirectionalRow {
+                    right-to-left: root.locale-is-rtl;
                     spacing: 8px;
                     Rectangle { horizontal-stretch: 1; }
                     Button {
@@ -5326,13 +5734,15 @@ export component MainWindow inherits Window {
             VerticalLayout {
                 padding: 20px;
                 spacing: 12px;
-                Text {
+                DirectionalText {
+                    right-to-left: root.locale-is-rtl;
                     text: @tr("Appearance");
                     color: root.primary-text;
                     font-size: 18px;
                     font-weight: 700;
                 }
-                settings-search := LineEdit {
+                settings-search := DirectionalLineEdit {
+                    right-to-left: root.locale-is-rtl;
                     text <=> root.settings-search-query;
                     accessible-id: "settings-search";
                     accessible-label: @tr("Search settings by name or task");
@@ -5346,7 +5756,8 @@ export component MainWindow inherits Window {
                         spacing: 12px;
                         if root.settings-appearance-matches: VerticalLayout {
                             spacing: 8px;
-                            Text {
+                            DirectionalText {
+                                right-to-left: root.locale-is-rtl;
                                 visible: root.settings-appearance-matches;
                                 text: @tr("Choose a color theme for the app and terminal. The high-contrast theme uses a black surface and bright text.");
                                 color: root.secondary-text;
@@ -5366,7 +5777,8 @@ export component MainWindow inherits Window {
                                     root.apply-terminal-theme(root.theme-name);
                                 }
                             }
-                            Text {
+                            DirectionalText {
+                                right-to-left: root.locale-is-rtl;
                                 visible: root.settings-appearance-matches;
                                 text: @tr("Language");
                                 color: root.secondary-text;
@@ -5382,13 +5794,15 @@ export component MainWindow inherits Window {
                                     root.locale-save-failed = !root.save-locale(root.locale-index);
                                 }
                             }
-                            Text {
+                            DirectionalText {
+                                right-to-left: root.locale-is-rtl;
                                 visible: root.settings-appearance-matches && root.locale-save-failed;
                                 text: @tr("Language is active but could not be saved on this device.");
                                 color: root.warning-color;
                                 wrap: word-wrap;
                             }
-                            Text {
+                            DirectionalText {
+                                right-to-left: root.locale-is-rtl;
                                 visible: root.settings-appearance-matches && root.theme-save-failed;
                                 text: @tr("Theme is active but could not be saved on this device.");
                                 color: root.warning-color;
@@ -5398,13 +5812,15 @@ export component MainWindow inherits Window {
                         if root.settings-quick-select-matches: VerticalLayout {
                             spacing: 8px;
                             Rectangle { height: 1px; background: root.border-color; }
-                            Text {
+                            DirectionalText {
+                                right-to-left: root.locale-is-rtl;
                                 text: @tr("Quick Select custom patterns");
                                 color: root.primary-text;
                                 font-size: 14px;
                                 font-weight: 700;
                             }
-                            Text {
+                            DirectionalText {
+                                right-to-left: root.locale-is-rtl;
                                 text: @tr("Enter one regular expression per line. Each full match becomes a visible target. You can save up to 16 patterns, with 128 characters per pattern.");
                                 color: root.secondary-text;
                                 font-size: 12px;
@@ -5416,7 +5832,8 @@ export component MainWindow inherits Window {
                                 accessible-label: @tr("Quick Select custom regular expressions, one per line");
                                 height: 96px;
                             }
-                            HorizontalLayout {
+                            DirectionalRow {
+                                right-to-left: root.locale-is-rtl;
                                 spacing: 8px;
                                 Button {
                                     text: @tr("Save patterns");
@@ -5430,8 +5847,120 @@ export component MainWindow inherits Window {
                                         }
                                     }
                                 }
-                                Text {
+                                DirectionalText {
+                                    right-to-left: root.locale-is-rtl;
                                     text: root.quick-select-patterns-status;
+                                    color: root.warning-color;
+                                    wrap: word-wrap;
+                                    horizontal-stretch: 1;
+                                }
+                            }
+                            DirectionalText {
+                                right-to-left: root.locale-is-rtl;
+                                text: @tr("Choose 2 to 64 unique visible ASCII characters for keyboard hints. When more targets are visible than characters, each hint uses the same number of characters so one hint cannot be a prefix of another.");
+                                color: root.secondary-text;
+                                font-size: 12px;
+                                wrap: word-wrap;
+                            }
+                            DirectionalLineEdit {
+                                right-to-left: root.locale-is-rtl;
+                                text <=> root.quick-select-hint-alphabet-draft;
+                                accessible-id: "settings-quick-select-hint-alphabet";
+                                accessible-label: @tr("Quick Select hint alphabet");
+                                placeholder-text: "ASDFGHJKLQWERTYUIOPZXCVBNM";
+                            }
+                            DirectionalText {
+                                right-to-left: root.locale-is-rtl;
+                                visible: !root.quick-select-hint-alphabet-draft.is-empty
+                                    && !root.quick-select-hint-alphabet-error(root.quick-select-hint-alphabet-draft).is-empty;
+                                text: root.quick-select-hint-alphabet-error(root.quick-select-hint-alphabet-draft);
+                                color: root.warning-color;
+                                wrap: word-wrap;
+                            }
+                            DirectionalText {
+                                right-to-left: root.locale-is-rtl;
+                                text: @tr("Start labels at a zero-based offset in the hint alphabet. Labels stay fixed-width and unambiguous when the range crosses an alphabet boundary.");
+                                color: root.secondary-text;
+                                font-size: 12px;
+                                wrap: word-wrap;
+                            }
+                            DirectionalRow {
+                                right-to-left: root.locale-is-rtl;
+                                spacing: 8px;
+                                SpinBox {
+                                    minimum: 0;
+                                    maximum: 999999;
+                                    value: root.quick-select-hint-offset-draft;
+                                    step-size: 1;
+                                    accessible-id: "settings-quick-select-hint-offset";
+                                    accessible-label: @tr("Quick Select hint offset");
+                                    horizontal-stretch: 1;
+                                    edited(value) => { root.quick-select-hint-offset-draft = value; }
+                                }
+                                Button {
+                                    text: @tr("Save hint settings");
+                                    accessible-id: "settings-quick-select-hint-settings-save";
+                                    enabled: (root.quick-select-hint-alphabet-draft != root.quick-select-hint-alphabet
+                                            || root.quick-select-hint-offset-draft != root.quick-select-hint-offset)
+                                        && root.quick-select-hint-alphabet-error(root.quick-select-hint-alphabet-draft).is-empty;
+                                    clicked => {
+                                        if (root.save-quick-select-hint-settings(
+                                            root.quick-select-hint-alphabet-draft,
+                                            root.quick-select-hint-offset-draft)) {
+                                            root.quick-select-hint-alphabet = root.quick-select-hint-alphabet-draft;
+                                            root.quick-select-hint-offset = root.quick-select-hint-offset-draft;
+                                            root.quick-select-hint-settings-status = @tr("Saved Quick Select hint settings on this device.");
+                                        } else {
+                                            root.quick-select-hint-settings-status = @tr("Hint settings are invalid or could not be saved.");
+                                        }
+                                    }
+                                }
+                                DirectionalText {
+                                    right-to-left: root.locale-is-rtl;
+                                    text: root.quick-select-hint-settings-status;
+                                    color: root.warning-color;
+                                    wrap: word-wrap;
+                                    horizontal-stretch: 1;
+                                }
+                            }
+                            DirectionalText {
+                                right-to-left: root.locale-is-rtl;
+                                text: @tr("Quick Select reviewed URL actions");
+                                color: root.primary-text;
+                                font-size: 14px;
+                                font-weight: 700;
+                            }
+                            DirectionalText {
+                                right-to-left: root.locale-is-rtl;
+                                text: @tr("Define one action per line as a name and HTTP(S) URL. Include the selected target once; named custom-pattern captures can supply additional values. Values are percent encoded, and each destination gets a separate review before opening.");
+                                color: root.secondary-text;
+                                font-size: 12px;
+                                wrap: word-wrap;
+                            }
+                            TextEdit {
+                                text <=> root.quick-select-actions-draft;
+                                accessible-id: "settings-quick-select-actions";
+                                accessible-label: @tr("Quick Select reviewed URL actions, one per line");
+                                height: 96px;
+                            }
+                            DirectionalRow {
+                                right-to-left: root.locale-is-rtl;
+                                spacing: 8px;
+                                Button {
+                                    text: @tr("Save URL actions");
+                                    accessible-id: "settings-quick-select-actions-save";
+                                    clicked => {
+                                        if (root.save-quick-select-actions(root.quick-select-actions-draft)) {
+                                            root.quick-select-actions = root.quick-select-actions-draft;
+                                            root.quick-select-actions-status = @tr("Saved Quick Select URL actions on this device.");
+                                        } else {
+                                            root.quick-select-actions-status = @tr("URL actions are invalid or could not be saved. Check the 16 action, name, template, and size limits.");
+                                        }
+                                    }
+                                }
+                                DirectionalText {
+                                    right-to-left: root.locale-is-rtl;
+                                    text: root.quick-select-actions-status;
                                     color: root.warning-color;
                                     wrap: word-wrap;
                                     horizontal-stretch: 1;
@@ -5441,13 +5970,15 @@ export component MainWindow inherits Window {
                         if root.workspace-recovery-supported && root.settings-recovery-matches: VerticalLayout {
                             spacing: 8px;
                             Rectangle { height: 1px; background: root.border-color; }
-                            Text {
+                            DirectionalText {
+                                right-to-left: root.locale-is-rtl;
                                 text: @tr("Workspace recovery");
                                 color: root.primary-text;
                                 font-size: 14px;
                                 font-weight: 700;
                             }
-                            Text {
+                            DirectionalText {
+                                right-to-left: root.locale-is-rtl;
                                 text: @tr("The app can save a small local snapshot of visible session layouts for the next launch. Disabling this clears the snapshot and stops future saves.");
                                 color: root.secondary-text;
                                 font-size: 12px;
@@ -5467,7 +5998,8 @@ export component MainWindow inherits Window {
                                     }
                                 }
                             }
-                            Text {
+                            DirectionalText {
+                                right-to-left: root.locale-is-rtl;
                                 visible: root.workspace-recovery-save-failed;
                                 accessible-id: "settings-workspace-recovery-error";
                                 text: @tr("Workspace recovery preference could not be saved on this device.");
@@ -5477,13 +6009,15 @@ export component MainWindow inherits Window {
                         }
                         if root.settings-profile-matches: VerticalLayout {
                             spacing: 8px;
-                            Text {
+                            DirectionalText {
+                                right-to-left: root.locale-is-rtl;
                                 text: @tr("Save these preferences under a local profile name. Profiles contain no connections or credentials.");
                                 color: root.secondary-text;
                                 font-size: 12px;
                                 wrap: word-wrap;
                             }
-                            LineEdit {
+                            DirectionalLineEdit {
+                                right-to-left: root.locale-is-rtl;
                                 text <=> root.settings-profile-name;
                                 accessible-id: "settings-profile-name";
                                 accessible-label: @tr("Named appearance and keyboard profile name");
@@ -5499,7 +6033,8 @@ export component MainWindow inherits Window {
                                     root.settings-profile-name = value;
                                 }
                             }
-                            HorizontalLayout {
+                            DirectionalRow {
+                                right-to-left: root.locale-is-rtl;
                                 spacing: 6px;
                                 CheckBox {
                                     text: @tr("Replace matching settings profile");
@@ -5513,7 +6048,8 @@ export component MainWindow inherits Window {
                                     clicked => { root.save-named-settings-profile(root.settings-profile-name, root.settings-profile-replace-existing); }
                                 }
                             }
-                            HorizontalLayout {
+                            DirectionalRow {
+                                right-to-left: root.locale-is-rtl;
                                 spacing: 6px;
                                 Button {
                                     text: @tr("Review saved settings");
@@ -5539,7 +6075,8 @@ export component MainWindow inherits Window {
                                     clicked => { root.remove-named-settings-profile(root.selected-settings-profile); }
                                 }
                             }
-                            Text {
+                            DirectionalText {
+                                right-to-left: root.locale-is-rtl;
                                 visible: root.settings-profile-matches;
                                 text: @tr("Move the theme, language, default terminal font size, and shortcut mode between devices. Connection details and credentials are not included.");
                                 color: root.secondary-text;
@@ -5557,7 +6094,8 @@ export component MainWindow inherits Window {
                                     root.settings-profile-status = @tr("Review the edited profile before applying it.");
                                 }
                             }
-                            HorizontalLayout {
+                            DirectionalRow {
+                                right-to-left: root.locale-is-rtl;
                                 visible: root.settings-profile-matches;
                                 spacing: 6px;
                                 Button {
@@ -5589,7 +6127,8 @@ export component MainWindow inherits Window {
                                     }
                                 }
                             }
-                            HorizontalLayout {
+                            DirectionalRow {
+                                right-to-left: root.locale-is-rtl;
                                 visible: root.settings-profile-matches;
                                 spacing: 6px;
                                 Button {
@@ -5598,7 +6137,8 @@ export component MainWindow inherits Window {
                                     enabled: root.settings-profile-ready;
                                     clicked => { root.apply-settings-profile(); }
                                 }
-                                Text {
+                                DirectionalText {
+                                    right-to-left: root.locale-is-rtl;
                                     accessible-id: "settings-profile-status";
                                     accessible-label: @tr("Settings profile review status");
                                     vertical-stretch: 1;
@@ -5616,21 +6156,24 @@ export component MainWindow inherits Window {
                                 height: 1px;
                                 background: root.border-color;
                             }
-                            Text {
+                            DirectionalText {
+                                right-to-left: root.locale-is-rtl;
                                 visible: root.settings-layout-matches;
                                 text: @tr("Saved pane layouts");
                                 color: root.primary-text;
                                 font-size: 14px;
                                 font-weight: 700;
                             }
-                            Text {
+                            DirectionalText {
+                                right-to-left: root.locale-is-rtl;
                                 visible: root.settings-layout-matches;
                                 text: @tr("Layouts keep only pane positions and proportions. Opening one creates fresh sessions and never reconnects to a host.");
                                 color: root.secondary-text;
                                 font-size: 12px;
                                 wrap: word-wrap;
                             }
-                            LineEdit {
+                            DirectionalLineEdit {
+                                right-to-left: root.locale-is-rtl;
                                 visible: root.settings-layout-matches;
                                 text <=> root.workspace-layout-name;
                                 accessible-id: "workspace-layout-name";
@@ -5645,7 +6188,8 @@ export component MainWindow inherits Window {
                                 accessible-label: @tr("Saved pane layouts");
                                 selected(value) => { root.selected-workspace-layout = value; }
                             }
-                            HorizontalLayout {
+                            DirectionalRow {
+                                right-to-left: root.locale-is-rtl;
                                 visible: root.settings-layout-matches;
                                 spacing: 6px;
                                 Button {
@@ -5667,7 +6211,8 @@ export component MainWindow inherits Window {
                                     clicked => { root.remove-workspace-layout(root.selected-workspace-layout); }
                                 }
                             }
-                            Text {
+                            DirectionalText {
+                                right-to-left: root.locale-is-rtl;
                                 visible: root.settings-layout-matches;
                                 accessible-id: "workspace-layout-status";
                                 accessible-label: @tr("Saved pane layout status");
@@ -5676,7 +6221,8 @@ export component MainWindow inherits Window {
                                 font-size: 11px;
                                 wrap: word-wrap;
                             }
-                            Text {
+                            DirectionalText {
+                                right-to-left: root.locale-is-rtl;
                                 visible: root.settings-layout-matches;
                                 text: @tr("Transfer saved layouts");
                                 color: root.primary-text;
@@ -5694,7 +6240,8 @@ export component MainWindow inherits Window {
                                     root.workspace-layout-profile-status = @tr("Review the edited layout profile before applying it.");
                                 }
                             }
-                            HorizontalLayout {
+                            DirectionalRow {
+                                right-to-left: root.locale-is-rtl;
                                 visible: root.settings-layout-matches;
                                 spacing: 6px;
                                 Button {
@@ -5725,7 +6272,8 @@ export component MainWindow inherits Window {
                                     }
                                 }
                             }
-                            HorizontalLayout {
+                            DirectionalRow {
+                                right-to-left: root.locale-is-rtl;
                                 visible: root.settings-layout-matches;
                                 spacing: 6px;
                                 CheckBox {
@@ -5740,7 +6288,8 @@ export component MainWindow inherits Window {
                                     clicked => { root.apply-workspace-layout-import(); }
                                 }
                             }
-                            Text {
+                            DirectionalText {
+                                right-to-left: root.locale-is-rtl;
                                 visible: root.settings-layout-matches;
                                 accessible-id: "workspace-layout-profile-status";
                                 accessible-label: @tr("Layout profile review status");
@@ -5751,19 +6300,22 @@ export component MainWindow inherits Window {
                             }
                         }
                         if root.workspace-windows-supported && root.settings-window-set-matches: Rectangle { height: 1px; background: root.border-color; }
-                        if root.workspace-windows-supported && root.settings-window-set-matches: Text {
+                        if root.workspace-windows-supported && root.settings-window-set-matches: DirectionalText {
+                            right-to-left: root.locale-is-rtl;
                             text: @tr("Saved window sets");
                             color: root.primary-text;
                             font-size: 14px;
                             font-weight: 700;
                         }
-                        if root.workspace-windows-supported && root.settings-window-set-matches: Text {
+                        if root.workspace-windows-supported && root.settings-window-set-matches: DirectionalText {
+                            right-to-left: root.locale-is-rtl;
                             text: @tr("A window set stores each window's pane layout and which panes were local shells. Restoring creates fresh shells or disconnected SSH slots.");
                             color: root.secondary-text;
                             font-size: 12px;
                             wrap: word-wrap;
                         }
-                        if root.workspace-windows-supported && root.settings-window-set-matches: LineEdit {
+                        if root.workspace-windows-supported && root.settings-window-set-matches: DirectionalLineEdit {
+                            right-to-left: root.locale-is-rtl;
                             text <=> root.workspace-set-name;
                             accessible-id: "workspace-set-name";
                             accessible-label: @tr("Saved window set name");
@@ -5776,7 +6328,8 @@ export component MainWindow inherits Window {
                             accessible-label: @tr("Saved window sets");
                             selected(value) => { root.selected-workspace-set = value; }
                         }
-                        if root.workspace-windows-supported && root.settings-window-set-matches: HorizontalLayout {
+                        if root.workspace-windows-supported && root.settings-window-set-matches: DirectionalRow {
+                            right-to-left: root.locale-is-rtl;
                             spacing: 6px;
                             Button {
                                 text: @tr("Save current windows");
@@ -5797,7 +6350,8 @@ export component MainWindow inherits Window {
                                 clicked => { root.remove-workspace-set(root.selected-workspace-set); }
                             }
                         }
-                        if root.workspace-windows-supported && root.settings-window-set-matches: Text {
+                        if root.workspace-windows-supported && root.settings-window-set-matches: DirectionalText {
+                            right-to-left: root.locale-is-rtl;
                             accessible-id: "workspace-set-status";
                             accessible-label: @tr("Saved window set status");
                             text: root.workspace-set-status;
@@ -5805,7 +6359,8 @@ export component MainWindow inherits Window {
                             font-size: 11px;
                             wrap: word-wrap;
                         }
-                        if root.workspace-windows-supported && root.settings-window-set-matches: Text {
+                        if root.workspace-windows-supported && root.settings-window-set-matches: DirectionalText {
+                            right-to-left: root.locale-is-rtl;
                             text: @tr("Transfer saved window sets");
                             color: root.primary-text;
                             font-size: 13px;
@@ -5822,7 +6377,8 @@ export component MainWindow inherits Window {
                                 root.workspace-set-profile-status = @tr("Review the edited window set profile before applying it.");
                             }
                         }
-                        if root.workspace-windows-supported && root.settings-window-set-matches: HorizontalLayout {
+                        if root.workspace-windows-supported && root.settings-window-set-matches: DirectionalRow {
+                            right-to-left: root.locale-is-rtl;
                             spacing: 6px;
                             Button {
                                 text: @tr("Export");
@@ -5852,7 +6408,8 @@ export component MainWindow inherits Window {
                                 }
                             }
                         }
-                        if root.workspace-windows-supported && root.settings-window-set-matches: HorizontalLayout {
+                        if root.workspace-windows-supported && root.settings-window-set-matches: DirectionalRow {
+                            right-to-left: root.locale-is-rtl;
                             spacing: 6px;
                             CheckBox {
                                 text: @tr("Replace matching window sets");
@@ -5866,7 +6423,8 @@ export component MainWindow inherits Window {
                                 clicked => { root.apply-workspace-set-import(); }
                             }
                         }
-                        if root.workspace-windows-supported && root.settings-window-set-matches: Text {
+                        if root.workspace-windows-supported && root.settings-window-set-matches: DirectionalText {
+                            right-to-left: root.locale-is-rtl;
                             accessible-id: "workspace-set-profile-status";
                             accessible-label: @tr("Window set profile review status");
                             text: root.workspace-set-profile-status;
@@ -5874,7 +6432,8 @@ export component MainWindow inherits Window {
                             font-size: 11px;
                             wrap: word-wrap;
                         }
-                        Text {
+                        DirectionalText {
+                            right-to-left: root.locale-is-rtl;
                             visible: !root.settings-search-query.is-empty && !root.settings-search-has-results;
                             accessible-id: "settings-search-empty";
                             accessible-label: @tr("No settings match your search");
@@ -5884,7 +6443,8 @@ export component MainWindow inherits Window {
                         }
                     }
                 }
-                HorizontalLayout {
+                DirectionalRow {
+                    right-to-left: root.locale-is-rtl;
                     Rectangle { horizontal-stretch: 1; }
                     Button {
                         text: @tr("Close");
@@ -5921,13 +6481,15 @@ export component MainWindow inherits Window {
             VerticalLayout {
                 padding: 16px;
                 spacing: 10px;
-                Text {
+                DirectionalText {
+                    right-to-left: root.locale-is-rtl;
                     text: @tr("Terminal actions");
                     color: root.primary-text;
                     font-size: 18px;
                     font-weight: 700;
                 }
-                action-search := LineEdit {
+                action-search := DirectionalLineEdit {
+                    right-to-left: root.locale-is-rtl;
                     text <=> root.action-query;
                     placeholder-text: @tr("Search actions by name or task");
                     accessible-id: "action-search-input";
@@ -5937,13 +6499,15 @@ export component MainWindow inherits Window {
                         else { reject }
                     }
                 }
-                Text {
+                DirectionalText {
+                    right-to-left: root.locale-is-rtl;
                     text: root.macos ? @tr("App shortcuts: {}", "⌘+Shift+P") : @tr("App shortcuts: {}", "Ctrl+Shift+P");
                     color: root.subtle-text;
                     font-size: 11px;
                     visible: root.app-shortcuts;
                 }
-                Text {
+                DirectionalText {
+                    right-to-left: root.locale-is-rtl;
                     text: @tr("Pinned actions and recent actions appear first.");
                     color: root.subtle-text;
                     font-size: 11px;
@@ -5954,7 +6518,8 @@ export component MainWindow inherits Window {
                     horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
                     VerticalLayout {
                         spacing: 5px;
-                        if root.workspace-actions-empty: Text {
+                        if root.workspace-actions-empty: DirectionalText {
+                            right-to-left: root.locale-is-rtl;
                             text: @tr("No actions match this search.");
                             accessible-label: @tr("No actions match this search.");
                             color: root.secondary-text;
@@ -5972,7 +6537,8 @@ export component MainWindow inherits Window {
                                 padding-top: 3px;
                                 padding-bottom: 3px;
                                 spacing: 0px;
-                                HorizontalLayout {
+                                DirectionalRow {
+                                    right-to-left: root.locale-is-rtl;
                                     spacing: 4px;
                                     Button {
                                         horizontal-stretch: 1;
@@ -5995,23 +6561,27 @@ export component MainWindow inherits Window {
                                             : @tr("Pin action, {}", action.label);
                                         clicked => { root.toggle-workspace-action-pin(action.id); }
                                     }
-                                    Text {
+                                    DirectionalText {
+                                        right-to-left: root.locale-is-rtl;
                                         text: action.shortcut;
                                         color: root.secondary-text;
                                         font-size: 11px;
                                         vertical-alignment: center;
                                     }
                                 }
-                                HorizontalLayout {
+                                DirectionalRow {
+                                    right-to-left: root.locale-is-rtl;
                                     spacing: 8px;
-                                    Text {
+                                    DirectionalText {
+                                        right-to-left: root.locale-is-rtl;
                                         horizontal-stretch: 1;
                                         text: action.enabled ? action.description : action.unavailable-reason;
                                         color: action.enabled ? root.secondary-text : root.warning-color;
                                         font-size: 11px;
                                         wrap: word-wrap;
                                     }
-                                    Text {
+                                    DirectionalText {
+                                        right-to-left: root.locale-is-rtl;
                                         text: action.recent && !action.pinned ? @tr("Recently used") : "";
                                         color: root.subtle-text;
                                         font-size: 10px;
@@ -6022,7 +6592,8 @@ export component MainWindow inherits Window {
                         }
                     }
                 }
-                Text {
+                DirectionalText {
+                    right-to-left: root.locale-is-rtl;
                     text: @tr("Use Tab to reach an action. Escape closes this panel.");
                     color: root.subtle-text;
                     font-size: 11px;
@@ -6056,9 +6627,11 @@ export component MainWindow inherits Window {
             VerticalLayout {
                 padding: 14px;
                 spacing: 8px;
-                HorizontalLayout {
+                DirectionalRow {
+                    right-to-left: root.locale-is-rtl;
                     spacing: 8px;
-                    Text {
+                    DirectionalText {
+                        right-to-left: root.locale-is-rtl;
                         horizontal-stretch: 1;
                         text: @tr("Remote files");
                         color: root.primary-text;
@@ -6072,13 +6645,15 @@ export component MainWindow inherits Window {
                         clicked => { root.close-remote-files(); }
                     }
                 }
-                Text {
+                DirectionalText {
+                    right-to-left: root.locale-is-rtl;
                     text: @tr("Browse through the active host-key-verified SSH connection. Symlinks are shown as files and are not followed.");
                     color: root.secondary-text;
                     font-size: 11px;
                     wrap: word-wrap;
                 }
-                HorizontalLayout {
+                DirectionalRow {
+                    right-to-left: root.locale-is-rtl;
                     spacing: 6px;
                     Button {
                         text: @tr("Up");
@@ -6109,9 +6684,11 @@ export component MainWindow inherits Window {
                         clicked => { root.request-remote-files-directory(root.remote-files-path); }
                     }
                 }
-                HorizontalLayout {
+                DirectionalRow {
+                    right-to-left: root.locale-is-rtl;
                     spacing: 6px;
-                    remote-files-new-directory-input := LineEdit {
+                    remote-files-new-directory-input := DirectionalLineEdit {
+                        right-to-left: root.locale-is-rtl;
                         text <=> root.remote-files-new-directory-name;
                         horizontal-stretch: 1;
                         accessible-id: "remote-files-new-directory-name";
@@ -6147,13 +6724,15 @@ export component MainWindow inherits Window {
                     enabled: !root.remote-files-operation-pending;
                     clicked => { root.open-remote-file-transfer-queue(); }
                 }
-                if !root.remote-files-transfer-queue-status.is-empty: Text {
+                if !root.remote-files-transfer-queue-status.is-empty: DirectionalText {
+                    right-to-left: root.locale-is-rtl;
                     text: root.remote-files-transfer-queue-status;
                     color: root.secondary-text;
                     font-size: 10px;
                     wrap: word-wrap;
                 }
-                Text {
+                DirectionalText {
+                    right-to-left: root.locale-is-rtl;
                     accessible-id: "remote-files-status";
                     accessible-label: @tr("Remote file browser status");
                     text: root.remote-files-status;
@@ -6167,7 +6746,8 @@ export component MainWindow inherits Window {
                     horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
                     VerticalLayout {
                         spacing: 4px;
-                        if root.remote-files-entries.length == 0: Text {
+                        if root.remote-files-entries.length == 0: DirectionalText {
+                            right-to-left: root.locale-is-rtl;
                             text: @tr("No remote entries to show.");
                             color: root.subtle-text;
                             accessible-label: @tr("No remote entries to show.");
@@ -6182,7 +6762,8 @@ export component MainWindow inherits Window {
                                 padding-left: 8px;
                                 padding-right: 8px;
                                 spacing: 2px;
-                                HorizontalLayout {
+                                DirectionalRow {
+                                    right-to-left: root.locale-is-rtl;
                                     spacing: 8px;
                                     if entry.is_directory: Button {
                                         horizontal-stretch: 1;
@@ -6192,7 +6773,8 @@ export component MainWindow inherits Window {
                                         enabled: !root.remote-files-operation-pending;
                                         clicked => { root.request-remote-files-directory(entry.path); }
                                     }
-                                    if !entry.is_directory: Text {
+                                    if !entry.is_directory: DirectionalText {
+                                        right-to-left: root.locale-is-rtl;
                                         horizontal-stretch: 1;
                                         text: entry.name;
                                         accessible-id: "remote-files-entry-" + entry.name;
@@ -6200,14 +6782,16 @@ export component MainWindow inherits Window {
                                         color: root.primary-text;
                                         vertical-alignment: center;
                                     }
-                                    Text {
+                                    DirectionalText {
+                                        right-to-left: root.locale-is-rtl;
                                         text: entry.detail;
                                         color: root.secondary-text;
                                         font-size: 11px;
                                         vertical-alignment: center;
                                     }
                                 }
-                                HorizontalLayout {
+                                DirectionalRow {
+                                    right-to-left: root.locale-is-rtl;
                                     spacing: 2px;
                                     Button {
                                         text: @tr("Rename…");
@@ -6233,7 +6817,8 @@ export component MainWindow inherits Window {
                                         }
                                     }
                                 }
-                                if !entry.is_directory && root.remote-file-transfers-supported: HorizontalLayout {
+                                if !entry.is_directory && root.remote-file-transfers-supported: DirectionalRow {
+                                    right-to-left: root.locale-is-rtl;
                                     spacing: 2px;
                                     Button {
                                         text: @tr("Preview");
@@ -6254,7 +6839,8 @@ export component MainWindow inherits Window {
                         }
                     }
                 }
-                Text {
+                DirectionalText {
+                    right-to-left: root.locale-is-rtl;
                     text: @tr("Remote folders and files can be renamed. Existing names are refused. Folder deletion requires an empty folder.");
                     color: root.subtle-text;
                     font-size: 10px;
@@ -6266,7 +6852,15 @@ export component MainWindow inherits Window {
             accessible-role: region;
             accessible-label: @tr("Remote text preview");
             changed visible => {
-                if (self.visible) { remote-text-preview-close.focus(); }
+                if (self.visible) {
+                    remote-text-preview-close.focus();
+                    if (root.remote-files-text-preview-byte-offset >= 0) {
+                        remote-text-preview-editor.set-selection-offsets(
+                            root.remote-files-text-preview-byte-offset,
+                            root.remote-files-text-preview-byte-offset
+                        );
+                    }
+                }
             }
             key-pressed(event) => {
                 if (event.text == Key.Escape) {
@@ -6302,9 +6896,11 @@ export component MainWindow inherits Window {
                 VerticalLayout {
                     padding: 14px;
                     spacing: 8px;
-                    HorizontalLayout {
+                    DirectionalRow {
+                        right-to-left: root.locale-is-rtl;
                         spacing: 8px;
-                        Text {
+                        DirectionalText {
+                            right-to-left: root.locale-is-rtl;
                             horizontal-stretch: 1;
                             text: root.remote-files-text-preview-path;
                             color: root.primary-text;
@@ -6336,13 +6932,32 @@ export component MainWindow inherits Window {
                             }
                         }
                     }
-                    Text {
-                        text: @tr("Read only UTF-8 preview. Files over 1 MiB, binary content, and symbolic links are not opened.");
+                    DirectionalText {
+                        right-to-left: root.locale-is-rtl;
+                        visible: root.remote-files-text-preview-line > 0;
+                        text: root.remote-files-text-preview-column > 0
+                            ? @tr("Line {}, column {}", root.remote-files-text-preview-line, root.remote-files-text-preview-column)
+                            : @tr("Line {}", root.remote-files-text-preview-line);
+                        color: root.secondary-text;
+                        accessible-id: "remote-files-preview-location";
+                    }
+                    DirectionalText {
+                        right-to-left: root.locale-is-rtl;
+                        visible: root.remote-files-text-preview-identity != "";
+                        text: @tr("Verified SSH endpoint and pinned host key: {}", root.remote-files-text-preview-identity);
+                        color: root.secondary-text;
+                        font-size: 11px;
+                        wrap: word-wrap;
+                        accessible-id: "remote-files-preview-identity";
+                    }
+                    DirectionalText {
+                        right-to-left: root.locale-is-rtl;
+                        text: @tr("UTF-8 text preview and editor. Saves replace the remote file after validation. Files over 1 MiB, binary content, and symbolic links are not opened.");
                         color: root.secondary-text;
                         font-size: 11px;
                         wrap: word-wrap;
                     }
-                    TextEdit {
+                    remote-text-preview-editor := TextEdit {
                         text <=> root.remote-files-text-preview-content;
                         enabled: !root.remote-files-operation-pending;
                         wrap: word-wrap;
@@ -6385,17 +7000,20 @@ export component MainWindow inherits Window {
                 VerticalLayout {
                     padding: 16px;
                     spacing: 9px;
-                    Text {
+                    DirectionalText {
+                        right-to-left: root.locale-is-rtl;
                         text: @tr("Discard unsaved changes?");
                         color: root.primary-text;
                         font-weight: 700;
                     }
-                    Text {
+                    DirectionalText {
+                        right-to-left: root.locale-is-rtl;
                         text: @tr("Your edits have not been saved to the remote file.");
                         color: root.warning-color;
                         wrap: word-wrap;
                     }
-                    HorizontalLayout {
+                    DirectionalRow {
+                        right-to-left: root.locale-is-rtl;
                         spacing: 8px;
                         remote-text-discard-keep := Button {
                             text: @tr("Keep editing");
@@ -6443,17 +7061,20 @@ export component MainWindow inherits Window {
                 VerticalLayout {
                     padding: 16px;
                     spacing: 9px;
-                    Text {
+                    DirectionalText {
+                        right-to-left: root.locale-is-rtl;
                         text: root.remote-files-rename-is-directory ? @tr("Rename remote folder") : @tr("Rename remote file");
                         color: root.primary-text;
                         font-weight: 700;
                     }
-                    Text {
+                    DirectionalText {
+                        right-to-left: root.locale-is-rtl;
                         text: root.remote-files-rename-path;
                         color: root.secondary-text;
                         wrap: word-wrap;
                     }
-                    remote-files-rename-name-input := LineEdit {
+                    remote-files-rename-name-input := DirectionalLineEdit {
+                        right-to-left: root.locale-is-rtl;
                         text <=> root.remote-files-rename-name;
                         accessible-id: "remote-files-rename-name";
                         accessible-label: @tr("New name in the same remote folder");
@@ -6466,12 +7087,14 @@ export component MainWindow inherits Window {
                             }
                         }
                     }
-                    Text {
+                    DirectionalText {
+                        right-to-left: root.locale-is-rtl;
                         text: @tr("The destination stays in this folder. If that name already exists, the rename is refused.");
                         color: root.secondary-text;
                         wrap: word-wrap;
                     }
-                    HorizontalLayout {
+                    DirectionalRow {
+                        right-to-left: root.locale-is-rtl;
                         spacing: 8px;
                         Button {
                             text: @tr("Cancel");
@@ -6520,22 +7143,26 @@ export component MainWindow inherits Window {
                 VerticalLayout {
                     padding: 16px;
                     spacing: 9px;
-                    Text {
+                    DirectionalText {
+                        right-to-left: root.locale-is-rtl;
                         text: root.remote-files-delete-is-directory ? @tr("Delete remote folder?") : @tr("Delete remote item?");
                         color: root.primary-text;
                         font-weight: 700;
                     }
-                    Text {
+                    DirectionalText {
+                        right-to-left: root.locale-is-rtl;
                         text: root.remote-files-delete-path;
                         color: root.warning-color;
                         wrap: word-wrap;
                     }
-                    Text {
+                    DirectionalText {
+                        right-to-left: root.locale-is-rtl;
                         text: @tr("This permanently removes the selected item. A folder must be empty. Symbolic links are removed without following them.");
                         color: root.secondary-text;
                         wrap: word-wrap;
                     }
-                    HorizontalLayout {
+                    DirectionalRow {
+                        right-to-left: root.locale-is-rtl;
                         spacing: 8px;
                         remote-files-delete-cancel := Button {
                             text: @tr("Cancel");
@@ -6580,34 +7207,40 @@ export component MainWindow inherits Window {
                 VerticalLayout {
                     padding: 16px;
                     spacing: 9px;
-                    Text {
+                    DirectionalText {
+                        right-to-left: root.locale-is-rtl;
                         text: root.remote-files-transfer-kind == "upload" ? @tr("Review file upload") : @tr("Review file download");
                         color: root.primary-text;
                         font-weight: 700;
                     }
-                    Text {
+                    DirectionalText {
+                        right-to-left: root.locale-is-rtl;
                         text: @tr("Remote path: {}", root.remote-files-transfer-remote-path);
                         color: root.warning-color;
                         wrap: word-wrap;
                     }
-                    Text {
+                    DirectionalText {
+                        right-to-left: root.locale-is-rtl;
                         text: @tr("Local path: {}", root.remote-files-transfer-local-path);
                         color: root.secondary-text;
                         wrap: word-wrap;
                     }
-                    if root.remote-files-mobile-staging: Text {
+                    if root.remote-files-mobile-staging: DirectionalText {
+                        right-to-left: root.locale-is-rtl;
                         text: @tr("Mobile transfers stay in private app storage until you export a completed download.");
                         color: root.secondary-text;
                         wrap: word-wrap;
                     }
-                    if !root.remote-files-mobile-staging: Text {
+                    if !root.remote-files-mobile-staging: DirectionalText {
+                        right-to-left: root.locale-is-rtl;
                         text: root.remote-files-transfer-overwrite
                             ? @tr("A file at the destination will be replaced after the transfer completes.")
                             : @tr("The destination must not already exist.");
                         color: root.secondary-text;
                         wrap: word-wrap;
                     }
-                    HorizontalLayout {
+                    DirectionalRow {
+                        right-to-left: root.locale-is-rtl;
                         spacing: 8px;
                         Button {
                             text: @tr("Cancel transfer");
@@ -6654,9 +7287,11 @@ export component MainWindow inherits Window {
                 VerticalLayout {
                     padding: 14px;
                     spacing: 8px;
-                    HorizontalLayout {
+                    DirectionalRow {
+                        right-to-left: root.locale-is-rtl;
                         spacing: 8px;
-                        Text {
+                        DirectionalText {
+                            right-to-left: root.locale-is-rtl;
                             horizontal-stretch: 1;
                             text: @tr("Transfer queue");
                             color: root.primary-text;
@@ -6685,13 +7320,15 @@ export component MainWindow inherits Window {
                             clicked => { root.close-remote-file-transfer-queue(); }
                         }
                     }
-                    Text {
+                    DirectionalText {
+                        right-to-left: root.locale-is-rtl;
                         text: @tr("Saved transfers stay paused after reconnect. Review each path, then start the queue. Removing an item leaves any partial stage untouched.");
                         color: root.secondary-text;
                         font-size: 11px;
                         wrap: word-wrap;
                     }
-                    if !root.remote-files-transfer-queue-status.is-empty: Text {
+                    if !root.remote-files-transfer-queue-status.is-empty: DirectionalText {
+                        right-to-left: root.locale-is-rtl;
                         text: root.remote-files-transfer-queue-status;
                         color: root.warning-color;
                         wrap: word-wrap;
@@ -6702,7 +7339,8 @@ export component MainWindow inherits Window {
                         horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
                         VerticalLayout {
                             spacing: 6px;
-                            if root.remote-files-transfer-queue.length == 0: Text {
+                            if root.remote-files-transfer-queue.length == 0: DirectionalText {
+                                right-to-left: root.locale-is-rtl;
                                 text: root.remote-files-transfer-queue-supported
                                     ? @tr("No saved transfers for this endpoint.")
                                     : @tr("Queue entries are unavailable until the saved journal is recovered.");
@@ -6717,9 +7355,11 @@ export component MainWindow inherits Window {
                                 VerticalLayout {
                                     padding: 8px;
                                     spacing: 4px;
-                                    HorizontalLayout {
+                                    DirectionalRow {
+                                        right-to-left: root.locale-is-rtl;
                                         spacing: 8px;
-                                        Text {
+                                        DirectionalText {
+                                            right-to-left: root.locale-is-rtl;
                                             horizontal-stretch: 1;
                                             text: (item.direction == "upload" ? @tr("Upload") : @tr("Download"))
                                                 + " · " + (item.state == "export_pending" ? @tr("export pending") : item.state);
@@ -6745,24 +7385,28 @@ export component MainWindow inherits Window {
                                             clicked => { root.remove-remote-file-transfer(item.id); }
                                         }
                                     }
-                                    Text {
+                                    DirectionalText {
+                                        right-to-left: root.locale-is-rtl;
                                         text: @tr("Remote: {}", item.remote_path);
                                         color: root.secondary-text;
                                         font-size: 10px;
                                         wrap: word-wrap;
                                     }
-                                    Text {
+                                    DirectionalText {
+                                        right-to-left: root.locale-is-rtl;
                                         text: @tr("Local: {}", item.local_path);
                                         color: root.secondary-text;
                                         font-size: 10px;
                                         wrap: word-wrap;
                                     }
-                                    if item.overwrite: Text {
+                                    if item.overwrite: DirectionalText {
+                                        right-to-left: root.locale-is-rtl;
                                         text: @tr("Start queue includes the reviewed replacement choice.");
                                         color: root.warning-color;
                                         font-size: 10px;
                                     }
-                                    if !item.error.is-empty: Text {
+                                    if !item.error.is-empty: DirectionalText {
+                                        right-to-left: root.locale-is-rtl;
                                         text: item.error;
                                         color: root.warning-color;
                                         font-size: 10px;
@@ -6804,17 +7448,20 @@ export component MainWindow inherits Window {
                 VerticalLayout {
                     padding: 16px;
                     spacing: 9px;
-                    Text {
+                    DirectionalText {
+                        right-to-left: root.locale-is-rtl;
                         text: @tr("Forget unreadable transfer queue?");
                         color: root.primary-text;
                         font-weight: 700;
                     }
-                    Text {
+                    DirectionalText {
+                        right-to-left: root.locale-is-rtl;
                         text: @tr("This removes a regular saved queue journal for the verified endpoint. Any partial transfer files remain untouched. The queue will be empty after removal.");
                         color: root.secondary-text;
                         wrap: word-wrap;
                     }
-                    HorizontalLayout {
+                    DirectionalRow {
+                        right-to-left: root.locale-is-rtl;
                         spacing: 8px;
                         remote-files-transfer-queue-discard-cancel := Button {
                             text: @tr("Cancel");

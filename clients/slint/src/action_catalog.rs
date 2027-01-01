@@ -67,9 +67,9 @@ const ACTIONS: &[ActionDefinition] = &[
     ActionDefinition {
         id: "terminal.quick-select",
         label: "Quick Select visible targets",
-        description: "Find visible URLs, paths, file and line references, IPv4 addresses and hexadecimal IDs. Copy or insert up to 64 ordered targets.",
+        description: "Find visible URLs, paths, file and line references, IPv4 and IPv6 addresses, signed/decimal/exponent numbers and hexadecimal IDs. Copy or insert up to 64 ordered targets.",
         shortcut: "",
-        search_terms: "quick select visible hint url address path file line ip hash copy batch paste",
+        search_terms: "quick select visible hint url address path file line ip ipv4 ipv6 number numeric decimal exponent hash copy batch paste",
     },
     ActionDefinition {
         id: "terminal.quick-select.words",

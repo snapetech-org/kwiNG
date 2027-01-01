@@ -46,6 +46,26 @@ pub(crate) fn decode_text_preview(bytes: &[u8]) -> Result<String, &'static str> 
     Ok(text.to_owned())
 }
 
+pub(crate) fn text_preview_byte_offset(text: &str, line: u32, column: u32) -> Option<i32> {
+    if line == 0 {
+        return None;
+    }
+    let mut line_start = 0usize;
+    let mut line_text = text;
+    for _ in 1..line {
+        let newline = line_text.find('\n')?;
+        line_start = line_start.checked_add(newline + 1)?;
+        line_text = &line_text[newline + 1..];
+    }
+    let line_text = line_text.split('\n').next().unwrap_or_default();
+    let column_index = column.saturating_sub(1) as usize;
+    let column_offset = line_text
+        .char_indices()
+        .nth(column_index)
+        .map_or(line_text.len(), |(offset, _)| offset);
+    i32::try_from(line_start.checked_add(column_offset)?).ok()
+}
+
 pub(crate) fn validate_new_entry_name(name: &str) -> Result<&str, &'static str> {
     let name = name.trim();
     if name.is_empty() || name == "." || name == ".." {
@@ -75,6 +95,19 @@ pub(crate) fn validate_deletable_path(path: &str) -> Result<&str, &'static str> 
             .any(|component| component == "." || component == "..")
     {
         return Err("The remote root cannot be deleted.");
+    }
+    Ok(path)
+}
+
+pub(crate) fn validate_preview_path(path: &str) -> Result<&str, &'static str> {
+    let path = validate_requested_path(path)?;
+    if path == "."
+        || path == "/"
+        || path
+            .split('/')
+            .any(|component| component == "." || component == "..")
+    {
+        return Err("Choose a specific remote file path without . or .. components.");
     }
     Ok(path)
 }

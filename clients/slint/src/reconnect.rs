@@ -13,3 +13,12 @@ pub(crate) struct ReconnectDetails {
     pub expected_fingerprint: String,
     pub private_session: bool,
 }
+
+impl ReconnectDetails {
+    pub(crate) fn remote_preview_identity(&self) -> String {
+        format!(
+            "{}@{}:{} · {}",
+            self.username, self.host, self.port, self.expected_fingerprint
+        )
+    }
+}

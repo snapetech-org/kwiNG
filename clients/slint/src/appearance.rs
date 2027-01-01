@@ -61,9 +61,9 @@ const LOCALES: &[(&str, &str)] = &[
     ("zh_CN", "简体中文"),
     ("zh_TW", "繁體中文"),
 ];
-const SETTINGS_PROFILE_VERSION: u8 = 3;
-const SETTINGS_PROFILE_STORE_KEY: &str = "preferences-v3";
-const SETTINGS_PROFILE_LIMIT: usize = 4096;
+const SETTINGS_PROFILE_VERSION: u8 = 5;
+const SETTINGS_PROFILE_STORE_KEY: &str = "preferences-v5";
+const SETTINGS_PROFILE_LIMIT: usize = 32_768;
 const NAMED_SETTINGS_PROFILE_STORE_KEY: &str = "settings-profiles-v1";
 const NAMED_SETTINGS_PROFILE_VERSION: u8 = 1;
 const MAX_NAMED_SETTINGS_PROFILES: usize = 8;
@@ -81,6 +81,12 @@ pub struct SettingsProfile {
     pub locale: String,
     #[serde(default)]
     pub quick_select_patterns: String,
+    #[serde(default = "default_quick_select_alphabet")]
+    pub quick_select_alphabet: String,
+    #[serde(default)]
+    pub quick_select_hint_offset: i32,
+    #[serde(default)]
+    pub quick_select_actions: String,
 }
 
 #[derive(serde::Deserialize)]
@@ -94,6 +100,16 @@ struct SettingsProfileDocument {
     locale: Option<String>,
     #[serde(default)]
     quick_select_patterns: String,
+    #[serde(default = "default_quick_select_alphabet")]
+    quick_select_alphabet: String,
+    #[serde(default)]
+    quick_select_hint_offset: i32,
+    #[serde(default)]
+    quick_select_actions: String,
+}
+
+fn default_quick_select_alphabet() -> String {
+    crate::quick_select::DEFAULT_HINT_ALPHABET.to_owned()
 }
 
 #[derive(Clone, Debug, PartialEq, serde::Deserialize, serde::Serialize)]
@@ -119,11 +135,24 @@ impl SettingsProfile {
             app_shortcuts: false,
             locale: "auto".to_owned(),
             quick_select_patterns: String::new(),
+            quick_select_alphabet: default_quick_select_alphabet(),
+            quick_select_hint_offset: 0,
+            quick_select_actions: String::new(),
         }
     }
 
     pub(crate) fn current() -> Self {
         if let Some(saved) = store::read(SETTINGS_PROFILE_STORE_KEY)
+            && let Ok(saved) = parse_settings_profile(&saved)
+        {
+            return saved;
+        }
+        if let Some(saved) = store::read("preferences-v4")
+            && let Ok(saved) = parse_settings_profile(&saved)
+        {
+            return saved;
+        }
+        if let Some(saved) = store::read("preferences-v3")
             && let Ok(saved) = parse_settings_profile(&saved)
         {
             return saved;
@@ -158,19 +187,27 @@ impl SettingsProfile {
             .unwrap_or("auto")
             .to_owned();
         profile.quick_select_patterns = store::read("quick-select-patterns").unwrap_or_default();
+        profile.quick_select_alphabet = store::read("quick-select-alphabet")
+            .filter(|value| crate::quick_select::validate_hint_alphabet(value).is_ok())
+            .unwrap_or_else(default_quick_select_alphabet);
+        profile.quick_select_hint_offset = store::read("quick-select-hint-offset")
+            .and_then(|value| value.parse().ok())
+            .filter(|offset| crate::quick_select::validate_hint_offset(*offset).is_ok())
+            .unwrap_or(0);
+        profile.quick_select_actions = store::read("quick-select-actions").unwrap_or_default();
         profile
     }
 }
 
 pub fn parse_settings_profile(json: &str) -> Result<SettingsProfile, &'static str> {
     if json.len() > SETTINGS_PROFILE_LIMIT {
-        return Err("Settings profile exceeds the 4 KiB limit.");
+        return Err("Settings profile exceeds the 32 KiB limit.");
     }
     let document: SettingsProfileDocument =
         serde_json::from_str(json).map_err(|_| "Settings profile JSON is invalid.")?;
     let locale = match (document.version, document.locale) {
         (1, None) => "auto",
-        (2 | SETTINGS_PROFILE_VERSION, Some(locale)) => {
+        (2 | 3 | 4 | SETTINGS_PROFILE_VERSION, Some(locale)) => {
             parse_locale(&locale).ok_or("Settings profile has an unsupported language.")?
         }
         _ => return Err("Settings profile version is not supported."),
@@ -182,6 +219,9 @@ pub fn parse_settings_profile(json: &str) -> Result<SettingsProfile, &'static st
         app_shortcuts: document.app_shortcuts,
         locale: locale.to_owned(),
         quick_select_patterns: document.quick_select_patterns,
+        quick_select_alphabet: document.quick_select_alphabet,
+        quick_select_hint_offset: document.quick_select_hint_offset,
+        quick_select_actions: document.quick_select_actions,
     };
     let Some(theme) = parse_theme(&profile.theme) else {
         return Err("Settings profile has an unsupported theme.");
@@ -191,12 +231,15 @@ pub fn parse_settings_profile(json: &str) -> Result<SettingsProfile, &'static st
     }
     profile.theme = theme.to_owned();
     crate::quick_select::validate_patterns(&profile.quick_select_patterns)?;
+    crate::quick_select::validate_hint_alphabet(&profile.quick_select_alphabet)?;
+    crate::quick_select::validate_hint_offset(profile.quick_select_hint_offset)?;
+    crate::quick_select::parse_url_actions(&profile.quick_select_actions)?;
     Ok(profile)
 }
 
 fn parse_named_settings_profiles(json: &str) -> Result<Vec<NamedSettingsProfile>, &'static str> {
     if json.len() > SETTINGS_PROFILE_LIMIT {
-        return Err("Saved settings profiles exceed the 4 KiB limit.");
+        return Err("Saved settings profiles exceed the 32 KiB limit.");
     }
     let document: NamedSettingsProfileDocument =
         serde_json::from_str(json).map_err(|_| "Saved settings profile data is invalid.")?;
@@ -279,7 +322,7 @@ fn write_named_settings_profiles(profiles: &[NamedSettingsProfile]) -> Result<()
     let json = serde_json::to_string(&document)
         .map_err(|_| "Could not encode the saved settings profiles.")?;
     if json.len() > SETTINGS_PROFILE_LIMIT {
-        return Err("Saved settings profiles exceed the 4 KiB limit.");
+        return Err("Saved settings profiles exceed the 32 KiB limit.");
     }
     if !store::write(NAMED_SETTINGS_PROFILE_STORE_KEY, &json) {
         return Err("Could not save named settings profiles on this device.");
@@ -430,7 +473,7 @@ pub fn save_theme(value: &str) -> bool {
 }
 
 pub fn locale_names() -> Vec<slint::SharedString> {
-    std::iter::once("Automatic".into())
+    std::iter::once(translate("Automatic").into())
         .chain(LOCALES.iter().map(|(_, name)| (*name).into()))
         .collect()
 }
@@ -470,14 +513,26 @@ pub fn locale_index_for(locale: &str) -> usize {
         .map_or(0, |index| index + 1)
 }
 
-pub fn locale_label(locale: &str) -> &'static str {
+pub fn locale_label(locale: &str) -> String {
     if locale == "auto" {
-        return "Automatic";
+        return translate("Automatic");
     }
     LOCALES
         .iter()
         .find(|(code, _)| *code == locale)
-        .map_or("English", |(_, name)| name)
+        .map_or("English", |(_, name)| *name)
+        .to_owned()
+}
+
+pub fn locale_is_right_to_left() -> bool {
+    SELECTED_TRANSLATION.with(|selected| selected.get().is_some_and(is_right_to_left_locale))
+}
+
+fn is_right_to_left_locale(locale: &str) -> bool {
+    matches!(
+        locale.split(['-', '_', '@']).next().unwrap_or(locale),
+        "ar" | "fa" | "he" | "ug"
+    )
 }
 
 pub fn translate(message: &str) -> String {
@@ -588,8 +643,9 @@ pub fn start_locale_monitor(window: &crate::MainWindow) -> slint::Timer {
         slint::TimerMode::Repeated,
         std::time::Duration::from_secs(1),
         move || {
-            if weak_window.upgrade().is_some() {
+            if let Some(window) = weak_window.upgrade() {
                 refresh_auto_locale();
+                window.set_locale_is_rtl(locale_is_right_to_left());
             }
         },
     );
@@ -752,6 +808,16 @@ mod tests {
     }
 
     #[test]
+    fn locale_direction_marks_supported_rtl_languages() {
+        for locale in ["ar", "ar-EG", "fa", "he_IL", "ug", "ug@latin"] {
+            assert!(is_right_to_left_locale(locale), "{locale}");
+        }
+        for locale in ["en", "az", "sr@latin", "zh_CN", "pt_BR", ""] {
+            assert!(!is_right_to_left_locale(locale), "{locale}");
+        }
+    }
+
+    #[test]
     fn explicit_language_is_not_replaced_by_automatic_locale_refresh() {
         assert_eq!(detected_locale_from(["ja-JP"]), "ja");
         assert!(!should_refresh_auto_locale("fr", Some("fr"), "ja"));
@@ -769,6 +835,9 @@ mod tests {
             app_shortcuts: true,
             locale: "fr".to_owned(),
             quick_select_patterns: String::new(),
+            quick_select_alphabet: crate::quick_select::DEFAULT_HINT_ALPHABET.to_owned(),
+            quick_select_hint_offset: 0,
+            quick_select_actions: String::new(),
         };
         let json = serde_json::to_string(&profile).expect("serialize settings profile");
         assert_eq!(parse_settings_profile(&json), Ok(profile.clone()));

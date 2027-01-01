@@ -180,7 +180,7 @@ fn send_kitty_image_to_tab(
     bytes: &[u8],
 ) {
     if workspace.borrow().active_id() != tab_id {
-        window.set_status(
+        crate::set_status(&window,
             crate::appearance::translate(
                 "The active terminal changed while the image was being selected. Select the image again.",
             )
@@ -189,7 +189,8 @@ fn send_kitty_image_to_tab(
         return;
     }
     if !window.get_input_ready() {
-        window.set_status(
+        crate::set_status(
+            &window,
             crate::appearance::translate("Connect to a terminal before sending an image.").into(),
         );
         return;
@@ -198,13 +199,17 @@ fn send_kitty_image_to_tab(
         Ok((command, _, _)) => {
             send(command.as_bytes());
             let error = window.get_input_error();
-            window.set_status(if error.is_empty() {
-                crate::appearance::translate("Sent the PNG image to the active terminal.").into()
-            } else {
-                error
-            });
+            crate::set_status(
+                &window,
+                if error.is_empty() {
+                    crate::appearance::translate("Sent the PNG image to the active terminal.")
+                        .into()
+                } else {
+                    error
+                },
+            );
         }
-        Err(error) => window.set_status(crate::appearance::translate(&error).into()),
+        Err(error) => crate::set_status(&window, crate::appearance::translate(&error).into()),
     }
 }
 
@@ -345,6 +350,9 @@ pub struct NativeTab {
     pub search_query: String,
     pub private_session: bool,
     pub ssh_reconnect: Option<crate::reconnect::ReconnectDetails>,
+    remote_preview_line: u32,
+    remote_preview_column: u32,
+    remote_preview_identity: String,
 }
 
 impl NativeTab {
@@ -366,6 +374,9 @@ impl NativeTab {
             search_query: String::new(),
             private_session: false,
             ssh_reconnect: None,
+            remote_preview_line: 0,
+            remote_preview_column: 0,
+            remote_preview_identity: String::new(),
         }
     }
 
@@ -429,6 +440,9 @@ impl NativeTab {
         self.search_query.clear();
         self.private_session = false;
         self.ssh_reconnect = None;
+        self.remote_preview_line = 0;
+        self.remote_preview_column = 0;
+        self.remote_preview_identity.clear();
     }
 
     fn stop_transport_preserving_output(&mut self) {
@@ -915,16 +929,25 @@ fn run_with_layout(
             return;
         };
         if window.get_connecting() {
-            window.set_status("Wait for the current connection attempt to finish.".into());
+            crate::set_status(
+                &window,
+                "Wait for the current connection attempt to finish.".into(),
+            );
             return;
         }
         let mut workspace = remote_files_open_workspace.borrow_mut();
         let Some(transport) = workspace.active_mut().transport.as_mut() else {
-            window.set_status("Connect to an SSH session before browsing remote files.".into());
+            crate::set_status(
+                &window,
+                "Connect to an SSH session before browsing remote files.".into(),
+            );
             return;
         };
         if !transport.supports_remote_files() {
-            window.set_status("Remote file browsing is available on native SSH sessions.".into());
+            crate::set_status(
+                &window,
+                "Remote file browsing is available on native SSH sessions.".into(),
+            );
             return;
         }
         if let Some(transfer) = remote_files_open_pending.borrow_mut().take() {
@@ -945,10 +968,15 @@ fn run_with_layout(
                 window.set_remote_files_entries(
                     Rc::new(slint::VecModel::from(Vec::<crate::RemoteFileEntry>::new())).into(),
                 );
-                window.set_remote_files_status("Connecting to the SFTP subsystem…".into());
+                window.set_remote_files_status(crate::translate_status(
+                    "Connecting to the SFTP subsystem…".into(),
+                ));
                 window.set_remote_files_visible(true);
             }
-            Err(error) => window.set_status(format!("Could not open remote files: {error}").into()),
+            Err(error) => crate::set_status(
+                &window,
+                format!("Could not open remote files: {error}").into(),
+            ),
         }
     });
     let remote_files_browse_window = window.as_weak();
@@ -970,11 +998,15 @@ fn run_with_layout(
         match result {
             Ok(()) => {
                 window.set_remote_files_operation_pending(false);
-                window.set_remote_files_status("Loading remote directory…".into());
+                window.set_remote_files_status(crate::translate_status(
+                    "Loading remote directory…".into(),
+                ));
             }
             Err(error) => {
                 window.set_remote_files_operation_pending(false);
-                window.set_remote_files_status(format!("Could not open directory: {error}").into())
+                window.set_remote_files_status(crate::translate_status(
+                    format!("Could not open directory: {error}").into(),
+                ))
             }
         }
     });
@@ -1003,11 +1035,15 @@ fn run_with_layout(
         match result {
             Ok(()) => {
                 window.set_remote_files_operation_pending(false);
-                window.set_remote_files_status("Loading remote directory…".into());
+                window.set_remote_files_status(crate::translate_status(
+                    "Loading remote directory…".into(),
+                ));
             }
             Err(error) => {
                 window.set_remote_files_operation_pending(false);
-                window.set_remote_files_status(format!("Could not open directory: {error}").into())
+                window.set_remote_files_status(crate::translate_status(
+                    format!("Could not open directory: {error}").into(),
+                ))
             }
         }
     });
@@ -1032,13 +1068,15 @@ fn run_with_layout(
             Ok(()) => {
                 window.set_remote_files_operation_pending(true);
                 window.set_remote_files_new_directory_name("".into());
-                window.set_remote_files_status("Creating remote folder…".into());
+                window.set_remote_files_status(crate::translate_status(
+                    "Creating remote folder…".into(),
+                ));
             }
             Err(error) => {
                 window.set_remote_files_operation_pending(false);
-                window.set_remote_files_status(
+                window.set_remote_files_status(crate::translate_status(
                     format!("Could not create remote folder: {error}").into(),
-                );
+                ));
             }
         }
     });
@@ -1072,13 +1110,15 @@ fn run_with_layout(
         match result {
             Ok(()) => {
                 window.set_remote_files_operation_pending(true);
-                window.set_remote_files_status("Renaming remote item…".into());
+                window.set_remote_files_status(crate::translate_status(
+                    "Renaming remote item…".into(),
+                ));
             }
             Err(error) => {
                 window.set_remote_files_operation_pending(false);
-                window.set_remote_files_status(
+                window.set_remote_files_status(crate::translate_status(
                     format!("Could not rename remote item: {error}").into(),
-                );
+                ));
             }
         }
     });
@@ -1101,13 +1141,15 @@ fn run_with_layout(
         match result {
             Ok(()) => {
                 window.set_remote_files_operation_pending(true);
-                window.set_remote_files_status("Deleting remote item…".into());
+                window.set_remote_files_status(crate::translate_status(
+                    "Deleting remote item…".into(),
+                ));
             }
             Err(error) => {
                 window.set_remote_files_operation_pending(false);
-                window.set_remote_files_status(
+                window.set_remote_files_status(crate::translate_status(
                     format!("Could not delete remote item: {error}").into(),
-                );
+                ));
             }
         }
     });
@@ -1121,9 +1163,18 @@ fn run_with_layout(
             return;
         }
         let path = path.to_string();
-        let result = remote_preview_workspace
-            .borrow_mut()
-            .active_mut()
+        let mut workspace = remote_preview_workspace.borrow_mut();
+        let active = workspace.active_mut();
+        active.remote_preview_line = 0;
+        active.remote_preview_column = 0;
+        active.remote_preview_identity = active
+            .ssh_reconnect
+            .as_ref()
+            .map(crate::reconnect::ReconnectDetails::remote_preview_identity)
+            .unwrap_or_default();
+        window
+            .set_remote_files_text_preview_identity(active.remote_preview_identity.clone().into());
+        let result = active
             .transport
             .as_mut()
             .ok_or_else(|| anyhow::anyhow!("active SSH session is unavailable"))
@@ -1132,13 +1183,18 @@ fn run_with_layout(
             Ok(()) => {
                 window.set_remote_files_operation_pending(true);
                 window.set_remote_files_text_preview_path(path.into());
-                window.set_remote_files_status("Loading remote text preview…".into());
+                window.set_remote_files_text_preview_line(0);
+                window.set_remote_files_text_preview_column(0);
+                window.set_remote_files_text_preview_byte_offset(-1);
+                window.set_remote_files_status(crate::translate_status(
+                    "Loading remote text preview…".into(),
+                ));
             }
             Err(error) => {
                 window.set_remote_files_operation_pending(false);
-                window.set_remote_files_status(
+                window.set_remote_files_status(crate::translate_status(
                     format!("Could not preview remote file: {error}").into(),
-                );
+                ));
             }
         }
     });
@@ -1165,22 +1221,34 @@ fn run_with_layout(
         match result {
             Ok(()) => {
                 window.set_remote_files_operation_pending(true);
-                window.set_remote_files_status("Saving the remote text file…".into());
+                window.set_remote_files_status(crate::translate_status(
+                    "Saving the remote text file…".into(),
+                ));
             }
             Err(error) => {
                 window.set_remote_files_operation_pending(false);
-                window.set_remote_files_status(
+                window.set_remote_files_status(crate::translate_status(
                     format!("Could not save remote text file: {error}").into(),
-                );
+                ));
             }
         }
     });
     let close_remote_preview_window = window.as_weak();
+    let close_remote_preview_workspace = Rc::clone(&workspace);
     window.on_close_remote_file_preview(move || {
         if let Some(window) = close_remote_preview_window.upgrade() {
+            let mut workspace = close_remote_preview_workspace.borrow_mut();
+            let active = workspace.active_mut();
+            active.remote_preview_line = 0;
+            active.remote_preview_column = 0;
+            active.remote_preview_identity.clear();
             window.set_remote_files_text_preview_visible(false);
+            window.set_remote_files_text_preview_identity("".into());
             window.set_remote_files_text_preview_content("".into());
             window.set_remote_files_text_preview_original("".into());
+            window.set_remote_files_text_preview_line(0);
+            window.set_remote_files_text_preview_column(0);
+            window.set_remote_files_text_preview_byte_offset(-1);
             window.set_remote_files_text_discard_review_visible(false);
             window.set_remote_files_transfer_queue_visible(false);
         }
@@ -1201,7 +1269,9 @@ fn run_with_layout(
             return;
         }
         window.set_remote_files_operation_pending(true);
-        window.set_remote_files_status("Choose a local file to upload…".into());
+        window.set_remote_files_status(crate::translate_status(
+            "Choose a local file to upload…".into(),
+        ));
         #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
         {
             let parent = window.get_remote_files_path().to_string();
@@ -1215,7 +1285,9 @@ fn run_with_layout(
                 let Some(file) = file else {
                     if let Some(window) = task_window.upgrade() {
                         window.set_remote_files_operation_pending(false);
-                        window.set_remote_files_status("Upload cancelled.".into());
+                        window.set_remote_files_status(crate::translate_status(
+                            "Upload cancelled.".into(),
+                        ));
                     }
                     return;
                 };
@@ -1223,9 +1295,9 @@ fn run_with_layout(
                 if let Err(error) = crate::remote_files::validate_new_directory_name(&name) {
                     if let Some(window) = task_window.upgrade() {
                         window.set_remote_files_operation_pending(false);
-                        window.set_remote_files_status(
+                        window.set_remote_files_status(crate::translate_status(
                             format!("Cannot upload this file name: {error}").into(),
-                        );
+                        ));
                     }
                     return;
                 }
@@ -1234,9 +1306,9 @@ fn run_with_layout(
                 else {
                     if let Some(window) = task_window.upgrade() {
                         window.set_remote_files_operation_pending(false);
-                        window.set_remote_files_status(
+                        window.set_remote_files_status(crate::translate_status(
                             "The remote file name or path is too long.".into(),
-                        );
+                        ));
                     }
                     return;
                 };
@@ -1258,9 +1330,9 @@ fn run_with_layout(
                 }
             }) {
                 window.set_remote_files_operation_pending(false);
-                window.set_remote_files_status(
+                window.set_remote_files_status(crate::translate_status(
                     format!("Could not open the upload picker: {error}").into(),
-                );
+                ));
             }
         }
         #[cfg(any(target_os = "android", target_os = "ios"))]
@@ -1275,9 +1347,9 @@ fn run_with_layout(
             if let Err(error) = crate::remote_file_picker::request_upload(sender) {
                 remote_upload_mobile_picker.borrow_mut().take();
                 window.set_remote_files_operation_pending(false);
-                window.set_remote_files_status(
+                window.set_remote_files_status(crate::translate_status(
                     format!("Could not open the file picker: {error}").into(),
-                );
+                ));
             }
         }
     });
@@ -1299,7 +1371,9 @@ fn run_with_layout(
         let remote_path = remote_path.to_string();
         let name = name.to_string();
         window.set_remote_files_operation_pending(true);
-        window.set_remote_files_status("Choose where to save the remote file…".into());
+        window.set_remote_files_status(crate::translate_status(
+            "Choose where to save the remote file…".into(),
+        ));
         #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
         {
             let pending = Rc::clone(&remote_download_pending);
@@ -1313,7 +1387,9 @@ fn run_with_layout(
                 let Some(file) = file else {
                     if let Some(window) = task_window.upgrade() {
                         window.set_remote_files_operation_pending(false);
-                        window.set_remote_files_status("Download cancelled.".into());
+                        window.set_remote_files_status(crate::translate_status(
+                            "Download cancelled.".into(),
+                        ));
                     }
                     return;
                 };
@@ -1336,9 +1412,9 @@ fn run_with_layout(
                 }
             }) {
                 window.set_remote_files_operation_pending(false);
-                window.set_remote_files_status(
+                window.set_remote_files_status(crate::translate_status(
                     format!("Could not open the download picker: {error}").into(),
-                );
+                ));
             }
         }
         #[cfg(any(target_os = "android", target_os = "ios"))]
@@ -1354,9 +1430,9 @@ fn run_with_layout(
             if let Err(error) = crate::remote_file_picker::request_download(name.as_str(), sender) {
                 remote_download_mobile_picker.borrow_mut().take();
                 window.set_remote_files_operation_pending(false);
-                window.set_remote_files_status(
+                window.set_remote_files_status(crate::translate_status(
                     format!("Could not open the file picker: {error}").into(),
-                );
+                ));
             }
         }
     });
@@ -1370,9 +1446,9 @@ fn run_with_layout(
         let Some(transfer) = remote_transfer_confirm_pending.borrow_mut().take() else {
             window.set_remote_files_transfer_review_visible(false);
             window.set_remote_files_operation_pending(false);
-            window.set_remote_files_status(
+            window.set_remote_files_status(crate::translate_status(
                 "The pending file transfer expired. Choose the file again.".into(),
-            );
+            ));
             return;
         };
         let (result, queued) = {
@@ -1383,7 +1459,7 @@ fn run_with_layout(
                 discard_pending_remote_file_transfer(transfer);
                 window.set_remote_files_operation_pending(false);
                 window.set_remote_files_transfer_review_visible(false);
-                window.set_remote_files_status("The active SSH session is unavailable.".into());
+                window.set_remote_files_status(crate::translate_status("The active SSH session is unavailable.".into()));
                 return;
             };
             let queue_supported =
@@ -1439,27 +1515,27 @@ fn run_with_layout(
                     }
                     window.set_remote_files_operation_pending(false);
                     window.set_remote_files_transfer_kind("".into());
-                    window.set_remote_files_status("Transfer added to the saved queue. It will stay paused until you start the queue.".into());
+                    window.set_remote_files_status(crate::translate_status("Transfer added to the saved queue. It will stay paused until you start the queue.".into()));
                     refresh_transfer_queue(
                         &window,
                         remote_transfer_confirm_workspace.borrow().active(),
                     );
                 } else {
-                    window.set_remote_files_status(
+                    window.set_remote_files_status(crate::translate_status(
                         if matches!(transfer, PendingRemoteFileTransfer::Upload { .. }) {
                             "Uploading remote file…".into()
                         } else {
                             "Downloading remote file…".into()
                         },
-                    );
+                    ));
                 }
             }
             Err(error) => {
                 discard_pending_remote_file_transfer(transfer);
                 window.set_remote_files_operation_pending(false);
-                window.set_remote_files_status(
+                window.set_remote_files_status(crate::translate_status(
                     format!("Could not start file transfer: {error}").into(),
-                );
+                ));
             }
         }
     });
@@ -1472,7 +1548,9 @@ fn run_with_layout(
         if let Some(window) = remote_transfer_cancel_window.upgrade() {
             window.set_remote_files_transfer_review_visible(false);
             window.set_remote_files_operation_pending(false);
-            window.set_remote_files_status("File transfer cancelled.".into());
+            window.set_remote_files_status(crate::translate_status(
+                "File transfer cancelled.".into(),
+            ));
         }
     });
     let transfer_queue_open_workspace = Rc::clone(&workspace);
@@ -1488,7 +1566,9 @@ fn run_with_layout(
         {
             window.set_remote_files_transfer_queue_visible(true);
         } else {
-            window.set_remote_files_status(window.get_remote_files_transfer_queue_status());
+            window.set_remote_files_status(crate::translate_status(
+                window.get_remote_files_transfer_queue_status(),
+            ));
         }
     });
     let transfer_queue_start_workspace = Rc::clone(&workspace);
@@ -1519,7 +1599,9 @@ fn run_with_layout(
             match result {
                 Ok(()) => {
                     window.set_remote_files_operation_pending(true);
-                    window.set_remote_files_status("Starting the reviewed transfer queue…".into());
+                    window.set_remote_files_status(crate::translate_status(
+                        "Starting the reviewed transfer queue…".into(),
+                    ));
                     refresh_transfer_queue(
                         &window,
                         transfer_queue_start_workspace.borrow().active(),
@@ -1530,9 +1612,9 @@ fn run_with_layout(
                         &window,
                         transfer_queue_start_workspace.borrow().active(),
                     );
-                    window.set_remote_files_status(
+                    window.set_remote_files_status(crate::translate_status(
                         format!("Could not start the transfer queue: {error}").into(),
-                    );
+                    ));
                 }
             }
         }
@@ -1553,10 +1635,10 @@ fn run_with_layout(
                 .and_then(|transport| transport.retry_queued_transfer(id.as_str()));
             match result {
                 Ok(()) => {
-                    window.set_remote_files_status(
+                    window.set_remote_files_status(crate::translate_status(
                         "Transfer queued for retry. Review the queue and start it to resume."
                             .into(),
-                    );
+                    ));
                     refresh_transfer_queue(
                         &window,
                         transfer_queue_retry_workspace.borrow().active(),
@@ -1567,9 +1649,9 @@ fn run_with_layout(
                         &window,
                         transfer_queue_retry_workspace.borrow().active(),
                     );
-                    window.set_remote_files_status(
+                    window.set_remote_files_status(crate::translate_status(
                         format!("Could not retry the transfer: {error}").into(),
-                    );
+                    ));
                 }
             }
         }
@@ -1586,22 +1668,26 @@ fn run_with_layout(
         #[cfg(any(target_os = "android", target_os = "ios"))]
         {
             if transfer_queue_export_pending.borrow().is_some() {
-                window.set_remote_files_status("A file export is already open.".into());
+                window.set_remote_files_status(crate::translate_status(
+                    "A file export is already open.".into(),
+                ));
                 return;
             }
             let (tab_id, path) = {
                 let workspace = transfer_queue_export_workspace.borrow();
                 let active = workspace.active();
                 let Some(transport) = active.transport.as_ref() else {
-                    window.set_remote_files_status("The active SSH session is unavailable.".into());
+                    window.set_remote_files_status(crate::translate_status(
+                        "The active SSH session is unavailable.".into(),
+                    ));
                     return;
                 };
                 match transport.queued_download_stage(id.as_str()) {
                     Ok(path) => (active.id, path),
                     Err(error) => {
-                        window.set_remote_files_status(
+                        window.set_remote_files_status(crate::translate_status(
                             format!("Could not open the completed download: {error}").into(),
-                        );
+                        ));
                         return;
                     }
                 }
@@ -1615,13 +1701,13 @@ fn run_with_layout(
                         path,
                     });
                     window.set_remote_files_operation_pending(true);
-                    window.set_remote_files_status(
+                    window.set_remote_files_status(crate::translate_status(
                         "Choose an export location for the completed download.".into(),
-                    );
+                    ));
                 }
-                Err(error) => window.set_remote_files_status(
+                Err(error) => window.set_remote_files_status(crate::translate_status(
                     format!("Could not start the file export: {error}").into(),
-                ),
+                )),
             }
         }
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -1643,17 +1729,17 @@ fn run_with_layout(
                 .and_then(|transport| transport.remove_queued_transfer(id.as_str()));
             match result {
                 Ok(()) => {
-                    window.set_remote_files_status(
+                    window.set_remote_files_status(crate::translate_status(
                         "Queue item removed. Any partial stage was left untouched.".into(),
-                    );
+                    ));
                     refresh_transfer_queue(
                         &window,
                         transfer_queue_remove_workspace.borrow().active(),
                     );
                 }
-                Err(error) => window.set_remote_files_status(
+                Err(error) => window.set_remote_files_status(crate::translate_status(
                     format!("Could not remove the queue item: {error}").into(),
-                ),
+                )),
             }
         }
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -1676,18 +1762,18 @@ fn run_with_layout(
             match result {
                 Ok(()) => {
                     window.set_remote_files_transfer_queue_discard_review_visible(false);
-                    window.set_remote_files_status(
+                    window.set_remote_files_status(crate::translate_status(
                         "The unreadable queue journal was removed. Partial transfer files remain untouched.".into(),
-                    );
+                    ));
                     refresh_transfer_queue(
                         &window,
                         transfer_queue_discard_workspace.borrow().active(),
                     );
                 }
                 Err(error) => {
-                    window.set_remote_files_status(
+                    window.set_remote_files_status(crate::translate_status(
                         format!("Could not remove the saved transfer queue: {error}").into(),
-                    );
+                    ));
                 }
             }
         }
@@ -1716,6 +1802,7 @@ fn run_with_layout(
             window.set_remote_files_text_preview_visible(false);
             window.set_remote_files_text_preview_content("".into());
             window.set_remote_files_text_preview_original("".into());
+            window.set_remote_files_text_preview_identity("".into());
             window.set_remote_files_text_discard_review_visible(false);
             window.set_remote_files_rename_review_visible(false);
             window.set_remote_files_delete_review_visible(false);
@@ -1723,7 +1810,7 @@ fn run_with_layout(
             window.set_remote_files_transfer_queue_visible(false);
             window.set_remote_files_transfer_queue_discard_review_visible(false);
             window.set_remote_files_operation_pending(false);
-            window.set_remote_files_status("".into());
+            window.set_remote_files_status(crate::translate_status("".into()));
         }
     });
     #[cfg(all(
@@ -1823,12 +1910,18 @@ fn run_with_layout(
         };
         let mut workspace = apply_theme_workspace.borrow_mut();
         if let Err(error) = workspace.set_theme(theme.as_str()) {
-            window.set_status(format!("Could not apply terminal theme: {error}").into());
+            crate::set_status(
+                &window,
+                format!("Could not apply terminal theme: {error}").into(),
+            );
             return;
         }
         let active = workspace.active_mut();
         if let Err(error) = update_terminal_view(&window, &mut active.terminal) {
-            window.set_status(format!("Could not redraw terminal theme: {error}").into());
+            crate::set_status(
+                &window,
+                format!("Could not redraw terminal theme: {error}").into(),
+            );
         }
     });
     let pending = Rc::new(RefCell::new(None::<PendingSession>));
@@ -1877,7 +1970,8 @@ fn run_with_layout(
             windows,
         };
         if set.windows.is_empty() {
-            window.set_workspace_set_status(
+            crate::set_workspace_set_status(
+                &window,
                 "No workspace windows were saved because private sessions are excluded.".into(),
             );
             return;
@@ -1889,9 +1983,9 @@ fn run_with_layout(
                 window.set_selected_workspace_set(name.clone());
                 let status =
                     workspace_set_save_status(saved_window_count, private_windows_excluded);
-                window.set_workspace_set_status(status.into());
+                crate::set_workspace_set_status(&window, status.into());
             }
-            Err(error) => window.set_workspace_set_status(error.into()),
+            Err(error) => crate::set_workspace_set_status(&window, error.into()),
         }
     });
 
@@ -1904,14 +1998,14 @@ fn run_with_layout(
                 return;
             };
             let Some(set) = workspace_sets::find(name.as_str()) else {
-                window.set_workspace_set_status("Saved window set was not found.".into());
+                crate::set_workspace_set_status(&window, "Saved window set was not found.".into());
                 refresh_saved_workspace_sets(&window);
                 return;
             };
             let mut opened = 0;
             for layout in set.windows {
                 if open_child_window(&window, &restore_set_children, Some(layout)).is_none() {
-                    window.set_workspace_set_status(
+                    crate::set_workspace_set_status(&window,
                         format!("Opened {opened} of the saved windows; a later window could not be opened.")
                             .into(),
                     );
@@ -1920,7 +2014,7 @@ fn run_with_layout(
                 opened += 1;
             }
             window.set_settings_visible(false);
-            window.set_workspace_set_status(
+            crate::set_workspace_set_status(&window,
                 format!("Opened {opened} fresh workspace windows. Remote sessions remain disconnected.")
                     .into(),
             );
@@ -1937,10 +2031,12 @@ fn run_with_layout(
             Ok(true) => {
                 refresh_saved_workspace_sets(&window);
                 window.set_selected_workspace_set("".into());
-                window.set_workspace_set_status("Removed the saved window set.".into());
+                crate::set_workspace_set_status(&window, "Removed the saved window set.".into());
             }
-            Ok(false) => window.set_workspace_set_status("Saved window set was not found.".into()),
-            Err(error) => window.set_workspace_set_status(error.into()),
+            Ok(false) => {
+                crate::set_workspace_set_status(&window, "Saved window set was not found.".into())
+            }
+            Err(error) => crate::set_workspace_set_status(&window, error.into()),
         }
     });
 
@@ -1952,13 +2048,13 @@ fn run_with_layout(
         match workspace_sets::export_json() {
             Ok(json) => {
                 window.set_workspace_set_profile_json(json.clone().into());
-                window.set_workspace_set_profile_status(
+                window.set_workspace_set_profile_status(crate::translate_status(
                     "Exported window layouts without session data or credentials.".into(),
-                );
+                ));
                 json.into()
             }
             Err(error) => {
-                window.set_workspace_set_profile_status(error.into());
+                window.set_workspace_set_profile_status(crate::translate_status(error.into()));
                 window.get_workspace_set_profile_json()
             }
         }
@@ -1978,24 +2074,24 @@ fn run_with_layout(
                     .iter()
                     .filter(|set| existing.iter().any(|saved| saved.name == set.name))
                     .count();
-                window.set_workspace_set_profile_status(
+                window.set_workspace_set_profile_status(crate::translate_status(
                     format!(
                         "Ready to import {} window sets; {matching} name matches may be replaced if selected.",
                         incoming.len(),
                     )
                     .into(),
-                );
+                ));
                 *preview_set_import.borrow_mut() = Some(json.to_string());
                 window.set_workspace_set_profile_ready(true);
             }
             Ok(_) => {
                 preview_set_import.borrow_mut().take();
-                window.set_workspace_set_profile_status("The import contains no saved window sets.".into());
+                window.set_workspace_set_profile_status(crate::translate_status("The import contains no saved window sets.".into()));
                 window.set_workspace_set_profile_ready(false);
             }
             Err(error) => {
                 preview_set_import.borrow_mut().take();
-                window.set_workspace_set_profile_status(error.into());
+                window.set_workspace_set_profile_status(crate::translate_status(error.into()));
                 window.set_workspace_set_profile_ready(false);
             }
         }
@@ -2008,9 +2104,9 @@ fn run_with_layout(
             return;
         };
         let Some(json) = apply_set_import.borrow_mut().take() else {
-            window.set_workspace_set_profile_status(
+            window.set_workspace_set_profile_status(crate::translate_status(
                 "Review a valid window set profile before applying it.".into(),
-            );
+            ));
             window.set_workspace_set_profile_ready(false);
             return;
         };
@@ -2020,14 +2116,14 @@ fn run_with_layout(
         ) {
             Ok(count) => {
                 refresh_saved_workspace_sets(&window);
-                window.set_workspace_set_profile_status(
+                window.set_workspace_set_profile_status(crate::translate_status(
                     format!("Imported {count} saved window sets on this device.").into(),
-                );
+                ));
                 window.set_workspace_set_profile_ready(false);
             }
             Err(error) => {
                 *apply_set_import.borrow_mut() = Some(json);
-                window.set_workspace_set_profile_status(error.into());
+                window.set_workspace_set_profile_status(crate::translate_status(error.into()));
                 window.set_workspace_set_profile_ready(true);
             }
         }
@@ -2063,14 +2159,14 @@ fn run_with_layout(
             size,
         ) {
             *restore_recovery_pending.borrow_mut() = Some(layouts);
-            window.set_status("The recovered workspace window is invalid; recovery was retained.".into());
+            crate::set_status(&window, "The recovered workspace window is invalid; recovery was retained.".into());
             return;
         }
         #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
         {
             for layout in layouts.drain(1..) {
                 if open_child_window(&window, &restore_recovery_children, Some(layout)).is_none() {
-                    window.set_status("Some recovered windows could not be opened; the open layouts were restored.".into());
+                    crate::set_status(&window, "Some recovered windows could not be opened; the open layouts were restored.".into());
                     break;
                 }
             }
@@ -2086,13 +2182,13 @@ fn run_with_layout(
             window.set_search_query(active.search_query.clone().into());
             window.invoke_dismiss_review();
             if let Err(error) = update_terminal_view(&window, &mut workspace.active_mut().terminal) {
-                window.set_status(format!("Terminal render failed: {error}").into());
+                crate::set_status(&window, format!("Terminal render failed: {error}").into());
             }
             refresh_tabs(&window, &mut workspace);
         }
         RECOVERY_PENDING.with(|pending| pending.set(false));
         save_recovery_snapshot();
-        window.set_status(
+        crate::set_status(&window,
             "Recovered the workspace layout using fresh local shells and disconnected SSH slots."
                 .into(),
         );
@@ -2118,9 +2214,12 @@ fn run_with_layout(
         if window.get_connecting() {
             return;
         }
-        window.set_status("Choose an SSH private-key file. It will stay on this device.".into());
+        crate::set_status(
+            &window,
+            "Choose an SSH private-key file. It will stay on this device.".into(),
+        );
         if let Err(error) = private_key_import::request(private_key_sender.clone()) {
-            window.set_status(error.into());
+            crate::set_status(&window, error.into());
         }
     });
     let clear_key = Rc::clone(&selected_private_key);
@@ -2167,14 +2266,14 @@ fn run_with_layout(
             .borrow_mut()
             .replace_layout(&layout.root, layout.active_pane, sessions, size)
         {
-            window.set_status("The saved workspace window is invalid.".into());
+            crate::set_status(&window, "The saved workspace window is invalid.".into());
         }
     }
     window.set_session_title(workspace.borrow().active().title.clone().into());
     window.set_session_active(workspace.borrow().active().connected());
     refresh_tabs(window, &mut workspace.borrow_mut());
     #[cfg(any(target_os = "android", target_os = "ios"))]
-    window.set_status("No session · connect to a remote SSH host".into());
+    crate::set_status(&window, "No session · connect to a remote SSH host".into());
 
     let save_layout_workspace = Rc::clone(&workspace);
     let save_layout_window = window.as_weak();
@@ -2193,9 +2292,11 @@ fn run_with_layout(
                 crate::refresh_saved_workspace_layouts(&window);
                 window.set_selected_workspace_layout(name.clone());
                 window.set_workspace_layout_name(name.clone());
-                window.set_workspace_layout_status("Saved the current pane arrangement.".into());
+                window.set_workspace_layout_status(crate::translate_status(
+                    "Saved the current pane arrangement.".into(),
+                ));
             }
-            Err(error) => window.set_workspace_layout_status(error.into()),
+            Err(error) => window.set_workspace_layout_status(crate::translate_status(error.into())),
         }
     });
 
@@ -2206,11 +2307,15 @@ fn run_with_layout(
             return;
         };
         if window.get_connecting() {
-            window.set_workspace_layout_status("Wait for the connection attempt to finish.".into());
+            window.set_workspace_layout_status(crate::translate_status(
+                "Wait for the connection attempt to finish.".into(),
+            ));
             return;
         }
         let Some(layout) = workspace_layouts::find(name.as_str()) else {
-            window.set_workspace_layout_status("Saved workspace layout was not found.".into());
+            window.set_workspace_layout_status(crate::translate_status(
+                "Saved workspace layout was not found.".into(),
+            ));
             crate::refresh_saved_workspace_layouts(&window);
             return;
         };
@@ -2227,9 +2332,9 @@ fn run_with_layout(
                             transport.close();
                         }
                     }
-                    window.set_workspace_layout_status(
+                    window.set_workspace_layout_status(crate::translate_status(
                         format!("Could not restore the layout: {error}").into(),
-                    );
+                    ));
                     return;
                 }
             };
@@ -2249,7 +2354,9 @@ fn run_with_layout(
             size,
         );
         if !restored {
-            window.set_workspace_layout_status("The saved workspace layout is invalid.".into());
+            window.set_workspace_layout_status(crate::translate_status(
+                "The saved workspace layout is invalid.".into(),
+            ));
             return;
         }
         let mut workspace = restore_layout_workspace.borrow_mut();
@@ -2260,13 +2367,13 @@ fn run_with_layout(
         window.set_search_query(active.search_query.clone().into());
         window.invoke_dismiss_review();
         if let Err(error) = update_terminal_view(&window, &mut active.terminal) {
-            window.set_status(format!("Terminal render failed: {error}").into());
+            crate::set_status(&window, format!("Terminal render failed: {error}").into());
         }
         refresh_tabs(&window, &mut workspace);
         window.set_settings_visible(false);
-        window.set_workspace_layout_status(
+        window.set_workspace_layout_status(crate::translate_status(
             "Opened fresh sessions from the saved layout. No remote connection was resumed.".into(),
-        );
+        ));
     });
 
     let remove_layout_window = window.as_weak();
@@ -2278,10 +2385,14 @@ fn run_with_layout(
             Ok(true) => {
                 crate::refresh_saved_workspace_layouts(&window);
                 window.set_selected_workspace_layout("".into());
-                window.set_workspace_layout_status("Removed the saved layout.".into());
+                window.set_workspace_layout_status(crate::translate_status(
+                    "Removed the saved layout.".into(),
+                ));
             }
-            Ok(false) => window.set_workspace_layout_status("Saved layout was not found.".into()),
-            Err(error) => window.set_workspace_layout_status(error.into()),
+            Ok(false) => window.set_workspace_layout_status(crate::translate_status(
+                "Saved layout was not found.".into(),
+            )),
+            Err(error) => window.set_workspace_layout_status(crate::translate_status(error.into())),
         }
     });
 
@@ -2309,7 +2420,7 @@ fn run_with_layout(
         close_sessions(&confirm_close_pending, &confirm_close_workspace);
         if let Some(window) = confirm_close_window.upgrade() {
             if let Err(error) = window.hide() {
-                window.set_status(format!("Could not close kwiNG: {error}").into());
+                crate::set_status(&window, format!("Could not close kwiNG: {error}").into());
             }
         }
     });
@@ -2348,11 +2459,14 @@ fn run_with_layout(
         window.set_history_offset(0);
         window.invoke_dismiss_review();
         refresh_tabs(&window, &mut workspace);
-        window.set_status(if workspace.active().connected() {
-            "Local shell · xterm-256color".into()
-        } else {
-            "New tab · connect to an SSH host".into()
-        });
+        crate::set_status(
+            &window,
+            if workspace.active().connected() {
+                "Local shell · xterm-256color".into()
+            } else {
+                "New tab · connect to an SSH host".into()
+            },
+        );
     });
 
     let select_workspace = Rc::clone(&workspace);
@@ -2370,7 +2484,7 @@ fn run_with_layout(
         window.set_session_active(tab.connected());
         window.set_history_offset(tab.terminal.history_state().0.min(i32::MAX as usize) as i32);
         window.set_search_query(tab.search_query.clone().into());
-        window.set_search_status("".into());
+        window.set_search_status(crate::translate_status("".into()));
         window.invoke_dismiss_review();
         refresh_tabs(&window, &mut workspace);
     });
@@ -2428,10 +2542,10 @@ fn run_with_layout(
         window.set_session_active(workspace.active().connected());
         window.invoke_dismiss_review();
         if let Err(error) = update_terminal_view(&window, &mut workspace.active_mut().terminal) {
-            window.set_status(format!("Terminal render failed: {error}").into());
+            crate::set_status(&window, format!("Terminal render failed: {error}").into());
         }
         refresh_tabs(&window, &mut workspace);
-        window.set_status("Split pane · new session".into());
+        crate::set_status(&window, "Split pane · new session".into());
     });
 
     let focus_workspace = Rc::clone(&workspace);
@@ -2458,7 +2572,7 @@ fn run_with_layout(
         window.set_search_query(active.search_query.clone().into());
         window.invoke_dismiss_review();
         if let Err(error) = update_terminal_view(&window, &mut workspace.active_mut().terminal) {
-            window.set_status(format!("Terminal render failed: {error}").into());
+            crate::set_status(&window, format!("Terminal render failed: {error}").into());
         }
         refresh_tabs(&window, &mut workspace);
     });
@@ -2495,7 +2609,10 @@ fn run_with_layout(
             return;
         }
         refresh_tabs(&window, &mut workspace);
-        window.set_status(crate::appearance::translate("Equalized pane sizes.").into());
+        crate::set_status(
+            &window,
+            crate::appearance::translate("Equalized pane sizes.").into(),
+        );
     });
 
     let maximize_workspace = Rc::clone(&workspace);
@@ -2517,7 +2634,7 @@ fn run_with_layout(
             "Restored the pane layout."
         };
         refresh_tabs(&window, &mut workspace);
-        window.set_status(crate::appearance::translate(message).into());
+        crate::set_status(&window, crate::appearance::translate(message).into());
     });
 
     let drag_workspace = Rc::clone(&workspace);
@@ -2553,13 +2670,16 @@ fn run_with_layout(
         window.set_session_active(false);
         window.set_history_offset(history_offset);
         window.set_search_query(search_query.into());
-        window.set_search_status("".into());
+        window.set_search_status(crate::translate_status("".into()));
         window.invoke_dismiss_review();
         let render_result = update_terminal_view(&window, &mut workspace.active_mut().terminal);
         if let Err(error) = render_result {
-            window.set_status(format!("Terminal render failed: {error}").into());
+            crate::set_status(&window, format!("Terminal render failed: {error}").into());
         } else {
-            window.set_status("Restored tab · session remains disconnected".into());
+            crate::set_status(
+                &window,
+                "Restored tab · session remains disconnected".into(),
+            );
         }
         refresh_tabs(&window, &mut workspace);
     });
@@ -2718,7 +2838,8 @@ fn run_with_layout(
             return;
         };
         if !window.get_input_ready() {
-            window.set_status(
+            crate::set_status(
+                &window,
                 crate::appearance::translate("Connect to a terminal before sending an image.")
                     .into(),
             );
@@ -2738,7 +2859,8 @@ fn run_with_layout(
                     .await;
                 let Some(file) = file else {
                     if let Some(window) = picker_window.upgrade() {
-                        window.set_status(
+                        crate::set_status(
+                            &window,
                             crate::appearance::translate("PNG image selection cancelled.").into(),
                         );
                     }
@@ -2756,10 +2878,13 @@ fn run_with_layout(
                         tab_id,
                         &bytes,
                     ),
-                    Err(error) => window.set_status(crate::appearance::translate(&error).into()),
+                    Err(error) => {
+                        crate::set_status(&window, crate::appearance::translate(&error).into())
+                    }
                 }
             }) {
-                window.set_status(
+                crate::set_status(
+                    &window,
                     crate::appearance::translate(&format!(
                         "Could not open the PNG image picker: {error}"
                     ))
@@ -2771,7 +2896,8 @@ fn run_with_layout(
         {
             let mut pending_picker = image_mobile_picker.borrow_mut();
             if pending_picker.is_some() {
-                window.set_status(
+                crate::set_status(
+                    &window,
                     crate::appearance::translate("Another file picker is already open.").into(),
                 );
                 return;
@@ -2783,9 +2909,10 @@ fn run_with_layout(
             });
             if let Err(error) = crate::remote_file_picker::request_upload(sender) {
                 pending_picker.take();
-                window.set_status(crate::appearance::translate(&error).into());
+                crate::set_status(&window, crate::appearance::translate(&error).into());
             } else {
-                window.set_status(
+                crate::set_status(
+                    &window,
                     crate::appearance::translate("Choose a PNG image to send to the terminal.")
                         .into(),
                 );
@@ -2851,7 +2978,10 @@ fn run_with_layout(
                 window.set_terminal_paste_review_visible(true);
             }
             crate::paste::PasteAssessment::TooLarge => {
-                window.set_status("Clipboard text exceeds the 64 KiB paste limit.".into());
+                crate::set_status(
+                    &window,
+                    "Clipboard text exceeds the 64 KiB paste limit.".into(),
+                );
             }
         }
     });
@@ -2898,7 +3028,7 @@ fn run_with_layout(
             #[cfg(not(any(target_os = "android", target_os = "ios")))]
             { confirm_paste_send(&bytes) }
         } else {
-            window.set_status("Paste canceled. The session, privileges or paste mode changed, or no safe text remains.".into());
+            crate::set_status(&window, "Paste canceled. The session, privileges or paste mode changed, or no safe text remains.".into());
             false
         };
         #[cfg(any(target_os = "android", target_os = "ios"))]
@@ -3065,7 +3195,8 @@ fn run_with_layout(
             ) {
                 Ok(transport) => transport,
                 Err(error) => {
-                    window.set_status(
+                    crate::set_status(
+                        &window,
                         format!("Could not attach to the local multiplexer: {error}").into(),
                     );
                     return;
@@ -3084,11 +3215,12 @@ fn run_with_layout(
             window.invoke_dismiss_review();
             if let Err(error) = update_terminal_view(&window, &mut workspace.active_mut().terminal)
             {
-                window.set_status(format!("Terminal render failed: {error}").into());
+                crate::set_status(&window, format!("Terminal render failed: {error}").into());
             }
             crate::set_active_session_privacy(&window, true);
             refresh_tabs(&window, &mut workspace);
-            window.set_status(
+            crate::set_status(
+                &window,
                 "Attached to the local multiplexer. The new terminal tab is private.".into(),
             );
             save_recovery_snapshot();
@@ -3108,21 +3240,21 @@ fn run_with_layout(
                 return false;
             };
             if !window.get_telnet_supported() {
-                window.set_telnet_panel_status(
+                window.set_telnet_panel_status(crate::translate_status(
                     crate::appearance::translate(
                         "The Telnet provider is no longer available in PATH.",
                     )
                     .into(),
-                );
+                ));
                 return false;
             }
             if window.get_connecting() {
-                window.set_telnet_panel_status(
+                window.set_telnet_panel_status(crate::translate_status(
                     crate::appearance::translate(
                         "Wait for the current connection attempt to finish.",
                     )
                     .into(),
-                );
+                ));
                 return false;
             }
             let host = host.to_string();
@@ -3137,12 +3269,12 @@ fn run_with_layout(
             ) {
                 Ok(transport) => transport,
                 Err(error) => {
-                    window.set_telnet_panel_status(
+                    window.set_telnet_panel_status(crate::translate_status(
                         crate::appearance::translate(&format!(
                             "Could not start the Telnet provider: {error}"
                         ))
                         .into(),
-                    );
+                    ));
                     return false;
                 }
             };
@@ -3158,9 +3290,9 @@ fn run_with_layout(
             window.set_ssh_reconnect_available(false);
             window.set_history_offset(0);
             window.set_search_query("".into());
-            window.set_search_status("".into());
+            window.set_search_status(crate::translate_status("".into()));
             window.invoke_dismiss_review();
-            window.set_status(
+            crate::set_status(&window,
                 crate::appearance::translate(
                     "Opened a private Telnet tab. Telnet is unencrypted; use SSH for sensitive data.",
                 )
@@ -3168,7 +3300,7 @@ fn run_with_layout(
             );
             if let Err(error) = update_terminal_view(&window, &mut workspace.active_mut().terminal)
             {
-                window.set_status(format!("Terminal render failed: {error}").into());
+                crate::set_status(&window, format!("Terminal render failed: {error}").into());
             }
             crate::set_active_session_privacy(&window, true);
             refresh_tabs(&window, &mut workspace);
@@ -3190,21 +3322,21 @@ fn run_with_layout(
                 return false;
             };
             if !window.get_mosh_supported() {
-                window.set_mosh_panel_status(
+                window.set_mosh_panel_status(crate::translate_status(
                     crate::appearance::translate(
                         "The Mosh provider is no longer available in PATH.",
                     )
                     .into(),
-                );
+                ));
                 return false;
             }
             if window.get_connecting() {
-                window.set_mosh_panel_status(
+                window.set_mosh_panel_status(crate::translate_status(
                     crate::appearance::translate(
                         "Wait for the current connection attempt to finish.",
                     )
                     .into(),
-                );
+                ));
                 return false;
             }
             let host = host.to_string();
@@ -3224,12 +3356,12 @@ fn run_with_layout(
             ) {
                 Ok(transport) => transport,
                 Err(error) => {
-                    window.set_mosh_panel_status(
+                    window.set_mosh_panel_status(crate::translate_status(
                         crate::appearance::translate(&format!(
                             "Could not start the Mosh provider: {error}"
                         ))
                         .into(),
-                    );
+                    ));
                     return false;
                 }
             };
@@ -3247,9 +3379,9 @@ fn run_with_layout(
             window.set_ssh_reconnect_available(false);
             window.set_history_offset(0);
             window.set_search_query("".into());
-            window.set_search_status("".into());
+            window.set_search_status(crate::translate_status("".into()));
             window.invoke_dismiss_review();
-            window.set_status(
+            crate::set_status(&window,
                 crate::appearance::translate(
                     "Opened a private Mosh tab. Authentication and host-key checks use system OpenSSH.",
                 )
@@ -3257,7 +3389,7 @@ fn run_with_layout(
             );
             if let Err(error) = update_terminal_view(&window, &mut workspace.active_mut().terminal)
             {
-                window.set_status(format!("Terminal render failed: {error}").into());
+                crate::set_status(&window, format!("Terminal render failed: {error}").into());
             }
             crate::set_active_session_privacy(&window, true);
             refresh_tabs(&window, &mut workspace);
@@ -3280,21 +3412,21 @@ fn run_with_layout(
                 return false;
             };
             if !window.get_sftp_console_supported() {
-                window.set_sftp_console_panel_status(
+                window.set_sftp_console_panel_status(crate::translate_status(
                     crate::appearance::translate(
                         "The system SFTP client is no longer available in PATH.",
                     )
                     .into(),
-                );
+                ));
                 return false;
             }
             if window.get_connecting() {
-                window.set_sftp_console_panel_status(
+                window.set_sftp_console_panel_status(crate::translate_status(
                     crate::appearance::translate(
                         "Wait for the current connection attempt to finish.",
                     )
                     .into(),
-                );
+                ));
                 return false;
             }
             let host = host.to_string();
@@ -3310,12 +3442,12 @@ fn run_with_layout(
             ) {
                 Ok(transport) => transport,
                 Err(error) => {
-                    window.set_sftp_console_panel_status(
+                    window.set_sftp_console_panel_status(crate::translate_status(
                         crate::appearance::translate(&format!(
                             "Could not start the system SFTP client: {error}"
                         ))
                         .into(),
-                    );
+                    ));
                     return false;
                 }
             };
@@ -3333,9 +3465,9 @@ fn run_with_layout(
             window.set_ssh_reconnect_available(false);
             window.set_history_offset(0);
             window.set_search_query("".into());
-            window.set_search_status("".into());
+            window.set_search_status(crate::translate_status("".into()));
             window.invoke_dismiss_review();
-            window.set_status(
+            crate::set_status(&window,
                 crate::appearance::translate(
                     "Opened a private interactive SFTP tab. OpenSSH handles authentication and host-key checks.",
                 )
@@ -3343,7 +3475,7 @@ fn run_with_layout(
             );
             if let Err(error) = update_terminal_view(&window, &mut workspace.active_mut().terminal)
             {
-                window.set_status(format!("Terminal render failed: {error}").into());
+                crate::set_status(&window, format!("Terminal render failed: {error}").into());
             }
             crate::set_active_session_privacy(&window, true);
             refresh_tabs(&window, &mut workspace);
@@ -3364,7 +3496,7 @@ fn run_with_layout(
             return;
         };
         let Some(details) = reconnect_workspace.borrow().active().ssh_reconnect.clone() else {
-            window.set_status("This session has no saved reconnect route.".into());
+            crate::set_status(&window, "This session has no saved reconnect route.".into());
             return;
         };
         let size = terminal_grid(&window);
@@ -3382,7 +3514,7 @@ fn run_with_layout(
         window.set_ssh_password("".into());
         window.set_gateway_token("".into());
         window.set_ssh_private_session(details.private_session);
-        window.set_status(
+        crate::set_status(&window,
             "Reconnect details loaded in a new tab. Enter credentials and confirm the pinned host; terminal input and attach commands are not replayed.".into(),
         );
         window.invoke_open_reconnect_panel(details.private_session);
@@ -3400,7 +3532,10 @@ fn run_with_layout(
             .ok()
             .filter(|port| *port != 0);
         let Some(port) = port else {
-            window.set_status("Enter a valid SSH port before loading a saved password.".into());
+            crate::set_status(
+                &window,
+                "Enter a valid SSH port before loading a saved password.".into(),
+            );
             return;
         };
         window.set_ssh_password("".into());
@@ -3408,17 +3543,24 @@ fn run_with_layout(
             Ok(Some(password)) => {
                 window.set_ssh_password(password.as_str().into());
                 window.set_remember_ssh_password(true);
-                window.set_status(
+                crate::set_status(
+                    &window,
                     "Loaded the saved SSH password from device credential storage.".into(),
                 );
             }
             Ok(None) => {
                 window.set_remember_ssh_password(false);
-                window.set_status("No saved SSH password for this host and user.".into());
+                crate::set_status(
+                    &window,
+                    "No saved SSH password for this host and user.".into(),
+                );
             }
             Err(error) => {
                 window.set_remember_ssh_password(false);
-                window.set_status(format!("Could not read the saved SSH password: {error}").into());
+                crate::set_status(
+                    &window,
+                    format!("Could not read the saved SSH password: {error}").into(),
+                );
             }
         }
     });
@@ -3434,19 +3576,24 @@ fn run_with_layout(
             .ok()
             .filter(|port| *port != 0);
         let Some(port) = port else {
-            window.set_status("Enter a valid SSH port before forgetting a saved password.".into());
+            crate::set_status(
+                &window,
+                "Enter a valid SSH port before forgetting a saved password.".into(),
+            );
             return;
         };
         match crate::credentials::forget(host.as_str(), port, username.as_str()) {
             Ok(()) => {
                 window.set_ssh_password("".into());
                 window.set_remember_ssh_password(false);
-                window.set_status(
+                crate::set_status(
+                    &window,
                     "Forgot the saved SSH password from device credential storage.".into(),
                 );
             }
-            Err(error) => window
-                .set_status(format!("Could not forget the saved SSH password: {error}").into()),
+            Err(error) => window.set_status(crate::translate_status(
+                format!("Could not forget the saved SSH password: {error}").into(),
+            )),
         }
     });
     window.on_connect_ssh(
@@ -3476,18 +3623,24 @@ fn run_with_layout(
                 .count()
                 > 1
             {
-                window.set_status("Choose one SSH authentication method.".into());
+                crate::set_status(&window, "Choose one SSH authentication method.".into());
                 return;
             }
             if use_private_key && connect_private_key.borrow().is_none() {
-                window.set_status("Choose an SSH private-key file before connecting.".into());
+                crate::set_status(
+                    &window,
+                    "Choose an SSH private-key file before connecting.".into(),
+                );
                 return;
             }
             let startup_command = startup_command.to_string();
             if !startup_command.is_empty()
                 && !crate::multiplexer::is_reviewed_attach_command(&startup_command)
             {
-                window.set_status("Review a supported multiplexer and session name.".into());
+                crate::set_status(
+                    &window,
+                    "Review a supported multiplexer and session name.".into(),
+                );
                 return;
             }
             let private_session = private_session || !startup_command.is_empty();
@@ -3577,13 +3730,16 @@ fn run_with_layout(
                     window.set_ssh_private_key_passphrase("".into());
                     window.set_gateway_token("".into());
                     window.set_connection_panel_visible(false);
-                    window.set_status("SSH · Verifying host and opening shell…".into());
+                    crate::set_status(&window, "SSH · Verifying host and opening shell…".into());
                 }
                 Err(error) => {
                     window.set_ssh_password("".into());
                     window.set_ssh_private_key_passphrase("".into());
                     window.set_gateway_token("".into());
-                    window.set_status(format!("Could not start SSH session: {error}").into());
+                    crate::set_status(
+                        &window,
+                        format!("Could not start SSH session: {error}").into(),
+                    );
                 }
             }
         },
@@ -3604,10 +3760,10 @@ fn run_with_layout(
             Some(Ok(())) => {
                 window.set_authentication_response("".into());
                 window.set_authentication_prompt_visible(false);
-                window.set_status("Waiting for the SSH server…".into());
+                crate::set_status(&window, "Waiting for the SSH server…".into());
             }
-            Some(Err(error)) => window.set_status(error.to_string().into()),
-            None => window.set_status("No SSH authentication challenge is active.".into()),
+            Some(Err(error)) => crate::set_status(&window, error.to_string().into()),
+            None => crate::set_status(&window, "No SSH authentication challenge is active.".into()),
         }
     });
     let cancel_auth_window = window.as_weak();
@@ -3652,7 +3808,7 @@ fn run_with_layout(
         window.set_terminal_rows(Default::default());
         window.set_terminal_accessible_text("".into());
         window.set_history_offset(0);
-        window.set_status("Session disconnected".into());
+        crate::set_status(&window, "Session disconnected".into());
         refresh_tabs(&window, &mut disconnect_workspace.borrow_mut());
     });
 
@@ -3664,16 +3820,16 @@ fn run_with_layout(
         };
         let mut workspace = privacy_workspace.borrow_mut();
         if let Err(error) = workspace.set_active_private_session(private) {
-            window.set_status(format!("Could not change session privacy: {error}").into());
+            crate::set_status(&window, format!("Could not change session privacy: {error}").into());
             return;
         }
         crate::set_active_session_privacy(&window, private);
         if private {
-            window.set_status(
+            crate::set_status(&window,
                 "Private session enabled. New recovery details will not be saved; existing saved SSH details are unchanged.".into(),
             );
         } else {
-            window.set_status("Private session disabled.".into());
+            crate::set_status(&window, "Private session disabled.".into());
         }
         refresh_tabs(&window, &mut workspace);
         save_recovery_snapshot();
@@ -3692,21 +3848,40 @@ fn run_with_layout(
         };
         let mut workspace = quick_select_workspace.borrow_mut();
         let session_id = workspace.active_id();
-        let terminal = &mut workspace.active_mut().terminal;
+        let active = workspace.active_mut();
+        let remote_file_supported = active.connected()
+            && active
+                .transport
+                .as_ref()
+                .is_some_and(|transport| transport.supports_remote_files());
+        window.set_quick_select_remote_file_supported(remote_file_supported);
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        window.set_quick_select_file_editor_supported(
+            active.is_local_shell() && !active.private_session,
+        );
+        let terminal = &mut active.terminal;
         if terminal.render().is_err() {
-            window.set_status("Could not read the visible terminal output.".into());
+            crate::set_status(
+                &window,
+                "Could not read the visible terminal output.".into(),
+            );
             return;
         }
         let patterns = window.get_quick_select_patterns();
         let hints = terminal.quick_select_hints(include_words, patterns.as_str());
         if hints.is_empty() {
-            window.set_status("No Quick Select targets are visible.".into());
+            crate::set_status(&window, "No Quick Select targets are visible.".into());
             return;
         }
         let revision = hints[0].revision.to_string();
+        let alphabet = window.get_quick_select_hint_alphabet();
+        let hint_offset = window.get_quick_select_hint_offset();
         window.set_quick_select_targets(
             Rc::new(slint::VecModel::from(crate::quick_select_target_model(
-                session_id, hints,
+                session_id,
+                hints,
+                alphabet.as_str(),
+                hint_offset,
             )))
             .into(),
         );
@@ -3714,6 +3889,7 @@ fn run_with_layout(
             Rc::new(slint::VecModel::from(Vec::<i32>::new())).into(),
         );
         window.set_quick_select_current_index(0);
+        window.set_quick_select_action_index(0);
         window.set_quick_select_include_words(include_words);
         window.set_quick_select_session_id(session_id);
         window.set_quick_select_session_revision(revision.into());
@@ -3731,10 +3907,58 @@ fn run_with_layout(
         active.id == session_id && active.terminal.quick_select_revision_is_current(revision)
     });
 
+    let quick_select_url_action_workspace = Rc::clone(&workspace);
+    let quick_select_url_action_window = window.as_weak();
+    window.on_resolve_quick_select_url_action(
+        move |session_id, revision, target_index, action_index, include_words| {
+            let Some(revision) = revision.as_str().parse::<u64>().ok() else {
+                return "".into();
+            };
+            let (Ok(target_index), Ok(action_index)) =
+                (usize::try_from(target_index), usize::try_from(action_index))
+            else {
+                return "".into();
+            };
+            let Some(window) = quick_select_url_action_window.upgrade() else {
+                return "".into();
+            };
+            let patterns = window.get_quick_select_patterns();
+            let actions = window.get_quick_select_actions();
+            let workspace = quick_select_url_action_workspace.borrow();
+            let active = workspace.active();
+            if active.id != session_id
+                || !active.terminal.quick_select_revision_is_current(revision)
+            {
+                return "".into();
+            }
+            let hints = active
+                .terminal
+                .quick_select_hints(include_words, patterns.as_str());
+            let Some(hint) = hints.get(target_index) else {
+                return "".into();
+            };
+            crate::quick_select::resolve_url_action(
+                actions.as_str(),
+                action_index,
+                &hint.text,
+                &hint.captures,
+            )
+            .map(|(_, url)| url)
+            .unwrap_or_default()
+            .into()
+        },
+    );
+
     let quick_select_batch_workspace = Rc::clone(&workspace);
     let quick_select_batch_window = window.as_weak();
     window.on_quick_select_batch(
-        move |session_id, revision, indices, joiner, include_words| {
+        move |session_id,
+              revision,
+              indices,
+              joiner,
+              selected_index,
+              trailing_space,
+              include_words| {
             let Some(window) = quick_select_batch_window.upgrade() else {
                 return "".into();
             };
@@ -3752,6 +3976,8 @@ fn run_with_layout(
                 revision.as_str(),
                 &indices,
                 joiner.as_str(),
+                selected_index,
+                trailing_space.as_str(),
                 include_words,
                 patterns.as_str(),
             )
@@ -3759,6 +3985,102 @@ fn run_with_layout(
             .into()
         },
     );
+
+    let remote_file_workspace = Rc::clone(&workspace);
+    let remote_file_window = window.as_weak();
+    window.on_open_quick_select_remote_file(move |session_id, revision, kind, text| {
+        let Some(window) = remote_file_window.upgrade() else {
+            return false;
+        };
+        let Some(revision) = revision.as_str().parse::<u64>().ok() else {
+            crate::set_status(
+                &window,
+                "Quick Select target is stale. Open Quick Select again.".into(),
+            );
+            return false;
+        };
+        if window.get_remote_files_operation_pending() {
+            crate::set_status(
+                &window,
+                "Wait for the current remote file operation to finish.".into(),
+            );
+            return false;
+        }
+        let mut workspace = remote_file_workspace.borrow_mut();
+        let active = workspace.active_mut();
+        if active.id != session_id || !active.terminal.quick_select_revision_is_current(revision) {
+            crate::set_status(
+                &window,
+                "Terminal output changed. Open Quick Select again.".into(),
+            );
+            return false;
+        }
+        let target = match crate::quick_select::remote_file_target(
+            text.as_str(),
+            kind.as_str(),
+            active.terminal.reported_working_directory().as_deref(),
+            active
+                .ssh_reconnect
+                .as_ref()
+                .map(|details| details.host.as_str()),
+        ) {
+            Ok(path) => path,
+            Err(error) => {
+                crate::set_status(&window, error.into());
+                return false;
+            }
+        };
+        let path = target.path;
+        let Some(transport) = active.transport.as_mut() else {
+            crate::set_status(
+                &window,
+                "Connect to SSH before previewing a remote file.".into(),
+            );
+            return false;
+        };
+        if !transport.supports_remote_files() {
+            crate::set_status(
+                &window,
+                "Remote file preview is unavailable for this session.".into(),
+            );
+            return false;
+        }
+        active.remote_preview_line = target.line;
+        active.remote_preview_column = target.column;
+        active.remote_preview_identity = active
+            .ssh_reconnect
+            .as_ref()
+            .map(crate::reconnect::ReconnectDetails::remote_preview_identity)
+            .unwrap_or_default();
+        match transport.preview_remote_text(path.clone()) {
+            Ok(()) => {
+                window.set_remote_files_supported(true);
+                window.set_remote_files_path(crate::remote_files::parent_directory(&path).into());
+                window.set_remote_files_text_preview_path(path.into());
+                window.set_remote_files_text_preview_identity(
+                    active.remote_preview_identity.clone().into(),
+                );
+                window.set_remote_files_text_preview_content("".into());
+                window.set_remote_files_text_preview_original("".into());
+                window.set_remote_files_text_preview_line(target.line as i32);
+                window.set_remote_files_text_preview_column(target.column as i32);
+                window.set_remote_files_text_preview_byte_offset(-1);
+                window.set_remote_files_text_preview_visible(false);
+                window.set_remote_files_operation_pending(true);
+                window.set_remote_files_status(crate::translate_status(
+                    "Loading remote text preview…".into(),
+                ));
+                true
+            }
+            Err(error) => {
+                crate::set_status(
+                    &window,
+                    format!("Could not preview remote file: {error}").into(),
+                );
+                false
+            }
+        }
+    });
 
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     {
@@ -3771,7 +4093,10 @@ fn run_with_layout(
                 return false;
             };
             let Some(revision) = revision.as_str().parse::<u64>().ok() else {
-                window.set_status("Quick Select target is stale. Open Quick Select again.".into());
+                crate::set_status(
+                    &window,
+                    "Quick Select target is stale. Open Quick Select again.".into(),
+                );
                 return false;
             };
             let working_directory = {
@@ -3780,16 +4105,23 @@ fn run_with_layout(
                 if active.id != session_id
                     || !active.terminal.quick_select_revision_is_current(revision)
                 {
-                    window.set_status("Terminal output changed. Open Quick Select again.".into());
+                    crate::set_status(
+                        &window,
+                        "Terminal output changed. Open Quick Select again.".into(),
+                    );
                     return false;
                 }
                 if !active.is_local_shell() {
-                    window
-                        .set_status("Opening local files is unavailable for SSH sessions.".into());
+                    window.set_status(crate::translate_status(
+                        "Opening local files is unavailable for SSH sessions.".into(),
+                    ));
                     return false;
                 }
                 if active.private_session {
-                    window.set_status("Opening a file from a private terminal is disabled.".into());
+                    crate::set_status(
+                        &window,
+                        "Opening a file from a private terminal is disabled.".into(),
+                    );
                     return false;
                 }
                 active.local_working_directory()
@@ -3828,7 +4160,7 @@ fn run_with_layout(
                     true
                 }
                 Err(error) => {
-                    window.set_status(error.into());
+                    crate::set_status(&window, error.into());
                     false
                 }
             }
@@ -3842,7 +4174,8 @@ fn run_with_layout(
                     return false;
                 };
                 let Some(revision) = revision.as_str().parse::<u64>().ok() else {
-                    window.set_status(
+                    crate::set_status(
+                        &window,
                         "Quick Select target is stale. Open Quick Select again.".into(),
                     );
                     return false;
@@ -3853,18 +4186,21 @@ fn run_with_layout(
                     if active.id != session_id
                         || !active.terminal.quick_select_revision_is_current(revision)
                     {
-                        window
-                            .set_status("Terminal output changed. Review the target again.".into());
+                        window.set_status(crate::translate_status(
+                            "Terminal output changed. Review the target again.".into(),
+                        ));
                         return false;
                     }
                     if !active.is_local_shell() {
-                        window.set_status(
+                        crate::set_status(
+                            &window,
                             "Opening local files is unavailable for SSH sessions.".into(),
                         );
                         return false;
                     }
                     if active.private_session {
-                        window.set_status(
+                        crate::set_status(
+                            &window,
                             "Opening a file from a private terminal is disabled.".into(),
                         );
                         return false;
@@ -3879,7 +4215,7 @@ fn run_with_layout(
                 ) {
                     Ok(()) => true,
                     Err(error) => {
-                        window.set_status(error.into());
+                        crate::set_status(&window, error.into());
                         false
                     }
                 }
@@ -3934,7 +4270,7 @@ fn run_with_layout(
                                 *timer_private_key.borrow_mut() = Some(key);
                                 window.set_ssh_private_key_selected(true);
                                 window.set_use_ssh_private_key(true);
-                                window.set_status(
+                                crate::set_status(&window,
                                     "SSH private key loaded for the next connection attempt."
                                         .into(),
                                 );
@@ -3942,11 +4278,11 @@ fn run_with_layout(
                             Err(error) => {
                                 timer_private_key.borrow_mut().take();
                                 window.set_ssh_private_key_selected(false);
-                                window.set_status(error.into());
+                                crate::set_status(&window, error.into());
                             }
                         }
                     }
-                    Err(error) => window.set_status(error.into()),
+                    Err(error) => crate::set_status(&window, error.into()),
                 }
             }
 
@@ -4018,7 +4354,7 @@ fn run_with_layout(
                         window.set_remote_files_operation_pending(false);
                     }
                     if let Some(status) = queue_status {
-                        window.set_remote_files_status(status.into());
+                        window.set_remote_files_status(crate::translate_status(status.into()));
                     }
                 }
 
@@ -4049,7 +4385,7 @@ fn run_with_layout(
                                     &bytes,
                                 ),
                                 Err(error) => {
-                                    window.set_status(crate::appearance::translate(&error).into())
+                                    crate::set_status(&window, crate::appearance::translate(&error).into())
                                 }
                             }
                         }
@@ -4070,10 +4406,10 @@ fn run_with_layout(
                             if name_validation.is_err() || entry.is_none() {
                                 crate::remote_file_picker::cleanup_upload(&local_path);
                                 window.set_remote_files_operation_pending(false);
-                                window.set_remote_files_status(
+                                window.set_remote_files_status(crate::translate_status(
                                     "The selected file name or remote path is invalid or too long."
                                         .into(),
-                                );
+                                ));
                             } else if let Some(entry) = entry {
                                 *pending_remote_transfer.borrow_mut() =
                                     Some(PendingRemoteFileTransfer::Upload {
@@ -4114,19 +4450,19 @@ fn run_with_layout(
                             );
                             window.set_remote_files_transfer_overwrite(false);
                             window.set_remote_files_transfer_review_visible(true);
-                            window.set_remote_files_status(
+                            window.set_remote_files_status(crate::translate_status(
                                 format!("Review the download of {name}.").into(),
-                            );
+                            ));
                         }
                         (MobileRemotePickerPurpose::KittyImage { .. }, Err(error)) => {
-                            window.set_status(crate::appearance::translate(&error).into());
+                            crate::set_status(&window, crate::appearance::translate(&error).into());
                         }
                         (purpose, Err(error)) => {
                             if matches!(purpose, MobileRemotePickerPurpose::Download { .. }) {
                                 crate::remote_file_picker::cancel_download(None);
                             }
                             window.set_remote_files_operation_pending(false);
-                            window.set_remote_files_status(error.into());
+                            window.set_remote_files_status(crate::translate_status(error.into()));
                         }
                     }
                 }
@@ -4167,11 +4503,11 @@ fn run_with_layout(
                             transport.write_input(&bytes).err()
                         });
                         if let Some(error) = startup_error {
-                            window.set_status(
+                            crate::set_status(&window,
                                 format!("Connected, but the reviewed multiplexer command was not sent: {error}").into(),
                             );
                         } else if known_host_pin.is_some() {
-                            window.set_status(if private_session {
+                            crate::set_status(&window, if private_session {
                                 "Private SSH session established. Session details will not be saved.".into()
                             } else {
                                 "SSH connection established.".into()
@@ -4190,7 +4526,7 @@ fn run_with_layout(
                                 &remembered.password,
                             )
                         {
-                            window.set_status(
+                            crate::set_status(&window,
                                 format!(
                                     "SSH connected, but the password could not be saved: {error}"
                                 )
@@ -4238,7 +4574,7 @@ fn run_with_layout(
                     active.terminal.history_state().0.min(i32::MAX as usize) as i32
                 );
                 window.set_search_query(active.search_query.clone().into());
-                window.set_search_status("".into());
+                window.set_search_status(crate::translate_status("".into()));
                 window.invoke_dismiss_review();
                 changed = true;
                 tabs_changed = true;
@@ -4263,7 +4599,7 @@ fn run_with_layout(
                         if let Err(error) =
                             active.terminal.resize(active_size.0, active_size.1, 0, 0)
                         {
-                            window.set_status(format!("Terminal resize failed: {error}").into());
+                            crate::set_status(&window, format!("Terminal resize failed: {error}").into());
                         }
                         active.previous_size = active_size;
                         changed = true;
@@ -4281,7 +4617,7 @@ fn run_with_layout(
                                 .is_none_or(|transport| transport.resize(size.0, size.1).is_ok());
                             if resized {
                                 if let Err(error) = tab.terminal.resize(size.0, size.1, 0, 0) {
-                                    window.set_status(
+                                    crate::set_status(&window,
                                         format!("Terminal pane resize failed: {error}").into(),
                                     );
                                 }
@@ -4295,9 +4631,9 @@ fn run_with_layout(
                     if let Some(transport) = tab.transport.as_mut() {
                         for progress in transport.drain_remote_transfer_progress() {
                             if tab.id == active_id && window.get_remote_files_visible() {
-                                window.set_remote_files_status(
+                                window.set_remote_files_status(crate::translate_status(
                                     native_transfer_progress_status(progress).into(),
-                                );
+                                ));
                             }
                         }
                         for update in transport.drain_remote_directory_updates() {
@@ -4325,13 +4661,13 @@ fn run_with_layout(
                                             {
                                                 window.set_remote_files_operation_pending(false);
                                                 window.set_remote_files_transfer_kind("".into());
-                                                window.set_remote_files_status(
+                                                window.set_remote_files_status(crate::translate_status(
                                                     format!(
                                                         "Transfer paused: {}",
                                                         completion.error.as_deref().unwrap_or("unknown error")
                                                     )
                                                     .into(),
-                                                );
+                                                ));
                                             }
                                             continue;
                                         }
@@ -4431,7 +4767,7 @@ fn run_with_layout(
                                         if !remote_operation_pending {
                                             window.set_remote_files_transfer_kind("".into());
                                         }
-                                        window.set_remote_files_status(
+                                        window.set_remote_files_status(crate::translate_status(
                                             if queued_transfer_running {
                                                 "Transfer finished. The next queued item has started.".to_owned()
                                             } else if completed_text_preview.is_some() {
@@ -4457,8 +4793,20 @@ fn run_with_layout(
                                                 format!("{count} remote entries.")
                                             }
                                             .into(),
-                                        );
+                                        ));
                                         if let Some(preview) = completed_text_preview {
+                                            let line = tab.remote_preview_line;
+                                            let column = tab.remote_preview_column;
+                                            window.set_remote_files_text_preview_line(line as i32);
+                                            window.set_remote_files_text_preview_column(column as i32);
+                                            window.set_remote_files_text_preview_byte_offset(
+                                                crate::remote_files::text_preview_byte_offset(
+                                                    &preview.text,
+                                                    line,
+                                                    column,
+                                                )
+                                                .unwrap_or(-1),
+                                            );
                                             window.set_remote_files_text_preview_path(
                                                 preview.path.into(),
                                             );
@@ -4472,7 +4820,7 @@ fn run_with_layout(
                                             window.set_remote_files_text_discard_review_visible(false);
                                         }
                                     } else if let Some(status) = platform_export_status {
-                                        window.set_remote_files_status(status.into());
+                                        window.set_remote_files_status(crate::translate_status(status.into()));
                                     }
                                 }
                                 Err(error) => {
@@ -4488,7 +4836,7 @@ fn run_with_layout(
                                                 Vec::<crate::RemoteFileEntry>::new(),
                                             )).into(),
                                         );
-                                        window.set_remote_files_status(error.into());
+                                        window.set_remote_files_status(crate::translate_status(error.into()));
                                     }
                                 }
                             }
@@ -4574,7 +4922,7 @@ fn run_with_layout(
                     if query.is_empty() {
                         active.search_query.clear();
                         let _ = active.terminal.navigate_search("", backwards);
-                        window.set_search_status("".into());
+                        window.set_search_status(crate::translate_status("".into()));
                     } else {
                         if query != active.search_query {
                             active.search_query = query;
@@ -4584,13 +4932,13 @@ fn run_with_layout(
                             .navigate_search(&active.search_query, backwards)
                         {
                             window.set_history_offset(found.scrollback_offset as i32);
-                            window.set_search_status(
+                            window.set_search_status(crate::translate_status(
                                 format!("Match {} of {}", found.index, found.total).into(),
-                            );
+                            ));
                         } else if active.terminal.search_pending() {
-                            window.set_search_status("Searching…".into());
+                            window.set_search_status(crate::translate_status("Searching…".into()));
                         } else {
-                            window.set_search_status("No matches".into());
+                            window.set_search_status(crate::translate_status("No matches".into()));
                         }
                     }
                     changed = true;
@@ -4599,14 +4947,14 @@ fn run_with_layout(
                 let active = workspace.active_mut();
                 if let Some(found) = active.terminal.advance_search() {
                     window.set_history_offset(found.scrollback_offset as i32);
-                    window.set_search_status(
+                    window.set_search_status(crate::translate_status(
                         format!("Match {} of {}", found.index, found.total).into(),
-                    );
+                    ));
                     changed = true;
                 } else if active.terminal.search_pending() {
-                    window.set_search_status("Searching…".into());
+                    window.set_search_status(crate::translate_status("Searching…".into()));
                 } else if active.terminal.search_has_matches() == Some(false) {
-                    window.set_search_status("No matches".into());
+                    window.set_search_status(crate::translate_status("No matches".into()));
                 }
                 let (actual_scrollback, history_limit, scrolled) =
                     update_history(&window, &mut active.terminal);
@@ -4614,7 +4962,7 @@ fn run_with_layout(
                 update_review(&window, &active.terminal);
                 if changed {
                     if let Err(error) = update_terminal_view(&window, &mut active.terminal) {
-                        window.set_status(format!("Terminal render failed: {error}").into());
+                        crate::set_status(&window, format!("Terminal render failed: {error}").into());
                     }
                     window.set_session_title(active.title.clone().into());
                     let status = match &active_state {
@@ -4655,7 +5003,7 @@ fn run_with_layout(
                             ),
                     );
                     if !window.get_connecting() && !window.get_connection_panel_visible() {
-                        window.set_status(status.into());
+                        crate::set_status(&window, status.into());
                     }
                 }
                 if changed && placements.len() > 1 {
@@ -4690,7 +5038,8 @@ fn restored_window_sessions(
                 match crate::session::spawn_local_shell(_size.0, _size.1) {
                     Ok(transport) => Some(transport),
                     Err(error) => {
-                        _window.set_status(
+                        crate::set_status(
+                            &_window,
                             format!("Could not start a restored local shell: {error}").into(),
                         );
                         None
@@ -4723,7 +5072,10 @@ fn open_child_window(
     let child = match MainWindow::new() {
         Ok(child) => child,
         Err(error) => {
-            parent.set_status(format!("Could not open workspace window: {error}").into());
+            crate::set_status(
+                &parent,
+                format!("Could not open workspace window: {error}").into(),
+            );
             return None;
         }
     };
@@ -4731,12 +5083,18 @@ fn open_child_window(
     let timer = match run_with_layout(&child, layout) {
         Ok(timer) => timer,
         Err(error) => {
-            parent.set_status(format!("Could not start the new workspace window: {error}").into());
+            crate::set_status(
+                &parent,
+                format!("Could not start the new workspace window: {error}").into(),
+            );
             return None;
         }
     };
     if let Err(error) = child.show() {
-        parent.set_status(format!("Could not show the new workspace window: {error}").into());
+        crate::set_status(
+            &parent,
+            format!("Could not show the new workspace window: {error}").into(),
+        );
         return None;
     }
 
@@ -4837,7 +5195,7 @@ fn refresh_native_runbook_ui(window: &MainWindow, state: &Rc<RefCell<NativeRunbo
     window.set_runbook_execution_open(state.execution.is_some());
     window.set_runbook_execution_busy(state.worker.is_some());
     window.set_runbook_execution_sequence_active(state.sequence_active);
-    window.set_runbook_execution_status(state.status.clone().into());
+    window.set_runbook_execution_status(crate::translate_status(state.status.clone().into()));
     window.set_runbook_execution_output(state.output.clone().into());
     let Some(execution) = state.execution.as_ref() else {
         window.set_runbook_execution_step_rows(
@@ -4897,7 +5255,7 @@ fn set_native_runbook_status(
     let message = message.into();
     state.borrow_mut().status = message.clone();
     if let Some(window) = window.upgrade() {
-        window.set_runbook_execution_status(message.into());
+        window.set_runbook_execution_status(crate::translate_status(message.into()));
     }
 }
 
@@ -5297,9 +5655,9 @@ fn install_native_runbook_execution_callbacks(
             }
             let Some(directory) = picker.pick_folder().await else {
                 if let Some(window) = picker_window.upgrade() {
-                    window.set_runbook_execution_status(
+                    window.set_runbook_execution_status(crate::translate_status(
                         "Working directory selection cancelled.".into(),
-                    );
+                    ));
                 }
                 return;
             };
@@ -5308,14 +5666,14 @@ fn install_native_runbook_execution_callbacks(
                     directory.path().to_string_lossy().into_owned().into(),
                 );
                 window.set_runbook_execution_review_token("".into());
-                window.set_runbook_execution_status(
+                window.set_runbook_execution_status(crate::translate_status(
                     "Working directory selected. Review the checkpoint before opening it.".into(),
-                );
+                ));
             }
         }) {
-            window.set_runbook_execution_status(
+            window.set_runbook_execution_status(crate::translate_status(
                 format!("Could not open the working directory picker: {error}").into(),
-            );
+            ));
         }
     });
 
@@ -5407,7 +5765,7 @@ fn install_native_runbook_execution_callbacks(
             window.set_runbook_execution_checkpoint_valid(checkpoint_valid);
             window.set_runbook_execution_discard_ready(checkpoint_exists);
             window.set_runbook_execution_checkpoint_summary(checkpoint_summary.into());
-            window.set_runbook_execution_status(review_state.borrow().status.clone().into());
+            window.set_runbook_execution_status(crate::translate_status(review_state.borrow().status.clone().into()));
         }
         token.into()
     });
@@ -5532,7 +5890,7 @@ fn install_native_runbook_execution_callbacks(
                 window.set_runbook_execution_checkpoint_valid(true);
                 window.set_runbook_execution_checkpoint_summary("".into());
             }
-            Err(error) => window.set_runbook_execution_status(error.into()),
+            Err(error) => window.set_runbook_execution_status(crate::translate_status(error.into())),
         }
         if refresh_state.borrow().execution.is_some() {
             refresh_native_runbook_ui(&window, &refresh_state);
@@ -5973,7 +6331,9 @@ fn install_native_runbook_execution_callbacks(
             state.status = "Stopping the runner-owned command or wait.".into();
             drop(state);
             if let Some(window) = cancel_window.upgrade() {
-                window.set_runbook_execution_status(cancel_state.borrow().status.clone().into());
+                window.set_runbook_execution_status(crate::translate_status(
+                    cancel_state.borrow().status.clone().into(),
+                ));
             }
         }
     });
@@ -6009,18 +6369,22 @@ fn install_native_runbook_execution_callbacks(
         if let Some(record) = discard_state.borrow().execution.as_ref()
             && record.runbook().name == name.as_str()
         {
-            window.set_runbook_execution_status(
+            window.set_runbook_execution_status(crate::translate_status(
                 "Release the open checkpoint before discarding it.".into(),
-            );
+            ));
             return;
         }
         match Execution::discard(name.as_str(), token.as_str()) {
-            Ok(archived) => window.set_runbook_execution_status(if archived {
-                "Unreadable checkpoint archived. No terminal work was undone.".into()
-            } else {
-                "Checkpoint discarded. No terminal work was undone.".into()
-            }),
-            Err(error) => window.set_runbook_execution_status(error.into()),
+            Ok(archived) => {
+                window.set_runbook_execution_status(crate::translate_status(if archived {
+                    "Unreadable checkpoint archived. No terminal work was undone.".into()
+                } else {
+                    "Checkpoint discarded. No terminal work was undone.".into()
+                }))
+            }
+            Err(error) => {
+                window.set_runbook_execution_status(crate::translate_status(error.into()))
+            }
         }
         window.set_runbook_execution_review_token("".into());
         window.set_runbook_execution_discard_ready(false);
@@ -6036,7 +6400,9 @@ fn install_native_runbook_execution_callbacks(
                 "Stop the active runbook step and wait for it to finish before closing.".into();
             drop(state);
             if let Some(window) = close_window.upgrade() {
-                window.set_runbook_execution_status(close_state.borrow().status.clone().into());
+                window.set_runbook_execution_status(crate::translate_status(
+                    close_state.borrow().status.clone().into(),
+                ));
             }
             return;
         }
@@ -6272,6 +6638,7 @@ fn refresh_tabs(window: &MainWindow, workspace: &mut NativeWorkspace) {
         .is_some_and(|transport| transport.supports_remote_files());
     window.set_remote_files_supported(remote_files_supported);
     window.set_remote_file_transfers_supported(remote_files_supported);
+    window.set_remote_files_text_preview_identity(active.remote_preview_identity.clone().into());
     if !remote_files_supported {
         window.set_remote_files_visible(false);
         window.set_remote_files_transfer_queue_visible(false);
@@ -6279,6 +6646,7 @@ fn refresh_tabs(window: &MainWindow, workspace: &mut NativeWorkspace) {
         window.set_remote_files_text_preview_visible(false);
         window.set_remote_files_text_preview_content("".into());
         window.set_remote_files_text_preview_original("".into());
+        window.set_remote_files_text_preview_identity("".into());
         window.set_remote_files_text_discard_review_visible(false);
     }
     refresh_workspace_panes(window, workspace);
@@ -6289,9 +6657,9 @@ fn refresh_transfer_queue(window: &MainWindow, active: &NativeTab) {
         window.set_remote_files_transfer_queue_supported(false);
         window.set_remote_files_transfer_queue_startable(false);
         window.set_remote_files_transfer_queue_recovery_available(false);
-        window.set_remote_files_transfer_queue_status(
+        window.set_remote_files_transfer_queue_status(crate::translate_status(
             "Private session: the saved transfer queue is disabled.".into(),
-        );
+        ));
         window.set_remote_files_transfer_queue(
             Rc::new(slint::VecModel::from(
                 Vec::<crate::RemoteTransferQueueItem>::new(),
@@ -6304,7 +6672,7 @@ fn refresh_transfer_queue(window: &MainWindow, active: &NativeTab) {
         window.set_remote_files_transfer_queue_supported(false);
         window.set_remote_files_transfer_queue_startable(false);
         window.set_remote_files_transfer_queue_recovery_available(false);
-        window.set_remote_files_transfer_queue_status("".into());
+        window.set_remote_files_transfer_queue_status(crate::translate_status("".into()));
         window.set_remote_files_transfer_queue(
             Rc::new(slint::VecModel::from(
                 Vec::<crate::RemoteTransferQueueItem>::new(),
@@ -6357,7 +6725,7 @@ fn refresh_transfer_queue_for_transport(window: &MainWindow, transport: &dyn Ses
     window.set_remote_files_transfer_queue_supported(supported);
     window.set_remote_files_transfer_queue_startable(startable);
     window.set_remote_files_transfer_queue_recovery_available(recovery_available);
-    window.set_remote_files_transfer_queue_status(status.into());
+    window.set_remote_files_transfer_queue_status(crate::translate_status(status.into()));
     window.set_remote_files_transfer_queue(Rc::new(slint::VecModel::from(items)).into());
 }
 
@@ -6398,7 +6766,10 @@ fn refresh_workspace_panes(window: &MainWindow, workspace: &mut NativeWorkspace)
                 .is_none_or(|transport| transport.resize(size.0, size.1).is_ok());
             if resized {
                 if let Err(error) = tab.terminal.resize(size.0, size.1, 0, 0) {
-                    window.set_status(format!("Terminal pane resize failed: {error}").into());
+                    crate::set_status(
+                        &window,
+                        format!("Terminal pane resize failed: {error}").into(),
+                    );
                     continue;
                 }
                 tab.previous_size = size;
@@ -6408,11 +6779,14 @@ fn refresh_workspace_panes(window: &MainWindow, workspace: &mut NativeWorkspace)
             window.get_cell_width().ceil().max(1.0) as u32,
             window.get_cell_height().ceil().max(1.0) as u32,
         ) {
-            window.set_status(format!("Terminal pane render failed: {error}").into());
+            crate::set_status(
+                &window,
+                format!("Terminal pane render failed: {error}").into(),
+            );
             continue;
         }
         let Ok((_, rows, images)) = tab.terminal.render() else {
-            window.set_status("Terminal pane render failed.".into());
+            crate::set_status(&window, "Terminal pane render failed.".into());
             continue;
         };
         panes.push(WorkspacePane {
