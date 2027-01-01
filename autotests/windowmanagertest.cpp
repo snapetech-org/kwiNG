@@ -1773,6 +1773,11 @@ void WindowManagerTest::quickSelectBatchJoiners()
         QVariantMap{{QStringLiteral("startRow"), 2}, {QStringLiteral("startColumn"), 20}, {QStringLiteral("text"), QStringLiteral("src/test.cpp:8")}, {QStringLiteral("kind"), QStringLiteral("path-line")}}
     };
     QCOMPARE(batchText(pathEntries, QStringLiteral("auto"), 1), QStringLiteral("src/main.cpp:5\nsrc/test.cpp:8"));
+    const QVariantList numberEntries{
+        QVariantMap{{QStringLiteral("startRow"), 2}, {QStringLiteral("startColumn"), 1}, {QStringLiteral("text"), QStringLiteral("22")}, {QStringLiteral("kind"), QStringLiteral("number")}},
+        QVariantMap{{QStringLiteral("startRow"), 2}, {QStringLiteral("startColumn"), 8}, {QStringLiteral("text"), QStringLiteral("-1.25")}, {QStringLiteral("kind"), QStringLiteral("number")}}
+    };
+    QCOMPARE(batchText(numberEntries, QStringLiteral("auto"), 1), QStringLiteral("22 -1.25"));
 }
 
 void WindowManagerTest::quickSelectHintLabels()

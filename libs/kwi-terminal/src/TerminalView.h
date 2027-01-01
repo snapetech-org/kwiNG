@@ -390,10 +390,10 @@ public:
     /*!
      * \qmlmethod list<var> TerminalView::quickSelectHints()
      * Returns transient candidates from the visible viewport: URLs, paths,
-     * file-and-line references, IPv4 addresses, hexadecimal identifiers and
-     * visible OSC 8 terminal hyperlinks, and matches from the newline-separated
-     * regular expressions in \a customPatterns. If \a includeWords is true,
-     * also returns individual visible words.
+     * file-and-line references, IPv4 addresses, numeric tokens, hexadecimal
+     * identifiers, visible OSC 8 terminal hyperlinks, and matches from the
+     * newline-separated regular expressions in \a customPatterns. If
+     * \a includeWords is true, also returns individual visible words.
      * Each entry contains text, kind, cell bounds, and a frame revision token.
      * URL and terminal-hyperlink entries also contain a validated destination
      * for explicit open actions.

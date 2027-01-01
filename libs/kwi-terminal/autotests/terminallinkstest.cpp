@@ -21,6 +21,7 @@
 #include <QSignalSpy>
 #include <QSizeF>
 #include <QString>
+#include <QStringList>
 #include <QStringLiteral>
 #include <QTemporaryDir>
 #include <QTest>
@@ -42,6 +43,7 @@ private Q_SLOTS:
     void fileLinks_data();
     void fileLinks();
     void explicitHyperlinkHints();
+    void quickSelectNumericTargets();
 };
 
 // File links resolve to the expected paths.
@@ -158,6 +160,44 @@ void TerminalLinksTest::explicitHyperlinkHints()
     QCOMPARE(hint.value(QStringLiteral("url")).toUrl(), destination);
     QVERIFY(view.selectTextHint(hint));
     QCOMPARE(view.selectedText(), QStringLiteral("docs"));
+}
+
+// Numeric hints keep standalone values distinct from IPv4 addresses and hashes.
+void TerminalLinksTest::quickSelectNumericTargets()
+{
+    Session session;
+    QQuickWindow window;
+    TerminalView view{window.contentItem()};
+    window.resize(1280, 400);
+    view.setSize(QSizeF(window.size()));
+    view.setSession(&session);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    QVERIFY(QQuickTest::qWaitForPolish(&view));
+
+    session.feed("port=22 ratio=-1.25 scale=2e3 address=192.0.2.10 hash=deadbeef version=v1.2.3 offset=-7");
+    QVERIFY(QQuickTest::qWaitForPolish(&view));
+
+    const auto hints = view.quickSelectHints();
+    QStringList numbers;
+    bool sawAddress{false};
+    bool sawHash{false};
+    for (const auto &entry : hints) {
+        const auto hint = entry.toMap();
+        const QString kind = hint.value(QStringLiteral("kind")).toString();
+        const QString text = hint.value(QStringLiteral("text")).toString();
+        if (kind == QLatin1String("number")) {
+            numbers.append(text);
+        } else if (kind == QLatin1String("ip") && text == QLatin1String("192.0.2.10")) {
+            sawAddress = true;
+        } else if (kind == QLatin1String("hash") && text == QLatin1String("deadbeef")) {
+            sawHash = true;
+        }
+    }
+
+    QCOMPARE(numbers, (QStringList{QStringLiteral("22"), QStringLiteral("-1.25"), QStringLiteral("2e3"), QStringLiteral("-7")}));
+    QVERIFY(sawAddress);
+    QVERIFY(sawHash);
 }
 
 int main(int argc, char **argv)

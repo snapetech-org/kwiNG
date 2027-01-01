@@ -438,6 +438,16 @@ paste path, which never sends Enter. Kitty's custom Python match/action
 processing and configurable hint alphabet remain open. [kitty Hints](https://sw.kovidgoyal.net/kitty/kittens/hints/)
 documents the modes, separator rules and index-based selection.
 
+### Implementation slice: Quick Select numbers
+
+WezTerm lists numbers among its built-in Quick Select targets. kwiNG now
+recognizes standalone signed integers, decimal values and exponent-form values.
+IPv4 addresses, file-and-line matches and hashes keep their more specific
+candidate types, and automatic batch joining treats number targets as
+space-separated. Headless coverage checks all three numeric forms and verifies
+that IPv4 and hexadecimal hash targets remain intact. [WezTerm Quick Select](https://wezterm.org/quickselect.html)
+documents its built-in number matching.
+
 ### Implementation slice: Quick Select terminal hyperlinks
 
 kitty's hints can target terminal-provided hyperlinks as a distinct mode.

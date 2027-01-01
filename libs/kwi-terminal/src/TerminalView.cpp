@@ -1372,11 +1372,13 @@ QVariantList TerminalView::quickSelectHints(bool includeWords, const QString &cu
         QStringLiteral(R"((?:[A-Za-z]:[\\/]|~?/|\.{1,2}/)[^\s<>"'`]+|[\p{L}\p{N}_.@+-]+(?:/[\p{L}\p{N}_.@+-]+)+|[\p{L}\p{N}_@+-][\p{L}\p{N}_.@+-]*\.[\p{L}\p{N}_+-]{1,16})")};
     static const QRegularExpression ipPattern{
         QStringLiteral(R"((?<![\p{L}\p{N}_])(?:\d{1,3}\.){3}\d{1,3}(?![\p{L}\p{N}_]))")};
+    static const QRegularExpression numberPattern{
+        QStringLiteral(R"((?<![\p{L}\p{N}_.])[+-]?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?(?![\p{L}\p{N}_]))")};
     static const QRegularExpression hashPattern{
         QStringLiteral(R"((?<![0-9A-Fa-f])[0-9A-Fa-f]{7,40}(?![0-9A-Fa-f]))")};
     static const QRegularExpression wordPattern{
         QStringLiteral(R"((?<![\p{L}\p{N}_])[\p{L}\p{N}_]+(?:[-'][\p{L}\p{N}_]+)*(?![\p{L}\p{N}_]))")};
-    const std::array<std::pair<QString, const QRegularExpression *>, 9> patterns{{
+    const std::array<std::pair<QString, const QRegularExpression *>, 10> patterns{{
         {QStringLiteral("url"), &urlPattern},
         {QStringLiteral("path-line"), &pythonPathLinePattern},
         {QStringLiteral("path-line"), &quotedPathLinePattern},
@@ -1384,6 +1386,7 @@ QVariantList TerminalView::quickSelectHints(bool includeWords, const QString &cu
         {QStringLiteral("path-line"), &pathLinePattern},
         {QStringLiteral("path"), &pathPattern},
         {QStringLiteral("ip"), &ipPattern},
+        {QStringLiteral("number"), &numberPattern},
         {QStringLiteral("hash"), &hashPattern},
         {QStringLiteral("word"), &wordPattern},
     }};
