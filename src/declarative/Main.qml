@@ -384,7 +384,7 @@ Kirigami.AbstractApplicationWindow {
 
         const alphabet = root.appSettings.quickSelectAlphabet;
         const entries = matches.map((match, index) => {
-            const hint = root.quickSelectHint(index, matches.length, alphabet);
+            const hint = root.quickSelectHintWithOffset(index, matches.length, alphabet, root.appSettings.quickSelectHintOffset);
             return Object.assign({}, match, { hint: hint });
         });
 
@@ -427,16 +427,21 @@ Kirigami.AbstractApplicationWindow {
     }
 
     function quickSelectHint(index: int, count: int, alphabet: string): string {
+        return root.quickSelectHintWithOffset(index, count, alphabet, 0);
+    }
+
+    function quickSelectHintWithOffset(index: int, count: int, alphabet: string, offset: int): string {
         if (index < 0 || index >= count || alphabet.length < 2) return "";
         const base = alphabet.length;
+        const firstIndex = Math.max(0, offset);
         let width = 1;
         let capacity = base;
-        while (capacity < count) {
+        while (capacity < firstIndex + count) {
             capacity *= base;
             width++;
         }
         const characters = new Array(width);
-        let remainder = index;
+        let remainder = index + firstIndex;
         for (let position = width - 1; position >= 0; position--) {
             characters[position] = alphabet[remainder % base];
             remainder = Math.floor(remainder / base);

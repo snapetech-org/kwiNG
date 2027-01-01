@@ -232,6 +232,7 @@ private Q_SLOTS:
     void quickSelectUppercaseHints();
     void quickSelectTargetKindFilters();
     void quickSelectFileReferenceParsing();
+    void quickSelectHintOffsets();
     void workspaceSetRoundTrip();
     void workspaceSetPortableTemplate();
     void workspacePlanMultiplexerReattach();
@@ -1888,6 +1889,26 @@ void WindowManagerTest::quickSelectFileReferenceParsing()
     QCOMPARE(colon.path, QStringLiteral("src/main.cpp"));
     QCOMPARE(colon.line, 11);
     QCOMPARE(colon.column, 4);
+}
+
+void WindowManagerTest::quickSelectHintOffsets()
+{
+    Windows fixture;
+    auto *window = fixture.open();
+    QVERIFY(window);
+    const auto hint = [window](int index, int count, const QString &alphabet, int offset) {
+        QString result;
+        const bool invoked = QMetaObject::invokeMethod(window, "quickSelectHintWithOffset", Q_RETURN_ARG(QString, result), Q_ARG(int, index),
+                                                       Q_ARG(int, count), Q_ARG(QString, alphabet), Q_ARG(int, offset));
+        return invoked ? result : QStringLiteral("<invoke-failed>");
+    };
+    QCOMPARE(hint(0, 2, QStringLiteral("abc"), 0), QStringLiteral("a"));
+    QCOMPARE(hint(0, 2, QStringLiteral("abc"), 1), QStringLiteral("b"));
+    QCOMPARE(hint(1, 2, QStringLiteral("abc"), 1), QStringLiteral("c"));
+    QCOMPARE(hint(0, 3, QStringLiteral("ab"), 1), QStringLiteral("ab"));
+    QCOMPARE(hint(1, 3, QStringLiteral("ab"), 1), QStringLiteral("ba"));
+    QCOMPARE(hint(2, 3, QStringLiteral("ab"), 1), QStringLiteral("bb"));
+    QCOMPARE(hint(0, 2, QStringLiteral("abc"), -1), QStringLiteral("a"));
 }
 
 void WindowManagerTest::workspaceSetRoundTrip()

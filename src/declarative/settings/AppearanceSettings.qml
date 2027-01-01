@@ -747,6 +747,45 @@ SettingsPage {
                     }
                 }
             }
+
+            Forms.FormEntry {
+                fullWidth: true
+                contentItem: ColumnLayout {
+                    Controls.Label {
+                        Layout.fillWidth: true
+                        wrapMode: Text.WordWrap
+                        text: KI18n.i18nc("@info", "Start labels at a zero-based offset in the hint alphabet. Labels stay fixed-width and unambiguous when the range crosses an alphabet boundary.")
+                    }
+
+                    Controls.SpinBox {
+                        id: quickSelectHintOffsetField
+                        objectName: "quickSelectHintOffsetSetting"
+                        Layout.fillWidth: true
+                        from: 0
+                        to: 999999
+                        editable: true
+                        enabled: !root.appSettings.isQuickSelectHintOffsetImmutable
+                        value: root.appSettings.quickSelectHintOffset
+                        Accessible.name: KI18n.i18nc("@label", "Quick Select hint offset")
+                        Accessible.description: root.lockedSettingDescription(root.appSettings.isQuickSelectHintOffsetImmutable)
+                    }
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        Item { Layout.fillWidth: true }
+                        Controls.Button {
+                            objectName: "saveQuickSelectHintOffsetButton"
+                            text: KI18n.i18nc("@action:button", "Save Hint Offset")
+                            enabled: !root.appSettings.isQuickSelectHintOffsetImmutable
+                                && quickSelectHintOffsetField.value !== root.appSettings.quickSelectHintOffset
+                            onClicked: {
+                                root.appSettings.quickSelectHintOffset = quickSelectHintOffsetField.value;
+                                root.appSettings.saveChanges();
+                            }
+                        }
+                    }
+                }
+            }
         }
 
         Forms.FormGroup {

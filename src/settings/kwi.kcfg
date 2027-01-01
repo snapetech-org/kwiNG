@@ -56,6 +56,11 @@
         <entry name="quickSelectAlphabet" key="QuickSelectAlphabet" type="String">
             <default>ASDFGHJKLQWERTYUIOPZXCVBNM</default>
         </entry>
+        <entry name="quickSelectHintOffset" key="QuickSelectHintOffset" type="Int">
+            <default>0</default>
+            <min>0</min>
+            <max>999999</max>
+        </entry>
         <entry name="padding" key="Padding" type="Int">
             <default>1</default>
             <min>SettingsConstraints::MinimumPadding</min>

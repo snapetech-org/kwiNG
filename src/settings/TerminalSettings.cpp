@@ -491,6 +491,9 @@ void TerminalSettings::usrRead()
     if (!quickSelectAlphabetError(TerminalPreferences::quickSelectAlphabet()).isEmpty()) {
         TerminalPreferences::setQuickSelectAlphabet(defaultQuickSelectAlphabetValue());
     }
+    if (TerminalPreferences::quickSelectHintOffset() < 0 || TerminalPreferences::quickSelectHintOffset() > 999999) {
+        TerminalPreferences::setQuickSelectHintOffset(0);
+    }
 
     if (!std::isfinite(TerminalPreferences::fontPointSize()) || TerminalPreferences::fontPointSize() < 0) {
         TerminalPreferences::setFontPointSize(defaultFontPointSizeValue());

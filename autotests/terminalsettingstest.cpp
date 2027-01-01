@@ -38,6 +38,7 @@ private Q_SLOTS:
     void attentionNotificationFiltersPersist();
     void palettePinsPersistAndValidate();
     void quickSelectAlphabetPersistsAndValidates();
+    void quickSelectHintOffsetPersistsAndResets();
     void persistentClipboardHistoryIsOptInBoundedAndErased();
     void persistentCommandHistoryIsOptInBoundedAndErased();
     void commandHistoryScopesAndLegacyMigration();
@@ -268,6 +269,25 @@ void TerminalSettingsTest::quickSelectAlphabetPersistsAndValidates()
     QVERIFY(reopened.canResetAppearance());
     reopened.resetAppearanceDefaults();
     QCOMPARE(reopened.quickSelectAlphabet(), QStringLiteral("ASDFGHJKLQWERTYUIOPZXCVBNM"));
+}
+
+void TerminalSettingsTest::quickSelectHintOffsetPersistsAndResets()
+{
+    TerminalSettings settings;
+    QCOMPARE(settings.quickSelectHintOffset(), 0);
+
+    QSignalSpy changed{&settings, &TerminalPreferences::quickSelectHintOffsetChanged};
+    settings.setQuickSelectHintOffset(17);
+    QCOMPARE(changed.count(), 1);
+    QVERIFY(settings.saveChanges());
+
+    const KConfig file{QStringLiteral("kwingterminalrc"), KConfig::NoGlobals};
+    QCOMPARE(file.group(QStringLiteral("Appearance")).readEntry("QuickSelectHintOffset", -1), 17);
+    TerminalSettings reopened;
+    QCOMPARE(reopened.quickSelectHintOffset(), 17);
+    QVERIFY(reopened.canResetAppearance());
+    reopened.resetAppearanceDefaults();
+    QCOMPARE(reopened.quickSelectHintOffset(), 0);
 }
 
 void TerminalSettingsTest::persistentClipboardHistoryIsOptInBoundedAndErased()
