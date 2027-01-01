@@ -53,7 +53,10 @@ run-name: >-
   ${{ github.event_name == 'workflow_dispatch' && inputs.pr_number != '' &&
       format('owner-pr:{0}:{1}:{2}:action:{3}:pool:{4}', inputs.pr_number, inputs.pr_sha, inputs.target_run_id, inputs.action_tag, inputs.runner_pool_tag) ||
       github.event_name == 'workflow_dispatch' && (inputs.recovery_run || inputs.recovery_tag) &&
-      format('recovery:{0}:{1}', inputs.recovery_tag, inputs.recovery_run) || github.workflow }}
+      format('recovery:{0}:{1}', inputs.recovery_tag, inputs.recovery_run) ||
+      github.event_name == 'workflow_dispatch' && inputs.action_tag != '' && inputs.runner_pool_tag != '' &&
+      format('action:{0}:pool:{1}', inputs.action_tag, inputs.runner_pool_tag) ||
+      github.event_name == 'push' && 'action:ci:pool:private' || github.workflow }}
 
 permissions:
   contents: read
