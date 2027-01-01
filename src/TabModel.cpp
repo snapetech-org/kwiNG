@@ -2561,7 +2561,10 @@ bool TabModel::pauseInputBroadcast()
     if (!inputBroadcastActive()) return false;
     if (!m_inputBroadcastPaused || m_inputBroadcastStatus.isEmpty()) {
         m_inputBroadcastPaused = true;
-        m_inputBroadcastStatus = i18nc("@info", "Live input broadcast paused. The focused pane still receives your input.");
+        const int otherPaneCount = qMax(0, static_cast<int>(m_inputBroadcastRecipients.size()) - 1);
+        m_inputBroadcastStatus = i18ncp("@info", "Live input broadcast paused. The source pane still receives input; the other %1 pane does not.",
+                                        "Live input broadcast paused. The source pane still receives input; the other %1 panes do not.", otherPaneCount)
+                                     .arg(otherPaneCount);
         Q_EMIT inputBroadcastChanged();
     }
     return true;
@@ -2625,7 +2628,11 @@ bool TabModel::validateInputBroadcast(bool allowBusySource)
         if (target->isBusy()) {
             if (target == source && allowBusySource) continue;
             m_inputBroadcastPaused = true;
-            m_inputBroadcastStatus = i18nc("@info", "Live input broadcast paused because a local recipient is running a command. Resume when every local recipient is idle.");
+            const int otherPaneCount = qMax(0, static_cast<int>(m_inputBroadcastRecipients.size()) - 1);
+            m_inputBroadcastStatus = i18ncp("@info", "Live input broadcast paused because a local recipient is running a command. The source pane still receives input; the other %1 pane does not. Resume when every local recipient is idle.",
+                                            "Live input broadcast paused because a local recipient is running a command. The source pane still receives input; the other %1 panes do not. Resume when every local recipient is idle.",
+                                            otherPaneCount)
+                                         .arg(otherPaneCount);
             Q_EMIT inputBroadcastChanged();
             return false;
         }
@@ -2641,38 +2648,58 @@ bool TabModel::validateInputBroadcast(bool allowBusySource)
 void TabModel::handleInteractiveInput(TerminalSession &source, const QByteArray &bytes, bool sourceWasBusy)
 {
     if (bytes.isEmpty() || !inputBroadcastActive() || m_inputBroadcastSource != &source || m_inputBroadcastPaused) return;
-    if (!validateInputBroadcast(!sourceWasBusy)) return;
+    const int reviewedRecipientCount = m_inputBroadcastRecipients.size();
+    if (!validateInputBroadcast(!sourceWasBusy)) {
+        if ((!m_inputBroadcastActive() || m_inputBroadcastPaused) && reviewedRecipientCount > 0) {
+            const QString detail = i18nc("@info", "The latest input reached only the source pane (1 of %1 reviewed panes).")
+                                       .arg(reviewedRecipientCount);
+            m_inputBroadcastStatus = m_inputBroadcastStatus.isEmpty() ? detail : m_inputBroadcastStatus + QLatin1Char(' ') + detail;
+            Q_EMIT inputBroadcastChanged();
+        }
+        return;
+    }
 
-    const auto checkTarget = [this](TerminalSession *target, const InputBroadcastRecipient &recipient) {
+    int acceptedRecipientCount = 1; // The focused source receives the key or IME commit first.
+    const auto stopWithDeliveryCount = [this, reviewedRecipientCount, &acceptedRecipientCount](const QString &reason) {
+        stopInputBroadcast(i18nc("@info", "Live input broadcast stopped after kwiNG accepted the latest input for %1 of %2 panes. %3 Inspect every pane before retrying.")
+                               .arg(acceptedRecipientCount).arg(reviewedRecipientCount).arg(reason));
+    };
+    const auto checkTarget = [this, reviewedRecipientCount, &acceptedRecipientCount, &stopWithDeliveryCount](TerminalSession *target,
+                                                                                                            const InputBroadcastRecipient &recipient) {
         if (!target) {
-            stopInputBroadcast(i18nc("@info", "Live input broadcast stopped because a reviewed pane closed."));
+            stopWithDeliveryCount(i18nc("@info", "A reviewed pane closed."));
             return false;
         }
         if (inputIdentityRevision(*target) != recipient.identityRevision) {
-            stopInputBroadcast(i18nc("@info", "Live input broadcast stopped because a recipient changed context."));
+            stopWithDeliveryCount(i18nc("@info", "A recipient changed context."));
             return false;
         }
         if (target->hasSshInfo()) {
             const QString blocker = inputBroadcastBlocker(*target);
             if (!blocker.isEmpty()) {
-                stopInputBroadcast(i18nc("@info", "Live input broadcast stopped: %1", blocker));
+                stopWithDeliveryCount(blocker);
                 return false;
             }
         } else {
             const QString hardBlocker = groupInputHardBlocker(*target);
             if (!hardBlocker.isEmpty()) {
-                stopInputBroadcast(i18nc("@info", "Live input broadcast stopped: %1", hardBlocker));
+                stopWithDeliveryCount(hardBlocker);
                 return false;
             }
             if (target->isBusy()) {
-                m_inputBroadcastPaused = true;
-                m_inputBroadcastStatus = i18nc("@info", "Live input broadcast paused because a local recipient started a command.");
-                Q_EMIT inputBroadcastChanged();
+                if (acceptedRecipientCount > 1) {
+                    stopWithDeliveryCount(i18nc("@info", "A local recipient started a command during this input event."));
+                } else {
+                    m_inputBroadcastPaused = true;
+                    m_inputBroadcastStatus = i18nc("@info", "Live input broadcast paused because a local recipient started a command. The latest input reached only the source pane (1 of %1).")
+                                                 .arg(reviewedRecipientCount);
+                    Q_EMIT inputBroadcastChanged();
+                }
                 return false;
             }
             const QString blocker = groupInputBlocker(*target);
             if (!blocker.isEmpty()) {
-                stopInputBroadcast(i18nc("@info", "Live input broadcast stopped: %1", blocker));
+                stopWithDeliveryCount(blocker);
                 return false;
             }
         }
@@ -2691,9 +2718,10 @@ void TabModel::handleInteractiveInput(TerminalSession &source, const QByteArray 
         if (target == &source) continue;
         if (!checkTarget(target, recipient)) return;
         if (!target->send(bytes)) {
-            stopInputBroadcast(i18nc("@info", "Live input broadcast stopped because a pane rejected input. Inspect every recipient before continuing."));
+            stopWithDeliveryCount(i18nc("@info", "A pane rejected the latest input chunk."));
             return;
         }
+        ++acceptedRecipientCount;
     }
 }
 
