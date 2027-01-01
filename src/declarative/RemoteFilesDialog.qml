@@ -22,6 +22,7 @@ Controls.Dialog {
     readonly property string helpTopic: editDialog.visible ? "remote-edit" : "remoteFilesAction"
     required property TabModel sessionModel
     property var selected: null
+    property var selectedConnection: null
     property string downloadName: ""
     property bool downloadTree: false
     property bool confirmDisconnect: false
@@ -69,6 +70,7 @@ Controls.Dialog {
     standardButtons: Controls.Dialog.Close
     onAboutToShow: {
         selected = null;
+        selectedConnection = null;
         filter.text = browser.page.filter;
         hidden.checked = browser.page.hidden;
         connection.currentIndex = -1;
@@ -83,6 +85,7 @@ Controls.Dialog {
         pager.clear();
         filter.clear();
         selected = null;
+        selectedConnection = null;
         downloadName = "";
         confirmDisconnect = false;
         browser.cancelPreview();
@@ -468,7 +471,14 @@ Controls.Dialog {
                 textRole: "name"
                 displayText: currentIndex < 0 ? KI18n.i18nc("@info:placeholder", "Saved destinations…") : currentText
                 Accessible.name: KI18n.i18nc("@info:accessibility", "Saved destinations")
-                onActivated: destination.text = model[currentIndex].value
+                onActivated: {
+                    const record = model[currentIndex];
+                    dialog.selectedConnection = record;
+                    const destinationValue = record.value;
+                    destination.text = destinationValue.includes("@") || !record.connectionUser
+                        ? destinationValue : record.connectionUser + "@" + destinationValue;
+                    port.value = (record.connectionPort ?? 0) > 0 ? record.connectionPort : 22;
+                }
             }
             Controls.TextField {
                 id: destination
@@ -482,6 +492,12 @@ Controls.Dialog {
                 from: 1; to: 65535; value: 22; editable: true
                 Accessible.name: KI18n.i18nc("@info:accessibility", "SSH port")
             }
+        }
+        Kirigami.InlineMessage {
+            Layout.fillWidth: true
+            visible: !dialog.connected && !!dialog.selectedConnection?.connectionJumpHost
+            type: Kirigami.MessageType.Warning
+            text: KI18n.i18nc("@info", "This saved host has jump chain %1. The KDE SFTP browser uses libssh and cannot apply this per-host chain; configure a supported route in OpenSSH or use the interactive SFTP console.", dialog.selectedConnection?.connectionJumpHost ?? "")
         }
         RowLayout {
             Layout.fillWidth: true

@@ -695,13 +695,18 @@ void TabModelTest::workflowImportReview()
     QVERIFY(importFile(Kind::Snippets, url, review.value(QStringLiteral("revision")).toString(), {name}, false));
     QVERIFY(remove(Kind::Snippets, name));
 
-    const auto hostName = QStringLiteral("SSH group test ") + QUuid::createUuid().toString(QUuid::WithoutBraces);
+    const auto id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+    const auto hostName = QStringLiteral("SSH group test ") + id;
+    const auto rootGroup = QStringLiteral("Production-") + id;
+    const auto childGroup = rootGroup + QStringLiteral("/Database");
     const auto hostUrl = QUrl::fromLocalFile(dir.filePath(QStringLiteral("hosts.json")));
-    QVERIFY(!saveSshHost(hostName, QStringLiteral("ops@db.example"), QStringLiteral("Production//Database"), {}));
-    QVERIFY(!saveSshHost(hostName, QStringLiteral("ops@db.example"), QStringLiteral("Production/Database"),
+    QVERIFY(!saveSshHost(hostName, QStringLiteral("ops@db.example"), rootGroup + QStringLiteral("//Database"), {}));
+    QVERIFY(!saveSshHost(hostName, QStringLiteral("ops@db.example"), childGroup,
         {QStringLiteral("critical"), QStringLiteral("CRITICAL")}));
-    QVERIFY(saveSshHost(hostName, QStringLiteral("ops@db.example"), QStringLiteral("Production/Database"),
-        {QStringLiteral("critical"), QStringLiteral("on-call")}));
+    QVERIFY(saveSshGroupSettings(rootGroup, QStringLiteral("teamuser"), 2222, QStringLiteral("bastion.example")));
+    QVERIFY(saveSshGroupSettings(childGroup, {}, 2200, {}));
+    QVERIFY(saveSshHost(hostName, QStringLiteral("ops@db.example"), childGroup,
+        {QStringLiteral("critical"), QStringLiteral("on-call")}, QStringLiteral("dbadmin"), 2201, {}));
     const auto hostEntry = [&hostName] {
         for (const auto &candidate : entries(Kind::Hosts)) {
             const auto value = candidate.toMap();
@@ -711,31 +716,64 @@ void TabModelTest::workflowImportReview()
     };
     auto host = hostEntry();
     QCOMPARE(host.value(QStringLiteral("name")).toString(), hostName);
-    QCOMPARE(host.value(QStringLiteral("groupPath")).toString(), QStringLiteral("Production/Database"));
+    QCOMPARE(host.value(QStringLiteral("groupPath")).toString(), childGroup);
     QCOMPARE(host.value(QStringLiteral("tags")).toStringList(), QStringList({QStringLiteral("critical"), QStringLiteral("on-call")}));
-    const auto groupedHosts = filterSshHosts(QStringLiteral("Production"), QStringLiteral("CRIT on"));
+    QCOMPARE(host.value(QStringLiteral("connectionUser")).toString(), QStringLiteral("ops"));
+    QCOMPARE(host.value(QStringLiteral("connectionUserSource")).toString(), QStringLiteral("destination"));
+    QCOMPARE(host.value(QStringLiteral("connectionPort")).toInt(), 2201);
+    QCOMPARE(host.value(QStringLiteral("connectionPortSource")).toString(), QStringLiteral("host override"));
+    QCOMPARE(host.value(QStringLiteral("connectionJumpHost")).toString(), QStringLiteral("bastion.example"));
+    QCOMPARE(host.value(QStringLiteral("connectionJumpHostSource")).toString(), rootGroup);
+    const auto inherited = resolveSshSettings(childGroup, {}, 0, {}, QStringLiteral("db.example"));
+    QCOMPARE(inherited.value(QStringLiteral("user")).toString(), QStringLiteral("teamuser"));
+    QCOMPARE(inherited.value(QStringLiteral("userSource")).toString(), rootGroup);
+    QCOMPARE(inherited.value(QStringLiteral("port")).toInt(), 2200);
+    QCOMPARE(inherited.value(QStringLiteral("portSource")).toString(), childGroup);
+    QCOMPARE(inherited.value(QStringLiteral("jumpHost")).toString(), QStringLiteral("bastion.example"));
+    const auto explicitDestinationUser = resolveSshSettings(childGroup, QStringLiteral("hostuser"), 0, {}, QStringLiteral("ops@db.example"));
+    QCOMPARE(explicitDestinationUser.value(QStringLiteral("user")).toString(), QStringLiteral("ops"));
+    QCOMPARE(explicitDestinationUser.value(QStringLiteral("userSource")).toString(), QStringLiteral("destination"));
+    QVERIFY(sshGroupPaths().contains(rootGroup));
+    QVERIFY(sshGroupPaths().contains(childGroup));
+    const auto groupedHosts = filterSshHosts(rootGroup, QStringLiteral("CRIT on"));
     QVERIFY(std::ranges::any_of(groupedHosts, [&hostName](const QVariant &candidate) {
         return candidate.toMap().value(QStringLiteral("name")).toString() == hostName;
     }));
-    const auto wrongChild = filterSshHosts(QStringLiteral("Production/Compute"), QStringLiteral("critical"));
+    const auto wrongChild = filterSshHosts(rootGroup + QStringLiteral("/Compute"), QStringLiteral("critical"));
     QVERIFY(std::ranges::none_of(wrongChild, [&hostName](const QVariant &candidate) {
         return candidate.toMap().value(QStringLiteral("name")).toString() == hostName;
     }));
     QVERIFY(exportFile(Kind::Hosts, hostUrl));
-    QVERIFY(saveSshHost(hostName, QStringLiteral("ops@db.example"), QStringLiteral("Staging/Database"),
-        {QStringLiteral("staging")}));
+    QVERIFY(saveSshGroupSettings(rootGroup, QStringLiteral("stageuser"), 2223, QStringLiteral("staging-bastion.example")));
+    QVERIFY(saveSshGroupSettings(childGroup, {}, 0, {}));
+    QVERIFY(saveSshHost(hostName, QStringLiteral("ops@db.example"), QStringLiteral("Staging/Database"), {QStringLiteral("staging")}));
     auto hostReview = reviewImport(Kind::Hosts, hostUrl);
     QVERIFY(hostReview.value(QStringLiteral("valid")).toBool());
-    const auto hostRow = hostReview.value(QStringLiteral("entries")).toList().first().toMap();
+    QVariantMap hostRow;
+    for (const auto &candidate : hostReview.value(QStringLiteral("entries")).toList()) {
+        if (candidate.toMap().value(QStringLiteral("name")).toString() == hostName) hostRow = candidate.toMap();
+    }
+    QVERIFY(!hostRow.isEmpty());
     QCOMPARE(hostRow.value(QStringLiteral("status")).toString(), QStringLiteral("conflict"));
-    QCOMPARE(hostRow.value(QStringLiteral("incomingGroupPath")).toString(), QStringLiteral("Production/Database"));
+    QCOMPARE(hostRow.value(QStringLiteral("incomingGroupPath")).toString(), childGroup);
     QCOMPARE(hostRow.value(QStringLiteral("existingGroupPath")).toString(), QStringLiteral("Staging/Database"));
+    const auto incomingSettings = hostRow.value(QStringLiteral("incomingConnectionSettings")).toMap();
+    QCOMPARE(incomingSettings.value(QStringLiteral("user")).toString(), QStringLiteral("ops"));
+    QCOMPARE(incomingSettings.value(QStringLiteral("port")).toInt(), 2201);
+    QCOMPARE(incomingSettings.value(QStringLiteral("jumpHost")).toString(), QStringLiteral("bastion.example"));
     QVERIFY(!importFile(Kind::Hosts, hostUrl, hostReview.value(QStringLiteral("revision")).toString(), {hostName}, false));
     QVERIFY(importFile(Kind::Hosts, hostUrl, hostReview.value(QStringLiteral("revision")).toString(), {hostName}, true));
     host = hostEntry();
-    QCOMPARE(host.value(QStringLiteral("groupPath")).toString(), QStringLiteral("Production/Database"));
+    QCOMPARE(host.value(QStringLiteral("groupPath")).toString(), childGroup);
     QCOMPARE(host.value(QStringLiteral("tags")).toStringList(), QStringList({QStringLiteral("critical"), QStringLiteral("on-call")}));
+    QCOMPARE(host.value(QStringLiteral("connectionUser")).toString(), QStringLiteral("ops"));
+    QCOMPARE(host.value(QStringLiteral("connectionPort")).toInt(), 2201);
+    QCOMPARE(host.value(QStringLiteral("connectionJumpHost")).toString(), QStringLiteral("bastion.example"));
+    QCOMPARE(sshGroupSettings(rootGroup).value(QStringLiteral("user")).toString(), QStringLiteral("teamuser"));
+    QCOMPARE(sshGroupSettings(childGroup).value(QStringLiteral("port")).toInt(), 2200);
     QVERIFY(remove(Kind::Hosts, hostName));
+    QVERIFY(saveSshGroupSettings(rootGroup, {}, 0, {}));
+    QVERIFY(saveSshGroupSettings(childGroup, {}, 0, {}));
 }
 
 void TabModelTest::runbookExecutionRecovery()
@@ -6054,6 +6092,36 @@ void TabModelTest::workflowStoreAndDraftPolicy()
                                                      QStringLiteral("localhost"), 80);
     QVERIFY(tunnel.contains(QStringLiteral("127.0.0.1:8080:localhost:80")));
     QVERIFY(tunnel.contains(QStringLiteral("ExitOnForwardFailure=yes")));
+    QCOMPARE(WorkflowStore::sshProfileArguments(QStringLiteral("db.example"), QStringLiteral("teamuser"), 2222,
+        QStringLiteral("edge.example,core.example")),
+        (QStringList{QStringLiteral("-l"), QStringLiteral("teamuser"), QStringLiteral("-p"), QStringLiteral("2222"),
+            QStringLiteral("-J"), QStringLiteral("edge.example,core.example")}));
+    QVERIFY(WorkflowStore::sshProfileArguments(QStringLiteral("db.example"), {}, 0, QStringLiteral("edge.example,,core.example")).isEmpty());
+    QCOMPARE(WorkflowStore::sshProfileArguments(QStringLiteral("ops@db.example"), QStringLiteral("teamuser"), 2222, {}),
+        (QStringList{QStringLiteral("-p"), QStringLiteral("2222")}));
+    QCOMPARE(WorkflowStore::remoteCommand(QStringLiteral("ssh"), QStringLiteral("db.example"), 0, {}, 0,
+        QStringLiteral("teamuser"), 2222, QStringLiteral("bastion.example")),
+        (QStringList{QStringLiteral("ssh"), QStringLiteral("-l"), QStringLiteral("teamuser"), QStringLiteral("-p"),
+            QStringLiteral("2222"), QStringLiteral("-J"), QStringLiteral("bastion.example"), QStringLiteral("db.example")}));
+    QCOMPARE(WorkflowStore::remoteCommand(QStringLiteral("sftp"), QStringLiteral("db.example"), 0, {}, 0,
+        QStringLiteral("teamuser"), 2222, QStringLiteral("bastion.example")),
+        (QStringList{QStringLiteral("sftp"), QStringLiteral("-o"), QStringLiteral("User=teamuser"), QStringLiteral("-P"),
+            QStringLiteral("2222"), QStringLiteral("-o"), QStringLiteral("ProxyJump=bastion.example"), QStringLiteral("db.example")}));
+    QCOMPARE(WorkflowStore::remoteCommand(QStringLiteral("mosh"), QStringLiteral("db.example"), 0, {}, 0,
+        QStringLiteral("teamuser"), 2222, QStringLiteral("bastion.example")),
+        (QStringList{QStringLiteral("mosh"), QStringLiteral("--ssh=ssh -l teamuser -p 2222 -J bastion.example"), QStringLiteral("db.example")}));
+    const auto explicitUser = WorkflowStore::remoteCommand(QStringLiteral("ssh"), QStringLiteral("ops@db.example"), 0, {}, 0,
+        QStringLiteral("teamuser"), 2222, {});
+    QVERIFY(!explicitUser.contains(QStringLiteral("teamuser")));
+    QVERIFY(explicitUser.contains(QStringLiteral("ops@db.example")));
+    const auto reconnectProfile = WorkflowStore::reconnectingSshCommand(QStringLiteral("db.example"), QStringLiteral("teamuser"),
+        2222, QStringLiteral("bastion.example"));
+    QVERIFY(reconnectProfile.contains(QStringLiteral("-l")));
+    QVERIFY(reconnectProfile.contains(QStringLiteral("-J")));
+    QVERIFY(WorkflowStore::remoteCommand(QStringLiteral("ssh"), QStringLiteral("db.example"), 0, {}, 0,
+        QStringLiteral("team user"), 2222, {}).isEmpty());
+    QVERIFY(WorkflowStore::remoteCommand(QStringLiteral("ssh"), QStringLiteral("db.example"), 0, {}, 0,
+        {}, 2222, QStringLiteral("-oProxyCommand=bad")).isEmpty());
     QVERIFY(WorkflowStore::remoteCommand(QStringLiteral("forward"), QStringLiteral("host"), 0, QStringLiteral("localhost"), 80).isEmpty());
     QVERIFY(WorkflowStore::remoteCommand(QStringLiteral("forward"), QStringLiteral("host"), 8080, QStringLiteral("user@host"), 80).isEmpty());
     QCOMPARE(WorkflowStore::remoteCommand(QStringLiteral("sftp"), QStringLiteral("user@2001:db8::1"), 0, {}, 0).last(),
@@ -7127,6 +7195,9 @@ void TabModelTest::managedTunnelLifecycle()
 socket=
 control=
 spec=
+if [ -n "$KWI_TUNNEL_ARGS_LOG" ]; then
+    case "$*" in *"-O forward"*) ;; *) printf '%s\n' "$@" > "$KWI_TUNNEL_ARGS_LOG";; esac
+fi
 while [ "$#" -gt 0 ]; do
     case "$1" in
         -S) shift; socket="$1";;
@@ -7163,6 +7234,26 @@ exec /bin/sleep 60
     QVERIFY(manager.stop(id));
     QTRY_COMPARE_WITH_TIMEOUT(manager.activeCount(), 0, 5000);
     QVERIFY(manager.forget(id));
+    const auto argsLog = fixture.filePath(QStringLiteral("ssh-args.txt"));
+    const auto oldArgsLog = qgetenv("KWI_TUNNEL_ARGS_LOG");
+    const auto restoreArgsLog = qScopeGuard([oldArgsLog] {
+        if (oldArgsLog.isEmpty()) qunsetenv("KWI_TUNNEL_ARGS_LOG");
+        else qputenv("KWI_TUNNEL_ARGS_LOG", oldArgsLog);
+    });
+    qputenv("KWI_TUNNEL_ARGS_LOG", argsLog.toUtf8());
+    QVERIFY(manager.startWithReconnect(QStringLiteral("local"), QStringLiteral("fixture"), 2222,
+        QStringLiteral("localhost"), 80, false, false, QStringLiteral("routeuser"), 2202,
+        QStringLiteral("edge.example,core.example")));
+    QTRY_VERIFY_WITH_TIMEOUT(manager.entries().first().toMap().value(QStringLiteral("established")).toBool(), 5000);
+    QFile loggedArgs(argsLog);
+    QVERIFY(loggedArgs.open(QIODevice::ReadOnly));
+    const auto argsText = QString::fromUtf8(loggedArgs.readAll());
+    QVERIFY(argsText.contains(QStringLiteral("-l\nrouteuser\n")));
+    QVERIFY(argsText.contains(QStringLiteral("-p\n2202\n")));
+    QVERIFY(argsText.contains(QStringLiteral("-J\nedge.example,core.example\n")));
+    QVERIFY(manager.stop(manager.entries().first().toMap().value(QStringLiteral("id")).toString()));
+    QTRY_COMPARE_WITH_TIMEOUT(manager.activeCount(), 0, 5000);
+    QVERIFY(manager.forget(manager.entries().first().toMap().value(QStringLiteral("id")).toString()));
     QVERIFY(manager.start(QStringLiteral("local"), QStringLiteral("fixture"), 9999, QStringLiteral("localhost"), 80, false));
     QTRY_COMPARE_WITH_TIMEOUT(manager.activeCount(), 0, 5000);
     const auto failed = manager.entries().first().toMap();

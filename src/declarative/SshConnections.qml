@@ -18,10 +18,16 @@ Controls.Dialog {
     property string message: ""
     property bool deleting: false
     property string selectedGroupPath: ""
+    property int settingsRevision: 0
     readonly property string mode: modeBox.currentValue ?? "ssh"
     readonly property bool providerAvailable: sessionModel.remoteProviderAvailable(mode)
     readonly property bool tunnel: mode === "forward" || mode === "socks"
     readonly property var filteredRecords: sessionModel.filterSshHosts(selectedGroupPath, tagFilter.text)
+    readonly property var resolvedSettings: {
+        dialog.settingsRevision;
+        return sessionModel.resolveSshSettings(groupPathField.text.trim(), hostUserOverride.text.trim(),
+            hostPortOverride.value, hostJumpOverride.text.trim(), destination.text.trim());
+    }
 
     objectName: "sshConnections"
     modal: true
@@ -32,20 +38,14 @@ Controls.Dialog {
 
     function refresh(): void {
         records = sessionModel.sshHosts();
-        const groups = new Set();
-        records.forEach(record => {
-            const parts = (record.groupPath ?? "").split("/").filter(part => part.length > 0);
-            let path = "";
-            parts.forEach(part => {
-                path = path.length > 0 ? path + "/" + part : part;
-                groups.add(path);
-            });
-        });
         const options = [{label: KI18n.i18nc("@item:inlistbox", "All groups"), value: ""}];
-        Array.from(groups).sort((a, b) => a.localeCompare(b)).forEach(path => options.push({label: path, value: path}));
+        sessionModel.sshGroupPaths().forEach(path => options.push({label: path, value: path}));
         groupFilter.model = options;
         groupFilter.currentIndex = 0;
         dialog.selectedGroupPath = "";
+        groupUser.clear();
+        groupPort.value = 0;
+        groupJumpHost.clear();
         savedBox.currentIndex = -1;
         aliasesBox.model = sessionModel.sshAliases();
         aliasesBox.currentIndex = -1;
@@ -55,6 +55,32 @@ Controls.Dialog {
         return records.some(record => record.name === name);
     }
 
+    function applyGroupSettings(path: string): void {
+        const settings = path.length > 0 ? sessionModel.sshGroupSettings(path) : {};
+        groupUser.text = settings.user ?? "";
+        groupPort.value = settings.port ?? 0;
+        groupJumpHost.text = settings.jumpHost ?? "";
+    }
+
+    function chooseGroup(path: string): void {
+        dialog.selectedGroupPath = path;
+        groupPathField.text = path;
+        hostUserOverride.clear();
+        hostPortOverride.value = 0;
+        hostJumpOverride.clear();
+        applyGroupSettings(path);
+    }
+
+    function describeResolvedSettings(): string {
+        const parts = [];
+        if (resolvedSettings.user) parts.push(KI18n.i18nc("@info", "user %1 from %2", resolvedSettings.user, resolvedSettings.userSource));
+        if (resolvedSettings.port > 0) parts.push(KI18n.i18nc("@info", "port %1 from %2", resolvedSettings.port, resolvedSettings.portSource));
+        if (resolvedSettings.jumpHost) parts.push(KI18n.i18nc("@info", "jump chain %1 from %2", resolvedSettings.jumpHost, resolvedSettings.jumpHostSource));
+        return parts.length > 0
+            ? KI18n.i18nc("@info", "Saved connection overrides: %1. Other SSH options and host-key checks use OpenSSH.", parts.join("; "))
+            : KI18n.i18nc("@info", "No saved connection overrides. SSH options and host-key checks use OpenSSH.");
+    }
+
     onAboutToShow: {
         refresh();
         nameField.clear();
@@ -62,6 +88,9 @@ Controls.Dialog {
         groupPathField.clear();
         tagField.clear();
         tagFilter.clear();
+        hostUserOverride.clear();
+        hostPortOverride.value = 0;
+        hostJumpOverride.clear();
         message = "";
         deleting = false;
         modeBox.currentIndex = 0;
@@ -77,6 +106,9 @@ Controls.Dialog {
         groupPathField.clear();
         tagField.clear();
         tagFilter.clear();
+        hostUserOverride.clear();
+        hostPortOverride.value = 0;
+        hostJumpOverride.clear();
         records = [];
         aliasesBox.model = [];
         deleting = false;
@@ -91,7 +123,7 @@ Controls.Dialog {
 
         Controls.Label {
             Layout.fillWidth: true
-            text: KI18n.i18nc("@info", "Open a new tab using the system's SSH client. Host checks, authentication, ports and jump hosts use your OpenSSH configuration. No password is stored here.")
+            text: KI18n.i18nc("@info", "Open a new tab with the system's SSH client. Optional group and host profiles can set a login user, port and jump-host chain; OpenSSH handles the remaining options, authentication and host-key checks. No password or key material is stored here.")
             wrapMode: Text.WordWrap
         }
 
@@ -132,7 +164,7 @@ Controls.Dialog {
                 valueRole: "value"
                 model: [{label: KI18n.i18nc("@item:inlistbox", "All groups"), value: ""}]
                 Accessible.name: KI18n.i18nc("@info:accessibility", "Filter saved connections by group")
-                onActivated: dialog.selectedGroupPath = currentValue ?? ""
+                onActivated: dialog.chooseGroup(currentValue ?? "")
             }
             Controls.TextField {
                 id: tagFilter
@@ -157,6 +189,15 @@ Controls.Dialog {
                     destination.text = record.value;
                     groupPathField.text = record.groupPath ?? "";
                     tagField.text = (record.tags ?? []).join(", ");
+                    hostUserOverride.text = record.userOverride ?? "";
+                    hostPortOverride.value = record.portOverride ?? 0;
+                    hostJumpOverride.text = record.jumpHostOverride ?? "";
+                    const groupIndex = groupFilter.model.findIndex(option => option.value === (record.groupPath ?? ""));
+                    if (groupIndex >= 0) {
+                        dialog.selectedGroupPath = record.groupPath ?? "";
+                        groupFilter.currentIndex = groupIndex;
+                        dialog.applyGroupSettings(dialog.selectedGroupPath);
+                    }
                     dialog.deleting = false;
                 }
             }
@@ -181,6 +222,56 @@ Controls.Dialog {
                 onClicked: {
                     aliasesBox.model = dialog.sessionModel.sshAliases();
                     aliasesBox.currentIndex = -1;
+                }
+            }
+        }
+
+        Controls.GroupBox {
+            Layout.fillWidth: true
+            title: KI18n.i18nc("@title:group", "Inherited settings for selected group")
+            ColumnLayout {
+                anchors.fill: parent
+                Controls.Label {
+                    Layout.fillWidth: true
+                    wrapMode: Text.WordWrap
+                    text: KI18n.i18nc("@info", "Child groups inherit parent values. Blank user or jump-chain fields and port 0 leave that value inherited. Enter comma-separated hops in route order.")
+                }
+                RowLayout {
+                    Layout.fillWidth: true
+                    Controls.TextField {
+                        id: groupUser
+                        Layout.fillWidth: true
+                        maximumLength: 64
+                        placeholderText: KI18n.i18nc("@info:placeholder", "Default SSH user")
+                        Accessible.name: KI18n.i18nc("@info:accessibility", "Group default SSH user")
+                    }
+                    Controls.SpinBox {
+                        id: groupPort
+                        from: 0
+                        to: 65535
+                        value: 0
+                        editable: true
+                        Accessible.name: KI18n.i18nc("@info:accessibility", "Group default SSH port; zero inherits the parent")
+                    }
+                    Controls.TextField {
+                        id: groupJumpHost
+                        Layout.fillWidth: true
+                        maximumLength: 255
+                        placeholderText: KI18n.i18nc("@info:placeholder", "Default jump-host chain")
+                        Accessible.name: KI18n.i18nc("@info:accessibility", "Group default SSH jump-host chain")
+                    }
+                }
+                Controls.Button {
+                    Layout.alignment: Qt.AlignRight
+                    text: KI18n.i18nc("@action:button", "Save Group Defaults")
+                    enabled: dialog.selectedGroupPath.length > 0
+                    onClicked: {
+                        const ok = dialog.sessionModel.saveSshGroupSettings(dialog.selectedGroupPath,
+                            groupUser.text.trim(), groupPort.value, groupJumpHost.text.trim());
+                        dialog.settingsRevision++;
+                        dialog.message = ok ? KI18n.i18nc("@info", "Group defaults saved for %1.", dialog.selectedGroupPath)
+                            : KI18n.i18nc("@info", "Could not save. Check the SSH user, port and jump-host chain.");
+                    }
                 }
             }
         }
@@ -256,6 +347,49 @@ Controls.Dialog {
                 Accessible.name: KI18n.i18nc("@info:accessibility", "SSH connection tags")
             }
         }
+        Controls.GroupBox {
+            Layout.fillWidth: true
+            title: KI18n.i18nc("@title:group", "Host-specific overrides")
+            ColumnLayout {
+                anchors.fill: parent
+                Controls.Label {
+                    Layout.fillWidth: true
+                    wrapMode: Text.WordWrap
+                    text: KI18n.i18nc("@info", "Host overrides take precedence over group defaults. A user written in user@destination takes precedence over the saved user fields.")
+                }
+                RowLayout {
+                    Layout.fillWidth: true
+                Controls.TextField {
+                    id: hostUserOverride
+                    Layout.fillWidth: true
+                    maximumLength: 64
+                    placeholderText: KI18n.i18nc("@info:placeholder", "User override")
+                    Accessible.name: KI18n.i18nc("@info:accessibility", "Host-specific SSH user override")
+                }
+                Controls.SpinBox {
+                    id: hostPortOverride
+                    from: 0
+                    to: 65535
+                    value: 0
+                    editable: true
+                    Accessible.name: KI18n.i18nc("@info:accessibility", "Host-specific SSH port override; zero inherits the group")
+                }
+                Controls.TextField {
+                    id: hostJumpOverride
+                    Layout.fillWidth: true
+                    maximumLength: 255
+                    placeholderText: KI18n.i18nc("@info:placeholder", "Jump-host chain override")
+                    Accessible.name: KI18n.i18nc("@info:accessibility", "Host-specific SSH jump-host chain override")
+                }
+                }
+            }
+        }
+        Controls.Label {
+            Layout.fillWidth: true
+            wrapMode: Text.WordWrap
+            text: dialog.describeResolvedSettings()
+            Accessible.name: text
+        }
         Controls.Label {
             Layout.fillWidth: true
             wrapMode: Text.WordWrap
@@ -276,8 +410,9 @@ Controls.Dialog {
                 enabled: nameField.text.trim().length > 0 && destination.text.trim().length > 0
                 onClicked: {
                     const tags = tagField.text.split(",").map(tag => tag.trim()).filter(tag => tag.length > 0);
-                    const ok = dialog.sessionModel.saveSshHost(nameField.text.trim(), destination.text.trim(), groupPathField.text.trim(), tags);
-                    dialog.message = ok ? KI18n.i18nc("@info", "Connection saved.") : KI18n.i18nc("@info", "Could not save. Check the destination, nested group path and unique tags.");
+                    const ok = dialog.sessionModel.saveSshHost(nameField.text.trim(), destination.text.trim(), groupPathField.text.trim(), tags,
+                        hostUserOverride.text.trim(), hostPortOverride.value, hostJumpOverride.text.trim());
+                    dialog.message = ok ? KI18n.i18nc("@info", "Connection saved.") : KI18n.i18nc("@info", "Could not save. Check the destination, nested group path, tags and connection overrides.");
                     if (ok)
                         dialog.refresh();
                 }
@@ -332,7 +467,12 @@ Controls.Dialog {
             Controls.DialogButtonBox.buttonRole: Controls.DialogButtonBox.ActionRole
             enabled: dialog.providerAvailable && destination.text.trim().length > 0
             onClicked: {
-                if (dialog.mode === "ssh" && reconnectShell.checked ? dialog.sessionModel.connectSshWithReconnect(destination.text.trim()) : dialog.sessionModel.connectRemote(dialog.mode, destination.text.trim(), localPort.value, targetHost.text.trim(), targetPort.value)) {
+                const settings = dialog.resolvedSettings;
+                const started = dialog.mode === "ssh" && reconnectShell.checked
+                    ? dialog.sessionModel.connectSshWithReconnectProfile(destination.text.trim(), settings.user ?? "", settings.port ?? 0, settings.jumpHost ?? "")
+                    : dialog.sessionModel.connectRemoteWithSshProfile(dialog.mode, destination.text.trim(), localPort.value,
+                        targetHost.text.trim(), targetPort.value, settings.user ?? "", settings.port ?? 0, settings.jumpHost ?? "");
+                if (started) {
                     dialog.close();
                 } else {
                     dialog.message = KI18n.i18nc("@info", "Could not launch the selected provider. Check the destination, port settings, and installed client.");

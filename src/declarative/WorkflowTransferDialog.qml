@@ -60,6 +60,15 @@ Controls.Dialog {
         const tagLabel = tags && tags.length > 0 ? tags.join(", ") : KI18n.i18nc("@info", "No tags");
         return KI18n.i18nc("@info", "Group: %1\nTags: %2", groupLabel, tagLabel);
     }
+    function formatHostMetadata(groupPath: string, tags: var, settings: var): string {
+        const groupLabel = groupPath.length > 0 ? groupPath : KI18n.i18nc("@info", "Ungrouped");
+        const tagLabel = tags && tags.length > 0 ? tags.join(", ") : KI18n.i18nc("@info", "No tags");
+        const user = settings?.user ? KI18n.i18nc("@info", "%1 (from %2)", settings.user, settings.userSource) : KI18n.i18nc("@info", "OpenSSH config");
+        const port = settings?.port > 0 ? KI18n.i18nc("@info", "%1 (from %2)", settings.port, settings.portSource) : KI18n.i18nc("@info", "OpenSSH config");
+        const jump = settings?.jumpHost ? KI18n.i18nc("@info", "%1 (from %2)", settings.jumpHost, settings.jumpHostSource) : KI18n.i18nc("@info", "OpenSSH config");
+        return KI18n.i18nc("@info", "Group: %1\nTags: %2\nResolved user: %3\nResolved SSH port: %4\nResolved jump host: %5",
+            groupLabel, tagLabel, user, port, jump);
+    }
     function review(url: url): void {
         resetReview();
         const result = sessionModel.reviewPortableWorkflow(kind, url);
@@ -230,6 +239,20 @@ Controls.Dialog {
                         Accessible.name: KI18n.i18nc("@info:accessibility", "Snippet group and tags")
                     }
                     Controls.Label {
+                        visible: dialog.kind === "hosts"
+                        Layout.fillWidth: true
+                        textFormat: Text.PlainText
+                        wrapMode: Text.WordWrap
+                        text: dialog.detail ? dialog.formatHostMetadata(
+                            dialog.revision.length ? dialog.detail.incomingGroupPath : dialog.detail.groupPath,
+                            dialog.revision.length ? dialog.detail.incomingTags : dialog.detail.tags,
+                            dialog.revision.length ? dialog.detail.incomingConnectionSettings
+                                : ({user: dialog.detail.connectionUser, userSource: dialog.detail.connectionUserSource,
+                                    port: dialog.detail.connectionPort, portSource: dialog.detail.connectionPortSource,
+                                    jumpHost: dialog.detail.connectionJumpHost, jumpHostSource: dialog.detail.connectionJumpHostSource})) : ""
+                        Accessible.name: KI18n.i18nc("@info:accessibility", "SSH group, tags and resolved connection settings")
+                    }
+                    Controls.Label {
                         visible: dialog.detail?.status === "conflict"
                         Layout.fillWidth: true
                         text: KI18n.i18nc("@label", "Existing value (would be replaced)")
@@ -251,6 +274,15 @@ Controls.Dialog {
                         wrapMode: Text.WordWrap
                         text: dialog.detail ? dialog.formatSnippetMetadata(dialog.detail.existingGroup, dialog.detail.existingTags) : ""
                         Accessible.name: KI18n.i18nc("@info:accessibility", "Existing snippet group and tags")
+                    }
+                    Controls.Label {
+                        visible: dialog.kind === "hosts" && dialog.detail?.status === "conflict"
+                        Layout.fillWidth: true
+                        textFormat: Text.PlainText
+                        wrapMode: Text.WordWrap
+                        text: dialog.detail ? dialog.formatHostMetadata(dialog.detail.existingGroupPath, dialog.detail.existingTags,
+                            dialog.detail.existingConnectionSettings) : ""
+                        Accessible.name: KI18n.i18nc("@info:accessibility", "Existing SSH group, tags and resolved connection settings")
                     }
                 }
             }

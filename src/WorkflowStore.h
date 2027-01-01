@@ -31,7 +31,13 @@ constexpr qsizetype MaxText = 16384;
 [[nodiscard]] QVariantList filterSshHosts(const QString &groupPath, const QString &tagQuery);
 [[nodiscard]] bool save(Kind kind, const QString &name, const QString &value);
 [[nodiscard]] bool saveSnippet(const QString &name, const QString &text, const QString &group, const QStringList &tags);
-[[nodiscard]] bool saveSshHost(const QString &name, const QString &destination, const QString &groupPath, const QStringList &tags);
+[[nodiscard]] bool saveSshHost(const QString &name, const QString &destination, const QString &groupPath, const QStringList &tags,
+                               const QString &userOverride = {}, int portOverride = 0, const QString &jumpHostOverride = {});
+[[nodiscard]] bool saveSshGroupSettings(const QString &groupPath, const QString &user, int port, const QString &jumpHost);
+[[nodiscard]] QStringList sshGroupPaths();
+[[nodiscard]] QVariantMap sshGroupSettings(const QString &groupPath);
+[[nodiscard]] QVariantMap resolveSshSettings(const QString &groupPath, const QString &userOverride, int portOverride,
+                                             const QString &jumpHostOverride, const QString &destination);
 [[nodiscard]] bool saveNew(Kind kind, const QString &name, const QString &value);
 [[nodiscard]] bool validMacroRecipe(const QString &value);
 [[nodiscard]] bool validWorkgroupRecipe(const QString &value);
@@ -98,7 +104,11 @@ constexpr qsizetype MaxText = 16384;
 [[nodiscard]] QStringList sshAliases();
 [[nodiscard]] QStringList sshAliasesFrom(const QString &file, const QString &baseDirectory);
 [[nodiscard]] QString remoteProgram(const QString &mode);
-[[nodiscard]] QStringList reconnectingSshCommand(const QString &destination);
+[[nodiscard]] bool validSshProfile(const QString &destination, const QString &user, int port, const QString &jumpHost);
+[[nodiscard]] QStringList sshProfileArguments(const QString &destination, const QString &user = {}, int port = 0,
+                                               const QString &jumpHost = {});
+[[nodiscard]] QStringList reconnectingSshCommand(const QString &destination, const QString &user = {}, int port = 0,
+                                                  const QString &jumpHost = {});
 [[nodiscard]] QStringList remoteProjectCommand(const QString &destination,const QString &directory);
 [[nodiscard]] QString workgroupWaitForChangesCommand(const QString &command);
 [[nodiscard]] QString workgroupReviewCommand(const QString &command, const QString &prompt, const QString &model = {},
@@ -111,7 +121,8 @@ constexpr qsizetype MaxText = 16384;
 [[nodiscard]] QString serialProvider();
 [[nodiscard]] QVariantList terminalAdvice(const QString &reviewedText,const QString &shell);
 [[nodiscard]] QStringList remoteCommand(const QString &mode, const QString &destination, int localPort,
-                                        const QString &targetHost, int targetPort);
+                                        const QString &targetHost, int targetPort, const QString &user = {},
+                                        int sshPort = 0, const QString &jumpHost = {});
 [[nodiscard]] QStringList muxCommand(const QString &name, bool create);
 [[nodiscard]] QStringList muxSessionNames();
 [[nodiscard]] bool muxSessionExists(const QString &name);

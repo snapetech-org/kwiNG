@@ -25,7 +25,8 @@ public:
     [[nodiscard]] QVariantMap snapshot() const { return m_snapshot; }
     [[nodiscard]] QString message() const { return m_message; }
     [[nodiscard]] static QVariantMap parse(const QByteArray &bytes, bool includeProcesses);
-    Q_INVOKABLE bool query(const QString &destination, bool includeProcesses);
+    Q_INVOKABLE bool query(const QString &destination, bool includeProcesses, const QString &user = {}, int port = 0,
+                           const QString &jumpHost = {});
     Q_INVOKABLE void cancel();
     Q_INVOKABLE void clear();
 Q_SIGNALS:
