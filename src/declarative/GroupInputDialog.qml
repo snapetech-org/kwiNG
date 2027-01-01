@@ -25,7 +25,8 @@ Controls.Dialog {
     readonly property var selectedRecords: records.filter(record => selectedIds.includes(record.id))
     readonly property bool hasRemoteBroadcastRecipients: selectedRecords.some(record => record.remote)
     readonly property bool validOneShotSelection: selectedIds.length > 0 && selectedIds.length <= oneShotRecipientLimit
-        && selectedRecords.length === selectedIds.length && selectedRecords.every(record => record.eligible)
+        && selectedRecords.length === selectedIds.length && selectedRecords.every(record => record.oneShotEligible)
+        && (!hasRemoteBroadcastRecipients || remoteBroadcastAcknowledged)
     readonly property bool validBroadcastSelection: selectedIds.length >= 2 && selectedIds.length <= sessionModel.inputBroadcastRecipientLimit
         && selectedIds.includes(sessionModel.currentPaneId())
         && selectedRecords.length === selectedIds.length && selectedRecords.every(record => record.broadcastEligible)
@@ -72,6 +73,10 @@ Controls.Dialog {
         tabGroupSelector.currentIndex = -1;
     }
 
+    function loadGroupCommand(command: string): void {
+        if (sessionModel.groupCommandHistory.includes(command)) inputField.text = command;
+    }
+
     onAboutToShow: {
         if (sessionModel.inputBroadcastActive)
             sessionModel.pauseInputBroadcast();
@@ -92,7 +97,7 @@ Controls.Dialog {
         Controls.Label {
             Layout.fillWidth: true
             wrapMode: Text.WordWrap
-            text: KI18n.i18nc("@info", "Select recipients explicitly. Paste queues one line without Enter; Submit opens a second review before sending a command and Enter to eligible local shells. Live Broadcast forwards each focused-pane keystroke, including Enter, to every selected eligible pane immediately. Remote SSH shells are supported after a separate endpoint and remote-state acknowledgement. Private, read-only, buffered, busy local and full-screen panes cannot receive input.")
+            text: KI18n.i18nc("@info", "Select recipients explicitly. Paste queues one line without Enter; Submit opens a second review before sending a command and Enter. Local shells must be idle. Connected interactive SSH shells can receive one-shot or live input after the endpoint and remote-state acknowledgement. Private, read-only, buffered and full-screen panes cannot receive input.")
         }
 
         RowLayout {
@@ -141,14 +146,14 @@ Controls.Dialog {
                     id: recipient
                     readonly property string recipientContext: TextFormatting.escapeBidiControls(modelData.remote
                         ? modelData.broadcastContext : modelData.context)
-                    readonly property string reason: !modelData.broadcastEligible && !modelData.eligible
-                            ? (modelData.broadcastReason || modelData.reason || KI18n.i18nc("@info", "Not an eligible recipient"))
+                    readonly property string reason: !modelData.broadcastEligible && !modelData.oneShotEligible
+                            ? (modelData.broadcastReason || modelData.oneShotReason || modelData.reason || KI18n.i18nc("@info", "Not an eligible recipient"))
                         : !checked && dialog.selectedIds.length >= dialog.sessionModel.inputBroadcastRecipientLimit
                             ? KI18n.i18nc("@info", "The live broadcast recipient limit is reached. Uncheck another pane first.") : ""
                     required property var modelData
                     width: ListView.view.width
                     checked: dialog.selectedIds.includes(modelData.id)
-                    enabled: (modelData.eligible || modelData.broadcastEligible || checked)
+                    enabled: (modelData.oneShotEligible || modelData.broadcastEligible || checked)
                         && (checked || dialog.selectedIds.length < dialog.sessionModel.inputBroadcastRecipientLimit)
                     text: TextFormatting.escapeBidiControls(modelData.label)
                     Accessible.description: recipientContext + (reason.length > 0 ? " — " + reason : "")
@@ -187,13 +192,13 @@ Controls.Dialog {
             Layout.fillWidth: true
             visible: dialog.hasRemoteBroadcastRecipients
             checked: dialog.remoteBroadcastAcknowledged
-            text: KI18n.i18nc("@option:check", "I reviewed every SSH user, resolved host, port and alias. OpenSSH checks host keys by my settings. Remote foreground programs are unknown; every key, including Enter, will be sent.")
+            text: KI18n.i18nc("@option:check", "I reviewed every SSH user, resolved host, port and alias. OpenSSH checks host keys by my settings. Remote foreground programs are unknown; pasted text, submitted commands and every live key including Enter will be sent.")
             onToggled: dialog.remoteBroadcastAcknowledged = checked
             Accessible.name: text
         }
         Controls.Label {
             Layout.fillWidth: true
-            text: KI18n.i18nc("@label:textbox", "Text to paste or command to submit to every selected local shell")
+            text: KI18n.i18nc("@label:textbox", "Text to paste or command to submit to every selected shell")
             wrapMode: Text.WordWrap
         }
         Controls.TextField {
@@ -203,6 +208,29 @@ Controls.Dialog {
             maximumLength: 1024
             placeholderText: KI18n.i18nc("@info:placeholder", "Single line; Submit sends Enter after review")
             Accessible.name: KI18n.i18nc("@info:accessibility", "Reviewed group input")
+        }
+        RowLayout {
+            Layout.fillWidth: true
+            Controls.ComboBox {
+                id: commandHistory
+                objectName: "groupCommandHistory"
+                Layout.fillWidth: true
+                visible: count > 0
+                model: dialog.sessionModel.groupCommandHistory
+                currentIndex: -1
+                displayText: currentIndex < 0 ? KI18n.i18nc("@info:placeholder", "Recent group commands…") : currentText
+                Accessible.name: KI18n.i18nc("@info:accessibility", "Choose a previously remembered group command")
+                onActivated: index => {
+                    dialog.loadGroupCommand(model[index]);
+                    inputField.forceActiveFocus(Qt.PopupFocusReason);
+                }
+            }
+            Controls.Button {
+                objectName: "clearGroupCommandHistory"
+                visible: dialog.sessionModel.groupCommandHistory.length > 0
+                text: KI18n.i18nc("@action:button", "Clear Recent")
+                onClicked: dialog.sessionModel.clearGroupCommandHistory()
+            }
         }
         Controls.Label {
             Layout.fillWidth: true
@@ -251,13 +279,14 @@ Controls.Dialog {
         anchors.centerIn: parent
         width: Math.min(parent.width - Kirigami.Units.largeSpacing * 2, Kirigami.Units.gridUnit * 36)
         title: KI18n.i18nc("@title:window", "Review Command Submission")
+        onOpened: rememberGroupCommand.checked = false
 
         contentItem: ColumnLayout {
             spacing: Kirigami.Units.smallSpacing
             Controls.Label {
                 Layout.fillWidth: true
                 wrapMode: Text.WordWrap
-                text: KI18n.i18nc("@info", "This sends the command and then Enter to every listed local shell. It may run immediately. Check the exact text and recipients. A failed or changed target can leave partial results; commands cannot be recalled.")
+                text: KI18n.i18nc("@info", "This sends the exact command and then Enter to every listed local or SSH shell. It may run immediately. Check the text and endpoints. Remote foreground programs are unknown. A failed or changed target can leave partial results; commands cannot be recalled.")
             }
             Controls.Label {
                 Layout.fillWidth: true
@@ -284,7 +313,15 @@ Controls.Dialog {
                 textFormat: Text.PlainText
                 text: dialog.records.filter(record => dialog.selectedIds.includes(record.id))
                     .map(record => TextFormatting.escapeBidiControls(record.label) + " — "
-                         + TextFormatting.escapeBidiControls(record.context) + " [" + record.id.slice(0, 8) + "]").join("\n")
+                         + TextFormatting.escapeBidiControls(record.remote ? record.broadcastContext : record.context)
+                         + " [" + record.id.slice(0, 8) + "]").join("\n")
+            }
+            Controls.CheckBox {
+                id: rememberGroupCommand
+                objectName: "rememberGroupCommand"
+                Layout.fillWidth: true
+                text: KI18n.i18nc("@option:check", "Remember this command in this window until it exits")
+                Accessible.description: KI18n.i18nc("@info", "Off by default. This stores only confirmed group submissions in memory for this window. Clear Recent removes them.")
             }
         }
 
@@ -298,10 +335,13 @@ Controls.Dialog {
                 text: KI18n.i18ncp("@action:button", "Submit to %1 Pane", "Submit to %1 Panes", dialog.selectedIds.length)
                 enabled: dialog.validInput && dialog.validOneShotSelection
                 Accessible.description: dialog.selectedIds.length > dialog.oneShotRecipientLimit
-                    ? KI18n.i18nc("@info", "One-shot command submission supports up to 16 local shells. Remove recipients first.") : ""
+                    ? KI18n.i18nc("@info", "One-shot command submission supports up to 16 shells. Remove recipients first.")
+                : dialog.hasRemoteBroadcastRecipients && !dialog.remoteBroadcastAcknowledged
+                    ? KI18n.i18nc("@info", "Review the SSH endpoints and acknowledge that remote foreground programs cannot be inspected.") : ""
                 onClicked: {
                     const selected = dialog.records.filter(record => dialog.selectedIds.includes(record.id));
-                    const result = dialog.sessionModel.submitToPanes(selected, inputField.text);
+                    const command = inputField.text;
+                    const result = dialog.sessionModel.submitToPanes(selected, command, dialog.remoteBroadcastAcknowledged);
                     if (result.error.length > 0) {
                         dialog.message = result.error;
                         if (result.accepted > 0 || result.partial > 0)
@@ -313,6 +353,8 @@ Controls.Dialog {
                         dialog.message = KI18n.i18nc("@info", "Command submitted to %1 pane(s); %2 rejected.")
                             .arg(result.accepted).arg(result.failed);
                     }
+                    if (rememberGroupCommand.checked && result.accepted > 0)
+                        dialog.sessionModel.addGroupCommandToHistory(command);
                     if (result.error.length === 0 || result.accepted > 0 || result.partial > 0)
                         inputField.clear();
                     submitReview.close();
@@ -334,11 +376,13 @@ Controls.Dialog {
             enabled: dialog.validInput && dialog.validOneShotSelection
             Accessible.description: !dialog.selectedIds.length ? KI18n.i18nc("@info", "Select at least one eligible pane.")
                 : dialog.selectedIds.length > dialog.oneShotRecipientLimit
-                    ? KI18n.i18nc("@info", "One-shot paste supports up to 16 local shells. Remove recipients first.")
+                    ? KI18n.i18nc("@info", "One-shot paste supports up to 16 shells. Remove recipients first.")
+                : dialog.hasRemoteBroadcastRecipients && !dialog.remoteBroadcastAcknowledged
+                    ? KI18n.i18nc("@info", "Review the SSH endpoints and acknowledge that remote foreground programs cannot be inspected.")
                 : !dialog.validInput ? KI18n.i18nc("@info", "Enter one line of text without tabs.") : ""
             onClicked: {
                 const selected = dialog.records.filter(record => dialog.selectedIds.includes(record.id));
-                const result = dialog.sessionModel.pasteToPanes(selected, inputField.text);
+                const result = dialog.sessionModel.pasteToPanes(selected, inputField.text, dialog.remoteBroadcastAcknowledged);
                 if (result.error.length > 0) {
                     dialog.message = result.error;
                 } else {
@@ -354,7 +398,9 @@ Controls.Dialog {
             Controls.DialogButtonBox.buttonRole: Controls.DialogButtonBox.ActionRole
             enabled: dialog.validInput && dialog.validOneShotSelection
             Accessible.description: dialog.selectedIds.length > dialog.oneShotRecipientLimit
-                ? KI18n.i18nc("@info", "One-shot command submission supports up to 16 local shells. Remove recipients first.") : ""
+                ? KI18n.i18nc("@info", "One-shot command submission supports up to 16 shells. Remove recipients first.")
+            : dialog.hasRemoteBroadcastRecipients && !dialog.remoteBroadcastAcknowledged
+                ? KI18n.i18nc("@info", "Review the SSH endpoints and acknowledge that remote foreground programs cannot be inspected.") : ""
             onClicked: submitReview.open()
         }
     }

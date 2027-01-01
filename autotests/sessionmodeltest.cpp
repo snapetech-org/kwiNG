@@ -139,6 +139,7 @@ private Q_SLOTS:
     void privilegeInputPolicy();
     void groupInputPreflight();
     void groupInputSubmit();
+    void groupCommandHistory();
     void liveInputBroadcast();
     void recordingPrivacyAndReplay();
     void marksAndExitWatch();
@@ -3727,6 +3728,29 @@ void TabModelTest::groupInputSubmit()
                  .value(QStringLiteral("error")).toString().isEmpty());
 }
 
+void TabModelTest::groupCommandHistory()
+{
+    TerminalSettings settings;
+    TerminalPresets presets{&settings};
+    TabModel model{&settings, &presets};
+    QCOMPARE(model.groupCommandHistory(), QStringList{});
+    QVERIFY(!model.addGroupCommandToHistory(QString{}));
+    QVERIFY(!model.addGroupCommandToHistory(QStringLiteral("bad\ncommand")));
+    QVERIFY(!model.addGroupCommandToHistory(QStringLiteral("bad\tcommand")));
+
+    for (int index = 0; index <= TabModel::GroupCommandHistoryLimit; ++index)
+        QVERIFY(model.addGroupCommandToHistory(QStringLiteral("printf 'GROUP_HISTORY_%1'").arg(index)));
+    QCOMPARE(model.groupCommandHistory().size(), TabModel::GroupCommandHistoryLimit);
+    QVERIFY(model.groupCommandHistory().first().contains(QStringLiteral("GROUP_HISTORY_20")));
+    QVERIFY(model.groupCommandHistory().last().contains(QStringLiteral("GROUP_HISTORY_1")));
+
+    QVERIFY(model.addGroupCommandToHistory(QStringLiteral("printf 'GROUP_HISTORY_10'")));
+    QCOMPARE(model.groupCommandHistory().size(), TabModel::GroupCommandHistoryLimit);
+    QVERIFY(model.groupCommandHistory().first().contains(QStringLiteral("GROUP_HISTORY_10")));
+    model.clearGroupCommandHistory();
+    QVERIFY(model.groupCommandHistory().isEmpty());
+}
+
 void TabModelTest::liveInputBroadcast()
 {
     TerminalSettings settings;
@@ -5880,14 +5904,33 @@ void TabModelTest::liveRemoteWorkflows()
         for (const auto &recipient : recipients) {
             const auto row = recipient.toMap();
             QVERIFY(row.value(QStringLiteral("remote")).toBool());
+            QVERIFY(row.value(QStringLiteral("oneShotEligible")).toBool());
             QVERIFY(row.value(QStringLiteral("broadcastEligible")).toBool());
-            QVERIFY(!row.value(QStringLiteral("eligible")).toBool()); // Remote SSH is live-only, not one-shot local input.
+            QVERIFY(!row.value(QStringLiteral("eligible")).toBool()); // This field remains specific to local-shell one-shot eligibility.
             QVERIFY(row.value(QStringLiteral("broadcastContext")).toString().contains(QStringLiteral("@127.0.0.1:%1").arg(sshPort)));
             QVERIFY(row.value(QStringLiteral("broadcastContext")).toString().contains(QStringLiteral("SSH alias: %1").arg(alias)));
         }
         const auto rejectedPaste = model.pasteToPanes(recipients, QStringLiteral("KWI_REMOTE_ONE_SHOT_MUST_NOT_SEND"));
         QVERIFY(!rejectedPaste.value(QStringLiteral("error")).toString().isEmpty());
-        QVERIFY(!model.startInputBroadcast(recipients));
+        const auto rejectedSubmit = model.submitToPanes(recipients, QStringLiteral("printf 'KWI_REMOTE_SUBMIT_MUST_NOT_RUN\\n'"));
+        QVERIFY(!rejectedSubmit.value(QStringLiteral("error")).toString().isEmpty());
+        QVERIFY(!firstRemote->historyText().contains(QStringLiteral("KWI_REMOTE_SUBMIT_MUST_NOT_RUN")));
+        const auto remoteSubmit = model.submitToPanes(recipients, QStringLiteral("printf 'KWI_REMOTE_GROUP_SUBMIT_OK\\n'"), true);
+        QVERIFY2(remoteSubmit.value(QStringLiteral("error")).toString().isEmpty(),
+            qPrintable(remoteSubmit.value(QStringLiteral("error")).toString()));
+        QCOMPARE(remoteSubmit.value(QStringLiteral("accepted")).toInt(), 2);
+        QTRY_VERIFY_WITH_TIMEOUT(firstRemote->historyText().contains(QStringLiteral("KWI_REMOTE_GROUP_SUBMIT_OK"))
+            && source->historyText().contains(QStringLiteral("KWI_REMOTE_GROUP_SUBMIT_OK")), 10000);
+        const auto remotePasteRecipients = model.inputRecipients();
+        const auto remotePaste = model.pasteToPanes(remotePasteRecipients, QStringLiteral("KWI_REMOTE_PASTE_BUFFER"), true);
+        QVERIFY2(remotePaste.value(QStringLiteral("error")).toString().isEmpty(),
+            qPrintable(remotePaste.value(QStringLiteral("error")).toString()));
+        QCOMPARE(remotePaste.value(QStringLiteral("accepted")).toInt(), 2);
+        QVERIFY(firstRemote->send(QByteArray(1, '\x15')));
+        QVERIFY(source->send(QByteArray(1, '\x15')));
+
+        const auto broadcastRecipients = model.inputRecipients();
+        QVERIFY(!model.startInputBroadcast(broadcastRecipients));
         QVERIFY(model.inputBroadcastStatus().contains(QStringLiteral("Confirm")));
         QVERIFY(!model.inputBroadcastActive());
         QVERIFY(source->sendInteractiveInput(QByteArrayLiteral("printf 'KWI_REMOTE_NO_ACK_SOURCE_ONLY\\n'\r"), true));
